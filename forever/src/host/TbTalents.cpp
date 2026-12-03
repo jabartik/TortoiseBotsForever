@@ -191,6 +191,17 @@ int8 ForcedSpecTab(ObjectGuid guid)
 #endif
 }
 
+// The role the store holds for the bot (a hire's role, `.bot role`/`.tb role`): 1 = tank (PlayerbotAI::SetForcedRole).
+bool StoredTankRole(ObjectGuid guid)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    return PlayerbotAIStorage::Instance().GetPlayerForcedRole(guid) == 1;
+#else
+    (void)guid;
+    return false;
+#endif
+}
+
 TalentsReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag, bool reset)
 {
     TalentsReport report;
@@ -268,7 +279,9 @@ TalentsReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag, 
         currentRanks[uint32(e.TraitNodeID)] = rank;
     }
 
-    std::vector<uint32> const plan = PlanNextSteps(bot->GetClass(), report.tab, currentRanks);
+    // A feral druid tank spends on the bear build (Thick Hide, Feral Instinct), not the cat's.
+    report.variant = BuildVariantFor(bot->GetClass(), report.tab, StoredTankRole(bot->GetGUID()));
+    std::vector<uint32> const plan = PlanNextSteps(bot->GetClass(), report.tab, currentRanks, report.variant);
     uint32 firstUnmapped = 0;
     int32 lastFailResult = 0;
     uint32 lastFailTalent = 0;
@@ -368,8 +381,8 @@ TalentsReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag, 
         countTabs(working);
         report.free = std::max<int32>(0, expectedTotal - report.spent);
         bot->UpdateTraitConfig(std::move(working), 0, false);
-        TC_LOG_INFO("tortoisebots", "talents: {} spent {} point(s) in {} ({}/{}/{}, total {}/{}) on {}",
-            bot->GetName(), report.applied, SpecName(bot->GetClass(), report.tab),
+        TC_LOG_INFO("tortoisebots", "talents: {} spent {} point(s) in {}{} ({}/{}/{}, total {}/{}) on {}",
+            bot->GetName(), report.applied, SpecName(bot->GetClass(), report.tab), report.variant ? " (tank build)" : "",
             report.tabCounts[0], report.tabCounts[1], report.tabCounts[2],
             report.spent, expectedTotal, why ? why : "sync");
     }
@@ -516,7 +529,7 @@ std::string Describe(Player* bot, TalentsReport const& report)
         out << "reset and ";
     out << "spent " << report.applied << " point(s)";
     if (bot && report.tab >= 0)
-        out << " in " << SpecName(bot->GetClass(), report.tab);
+        out << " in " << SpecName(bot->GetClass(), report.tab) << (report.variant ? " (tank build)" : "");
     out << " (" << report.tabCounts[0] << "/" << report.tabCounts[1] << "/" << report.tabCounts[2] << "), " << report.free << " free";
     return out.str();
 }

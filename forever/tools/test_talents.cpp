@@ -130,6 +130,30 @@ int main()
         check(std::count(rem.begin(), rem.end(), 105944u) == 0, "a filled node-id step is not planned again");
     }
 
+    // 5d. A feral druid tank spends on the bear build (Wowhead Forever "Mono Bear"): Thick Hide and Feral Instinct, and none
+    //     of the cat's Furor, Predatory Discipline or Shifting Power; every other bot keeps its tab's own build.
+    {
+        check(BuildVariantFor(11, 1, true) == kBuildVariantTank, "a feral druid tank takes the tank build");
+        check(BuildVariantFor(11, 1, false) == 0, "a feral cat keeps the feral build");
+        check(BuildVariantFor(11, 2, true) == 0 && BuildVariantFor(1, 2, true) == 0 && BuildVariantFor(2, 1, true) == 0,
+            "a resto druid, a warrior and a paladin keep their tab's build whatever their role");
+        auto bear = PlanNextSteps(11, 1, {}, kBuildVariantTank);
+        auto cat = PlanNextSteps(11, 1, {});
+        auto has = [](std::vector<uint32_t> const& v, uint32_t id) { return std::count(v.begin(), v.end(), id); };
+        check(bear.size() == 51, "the bear build spends 51 points");
+        check(has(bear, 794) == 3 && has(bear, 799) == 3, "the bear takes Thick Hide 3/3 and Feral Instinct 3/3");
+        check(has(bear, 822) == 0 && has(bear, 104951) == 0 && has(bear, 113563) == 0,
+            "the bear takes no Furor, Predatory Discipline or Shifting Power");
+        check(has(bear, 104949) == 1 && has(bear, 104956) == 1, "the bear takes Lacerate and Primal Bite");
+        check(has(cat, 113563) == 1 && has(cat, 794) == 0, "the feral (cat) build is unchanged");
+        check(bear != cat, "bear and cat plans differ");
+        check(PlanNextSteps(1, 2, {}, kBuildVariantTank) == PlanNextSteps(1, 2, {}),
+            "a variant the table has no rows for falls back to the tab's own build");
+        // Points spent at a low level: the first 13 go to Ferocity, Feral Swiftness, Thick Hide and Feral Charge (row gates).
+        std::vector<uint32_t> first(bear.begin(), bear.begin() + 13);
+        check(has(first, 796) == 5 && has(first, 794) == 3 && has(first, 104944) == 1, "a level 22 bear has Thick Hide");
+    }
+
     // 6. SpecName returns known names and "none" for unset/out-of-range tab.
     check(std::string(SpecName(1, 2)) == "protection", "warrior tab 2 is protection");
     check(std::string(SpecName(5, 1)) == "holy", "priest tab 1 is holy");

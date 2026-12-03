@@ -116,10 +116,13 @@ The presets follow the level-60 picks of Forever druids on aotc.gg (read 2026-11
 | Spec Name | Role | 60 Points (Balance / Feral / Restoration) | Key Talents |
 | :--- | :--- | :--- | :--- |
 | **Balance** | Ranged DPS | `38 / 0 / 13` | Moonkin Form, Eclipse, Moonfury, Vengeance, Insect Swarm. |
-| **Feral** | Tank or Melee DPS | `9 / 32 / 10` | One shared build: Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild. |
+| **Feral (Cat)** | Melee DPS | `9 / 32 / 10` | Furor, Predatory Discipline, Shifting Power, Blood Frenzy, Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild. |
+| **Feral (Bear)** | Tank | `9 / 32 / 10` | Thick Hide, Feral Instinct, Lacerate, Primal Bite, Rend and Tear, Leader of the Pack, Heart of the Wild; none of the cat's Furor, Predatory Discipline or Shifting Power. |
 | **Restoration** | Healer | `13 / 0 / 38` | Swiftmend, Nature's Swiftness, Wild Growth, Bloom, Gift of Nature. |
 
-A feral druid plays Bear only when it holds the tank role (`.bot role <bot> tank` or `bear`, `.tb role` or `.bot lfg`); otherwise the same build fights as Cat DPS.
+The bear build is Wowhead's Forever dungeon and raid "Mono Bear" (guide by L0uki, updated 2026-12-02): the census above has no separate bear spec, and its feral picks are mostly cats. The bear spends its points in that guide's levelling order with the bear's talents in place of the cat's, so a level 22 bear already has Thick Hide.
+
+A feral druid plays Bear only when it holds the tank role (`.bot role <bot> tank` or `bear`, `.tb role` or `.bot lfg`); otherwise it fights as Cat DPS. It spends its talent points on the bear build when the tank role is set before the points are spent (a hire made as `.bot hire druid tank` or `druid bear`); a druid that already spent its points as a cat keeps them until `.bot talents <bot> reset`.
 
 ---
 
