@@ -33,6 +33,15 @@ namespace
         }
         return nullptr;
     }
+
+    // The tank's first job is the party: a mob on a group member who is not a tank (the value prefers the healer's,
+    // then the nearest; AttackerOfNonTankPick) is worth more than the pull's plan. Ending the pull and its anchor lets
+    // the rescue (a taunt and the walk to the mob) run: the anchor's stay switches every reach action off, so the tank
+    // stood at its spot while a mob beat on a player or the healer until the fight was over.
+    bool MobOnAPartyMember(PlayerbotAI* ai)
+    {
+        return ai->GetAiObjectContext()->GetValue<Unit*>("attacker of non-tank target")->Get() != nullptr;
+    }
 }  // namespace
 
 bool PullStartTrigger::IsActive()
@@ -103,6 +112,14 @@ bool PullEndTrigger::IsActive()
     // never satisfy the anchor condition below (the window would otherwise
     // run out its full length first).
     if (!bot->IsAlive())
+    {
+        ReleaseHeldPartyNow(bot);
+        return true;
+    }
+
+    // A mob on a party member ends the pull, on the way out and on the return leg: the fight is on, the held party
+    // joins it, and the tank goes for the mob (the anchor below lets go for the same reason).
+    if (MobOnAPartyMember(ai))
     {
         ReleaseHeldPartyNow(bot);
         return true;
@@ -359,6 +376,10 @@ bool PullAnchorDoneTrigger::IsActive()
     PositionMap& posMap = AI_VALUE(PositionMap&, "position");
     if (!posMap["pull hold"].isSet())
         return false;
+
+    // A mob on a party member: the tank leaves the anchor to take it (MobOnAPartyMember).
+    if (MobOnAPartyMember(ai))
+        return true;
 
     // Hold the anchor only while the pulled mob is still on its way. Once it
     // has arrived (in melee), stopped short (a caster), or died, the anchor
