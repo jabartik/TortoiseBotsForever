@@ -345,6 +345,17 @@ bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid u
     return ok;
 }
 
+// A run's own hold (the script's, never the player's) binds out of combat only: the stay leaves the combat engine, so in a fight
+// the bot moves and fights like any party member, and the stay strategy's "return to stay position" (non-combat) walks it back
+// to its spot after, where the run goes on (user, 2026-12-03: "If I told them to stay they should stay. If a script told them
+// to stay they should not stay"). A player's stay order keeps all three engines. The pull's own holds (PausePartyPullHold, the
+// pull anchor, HoldRunPullHealers) are deliberate and keep theirs; an add on a party member ends them (PullTriggers.cpp).
+void ScriptStayOutOfCombat(PlayerbotAI* ai)
+{
+    if (ai && ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT))
+        ai->ChangeStrategy("-stay", BotState::BOT_STATE_COMBAT);
+}
+
 // O6: the stay position written the way `come` writes it (below): the entry "stay" of the position value. The facts' leadStayKnown reads this entry.
 void WriteStay(PlayerbotAI* ai, float x, float y, float z, uint32 map)
 {
@@ -1294,6 +1305,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         {
             WriteStay(ai, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
             ai->SetMovementStrategy("stay");
+            ScriptStayOutOfCombat(ai);
         }
     }
 
@@ -1352,6 +1364,10 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         if (order.verb != "ride")
             tbhost::ride::CancelOrderErrand(bot);
         std::string result = expired ? "fail:expired" : Run(bot, ai, order);
+        // The run's own stay, come and move-direct are the script's holds (ScriptStayOutOfCombat); its pulls keep theirs.
+        if (order.fromRun && (order.verb == "stay" || order.verb == "come" || order.verb == "move-direct") &&
+            (result == "ok" || result.compare(0, 7, "pending") == 0))
+            ScriptStayOutOfCombat(ai);
         if (result == "ok" || result.compare(0, 7, "pending") == 0)
             NoteRanOrderPassive(rec->second, order);
         // TBF-B1 review finding 2: this order's own outcome is kept for the provider whatever the record's newest word is (a newer

@@ -769,6 +769,8 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     ai->DropQueuedMovementOrders();
     ai->Reset();
     ai->SetMovementStrategy("stay");
+    // The script's hold binds out of combat only (TbOrders.cpp ScriptStayOutOfCombat): in a fight the lead tanks.
+    ai->ChangeStrategy("-stay", BotState::BOT_STATE_COMBAT);
     lead->GetMotionMaster()->Clear();
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);

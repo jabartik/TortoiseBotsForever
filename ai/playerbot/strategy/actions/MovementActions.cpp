@@ -518,22 +518,6 @@ bool MovementAction::isUseful()
     return !ai->HasStrategy("stay", ai->GetState());
 }
 
-bool ai::TankMayLeaveStayFor(PlayerbotAI* ai, Unit* target)
-{
-    Player* const bot = ai ? ai->GetBot() : nullptr;
-    if (!bot || !target || ai->GetState() != BotState::BOT_STATE_COMBAT || !PlayerbotAI::IsTank(bot))
-        return false;
-    if (!target->IsAlive() || !target->IsInCombat() || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
-        !bot->IsValidAttackTarget(target))
-        return false;
-    // The enemy is on a member of the tank's own group (or on the tank): that is a fight the tank has to take.
-    Unit* const victim = target->GetVictim();
-    Player* const victimPlayer = victim ? victim->ToPlayer() : nullptr;
-    if (!victimPlayer)
-        return false;
-    return victimPlayer == bot || (bot->GetGroup() && victimPlayer->GetGroup() == bot->GetGroup());
-}
-
 bool MovementAction::MoveNear(uint32 mapId, float x, float y, float z, float distance)
 {
     float angle = GetFollowAngle();

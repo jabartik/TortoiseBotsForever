@@ -798,13 +798,8 @@ namespace ai
 
         virtual bool isUseful() override
 		{
-            // Do not move if stay strategy is set - except for a rescue: the reach of a taunt at a mob on a party member
-            // who is not a tank ("attacker of non-tank target"). Protecting the party comes before holding a spot (a dungeon
-            // run's step hold, a pull anchor, a stay order): the tank stood still while a mob beat on a player it could not
-            // see or reach. It walks only until the taunt can land (range and sight), and its stay walks it back after.
-            bool const rescue = !qualifier.empty() &&
-                Qualified::getMultiQualifierStr(qualifier, 1, "::") == "attacker of non-tank target";
-            if (rescue || !ai->HasStrategy("stay", ai->GetState()) || TankMayLeaveStayFor(ai, GetTarget()))
+            // Do not move if stay strategy is set
+            if (!ai->HasStrategy("stay", ai->GetState()))
             {
             // A step-out owns a bot that stands inside a hostile ground ring:
             // reaching for a target would cancel the escape mid-step or walk
@@ -915,8 +910,8 @@ namespace ai
 
 		virtual bool isUseful() override
 		{
-            // Do not move if stay strategy is set (a tank in a fight may leave it: TankMayLeaveStayFor)
-            if (ai->HasStrategy("stay", ai->GetState()) && !TankMayLeaveStayFor(ai, AI_VALUE(Unit*, "current target")))
+            // Do not move if stay strategy is set
+            if (ai->HasStrategy("stay", ai->GetState()))
                 return false;
 
 			if (!sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "current target"), (distance + sPlayerbotAIConfig.contactDistance)))

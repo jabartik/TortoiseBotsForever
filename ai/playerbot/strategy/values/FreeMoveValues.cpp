@@ -3,7 +3,6 @@
 #include "FreeMoveValues.h"
 #include "PositionValue.h"
 #include "Formations.h"
-#include "playerbot/strategy/actions/MovementActions.h"
 
 
 using namespace ai;
@@ -55,11 +54,8 @@ GuidPosition FreeMoveCenterValue::Calculate()
 
 float FreeMoveRangeValue::Calculate()
 {
-    // A tank in a fight goes where the party is attacked (TankMayLeaveStayFor), not within 5 yd of its spot: with the
-    // interaction distance every enemy outside it was out of reach and the tank was walked back to the spot.
     if (ai->HasStrategy("stay", ai->GetState()))
-        return ai->GetState() == BotState::BOT_STATE_COMBAT && PlayerbotAI::IsTank(bot) ? sPlayerbotAIConfig.sightDistance
-                                                                                        : INTERACTION_DISTANCE;
+        return INTERACTION_DISTANCE;
 
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
