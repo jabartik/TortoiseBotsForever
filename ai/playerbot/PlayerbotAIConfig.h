@@ -1183,6 +1183,9 @@ public:
     // party member) skip the damage threat back-off the way heals do, so a healer high on its own target's threat still
     // cures Jin'do's Hex on the tank. Off = as before (the cure is vetoed at the high-threat line).
     bool dungeonRunCureIgnoresThreat = false;
+    // ForeverCore local: AGGRO lines in a tank's action log when a mob leaves a tank for another party member, and when
+    // it is back (AttackerOfNonTankTargetValue.cpp). Off by default.
+    bool logAggroLoss = false;
     // A successor line that holds: on a boss whose `threat_successor` row carries `strict` (a plain row keeps today's
     // behaviour) the high-threat trigger's 5 s projection escape is off
     // (a damage dealer at or over 80 % is vetoed even while it projects under the tank), and the melee swing and the

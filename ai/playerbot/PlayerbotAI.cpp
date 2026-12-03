@@ -140,6 +140,7 @@
 #include "host/TbPetActionHelpers.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/TbChatLinkPure.h"
+#include "playerbot/strategy/values/AttackerOfNonTankTargetValue.h"
 
 using namespace ai;
 
@@ -2491,6 +2492,9 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 
     // Observation only (see BotDiagnostics.h): no action, value or movement is touched.
     UpdateEvadeProbe();
+    // ForeverCore local: why tanks lose mobs (observation only, off by default; AttackerOfNonTankTargetValue.cpp).
+    if (sPlayerbotAIConfig.logAggroLoss)
+        ai::WatchAggroLoss(this);
     // Self-heal for the "alive but engine DEAD" mismatch: a bot the core reports
     // alive while the engine still sits in DEAD runs only the dead strategy, so it
     // never travels, never grinds, and reads dead on the dashboard for minutes.

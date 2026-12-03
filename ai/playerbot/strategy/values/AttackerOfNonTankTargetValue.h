@@ -5,6 +5,10 @@
 
 namespace ai
 {
+    // ForeverCore local (AiPlayerbot.LogAggroLoss): AGGRO lines in a tank's action log when a mob leaves a tank for another
+    // party member and when it is back; a no-op for a bot that is not a tank. Called from PlayerbotAI::UpdateAIInternal.
+    void WatchAggroLoss(PlayerbotAI* ai);
+
     // The engaged hostile the tank should Taunt off a non-tank group member:
     // the closest mob whose victim is a non-tank member, the healer's
     // attacker first, within the scan radius below. Players are never
