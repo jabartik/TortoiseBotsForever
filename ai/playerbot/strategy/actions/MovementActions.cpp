@@ -518,6 +518,20 @@ bool MovementAction::isUseful()
     return !ai->HasStrategy("stay", ai->GetState());
 }
 
+bool ai::TankMayLeaveStayFor(PlayerbotAI* ai, Unit* target)
+{
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    if (!bot || !target || ai->GetState() != BotState::BOT_STATE_COMBAT || !PlayerbotAI::IsTank(bot))
+        return false;
+    if (!target->IsAlive() || !target->IsInCombat() || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
+        !bot->IsValidAttackTarget(target))
+        return false;
+    PositionEntry hold = ai->GetAiObjectContext()->GetValue<PositionEntry>("pos", "stay")->Get();
+    if (!hold.isSet() || hold.mapId != bot->GetMapId())
+        return true;
+    return target->GetDistance(hold.x, hold.y, hold.z) <= kTankStayCombatLeashYd;
+}
+
 bool MovementAction::MoveNear(uint32 mapId, float x, float y, float z, float distance)
 {
     float angle = GetFollowAngle();

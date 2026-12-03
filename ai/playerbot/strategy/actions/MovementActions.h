@@ -17,6 +17,13 @@
 namespace ai
 {
     class MovementAction;
+
+    // A stay hold does not root a tank in a fight (a dungeon run's step hold, a pull anchor, a stay order). In combat a
+    // tank may leave its spot for a live enemy in the fight whose position is within kTankStayCombatLeashYd of the hold
+    // point, so a mob beating on the party out of reach or out of sight is not ignored; out of combat the stay is exact.
+    // The hold point is kept: the stay walks the tank back once nothing calls it away, and the run's step is unchanged.
+    constexpr float kTankStayCombatLeashYd = 30.0f;
+    bool TankMayLeaveStayFor(PlayerbotAI* ai, Unit* target);
     class IdleMobVeto;
 
     // The move body of a carrier's escape (DungeonActions.cpp): the universal bomb runout and the flee_on_aura row

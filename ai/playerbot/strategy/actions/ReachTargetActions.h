@@ -804,7 +804,7 @@ namespace ai
             // see or reach. It walks only until the taunt can land (range and sight), and its stay walks it back after.
             bool const rescue = !qualifier.empty() &&
                 Qualified::getMultiQualifierStr(qualifier, 1, "::") == "attacker of non-tank target";
-            if (rescue || !ai->HasStrategy("stay", ai->GetState()))
+            if (rescue || !ai->HasStrategy("stay", ai->GetState()) || TankMayLeaveStayFor(ai, GetTarget()))
             {
             // A step-out owns a bot that stands inside a hostile ground ring:
             // reaching for a target would cancel the escape mid-step or walk
@@ -915,8 +915,8 @@ namespace ai
 
 		virtual bool isUseful() override
 		{
-            // Do not move if stay strategy is set
-            if (ai->HasStrategy("stay", ai->GetState()))
+            // Do not move if stay strategy is set (a tank in a fight may leave it: TankMayLeaveStayFor)
+            if (ai->HasStrategy("stay", ai->GetState()) && !TankMayLeaveStayFor(ai, AI_VALUE(Unit*, "current target")))
                 return false;
 
 			if (!sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "current target"), (distance + sPlayerbotAIConfig.contactDistance)))
