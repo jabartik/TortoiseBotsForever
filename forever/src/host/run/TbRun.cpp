@@ -1282,9 +1282,10 @@ void TickRun(RunRec& rec, uint32 nowMs)
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (!BotMgr::Instance().IsBot(slot.guid))
                 realPlayer = true;
-    rec.pausedForPlayer = SystemRun::JoinFlagAfterScan(run.state == State::Running, realPlayer, rec.pausedForPlayer);
+    bool const pauseForPlayer = realPlayer && !RealPlayersMayJoin(rec.leader);   // a player-bound run carries its players
+    rec.pausedForPlayer = SystemRun::JoinFlagAfterScan(run.state == State::Running, pauseForPlayer, rec.pausedForPlayer);
     TickGiven(rec, lead, realPlayer);       // item-leg skip: a bot that left, a joined player, a give again
-    switch (SystemRun::DecideJoinStep(run.state == State::Running, run.state == State::Paused, rec.pausedForPlayer, realPlayer))
+    switch (SystemRun::DecideJoinStep(run.state == State::Running, run.state == State::Paused, rec.pausedForPlayer, pauseForPlayer))
     {
         case SystemRun::JoinStep::Pause:
             DungeonRun::PausePlayer(run, SystemRun::kPlayerJoinedNote);
@@ -1893,10 +1894,13 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         if (!member)
             return refuse("not-bot", slot.name + " is not in the world (an offline member left by an old group keeps the run from starting: `.tb ungroup " + slot.name +
                 "` it once it is online, then form the party again)");
-        if (!BotMgr::Instance().IsBot(slot.guid))
-            return refuse("player-in-group", slot.name + " is not a host bot: a run is for bots only");
+        bool const realPlayer = !BotMgr::Instance().IsBot(slot.guid);
+        if (realPlayer && !RealPlayersMayJoin(leader->GetGUID()))
+            return refuse("player-in-group", slot.name + " is not a host bot: a server-owned run is for bots only");
         if (member->GetMapId() != plan->map || member->GetInstanceId() != leader->GetInstanceId())
             return refuse("wrong-map", slot.name + " is not in the leader's instance of map " + std::to_string(plan->map));
+        if (realPlayer)
+            continue;           // a player of a player-bound run brings his own bags and is never ordered or bound
         // S9 (C9, spec 5d): every member starts with room for the loot of a dungeon. Below it the loot code leaves items and a full carrier cannot take a plan
         // item, so the run refuses to start (a run that starts and then stops at the first chest is worse than a refusal that names the bot).
         if (member->GetFreeInventorySlotCount() < tasks::kStartFreeSlots)
@@ -2229,7 +2233,7 @@ StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)
     if (group)
     {
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (!IsPlayerLed(rec) && !BotMgr::Instance().IsBot(slot.guid))
+            if (!IsPlayerLed(rec) && !BotMgr::Instance().IsBot(slot.guid) && !RealPlayersMayJoin(rec.leader))
                 return refuse("player-in-group", slot.name + " is in the group: the run waits until the group is bots only again");
         // The pause reason of a method changed under the run ends only on group loot or need-before-greed: a resume with the method still wrong would pause again at once.
         std::string methodWhy;

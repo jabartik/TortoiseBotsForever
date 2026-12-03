@@ -91,5 +91,10 @@ bool StartCheck(ObjectGuid leader, std::string& code, std::string& message);
 // Issue #139: the same question for a player-led run's tank bot. It need not lead its group (the player does); it is a host bot with an engine, the tank role and
 // a tank kit that carries `pull`, in a party, and every bot of that party has a running engine (the real players are not ordered). Codes: not-bot no-engine no-tank not-grouped.
 bool PlayerLedStartCheck(ObjectGuid tank, std::string& code, std::string& message);
+
+// A bot-led run of a player's own binding may carry real players in its party (bind inparty, 1-4 players): the run never orders them and waits
+// for them (PlayerHoldNote, RegroupPlayerWait). True when `leader`'s commander is a real player in the world; a server-owned crew (no commander,
+// or a bot) stays bots only and pauses when a player joins.
+bool RealPlayersMayJoin(ObjectGuid leader);
 }
 }

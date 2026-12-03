@@ -1182,6 +1182,15 @@ void ForgetRunOrders(ObjectGuid leader)
     PendingByRun().erase(leader);
 }
 
+bool RealPlayersMayJoin(ObjectGuid leader)
+{
+    ObjectGuid const commander = h3::CommanderGuid(leader);
+    if (commander.IsEmpty() || BotMgr::Instance().IsBot(commander))
+        return false;
+    Player* const player = ObjectAccessor::FindPlayer(commander);
+    return player && player->IsInWorld();
+}
+
 bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
 {
     Player* lead = ObjectAccessor::FindPlayer(leader);
@@ -1230,6 +1239,8 @@ bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
         if (slot.guid == lead->GetGUID())
             continue;
         Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (Usable(member) && !IsHostBot(member) && RealPlayersMayJoin(leader))
+            continue;                               // a real player of a player-bound run: never ordered, no engine
         if (!Usable(member) || !IsHostBot(member))
         {
             code = "not-bot";
