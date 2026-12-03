@@ -55,10 +55,10 @@ GuidPosition FreeMoveCenterValue::Calculate()
 
 float FreeMoveRangeValue::Calculate()
 {
-    // A tank in a fight works the leash around its hold point (TankMayLeaveStayFor), not the interaction distance:
-    // with the latter, every enemy outside 5 yd of the spot was out of its reach and the tank was walked back to it.
+    // A tank in a fight goes where the party is attacked (TankMayLeaveStayFor), not within 5 yd of its spot: with the
+    // interaction distance every enemy outside it was out of reach and the tank was walked back to the spot.
     if (ai->HasStrategy("stay", ai->GetState()))
-        return ai->GetState() == BotState::BOT_STATE_COMBAT && PlayerbotAI::IsTank(bot) ? kTankStayCombatLeashYd + 10.0f
+        return ai->GetState() == BotState::BOT_STATE_COMBAT && PlayerbotAI::IsTank(bot) ? sPlayerbotAIConfig.sightDistance
                                                                                         : INTERACTION_DISTANCE;
 
     Unit* followTarget = AI_VALUE(Unit*, "follow target");

@@ -526,10 +526,12 @@ bool ai::TankMayLeaveStayFor(PlayerbotAI* ai, Unit* target)
     if (!target->IsAlive() || !target->IsInCombat() || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
         !bot->IsValidAttackTarget(target))
         return false;
-    PositionEntry hold = ai->GetAiObjectContext()->GetValue<PositionEntry>("pos", "stay")->Get();
-    if (!hold.isSet() || hold.mapId != bot->GetMapId())
-        return true;
-    return target->GetDistance(hold.x, hold.y, hold.z) <= kTankStayCombatLeashYd;
+    // The enemy is on a member of the tank's own group (or on the tank): that is a fight the tank has to take.
+    Unit* const victim = target->GetVictim();
+    Player* const victimPlayer = victim ? victim->ToPlayer() : nullptr;
+    if (!victimPlayer)
+        return false;
+    return victimPlayer == bot || (bot->GetGroup() && victimPlayer->GetGroup() == bot->GetGroup());
 }
 
 bool MovementAction::MoveNear(uint32 mapId, float x, float y, float z, float distance)

@@ -233,9 +233,14 @@ public:
         if (GetIntervalLevel(newUnit) != GetIntervalLevel(oldUnit))
             return GetIntervalLevel(newUnit) > GetIntervalLevel(oldUnit);
 
-        // Loose adds: nearest first, so the pickup is quick (a tank_hold pickup was already decided above).
+        // Loose adds: one on a healer first (the party's order is healer, then damage), then nearest, so the pickup is
+        // quick (a tank_hold pickup was already decided above).
         if (GetIntervalLevel(newUnit) == 2)
         {
+            bool const newOnHealer = OnHealer(newUnit);
+            bool const oldOnHealer = OnHealer(oldUnit);
+            if (newOnHealer != oldOnHealer)
+                return newOnHealer;
             return bot->GetDistance(newUnit) < bot->GetDistance(oldUnit);
         }
 
@@ -261,6 +266,13 @@ public:
             return 1;
 
         return 0;
+    }
+
+    // The candidate is on a healer of the group (a loose add there is the first one to take).
+    bool OnHealer(Unit* unit)
+    {
+        Player* const victim = unit && unit->GetVictim() ? unit->GetVictim()->ToPlayer() : nullptr;
+        return victim && victim != ai->GetBot() && PlayerbotAI::IsHeal(victim);
     }
 
     // "Has aggro" for an arbitrary candidate, mirroring HasAggroValue
