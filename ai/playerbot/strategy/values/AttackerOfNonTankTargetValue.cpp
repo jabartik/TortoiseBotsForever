@@ -7,8 +7,137 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
+#include "playerbot/BotActionLog.h"
+#include "playerbot/GroupMembers.h"
+#include "host/TbGuidKey.h"
+#include <mutex>
+#include <unordered_map>
 
 using namespace ai;
+
+namespace
+{
+    // ForeverCore local (AiPlayerbot.LogAggroLoss, off by default): the tank's action log gets one AGGRO line each time a
+    // mob in the party's fight turns from a tank to another party member (who, their role, melee or ranged, both threats,
+    // how many mobs, whether the mob had been on a tank before), and one when it is back on a tank, or dead, with the time
+    // it took. Called every AI update (PlayerbotAI::UpdateAIInternal) and written to the
+    // tank's own per-tick log (AiPlayerbot.EnableActionLog), so it says why tanks lose mobs: healing threat, a damage
+    // dealer, the opener.
+    struct AggroWatch
+    {
+        ObjectGuid victim;          // last victim seen
+        bool onTank = false;        // last seen on a tank
+        bool everOnTank = false;    // had been on a tank since first seen
+        uint32 lostMs = 0;          // when it left the tank (0 = not lost)
+        std::string lostTo;         // who took it
+        ObjectGuid lostGuid;
+        uint32 seenMs = 0;          // last scan that saw it
+        std::string name;
+    };
+
+    char const* AggroRole(PlayerbotAI* ai, Player* who)
+    {
+        if (ai->IsRealPlayer(who))
+            return "player";
+        if (PlayerbotAI::IsTank(who))
+            return "tank";
+        return PlayerbotAI::IsHeal(who) ? "healer" : "dps";
+    }
+
+}
+
+void ai::WatchAggroLoss(PlayerbotAI* ai)
+{
+    {
+        Player* const bot = ai ? ai->GetBot() : nullptr;
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive() || !PlayerbotAI::IsTank(bot))
+            return;
+        // Bots update on the map worker threads: one lock for the table (only while the key is on).
+        static std::mutex lock;
+        static std::unordered_map<std::uint64_t, std::unordered_map<std::uint64_t, AggroWatch>> byTank;
+        std::lock_guard<std::mutex> const guard(lock);
+        auto& watch = byTank[TortoiseBots::guid::Key(bot->GetGUID())];
+        uint32 const now = WorldTimer::getMSTime();
+        Group* const group = bot->GetGroup();
+
+        // Every creature attacking a party member on the tank's map (each member's own attacker set), with its victim.
+        std::vector<Player*> members{ bot };
+        if (group)
+            for (Player* member : LiveGroupMembers(group))
+                if (member && member != bot && member->IsInWorld() && member->GetMap() == bot->GetMap())
+                    members.push_back(member);
+        std::vector<std::pair<Unit*, Player*>> fighting;
+        for (Player* member : members)
+            for (Unit* unit : member->getAttackers())
+            {
+                if (!unit || unit->IsPlayer() || !unit->IsAlive())
+                    continue;
+                Player* victim = unit->GetVictim() ? unit->GetVictim()->ToPlayer() : nullptr;
+                if (victim != member)
+                    continue;
+                fighting.emplace_back(unit, victim);
+            }
+
+        for (auto const& [unit, victim] : fighting)
+        {
+            AggroWatch& w = watch[TortoiseBots::guid::Key(unit->GetGUID())];
+            bool const seenBefore = w.seenMs != 0;
+            w.seenMs = now;
+            w.name = unit->GetName();
+            bool const onTank = victim == bot || PlayerbotAI::IsTank(victim);
+            if (seenBefore && w.victim == victim->GetGUID())
+                continue;
+            if (!onTank && (!seenBefore || w.onTank || w.lostMs == 0))
+            {
+                ThreatManager& threat = sServerFacade.GetThreatManager(unit);
+                float const victimThreat = threat.GetThreat(victim);
+                float const tankThreat = threat.GetThreat(bot);
+                Unit* const tankTarget = bot->GetVictim();
+                ai::botdiag::BotActionLog::Write(ai, "AGGRO",
+                    "lost mob=%s(%u) victim=%s role=%s range=%s dist=%.1f victimThreat=%.0f tankThreat=%.0f ratio=%s "
+                    "mobs=%u kind=%s tankOn=%s",
+                    unit->GetName().c_str(), unit->GetEntry(), victim->GetName().c_str(), AggroRole(ai, victim),
+                    victim->IsWithinMeleeRange(unit) ? "melee" : "ranged", victim->GetDistance(unit), victimThreat,
+                    tankThreat, tankThreat > 0.0f ? std::to_string(int(victimThreat * 100.0f / tankThreat)).append("%").c_str() : "none",
+                    uint32(fighting.size()), w.everOnTank ? "peel" : (seenBefore ? "swap" : "opener"),
+                    tankTarget ? (tankTarget == unit ? "this" : tankTarget->GetName().c_str()) : "nothing");
+                w.lostMs = now;
+                w.lostTo = victim->GetName();
+                w.lostGuid = victim->GetGUID();
+            }
+            else if (onTank && w.lostMs)
+            {
+                ThreatManager& threat = sServerFacade.GetThreatManager(unit);
+                Player* const from = ObjectAccessor::FindPlayer(w.lostGuid);
+                ai::botdiag::BotActionLog::Write(ai, "AGGRO", "back mob=%s(%u) from=%s to=%s after=%ums fromThreat=%.0f tankThreat=%.0f",
+                    unit->GetName().c_str(), unit->GetEntry(), w.lostTo.c_str(), victim->GetName().c_str(),
+                    WorldTimer::getMSTimeDiff(w.lostMs, now), from ? threat.GetThreat(from) : 0.0f, threat.GetThreat(victim));
+                w.lostMs = 0;
+            }
+            else if (!onTank)
+            {
+                w.lostTo = victim->GetName();
+                w.lostGuid = victim->GetGUID();
+            }
+            w.victim = victim->GetGUID();
+            w.onTank = onTank;
+            w.everOnTank = w.everOnTank || onTank;
+        }
+
+        for (auto it = watch.begin(); it != watch.end();)
+        {
+            if (WorldTimer::getMSTimeDiff(it->second.seenMs, now) < 3000)
+            {
+                ++it;
+                continue;
+            }
+            if (it->second.lostMs)
+                ai::botdiag::BotActionLog::Write(ai, "AGGRO", "gone mob=%s still on=%s after=%ums (dead, out of the fight or out of sight)",
+                    it->second.name.c_str(), it->second.lostTo.c_str(), WorldTimer::getMSTimeDiff(it->second.lostMs, it->second.seenMs));
+            it = watch.erase(it);
+        }
+    }
+}
 
 Unit* AttackerOfNonTankTargetValue::Calculate()
 {
