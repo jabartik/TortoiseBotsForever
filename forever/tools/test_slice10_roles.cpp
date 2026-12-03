@@ -29,10 +29,10 @@ int main()
     CHECK(!hy::CanTakeTankOrder(5));                    // priest
     CHECK(!hy::CanTakeTankOrder(0));
 
-    // A run's lead tank: only the warrior tank and the bear druid.
+    // A run's lead tank: the warrior tank, the bear druid and the protection paladin (Judgement of Fury taunts).
     CHECK(hy::CanLeadRun(hy::ClassWarrior));
     CHECK(hy::CanLeadRun(hy::ClassDruid));
-    CHECK(!hy::CanLeadRun(hy::ClassPaladin));           // recorded only (spec row i: no taunt at 18)
+    CHECK(hy::CanLeadRun(hy::ClassPaladin));
     CHECK(!hy::CanLeadRun(hy::ClassShaman));            // no tank kit: the old `IsTank`-only check admitted it
     CHECK(!hy::CanLeadRun(5));
 

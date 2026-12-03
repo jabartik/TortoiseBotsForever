@@ -383,6 +383,27 @@ inline int HireSpecIndexForTab(uint8_t classId, int tab, uint8_t role)
     }
 }
 
+// The spec a hire gets when it names a role and no spec (`.bot hire paladin tank`): the first menu row of that role, for a class
+// whose rows fill more than one role. Without it the talent sync picked the tree from the character's guid, so a hired tank
+// fought with the tank kit (the kit follows the role) on Holy or Retribution points. A class whose rows are all one role keeps -1:
+// its tree stays the varied guid pick.
+inline int DefaultHireSpecIndex(uint8_t classId, uint8_t role)
+{
+    uint32_t count = 0;
+    HireSpecOption const* options = HireSpecOptions(classId, count);
+    if (!options || !count)
+        return -1;
+    bool mixed = false;
+    for (uint32_t i = 1; i < count; ++i)
+        mixed = mixed || options[i].role != options[0].role;
+    if (!mixed)
+        return -1;
+    for (uint32_t i = 0; i < count; ++i)
+        if (options[i].role == role)
+            return static_cast<int>(i);
+    return -1;
+}
+
 // The inverse: the tab a recruiter menu row asks the talent sync for.
 inline int SpecTabForIndex(uint8_t classId, int specIndex)
 {

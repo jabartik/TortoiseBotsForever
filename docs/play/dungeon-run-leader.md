@@ -34,7 +34,7 @@ The command is a GameMaster command: in game, on the console, over remote access
 .tb run here [<leader>]
 ```
 
-`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot (a real player is allowed when the lead bot's commander is a real player: see [Players in a bot-led run](#players-in-a-bot-led-run)), offline or in another instance, a member with too few free bag slots, a member with no commander, a party with a bot another live run still holds, a party whose loot method is neither group loot nor need-before-greed, and a bot-only party that does not carry an item the plan cannot make and `AiPlayerbot.DungeonRunGiveItems` is `0` (the refusal names the item and the leg or step). `status all` also prints the run's tick cost.
+`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank, a bear druid or a protection paladin can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot (a real player is allowed when the lead bot's commander is a real player: see [Players in a bot-led run](#players-in-a-bot-led-run)), offline or in another instance, a member with too few free bag slots, a member with no commander, a party with a bot another live run still holds, a party whose loot method is neither group loot nor need-before-greed, and a bot-only party that does not carry an item the plan cannot make and `AiPlayerbot.DungeonRunGiveItems` is `0` (the refusal names the item and the leg or step). `status all` also prints the run's tick cost.
 
 ### Controls while the run goes on
 
@@ -445,7 +445,7 @@ A bot-led run of a player's own binding may carry real players in its party: bin
 ### Player-led runs
 
 Player-led runs (`AiPlayerbot.DungeonRunPlayerLed = 1`, the default) sit on top of `AiPlayerbot.DungeonSelfClear = 1`.
-The leading player starts the run with `.tb run start <tank> <plan> lead=player`; this is a GameMaster command typed in game by the player who leads. The start requires a party of at most five, never a raid, led by the starter, with at least one bot, every bot commanded by the starter, and the named tank a bot of that party that can lead a run as its tank (a warrior or a bear druid); it commits that tank's role first, like the bot-led start.
+The leading player starts the run with `.tb run start <tank> <plan> lead=player`; this is a GameMaster command typed in game by the player who leads. The start requires a party of at most five, never a raid, led by the starter, with at least one bot, every bot commanded by the starter, and the named tank a bot of that party that can lead a run as its tank (a warrior, a bear druid or a protection paladin); it commits that tank's role first, like the bot-led start.
 The player walks and the run leader pulls near him (within `AiPlayerbot.DungeonRunPlayerLedPullYd`, default 40).
 Player orders never pause the run (only pause and stop do).
 Staying away from the dungeon instance for over `AiPlayerbot.DungeonRunPlayerLedAwayMinutes` (default 10) stops the run.

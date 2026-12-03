@@ -25,8 +25,7 @@ enum ClassId : unsigned
     ClassDruid = 11,
 };
 
-// A tank order is honoured by a tank kit: the warrior's protection kit, the bear (a druid ordered to tank) and the protection paladin
-// (recorded only: it may hold the order and play its kit, it just may not lead a run).
+// A tank order is honoured by a tank kit: the warrior's protection kit, the bear (a druid ordered to tank) and the protection paladin.
 inline bool CanTakeTankOrder(unsigned classId)
 {
     return classId == ClassWarrior || classId == ClassDruid || classId == ClassPaladin;
@@ -58,11 +57,12 @@ inline TankOrderStep PlanTankOrder(unsigned classId, bool tankOrder, bool stored
     return TankOrderStep{ true, storedTank, aiTank };
 }
 
-// A run's lead tank, live test decision D1: the warrior tank and the bear druid. The protection paladin is recorded only (no taunt at
-// 18, spec row i) and every other class has no tank kit at all.
+// A run's lead tank: the warrior tank, the bear druid and the protection paladin. The paladin was recorded only (live test decision D1:
+// no taunt at 18, spec row i); on ForeverCore its taunt is Judgement under Seal of Fury (Judgement of Fury, learned at 10), which the
+// protection kit keeps up and uses on a lost mob and as its pull. Every other class has no tank kit at all.
 inline bool CanLeadRun(unsigned classId)
 {
-    return classId == ClassWarrior || classId == ClassDruid;
+    return classId == ClassWarrior || classId == ClassDruid || classId == ClassPaladin;
 }
 
 enum RoleMask : std::uint8_t

@@ -305,6 +305,12 @@ std::string PullStrategy::GetPreActionName() const
         }
     }
 
+    // A paladin tank that knows Seal of Fury pulls under it: its pull Judgement is then Judgement of Fury, which taunts, and the
+    // protection kit keeps that seal up anyway (Seal of Righteousness before the pull would replace it, only to be swapped back).
+    if (ai->GetBot()->GetClass() == CLASS_PALADIN && modPullActionName == "seal of righteousness" &&
+        PlayerbotAI::IsTank(ai->GetBot(), false) && ai->HasSpell("seal of fury"))
+        modPullActionName = ai->HasAura("seal of fury", ai->GetBot()) ? std::string() : std::string("seal of fury");
+
     return modPullActionName;
 }
 

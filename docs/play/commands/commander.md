@@ -102,7 +102,7 @@ A unit order's target is the unit's 32-hex client GUID or the opaque `0x` id the
 .tb run events <leader> [since=<seq>]
 ```
 
-The leader is a tank bot that leads its party: a warrior tank or a bear druid with the `pull` strategy. `start` binds the other members to the tank and the run clears the plan by itself. `lead=player` is the opt-in player-led mode: you lead and walk, and the tank bot pulls for you. Plans, steps and safety rules: [Dungeon Run Leader](../dungeon-run-leader.md).
+The leader is a tank bot that leads its party: a warrior tank, a bear druid or a protection paladin with the `pull` strategy. `start` binds the other members to the tank and the run clears the plan by itself. `lead=player` is the opt-in player-led mode: you lead and walk, and the tank bot pulls for you. Plans, steps and safety rules: [Dungeon Run Leader](../dungeon-run-leader.md).
 
 ## Single-Bot Orders
 

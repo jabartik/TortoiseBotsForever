@@ -587,7 +587,8 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
             return outcome;
         }
     }
-    int const specTab = SpecTabForIndex(classId, selection.specIndex);
+    int const specIndex = selection.specIndex >= 0 ? selection.specIndex : DefaultHireSpecIndex(classId, role);
+    int const specTab = SpecTabForIndex(classId, specIndex);
 
     HireLevelResult const levelChoice = ResolveHireLevel(hirer->GetLevel(), selection.level,
         sPlayerbotAIConfig.hireMaxLevelAboveHirer, IsGm(hirer));
@@ -684,7 +685,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     pending.race = selection.race;
     pending.gender = selection.gender;
     pending.role = role;
-    pending.specIndex = selection.specIndex;
+    pending.specIndex = specIndex;
     pending.specTab = specTab;
     pending.gearTier = tier;
     pending.level = static_cast<uint8_t>(level);

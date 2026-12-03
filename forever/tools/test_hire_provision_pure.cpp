@@ -28,6 +28,19 @@ HireGateFacts AllowedFacts()
 
 int main()
 {
+    // A role with no spec picks that role's tree for a hybrid class; a single-role class keeps the guid pick.
+    CHECK(DefaultHireSpecIndex(kHireClassPaladin, kHireRoleTank) == 0);      // Protection
+    CHECK(DefaultHireSpecIndex(kHireClassPaladin, kHireRoleHealer) == 1);    // Holy
+    CHECK(DefaultHireSpecIndex(kHireClassPaladin, kHireRoleDps) == 2);       // Retribution
+    CHECK(DefaultHireSpecIndex(kHireClassWarrior, kHireRoleTank) == 0);      // Protection
+    CHECK(DefaultHireSpecIndex(kHireClassWarrior, kHireRoleDps) == 1);       // Arms
+    CHECK(DefaultHireSpecIndex(kHireClassDruid, kHireRoleTank) == 0);        // Feral Bear
+    CHECK(DefaultHireSpecIndex(kHireClassPriest, kHireRoleHealer) == 0);     // Holy
+    CHECK(SpecTabForIndex(kHireClassPaladin, DefaultHireSpecIndex(kHireClassPaladin, kHireRoleTank)) == 1);
+    CHECK(SpecTabForIndex(kHireClassWarrior, DefaultHireSpecIndex(kHireClassWarrior, kHireRoleTank)) == 2);
+    CHECK(DefaultHireSpecIndex(kHireClassMage, kHireRoleDps) == -1);         // all damage: the guid pick stays
+    CHECK(DefaultHireSpecIndex(kHireClassRogue, kHireRoleDps) == -1);
+
     // 1. Gate order: each refusal comes with its own verdict, the cheapest first.
     {
         HireGateFacts facts = AllowedFacts();
