@@ -129,10 +129,10 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
         raise AssertionError("the driver must log its decisions under the W9 tag")
 
     # ---- a pool bot that plays for a master: answers by who sent the invite ----
-    if "else if (_guildsEnabled && bot.pool && !bot.owned)\n            tbhost::guildjoin::TickPartyBotGuild(me);" not in code_mgr:
+    if "else if (_guildsEnabled && !bot.owned)\n            tbhost::guildjoin::TickPartyBotGuild(me);" not in code_mgr:
         raise AssertionError("BotMgr::Update must tick the party-bot guild leg for a pool bot that is not free (never an alt or a hire)")
-    if "SetGuildOfferSink(pool && _guildsEnabled)" not in code_mgr or \
-            "SetGuildOfferSink(entry.second.owned ? tbhost::altguild::Enabled() : entry.second.pool && _guildsEnabled)" not in code_mgr:
+    if "SetGuildOfferSink(_guildsEnabled)" not in code_mgr or \
+            "SetGuildOfferSink(entry.second.owned ? tbhost::altguild::Enabled() : _guildsEnabled)" not in code_mgr:
         raise AssertionError("a pool bot's guild invites must be captured (login and config reload) while guilds are on")
     if "void TickPartyBotGuild(Player* bot);" not in code_only(host_join_h):
         raise AssertionError("TbHostGuildJoin.h must declare TickPartyBotGuild")
@@ -249,11 +249,11 @@ class GuildJoinWiring(unittest.TestCase):
             # the rank-on-join hook loses its caller's callee
             (6, HOST_GUILD.replace("guild_order_access::ApplyBotRankOnJoin(invitee, static_cast<uint32_t>(guildId));", "")),
             # the party leg never ticks: a party bot's invite stands until it logs out
-            (0, BOTMGR.replace("        else if (_guildsEnabled && bot.pool && !bot.owned)\n            tbhost::guildjoin::TickPartyBotGuild(me);\n", "")),
-            # the party leg reaches hires and alts too
-            (0, BOTMGR.replace("else if (_guildsEnabled && bot.pool && !bot.owned)", "else if (_guildsEnabled)")),
+            (0, BOTMGR.replace("        else if (_guildsEnabled && !bot.owned)\n            tbhost::guildjoin::TickPartyBotGuild(me);\n", "")),
+            # the party leg reaches the player's own alts too
+            (0, BOTMGR.replace("else if (_guildsEnabled && !bot.owned)", "else if (_guildsEnabled)")),
             # the sender is never captured for a pool bot
-            (0, BOTMGR.replace("SetGuildOfferSink(pool && _guildsEnabled)", "SetGuildOfferSink(false)")),
+            (0, BOTMGR.replace("SetGuildOfferSink(_guildsEnabled)", "SetGuildOfferSink(false)")),
             # anybody's party will do
             (8, HOST_JOIN.replace("facts.sameGroup = inviter && group && inviter->GetGroup() == group;", "facts.sameGroup = true;")),
             # a bot may recruit a party bot

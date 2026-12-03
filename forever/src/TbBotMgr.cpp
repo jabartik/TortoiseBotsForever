@@ -309,7 +309,7 @@ void BotMgr::LoadConfig()
     for (auto& entry : _bots)
         if (entry.second.session)
         {
-            entry.second.session->SetGuildOfferSink(entry.second.owned ? tbhost::altguild::Enabled() : entry.second.pool && _guildsEnabled);
+            entry.second.session->SetGuildOfferSink(entry.second.owned ? tbhost::altguild::Enabled() : _guildsEnabled);
             entry.second.session->SetCharterOfferSink(!entry.second.owned && _guildsEnabled);
         }
     tbhost::thievery::LoadConfig(); // the host thievery services are slice-only, like their tick
@@ -480,13 +480,13 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // An owned alt's guild offers are captured behind its switch; every other bot answers a charter offer through
     // the host's pool/free service while guilds are on. A pool bot's invites are captured too: the core keeps only
-    // the guild id, and a pool bot in a player's party answers by who sent it (TickPartyBotGuild).
+    // the guild id, and a pool bot or a hire in a player's party answers by who sent it (TickPartyBotGuild).
     if (owned)
         bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());
     else
     {
         bot.session->SetCharterOfferSink(_guildsEnabled);
-        bot.session->SetGuildOfferSink(pool && _guildsEnabled);
+        bot.session->SetGuildOfferSink(_guildsEnabled);
     }
 #endif
     // TBF-B1 (review finding 5): the API's `owner` is the Battle.net account that owns the bot's CHARACTER: the session already
@@ -2375,7 +2375,7 @@ void BotMgr::Update(uint32 diff)
         // founding key is on) founds its own guild. Cheap while no invite stands and forming is off.
         if (_guildsEnabled && freePool)
             tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);
-        else if (_guildsEnabled && bot.pool && !bot.owned)
+        else if (_guildsEnabled && !bot.owned)
             tbhost::guildjoin::TickPartyBotGuild(me);
         // A bot whose own master left its party leaves with him (the engine's `party command` row has no packet on
         // this host; the rule is FreeSocialPolicy.h, the cleanup is LeaveGroupAction's).
