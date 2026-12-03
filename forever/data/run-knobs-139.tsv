@@ -7,7 +7,7 @@
 #   not-read      no TBF source reads it, the config line has no effect (where = the TB reader, note = why)
 # Kept in step with the source by forever/tools/test_run_knobs.py; forever/tools/gen_aiplayerbot_conf.py writes the status into aiplayerbot.conf.dist.
 # Notes: forever/docs/RUN-KNOBS-139-NOTES.md.
-DungeonRunRaid	0	read	forever/src/host/run/TbRun.cpp:1854	a raid run needs it on (#351): a raid group on a raid map starts, raid.on set; off = group-raid refusal
+DungeonRunRaid	0	read	forever/src/host/run/TbRun.cpp:1855	a raid run needs it on (#351): a raid group on a raid map starts, raid.on set; off = group-raid refusal
 DungeonRunRaidBossRules	0	hard-coded	0	forced off for a raid run (RollUpRaid)
 DungeonRunRaidHealerGuard	0	hard-coded	0	forced off for a raid run (RollUpRaid)
 DungeonRunLinkedDeath	0	read	forever/src/host/run/TbRunFacts.cpp:256; ai/playerbot/strategy/values/DpsTargetValue.cpp:548	run glue and bot side
@@ -103,7 +103,7 @@ DungeonRunAutoCcRisky	0	read	forever/src/host/run/TbRunFacts.cpp:283	ReadConfig 
 DungeonRunWalkBackAfterWonFight	0	read	forever/src/host/run/TbRunFacts.cpp:263	run glue
 DungeonRunRetreatAt2Dead	0	read	forever/src/host/run/TbRunFacts.cpp:264	run glue
 DungeonRunWalkBackRescue	1	read	forever/src/host/run/TbRunFacts.cpp:276	ApplyConfig copies it to Facts.walkBackRescue every tick; the rescue scan (ReadRescueFacts) and the run's own `rescue from ... to ...` order (TbRunOrders.cpp DoRescue) make the teleport work
-DungeonRunStallGuards	0	read	forever/src/host/run/TbRunFacts.cpp:280; forever/src/host/run/TbRun.cpp:1674	run glue: ApplyConfig copies it to Facts.stallGuards, and WalkTo abandons a goal re-sent without motion (DungeonRunPolicy.h StallNoMotionAllowsRun) or a partial route re-driven without closing in (StallPartialRouteAllowsRun); with the key on the run's tank also writes the [tank_still] line, with it off only at debug level
+DungeonRunStallGuards	0	read	forever/src/host/run/TbRunFacts.cpp:280; forever/src/host/run/TbRun.cpp:1675	run glue: ApplyConfig copies it to Facts.stallGuards, and WalkTo abandons a goal re-sent without motion (DungeonRunPolicy.h StallNoMotionAllowsRun) or a partial route re-driven without closing in (StallPartialRouteAllowsRun); with the key on the run's tank also writes the [tank_still] line, with it off only at debug level
 DungeonRunDryWalk	0	hard-coded	0	forced off: no reader for the dry walk (ApplyConfig, forever/src/host/run/TbRunFactsPure.h)
 DungeonRunFightForward	1	read	forever/src/host/run/TbRunFacts.cpp:257	run glue
 DungeonRunLightRest	1	read	forever/src/host/run/TbRunFacts.cpp:258	run glue
@@ -117,5 +117,5 @@ DungeonRunPlayerLed	1	ported-now	forever/src/host/run/TbRunPlayerLed.cpp:122	rea
 DungeonRunPlayerLedPullYd	40.0f	ported-now	forever/src/host/run/TbRunPlayerLed.cpp:127	read by the player-led start and tick (opt-in mode `lead=player`)
 DungeonRunPlayerLedAwayMinutes	10	ported-now	forever/src/host/run/TbRunPlayerLed.cpp:128	read by the player-led start and tick (opt-in mode `lead=player`)
 DungeonRunGiveItems	1	read	forever/src/host/run/TbRunGiveItems.cpp:182	the item-leg skip's start check and per-tick give (runtime/RunItemNeedPolicy.h): a bot-only run is refused for an uncarried blocking need when off, else the needed items are handed to the bots and taken back at the end
-DungeonRunBotKeysForPlayers	0	read	forever/src/host/run/TbRunGiveItems.cpp:182; forever/src/host/player/TbPlayerCmd.cpp:2012	sets Facts.botKeysForPlayers for the door and leg gates (and makes a party with a real player run the bot-only item branch, rule 5); with it on a player's tactical .bot order during a run is obeyed and the run pauses itself on the outside order (TbPlayerCmd.cpp FactsOf), off keeps the in-run refusal. Read live
+DungeonRunBotKeysForPlayers	0	read	forever/src/host/run/TbRunGiveItems.cpp:182; forever/src/host/player/TbPlayerCmd.cpp:2032	sets Facts.botKeysForPlayers for the door and leg gates (and makes a party with a real player run the bot-only item branch, rule 5); with it on a player's tactical .bot order during a run is obeyed and the run pauses itself on the outside order (TbPlayerCmd.cpp FactsOf), off keeps the in-run refusal. Read live
 DungeonRunInterruptOrder	0	read	ai/playerbot/DungeonPlanMgr.cpp:137; ai/playerbot/strategy/values/InterruptTargetValue.cpp:209	with it on, a cast the plan's `interrupt_spells` list (or a hand row) names is must-interrupt and outranks the other interrupts (InterruptRotationPolicy.h); the plan loader names a missing `interrupt_spells` column while it is on (DungeonPlanMgr.cpp:137)
