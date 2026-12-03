@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/policy/combat/TankRescueStay.h"
 #include "StayActions.h"
 
 #include "playerbot/ServerFacade.h"
@@ -54,6 +55,9 @@ bool StayAction::Execute(Event& event)
 
 bool StayAction::isUseful()
 {
+    // A tank helping a party member under attack is not held (PlayerbotAI::TankRescueLiftsStay).
+    if (ai->GetState() == BotState::BOT_STATE_COMBAT && TankRescueLiftsStay(ai))
+        return false;
     // A step-out owns a bot that stands inside a hostile ground ring: stopping
     // here would cancel the escape mid-step, so stay stands down until the bot
     // is clear (the return walk below stays held the same way).

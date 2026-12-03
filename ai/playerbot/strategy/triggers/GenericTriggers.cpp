@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "playerbot/policy/combat/TankRescueStay.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
@@ -1769,6 +1770,9 @@ bool AoeThreatNearbyTrigger::IsActive()
 
 bool ReturnToStayPositionTrigger::IsActive()
 {
+    // A tank helping a party member under attack walks back only once that is over (PlayerbotAI::TankRescueLiftsStay).
+    if (ai->GetState() == BotState::BOT_STATE_COMBAT && TankRescueLiftsStay(ai))
+        return false;
     PositionEntry stayPosition = AI_VALUE(PositionMap&, "position")["stay"];
     if (stayPosition.isSet() && stayPosition.mapId == bot->GetMapId())
     {

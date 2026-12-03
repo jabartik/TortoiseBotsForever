@@ -1,4 +1,5 @@
 #include "playerbot/strategy/actions/ViscidusActions.h"
+#include "playerbot/policy/combat/TankRescueStay.h"
 #include "playerbot/CastCancelLog.h"
 #include <vector>
 #include "playerbot/strategy/actions/FankrissRaidActions.h"
@@ -4198,11 +4199,32 @@ bool PlayerbotAI::HasStrategy(const std::string& name, BotState type)
         const uint8 typeIndex = (uint8)type;
         if (engines[typeIndex])
         {
-            return engines[typeIndex]->HasStrategy(name);
+            if (!engines[typeIndex]->HasStrategy(name))
+                return false;
+            // A hold ("stay": a dungeon run's step, a stay order) does not bind a tank in a fight while an enemy is on
+            // someone else in the group: every movement check that asks "stay?" (melee chase, target pick, free move
+            // range, taunt reach) sees no stay and the tank goes to help. The hold and its spot are kept, so it walks
+            // back once nobody else is attacked (user, 2026-12-03: "The tanks number one job should be to protect the party").
+            if (type == BotState::BOT_STATE_COMBAT && name == "stay" && ai::TankRescueLiftsStay(this))
+                return false;
+            return true;
         }
     }
 
     return false;
+}
+
+bool ai::TankRescueLiftsStay(PlayerbotAI* botAi)
+{
+    // The value below may ask HasStrategy("stay") itself: answer "stay holds" while it is being worked out.
+    static thread_local bool computing = false;
+    Player* const bot = botAi ? botAi->GetBot() : nullptr;
+    if (computing || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetGroup() || !PlayerbotAI::IsTank(bot))
+        return false;
+    computing = true;
+    Unit* const mob = botAi->GetAiObjectContext()->GetValue<Unit*>("attacker of non-tank target")->Get();
+    computing = false;
+    return mob && mob->IsAlive() && mob->GetVictim() && mob->GetVictim() != bot;
 }
 
 void PlayerbotAI::ResetStrategies(bool autoLoad)
