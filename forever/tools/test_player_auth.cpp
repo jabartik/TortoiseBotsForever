@@ -198,6 +198,29 @@ int main()
         CHECK(std::string_view(p::CodeOf(p::DecideOwnerOrHirer(other, hire))) == "not-yours");
     }
 
+    // `.bot summon` also reaches any bot in the caller's own party (a world bot that joined it): only `not-yours` is widened, so a
+    // running run still refuses, and a bot outside the caller's party stays refused.
+    // case: summon_reaches_party_bot_not_run_or_stranger
+    {
+        p::Caller player{false, 42, 100};
+        p::BotFacts worldBot;
+        worldBot.isBot = true;
+        worldBot.account = 7;             // a pool bot: not the caller's Battle.net account, no hirer
+        worldBot.master = 100;
+        CHECK(p::DecideOwnerOrHirer(player, worldBot) == p::Verdict::NotYours);
+        CHECK(p::DecideSummon(player, worldBot, true) == p::Verdict::Allowed);
+        CHECK(p::DecideSummon(player, worldBot, false) == p::Verdict::NotYours);
+        p::BotFacts inRun = worldBot;
+        inRun.inRun = true;
+        CHECK(p::DecideSummon(player, inRun, true) == p::Verdict::InRun);
+        p::BotFacts notBot;
+        CHECK(p::DecideSummon(player, notBot, true) == p::Verdict::NotABot);
+        p::BotFacts owned;
+        owned.isBot = true;
+        owned.account = 42;
+        CHECK(p::DecideSummon(player, owned, false) == p::Verdict::Allowed);
+    }
+
     // case: hire_in_run_refused_even_for_hirer
     {
         p::Caller hirer{false, 42, 100};

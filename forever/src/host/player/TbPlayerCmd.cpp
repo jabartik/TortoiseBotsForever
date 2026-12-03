@@ -958,13 +958,12 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     BotFacts const facts = FactsOf(player, bot, scope);
-    // D-4: owner or GM, a hired companion's recorded hirer, and a running dungeon run refuses everyone. Ownership is the whole
-    // permission: the bot needs no place in the caller's party or raid, and no current master binding (BotMgr::Ungroup clears the
-    // binding of a bot its owner still owns).
-    Verdict const verdict = DecideOwnerOrHirer(caller, facts);
-    // ForeverCore local: any bot in the caller's own party (a world bot that joined it included) may be summoned too.
-    bool const inCallersParty = facts.isBot && player->GetGroup() && bot->GetGroup() == player->GetGroup();
-    if (verdict != Verdict::Allowed && !inCallersParty)
+    // D-4: owner or GM, a hired companion's recorded hirer, or any bot in the caller's own party; a running dungeon run refuses
+    // everyone. An owned bot or a hire needs no place in the caller's party or raid, and no current master binding (BotMgr::Ungroup
+    // clears the binding of a bot its owner still owns).
+    bool const inCallersParty = player->GetGroup() && bot->GetGroup() == player->GetGroup();
+    Verdict const verdict = DecideSummon(caller, facts, inCallersParty);
+    if (verdict != Verdict::Allowed)
     {
         Refuse(player, "summon", CodeOf(verdict), "you may not summon that bot");
         return true;
@@ -1003,9 +1002,9 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", "on-cooldown", "that bot was summoned moments ago; try again in " + std::to_string(left) + " s");
         return true;
     }
-    // ForeverCore local: into an instance the bot must be in the caller's party and that party must own the copy (Player::
-    // CheckInstanceValidity, TeleportBotNextTo's not-in-group). Bring the bot into the party first, and let the party claim a copy
-    // no group owns (the core links one only when a group is made inside it, so a copy entered alone stays unowned).
+    // Into an instance the bot must be in the caller's party and that party must own the copy (Player::CheckInstanceValidity,
+    // TeleportBotNextTo's not-in-group). Bring the bot into the party first, and let the party claim a copy no group owns (the core
+    // links one only when a group is made inside it, so a copy entered alone stays unowned and the bot is sent out after 60 s).
     if (Map* const map = player->GetMap(); map && map->Instanceable() && !bot->IsGameMaster())
     {
         if (!player->GetGroup() || bot->GetGroup() != player->GetGroup())

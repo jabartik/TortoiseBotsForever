@@ -154,6 +154,17 @@ inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)
     return Decide(caller, bot, Tier::Owner);
 }
 
+// `.bot summon` only: the owner-or-hirer rule, plus any bot in the caller's own party (a world bot that joined it included), so a
+// party member left behind can be brought along. Only a `not-yours` answer is widened: a running dungeon run still refuses everyone.
+// `inCallersParty` is the handler's: the caller has a group and the bot is in that same group.
+inline Verdict DecideSummon(Caller const& caller, BotFacts const& bot, bool inCallersParty)
+{
+    Verdict const verdict = DecideOwnerOrHirer(caller, bot);
+    if (verdict == Verdict::NotYours && inCallersParty)
+        return Verdict::Allowed;
+    return verdict;
+}
+
 // The owner tier of the chat words (R5 fix, ADR 0005: ownership is the Battle.net account). The legacy whisper gate
 // (PlayerbotAI::IsBotOwnerOrGm) asks this for a line from a real player to a bot: `callerBnet` is the sender's Battle.net account
 // and `botOwnerBnet` is the bot character's own Battle.net account (cached at its login, the way `.bot` reads it: TbPlayerCmd.cpp

@@ -391,12 +391,18 @@ class Wiring(unittest.TestCase):
     def test_summon_owner_tier_and_flight_refusal(self):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         summon = function_body(cmd, self.SUMMON)
-        self.assertIn("DecideOwnerOrHirer(caller, facts)", summon)           # the run refusal is Decide's, for GMs too
+        self.assertIn("DecideSummon(caller, facts, inCallersParty)", summon)  # the run refusal is Decide's, for GMs too
+        self.assertIn("bot->GetGroup() == player->GetGroup()", summon)       # the party widening is the caller's own group only
+        auth = read(PLAYER / "TbPlayerAuthPure.h")
+        decide = auth[auth.index("inline Verdict DecideSummon("):]
+        decide = decide[:decide.index("\n}\n")]
+        self.assertIn("DecideOwnerOrHirer(caller, bot)", decide)            # owner, hirer, GM and the run refusal first ...
+        self.assertIn("verdict == Verdict::NotYours && inCallersParty", decide)   # ... and only not-yours is widened
         self.assertNotIn('"not-master"', summon)                            # ownership is the whole permission: no master binding
         self.assertIn('"on-cooldown"', summon)
         self.assertIn("IsInFlight()", summon)                               # D-8: never from a taxi
         self.assertIn('"in-flight"', summon)
-        self.assertLess(summon.index("DecideOwnerOrHirer(caller, facts)"), summon.index("SummonCooldownLeft("))
+        self.assertLess(summon.index("DecideSummon(caller, facts, inCallersParty)"), summon.index("SummonCooldownLeft("))
         self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec)", summon)   # no revive for players
 
     def test_summon_clock_is_64_bit_monotonic(self):
