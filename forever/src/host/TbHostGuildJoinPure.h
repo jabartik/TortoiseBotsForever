@@ -33,6 +33,59 @@ inline bool InviteAcceptable(bool inGuild, bool invited, bool sameTeam, bool two
     return memberCount < GuildMemberLimit;
 }
 
+// A pool bot that plays for a master is no longer free (BotMgr::BindMaster), so the free-bot leg above never sees
+// its invite, and the core keeps an unanswered invite until the bot logs out. Such a bot answers an invite only from a
+// real player in its own party: a player outside that party is declined, so it can neither recruit the bot nor leave
+// an invite standing on it. The inviter is the name the invite packet carried (the core keeps only the guild id).
+enum class PartyInviteVerdict
+{
+    Accept,
+    NoInviter,          // the invite arrived without a captured sender (or the sender is offline): decline it
+    InviterIsBot,       // another bot: a party bot joins a guild for a person, never for a bot
+    NotInBotsParty,     // the sender is not in this bot's party (or the bot has none): decline it
+    WrongGuild,         // the sender is not in the guild the core invited to (a stale or foreign invite)
+    Unacceptable,       // InviteAcceptable said no (guilded, other side, full guild)
+};
+
+struct PartyInviteFacts
+{
+    bool inviterOnline = false;  // the captured sender name resolves to a connected player
+    bool inviterIsBot = false;   // that player is a bot of this module
+    bool botInGroup = false;     // the bot has a party
+    bool sameGroup = false;      // the sender is in that same party
+    bool inviterInGuild = false; // the sender belongs to the guild the core invited the bot to
+    bool acceptable = false;     // InviteAcceptable(...) for that guild
+};
+
+inline PartyInviteVerdict DecidePartyBotInvite(PartyInviteFacts const& f)
+{
+    if (!f.inviterOnline)
+        return PartyInviteVerdict::NoInviter;
+    if (f.inviterIsBot)
+        return PartyInviteVerdict::InviterIsBot;
+    if (!f.botInGroup || !f.sameGroup)
+        return PartyInviteVerdict::NotInBotsParty;
+    if (!f.inviterInGuild)
+        return PartyInviteVerdict::WrongGuild;
+    if (!f.acceptable)
+        return PartyInviteVerdict::Unacceptable;
+    return PartyInviteVerdict::Accept;
+}
+
+inline char const* PartyInviteCode(PartyInviteVerdict v)
+{
+    switch (v)
+    {
+        case PartyInviteVerdict::Accept:         return "accept";
+        case PartyInviteVerdict::NoInviter:      return "no-inviter";
+        case PartyInviteVerdict::InviterIsBot:   return "inviter-is-bot";
+        case PartyInviteVerdict::NotInBotsParty: return "not-in-bots-party";
+        case PartyInviteVerdict::WrongGuild:     return "wrong-guild";
+        case PartyInviteVerdict::Unacceptable:   return "unacceptable";
+    }
+    return "unknown";
+}
+
 // A free bot leaves a guild that reached the configured member limit (AiPlayerbot.GuildMaxBotLimit), so the bot rank
 // never takes the last seats a player could use. An explicit 0 in the key means no cap.
 inline bool ShouldLeaveOversized(std::uint32_t memberCount, std::uint32_t memberLimit)

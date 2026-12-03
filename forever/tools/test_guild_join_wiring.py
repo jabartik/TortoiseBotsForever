@@ -100,7 +100,8 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
         raise AssertionError("the accept leg must decide with InviteAcceptable")
     if "guild::AcceptInvite(bot, invited, &why)" not in code_host_join:
         raise AssertionError("the accept leg must call the AcceptInvite seam")
-    if "guild::DeclineInvite(" not in code_host_join:
+    free_leg = code_host_join.split("void AcceptOrDecline(Player* bot)", 1)
+    if len(free_leg) != 2 or "tbhost::guild::DeclineInvite(bot, &why);" not in free_leg[1].split("\nvoid ", 1)[0]:
         raise AssertionError("a refused invite must be declined, not re-read every tick")
     if "ShouldLeaveOversized(" not in code_host_join or "guild::LeaveGuild(" not in code_host_join:
         raise AssertionError("the stay leg must leave a guild that reached the member limit")
@@ -126,6 +127,35 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
         raise AssertionError("guild participation must not move items itself (WithdrawItem)")
     if "TC_LOG_INFO(\"tortoisebots\", \"[W9]" not in host_join:
         raise AssertionError("the driver must log its decisions under the W9 tag")
+
+    # ---- a pool bot that plays for a master: answers by who sent the invite ----
+    if "else if (_guildsEnabled && bot.pool && !bot.owned)\n            tbhost::guildjoin::TickPartyBotGuild(me);" not in code_mgr:
+        raise AssertionError("BotMgr::Update must tick the party-bot guild leg for a pool bot that is not free (never an alt or a hire)")
+    if "SetGuildOfferSink(pool && _guildsEnabled)" not in code_mgr or \
+            "SetGuildOfferSink(entry.second.owned ? tbhost::altguild::Enabled() : entry.second.pool && _guildsEnabled)" not in code_mgr:
+        raise AssertionError("a pool bot's guild invites must be captured (login and config reload) while guilds are on")
+    if "void TickPartyBotGuild(Player* bot);" not in code_only(host_join_h):
+        raise AssertionError("TbHostGuildJoin.h must declare TickPartyBotGuild")
+    party = code_host_join.split("void TickPartyBotGuild(Player* bot)", 1)
+    if len(party) != 2:
+        raise AssertionError("TbHostGuildJoin.cpp lacks TickPartyBotGuild")
+    party_body = party[1].split("\nvoid ", 1)[0]
+    take = party_body.find("tbhost::altguild::TakeGuildInvite(bot->GetGUID(), inviterName)")
+    if take < 0 or take > party_body.find("GetGuildIdInvited()"):
+        raise AssertionError("the party leg must consume the captured sender before it looks at the invite")
+    for fact in ("facts.sameGroup = inviter && group && inviter->GetGroup() == group;",
+                 "facts.inviterIsBot = inviter && TortoiseBots::BotMgr::Instance().IsBot(inviter->GetGUID());",
+                 "facts.inviterInGuild = inviter && inviter->GetGuildId() == invited;",
+                 "DecidePartyBotInvite(facts)"):
+        if fact not in party_body:
+            raise AssertionError("the party leg must decide with " + fact)
+    if "tbhost::guild::DeclineInvite(bot, &declineWhy);" not in party_body:
+        raise AssertionError("the party leg must decline every invite it does not accept (none may stand)")
+    for verdict in ("NoInviter", "InviterIsBot", "NotInBotsParty", "WrongGuild", "Unacceptable"):
+        if "PartyInviteVerdict::" + verdict not in code_only(pure_h):
+            raise AssertionError("TbHostGuildJoinPure.h lost the verdict " + verdict)
+    if "if (!f.botInGroup || !f.sameGroup)" not in code_only(pure_h):
+        raise AssertionError("DecidePartyBotInvite must refuse a sender outside the bot's own party")
 
     # ---- the rank-on-join hook now has its caller ----
     if "ApplyBotRankOnJoin(invitee, static_cast<uint32_t>(guildId));" not in code_host_guild:
@@ -218,6 +248,20 @@ class GuildJoinWiring(unittest.TestCase):
             (8, HOST_JOIN.replace("tbhost::guild::CharterCost()", "0")),
             # the rank-on-join hook loses its caller's callee
             (6, HOST_GUILD.replace("guild_order_access::ApplyBotRankOnJoin(invitee, static_cast<uint32_t>(guildId));", "")),
+            # the party leg never ticks: a party bot's invite stands until it logs out
+            (0, BOTMGR.replace("        else if (_guildsEnabled && bot.pool && !bot.owned)\n            tbhost::guildjoin::TickPartyBotGuild(me);\n", "")),
+            # the party leg reaches hires and alts too
+            (0, BOTMGR.replace("else if (_guildsEnabled && bot.pool && !bot.owned)", "else if (_guildsEnabled)")),
+            # the sender is never captured for a pool bot
+            (0, BOTMGR.replace("SetGuildOfferSink(pool && _guildsEnabled)", "SetGuildOfferSink(false)")),
+            # anybody's party will do
+            (8, HOST_JOIN.replace("facts.sameGroup = inviter && group && inviter->GetGroup() == group;", "facts.sameGroup = true;")),
+            # a bot may recruit a party bot
+            (8, HOST_JOIN.replace("facts.inviterIsBot = inviter && TortoiseBots::BotMgr::Instance().IsBot(inviter->GetGUID());", "facts.inviterIsBot = false;")),
+            # a refused party invite left standing
+            (8, HOST_JOIN.replace("tbhost::guild::DeclineInvite(bot, &declineWhy);", ";")),
+            # the pure rule forgets the party
+            (10, PURE_H.replace("if (!f.botInGroup || !f.sameGroup)", "if (false)")),
             # the speak action out of the build list
             (5, SLICE.replace("ai/playerbot/strategy/actions/SayAction.cpp\n", "")),
             # the speak key gone from the generated context

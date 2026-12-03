@@ -89,5 +89,50 @@ int main()
     assert(WhisperAuthorized(true, true));
     assert(!WhisperAuthorized(false, false));
 
+    // A party bot (a pool bot playing for a master) accepts only a real player in its own party, in the invited guild.
+    {
+        PartyInviteFacts ok;
+        ok.inviterOnline = true;
+        ok.botInGroup = true;
+        ok.sameGroup = true;
+        ok.inviterInGuild = true;
+        ok.acceptable = true;
+        assert(DecidePartyBotInvite(ok) == PartyInviteVerdict::Accept);
+
+        PartyInviteFacts f = ok;
+        f.inviterOnline = false;
+        assert(DecidePartyBotInvite(f) == PartyInviteVerdict::NoInviter);
+        f = ok;
+        f.inviterIsBot = true;
+        assert(DecidePartyBotInvite(f) == PartyInviteVerdict::InviterIsBot);
+        f = ok;
+        f.sameGroup = false;                       // the sender leads or sits in another party
+        assert(DecidePartyBotInvite(f) == PartyInviteVerdict::NotInBotsParty);
+        f = ok;
+        f.botInGroup = false;
+        f.sameGroup = false;                       // the bot has no party at all
+        assert(DecidePartyBotInvite(f) == PartyInviteVerdict::NotInBotsParty);
+        f = ok;
+        f.inviterInGuild = false;
+        assert(DecidePartyBotInvite(f) == PartyInviteVerdict::WrongGuild);
+        f = ok;
+        f.acceptable = false;
+        assert(DecidePartyBotInvite(f) == PartyInviteVerdict::Unacceptable);
+
+        // The order of the checks: an offline or bot sender says nothing about the party; party before guild.
+        f = PartyInviteFacts{};
+        assert(DecidePartyBotInvite(f) == PartyInviteVerdict::NoInviter);
+        f.inviterOnline = true;
+        f.inviterIsBot = true;
+        assert(DecidePartyBotInvite(f) == PartyInviteVerdict::InviterIsBot);
+        f.inviterIsBot = false;
+        f.inviterInGuild = true;
+        f.acceptable = true;
+        assert(DecidePartyBotInvite(f) == PartyInviteVerdict::NotInBotsParty);
+
+        assert(std::string(PartyInviteCode(PartyInviteVerdict::Accept)) == "accept");
+        assert(std::string(PartyInviteCode(PartyInviteVerdict::NotInBotsParty)) == "not-in-bots-party");
+    }
+
     return 0;
 }

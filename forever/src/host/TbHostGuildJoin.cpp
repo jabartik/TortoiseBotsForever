@@ -3,6 +3,7 @@
 // the core and calls the guild host seams (host/TbHostGuild.h).
 #include "host/TbHostGuildJoin.h"
 #include "host/TbHostGuild.h"
+#include "host/TbHostAltGuild.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/claim/TbClaim.h"
 #include "host/TbHostGuildJoinPure.h"
@@ -21,6 +22,7 @@
 #include "GridNotifiersImpl.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "Group.h"
 #include "Log.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -523,6 +525,58 @@ void TickFreeBotGuild(Player* bot, bool formingEnabled)
     AcceptOrDecline(bot);
     if (formingEnabled && bot->GetGuildId() == 0)
         FoundGuild(bot);
+}
+
+void TickPartyBotGuild(Player* bot)
+{
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        return;
+    // The capture is consumed first, whatever happens below, so a sender recorded long ago is never paired with a
+    // later invite.
+    std::string inviterName;
+    bool const captured = tbhost::altguild::TakeGuildInvite(bot->GetGUID(), inviterName);
+    if (bot->GetGuildId() != 0)
+        return;
+    uint32_t const invited = static_cast<uint32_t>(bot->GetGuildIdInvited());
+    if (!invited)
+        return;
+
+    Player* inviter = captured ? ObjectAccessor::FindConnectedPlayerByName(inviterName) : nullptr;
+    Guild const* guild = sGuildMgr->GetGuildById(invited);
+    Group const* group = bot->GetGroup();
+
+    PartyInviteFacts facts;
+    facts.inviterOnline = inviter != nullptr;
+    facts.inviterIsBot = inviter && TortoiseBots::BotMgr::Instance().IsBot(inviter->GetGUID());
+    facts.botInGroup = group != nullptr;
+    facts.sameGroup = inviter && group && inviter->GetGroup() == group;
+    facts.inviterInGuild = inviter && inviter->GetGuildId() == invited;
+    if (guild)
+    {
+        Team const leaderTeam = sCharacterCache->GetCharacterTeamByGuid(guild->GetLeaderGUID());
+        bool const sameTeam = static_cast<uint32_t>(leaderTeam) == bot->GetTeam();
+        bool const twoSideGuilds = sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD);
+        facts.acceptable = InviteAcceptable(false, true, sameTeam, twoSideGuilds, guild->GetMembersCount());
+    }
+
+    PartyInviteVerdict const verdict = DecidePartyBotInvite(facts);
+    std::string why;
+    if (verdict == PartyInviteVerdict::Accept)
+    {
+        if (tbhost::guild::AcceptInvite(bot, invited, &why))
+        {
+            TC_LOG_INFO("tortoisebots", "[W9] party-guild-accept bot={} from={} guild={} name={}", bot->GetName(),
+                inviter->GetName(), invited, guild ? guild->GetName() : std::string());
+            TortoiseBots::claim::NoteGuildJoined(bot, invited);
+            return;
+        }
+        // The core refused after the checks: decline below rather than leave the invite standing.
+    }
+    std::string declineWhy;
+    tbhost::guild::DeclineInvite(bot, &declineWhy);
+    TC_LOG_INFO("tortoisebots", "[W9] party-guild-decline bot={} from={} guild={} reason={}", bot->GetName(),
+        captured ? inviterName : std::string("-"), invited,
+        verdict == PartyInviteVerdict::Accept ? (why.empty() ? "core-refused" : why.c_str()) : PartyInviteCode(verdict));
 }
 
 void ForgetBot(ObjectGuid const& botGuid)

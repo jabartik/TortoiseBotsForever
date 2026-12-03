@@ -22,6 +22,11 @@ namespace guildjoin
 // limit, and (when `formingEnabled`) run the founding legs.
 void TickFreeBotGuild(Player* bot, bool formingEnabled);
 
+// One pool bot that plays for a master (so the free leg above skips it), once per visit: an outstanding invite is
+// accepted only when the captured sender is a real player in the bot's own party and in the invited guild
+// (TbHostGuildJoinPure.h DecidePartyBotInvite); any other invite is declined, so none stays on the bot.
+void TickPartyBotGuild(Player* bot);
+
 // The bot left the world: its founding timers go with it.
 void ForgetBot(ObjectGuid const& botGuid);
 
