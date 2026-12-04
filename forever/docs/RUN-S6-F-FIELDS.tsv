@@ -59,6 +59,7 @@ anchorReachable	1682	yes	filled	1	one PathGenerator query (PathGenerator.h:86), 
 directPathCrossesPack	1686	A	notknown	1	false: the test needs the live list of uncleared packs along the path
 approachIncomplete	1692	A	filled	1	one PathGenerator query toward the step point (PathGenerator.h:86/100/102); a path that cannot be read: leadPathGood=false, approachKnown=false
 walkBackRescue	1695	A	forced	3	forced off: the rescue and return teleports are GM powers (spec 5.2), the revive stand-still hold and the dry walk have no reader
+stallGuards	1786	check	config	5	PlayerbotAIConfig DungeonRunStallGuards (default 0), copied once per read (TbRunFacts.cpp:280, TbRunFactsPure.h:139): the WalkTo no-motion guard drops a goal that gets no motion (DungeonRunPolicy.h:8720); the partial-route guards re-send a partial route with budget left and pause one whose budget is spent (8736, 9358-9373)
 healerPullGate	1717	A	forced	1	forced ON: the pull's healer gate (WC run 9, TbRunFactsPure.h ApplyConfig); the host reads each healer's sight line to the lead bot (MemberFact::healerSight, TbRunFacts.cpp)
 walkBackPullCap	1721	A	forced	1	forced to kWalkBackPullCap (WC run 9, TbRunFactsPure.h ApplyConfig): ForeverCore respawns the dungeon's packs, so a walk back pulls the respawned packs on its way
 dryWalk	1698	no	forced	1	forced off: the rescue and return teleports are GM powers (spec 5.2), the revive stand-still hold and the dry walk have no reader
@@ -163,6 +164,7 @@ seekSiphonDosed	1891	check	notknown	1	false/0: Hakkar's enrage and siphon are ma
 seekSiphonUndosed	1892	check	notknown	1	false/0: Hakkar's enrage and siphon are map 309 only
 objectState	1893	check	skipped	12	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 objectReadable	1898	no	skipped	2	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
+objectIsDoor	2022	no	skipped	2	set by ReadWaitObject (TbRunFactsPure.h:1191, o.found && o.door), called at TbRunFactsPure.h:1637-1702; read only by DoorReadsOpen and DoorReadsClosed (DungeonRunPolicy.h:7957, 7961; used at 17468, 17764, 17802); not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 eventDown	1901	no	skipped	2	not read by an RFC run (hold, ritual, event): the Facts() default stands
 eventData	1902	check	skipped	15	not read by an RFC run (hold, ritual, event): the Facts() default stands
 eventNpcRead	1912	no	skipped	3	not read by an RFC run (hold, ritual, event): the Facts() default stands
@@ -257,4 +259,5 @@ pointLiquid	2070	A	filled	0	terrain liquid status at the point (TbCompat LiquidS
 absentNames	1740	no	skipped	0	not read by an RFC run (a member out of the world): the Facts() default stands
 reviveRouteReturn	1762	no	config	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 routeReturnStallMs	1765	no	skipped	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
+routeReturnFightCeilingMs	1797	no	skipped	3	conf DungeonRunRouteReturnFightCeilingSec (default 120, TbRunFacts.cpp:262, TbRunFactsPure.h:121): RouteReturnTick (DungeonRunPolicy.h:21199-21222) stops and pauses a route-returning member once its own fight has lasted this long with the enemy losing no health; not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 routeReturnFarYd	1770	no	skipped	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands

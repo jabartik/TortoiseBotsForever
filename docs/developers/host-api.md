@@ -163,8 +163,8 @@ Order rules a script can see:
 
 | Rule | What happens |
 | :--- | :--- |
-| Ticket lifetime | A queued order answers a sequence number and ends once with `ok` or `fail:<code>`. A synchronous verb (crowd control, place, the run verbs) answers at once, unless the run stop has to wait for a fight: that ticket stays open until the run has really stopped. |
-| Run stop in a fight | The verdict is accepted and the ticket ends `ok` only when the run ends (or its record is gone); it never reads done while the run is still going. |
+| Ticket lifetime | A queued order answers a sequence number and ends once with `ok` or `fail:<code>`. A synchronous verb (crowd control, place, the run verbs) answers at once, unless the run stop came in a fight: that ticket ends on the next pass, once the run has really stopped (the run stops at once; only the party release waits for the fight). |
+| Run stop in a fight | The verdict is accepted and the ticket ends `ok` only when the run has ended (or its record is gone), which a stop makes happen at once; the party release (the bots' `stay`) waits for the fight, at most 90 s. |
 | Place | The player's own refusal code travels back in the verdict. The `cursor` anchor is refused with `cursor-needs-ping`, because it completes on the commander's minimap ping and a script cannot send one; the replies still go to the commander's chat. |
 | Follow / assist member | The named character must be in the world, another member of the bot's own party, and not the bot itself. A follow of a named member also needs the `follow target` action at hand-off, the same as `.tb order`. |
 | Outcome store | The newest word of at most 4096 orders is kept. Past that, the oldest order ends `fail:evicted` immediately instead of timing out as `lost`. |

@@ -213,7 +213,7 @@ The run leads the bound party and nobody else's.
 
 - `from leg <leg>` or `from step <N>` starts the run partway instead of at the beginning.
 - `AiPlayerbot.DungeonRunMaxMinutes` (default 180, `0` for none) ends a run that has lasted that long with a note; paused time counts.
-- `.tb run stop <leader> [reason]` keeps the reason in the end note.
+- `.tb run stop <leader> [reason]` keeps the reason in the end note. The run is stopped at once, also in a fight; only the party's release (the bots' `stay`, the lead's hold, the commanders given back) waits for the fight to end, at most 90 s, and a fight is never interrupted (a hand order to a bot, a new start over the party or a second stop releases it at once).
 - `.tb run events <leader> [since=<seq>]` prints the run's event ring.
 - `.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows from the decision capture (below).
 - `.tb run skip <leader>` leaves the current step out (see Controls while the run goes on).
@@ -346,7 +346,9 @@ The run protects itself with these rules:
   the lead's corpse run) deal with, so it never pauses, while a lead bot that died on another map (its ghost at an overland graveyard the run's revive cannot
   reach) pauses for `lead-off-map`. The pause also goes out for a living lead bot away from the plan's map, one teleporting, or one not in the world, and it
   ends by itself once the lead bot is back on the plan's map (alive or dead there) or alive. A tick or two in which a dead lead bot on the plan's map cannot
-  be read (its release or resurrection teleport) is waited out, not paused.
+  be read (its release or resurrection teleport) is waited out, not paused, for at most 30 s: a dead lead bot that stays out of the world or mid-teleport past
+  that pauses the run for `lead-unreadable` (a `.tb run resume` goes on once the lead bot is back, `.tb run stop` ends the run). A dead lead bot that can be
+  read keeps the run fighting on with the others; the run says so once, as a `lead-dead` event, after 30 s of it.
 - It applies the player-led rules below.
 - Orders go to bots only, and summon and revive never pause the run.
 - A rest walk is resent once when the lead gains under 2 yd in 3 s.

@@ -263,7 +263,7 @@ The first refusal that applies:
 | `unexpected-argument` | a placed-start word the plan does not parse, or junk after `events` |
 | `not-leader`, `not-grouped`, `raid`, `group-raid`, `player-in-group`, `wrong-map`, `already-running`, `bags`, `loot-method`, `requirement`, `not-commanded`, `not-tank`, `tank-not-in-party`, `tank-not-bot`, `no-tank` | the run's own start refusals, passed through unchanged (a bot-led start answers `not-leader` when neither the lead bot nor you lead the party); `requirement` names the plan item nobody in the bot-only party carries |
 | `no-run` | `stop`, `pause`, `resume`, `skip`, `status` or `events` with no run of the binding |
-| `not-running`, `not-paused`, `stopping`, `refused` | the run's own state refusals, passed through unchanged |
+| `not-running`, `not-paused`, `refused` | the run's own state refusals, passed through unchanged |
 | `in-fight` | a `skip` while the party is in a fight: the skipped step's fight ends first |
 
 A running run refuses every bot order (`in-run`), GameMasters included; `pause` makes them reachable again, and `resume` goes on. With `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (the player bot-key switch, which also lets the bots carry the plan's door keys) a player's tactical order (`.bot follow`, `stay`, `attack`, `flee` and the place verbs) reaches the bot anyway: it is obeyed and the run pauses itself with the outside-order note, as a chat order does. Owner verbs (`summon`, `logout`, `revive`) stay refused while a run goes on. A player-led run keeps the bots following you; a bot-led run ends with the party held where it stands. The binding itself is not changed by any run verb.

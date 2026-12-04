@@ -541,7 +541,7 @@ def check_order_and_run(orders_src, orders_api, run_src, botmgr_cpp):
     if not flush < erase:
         raise AssertionError("Remove must flush the record's unread events BEFORE the record dies")
     # TBF-B1 third review finding 7: an ended run record of a logged-out leader is removed.
-    if "void OnBotLogout(ObjectGuid leader)" not in run_src or "if (rec && Ended(*rec))" not in run_src:
+    if "void OnBotLogout(ObjectGuid leader)" not in run_src or "if (rec && stoppolicy::RemoveOnLeaderLogout(Ended(*rec), rec->releasePending))" not in run_src:
         raise AssertionError("an ended run record must be removed at its leader's logout")
 
 

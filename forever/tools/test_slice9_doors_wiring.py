@@ -141,7 +141,7 @@ class Hooks(unittest.TestCase):
 
     def test_a_runs_end_pause_and_restart_drop_its_tasks(self):
         self.assertIn("tasks::Cancel(rec.leader)", func(RUNCPP, "void CancelRunWork("))
-        self.assertIn("tasks::Forget(rec.leader)", func(RUNCPP, "uint32 Finish("))
+        self.assertIn("tasks::Forget(rec.leader)", func(RUNCPP, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{"))
         self.assertIn("tasks::Forget(leader->GetGUID())", func(RUNCPP, "StartOutcome StartRun("))
 
     def test_the_tasks_tick_before_the_run_tick_and_their_orders_are_baselined(self):

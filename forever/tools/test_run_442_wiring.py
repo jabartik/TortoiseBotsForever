@@ -36,7 +36,7 @@ class RosterTransferOwnership(unittest.TestCase):
     def test_the_hold_covers_every_way_a_live_run_holds_a_bot(self):
         run = text("host/run/TbRun.cpp")
         hold = block(run, "bool HeldByOtherRun(", "void SyncBinding(")
-        self.assertIn("if (other == &rec || Ended(*other))", hold)
+        self.assertIn("if (other == &rec || !stoppolicy::RecordHoldsBots(Ended(*other), other->releasePending))", hold)
         self.assertIn("other->leader == bot || other->bound.count(bot)", hold)
         self.assertIn("for (RunRec::RoleChange const& change : other->roleChanges)", hold)
         self.assertIn("if (change.guid == bot)", hold)

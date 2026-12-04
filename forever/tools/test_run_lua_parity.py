@@ -118,9 +118,9 @@ class RunParity(unittest.TestCase):
             "stop": {"no-run": "PreflightRunControl", "not-running": "StopRun",
                      "foreign-bot": "PreflightRunControl"},
             "pause": {"no-run": "PreflightRunControl", "not-running": "PauseRun",
-                      "stopping": "PauseRun", "foreign-bot": "PreflightRunControl"},
+                      "foreign-bot": "PreflightRunControl"},
             "resume": {"no-run": "PreflightRunControl", "not-running": "ResumeRun",
-                       "not-paused": "ResumeRun", "stopping": "ResumeRun",
+                       "not-paused": "ResumeRun",
                        "player-in-group": "ResumeRun", "loot-method": "ResumeRun",
                        "foreign-bot": "PreflightRunControl"},
         }

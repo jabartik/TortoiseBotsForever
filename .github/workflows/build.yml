@@ -137,13 +137,6 @@ jobs:
           path: core/build
           key: forever-win-core-build-${{ steps.core-info.outputs.sha }}-v1
 
-      - name: Avoid NTFS clash between module VERSION file and C++20 <version>
-        shell: pwsh
-        run: |
-          if (Test-Path core/src/modules/TortoiseBots/VERSION) {
-            Remove-Item -Force core/src/modules/TortoiseBots/VERSION
-          }
-
       - name: Verify preinstalled OpenSSL 3.x
         shell: pwsh
         run: |

@@ -415,7 +415,7 @@ void ControlRun(Player* player, ObjectGuid leadGuid, std::string const& verb, st
             return;
         }
         outcome.lines.push_back(stopped.pending
-            ? "TortoiseBots: run stop: pending - the party is in a fight; the run ends when it does"
+            ? "TortoiseBots: run stop: the run is stopped; the party is in a fight, so it is released when the fight ends"
             : RunText(*rec));
     }
     else if (verb == "pause")

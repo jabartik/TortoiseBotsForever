@@ -2,6 +2,34 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## v0.2.1-beta (2026-12-04)
+
+- Boss tactics: one movement owner per bot per tick (Karrz port step 1) [#727](https://github.com/TortoiseBots/TortoiseBotsForever/pull/727)
+- Port Karrz's BotSwim rules (GPL-2.0-or-later), unwired [#785](https://github.com/TortoiseBots/TortoiseBotsForever/pull/785)
+- Merge train 2026-12-03b: #779 .tb gearup, #767 charter [#799](https://github.com/TortoiseBots/TortoiseBotsForever/pull/799)
+- Test kit: .tb gearup gives a level-appropriate dungeon set (#778) [#779](https://github.com/TortoiseBots/TortoiseBotsForever/pull/779)
+- fix(alt-guild): keep one charter offer per charter item [#767](https://github.com/TortoiseBots/TortoiseBotsForever/pull/767)
+- Merge train 2026-12-03: #771 critter, #770 formations, #768 random BG, #774 gather follow-ups [#798](https://github.com/TortoiseBots/TortoiseBotsForever/pull/798)
+- Gather travel: the round-3 review follow-ups from #473 (#511) [#774](https://github.com/TortoiseBots/TortoiseBotsForever/pull/774)
+- Run: a critter is never an engaged unit (#754) [#771](https://github.com/TortoiseBots/TortoiseBotsForever/pull/771)
+- Formations: bots keep their slots while following; queue follows (#761) [#770](https://github.com/TortoiseBots/TortoiseBotsForever/pull/770)
+- Battlegrounds: bots fill the random battleground queue (#303 R3) [#768](https://github.com/TortoiseBots/TortoiseBotsForever/pull/768)
+- Merge train 2026-12-03c: dungeon fixes #790 #791 #787 #792 #793 #794 #797 [#816](https://github.com/TortoiseBots/TortoiseBotsForever/pull/816)
+- Test parties: .tb equip uses the bag copy (#788), party bots do not duel (#789) [#797](https://github.com/TortoiseBots/TortoiseBotsForever/pull/797)
+- Interrupt rotation across the party and must-interrupt trash casts (own code, Karrz facts only) [#794](https://github.com/TortoiseBots/TortoiseBotsForever/pull/794)
+- Port pre-pull crowd control from TortoiseBots (Turtle) [#793](https://github.com/TortoiseBots/TortoiseBotsForever/pull/793)
+- Skip a roaming or absent boss after one wait, by default (Turtle's skip flag exists; own code on top) [#792](https://github.com/TortoiseBots/TortoiseBotsForever/pull/792)
+- Door steps: gossip rows per team and a way past a door NPC that is gone (own code, Karrz facts only) [#791](https://github.com/TortoiseBots/TortoiseBotsForever/pull/791)
+- Run leader: help a revived member's own fight instead of pausing (#784) [#790](https://github.com/TortoiseBots/TortoiseBotsForever/pull/790)
+- Stall guards from Karrz's bots (GPL-2.0-or-later), off by default [#787](https://github.com/TortoiseBots/TortoiseBotsForever/pull/787)
+- Karrz A/B sampler and scorer for the dungeon comparison [#819](https://github.com/TortoiseBots/TortoiseBotsForever/pull/819)
+- Tests: re-pin the crowd-control wiring after #816 [#820](https://github.com/TortoiseBots/TortoiseBotsForever/pull/820)
+- Tests: add the 3 run-facts table rows missing after #816 [#839](https://github.com/TortoiseBots/TortoiseBotsForever/pull/839)
+- Run stop: a stop in a fight ends the run at once; a dead lead no longer freezes the run (#805) [#818](https://github.com/TortoiseBots/TortoiseBotsForever/pull/818)
+- Windows build: rename VERSION so it no longer hides the C++20 <version> header [#885](https://github.com/TortoiseBots/TortoiseBotsForever/pull/885)
+
+---
+
 ## Unreleased
 
 - A bot-led dungeon run of a player's own binding can have real players in the party again: bind in party, promote the lead bot and `.bot run start`. The start no longer refuses the player (`player-in-group`), the run does not pause when he is in the group, and its player rules (pull hold, regroup wait, no teleport back) apply. Server-owned crews stay bots only.

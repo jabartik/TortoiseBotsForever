@@ -347,8 +347,8 @@ void syncVerdict(fl::OrderVerdict& verdict)
     verdict.seq = 0;   // a synchronous verb ran inside submit(): ORDER_GIVEN/DONE follow at once
 }
 
-// A stop that came in a fight has NOT happened: the run ends it when the fight does. Its ticket must stay GIVEN until then, so it gets a
-// sequence from the queue's counter and the sweep below publishes the terminal word when the run is really over (or the record is gone).
+// A stop that came in a fight ends the run at once (#805); only the party release waits for the fight. The ticket still gets a sequence from the queue's
+// counter and the sweep below publishes the terminal word on its next pass, once the run is really over (or the record is gone).
 struct PendingStop
 {
     ObjectGuid leader;
@@ -616,7 +616,7 @@ void submitRunStop(fl::OrderRequest const& order, fl::OrderVerdict& verdict)
     run::StopOutcome const stopped = run::StopRun(*rec, GameTime::GetGameTimeMS(), luabots::ScriptStopReason(order.arg));
     if (!stopped.code.empty())
         return refuseVerdict(verdict, stopped.code, stopped.detail);
-    // A stop asked in a fight waits for the fight; the ticket stays GIVEN until the run has really stopped.
+    // A stop asked in a fight ends the run at once and only defers the party release; the ticket ends ok on the next sweep, never before the run has ended.
     if (stopped.pending)
         return pendingStopVerdict(verdict, rec->leader);
     syncVerdict(verdict);

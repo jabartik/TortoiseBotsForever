@@ -43,7 +43,7 @@ def region(text, start, end):
 
 
 def check_finish(run_cpp):
-    body = region(run_cpp, "uint32 Finish(RunRec& rec", "uint32 EndEarly(")
+    body = region(run_cpp, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{", "uint32 Finish(RunRec& rec")
     call = 'RestoreStartRoles(rec.roleChanges, "run end");'
     if call not in body:
         raise AssertionError("Finish must put the start's roles back: " + call)
