@@ -117,6 +117,7 @@ A player with no GameMaster account has the four single-bot orders in chat: `.bo
 A player binds its **own** characters, and the companions it hired, without a GameMaster: no group is changed, nothing is invited, promoted or moved, and the bots keep the player as their master (only `.tb master none` clears that).
 
 ```text
+.bot commander bind party [<LeadBot>]
 .bot commander bind <LeadBot> [<Bot> ...] [inparty]
 .bot commander unbind
 .bot commander status
@@ -133,6 +134,8 @@ A player binds its **own** characters, and the companions it hired, without a Ga
 | :--- | :--- | :--- |
 | **Remote** (no `inparty`) | The lead bot leads its own party of two to five bots; you stand outside it. | `AiPlayerbot.RemoteCommander = 1` |
 | **InParty** (`inparty`) | You and the lead bot are in the same non-raid party of at most five, you lead it, and every other bot of it is named. Other players may be in it (the parties of their bots are refused `not-yours`). | `AiPlayerbot.RemoteCommander = 1` or `AiPlayerbot.DungeonSelfClear = 1` |
+
+**Party** (`bind party [<LeadBot>]`) is the InParty shape without the names: every bot of your party is bound, and the lead is the bot you name or, with no name, the one bot of the party that can tank (a warrior, bear druid or protection paladin the AI counts as a tank). With none the bind answers `no-tank`, with several `two-tanks` naming them; both say to name the lead. A named bot outside your party answers `not-in-party`, a party with no bot `no-bots`. You or the chosen lead bot may lead the party. Every other InParty rule applies as it is (a bot you may not command is refused, never skipped). A `.bot run start` of this binding is bot-led and you may keep the party's lead (see [Dungeon Run Leader](../dungeon-run-leader.md)).
 
 To make a Remote party with the client, because the command never changes a group: invite the bots (`/invite <Bot>`), promote the lead bot (`/promote <LeadBot>`), then leave (`/leave`). Each bot must be one of your own characters (`.bot add`), which is also what makes it a host bot.
 
@@ -236,7 +239,7 @@ The order runs on the same binding the bind made. The bots execute it on their n
 .bot run here
 ```
 
-The run is the GameMaster's run engine over the group your binding commands, without the `<leader>` word: the binding's lead bot is the run's leader. A **Remote** binding starts a bot-led run (the lead bot leads its own party). An **InParty** binding starts a player-led run with `lead=player`: you lead and walk, and the lead bot (or the named `tank`) pulls. An InParty binding whose lead bot leads the party (promote it) starts a bot-led run with you in it: the bots lead and pull, and the run waits for you ([Players in a bot-led run](../dungeon-run-leader.md#players-in-a-bot-led-run)). The two are otherwise the same plan, steps and safety rules as [`.tb run`](#bot-led-dungeon-runs), with plans, steps and safety in [Dungeon Run Leader](../dungeon-run-leader.md).
+The run is the GameMaster's run engine over the group your binding commands, without the `<leader>` word: the binding's lead bot is the run's leader. A **Remote** binding starts a bot-led run (the lead bot leads its own party). An **InParty** binding starts a bot-led run too, with real players carried along: the lead bot leads the run and you may stay the party's leader (no promote); with `lead=player` it is a player-led run instead: you lead and walk, and the lead bot (or the named `tank`) pulls. An InParty binding whose lead bot leads the party (promote it) starts a bot-led run with you in it: the bots lead and pull, and the run waits for you ([Players in a bot-led run](../dungeon-run-leader.md#players-in-a-bot-led-run)). The two are otherwise the same plan, steps and safety rules as [`.tb run`](#bot-led-dungeon-runs), with plans, steps and safety in [Dungeon Run Leader](../dungeon-run-leader.md).
 
 Without a plan the one plan loaded for the map is used (the lead bot's map for a bot-led run, yours for a player-led one); several plans on the map, or none, answer `no-plan` naming them. `from step <N>` and `from leg <leg>` are bot-led only, and start partway only when the party already stands in the instance. `tank <Bot>` is player-led only and defaults to the binding's lead. `until boss|step <N>|leg <leg>` stops the run before that step and is bot-led only (see [Dungeon Run Leader](../dungeon-run-leader.md#controls-while-the-run-goes-on)); the start also checks the party's bags against the plan's item needs, refuses a bot-only party that carries none, and warns instead for a player-led run.
 
@@ -256,7 +259,7 @@ The first refusal that applies:
 | `lead-unavailable`, `no-bot` | the binding's lead, or the named tank, is not in the world |
 | `not-loaded`, `no-plan` | the plans are not loaded, the name is no plan, or the map has none or several |
 | `unexpected-argument` | a placed-start word the plan does not parse, or junk after `events` |
-| `not-leader`, `not-grouped`, `raid`, `group-raid`, `player-in-group`, `wrong-map`, `already-running`, `bags`, `loot-method`, `requirement`, `not-commanded`, `not-tank`, `tank-not-in-party`, `tank-not-bot`, `no-tank` | the run's own start refusals, passed through unchanged (a bot-led start on an InParty card answers `not-leader`: add `lead=player`); `requirement` names the plan item nobody in the bot-only party carries |
+| `not-leader`, `not-grouped`, `raid`, `group-raid`, `player-in-group`, `wrong-map`, `already-running`, `bags`, `loot-method`, `requirement`, `not-commanded`, `not-tank`, `tank-not-in-party`, `tank-not-bot`, `no-tank` | the run's own start refusals, passed through unchanged (a bot-led start answers `not-leader` when neither the lead bot nor you lead the party); `requirement` names the plan item nobody in the bot-only party carries |
 | `no-run` | `stop`, `pause`, `resume`, `skip`, `status` or `events` with no run of the binding |
 | `not-running`, `not-paused`, `stopping`, `refused` | the run's own state refusals, passed through unchanged |
 | `in-fight` | a `skip` while the party is in a fight: the skipped step's fight ends first |

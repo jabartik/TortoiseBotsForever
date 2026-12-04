@@ -1136,6 +1136,46 @@ int main()
         CHECK(c::ViewRefusalText(c::ViewRefusal::Disabled).find("AiPlayerbot.RemoteCommander") != std::string::npos);
     }
 
+    // `bind party`: the lead is the named bot, else the one bot that can tank; none or several are refused, never guessed.
+    // case: party_lead_pick
+    {
+        std::vector<c::LeadCandidate> const one = { { "Mheal", false }, { "Mtank", true }, { "Mdps1", false } };
+        c::LeadPick pick = c::PickPartyLead(one, "");
+        CHECK(pick.code.empty() && pick.index == 1);
+        pick = c::PickPartyLead(one, "mdps1");                   // named, any case, need not tank
+        CHECK(pick.code.empty() && pick.index == 2);
+        pick = c::PickPartyLead(one, "Nobody");
+        CHECK(pick.code == "not-in-party" && pick.text.find("Nobody") != std::string::npos);
+        pick = c::PickPartyLead({}, "");
+        CHECK(pick.code == "no-bots");
+        pick = c::PickPartyLead({ { "Mheal", false }, { "Mdps1", false } }, "");
+        CHECK(pick.code == "no-tank" && pick.text.find("bind party <Bot>") != std::string::npos);
+        std::vector<c::LeadCandidate> const two = { { "Mtank", true }, { "Mheal", false }, { "Mbear", true } };
+        pick = c::PickPartyLead(two, "");
+        CHECK(pick.code == "two-tanks");
+        CHECK(pick.text.find("Mtank and Mbear can both tank") != std::string::npos);
+        pick = c::PickPartyLead(two, "Mbear");                   // a name settles two tanks
+        CHECK(pick.code.empty() && pick.index == 2);
+        std::vector<c::LeadCandidate> const three = { { "A", true }, { "B", true }, { "C", true } };
+        CHECK(c::PickPartyLead(three, "").text.find("A, B and C can all tank") != std::string::npos);
+    }
+
+    // The party form stands with the caller OR the lead bot leading; the plain inparty form still needs the caller.
+    // case: party_bind_leader_rule
+    {
+        c::BindFacts f = InParty();
+        f.partyWord = true;
+        f.callerLeadsParty = false;
+        f.leadLeadsParty = true;
+        CHECK(c::JudgeBind(f).refusal == c::BindRefusal::None);
+        f.leadLeadsParty = false;                                // a third member leads
+        c::BindDecision const nobody = c::JudgeBind(f);
+        CHECK(nobody.code == "not-leader" && nobody.text.find("must lead the party") != std::string::npos);
+        f.partyWord = false;
+        f.leadLeadsParty = true;
+        CHECK(Refused(f, c::BindRefusal::NotLeader, "not-leader"));
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

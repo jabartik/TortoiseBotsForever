@@ -27,6 +27,8 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/run/TbRunFacts.h"
+#include "slice/SliceHybridPolicy.h"
 
 #include <algorithm>
 #include <cctype>
@@ -146,7 +148,7 @@ Outcome Refused(std::string intent, std::string code, std::string text)
 namespace
 {
 constexpr char const* kUsage =
-    ".bot commander bind <LeadBot> [<Bot> ...] [inparty] | .bot commander unbind | .bot commander status | .bot commander view on|off";
+    ".bot commander bind party [<LeadBot>] | .bot commander bind <LeadBot> [<Bot> ...] [inparty] | .bot commander unbind | .bot commander status | .bot commander view on|off";
 
 bool HasToken(std::vector<std::string> const& words)
 {
@@ -164,12 +166,13 @@ struct BindAttempt
 };
 
 BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope const& scope, std::vector<std::string> const& names,
-    bool inPartyWord, bool raidWord)
+    bool inPartyWord, bool raidWord, bool partyWord = false)
 {
     BindAttempt attempt;
     BindFacts& facts = attempt.facts;
     facts.gates = Gates();
     facts.inPartyWord = inPartyWord;
+    facts.partyWord = partyWord;
     facts.raidWord = raidWord;
     facts.nameCount = names.size();
     facts.callerInBg = InBattleground(player);
@@ -275,6 +278,42 @@ void ReleaseBinding(std::vector<Player*> const& bots)
     cmd::NoteMaster(bots, kinds, nullptr, nullptr, 0);
 }
 
+// `bind party [<LeadBot>]`: the names are the caller's own party's bots, the lead picked by PickPartyLead; the rest is the
+// in-party bind. Only the caller's group is read here; every refusal of the shape (gates, ownership, size, leader) is JudgeBind's.
+bool PartyBindNames(Player* player, std::string const& named, std::vector<std::string>& names, Outcome& refusal)
+{
+    Group* group = player->GetGroup();
+    if (!group)
+    {
+        refusal = Refused("commander bind", "not-grouped", "You are not in a party. Invite or hire your bots first.");
+        return false;
+    }
+    std::vector<LeadCandidate> bots;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if (slot.guid == player->GetGUID() || !BotMgr::Instance().IsBot(slot.guid))
+            continue;
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!Online(bot))
+            continue;
+        LeadCandidate candidate;
+        candidate.name = bot->GetName();
+        candidate.canTank = slice::hybrid::CanLeadRun(unsigned(bot->GetClass())) && run::IsTankMember(bot);
+        bots.push_back(std::move(candidate));
+    }
+    LeadPick const pick = PickPartyLead(bots, named);
+    if (!pick.code.empty())
+    {
+        refusal = Refused("commander bind", pick.code, pick.text);
+        return false;
+    }
+    names.push_back(bots[pick.index].name);
+    for (std::size_t i = 0; i < bots.size(); ++i)
+        if (i != pick.index)
+            names.push_back(bots[i].name);
+    return true;
+}
+
 Outcome Bind(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
 {
     std::vector<std::string> words = SplitWords(tail);
@@ -298,7 +337,20 @@ Outcome Bind(Player* player, Caller const& caller, OwnerScope const& scope, std:
         break;
     }
 
-    BindAttempt attempt = ReadBindAttempt(player, caller, scope, words, inPartyWord, raidWord);
+    bool const partyWord = !words.empty() && LowerWord(words.front()) == "party";
+    if (partyWord)
+    {
+        if (words.size() > 2 || inPartyWord)
+            return Refused("commander bind", "usage", ".bot commander bind party [<LeadBot>]");
+        std::vector<std::string> names;
+        Outcome refusal;
+        if (!PartyBindNames(player, words.size() == 2 ? words[1] : std::string(), names, refusal))
+            return refusal;
+        words = std::move(names);
+        inPartyWord = true;
+    }
+
+    BindAttempt attempt = ReadBindAttempt(player, caller, scope, words, inPartyWord, raidWord, partyWord);
     BindDecision const decision = JudgeBind(attempt.facts);
     if (decision.refusal != BindRefusal::None)
         return Refused("commander bind", decision.code, decision.text);

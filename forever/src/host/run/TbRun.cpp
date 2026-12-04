@@ -486,6 +486,10 @@ RunRec* RunOfGroupLeader(ObjectGuid groupLeader)
     for (RunRec* rec : All())
         if (IsPlayerLed(*rec) && !Ended(*rec) && rec->commander == groupLeader)
             return rec;
+    // A bot-led run whose binding's player leads the party (LeadsRunParty).
+    for (RunRec* rec : All())
+        if (!groupLeader.IsEmpty() && !IsPlayerLed(*rec) && !Ended(*rec) && RunPartyPlayerLeader(rec->leader) == groupLeader)
+            return rec;
     return nullptr;
 }
 
@@ -1247,7 +1251,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     Group* group = lead ? lead->GetGroup() : nullptr;
     bool const playerLed = IsPlayerLed(rec);
     // A player-led run: the player leads the party, and the mode ends when the key is switched off (a config reload), as the Turtle run does.
-    if (lead && (!group || group->GetLeaderGUID() != (playerLed ? rec.commander : rec.leader)))
+    if (lead && (playerLed ? (!group || group->GetLeaderGUID() != rec.commander) : !LeadsRunParty(group, rec.leader)))
     {
         EndEarly(rec, nowMs, DungeonRun::RunStopNote(playerLed ? "the party no longer has you as its leader" : "the party no longer has this leader"));
         return;
@@ -1848,8 +1852,8 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         return refuse("no-plan", "the plan has no steps");
     std::string const name = leader->GetName();
     Group* group = leader->GetGroup();
-    if (!group || group->GetLeaderGUID() != leader->GetGUID())
-        return refuse("not-leader", name + " does not lead a party");
+    if (!LeadsRunParty(group, leader->GetGUID()))
+        return refuse("not-leader", group ? name + " does not lead its party, and you do not lead it either" : name + " is not in a party");
     // #351: a raid group may start a run of its own. The knob is read once, here: a conf reload mid-run changes nothing for a running run.
     raidrun::GroupObs kind;
     kind.knobOn = sPlayerbotAIConfig.dungeonRunRaid;

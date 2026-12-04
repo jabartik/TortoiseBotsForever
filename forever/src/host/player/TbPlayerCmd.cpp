@@ -319,6 +319,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot lfg join <dungeon id> <tank|healer|dps> | status | leave - the dungeon fill for your own character; bot crews advertise in LookingForGroup (whisper inv)");
     if (cmdr::SurfaceOn())
     {
+        Say(player, "TortoiseBots: help: .bot commander bind party [<LeadBot>] - command every bot of your party; the lead is the one that can tank, or the one you name");
         Say(player, "TortoiseBots: help: .bot commander bind <LeadBot> [<Bot> ...] [inparty] - command your own bots from outside their party, or from inside it");
         Say(player, "TortoiseBots: help: .bot commander unbind - release them; they keep you as master and hold where they stand");
         Say(player, "TortoiseBots: help: .bot commander status - the group you command");

@@ -1193,6 +1193,21 @@ bool RealPlayersMayJoin(ObjectGuid leader)
     return player && player->IsInWorld();
 }
 
+ObjectGuid RunPartyPlayerLeader(ObjectGuid leader)
+{
+    return RealPlayersMayJoin(leader) ? h3::CommanderGuid(leader) : ObjectGuid::Empty;
+}
+
+bool LeadsRunParty(Group* group, ObjectGuid leader)
+{
+    if (!group)
+        return false;
+    if (group->IsLeader(leader))
+        return true;
+    ObjectGuid const player = RunPartyPlayerLeader(leader);
+    return !player.IsEmpty() && group->IsLeader(player);
+}
+
 bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
 {
     Player* lead = ObjectAccessor::FindPlayer(leader);
@@ -1209,7 +1224,7 @@ bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
         return false;
     }
     Group* group = lead->GetGroup();
-    if (!group || !group->IsLeader(lead->GetGUID()))
+    if (!LeadsRunParty(group, lead->GetGUID()))
     {
         code = "not-leader";
         message = NameOf(lead) + " does not lead a group.";
