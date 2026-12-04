@@ -285,7 +285,7 @@ bool PartyBindNames(Player* player, std::string const& named, std::vector<std::s
     Group* group = player->GetGroup();
     if (!group)
     {
-        refusal = Refused("commander bind", "not-grouped", "You are not in a party. Invite or hire your bots first.");
+        refusal = Refused("commander bind", "not-grouped", "You are not in a party: group with your bots, or hire them, first.");
         return false;
     }
     std::vector<LeadCandidate> bots;

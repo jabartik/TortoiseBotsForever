@@ -295,7 +295,7 @@ class Wiring(unittest.TestCase):
             "facts.callerInLeadParty",
             "!facts.callerInLeadParty",
             "!facts.namedNotInParty.empty()",
-            "!facts.callerLeadsParty : !facts.leadLeadsParty",
+            "!(facts.callerLeadsParty || (facts.partyWord && facts.leadLeadsParty)) : !facts.leadLeadsParty",
             "facts.otherPlayerInRemoteParty",
             "facts.unnamedBotInParty",
             "FirstNotOwned(facts)",

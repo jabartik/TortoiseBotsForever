@@ -201,7 +201,7 @@ inline LeadPick PickPartyLead(std::vector<LeadCandidate> const& bots, std::strin
     if (bots.empty())
     {
         pick.code = "no-bots";
-        pick.text = "Your party holds no bot. Invite or hire your bots first.";
+        pick.text = "Your party holds no bot: group with your bots, or hire them, first.";
         return pick;
     }
     if (!named.empty())
