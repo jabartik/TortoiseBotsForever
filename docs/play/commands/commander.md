@@ -227,7 +227,7 @@ The order runs on the same binding the bind made. The bots execute it on their n
 ### Player Runs (`.bot run`)
 
 ```text
-.bot run start [<plan>] [from step <N> | from leg <leg>] [until boss|step <N>|leg <leg>] [lead=player [tank <Bot>]]
+.bot run start [<plan>] [from step <N> | from leg <leg>] [until boss|step <N>|leg <leg>] [lead=player] [tank <Bot>]
 .bot run stop [reason]
 .bot run pause
 .bot run resume
@@ -241,7 +241,9 @@ The order runs on the same binding the bind made. The bots execute it on their n
 
 The run is the GameMaster's run engine over the group your binding commands, without the `<leader>` word: the binding's lead bot is the run's leader. A **Remote** binding starts a bot-led run (the lead bot leads its own party). An **InParty** binding starts a bot-led run too, with real players carried along: the lead bot leads the run and you may stay the party's leader (no promote); with `lead=player` it is a player-led run instead: you lead and walk, and the lead bot (or the named `tank`) pulls. An InParty binding whose lead bot leads the party (promote it) starts a bot-led run with you in it: the bots lead and pull, and the run waits for you ([Players in a bot-led run](../dungeon-run-leader.md#players-in-a-bot-led-run)). The two are otherwise the same plan, steps and safety rules as [`.tb run`](#bot-led-dungeon-runs), with plans, steps and safety in [Dungeon Run Leader](../dungeon-run-leader.md).
 
-Without a plan the one plan loaded for the map is used (the lead bot's map for a bot-led run, yours for a player-led one); several plans on the map, or none, answer `no-plan` naming them. `from step <N>` and `from leg <leg>` are bot-led only, and start partway only when the party already stands in the instance. `tank <Bot>` is player-led only and defaults to the binding's lead. `until boss|step <N>|leg <leg>` stops the run before that step and is bot-led only (see [Dungeon Run Leader](../dungeon-run-leader.md#controls-while-the-run-goes-on)); the start also checks the party's bags against the plan's item needs, refuses a bot-only party that carries none, and warns instead for a player-led run.
+Without a plan the one plan loaded for the map is used (the lead bot's map for a bot-led run, yours for a player-led one); several plans on the map, or none, answer `no-plan` naming them. `from step <N>` and `from leg <leg>` are bot-led only, and start partway only when the party already stands in the instance. `tank <Bot>` is player-led only and defaults to the binding's lead, except on a start that binds the party itself (below).
+
+**A start with no binding binds your party first.** When you command no group and stand in a party, `.bot run start` makes the `.bot commander bind party` binding (its line is said first) with the bot `tank <Bot>` names as the lead, or the one bot that can tank; `no-tank` and `two-tanks` answer as the bind does and say to add `tank <Bot>`. When the start is then refused, that binding is released again, so a refused start leaves nothing bound. The other verbs never bind. `until boss|step <N>|leg <leg>` stops the run before that step and is bot-led only (see [Dungeon Run Leader](../dungeon-run-leader.md#controls-while-the-run-goes-on)); the start also checks the party's bags against the plan's item needs, refuses a bot-only party that carries none, and warns instead for a player-led run.
 
 `skip` leaves the current step out and goes on (a player-led run leaves out the open pack or boss nearest you when no step is picked); what the skipped step still had queued is dropped, and a fight already going on ends first (it answers `in-fight` until then). `list` prints the loaded plans, `mode` the run's mode (`bot`, `player` or `no run`) and `here` the plan whose route passes nearest you. `list` and `here` need no run and no binding.
 

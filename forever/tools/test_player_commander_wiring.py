@@ -620,7 +620,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("cmd::BindingKindOf(", handle)
         self.assertIn("JudgeRun(facts)", handle)
         self.assertLess(handle.index("JudgeRun(facts)"), handle.index('if (verb == "start")'))
-        run_start = function_body(self.run_cmd, r"void StartRun\(Player\* player, ObjectGuid leadGuid, std::vector<std::string> const& words\)\s*\{")
+        run_start = function_body(self.run_cmd, r"bool StartRun\(Player\* player, ObjectGuid leadGuid, std::vector<std::string> const& words, bool autoBound\)\s*\{")
         self.assertIn("run::PreflightStart(", run_start)
         self.assertIn("run::StartRun(", run_start)
         self.assertIn("run::StartPlayerLedRun(", run_start)

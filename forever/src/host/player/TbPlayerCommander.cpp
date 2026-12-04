@@ -522,6 +522,16 @@ Outcome Status(Player* player)
 } // namespace
 
 
+Outcome BindParty(Player* player, Caller const& caller, OwnerScope const& scope, std::string const& lead)
+{
+    return Bind(player, caller, scope, lead.empty() ? std::string("party") : "party " + lead);
+}
+
+Outcome UnbindAfterRefusal(Player* player)
+{
+    return Unbind(player);
+}
+
 bool SurfaceOn()
 {
     return RC::CommanderSurfaceOn(Gates());

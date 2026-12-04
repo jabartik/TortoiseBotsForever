@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 COMMANDER = ROOT / "forever" / "src" / "host" / "player" / "TbPlayerCommander.cpp"
 RUN = ROOT / "forever" / "src" / "host" / "run" / "TbRun.cpp"
 RUN_ORDERS = ROOT / "forever" / "src" / "host" / "run" / "TbRunOrders.cpp"
+RUN_CMD = ROOT / "forever" / "src" / "host" / "player" / "TbPlayerCmdRun.cpp"
 
 
 def code(path):
@@ -56,6 +57,26 @@ class PartyBind(unittest.TestCase):
         self.assertRegex(bind, r"words = std::move\(names\);\s*inPartyWord = true;")
         self.assertIn("ReadBindAttempt(player, caller, scope, words, inPartyWord, raidWord, partyWord)", bind)
         self.assertLess(bind.index("PartyBindNames("), bind.index("JudgeBind("))
+
+
+class StartBindsTheParty(unittest.TestCase):
+    def setUp(self):
+        self.src = code(RUN_CMD)
+        self.handler = body(self.src, r"bool HandleRunCommand\(Player\* player, std::string_view tail\)")
+
+    def test_only_an_unbound_start_in_a_party_binds(self):
+        self.assertRegex(self.handler, r'verb == "start" && !facts\.bound && player->GetGroup\(\)')
+        self.assertIn("BindOwnParty(player, tankName)", self.handler)
+        self.assertLess(self.handler.index("BindOwnParty("), self.handler.index("JudgeRun(facts)"))
+
+    def test_a_refused_start_releases_the_binding_it_made(self):
+        self.assertRegex(self.handler, r"if \(!StartRun\(player, lead, args\.w, autoBound\) && autoBound\)\s*for .*UnbindAfterRefusal\(player\)")
+        judged = self.handler[self.handler.index("JudgeRun(facts)"):]
+        self.assertLess(judged.index("UnbindAfterRefusal(player)"), judged.index("StartRun("))
+
+    def test_tank_names_the_lead_only_on_a_start_that_bound(self):
+        words = body(self.src, r"StartWords ReadStartWords\(std::vector<std::string> const& words, bool autoBound = false\)")
+        self.assertIn("!out.playerLed && !out.tankName.empty() && !autoBound", words)
 
 
 class RunLeaderRule(unittest.TestCase):

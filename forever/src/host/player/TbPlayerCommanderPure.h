@@ -640,7 +640,7 @@ inline RunDecision JudgeRun(RunFacts const& facts)
         return fixed(RunRefusal::Disabled, "disabled", "The run leader is off (AiPlayerbot.DungeonSelfClear = 0).");
     if (!facts.bound)
         return fixed(RunRefusal::NotBound, "not-bound",
-            "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+            "You command no group: join a party with your bots (a start binds it), or use .bot commander bind <LeadBot> [<Bot> ...]");
     if (!RC::RunAllowed(facts.kind, facts.gates))
         return fixed(RunRefusal::Disabled, "disabled", PlayerRunOffText(facts.kind, facts.gates));
     return RunDecision{};
