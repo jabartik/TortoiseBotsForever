@@ -1171,7 +1171,7 @@ inline std::string ViewRefusalText(ViewRefusal refusal)
     switch (refusal)
     {
         case ViewRefusal::Usage: return ".bot commander view on|off";
-        case ViewRefusal::NotBound: return "you command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]";
+        case ViewRefusal::NotBound: return "you command no group; use .bot commander bind party, or .bot commander bind <LeadBot> [<Bot> ...] [inparty]";
         case ViewRefusal::Disabled: return "the view is the remote commander's feed (AiPlayerbot.RemoteCommander = 1 turns it on)";
         default: return {};
     }

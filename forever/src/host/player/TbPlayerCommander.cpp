@@ -409,7 +409,7 @@ Outcome Unbind(Player* player)
     cmd::ReleaseResult const result = cmd::ReleasePlayerBinding(player->GetGUID(), binding);
     if (result == cmd::ReleaseResult::NotBound)
         return Refused("commander unbind", "not-bound",
-            "you command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+            "you command no group; use .bot commander bind party, or .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
 
     // Only a bot in the world has an engine to rebuild: its kit follows the binding, so it follows the release at the next tick.
     for (ObjectGuid guid : binding.bots)
@@ -493,7 +493,7 @@ Outcome Status(Player* player)
     std::vector<ObjectGuid> members;
     if (!cmd::ResolveBinding(player->GetGUID(), leadGuid, members))
         return Refused("commander status", "not-bound",
-            "you command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+            "you command no group; use .bot commander bind party, or .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
 
     std::vector<ObjectGuid> ordered;
     ordered.push_back(leadGuid);
