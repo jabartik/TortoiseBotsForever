@@ -32,6 +32,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Bots in your party answer a quest you share: your own bots and pool bots in your party take it, a hired companion turns it down, and either answer clears the offer, so the next share is no longer refused as busy ([#906](https://github.com/TortoiseBots/TortoiseBotsForever/issues/906))
 - A bot-led dungeon run of a player's own binding can have real players in the party again: bind in party, promote the lead bot and `.bot run start`. The start no longer refuses the player (`player-in-group`), the run does not pause when he is in the group, and its player rules (pull hold, regroup wait, no teleport back) apply. Server-owned crews stay bots only.
 - A protection paladin can tank a dungeon run: it is accepted as the run's tank (bot-led and player-led), and a paladin tank that knows Seal of Fury pulls under it, so the pull Judgement is Judgement of Fury and taunts. A hybrid hired with a role and no spec (`.bot hire paladin tank`, `.bot hire druid healer`) gets that role's talent tree instead of one picked from its guid ([#775](https://github.com/TortoiseBots/TortoiseBotsForever/issues/775))
 - Druid bear tanks spend their talents on a bear build (Wowhead Forever's "Mono Bear": Thick Hide, Feral Instinct, no Furor, Predatory Discipline or Shifting Power); cats keep theirs [#824](https://github.com/TortoiseBots/TortoiseBotsForever/issues/824)
