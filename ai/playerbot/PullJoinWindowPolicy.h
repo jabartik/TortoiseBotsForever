@@ -228,7 +228,9 @@ namespace ai
     {
         if (!f.mobOnTank || f.pullback || !f.tankGuid)
             return false;
-        if (!w.Running() || w.engage || w.fightStart || w.landed || w.pullerGuid != f.tankGuid)
+        // forevercore-local-main: this branch's window does not record its puller (dev's pullerGuid, #870);
+        // a party's held windows are its own tank's pull, so the tank check is left out here.
+        if (!w.Running() || w.engage || w.fightStart || w.landed)
             return false;
         std::time_t const end = w.start + static_cast<std::time_t>(waitSeconds);
         std::time_t landedAt = f.landedAt ? f.landedAt : f.now;

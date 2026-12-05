@@ -89,7 +89,8 @@ struct Bot
             added |= 1u << i;
         }
         waitSeconds = seconds;
-        window.Start(now, added, previous, leadKeyed, minSeconds, false, puller);
+        (void)puller;
+        window.Start(now, added, previous, leadKeyed, minSeconds, false);
     }
 
     // PullEndAction -> LandPullPartyLate -> PlayerbotAI::LandPullWindowLate
@@ -843,31 +844,21 @@ int main()
     }
     std::cout << "  [PASS] late_landing_never_ends_the_window_later\n";
 
-    // late_landing_only_for_the_pulling_tanks_window
+    // late_landing_skips_fight_start_holds
     {
-        Bot other;
-        other.Hold(100, 15, true, 3, 9); // a second tank's pull holds this bot
-        CHECK(!other.PullEndLanding(instantFacts()));
-        CHECK(!other.window.landed && other.window.start == 100);
-
-        Bot nobody;
-        nobody.Hold(100, 15, true, 3); // no puller (a hold not opened by a tank's pull)
-        CHECK(!nobody.PullEndLanding(instantFacts()));
-        CHECK(!nobody.window.landed && nobody.window.start == 100);
-
+        // forevercore-local-main: no puller on the window, so only the fight-start case applies.
         Bot fight;
-        fight.window.Start(100, 1, 3, true, ai::kFightStartMinSeconds, true, kTank);
+        fight.window.Start(100, 1, 3, true, ai::kFightStartMinSeconds, true);
         CHECK(!ai::PullEndLandsWindow(fight.window, fight.waitSeconds, instantFacts()));
         CHECK(fight.window.start == 100);
     }
-    std::cout << "  [PASS] late_landing_only_for_the_pulling_tanks_window\n";
+    std::cout << "  [PASS] late_landing_skips_fight_start_holds\n";
 
     // late_landing_leaves_engage_windows_alone
     {
         Bot b;
         b.waitSeconds = 64;
         b.window.StartEngage(100, 1, 3, 42, 4, 60);
-        b.window.pullerGuid = kTank;
         CHECK(!b.PullEndLanding(instantFacts()));
         CHECK(b.window.start == 100 && !b.window.landed && b.waitSeconds == 64);
     }
