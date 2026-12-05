@@ -1195,7 +1195,18 @@ bool RealPlayersMayJoin(ObjectGuid leader)
 
 ObjectGuid RunPartyPlayerLeader(ObjectGuid leader)
 {
-    return RealPlayersMayJoin(leader) ? h3::CommanderGuid(leader) : ObjectGuid::Empty;
+    // Only an in-party binding (`.bot commander bind ... inparty` / `bind party`) keeps its player in the party as its leader. A Remote binding's
+    // player stands outside the party, and a GameMaster's `.tb master` holds no player binding at all: for both the lead bot itself leads.
+    if (!RealPlayersMayJoin(leader))
+        return ObjectGuid::Empty;
+    ObjectGuid const commander = h3::CommanderGuid(leader);
+    RemoteCommander::BindingKind kind = RemoteCommander::BindingKind::Remote;
+    ObjectGuid boundLead;
+    std::vector<ObjectGuid> members;
+    if (!cmd::BindingKindOf(commander, kind) || kind != RemoteCommander::BindingKind::InParty ||
+        !cmd::ResolveBinding(commander, boundLead, members) || boundLead != leader)
+        return ObjectGuid::Empty;
+    return commander;
 }
 
 bool LeadsRunParty(Group* group, ObjectGuid leader)

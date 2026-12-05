@@ -182,12 +182,13 @@ struct LeadCandidate
 {
     std::string name;
     bool canTank = false;
+    bool online = true;        // a bot of the party out of the world is never bound, and naming it says so
 };
 
 struct LeadPick
 {
     std::size_t index = 0;     // into the candidates, when code is empty
-    std::string code;          // "" when picked; else no-bots not-in-party no-tank two-tanks
+    std::string code;          // "" when picked; else no-bots not-in-party party-lead-offline party-no-tank party-tanks
     std::string text;
 };
 
@@ -198,7 +199,10 @@ constexpr char const* kPartyBindHint = "Name the lead: .bot commander bind party
 inline LeadPick PickPartyLead(std::vector<LeadCandidate> const& bots, std::string const& named)
 {
     LeadPick pick;
-    if (bots.empty())
+    bool anyOnline = false;
+    for (LeadCandidate const& bot : bots)
+        anyOnline = anyOnline || bot.online;
+    if (!anyOnline)
     {
         pick.code = "no-bots";
         pick.text = "Your party holds no bot: group with your bots, or hire them, first.";
@@ -210,6 +214,12 @@ inline LeadPick PickPartyLead(std::vector<LeadCandidate> const& bots, std::strin
         for (std::size_t i = 0; i < bots.size(); ++i)
             if (LowerWord(bots[i].name) == wanted)
             {
+                if (!bots[i].online)
+                {
+                    pick.code = "party-lead-offline";
+                    pick.text = bots[i].name + " is in your party but not in the world: bring it back, or name another lead.";
+                    return pick;
+                }
                 pick.index = i;
                 return pick;
             }
@@ -219,7 +229,7 @@ inline LeadPick PickPartyLead(std::vector<LeadCandidate> const& bots, std::strin
     }
     std::vector<std::size_t> tanks;
     for (std::size_t i = 0; i < bots.size(); ++i)
-        if (bots[i].canTank)
+        if (bots[i].online && bots[i].canTank)
             tanks.push_back(i);
     if (tanks.size() == 1)
     {
@@ -228,7 +238,7 @@ inline LeadPick PickPartyLead(std::vector<LeadCandidate> const& bots, std::strin
     }
     if (tanks.empty())
     {
-        pick.code = "no-tank";
+        pick.code = "party-no-tank";
         pick.text = std::string("No bot of your party can tank (a warrior, bear druid or protection paladin in the tank role). ") +
             kPartyBindHint;
         return pick;
@@ -236,7 +246,7 @@ inline LeadPick PickPartyLead(std::vector<LeadCandidate> const& bots, std::strin
     std::string names;
     for (std::size_t i = 0; i < tanks.size(); ++i)
         names += (i == 0 ? "" : i + 1 == tanks.size() ? " and " : ", ") + bots[tanks[i]].name;
-    pick.code = "two-tanks";
+    pick.code = "party-tanks";     // two or more: the text names them all
     pick.text = names + " can all tank. " + kPartyBindHint;
     if (tanks.size() == 2)
         pick.text = names + " can both tank. " + kPartyBindHint;
@@ -644,6 +654,74 @@ inline RunDecision JudgeRun(RunFacts const& facts)
     if (!RC::RunAllowed(facts.kind, facts.gates))
         return fixed(RunRefusal::Disabled, "disabled", PlayerRunOffText(facts.kind, facts.gates));
     return RunDecision{};
+}
+
+// ---- A start that binds the caller's own party (#866) ----
+
+// A `.bot run start` with no binding binds the caller's party first, but only when that start could then run at all: the run surface
+// is on and an in-party binding may start a run. With the run leader off, every start would bind, be refused and release again.
+inline bool AutoBindsParty(std::string const& verb, bool bound, bool inGroup, RC::FeatureGates const& gates)
+{
+    return verb == "start" && !bound && inGroup && RC::RunSurfaceOn(gates) &&
+        RC::BindingKindEnabled(RC::BindingKind::InParty, gates) && RC::RunAllowed(RC::BindingKind::InParty, gates);
+}
+
+enum class StartPath : std::uint8_t
+{
+    BindRefused,     // the party could not be bound: nothing changed
+    BindUnread,      // the bind answered ok but its binding could not be read back: released again
+    Refused,         // JudgeRun refused
+    NotStarted,      // the run itself refused the start
+    Started,
+};
+
+// The steps of a start, in order, over the caller's Ops (the host's, or a test's fake):
+//   bool BindParty()                  binds the caller's party; on a refusal it has answered, and false
+//   bool ReadBinding(RunFacts&)       reads the binding back into facts.bound and facts.kind
+//   void Refuse(RunDecision const&)   answers JudgeRun's refusal
+//   void RefuseUnread()               answers a bind whose binding could not be read back
+//   bool Start(bool autoBound)        starts the run; on a refusal it has answered, and false
+//   void Release()                    drops the binding this start made: no stay, no other order, the kits follow the release
+// Every refusal after an automatic bind releases that bind once; a start on a binding the caller already had never releases it.
+template <class Ops>
+StartPath DriveStart(RunFacts facts, bool inGroup, Ops& ops)
+{
+    bool autoBound = false;
+    if (AutoBindsParty(facts.verb, facts.bound, inGroup, facts.gates))
+    {
+        if (!ops.BindParty())
+            return StartPath::BindRefused;
+        autoBound = true;
+        if (!ops.ReadBinding(facts) || !facts.bound)
+        {
+            ops.RefuseUnread();
+            ops.Release();
+            return StartPath::BindUnread;
+        }
+    }
+    RunDecision const decision = JudgeRun(facts);
+    if (decision.refusal != RunRefusal::None)
+    {
+        ops.Refuse(decision);
+        if (autoBound)
+            ops.Release();
+        return StartPath::Refused;
+    }
+    if (!ops.Start(autoBound))
+    {
+        if (autoBound)
+            ops.Release();
+        return StartPath::NotStarted;
+    }
+    return StartPath::Started;
+}
+
+// The line a refused start says when it releases the party it bound: the bots are as they were before the start, nobody is told to stay.
+inline std::string AutoBindReleaseText(bool rowKept)
+{
+    return rowKept
+        ? "TortoiseBots: commander unbind: the run did not start; your party was released, but its saved binding could not be removed (.bot commander unbind)"
+        : "TortoiseBots: commander unbind: the run did not start, so your party is released again";
 }
 
 // ---- R2: reading the captured `.tb cmd` reply ----

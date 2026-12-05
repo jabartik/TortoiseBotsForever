@@ -7,7 +7,7 @@
 #   not-read      no TBF source reads it, the config line has no effect (where = the TB reader, note = why)
 # Kept in step with the source by forever/tools/test_run_knobs.py; forever/tools/gen_aiplayerbot_conf.py writes the status into aiplayerbot.conf.dist.
 # Notes: forever/docs/RUN-KNOBS-139-NOTES.md.
-DungeonRunRaid	0	read	forever/src/host/run/TbRun.cpp:1937	a raid run needs it on (#351): a raid group on a raid map starts, raid.on set; off = group-raid refusal
+DungeonRunRaid	0	read	forever/src/host/run/TbRun.cpp:1944	a raid run needs it on (#351): a raid group on a raid map starts, raid.on set; off = group-raid refusal
 DungeonRunRaidBossRules	0	hard-coded	0	forced off for a raid run (RollUpRaid)
 DungeonRunRaidHealerGuard	0	hard-coded	0	forced off for a raid run (RollUpRaid)
 DungeonRunLinkedDeath	0	read	forever/src/host/run/TbRunFacts.cpp:256; ai/playerbot/strategy/values/DpsTargetValue.cpp:548	run glue and bot side

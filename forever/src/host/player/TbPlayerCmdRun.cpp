@@ -605,53 +605,65 @@ bool HandleRunCommand(Player* player, std::string_view tail)
         }
     }
 
-    // A start with no binding binds the caller's own party first (`.bot commander bind party`, its lead the `tank <Bot>` named
-    // on the start, else the one bot that can tank), and releases that binding again when the start is then refused, so a
-    // refused start changes nothing. Only the bind's human line is said: the start answers the one ACK/ERR.
-    bool autoBound = false;
-    if (verb == "start" && !facts.bound && player->GetGroup() && RC::BindingKindEnabled(RC::BindingKind::InParty, facts.gates))
+    // A start runs DriveStart (TbPlayerCommanderPure.h): with no binding it binds the caller's own party first (`.bot commander bind party`,
+    // its lead the `tank <Bot>` named on the start, else the one bot that can tank), only when that start could run at all, and releases
+    // that binding again, with no order to any bot, when the start is then refused. Only the bind's human line is said: the start answers
+    // the one ACK/ERR.
+    if (verb == "start")
     {
-        std::string tankName;
-        for (std::size_t i = 1; i + 1 < args.w.size(); ++i)
-            if (LowerWord(args.w[i]) == "tank")
-                tankName = args.w[i + 1];
-        Outcome const bound = BindOwnParty(player, tankName);
-        if (!bound.ok)
+        struct HostOps
         {
-            std::string text = bound.message;
-            std::size_t const hint = text.find(kPartyBindHint);
-            if (hint != std::string::npos)
-                text.replace(hint, std::string(kPartyBindHint).size(), "Name the tank: .bot run start [<plan>] tank <Bot>");
-            RefuseRun(player, "run start", bound.code, "your party could not be bound: " + text);
-            return true;
-        }
-        for (std::string const& line : bound.lines)
-            Say(player, line);
-        if (cmd::ResolveBinding(player->GetGUID(), lead, members) && cmd::BindingKindOf(player->GetGUID(), facts.kind))
-        {
-            facts.bound = true;
-            autoBound = true;
-        }
+            Player* player;
+            std::vector<std::string> const& words;
+            ObjectGuid& lead;
+            std::vector<ObjectGuid>& members;
+
+            bool BindParty()
+            {
+                std::string tankName;
+                for (std::size_t i = 1; i + 1 < words.size(); ++i)
+                    if (LowerWord(words[i]) == "tank")
+                        tankName = words[i + 1];
+                Outcome const bound = BindOwnParty(player, tankName);
+                if (!bound.ok)
+                {
+                    std::string text = bound.message;
+                    std::size_t const hint = text.find(kPartyBindHint);
+                    if (hint != std::string::npos)
+                        text.replace(hint, std::string(kPartyBindHint).size(), "Name the tank: .bot run start [<plan>] tank <Bot>");
+                    RefuseRun(player, "run start", bound.code, "your party could not be bound: " + text);
+                    return false;
+                }
+                for (std::string const& line : bound.lines)
+                    Say(player, line);
+                return true;
+            }
+            bool ReadBinding(RunFacts& facts)
+            {
+                facts.bound = cmd::ResolveBinding(player->GetGUID(), lead, members) && cmd::BindingKindOf(player->GetGUID(), facts.kind);
+                return facts.bound;
+            }
+            void Refuse(RunDecision const& decision) { RefuseRun(player, "run start", decision.code, decision.text); }
+            void RefuseUnread() { RefuseRun(player, "run start", "not-bound", "your party was bound, but the binding could not be read back"); }
+            bool Start(bool autoBound) { return StartRun(player, lead, words, autoBound); }
+            void Release()
+            {
+                std::string const line = ReleaseAutoBind(player);
+                if (!line.empty())
+                    Say(player, line);
+            }
+        } ops{ player, args.w, lead, members };
+        DriveStart(facts, player->GetGroup() != nullptr, ops);
+        return true;
     }
 
     RunDecision const decision = JudgeRun(facts);
     if (decision.refusal != RunRefusal::None)
     {
         RefuseRun(player, "run " + verb, decision.code, decision.text);
-        if (autoBound)
-            for (std::string const& line : UnbindAfterRefusal(player).lines)
-                Say(player, line);
         return true;
     }
-
-    if (verb == "start")
-    {
-        if (!StartRun(player, lead, args.w, autoBound) && autoBound)
-            for (std::string const& line : UnbindAfterRefusal(player).lines)
-                Say(player, line);
-    }
-    else
-        ControlRun(player, lead, verb, args.w);
+    ControlRun(player, lead, verb, args.w);
     return true;
 }
 }

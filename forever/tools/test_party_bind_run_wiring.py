@@ -60,19 +60,38 @@ class PartyBind(unittest.TestCase):
 
 
 class StartBindsTheParty(unittest.TestCase):
+    """The start's sequence itself (bind only when the start could run, release once after every refusal) is DriveStart, driven
+    through each path by forever/tools/test_player_commander.cpp (drive_start_paths). These pins hold the host to that sequence."""
+
     def setUp(self):
         self.src = code(RUN_CMD)
         self.handler = body(self.src, r"bool HandleRunCommand\(Player\* player, std::string_view tail\)")
 
-    def test_only_an_unbound_start_in_a_party_binds(self):
-        self.assertRegex(self.handler, r'verb == "start" && !facts\.bound && player->GetGroup\(\)')
-        self.assertIn("BindOwnParty(player, tankName)", self.handler)
-        self.assertLess(self.handler.index("BindOwnParty("), self.handler.index("JudgeRun(facts)"))
+    def test_every_start_runs_the_tested_sequence(self):
+        self.assertRegex(self.handler, r'if \(verb == "start"\)\s*\{')
+        start = self.handler[self.handler.index('if (verb == "start")'):]
+        self.assertIn("DriveStart(facts, player->GetGroup() != nullptr, ops)", start)
+        self.assertRegex(start, r"DriveStart\(facts, player->GetGroup\(\) != nullptr, ops\);\s*return true;")
+        # The host's steps: the bind, the read back, the run's own start and the quiet release.
+        self.assertIn("BindOwnParty(player, tankName)", start)
+        self.assertIn("cmd::ResolveBinding(player->GetGUID(), lead, members) && cmd::BindingKindOf(player->GetGUID(), facts.kind)", start)
+        self.assertIn("return StartRun(player, lead, words, autoBound);", start)
+        self.assertIn("ReleaseAutoBind(player)", start)
+        self.assertNotIn("Unbind(player)", start)
 
-    def test_a_refused_start_releases_the_binding_it_made(self):
-        self.assertRegex(self.handler, r"if \(!StartRun\(player, lead, args\.w, autoBound\) && autoBound\)\s*for .*UnbindAfterRefusal\(player\)")
-        judged = self.handler[self.handler.index("JudgeRun(facts)"):]
-        self.assertLess(judged.index("UnbindAfterRefusal(player)"), judged.index("StartRun("))
+    def test_the_release_queues_no_order(self):
+        commander = code(COMMANDER)
+        release = body(commander, r"std::string ReleaseAutoBind\(Player\* player\)")
+        self.assertIn("cmd::ReleasePlayerBinding(player->GetGUID(), binding)", release)
+        self.assertIn("h3::QueueRekit(bot, code)", release)
+        for order in ("QueueOrder", '"stay"', "Unbind("):
+            self.assertNotIn(order, release)
+
+    def test_start_run_answers_true_only_for_a_started_run(self):
+        start_run = body(self.src, r"bool StartRun\(Player\* player, ObjectGuid leadGuid, std::vector<std::string> const& words, bool autoBound\)")
+        returns = re.findall(r"return (true|false);", start_run)
+        self.assertEqual(returns.count("true"), 1)
+        self.assertTrue(start_run.rstrip().rstrip("}").rstrip().endswith("return true;"))
 
     def test_tank_names_the_lead_only_on_a_start_that_bound(self):
         words = body(self.src, r"StartWords ReadStartWords\(std::vector<std::string> const& words, bool autoBound = false\)")
@@ -86,7 +105,10 @@ class RunLeaderRule(unittest.TestCase):
         self.assertIn("group->IsLeader(leader)", rule)
         self.assertIn("RunPartyPlayerLeader(leader)", rule)
         player = body(orders, r"ObjectGuid RunPartyPlayerLeader\(ObjectGuid leader\)")
-        self.assertIn("RealPlayersMayJoin(leader) ? h3::CommanderGuid(leader)", player)
+        self.assertIn("RealPlayersMayJoin(leader)", player)
+        # Only an InParty binding whose lead is this bot: a Remote binding's player and a GameMaster's `.tb master` never count.
+        self.assertIn("kind != RemoteCommander::BindingKind::InParty", player)
+        self.assertIn("boundLead != leader", player)
         self.assertIn("!LeadsRunParty(group, lead->GetGUID())", body(orders, r"bool StartCheck\(ObjectGuid leader"))
 
     def test_every_bot_led_leader_check_asks_the_rule(self):

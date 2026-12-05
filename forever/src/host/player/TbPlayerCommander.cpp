@@ -294,11 +294,10 @@ bool PartyBindNames(Player* player, std::string const& named, std::vector<std::s
         if (slot.guid == player->GetGUID() || !BotMgr::Instance().IsBot(slot.guid))
             continue;
         Player* bot = ObjectAccessor::FindPlayer(slot.guid);
-        if (!Online(bot))
-            continue;
         LeadCandidate candidate;
-        candidate.name = bot->GetName();
-        candidate.canTank = slice::hybrid::CanLeadRun(unsigned(bot->GetClass())) && run::IsTankMember(bot);
+        candidate.online = Online(bot);
+        candidate.name = candidate.online ? bot->GetName() : slot.name;
+        candidate.canTank = candidate.online && slice::hybrid::CanLeadRun(unsigned(bot->GetClass())) && run::IsTankMember(bot);
         bots.push_back(std::move(candidate));
     }
     LeadPick const pick = PickPartyLead(bots, named);
@@ -309,7 +308,7 @@ bool PartyBindNames(Player* player, std::string const& named, std::vector<std::s
     }
     names.push_back(bots[pick.index].name);
     for (std::size_t i = 0; i < bots.size(); ++i)
-        if (i != pick.index)
+        if (i != pick.index && bots[i].online)     // a bot out of the world is left out, as a bind of named bots refuses it
             names.push_back(bots[i].name);
     return true;
 }
@@ -527,9 +526,21 @@ Outcome BindParty(Player* player, Caller const& caller, OwnerScope const& scope,
     return Bind(player, caller, scope, lead.empty() ? std::string("party") : "party " + lead);
 }
 
-Outcome UnbindAfterRefusal(Player* player)
+std::string ReleaseAutoBind(Player* player)
 {
-    return Unbind(player);
+    // Not Unbind: that hands the lead a stay order, and a start that bound the party only to be refused must leave the bots as they were.
+    // The binding is dropped and each kit follows the release at its next tick; no order is queued.
+    cmd::ReleasedBinding binding;
+    cmd::ReleaseResult const result = cmd::ReleasePlayerBinding(player->GetGUID(), binding);
+    if (result == cmd::ReleaseResult::NotBound)
+        return std::string();
+    for (ObjectGuid guid : binding.bots)
+        if (Player* bot = ObjectAccessor::FindPlayer(guid); Online(bot))
+        {
+            std::string code;
+            h3::QueueRekit(bot, code);
+        }
+    return AutoBindReleaseText(result == cmd::ReleaseResult::RowKept);
 }
 
 bool SurfaceOn()

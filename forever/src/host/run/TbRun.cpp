@@ -1931,7 +1931,14 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     std::string const name = leader->GetName();
     Group* group = leader->GetGroup();
     if (!LeadsRunParty(group, leader->GetGUID()))
-        return refuse("not-leader", group ? name + " does not lead its party, and you do not lead it either" : name + " is not in a party");
+    {
+        if (!group)
+            return refuse("not-leader", name + " is not in a party");
+        // The second name only for a lead bot whose in-party binding's player could lead in its place (RunPartyPlayerLeader); a GameMaster's
+        // `.tb run start <bot>` and a Remote binding read as before.
+        Player* const partyPlayer = ObjectAccessor::FindPlayer(RunPartyPlayerLeader(leader->GetGUID()));
+        return refuse("not-leader", partyPlayer ? "neither " + name + " nor " + partyPlayer->GetName() + " leads the party" : name + " does not lead a party");
+    }
     // #351: a raid group may start a run of its own. The knob is read once, here: a conf reload mid-run changes nothing for a running run.
     raidrun::GroupObs kind;
     kind.knobOn = sPlayerbotAIConfig.dungeonRunRaid;

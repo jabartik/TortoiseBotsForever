@@ -67,7 +67,9 @@ void Emit(Player* player, Outcome const& outcome);
 // dispatcher does (host/player/TbPlayerCmd.cpp).
 Outcome BindParty(Player* player, Caller const& caller, OwnerScope const& scope, std::string const& lead);
 Outcome BindOwnParty(Player* player, std::string const& lead);
-Outcome UnbindAfterRefusal(Player* player);
+// Releases the binding a refused start made (ReleaseAutoBind): no stay or other order, each kit follows the release. Returns the line to say,
+// or "" when there was no binding.
+std::string ReleaseAutoBind(Player* player);
 Outcome Refused(std::string intent, std::string code, std::string text);
 
 // True on a battleground or arena map: the caller's own and (on a bind) the lead bot's.
