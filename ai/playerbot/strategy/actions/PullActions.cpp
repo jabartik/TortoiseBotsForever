@@ -81,10 +81,6 @@ void RestampPullParty(Player* tank, uint32 waitSeconds, bool narrowWindow, bool 
         // own on a bot the pull did not park keeps its own delay and clock.
         if (!memberAi->HasPullWindow())
             continue;
-        // A landing seen twice (the shot poll, then the pull end) keeps the
-        // first landing's clock: restarting it would hold the DPS longer.
-        if (landedNow && !narrowWindow && memberAi->PullWindowLanded())
-            continue;
         if (narrowWindow)
             memberAi->GetAiObjectContext()->GetValue<uint8>("wait for attack time")->Set(
                 memberAi->PullWindowLeadKeyed()
@@ -714,16 +710,6 @@ bool PullEndAction::Execute(Event& event)
         // return-covering window placed at the command.
         if (landed && wasCommand && wasPullback)
             RestampPullParty(bot, strategy->GetCommandJoinDelay(), true, true);
-        // An ordinary pull that landed: the held party counts its join delay
-        // from here, if the shot poll or the body pull did not already. An
-        // instant pull (a paladin's Judgement) puts the mob on the tank at
-        // once, the tank's own fight takes the next tick and the poll never
-        // runs again: the held DPS then never saw a landing, so the lead rule
-        // ("every mob on the tank") could not release them and they stood
-        // out the whole wait window while the tank fought (live, Ragefire,
-        // 2026-12-05). Commanded parties only, as the body pull (N3).
-        else if (landed && !wasPullback && TortoiseBots::BotCommands::IsInCommandedGroup(bot))
-            RestampPullParty(bot, 0, false, true);
 
         // Remove the saved pull position
         AiObjectContext* context = ai->GetAiObjectContext();
