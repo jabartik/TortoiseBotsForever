@@ -1207,11 +1207,13 @@ int main()
     {
         struct FakeOps
         {
+            bool wordsOk = true;
             bool bindOk = true;
             bool readOk = true;
             TortoiseBots::RemoteCommander::BindingKind readKind = TortoiseBots::RemoteCommander::BindingKind::InParty;
             bool startOk = true;
             std::vector<std::string> calls;
+            bool CheckWords() { calls.push_back("words"); return wordsOk; }
             bool BindParty() { calls.push_back("bind"); return bindOk; }
             bool ReadBinding(c::RunFacts& facts)
             {
@@ -1244,27 +1246,32 @@ int main()
 
         FakeOps ok;
         CHECK(c::DriveStart(facts(false), true, ok) == c::StartPath::Started);
-        CHECK(seq(ok.calls) == "bind read start:auto");
+        CHECK(seq(ok.calls) == "words bind read start:auto");
 
-        FakeOps notStarted;                                        // `.bot run start Deadmnes`: bound, the run refuses no-plan
+        FakeOps typo;                                              // `.bot run start Deadmnes`: the words are refused before any bind
+        typo.wordsOk = false;
+        CHECK(c::DriveStart(facts(false), true, typo) == c::StartPath::WordsRefused);
+        CHECK(seq(typo.calls) == "words");
+
+        FakeOps notStarted;                                        // bound, then the run's own preflight refuses
         notStarted.startOk = false;
         CHECK(c::DriveStart(facts(false), true, notStarted) == c::StartPath::NotStarted);
-        CHECK(seq(notStarted.calls) == "bind read start:auto release");
+        CHECK(seq(notStarted.calls) == "words bind read start:auto release");
 
         FakeOps bindRefused;                                       // two tanks: nothing was bound, nothing to release
         bindRefused.bindOk = false;
         CHECK(c::DriveStart(facts(false), true, bindRefused) == c::StartPath::BindRefused);
-        CHECK(seq(bindRefused.calls) == "bind");
+        CHECK(seq(bindRefused.calls) == "words bind");
 
         FakeOps unread;                                            // the bind answered ok but cannot be read back: released, not left
         unread.readOk = false;
         CHECK(c::DriveStart(facts(false), true, unread) == c::StartPath::BindUnread);
-        CHECK(seq(unread.calls) == "bind read refuse:unread release");
+        CHECK(seq(unread.calls) == "words bind read refuse:unread release");
 
         FakeOps judgedOff;                                         // bound, then JudgeRun refuses: released after the answer
         judgedOff.readKind = TortoiseBots::RemoteCommander::BindingKind::Remote;          // Remote with RemoteCommander off: disabled
         CHECK(c::DriveStart(facts(false), true, judgedOff) == c::StartPath::Refused);
-        CHECK(seq(judgedOff.calls) == "bind read refuse:disabled release");
+        CHECK(seq(judgedOff.calls) == "words bind read refuse:disabled release");
 
         FakeOps gatesOff;                                          // DungeonSelfClear = 0: no bind at all, one `disabled`
         c::RunFacts off = facts(false);

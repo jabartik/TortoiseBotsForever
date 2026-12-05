@@ -668,6 +668,7 @@ inline bool AutoBindsParty(std::string const& verb, bool bound, bool inGroup, RC
 
 enum class StartPath : std::uint8_t
 {
+    WordsRefused,    // the start's own words (a modifier, the named plan, `from`) are wrong: nothing was bound
     BindRefused,     // the party could not be bound: nothing changed
     BindUnread,      // the bind answered ok but its binding could not be read back: released again
     Refused,         // JudgeRun refused
@@ -676,6 +677,7 @@ enum class StartPath : std::uint8_t
 };
 
 // The steps of a start, in order, over the caller's Ops (the host's, or a test's fake):
+//   bool CheckWords()                 checks what the start's words alone can tell before a bind; on a refusal it has answered, and false
 //   bool BindParty()                  binds the caller's party; on a refusal it has answered, and false
 //   bool ReadBinding(RunFacts&)       reads the binding back into facts.bound and facts.kind
 //   void Refuse(RunDecision const&)   answers JudgeRun's refusal
@@ -689,6 +691,8 @@ StartPath DriveStart(RunFacts facts, bool inGroup, Ops& ops)
     bool autoBound = false;
     if (AutoBindsParty(facts.verb, facts.bound, inGroup, facts.gates))
     {
+        if (!ops.CheckWords())
+            return StartPath::WordsRefused;
         if (!ops.BindParty())
             return StartPath::BindRefused;
         autoBound = true;

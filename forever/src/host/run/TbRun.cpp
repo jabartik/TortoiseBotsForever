@@ -494,9 +494,11 @@ RunRec* RunOfGroupLeader(ObjectGuid groupLeader)
     for (RunRec* rec : All())
         if (IsPlayerLed(*rec) && !Ended(*rec) && rec->commander == groupLeader)
             return rec;
-    // A bot-led run whose binding's player leads the party (LeadsRunParty).
+    // A bot-led run whose binding's player leads the party (LeadsRunParty). A bot leading the group is never that player.
+    if (groupLeader.IsEmpty() || BotMgr::Instance().IsBot(groupLeader))
+        return nullptr;
     for (RunRec* rec : All())
-        if (!groupLeader.IsEmpty() && !IsPlayerLed(*rec) && !Ended(*rec) && RunPartyPlayerLeader(rec->leader) == groupLeader)
+        if (!IsPlayerLed(*rec) && !Ended(*rec) && RunPartyPlayerLeader(rec->leader) == groupLeader)
             return rec;
     return nullptr;
 }

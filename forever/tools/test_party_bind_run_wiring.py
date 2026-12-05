@@ -77,6 +77,8 @@ class StartBindsTheParty(unittest.TestCase):
         self.assertIn("cmd::ResolveBinding(player->GetGUID(), lead, members) && cmd::BindingKindOf(player->GetGUID(), facts.kind)", start)
         self.assertIn("return StartRun(player, lead, words, autoBound);", start)
         self.assertIn("ReleaseAutoBind(player)", start)
+        # The start's words are checked before a bind, so a typo binds nothing.
+        self.assertIn("bool CheckWords() { return CheckStartWords(player, words); }", start)
         self.assertNotIn("Unbind(player)", start)
 
     def test_the_release_queues_no_order(self):
@@ -93,22 +95,40 @@ class StartBindsTheParty(unittest.TestCase):
         self.assertEqual(returns.count("true"), 1)
         self.assertTrue(start_run.rstrip().rstrip("}").rstrip().endswith("return true;"))
 
+    def test_word_check_refuses_what_the_start_would(self):
+        check = body(self.src, r"bool CheckStartWords\(Player\* player, std::vector<std::string> const& words\)")
+        self.assertIn("ReadStartWords(words, true)", check)
+        self.assertIn("ResolvePlan(table, start.plan,", check)
+        self.assertIn("ReadFromWords(*plan, start.fromWords, from, fromValue)", check)
+        start_run = body(self.src, r"bool StartRun\(Player\* player, ObjectGuid leadGuid, std::vector<std::string> const& words, bool autoBound\)")
+        self.assertIn("ReadFromWords(*plan, start.fromWords, from, fromValue)", start_run)
+
     def test_tank_names_the_lead_only_on_a_start_that_bound(self):
         words = body(self.src, r"StartWords ReadStartWords\(std::vector<std::string> const& words, bool autoBound = false\)")
         self.assertIn("!out.playerLed && !out.tankName.empty() && !autoBound", words)
 
 
 class RunLeaderRule(unittest.TestCase):
+    """The rule itself (a loading screen keeps the player the party's leader) runs in forever/tools/test_run_binding.cpp
+    (run_party_leader); these pins hold the host to it."""
+
     def test_rule_takes_the_lead_bot_or_its_binding_player(self):
         orders = code(RUN_ORDERS)
         rule = body(orders, r"bool LeadsRunParty\(Group\* group, ObjectGuid leader\)")
         self.assertIn("group->IsLeader(leader)", rule)
-        self.assertIn("RunPartyPlayerLeader(leader)", rule)
+        self.assertIn("PartyCommanderOf(leader, commander)", rule)
+        self.assertIn("LeadsRunPartyRule(true, false, facts.set && group->IsLeader(commander), facts)", rule)
         player = body(orders, r"ObjectGuid RunPartyPlayerLeader\(ObjectGuid leader\)")
-        self.assertIn("RealPlayersMayJoin(leader)", player)
+        self.assertIn("PlayerMayLeadRunParty(PartyCommanderOf(leader, commander))", player)
+        facts = body(orders, r"RunPartyCommander PartyCommanderOf\(ObjectGuid leader, ObjectGuid& commander\)")
         # Only an InParty binding whose lead is this bot: a Remote binding's player and a GameMaster's `.tb master` never count.
-        self.assertIn("kind != RemoteCommander::BindingKind::InParty", player)
-        self.assertIn("boundLead != leader", player)
+        self.assertIn("kind == RemoteCommander::BindingKind::InParty", facts)
+        self.assertIn("boundLead == leader", facts)
+        # The binding decides, never whether the player is in the world: a spirit release or a hearthstone must not end the run.
+        for in_world in ("IsInWorld", "RealPlayersMayJoin", "FindPlayer", "InWorld("):
+            self.assertNotIn(in_world, facts)
+            self.assertNotIn(in_world, player)
+            self.assertNotIn(in_world, rule)
         self.assertIn("!LeadsRunParty(group, lead->GetGUID())", body(orders, r"bool StartCheck\(ObjectGuid leader"))
 
     def test_every_bot_led_leader_check_asks_the_rule(self):
@@ -121,6 +141,8 @@ class RunLeaderRule(unittest.TestCase):
         self.assertNotIn("(playerLed ? rec.commander : rec.leader)", tick)
         find = body(run, r"RunRec\* RunOfGroupLeader\(ObjectGuid groupLeader\)")
         self.assertRegex(find, r"!IsPlayerLed\(\*rec\) && !Ended\(\*rec\) && RunPartyPlayerLeader\(rec->leader\) == groupLeader")
+        # A bot leading the group skips that scan (the per-bot lookups ask it every tick).
+        self.assertLess(find.index("BotMgr::Instance().IsBot(groupLeader)"), find.index("RunPartyPlayerLeader("))
 
 
 if __name__ == "__main__":

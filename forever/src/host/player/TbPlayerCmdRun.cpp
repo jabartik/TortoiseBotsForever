@@ -284,6 +284,52 @@ StartWords ReadStartWords(std::vector<std::string> const& words, bool autoBound 
     return out;
 }
 
+// The placed-start words (`from step <N>` / `from leg <leg>`) read against `plan`; none is a start from the beginning.
+bool ReadFromWords(ai::DungeonPlan const& plan, std::vector<std::string> const& fromWords, DungeonRun::StartFrom& from, std::string& fromValue)
+{
+    if (fromWords.empty())
+        return true;
+    std::string joined = plan.name;
+    for (std::string const& word : fromWords)
+        joined += " " + LowerWord(word);
+    DungeonRun::StartArgs const parsed = DungeonRun::ParseStartArgs(joined);
+    if (!parsed.ok || parsed.from == DungeonRun::StartFrom::Beginning || LowerWord(parsed.plan) != LowerWord(plan.name))
+        return false;
+    from = parsed.from;
+    fromValue = parsed.value;
+    return true;
+}
+
+// What a start's words alone can refuse, checked before a start binds the caller's party: the modifiers, a named plan, the placed-start
+// words against it. A plan left to the map is resolved by StartRun on the lead's map, which only the binding names.
+bool CheckStartWords(Player* player, std::vector<std::string> const& words)
+{
+    StartWords const start = ReadStartWords(words, true);
+    if (!start.ok)
+    {
+        RefuseRun(player, "run start", start.code, start.text);
+        return false;
+    }
+    if (start.plan.empty())
+        return true;
+    ai::DungeonPlanTable& table = ai::GetDungeonPlans();
+    ai::DungeonPlan const* plan = nullptr;
+    std::string code, detail;
+    if (!ResolvePlan(table, start.plan, player->GetMapId(), plan, code, detail))
+    {
+        RefuseRun(player, "run start", code, detail);
+        return false;
+    }
+    DungeonRun::StartFrom from = DungeonRun::StartFrom::Beginning;
+    std::string fromValue;
+    if (!ReadFromWords(*plan, start.fromWords, from, fromValue))
+    {
+        RefuseRun(player, "run start", "unexpected-argument", start.fromWords.front());
+        return false;
+    }
+    return true;
+}
+
 // The one start: the same plan lookup, placed-start parse and preflight `.tb run start` makes, with the binding's lead (or the
 // named tank) as the leader.
 bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> const& words, bool autoBound)
@@ -325,20 +371,10 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
 
     DungeonRun::StartFrom from = DungeonRun::StartFrom::Beginning;
     std::string fromValue;
-    if (!start.fromWords.empty())
+    if (!ReadFromWords(*plan, start.fromWords, from, fromValue))
     {
-        std::string joined = plan->name;
-        for (std::string const& word : start.fromWords)
-            joined += " " + LowerWord(word);
-        DungeonRun::StartArgs const parsed = DungeonRun::ParseStartArgs(joined);
-        if (!parsed.ok || parsed.from == DungeonRun::StartFrom::Beginning ||
-            LowerWord(parsed.plan) != LowerWord(plan->name))
-        {
-            RefuseRun(player, "run start", "unexpected-argument", start.fromWords.front());
-            return false;
-        }
-        from = parsed.from;
-        fromValue = parsed.value;
+        RefuseRun(player, "run start", "unexpected-argument", start.fromWords.front());
+        return false;
     }
 
     ChatHandler handler(player->GetSession());
@@ -605,7 +641,7 @@ bool HandleRunCommand(Player* player, std::string_view tail)
         }
     }
 
-    // A start runs DriveStart (TbPlayerCommanderPure.h): with no binding it binds the caller's own party first (`.bot commander bind party`,
+    // A start runs DriveStart (TbPlayerCommanderPure.h): with no binding it checks the start's words, then binds the caller's own party (`.bot commander bind party`,
     // its lead the `tank <Bot>` named on the start, else the one bot that can tank), only when that start could run at all, and releases
     // that binding again, with no order to any bot, when the start is then refused. Only the bind's human line is said: the start answers
     // the one ACK/ERR.
@@ -618,6 +654,7 @@ bool HandleRunCommand(Player* player, std::string_view tail)
             ObjectGuid& lead;
             std::vector<ObjectGuid>& members;
 
+            bool CheckWords() { return CheckStartWords(player, words); }
             bool BindParty()
             {
                 std::string tankName;

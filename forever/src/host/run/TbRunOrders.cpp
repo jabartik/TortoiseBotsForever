@@ -16,6 +16,7 @@
 #include "host/TbTactics.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
@@ -1193,20 +1194,33 @@ bool RealPlayersMayJoin(ObjectGuid leader)
     return player && player->IsInWorld();
 }
 
+namespace
+{
+// The lead bot's commander and what the party-leader rule reads of it. Only an in-party binding keeps its player in the party as its leader: a
+// Remote binding's player stands outside the party, and a GameMaster's `.tb master` holds no player binding at all. Not RealPlayersMayJoin:
+// that asks whether the player is in the world, and a loading screen must not take the party's lead from him.
+RunPartyCommander PartyCommanderOf(ObjectGuid leader, ObjectGuid& commander)
+{
+    commander = h3::CommanderGuid(leader);
+    RunPartyCommander facts;
+    facts.set = !commander.IsEmpty();
+    facts.bot = facts.set && BotMgr::Instance().IsBot(commander);
+    if (facts.set && !facts.bot)
+    {
+        RemoteCommander::BindingKind kind = RemoteCommander::BindingKind::Remote;
+        ObjectGuid boundLead;
+        std::vector<ObjectGuid> members;
+        facts.inPartyLead = cmd::BindingKindOf(commander, kind) && kind == RemoteCommander::BindingKind::InParty &&
+            cmd::ResolveBinding(commander, boundLead, members) && boundLead == leader;
+    }
+    return facts;
+}
+}
+
 ObjectGuid RunPartyPlayerLeader(ObjectGuid leader)
 {
-    // Only an in-party binding (`.bot commander bind ... inparty` / `bind party`) keeps its player in the party as its leader. A Remote binding's
-    // player stands outside the party, and a GameMaster's `.tb master` holds no player binding at all: for both the lead bot itself leads.
-    if (!RealPlayersMayJoin(leader))
-        return ObjectGuid::Empty;
-    ObjectGuid const commander = h3::CommanderGuid(leader);
-    RemoteCommander::BindingKind kind = RemoteCommander::BindingKind::Remote;
-    ObjectGuid boundLead;
-    std::vector<ObjectGuid> members;
-    if (!cmd::BindingKindOf(commander, kind) || kind != RemoteCommander::BindingKind::InParty ||
-        !cmd::ResolveBinding(commander, boundLead, members) || boundLead != leader)
-        return ObjectGuid::Empty;
-    return commander;
+    ObjectGuid commander;
+    return PlayerMayLeadRunParty(PartyCommanderOf(leader, commander)) ? commander : ObjectGuid::Empty;
 }
 
 bool LeadsRunParty(Group* group, ObjectGuid leader)
@@ -1215,8 +1229,9 @@ bool LeadsRunParty(Group* group, ObjectGuid leader)
         return false;
     if (group->IsLeader(leader))
         return true;
-    ObjectGuid const player = RunPartyPlayerLeader(leader);
-    return !player.IsEmpty() && group->IsLeader(player);
+    ObjectGuid commander;
+    RunPartyCommander const facts = PartyCommanderOf(leader, commander);
+    return LeadsRunPartyRule(true, false, facts.set && group->IsLeader(commander), facts);
 }
 
 bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)

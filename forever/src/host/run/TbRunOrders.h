@@ -99,8 +99,9 @@ bool PlayerLedStartCheck(ObjectGuid tank, std::string& code, std::string& messag
 // or a bot) stays bots only and pauses when a player joins.
 bool RealPlayersMayJoin(ObjectGuid leader);
 
-// Who may lead the party of a bot-led run: the lead bot, or the real player whose binding holds the lead bot (RealPlayersMayJoin), so a
-// player who binds his own party need not hand the party's lead to the tank. Every bot-led run check of the party's leader asks this.
+// Who may lead the party of a bot-led run: the lead bot, or the real player whose in-party binding holds the lead bot, so a player who binds
+// his own party need not hand the party's lead to the tank. Decided from the binding (PlayerMayLeadRunParty, host/run/TbRunBindingPure.h),
+// never from whether the player is in the world. Every bot-led run check of the party's leader asks this.
 bool LeadsRunParty(Group* group, ObjectGuid leader);
 // The real player who may lead `leader`'s party in its place (LeadsRunParty), else empty.
 ObjectGuid RunPartyPlayerLeader(ObjectGuid leader);
