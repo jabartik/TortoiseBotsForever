@@ -824,6 +824,15 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             return "fail:no-party";
         // I13: an explicit order wins over `.tb ignore`: the mob leaves the commander's list before the attack runs.
         TortoiseBots::i13::NoteExplicitTarget(bot, unit);
+        ai->DropQueuedMovementOrders();
+        ai->EndStayForOrder();
+        // The next event wave may be awake before the tank enters combat.
+        // Restoring follow here would let the run leader park again that tick.
+        if (o.fromRun && RunLeads().count(bot->GetGUID()))
+        {
+            ai->ChangeStrategy("-follow", BotState::BOT_STATE_NON_COMBAT);
+            ai->ChangeStrategy("-follow", BotState::BOT_STATE_REACTION);
+        }
         return AttackThroughMark(bot, ai, owner, unit, "attack rti target") ? "ok" : "fail:attack";
     }
     if (o.verb == "pull")

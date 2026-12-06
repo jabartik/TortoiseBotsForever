@@ -1126,6 +1126,8 @@ bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     {
         Rec rec("tele");
         rec.S("bot", bot->GetName());
+        // #932: a duel between this bot and a member of its party ends before the in-combat check below refuses the teleport.
+        h3::EndGroupDuel(bot);
         std::string code, text;
         if (bot->IsBeingTeleported())
             code = "teleporting", text = "the bot is being teleported";

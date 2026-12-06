@@ -225,5 +225,13 @@ inline bool BotsMayDuel(bool groupedWithRealPlayer, bool commandedByRealPlayer, 
     return !(groupedWithRealPlayer || commandedByRealPlayer || inRun);
 }
 
+// #932: two bots of one group (a `.tb party`, bot-led or not, with no real player in it) never duel each other, whatever their accounts
+// or masters: #797's rule above saw no real player there and let the duel start. Two bots in different groups keep #797's rule for each
+// of them (both must pass BotsMayDuel).
+inline bool BotPairMayDuel(bool sameGroup, bool firstMayDuel, bool secondMayDuel)
+{
+    return !sameGroup && firstMayDuel && secondMayDuel;
+}
+
 } // namespace world
 } // namespace TortoiseBots

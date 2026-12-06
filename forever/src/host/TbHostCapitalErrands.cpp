@@ -414,6 +414,13 @@ bool BotMayDuel(Player* bot)
         TortoiseBots::run::BotInRunningRun(bot));
 }
 
+// #932: two bots of one group (a bot-led `.tb party` has no real player in it, so #797 alone let them duel) never duel each other.
+bool SameGroup(Player* a, Player* b)
+{
+    Group* const group = a->GetGroup();
+    return group && group == b->GetGroup();
+}
+
 // Answers whatever duel the core has put this bot in. A challenger the bot knows as its real player master is accepted at any health, anyone
 // else only at 90% or more (TB's, AcceptDuelAction.h:16-38); a bot challenge to a bot in a player's setup is declined. A real player's
 // challenge still follows the same rules.
@@ -436,11 +443,14 @@ void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
         bool const masterIsRealPlayer = master && master->GetSession() && !master->GetSession()->IsBot();
         bool const challengerIsMaster = masterIsRealPlayer && master == initiator;
         bool const challengerIsBot = initiator && initiator->GetSession() && initiator->GetSession()->IsBot();
-        // A bot challenge is refused while this bot belongs to a player's setup (grouped with or commanded by a real player, or in a run).
+        // A bot challenge is refused while this bot belongs to a player's setup (grouped with or commanded by a real player, or in a run),
+        // and always while the challenger is in the same group (#932).
         bool const botsMayDuel = TortoiseBots::world::BotsMayDuel(GroupHasRealPlayer(bot), masterIsRealPlayer,
             TortoiseBots::run::BotInRunningRun(bot));
+        bool const pairMayDuel = !challengerIsBot || TortoiseBots::world::BotPairMayDuel(SameGroup(bot, initiator),
+            botsMayDuel, BotMayDuel(initiator));
         uint8_t const myHpPct = static_cast<uint8_t>(std::clamp<float>(bot->GetHealthPct(), 0.0f, 100.0f));
-        bool const accept = (!challengerIsBot || botsMayDuel) && ShouldAcceptBotDuel(
+        bool const accept = pairMayDuel && ShouldAcceptBotDuel(
             bot->IsAlive(),
             bot->IsInCombat(),
             challengerIsMaster,
@@ -498,8 +508,8 @@ void ScanForBotDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
             continue;
         if (!mgr.IsFreeBot(target->GetGUID()))
             continue;
-        // A bot in a player's setup is not a duel partner, even while it is still flagged free.
-        if (!BotMayDuel(target))
+        // A bot in a player's setup is not a duel partner, even while it is still flagged free; a bot of its own group never is (#932).
+        if (!TortoiseBots::world::BotPairMayDuel(SameGroup(bot, target), BotMayDuel(bot), BotMayDuel(target)))
             continue;
 
         auto const targetItr = States().find(target->GetGUID());

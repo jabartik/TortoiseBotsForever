@@ -31918,11 +31918,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 (progress == FightProgress::Losing
                         ? "an engaged unit lost hp in the last " + std::to_string(kFightProgressWindowMs / 1000) + " s"
                         : std::string("watching the engaged units' hp"));
-        // A hold done by its units whose fight began before any HoldStep tick
-        // (its crew hostile at once): the event is on, so it is counted and an
-        // awake unit marks it started (CountEvent); else it waited to timeout_s
-        // with every unit dead (Codex review of 81b9fc71). Data and object
-        // holds keep HoldStep's start.
+        // Combat can begin before HoldStep gets a non-combat tick. A read event
+        // roster enables its combat guard independently of the completion signal.
         // A hold's list read this tick opens its event; so does an escort whose NPC is read alive and whose event is
         // on while the party stands off the spot (the read has only his attackers then, holdUnitsRead stays false). A
         // partial list still proves a hostile it saw: that latches the event's start (never its end).
@@ -31930,8 +31927,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             LatchEventStart(r, f, *s);
         bool const holdRead = f.holdUnitsRead ||
             ((s->flags & ai::kPlanFlagEscortNpc) && r.eventStarted && f.eventNpcRead && f.eventNpcAlive);
-        if (s->kind == PlanStepKind::Hold && holdRead &&
-            !(s->flags & (ai::kPlanFlagDoneData | ai::kPlanFlagDoneObject)))
+        if (s->kind == PlanStepKind::Hold && holdRead && !(s->flags & ai::kPlanFlagDoneObject) &&
+            (!(s->flags & ai::kPlanFlagDoneData) || f.seen))
             r.eventOn = true;
         if (s->kind == PlanStepKind::Hold && r.eventOn && f.holdUnitsRead)
         {

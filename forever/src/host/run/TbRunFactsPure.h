@@ -1987,7 +1987,9 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             }
             if (byObject)
                 ReadWaitObject(f, w.ObjectAt(*step));
-            if (byData || byObject)
+            // Completion and combat observation are independent: the tank's hold engage needs
+            // awake event units even when instance data decides when the hold ends.
+            if (byObject || (byData && step->entries.empty()))
                 break;
             float range = std::min(toPoint + step->radius + kPatrolSeeYd, 2.0f * kSeeYd);
             // An escort hold's units count around the spot OR around the NPC (ReadHoldUnits): the one scan centered on

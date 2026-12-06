@@ -72,6 +72,7 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { re
 bool HandleSpec(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { return NotBuilt(handler, args, "spec"); }
 bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail args)   { return NotBuilt(handler, args, "master"); }
 bool HandleParty(ChatHandler* handler, Trinity::ChatCommands::Tail args)    { return NotBuilt(handler, args, "party"); }
+void EndGroupDuel(Player*) {}
 bool HandleLayout(ChatHandler* handler, Trinity::ChatCommands::Tail args)   { return NotBuilt(handler, args, "layout"); }
 void ForgetLayout(Group*) {}
 void NoteLayoutMemberLeft(Group*, ObjectGuid) {}

@@ -172,7 +172,9 @@ class Events(unittest.TestCase):
         policy=(R.ROOT/'runtime/DungeonRunPolicy.h').read_text()
         case=policy[policy.rindex('case PlanStepKind::WaitClear:'):]
         case=case[:case.index('case PlanStepKind::Rest:')]
-        self.assertIn('if (nearCount == 0)',case)
+        # cc6175c37 (12-05): the row also waits while a living spawn it guards stands in its radius.
+        self.assertIn('if (nearCount == 0 && spawnLeft == 0)',case)
+        self.assertIn('WaitClearSpawnLeft(r, *s, f)',case)
         self.assertNotIn('eventStarted',case)
         def completion(door_open, living_hostiles):
             return door_open and living_hostiles == 0
