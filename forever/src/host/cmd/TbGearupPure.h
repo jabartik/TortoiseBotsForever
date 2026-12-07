@@ -313,8 +313,76 @@ inline bool QualityAllowed(uint8_t quality)
     return quality == kQualityUncommon || quality == kQualityRare;
 }
 
+// The armour types a class can wear at all at its level, not only the top one its spec prefers. The gear passes read the spec's own type
+// (a feral druid is given leather); the test kit also fills a slot from a lower type the class can still wear, so a level band in which
+// the top type has no blue or green item at all (a low-level leather helm) still gets a piece instead of an empty slot.
+inline bool ClassCanWearAnyArmorSubClass(uint8_t playerClass, std::string_view specName, uint32_t level, uint8_t slot, uint8_t subClass)
+{
+    if (slot == 14) // CLOAK
+        return subClass == 1; // CLOTH
+    if (slot == 1 || slot == 10 || slot == 11 || slot == 12 || slot == 13) // NECK / FINGER / TRINKET
+        return subClass == 0; // MISC
+    if (slot == 16 && subClass == 6) // SHIELD
+        return playerClass == 1 || playerClass == 2 || playerClass == 7;
+    if (slot == 16) // HOLDABLE (frill offhand), never for a tank-shield spec
+        return !ai::IsTankShieldSpec(playerClass, specName) && subClass == 0;
+    if (slot == 17) // RELIC
+    {
+        if (playerClass == 2) return subClass == 7;  // LIBRAM
+        if (playerClass == 11) return subClass == 8; // IDOL
+        if (playerClass == 7) return subClass == 9;  // TOTEM
+        return false;
+    }
+
+    switch (playerClass)
+    {
+    case 1: // Warrior
+    case 2: // Paladin
+        return subClass == 1 || subClass == 2 || subClass == 3 || (level >= 40 && subClass == 4);
+    case 3: // Hunter
+        return subClass == 1 || subClass == 2 || (level >= 40 && subClass == 3);
+    case 4: // Rogue
+    case 11: // Druid
+        return subClass == 1 || subClass == 2;
+    case 5: // Priest
+    case 8: // Mage
+    case 9: // Warlock
+        return subClass == 1;
+    case 7: // Shaman
+        return subClass == 1 || subClass == 2 || (level >= 40 && subClass == 3);
+    default:
+        return false;
+    }
+}
+
+// The lower armour type a slot may fall back to: every same checks `ai::CandidateFitsSlotPolicy` makes before the subclass gate, then the
+// wider worn-type rule above. Read only when the spec's own type has no candidate for the slot.
+inline bool ArmorFallbackFits(Candidate const& candidate, Context const& context)
+{
+    if (candidate.itemClass != 4) // ITEM_CLASS_ARMOR
+        return false;
+    if (context.slot == 16 && context.mainHandIsTwoHanded)
+        return false;
+    if (!ai::IsClassicItemCandidate(candidate.itemId, candidate.requiredExpansion, candidate.quality, candidate.randomBonusListTemplateId))
+        return false;
+    if (candidate.quality > kQualityRare)
+        return false;
+    ai::GearLevelBracket const bracket = ai::LevelBracketForLevel(context.level);
+    if (TortoiseBots::GearEffectiveRequiredLevel(candidate.requiredLevel, candidate.itemLevel) > bracket.maxRequiredLevel)
+        return false;
+    if (candidate.itemLevel < bracket.minItemLevel || candidate.itemLevel > bracket.maxItemLevel)
+        return false;
+    if (candidate.allowableClass != 0 && (candidate.allowableClass & (1u << (context.playerClass - 1))) == 0)
+        return false;
+    if (!ai::InventoryTypeFitsSlot(candidate.inventoryType, context.slot))
+        return false;
+    return ClassCanWearAnyArmorSubClass(context.playerClass, SpecForRole(context.playerClass, context.role),
+        context.level, context.slot, candidate.subClass);
+}
+
 // The class/level/role gate: the same policy the gear passes read (armour subclass, weapon subclass, shield, two-hand and off-hand rules).
-inline bool Eligible(Candidate const& candidate, Context const& context)
+// `armorFallback` widens only the armour subclass, for a slot the strict gate left without a candidate.
+inline bool Eligible(Candidate const& candidate, Context const& context, bool armorFallback = false)
 {
     if (!QualityAllowed(candidate.quality))
         return false;
@@ -334,8 +402,10 @@ inline bool Eligible(Candidate const& candidate, Context const& context)
     policy.subClass = candidate.subClass;
     policy.score = candidate.score;
 
-    return ai::CandidateFitsSlotPolicy(policy, context.playerClass, SpecForRole(context.playerClass, context.role),
-        context.level, context.slot, kQualityRare, context.canDualWield, context.mainHandIsTwoHanded);
+    if (ai::CandidateFitsSlotPolicy(policy, context.playerClass, SpecForRole(context.playerClass, context.role),
+        context.level, context.slot, kQualityRare, context.canDualWield, context.mainHandIsTwoHanded))
+        return true;
+    return armorFallback && ArmorFallbackFits(candidate, context);
 }
 
 // The order the command picks by: blue before green, then the role score, then the higher item level, then the lower item id
@@ -396,6 +466,18 @@ inline bool Replaces(Candidate const& candidate, Candidate const& worn)
     return candidate.itemLevel > worn.itemLevel;
 }
 
+// The pieces a slot may still grant, in the order the handler walks them. With a worn piece only the candidates that beat it stay,
+// whatever the mode: `replace` ranks the whole pool, so the worn piece (usually the best or second best) and every weaker piece are
+// in the list, and granting one of those would equip a downgrade and destroy the better piece the swap displaced. An empty slot
+// keeps the whole list.
+inline std::vector<Candidate> GrantableAttempts(std::vector<Candidate> attempts, Candidate const* worn)
+{
+    if (worn)
+        attempts.erase(std::remove_if(attempts.begin(), attempts.end(),
+            [worn](Candidate const& candidate) { return !Replaces(candidate, *worn); }), attempts.end());
+    return attempts;
+}
+
 // Whether granting a two-hander onto the main hand improves the worn weapon setup: it also takes the off hand, so without `replace`
 // it must beat the worn main hand and the worn off hand together (no worn main hand scores 0). The two scores add because they are the
 // same role value per slot.
@@ -419,6 +501,22 @@ inline uint32_t ChooseBest(std::vector<Candidate> const& pool, Context const& co
             best = &candidate;
     }
     return best ? best->itemId : 0;
+}
+
+// Whether the piece `.tb gearup <character> ... replace` swapped off the body is destroyed (it goes to the bags otherwise). The handler reads
+// the facts from the core:
+//   replaceAsked:   the command said `replace` (a plain upgrade keeps the piece it displaces, as before);
+//   hostBot:        the target is a host bot (the test kit's TB-1 gate; another real player's character is refused before this);
+//   senderIsTarget: the target is the sender's own character, a real player's, so it keeps its gear;
+//   playerOwned:    an owner's alt, a hired companion or a claimed bot: a real player's bot keeps its gear, soulbound or not;
+//   questItem:      a quest item, or an item an active quest requires (TbReplacePure.h IsQuestItem): never destroyed;
+//   accountAllowed: the character's account is a pool account (TBPOOL<nnnn>) or a test account that TortoiseBots.Create.TestAccounts names
+//                   (the `.tb create` rule, world::CreateAccountAllowed). `.tb login` takes a character from ANY account, so a real player's
+//                   alt that a GM logs in is not a test or run bot and keeps its gear.
+// Soulbound is not a fact here: a soulbound piece on a test bot is destroyed as well.
+inline bool DestroysReplacedPiece(bool replaceAsked, bool hostBot, bool senderIsTarget, bool playerOwned, bool questItem, bool accountAllowed)
+{
+    return replaceAsked && hostBot && !senderIsTarget && !playerOwned && !questItem && accountAllowed;
 }
 
 } // namespace gearup

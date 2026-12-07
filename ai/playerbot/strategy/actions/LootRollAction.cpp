@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "DB2Stores.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "LootRollAction.h"
@@ -7,6 +8,9 @@
 #include "../../policy/loot/LootHistoryPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
 #include "../../policy/loot/LootSpecPriorityPolicy.h"
+#include "../../policy/world/PoolRegistryPolicy.h"
+#include "AccountMgr.h"
+#include "Config.h"
 #include "../../policy/quest/QuestLogPolicy.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/RandomItemMgr.h"
@@ -21,9 +25,11 @@
 #include "playerbot/LootObjectStack.h"
 #include "Group.h"
 #include "Map.h"
+#include "TradeData.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbAltBotHelpers.h"
 
+#include <algorithm>
 #include <ctime>
 
 using namespace ai;
@@ -1102,6 +1108,36 @@ namespace
         }
     }
 
+    bool HasAnyItemEffectSpell(ItemTemplate const* proto)
+    {
+        for (ItemEffectEntry const* effect : proto->Effects)
+            if (tbhost::GetItemEffectSpellId(effect) > 0)
+                return true;
+        return false;
+    }
+
+    bool IsUsedByBotProfessionsOrClass(PlayerbotAI* ai, Player* bot, ItemTemplate const* proto)
+    {
+        if (!ItemUsageValue::SpellsUsingItem(proto->GetId(), bot).empty())
+            return true;
+        if (bot->GetClass() == CLASS_WARLOCK && proto->GetId() == 6265)
+            return true;
+        if (proto->GetClass() == ITEM_CLASS_TRADE_GOODS ||
+            proto->GetClass() == ITEM_CLASS_MISCELLANEOUS ||
+            proto->GetClass() == ITEM_CLASS_REAGENT)
+        {
+            static uint32 const kProfessionSkills[] = {
+                SKILL_TAILORING, SKILL_LEATHERWORKING, SKILL_ENGINEERING, SKILL_BLACKSMITHING,
+                SKILL_ALCHEMY, SKILL_ENCHANTING, SKILL_FISHING, SKILL_FIRST_AID, SKILL_COOKING,
+                SKILL_MINING, SKILL_SKINNING, SKILL_HERBALISM
+            };
+            for (uint32 skill : kProfessionSkills)
+                if (ai->HasSkill((SkillType)skill) && ItemUsageValue::IsItemUsedBySkill(proto, skill))
+                    return true;
+        }
+        return false;
+    }
+
     WonLootReliefCandidate BuildReliefCandidate(PlayerbotAI* ai, Player* bot, Item* item, bool bagFitsWonItem)
     {
         WonLootReliefCandidate c;
@@ -1134,6 +1170,17 @@ namespace
             (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN);
         c.isKey = proto->GetClass() == ITEM_CLASS_KEY || (proto->GetBagFamily() & BAG_FAMILY_MASK_KEYS) != 0;
         c.isHearthstone = proto->GetId() == 6948;
+        c.isNoUserDestroy = proto->HasFlag(ITEM_FLAG_NO_USER_DESTROY);
+        c.isSoulbound = item->IsSoulBound();
+        c.isEquippable = proto->GetClass() == ITEM_CLASS_ARMOR ||
+            proto->GetClass() == ITEM_CLASS_WEAPON ||
+            proto->GetInventoryType() != INVTYPE_NON_EQUIP;
+        bool const tradeOrTrashClass = proto->GetClass() == ITEM_CLASS_TRADE_GOODS ||
+            (proto->GetClass() == ITEM_CLASS_MISCELLANEOUS &&
+             !proto->HasFlag(ITEM_FLAG_HAS_LOOT) &&
+             !HasAnyItemEffectSpell(proto));
+        c.isNonTrashWhite = proto->GetQuality() >= ITEM_QUALITY_NORMAL &&
+            (!tradeOrTrashClass || IsUsedByBotProfessionsOrClass(ai, bot, proto));
         c.isProfessionTool = IsProfessionToolForRelief(ai, proto);
         c.isReagentOrConsumableUsed =
             usage == ItemUsage::ITEM_USAGE_USE ||
@@ -1170,7 +1217,7 @@ namespace
                     partialFit += (maxStack - item->GetCount());
                 return;
             }
-            if (itemProto->GetQuality() > ITEM_QUALITY_NORMAL)
+            if (itemProto->GetQuality() > ITEM_QUALITY_NORMAL || item->IsSoulBound())
                 return;
             candidates.push_back(BuildReliefCandidate(ai, bot, item, bagFits));
         };
@@ -1261,6 +1308,264 @@ namespace
 
         return true;
     }
+}
+
+namespace
+{
+    // A slot the run's floor counts: the backpack, or a plain container (the core's ItemCanGoIntoBag rule). A quiver,
+    // an ammo pouch and every profession bag accept their own kind only, whatever their family mask says.
+    bool ItemInPlainBag(Player* bot, Item* item)
+    {
+        if (!item)
+            return false;
+        uint8 const bagSlot = item->GetBagSlot();
+        if (bagSlot == INVENTORY_SLOT_BAG_0)
+            return true;
+        Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+        ItemTemplate const* proto = bag ? bag->GetTemplate() : nullptr;
+        return proto && proto->GetClass() == ITEM_CLASS_CONTAINER && proto->GetSubClass() == ITEM_SUBCLASS_CONTAINER;
+    }
+
+    // The picks of one bag walk, already filtered by the run's rule (a disposable item it does not need, never a
+    // protected id, one the core refuses a player's own destroy, one sitting in an open trade, or one whose bag
+    // holds none of the run's ordinary loot).
+    std::vector<WonLootReliefCandidate> RunBagCandidates(PlayerbotAI* ai, Player* bot, std::vector<uint32> const& protectedItems)
+    {
+        std::vector<WonLootReliefCandidate> candidates;
+        uint32 unusedPartialFit = 0;
+        CollectWonLootReliefCandidates(ai, bot, 0, candidates, unusedPartialFit, 1);
+        TradeData* trade = bot->GetTradeData();
+        candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+            [&](WonLootReliefCandidate const& candidate)
+            {
+                Item* item = bot->GetItemByPos(candidate.bag, candidate.slot);
+                if (!item || !ItemInPlainBag(bot, item) || (trade && trade->HasItem(item->GetGUID())))
+                    return true;
+                return !IsRunBagReliefEligible(candidate, false, protectedItems.data(), protectedItems.size());
+            }),
+            candidates.end());
+        return candidates;
+    }
+
+    // The bot's own account is one `.tb create` and `.tb gearup` may use: a pool account (TBPOOL<nnnn>) or one named in
+    // TortoiseBots.Create.TestAccounts. The master does not matter (a run's commander is a connected client); a real
+    // player's own alt sits on the player's account and keeps its gear.
+    bool BotOnTestOrPoolAccount(Player* bot)
+    {
+        WorldSession* session = bot ? bot->GetSession() : nullptr;
+        std::string accountName;
+        if (!session || !AccountMgr::GetName(session->GetAccountId(), accountName))
+            return false;
+        return TortoiseBots::world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", ""));
+    }
+
+    // How many copies of `itemId` the bot may wear at once: two rings, two trinkets, two one-handers when it dual wields.
+    uint32 WearableCopies(Player* bot, ItemTemplate const* proto)
+    {
+        switch (proto->GetInventoryType())
+        {
+        case INVTYPE_FINGER:
+        case INVTYPE_TRINKET:
+            return 2;
+        case INVTYPE_WEAPON:
+            return bot->CanDualWield() ? 2 : 1;
+        default:
+            return 1;
+        }
+    }
+
+    // The second tier's candidate: the ordinary relief facts plus whether the bot can use the piece of gear and
+    // whether it already wears every copy it could. The caller reads the bot's account once (onTestOrPoolAccount).
+    WonLootReliefCandidate BuildRunGearCandidate(PlayerbotAI* ai, Player* bot, Item* item, bool onTestOrPoolAccount)
+    {
+        WonLootReliefCandidate c = BuildReliefCandidate(ai, bot, item, true);
+        ItemTemplate const* proto = item->GetTemplate();
+        if (!proto)
+            return c;
+        // A bind-on-pickup or quest-bound item is soulbound for this purpose even if the flag has not been set yet.
+        c.isSoulbound = c.isSoulbound || proto->GetBonding() == BIND_ON_ACQUIRE || proto->GetBonding() == BIND_QUEST;
+        c.isEquipped = item->IsEquipped();
+        c.onTestOrPoolAccount = onTestOrPoolAccount;
+        // The item's own required level (instance bonuses included), the one the core checks when it equips the piece.
+        c.requiresHigherLevel = item->GetRequiredLevel() > int32(bot->GetLevel());
+        // The equip refusal facts (permanent and recoverable), shared with the automatic vendor.
+        EquipRefusalFacts const refusal = EquipRefusalOf(bot, item);
+        c.cannotUse = refusal.permanent;
+        c.recoverableBlock = refusal.recoverable;
+        uint32 worn = 0;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            if (Item* equipped = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                if (equipped->GetEntry() == proto->GetId())
+                    ++worn;
+        c.duplicateOfWorn = worn > 0 && worn >= WearableCopies(bot, proto);
+        return c;
+    }
+
+    // The spare green and blue gear of the bags, filtered by the run's rule like the junk picks. The caller reads the
+    // bot's account once for the walk (a synchronous login-database read), never per item.
+    std::vector<WonLootReliefCandidate> RunGearCandidates(PlayerbotAI* ai, Player* bot, std::vector<uint32> const& protectedItems,
+        bool onTestOrPoolAccount)
+    {
+        std::vector<WonLootReliefCandidate> candidates;
+        TradeData* trade = bot->GetTradeData();
+        auto visit = [&](Item* item)
+        {
+            ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+            if (!proto || (proto->GetQuality() != ITEM_QUALITY_UNCOMMON && proto->GetQuality() != ITEM_QUALITY_RARE))
+                return;
+            if (!ItemInPlainBag(bot, item) || (trade && trade->HasItem(item->GetGUID())))
+                return;
+            WonLootReliefCandidate const candidate = BuildRunGearCandidate(ai, bot, item, onTestOrPoolAccount);
+            if (IsRunGearReliefEligible(candidate, false, protectedItems.data(), protectedItems.size()))
+                candidates.push_back(candidate);
+        };
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+            visit(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (int bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        {
+            Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+            if (!bag || !bag->GetTemplate())
+                continue;
+            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+                visit(bag->GetItemByPos(slot));
+        }
+        return candidates;
+    }
+
+    bool RunBagItemEligible(PlayerbotAI* ai, Player* bot, Item* item, std::vector<uint32> const& protectedItems, bool gear,
+        bool onTestOrPoolAccount)
+    {
+        if (!item || !item->GetTemplate() || !ItemInPlainBag(bot, item))
+            return false;
+        TradeData* trade = bot->GetTradeData();
+        if (trade && trade->HasItem(item->GetGUID()))
+            return false;
+        if (gear)
+        {
+            WonLootReliefCandidate const candidate = BuildRunGearCandidate(ai, bot, item, onTestOrPoolAccount);
+            return IsRunGearReliefEligible(candidate, false, protectedItems.data(), protectedItems.size());
+        }
+        WonLootReliefCandidate const candidate = BuildReliefCandidate(ai, bot, item, true);
+        return IsRunBagReliefEligible(candidate, false, protectedItems.data(), protectedItems.size());
+    }
+}
+
+// The template overload is asked without its level check (the level is a tier of its own). The core's class, race and
+// faction refusal is for good; a skill rank, a spell, a reputation or a holiday can still be lifted, and EQUIP_ERR_NONE
+// (a recipe already learned) blocks nothing. The skill decides the armour and weapon proficiency the overload skips: a
+// proficiency the class never learns (a mage's mail) is for good, one it learns later (a hunter's mail at 40) is not.
+ai::EquipRefusalFacts ai::EquipRefusalOf(Player* bot, Item* item)
+{
+    ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+    if (!bot || !proto)
+        return {};
+    InventoryResult const refusal = bot->CanUseItem(proto, true);
+    uint32 const itemSkill = item->GetSkill();
+    uint32 const botSkillValue = itemSkill ? uint32(bot->GetSkillValue(itemSkill)) : 0u;
+    bool const skillNeverLearned = itemSkill != 0 && !sDB2Manager.GetSkillRaceClassInfo(itemSkill, bot->GetRace(), bot->GetClass());
+    return ClassifyEquipRefusal(refusal == EQUIP_ERR_OK, refusal == EQUIP_ERR_NONE, refusal == EQUIP_ERR_CANT_EQUIP_EVER,
+        itemSkill, botSkillValue, skillNeverLearned);
+}
+
+uint32 ai::FreePlainBagSlots(Player* bot)
+{
+    if (!bot)
+        return 0;
+    uint32 freeSlots = 0;
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            ++freeSlots;
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Bag* bag = bot->GetBagByPos(bagSlot);
+        ItemTemplate const* proto = bag ? bag->GetTemplate() : nullptr;
+        if (!proto || proto->GetClass() != ITEM_CLASS_CONTAINER || proto->GetSubClass() != ITEM_SUBCLASS_CONTAINER)
+            continue;
+        for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+            if (!bag->GetItemByPos(slot))
+                ++freeSlots;
+    }
+    return freeSlots;
+}
+
+std::vector<ai::RunBagPick> ai::SelectRunBagRoom(PlayerbotAI* ai, Player* bot, uint32 slotsNeeded, std::vector<uint32> const& protectedItems)
+{
+    std::vector<RunBagPick> picks;
+    if (!ai || !bot || !slotsNeeded || TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
+        return picks;
+
+    std::vector<WonLootReliefCandidate> candidates = RunBagCandidates(ai, bot, protectedItems);
+    while (picks.size() < slotsNeeded)
+    {
+        int const pick = SelectWonLootReliefIndex(candidates.data(), candidates.size(), false);
+        if (pick < 0)
+            break;
+        WonLootReliefCandidate const& chosen = candidates[pick];
+        if (Item* item = bot->GetItemByPos(chosen.bag, chosen.slot))
+            picks.push_back({ item->GetGUID(), chosen.itemId });
+        candidates.erase(candidates.begin() + pick);
+    }
+    // The junk cannot reach the floor: spare green/blue gear the bot cannot use or already wears goes too, the
+    // unusable before the duplicates, cheapest vendor value first.
+    if (picks.size() < slotsNeeded)
+    {
+        // The account is read once for this walk over the bags; the gear picks keep the answer for the cleanup pass.
+        bool const onTestOrPoolAccount = BotOnTestOrPoolAccount(bot);
+        std::vector<WonLootReliefCandidate> gear = RunGearCandidates(ai, bot, protectedItems, onTestOrPoolAccount);
+        while (picks.size() < slotsNeeded)
+        {
+            int const pick = SelectRunGearReliefIndex(gear.data(), gear.size(), false, protectedItems.data(), protectedItems.size());
+            if (pick < 0)
+                break;
+            WonLootReliefCandidate const& chosen = gear[pick];
+            if (Item* item = bot->GetItemByPos(chosen.bag, chosen.slot))
+                picks.push_back({ item->GetGUID(), chosen.itemId, uint8(RunGearReliefReasonFor(chosen)), onTestOrPoolAccount });
+            gear.erase(gear.begin() + pick);
+        }
+    }
+    return picks;
+}
+
+uint32 ai::DestroyRunBagPicks(PlayerbotAI* ai, Player* bot, std::vector<RunBagPick> const& picks, uint32 slotsToFree, std::vector<uint32> const& protectedItems,
+    std::vector<RunBagDestroyed>* destroyedOut)
+{
+    if (!ai || !bot || TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
+        return 0;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    uint32 destroyed = 0;
+    for (RunBagPick const& pick : picks)
+    {
+        // One pick is one general-purpose slot, so the stacks destroy-count the floor's shortfall.
+        if (destroyed >= slotsToFree)
+            break;
+        Item* item = bot->GetItemByGuid(pick.guid);
+        if (!item || item->GetEntry() != pick.itemId ||
+            !RunBagItemEligible(ai, bot, item, protectedItems, pick.gearReason != 0, pick.onTestOrPoolAccount))
+            continue;
+        if (destroyedOut)
+        {
+            ItemTemplate const* proto = item->GetTemplate();
+            RunBagDestroyed record;
+            record.name = proto->GetName(LOCALE_enUS);
+            record.quality = proto->GetQuality();
+            record.reason = pick.gearReason ? RunGearReliefReasonText(RunGearReliefReason(pick.gearReason))
+                                            : (proto->GetQuality() == ITEM_QUALITY_POOR ? "grey vendor junk" : "white vendor trash");
+            destroyedOut->push_back(std::move(record));
+        }
+        bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        RESET_AI_VALUE(uint8, "bag space");
+        ++destroyed;
+    }
+    if (!destroyed)
+        return 0;
+
+    std::string const note = std::string(bot->GetName()) + ": destroyed " + std::to_string(destroyed) +
+        (destroyed == 1 ? " junk or spare item" : " junk or spare items") + " to make room for the dungeon run";
+    ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : bot, note,
+        PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
+    sLog.outDetail("[BOT BAGS] %s", note.c_str());
+    return destroyed;
 }
 
 bool ai::MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count)

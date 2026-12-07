@@ -49,10 +49,10 @@ namespace
 constexpr uint16_t kDefaultHttpPort = 8095;
 constexpr uint16_t kDefaultUdpPort = 9195;
 // The daemon stops its HTTP server with a 5 s budget and then flushes queued fights with a 10 s budget
-// (tools/observability/cmd/server/main.go shutdownTimeout/historyShutdownTimeout), so it needs the full 15 s after a
-// stop request (SIGTERM; Linux only: on Windows nothing can ask it to stop yet, #510); killing it earlier loses the
-// fights it was trying to save.
-constexpr int kStopGraceMs = 15000;
+// (tools/observability/cmd/server/main.go shutdownTimeout/historyShutdownTimeout). The launcher's wait starts at the
+// stop request, before the daemon has read it and stopped UDP, so it must outlast those 15 s with room for delivery
+// and process exit; killing earlier loses the fights the daemon was trying to save.
+constexpr int kStopGraceMs = 20000;
 constexpr int kStopPollMs = 50;
 
 #ifdef _WIN32
@@ -145,11 +145,14 @@ std::string GetExecutableDir()
 #endif
 }
 
-// Stop() closes the write end of the pipe feeding the child's stdin: with NUL the child never noticed, so the pipe
-// gives Stop a real EOF to send. The daemon ignores stdin today (it shuts down on SIGTERM / console control events),
-// so this is best-effort only; the Ctrl+Break attempt and the TerminateProcess fallback below stay.
+// Stop() closes the write end of the pipe feeding the child's stdin. The daemon reads that pipe when it was started
+// with TBDASH_STOP_ON_STDIN_EOF=1, so the end of file is its stop request on Windows, where a CREATE_NO_WINDOW child
+// has no console for a control event to reach. Linux stops it with SIGTERM and passes the variable off.
 #ifdef _WIN32
 void* g_childStdinWrite = nullptr;
+// The child writes one byte here at startup when it understands the stop request. A program from before the handshake
+// never writes, so Stop() can end it at once instead of waiting out a flush it will never do.
+void* g_childReadyRead = nullptr;
 #endif
 
 // ForeverCore's config spells the same setting two ways; either name works.
@@ -338,7 +341,7 @@ void Worker(LaunchConfig cfg)
     in.udpPort = cfg.udpPort;
     in.ui3d = cfg.ui3d;
     in.windows = kIsWindows;
-    dashboard_autostart::LaunchPlan const plan = dashboard_autostart::BuildLaunchPlan(in);
+    dashboard_autostart::LaunchPlan plan = dashboard_autostart::BuildLaunchPlan(in);
 
     std::string const logPath = dashboard_autostart::LogFilePath(cfg.dataDir, kIsWindows);
     std::string const iconCacheDir = dashboard_autostart::IconCacheDir(cfg.dataDir, kIsWindows);
@@ -361,7 +364,7 @@ void Worker(LaunchConfig cfg)
             &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 
     // A pipe, not the old NUL handle: closing NUL delivered nothing, while closing the pipe's write end hands the
-    // child an EOF. The daemon ignores stdin today, so this is best-effort only.
+    // child the end of file it reads as a stop request (TBDASH_STOP_ON_STDIN_EOF=1, set for Windows in the launch plan).
     HANDLE hChildStdin = INVALID_HANDLE_VALUE;
     HANDLE hStdinWrite = INVALID_HANDLE_VALUE;
     if (!CreatePipe(&hChildStdin, &hStdinWrite, &sa, 0) ||
@@ -373,6 +376,34 @@ void Worker(LaunchConfig cfg)
             CloseHandle(hStdinWrite);
         hChildStdin = INVALID_HANDLE_VALUE;
         hStdinWrite = INVALID_HANDLE_VALUE;
+    }
+    if (hStdinWrite == INVALID_HANDLE_VALUE)
+    {
+        // No pipe to close: the child gets the server's own stdin, so it must not read it.
+        for (auto& kv : plan.env)
+            if (kv.key == "TBDASH_STOP_ON_STDIN_EOF")
+                kv.value = "0";
+    }
+
+    // The stop-request handshake: the child writes one byte here as it starts, before any database or network work. Only
+    // a program that knows the stop request answers; a program from before it never writes, so Stop() can end it at once.
+    HANDLE hReadyRead = INVALID_HANDLE_VALUE;
+    HANDLE hReadyWrite = INVALID_HANDLE_VALUE;
+    if (!CreatePipe(&hReadyRead, &hReadyWrite, &sa, 0) ||
+        !SetHandleInformation(hReadyRead, HANDLE_FLAG_INHERIT, 0))
+    {
+        if (hReadyRead != INVALID_HANDLE_VALUE)
+            CloseHandle(hReadyRead);
+        if (hReadyWrite != INVALID_HANDLE_VALUE)
+            CloseHandle(hReadyWrite);
+        hReadyRead = INVALID_HANDLE_VALUE;
+        hReadyWrite = INVALID_HANDLE_VALUE;
+    }
+    if (hReadyWrite != INVALID_HANDLE_VALUE)
+    {
+        for (auto& kv : plan.env)
+            if (kv.key == "TBDASH_READY_HANDLE")
+                kv.value = std::to_string(reinterpret_cast<std::uintptr_t>(hReadyWrite));
     }
 
     STARTUPINFOA si{};
@@ -395,7 +426,7 @@ void Worker(LaunchConfig cfg)
     // No explicit working directory: the child inherits the server's, so a relative LogsDir or catalog setting names
     // the same folder the module wrote to. The program path is always absolute, so the dashboard's own folder is
     // not needed to find it. Its own process group keeps a Ctrl+C typed into the server console from reaching it; Stop()
-    // ends it with TerminateProcess (no stop request reaches a CREATE_NO_WINDOW child, #510).
+    // closes the stdin pipe as its stop request and ends it only after the daemon's own shutdown budget.
     BOOL ok = CreateProcessA(binPath.c_str(), cmdBuf.data(), nullptr, nullptr, TRUE,
         CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, envBlock.data(), nullptr, &si, &pi);
     DWORD const createError = ok ? 0 : GetLastError();
@@ -406,6 +437,12 @@ void Worker(LaunchConfig cfg)
     // end, so the child would never see EOF.
     if (hChildStdin != INVALID_HANDLE_VALUE)
         CloseHandle(hChildStdin);
+    // The child holds the handshake write end from here on; the parent only reads the answer.
+    if (hReadyWrite != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(hReadyWrite);
+        hReadyWrite = INVALID_HANDLE_VALUE;
+    }
 
     if (!ok)
     {
@@ -413,6 +450,8 @@ void Worker(LaunchConfig cfg)
             uint32(createError));
         if (hStdinWrite != INVALID_HANDLE_VALUE)
             CloseHandle(hStdinWrite);
+        if (hReadyRead != INVALID_HANDLE_VALUE)
+            CloseHandle(hReadyRead);
         return;
     }
 
@@ -436,6 +475,8 @@ void Worker(LaunchConfig cfg)
         g_childProcess = pi.hProcess;
         g_jobObject = hJob;
         g_childStdinWrite = (hStdinWrite != INVALID_HANDLE_VALUE) ? hStdinWrite : nullptr;
+        g_childReadyRead = (hReadyRead != INVALID_HANDLE_VALUE) ? hReadyRead : nullptr;
+        hReadyRead = INVALID_HANDLE_VALUE;
         hStdinWrite = INVALID_HANDLE_VALUE;
     }
     if (hStdinWrite != INVALID_HANDLE_VALUE)
@@ -590,23 +631,40 @@ void Stop()
 
     std::lock_guard<std::mutex> lock(g_procMutex);
 #ifdef _WIN32
+    bool answered = false;
+    bool checked = false;
+    if (g_childReadyRead)
+    {
+        DWORD available = 0;
+        if (PeekNamedPipe(static_cast<HANDLE>(g_childReadyRead), nullptr, 0, nullptr, &available, nullptr))
+        {
+            checked = true;
+            answered = available > 0;
+        }
+        CloseHandle(static_cast<HANDLE>(g_childReadyRead));
+        g_childReadyRead = nullptr;
+    }
+    bool requested = false;
     if (g_childStdinWrite)
     {
-        // First, an EOF on the child's stdin: harmless if the daemon ignores it, and enough if a later daemon
-        // treats it as a stop request.
+        // The daemon reads stdin (TBDASH_STOP_ON_STDIN_EOF=1): closing the write end is its stop request, and the
+        // daemon then drains HTTP and flushes queued fights the same way SIGTERM makes it.
         CloseHandle(static_cast<HANDLE>(g_childStdinWrite));
         g_childStdinWrite = nullptr;
+        requested = true;
     }
     if (g_childProcess)
     {
         HANDLE proc = static_cast<HANDLE>(g_childProcess);
-        // Terminated at once (Windows live check of 55e74e901: the stop took 17 s instead of 2 s). The child was started
-        // with CREATE_NO_WINDOW, so it runs on a hidden console of its own; GenerateConsoleCtrlEvent reaches only the
-        // caller's console, yet it reported success, and Stop() then waited the full grace period for a Ctrl+Break that
-        // never arrived. There is no stop request the child can receive today, so the dashboard is stopped without a
-        // flush; a graceful stop needs the daemon to accept one (#510). The job object (KILL_ON_JOB_CLOSE) would end it
-        // anyway when the server exits.
-        TerminateProcess(proc, 0);
+        // A child that answered the handshake reads stdin; give it the daemon's full shutdown budget (5 s HTTP drain +
+        // 10 s history flush, plus delivery and exit). A program from before the stop request never answered and cannot
+        // flush, so it is ended at once as before instead of waiting out a budget it will never spend. When the answer
+        // could not be read, nobody can tell, and the queued flush is worth the wait.
+        bool exited = false;
+        if (requested && (!checked || answered))
+            exited = WaitForSingleObject(proc, kStopGraceMs) == WAIT_OBJECT_0;
+        if (!exited)
+            TerminateProcess(proc, 0);
         WaitForSingleObject(proc, 1000);
         CloseHandle(proc);
         g_childProcess = nullptr;

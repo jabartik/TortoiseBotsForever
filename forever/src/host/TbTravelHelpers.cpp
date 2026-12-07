@@ -293,6 +293,9 @@ namespace
             return travel_purpose::Group::Auction;
         case TravelDestinationPurpose::Mail:
             return travel_purpose::Group::Mail;
+        case TravelDestinationPurpose::GuildVault:
+            // A guild bank vault is a town service the order leg requests.
+            return travel_purpose::Group::Town;
         case TravelDestinationPurpose::Boss:
             return travel_purpose::Group::Boss;
         default:
@@ -662,13 +665,15 @@ namespace ai
 namespace tbcompat
 {
 bool NearestFishingSpot(std::uint32_t mapId, float x, float y, float z, float maxDistanceYd,
-    std::uint32_t maxZoneSkill, FishingSpot& out)
+    std::uint32_t maxZoneSkill, FishingSpot& out,
+    std::function<bool(std::uint32_t)> const& zoneAllowed)
 {
     WorldPosition const from(mapId, x, y, z);
     WorldPosition spot;
     uint32 zone = 0;
     int32 zoneSkill = 0;
-    if (!sTravelMgr.NearestFishSpotOnMap(mapId, from, maxDistanceYd, maxZoneSkill, spot, zone, zoneSkill))
+    if (!sTravelMgr.NearestFishSpotOnMap(mapId, from, maxDistanceYd, maxZoneSkill, spot, zone, zoneSkill,
+            zoneAllowed))
         return false;
 
     out.mapId = mapId;

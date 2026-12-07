@@ -8,7 +8,7 @@ alive/dead and in-combat state, and every boss's alive state.
 The same script drives both sides:
   side A (TortoiseBots)      positions/combat: `.tb where <bot>`
   side B (PlayerbotV2)       positions/combat: `.playerbot inspect <bot>`
-  both sides                 bosses:          `.instance getbossstate <i> <tank>`
+  both sides                 bosses:          `.instance getbossstate <encounter_id> <tank>`
                              (core command, so the boss data is identical)
 
 The SOAP login is read from the box's config at run time and is never printed
@@ -45,6 +45,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from dungeon_catalog import DUNGEONS_EXTENDED, dev_baselines
+
 SOAP_ACTION = "urn:TC#executeCommand"
 SOAP_ENVELOPE = (
     '<?xml version="1.0" encoding="utf-8"?>'
@@ -59,10 +61,11 @@ SOAP_ENVELOPE = (
     "</SOAP-ENV:Envelope>"
 )
 
-# boss order = EncounterState index order of the *classic* instance script
+# The original three tables are in EncounterState index order of the *classic* instance script
 # (src/server/scripts/Custom/Classic/instances/*/classic_instance_*.cpp on this
 # core; the modern TC scripts are replaced on a level-60 realm). The 3rd field
 # is the DungeonEncounter id, kept for matching `.tb instance ... info` logs.
+# Extended routes use explicit encounter_ids because plan order differs from index order.
 DUNGEONS = {
     "rfc": {
         "name": "Ragefire Chasm",
@@ -103,6 +106,21 @@ DUNGEONS = {
         ],
     },
 }
+
+# Preserve the original creature/DBC tuples while making their polling indices explicit.
+for _dungeon in DUNGEONS.values():
+    _dungeon["encounter_ids"] = {boss[0]: index for index, boss in enumerate(_dungeon["bosses"])}
+    _dungeon["optional"] = []
+    _dungeon["final"] = _dungeon["bosses"][-1][0]
+for _key, _dungeon in {**DUNGEONS_EXTENDED, **dev_baselines()}.items():
+    DUNGEONS[_key] = dict(_dungeon, encounter_ids=dict(_dungeon["bosses"] + _dungeon["optional"]))
+
+
+def polled_encounters(dungeon: dict) -> list[tuple[str, int]]:
+    """Required route order followed by optional observations, with core indices."""
+    return [(boss[0], dungeon["encounter_ids"][boss[0]])
+            for boss in dungeon["bosses"] + dungeon.get("optional", [])]
+
 
 SOAP_RESULT_RE = re.compile(r"<result>(.*?)</result>", re.S)
 XML_ESCAPES = (("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&apos;", "'"), ("&amp;", "&"))
@@ -248,7 +266,7 @@ def parse_b_inspect(text: str, want: str) -> dict | None:
 
 
 def parse_boss_state(text: str) -> int:
-    """One `.instance getbossstate <i> <tank>` reply -> -1 unknown, 0 dead(DONE), 1 alive."""
+    """One `.instance getbossstate <encounter_id> <tank>` reply -> -1 unknown, 0 dead(DONE), 1 alive."""
     m = B_BOSS_RE.search(text)
     if not m:
         return -1
@@ -265,7 +283,9 @@ def make_header(members: list[str], bosses: list[str]) -> list[str]:
     return head
 
 
-def sample(args, transport: Transport, started_monotonic: float) -> tuple[dict, list[str]]:
+def sample(args, transport: Transport, started_monotonic: float,
+           optional_warnings: list[str] | None = None) -> tuple[dict, list[str]]:
+    """Return row and required-poll errors; optional failures remain unknown observations."""
     dungeon = DUNGEONS[args.dungeon]
     members = [m.strip() for m in args.members.split(",") if m.strip()]
     row: dict[str, object] = {}
@@ -290,19 +310,19 @@ def sample(args, transport: Transport, started_monotonic: float) -> tuple[dict, 
             row[f"{member}_{f}"] = values[f]
     row["map"] = map_seen if map_seen > 0 else -1
 
-    bosses = [name for name, _e, _c in dungeon["bosses"]]
-    states = []
-    for i, _boss in enumerate(bosses):
+    encounters = polled_encounters(dungeon)
+    optional_names = {boss[0] for boss in dungeon.get("optional", [])}
+    warnings = optional_warnings if optional_warnings is not None else []
+    for name, encounter_id in encounters:
+        diagnostics = warnings if name in optional_names else errors
         try:
-            text = transport.command(f".instance getbossstate {i} {args.tank}")
+            text = transport.command(f".instance getbossstate {encounter_id} {args.tank}")
         except (OSError, http.client.HTTPException, TimeoutError) as exc:
-            errors.append(f"boss{i}: {type(exc).__name__}")
+            diagnostics.append(f"{name} (encounter {encounter_id}): {type(exc).__name__}")
             text = ""
         state = parse_boss_state(text)
         if state == -1:
-            errors.append(f"boss{i}: no usable reply")
-        states.append(state)
-    for name, state in zip(bosses, states):
+            diagnostics.append(f"{name} (encounter {encounter_id}): no usable reply")
         row[f"{name}_alive"] = state
 
     row["elapsed_s"] = round(time.monotonic() - started_monotonic, 1)
@@ -341,7 +361,7 @@ def main(argv=None) -> int:
     transport = Transport(url, user, password)
 
     members = [m.strip() for m in args.members.split(",") if m.strip()]
-    bosses = [name for name, _e, _c in DUNGEONS[args.dungeon]["bosses"]]
+    bosses = [name for name, _index in polled_encounters(DUNGEONS[args.dungeon])]
     header = make_header(members, bosses)
     started = time.monotonic()
     t_end = started + args.max_minutes * 60.0
@@ -358,7 +378,11 @@ def main(argv=None) -> int:
         try:
             while time.monotonic() < t_end:
                 tick = time.monotonic()
-                row, errors = sample(args, transport, started)
+                optional_warnings: list[str] = []
+                row, errors = sample(args, transport, started, optional_warnings)
+                if optional_warnings:
+                    print(f"sample {int(row['elapsed_s'])}s: optional observation warning(s): "
+                          f"{', '.join(optional_warnings[:3])}", file=sys.stderr)
                 if errors:
                     failed += 1
                     print(f"sample {int(row['elapsed_s'])}s: {len(errors)} problem(s): {', '.join(errors[:3])}",

@@ -142,6 +142,32 @@ int main()
         CHECK(best.guid == gatherer.botGuidLow);
         CHECK(!best.canMake);
     }
+    // A bot that already holds the whole ask hands it over without a source
+    // and outranks every source leg.
+    {
+        SubOrderCandidate gatherer = farmer;
+        gatherer.botGuidLow = 10;
+        gatherer.gathers = true;
+        SubOrderCandidate holder = farmer;
+        holder.botGuidLow = 11;
+        holder.holdsItem = true;
+        CHECK(SubOrderCandidateRank(holder) == 4);
+        SubOrderCandidate both[] = { gatherer, holder };
+        SubOrderScanBest best = foldSlice(SubOrderScanBest{}, both, 2);
+        CHECK(best.guid == holder.botGuidLow);
+    }
+    // A busy bot whose stock covers the ask still counts as usable: its stock
+    // keeps the request queued instead of failing it onto the need list.
+    {
+        SubOrderCandidate busyHolder = busy;
+        busyHolder.botGuidLow = 12;
+        busyHolder.canMake = false;
+        busyHolder.holdsItem = true;
+        SubOrderCandidate only[] = { busyHolder };
+        SubOrderScanBest best = foldSlice(SubOrderScanBest{}, only, 1);
+        CHECK(best.sawBusyUsable);
+        CHECK(ClassifySubOrderScan(best) == SubOrderPick::Queued);
+    }
     // Offline and unable candidates are invisible: no candidate at all.
     {
         SubOrderCandidate none[] = { offline, useless };

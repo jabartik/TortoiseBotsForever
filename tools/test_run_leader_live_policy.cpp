@@ -223,22 +223,24 @@ static void TestDirectSummon()
     r.directWaitFor.clear();
     OrderRefused(r, "move 20.0 0.0 0.0 direct", answer);
     CHECK(r.state == State::Running && r.summonDue == "Elia");
-    // The wait is capped: a summoned bot that never arrives lets the step go out after kSummonWaitMs.
+    // The wait is capped: a summoned bot that never arrives lets the step go out after its walk budget (SummonWalkBudgetMs
+    // of the yards it stood at when summoned, 53698c1f0: a 12 yd walk at 7 yd/s plus the margin, past kSummonWaitMs).
     Run c = Start(&plan, 1);
     Facts far = Party(10);
     far.members = {elia};
     CHECK(Tick(c, far) == "move 20.0 0.0 0.0 direct");
     OrderRefused(c, "move 20.0 0.0 0.0 direct", answer);
     CHECK(Tick(c, far) == "summon Elia");
+    std::uint32_t const capMs = SummonWalkBudgetMs(12.0f, kSummonWaitMs);
     std::uint32_t waited = 0;
     std::string next;
-    while (next.empty() && waited <= kSummonWaitMs + kTickMs)
+    while (next.empty() && waited <= capMs + kTickMs)
     {
         next = Tick(c, far);
         waited += kTickMs;
     }
     CHECK(next == "move 20.0 0.0 0.0 direct");
-    CHECK(waited >= kSummonWaitMs);
+    CHECK(waited >= capMs);
     // Any other refusal of the summon ends the wait at once.
     Run u = Start(&plan, 1);
     CHECK(Tick(u, far) == "move 20.0 0.0 0.0 direct");

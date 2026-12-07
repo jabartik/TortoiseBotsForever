@@ -227,27 +227,131 @@ def check_boundaries():
     # A port deletes its row from the closed table (UnportedFeatures.h), so that one shared file is meant to change.
     # The boss-tactics rules are the ported five-man mechanics themselves, so their policy file changes with a row kind.
     # The formation slot walk is the formation feature's own engine code: its
-    # policy, shapes, trigger and action change with it.
+    # policy, shapes, trigger and action change with it. The pull-hold feature
+    # owns its bot-side edits the same way: the run-hold flag and the movement
+    # setter, the pull window's puller, the two pull files, and the tank/skull
+    # target policies it gave their add ranking.
+    # The paladin pull is the paladin kit's own strategy: its context registration and the strategy file change with it.
+    # The run leader's step machine is the run feature's own engine code: a run
+    # fix changes it with its policy test and its documentation; a rule of its
+    # gates changes inside it. The plan format's step kinds and flags live in
+    # DungeonPlanPolicy.h, which the run's loader reads and no other feature
+    # touches, so a new plan flag changes it the same way. Its decision capture
+    # header is generated from those structs (tools/gen_decision_capture.py), so a
+    # policy field changes it too. The runner finish is the bot AI's own policy: a
+    # runner's chase is bounded where its movement is decided, so it changes with
+    # its policy, its value glue and the fight anchor.
     settled = {"ai/playerbot/UnportedFeatures.h", "ai/playerbot/BossTacticsFiveManPolicy.h",
+               "runtime/DungeonRunPolicy.h", "ai/playerbot/DungeonPlanPolicy.h", "runtime/DecisionCaptureFields.gen.h",
+               "ai/playerbot/policy/combat/RunnerFinishPolicy.h",
                "ai/playerbot/FormationStationPolicy.h", "ai/playerbot/policy/group/LineTargetPolicy.h",
                "ai/playerbot/strategy/actions/FollowActions.cpp", "ai/playerbot/strategy/triggers/RangeTriggers.h",
-               "ai/playerbot/strategy/values/Formations.cpp", "ai/playerbot/strategy/values/LastMovementValue.h"}
+               "ai/playerbot/strategy/values/Formations.cpp", "ai/playerbot/strategy/values/LastMovementValue.h",
+               # The swim rules are a shared movement feature: its policy, the core movement/path glue, the
+               # run policy and the plan flags change with it.
+               "ai/playerbot/DungeonPlanPolicy.h", "ai/playerbot/SwimPathPolicy.h",
+               "ai/playerbot/policy/move/BotSwimPolicy.h", "ai/playerbot/WorldPosition.cpp",
+               "ai/playerbot/WorldPosition.h", # the lowered-point mark the move dispatch reads
+               "ai/playerbot/strategy/actions/MovementActions.cpp", "ai/playerbot/strategy/actions/MovementActions.h",
+               "ai/playerbot/strategy/actions/PositionAction.cpp",
+               "ai/playerbot/strategy/PassiveMultiplier.cpp",   # the watchdog runs for a passive bot too
+               # The breath watchdog's keys: the trigger header and the action/trigger contexts that register them.
+               "ai/playerbot/strategy/triggers/DungeonTriggers.h", "ai/playerbot/strategy/triggers/TriggerContext.h",
+               "ai/playerbot/strategy/actions/ActionContext.h",
+               # A revived member's rescue asks the boss tactics whether they own the bot's movement before it moves it:
+               # that query lives beside the owner state, so the stand header changes with it.
+               "ai/playerbot/BossTacticsStand.h",
+               # The water rescue's own rule (the 5 yd / 30 s clock and its gates): its policy changes with that feature.
+               "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h",
+               "ai/playerbot/strategy/paladin/PaladinAiObjectContext.cpp", "ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp",
+               "ai/playerbot/strategy/paladin/PaladinPullStrategy.h",
+               # The between-runs vendor is that feature's own code: its gear and loot-roll policies, the quest-log
+               # keep policies its sale consults, the usage verdict that answers them, the sell and loot-roll actions,
+               # the maintenance strategy and the triggers it registers change with it.
+               "ai/playerbot/policy/gear/BetweenRunsVendorPolicy.h", "ai/playerbot/policy/loot/LootRollPolicy.h",
+               "ai/playerbot/policy/loot/QuestLogKeepPolicy.h", "ai/playerbot/policy/loot/QuestSourceItemPolicy.h",
+               "ai/playerbot/policy/loot/QuestStockPassPolicy.h",
+               "ai/playerbot/strategy/values/ItemUsageValue.cpp", "ai/playerbot/strategy/values/ItemUsageValue.h",
+               "ai/playerbot/strategy/actions/LootRollAction.cpp", "ai/playerbot/strategy/actions/LootRollAction.h",
+               "ai/playerbot/strategy/actions/SellAction.cpp", "ai/playerbot/strategy/actions/SellAction.h",
+               "ai/playerbot/strategy/generic/MaintenanceStrategy.cpp",
+               "ai/playerbot/strategy/triggers/GenericTriggers.cpp", "ai/playerbot/strategy/triggers/GenericTriggers.h",
+               # The pull's healer gate is the run leader's own policy and its keys are read by the run glue: the shared
+               # run policy, the shared config registry and the decision schema generated from their fields are that
+               # feature's engine code.
+               "ai/playerbot/PlayerbotAIConfig.h", "ai/playerbot/PlayerbotAIConfig.cpp",
+               "ai/playerbot/MovementModePolicy.h", "ai/playerbot/PullJoinWindowPolicy.h",
+               "ai/playerbot/PlayerbotAI.cpp", "ai/playerbot/PlayerbotAI.h",
+               "ai/playerbot/strategy/actions/PullActions.cpp", "ai/playerbot/strategy/triggers/PullTriggers.cpp",
+               "ai/playerbot/policy/combat/AttackerOfNonTankPolicy.h", "ai/playerbot/policy/combat/DpsTargetPolicy.h",
+               "ai/playerbot/strategy/values/DpsTargetValue.cpp", "ai/playerbot/strategy/values/TankTargetValue.cpp",
+               # A live run's crew is its own engine case: the master-target value (the follow target a bound bot
+               # takes) and the navmesh rescue's landing choice read the run's lead, and the engine-side query
+               # header carries that one question.
+               "ai/playerbot/strategy/values/MasterTargetValue.h", "ai/playerbot/strategy/actions/MovementActions.cpp",
+               # The escort guard is the run leader's own code in the tank kit: its taunt value reads the run's NPC
+               # (BotCommands::RunEscortNpc), and the question the AI asks the host lives beside the other run questions.
+               "ai/playerbot/strategy/values/AttackerOfNonTankTargetValue.cpp", "runtime/CommandedGroupQuery.h",
+               # The bot-only battleground seeder is the battleground feature's own code: the queue policy and the
+               # join/leave policy change with it.
+               "ai/playerbot/policy/bg/BgJoinLeavePolicy.h", "ai/playerbot/policy/bg/BgQueuePolicy.h",
+               # The battleground objective play is that feature's own code: its Warsong Gulch and Arathi Basin policies,
+               # the id and distance tables the three battleground rounds share, the shared move gate, and the reach stop
+               # that lets a flag carrier's walk survive the fight.
+               "ai/playerbot/policy/bg/AbObjectivePolicy.h", "ai/playerbot/policy/bg/WsgObjectivePolicy.h",
+               "ai/playerbot/policy/bg/BgIds.h", "ai/playerbot/policy/bg/BgLimits.h",
+               "ai/playerbot/policy/bg/BgObjectiveMove.h", "ai/playerbot/strategy/actions/ReachTargetActions.h"}
+
+    def perf_guard_only(name, base_sha):
+        """True when the shared file's change is only perf-guard instrumentation and its config read."""
+        diff = git("diff", "--unified=0", base_sha, "--", name)
+        if diff.returncode != 0:
+            return False
+        # Instrumentation, its include, and exactly one config read: the key this lever adds. Any other
+        # config.GetIntDefault line is a real engine change and must still fail the boundary.
+        allowed = ("TbPerfGuard", "perfguard::", "SetFarTeleportAcksPerPass",
+                   'config.GetIntDefault("AiPlayerbot.FarTeleportAcksPerPass"')
+        for line in diff.stdout.splitlines():
+            if line.startswith("-") and not line.startswith("---"):
+                if line[1:].strip():
+                    return False
+                continue
+            if not line.startswith("+") or line.startswith("+++"):
+                continue
+            text = line[1:].strip()
+            if not text or text.startswith("//"):
+                continue
+            if not any(token in text for token in allowed):
+                return False
+        return True
     for name in sorted(names):
         if name.startswith("forever/src/compat/"):
             raise AssertionError("a compat file changed: " + name)
         if name.startswith(("runtime/", "ai/", "commands/")) and name not in settled:
+            # The perf guard is cross-cutting instrumentation: its include, its config read and one step scope may
+            # enter a shared engine file, because the step has to name the work inside it. Any other edit still
+            # fails the boundary.
+            if name in ("ai/playerbot/PlayerbotAI.cpp", "ai/playerbot/PlayerbotAIConfig.cpp") \
+                    and perf_guard_only(name, base.stdout.strip()):
+                continue
             raise AssertionError("a shared file changed: " + name)
     for name in sorted(names):
         if not name.startswith("forever/src/host/"):
             continue
         text = read(ROOT / name)
+        # A host file may pass the core's database connection strings to a child program; naming those config keys is
+        # not a database touch, so they do not count as one.
+        code = re.sub(r'"(?:Character|World)Database(?:\.Info|Info)"', '""', text)
         # A host file reaches the world only through the module's schema guard: TbSqlNames::Query for a read and
-        # TbWorldWrite's ExecuteIfSchema for the one guarded write. tools/test_forever_no_direct_queries.py counts every
-        # raw pool call repo-wide; these tokens keep the other host files off the database entirely.
-        for token in ("WorldDatabase", "CharacterDatabase"):
-            if token in text:
-                raise AssertionError("%s reads the database directly (%s)" % (name, token))
-        if "QueryResult" in text and "host/TbSqlNames.h" not in text:
+        # TbWorldWrite's ExecuteIfSchema for the one guarded write. The characters DB goes through its own guard
+        # (TbCharStore), whose stores are the only host code that also commits a direct CharacterDatabase transaction:
+        # the async item-durability commit. tools/test_forever_no_direct_queries.py counts every raw pool call
+        # repo-wide; these tokens keep the other host files off the database entirely.
+        if "WorldDatabase" in code:
+            raise AssertionError("%s reads the database directly (WorldDatabase)" % name)
+        if "CharacterDatabase" in code and "host/TbCharStore.h" not in code:
+            raise AssertionError("%s reads the database directly (CharacterDatabase)" % name)
+        if "QueryResult" in code and "host/TbSqlNames.h" not in code and "host/TbCharStore.h" not in code:
             raise AssertionError("%s reads a query result without the schema guard" % name)
     return None
 

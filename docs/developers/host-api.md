@@ -11,7 +11,7 @@ relates_to:
 
 # Host seams and module contract
 
-**Target:** ForeverCore (TrinityCore-based, branch `forever-bots`) at the commit pinned in `forever/PINNED_CORE`.
+**Target:** ForeverCore (TrinityCore-based, branch `forever`) at the commit pinned in `forever/PINNED_CORE`.
 
 **Purpose:** describe the generic core/module boundary the Forever build actually uses.
 
@@ -124,6 +124,7 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 | Guild | `TbHostGuild`, `TbHostGuildJoin`, `TbHostAltGuild`, `TbHostCharterSign`, `TbHostGuildMail`, `TbHostGuildOrders*`, `TbHostGuildOrder*` | Guild participation, the player-asked invite into a bot-run guild, the owner's invite and charter for an owned alt, the security-checked charter answer of every other bot (pool/free and hired), mail, order board, farm/craft/enchant/disenchant/fish services. |
 | Auction house | `TbHostAuction`, `TbHostAhMarket*` | Market reading/supply and the seller/buyer service the engine consumes. |
 | Errands/professions | `TbHostCapitalErrands`, `TbHostDowntime`, `TbHostProfession`, `TbHostFishing`, `TbHostThievery` | Capital errands, the player-ordered downtime town errand (walk to a class trainer, vendor, repair NPC and back; the engine and Think stand down while the window walks the bot), profession travel/craft, fishing, pickpocketing. |
+| Mail and trade gold | `TbHostMail`, `TbHostMailPure` | The `sendmail` and `trade <money>` whispers: a mailbox send through the core's mail handler, the item/money refusal rules (soulbound, conjured, guild-order stock, more than the purse), cash-on-delivery for an unclaimed pool bot's item, and the coins placed through the core's trade-gold handler. |
 | Group Finder fill and bot crews | `TbHostLfgFill`, `TbHostGroupFinder`, `TbHostBotLfg` | The Classic Group Finder listing board and the dungeon fill: a listing starts a fill timer, a search posts bot-led listings through `GroupFinderListings`, and an Apply or invite joins the player to one. `TbHostBotLfg` also forms server-owned crews of four free bots from `ai_bot_lfg_plan`, advertises them in LookingForGroup and takes a whisperer into the open role. Nothing writes `sLFGMgr`. |
 | Open-world PvP | `TbHostWorldPvp` | Gives the seek role to a share of free bots and honours the core's PvP state. |
 | Raids | `TbTactics`, `TbH3`, `TbH4`, `TbOnyxia`, `TbOnyxiaGround` | Raid tactics, group-fight commands, boss observation. |
@@ -136,7 +137,7 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 | Instance tidiness | `TbHostAbandoned`, `TbHostAbandonedPure` | The 15-second sweeps that bring pool and autonomous bots home from an instance no real player is in, and that disband bot-only parties, plus the map-change pass that lets an owned bot follow its player out of an instance. |
 | Ready check | `TbReadyCheck`, `TbReadyCheckPure` | The bot's answer to the core's party ready check (the session's `SMSG_READY_CHECK_STARTED`), TB's readiness checkers and thresholds, the readiness line whispered to the player, and `.bot action ready` / the addon's `action ready`, which run the same engine action. With `AiPlayerbot.ForceRebuffOnReadyCheck` on, an out-of-combat check is reported and held (`Defer`, a raised session start), the top-off window runs, and the `ready reply` action answers the held start by serial; a manual order and a bot in combat answer at once. The defer/cap rule is `ai/playerbot/ReadyRebuffPolicy.h`. |
 | Summons | `TbHostSummon`, `TbHostSummonFlow`, `PlayerConvenience` | A bot's answer to a party invite (`SMSG_PARTY_INVITE`, through the core's `PartyInviteResponse` handler) and to a summon request (`SMSG_SUMMON_REQUEST`, through `Player::SummonIfPossible`), the summon-on-accept condition dials, the meeting-stone/innkeeper routes a player's summoning-object use starts, and the one summon service `.bot summon` and the engine's catch-up calls share: beside-spot landing, pet hand-over, arrival follow restore. |
-| Runs/plans | `run/TbPlanCommands`, `TbRunCommands`, `TbRunHooks`, `TbPlanUnits`, `TbRunTasks`, `TbRunPlan` | Dungeon plans and the run controller. `TbRunPlan` is the engine-facing read of a bot's run: its plan (`PlanOfMember`, the plan's must-interrupt list) and the `interrupt` event a rotation kick appends to the run ring. |
+| Runs/plans | `run/TbPlanCommands`, `TbRunCommands`, `TbRunHooks`, `TbPlanUnits`, `TbRunTasks`, `TbRunPlan` | Dungeon plans and the run controller. `TbRunPlan` is the engine-facing read of a bot's run: its plan (`PlanOfMember`, the plan's must-interrupt list), the current step's fight anchor (`FightAnchorOfMember`, the runner chase's leash centre), the live packs around a chased runner (`RunnerPacksOfMember`, the run's own flee read, cached per runner) and the `interrupt` event a rotation kick appends to the run ring. `TbRunHooks` answers the engine's few questions about a running run (`BotCommands::IsInRunningDungeonRun`, `IsRunKillFirst`, the armed area triggers, the plan map, and `RunEscortNpc`: the NPC an escort event protects, whose attackers the tank's taunt value takes off it). |
 | Dashboard/observability | `TbDashboard`, `dash/TbDashLink`, `dash/TbDashRuns`, `host/TbDashboardLauncher` | Dashboard state, UDP feed, run summaries, and the one dashboard program the server starts and stops itself (its decisions are the core-free `host/TbDashboardAutostartPure.h`, the busy-port check is the core-free `host/TbDashboardProbe.h`, and `host/TbDashboardWorkerThread.h` joins the start worker on every exit path). |
 | Lua API | `TbLuaBots` | Provider for the ForeverLua bot API; compiled only with the engine and `BUILD_FOREVER_LUA`. |
 
@@ -183,6 +184,13 @@ Features that do not work yet are listed in `forever/docs/UNPORTED.md`, counted 
 
 ## 9. Ownership model
 
+The run task adapter's `BeginRitual` accepts only the current plan's altar and
+owned named roster. It shares `Update`, `Cancel`, `StateOf` and `Busy` with the
+object tasks. Its aggregate reply confirms the following hold's `InstanceScript::GetData`
+event start, not packet delivery. Ritual facts read this reply and the same event
+id. Core interaction remains the typed `GameObjUse` session handler; the module
+never writes encounter state. `TbRunRitualPure.h` holds bounded transition rules.
+
 | Responsibility | Owner |
 | :--- | :--- |
 | Network session lifetime | Core `World` |
@@ -207,3 +215,11 @@ Before claiming a module/core pair works:
 [`UNPORTED.md`](../../forever/docs/UNPORTED.md) and the notes in `forever/docs/` record why a feature is out and what porting it needs.
 
 Placement order lifetime: a successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. `resume` waits for its own follow result even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do.
+
+### Instance-data holds and combat
+
+An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.
+
+The run's ordinary move/come order parks its leader using stay. Tank assist inherits the movement action's stay usefulness gate, while melee has its own usefulness rule. Stay blocks replacement via tank assist and closing movement, but does not itself invalidate a valid current target. The hold's existing bounded attack order ends stay for an awake event unit; it does not globally remove player stay or change target validity.
+
+The host `attack`/`assist` order cancels queued movement and ends stay before dispatching its mark-based attack. Run-owned attacks on registered run leaders also remove restored follow from the non-combat and reaction engines (other members retain follow): a brief out-of-combat gap between event waves must not re-park the tank before it reaches the next awake unit. Autonomous attacks retain their existing movement rules. The compiled host-seam regression is `forever/tools/test_run_attack_release.py`; it covers repeated Keeper deaths and out-of-reach replacements, including the next leader-parking tick.

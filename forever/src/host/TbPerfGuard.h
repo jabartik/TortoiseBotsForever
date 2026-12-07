@@ -42,6 +42,30 @@ public:
 // work (ai, values, triggers, action, pathfind, travel, movement), `detail` the action or trigger name.
 void Work(char const* phase, char const* step, char const* detail);
 
+// AiPlayerbot.PerfSlowStepMs as loaded (0 = off): a caller times a part only when it is on.
+std::uint32_t SlowStepMs();
+
+// One half of a far-teleport ack over the threshold: `step` is worldport or teleport-hook, the destination
+// map/instance, and `created` when the map object did not exist before the ack. Rate-limited with the bot's
+// other BOTSLOW lines.
+void TeleportStep(char const* step, std::uint32_t mapId, std::uint32_t instanceId, bool created, std::uint32_t ms);
+
+// AiPlayerbot.FarTeleportAcksPerPass (0 = unlimited): read when the engine config loads.
+void SetFarTeleportAcksPerPass(std::uint32_t limit);
+std::uint32_t FarTeleportAckLimit();
+
+// True when this bot's far-teleport ack may run in this pass. A false answer leaves the bot being
+// teleported (its engine stays idle) for a later pass, in the order the acks became due.
+bool MayAckFarTeleport(std::uint32_t guidLow);
+
+// The bot stopped waiting without an ack; it must not hold a place in the queue.
+void ForgetFarTeleportAck(std::uint32_t guidLow);
+
+// The completed passes' path/travel maxima and the slowest pass, since the last reset. With both perf keys
+// 0 nothing is counted (the scopes return before they count).
+WindowCounters Counters();
+void ResetCounters();
+
 // A subsystem inside the running work, for the length of the call: a navmesh query inside "follow"
 // reads step=pathfind detail=follow while it runs and the caller's step is restored on every return, so
 // a quick query cannot leave pathfind behind to be blamed for slower work that follows it. The time it

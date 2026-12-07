@@ -91,6 +91,14 @@ namespace ai
             moveTries = other.moveTries;
             magmaLogAt = other.magmaLogAt;
             swimHandoffLogAt = other.swimHandoffLogAt;
+            swimSettleWindowMs = other.swimSettleWindowMs;
+            swimSettleTries = other.swimSettleTries;
+            breathUnderwaterSinceMs = other.breathUnderwaterSinceMs;
+            breathSurfaceSinceMs = other.breathSurfaceSinceMs;
+            breathRetrySinceMs = other.breathRetrySinceMs;
+            breathDueCount = other.breathDueCount;
+            breathDueLogMs = other.breathDueLogMs;
+            breathSeenLogMs = other.breathSeenLogMs;
             routeReplayLogAt = other.routeReplayLogAt;
             magmaRefusal = other.magmaRefusal;
             placeUnstick = other.placeUnstick;
@@ -182,6 +190,23 @@ namespace ai
         // Wall-clock of the last "swim hand-off" log line (one per bot per 10 s, MovementActions.cpp);
         // clear() leaves it alone.
         time_t swimHandoffLogAt = 0;
+        // The swim settle's retry budget (SettleSwimZ): orders in the window opened at swimSettleWindowMs. clear() leaves them
+        // alone, so a move's clear cannot refill a budget that is already spent.
+        uint32 swimSettleWindowMs = 0;
+        uint32 swimSettleTries = 0;
+        // The breath watchdog's clock (BotSwimPolicy.h BreathWatchStep): ms it has been under water continuously (0 = not under),
+        // the ms the current surfacing started (0 = not surfacing), and the ms a timed-out surfacing gave movement back (0 = no
+        // retry window). clear() leaves them alone: a move's clear must not end a surfacing or restart the unknown-timer clock.
+        uint32 breathUnderwaterSinceMs = 0;
+        uint32 breathSurfaceSinceMs = 0;
+        uint32 breathRetrySinceMs = 0;
+        // The debug count of the breath watch: how many ticks the trigger found a surfacing due (0 = never), and the ms of the
+        // last bot-event row that said so (one row per bot per 30 s). clear() leaves both alone, as it leaves the clock.
+        uint32 breathDueCount = 0;
+        uint32 breathDueLogMs = 0;
+        // The ms of the last BreathWatchSeen row (one per bot per 30 s while the trigger reaches it under water). clear() leaves
+        // it alone, as it leaves the clock.
+        uint32 breathSeenLogMs = 0;
         // Wall-clock of the last "route replay kept the stored leg" line (one
         // per bot per kRouteReplayLogSeconds, MovementActions.cpp); clear()
         // leaves it alone.

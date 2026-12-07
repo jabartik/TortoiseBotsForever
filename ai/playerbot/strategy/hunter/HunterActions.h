@@ -255,6 +255,8 @@ public:
     {
     public:
         CastRevivePetAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "revive pet") {}
+        bool isUseful() override;
+        bool Execute(Event& event) override;
     };
 
     // PET-8b: deliberate threat drop ordered when the pet holds aggro while
@@ -266,6 +268,16 @@ public:
     public:
         CastPetCowerAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "cower") {}
         std::string GetTargetName() override { return "pet target"; }
+    };
+
+    // Attack row for the mob the hunter's pet already holds ("pet fighting",
+    // runtime/PetEngagePolicy.h ShouldOwnerRejoinPetFight): Attack() re-enters
+    // combat and arms the swing, and the combat rotation takes over.
+    class DefendPetAction : public AttackAction
+    {
+    public:
+        DefendPetAction(PlayerbotAI* ai) : AttackAction(ai, "defend pet") {}
+        Unit* GetTarget() override;
     };
 
     class CastTrueshotAuraAction : public CastBuffSpellAction

@@ -6,7 +6,7 @@
 -- Idempotent: one transaction per plan deletes the plan's own rows child first, then inserts them;
 -- the boss table is shared by every plan on the map, so the export never deletes from it.
 
--- scarlet_cathedral: map 189, 2 legs, 76 steps, 52 pull groups, 94 unit rows
+-- scarlet_cathedral: map 189, 2 legs, 75 steps, 52 pull groups, 92 unit rows
 START TRANSACTION;
 DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'scarlet_cathedral';
 DELETE FROM `ai_dungeon_step` WHERE `plan` = 'scarlet_cathedral';
@@ -41,7 +41,6 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('scarlet_cathedral', 0, 20, 'move', 0, 1124.200, 1373.333, 30.748, 0, 0, 0, 0, 0, '', 'approach path'),
 ('scarlet_cathedral', 0, 21, 'move', 0, 1133.667, 1372.267, 30.500, 0, 0, 0, 0, 0, '', 'approach path'),
 ('scarlet_cathedral', 0, 22, 'pull', 0, 1140.180, 1340.500, 30.390, 10.000, 0, 0, 0, 0, '4300,4301,4302', 'pull group 8'),
-('scarlet_cathedral', 0, 23, 'boss', 4542, 1158.860, 1354.270, 30.389, 0, 0, 0, 0, 0, '4540', 'boss'),
 ('scarlet_cathedral', 1, 0, 'move', 0, 1131.250, 1390.610, 30.382, 0, 0, 0, 0, 0, '', 'to'),
 ('scarlet_cathedral', 1, 1, 'move', 0, 1095, 1420, 30.558, 0, 0, 0, 0, 0, '', 'pull group 0 approach'),
 ('scarlet_cathedral', 1, 2, 'pull', 0, 1131.180, 1391.820, 30.380, 11.300, 0, 0, 0, 0, '4540,4302', 'pull group 0'),
@@ -113,8 +112,6 @@ INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `
 ('scarlet_cathedral', 0, 22, 1, 4302, 1141.860, 1343.300, 30.387, 'pack', ''),
 ('scarlet_cathedral', 0, 22, 2, 4301, 1140.970, 1336.320, 30.385, 'pack', ''),
 ('scarlet_cathedral', 0, 22, 3, 4302, 1134.680, 1338.780, 30.301, 'patrol', ''),
-('scarlet_cathedral', 0, 23, 0, 4542, 1158.860, 1354.270, 30.389, 'boss', ''),
-('scarlet_cathedral', 0, 23, 1, 4540, 1166.930, 1340.420, 31.633, 'first', ''),
 ('scarlet_cathedral', 1, 2, 0, 4302, 1131.120, 1393.020, 30.385, 'pack', ''),
 ('scarlet_cathedral', 1, 2, 1, 4540, 1131.250, 1390.610, 30.382, 'pack', ''),
 ('scarlet_cathedral', 1, 4, 0, 4540, 1130.960, 1407.780, 30.383, 'pack', ''),
@@ -189,7 +186,4 @@ INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `
 ('scarlet_cathedral', 1, 50, 2, 4301, 1118.770, 1372.240, 30.389, 'pack', ''),
 ('scarlet_cathedral', 1, 50, 3, 4300, 1123.060, 1377.680, 30.391, 'pack', ''),
 ('scarlet_cathedral', 1, 50, 4, 4301, 1100.040, 1372.480, 30.389, 'pack', '');
-INSERT INTO `ai_dungeon_boss` (`map`, `entry`, `name`) VALUES
-(189, 4542, '')
-ON DUPLICATE KEY UPDATE `name` = IF(VALUES(`name`) <> '', VALUES(`name`), `name`);
 COMMIT;

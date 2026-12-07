@@ -98,6 +98,20 @@ int main()
         CHECK(StrEq(ai::EngageReleaseReason(f), "requester-gone"));
     }
 
+    // 7b. A mob lands on a party member who is not the tank: released at once,
+    // before the join delay and whether or not the pull landed.
+    {
+        ai::EngageReleaseFacts f;
+        f.requesterAlive = true;
+        f.elapsedSinceOrder = 5;
+        f.partyMemberHit = true;
+        CHECK(StrEq(ai::EngageReleaseReason(f), "party-add"));
+
+        // The same add while the requester is the bot's own fight: "hit" wins.
+        f.botIsVictim = true;
+        CHECK(StrEq(ai::EngageReleaseReason(f), "hit"));
+    }
+
     // 8. PullJoinWindow engage lifecycle.
     {
         ai::PullJoinWindow w;

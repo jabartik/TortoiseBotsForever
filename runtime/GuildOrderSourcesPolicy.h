@@ -48,6 +48,33 @@ inline bool FarmZoneMapSoloWalkable(uint32_t mapId)
 // otherwise win zones by spawn count while the bot grinds hundreds of kills.
 inline constexpr float kMinFarmDropChancePct = 1.0f;
 
+// A creature's drop is a farm source only at a real chance: a 1% trade good
+// would need a hundred kills per item and lose to every node or skin of the
+// same item. Quest rows are filtered while the table is read.
+inline constexpr float kMinCreatureDropChancePct = 3.0f;
+
+inline bool CreatureDropChanceFarmable(float chancePct)
+{
+    return chancePct >= kMinCreatureDropChancePct;
+}
+
+// A drop source has no skill gate, only a kill gate: the mob must not be more
+// than two levels above the bot. Mobs far below it stay usable; the zone
+// order puts the lowest such zone first because its ground is safer.
+inline constexpr uint32_t kDropLevelMargin = 2;
+
+inline bool DropSourceLevelFits(uint32_t sourceLevel, uint32_t botLevel)
+{
+    return sourceLevel > 0 && sourceLevel <= botLevel + kDropLevelMargin;
+}
+
+// A drop-order bot hunts its own creatures around the spot it was sent to:
+// the free grind's 60 yd candidate scan only sees mobs that wandered close,
+// while a spawn point's creatures can stand this far out. The zone dwell and
+// the hunt target read the same reach, so the leg does not abandon a spot
+// the bot is still working.
+inline constexpr float kOrderDropHuntYd = 80.0f;
+
 // Skinning skill needed for a mob level. Mirrors the core rule the loot code
 // already copies (LootObjectStack.cpp), so the plan never promises a skin
 // the skin-after-loot chain would refuse for lack of skill.
@@ -80,24 +107,28 @@ inline bool FallbackSourceLevelFits(uint32_t sourceLevel, uint32_t botLevel)
     return sourceLevel > 0 && sourceLevel <= botLevel + kFallbackLevelMargin;
 }
 
-// A creature the bot cannot attack is no farm source: the grind hostility
-// gate (GrindTravelDestination::IsActive) would refuse it as inactive, so the
-// plan must not name it. Hostile means the faction-template reaction between
-// the bot's own template and the creature's template is hostile - the same
-// verdict the travel gate reads, minus the live unit (reputation at-war,
-// contested-PvP guards) it cannot see at plan time. Plain values in, so the
-// core lookups stay at the call site and the rule stays unit tested.
+// A creature the bot cannot attack is no farm source: the grind gate
+// (GrindTravelDestination::IsActive) would refuse it as inactive, so the
+// plan must not name it. Neutral creatures (boars, sheep) stay farmable: a
+// bot may start a fight the order chose for it, and only a friendly creature
+// is refused. The verdict is the faction-template reaction between the bot's
+// own template and the creature's - the same rule the grind reads, minus the
+// live unit (reputation at-war, contested-PvP guards) it cannot see at plan
+// time. Plain values in, so the core lookups stay at the call site and the
+// rule stays unit tested.
 struct FactionTemplateMasks
 {
     uint32_t faction = 0;
     uint32_t ourMask = 0;
     uint32_t hostileMask = 0;
+    uint32_t friendMask = 0;
     uint32_t enemyFaction[4] = { 0, 0, 0, 0 };
+    uint32_t friendFaction[4] = { 0, 0, 0, 0 };
 };
 
 // Mirror of the core reaction read (PlayerbotAI::GetFactionReaction, copied
 // from the reputation code): hostile when the mask pairs or either side's
-// enemy list says so. A neutral (non-hostile) creature is no farm source.
+// enemy list says so.
 inline bool FactionTemplatesHostile(FactionTemplateMasks const& bot, FactionTemplateMasks const& prey)
 {
     if (prey.ourMask & bot.hostileMask)
@@ -111,6 +142,36 @@ inline bool FactionTemplatesHostile(FactionTemplateMasks const& bot, FactionTemp
         if (enemy && enemy == bot.faction)
             return true;
     return false;
+}
+
+// Friendly when the mask pairs or either side's friend list says so. The
+// core checks hostility first, so a creature both listed friendly and
+// hostile still reads hostile; callers only use this to refuse a friendly
+// one.
+inline bool FactionTemplatesFriendly(FactionTemplateMasks const& bot, FactionTemplateMasks const& prey)
+{
+    if (bot.faction != 0 && bot.faction == prey.faction)
+        return true;
+    if (prey.ourMask & bot.friendMask)
+        return true;
+    for (uint32_t friendFaction : bot.friendFaction)
+        if (friendFaction && friendFaction == prey.faction)
+            return true;
+    if (bot.ourMask & prey.friendMask)
+        return true;
+    for (uint32_t friendFaction : prey.friendFaction)
+        if (friendFaction && friendFaction == bot.faction)
+            return true;
+    return false;
+}
+
+// The order-prey gate: a creature a bot may attack for an order. Hostile and
+// neutral are both allowed (a boar or sheep never attacks first, but the bot
+// chose it), only a friendly creature is refused. The core checks hostility
+// before friendship, so a creature both listed stays hostile and allowed.
+inline bool FactionTemplatesAttackable(FactionTemplateMasks const& bot, FactionTemplateMasks const& prey)
+{
+    return FactionTemplatesHostile(bot, prey) || !FactionTemplatesFriendly(bot, prey);
 }
 
 // Zone score: spawns x chance. A zone with twice the mobs at half the chance
@@ -218,6 +279,48 @@ inline void RecordFarmZoneTargetFailure(std::vector<FarmZoneTargetFailure>& fail
     failures.push_back(FarmZoneTargetFailure{ point, nowMs });
 }
 
+// A plan-time route verdict, remembered per order and per bot start cell: the
+// travel pick rebuilds the plan on every leg pass, and an unchanged bot would
+// otherwise re-run the taxi route (a Dijkstra) for the same zone each time.
+// The verdict only holds where it was measured: a bot that walked into a new
+// 200-yard cell asks again, and a blocked verdict is short-lived because a
+// learned taxi node, money or the destination area can open the route.
+inline constexpr uint32_t kFarmRouteProbeReachableMs = 5 * 60 * 1000;
+inline constexpr uint32_t kFarmRouteProbeBlockedMs = 60 * 1000;
+inline constexpr float kFarmRouteProbeCellYd = 200.0f;
+
+struct FarmRouteProbe
+{
+    uint32_t itemId = 0;      // the order's farm item
+    uint32_t zoneId = 0;
+    uint32_t mapId = 0;       // the bot's start map
+    int32_t cellX = 0, cellY = 0; // the bot's 200-yard start cell
+    uint32_t checkedAtMs = 0;
+    float routeSeconds = -1.0f; // the measured journey time, -1 when no route was read
+    float routeYd = -1.0f; // the measured journey, -1 when no route was read
+    bool reachable = false;
+};
+
+inline int32_t FarmRouteProbeCell(float value)
+{
+    return int32_t(std::floor(value / kFarmRouteProbeCellYd));
+}
+
+inline bool FarmRouteProbeFresh(FarmRouteProbe const& probe, uint32_t nowMs)
+{
+    if (probe.checkedAtMs == 0)
+        return false;
+    uint32_t const ttl = probe.reachable ? kFarmRouteProbeReachableMs : kFarmRouteProbeBlockedMs;
+    return nowMs - probe.checkedAtMs < ttl;
+}
+
+inline bool FarmRouteProbeMatches(FarmRouteProbe const& probe, uint32_t itemId, uint32_t zoneId,
+    uint32_t mapId, int32_t cellX, int32_t cellY)
+{
+    return probe.itemId == itemId && probe.zoneId == zoneId && probe.mapId == mapId &&
+        probe.cellX == cellX && probe.cellY == cellY;
+}
+
 // The travel layer's navmesh verdict names a zone the leg cannot serve: a
 // mesh hole (nopath) or a partial path (incomplete). A complete path whose
 // dispatch still failed is a movement problem, and crossmap was never probed,
@@ -227,25 +330,252 @@ inline bool TravelPathUnreachable(std::string const& pathTag)
     return pathTag == "incomplete" || pathTag == "nopath";
 }
 
-// Farm-zone plan order: zones on the bot's map first, then the ones the
-// travel layer's route gate accepts, then the nearest farm point (the
-// planner's own sample spawn), then the richer zone. A zone with no spawn on
-// the bot's map has no distance and ranks after every same-map zone, by score
-// among the rest. Distance is straight-line: the only node-graph cost the
-// travel layer offers is a full A* per pair (TravelNodeMap::getRoute), so the
-// gate's verdict is the reachability signal and the walk itself is measured
-// in a straight line from where the bot stands.
+inline bool FarmZoneSafe(int32_t zoneLevel, uint32_t botLevel)
+{
+    return zoneLevel > 0 && uint32_t(zoneLevel) <= botLevel;
+}
+
+// A gather node with hostile creatures this close is guarded: a solo bot that
+// walks in pulls them all while it stands still for the cast.
+inline constexpr float kNodeGuardRadiusYd = 15.0f;
+
+// One hostile creature near a node, as the guard rule sees it.
+struct NodeGuard
+{
+    uint32_t level = 0;
+    bool elite = false;
+};
+
+// Guarded when an elite or a creature above the bot's level stands by the
+// node, or two creatures within three levels of it: a pack the bot would
+// fight at once. Lone lower mobs are the normal cost of a node.
+template <typename Guards>
+inline bool NodeGuarded(Guards const& guards, uint32_t botLevel)
+{
+    uint32_t close = 0;
+    for (NodeGuard const& g : guards)
+    {
+        if (g.elite || g.level > botLevel)
+            return true;
+        if (g.level + 3 >= botLevel && ++close >= 2)
+            return true;
+    }
+    return false;
+}
+
+// ---- Farm spots: where an item's sources cluster, scored per bot ----------
+// The world is cut into square cells; one cell's order sources make a spot.
+inline constexpr float kFarmSpotCellYd = 80.0f;
+// Travel is costed in minutes at a walking pace and every visit pays a fixed
+// search time, so a rich spot a little further out beats a lone node nearby,
+// while a spot across the continent never beats a decent one close by.
+inline constexpr float kFarmSpotYdPerMinute = 420.0f;
+inline constexpr float kFarmSpotVisitMinutes = 1.5f;
+
+// The hostile ring counted around a spot at planning time. A herb or ore spot
+// is worked standing still for the cast, so its danger is the whole camp it
+// sits in: the same 300-yd hunting ground the death rule uses
+// (kOrderDeathPlaceYd in GuildOrderGiveUpPolicy.h), not only the pulls that
+// reach the node. A drop or skin spot is a hunt where the creatures around it
+// are the order's work, so its ring stays the pull reach.
+inline constexpr float kFarmSpotCampDangerYd = 300.0f;
+inline constexpr float kFarmSpotPullDangerYd = 40.0f;
+
+// Which ring the plan counts for an item: a herb or ore item's sources are
+// nodes, a drop or skin item's are creatures.
+inline float FarmSpotDangerRingYd(uint8_t sourceFlags)
+{
+    return (sourceFlags & (SourceHerb | SourceOre)) ? kFarmSpotCampDangerYd : kFarmSpotPullDangerYd;
+}
+
+// Expected items per minute of a spot: its expected yield per visit (the sum
+// of each spawn's chance, 0..1) over the walk there and the visit itself.
+inline float FarmSpotScore(float expectedYield, float distanceYd)
+{
+    if (expectedYield <= 0.0f)
+        return 0.0f;
+    float const minutes = (distanceYd > 0.0f ? distanceYd : 0.0f) / kFarmSpotYdPerMinute + kFarmSpotVisitMinutes;
+    return expectedYield / minutes;
+}
+
+// One hostile creature spawn around a spot, from the world's spawn table.
+struct SpotGuard
+{
+    uint32_t level = 0;
+    bool elite = false;
+};
+
+// A spot a solo bot should not farm: an elite spawns there, two or more
+// creatures stand at or above its level, or the hostile creatures there average
+// more than a level above it. A solo gatherer stands still for a cast, so a
+// couple of mobs it cannot outmatch pull it apart; lower mobs are the normal
+// cost of a farm spot.
+template <typename Guards>
+inline bool FarmSpotDangerous(Guards const& guards, uint32_t botLevel)
+{
+    uint32_t atOrAbove = 0;
+    uint32_t count = 0;
+    uint32_t levelSum = 0;
+    for (SpotGuard const& g : guards)
+    {
+        if (g.elite)
+            return true;
+        if (g.level >= botLevel && ++atOrAbove >= 2)
+            return true;
+        ++count;
+        levelSum += g.level;
+    }
+    return count > 0 && levelSum > (botLevel + 1) * count;
+}
+
+// Whether the order leg can get to a planned farm zone: the leg walks the
+// bot's own continent, so a zone elsewhere is never reachable. A near zone is
+// walked; a far one needs a flight whose destination node is known (the
+// boarding master is learned on the spot), the taxi graph joins the bot's
+// master to it, and the landing saves a long walk.
+inline constexpr float kFarmWalkReachYd = 1500.0f;
+inline constexpr float kFarmFlightSavedYd = 500.0f;
+
+struct FarmZoneTravelInputs
+{
+    bool onBotMap = false;          // the zone has spawns on the bot's map
+    float walkYd = -1.0f;           // nearest spawn on the bot's map; < 0 = none
+    bool destinationKnown = false;  // the bot's taxi mask knows the zone node
+    bool routeFound = false;        // the taxi graph joins the bot's master to it
+    float toMasterYd = 0.0f;        // walk from the bot to its nearest master
+    float fromLandingYd = 0.0f;     // walk from the landing node to the zone spot
+};
+
+inline bool FarmZoneTravelReachable(FarmZoneTravelInputs const& in)
+{
+    if (!in.onBotMap || in.walkYd < 0.0f)
+        return false;
+    if (in.walkYd < kFarmWalkReachYd)
+        return true;
+    if (!in.destinationKnown || !in.routeFound)
+        return false;
+    return in.walkYd - (in.toMasterYd + in.fromLandingYd) >= kFarmFlightSavedYd;
+}
+
+// A zone whose item nodes are all spent or pooled away pays nothing until one
+// respawns, while a live node pays on arrival. Journeys that fall in the same
+// bucket count as similar: there the live count ranks first, and a trip long
+// enough to cross a bucket still wins on its own. Bucketing, not a pairwise
+// tolerance, keeps the plan comparator a strict weak ordering.
+inline constexpr float kFarmLiveJourneyBucketSeconds = 10 * 60.0f;
+
+inline uint32_t FarmLiveJourneyBucket(float travelSeconds)
+{
+    return travelSeconds > 0.0f ? uint32_t(travelSeconds / kFarmLiveJourneyBucketSeconds) : 0;
+}
+
+// Farm-zone plan order: zones on the bot's map first, then a zone it can
+// survive, then the ones the travel layer can serve now (a near zone walks, a
+// far one flies), then the shortest journey there. The journey is the
+// node-graph route's own time when the travel pick probed one: walking,
+// flights, boats and portals priced with this bot's fare, faction and level,
+// so a zone a short flight away outranks one whose straight line is short but
+// whose opening is a long walk. Without a measured time the probe's route
+// length stands in, then the straight line to the nearest spawn. A zone with
+// no spawn on the bot's map has no distance and ranks after every same-map
+// zone, by score among the rest.
+// The journey has to deliver a node that is there: within one journey bucket
+// a zone with a live node (and more of them) ranks before one whose nodes are
+// all waiting on a respawn. A far longer trip still loses its bucket to a
+// nearer zone, where a respawn will have come up before the walk is over.
+// The zone level is a property of the ground, not of the walk: ranking it
+// before the journey sent a level 30 bot from Thousand Needles to Darkshore
+// (level 15) for Briarthorn while a spawn stood 6,600 yd away, and a level 24
+// bot from Ashenvale to Darkshore to mine copper standing 37 yd from it.
 inline bool FarmZoneBefore(FarmZone const& a, FarmZone const& b)
 {
     if (a.onBotMap != b.onBotMap)
         return a.onBotMap;
-    if (a.onBotMap && a.reachable != b.reachable)
-        return a.reachable;
-    if (a.onBotMap && a.distanceSq != b.distanceSq)
-        return a.distanceSq < b.distanceSq;
+    if (a.onBotMap)
+    {
+        // A zone the bot can survive: the level gate and the dangerous ground
+        // around every spot both set `safe`.
+        if (a.safe != b.safe)
+            return a.safe;
+        // A zone the travel layer can serve now (a far one needs a taxi route)
+        // is workable; one it cannot serve waits behind.
+        if (a.reachable != b.reachable)
+            return a.reachable;
+        // The journey's measured time decides first: a short flight beats a
+        // long walk the straight line hides, and an unknown time never wins
+        // this key.
+        bool const aTimed = a.travelSeconds >= 0.0f;
+        bool const bTimed = b.travelSeconds >= 0.0f;
+        if (aTimed != bTimed)
+            return aTimed;
+        if (aTimed)
+        {
+            // Same journey bucket: nodes that are up now pay on arrival, so
+            // the live count takes the nearer spawn's place. Dead zones and
+            // zones with no node rows (unknown) both fall through.
+            uint32_t const aBucket = FarmLiveJourneyBucket(a.travelSeconds);
+            uint32_t const bBucket = FarmLiveJourneyBucket(b.travelSeconds);
+            if (aBucket != bBucket)
+                return aBucket < bBucket;
+            if (a.liveNodes >= 0 && b.liveNodes >= 0 && a.liveNodes != b.liveNodes)
+                return a.liveNodes > b.liveNodes;
+            if (a.travelSeconds != b.travelSeconds)
+                return a.travelSeconds < b.travelSeconds;
+        }
+        // No journey time measured: the route length the travel pick probed
+        // is the next best journey signal.
+        if (!aTimed && (a.routeYd >= 0.0f || b.routeYd >= 0.0f))
+        {
+            if (a.routeYd < 0.0f || b.routeYd < 0.0f)
+                return a.routeYd >= 0.0f;
+            if (a.routeYd != b.routeYd)
+                return a.routeYd < b.routeYd;
+        }
+        // The spawn nearest the bot breaks a tie: the leg's clock runs while
+        // it walks, so a nearer safe zone is usable where a lower-level one
+        // across the continent is not. No spawn on the map (unknown distance)
+        // never wins this key.
+        if (a.distanceSq != b.distanceSq)
+        {
+            if (a.distanceSq < 0.0f || b.distanceSq < 0.0f)
+                return a.distanceSq >= 0.0f;
+            return a.distanceSq < b.distanceSq;
+        }
+        // Two zones equally close: the best spot's expected items per minute,
+        // its own walk included, takes the richer one to the nearer spawn.
+        if (a.spotScore != b.spotScore)
+            return a.spotScore > b.spotScore;
+        // Same distance and yield: the lower-level ground keeps the bot alive.
+        // An unknown level never wins this key.
+        if (a.zoneLevel != b.zoneLevel)
+        {
+            if (a.zoneLevel == 0 || b.zoneLevel == 0)
+                return a.zoneLevel != 0;
+            return a.zoneLevel < b.zoneLevel;
+        }
+    }
     if (a.score != b.score)
         return a.score > b.score;
     return a.zoneId < b.zoneId;
+}
+
+// A farm plan never picks a zone across the sea while one on the bot's map
+// exists: the order leg walks its own continent, and a cross-sea pick only
+// buys an empty trip. Zones keep their plan order. A plan with no zone on the
+// bot's map is left as it is: the caller then decides whether the leg can
+// reach the other continent at all.
+inline void DropCrossSeaFarmZones(std::vector<FarmZone>& zones)
+{
+    bool anyOnBotMap = false;
+    for (FarmZone const& zone : zones)
+        anyOnBotMap = anyOnBotMap || zone.onBotMap;
+    if (!anyOnBotMap)
+        return;
+    size_t kept = 0;
+    for (FarmZone const& zone : zones)
+        if (zone.onBotMap)
+            zones[kept++] = zone;
+    zones.resize(kept);
 }
 
 // Drop the zones whose last travel attempt failed on the mesh; `unreachable`

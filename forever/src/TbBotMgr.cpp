@@ -1,6 +1,7 @@
 #include "host/TbCoreGlue.h"
 #include "TbBotMgr.h"
 #include "host/TbHostTravelPurposes.h"
+#include "host/TbHostCatchUpPure.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
@@ -32,6 +33,7 @@
 #include "host/TbHostQuestOffer.h"
 #include "host/TbHostRelocate.h"
 #include "host/TbHostSocial.h"
+#include "runtime/GuildOrderStore.h"
 #include "TbBotSession.h"
 #include "AccountMgr.h"
 #include "AreaTriggerDataStore.h"
@@ -46,6 +48,7 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceScript.h"
+#include "InstanceLockMgr.h"
 #include "GridNotifiersImpl.h"
 #include "ObjectMgr.h"
 #include "CharacterCache.h"
@@ -56,6 +59,7 @@
 #include "Random.h"
 #include "host/TbBotAppearancePure.h"
 #include "host/TbEngineMapPure.h"
+#include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
@@ -250,6 +254,56 @@ uint32 BotMgr::FreeBotsOnMap(uint32 mapId) const
     return count;
 }
 
+// #842: Map::PlayerCannotEnter's rules for `who` entering the copy `copy`, read piece by piece for that copy and with no party change, so
+// `.bot summon` can decide (h4::PlanSummonParty) on the state its join would make before it makes it. The difficulty is the copy's own;
+// the owning-party test, the encounter-in-progress test (a bot is let in) and the hourly instance count (bots are not counted) are not
+// read here: the rule owns the first, the core waives the other two for a bot. Player::Satisfy reads the bot's own party for the entry
+// conditions' difficulty and the achievement leader; the core's own check in Player::TeleportTo, on the real party, stays the backstop.
+BotMgr::CopyEntryFacts BotMgr::ReadCopyEntry(Player* who, Map* copy)
+{
+    CopyEntryFacts facts;
+    InstanceMap* const instance = copy ? copy->ToInstanceMap() : nullptr;
+    if (!who || !instance || who->IsGameMaster())
+        return facts;
+    uint32 const mapId = instance->GetId();
+    MapEntry const* entry = instance->GetEntry();
+    MapDifficultyEntry const* mapDiff = sDB2Manager.GetDownscaledMapDifficultyData(mapId, instance->GetDifficultyID());
+    if (!entry || !mapDiff)
+    {
+        facts.accessCode = "difficulty";
+        facts.accessText = "the instance has no difficulty row the bot could enter by";
+        return facts;
+    }
+    TransferAbortParams params(TRANSFER_ABORT_NONE);
+    if (!who->Satisfy(sObjectMgr->GetAccessRequirement(mapId, Difficulty(mapDiff->DifficultyID)), mapId, &params, true))
+    {
+        if (!params)
+            params.Reason = TRANSFER_ABORT_ERROR;
+        facts.accessText = EntryRefusalText(params, mapId, who);
+        facts.accessCode = EntryRefusalCode(params, facts.accessText);
+    }
+    facts.needsRaidGroup = entry->IsRaid() && entry->Expansion() >= sWorld->getIntConfig(CONFIG_EXPANSION) &&
+        !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID);
+    facts.full = instance->GetPlayersCountExceptGMs() >= instance->GetMaxPlayers();
+    if (InstanceLock const* lock = instance->GetInstanceLock())
+        if (TransferAbortReason const reason = sInstanceLockMgr.CanJoinInstanceLock(who->GetGUID(), { entry, mapDiff }, lock); reason != TRANSFER_ABORT_NONE)
+        {
+            TransferAbortParams denied(reason);
+            facts.lockText = EntryRefusalText(denied, mapId, who);
+            facts.lockCode = EntryRefusalCode(denied, facts.lockText);
+        }
+    if (uint32 const cap = world::FreeMapCapFor(entry->IsDungeon(), entry->IsRaid(), entry->MaxPlayers, Instance().GetFreeMapCaps()))
+    {
+        uint32 const present = Instance().FreeBotsOnMap(mapId);
+        if (present >= cap)
+        {
+            facts.freeCapReached = true;
+            facts.freeCapText = Trinity::StringFormat("map {} already holds {} free bot(s): the cap is {}", mapId, present, cap);
+        }
+    }
+    return facts;
+}
+
 // Returns "" when the core has no objection (or the map is not a dungeon), else the reason in words.
 std::string BotMgr::CanEnterMap(Player* who, uint32 mapId)
 {
@@ -280,6 +334,13 @@ void AppendSurnameUpdate(CharacterDatabaseTransaction& trans, uint64 guidLow, st
     surnameStmt->setUInt64(1, guidLow);
     trans->Append(surnameStmt);
 }
+
+// A bot running a guild order walks on its own whether it keeps a free kit
+// or a master's: a dead body cannot, so the ghost rescue covers it too.
+bool OrderDrivesBot(Player* bot)
+{
+    return bot && tbhost::guild_orders::OrderLegDrivesBot(bot->GetGUID().GetCounter());
+}
 } // namespace
 
 BotMgr& BotMgr::Instance()
@@ -309,7 +370,7 @@ void BotMgr::LoadConfig()
     for (auto& entry : _bots)
         if (entry.second.session)
         {
-            entry.second.session->SetGuildOfferSink(entry.second.owned && tbhost::altguild::Enabled());
+            entry.second.session->SetGuildOfferSink(entry.second.owned ? tbhost::altguild::Enabled() : _guildsEnabled);
             entry.second.session->SetCharterOfferSink(!entry.second.owned && _guildsEnabled);
         }
     tbhost::thievery::LoadConfig(); // the host thievery services are slice-only, like their tick
@@ -479,11 +540,15 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     bot.ownerBnet = ownerBnet;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // An owned alt's guild offers are captured behind its switch; every other bot answers a charter offer through
-    // the host's pool/free service while guilds are on.
+    // the host's pool/free service while guilds are on. A pool bot's invites are captured too: the core keeps only
+    // the guild id, and a pool bot or a hire in a player's party answers by who sent it (TickPartyBotGuild).
     if (owned)
         bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());
     else
+    {
         bot.session->SetCharterOfferSink(_guildsEnabled);
+        bot.session->SetGuildOfferSink(_guildsEnabled);
+    }
 #endif
     // TBF-B1 (review finding 5): the API's `owner` is the Battle.net account that owns the bot's CHARACTER: the session already
     // carries it (BotSession hands WorldSession Battlenet::AccountMgr::GetIdByGameAccount(accountId) once, at login), so every path
@@ -675,6 +740,9 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
         bot.ghostRescue.Reset();
         bot.ghostYd = -1.0f;
         bot.rescuedThisDeath = false;
+        bot.ghostReviveSent = false;
+        bot.rescueDeathTime = 0;
+        bot.lastRescueAt = 0;
         if (bot.brain)
             engine::BindMaster(bot.brain.get(), ObjectAccessor::FindPlayer(master));
         Player* me = bot.session->GetPlayer();
@@ -973,6 +1041,13 @@ void BotMgr::OnPlayerLogout(Player* player)
     tbhost::sharemobs::ForgetBot(leaving.GetCounter());
 #endif
     DropBrain(itr->second);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // #809: the logout is the member's leave, and the run tick never reads it (the removal below takes the bot out of the party): the event
+    // is written here, while the run can still see it as its member.
+    run::NoteMemberLeft(player);
+    // #815: a bot of a bot-led run's party is remembered with its leader, so its next login puts it back into that party (before the removal below).
+    run::NoteRelogLeave(player);
+#endif
     // A bot that leaves the world leaves its party too (a dismissed hire): the core keeps a logged-out member in the saved group, which
     // would count against the party's five seats at the next login and re-form a party nobody asked for.
     if (player->GetGroup())
@@ -1952,7 +2027,8 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
     Map* map = me->GetMap();
     if (!map || !map->ToInstanceMap() || !map->IsDungeon() || !IsCommandedHere(bot, me))
         return;
-    if (me->HasPlayerFlag(PLAYER_FLAGS_GHOST) || me->IsResurrectRequested() || me->IsBeingTeleported() || !me->GetSession() || !ReleaseHasEntrance(me))
+    if (me->HasPlayerFlag(PLAYER_FLAGS_GHOST) || me->IsResurrectRequested() || me->IsBeingTeleported() || !me->GetSession() || !ReleaseHasEntrance(me) ||
+        tbhost::pet::PetLoadPending(me))
         return;
     TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in map {} (instance {}) with nothing raising it: it releases (the bounded wait); it comes back at the entrance",
         me->GetName(), bot.deadMs / 1000, map->GetId(), me->GetInstanceId());
@@ -1990,13 +2066,21 @@ void BotMgr::TrackLife(Bot& bot, Player* me)
             bot.wasDead = true;
             ++bot.deaths;
             bot.rescuedThisDeath = false;
+            bot.ghostReviveSent = false;
+            bot.rescueDeathTime = 0;
+            bot.lastRescueAt = 0;
             bot.reviveHow = -1;
             bot.ghostRescue.Reset();
             bot.ghostYd = -1.0f;
             bot.wasGhost = false;
             bot.diedAt = time(nullptr);
-            if (bot.free)
+            if (bot.free || OrderDrivesBot(me))
+            {
+                // Every logged death feeds the order's death rule: the AI's
+                // OnDeath hook is the same death, and the store counts it once.
+                TortoiseBots::GuildOrders::NoteDeath(me->GetGUID().GetCounter());
                 TC_LOG_INFO("tortoisebots", "[W1] death bot={} level={}", me->GetName(), me->GetLevel());
+            }
         }
         // The core's release teleports the ghost to the graveyard: count it as the bot's first teleport of this death.
         if (ghost && !bot.wasGhost)
@@ -2008,9 +2092,12 @@ void BotMgr::TrackLife(Bot& bot, Player* me)
         // the area spirit healer (host/bg/TbBgQueue.cpp), so the stall clock is reset rather than left to fire on the way out. (The
         // slice's dead engine has no corpse-run action; a class slice that compiles ReviveFromCorpseAction is not touched here.)
         bool const inBattleground = me->GetMap() && me->GetMap()->IsBattleground();
-        if (bot.free && !inBattleground)
+        // A bound bot whose guild order is mid-leg is walking on its own too;
+        // a dead one is a stopped order, so the same rescue applies.
+        bool const rescueCovered = bot.free || OrderDrivesBot(me);
+        if (rescueCovered && !inBattleground)
             GhostRescue(bot, me);
-        else if (bot.free)
+        else if (rescueCovered)
         {
             bot.ghostRescue.Reset();
             bot.ghostYd = -1.0f;
@@ -2029,7 +2116,7 @@ void BotMgr::TrackLife(Bot& bot, Player* me)
         bot.wasDead = false;
         bot.wasGhost = false;
         bot.runBack = follow && (follow->GetMap() != me->GetMap() || !me->IsWithinDist(follow, 30.0f));
-        if (bot.free)
+        if (bot.free || OrderDrivesBot(me))
         {
             char const* how = bot.rescuedThisDeath ? "rescue" : bot.reviveHow == 1 ? "healer" : "reclaim";
             long secs = bot.diedAt ? long(time(nullptr) - bot.diedAt) : 0;
@@ -2056,9 +2143,11 @@ void BotMgr::TrackLife(Bot& bot, Player* me)
     }
 }
 
-// W1 (spec D2): the ONE teleport of a free bot besides the core's release. A ghost that makes no headway toward its corpse or
-// toward the spirit healer for five minutes is rescued by the core's own repop (Player::RepopAtGraveyard), once per death, with
-// the reason in the log. Every read is in-memory (corpse position, the graveyard store); no pointer is kept between ticks.
+// W1 (spec D2): the ONE teleport of a free bot besides the core's release, and the bound on its death. A ghost that makes no
+// headway toward its corpse or toward the spirit healer for five minutes, or that is still dead after GHOST_REVIVE_DEADLINE_MS
+// however it walks, goes back to the graveyard and is revived there through the spirit healer's own path. The deadline matters:
+// a crawl (a yard per few seconds) resets the stall clock forever, and many classic graveyards have no spirit healer NPC, so
+// nothing else would ever raise the bot. Every read is in-memory (corpse position, the graveyard store); no pointer is kept.
 void BotMgr::GhostRescue(Bot& bot, Player* me)
 {
     if (!me->HasPlayerFlag(PLAYER_FLAGS_GHOST) || me->IsBeingTeleported() || !me->FindMap())
@@ -2073,6 +2162,40 @@ void BotMgr::GhostRescue(Bot& bot, Player* me)
     float corpseYd = corpseHere ? me->GetDistance(corpse) : -1.0f;
     bot.ghostYd = corpseYd;
 
+    // The corpse's ghost time is the core's own once-per-death id. It also dates the death: a death the host did not see
+    // start (the bot raised and killed again between two turns) happened then. A corpse loaded with the character at
+    // login can be hours old, though: it says when the character last died, not when this death began, so it never moves
+    // the host's death clock back (the live log read "revived ... secs=36415" for a bot that had just logged in dead).
+    time_t const corpseTime = corpse ? corpse->GetGhostTime() : 0;
+    if (corpseTime > bot.diedAt)
+        bot.diedAt = corpseTime;
+
+    // The hard bound is measured from the death, as the host saw it start or as a newer corpse dates it.
+    long deadSecs = bot.diedAt ? long(time(nullptr) - bot.diedAt) : 0;
+    if (deadSecs < 0)
+        deadSecs = 0;
+    bool const overdue = TortoiseBots::GhostReviveDeadlinePassed(std::uint64_t(deadSecs));
+
+    // A death the host did not see start is still a new death: the bot raised at five minutes can die again before the next
+    // turn (or on the spot it was raised at), so the per-death latches would otherwise still belong to the previous death and
+    // the one rescue would cover every later one too.
+    if (corpseTime && corpseTime != bot.rescueDeathTime)
+    {
+        if (bot.rescueDeathTime && (bot.free || OrderDrivesBot(me)))
+        {
+            // The death between two turns: count it, so `.tb state` and the revive line name this death too.
+            ++bot.deaths;
+            TortoiseBots::GuildOrders::NoteDeath(me->GetGUID().GetCounter());
+            TC_LOG_INFO("tortoisebots", "[W1] death bot={} level={}", me->GetName(), me->GetLevel());
+        }
+        bot.rescueDeathTime = corpseTime;
+        bot.rescuedThisDeath = false;
+        bot.ghostReviveSent = false;
+        bot.lastRescueAt = 0;
+        bot.ghostRescue.Reset();
+        bot.ghostYd = corpseYd;
+    }
+
     // The spirit healer stands at the graveyard the core would send this ghost to: the corpse's (the only reference a dead bot
     // always has), or the bot's own when the corpse is gone or on another map. Plain coordinates only: no legacy type enters the
     // host file, so the option-OFF build stays clean.
@@ -2085,23 +2208,48 @@ void BotMgr::GhostRescue(Bot& bot, Player* me)
     if (grave && SafeLocMapIdCompat(grave) == me->GetMapId())
         healerYd = me->GetDistance(SafeLocXCompat(grave), SafeLocYCompat(grave), SafeLocZCompat(grave));
 
-    if (corpseYd < 0.0f && healerYd < 0.0f)
+    if (corpseYd >= 0.0f || healerYd >= 0.0f)
+    {
+        if (corpseYd < 0.0f)
+            corpseYd = healerYd;
+        if (healerYd < 0.0f)
+            healerYd = corpseYd;
+        bot.ghostRescue.Observe(corpseYd, healerYd, ThinkIntervalMs);
+    }
+    // One attempt per deadline, not one per death: an attempt that did not end the death (the bot was raised where it died,
+    // the graveyard teleport was refused) would otherwise be the last one, and the bot stayed down for the session.
+    if ((!bot.ghostRescue.Due() && !overdue) ||
+        (bot.rescuedThisDeath && !TortoiseBots::GhostRescueRepeatDue(time(nullptr), bot.lastRescueAt)))
         return;
-    if (corpseYd < 0.0f)
-        corpseYd = healerYd;
-    if (healerYd < 0.0f)
-        healerYd = corpseYd;
 
-    bot.ghostRescue.Observe(corpseYd, healerYd, ThinkIntervalMs);
-    if (!bot.ghostRescue.Due() || bot.rescuedThisDeath)
-        return;
-    if (!RepopAtGraveyardCompat(me))
-        return;
+    // First the graveyard, exactly where the core's release puts a ghost: the revive below lands the bot there, not on the
+    // death spot. The teleport is acknowledged by the bot session on its next tick; the revive waits for that.
+    if (!bot.ghostReviveSent)
+    {
+        if (!RepopAtGraveyardCompat(me))
+            return;
+        bot.ghostReviveSent = true;
+        if (!me->IsAlive())
+            return;
+    }
+    if (!me->IsAlive())
+    {
+        if (me->IsBeingTeleported())
+            return;
+        // No healer NPC needed: the core's spirit healer does ResurrectPlayer + bones, and a masterless pool bot pays no
+        // resurrection sickness (the engine's own healer action gives it none).
+        me->ResurrectPlayer(0.5f, false);
+        me->SpawnCorpseBones();
+        if (!me->IsAlive())
+            return;
+    }
     bot.rescuedThisDeath = true;
+    bot.lastRescueAt = time(nullptr);
     ++bot.rescues;
     ++bot.teleports;
-    TC_LOG_INFO("tortoisebots", "[W1] rescue bot={} reason=ghost-stuck secs={} yd={:.1f}", me->GetName(),
-        TortoiseBots::GHOST_RESCUE_STALL_MS / 1000, corpseYd);
+    TC_LOG_INFO("tortoisebots", "[W1] rescue bot={} reason={} secs={} yd={:.1f}", me->GetName(),
+        overdue ? "dead-too-long" : "ghost-stuck",
+        overdue ? deadSecs : long(TortoiseBots::GHOST_RESCUE_STALL_MS / 1000), corpseYd);
 }
 
 void BotMgr::ConfirmCreations()
@@ -2263,6 +2411,12 @@ void BotMgr::Update(uint32 diff)
         if (bot.masterAway)
         {
             perfguard::Work("master-away", "grace", "");
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // #796: a party bot or hire answers a guild invite during its master's grace too, so none stands on it
+            // for minutes (the party leg declines everything but its owner's own, and the owner is away).
+            if (_guildsEnabled && !bot.owned && !bot.free && me && me->IsInWorld() && !me->IsBeingTeleported())
+                tbhost::guildjoin::TickPartyBotGuild(me);
+#endif
             if (!UpdateMasterAway(bot, diff))
                 return;
         }
@@ -2334,6 +2488,30 @@ void BotMgr::Update(uint32 diff)
         // A player's alt playing on its own is free mode without being a pool bot: the pool's market, guild, capital, upkeep
         // and PvP behaviour stays off it (TB's B9-B16 + footprint rules), while the leisure kit keeps running.
         bool const freePool = bot.free && !bot.owned;
+        // An open order owns the bot's movement and its engine turn: a free-will errand that started before the order
+        // (fishing idle, an auction trip, a capital run) would pause the engine, drop the order's travel target and
+        // leave the bot standing without defending itself. The order's own work (prof gather/craft, enchant) keeps
+        // running below; the service errands above it stand down.
+        bool const orderOwnsBot = tbhost::guild_orders::OrderLegDrivesBot(guid.GetCounter());
+        if (orderOwnsBot)
+        {
+            if (tbhost::errands::HasActiveErrand(me))
+                tbhost::errands::ClearBotCapitalErrands(guid);
+            if (tbhost::ah_market::HasActiveErrand(me))
+                tbhost::ah_market::ClearBotAhMarket(guid);
+            if (tbhost::guild_mail::HasActiveErrand(me))
+                tbhost::guild_mail::ClearBotGuildMail(guid);
+            if (tbhost::thievery::HasActiveErrand(me))
+                tbhost::thievery::ForgetBot(guid.GetCounter());
+            if (tbhost::upkeep::HasActiveUpkeepCast(me))
+                tbhost::upkeep::ForgetProfessionUpkeep(guid.GetCounter());
+            if (tbhost::guild_orders::HasActiveDisenchantErrand(me))
+                tbhost::guild_orders::DisenchantForgetBot(guid.GetCounter());
+            if (TortoiseBots::pool::dayrhythm::HasActiveDeparture(me))
+                TortoiseBots::pool::dayrhythm::EndDeparture(guid);
+            if (bot.owned)
+                tbhost::downtime::CancelHandoff(guid);
+        }
         // A player's own alt answers the owner's guild invite / charter here, before the engine turn: a brainless
         // owned bot (or one on a spike) still gets its offer. Pool bots keep the guildjoin path below, and every
         // other bot (a pool/free bot or a hired companion) answers a charter offer through the security-check path.
@@ -2342,12 +2520,14 @@ void BotMgr::Update(uint32 diff)
         else if (_guildsEnabled)
             tbhost::charter::Tick(me);
         tbhost::prof::TickErrands(me, diff);
-        tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled);
-        if (bot.free)
+        // Disabled while an order leg owns the bot: this cancels an idle session in progress and starts none.
+        tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled && !orderOwnsBot);
+        if (bot.free && !orderOwnsBot)
             tbhost::thievery::TickThievery(me, diff);
         bool const pauseEngineForErrand =
             (bot.free && !me->IsInCombat() &&
-             (tbhost::errands::HasActiveErrand(me) || tbhost::ah_market::HasActiveErrand(me) ||
+             (tbhost::errands::HasActiveErrand(me) || tbhost::prof::HasActiveErrand(me) ||
+              tbhost::ah_market::HasActiveErrand(me) ||
               tbhost::guild_mail::HasActiveErrand(me) ||
               tbhost::guild_orders::HasActiveDisenchantErrand(me) ||
               tbhost::guild_orders::HasActiveEnchantErrand(me) ||
@@ -2355,7 +2535,7 @@ void BotMgr::Update(uint32 diff)
               tbhost::thievery::HasActiveErrand(me) ||
               tbhost::upkeep::HasActiveUpkeepCast(me) ||
               TortoiseBots::pool::dayrhythm::HasActiveDeparture(me))) ||
-            (bot.owned && !me->IsInCombat() && tbhost::downtime::IsActive(guid));
+            (bot.owned && !me->IsInCombat() && !orderOwnsBot && tbhost::downtime::IsActive(guid));
 #else
         bool const pauseEngineForErrand = false;
 #endif
@@ -2371,27 +2551,38 @@ void BotMgr::Update(uint32 diff)
         // founding key is on) founds its own guild. Cheap while no invite stands and forming is off.
         if (_guildsEnabled && freePool)
             tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);
+        else if (_guildsEnabled && !bot.owned)
+            tbhost::guildjoin::TickPartyBotGuild(me);
         // A bot whose own master left its party leaves with him (the engine's `party command` row has no packet on
         // this host; the rule is FreeSocialPolicy.h, the cleanup is LeaveGroupAction's).
         if (!bot.master.IsEmpty())
             tbhost::social::Tick(me);
-        if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        if (me->IsAlive())
+            tbhost::guild_orders::TickOrderWorkClock(me, sinceLastMs);
+        if (me->IsAlive() && !me->IsInCombat() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+            (!me->isMoving() || tbhost::guild_orders::IsOrderWorking(guid.GetCounter())))
             tbhost::guild_orders::TickBotOrder(me);
+        // Sub-order placement is store-wide, not per bot: an idle bot's pass
+        // runs the due requests, and the store gates the roster scan itself.
+        if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            tbhost::guild_orders::TickSubOrderPlacement(uint32_t(GameTime::GetGameTimeMS()));
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickGuildOrderQueues(me);
+        if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            tbhost::guild_orders::TickRelistLedger(me);
         tbhost::guild_orders::TickEnchantOrder(me);
-        if (freePool && _capitalErrandsEnabled)
+        if (freePool && _capitalErrandsEnabled && !orderOwnsBot)
             tbhost::errands::TickCapitalErrands(me, diff);
-        if (bot.owned)
+        if (bot.owned && !orderOwnsBot)
             tbhost::downtime::Tick(me, diff);
-        if (freePool)
+        if (freePool && !orderOwnsBot)
             tbhost::ah_market::Tick(me, diff);
-        if (freePool && _guildMailEnabled)
+        if (freePool && _guildMailEnabled && !orderOwnsBot)
         {
             tbhost::guild_orders::TickDisenchantService(me, diff);
             tbhost::guild_mail::TickGuildMail(me, diff);
         }
-        if (freePool && (_disenchantUpkeepEnabled || _enchantGearEnabled))
+        if (freePool && (_disenchantUpkeepEnabled || _enchantGearEnabled) && !orderOwnsBot)
             tbhost::upkeep::TickProfessionUpkeep(me, diff, _disenchantUpkeepEnabled, _enchantGearEnabled);
 #endif
     };
@@ -2411,11 +2602,38 @@ void BotMgr::Update(uint32 diff)
         if (auto it = _bots.find(guid); it != _bots.end())
             updateOne(guid, it->second);
 
-    // Pass 2: the pool, in the order the last pass left. The budget is checked
-    // before each bot, so a pass never starts new work over budget; whoever is
-    // left is first next pass (RotateToFirst), so no bot waits two rounds.
-    if (!_nextPoolTurn.IsEmpty())
-        tickbudget::RotateToFirst(_turnOrder, _nextPoolTurn);
+    // Pass 2: the pool, by due time (runtime/BotTurnScheduler.h, TB's turn queue). A bot is due again when its AI asked to
+    // think, but never later than its situation allows (combat 400 ms, dead 1 s, otherwise 3 s); a change of situation makes
+    // it due at once. Due bots run most overdue first relative to that tolerance, so under load a fight never waits behind a
+    // questing walk, and a bot the budget did not reach only gets later and climbs the order.
+    auto const situationOf = [](Bot const& bot)
+    {
+        Player* player = bot.session ? bot.session->GetPlayer() : nullptr;
+        if (!player)
+            return TurnSituation::Normal;
+        TurnFacts facts;
+        facts.teleporting = player->IsBeingTeleported();
+        facts.alive = player->IsAlive();
+        facts.coreCombat = player->IsInCombat();
+        facts.aiCombat = engine::InCombatEngine(bot.brain.get());
+        facts.battleground = player->InBattleground();
+        return TurnSituationFrom(facts);
+    };
+    uint32 const turnNowMs = getMSTime();
+    _dueTurns.clear();
+    for (ObjectGuid const& guid : _turnOrder)
+    {
+        Bot& bot = _bots.at(guid);
+        TurnSituation const situation = situationOf(bot);
+        if (situation != bot.turnSituation || bot.turnDueMs == 0)
+        {
+            bot.turnSituation = situation;
+            bot.turnDueMs = turnNowMs;
+        }
+        if (TurnIsDue(turnNowMs, bot.turnDueMs))
+            _dueTurns.push_back({ static_cast<uint32>(guid.GetCounter()), bot.turnDueMs, situation });
+    }
+    OrderDueTurns(_dueTurns, turnNowMs);
 
     bool const budgetActive = tickbudget::PassIsBudgeted(_budgetUs, _budgetGateMs, diff);
     auto const nowUs = []()
@@ -2425,19 +2643,26 @@ void BotMgr::Update(uint32 diff)
     };
     uint64 const turnsStartUs = nowUs();
     uint32 processed = 0;
-    _nextPoolTurn.Clear();
-    for (ObjectGuid const& guid : _turnOrder)
+    _poolCut = false;
+    for (DueTurn const& turn : _dueTurns)
     {
         if (budgetActive && nowUs() - turnsStartUs >= _budgetUs)
         {
-            _nextPoolTurn = guid;
+            _poolCut = true;
             break;
         }
+        ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(turn.guidLow);
         auto it = _bots.find(guid);
         if (it == _bots.end())
             continue;
         updateOne(guid, it->second);
         ++processed;
+        if (it = _bots.find(guid); it != _bots.end())
+        {
+            Bot& bot = it->second;
+            bot.turnSituation = situationOf(bot);
+            bot.turnDueMs = TurnNextDueMs(getMSTime(), engine::NextThinkMs(bot.brain.get()), bot.turnSituation);
+        }
     }
     // The cuttable share of this tick, fed to the controller next pass.
     _lastPoolTurnsMs = static_cast<uint32>((nowUs() - turnsStartUs) / 1000);
@@ -2451,7 +2676,7 @@ void BotMgr::Update(uint32 diff)
     stats.held = _adaptiveBudget.Held();
     stats.poolBots = static_cast<uint32>(_turnOrder.size());
     stats.processed = processed;
-    stats.cut = !_nextPoolTurn.IsEmpty();
+    stats.cut = _poolCut;
     _lastBudget = stats;
 
     for (ObjectGuid const& guid : finished)
@@ -2767,6 +2992,16 @@ void BotMgr::Think(Bot& bot, Player* me)
                 bot.followBlockedWhy = reason;
             }
         }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        else if (ObjectGuid const runLead = TortoiseBots::run::BotLedRunLead(me); !TortoiseBots::run::MasterMoveAllowed(!runLead.IsEmpty()))
+        {
+            // A live bot-led run's party is never put next to its master, and the brake comes before the instanceExit
+            // lift above: the `.tb master` commander may stand outside the instance, and the run regroups its own
+            // party (the lead on the plan map, a member beside the lead) instead.
+            wanted = false;
+            bot.followBlocked = false;
+        }
+#endif
         else if (me->IsInCombat() || master->IsInCombat())
             reason = "in combat";
         else if (!me->IsAlive() || !master->IsAlive())
@@ -2794,6 +3029,11 @@ void BotMgr::Think(Bot& bot, Player* me)
         else if (far && bot.outOfSightMs < 10000)
         {
             wanted = false;                     // in sight (or not yet 10 s out of it): the engine's own follow walks
+            bot.followBlocked = false;
+        }
+        else if (!tbhost::catchup::CatchUpMayPullBot(sameMap, tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter())))
+        {
+            wanted = false;                     // an open order owns the walk: the catch-up would undo the trip
             bot.followBlocked = false;
         }
         else if (bot.catchUpCooldownMs > 0)
@@ -3012,6 +3252,9 @@ std::string BotMgr::SetFree(ObjectGuid characterGuid, bool on)
     bot.ghostRescue.Reset();
     bot.ghostYd = -1.0f;
     bot.rescuedThisDeath = false;
+    bot.ghostReviveSent = false;
+    bot.rescueDeathTime = 0;
+    bot.lastRescueAt = 0;
     if (bot.brain)
     {
         if (bot.master.IsEmpty())

@@ -80,7 +80,7 @@ The CSV event logs the engine is allowed to write.
 <details>
 <summary>How it works in detail</summary>
 
-- `bot_events.csv` holds behavioural rows: vendor, trainer, repair, mail and auction activity, revives, and the healer and boss diagnostic rows below.
+- `bot_events.csv` holds behavioural rows: vendor, trainer, repair, mail and auction activity, revives, the breath watch (`BreathWatchSeen` while a bot is under water, `BreathWatchDue` and `BreathWatchSurface` when a surfacing happens), and the healer and boss diagnostic rows below.
 - `deaths.csv` holds one row per bot death: position, killer and level, other attackers, and where the bot was travelling.
 - `pvp_seek.csv` holds the open-world PvP seek-role grants and engagements (bot, target, level, map, zone).
 

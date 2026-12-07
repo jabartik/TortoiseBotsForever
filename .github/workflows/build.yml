@@ -3,12 +3,12 @@ name: Build
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
     inputs:
       core_ref:
         description: 'Karrz1/ForeverCore branch, tag or commit'
-        default: 'forever-bots'
+        default: 'forever'
       module_ref:
         description: 'TortoiseBotsForever ref to build (empty = the selected branch)'
         default: ''
@@ -22,7 +22,7 @@ permissions:
 
 env:
   CORE_REPO: Karrz1/ForeverCore
-  CORE_REF: ${{ inputs.core_ref || 'forever-bots' }}
+  CORE_REF: ${{ inputs.core_ref || 'forever' }}
 
 jobs:
   dashboard:

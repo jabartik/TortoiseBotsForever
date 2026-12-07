@@ -129,7 +129,8 @@ class TestBotSayWiring(unittest.TestCase):
         tested = read(PURE_TEST)
         for _kind, qualifier in qualifiers:
             self.assertIn(f'FindKind("{qualifier}")', tested, f"the pure test does not ask FindKind for {qualifier!r}")
-        keys = re.findall(r'"(tb_say_[a-z0-9_]+)"', pure)
+        # The `say it` chat command's own key (kSayItLine) sits beside the rows, not in them (test_say_it_wiring.py).
+        keys = [k for k in re.findall(r'"(tb_say_[a-z0-9_]+)"', pure) if k != "tb_say_it"]
         self.assertEqual(keys, list(CATALOG_KEYS))
 
     def test_hunter_ammo_rows_use_the_same_say_action(self):
@@ -310,7 +311,7 @@ class TestBotSayWiring(unittest.TestCase):
             self.assertTrue(cells[0], f"{key}: the enUS cell is empty")
             self.assertEqual([cell for cell in cells[1:] if cell], [], f"{key}: non-English cells must stay empty")
         # Every key the pure table can pick has a row.
-        self.assertEqual(set(re.findall(r'"(tb_say_[a-z0-9_]+)"', read(PURE_H))), set(CATALOG_KEYS))
+        self.assertEqual(set(re.findall(r'"(tb_say_[a-z0-9_]+)"', read(PURE_H))) - {"tb_say_it"}, set(CATALOG_KEYS))
 
     def test_docs_name_the_feature_and_the_parity_answers(self):
         config = read(DOC_CONFIG)

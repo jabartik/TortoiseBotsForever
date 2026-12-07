@@ -30,6 +30,11 @@ Mark g_mark;
 SlowStepTracker g_tracker;
 std::int64_t* g_lastSlowLogMs = nullptr;
 
+// The completed passes' path/travel maxima and slowest pass, and the far-teleport ack queue (both world
+// thread only; the pass opens and closes them).
+WindowCounters g_counters;
+AckLimiter g_ackLimiter;
+
 // The pass: the start time is published before the flag, so a reader that sees the flag also sees it.
 std::atomic<std::int64_t> g_passStartMs{0};
 // Bumped when a pass begins and when it ends: a value that did not change across a sample belongs to
@@ -154,7 +159,10 @@ void LoadConfig()
     bool const record = g_slowStepMs.load() != 0 || g_watchdogMs.load() != 0;
     g_record.store(record);
     if (!record)
+    {
         Publish(g_cell, Mark());
+        g_counters.Reset();
+    }
 }
 
 void Start()
@@ -189,12 +197,21 @@ PassScope::PassScope()
     g_passStartMs.store(NowMs(), std::memory_order_relaxed);
     g_passActive.store(true, std::memory_order_release);
     g_passEpoch.fetch_add(1, std::memory_order_release);
+    g_counters.BeginPass();
+    g_ackLimiter.BeginPass();
     ClearMark();
     Work("pass", "botmgr", "");
 }
 
 PassScope::~PassScope()
 {
+    std::int64_t const elapsedMs = NowMs() - g_passStartMs.load(std::memory_order_relaxed);
+    if (Recording())
+    {
+        std::uint32_t const elapsed = elapsedMs > 0
+            ? static_cast<std::uint32_t>(std::min<std::int64_t>(elapsedMs, 4294967295LL)) : 0;
+        g_counters.EndPass(elapsed, g_mark);
+    }
     g_passActive.store(false, std::memory_order_release);
     g_passEpoch.fetch_add(1, std::memory_order_release);
     ClearMark();
@@ -212,12 +229,59 @@ void Work(char const* phase, char const* step, char const* detail)
     Commit();
 }
 
+std::uint32_t SlowStepMs()
+{
+    return g_slowStepMs.load(std::memory_order_relaxed);
+}
+
+void TeleportStep(char const* step, std::uint32_t mapId, std::uint32_t instanceId, bool created, std::uint32_t ms)
+{
+    if (!t_inPass || !Recording() || !g_lastSlowLogMs)
+        return;
+    SlowStepRule rule;
+    rule.thresholdMs = g_slowStepMs.load(std::memory_order_relaxed);
+    if (!rule.ShouldLog(ms, NowMs(), *g_lastSlowLogMs))
+        return;
+    TC_LOG_INFO("tortoisebots", "{}", TeleportLine(g_mark.bot, step, mapId, instanceId, created, ms));
+}
+
+void SetFarTeleportAcksPerPass(std::uint32_t limit)
+{
+    g_ackLimiter.limit = std::min<std::uint32_t>(limit, 20);
+}
+
+std::uint32_t FarTeleportAckLimit()
+{
+    return g_ackLimiter.limit;
+}
+
+bool MayAckFarTeleport(std::uint32_t guidLow)
+{
+    return g_ackLimiter.MayAck(guidLow);
+}
+
+void ForgetFarTeleportAck(std::uint32_t guidLow)
+{
+    g_ackLimiter.Forget(guidLow);
+}
+
+WindowCounters Counters()
+{
+    return g_counters;
+}
+
+void ResetCounters()
+{
+    g_counters.Reset();
+}
+
 ScopedStep::ScopedStep(char const* step)
 {
     if (!t_inPass || !Recording())
         return;
     std::memcpy(_step, g_mark.step, kStepLen);
     _active = true;
+    g_counters.CountStep(step);
     _nested = g_tracker.Push(NowMs());
     SetStepNow(step);
 }

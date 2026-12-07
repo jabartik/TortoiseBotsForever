@@ -37,8 +37,15 @@ struct TalentsReport
     int32_t free = 0;
     int32_t tab = -1;
     int32_t tabCounts[3] = { 0, 0, 0 };
+    uint8_t variant = 0;   // TbTalentsPure.h build variant: kBuildVariantTank for a feral druid tank's bear build
     bool respecced = false;
 };
+
+// A role hire's starting tree (`.bot hire paladin tank`, a `.bot hire raid` slot): the talent sync spends into this tab until a point
+// sits there, then forgets it (SpendForcedTab). Unlike a forced spec tab the kit never reads it, so a later role write still moves
+// the kit. In memory, like the forced spec tabs. A tab outside 0-2 forgets it.
+void SetRoleTree(uint64_t guidLow, int tab);
+int RoleTree(uint64_t guidLow);
 
 // Spends any free talent points on the bot's active combat TraitConfig following the picked spec build.
 // Never resets existing spent points. Returns the number of points newly spent.
@@ -49,6 +56,10 @@ uint32_t Sync(Player* bot, char const* why);
 // automatic-spend switch is ignored; the old build is kept when a reset could not spend a single point. Refits the recorded
 // gear mode like an explicit spec change.
 TalentsReport Apply(Player* bot, bool reset);
+
+// A spec word (`.tb spec`, `.bot role <spec>`) that set tree `tab` (#927): a respec into it when the spec changed or a spent
+// point sits outside it (SpecWordRespecs in TbTalentsPure.h), else nothing (applied 0, respecced false).
+TalentsReport RespecForSpec(Player* bot, int tab, bool specChanged);
 
 // One chat line for a report: "spent 3 point(s) in holy (12/0/2), 0 free", or "reset and spent 12 ...".
 std::string Describe(Player* bot, TalentsReport const& report);

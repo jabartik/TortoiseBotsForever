@@ -414,6 +414,13 @@ bool BotMayDuel(Player* bot)
         TortoiseBots::run::BotInRunningRun(bot));
 }
 
+// #932: two bots of one group (a bot-led `.tb party` has no real player in it, so #797 alone let them duel) never duel each other.
+bool SameGroup(Player* a, Player* b)
+{
+    Group* const group = a->GetGroup();
+    return group && group == b->GetGroup();
+}
+
 // Answers whatever duel the core has put this bot in. A challenger the bot knows as its real player master is accepted at any health, anyone
 // else only at 90% or more (TB's, AcceptDuelAction.h:16-38); a bot challenge to a bot in a player's setup is declined. A real player's
 // challenge still follows the same rules.
@@ -436,17 +443,24 @@ void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
         bool const masterIsRealPlayer = master && master->GetSession() && !master->GetSession()->IsBot();
         bool const challengerIsMaster = masterIsRealPlayer && master == initiator;
         bool const challengerIsBot = initiator && initiator->GetSession() && initiator->GetSession()->IsBot();
-        // A bot challenge is refused while this bot belongs to a player's setup (grouped with or commanded by a real player, or in a run).
+        // A bot challenge is refused while this bot belongs to a player's setup (grouped with or commanded by a real player, or in a run),
+        // and always while the challenger is in the same group (#932).
         bool const botsMayDuel = TortoiseBots::world::BotsMayDuel(GroupHasRealPlayer(bot), masterIsRealPlayer,
             TortoiseBots::run::BotInRunningRun(bot));
+        bool const pairMayDuel = !challengerIsBot || TortoiseBots::world::BotPairMayDuel(SameGroup(bot, initiator),
+            botsMayDuel, BotMayDuel(initiator));
         uint8_t const myHpPct = static_cast<uint8_t>(std::clamp<float>(bot->GetHealthPct(), 0.0f, 100.0f));
-        bool const accept = (!challengerIsBot || botsMayDuel) && ShouldAcceptBotDuel(
+        // A bot working a guild order does not take a duel: the fight would
+        // drop the order's travel target and keep it from the hand-over. The
+        // bot's own player master can still call it to one.
+        bool const orderOwnsBot = tbhost::guild_orders::OrderLegDrivesBot(bot->GetGUID().GetCounter());
+        bool const accept = pairMayDuel && ShouldAcceptBotDuel(
             bot->IsAlive(),
             bot->IsInCombat(),
             challengerIsMaster,
             bot->GetLevel(),
             DuelMinLevel(),
-            myHpPct);
+            myHpPct) && (!orderOwnsBot || challengerIsMaster);
 
         WorldPackets::Duel::DuelResponse resp{ WorldPacket(CMSG_DUEL_RESPONSE) };
         resp.ArbiterGUID = *bot->m_playerData->DuelArbiter;
@@ -461,6 +475,24 @@ void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
 
     if (bot->duel->State == DUEL_STATE_IN_PROGRESS && bot->duel->Opponent)
     {
+        // Two bots that cannot hurt each other (hunters without a ranged
+        // weapon) would duel for ever and hold both in combat, so a bot-only
+        // duel ends after two minutes, or as soon as a guild order owns the bot.
+        Player* const opponent = bot->duel->Opponent;
+        bool const opponentIsBot = opponent->GetSession() && opponent->GetSession()->IsBot();
+        if (opponentIsBot)
+        {
+            bool const tooLong = bot->duel->StartTime && time(nullptr) - bot->duel->StartTime > kBotDuelMaxSecs;
+            bool const orderOwnsBot = tbhost::guild_orders::OrderLegDrivesBot(bot->GetGUID().GetCounter());
+            if (tooLong || orderOwnsBot)
+            {
+                TC_LOG_INFO("tortoisebots", "[W2] duel-end bot={} opponent={} reason={}",
+                    bot->GetName(), opponent->GetName(), tooLong ? "timeout" : "order");
+                bot->DuelComplete(DUEL_INTERRUPTED);
+                st.duelFightLogged = false;
+                return;
+            }
+        }
         if (!bot->GetVictim())
             bot->Attack(bot->duel->Opponent, true);
         if (!st.duelFightLogged)
@@ -498,8 +530,8 @@ void ScanForBotDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
             continue;
         if (!mgr.IsFreeBot(target->GetGUID()))
             continue;
-        // A bot in a player's setup is not a duel partner, even while it is still flagged free.
-        if (!BotMayDuel(target))
+        // A bot in a player's setup is not a duel partner, even while it is still flagged free; a bot of its own group never is (#932).
+        if (!TortoiseBots::world::BotPairMayDuel(SameGroup(bot, target), BotMayDuel(bot), BotMayDuel(target)))
             continue;
 
         auto const targetItr = States().find(target->GetGUID());
@@ -566,6 +598,11 @@ uint32_t AhSellableItemCount(Player* bot)
 void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || bot->IsBeingTeleported())
+        return;
+
+    // A guild order owns the bot's bags. A capital errand that banks or
+    // vendors while an order runs puts the stock it is gathering out of reach.
+    if (tbhost::guild_orders::HasOpenOrder(bot->GetGUID().GetCounter()))
         return;
 
     uint64_t const nowMs = GameTime::GetGameTimeMS();
@@ -655,8 +692,7 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
         return;
     }
     if (tbhost::prof::HasActiveErrand(bot) || tbhost::guild_mail::HasActiveErrand(bot) ||
-        tbhost::guild_orders::HasActiveDisenchantErrand(bot) ||
-        tbhost::guild_orders::HasOpenOrder(bot->GetGUID().GetCounter()))
+        tbhost::guild_orders::HasActiveDisenchantErrand(bot))
     {
         logRefusal("busy-errand-or-order");
         return;

@@ -15,11 +15,15 @@ namespace ai
 // the item, its verdict and the farm zones ranked best first. Search, give and
 // travel all ask it, so they never disagree.
 //
-// `rankByTravelRoute` also asks the travel layer's route gate for each
-// same-map zone's sample point and ranks the zones it rejects after the ones
-// it accepts. The gate touches the travel node graph and the terrain, so only
-// the travel pick (the bot's map thread) sets it; every other caller leaves it
-// off and ranks by distance alone.
+// `rankByTravelRoute` judges each same-map zone by the journey the bot would
+// actually take: the travel graph's walk/taxi/boat route to the zone's best
+// safe spots, or the taxi an order trip can board when the walk gate refuses.
+// A zone with neither is dropped, and the rest rank by that route's time, the
+// route's length and the straight line standing in when no time was measured.
+// The check touches the travel node graph and the terrain, so only the travel
+// pick (the bot's map thread) sets it; every other caller prices the graph
+// with a cheaper nearest-node search and keeps the straight line as its
+// no-route fallback.
 TortoiseBots::GuildOrders::SourcePlan PlanGuildOrderSources(Player* bot, uint32_t itemId,
     TortoiseBots::GuildOrders::OrderType type, bool rankByTravelRoute = false);
 
@@ -71,6 +75,35 @@ std::vector<GuildOrderZoneSlice> GuildOrderZonesFor(int32_t entry);
 // the narrow gate for emptying order-mob corpses (loot queue and store).
 bool GuildOrderSkinMobFor(Player* bot, uint32_t creatureEntry);
 
+// True when the creature entry drops the bot's Working farm order item (or a
+// craft order's farmed reagent) and sits within the bot's level gate: the
+// zone dwell keeps the bot at a spot while such a creature is near.
+bool GuildOrderDropMobFor(Player* bot, uint32_t creatureEntry);
+
+// True while the bot has a guild order that still has work to do: the activity
+// throttle never puts such a bot to sleep, or the player's order stands still.
+bool GuildOrderKeepsBotActive(Player* bot);
+
+// True while the bot's Working order is a craft: its next step (take a
+// reagent mail, walk to a reagent, cast the recipe) only runs out of combat,
+// so the grind pick starts no optional fight and the step gets the gap
+// between fights. An attacker is still answered.
+bool GuildOrderCraftWaiting(Player* bot);
+
+// True while a bot with a live order is still healing from a death (the
+// resurrection sickness, or under half health): the farm leg waits that out,
+// so the bot rests and starts no new fight - the camp that killed it is where
+// it stands, and a new pull there turned one death into a dozen. Self-defence
+// (an attacker that already holds the bot) is unaffected.
+bool GuildOrderRecovering(Player* bot);
+
+// True while a live order leg drives the bot (working or delivering): it picks
+// the bot's fights and its walk, so free-will grind, rpg errands (vendor,
+// explore, social) and the idle wander all stand down. Self-defence, food and
+// rest are answered elsewhere; without this a farm bot stopped at every camp
+// beside the road, or went vendoring instead of reaching its zone.
+bool GuildOrderLegOwnsBot(Player* bot);
+
 // A gather node or skinning corpse stayed unqueued because the bags are full
 // while the bot already carries some of its Working order's item: the order
 // hands in what it has instead of waiting for the amount. World thread only.
@@ -100,10 +133,11 @@ bool GuildOrderMailWaiting(Player* bot);
 bool GuildOrderEntryUsableFor(uint32_t itemId, int32_t entry, uint32_t botLevel,
     uint32_t team, uint32_t zoneId, uint32_t skillValue, bool hasSkill);
 
-// Whether the creature entry is hostile to the bot's own faction template:
-// the planner-side mirror of the grind hostility gate. The planner and the
-// travel leg both refuse non-hostile creatures, so planned zones only hold
-// mobs the leg can actually attack. World thread only.
-bool GuildOrderPreyHostileToBot(Player* bot, int32_t entry);
+// Whether the creature entry is one a farm order may hunt: not friendly to
+// the bot's own faction template, so hostile and neutral creatures both
+// qualify (a neutral boar is a fair order target). The planner and the
+// travel leg refuse friendly creatures, so planned zones only hold mobs the
+// leg can actually attack. World thread only.
+bool GuildOrderPreyAttackableByBot(Player* bot, int32_t entry);
 
 } // namespace ai

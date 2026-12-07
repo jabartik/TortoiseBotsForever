@@ -21,6 +21,7 @@
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbAutogear.h"
+#include "host/TbTalents.h"   // #927: a spec word re-spends the talents (talents::RespecForSpec)
 #include "host/TbOrdersApi.h"
 #include "host/TbLuaBotsOrdersPure.h"
 #include "host/TbOrderQueuePure.h"
@@ -35,7 +36,10 @@
 #include "host/cmd/TbTestTargetPure.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunHoldPure.h"
 #include "host/run/TbRunOrdersPure.h"
+#include "host/run/TbRunRolesPure.h"   // RoleAfterTemporary: a temporary role's release goes back to the bot's own role
+#include "host/run/TbRun.h"               // #846: the run record a remembered hold belongs to (RunOf, run::Find)
 #include "runtime/DungeonRunPolicy.h"     // #313: the pull healer's hold rule (PullHoldHealer, PullHoldHealerStillHeld)
 #include "slice/SliceHybridPolicy.h"
 #include "slice/SliceSpecPolicy.h"
@@ -49,6 +53,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <deque>
+#include <list>
 #include <map>
 #include <set>
 #include <sstream>
@@ -70,6 +75,7 @@
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/actions/PullActions.h"
 #include "playerbot/strategy/values/RtiTargetValue.h"
@@ -398,6 +404,8 @@ void HoldRunPullHealers(Player* tank)
         if (!spot.held)
             continue;
         healerAi->SetMovementStrategy("stay");
+        // The pull's healer hold owns this stay, not the run's own hold (#846).
+        healerAi->SetRunHoldActive(false);
         ai::PositionMap& positions = healerAi->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
         ai::PositionEntry stay = positions["stay"];
         stay.Set(spot.x, spot.y, spot.z, healer->GetMapId());
@@ -511,12 +519,220 @@ void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
     ai->SetMovementStrategy(freeMove ? "free" : (stay ? "stay" : (guard ? "guard" : "follow")));
 }
 
+// #846: whether a live, in-combat hostile of this bot's fight has a live party member of its group as victim. The attackers
+// value holds the mobs in combat with the bot or its group, so this is the party's fight, not only the bot's own.
+bool MobsOnPartyMember(Player* bot, PlayerbotAI* ai)
+{
+    Group* group = bot->GetGroup();
+    if (!group || !ai || !ai->GetAiObjectContext())
+        return false;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsAlive() || !unit->IsInCombat())
+            continue;
+        Player* victim = dynamic_cast<Player*>(unit->GetVictim());
+        if (!victim || !victim->IsAlive() || !victim->IsInWorld() || victim->GetMapId() != bot->GetMapId() ||
+            victim->GetGroup() != group)
+            continue;
+        return true;
+    }
+    return false;
+}
+
+// #846: the run record that holds this bot: the run's leader itself or one of its bound members. A dance over the table (a
+// handful of records), read when a run hold is placed and when a fight lifts one.
+run::RunRec* RunOf(Player* bot)
+{
+    if (!bot)
+        return nullptr;
+    for (run::RunRec* rec : run::All())
+        if (rec && (rec->leader == bot->GetGUID() || rec->bound.count(bot->GetGUID()) != 0))
+            return rec;
+    return nullptr;
+}
+
+// A run hold a fight lifted, kept until the bot leaves the fight: the order that placed it (re-issued on the same run step), and
+// the run id and step it belonged to. One per bot, bounded with the bot's order record.
+struct LiftedRunHold
+{
+    h3::OrderSpec spec;                 // stay | come | move-direct, as the run issued it; placeMaintenance for the re-issue
+    uint32 runId = 0;
+    size_t step = size_t(-1);           // the run's step when the hold was placed
+    bool lifted = false;                // a fight lifted it; ResumeLiftedRunHold puts it back or drops it
+};
+
+std::map<ObjectGuid, LiftedRunHold>& RunHolds()
+{
+    static std::map<ObjectGuid, LiftedRunHold> holds;
+    return holds;
+}
+
+// #846: remembers the hold the order just placed as the run's latest one, with the run step it was placed on. A later hold (a
+// step's stay, a walk back, the lead's stand) replaces it: one per bot.
+void RememberRunHold(Player* bot, Order const& o)
+{
+    if (!bot)
+        return;
+    LiftedRunHold hold;
+    hold.spec.verb = o.verb;
+    hold.spec.arg = o.arg;
+    hold.spec.unit = o.unit;
+    hold.spec.who = o.who;
+    hold.spec.x = o.x;
+    hold.spec.y = o.y;
+    hold.spec.z = o.z;
+    hold.spec.map = o.map;
+    hold.spec.instance = o.instance;
+    hold.spec.directJoin = o.directJoin;
+    hold.spec.launchX = o.launchX;
+    hold.spec.launchY = o.launchY;
+    hold.spec.launchZ = o.launchZ;
+    hold.spec.fromRun = true;
+    hold.spec.placeMaintenance = true;
+    if (run::RunRec* runRec = RunOf(bot))
+    {
+        hold.runId = runRec->runId;
+        hold.step = runRec->run.step;
+    }
+    RunHolds()[bot->GetGUID()] = hold;
+}
+
+// The lead's stand between pulls, which is no order: the same record, from the spot it stands on (the stand is re-applied there).
+void RememberLeadStand(Player* bot)
+{
+    if (!bot)
+        return;
+    Order order;
+    order.verb = "stay";
+    order.x = bot->GetPositionX();
+    order.y = bot->GetPositionY();
+    order.z = bot->GetPositionZ();
+    order.map = bot->GetMapId();
+    RememberRunHold(bot, order);
+}
+
+// #846: the run's own hold never roots a bot in a fight. While the bot fights a mob on a party member the hold is lifted -
+// the tank has to move and taunt - and the run puts its hold back once the bot is out of the fight. A `stay` a player gave
+// the bot was never marked, so it is not lifted here.
+void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai || !ai->RunHoldActive())
+        return;
+    // The attackers read is a value, not a scan, but it is only needed in a fight: a run lead stands held out of combat
+    // for most of a run.
+    bool const inCombat = bot->IsInCombat();
+    bool const mobOnPartyMember = inCombat && MobsOnPartyMember(bot, ai);
+    // #858: a fight the party lets go (units it cannot attack only) is no reason to move the held bot; it holds until the flags drop.
+    bool const combatLetGo = inCombat && run::CombatLetGoFor(bot->GetGUID());
+    if (!run::RunHoldLifted(true, inCombat, mobOnPartyMember) || combatLetGo)
+        return;
+    run::RunRec* runRec = RunOf(bot);
+    bool const runActive = runRec && !runRec->stopped && runRec->run.state != DungeonRun::State::Done;
+    // A run that is still active keeps the bot off its default movement: `follow` lives in the reaction engine, which runs in a
+    // fight, and would walk the lead toward its commander mid-pull. Out of the fight ResumeLiftedRunHold puts the run's hold back.
+    // A run that has ended (its final stay) hands the bot back to its own movement at once, as the release always has.
+    bool const restoreDefault = run::RunHoldRestoresDefault(runActive, inCombat);
+    if (auto hold = RunHolds().find(bot->GetGUID()); hold != RunHolds().end())
+        hold->second.lifted = true;
+    else if (!restoreDefault)
+    {
+        // A hold with no order behind it (a rescue before its queued stay ran): remember the lift itself, so the bot gets a
+        // movement mode back once the fight is over.
+        LiftedRunHold none;
+        none.lifted = true;
+        if (runRec)
+        {
+            none.runId = runRec->runId;
+            none.step = runRec->run.step;
+        }
+        RunHolds()[bot->GetGUID()] = none;
+    }
+    ai->LiftRunHold(restoreDefault);
+    sLog.outString("TortoiseBots: %s's run hold lifts (a mob is on a party member)", bot->GetName().c_str());
+}
+
+// #846: the other half of the lift. Out of the fight the run's own order goes back when the run still wants it: the same run (not
+// restarted), still running, on the step the hold was placed on. A hold whose run ended, was restarted, paused or stopped, moved on
+// another step, or was taken over by another movement order is dropped with a note instead of replaying a stale order.
+void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai)
+        return;
+    auto const found = RunHolds().find(bot->GetGUID());
+    if (found == RunHolds().end() || !found->second.lifted)
+        return;
+    // The fight decides when the hold comes back; a dead or teleporting bot gets it when it is back.
+    if (!bot->IsAlive() || bot->IsBeingTeleported() || bot->IsInCombat())
+        return;
+    LiftedRunHold hold = found->second;
+    RunHolds().erase(found);
+
+    run::RunRec* runRec = RunOf(bot);
+    bool const sameRun = runRec != nullptr;
+    // A movement mode the bot gained meanwhile is someone else's order (a chat `follow`, a pull hold, a kit rebuild): the run does
+    // not talk over it.
+    run::HoldFate const fate = ai->HasActiveMovementStrategy()
+        ? run::HoldFate::TakenOver
+        : run::RunHoldFate(sameRun, hold.runId, sameRun ? runRec->runId : 0,
+              sameRun && !runRec->stopped && runRec->run.state == DungeonRun::State::Running,
+              hold.step, sameRun ? runRec->run.step : size_t(-1));
+    bool const hasOrder = !hold.spec.verb.empty();
+    if (fate != run::HoldFate::PutBack || !hasOrder)
+    {
+        sLog.outString("TortoiseBots: %s's lifted run hold is dropped (%s)", bot->GetName().c_str(),
+            hasOrder ? run::HoldFateNote(fate) : "no order to put back");
+        // Out of the fight the bot's own movement mode is safe. A bot left without one would stand where the fight ended
+        // until the next order (or, for a masterless one, forever).
+        if (!ai->HasActiveMovementStrategy())
+            ai->EnsureDefaultMovementStrategy();
+        return;
+    }
+    std::string code, detail;
+    uint32 seq = 0;
+    if (!h3::QueueOrder(bot, hold.spec, code, detail, seq))
+    {
+        sLog.outString("TortoiseBots: %s's lifted run hold cannot go back (%s: %s)", bot->GetName().c_str(), code.c_str(), detail.c_str());
+        if (!ai->HasActiveMovementStrategy())
+            ai->EnsureDefaultMovementStrategy();
+        return;
+    }
+    // The re-issue is the run's own order: its new seq must not read as an order from outside (the run pauses over one) or as
+    // the player's (a player-led run's order). The run takes the new baseline past it.
+    if (runRec)
+        runRec->orderSeen[bot->GetGUID()] = seq;
+}
+
+// The provenance of the hold the order just placed: the run's own (fromRun) or not. A run hold is remembered (so it can go back after
+// a fight) and lifted at once when the bot is already fighting (the order and the fight can start in either order). Never a guess:
+// only the executor's flag marks a hold as the run's.
+void NoteRunHold(Player* bot, PlayerbotAI* ai, Order const& o)
+{
+    if (!ai)
+        return;
+    ai->SetRunHoldActive(o.fromRun);
+    if (!o.fromRun)
+        return;
+    RememberRunHold(bot, o);
+    LiftRunHoldInFight(bot, ai);
+}
+
 std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
 {
     Player* owner = ObjectAccessor::FindPlayer(o.owner);
     if (!owner || !owner->IsInWorld())
         owner = bot;
     auto const act = [&](char const* key, Event event) { return ai->DoSpecificAction(key, event, true); };
+
+    // #846: only a stay, come or direct step places a hold. Every other order ends the claim, so a later lift never
+    // touches a stay the run did not place (a player's own `stay`, a pull's anchor), and a remembered hold is not put
+    // back over the newer order either.
+    bool const holdOrder = o.verb == "stay" || o.verb == "come" || o.verb == "move-direct";
+    if (!holdOrder)
+    {
+        ai->SetRunHoldActive(false);
+        RunHolds().erase(bot->GetGUID());
+    }
 
     if (o.verb == "follow")
     {
@@ -525,7 +741,12 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         return act("follow chat shortcut", Event("tb order", std::string(), owner)) ? "ok" : "fail:follow";
     }
     if (o.verb == "stay")
-        return act("stay chat shortcut", Event("tb order", std::string(), owner)) ? "ok" : "fail:stay";
+    {
+        bool const stayed = act("stay chat shortcut", Event("tb order", std::string(), owner));
+        if (stayed)
+            NoteRunHold(bot, ai, o);
+        return stayed ? "ok" : "fail:stay";
+    }
     if (o.verb == "come")
     {
         // The stay position is the spot (PullActions.cpp:128-133 writes it the same way); the stay strategy's own trigger
@@ -582,7 +803,10 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         if (come.keepCombatStayOut)
             ai->ChangeStrategy("-stay", BotState::BOT_STATE_COMBAT);
         TortoiseBots::StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
-        return ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) ? "ok" : "fail:strategy-not-registered:stay";
+        bool const staying = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
+        if (staying)
+            NoteRunHold(bot, ai, o);
+        return staying ? "ok" : "fail:strategy-not-registered:stay";
     }
     if (o.verb == "attack" || o.verb == "assist")
     {
@@ -601,6 +825,15 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             return "fail:no-party";
         // I13: an explicit order wins over `.tb ignore`: the mob leaves the commander's list before the attack runs.
         TortoiseBots::i13::NoteExplicitTarget(bot, unit);
+        ai->DropQueuedMovementOrders();
+        ai->EndStayForOrder();
+        // The next event wave may be awake before the tank enters combat.
+        // Restoring follow here would let the run leader park again that tick.
+        if (o.fromRun && RunLeads().count(bot->GetGUID()))
+        {
+            ai->ChangeStrategy("-follow", BotState::BOT_STATE_NON_COMBAT);
+            ai->ChangeStrategy("-follow", BotState::BOT_STATE_REACTION);
+        }
         return AttackThroughMark(bot, ai, owner, unit, "attack rti target") ? "ok" : "fail:attack";
     }
     if (o.verb == "pull")
@@ -823,6 +1056,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         RoleSpecWrite write;
         write.roleSet = true;
         write.role = uint8(std::atoi(o.arg.c_str()));
+        write.lasting = true;   // only `.tb role` queues a role order: the bot's own role
         bool engineNow = false;
         std::string code, detail;
         return ApplyRoleSpec(bot, write, engineNow, code, detail) ? std::string("ok") : ("fail:" + code);
@@ -925,6 +1159,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
                 ai->SetActionDuration(std::min<uint32>(uint32(length / speed * 1000.0f) + sPlayerbotAIConfig.reactDelay,
                     RemoteCommander::kDirectMaxSleepMs));
             }
+            // A follower crossing ends on the follow shortcut: that is not a hold.
+            ai->SetRunHoldActive(false);
             return "ok";
         }
         if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), o.x, o.y, o.z))
@@ -943,6 +1179,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             float const speed = bot->GetSpeed(MOVE_RUN) > 1.0f ? bot->GetSpeed(MOVE_RUN) : 7.0f;
             ai->SetActionDuration(std::min<uint32>(uint32(length / speed * 1000.0f) + sPlayerbotAIConfig.reactDelay, 4000u));
         }
+        NoteRunHold(bot, ai, o);
         return ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) ? "ok" : "fail:strategy-not-registered:stay";
     }
     if (o.verb == "pullback")
@@ -1232,6 +1469,12 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // strategy does not win over the host table.
     tactics::BeforeTick(bot, ai);
 
+    // #846: a run-issued hold never roots a bot in a fight. The moment the bot fights a mob on a party member it is
+    // lifted (the tank has to move and taunt); out of the fight the run's own order goes back, or is dropped when the run
+    // no longer wants it.
+    LiftRunHoldInFight(bot, ai);
+    ResumeLiftedRunHold(bot, ai);
+
     // #313 (b): a healer the run's pull holds on its own spot is let go the moment the tank leaves its reach or its sight.
     SuperviseRunPullHealer(bot, ai);
 
@@ -1277,7 +1520,9 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             if (!last || nowMs - last >= 1000)
             {
                 last = nowMs;
-                bool const shouldTank = (AiFactory::GetPlayerRoles(bot) & BOT_ROLE_TANK) != 0;
+                // The factory's own bear kit counts as tanking: without it a feral druid below Cat Form had its kit rebuilt every second
+                // and fought with white swings only (arena 2026-12-05).
+                bool const shouldTank = (AiFactory::GetPlayerRoles(bot) & BOT_ROLE_TANK) != 0 || AiFactory::BuildsBearKit(bot, ai);
                 if (shouldTank != hasTankKit)
                     ApplyKit(ai, 0, false);
             }
@@ -1294,6 +1539,9 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         {
             WriteStay(ai, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
             ai->SetMovementStrategy("stay");
+            ai->SetRunHoldActive(true);
+            // #846: the stand is the run's hold like any order's; remember it so a fight's lift can put it back on the spot.
+            RememberLeadStand(bot);
         }
     }
 
@@ -1336,6 +1584,15 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     if (rec->second.queue.empty())
         return;
     uint32 const now = NowMs();
+    // The breath watchdog owns the bot's movement while it surfaces (SurfaceForBreath). Every queued order waits here
+    // instead of pulling the bot back down; refreshing queuedAt stops the order age timer from expiring an order the watchdog
+    // made wait, and the queue (the bot's engine is ticking) is the same one the run reads as pending.
+    if (ai::SurfacingForBreath(ai))
+    {
+        for (Order& pending : rec->second.queue)
+            pending.queuedAt = now;
+        return;
+    }
     while (!rec->second.queue.empty())
     {
         Order order = std::move(rec->second.queue.front());
@@ -1474,6 +1731,7 @@ void ForgetBotRecords(Player* bot)
     Recs().erase(guid);
     LastAcceptMs().erase(guid);
     LastRoleCheckMs().erase(guid);
+    RunHolds().erase(guid);
 }
 
 uint8 WantedRole(ObjectGuid bot)
@@ -1807,6 +2065,9 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
         {
             if (plan.clearStored)
                 PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, 0);
+            // A tank the class has no kit for is no lasting role either: its talents must not follow it.
+            if (PlayerbotAIStorage::Instance().GetPlayerLastingRole(guid) == RoleTank)
+                PlayerbotAIStorage::Instance().SetPlayerLastingRole(guid, 0);
             if (auto stored = Roles().find(guid); stored != Roles().end() && stored->second == RoleTank)
                 Roles().erase(stored);
             if (ai && plan.clearAi)
@@ -1814,7 +2075,7 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
             else if (ai && plan.clearStored)
                 ApplyKit(ai, ai->GetForcedRole(), false);   // the kit was built from the stored bit just cleared
             code = "no-tank-kit";
-            detail = bot->GetName() + " has no tank kit in this slice: the tank role needs a warrior, a druid (bear) or a paladin (protection, recorded only)";
+            detail = bot->GetName() + " has no tank kit in this slice: the tank role needs a warrior, a druid (bear) or a paladin (protection)";
             return false;
         }
     }
@@ -1822,6 +2083,8 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
     if (write.roleSet)
     {
         PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, write.role);
+        if (write.lasting)
+            PlayerbotAIStorage::Instance().SetPlayerLastingRole(guid, write.role);
         if (hostBot)
         {
             if (write.role)
@@ -1847,6 +2110,11 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
     else if (hostBot && specChanged)
         ai::slice::aistore::InvalidateStrategySnapshots(guid.GetCounter());
 
+    // #927: a spec word re-spends the talents into its tree, after the forced tab above is saved (a spec change, or points
+    // spent outside the word's tree). A bare role (specTab -1) never respecs here.
+    if (write.specTab >= 0)
+        TortoiseBots::talents::RespecForSpec(bot, write.specTab, specChanged);
+
     code.clear();
     detail.clear();
     return true;
@@ -1861,6 +2129,8 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
         detail = "the bot has no running engine (`.tb engine <bot> on`)";
         return false;
     }
+    // A release (role 0) puts the bot's own role back, never "none" over its owner's order.
+    role = run::roles::RoleAfterTemporary(role, PlayerbotAIStorage::Instance().GetPlayerLastingRole(bot->GetGUID()));
     RoleSpecWrite write;
     write.roleSet = true;
     write.role = role;
@@ -1876,6 +2146,8 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
 // applies the stored role to the kit before its first tick.
 bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
 {
+    // A release (role 0) puts the bot's own role back, never "none" over its owner's order.
+    role = run::roles::RoleAfterTemporary(role, PlayerbotAIStorage::Instance().GetPlayerLastingRole(guid));
     Player* bot = ObjectAccessor::FindPlayer(guid);
     PlayerbotAI* ai = bot ? AiOf(bot) : nullptr;
     if (ai && ai->GetAiObjectContext())
@@ -2415,6 +2687,12 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 PlayerbotAIStorage::Instance().SetPlayerForcedRole(bot->GetGUID(), 0);
                 cleared = true;
             }
+            // A tank the class has no kit for is no lasting role either: its talents must not follow it.
+            if (PlayerbotAIStorage::Instance().GetPlayerLastingRole(bot->GetGUID()) == RoleTank)
+            {
+                PlayerbotAIStorage::Instance().SetPlayerLastingRole(bot->GetGUID(), 0);
+                cleared = true;
+            }
             auto stored = Roles().find(bot->GetGUID());
             if (stored != Roles().end() && stored->second == RoleTank)
             {
@@ -2431,7 +2709,7 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             rec.S("status", "refused").S("code", "no-tank-kit");
             if (cleared)
                 rec.S("cleared", "yes");
-            rec.T("msg", bot->GetName() + " has no tank kit in this slice: the tank role needs a warrior, a druid (bear) or a paladin (protection, recorded only)");
+            rec.T("msg", bot->GetName() + " has no tank kit in this slice: the tank role needs a warrior, a druid (bear) or a paladin (protection)");
             emit(rec);
             continue;
         }
@@ -2439,6 +2717,7 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         {
             // No engine yet: the role is stored for the brain that is built later (BeforeEngineTick compares it with the AI's), and that is true now.
             PlayerbotAIStorage::Instance().SetPlayerForcedRole(bot->GetGUID(), role);
+            PlayerbotAIStorage::Instance().SetPlayerLastingRole(bot->GetGUID(), role);
             if (role)
                 Roles()[bot->GetGUID()] = role;
             else

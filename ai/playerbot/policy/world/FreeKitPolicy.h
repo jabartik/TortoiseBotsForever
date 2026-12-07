@@ -1,6 +1,6 @@
 #pragma once
 
-// W1 (spec D4): the non-combat kit of a free bot, as a pure decision. The factory adds the class's spec strategy plus the world
+// W1 (spec D4): the non-combat kit of a free bot, as a pure decision. The factory adds the class kit every bot gets plus the world
 // kit; no follow, no wander, no rpg, quest, vendor or maintenance strategy. The group and guild strategies are in the kit: the
 // group kit invites a nearby player or guildmate and leaves a dead party, the guild kit invites an unguilded player and buys the
 // guild tabard (their rules are policy/world/FreeSocialPolicy.h). The travel strategy is in the kit: a free bot picks a
@@ -30,25 +30,7 @@ inline constexpr std::uint8_t ClassMage = 8;
 inline constexpr std::uint8_t ClassWarlock = 9;
 inline constexpr std::uint8_t ClassDruid = 11;
 
-// The class strategy of the free kit: the same tab the slice gives the class everywhere else (warrior arms, priest discipline,
-// mage fire, rogue combat, hunter marksmanship, warlock affliction, druid/paladin/shaman healer kit).
-inline char const* FreeSpecStrategy(std::uint8_t classId)
-{
-    switch (classId)
-    {
-        case ClassPriest: return "discipline";
-        case ClassMage: return "fire";
-        case ClassRogue: return "combat";
-        case ClassHunter: return "marksmanship";
-        case ClassWarlock: return "affliction";
-        case ClassDruid: return "restoration";
-        case ClassPaladin: return "holy";
-        case ClassShaman: return "restoration";
-        default: return "arms";
-    }
-}
-
-// The rest of the kit, in the order the factory adds it. `nullptr` ends the array (Strategy::addStrategies takes a NULL-terminated
+// The world kit, in the order the factory adds it. `nullptr` ends the array (Strategy::addStrategies takes a NULL-terminated
 // list). Everything here is registered in the slice's context. `gather` is TortoiseBots's always-on node sweep (every bot's
 // non-combat kit carries it there); TortoiseBots.World.Professions gates the row, not the kit. `group` and `guild` are the
 // social kit: invite a nearby real player or guildmate to the party, leave a party whose leader is AFK or far away, invite an

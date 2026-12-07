@@ -560,6 +560,7 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
     PlayerbotAI* pai = nullptr;
     try
     {
+        TortoiseBots::perfguard::ScopedStep perfBuild("brain-build");
         auto const started = std::chrono::steady_clock::now();
         auto const lap = [&started]() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count(); };
         pai = new PlayerbotAI(bot);
@@ -710,6 +711,16 @@ void NoteThrown(Brain* brain, uint32 jumpUntilMs, bool start)
 bool InFlight(Brain* brain)
 {
     return Usable(brain) && brain->ai->IsJumping();
+}
+
+uint32 NextThinkMs(Brain const* brain)
+{
+    return Usable(brain) ? brain->ai->GetAIInternalUpdateDelay() : 0;
+}
+
+bool InCombatEngine(Brain const* brain)
+{
+    return Usable(brain) && brain->ai->GetState() == BotState::BOT_STATE_COMBAT;
 }
 
 void ReapplyStrategies(Brain* brain, bool free)
@@ -1042,6 +1053,8 @@ void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
 void NoteThrown(Brain*, uint32, bool) {}
 bool InFlight(Brain*) { return false; }
+uint32 NextThinkMs(Brain const*) { return 0; }
+bool InCombatEngine(Brain const*) { return false; }
 std::string InjectCastResult(Player*, uint32, uint32, bool) { return "this build has no engine (TORTOISEBOTS_SLICE1 is off)"; }
 std::string InjectSpellDelay(Player*, uint32) { return "this build has no engine (TORTOISEBOTS_SLICE1 is off)"; }
 std::vector<std::string> Describe(Brain const*) { return { "engine: not built with the slice" }; }

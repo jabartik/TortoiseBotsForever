@@ -80,7 +80,7 @@ Then start the server as usual. With `TortoiseBots.Enable = 1`, `TortoiseBots.Da
 - listens on `TortoiseBots.Dashboard.HttpPort` and the address in `TortoiseBots.Dashboard.HttpHost`. It checks that address for an existing listener: another program holding the port moves the dashboard to the next free one (up to nine later), and a dashboard already answering there is reused instead of starting a second copy. It never takes a port the server opens itself (`WorldServerPort`, `Ra.Port`, `SOAP.Port`, `StatusServer.Port`, whether those services are on or not; an out-of-range value counts where the core really listens: the world port is clamped to 1-65535, and `Ra.Port` and `SOAP.Port` wrap as 16-bit numbers), even when `HttpPort` names one: the dashboard starts before the world opens its port, so it could not see the clash;
 - starts the dashboard on exactly the chosen port (`-http-port-exact`). If another program takes that port before the dashboard binds it, the dashboard exits and the server runs without it; it never moves up on its own, where it could take a port the server opens a moment later;
 - writes its output to `dashboard.log` in the data folder, and a GM sees the address in chat after logging in;
-- stops the dashboard when the server shuts down. On Linux it gives it up to 15 seconds to finish its own shutdown and save queued fights. On Windows it ends it at once, without that shutdown: no stop request can reach it there yet ([#510](https://github.com/TortoiseBots/TortoiseBotsForever/issues/510)), so fights still queued are lost. A dashboard that was already running when the server started is left alone.
+- stops the dashboard when the server shuts down, giving it up to 20 seconds to take the request and save queued fights (the dashboard's own shutdown spends at most 15 of them): on Linux with a stop signal, and on Windows by closing the input pipe the server gave it, which the dashboard reads as a stop request (a dashboard program from before this change does not read it, and is ended as before). A dashboard that was already running when the server started is left alone.
 
 Inside a container the dashboard binds all interfaces (`0.0.0.0`) so a published port is reachable; `TortoiseBots.Dashboard.HttpHost` overrides that. The auto-started dashboard listens for telemetry on loopback: when `TortoiseBots.Dashboard.Host` names another machine (a dashboard container, for example), start that dashboard yourself instead.
 
@@ -110,7 +110,6 @@ It expects `tools/observability/tortoise-observability`. Its environment variabl
 
 | Variable | Default |
 | :--- | :--- |
-| `TBDASH_CORE` | `forever` |
 | `DB_HOST`, `DB_PORT` | `127.0.0.1`, `3310` |
 | `DB_USER`, `DB_PASSWORD` | `trinity`, `trinity` |
 | `DB_LOGIN`, `DB_CHAR`, `DB_WORLD` | `auth`, `characters`, `world` |
@@ -123,7 +122,7 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 ### Manual start
 
 ```bash
-./tortoise-observability -core forever \
+./tortoise-observability \
   -db-host 127.0.0.1 -db-port 3310 -db-user USER -db-pass PASSWORD \
   -db-name auth -db-char characters -db-world world \
   -http-host 127.0.0.1 -http-port 8095 -udp-host 127.0.0.1 -udp-port 9195 -min-gm-level 2
@@ -145,11 +144,11 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 | **Overview** | Is the server healthy? | Population, world tick rate, population graphs, state census. |
 | **Bots** | Who is online and what are they doing? | Roster with level, class, role, gold, gear and guild; real players are shown too. |
 | **Map** | Where is the fleet? | 2D world and zone map with player and bot markers and trails. |
+| **World map** | Where is everyone on Azeroth? | Both continents on one pan/zoom canvas from the optional `--map-art-dir` folder, with zone names, the zone under the cursor and the live markers; without the folder, zones and bots on a plain grid. |
 | **Commanders** | Who leads a bot party? | Bound commanders, party health, orders, live fight view and map layers. |
 | **Dungeon runs** | How did the traced runs go? | Run summaries from `-trace-dir`: success rate, clear times, boss kills, wipes, deaths. |
 | **Dungeons** | What is running now? | Instance copies with bots, member health, player badges. |
 | **Raids** | What raid copies hold bots? | Raid copies by group; a bound group links to its Commanders card, an unbound one carries its live fight window with `AiPlayerbot.ObservabilityRaids` on. |
-| **Raid coverage** | Which boss abilities have an answer? | The coded answers and the gaps. |
 | **Progress** | Are bots levelling? | XP per hour, level-up timeline, average gear item level. |
 | **Activity** | What happened? | Quests, rare loot, gathered nodes, kills. |
 | **Guild orders** | What are guild bots doing? | Orders, progress and destinations. |
@@ -246,6 +245,31 @@ The module serves no scene geometry yet. The server has the navigation-mesh file
 Each Commanders card draws a live map of its party with a **Map layers** panel (map picture, party, enemies, route, threat, events, objects). The choice is kept in the browser.
 
 With a folder of client map pictures the maps draw the game's map under the party; without one the markers still work and the map says the picture is missing.
+
+### World map
+
+The **World map** tab draws both continents on one pan/zoom canvas. The view is the client's own drawing plane: `x = -worldY` and `y = -worldX`, so a point lands where the game's world map puts it. Drag to pan, wheel, double-click or the `+`/`−`/`Whole world` buttons to zoom, and hover a zone for its name. Bots and players on maps 0 and 1 are drawn where they stand, in their class colour, players as rings; instances, battlegrounds and every other map are not on this canvas, and the note under the map says how many were left out.
+
+The art is optional. Start the daemon with `--map-art-dir DIR` (or `TBDASH_MAP_ART_DIR=DIR`) pointing at a folder built from your own game client with forever-agent's exporter:
+
+```bash
+python tools/mapart/export_mapart.py --map-dir <extract> --out <folder>
+```
+
+The exporter writes one `<map id>.json` manifest per map with the PNGs it names, `world.json` with both continents' UiMap frames and their land crops, and copies the two zone files. The folder is never committed: it is client-derived data, it stays on your machine, and the daemon only reads it. A daemon the server starts itself inherits `TBDASH_MAP_ART_DIR` from the server's environment. `Terrain` draws each continent's terrain crop (and the detail tiles the zoom allows); `Atlas` draws the hand-drawn world map; the choice is kept in that browser.
+
+Without the folder every route answers 404 with a one-line `reason` and the tab explains how to make one. With the zone files but no pictures it still draws the zones and the bots on a plain grid.
+
+The routes are read-only and behind the same GM login as the rest of the API:
+
+| Route | Answers |
+| :--- | :--- |
+| `GET /api/v1/mapart` | The maps the folder has art for: `{"maps":[{"map","name"}]}`, lowest 64 valid ids. |
+| `GET /api/v1/mapart/<map id>` | One manifest: `{"map","name","layers":[{"id","label","style","max_ypp","tiles":[{"url","x","y","w","h"}]}]}`. |
+| `GET /api/v1/mapdata/zones`, `zone-shapes`, `world` | The zone list, the zone shapes and the world frame, passed through untouched. |
+| `GET /mapart/<map id>/<file>.png` | One picture the map's manifest or `world.json` names. |
+
+Every name a request can influence is checked before the file is opened: the path is relative, each segment starts with a letter or a digit and ends in `.png` for a picture, the file is regular (a symbolic link only when it resolves inside the folder), the request is GET or HEAD, and a manifest is capped at 1 MiB, a map data file at 8 MiB. A manifest is read on each request, so a re-export needs no restart.
 
 ### Dungeon runs tab
 

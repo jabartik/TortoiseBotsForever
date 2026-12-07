@@ -9,7 +9,9 @@ forever/tools/test_slice10_roles.cpp. These pins prove, by reading the sources, 
   3. PullStrategy::GetPreActionName falls back from "dire bear form" to "bear form" when the bot does not know Dire Bear Form (below 40),
      after the faerie-fire clear, so a command pull by a level-18 bear shifts before walking in;
   4. SliceAiFactory.cpp static_asserts the policy's class numbers against the core's constants;
-  5. every run and party read of a member's tank-ness is capability-aware (`run::IsTankMember`, TbRunFacts.cpp), never the role bit alone.
+  5. every run and party read of a member's tank-ness is capability-aware (`run::IsTankMember`, TbRunFacts.cpp), never the role bit alone;
+  6. the paladin pull is the paladin strategy, and a protection paladin opens under Seal of Fury (so the pull Judgement taunts) instead
+     of the Seal of Righteousness swap; the pull action and every other spec's pre-action stay as they are.
 
 Run: python3 -m unittest forever/tools/test_slice10_fix_wiring.py
 """
@@ -24,6 +26,8 @@ FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
 PULL = (ROOT / "ai/playerbot/strategy/generic/PullStrategy.cpp").read_text()
 FACTORY = (ROOT / "forever/src/slice/SliceAiFactory.cpp").read_text()
 POLICY_PATH = ROOT / "forever/src/slice/SliceHybridPolicy.h"
+PALADIN_CONTEXT = (ROOT / "ai/playerbot/strategy/paladin/PaladinAiObjectContext.cpp").read_text()
+PALADIN_PULL = (ROOT / "ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp").read_text()
 
 
 def region(text, start, end):
@@ -75,6 +79,29 @@ class BearPrePull(unittest.TestCase):
         self.assertIn("else if", self.body[clear:fallback])
 
 
+class PaladinPrePull(unittest.TestCase):
+    """A protection paladin opens under Seal of Fury so the pull Judgement taunts; every other spec keeps the Righteousness swap."""
+
+    def test_pull_creates_the_paladin_strategy(self):
+        creator = region(PALADIN_CONTEXT, 'creators["pull"]', '};')
+        self.assertIn("PaladinPullStrategy", creator)
+        self.assertNotIn('"seal of righteousness"', creator)
+
+    def test_protection_pre_action_is_seal_of_fury(self):
+        body = region(PALADIN_PULL, "std::string PaladinPullStrategy::GetPreActionName() const",
+                      "return PullStrategy::GetPreActionName();")
+        self.assertIn('HasStrategy("protection", BOT_STATE_COMBAT)', body)
+        self.assertIn('HasSpell("seal of fury")', body)
+        self.assertIn('HasAura("seal of fury", botAI->GetBot())', body)
+        self.assertIn('std::string("seal of fury")', body)
+        # The fallback is the base pre-action, so a holy or retribution paladin (and a protection one below Seal of Fury) is unchanged.
+        self.assertIn("return PullStrategy::GetPreActionName();", PALADIN_PULL)
+
+    def test_pull_action_is_unchanged(self):
+        # The donor override made every tank pull a Judgement and skipped body pulls; only the pre-action may differ here.
+        self.assertNotIn("GetPullActionName", PALADIN_PULL)
+
+
 class ClassIds(unittest.TestCase):
     def test_factory_asserts_the_policy_ids(self):
         policy_text = POLICY_PATH.read_text() if POLICY_PATH.exists() else ""
@@ -116,7 +143,7 @@ class RunStartTankRole(unittest.TestCase):
         body = region(self.run, "StartOutcome StartRun(", "StartOutcome StartPlayerLedRun(")
         prepare = body.index("CommitStartRoles(leader")
         for refusal in ('refuse("not-leader"', 'refuse("group-raid"', 'refuse("group-bg"', 'refuse("group-too-large"', 'refuse("raid-map"',
-                        'refuse("mixed-faction"', 'refuse("already-running"', 'refuse("wrong-map"', 'refuse("player-in-group"', 'refuse("bags"',
+                        'refuse("mixed-faction"', 'refuse("already-running"', 'refuse("wrong-map"', 'refuse("player-in-group"', 'refuse("player-away"', 'refuse("bags"',
                         'refuse("not-commanded"', 'refuse("loot-method"', 'refuse("no-step"'):
             self.assertLess(body.index(refusal), prepare, refusal + " reads only the world: it goes before the role commit")
         # the one check that reads the committed role still refuses safely: it puts the old role back

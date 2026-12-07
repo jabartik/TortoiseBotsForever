@@ -254,6 +254,164 @@ struct SlowStepTracker
     }
 };
 
+// The pathing calls of the completed module passes: how many nested scopes opened in one pass, and the
+// pass that held the world thread longest. Plain integers and a copied mark, no allocation.
+struct WindowCounters
+{
+    // The pass in progress.
+    std::uint32_t paths = 0;    // ScopedStep("pathfind") entries
+    std::uint32_t travel = 0;   // ScopedStep("travel") entries
+    // The completed passes since the last reset.
+    std::uint32_t maxPaths = 0;
+    std::uint32_t maxTravel = 0;
+    std::uint32_t worstMs = 0;
+    Mark worst;
+
+    void BeginPass()
+    {
+        paths = 0;
+        travel = 0;
+    }
+
+    void CountStep(char const* step)
+    {
+        if (std::strcmp(step, "pathfind") == 0)
+            ++paths;
+        else if (std::strcmp(step, "travel") == 0)
+            ++travel;
+    }
+
+    void EndPass(std::uint32_t elapsedMs, Mark const& endMark)
+    {
+        maxPaths = std::max(maxPaths, paths);
+        maxTravel = std::max(maxTravel, travel);
+        if (elapsedMs > worstMs)
+        {
+            worstMs = elapsedMs;
+            worst = endMark;
+        }
+    }
+
+    void Reset() { *this = WindowCounters(); }
+};
+
+// `<phase>/<step>/<detail>:<ms>` for the BOTPERF `worst=` field; `-` before the first pass ends.
+inline std::string WorstField(Mark const& mark, std::uint32_t ms)
+{
+    if (ms == 0)
+        return "-";
+    std::string out = mark.phase[0] ? mark.phase : "-";
+    out += '/';
+    out += mark.step[0] ? mark.step : "-";
+    out += '/';
+    out += mark.detail[0] ? mark.detail : "-";
+    out += ':';
+    out += std::to_string(ms);
+    return out;
+}
+
+// AiPlayerbot.FarTeleportAcksPerPass: the far-teleport acknowledgements one module pass may run. 0 = unlimited.
+// A bot whose ack waits stays `IsBeingTeleported`, so its engine stays idle; it acks in a later pass, in the
+// order it became due. `guid` is the bot's character counter. Fixed storage: no allocation on the ack path,
+// and a full table fails open (ack at once) instead of stalling a bot.
+struct AckLimiter
+{
+    static constexpr std::size_t kMaxPending = 128;
+
+    struct Pending
+    {
+        std::uint32_t id = 0;
+        std::uint64_t seq = 0;
+        std::uint64_t lastSeenPass = 0;
+    };
+
+    std::uint32_t limit = 0;
+    std::uint32_t ackedThisPass = 0;
+    std::uint64_t passNo = 0;
+    std::uint64_t nextSeq = 1;
+    std::size_t count = 0;
+    Pending pending[kMaxPending];
+
+    void BeginPass()
+    {
+        ackedThisPass = 0;
+        ++passNo;
+        // A waiting bot asks every pass. One that was not asked for a whole pass stopped waiting without an
+        // acknowledgement (its session left), and must not keep the bots behind it from acking for ever.
+        std::size_t i = 0;
+        while (i < count)
+        {
+            if (pending[i].lastSeenPass + 1 < passNo)
+                pending[i] = pending[--count];
+            else
+                ++i;
+        }
+    }
+
+    // True: this bot's ack may run now (and it leaves the queue). False: it stays pending for a later pass.
+    bool MayAck(std::uint32_t id)
+    {
+        if (limit == 0)
+            return true;
+        std::size_t index = 0;
+        while (index < count && pending[index].id != id)
+            ++index;
+        if (index == count)
+        {
+            if (count == kMaxPending)
+                return true;   // full table: fail open, never hold a bot behind an untracked one
+            pending[count].id = id;
+            pending[count].seq = nextSeq++;
+            pending[count].lastSeenPass = passNo;
+            index = count++;
+        }
+        else
+            pending[index].lastSeenPass = passNo;
+        std::uint32_t ahead = 0;
+        for (std::size_t i = 0; i < count; ++i)
+            if (pending[i].seq < pending[index].seq)
+                ++ahead;
+        if (ackedThisPass + ahead >= limit)
+            return false;
+        pending[index] = pending[--count];
+        ++ackedThisPass;
+        return true;
+    }
+
+    // The bot stopped waiting without an ack (a logout, an ack another path ran): it must not hold a slot.
+    void Forget(std::uint32_t id)
+    {
+        if (limit == 0)
+            return;
+        for (std::size_t i = 0; i < count; ++i)
+            if (pending[i].id == id)
+            {
+                pending[i] = pending[--count];
+                return;
+            }
+    }
+};
+
+// The split far-teleport line: which half of the ack was slow, the destination map and instance, and whether
+// the map object did not exist before the ack (the core's own map/grid/vmap load).
+inline std::string TeleportLine(char const* bot, char const* step, std::uint32_t mapId, std::uint32_t instanceId,
+    bool created, std::uint32_t ms)
+{
+    std::string out = "TortoiseBots: BOTSLOW bot=";
+    out += bot && bot[0] ? bot : "-";
+    out += " step=";
+    out += step;
+    out += " map=";
+    out += std::to_string(mapId);
+    out += " instance=";
+    out += std::to_string(instanceId);
+    out += " created=";
+    out += created ? "1" : "0";
+    out += " ms=";
+    out += std::to_string(ms);
+    return out;
+}
+
 // AiPlayerbot.PerfWatchdogMs: the module pass over the threshold is a hang. One line as soon as it is
 // seen, then one every kRepeatMs while it lasts (the core's freeze detector gives it 60 s). 0 = off.
 struct WatchdogRule

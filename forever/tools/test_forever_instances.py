@@ -510,9 +510,15 @@ class PinCheck(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("FOREVER_CORE"), "set FOREVER_CORE to run against the pinned core")
 class PinnedCore(unittest.TestCase):
+    def core_files(self):
+        """The pinned commit's tree, as the CLI reads it: a sparse checkout on disk has no sql/ folder."""
+        root = fi.worktree_root(os.environ["FOREVER_CORE"])
+        self.assertIsNotNone(root)
+        return fi.GitTreeFiles(root, fi.read_pin())
+
     def test_map_2999_bosses_and_spawns(self):
         rows = fi.build(
-            core=os.environ["FOREVER_CORE"],
+            core=self.core_files(),
             bosses_csv=os.path.join(ROOT, "forever", "data", "aotc", "new-forever-bosses.csv"),
             abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
             plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
@@ -523,6 +529,19 @@ class PinnedCore(unittest.TestCase):
         self.assertEqual(int(rol["bosses"]), 6)
         rath = [b for b in rol["boss_detail"] if b["name"] == "Rath'mael"][0]
         self.assertEqual(rath["spawns"], 1)
+
+    def test_ruins_of_lordaeron_plan_is_shipped_and_untested(self):
+        rows = fi.build(
+            core=self.core_files(),
+            bosses_csv=os.path.join(ROOT, "forever", "data", "aotc", "new-forever-bosses.csv"),
+            abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
+            plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
+            mmaps_list=os.path.join(ROOT, "forever", "data", "forever-instances", "mmaps-7509ecbf.txt"),
+            live_csv=os.path.join(ROOT, "forever", "data", "forever-instances", "live.csv"),
+        )
+        rol = row(rows, 2999)
+        self.assertEqual(rol["plan"], "ruins_of_lordaeron")
+        self.assertEqual(rol["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/GuildOrderSources.h"
 #include "MoveToRpgTargetAction.h"
 #include "ChooseRpgTargetAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -236,6 +237,11 @@ bool MoveToRpgTargetAction::Execute(Event& event)
 
 bool MoveToRpgTargetAction::isUseful()
 {
+    // An order leg owns the bot's walk. The rpg move outranks the order's
+    // travel move and keeps a held rpg target alive even after the leg starts,
+    // so it stands down for the whole working/delivering phase.
+    if (ai::GuildOrderLegOwnsBot(bot))
+        return false;
     // Order fishing holds its spot: at WORK on a guild fishing leg the rpg
     // walk and the fish move take turns stepping a few yards each way, and
     // the cast below never runs (live: Axebane paced a 10 yd box for

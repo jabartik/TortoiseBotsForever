@@ -350,6 +350,8 @@ bool RpgHealAction::Execute(Event& event)
 
 bool RpgUseAction::isUseful()
 {
+    if (ai::GuildOrderLegOwnsBot(bot))
+        return false;
     GuidPosition guidP = rpg->guidP();
 
     switch (guidP.GetEntry())

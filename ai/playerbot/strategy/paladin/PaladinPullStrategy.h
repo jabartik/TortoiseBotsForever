@@ -15,7 +15,6 @@ class PaladinPullStrategy : public PullStrategy
 public:
     PaladinPullStrategy(PlayerbotAI* botAI) : PullStrategy(botAI, "judgement", "seal of righteousness") {}
 
-    std::string GetPullActionName() const override;
     std::string GetPreActionName() const override;
 };
 

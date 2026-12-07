@@ -42,8 +42,8 @@
 // (HybridKitOf below). Bear druid (forced role tank): combat "tank feral", "tank assist", "pull", "pull back", "close", "tank face", "cure", "buff"; non-combat "tank feral", "tank assist",
 // "follow", "cure", "buff", "food", "default"; reaction "tank feral". Restoration druid: combat "restoration", "dps assist", "ranged", "cure", "buff", "cast time", "heal interrupt";
 // non-combat "restoration", "dps assist", "follow", "cure", "buff", "food", "default"; reaction "restoration". Holy paladin: combat "holy", "dps assist", "ranged", "cure", "buff", "aura",
-// "blessing", "cast time", "heal interrupt"; non-combat "holy", "dps assist", "follow", "cure", "buff", "food", "default", "aura", "blessing"; reaction "holy". Protection paladin
-// (recorded only, D1): combat "protection", "tank assist", "pull", "pull back", "close", "tank face", "cure", "aura", "blessing", "buff"; non-combat "protection", "tank assist" + the same tail; reaction
+// "blessing", "cast time", "heal interrupt"; non-combat "holy", "dps assist", "follow", "cure", "buff", "food", "default", "aura", "blessing"; reaction "holy". Protection paladin:
+// combat "protection", "tank assist", "pull", "pull back", "close", "tank face", "cure", "aura", "blessing", "buff"; non-combat "protection", "tank assist" + the same tail; reaction
 // "protection". Restoration shaman: combat "restoration", "dps assist", "ranged", "cure", "totems", "buff", "cast time", "heal interrupt"; non-combat "restoration", "dps assist", "follow",
 // "cure", "totems", "buff", "food", "default"; reaction "restoration". A tank kit (bear, protection) returns before the threat rule, as
 // the warrior's does (a tank never backs off the threat it holds; the spec's lists name "threat" in the two tank kits, but KeepsPartyThreatBackoff is false for a tank, so the strategy was
@@ -97,6 +97,7 @@
 #include "playerbot/JumpPolicy.h"
 #include "playerbot/strategy/generic/OffSpecPolicy.h"
 #include "playerbot/policy/world/FreeKitPolicy.h"
+#include "playerbot/policy/quest/QuestSharePolicy.h"
 #include "host/TbRaidConsumables.h"
 #include "host/TbStrategyReapply.h"
 #include "SliceMissingKeyGuard.h"
@@ -299,6 +300,14 @@ uint8 EffectiveRole(Player const* player, PlayerbotAI* const facade)
     return TortoiseBots::slice::hybrid::ResolveGroupRole(self, members, sPlayerbotAIConfig.substituteTank);
 }
 
+// A feral druid fights in Bear Form until it knows Cat Form (trained at 20): the cat kit has no action a druid
+// without the form can take, so a level 10-19 feral druid chose nothing and stood in caster form trading
+// punches (live 2026-12-05: 657 deaths against 1445 kills, two deaths in a row to an even-level Thistle Bear).
+bool DruidFightsAsBear(Player const* player, PlayerbotAI* const facade)
+{
+    return EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK) || !player->HasSpell(768);
+}
+
 int KitSpecTab(Player const* player, PlayerbotAI* const facade)
 {
     if (!player)
@@ -330,6 +339,12 @@ int AiFactory::GetPlayerSpecTab(const Player* player)
         tabs.at(0),
         tabs.at(1),
         tabs.at(2));
+}
+
+bool AiFactory::BuildsBearKit(const Player* player, PlayerbotAI* const facade)
+{
+    return player && player->GetClass() == CLASS_DRUID && player->GetLevel() >= 10 && KitSpecTab(player, facade) == 1 &&
+        DruidFightsAsBear(player, facade);
 }
 
 int AiFactory::GetKitSpecTab(const Player* player, PlayerbotAI* const facade)
@@ -614,7 +629,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             }
             if (tab == 1)
             {
-                if (EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK))
+                if (DruidFightsAsBear(player, facade))
                 {
                     combatEngine->addStrategies("tank feral", "tank assist", "pull", "pull back", "close", "tank face", "cure", "buff", "cc", "aoe", "boost", NULL);
                     return;
@@ -707,8 +722,8 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         combatEngine->addStrategy("threat");
 }
 
-// W1 (spec D4): a free bot's non-combat kit is its class spec strategy plus the world kit, both from the pure policy
-// (policy/world/FreeKitPolicy.h; forever/tools/test_free_kit_policy.cpp). No follow, no wander, no rpg, quests or vendors;
+// W1 (spec D4): a free bot's non-combat kit is its class kit (AddClassNonCombatKit below) plus the world kit from the pure
+// policy (policy/world/FreeKitPolicy.h; forever/tools/test_free_kit_policy.cpp). No follow, no wander, no rpg, quests or vendors;
 // the group and guild social strategies are in the kit, and travel is the one world move a free bot makes.
 static_assert(TortoiseBots::world::ClassWarrior == CLASS_WARRIOR, "FreeKitPolicy.h: warrior id");
 static_assert(TortoiseBots::world::ClassPaladin == CLASS_PALADIN, "FreeKitPolicy.h: paladin id");
@@ -720,80 +735,14 @@ static_assert(TortoiseBots::world::ClassMage == CLASS_MAGE, "FreeKitPolicy.h: ma
 static_assert(TortoiseBots::world::ClassWarlock == CLASS_WARLOCK, "FreeKitPolicy.h: warlock id");
 static_assert(TortoiseBots::world::ClassDruid == CLASS_DRUID, "FreeKitPolicy.h: druid id");
 
-void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
+// The class's own non-combat kit on its talent tab: the spec strategy and the class extras (pet, pet auto, aspect,
+// poisons, stealth, aura, blessing, totems), shared by every bot. A free pool bot used to get a fixed per-class spec
+// and none of the extras, so a warlock never summoned a demon again after its first death (live 2026-12-05: no warlock
+// of the 93 in the pool held "pet" out of combat, 5 of 7 sampled fought without one) and a hunter never revived its pet.
+void AddClassNonCombatKit(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine, int tab, char const* followMode)
 {
-    AtScopeExit const battlegroundKit([&] { ApplyBattlegroundNonCombatKit(player, facade, nonCombatEngine); });
-    // The jump rows sit in the full factory's shared tail; a scope guard gives them the same reach past the free-bot
-    // branch's return and every class kit.
-    AtScopeExit const jumpKit([&] { ApplyJumpNonCombatKit(player, facade, nonCombatEngine); });
-    nonCombatEngine->addStrategy("dungeon");
-    // #22 round 2: the raid-consumables row, only when an operator turned the key on (TortoiseBots.RaidConsumables 1 or 2).
-    // A scope guard, so it lands after whichever class kit the switches below return with. The trigger gates everything else
-    // (mode, map, group with a real player, alive, out of combat, due category, once per 3 s), so adding the strategy to every
-    // bot costs one cheap check per three seconds and does nothing while the key is 0.
-    AtScopeExit const raidConsumablesKit([&] {
-        if (nonCombatEngine && TortoiseBots::raidcons::Enabled())
-            nonCombatEngine->addStrategy("raid consumables");
-    });
-    AtScopeExit const resistGearKit([&] { ApplyResistGearNonCombatKit(player, nonCombatEngine); });
-    AtScopeExit const configuredKit([&] { ApplyConfiguredNonCombatStrategies(player, facade, nonCombatEngine); });
-    // Configured world buffs: with no AiPlayerbot.WorldBuff line the strategy's
-    // trigger sees an empty list, so the only cost is one check every five seconds.
-    AtScopeExit const worldBuffKit([&] {
-        if (nonCombatEngine)
-            nonCombatEngine->addStrategy("wbuff");
-    });
-    if (nonCombatEngine)
-    {
-        nonCombatEngine->addStrategy("maintenance");
-        nonCombatEngine->addStrategy("racials");
-        // The mount toggle: without it CheckMountStateAction::isUseful refuses every
-        // unmounted bot, so a bot that owns a mount would never ride it.
-        nonCombatEngine->addStrategy("mount");
-        // Steps a bot off a real player it overlaps; the trigger reads nothing else and stays quiet otherwise.
-        nonCombatEngine->addStrategy("collision");
-        // TB gives every bot outside a battleground the duel strategy (AiFactory.cpp:1489-1495): its rows answer the
-        // challenge and take the duel's own opponent as the target, for a free bot and a hired one alike.
-        if (player && !player->InBattleground())
-            nonCombatEngine->addStrategy("duel");
-    }
-    // A free bot plays the world on its own: grind targets, food, loot, rolls, the class spec and the engine's default handler.
-    if (player && sRandomBotFacade.IsFreeBot(player) && !facade->HasRealPlayerMaster())
-    {
-        nonCombatEngine->addStrategy(TortoiseBots::world::FreeSpecStrategy(player->GetClass()));
-        for (char const* const* kit = TortoiseBots::world::FreeWorldKit(); *kit; ++kit)
-            nonCombatEngine->addStrategy(*kit);
-        // Questing is the owner's config: with AiPlayerbot.AutoDoQuests off a free bot only grinds and travels, exactly
-        // as the full build gates its rpg strategy. `rpg craft` carries the town role-play rows (a random buff cast and
-        // a craft at a bench); the full build's default random-bot list carries "+rpg craft" too.
-        if (sPlayerbotAIConfig.autoDoQuests)
-        {
-            nonCombatEngine->addStrategy("rpg");
-            nonCombatEngine->addStrategy("rpg craft");
-        }
-        ApplyDruidCatProwlKit(player, facade, nonCombatEngine);
-        return;
-    }
-    if (!player)
-        return;
-    // Commanded bots greet a real player; a free bot gets the strategy from its own kit, and GreetAction gates pool-like
-    // bots behind AiPlayerbot.RandomBotGreet.
-    nonCombatEngine->addStrategy("emote");
-    // The full factory gives every bot outside a battleground the node sweep too (AiFactory.cpp:1492-1497), on top of the
-    // class kit's own "loot" rows: a herb or ore node the party passes goes on the loot list. TortoiseBots.World.Professions
-    // gates the row, not the kit.
-    nonCombatEngine->addStrategy("gather");
-    int const tab = KitSpecTab(player, facade);
-    // A real player's companion and a hire stay close; every other bot drifts
-    // around its master while the owner leaves the key on, and a battleground
-    // keeps plain follow (its guard then strips it from a bot nobody plays).
-    char const* const followStrategy =
-        ai::DefaultFollowIsWander(facade->HasRealPlayerMaster(),
-                                  TortoiseBots::HireLifecycle::Instance().IsHired(player->GetGUID()),
-                                  player->InBattleground(),
-                                  sPlayerbotAIConfig.useWanderAsDefaultFollowStrategy)
-            ? "wander" : "follow";
-
+    // A free bot follows nobody: its slot in each list repeats "default", which the kit already holds.
+    char const* const followStrategy = followMode ? followMode : "default";
     switch (player->GetClass())
     {
         case CLASS_PRIEST:
@@ -808,7 +757,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             }
             if (tab == 1)
             {
-                bool const tank = EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK);
+                bool const tank = DruidFightsAsBear(player, facade);
                 nonCombatEngine->addStrategies(tank ? "tank feral" : "dps feral", tank ? "tank assist" : "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", "aoe", "cc", NULL);
                 ApplyDruidCatProwlKit(player, facade, nonCombatEngine);
                 return;
@@ -849,6 +798,86 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             return;
         }
     }
+}
+
+void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
+{
+    AtScopeExit const battlegroundKit([&] { ApplyBattlegroundNonCombatKit(player, facade, nonCombatEngine); });
+    // The jump rows sit in the full factory's shared tail; a scope guard gives them the same reach past the free-bot
+    // branch's return and every class kit.
+    AtScopeExit const jumpKit([&] { ApplyJumpNonCombatKit(player, facade, nonCombatEngine); });
+    nonCombatEngine->addStrategy("dungeon");
+    // #22 round 2: the raid-consumables row, only when an operator turned the key on (TortoiseBots.RaidConsumables 1 or 2).
+    // A scope guard, so it lands after whichever class kit the switches below return with. The trigger gates everything else
+    // (mode, map, group with a real player, alive, out of combat, due category, once per 3 s), so adding the strategy to every
+    // bot costs one cheap check per three seconds and does nothing while the key is 0.
+    AtScopeExit const raidConsumablesKit([&] {
+        if (nonCombatEngine && TortoiseBots::raidcons::Enabled())
+            nonCombatEngine->addStrategy("raid consumables");
+    });
+    AtScopeExit const resistGearKit([&] { ApplyResistGearNonCombatKit(player, nonCombatEngine); });
+    AtScopeExit const configuredKit([&] { ApplyConfiguredNonCombatStrategies(player, facade, nonCombatEngine); });
+    // Configured world buffs: with no AiPlayerbot.WorldBuff line the strategy's
+    // trigger sees an empty list, so the only cost is one check every five seconds.
+    AtScopeExit const worldBuffKit([&] {
+        if (nonCombatEngine)
+            nonCombatEngine->addStrategy("wbuff");
+    });
+    if (nonCombatEngine)
+    {
+        nonCombatEngine->addStrategy("maintenance");
+        nonCombatEngine->addStrategy("racials");
+        // The mount toggle: without it CheckMountStateAction::isUseful refuses every
+        // unmounted bot, so a bot that owns a mount would never ride it.
+        nonCombatEngine->addStrategy("mount");
+        // Steps a bot off a real player it overlaps; the trigger reads nothing else and stays quiet otherwise.
+        nonCombatEngine->addStrategy("collision");
+        // TB gives every bot outside a battleground the duel strategy (AiFactory.cpp:1489-1495): its rows answer the
+        // challenge and take the duel's own opponent as the target, for a free bot and a hired one alike.
+        if (player && !player->InBattleground())
+            nonCombatEngine->addStrategy("duel");
+    }
+    // The core refuses every later share to a bot as busy until it answers the pending one.
+    if (player && nonCombatEngine && ai::KitAnswersQuestShares(sRandomBotFacade.IsFreeBot(player), facade->HasRealPlayerMaster()))
+        nonCombatEngine->addStrategy("answer quest share");
+    // A free bot plays the world on its own: grind targets, food, loot, rolls, the class spec and the engine's default handler.
+    if (player && sRandomBotFacade.IsFreeBot(player) && !facade->HasRealPlayerMaster())
+    {
+        AddClassNonCombatKit(player, facade, nonCombatEngine, KitSpecTab(player, facade), nullptr);
+        for (char const* const* kit = TortoiseBots::world::FreeWorldKit(); *kit; ++kit)
+            nonCombatEngine->addStrategy(*kit);
+        // Questing is the owner's config: with AiPlayerbot.AutoDoQuests off a free bot only grinds and travels, exactly
+        // as the full build gates its rpg strategy. `rpg craft` carries the town role-play rows (a random buff cast and
+        // a craft at a bench); the full build's default random-bot list carries "+rpg craft" too.
+        if (sPlayerbotAIConfig.autoDoQuests)
+        {
+            nonCombatEngine->addStrategy("rpg");
+            nonCombatEngine->addStrategy("rpg craft");
+        }
+        ApplyDruidCatProwlKit(player, facade, nonCombatEngine);
+        return;
+    }
+    if (!player)
+        return;
+    // Commanded bots greet a real player; a free bot gets the strategy from its own kit, and GreetAction gates pool-like
+    // bots behind AiPlayerbot.RandomBotGreet.
+    nonCombatEngine->addStrategy("emote");
+    // The full factory gives every bot outside a battleground the node sweep too (AiFactory.cpp:1492-1497), on top of the
+    // class kit's own "loot" rows: a herb or ore node the party passes goes on the loot list. TortoiseBots.World.Professions
+    // gates the row, not the kit.
+    nonCombatEngine->addStrategy("gather");
+    int const tab = KitSpecTab(player, facade);
+    // A real player's companion and a hire stay close; every other bot drifts
+    // around its master while the owner leaves the key on, and a battleground
+    // keeps plain follow (its guard then strips it from a bot nobody plays).
+    char const* const followStrategy =
+        ai::DefaultFollowIsWander(facade->HasRealPlayerMaster(),
+                                  TortoiseBots::HireLifecycle::Instance().IsHired(player->GetGUID()),
+                                  player->InBattleground(),
+                                  sPlayerbotAIConfig.useWanderAsDefaultFollowStrategy)
+            ? "wander" : "follow";
+
+    AddClassNonCombatKit(player, facade, nonCombatEngine, tab, followStrategy);
 }
 
 void AiFactory::AddDefaultDeadStrategies(Player* player, PlayerbotAI* const facade, Engine* deadEngine)
@@ -898,7 +927,7 @@ void AiFactory::AddDefaultReactionStrategies(Player* player, PlayerbotAI* const 
             if (player->GetLevel() < 10)
                 spec = "leveling";
             else if (tab == 1)
-                spec = EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK) ? "tank feral" : "dps feral";
+                spec = DruidFightsAsBear(player, facade) ? "tank feral" : "dps feral";
             else
                 spec = tab == 0 ? "balance" : "restoration";
             break;

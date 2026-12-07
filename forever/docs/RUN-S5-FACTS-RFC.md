@@ -255,7 +255,7 @@ Verdict of the 158 not-traced fields by the feature of the function that reads t
 | leadAttackers | 1952 | 1; runtime/DungeonRunPolicy.h:10096 | RunAutoCcFightTick | no: crowd control (a warrior/priest party has none; cc keys off) |
 | ccHeld | 2064 | 6; runtime/DungeonRunPolicy.h:10262 | RunCcBreakTick, TickBody | check: crowd control (a warrior/priest party has none; cc keys off); tick body (run line, rest, hp notes) |
 | ccHeldRead | 2065 | 2; runtime/DungeonRunPolicy.h:10250 | RunCcBreakTick, TickBody | check: crowd control (a warrior/priest party has none; cc keys off); tick body (run line, rest, hp notes) |
-| standPullOwnAlive | 1799 | 1; runtime/DungeonRunPolicy.h:15093 | StandPullAwayWait | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
+| standPullOwnAlive | 1799 | 1; runtime/DungeonRunPolicy.h:15093 | StandPullAwayWait | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows); filled since #942 on a stand-pull pull row (fx::FillStandPullOwn from the row's own spawns, fx::StandPullOwnSpawnIds) |
 | holdAheadRead | 2039 | 2; runtime/DungeonRunPolicy.h:16104 | MoveStep | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
 | holdAheadKnown | 2040 | 3; runtime/DungeonRunPolicy.h:16104 | MoveStep | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
 | holdAheadX | 2041 | 2; runtime/DungeonRunPolicy.h:16108 | MoveStep | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
@@ -319,7 +319,7 @@ Verdict of the 158 not-traced fields by the feature of the function that reads t
 | corpseHasItem | 1930 | 2; runtime/DungeonRunPolicy.h:16483 | LootGivenUp, TaskStep | no: row kinds the RFC plan does not have (loot, open, use, gossip, ritual, hold, wait_object: 0 rows) |
 | lootMethod | 1935 | 6; runtime/DungeonRunPolicy.h:16521 | LootFfaRestoreTick, LootFfaStart, LootFfaStep, LootFfaWanted | no: row kinds the RFC plan does not have (loot, open, use, gossip, ritual, hold, wait_object: 0 rows) |
 | nestUnits | 1622 | 1; runtime/DungeonRunPolicy.h:5396 | GatherAnchorInNest | no: respawn nest (key off by default) |
-| standPullOwnRead | 1798 | 1; runtime/DungeonRunPolicy.h:15071 | ScopeStandPullFacts | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
+| standPullOwnRead | 1798 | 1; runtime/DungeonRunPolicy.h:15071 | ScopeStandPullFacts | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows); filled since #942 on a stand-pull pull row (fx::FillStandPullOwn from the row's own spawns, fx::StandPullOwnSpawnIds) |
 | shotStandGuid | 2013 | 1; runtime/DungeonRunPolicy.h:11174 | HoldForShot | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
 | shotStandKnown | 2014 | 5; runtime/DungeonRunPolicy.h:11304 | HoldForShot | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
 | shotStandX | 2015 | 1; runtime/DungeonRunPolicy.h:11329 | HoldForShot | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
@@ -336,7 +336,7 @@ Verdict of the 158 not-traced fields by the feature of the function that reads t
 | shotStandBlockYd | 2028 | 2; runtime/DungeonRunPolicy.h:11311 | HoldForShot | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
 | shotStandBlockNowClear | 2029 | 1; runtime/DungeonRunPolicy.h:11303 | HoldForShot | no: firing stand / stand-pull (config keys off; 0 authored stand-pull rows) |
 | eventDown | 1901 | 2; runtime/DungeonRunPolicy.h:17199 | CountEvent | no: row kinds the RFC plan does not have (loot, open, use, gossip, ritual, hold, wait_object: 0 rows) |
-| clearUnits | 1903 | 2; runtime/DungeonRunPolicy.h:8440 | WaitClearCount, WaitClearOffFloorOnly | check: unclassified |
+| clearUnits | 1903 | 2; runtime/DungeonRunPolicy.h:8440 | WaitClearCount, WaitClearUnfoughtOnly | check: unclassified |
 | charmedFighting | 1628 | 2; runtime/DungeonRunPolicy.h:21031 | 6; | check: unclassified |
 | leadMoveFailReason | 1654 | 5; runtime/DungeonRunPolicy.h:8382 | StallFallback, StuckNote | check: stall / stuck / island rules (a walk that fails) |
 | leadStayWalkFails | 1658 | 1; runtime/DungeonRunPolicy.h:8381 | StuckNote | check: stall / stuck / island rules (a walk that fails) |

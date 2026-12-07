@@ -23,6 +23,8 @@ PassiveMultiplier::PassiveMultiplier(PlayerbotAI* ai) : Multiplier(ai, "passive"
         allowedActions.push_back("accept invitation");
         allowedActions.push_back("join");
         allowedActions.push_back("lfg");
+        // A passive bot under water still comes up for breath: the watchdog runs whatever the movement mode.
+        allowedActions.push_back("surface for breath");
     }
 
     if (allowedParts.empty())

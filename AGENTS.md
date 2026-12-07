@@ -1,6 +1,6 @@
 # AGENTS.md
 
-**TortoiseBotsForever** is an optional native PlayerBots module for **ForeverCore** (`Karrz1/TrinityCore`, branch `forever` / `forever-bots`). The core must stay fully usable without it.
+**TortoiseBotsForever** is an optional native PlayerBots module for **ForeverCore** (`Karrz1/TrinityCore`, branch `forever`). The core must stay fully usable without it.
 
 It is a hobby project built for its owner and interested players: pragmatic, small, working changes beat ceremony.
 

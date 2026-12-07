@@ -128,9 +128,33 @@ static void TestParse()
     CHECK(p.verb == od::Verb::Rescue && std::fabs(p.fromX + 445.0f) < 0.1f && std::fabs(p.x + 422.4f) < 0.1f);
     CHECK(CodeOf("rescue from a to 1 2 3") == "invalid");
     CHECK(CodeOf("rescue -445.0 101.0 -190.0 to -422.4 82.4 -172.9") == "invalid");
+    // The approach skip's teleport carries a trailing `skip` (its landing is judged by the executor); the plain one does not.
+    p = Parse("rescue from -445.0 101.0 -190.0 to -422.4 82.4 -172.9 skip");
+    CHECK(p.verb == od::Verb::Rescue && p.skip && std::fabs(p.x + 422.4f) < 0.1f);
+    CHECK(!Parse("rescue from -445.0 101.0 -190.0 to -422.4 82.4 -172.9").skip);
+    CHECK(CodeOf("rescue from -445.0 101.0 -190.0 to -422.4 82.4 -172.9 walk") == "invalid");
+    // A member's teleport of an approach skip names its bot before "from" (the lead bot's has no name).
+    p = Parse("rescue Ann from -445.0 101.0 -190.0 to -422.4 82.4 -172.9 skip");
+    CHECK(p.verb == od::Verb::Rescue && p.bot == "Ann" && p.skip && std::fabs(p.x + 422.4f) < 0.1f);
+    p = Parse("rescue Ann from -445.0 101.0 -190.0 to -422.4 82.4 -172.9");
+    CHECK(p.verb == od::Verb::Rescue && p.bot == "Ann" && !p.skip);
+    CHECK(Parse("rescue from -445.0 101.0 -190.0 to -422.4 82.4 -172.9").bot.empty());
+    CHECK(CodeOf("rescue Ann from -445.0 101.0 -190.0 to -422.4 82.4 -172.9 walk") == "invalid");
+    CHECK(CodeOf("rescue Ann -445.0 101.0 -190.0 to -422.4 82.4 -172.9") == "invalid");
+    // The route return's own teleport (DungeonRunPolicy.h RouteReturnTick: "bring <bot>"): a host bot brought to the lead
+    // bot by the executor (TbRunOrders.cpp DoBring); a broken one is `invalid`.
+    p = Parse("bring Mheal");
+    CHECK(p.verb == od::Verb::Bring && p.bot == "Mheal");
+    CHECK(CodeOf("bring") == "invalid");
+    CHECK(CodeOf("bring Mheal Mheal") == "invalid");
+    p = Parse("ritual entry:130511@104.8,272.5,-26.5 Abtank Abhunt Abrogue");
+    CHECK(p.verb == od::Verb::Ritual && p.ritual.bots.size() == 3 && p.ritual.spec.entry == 130511);
+    CHECK(CodeOf("ritual 5 A a") == "invalid");
+    CHECK(CodeOf("ritual 5 A") == "invalid");
+    CHECK(CodeOf("ritual bad-target A B") == "invalid");
     // Refused by grammar: the verbs the module does not carry out are `unsupported`, a broken one `invalid`.
     for (char const* order : { "escape from 1 2 3 4 5 6", "fetch 1 2 3", "return Mdps 389", "rejoin Mdps",
-             "ritual 5 A B", "state 5", "enter near" })
+             "state 5", "enter near" })
     {
         Parse(order, false);
         CHECK(CodeOf(order) == "unsupported");

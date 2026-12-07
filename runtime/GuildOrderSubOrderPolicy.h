@@ -98,6 +98,7 @@ struct SubOrderCandidate
     bool hasOrder = false;     // candidate already carries an order
     bool queuedBusy = false;   // a sub-order already queued for this bot waits
     bool keepHolder = false;   // that order is a keep watch parked at its target
+    bool holdsItem = false;    // bags or mail already cover the request count
     bool canMake = false;      // knows the recipe and meets the skill
     bool canFarm = false;      // the source finder names a usable farm plan
     bool gathers = false;      // farms it by its own gathering skill (skin, herb, ore, fish)
@@ -170,12 +171,16 @@ inline size_t NextUncoveredSubOrderItem(uint32_t const* missingItems, size_t mis
 }
 
 
-// Rank the free candidates: gatherers beat makers, makers beat farmers, and the first listed of
-// equal kind wins so the pick is stable across retries.
+// Rank the free candidates: a bot that already carries the whole ask hands it
+// over without a source; a gatherer beats a maker, and a maker beats a bot
+// that can only wait for a mob drop. The first listed of equal kind wins so
+// the pick is stable across retries.
 inline int SubOrderCandidateRank(SubOrderCandidate const& candidate)
 {
     if (!candidate.online || candidate.hasOrder || candidate.queuedBusy)
         return -1;
+    if (candidate.holdsItem)
+        return 4;
     // A gatherer beats a maker: crafting a raw material walks the recipe
     // chain under it (Thick Leather from Heavy from Medium from scraps).
     if (candidate.canFarm && candidate.gathers)
@@ -213,7 +218,7 @@ inline void NoteSubOrderCandidate(SubOrderScanBest& best, SubOrderCandidate cons
     {
         // A keep holder parked at its stock target never frees up: counting
         // it would keep the request queued against a bot that cannot take it.
-        if (!candidate.keepHolder && (candidate.canMake || candidate.canFarm))
+        if (!candidate.keepHolder && (candidate.holdsItem || candidate.canMake || candidate.canFarm))
             best.sawBusyUsable = true;
         return;
     }

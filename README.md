@@ -76,13 +76,12 @@ custom content. See [Known limitations](docs/play/known-limitations.md).
 The module is its own repository and does not depend on a core branch: clone it into `src/modules/TortoiseBots` of any
 ForeverCore checkout that has the module system (`src/modules`), such as branch `forever`, and build.
 
-The tested core is the commit in [`forever/PINNED_CORE`](forever/PINNED_CORE). At the core author's request it is a
-commit of branch `forever-bots`: the same core as `forever` plus his own bot module (PlayerbotV2), because the plan is
-to bring his bots together with these ones. Until then PlayerbotV2 stays off (`BUILD_PLAYERBOT_V2=0`, the default), and
-the build stops with an error if both bot modules are switched on.
+The tested core is the commit in [`forever/PINNED_CORE`](forever/PINNED_CORE), a release commit of branch `forever`.
+The core author's `forever-bots` branch adds his own bot module (PlayerbotV2); this module does not need it, and the
+build stops with an error if both bot modules are switched on (`BUILD_PLAYERBOT_V2=0` is the default).
 
 ```bash
-# inside your Karrz1/TrinityCore checkout (branch forever-bots at the pinned commit, or branch forever)
+# inside your Karrz1/TrinityCore checkout (branch forever, at the pinned commit)
 git clone git@github.com:TortoiseBots/TortoiseBotsForever.git src/modules/TortoiseBots
 
 cmake -S . -B build -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON

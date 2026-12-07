@@ -60,6 +60,17 @@ class SummonPetFollowWiring(unittest.TestCase):
         self.assertIn("source->GetTemporaryUnsummonedPetNumber() == 0", facts)
         self.assertIn("!source->IsPetNeedBeTemporaryUnsummoned()", facts)
 
+    def test_a_cross_map_teleport_waits_for_a_loading_pet(self):
+        teleport = function(TELEPORT, "TeleportResult TeleportBotNextTo(")
+        self.assertIn('#include "host/TbPetHelpers.h"', TELEPORT)
+        self.assertIn("source->GetMapId() != (landing ? landing->GetMapId() : dest->GetMapId()) && tbhost::pet::PetLoadPending(source)", teleport)
+        # Refused before the party join, so the refusal leaves nothing changed.
+        self.assertLess(teleport.index("tbhost::pet::PetLoadPending(source)"), teleport.index("GroupWith(source->GetGUID()"))
+        self.assertIn('refuse("pet-loading"', teleport)
+        # The guid is set before the Pet object exists; a map change now would cancel the load and lose the pet.
+        self.assertLess(teleport.index("tbhost::pet::PetLoadPending(source)"),
+                        teleport.index("ai::SummonTeleportMovesPet("))
+
     def test_the_summon_service_asks_for_the_pet_hand_over(self):
         service = (ROOT / "forever/src/host/TbHostSummon.cpp").read_text()
         self.assertIn("h4::TeleportBotNextTo(bot, origin, false, rec, &landing, allowCombat, allowDeadDestination, true)",

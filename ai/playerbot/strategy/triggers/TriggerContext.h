@@ -70,6 +70,7 @@ namespace ai
             creators["often"] = [](PlayerbotAI* ai) { return new RandomTrigger(ai, "often", 5); };
             creators["very often"] = [](PlayerbotAI* ai) { return new TimeTrigger(ai, "very often", 5); };
             creators["equipment audit"] = [](PlayerbotAI* ai) { return new EquipmentAuditTrigger(ai); };
+            creators["vendor between runs"] = [](PlayerbotAI* ai) { return new VendorBetweenRunsTrigger(ai); };
             creators["raid consumable due"] = [](PlayerbotAI* ai) { return new RaidConsumableDueTrigger(ai); };
 
             creators["target critical health"] = [](PlayerbotAI* ai) { return new TargetCriticalHealthTrigger(ai); };
@@ -112,6 +113,7 @@ namespace ai
             creators["loot available"] = [](PlayerbotAI* ai) { return new LootAvailableTrigger(ai); };
             creators["no attackers"] = [](PlayerbotAI* ai) { return new NoAttackersTrigger(ai); };
             creators["no target"] = [](PlayerbotAI* ai) { return new NoTargetTrigger(ai); };
+            creators["self defence needed"] = [](PlayerbotAI* ai) { return new SelfDefenceNeededTrigger(ai); };
             creators["dangerous elite near"] = [](PlayerbotAI* ai) { return new DangerousEliteNearTrigger(ai); };
             creators["target in sight"] = [](PlayerbotAI* ai) { return new TargetInSightTrigger(ai); };
             creators["not dps target active"] = [](PlayerbotAI* ai) { return new NotDpsTargetActiveTrigger(ai); };
@@ -349,6 +351,7 @@ namespace ai
 
             // Dungeon Triggers
             creators["enter raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonEnterTrigger(ai); };
+            creators["breath low"] = [](PlayerbotAI* ai) { return new BreathWatchTrigger(ai); };
             creators["leave raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonLeaveTrigger(ai); };
             creators["raid boss fight start"] = [](PlayerbotAI* ai) { return new RaidBossFightStartTrigger(ai); };
             creators["raid boss fight end"] = [](PlayerbotAI* ai) { return new RaidBossFightEndTrigger(ai); };

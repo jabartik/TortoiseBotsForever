@@ -35,6 +35,9 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail args);       /
 bool HandleSpec(ChatHandler* handler, Trinity::ChatCommands::Tail args);       // .tb spec <bot|party [leader]> <tab|spec|none> [#token]
 bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail args);     // .tb master <bot|party [leader]> <commander|none> [#token]
 bool HandleParty(ChatHandler* handler, Trinity::ChatCommands::Tail args);      // .tb party <leader> | .tb party <leader> <member>... [#token]
+// #932: a duel between the bot and a member of its own group ends (the core's DuelComplete, then both stop their combat), so a party
+// being formed or a party teleport is not refused in combat. A bot with no group or no duel is left alone.
+void EndGroupDuel(Player* bot);
 bool HandleOnyxiaOff(ChatHandler* handler, Trinity::ChatCommands::Tail args);
 bool HandleState(ChatHandler* handler, Trinity::ChatCommands::Tail args);      // .tb state <bot|party [leader]> [#token]
 bool HandleThreat(ChatHandler* handler, Trinity::ChatCommands::Tail args);     // .tb threat <bot|party [leader]> [#token]
@@ -42,6 +45,7 @@ bool HandleSchool(ChatHandler* handler, Trinity::ChatCommands::Tail args);      
 bool HandleLearn(ChatHandler* handler, Trinity::ChatCommands::Tail args);      // .tb learn <bot> <spell id>... [#token]
 bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail args);      // .tb equip <bot> <item id> [replace] [#token]
 bool HandleRemoveItem(ChatHandler* handler, Trinity::ChatCommands::Tail args);  // .tb removeitem [<character>] <item id> [count] [#token]
+bool HandleBags(ChatHandler* handler, Trinity::ChatCommands::Tail args);       // .tb bags <character> [#token]
 bool HandleUnequip(ChatHandler* handler, Trinity::ChatCommands::Tail args);     // .tb unequip [<character>] guid <guid> [#token]
 bool HandleItemScan(ChatHandler* handler, Trinity::ChatCommands::Tail args);   // .tb itemscan <bot> <item id>... [#token]
 bool HandleStatCensus(ChatHandler* handler, Trinity::ChatCommands::Tail args); // .tb statcensus [#token]

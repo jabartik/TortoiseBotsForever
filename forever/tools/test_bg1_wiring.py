@@ -21,8 +21,8 @@ The core calls cannot run without a server, so these pin them in the source; eac
  16 a candidate is checked against the demand bracket, never its own level bracket
  17 the caps count every bot the module holds (queued, invited, inside) once per match: a running match by its instance, a
     queued reservation by its bucket, a leftover entry whose humans are already inside reserves nothing, and only the fill's own
-    bucket is exempt (BgCapsOfTracks, ownBucketCounted); an invitation re-checks Bg.MaxBots only, never the instance cap
-    (BgAcceptCapsOver)
+    bucket (or a running bot-only bucket the seeder tops up, ownBucketRunning) is exempt (BgCapsOfTracks, ownBucketCounted); an
+    invitation re-checks Bg.MaxBots only, never the instance cap (BgAcceptCapsOver)
  18 a bound bot enters only after its human has entered the instance, leaves after the master grace (BgMasterLeave), and follows
     the human out of the queue when the human cancels, logs out, unbinds it or went into another battleground (BgBoundQueueHeld,
     BgHumanInTrackMatch)
@@ -32,8 +32,9 @@ The core calls cannot run without a server, so these pin them in the source; eac
     and the host completes a wave the core did not deliver only after the core's own 30 s interval; a ghost no usable
     guide serves gets the same spirit heal at its graveyard after that interval (BgHealerPolicy)
  21 a bot mid-teleport keeps its track (only a real logout erases it)
- 22 an invitation is answered on human presence only: a free bot needs a human inside its instance and a bound bot its own
-    human, declined at the core's window (BgHumanEntryInviteAnswer) — an invited human is not presence
+ 22 an invitation is answered on human presence: a free bot needs a human inside its instance and a bound bot its own
+    human, declined at the core's window (BgHumanEntryInviteAnswer) — an invited human is not presence. A bot the autonomous
+    seeder queued is its own demand and accepts its bot-only match without a human
  23 a queue entry never keeps a bound bot online after its master's grace (TbBotMgr holds only a running match)
  24 a bound bot queued before the module looked is picked up and follows its human (TrackQueuedBots)
  25 a human's join only touches maps the round manages (Bg.Enable stays inert for AV and random queues)
@@ -440,8 +441,10 @@ def check_fill_minimum(src):
     release = text[text.index("void ReleaseBucketReservations("):]
     release = release[:release.index("\n}")]
     assert "void ReleaseBucketReservations(std::uint32_t listId, std::uint32_t bracket, char const* why," in release and \
-        "std::uint32_t const perSide[2] = nullptr)" in release, \
-        "the release takes at most a margin per side, and everything without one"
+        "std::uint32_t const perSide[2] = nullptr, bool autonomousOnly = false)" in release, \
+        "the release takes at most a margin per side, everything without one, and can be limited to the seeder's entries"
+    assert "if (autonomousOnly && !track.autonomous)" in release, \
+        "the seeder never returns a human fill's reservation"
     assert "if (track.inside || track.invited || !track.ours || !track.weQueued)" in release, \
         "only the fill's own waiting bots are released"
     assert "DemandInInstance(track.serves, listId)" in release, \
@@ -608,7 +611,7 @@ def check_w1_off_in_bg(mgr):
     life = life[:life.index("\nvoid BotMgr::")]
     assert "IsBattleground()" in life and "GhostRescue(bot, me);" in life
     assert re.search(r"inBattleground = [^;]*IsBattleground\(\)", life), "the battleground test reads the map"
-    assert "if (bot.free && !inBattleground)" in life, "the battleground test must guard the rescue"
+    assert "if (rescueCovered && !inBattleground)" in life, "the battleground test must guard the rescue"
     assert life.index("IsBattleground()") < life.index("GhostRescue(bot, me);")
     assert "ghostRescue.Reset()" in life
 
@@ -622,8 +625,11 @@ def check_create_veto(src):
     assert "BgVetoCreate(" in text, "the decision is the pure BgVetoCreate"
     body = text[text.index("bool CanCreate("):]
     body = body[:body.index("\n}")]
-    assert "if (!s.enabled || !s.fillHumanQueues || !s.maxBots || !s.maxInstances)" in body and "return true;" in body, \
-        "a disabled module (or fill, or a zero cap) must never veto"
+    assert "if (!s.enabled)" in body and "return true;" in body, "a disabled module must never veto"
+    assert "if (!s.fillHumanQueues || !s.maxBots || !s.maxInstances)" in body and "return true;" in body, \
+        "a turned-off fill (or a zero cap) must never hold a human's queue back"
+    assert "if (s.autonomous && s.autonomousMaxInstances && !SeedCreateAllowed(listId, bracketId))" in body, \
+        "a queued seed opens a match only within the seeder's own instance budget"
     assert "bool const veto = BgVetoCreate(BucketFacts(" in body, "the veto reads the same bucket view as the fill"
     assert "if (!PlayedMap(listId))" in body, "a map this round does not play is never held back"
 
@@ -691,9 +697,10 @@ def check_caps_hold_queued(src):
     assert "tracks.push_back(fact);" in fill, "the pass must count each bot it queues"
     assert "track.serves = demand.humans;" in fill, "a queued bot names the humans whose queue it reserves"
     policy = src["ai/playerbot/policy/bg/BgQueuePolicy.h"]
-    assert "bool ownBucketCounted = false;" in policy and \
-        "!facts.caps.ownBucketCounted && facts.caps.instancesWithBots >= facts.caps.maxInstances" in policy, \
-        "the instance cap must not hold a human's own bucket against him"
+    assert "bool ownBucketCounted = false;" in policy and "bool ownBucketRunning = false;" in policy and \
+        "!facts.caps.ownBucketCounted && !facts.caps.ownBucketRunning &&" in policy and \
+        "facts.caps.instancesWithBots >= facts.caps.maxInstances" in policy, \
+        "the instance cap must not hold a human's own bucket against him, nor a bot-only top-up"
     assert "caps.instancesWithBots = std::uint32_t(instances.size() + queued.size());" in policy, \
         "a running match and a queued reservation are counted apart"
     assert "instances.emplace(track.listId, track.instance);" in policy, \
@@ -763,8 +770,8 @@ def check_accept_recheck(src):
         "an invited human is not presence: his invite can lapse and leave the bots alone"
     assert "bool const deadlinePassed = BgInviteDeadlinePassed(now, track.inviteDeadlineMs);" in queued, \
         "a human who never enters gets the invitation declined at the core's window"
-    assert "BgHumanEntryInviteAnswer(usable, humanInside, acceptDue, deadlinePassed)" in queued, \
-        "one presence rule answers both a free and a bound bot's invitation"
+    assert "BgHumanEntryInviteAnswer(usable, humanInside, acceptDue, deadlinePassed, track.autonomous && S().autonomous && free)" in queued, \
+        "one presence rule answers a free and a bound bot's invitation, and the seeder's bot-only match needs no human"
     human = text[text.index("bool HumanInInstance("):]
     human = human[:human.index("\n}")]
     assert "player->InBattleground()" in human and "GetInstanceID() == instance" in human, \
@@ -1005,12 +1012,16 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_veto_zero_cap_mutation(self):
         self.assertFails(check_create_veto, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            "if (!s.enabled || !s.fillHumanQueues || !s.maxBots || !s.maxInstances)",
-            "if (!s.enabled || !s.fillHumanQueues)"))
+            "if (!s.fillHumanQueues || !s.maxBots || !s.maxInstances)",
+            "if (!s.fillHumanQueues)"))
 
     def test_veto_body_mutation(self):
         self.assertFails(check_create_veto, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
             "bool const veto = BgVetoCreate(BucketFacts(", "bool const veto = false && BgVetoCreate(BucketFacts("))
+
+    def test_seed_budget_veto_mutation(self):
+        self.assertFails(check_create_veto, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "!SeedCreateAllowed(listId, bracketId)", "false"))
 
     def test_schedule_mutation(self):
         self.assertFails(check_schedule_updates, self.mutate("forever/src/host/bg/TbBgQueue.cpp",

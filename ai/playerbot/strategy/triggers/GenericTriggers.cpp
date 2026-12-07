@@ -21,6 +21,8 @@
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
+#include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/actions/SellAction.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -732,7 +734,49 @@ bool InvalidTargetTrigger::IsActive()
 
 bool NoTargetTrigger::IsActive()
 {
-	return !AI_VALUE(Unit*, "current target") || AI_VALUE2(bool, "invalid target", "current target");
+	// A unit that damaged the bot inside ai::AttackerAnswerWindowMs is a target of
+	// its own even while a live "current target" exists: without this the only
+	// non-combat attack row ("attack anything" under this trigger) never ran, and
+	// the bot kept its back turned to the mob hitting it.
+	return !AI_VALUE(Unit*, "current target") || AI_VALUE2(bool, "invalid target", "current target") ||
+		ai->RecentHostileDamager() != nullptr;
+}
+
+bool SelfDefenceNeededTrigger::IsActive()
+{
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+        return false;
+
+    Unit* damager = ai->SelfDefenceTarget();
+    if (!damager)
+        return false;
+
+    // A bot already fighting somebody else keeps that fight: switching between
+    // two attackers spreads the damage and kills neither. The core victim is
+    // the fight actually in progress; a held "current target" the bot cannot
+    // act on (the unreachable/LoS anomaly, or a mob walking home in evade) is
+    // not one, so it must not veto the answer. A live attack order elsewhere
+    // does count - it is a deliberate order the bot is walking to.
+    auto fightingElsewhere = [&](Unit* unit)
+    {
+        if (!unit || unit == bot || unit == damager || !unit->IsInWorld() || !unit->IsAlive() ||
+            sServerFacade.IsFriendlyTo(bot, unit))
+            return false;
+        if (unit->IsCreature())
+        {
+            Creature* creature = static_cast<Creature*>(unit);
+            if (creature->IsInEvadeMode() || creature->CanNotReachTarget())
+                return false;
+        }
+        return true;
+    };
+
+    Unit* victim = bot->GetVictim();
+    ObjectGuid attackGuid = AI_VALUE(ObjectGuid, "attack target");
+    Unit* attackTarget = attackGuid.IsEmpty() ? nullptr : ai->GetUnit(attackGuid);
+    bool const fightingSomebodyElse = fightingElsewhere(victim) || fightingElsewhere(attackTarget);
+
+    return ai::SelfDefenceOrderDue(true, damager->IsPlayer(), victim == damager, fightingSomebodyElse);
 }
 
 bool MasterTargetActiveTrigger::IsActive()
@@ -1400,56 +1444,7 @@ bool IsNotFacingTargetTrigger::IsActive()
 
 bool TankFaceNeededTrigger::IsActive()
 {
-    // Scope is strategy membership ("tank face" on tank kits), not the
-    // master: any tank with the strategy faces held mobs away, pool/raid
-    // tanks included. Non-tanks never carry the strategy.
-    if (!ai->HasStrategy("tank face", BotState::BOT_STATE_COMBAT))
-        return false;
-    if (!ai->IsTank(bot))
-        return false;
-    // Explicit holds win: a tank parked by stay/wait-for-attack does not
-    // sidestep (mirrors the spread exemption in RaidSpreadNeededTrigger).
-    if (ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) ||
-        ai->HasStrategy("wait for attack", BotState::BOT_STATE_COMBAT))
-        return false;
-    Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target || !target->IsCreature() || !sServerFacade.IsAlive(target))
-        return false;
-    // Only while the tank holds the mob: it turns to face the tank, so
-    // stepping to the far side of the mob points its front at the tank.
-    if (!target->GetVictim() || target->GetVictim()->GetGUID() != bot->GetGUID())
-        return false;
-    if (!bot->IsWithinMeleeRange(target) || (target && target->isMoving()))
-        return false;
-    Group* group = bot->GetGroup();
-    if (!group)
-        return false;
-    // Average angle from the mob to the live party (donor AverageGroupAngle).
-    // Needs at least one other member: alone, there is nobody to protect.
-    float sumX = 0.0f, sumY = 0.0f;
-    int count = 0;
-    for (Player* member : LiveGroupMembers(group))
-    {
-        if (!member || member == bot || !sServerFacade.IsAlive(member))
-            continue;
-        if (member->GetMapId() != bot->GetMapId())
-            continue;
-        sumX += member->GetPositionX() - target->GetPositionX();
-        sumY += member->GetPositionY() - target->GetPositionY();
-        ++count;
-    }
-    if (!count)
-        return false;
-    float averageAngle = atan2(sumY, sumX);
-    // Hysteresis (donor TankFaceAction, tolerable = PI/2): fire only while
-    // the mob's front points at the party side. After the sidestep the tank
-    // sits ~108 degrees off, outside this window, so it does not jitter.
-    float delta = averageAngle - target->GetAbsoluteAngle(bot);
-    while (delta > M_PI)
-        delta -= 2.0f * M_PI;
-    while (delta < -M_PI)
-        delta += 2.0f * M_PI;
-    return fabs(delta) <= M_PI / 2.0f;
+    return TankFaceAwayNeeded(ai);
 }
 
 bool HasCcTargetTrigger::IsActive()
@@ -2169,4 +2164,9 @@ bool DangerousEliteNearTrigger::IsActive()
     Creature* elite = dynamic_cast<Creature*>(AI_VALUE(Unit*, "dangerous elite"));
     return elite && elite->GetDefaultMovementType() != IDLE_MOTION_TYPE &&
         bot->IsWithinDist(elite, ai::ROAMING_ELITE_AVOID_YD);
+}
+
+bool VendorBetweenRunsTrigger::IsActive()
+{
+    return SellAction::BetweenRunsVendorEnabled() && SellAction::BetweenRunsVendorReady(ai);
 }

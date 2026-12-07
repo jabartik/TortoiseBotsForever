@@ -18,6 +18,11 @@ struct Window
     std::uint64_t passSumUs = 0;
     std::uint32_t maxPassUs = 0;
     std::uint64_t worldSumMs = 0;
+    // The completed passes: the pathing calls one pass made at most, and the pass that held the world thread
+    // longest (`<phase>/<step>/<detail>:<ms>`, empty before the first pass ends).
+    std::uint32_t pathsMax = 0;
+    std::uint32_t travelMax = 0;
+    std::string worst;
 };
 
 inline std::uint32_t AveragePassUs(Window const& window)
@@ -53,7 +58,10 @@ inline std::string BotPerfLine(Window const& window, std::uint32_t bots, std::ui
         " owned=" + std::to_string(owned) +
         " mastered=" + std::to_string(mastered) +
         " free=" + std::to_string(freeBots) +
-        " pool=" + std::to_string(pool);
+        " pool=" + std::to_string(pool) +
+        " paths=" + std::to_string(window.pathsMax) +
+        " travel=" + std::to_string(window.travelMax) +
+        " worst=" + (window.worst.empty() ? "-" : window.worst);
 }
 } // namespace perf
 } // namespace TortoiseBots

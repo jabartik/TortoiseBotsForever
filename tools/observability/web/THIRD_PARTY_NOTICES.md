@@ -68,3 +68,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## forever-agent map code (AGPL-3.0)
+
+`web/static/js/mapdraw.js`, `web/static/js/worldmap.js`, `internal/mapart` and the node checks in
+`internal/worldmapjs` are ported from TortoiseBots/forever-agent (AGPL-3.0), PR #362 by ydem
+(`internal/dashboard/mapart.go`, `internal/dashboard/static/mapdraw.js`, the map parts of
+`internal/dashboard/static/app.js` and `internal/dashboard/testdata/mapdraw_check.js`). Both projects
+are AGPL-3.0; the port keeps the same licence and names the source in each file's header.

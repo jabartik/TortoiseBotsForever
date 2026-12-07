@@ -106,12 +106,13 @@ int main()
     // 4e. The recall's hand-off: only a passing refusal is retried, and the retry is bounded; a final one
     //     and a passed bound each tell the owner the bot could not get back.
     {
-        // Either side in combat, a teleport already running, a taxi or an owner who will revive: the retry
-        // can clear these.
+        // Either side in combat, a teleport already running, a taxi, an owner who will revive or a pet still
+        // loading: the retry can clear these.
         assert(TransientRecallRefusal("in-combat"));
         assert(TransientRecallRefusal("teleporting"));
         assert(TransientRecallRefusal("in-flight"));
         assert(TransientRecallRefusal("dead"));
+        assert(TransientRecallRefusal("pet-loading"));
         // The rest are the core's own verdict: retrying changes nothing.
         assert(!TransientRecallRefusal("not-in-group"));
         assert(!TransientRecallRefusal("already-on-map"));

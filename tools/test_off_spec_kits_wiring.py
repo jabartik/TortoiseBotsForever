@@ -14,6 +14,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "forever/src/slice/SliceAiFactory.cpp").read_text()
+ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
 
 
 def combat_kit():
@@ -72,10 +73,19 @@ class OffSpecKitsWiringTest(unittest.TestCase):
         self.assertEqual(block.count(CALL), 3)
         leveling = block[block.index("if (player->GetLevel() < 10)"):block.index("if (tab == 1)")]
         self.assertNotIn(CALL, leveling)
-        bear = block[block.index("if (EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK))"):
+        bear = block[block.index("if (DruidFightsAsBear(player, facade))"):
                       block.index("dps feral")]
         self.assertIn("return;", bear)
         self.assertNotIn(CALL, bear)
+
+    def test_feral_druid_without_cat_form_fights_as_bear(self):
+        # Cat Form (768) is trained at 20; until then the feral druid takes the bear kit in all three engines.
+        helper = SOURCE[SOURCE.index("bool DruidFightsAsBear("):]
+        helper = helper[:helper.index("\n}")]
+        self.assertIn("!player->HasSpell(768)", helper)
+        # The three engines, plus the role check's BuildsBearKit, so the role check keeps the kit the factory built.
+        self.assertEqual(SOURCE.count("DruidFightsAsBear(player, facade)"), 4)
+        self.assertIn("AiFactory::BuildsBearKit(bot, ai)", ORDERS)
 
     def test_warrior_tank_has_no_off_spec_case(self):
         warrior = class_block("WARRIOR")

@@ -11,6 +11,7 @@
 #include "TbBotMgr.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostBotLfg.h"
+#include "host/TbPerfGuard.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "runtime/BotActivityLease.h"
 #include "runtime/CommandedGroupQuery.h"
@@ -292,6 +293,7 @@ void Update(std::uint32_t diffMs)
 
 void OnPlayerMapChanged(Player* player)
 {
+    TortoiseBots::perfguard::ScopedWork perfWork("entry", "map-changed", "abandoned");
     if (!player || !player->IsInWorld() || !player->GetMap())
         return;
     if (!player->GetSession() || player->GetSession()->IsBot())

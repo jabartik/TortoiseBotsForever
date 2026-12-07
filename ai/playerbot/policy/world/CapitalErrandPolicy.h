@@ -27,6 +27,8 @@ inline constexpr uint64_t kMountCooldownMs = 120000;
 inline constexpr uint32_t kBankFreeSlotsThreshold = 6;
 
 inline constexpr uint64_t kDuelCooldownMs = 120000;
+// A duel between two bots ends after this long (seconds); see RespondToDuel.
+inline constexpr long long kBotDuelMaxSecs = 120;
 inline constexpr uint64_t kDuelScanIntervalMs = 5000;
 
 inline bool IsCapitalZoneId(uint32_t zoneId)
@@ -223,6 +225,14 @@ inline bool ShouldAcceptBotDuel(
 inline bool BotsMayDuel(bool groupedWithRealPlayer, bool commandedByRealPlayer, bool inRun)
 {
     return !(groupedWithRealPlayer || commandedByRealPlayer || inRun);
+}
+
+// #932: two bots of one group (a `.tb party`, bot-led or not, with no real player in it) never duel each other, whatever their accounts
+// or masters: #797's rule above saw no real player there and let the duel start. Two bots in different groups keep #797's rule for each
+// of them (both must pass BotsMayDuel).
+inline bool BotPairMayDuel(bool sameGroup, bool firstMayDuel, bool secondMayDuel)
+{
+    return !sameGroup && firstMayDuel && secondMayDuel;
 }
 
 } // namespace world

@@ -26,7 +26,7 @@ and, when a code strategy already answers something, `code_answers.csv`.
 | `code_answers.csv` | the answers that live in C++ (a trigger, action or strategy), with a repo path per claim |
 | `names.json` | spell and creature names (plus known cast ms) used by `build` |
 | `../../tools/boss_data.py` | `build` / `check` / `coverage`; validates every citation and every answer |
-| `../../tools/boss_coverage.py` | the coverage rule shared with the page (`coverage_cases.json` keeps both sides equal) |
+| `../../tools/boss_coverage.py` | the coverage rule, shared with `boss_data.py coverage` (`coverage_cases.json` is its case fixture) |
 | `../../tools/observability/web/data/boss_abilities.json` | generated, committed, served |
 | `../../tools/observability/web/data/trash_abilities.json` | the trash table, minified: it loads with every page, so it stays small |
 
@@ -129,6 +129,24 @@ kick that its AI casts untriggered must carry `int`, so the page labels it
 `KICK`. A row that stays without the flag on purpose is listed in the test's
 `TRASH_INT_OMISSIONS` with its reason.
 
+### Karrz trash import
+
+The Gnomeregan, Blackrock Depths, Wailing Caverns and Ragefire Chasm rows are
+the kick and dispel facts of Karrz's `DungeonTacticsData_{gnomer,brd,wc,rfc}.cpp`
+(ForeverCore branch `forever-bots`, `c34ff4b395`, GPL-2.0-or-later, used with
+credit; data and mapping only, no donor C++). `karrz_trash_import.csv` lists
+every candidate (`map,entry,creature,spell,spell_name,counter,forever_smartai_line,status,reason`):
+`kept` rows are in `trash_abilities.csv`, `dropped` rows carry the reason. A row
+is kept only when Karrz does not mark the spell unverified, the creature casts it
+in the Forever world SmartAI (`forever_smartai_line` is the cast action's line in
+`sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql`), the core's kick rule
+accepts a kick, and the creature is no boss or boss add. The ability rows cite
+that SmartAI line next to the spell's `spell_template` line; the check skips a
+citation whose file the `--core-dir` checkout does not hold.
+The bots read the same facts from `ai_boss_tactic` (migration `forever/sql/world/2026_12_06_03_tortoisebots_trash_tactics_karrz.sql`: an `interrupt` row per kept kick not already shipped, a `dispel_priority` row per dispel of severity 2 or more). `KarrzTrashImportTest` in `tools/test_boss_data.py` pins the table and the migration to the list; `tools/test_trash_tactics_karrz.cpp` runs the loader's rules over the migration.
+Karrz's step-out, purge and crowd-control columns are not imported: the crowd
+control he advises is quoted in the mob's note.
+
 On the page, an elite's cast label takes the table's word (`KICK` for an `int`
 row, `AoE` for an area one), a danger-3 elite carries a badge on the map while
 the boss-mark layer is on, and the Live card's boss section shows a
@@ -137,7 +155,7 @@ no boss panel is open; the boss panel wins.
 
 ## `ok=` reasons
 
-The coverage rule (`/coverage` on the page, `boss_data.py coverage` in a
+The coverage rule (`boss_data.py coverage` in a
 checkout) asks, for every ability, whether the bots have an answer for each of
 its needs: `interrupt`, `kill`, `front`, `tail`, `avoid`, `mark`, `dispel`,
 `purge` and `resist`. An ability whose flags derive no need at all shows as
@@ -218,8 +236,7 @@ that answer nothing. Rows come from replaying `data/sql/world` in file-name orde
 so an uncommitted row shows up at once. `--all` prints every line, `--json` the
 machine form, `--fail-on-missing` exits 1 when anything is missing. A `raids.csv`
 row whose map only the trash table has (`--trash-csv`) is skipped, since the
-report is per boss. `--db` refuses (exit 2) a table that hits the daemon's row cap, as a partial read would look complete. The page's
-"Raid coverage" tab reads the same rule from the running world DB.
+report is per boss. `--db` refuses (exit 2) a table that hits the daemon's row cap, as a partial read would look complete.
 
 ## Citations
 

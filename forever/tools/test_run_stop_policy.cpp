@@ -36,6 +36,45 @@ static void TestStop()
     CHECK(sp::RunTakesOrders(false));
 }
 
+static void TestStopFights()
+{
+    // A bot with a victim no one attacks drops it: a mob it fights that fights nobody is no fight to stay in.
+    sp::StopFight victim;
+    victim.alive = true;
+    victim.anyVictim = true;
+    CHECK(sp::DropsStopFight(victim));
+    // Its combat flag alone (a unit holding it on a threat list) drops too.
+    sp::StopFight flag;
+    flag.alive = true;
+    flag.anyFlag = true;
+    CHECK(sp::DropsStopFight(flag));
+    // A unit attacking it is a fight that is still had: nothing is dropped.
+    sp::StopFight held;
+    held.alive = true;
+    held.anyVictim = true;
+    held.anyAttackers = true;
+    CHECK(!sp::DropsStopFight(held));
+    // A dead bot, and a bot with nothing to drop, are left alone.
+    sp::StopFight dead;
+    dead.anyVictim = true;
+    CHECK(!sp::DropsStopFight(dead));
+    CHECK(!sp::DropsStopFight(sp::StopFight{}));
+
+    // A run's end ends the pull it started only where nothing fights the bot: a pull units have engaged is a fight in progress (#805).
+    CHECK(sp::EndsRunPull(false));
+    CHECK(!sp::EndsRunPull(true));
+
+    // The drops are bounded: the pass at the stop and one re-check 5 s on, never a third.
+    CHECK(sp::kStopDropPasses == 2);
+    CHECK(sp::kStopDropRecheckMs == 5000);
+    CHECK(sp::StopDropDue(0, 1000, 1000));
+    CHECK(!sp::StopDropDue(1, 6000, 5999));
+    CHECK(sp::StopDropDue(1, 6000, 6000));
+    CHECK(!sp::StopDropDue(2, 0, 60000));
+    // The clock wraps like ReleaseDue's.
+    CHECK(sp::StopDropDue(0, 0xFFFFFF00u, 0x00000100u));
+}
+
 static void TestOwnership()
 {
     // A live run holds its bots; a stopped one holds them only while its release waits; a stopped, released one holds nothing.
@@ -141,6 +180,7 @@ static void TestLeadDead()
 int main()
 {
     TestStop();
+    TestStopFights();
     TestOwnership();
     TestReleaseAndStart();
     TestLeadUnreadable();

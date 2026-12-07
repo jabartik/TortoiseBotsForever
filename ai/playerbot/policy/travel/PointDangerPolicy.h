@@ -88,4 +88,26 @@ namespace ai
     {
         return eliteSpawnNear && eliteLevelMax > (int)botLevel - ELITE_SAFE_LEVELS_BELOW;
     }
+
+    // Packs: a mob pulled from beside other idle hostiles brings them along (the core's call for help and
+    // social aggro), so the "fair" one-on-one is two or three on one. Live 2026-12-05: 46% of pool deaths had
+    // adds, and 60% of the deaths with the killer untouched were an add that joined. A solo pool bot leaves a
+    // mob with two or more idle hostiles within PACK_RADIUS_YD of it, and treats one with a single neighbour
+    // as PACK_NEIGHBOUR_PENALTY_YD farther away, so a lone mob wins. A mob an open quest needs is never left
+    // (the bot may have no other way to finish it), only pushed back; a mob PACK_SAFE_LEVELS_BELOW or more
+    // below the bot is no threat in any number.
+    constexpr float PACK_RADIUS_YD = 10.0f;
+    constexpr float PACK_NEIGHBOUR_PENALTY_YD = 25.0f;
+    constexpr int PACK_SAFE_LEVELS_BELOW = 5;
+
+    enum class PackVerdict { Pull, Penalize, Skip };
+
+    inline PackVerdict PackPullVerdict(int idleHostilesNear, int mobLevel, std::uint32_t botLevel, bool neededForQuest)
+    {
+        if (idleHostilesNear <= 0 || mobLevel <= (int)botLevel - PACK_SAFE_LEVELS_BELOW)
+            return PackVerdict::Pull;
+        if (idleHostilesNear >= 2 && !neededForQuest)
+            return PackVerdict::Skip;
+        return PackVerdict::Penalize;
+    }
 }

@@ -86,7 +86,7 @@ def check_all(factory_override: str | None = None) -> list[str]:
     assert_pull_back(
         class_blocks["CLASS_DRUID"],
         "bear druid",
-        r"if \(EffectiveRole\(player, facade\) == static_cast<uint8>\(BOT_ROLE_TANK\)\)\s*\{",
+        r"if \(DruidFightsAsBear\(player, facade\)\)\s*\{",
         failures,
     )
 

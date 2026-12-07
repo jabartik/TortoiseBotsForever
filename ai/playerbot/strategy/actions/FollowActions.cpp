@@ -86,6 +86,11 @@ bool FollowAction::Execute(Event& event)
     else
         moved = Follow(followTarget, 0, 0);
 
+    // An idle follower in deep water settles onto its swim z before it drowns (SettleSwimZ, BotSwimPolicy.h ShouldSettle): the
+    // navmesh holds deep water on its surface and a plan point finds the pool floor.
+    if (!moved && followTarget)
+        moved = SettleSwimZ(ai, bot, followTarget, ai->GetRange("follow"));
+
     // Beyond sight range in a dungeon Follow's MoveTo can fail without a
     // word; arm the stall rescue then (DungeonFollowStallWatch::ArmFar).
     if (!moved && ArmFarDungeonFollowRescue(followTarget))

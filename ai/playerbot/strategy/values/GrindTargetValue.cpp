@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/GuildOrderSources.h"
 #include "GrindTargetValue.h"
 #include "playerbot/GroupMembers.h"
 #include "RtiTargetValue.h"
@@ -15,11 +16,13 @@
 #include "host/TbCreatureRank.h"
 #include "host/TbGridHelpers.h"
 #include "host/TbHostShareMobs.h"
+#include "host/TbHostGuildOrderFarm.h"
 #include "host/TbIgnore.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
 #include "playerbot/policy/world/FreeGrindPolicy.h"
 #include "playerbot/policy/world/RareHuntPolicy.h"
 #include "playerbot/GrindSpotPolicy.h"
+#include "runtime/GuildOrderSourcesPolicy.h"
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "GridNotifiers.h"
@@ -131,11 +134,66 @@ Unit* GrindTargetValue::Calculate()
     // Idle-starter fallback: the normal scan found nothing and the bot holds
     // no travel destination, so without this it idles until a mob wanders
     // into the 60 yd scan. A low-level masterless bot then walks to the
-    // nearest in-cap XP mob instead of gossip-touring the camp.
-    if (!target)
+    // nearest in-cap XP mob instead of gossip-touring the camp. An order leg
+    // picks the bot's fights (craft waiting and recovering are order states
+    // too), and this fallback is another way to start one.
+    if (!target && !ai::GuildOrderLegOwnsBot(bot))
         target = FindIdleFallbackTarget();
 
     return target;
+}
+
+Unit* GrindTargetValue::FindOrderPrey()
+{
+    if (!tbhost::guild_order_farm::OrderPreyHuntActive(bot))
+        return nullptr;
+
+    // A skin or drop order parked on its spot hunts the order's own
+    // creatures, not whichever skinnable mob wandered in: the spot's spawns
+    // may stand outside the normal 60 yd candidate scan, and a neutral beast
+    // (a boar) never pulls the bot itself. The attack still goes through the
+    // ordinary combat rules; only the pick is steered.
+    std::list<Unit*> units;
+    TortoiseBots::units::VisitUnfriendlyUnits(bot, TortoiseBots::GuildOrders::kOrderDropHuntYd, units);
+
+    Unit* best = nullptr;
+    float bestDist = 0.0f;
+    for (Unit* unit : units)
+    {
+        if (!unit || !sServerFacade.IsAlive(unit) || !IsAllowedInstanceTarget(ai, unit))
+            continue;
+
+        Creature* creature = dynamic_cast<Creature*>(unit);
+        if (!creature || (!ai::GuildOrderSkinMobFor(bot, creature->GetEntry()) &&
+            !ai::GuildOrderDropMobFor(bot, creature->GetEntry())))
+            continue;
+        if (creature->CanNotReachTarget() || creature->IsInEvadeMode())
+            continue;
+        // The order's own kill window (bot + 2) already passed in
+        // GuildOrderDropMobFor; the grind's pull cap is stricter below level
+        // 10 (+1), so the hunt never starts a fight the grind would refuse.
+        if (!ai::PullLevelWithinCap((int)unit->GetLevel(), bot->GetLevel(), ai->HasRealPlayerMaster()))
+            continue;
+        if (!AttackersValue::IsValid(unit, bot, nullptr, false, false))
+            continue;
+        if (creature->hasLootRecipient() && !creature->isTappedBy(bot))
+            continue;
+        if (!PossibleAttackTargetsValue::IsPossibleTarget(unit, bot,
+                TortoiseBots::GuildOrders::kOrderDropHuntYd, false))
+            continue;
+        // Same free-bot rule as any other pull: a kill that moves a standing
+        // or a service NPC stays refused. A neutral creature is allowed.
+        if (sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() &&
+            !TortoiseBots::world::FreeBotMayStartFight(FreeGrindFactsOf(unit, bot)))
+            continue;
+
+        float const dist = sServerFacade.GetDistance2d(bot, unit);
+        if (best && dist >= bestDist)
+            continue;
+        best = unit;
+        bestDist = dist;
+    }
+    return best;
 }
 
 Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
@@ -185,6 +243,21 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         return !AI_VALUE2(bool, "need for quest", std::to_string(unit->GetEntry()));
     };
 
+    // Self-defence first: the unit that holds the bot as victim, or that damaged
+    // it inside ai::AttackerAnswerWindowMs, is the pick whatever the travel,
+    // recovery, level, leash, evade and unreachable rules say. The damage hook
+    // remembers a hit the core has already dropped from the attacker scan, and
+    // the action's revenge block needs the pick to be non-null to run at all.
+    // Players are left to the enemy-player kit, as every grind path does.
+    if (Unit* attacker = ai->SelfDefenceTarget())
+    {
+        if (!attacker->IsPlayer() && IsAllowedInstanceTarget(ai, attacker))
+        {
+            logGrind(attacker, "(hostile) selected (self-defence).");
+            return attacker;
+        }
+    }
+
     std::list<ObjectGuid> attackers = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); i++)
     {
@@ -199,12 +272,16 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         // The core flags a creature it cannot path to long before it walks home:
         // m_TargetNotReachableTimer > 3 s (IsEvadeBecauseTargetNotReachable) while the
         // full evade reset takes 24 s. An order placed in that window never lands.
-        if (unit->IsCreature() && static_cast<Creature*>(unit)->CanNotReachTarget())
+        // Self-defence: an attacker that just hit the bot keeps the order even while
+        // the core has it flagged; the reach action decides how far to chase, and it
+        // refuses to follow an evading one home on purpose. New pulls keep both flags.
+        bool const selfDefence = ai->WasRecentlyDamagedBy(unit);
+        if (!selfDefence && unit->IsCreature() && static_cast<Creature*>(unit)->CanNotReachTarget())
         {
             logGrind(unit, "(hostile) ignored (unreachable).");
             continue;
         }
-        if (unit->IsCreature() && static_cast<Creature*>(unit)->IsInEvadeMode())
+        if (!selfDefence && unit->IsCreature() && static_cast<Creature*>(unit)->IsInEvadeMode())
         {
             logGrind(unit, "(hostile) ignored (evading).");
             continue;
@@ -232,6 +309,28 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         logGrind(unit, "(hostile) selected.");
         return unit;
     }
+
+    // Self-defence above answers anything already fighting the bot. A craft
+    // order's next step (a reagent mail, the walk to it, the cast) only runs
+    // out of combat, so the bot opens no new fight while it waits. An order
+    // bot healing from a death is in the same bind: the camp that killed it
+    // is where it stands, and a new pull there cost it the next revive too.
+    if (ai::GuildOrderCraftWaiting(bot) || ai::GuildOrderRecovering(bot))
+        return nullptr;
+
+    // A skin or drop farm order parked on its spot hunts the order's own
+    // creatures before the zone's ordinary mobs: that is the work it was sent
+    // to do.
+    if (Unit* orderPrey = FindOrderPrey())
+        return orderPrey;
+
+    // An order leg owns the bot's time and walk: a fresh pull beside the road
+    // held it at the camp it was fighting in, and the leg never moved (live: a
+    // herb order spent its hour skinning bears in Ashenvale, never reaching
+    // Darkshore). Self-defence and the order's own prey are answered above;
+    // this only refuses a new, optional fight.
+    if (ai::GuildOrderLegOwnsBot(bot))
+        return nullptr;
 
     std::list<ObjectGuid> targets = *context->GetValue<std::list<ObjectGuid> >("possible targets");
 
@@ -264,7 +363,11 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         }
     }
 
+    // A solo pool bot with nobody to share a pull with: the pack rule below applies to it alone.
+    bool const soloPool = !group && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() && !bot->InBattleground();
+
     std::unordered_map<uint32, bool> needForQuestCache;
+    std::unordered_map<uint32, bool> orderPreyCache;
 
     for (std::list<ObjectGuid>::iterator tIter = targets.begin(); tIter != targets.end(); tIter++)
     {
@@ -408,6 +511,22 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             }
         }
 
+        // The guild order's own prey (a creature whose skin or body loot the
+        // order farms) is the reason the bot stands in this zone: it is never
+        // skipped like an unneeded mob and is picked before the other mobs.
+        if (entry)
+        {
+            auto preyIt = orderPreyCache.find(entry);
+            if (preyIt == orderPreyCache.end())
+                preyIt = orderPreyCache.emplace(entry,
+                    GuildOrderSkinMobFor(bot, entry) || GuildOrderDropMobFor(bot, entry)).first;
+            if (preyIt->second)
+            {
+                needForQuest = true;
+                newdistance = std::max(0.0f, newdistance - 30.0f);
+            }
+        }
+
         if (entry && !needForQuest)
         {
             // Was < 99 (99% skip chance for anything not tied to an active quest
@@ -454,7 +573,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         if (!bot->InBattleground() && GetTargetingPlayerCount(unit) > assistCount)
         {
             logGrind(unit, std::to_string(GetTargetingPlayerCount(unit)) + " bots already targeting).");
-            newdistance =+ GetTargetingPlayerCount(unit) * 5;
+            newdistance += GetTargetingPlayerCount(unit) * 5;
         }
 
         // Elite camps: same data-only gate as the idle fallback below — a
@@ -486,6 +605,30 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
                 logGrind(unit, "ignored (roaming elite near).");
                 continue;
             }
+        }
+
+        // Packs (ai::PackPullVerdict): the idle hostiles beside the mob join the pull. Counted from the candidate
+        // list already in hand, so no extra world search; only a mob that could still win pays the count.
+        if (soloPool && (!result || newdistance < distance))
+        {
+            int idleNear = 0;
+            for (ObjectGuid const& otherGuid : targets)
+            {
+                if (otherGuid == *tIter)
+                    continue;
+                Unit* other = ai->GetUnit(otherGuid);
+                if (other && other->IsCreature() && sServerFacade.IsAlive(other) && !other->IsInCombat() &&
+                    other->IsHostileTo(bot) && unit->IsWithinDist(other, ai::PACK_RADIUS_YD))
+                    ++idleNear;
+            }
+            ai::PackVerdict const pack = ai::PackPullVerdict(idleNear, (int)unit->GetLevel(), bot->GetLevel(), needForQuest);
+            if (pack == ai::PackVerdict::Skip)
+            {
+                logGrind(unit, "ignored (pack of " + std::to_string(idleNear + 1) + ").");
+                continue;
+            }
+            if (pack == ai::PackVerdict::Penalize)
+                newdistance += ai::PACK_NEIGHBOUR_PENALTY_YD;
         }
 
         if (group)

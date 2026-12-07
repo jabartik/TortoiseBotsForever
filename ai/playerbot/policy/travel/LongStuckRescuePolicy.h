@@ -25,6 +25,16 @@ namespace ai
         Homebind
     };
 
+    // The hearth, repop and homebind fallbacks all move a bot to a graveyard, spawn or inn on a
+    // continent map: they are world repairs. A LIVING bot standing in a dungeon or raid is kept
+    // there by its party - a run revives and regroups it, and the instance entrance is its way back -
+    // so the rescue chain never relocates it; the abandoned-instance sweep takes a bot nobody keeps.
+    // A dead bot keeps its repop: it is the recovery of an instance whose entrance is unknown.
+    inline bool StuckRescueMayRelocate(bool onInstanceMap)
+    {
+        return !onInstanceMap;
+    }
+
     // A teleport shorter than this is not a rescue: it leaves the bot inside
     // its own 50-yd stuck-progress bound (MoveLongStuckTrigger) next to a spot
     // it cannot walk from, so the next trip fires on the same coordinate. 100

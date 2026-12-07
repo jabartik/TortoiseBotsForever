@@ -58,7 +58,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 - **Feared:** breaks the fear with *Berserker Rage*, falling back to *Death Wish* when *Berserker Rage* cannot be cast (on cooldown, or not learned). Protection reads the same fear row.
 - **Snaring:** *Piercing Howl* only lands on a mob inside its own 10-yard radius (in a raid, only a runner beside the warrior); a refused Howl falls back to *Hamstring* in a dungeon, and both DPS specs skip it in a raid.
 - **Execute Phase:** When targets drop below 20% health, *Execute* becomes top priority, consuming all available rage.
-- **Finishing Runners:** Warriors in Berserker Stance with *Intercept* off cooldown charge after fleeing enemies within 25 yards per [shared runner rules](overview.md#shared-bot-behaviors).
+- **Finishing Runners:** Warriors charge and run after fleeing enemies within 25 yards per [shared runner rules](overview.md#shared-bot-behaviors); *Intercept* closes the last stretch when it is ready.
 
 ---
 
@@ -77,7 +77,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - *Arms:* Uses *Pummel* first (stepping into Berserker Stance and back to Battle), falling back to *Shield Bash* without stance dancing.
   - Interrupts only fire on active cast bars or channels; delayed instants never trigger interrupts.
 - **Shouts:** Maintains *Battle Shout* on party members (skipping if an equal or stronger *Blessing of Might* is active, or below 10 rage). Protection also maintains *Demoralizing Shout*. *Intimidating Shout* is off in dungeons, raids, and real-player groups unless that bot holds the `aoe fear` strategy ([`.bot strategy`](../play/commands/party-actions.md#strategies) `+aoe fear`; `-aoe fear` restores the default).
-- **Rage gates:** *Disarm* is only cast on a target that carries a weapon and only with the 20 rage it costs; *Bloodrage* is held while its cooldown runs, below medium health (70%), or below 20 rage to spend. *Heroic Strike* keeps its rage until the best builder the level has is also affordable: 25 rage below level 20 (Thunder Clap's 20), 30 from 20 to 39 (Whirlwind's 25 at 36), and 40 from 40 (Bloodthirst, Mortal Strike and Shield Slam cost 30). Unusable rows are skipped, so low-rage ticks go to *Sunder Armor* and *Revenge* instead.
+- **Rage gates:** *Disarm* is only cast on a target that carries a weapon and only with the 20 rage it costs; *Bloodrage* is used on every cooldown while the warrior is in combat, above 50% health (the spell costs health) and under 30 rage, so the pull's opening cast stays and a rage-thin tank keeps its bar filled. *Heroic Strike* keeps its rage until the best builder the level has is also affordable: 25 rage below level 20 (Thunder Clap's 20), 30 from 20 to 39 (Whirlwind's 25 at 36), and 40 from 40 (Bloodthirst, Mortal Strike and Shield Slam cost 30). Unusable rows are skipped, so low-rage ticks go to *Sunder Armor* and *Revenge* instead.
 
 ---
 

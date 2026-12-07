@@ -1,6 +1,9 @@
 #pragma once
+#include "policy/move/BotSwimPolicy.h"
+
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 // Pure policy: which core PathFinder answers a bot's own route keeps
 // (WorldPosition::getPathStepFrom), and the water test a straight swim line
@@ -250,5 +253,40 @@ namespace ai
     inline bool SwimOutNeedsRise(float botZ, float waterLevel)
     {
         return (waterLevel - kSwimOutSurfaceDepthYd) - botZ > 1.0f;
+    }
+
+    // A member's swim hand-off whose core route the clip cut to nothing (MovementActions.cpp "core path: clipped"): swim the
+    // lead's live line instead of standing. The lead is the bot-led run's lead (not the bot), within the same 100-yd hand-off
+    // bound as the core line, and both ends stand in the run's swim water (water, ocean, a slime the game gives no damage). The
+    // line is the straight line to where the lead is now, so the caller holds it to the core line's own checks: it must be in
+    // sight, and no hostile's combat reach or hazard's range may touch it, else the old clipped refusal stands, named.
+    inline bool SwimHandoffLeadRouteAllowed(bool hasLead, float leadFromBotYd, bool botInSwimWater, bool leadInSwimWater)
+    {
+        return hasLead && leadFromBotYd > kSwimNoProgressYd && leadFromBotYd <= kSwimHandoffMaxLineYd && botInSwimWater &&
+            leadInSwimWater;
+    }
+
+    // Lowers every route point over deep water to the swim z: the core's navmesh puts deep water on its surface, so a route over a
+    // pool runs on top of the water and the bot walks there until it drowns. `levelFloorAt(x, y, z, level, floorZ)` answers the
+    // liquid surface and the floor at a point (false: no liquid there, or it is not water); `collisionHeight` is the bot's.
+    // A lowered point whose swim z would run under the ground there (a shore between two samples) keeps its own z, and a point
+    // already at its swim z is left alone: a second pass changes nothing. Route points are lowered only, never raised.
+    template <class Point, class LevelFloorAt>
+    inline void LowerSwimRoute(std::vector<Point>& points, LevelFloorAt&& levelFloorAt, float collisionHeight)
+    {
+        for (Point& p : points)
+        {
+            float level = 0.0f, floorZ = 0.0f;
+            if (!levelFloorAt(p.getX(), p.getY(), p.getZ(), level, floorZ))
+                continue;
+            if (!BotSwimPolicy::IsDeep(level, floorZ, collisionHeight))
+                continue;
+            float const swimZ = BotSwimPolicy::SwimZ(level, collisionHeight);
+            if (!BotSwimPolicy::RoutePointNeedsLowering(p.getZ(), swimZ))
+                continue;
+            if (BotSwimPolicy::UnderGround(swimZ, floorZ))
+                continue;
+            p.setZ(swimZ);
+        }
     }
 }

@@ -77,5 +77,35 @@ FactsTotals const& Totals();
 // A member's run-tank read. `PlayerbotAI::IsTank` answers from the forced role bit first, so a bit left on a class whose kit cannot tank
 // (a restoration shaman: slice/SliceHybridPolicy.h) must not make it a tank: every run and party read of a member's tank-ness uses this.
 bool IsTankMember(Player* bot);
+
+// One live creature around a runner (the flee chase's read): its guid key, entry, position and the aggro reach it holds
+// the runner within (Creature::GetAttackDistance).
+struct RunnerPackFact
+{
+    uint64 guid = 0;
+    uint32 entry = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float reachYd = 0.0f;
+};
+
+// The living, hostile creatures within DungeonRun::kFleeScanYd of a point, the runner (`skip`, itself) left out (the
+// same read the run's flee scan uses). False when the map is gone, a grid around the point is not loaded, or the list
+// was cut: no read, never a guess.
+bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, std::vector<RunnerPackFact>& out);
+
+// The nearest living, not evading, hostile creature within DungeonRun::kRescueScanYd of a point and able to hold it
+// (the hold's storey rule: another floor's unit only while it is inside its 2D reach), with the aggro reach it holds
+// the point within: one line of the wipe-return refusal note (TbRun.cpp). False when there is none, or when the point
+// was not read (`read` says which).
+struct PointHostileFact
+{
+    uint32 entry = 0;
+    uint64 guidLow = 0;
+    uint32 hpPct = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float distanceYd = 0.0f;
+    float reachYd = 0.0f;
+};
+bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFact& out, bool* read = nullptr);
 }
 }

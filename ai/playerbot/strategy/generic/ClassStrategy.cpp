@@ -7,6 +7,15 @@ using namespace ai;
 
 void ClassStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
+    // The damage memory outranks the normal rotation and the reselect row: a bot
+    // hit by a unit no target chain resolved (unseen, unreachable, dropped by
+    // possible attack targets) answers it here instead of standing targetless
+    // until it dies. It only fires when no other live fight is held, so the
+    // combat rotation is not interrupted.
+    triggers.push_back(new TriggerNode(
+        "self defence needed",
+        NextAction::array(0, new NextAction("defend self", ACTION_EMERGENCY + 2), NULL)));
+
     triggers.push_back(new TriggerNode(
         "invalid target",
         NextAction::array(0, new NextAction("select new target", ACTION_EMERGENCY), NULL)));
@@ -30,6 +39,14 @@ void ClassStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
 void ClassStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
+    // A travelling bot is hit as often as a fighting one. The grind row that
+    // carries revenge sits at 5.0 and loses to every travel request (6.3-6.99);
+    // this order wins instead, and answers a unit that hit the bot or is
+    // fighting the bot's totem/pet (neither enters the bot's attacker set).
+    triggers.push_back(new TriggerNode(
+        "self defence needed",
+        NextAction::array(0, new NextAction("defend self", ACTION_EMERGENCY + 2), NULL)));
+
     triggers.push_back(new TriggerNode(
         "very often",
         NextAction::array(0, new NextAction("check mount state", ACTION_IDLE), new NextAction("check values", 0.5f), NULL)));
@@ -411,7 +428,14 @@ void OffhealRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 
 void OffdpsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-
+    // Every damage spell of the kit can be refused at the same target (a
+    // cast blocked by movement, line of sight, a locked spell school) while
+    // the fight goes on. A solo healer still has its weapon, and this row
+    // swings it instead of standing in a fight that never ends; a grouped
+    // healer never runs it (ArmsMeleeSwing leaves the swing off).
+    triggers.push_back(new TriggerNode(
+        "healer should attack",
+        NextAction::array(0, new NextAction("melee", ACTION_IDLE), NULL)));
 }
 
 void OffdpsStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

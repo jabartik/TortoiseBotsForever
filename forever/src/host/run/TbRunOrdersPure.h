@@ -35,9 +35,9 @@ enum class Verb : uint8_t
     Rest,           // rest
     ReviveParty,     // revive party
     Stay,           // stay          (not emitted by the policy: the run's stop and the glue use it)
-    Follow,         // follow        (same)
+    Follow,         // follow        (the run's own: the flee chase's withdrawal. `stay` for the lead, `follow` for the rest)
     Hold,           // hold          (+passive in combat and non-combat)
-    Summon,         // summon <bot>: refused by decision D3
+    Summon,         // summon <bot>: the run walks it to the lead bot (no teleport, D3); a commander's is refused
     Cc,             // cc <mark> <handle> [<bot>|<family>] [family] (G8: h8::ApplyCcOrder; no bot: M4's pick)
     CcClear,        // cc clear [<bot> [<mark> <handle>]]           (G8: h8::ClearCcOrder; no bot: every bound bot)
     Open,           // S9 (O9): open <object> <bot>: a door, a lever, a chest (TbRunTasks)
@@ -46,6 +46,8 @@ enum class Verb : uint8_t
     Use,            // S9 (O9): use <item> <bot>: parsed, refused `unsupported` by the executor (the item-use path is not ported)
     Gossip,         // WC: gossip <npc entry> <bot> <option>: the plan's own gossip step (TbRunTasks, GossipOrder)
     Rescue,         // rescue from <x> <y> <z> to <x> <y> <z>: the stranded lead bot's own teleport (the run's, never a `cmd`)
+    Bring,          // bring <bot>: the run's own teleport of one member to the lead bot (the route return, never a `cmd`)
+    Ritual,         // ritual <object> <bot1> <bot2> ... (run-owned aggregate task)
     Unsupported,    // a verb of the grammar the module does not carry out on ForeverCore
 };
 
@@ -55,6 +57,7 @@ struct Parsed
     std::string word;           // the verb word, lower case
     float x = 0, y = 0, z = 0;  // move, walk
     float fromX = 0, fromY = 0, fromZ = 0;  // rescue: where the lead bot was read stranded
+    bool skip = false;          // rescue ... skip: the approach cap's teleport (its landing is judged by the executor)
     bool direct = false;        // move ... direct
     std::string bot;            // walk, attack, summon
     uint64_t handle = 0;        // pull, pullback, attack, focus: the handle of ReadFacts' unit guid (0 when a 32-hex guid)
@@ -63,6 +66,7 @@ struct Parsed
     std::string pullOption;     // pull, pullback: the canonical option text the h3 order parses (`5 ranged`, `body`, empty)
     std::string mark;           // cc, cc clear: the raid mark word, lower case ("" for a `cc clear <bot>`)
     std::string family;         // cc: the family token the policy named after the bot ("" for the plan's own orders)
+    RemoteCommander::RitualOrder ritual;
     tasks::TaskOrder task;      // S9 (O9): open, loot, lootmethod, use
 };
 
@@ -220,21 +224,36 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
     }
     if (verb == "rescue")
     {
-        // rescue from <x> <y> <z> to <x> <y> <z> (DungeonRun::StrandedTeleportTick): the run's own teleport of the lead bot to a
-        // point it already walked, never a `.tb cmd` order.
-        if (args.size() != 8 || args[0] != "from" || args[4] != "to")
-            return invalid("rescue from <x> <y> <z> to <x> <y> <z>");
+        // rescue [<bot>] from <x> <y> <z> to <x> <y> <z> [skip] (DungeonRun::StrandedTeleportTick): the run's own teleport of the lead
+        // bot, or of a member of an approach skip (<bot>), to a point it already walked, never a `.tb cmd` order. `skip`: the approach
+        // cap's teleport, whose landing the executor judges (DoRescue).
+        std::size_t const at = (!args.empty() && args[0] != "from") ? 1 : 0;
+        bool const skip = args.size() == at + 9 && args[at + 8] == "skip";
+        if ((args.size() != at + 8 && !skip) || args[at] != "from" || args[at + 4] != "to")
+            return invalid("rescue [<bot>] from <x> <y> <z> to <x> <y> <z> [skip]");
         RemoteCommander::MovePoint from, to;
-        if (!RemoteCommander::ParseMovePoint(args[1] + " " + args[2] + " " + args[3], from) ||
-            !RemoteCommander::ParseMovePoint(args[5] + " " + args[6] + " " + args[7], to))
-            return invalid("rescue from <x> <y> <z> to <x> <y> <z>");
+        if (!RemoteCommander::ParseMovePoint(args[at + 1] + " " + args[at + 2] + " " + args[at + 3], from) ||
+            !RemoteCommander::ParseMovePoint(args[at + 5] + " " + args[at + 6] + " " + args[at + 7], to))
+            return invalid("rescue [<bot>] from <x> <y> <z> to <x> <y> <z> [skip]");
         out.verb = Verb::Rescue;
+        out.bot = at ? args[0] : std::string();
+        out.skip = skip;
         out.fromX = from.x;
         out.fromY = from.y;
         out.fromZ = from.z;
         out.x = to.x;
         out.y = to.y;
         out.z = to.z;
+        return true;
+    }
+    if (verb == "bring")
+    {
+        // bring <bot>: the run's own teleport of one member to the lead bot (DungeonRun::RouteReturnTick): a member that
+        // made no way to the lead bot for the route's stall budget. Bot-only, and never a `.tb cmd`.
+        if (args.size() != 1)
+            return invalid("bring <bot>");
+        out.verb = Verb::Bring;
+        out.bot = args[0];
         return true;
     }
     if (verb == "stay")
@@ -332,7 +351,14 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
         out.bot = out.task.bot;
         return true;
     }
-    for (char const* known : { "escape", "fetch", "return", "rejoin", "ritual", "state", "enter" })
+    if (verb == "ritual")
+    {
+        if (!RemoteCommander::ParseRitualOrder(args, out.ritual))
+            return invalid("ritual <object> <bot1> <bot2> [<bot3> ...]");
+        out.verb = Verb::Ritual;
+        return true;
+    }
+    for (char const* known : { "escape", "fetch", "return", "rejoin", "state", "enter" })
         if (verb == known)
         {
             out.verb = Verb::Unsupported;
@@ -341,7 +367,7 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
             return false;
         }
     code = "invalid";
-    message = "Usage: attack <guid> [bot] / pull|pullback <guid> [seconds 0-60] [ranged|body] / focus <guid> / cc <mark> <guid> [<bot>|<family>] [family] / cc clear [<bot> [<mark> <guid>]] / move <x> <y> <z> [direct] / walk <bot> <x> <y> <z> / stay / follow / hold / rest / revive party / open <object> <bot> / loot <corpse or object> <bot> [item] / lootmethod <ffa|group|rr|master|nbg> [threshold]";
+    message = "Usage: attack <guid> [bot] / pull|pullback <guid> [seconds 0-60] [ranged|body] / focus <guid> / cc <mark> <guid> [<bot>|<family>] [family] / cc clear [<bot> [<mark> <guid>]] / move <x> <y> <z> [direct] / walk <bot> <x> <y> <z> / bring <bot> / stay / follow / hold / rest / revive party / open <object> <bot> / loot <corpse or object> <bot> [item] / lootmethod <ffa|group|rr|master|nbg> [threshold]";
     return false;
 }
 

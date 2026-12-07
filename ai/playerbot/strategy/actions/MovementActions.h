@@ -12,6 +12,7 @@
 #include "playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "playerbot/policy/combat/SetBehindPolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
+#include "playerbot/policy/combat/TankFacingPolicy.h"
 #include <atomic>
 
 namespace ai
@@ -23,6 +24,33 @@ namespace ai
     // both call it. Declared here so it can plan a move through MovementAction's route API without that API becoming
     // public (the friend below).
     bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float radius, bool requireHealer);
+
+    // The deep water the bot stands in (AiPlayerbot.DungeonRunSwim): `level` and `groundZ` under its own spot. False on dry land
+    // or in shallower water (a wade), in magma or slime, and with the swim knob off. The stay action's trigger and the settle share
+    // this gate, so only a bot that floats is asked to.
+    bool DeepWaterUnder(Player* bot, float& level, float& groundZ);
+
+    // The liquid under the bot's own point, as the core reads it for the bot's own IsUnderWater (vmap liquid, then the map grid):
+    // `level` is the surface, `floorZ` the liquid's floor, `hazard` is true for lava or slime. False when there is no water at the
+    // bot's point or it stands above it. It does not need a loaded map grid, so it holds in model-only dungeons (Blackfathom Deeps).
+    bool BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard);
+
+    // A bot left standing in deep water is settled onto its swim z (BotSwimPolicy.h ShouldSettle): the navmesh holds deep water on
+    // its surface and a goal's ground probe finds the lake floor, so an idle bot stands on the water or under it until it drowns.
+    // One vertical move, only while no generator owns the bot (a boss mover, a spline), inside `followRange` of `anchor` -- unless
+    // it is under water and must come up -- and, in combat, only while its breath timer runs out. `anchor` may be null (a stay:
+    // the bot's own spot). Bounded to BotSwimPolicy::kSettleTriesPerWindow orders a window. True: the settle move went out.
+    bool SettleSwimZ(PlayerbotAI* ai, Player* bot, Unit* anchor, float followRange);
+
+    // The breath watchdog's move (BotSwimPolicy.h BreathWatchStep): under water with the core's breath timer below the low line
+    // (or an unknown timer after kBreathUnknownMs under water), swim straight up to the liquid level + 1 and hold there until the
+    // timer is full again (the core stops it), at most kBreathSurfaceMaxMs per surfacing. Runs for every bot every AI tick, from
+    // the "breath low" trigger of the dungeon strategy in both engines, so an idle, following or fighting bot cannot drown. True:
+    // the surfacing move went out (or was held) this tick.
+    bool SurfaceForBreath(PlayerbotAI* ai, Player* bot);
+
+    // True while SurfaceForBreath owns the bot's movement: other movement orders wait until the surfacing ends.
+    bool SurfacingForBreath(PlayerbotAI* ai);
 
     class MovementAction : public Action
     {
@@ -268,6 +296,19 @@ namespace ai
         float magmaRingChaseAngle = 0.0f;
     };
 
+    // The breath watchdog's action row (BotSwimPolicy.h BreathWatchStep): the move itself is SurfaceForBreath. It is useful in any
+    // movement mode, a stay included: an idle party holding a run point is exactly the case that drowned, and the trigger already
+    // gates on the deep water and the breath.
+    class SurfaceForBreathAction : public MovementAction
+    {
+    public:
+        SurfaceForBreathAction(PlayerbotAI* ai) : MovementAction(ai, "surface for breath") {}
+        bool Execute(Event&) override { return SurfaceForBreath(ai, bot); }
+        bool isUseful() override { return true; }
+        // A run's revive return hold stops ordinary movement; a bot running out of breath still comes up.
+        bool isPossible() override { return ai->CanMove(true); }
+    };
+
     class FleeAction : public MovementAction
     {
     public:
@@ -403,15 +444,18 @@ namespace ai
         virtual bool isPossible() override;
     };
 
-    // Party tank-face (night2 research): sidesteps to the far side of the
-    // held mob so its front points away from the party. Generic version of
-    // the raid-dragon TankFaceAway; raid paths untouched.
+    // Party tank-face uses the nearby held pack, independently of selection.
+    // Separate raid tactical actions keep their own positioning rules.
+    bool TankFaceAwayNeeded(PlayerbotAI* ai);
+
     class TankFaceAwayAction : public MovementAction
     {
     public:
         TankFaceAwayAction(PlayerbotAI* ai) : MovementAction(ai, "tank face away") {}
         virtual bool Execute(Event& event) override;
         virtual bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+    private:
+        tankface::Memory facingMemory;
     };
 
     class MoveOutOfCollisionAction : public MovementAction

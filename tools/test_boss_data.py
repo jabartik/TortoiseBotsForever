@@ -954,16 +954,16 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        self.assertEqual(len(doc["bosses"]), 392)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1432)
+        self.assertEqual(len(doc["bosses"]), 397)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1436)
 
 
-        self.assertEqual(len(doc["bosses"]), 392)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1432)
+        self.assertEqual(len(doc["bosses"]), 397)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1436)
 
 
-        self.assertEqual(len(doc["bosses"]), 392)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1432)
+        self.assertEqual(len(doc["bosses"]), 397)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1436)
 
     def test_committed_anchored_timers(self):
         rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
@@ -1382,8 +1382,8 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names, extra_maps=TRASH_MAPS)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        self.assertEqual(len(doc["bosses"]), 392)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1432)
+        self.assertEqual(len(doc["bosses"]), 397)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1436)
 
 
     def test_every_panel_name_is_present(self):
@@ -6226,6 +6226,35 @@ TRASH_ABILITY_VALUES = {
     (4814, 15039): (False, "victim", False, False, False, 0),
     (4814, 12548): (False, "victim", False, False, False, 0),
     (4814, 11824): (False, "victim", False, False, False, 0),
+    # Karrz import (KarrzTrashImportTest): spell_template lines and the Forever world SmartAI cast lines in the CSV sources
+    (6329, 9771): (True, "victim", False, False, False, 0),
+    (6392, 22167): (True, "ally", False, False, False, 0),
+    (8895, 13952): (True, "ally", False, False, False, 0),
+    (8896, 9053): (True, "victim", False, False, False, 0),
+    (8896, 11642): (True, "ally", False, False, False, 0),
+    (8898, 15493): (True, "ally", False, False, False, 0),
+    (8900, 13748): (True, "victim", False, False, False, 0),
+    (8902, 9613): (True, "victim", False, False, False, 0),
+    (8904, 12471): (True, "victim", False, False, False, 0),
+    (8904, 14034): (True, "victim", False, False, False, 0),
+    (8904, 15498): (True, "victim", False, False, False, 0),
+    (8909, 15242): (True, "victim", False, False, False, 0),
+    (8910, 12742): (True, "victim", False, False, False, 0),
+    (8912, 14032): (False, "victim", False, False, False, 0),
+    (8913, 12466): (True, "victim", False, False, False, 0),
+    (8913, 15043): (True, "victim", False, False, False, 0),
+    (8913, 13748): (True, "victim", False, False, False, 0),
+    (8915, 12466): (True, "victim", False, False, False, 0),
+    (8915, 15043): (True, "victim", False, False, False, 0),
+    (8915, 13748): (True, "victim", False, False, False, 0),
+    (3840, 5187): (True, "ally", False, False, False, 0),
+    (3840, 8040): (True, "victim", False, False, False, 0),
+    (3840, 9532): (True, "victim", False, False, False, 0),
+    (5056, 7399): (False, "victim", False, False, False, 0),
+    (11319, 11986): (True, "ally", False, False, False, 0),
+    (11319, 9532): (True, "victim", False, False, False, 0),
+    (11322, 18266): (False, "victim", False, False, False, 0),
+    (11324, 20791): (True, "victim", False, False, False, 0),
 }
 
 # The mob rows, from creature_template.sql:118 and the run notes quoted in the CSV's own note rows.
@@ -6260,6 +6289,25 @@ TRASH_MOB_VALUES = {
     4812: ("Twilight Loreseeker", "blackfathom_deeps", 1, ["cc", "runner"], 1),
     4813: ("Twilight Shadowmage", "blackfathom_deeps", 3, ["caster", "mc", "summoner"], 3),
     4814: ("Twilight Elementalist", "blackfathom_deeps", 2, ["caster", "runner"], 1),
+    # Karrz import
+    6329: ("Irradiated Pillager", "gnomeregan", 2, ["caster"], 3),
+    6392: ("Holdout Medic", "gnomeregan", 3, ["healer", "runner"], 3),
+    8895: ("Anvilrage Officer", "blackrock_depths", 3, ["healer", "caster", "runner"], 3),
+    8896: ("Shadowforge Peasant", "blackrock_depths", 3, ["healer", "caster", "runner"], 3),
+    8898: ("Anvilrage Marshal", "blackrock_depths", 3, ["healer", "runner"], 3),
+    8900: ("Doomforge Arcanasmith", "blackrock_depths", 2, ["caster", "runner"], 3),
+    8902: ("Shadowforge Citizen", "blackrock_depths", 1, ["caster", "runner"], 1),
+    8904: ("Shadowforge Senator", "blackrock_depths", 2, ["caster", "runner"], 3),
+    8909: ("Fireguard", "blackrock_depths", 2, ["caster"], 3),
+    8910: ("Blazing Fireguard", "blackrock_depths", 1, ["caster"], 1),
+    8912: ("Twilight's Hammer Torturer", "blackrock_depths", 1, ["runner"], 0),
+    8913: ("Twilight Emissary", "blackrock_depths", 2, ["caster", "runner"], 3),
+    8915: ("Twilight's Hammer Ambassador", "blackrock_depths", 2, ["caster", "runner"], 3),
+    3840: ("Druid of the Fang", "wailing_caverns", 3, ["healer", "caster", "runner"], 3),
+    5056: ("Deviate Dreadfang", "wailing_caverns", 2, ["fear"], 3),
+    11319: ("Ragefire Shaman", "ragefire_chasm", 3, ["healer", "caster", "runner"], 3),
+    11322: ("Searing Blade Cultist", "ragefire_chasm", 1, ["caster"], 0),
+    11324: ("Searing Blade Warlock", "ragefire_chasm", 2, ["caster", "runner"], 3),
 }
 
 
@@ -6394,13 +6442,17 @@ class TrashValueTest(unittest.TestCase):
         self.assertEqual(
             {15111, 15146, 11368, 14750, 10470, 10471, 10499, 10469, 10477, 10476,
              60597, 60596, 5648, 5650, 7246, 7247, 5649, 11471, 11472, 11475, 11484,
-             5263, 5271, 5273, 4809, 4810, 4811, 4812, 4813, 4814},
+             5263, 5271, 5273, 4809, 4810, 4811, 4812, 4813, 4814,
+             # the Karrz import (KarrzTrashImportTest): Gnomeregan, Blackrock Depths, Wailing Caverns, Ragefire Chasm
+             6329, 6392, 8895, 8896, 8898, 8900, 8902, 8904, 8909, 8910, 8912, 8913, 8915, 3840, 5056, 11319, 11322, 11324},
             set(self.mobs))
         self.assertEqual(
             [{"key": "zulgurub", "mapId": 309}, {"key": "scholomance", "mapId": 289},
              {"key": "stormwind_vault", "mapId": 35}, {"key": "zulfarrak", "mapId": 209},
              {"key": "dire_maul", "mapId": 429}, {"key": "sunken_temple", "mapId": 109},
-             {"key": "blackfathom_deeps", "mapId": 48}],
+             {"key": "blackfathom_deeps", "mapId": 48},
+             {"key": "gnomeregan", "mapId": 90}, {"key": "blackrock_depths", "mapId": 230},
+             {"key": "wailing_caverns", "mapId": 43}, {"key": "ragefire_chasm", "mapId": 389}],
             self.maps)
 
     def test_the_committed_json_matches_the_csv(self):
@@ -6415,6 +6467,16 @@ class TrashValueTest(unittest.TestCase):
 # value is the reason. There is none today; an entry here is a decision, not an oversight, and it fails the test once
 # the spell stops being kickable, so the list cannot rot.
 TRASH_INT_OMISSIONS = {}
+
+
+FOREVER_AI_FILE = "sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql"
+
+
+def cites_forever_ai(row):
+    """A row imported from Karrz's tables (data/boss/karrz_trash_import.csv) cites the Forever world SmartAI line
+    that makes the cast. The core read below is the Turtle core, which runs another AI for some of these creatures
+    (generic_spell_ai), so those rows are checked against the Forever data instead (KarrzTrashImportTest)."""
+    return any(part.strip().startswith(FOREVER_AI_FILE + ":") for part in row["source"].split(";"))
 
 
 @unittest.skipUnless(
@@ -6464,7 +6526,7 @@ class TrashSpellSourceTest(unittest.TestCase):
             "line %s (%s): %s ability %s, script %r: %s (source %r)"
             % (row["_line"], row["map"], row["entry"], row["key"], self.ai[int(row["entry"])][1], why, row["source"])
             for row in self.rows
-            if row["row"] == "ability" and int(row["entry"]) in scripted
+            if row["row"] == "ability" and int(row["entry"]) in scripted and not cites_forever_ai(row)
             for why in _script_cite_problems(
                 row, self.ai[int(row["entry"])][1], self.slots.get(int(row["entry"]), ()))
         ]
@@ -6507,6 +6569,8 @@ class TrashSpellSourceTest(unittest.TestCase):
                 continue
             entry, spell = int(row["entry"]), int(row["key"])
             if (entry, spell) in self.casts:
+                continue
+            if cites_forever_ai(row):
                 continue
             if entry in scripted and any(re.search(r"\.(cpp|h):\d+", part)
                                          for part in row["source"].split(";")):
@@ -6573,6 +6637,147 @@ class TrashSpellSourceTest(unittest.TestCase):
                 self.casts.get((entry, spell), 0) & CF_TRIGGERED,
                 "%s %s is cast with CF_TRIGGERED, so it is no deliberate omission" % (entry, spell),
             )
+
+
+class KarrzTrashImportTest(unittest.TestCase):
+    """The Gnomeregan, Blackrock Depths, Wailing Caverns and Ragefire Chasm trash rows imported from Karrz's tactics
+    tables (data/boss/karrz_trash_import.csv lists every candidate, kept or dropped with its reason). Needs no core
+    checkout: every kept row must be in the trash table, and every trash row of those maps must have been verified."""
+
+    MAPS = {"gnomeregan": 90, "blackrock_depths": 230, "wailing_caverns": 43, "ragefire_chasm": 389}
+
+    @classmethod
+    def setUpClass(cls):
+        with open(ROOT / "data" / "boss" / "karrz_trash_import.csv", newline="", encoding="utf-8") as handle:
+            cls.evidence = list(csv.DictReader(handle))
+        cls.trash = boss_data.read_trash_rows(ROOT / "data" / "boss" / "trash_abilities.csv")
+        with open(ROOT / "data" / "boss" / "names.json", encoding="utf-8") as handle:
+            cls.names = json.load(handle)
+        with open(ROOT / "data" / "boss" / "raids.csv", newline="", encoding="utf-8") as handle:
+            cls.raid_maps = {r["key"]: int(r["map_id"]) for r in csv.DictReader(handle)}
+
+    def test_the_four_maps_are_the_raid_table_maps(self):
+        for key, map_id in self.MAPS.items():
+            self.assertEqual(map_id, self.raid_maps[key], key)
+
+    def test_every_kept_candidate_is_a_trash_ability_row(self):
+        have = {(r["map"], r["entry"], r["key"]) for r in self.trash if r["row"] == "ability"}
+        for e in self.evidence:
+            if e["status"] == "kept":
+                self.assertIn((e["map"], e["entry"], e["spell"]), have, e)
+
+    def test_a_dropped_candidate_has_a_reason_and_no_row(self):
+        have = {(r["map"], r["entry"], r["key"]) for r in self.trash if r["row"] == "ability"}
+        for e in self.evidence:
+            if e["status"] == "dropped":
+                self.assertTrue(e["reason"], e)
+                self.assertNotIn((e["map"], e["entry"], e["spell"]), have, e)
+
+    def test_every_imported_row_has_a_verified_candidate(self):
+        kept = {(e["map"], e["entry"], e["spell"]) for e in self.evidence if e["status"] == "kept"}
+        for r in self.trash:
+            if r["map"] in self.MAPS and r["row"] == "ability":
+                self.assertIn((r["map"], r["entry"], r["key"]), kept, "line %s" % r["_line"])
+            if r["map"] in self.MAPS and r["row"] == "mob":
+                self.assertTrue(any(e["status"] == "kept" and (e["map"], e["entry"]) == (r["map"], r["entry"])
+                                    for e in self.evidence), "line %s" % r["_line"])
+
+    def test_an_imported_ability_cites_the_evidence_line(self):
+        lines = {(e["map"], e["entry"], e["spell"]): e["forever_smartai_line"]
+                 for e in self.evidence if e["status"] == "kept"}
+        for r in self.trash:
+            if r["map"] in self.MAPS and r["row"] == "ability":
+                cited = "%s:%s" % (FOREVER_AI_FILE, lines[(r["map"], r["entry"], r["key"])])
+                self.assertIn(cited, r["source"].split(";"), "line %s" % r["_line"])
+
+    def test_the_bot_migration_carries_every_kept_kick(self):
+        # The bots read ai_boss_tactic (BossTacticsMgr.cpp), not this CSV: every kept kick is an `interrupt` row of the
+        # trash migration, and every row of it is a kept candidate (tools/test_trash_tactics_karrz.cpp runs the loader
+        # rules over it).
+        text = (ROOT / "forever" / "sql" / "world" / "2026_12_06_03_tortoisebots_trash_tactics_karrz.sql").read_text(
+            encoding="utf-8")
+        rows = re.findall(r"^\((\d+), (\d+), '(\w+)', 0, (\d+), \d+, 0, 0, 100, '", text, re.M)
+        migrated = {(int(m), int(b), int(sp), kind) for m, b, kind, sp in rows}
+        by_map = {v: k for k, v in self.MAPS.items()}
+        kept = [e for e in self.evidence if e["status"] == "kept"]
+        kicks = {(int(e["entry"]), int(e["spell"])) for e in kept if e["counter"] in ("kick", "kick+dispel")}
+        # The Druid of the Fang's three kicks already ship in the WC migration of 2026-11-22 and are not repeated.
+        older = (ROOT / "forever" / "sql" / "world" / "2026_11_22_30_tortoisebots_boss_tactics_wc.sql").read_text(
+            encoding="utf-8")
+        shipped = {(3840, sp) for sp in (8040, 5187, 9532)}
+        for entry, sp in shipped:
+            self.assertRegex(older, r"\(43,%d,'interrupt',0,%d," % (entry, sp))
+        self.assertTrue(shipped <= kicks)
+        self.assertEqual(kicks - shipped, {(b, sp) for _, b, sp, kind in migrated if kind == "interrupt"})
+        for m, b, sp, kind in migrated:
+            self.assertTrue(any(e["map"] == by_map[m] and int(e["entry"]) == b and int(e["spell"]) == sp
+                                for e in kept), (m, b, sp))
+        self.assertEqual(24, len(rows))
+
+    # Trash creatures that carry an older hand-authored ai_boss_tactic row: no boss, so no boss entry needed.
+    OLDER_TRASH_WITH_ROWS = {(43, 5761)}  # Deviate Shambler (Wild Regeneration kick)
+
+    def test_every_tactic_boss_is_a_dungeon_plan_boss_entry(self):
+        # The warrior gap closer, the paladin and warlock boss checks and the heal target read DungeonPlanTable::
+        # IsBossEntry (ai_dungeon_boss rows plus the plans' boss steps). A real boss with ai_boss_tactic rows must be
+        # in it; the trash rows the Karrz migration keys are not bosses.
+        world = ROOT / "forever" / "sql" / "world"
+        files = sorted(world.glob("*.sql"))
+        texts = {f: f.read_text(encoding="utf-8", errors="replace") for f in files}
+
+        def tuples(text, table):
+            pattern = r"INSERT\s+(?:IGNORE\s+)?INTO\s+`?%s`?\s*(?:\([^)]*\))?\s*VALUES(.*?);\s*$" % table
+            for m in re.finditer(pattern, text, re.S | re.M | re.I):
+                for row in re.finditer(r"^\s*\((.*)\)\s*[,;]?\s*(?:--.*)?$", m.group(1), re.M):
+                    yield [c.strip().strip("'") for c in re.split(r",(?=(?:[^']*'[^']*')*[^']*$)", row.group(1))]
+
+        plan_map = {}
+        for text in texts.values():
+            for f in tuples(text, "ai_dungeon_plan"):
+                plan_map[f[0]] = int(f[1])
+        bosses = set()
+        for text in texts.values():
+            for f in tuples(text, "ai_dungeon_boss"):
+                bosses.add((int(f[0]), int(f[1])))
+            for f in tuples(text, "ai_dungeon_step"):
+                if f[3] == "boss" and int(f[4]) and f[0] in plan_map:
+                    bosses.add((plan_map[f[0]], int(f[4])))
+        trash_file = world / "2026_12_06_03_tortoisebots_trash_tactics_karrz.sql"
+        trash = {(int(f[0]), int(f[1])) for f in tuples(texts[trash_file], "ai_boss_tactic")} | self.OLDER_TRASH_WITH_ROWS
+        keys = set()
+        for text in texts.values():
+            for f in tuples(text, "ai_boss_tactic"):
+                if f[0].isdigit() and f[1].isdigit():
+                    keys.add((int(f[0]), int(f[1])))
+        self.assertGreater(len(keys), 50)
+        self.assertEqual([], sorted(k for k in keys if k not in trash and k not in bosses))
+        for key in ((36, 643), (36, 645), (43, 3671), (70, 2748)):
+            self.assertIn(key, bosses)
+
+    def test_every_candidate_is_cast_by_its_creature_in_the_world_ai(self):
+        # The evidence line is the cast action in the Forever world SmartAI the ids were verified against.
+        for e in self.evidence:
+            self.assertTrue(e["forever_smartai_line"].isdigit(), e)
+
+    def test_every_id_has_a_name_and_no_row_repeats(self):
+        seen = set()
+        for r in self.trash:
+            if r["map"] not in self.MAPS:
+                continue
+            ident = (r["map"], r["entry"], r["row"], r["key"] if r["row"] == "ability" else "")
+            if r["row"] != "note":
+                self.assertNotIn(ident, seen, "line %s repeats %s" % (r["_line"], ident))
+                seen.add(ident)
+            if r["row"] == "mob":
+                self.assertIn(str(r["entry"]), self.names["creatures"], "line %s" % r["_line"])
+            if r["row"] == "ability":
+                self.assertIn(str(r["key"]), self.names["spells"], "line %s" % r["_line"])
+
+    def test_no_entry_is_both_a_boss_and_imported_trash(self):
+        boss_entries, _ = boss_data.boss_entry_sets(boss_data.read_rows(BOSS_CSV))
+        for r in self.trash:
+            if r["map"] in self.MAPS and r["row"] == "mob":
+                self.assertNotIn(int(r["entry"]), boss_entries, "line %s" % r["_line"])
 
 
 if __name__ == "__main__":

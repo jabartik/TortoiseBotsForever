@@ -59,7 +59,8 @@ class Review(unittest.TestCase):
         observe = function_body(self.run, r"void Observe\(RunRec& rec, uint32 nowMs, DungeonRun::Facts const\* f\)\s*\{")
         self.assertRegex(observe, r"State::Paused\)\s*\{[^}]*CancelRunWork\(rec, true\)")
         finish = function_body(self.run, r"uint32 Finish\(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false\)\s*\{")
-        self.assertIn("CancelRunWork(rec, false)", finish)
+        # A deferred stop ends the run's own pull as well (no pull window or pullback return outlives the run); only the party release waits.
+        self.assertIn("CancelRunWork(rec, true)", finish)
 
     def test_cancel_in_the_order_layer(self):
         self.assertIn("CancelFromRun(rec->second.queue", self.orders)
@@ -82,7 +83,7 @@ class Review(unittest.TestCase):
 
     def test_straight_moves_read_the_line(self):
         self.assertIn("liquid::SegmentPrefixRefusedOnMap(lead->GetMap()", self.runorders)
-        check = function_body(self.runorders, r"MoveCheck CheckLeadMove\(Player\* mover, MovePoint point, bool fromRun, bool gather, bool wade\)\s*\{")
+        check = function_body(self.runorders, r"MoveCheck CheckLeadMove\(Player\* mover, MovePoint point, bool fromRun, bool gather, bool wade, bool swim,\s*bool keepWay = false\)\s*\{")
         self.assertIn("liquid::PathPrefixRefused", check)
         self.assertIn("liquidOnWay", check)
         # round 2: no blanket exemption for a wet origin, validation and execution use the same prefix rule

@@ -13,6 +13,11 @@ bool CombatStartTrigger::IsActive()
 {
     if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !ai->IsStateActive(BotState::BOT_STATE_DEAD))
     {
+        // A live hostile already swinging or casting at the bot: no wait for the cached attacker list, which refreshes every
+        // few seconds (arena 2026-12-05: a bot took 30% of its health before it noticed the attack).
+        for (Unit* attacker : bot->getAttackers())
+            if (attacker && attacker->IsAlive() && attacker->IsHostileTo(bot))
+                return true;
         // Check if any member of the group (near this bot) is getting attacked
         return AI_VALUE(bool, "has attackers");
     }

@@ -5,10 +5,17 @@
 
 #include "Define.h"
 
+#include <vector>
+
 namespace ai { struct PlanStep; }
 
 namespace TortoiseBots
 {
+namespace DungeonRun
+{
+struct PathPoint;
+struct StandHostile;
+}
 namespace run
 {
 struct RunRec;
@@ -29,6 +36,12 @@ bool SearchApproachStand(RunRec const& rec, uint32 team, float& x, float& y, flo
 
 // The nearest point the lead bot can walk to on dry ground at most DungeonRun::MoveFallbackYd from the current step's point (the stalled walk's stand-in).
 bool SearchStallStand(RunRec const& rec, float& x, float& y, float& z, StandCost* cost = nullptr);
+
+// A move the command layer refused `too-far` (beyond AiPlayerbot.ReactDistance, #951): what the leg pick reads. `path` is the lead bot's navmesh path to
+// the walk's point (empty when the navmesh gives no usable one: no path, a partial path, a shortcut, a path not using the mesh), `hostiles` the living
+// hostile creatures within `maxYd` plus the hop-pull margin of the lead bot. DungeonRun::TooFarLegPick decides (the path's point, else the plan's own earlier
+// move points). Once per refusal, never per tick.
+void ReadTooFarLegWay(RunRec const& rec, float maxYd, std::vector<DungeonRun::PathPoint>& path, std::vector<DungeonRun::StandHostile>& hostiles);
 
 // The totals since boot.
 StandCost const& StandTotals();

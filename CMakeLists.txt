@@ -1,4 +1,4 @@
-# TortoiseBots for ForeverCore (Karrz1/TrinityCore, branch `forever-bots`).
+# TortoiseBots for ForeverCore (Karrz1/TrinityCore, branch `forever`).
 #
 # Clone or link this repository at  <core>/src/modules/TortoiseBots  and
 # configure the core with  -DBUILD_TORTOISEBOTS=1 .

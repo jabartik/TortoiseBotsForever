@@ -49,6 +49,7 @@ namespace ai
         bool landed = false;           // Restamp(now, true) ran: the pull landed (ordinary pull) or the pullback tank is back
         bool fightStart = false;       // a fight-start hold (no pull), not a run-leader pull
         bool engage = false;           // player-pull engage hold: waiting for requester combat + delay or melee
+        std::uint64_t pullerGuid = 0;  // the bot whose pull opened the window (a hunter's or rogue's own pull is not a party add)
         std::uint64_t engageRequesterGuid = 0;
         std::time_t engageCombatStart = 0;
         unsigned engageDelaySeconds = kEngageDefaultDelaySeconds;
@@ -61,7 +62,8 @@ namespace ai
         // "wait for attack time" before this pull wrote its delay. A pull
         // ordered while an earlier one still runs (a chain pull) keeps that
         // pull's engines and the value from before the first one.
-        void Start(std::time_t now, unsigned addedMask, unsigned previousWaitSeconds, bool leadKeyedIn = false, unsigned minSecondsIn = 0, bool fightStartIn = false)
+        void Start(std::time_t now, unsigned addedMask, unsigned previousWaitSeconds, bool leadKeyedIn = false, unsigned minSecondsIn = 0,
+            bool fightStartIn = false, std::uint64_t pullerGuidIn = 0)
         {
             if (start)
                 addedEngines |= addedMask;
@@ -74,6 +76,7 @@ namespace ai
             leadKeyed = leadKeyedIn;
             minSeconds = minSecondsIn;
             fightStart = fightStartIn;
+            pullerGuid = pullerGuidIn;
             landed = false;
             engage = false;
             engageRequesterGuid = 0;
@@ -96,6 +99,7 @@ namespace ai
             leadKeyed = false;
             minSeconds = 0;
             fightStart = false;
+            pullerGuid = 0;
             landed = false;
             engage = true;
             engageRequesterGuid = requesterGuid;
@@ -157,6 +161,7 @@ namespace ai
             minSeconds = 0;
             landed = false;
             fightStart = false;
+            pullerGuid = 0;
             engage = false;
             engageRequesterGuid = 0;
             engageCombatStart = 0;
@@ -180,6 +185,10 @@ namespace ai
         bool tankAlive = false;       // a live main tank in the group, on the bot's map
         bool tankLow = false;         // its health < kPullLeadPanicHpPct
         bool botIsVictim = false;     // a live hostile's victim is this bot
+        // A live, in-combat, not crowd-controlled hostile's victim is a live
+        // party member other than the tank and this bot: an add landed on the
+        // party, and the careful pull is over however far it had got.
+        bool partyMemberHit = false;
         unsigned packUnits = 0;       // live, in-combat, not crowd-controlled group attackers within kPullLeadPackYd of the tank
         unsigned packOnTank = 0;      // ... of them, the ones whose victim is the tank
     };
@@ -189,6 +198,12 @@ namespace ai
     // raises the setting past the cap still waits it out.
     inline const char* PullLeadReleaseReason(PullLeadFacts const& f)
     {
+        // An add on a party member ends the careful pull at once, landed or
+        // not: the tank has to take it and every held bot has to assist. A
+        // pull that never landed still has nothing to wait for once somebody
+        // else is being hit.
+        if (f.partyMemberHit)
+            return "party-add";
         if (!f.landed)
             return nullptr;
         unsigned const cap = f.minSeconds > kPullLeadCapSeconds ? f.minSeconds : kPullLeadCapSeconds;
@@ -205,6 +220,43 @@ namespace ai
         return f.packOnTank == f.packUnits ? "tank-first" : nullptr;
     }
     inline bool PullLeadReleases(PullLeadFacts const& f) { return PullLeadReleaseReason(f) != nullptr; }
+
+    // The tank's pull end finds the mob it pulled on it. An instant opener (a
+    // paladin's Judgement) lands at the cast, and the tank's own fight takes
+    // the next tick before the pull's shot poll runs again, so the pull end
+    // can be the first to see the landing.
+    struct PullEndLandingFacts
+    {
+        bool mobOnTank = false;      // the pulled mob's victim is the tank, or the tank has threat on it
+        bool pullback = false;       // a pullback: the pull end narrows its window itself (RestampPullParty)
+        std::uint64_t tankGuid = 0;  // the tank whose pull ended
+        std::time_t landedAt = 0;    // the opener's cast, 0 when unknown (then now)
+        std::time_t now = 0;
+    };
+
+    // Count that landing on a held bot's window: only the window this tank's
+    // pull opened, and only if nothing saw the landing yet. It counts from
+    // the landing, not from the pull end, and the window's ceiling stays where
+    // it was: waitSeconds ("wait for attack time") shrinks by the time the
+    // landing came after the window's start. False: nothing changed.
+    inline bool PullEndLandsWindow(PullJoinWindow& w, unsigned& waitSeconds, PullEndLandingFacts const& f)
+    {
+        if (!f.mobOnTank || f.pullback || !f.tankGuid)
+            return false;
+        if (!w.Running() || w.engage || w.fightStart || w.landed || w.pullerGuid != f.tankGuid)
+            return false;
+        std::time_t const end = w.start + static_cast<std::time_t>(waitSeconds);
+        std::time_t landedAt = f.landedAt ? f.landedAt : f.now;
+        if (landedAt > f.now)
+            landedAt = f.now;
+        if (landedAt < w.start)
+            landedAt = w.start;
+        if (landedAt >= end)
+            return false;
+        waitSeconds = static_cast<unsigned>(end - landedAt);
+        w.Restamp(landedAt, true);
+        return true;
+    }
 
     struct FightStartHoldFacts
     {
@@ -260,6 +312,9 @@ namespace ai
         bool requesterInCombat = false;   // requester is currently in combat
         bool mobInMelee = false;          // a live in-combat hostile unit is within melee range of requester or group tank
         bool botIsVictim = false;         // a live hostile's victim is this bot (self-defence)
+        // A live, in-combat hostile's victim is a live party member other than
+        // the requester, the tank and this bot: an add landed on the party.
+        bool partyMemberHit = false;
         unsigned elapsedSinceOrder = 0;   // seconds since the engage order was issued
         unsigned timeoutSeconds = kEngageTimeoutSeconds;
         bool combatStarted = false;       // requester entered combat since the engage order
@@ -274,6 +329,10 @@ namespace ai
             return "requester-gone";
         if (f.botIsVictim)
             return "hit";
+        // An add on a party member ends the careful pull at once, before the
+        // join delay: the tank has to take it and the held bots have to assist.
+        if (f.partyMemberHit)
+            return "party-add";
         if (f.mobInMelee)
             return "melee";
         if (f.combatStarted && f.elapsedSinceCombat >= f.delaySeconds)

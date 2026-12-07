@@ -1,0 +1,184 @@
+/* World map tab: one pan/zoom SVG in the drawing plane, the style switch and the optional art note. */
+
+#tab-worldmap .wm-bar {
+  padding: 12px 16px;
+}
+
+#tab-worldmap .wm-bar .toolbar {
+  gap: 12px;
+}
+
+#tab-worldmap .wm-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+#tab-worldmap .wm-zoom .btn {
+  min-width: 34px;
+  padding: 5px 10px;
+}
+
+#tab-worldmap .wm-note {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+#tab-worldmap .wm-note:empty {
+  display: none;
+}
+
+/* The mat the map sits on: the same dark frame the other map tab uses. */
+#tab-worldmap .wm-stage {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+#tab-worldmap .wm-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#tab-worldmap .wm-svg.dragging {
+  cursor: grabbing;
+}
+
+#tab-worldmap .wm-grid line {
+  stroke: rgba(255, 255, 255, 0.09);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+#tab-worldmap .wm-zlabel rect {
+  fill: rgba(8, 10, 18, 0.72);
+  stroke: rgba(232, 196, 106, 0.35);
+  stroke-width: 1;
+}
+
+#tab-worldmap .wm-zlabel text {
+  fill: #e9e6dc;
+  font: 600 11px "Segoe UI", system-ui, sans-serif;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 2px;
+}
+
+#tab-worldmap .wm-zonehl {
+  fill: rgba(232, 196, 106, 0.14);
+  fill-rule: evenodd;
+  stroke: #e8c46a;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+#tab-worldmap .wm-bot {
+  cursor: pointer;
+}
+
+#tab-worldmap .wm-bot.wm-dead {
+  opacity: 0.45;
+}
+
+#tab-worldmap .wm-bot:focus {
+  outline: none;
+}
+
+#tab-worldmap .wm-tooltip {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  padding: 4px 8px;
+  background: rgba(11, 12, 22, 0.97);
+  border: 1px solid var(--border-strong, #3a3f52);
+  border-radius: 6px;
+  color: var(--text-primary, #e9e6dc);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+#tab-worldmap .wm-off {
+  color: var(--text-muted);
+  line-height: 1.6;
+  font-size: 0.85rem;
+}
+
+#tab-worldmap .wm-off p {
+  margin: 0 0 10px;
+}
+
+#tab-worldmap .wm-off pre {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  background: var(--bg-secondary, #0d1117);
+  border: 1px solid var(--border-color, #21262d);
+  border-radius: 6px;
+  color: var(--text-primary, #e9e6dc);
+  font-size: 0.78rem;
+}
+
+#tab-worldmap .wm-off code {
+  color: var(--accent-blue-bright, #58a6ff);
+}
+
+/* UI v2: the same gold accents the other map tab carries. */
+html[data-ui="v2"] #tab-worldmap .v2-hero {
+  display: block;
+  margin: 2px 0 22px;
+}
+
+html[data-ui="v2"] #tab-worldmap .v2-kicker {
+  color: var(--v2-gold);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+html[data-ui="v2"] #tab-worldmap .v2-display {
+  margin: 10px 0;
+  color: var(--v2-gold-light);
+  font-family: var(--v2-font-display);
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.04;
+}
+
+html[data-ui="v2"] #tab-worldmap .v2-lede {
+  max-width: 64ch;
+  color: var(--v2-dim);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+html[data-ui="v2"] #tab-worldmap .wm-bar {
+  background: rgba(11, 12, 22, 0.94);
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+}
+
+html[data-ui="v2"] #tab-worldmap .wm-stage {
+  background: #05070f;
+  border: 6px solid #0b0c16;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px var(--v2-line-strong),
+    0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+@media (max-width: 700px) {
+  html[data-ui="v2"] #tab-worldmap .v2-display {
+    font-size: 2rem;
+  }
+
+  #tab-worldmap .wm-zoom {
+    margin-left: 0;
+  }
+}

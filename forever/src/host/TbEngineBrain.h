@@ -104,6 +104,11 @@ std::string InjectCastResult(Player* bot, uint32 spellId, uint32 reason, bool in
 // string = sent, else why not.
 std::string InjectSpellDelay(Player* bot, uint32 delayMs);
 
+// What the pool's turn queue reads after a turn: the delay the AI asked for before it thinks again, and whether its combat
+// engine is on (a bot closing on or pulling a target fights before the core flags it). An unusable brain answers 0 / false.
+uint32 NextThinkMs(Brain const* brain);
+bool InCombatEngine(Brain const* brain);
+
 // What `.tb where` prints for an engine bot: one line each for state, strategies and current target, and the cast-result counts.
 std::vector<std::string> Describe(Brain const* brain);
 

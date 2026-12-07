@@ -44,6 +44,18 @@ class BossMovementOwnerWiring(unittest.TestCase):
             with self.subTest(signature):
                 self.assertIn("MoverYields(ai,bot,%s)" % mover, body(SLICE, signature))
 
+    def test_the_gather_claim_finds_the_cloud_on_the_grid(self):
+        read = body(SLICE, "SeekTask FindBossSeekRead(")
+        self.assertIn("BossSeekCloud(ai,bot,row->spellId,", read)
+        self.assertNotIn("bot->GetDynObject(", read)
+
+    def test_a_settled_tank_post_hold_gives_the_tick_back(self):
+        # Codex final review of 4b60f34b6: the walk guard skips a relaunch only while the spline runs, so a tank on its
+        # spot launched a zero-length move every tick and the success ended the turn. Dev returned false on a repeat.
+        action = body(SLICE, "bool BossTacticsTankPostAction::Execute(")
+        settled = action.index("if (TankPostHoldSettled(task.step,std::sqrt(bot->GetExactDist2dSq(task.x,task.y)))) return false;")
+        self.assertLess(settled, action.index("return WalkGuarded(task.x,task.y,task.z,nullptr);"))
+
     def test_survival_movers_never_yield(self):
         for signature in ("bool BossTacticsFreezeTrigger::IsActive()", "bool BossTacticsFleeTrigger::IsActive()",
                           "bool BossTacticsFleeAction::Execute(", "bool BossTacticsAvoidCastAction::Execute(",
@@ -56,7 +68,7 @@ class BossMovementOwnerWiring(unittest.TestCase):
         for read in ("FreezeAuraOnBot(ai,bot,fight)", "FleeRowClaims(ai,bot,fight)", "FindBossCastDanger(ai,bot,fight)",
                      "FindBossFrontDanger(ai,bot,fight)", "FindBossTankPost(ai,bot,fight).valid",
                      "FindTankPostHealDuty(ai,bot).holder", "FindBossSeekRead(ai,bot,true).valid",
-                     "FindBossStand(ai,bot)", "KillPickOutOfSeatReach(ai,bot,fight,seat)", "NearestGroupMember(bot,yd)"):
+                     "FindBossStand(ai,bot)", "KillPickOutOfSeatReach(ai,bot,fight,seat)", "NearestGroupMember(ai,bot,yd)"):
             self.assertIn(read, claims)
         # In the policy's order, so the read can stop at the first claim.
         order = [claims.index(k) for k in ("c.survival=", "c.tankPost=", "c.dutyHealer=", "c.gather=",
@@ -107,6 +119,15 @@ class BossMovementOwnerWiring(unittest.TestCase):
         self.assertIn("if (!claimOnly && dist<=radius) continue;", seek)
         self.assertIn("return FindBossSeekRead(ai,bot,false);", body(SLICE, "SeekTask FindBossSeek(PlayerbotAI* ai,Player* bot)"))
 
+    def test_the_spread_claim_has_the_walkers_eligibility(self):
+        # #538: the spread walker takes the row's join set (BossSpreadJoinsBot); the claim reads the same predicate, so it
+        # never holds a melee bot, a left-out healer or a seeker the walker refuses.
+        claims = body(SLICE, "BossMoverClaims ReadBossMoverClaims(")
+        self.assertIn("c.spread=BossSpreadSlotApplies(BossSpreadJoinsBot(ai,bot),BossSeeking(ai,bot),", claims)
+        self.assertIn("NearestGroupMember(ai,bot,yd)", claims)
+        for sig in ("bool BossTacticsSpreadSlotAction::isUseful(", "bool BossTacticsSpreadSlotTrigger::IsActive("):
+            self.assertIn("BossSpreadSlotApplies(BossSpreadJoinsBot(ai,bot),BossSeeking(ai,bot),", body(SLICE, sig), sig)
+
     def test_kill_pick_reach_is_measured_from_the_seat(self):
         pick = body(SLICE, "bool KillPickOutOfSeatReach(")
         self.assertIn("std::hypot(seat.x-unit->GetPositionX(),seat.y-unit->GetPositionY())", pick)
@@ -125,9 +146,11 @@ class BossMovementOwnerWiring(unittest.TestCase):
         veto = body(SLICE, "bool BossSeatVetoesReach(")
         self.assertIn("if (!seatValid || !OwnershipOn()) return seatValid;", veto)  # rule off: the seat alone
         self.assertIn("SeatVetoesReach(seatValid,BossMovementOwnerOf(ai,bot))", veto)
-        # The heal reach keeps the plain seat veto: a healer's walk to its patient is no kill pick.
+        # The heal reach keeps the plain seat veto (a walk to a patient is no kill pick), except for a post healer (#537).
         heal = REACH[REACH.index("class ReachPartyMemberToHealAction"):]
-        self.assertIn("if (FindBossStand(ai, bot).valid)", heal[:heal.index("isUseful")])
+        self.assertIn("if (FindBossStand(ai, bot).valid && !BossHealerHeldOnPost(ai, bot))", heal[:heal.index("isUseful")])
+        self.assertIn("FindTankPostHealDuty(ai,bot).holder!=nullptr", body(SLICE, "bool BossHealerHeldOnPost("))
+        self.assertNotIn("strategy/actions/BossTacticsActions.h", REACH)  # include cycle via ChangeStrategyAction.h
 
     def test_off_keys_leave_every_mover_unchanged(self):
         on = body(SLICE, "bool OwnershipOn()")

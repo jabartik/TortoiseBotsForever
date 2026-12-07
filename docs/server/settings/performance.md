@@ -46,6 +46,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.LogInGroupOnly`](#aiplayerbotlogingrouponly) | `1` | Restricts detailed per-action logging to grouped bots. |
 | [`AiPlayerbot.PerfSlowStepMs`](#aiplayerbotperfslowstepms) | `250` | Writes one line when a single bot's update step takes longer than this. |
 | [`AiPlayerbot.PerfWatchdogMs`](#aiplayerbotperfwatchdogms) | `5000` | Names the work a stalled module pass is in, every 5 s while it lasts. |
+| [`AiPlayerbot.FarTeleportAcksPerPass`](#aiplayerbotfarteleportacksperpass) | `0` | Bot far-teleport acknowledgements one pass may run (`0` = all); a diagnostic stagger lever. |
 
 ### Core settings (`worldserver.conf`)
 
@@ -127,7 +128,7 @@ Microseconds added to the shared pool budget per world tick.
 <details>
 <summary>How it works in detail</summary>
 
-The second half of the combined pool budget. The two values are added; there is one budget and one rotation order, so this setting only makes the pool's share larger, not a separate combat queue. `0` switches the whole budget off, like `PoolTickBudgetUs = 0`.
+The second half of the combined pool budget. The two values are added; there is one budget, and the turn queue already serves bots in combat first (400 ms tolerance against 3 s for the rest), so this setting only makes the pool's share larger, not a separate combat queue. `0` switches the whole budget off, like `PoolTickBudgetUs = 0`.
 
 </details>
 
@@ -348,7 +349,7 @@ On Forever this covers gathering nodes, quest targets under 30 minutes and the o
 While the module is enabled (`TortoiseBots.Enable = 1` in `tortoisebots.conf`), it writes one performance line to the `tortoisebots` log about every 30 seconds of world tick time:
 
 ```text
-TortoiseBots: BOTPERF passUs=<us> maxUs=<us> ticks=<n> coreMs=<ms> bots=<n> engines=<n> owned=<n> mastered=<n> free=<n> pool=<n>
+TortoiseBots: BOTPERF passUs=<us> maxUs=<us> ticks=<n> coreMs=<ms> bots=<n> engines=<n> owned=<n> mastered=<n> free=<n> pool=<n> paths=<n> travel=<n> worst=<phase>/<step>/<detail>:<ms>
 ```
 
 <details>
@@ -364,6 +365,8 @@ TortoiseBots: BOTPERF passUs=<us> maxUs=<us> ticks=<n> coreMs=<ms> bots=<n> engi
 - `mastered`: bots currently following a master.
 - `free`: masterless bots (the pool).
 - `pool`: bots counted as the pool.
+- `paths`, `travel`: the most navigation-mesh (`pathfind`) and travel-graph (`travel`) calls any one completed module pass made in the window. Both are counted only while `AiPlayerbot.PerfSlowStepMs` or `AiPlayerbot.PerfWatchdogMs` is on.
+- `worst`: the slowest completed pass in the window with the work it ended in, as `<phase>/<step>/<detail>:<ms>`; `-` before the first pass ends.
 
 **Reading it:** a high `passUs` with a lot of `pool` bots means the module is doing a lot of AI work; a high `coreMs` means the bottleneck is elsewhere in the server. If bots feel slow, raise `PoolTickBudgetUs` first, or run fewer bots.
 
@@ -388,14 +391,23 @@ The fields are the same in both lines:
 | `ms` | The time the named work took (`BOTSLOW`) or the pass's elapsed time (`BOTHANG`). A `BOTSLOW` line with `step=total` names no work: `phase`, `step` and `detail` are `-` because it is the whole step's time, its pieces each having stayed under the threshold. |
 | `bot`, `guid`, `map` | The bot the world thread was in. `-` when the stall is between bots. |
 | `phase` | `session`, `login`, `master-away`, `entry`, `think`, `errands`, `engine` or `pass`; `-` on a `step=total` line, which names no work. |
-| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, `total`, or `botmgr`/`services` for the parts of the pass outside a bot. |
+| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, `total`, `worldport`, `teleport-hook`, `teleport-near`, `map-changed`, `brain-build`, `reset`, or `botmgr`/`services` for the parts of the pass outside a bot. |
 | `detail` | What the named work was doing: the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
 
 So `phase=engine step=action detail=follow` is an engine action walking the bot, and `step=pathfind` inside it is the navigation-mesh query that action made. A stall in the login burst of a cold start reads `phase=login`.
 
 Work inside a step is nested, not spliced: a navigation-mesh query made by an action is timed as part of that action, so a slow action with a quick query in the middle is still named with its whole duration. A query that is itself slow is named as `pathfind` when it ends, and the action around it keeps its own time.
 
-Both lines go to the `tortoisebots` log category (see [Logging](logging.md)). Keep them while investigating a stall, then set the keys to `0` to stop them.
+**Map entry.** A bot acknowledges a far teleport inside the module pass. That acknowledgment has two halves, and the first arrival on a map makes the core create the map and load its grids, vmaps and mmaps tiles. When either half takes longer than `AiPlayerbot.PerfSlowStepMs`, one line names it and says whether the map object existed before the acknowledgment:
+
+```text
+TortoiseBots: BOTSLOW bot=Karg step=worldport map=369 instance=0 created=1 ms=1980
+TortoiseBots: BOTSLOW bot=Karg step=teleport-hook map=369 instance=0 created=0 ms=320
+```
+
+`created=1` means the core had no map object under that map and instance before the acknowledgment: the world thread paid the core's own map and grid load, not module work. A same-map acknowledgment is marked `step=teleport-near`; `map-changed`, `reset` and `brain-build` name the other work that runs on landing. The line shares the one-per-bot-per-10-seconds rate limit with the other `BOTSLOW` lines.
+
+Both lines go to the `tortoisebots` log category (see [Logging](logging.md)). Keep them while investigating a stall, then set the keys to `0` to stop them. The map-entry lever `AiPlayerbot.FarTeleportAcksPerPass` is below.
 
 ### `AiPlayerbot.PerfSlowStepMs`
 Milliseconds above which one bot's update step writes a `BOTSLOW` line.
@@ -422,5 +434,18 @@ The pass is one world-tick call of the module: the bot updates and the module's 
 The watchdog reads atomics and the marker (a seqlock) only. It takes no lock, reads no container and touches no world state, so it keeps reporting while the world thread is stuck.
 
 `0` stops the watchdog; the thread is started with the world either way and stays idle.
+
+</details>
+
+### `AiPlayerbot.FarTeleportAcksPerPass`
+How many bot far-teleport acknowledgments one module pass may run.
+**Default:** `0` (every ack runs at once, today's behaviour) · **Values:** `0` or `1..20` · **Restart:** engine config load
+
+<details>
+<summary>How it works in detail</summary>
+
+The first bot into a map makes the core create it and load its grids, vmaps and mmaps tiles; when a whole party is teleported at once, every bot pays that load in one world tick. At `1`, the bots that are waiting acknowledge one per module pass: each waiting bot stays `IsBeingTeleported`, so its engine stays idle, and the acks run in the order they became due. The total time until everyone is in the map is a little longer; the worst single tick is the point. The `step=worldport ... created=1` `BOTSLOW` line (above) shows the cost being spread.
+
+The key is read when the engine config loads (`aiplayerbot.conf`); changing it needs a restart. It is an A/B lever for diagnosing a stall, not a setting to leave on: `0` is the normal server.
 
 </details>

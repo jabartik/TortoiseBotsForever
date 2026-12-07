@@ -1,8 +1,10 @@
 #include "forever/src/host/TbPerfGuardPure.h"
 
 #include <cstdlib>
+#include <initializer_list>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -262,6 +264,112 @@ int main()
     CHECK(emptyLine.find(" step=- ") != std::string::npos);
     CHECK(emptyLine.find(" detail=-") != std::string::npos);
     std::cout << "  [PASS] the line carries every field\n";
+
+    // The pass counters: the paths/travel calls of one pass, the window's max per pass, and the slowest pass with
+    // the work it ended in. A new pass resets only the current counts, never the window maxima.
+    WindowCounters counters;
+    Mark slowPass = MakeMark();
+    CopyField(slowPass.phase, kPhaseLen, "pass");
+    CopyField(slowPass.step, kStepLen, "services");
+    slowPass.detail[0] = 0;
+    counters.BeginPass();
+    counters.CountStep("pathfind");
+    counters.CountStep("pathfind");
+    counters.CountStep("travel");
+    counters.CountStep("movement");
+    counters.EndPass(120, MakeMark());
+    CHECK(counters.paths == 2);
+    CHECK(counters.travel == 1);
+    CHECK(counters.maxPaths == 2);
+    CHECK(counters.maxTravel == 1);
+    CHECK(counters.worstMs == 120);
+    counters.BeginPass();
+    CHECK(counters.paths == 0);           // the new pass starts at zero ...
+    CHECK(counters.maxPaths == 2);        // ... and the window keeps what the last one reached
+    counters.CountStep("pathfind");
+    counters.EndPass(80, slowPass);
+    CHECK(counters.maxPaths == 2);
+    CHECK(counters.maxTravel == 1);
+    CHECK(counters.worstMs == 120);       // a faster pass does not replace the slow one
+    counters.BeginPass();
+    counters.CountStep("travel");
+    counters.CountStep("travel");
+    counters.CountStep("travel");
+    counters.EndPass(900, slowPass);
+    CHECK(counters.maxTravel == 3);
+    CHECK(counters.worstMs == 900);
+    CHECK(std::string(counters.worst.phase) == "pass");
+    CHECK(std::string(counters.worst.step) == "services");
+    CHECK(WorstField(counters.worst, counters.worstMs) == "pass/services/-:900");
+    CHECK(WorstField(Mark(), 0) == "-");
+    counters.Reset();
+    CHECK(counters.maxPaths == 0 && counters.maxTravel == 0 && counters.worstMs == 0);
+    std::cout << "  [PASS] pass counters reset per pass and keep the window's maxima\n";
+
+    // The far-ack limiter: 0 lets every ack run; 2 with five due acks runs 2, 2, 1 over three passes, in the
+    // order they became due, and none starves. The limiter is asked once per waiting bot per pass.
+    AckLimiter unlimited;
+    for (std::uint32_t id = 1; id <= 5; ++id)
+        CHECK(unlimited.MayAck(id));
+    AckLimiter limiter;
+    limiter.limit = 2;
+    auto ackedThisPass = [&limiter](std::initializer_list<std::uint32_t> waiting)
+    {
+        std::vector<std::uint32_t> acked;
+        for (std::uint32_t id : waiting)
+            if (limiter.MayAck(id))
+                acked.push_back(id);
+        return acked;
+    };
+    limiter.BeginPass();
+    auto pass1 = ackedThisPass({ 1, 2, 3, 4, 5 });
+    CHECK(pass1.size() == 2 && pass1[0] == 1 && pass1[1] == 2);   // the two that became due first
+    CHECK(limiter.ackedThisPass == 2);
+    limiter.BeginPass();
+    auto pass2 = ackedThisPass({ 3, 4, 5 });
+    CHECK(pass2.size() == 2 && pass2[0] == 3 && pass2[1] == 4);
+    limiter.BeginPass();
+    auto pass3 = ackedThisPass({ 5 });
+    CHECK(pass3.size() == 1 && pass3[0] == 5);                    // nobody starved
+    CHECK(limiter.count == 0);
+    // Over the limit the remaining acks wait for the next pass.
+    AckLimiter ordered;
+    ordered.limit = 1;
+    ordered.BeginPass();
+    CHECK(ordered.MayAck(7));
+    CHECK(ordered.ackedThisPass == 1);
+    CHECK(!ordered.MayAck(8));
+    ordered.BeginPass();
+    CHECK(ordered.MayAck(8));
+    // A bot that stops waiting without an ack (a logout) does not hold the queue.
+    AckLimiter forgotten;
+    forgotten.limit = 1;
+    forgotten.BeginPass();
+    CHECK(forgotten.MayAck(11));     // this pass is spent
+    CHECK(!forgotten.MayAck(9));     // 9 is due but waits
+    forgotten.Forget(9);
+    forgotten.BeginPass();
+    CHECK(forgotten.MayAck(10));
+    // A bot that stops asking (its session left) is dropped after a pass and does not starve the next one.
+    AckLimiter stale;
+    stale.limit = 1;
+    stale.BeginPass();
+    CHECK(stale.MayAck(1));      // this pass is spent
+    CHECK(!stale.MayAck(2));     // 2 is due but waits
+    stale.BeginPass();
+    CHECK(!stale.MayAck(3));     // 2 is still ahead of 3 this pass
+    stale.BeginPass();           // 2 was not asked for a pass: it left without an ack
+    CHECK(stale.MayAck(3));      // so 3 is not held behind it for ever
+    std::cout << "  [PASS] the ack limiter runs the due acks in order over passes and starves none\n";
+
+    // The split far-teleport line names the half, the destination and whether the core had to make the map.
+    std::string const worldport = TeleportLine("Karg", "worldport", 369, 0, true, 1980);
+    CHECK(worldport.rfind("TortoiseBots: BOTSLOW bot=Karg step=worldport ", 0) == 0);
+    CHECK(worldport.find(" map=369 instance=0 created=1 ms=1980") != std::string::npos);
+    std::string const hook = TeleportLine("Karg", "teleport-hook", 369, 12, false, 320);
+    CHECK(hook.find(" step=teleport-hook map=369 instance=12 created=0 ms=320") != std::string::npos);
+    CHECK(TeleportLine("", "worldport", 0, 0, false, 1).find(" bot=- ") != std::string::npos);
+    std::cout << "  [PASS] the split ack line carries instance and created\n";
 
     std::cout << "RESULT: PASS (test_perf_guard_pure)\n";
     return 0;

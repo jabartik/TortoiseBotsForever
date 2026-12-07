@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/GuildOrderSources.h"
 
 #include "playerbot/strategy/Action.h"
 #include "MovementActions.h"
@@ -44,12 +45,20 @@ namespace ai
         //Long range is possible?
         virtual bool isPossible() override { return rpg->guidP() && rpg->guidP().GetWorldObject(bot->GetInstanceId());}
         //Short range can we do the action now?
-        virtual bool isUseful() override { return rpg->InRange(); }
+        virtual bool isUseful() override
+        {
+            return OrderFree() && rpg->InRange();
+        }
 
         virtual bool Execute(Event& event) override { rpg->BeforeExecute();  bool doAction = ai->DoSpecificAction(ActionName(), ActionEvent(event), true); rpg->AfterExecute(doAction, true); DoDelay(); return doAction; }
 
         virtual std::string GetRpgActionName() const { return "generic rpg action"; };
     protected:
+        // An order leg owns the bot's time: no vendoring, exploring, repairing
+        // or social errand at an rpg target while the order works or delivers.
+        // Food and rest are not rpg actions.
+        bool OrderFree() const { return !ai::GuildOrderLegOwnsBot(bot); }
+
         void DoDelay(){ SetDuration(ai->GetAIInternalUpdateDelay()); }
         virtual std::string ActionName() { return "none"; }
         virtual Event ActionEvent(Event event) { return event; }
@@ -96,7 +105,7 @@ namespace ai
     public:
         RpgCancelAction(PlayerbotAI* ai, std::string name = "rpg cancel") : RpgSubAction(ai, name) {}
 
-        virtual bool isUseful() override {return rpg->InRange();}
+        virtual bool isUseful() override {return OrderFree() && rpg->InRange();}
 
         virtual std::string GetRpgActionName() const override { return "leaving"; };
 
@@ -108,7 +117,7 @@ namespace ai
     public:
         RpgTaxiAction(PlayerbotAI* ai, std::string name = "rpg taxi") : RpgSubAction(ai, name) {}
 
-        virtual bool isUseful() override { return rpg->InRange() && !ai->HasRealPlayerMaster() && bot->GetGroup(); }
+        virtual bool isUseful() override { return OrderFree() && rpg->InRange() && !ai->HasRealPlayerMaster() && bot->GetGroup(); }
 
         virtual std::string GetRpgActionName() const override { return "grabbing a taxi from"; };
 
@@ -120,7 +129,7 @@ namespace ai
     public:
         RpgDiscoverAction(PlayerbotAI* ai, std::string name = "rpg discover") : RpgTaxiAction(ai,name) {}
 
-        virtual bool isUseful() override { return rpg->InRange(); }
+        virtual bool isUseful() override { return OrderFree() && rpg->InRange(); }
 
         virtual std::string GetRpgActionName() const override { return "discovering taxi paths from"; };
 
@@ -356,7 +365,7 @@ namespace ai
         //Long range is possible?
         virtual bool isPossible() override { return rpg->guidP() && rpg->guidP().GetWorldObject(bot->GetInstanceId()); }
         //Short range can we do the action now?
-        virtual bool isUseful() override { return !urand(0,3) || rpg->InRange(); }
+        virtual bool isUseful() override { return !ai::GuildOrderLegOwnsBot(bot) && (!urand(0,3) || rpg->InRange()); }
 
         virtual bool Execute(Event& event) override;
     };

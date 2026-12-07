@@ -106,9 +106,25 @@ static void TestPolicyPick()
     CHECK(DR::PickCcOrderPlan(run, f, pullUnit.guid).unit == nullptr);
 }
 
+// The gather's hold for a pending revive teleport says why once per kHoldNoteMs, not once a tick.
+static void TestReviveHoldNote()
+{
+    std::uint32_t last = 0;
+    CHECK(gt::HoldNoteDue(1000, last) && last == 1000);
+    CHECK(!gt::HoldNoteDue(10999, last));
+    CHECK(gt::HoldNoteDue(11000, last) && last == 11000);
+    CHECK(!gt::HoldNoteDue(11001, last));
+    // The clock at 0 is a real time (the run's fields start at 0 = never said; the helper stores 1 for it).
+    std::uint32_t start = 0;
+    CHECK(gt::HoldNoteDue(0, start) && start == 1);
+    CHECK(!gt::HoldNoteDue(9999, start));
+    CHECK(gt::HoldNoteDue(10001, start));
+}
+
 int main()
 {
     TestGather();
+    TestReviveHoldNote();
     TestUnitCcFacts();
     TestPolicyPick();
     std::printf("test_run_gather: %d checks, %d failed\n", g_checks, g_fail);

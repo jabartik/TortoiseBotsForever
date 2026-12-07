@@ -119,6 +119,7 @@ int main()
     }
     std::cout << "  [PASS] Test 5: sample fractions cover 0..1\n";
 
+
     // -------------------------------------------------------------
     // Test 6: already-there waypoint exemptions (stranded escape)
     // -------------------------------------------------------------
@@ -169,6 +170,66 @@ int main()
     }
     std::cout << "  [PASS] Test 7: walk-out state with no re-entry\n";
 
-    std::cout << "\nAll 7 TortoiseBots Travel Route Danger Policy tests PASSED!\n";
+    // -------------------------------------------------------------
+    // Test 8: order-trip margin refuses ground above the bot's level
+    // -------------------------------------------------------------
+    {
+        // The two live corridors from the 2026-12-05 w11 run: the pool +5
+        // margin admits Silithus (60) for level 55 and Winterspring (60) for
+        // level 57, which is how the farm leg walked bots into the camps that
+        // killed them. The order margin rejects both.
+        CHECK(!TravelRouteAreaTooHigh(60, 55));
+        CHECK(TravelRouteAreaTooHighForOrder(60, 55));
+        CHECK(!TravelRouteAreaTooHigh(60, 57));
+        CHECK(TravelRouteAreaTooHighForOrder(60, 57));
+
+        // Boundary and failure-open behavior match the pool rule otherwise.
+        CHECK(!TravelRouteAreaTooHighForOrder(0, 55));
+        CHECK(!TravelRouteAreaTooHighForOrder(-1, 55));
+        CHECK(!TravelRouteAreaTooHighForOrder(55, 55));
+        CHECK(!TravelRouteAreaTooHighForOrder(60, 60));
+        CHECK(TravelRouteAreaTooHighForOrder(56, 55));
+        CHECK(!TravelRouteAreaTooHighForOrder(45, 55));
+        CHECK(TravelRouteAreaTooHighForOrder(46, 45));
+        CHECK(!TravelRouteAreaTooHighForOrder(30, 30));
+    }
+    std::cout << "  [PASS] Test 8: order-trip route margin\n";
+
+    // -------------------------------------------------------------
+    // Test 9: high-start walk-out is only for leaving the start zone
+    // -------------------------------------------------------------
+    {
+        // The farm leg may cross high ground to leave it for its farm zone.
+        CHECK(RouteKeepsHighStartWalkOut(true, true, true, 15, 15));
+        CHECK(RouteKeepsHighStartWalkOut(true, true, true, 3, 15));
+        // A delivery box inside that zone gets no exemption: hand over here.
+        CHECK(!RouteKeepsHighStartWalkOut(true, true, false, 15, 15));
+        // A box outside the zone is still walked out to.
+        CHECK(RouteKeepsHighStartWalkOut(true, true, false, 3, 15));
+        // Not standing high, or not an order trip: no walk-out rule at all.
+        CHECK(!RouteKeepsHighStartWalkOut(true, false, true, 15, 15));
+        CHECK(!RouteKeepsHighStartWalkOut(false, true, true, 15, 15));
+    }
+    std::cout << "  [PASS] Test 9: order walk-out exemption is for leaving the start zone\n";
+
+    // -------------------------------------------------------------
+    // Test 10: an order leg inside the bot's own zone takes the pool margin
+    // -------------------------------------------------------------
+    {
+        // varcus (39) was refused Dustwallow's level-40 ground four times and
+        // the one-zone plan gave up noprogress: an in-zone spot has no flight
+        // to replace the walk, so the zone's own ground uses the pool margin.
+        CHECK(!OrderRouteAreaTooHigh(40, 39, true));
+        CHECK(!OrderRouteAreaTooHigh(44, 39, true));
+        CHECK(OrderRouteAreaTooHigh(45, 39, true));
+        // Any other zone keeps the strict order rule: a flight can replace it.
+        CHECK(OrderRouteAreaTooHigh(40, 39, false));
+        CHECK(!OrderRouteAreaTooHigh(39, 39, false));
+        CHECK(!OrderRouteAreaTooHigh(0, 39, true));   // unresolved area: fail open
+        CHECK(!OrderRouteAreaTooHigh(-1, 39, true));
+    }
+    std::cout << "  [PASS] Test 10: same-zone order ground uses the pool margin\n";
+
+    std::cout << "\nAll 10 TortoiseBots Travel Route Danger Policy tests PASSED!\n";
     return 0;
 }

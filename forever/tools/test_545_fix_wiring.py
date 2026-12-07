@@ -44,9 +44,11 @@ class SkipCancelsQueuedWork(unittest.TestCase):
     def test_skip_refuses_a_fight_and_cancels_the_step_work(self):
         run = text("run/TbRun.cpp")
         body = function_body(run, r"SkipOutcome SkipRun\(RunRec& rec, uint32 nowMs, Player\* commander\)\s*\{")
-        # A pull that is fighting stays: the skip waits for the fight to end (stop's own rule).
-        self.assertIn("PartyInCombat(rec)", body)
-        self.assertLess(body.index("PartyInCombat(rec)"), body.index("DungeonRun::Skip(rec.run)"))
+        # A pull that is fighting stays: the skip waits for the fight to end (stop's own rule). A bare combat flag
+        # (no victim, nobody attacking) is no fight and does not refuse it: a pet alone in one is the #806 case, and
+        # the run's own counted fight (a boss or event phase) still refuses it.
+        self.assertIn("PartyFighting(rec)", body)
+        self.assertLess(body.index("PartyFighting(rec)"), body.index("DungeonRun::Skip(rec.run)"))
         # The skipped step's queued orders, pending results, open/loot tasks and pull die before Observe reads the next step.
         self.assertIn("CancelRunWork(rec, true)", body)
         self.assertLess(body.index("CancelRunWork(rec, true)"), body.index("Observe(rec, nowMs, nullptr)"))
@@ -90,7 +92,7 @@ class RosterBoundsEveryGrant(unittest.TestCase):
 
     def test_reclaim_uses_the_roster(self):
         give = text("run/TbRunGiveItems.cpp")
-        body = function_body(give, r"void TickGiven\(RunRec& rec, Player\* lead, bool realPlayer\)\s*\{")
+        body = function_body(give, r"bool TickGiven\(RunRec& rec, Player\* lead, bool realPlayer\)\s*\{")
         self.assertIn("in.groupBots.push_back(rec.leader.GetCounter())", body)
         self.assertIn("rec.bound", body)
         self.assertNotIn("group->GetMemberSlots()", body)

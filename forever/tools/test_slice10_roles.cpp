@@ -1,10 +1,11 @@
 // Standalone test of Slice 10's role policy (forever/src/slice/SliceHybridPolicy.h):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_slice10_roles.cpp -o /tmp/test_slice10_roles && /tmp/test_slice10_roles
 //
-// A tank order is honoured only where the slice has a tank kit (H10): warrior protection, the bear druid and the protection paladin
-// (recorded only). A shaman has the restoration kit alone (D2) and must be refused, and only the warrior and the bear druid may lead a
-// run (D1: the protection paladin is recorded, not a run tank). Before this policy both questions were answered by the forced role bit
-// (PlayerbotAI::IsTank), so a shaman ordered tank was admitted as the run's lead tank while running its healing kit.
+// A tank order is honoured only where the slice has a tank kit (H10): warrior protection, the bear druid and the protection paladin.
+// A shaman has the restoration kit alone (D2) and must be refused. The warrior, the bear druid and the protection paladin may lead a
+// run; the run tests the tank role before the class, and the paladin's role picks its protection kit (Judgement of Fury is the taunt).
+// Before this policy both questions were answered by the forced role bit (PlayerbotAI::IsTank), so a shaman ordered tank was admitted
+// as the run's lead tank while running its healing kit.
 #include "forever/src/slice/SliceHybridPolicy.h"
 
 #include <cstdio>
@@ -22,17 +23,17 @@ int main()
     // A tank order: the three classes whose kit can tank.
     CHECK(hy::CanTakeTankOrder(hy::ClassWarrior));
     CHECK(hy::CanTakeTankOrder(hy::ClassDruid));
-    CHECK(hy::CanTakeTankOrder(hy::ClassPaladin));      // the protection paladin is the recorded kit
+    CHECK(hy::CanTakeTankOrder(hy::ClassPaladin));      // the protection paladin
     CHECK(!hy::CanTakeTankOrder(hy::ClassShaman));      // restoration only (D2): the live test never gives it the tank order
     CHECK(!hy::CanTakeTankOrder(3));                    // rogue
     CHECK(!hy::CanTakeTankOrder(8));                    // mage
     CHECK(!hy::CanTakeTankOrder(5));                    // priest
     CHECK(!hy::CanTakeTankOrder(0));
 
-    // A run's lead tank: only the warrior tank and the bear druid.
+    // A run's lead tank: the warrior tank, the bear druid and the protection paladin (the role test before it gates the class).
     CHECK(hy::CanLeadRun(hy::ClassWarrior));
     CHECK(hy::CanLeadRun(hy::ClassDruid));
-    CHECK(!hy::CanLeadRun(hy::ClassPaladin));           // recorded only (spec row i: no taunt at 18)
+    CHECK(hy::CanLeadRun(hy::ClassPaladin));            // protection kit: Judgement of Fury is its taunt
     CHECK(!hy::CanLeadRun(hy::ClassShaman));            // no tank kit: the old `IsTank`-only check admitted it
     CHECK(!hy::CanLeadRun(5));
 

@@ -271,6 +271,11 @@ bool ReturnToStayPositionAction::isUseful()
     PositionEntry stayPosition = AI_VALUE(PositionMap&, "position")["stay"];
     if (!stayPosition.isSet() || stayPosition.mapId != bot->GetMapId() || !ai->CanMove())
         return false;
+    // A bot standing in deep water is settled onto its swim z each tick (SettleSwimZ): Execute takes that before the stay walk.
+    // Only deep water counts (a shallow wade keeps the stay walk's own due test), and only with AiPlayerbot.DungeonRunSwim on.
+    float level = 0.0f, groundZ = 0.0f;
+    if (DeepWaterUnder(bot, level, groundZ))
+        return true;
     return StayWalkDueNow(ai, bot, stayPosition);
 }
 
@@ -281,6 +286,12 @@ bool ReturnToStayPositionAction::Execute(Event& event)
     (void)event;
     PositionEntry stayPosition = AI_VALUE(PositionMap&, "position")["stay"];
     if (!stayPosition.isSet())
+        return false;
+    // A bot standing in deep water floats at its swim z before the stay walk (the walk's z is the stay point's). It is not a
+    // stay walk and does not feed the back-off; a shallow-water bot falls through to the walk's own due test.
+    if (SettleSwimZ(ai, bot, nullptr, ai->GetRange("follow")))
+        return true;
+    if (!StayWalkDueNow(ai, bot, stayPosition))
         return false;
     // The walk's point is the trigger's (StayWalkDueNow): the stay, or its clamp under a live boss anchor.
     PositionEntry point = stayPosition;

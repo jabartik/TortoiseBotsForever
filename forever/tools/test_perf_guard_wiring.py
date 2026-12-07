@@ -38,6 +38,11 @@ ENGINE_TICK = ROOT / "forever/src/host/TbEngineBrain.cpp"
 WORLDPOS = ROOT / "ai/playerbot/WorldPosition.cpp"
 TRAVEL = ROOT / "ai/playerbot/TravelNode.cpp"
 MOVEMENT = ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp"
+ABANDONED = ROOT / "forever/src/host/TbHostAbandoned.cpp"
+WORLDBUFFS = ROOT / "forever/src/host/hire/TbHireWorldBuffs.cpp"
+PLAYERCMD = ROOT / "forever/src/host/player/TbPlayerCmd.cpp"
+PLAYER_AI = ROOT / "ai/playerbot/PlayerbotAI.cpp"
+BOT_PERF = ROOT / "forever/src/host/TbBotPerfPure.h"
 TEMPLATE = ROOT / "forever/conf/tortoisebots.conf.dist"
 MANUAL = ROOT / "docs/server/settings/performance.md"
 
@@ -93,6 +98,9 @@ class PerfGuardWiring(unittest.TestCase):
                      "a nested scope's closed segments count toward its own line",
                      "a long step names each slow span it is allowed to",
                      "a rate-limited slow piece keeps the step silent",
+                     "pass counters reset per pass and keep the window's maxima",
+                     "the ack limiter runs the due acks in order over passes and starves none",
+                     "the split ack line carries instance and created",
                      "the watchdog reports after the threshold, repeats every 5 s and stops at 0"):
             self.assertIn("[PASS] " + name, _pure_run["out"])
 
@@ -264,6 +272,78 @@ class PerfGuardWiring(unittest.TestCase):
                       body(read(TRAVEL), "TravelPath TravelNodeMap::getFullPath("))
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("movement");',
                       body(read(MOVEMENT), "bool MovementAction::MoveTo(uint32 mapId"))
+
+    def test_map_entry_attribution_and_lever(self):
+        # The far-teleport ack is split into the core's worldport (map load) and the module's hook, and the near ack
+        # is marked too; the destination map/instance and "the map did not exist" are read before the ack.
+        session = body(read(SESSION), "void BotSession::AcknowledgeTeleports()")
+        self.assertIn('perfguard::ScopedStep nearStep("teleport-near");', session)
+        self.assertIn('perfguard::ScopedStep worldportStep("worldport");', session)
+        self.assertIn('perfguard::ScopedStep hookStep("teleport-hook");', session)
+        self.assertIn("!sMapMgr->FindMap(destMapId, destInstanceId)", session)
+        # An entry without an explicit instance is routed by the core through FindInstanceIdForPlayer; probing instance 0
+        # would report created=1 for every bot after the first. The resolution must precede the map lookup it feeds.
+        self.assertIn("dest.InstanceId ? *dest.InstanceId : sMapMgr->FindInstanceIdForPlayer(destMapId, player)", session)
+        self.assertLess(session.index("FindInstanceIdForPlayer(destMapId, player)"),
+                        session.index("!sMapMgr->FindMap(destMapId, destInstanceId)"))
+        self.assertNotIn("dest.InstanceId ? *dest.InstanceId : 0", session)
+        worldport = session.index('worldportStep("worldport")')
+        ack = session.index("HandleMoveWorldportAck();")
+        hook = session.index('hookStep("teleport-hook")')
+        self.assertLess(worldport, ack)          # the core's ack is inside its own scope ...
+        self.assertLess(ack, hook)               # ... and the hook runs after it, in its own
+        self.assertGreater(session.index("_teleportAckHook();", hook), hook)
+        self.assertIn('perfguard::TeleportStep("worldport", destMapId, destInstanceId, created,', session)
+        self.assertIn('perfguard::TeleportStep("teleport-hook", destMapId, destInstanceId, created,', session)
+        self.assertIn("perfguard::MayAckFarTeleport(botGuidLow)", session)
+        self.assertIn("perfguard::ForgetFarTeleportAck(botGuidLow)", session)
+
+        # The limiter is a counter rule with no work when the key is 0, and the line formatter carries created=.
+        pure = read(PURE_H)
+        ack_rule = body(pure, "bool MayAck(std::uint32_t id)")
+        self.assertIn("if (limit == 0)", ack_rule)
+        self.assertLess(ack_rule.index("if (limit == 0)"), ack_rule.index("while (index < count"))
+        self.assertIn('created ? "1" : "0"', pure)
+        cpp = read(GUARD_CPP)
+        self.assertIn("g_counters.BeginPass();", body(cpp, "PassScope::PassScope()"))
+        self.assertIn("g_counters.EndPass(elapsed, g_mark);", body(cpp, "PassScope::~PassScope()"))
+        self.assertIn("g_counters.CountStep(step);", body(cpp, "ScopedStep::ScopedStep(char const* step)"))
+        self.assertIn("g_ackLimiter.BeginPass();", body(cpp, "PassScope::PassScope()"))
+        self.assertIn("TeleportLine(g_mark.bot", body(cpp, "void TeleportStep("))
+
+        # Every OnMapChanged body published by the module says which script it is, and Reset and a brain build do too.
+        for path, detail in ((ABANDONED, "abandoned"), (WORLDBUFFS, "worldbuffs"), (PLAYERCMD, "goto")):
+            self.assertIn('"map-changed", "%s"' % detail, read(path), path)
+        self.assertIn('TortoiseBots::perfguard::ScopedStep perfStep("reset");',
+                      body(read(PLAYER_AI), "void PlayerbotAI::Reset(bool full)"))
+        self.assertIn('TortoiseBots::perfguard::ScopedStep perfBuild("brain-build");',
+                      body(read(ENGINE_TICK), "Brain* Create(Player* bot, Player* master, std::string& error, bool free)"))
+
+        # The BOTPERF line and `.tb perf` carry the per-pass pathing maxima and the slowest pass.
+        line = body(read(BOT_PERF), "inline std::string BotPerfLine(")
+        for field in (" paths=", " travel=", " worst="):
+            self.assertIn(field, line)
+        scripts = read(SCRIPTS)
+        self.assertIn("perfguard::WindowCounters const counters = TortoiseBots::perfguard::Counters();", scripts)
+        self.assertIn("botPerf.pathsMax = counters.maxPaths;", scripts)
+        self.assertIn("botPerf.travelMax = counters.maxTravel;", scripts)
+        self.assertIn("botPerf.worst = TortoiseBots::perfguard::WorstField(counters.worst, counters.worstMs);", scripts)
+        self.assertIn("TortoiseBots::perfguard::ResetCounters();", scripts)
+        self.assertIn('paths=%u travel=%u worst=%s', scripts)
+
+        # The audited paths gained no synchronous database call on the world thread.
+        for text, signature in (
+                (session, None),
+                (body(read(ABANDONED), "void OnPlayerMapChanged(Player* player)"), None),
+                (body(read(PLAYER_AI), "void PlayerbotAI::Reset(bool full)"), None),
+                (body(read(ENGINE_TICK), "Brain* Create(Player* bot, Player* master, std::string& error, bool free)"), None)):
+            for forbidden in ("DirectExecute", "DirectCommitTransaction", "Database.Query(", "Database.PQuery("):
+                self.assertNotIn(forbidden, text)
+        # The config key ships, is documented and is consumed where it is read.
+        manifest = read(ROOT / "forever/conf/aiplayerbot.conf.dist")
+        self.assertIn("\nAiPlayerbot.FarTeleportAcksPerPass = 0\n", manifest)
+        self.assertIn("SetFarTeleportAcksPerPass", read(ROOT / "ai/playerbot/PlayerbotAIConfig.cpp"))
+        self.assertIn("AiPlayerbot.FarTeleportAcksPerPass", read(MANUAL))
 
     def test_both_builds(self):
         # The guard is compiled in both builds: its TU may not reach a legacy or Turtle header.

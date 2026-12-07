@@ -115,7 +115,7 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
             CONFIG_CPP)
         self.assertIn("AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel = 1", CONF)
         self.assertIn(
-            "| `AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `ai/playerbot/strategy/values/ItemUsageValue.cpp` |",
+            "| `AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `ai/playerbot/strategy/actions/SellAction.cpp`, `ai/playerbot/strategy/values/ItemUsageValue.cpp` |",
             KEYS_DOC)
         self.assertIn("### `AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel`", SETTINGS_DOC)
 

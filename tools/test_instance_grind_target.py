@@ -104,6 +104,8 @@ struct AiObjectContext {
     }
 };
 #define AI_VALUE(type,name) context->ValueOf<type>(name)
+enum class BotState : unsigned char { BOT_STATE_COMBAT = 0 };
+struct Event;
 struct PlayerbotAI {
     Player* bot;
     Player* master;
@@ -115,6 +117,12 @@ struct PlayerbotAI {
     bool HasRealPlayerMaster() { return human; }
     AiObjectContext* GetAiObjectContext() { return &context; }
     Unit* GetUnit(ObjectGuid g) { return units[g]; }
+    bool WasRecentlyDamagedBy(Unit*) { return false; }
+    void NoteNoAnswer(Unit*, char const*) {}
+    bool HasStrategy(std::string, BotState) { return false; }
+    bool DoSpecificAction(std::string const&, Event&, bool) { return false; }
+    void StopMoving() {}
+    unsigned GetAIInternalUpdateDelay() { return 100; }
 };
 struct RtiTargetValue { static int GetRtiIndex(std::string s) { return s=="skull"?7:-1; } };
 struct { bool IsAlive(Unit* u) { return u->IsAlive(); } } sServerFacade;
@@ -123,8 +131,16 @@ struct CanFreeMoveValue { static bool CanFreeTarget(PlayerbotAI*,GuidPosition) {
 struct Event {};
 namespace ai {
 struct GrindTargetValue { static bool IsAllowedInstanceTarget(PlayerbotAI*,Unit*); };
+// The production pick leaves the grind path while a Working craft order
+// waits or an order bot heals from a death; this fixture exercises selection
+// only, so neither ever holds.
+bool GuildOrderCraftWaiting(Player*) { return false; }
+bool GuildOrderRecovering(Player*) { return false; }
+bool GuildOrderLegOwnsBot(Player*) { return false; }
+inline bool SelfDefenceOrderCarriesWalk(bool targetEvading) { return !targetEvading; }
 struct AttackAction {
     int attacks=0;
+    void SetDuration(unsigned) {}
     bool Execute(Event&) { ++attacks; return true; }
 };
 struct AttackAnythingAction: AttackAction {
@@ -135,6 +151,8 @@ struct AttackAnythingAction: AttackAction {
 };
 }
 using namespace ai;
+// The order-prey hunt is a guild-order state, not part of selection.
+Unit* FindOrderPrey() { return nullptr; }
 '''
         fixture += guard + '\n' + execute
         pre = 'auto IsAllowedInstanceTarget=GrindTargetValue::IsAllowedInstanceTarget;auto* bot=ai->GetBot();auto* context=ai->GetAiObjectContext();auto logGrind=[](Unit*,std::string){};\n'

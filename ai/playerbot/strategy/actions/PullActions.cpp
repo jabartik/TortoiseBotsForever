@@ -100,6 +100,30 @@ void RestampPullParty(Player* tank, uint32 waitSeconds, bool narrowWindow, bool 
         memberAi->RestampPullWindow(landedNow);
     }
 }
+
+// The pull end found an ordinary pull's mob on the tank that the shot poll
+// never saw land (an instant opener: the tank's fight took the next tick):
+// the held party counts it from the opener's cast.
+void LandPullPartyLate(Player* tank, Unit* target, PullStrategy const* strategy)
+{
+    if (!tank || !target || !strategy)
+        return;
+    ai::PullEndLandingFacts facts;
+    facts.mobOnTank = target->GetVictim() == tank || target->GetThreatManager().GetThreat(tank) > 0.0f;
+    if (!facts.mobOnTank)
+        return;
+    facts.tankGuid = GuidKeyCompat(tank->GetGUID());
+    facts.now = time(0);
+    if (strategy->HasPullActionCast())
+        facts.landedAt = facts.now - static_cast<time_t>(strategy->GetPullActionCastAgeMs() / 1000);
+    for (Player* member : LiveGroupMembers(tank->GetGroup()))
+    {
+        if (!member || member == tank || !TortoiseBots::BotManager::Instance().IsBot(member->GetGUID()))
+            continue;
+        if (PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member))
+            memberAi->LandPullWindowLate(facts);
+    }
+}
 } // namespace
 
 // Chat pullback's party hold: mirrors PausePartyDpsForPull
@@ -137,6 +161,9 @@ void ai::PausePartyPullHold(Player* tank, uint32 joinDelaySeconds, bool leadKeye
         if (!healer)
         {
             memberAi->SetMovementStrategy("stay");
+            // The pull's anchor hold now owns this bot's stay: it must not be
+            // lifted as if it were the run's own hold (#846).
+            memberAi->SetRunHoldActive(false);
             ai::PositionMap& posMap = memberAi->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
             ai::PositionEntry stayPos = posMap["stay"];
             stayPos.Set(anchor.getX(), anchor.getY(), anchor.getZ(), anchor.GetMapId());
@@ -145,7 +172,8 @@ void ai::PausePartyPullHold(Player* tank, uint32 joinDelaySeconds, bool leadKeye
             holdPos.Set(anchor.getX(), anchor.getY(), anchor.getZ(), anchor.GetMapId());
             posMap["pull hold"] = holdPos;
         }
-        memberAi->StartPullWindow(static_cast<uint8>(windowSeconds), leadKeyed, leadKeyed ? static_cast<uint8>(std::min<uint32>(joinDelaySeconds, 255)) : 0);
+        memberAi->StartPullWindow(static_cast<uint8>(windowSeconds), leadKeyed, leadKeyed ? static_cast<uint8>(std::min<uint32>(joinDelaySeconds, 255)) : 0,
+            false, GuidKeyCompat(tank->GetGUID()));
         memberAi->GetAiObjectContext()->GetValue<time_t>("combat start time")->Set(time(0));
         // Member-owned stance (PlayerbotAI::ParkPetForPullHold): saved on the
         // member's own AI and restored by its own EndPullWindow, so a member
@@ -710,6 +738,8 @@ bool PullEndAction::Execute(Event& event)
         // return-covering window placed at the command.
         if (landed && wasCommand && wasPullback)
             RestampPullParty(bot, strategy->GetCommandJoinDelay(), true, true);
+        else if (landed && !wasPullback)
+            LandPullPartyLate(bot, pullTarget, strategy);
 
         // Remove the saved pull position
         AiObjectContext* context = ai->GetAiObjectContext();

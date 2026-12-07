@@ -48,6 +48,19 @@ namespace ai
     // below switch on the donor's 8 yd.
     inline constexpr float kHunterRangedReturnYd = 10.0f;
 
+    // The idle action each kit fights with; the ranged kit keeps Auto Shot,
+    // whose repeat fires by itself. The close kit needs an attack row: Raptor
+    // Strike and Mongoose Bite are on-next-swing abilities, and the core swings
+    // (DoMeleeAttackIfReady) only while UNIT_STATE_MELEE_ATTACKING is set, which
+    // only Attack() does. A melee hunter whose target was held by the pet or a
+    // tank therefore never armed the swing and dealt no damage at all, while
+    // every strike it cast simply queued. Gated on the kit, because
+    // MeleeAction's "reach melee" prerequisite would charge a shooter.
+    inline constexpr char const* HunterDefaultCombatAction(bool hasRangedKit)
+    {
+        return hasRangedKit ? "auto shot" : "melee";
+    }
+
     // Trades into melee once the mob is really on the bot (victim set) and
     // glued inside the dead zone: the donor's AND (victim AND dist<=8) plus
     // mobile (not rooted - a rooted mob at 8 yd is shot, not charged).

@@ -52,6 +52,9 @@ namespace ai
         float y = 0.0f;
         float z = 0.0f;
         float o = 0.0f;
+        // The route lowering marked this point (SwimPathPolicy.h LowerSwimRoute): its z is the swim z the lowering gave it, so
+        // the move dispatch keeps it against the core's clamp, which would put the bot back on top of the pool.
+        bool swimLowered = false;
 
         //Constructors
         WorldPosition() = default;
@@ -84,7 +87,7 @@ namespace ai
         }
 
         //Setters
-        void set(const WorldPosition& pos) { mapId = pos.mapId; x = pos.x; y = pos.y; z = pos.z; o = pos.o; }
+        void set(const WorldPosition& pos) { mapId = pos.mapId; x = pos.x; y = pos.y; z = pos.z; o = pos.o; swimLowered = pos.swimLowered; }
         void set(const WorldObject* wo) { set(WorldPosition(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); }
         void set(const ObjectGuid& guid, const uint32 mapId, const uint32 instanceId);
         void setMapId(const uint32 id) { this->mapId = id; }
@@ -520,6 +523,12 @@ namespace ai
         // without rewalking the spawn table per query.
         uint32 getHighestHostileEliteLevelNear(float radius, Team botTeam) const;
         uint32 GetHighestHostileEliteLevelNear(float radius, Team botTeam) const { return getHighestHostileEliteLevelNear(radius, botTeam); }
+        // Hostile-to-the-bot indexed spawns within radius (same index, cells
+        // and hostility rule as getHighestHostileLevelNear). A spawn standing
+        // on a revive point is a real hostile even when that point's map grid
+        // is not loaded and the live scan therefore reads it empty.
+        uint32 getHostileSpawnCountNear(float radius, Team botTeam) const;
+        uint32 GetHostileSpawnCountNear(float radius, Team botTeam) const { return getHostileSpawnCountNear(radius, botTeam); }
     private:
         static constexpr float PointDangerCellSize() { return 32.0f; }
         static int32 PointDangerCellCoord(float c) { return (int32)floorf(c / PointDangerCellSize()); }

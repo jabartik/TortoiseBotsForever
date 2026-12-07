@@ -7,11 +7,11 @@
 #include "CraftValues.h"
 #include "playerbot/policy/gear/EquipThresholdPolicy.h"
 #include "playerbot/policy/loot/QuestSourceItemPolicy.h"
+#include "playerbot/policy/loot/QuestLogKeepPolicy.h"
 #include "MountValues.h"
 #include "runtime/policy/provision/AmmoCheatPolicy.h"
 #include "BudgetValues.h"
-#include "runtime/GuildOrderStore.h"
-#include "../../../../runtime/GuildOrderDisenchantPolicy.h"
+#include "host/TbHostGuildOrders.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
@@ -52,28 +52,10 @@ Item* GetWeaponForAttack(Player const* player, WeaponAttackType attackType, bool
 uint32 ItemDurability(Item const* item) { return *item->m_itemData->Durability; }
 uint32 ItemMaxDurability(Item const* item) { return *item->m_itemData->MaxDurability; }
 
-// The quest's required item i: the item objectives in order; a quest with fewer item objectives answers false for the rest.
-bool QuestRequiredItem(Quest const* quest, int index, uint32& itemId, uint32& count)
+// The item a quest hands out at its start; the core keeps one.
+bool QuestSourceItem(Quest const* quest, uint32& itemId, uint32& count)
 {
-    int seen = 0;
-    for (QuestObjective const& objective : quest->GetObjectives())
-    {
-        if (objective.Type != QUEST_OBJECTIVE_ITEM)
-            continue;
-        if (seen++ == index)
-        {
-            itemId = uint32(objective.ObjectID);
-            count = uint32(std::max(0, objective.Amount));
-            return true;
-        }
-    }
-    return false;
-}
-
-// The items a quest hands out at its start; the core keeps one slot.
-bool QuestSourceItem(Quest const* quest, int index, uint32& itemId, uint32& count)
-{
-    if (index != 0 || !quest->GetSrcItemId())
+    if (!quest->GetSrcItemId())
         return false;
     itemId = quest->GetSrcItemId();
     count = quest->GetSrcItemCount();
@@ -189,24 +171,14 @@ ItemUsage ItemUsageValue::Calculate()
     if (!tbhost::IsItemTemplateUsable(proto))
         return ItemUsage::ITEM_USAGE_NONE;
 
-    // `.bot order` first: the bot keeps the order item, the current supply
-    // item, and (craft orders) the whole reagent tree through recipes it
-    // knows - it must not sell, auction or use them while the order runs.
-    // Above FORCE so an explicit keep/equip order cannot re-route them. The
-    // set lives in the store keyed by order + supply item: this map-thread
-    // gate recomputes it (its spell map is safe to read here) when the
-    // keys changed, and every consumer below only does a set lookup.
-    if (bot->GetGuildId())
-    {
-        TortoiseBots::GuildOrders::RefreshOrderProtectedSet(bot);
-        if (TortoiseBots::GuildOrders::IsOrderProtectedItem(bot, itemId))
-            return ItemUsage::ITEM_USAGE_GUILD_TASK;
-        // Disenchant service results wait for the mailbox: same shield as
-        // order stock, so nothing sells or uses them meanwhile.
-        if (TortoiseBots::GuildOrders::DisenchantRowsHoldItem(
-                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUID().GetCounter()), itemId))
-            return ItemUsage::ITEM_USAGE_GUILD_TASK;
-    }
+    // `.bot order` first: the bot keeps everything its order needs or
+    // produces - it must not sell, auction, destroy or use them while the
+    // order runs. Above FORCE so an explicit keep/equip order cannot re-route
+    // them. One host check covers the order and supply items, the reagent
+    // tree, the need and bring= lists, sub-order items and a disenchant
+    // drop-off still waiting for the mailbox.
+    if (bot->GetGuildId() && tbhost::guild_orders::IsItemReservedForOrder(bot, itemId))
+        return ItemUsage::ITEM_USAGE_GUILD_TASK;
 
     // A tool a recipe requires (Arclight Spanner, Gyromatic Micro-Adjustor,
     // Blacksmith Hammer) stays in the bags: selling or posting it leaves the
@@ -1412,12 +1384,14 @@ bool ItemUsageValue::IsNeededForQuest(Player* player, uint32 itemId, bool ignore
         if (player->GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_INCOMPLETE)
             continue;
 
-        for (int i = 0; i < 4; i++)
+        // The core stores objectives as an open list, so walk every item objective.
+        for (QuestObjective const& objective : quest->GetObjectives())
         {
-            uint32 reqItemId = 0;
-            uint32 reqItemCount = 0;
-            if (!QuestRequiredItem(quest, i, reqItemId, reqItemCount) || !reqItemCount)
+            if (objective.Type != QUEST_OBJECTIVE_ITEM || objective.Amount <= 0)
                 continue;
+
+            uint32 const reqItemId = uint32(objective.ObjectID);
+            uint32 const reqItemCount = uint32(objective.Amount);
 
             if (reqItemId != itemId && ItemCreatedFrom(reqItemId) != itemId)
                 continue;
@@ -1428,27 +1402,73 @@ bool ItemUsageValue::IsNeededForQuest(Player* player, uint32 itemId, bool ignore
             return true;
         }
 
-        for (int j = 0; j < 4; ++j)
+        // The core keeps one source item per quest, so no walk is needed.
+        uint32 sourceId = 0;
+        uint32 sourceCount = 0;
+        if (QuestSourceItem(quest, sourceId, sourceCount) && sourceId == itemId)
         {
-            uint32 sourceId = 0;
-            uint32 sourceCount = 0;
-            if (!QuestSourceItem(quest, j, sourceId, sourceCount) || sourceId != itemId)
-                continue;
-
             if (ignoreInventory)
                 return true;
 
             ItemTemplate const* sourceProto = sObjectMgr->GetItemTemplate(itemId);
-            if (!sourceProto)
-                continue;
-
-            if (ai::QuestSourceItemStillNeeded(player->GetItemCount(itemId, true), sourceProto->GetMaxCount(),
-                                              sourceCount, tbhost::GetItemStackable(sourceProto)))
+            if (sourceProto && ai::QuestSourceItemStillNeeded(player->GetItemCount(itemId, true),
+                    sourceProto->GetMaxCount(), sourceCount, tbhost::GetItemStackable(sourceProto)))
                 return true;
         }
     }
 
     return false;
+}
+
+uint32 ItemUsageValue::QuestLogKeepCount(Player* player, uint32 itemId)
+{
+    if (!player || !itemId)
+        return 0;
+
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+    uint32 const stackable = proto ? tbhost::GetItemStackable(proto) : 0;
+
+    // One ask per waiting quest; the log holds at most MAX_QUEST_LOG_SIZE quests.
+    uint32 asks[MAX_QUEST_LOG_SIZE];
+    uint32 askCount = 0;
+    for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+    {
+        uint32 const entry = player->GetQuestSlotQuestId(slot);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(entry);
+        if (!quest)
+            continue;
+
+        uint32 const questId = quest->GetQuestId();
+        QuestStatus const status = player->GetQuestStatus(questId);
+        if (!ai::QuestAwaitsTurnIn(true, status == QUEST_STATUS_INCOMPLETE, status == QUEST_STATUS_COMPLETE,
+                player->GetQuestRewardStatus(questId)))
+            continue;
+
+        // Every waiting quest consumes its own turn-in copies, so the counts add up
+        // instead of taking the largest single quest's ask. The core stores objectives
+        // as an open list, so walk every item objective.
+        uint32 questAsk = 0;
+        for (QuestObjective const& objective : quest->GetObjectives())
+        {
+            if (objective.Type != QUEST_OBJECTIVE_ITEM)
+                continue;
+            questAsk = ai::QuestKeepAsk(questAsk,
+                ai::QuestItemObjectiveKeep(itemId, uint32(std::max(0, objective.ObjectID)),
+                                           uint32(std::max(0, objective.Amount))));
+        }
+
+        // The core keeps one source item per quest, so one check covers it.
+        uint32 sourceId = 0;
+        uint32 sourceCount = 0;
+        if (QuestSourceItem(quest, sourceId, sourceCount) && sourceId == itemId)
+            questAsk = ai::QuestKeepAsk(questAsk,
+                ai::QuestSourceItemKeepCount(proto ? proto->GetMaxCount() : 0, sourceCount, stackable));
+
+        if (questAsk)
+            asks[askCount++] = questAsk;
+    }
+
+    return ai::QuestLogKeepSum(asks, asks + askCount);
 }
 
 bool ItemUsageValue::IsItemNeededForSkill(ItemTemplate const* proto)

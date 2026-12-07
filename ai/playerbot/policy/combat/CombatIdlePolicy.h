@@ -36,4 +36,24 @@ namespace ai
             return false;
         return idleSeconds >= COMBAT_IDLE_EXIT_SECONDS;
     }
+
+    // How long the core combat flag may stand with the engine already out of
+    // combat and nothing fighting the bot before DoNextAction ends it: long
+    // enough for an opener's flight or a fresh aggro to show as a victim,
+    // short enough that travel and host orders stop waiting on a lie.
+    constexpr std::uint32_t STALE_COMBAT_FLAG_DROP_SECONDS = 15;
+
+    // The engine leaves combat when nothing holds it, but the core flag comes
+    // from combat references and can outlive the fight: a mob that only holds
+    // the bot on its threat list, or one fighting the bot's totem. Every
+    // IsInCombat waiter (travel, host orders, movement) then parks the bot.
+    // Dungeons, battlegrounds and duels keep their own combat rules and are
+    // never dropped here.
+    inline bool StaleCombatFlagDropDue(bool coreInCombat, bool engineInCombat,
+        bool realFight, bool combatHeld, std::uint32_t staleSeconds)
+    {
+        if (!coreInCombat || engineInCombat || realFight || combatHeld)
+            return false;
+        return staleSeconds >= STALE_COMBAT_FLAG_DROP_SECONDS;
+    }
 }

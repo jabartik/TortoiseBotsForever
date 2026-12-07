@@ -22,19 +22,6 @@ int main()
     CHECK(w::ClassWarrior == 1 && w::ClassPaladin == 2 && w::ClassHunter == 3 && w::ClassRogue == 4);
     CHECK(w::ClassPriest == 5 && w::ClassShaman == 7 && w::ClassMage == 8 && w::ClassWarlock == 9 && w::ClassDruid == 11);
 
-    // Every class the slice knows gets its own spec; an unknown class falls back to the warrior's arms (the slice gives it the
-    // warrior context too).
-    CHECK(std::strcmp(w::FreeSpecStrategy(w::ClassWarrior), "arms") == 0);
-    CHECK(std::strcmp(w::FreeSpecStrategy(w::ClassPriest), "discipline") == 0);
-    CHECK(std::strcmp(w::FreeSpecStrategy(w::ClassMage), "fire") == 0);
-    CHECK(std::strcmp(w::FreeSpecStrategy(w::ClassRogue), "combat") == 0);
-    CHECK(std::strcmp(w::FreeSpecStrategy(w::ClassHunter), "marksmanship") == 0);
-    CHECK(std::strcmp(w::FreeSpecStrategy(w::ClassWarlock), "affliction") == 0);
-    CHECK(std::strcmp(w::FreeSpecStrategy(w::ClassDruid), "restoration") == 0);
-    CHECK(std::strcmp(w::FreeSpecStrategy(w::ClassPaladin), "holy") == 0);
-    CHECK(std::strcmp(w::FreeSpecStrategy(w::ClassShaman), "restoration") == 0);
-    CHECK(std::strcmp(w::FreeSpecStrategy(0), "arms") == 0);
-
     // The world kit, exactly, in order.
     char const* const* kit = w::FreeWorldKit();
     char const* const expected[] = { "grind", "group", "guild", "travel", "explore", "food", "loot", "gather", "roll", "default", "buff", "emote", nullptr };

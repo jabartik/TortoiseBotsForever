@@ -10,12 +10,14 @@
 
 
 #include "host/TbH3.h"
+#include "host/TbH4.h"
 #include "host/TbCc.h"
 #include "host/TbCcPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbTactics.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
@@ -43,6 +45,8 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/WorldPosition.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "PlayerbotAIStorage.h"
 
 namespace TortoiseBots
@@ -96,6 +100,27 @@ std::string NameOf(Player* player)
 bool LeadAvailable(Player* lead)
 {
     return lead && lead->IsAlive() && !lead->IsInFlight() && !lead->IsBeingTeleported();
+}
+
+bool IsRouteReturnOwned(Party const& ctx, Player* bot)
+{
+    if (!ctx.fromRun || !ctx.runRec || !bot)
+        return false;
+    std::string const name = NameOf(bot);
+    DungeonRun::Run const& run = ctx.runRec->run;
+    return run.routeReturn.count(name) > 0 || run.summonRouteDue.count(name) > 0;
+}
+
+bool IsRouteOrWalkOwned(Party const& ctx, Player* bot)
+{
+    if (!ctx.fromRun || !ctx.runRec || !bot)
+        return false;
+    std::string const name = NameOf(bot);
+    DungeonRun::Run const& run = ctx.runRec->run;
+    // The run's own second `revive party` must not turn a member held where it stands for its revive bring into a
+    // follower: the follow is the navmesh's shortest path, straight through the packs the party never cleared.
+    return run.routeReturn.count(name) > 0 || run.summonRouteDue.count(name) > 0 ||
+        run.reviveBring.count(name) > 0 || DungeonRun::HasActiveSummonWalk(run, name);
 }
 
 OrderAnswer Refuse(std::string const& code, std::string const& message)
@@ -175,8 +200,16 @@ struct MoveCheck
     bool liquidOnWay = false;       // R6: the point, or the walked route to it, is in or on liquid (TbRunLiquid.h rule)
     std::string liquidAt;           // where the route was refused ("x y z"), for the answer's text
     liquid::WadeSample wadeTrace;   // a wade hop's deepest wet sample (the live log line), empty on any other order
+    liquid::SwimState swimTrace;    // a swim move's first refused sample (or its long wet stretch), empty on any other order
     liquid::LiquidProbe liquidProbe; // the refusal's sample: the core's status, level and depth there (the live log line)
+    liquid::RunWetPart liquidPart = liquid::RunWetPart::None; // a move to a wet point: which part refused (the walk, the swim)
+    liquid::LiquidProbe pointProbe; // a swim move's read at its goal before the surface snap (the live log line's entry and flags)
+    bool pointProbed = false;
+    float pointProbeZ = 0.0f;
     float liquidX = 0.0f, liquidY = 0.0f, liquidZ = 0.0f;
+    // The walked route's points, only when the caller asked (keepWay): the dead lead's corpse walk checks them against
+    // the run's own pack read, since the policy's straight-line test cannot see a stair or corridor detour.
+    std::vector<G3D::Vector3> way;
 };
 
 // The one line every liquid refusal writes: the core's sampled depth, status and position at the point the move was
@@ -198,6 +231,27 @@ void LogLiquidRefusal(Party const& ctx, std::string const& who, liquid::LiquidPr
             who.c_str(), p.Depth(), p.status, p.level, x, y, z, step, leg);
 }
 
+// A swim move's one line per step: the probed liquid's own entry, type flags and damage-spell flag, so a live run can say
+// what a pool the swim rule accepted or refused reads as (`entry 21 flags 0x0 damageSpell 0` is a cave pool the game stores
+// as slime). One line per step, not per order: a step the run retries says it once.
+void LogSwimLiquid(Party const& ctx, std::string const& who, liquid::LiquidProbe const& p, float x, float y, float z,
+    char const* verdict)
+{
+    if (!ctx.runRec || !ctx.runRec->run.plan || ctx.runRec->run.step >= ctx.runRec->run.plan->steps.size() ||
+        ctx.runRec->swimLoggedStep == ctx.runRec->run.step)
+        return;
+    ctx.runRec->swimLoggedStep = ctx.runRec->run.step;
+    unsigned const step = unsigned(ctx.runRec->run.step);
+    unsigned const leg = unsigned(ctx.runRec->run.plan->steps[ctx.runRec->run.step].leg);
+    if (!p.known)
+        sLog.outString("TortoiseBots run: %s swim move step=%u leg=%u: liquid no terrain at %.1f %.1f %.1f (%s)",
+            who.c_str(), step, leg, x, y, z, verdict);
+    else
+        sLog.outString("TortoiseBots run: %s swim move step=%u leg=%u: liquid entry=%u flags=0x%02x damageSpell=%d "
+                       "depth=%.1f yd status=0x%02x at %.1f %.1f %.1f (%s)",
+            who.c_str(), step, leg, p.entry, p.typeFlags, p.damageSpell ? 1 : 0, p.Depth(), p.status, x, y, z, verdict);
+}
+
 // A move the run issues for itself may wade: every leg of a dungeon run, not only a leg whose rows carry the wet bit
 // (live run 4: step 60 of leg 6, the run's move to -30.3 133.5 refused over a 0.2 yd cell outside every flagged hop,
 // -28.5 135.4). The bit stays plan data; the wade rule is the judge at every sample of the walked route
@@ -210,11 +264,19 @@ bool WadeOrder(Party const& ctx)
     return DungeonRun::MoveMayWade(ctx.fromRun, liveStep);
 }
 
+// The swim permission (DungeonRun::MoveMaySwim): the same run-issued move and live step, only with AiPlayerbot.DungeonRunSwim on.
+bool SwimOrder(Party const& ctx)
+{
+    bool const liveStep = ctx.runRec && ctx.runRec->run.plan && ctx.runRec->run.step < ctx.runRec->run.plan->steps.size();
+    return DungeonRun::MoveMaySwim(ctx.fromRun, liveStep, sPlayerbotAIConfig.dungeonRunSwim);
+}
+
 // The floor snap and the path of one mover. Differences from Turtle (said in the notes): the snap reads no liquid (a water point is not kept in the
 // water, it is lifted to the surface like any point with no floor under it, and then judged by its path), and the path is one query with no steep-slope
 // exclusion and no permissive retry (ExcludeSteepSlopes is not ported: the path may use a slope Turtle excludes, the verdict is never stricter than
 // the mesh).
-MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gather, bool wade)
+MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gather, bool wade, bool swim,
+    bool keepWay = false)
 {
     MoveCheck check;
     Map* map = mover->GetMap();
@@ -226,6 +288,19 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         if (!RemoteCommander::FloorBelowUsable(point.z, belowZ, belowZ > INVALID_HEIGHT))
             aboveZ = GetHeightCompat(map, point.x, point.y, point.z + RemoteCommander::kFloorSnapRange, true, 2.0f * RemoteCommander::kFloorSnapRange);
         point.z = RemoteCommander::ChooseFloorZ(point.z, belowZ, belowZ > INVALID_HEIGHT, aboveZ, aboveZ > INVALID_HEIGHT, false, 0.0f, false, true);
+    }
+    // A run-issued goal over deep water swims at the surface (AiPlayerbot.DungeonRunSwim): the plan row's z is the pool floor (BFD's
+    // rows stand 9 yd under the entrance pool), and the bot floats a body's depth under the surface.
+    float const collisionHeight = mover->GetCollisionHeight();
+    if (swim)
+    {
+        liquid::LiquidProbe const probe = liquid::ProbeOnMap(map, point.x, point.y, point.z);
+        check.pointProbe = probe;
+        check.pointProbed = probe.known;
+        check.pointProbeZ = point.z;
+        if (probe.known && liquid::SwimDeepPointOf(probe.status, probe.level, probe.depthLevel, probe.typeFlags, collisionHeight,
+                probe.damageSpell))
+            point.z = ai::BotSwimPolicy::SwimGoalZ(point.z, probe.level, probe.depthLevel, collisionHeight, oz, false);
     }
     check.point = point;
     MovePoint origin;
@@ -240,6 +315,12 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         return check;
     if (!RemoteCommander::IsAtLead(check.facts.distanceFromLead))
     {
+        // The mover's own path step loads the navmesh tiles between its spot and the goal before it queries (WorldPosition::getPathStepFrom),
+        // and the judge must load the same ones: a goal in a part of the map nothing has loaded yet answers NOPATH here while the move
+        // itself would find the route (a run's first point in a cave pool 200 yd from the entrance paused at "unreachable").
+        WorldPosition const startPos(mover->GetMapId(), ox, oy, oz);
+        WorldPosition const goalPos(mover->GetMapId(), point.x, point.y, point.z);
+        startPos.loadMapAndVMaps(goalPos, mover->GetInstanceId());
         PathGenerator path(mover);
         PathCalculateCompat(path, G3D::Vector3(ox, oy, oz), G3D::Vector3(point.x, point.y, point.z), false);
         check.facts.pathType = PathTypeCompat(path);
@@ -251,8 +332,34 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         // of TbRunLiquid.h: wet samples only as the contiguous prefix that holds the origin, the destination dry. A path that is not a real path (fewer than two
         // points: no route at all) falls back to the straight line, which is what a shortcut walks.
         Movement::PointsArray const& way = PathPointsCompat(path);
+        if (keepWay)
+            check.way.assign(way.begin(), way.end());
         auto const wet = [map](float x, float y, float z) { return liquid::PointRefusedOnMap(map, x, y, z); };
-        if (wade)
+        if (swim)
+        {
+            // A swim move (SwimOrder): water and ocean pass at any depth (the destination included), the route is refused by
+            // magma, dark water or a damaging liquid, and a single wet stretch longer than kSwimMaxLineYd refuses. A move whose
+            // destination itself lies in a non-damaging liquid (the wet read: the point in the liquid, not above it) walks its
+            // land part and swims the rest (RunMoveToWetRefused): the plan's own route and the order's distance cap bound it,
+            // not the straight-swim line's 80 yd, so a wet point 100+ yd down a pool is still the run's own move. A point above
+            // a pool, such as a bridge across it, is no wet target and keeps the land rule and that cap.
+            bool const wetTarget = check.pointProbed &&
+                liquid::WetTargetOf(check.pointProbe.status, check.pointProbe.typeFlags, check.pointProbe.damageSpell);
+            if (wetTarget)
+            {
+                auto const wadeAt = [map](float x, float y, float z) { return liquid::WadePointOnMap(map, x, y, z); };
+                auto const swimAt = [map](float x, float y, float z) { return liquid::SwimPointOnMap(map, x, y, z); };
+                check.liquidOnWay = way.size() >= 2
+                    ? liquid::RunMoveToWetRefused(way, way.size(), wadeAt, swimAt, &check.swimTrace, &check.liquidPart)
+                    : liquid::SegmentRunMoveToWetRefused(ox, oy, oz, point.x, point.y, point.z, wadeAt, swimAt,
+                        &check.swimTrace, &check.liquidPart);
+            }
+            else
+                check.liquidOnWay = way.size() >= 2
+                    ? liquid::PathSwimRefusedOnMap(map, way, way.size(), &check.swimTrace)
+                    : liquid::SegmentSwimRefusedOnMap(map, ox, oy, oz, point.x, point.y, point.z, &check.swimTrace);
+        }
+        else if (wade)
         {
             // A run-issued move (WadeOrder): every sample of the walked route may be dry or wading
             // depth; a swimming sample (UNDER_WATER) or water deeper than kSwimDepthYd refuses it. The deepest wet sample stays
@@ -279,16 +386,26 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         }
     }
     else
-        check.liquidOnWay = wade ? liquid::WadePointOnMap(map, point.x, point.y, point.z) == liquid::WadeWay::Refused
-                                 : liquid::PointRefusedOnMap(map, point.x, point.y, point.z);      // already at the point
+        check.liquidOnWay = swim ? liquid::SwimPointOnMap(map, point.x, point.y, point.z) == liquid::SwimWay::Refused
+                                 : wade ? liquid::WadePointOnMap(map, point.x, point.y, point.z) == liquid::WadeWay::Refused
+                                        : liquid::PointRefusedOnMap(map, point.x, point.y, point.z);      // already at the point
     // A wet destination always refuses (also when no path was read): a wade hop may stand in the shallows, never in swimming water.
+    // A swim move may end in deep water: only a hazard there refuses it.
     if (!check.liquidOnWay)
-        check.liquidOnWay = wade ? liquid::WadePointOnMap(map, point.x, point.y, point.z) == liquid::WadeWay::Refused
-                                 : liquid::PointRefusedOnMap(map, point.x, point.y, point.z);
+        check.liquidOnWay = swim ? liquid::SwimPointOnMap(map, point.x, point.y, point.z) == liquid::SwimWay::Refused
+                                 : wade ? liquid::WadePointOnMap(map, point.x, point.y, point.z) == liquid::WadeWay::Refused
+                                        : liquid::PointRefusedOnMap(map, point.x, point.y, point.z);
     if (check.liquidOnWay)
     {
-        // The refusal's own sample: a wade hop's kept (refused) sample, else the RFC rule's named point, else the order's point.
-        if (wade && check.wadeTrace.refused)
+        // The refusal's own sample: a wade hop's kept (refused) sample, a swim move's first refused sample, else the RFC rule's
+        // named point, else the order's point.
+        if (swim && check.swimTrace.decided)
+        {
+            check.liquidX = check.swimTrace.atX;
+            check.liquidY = check.swimTrace.atY;
+            check.liquidZ = check.swimTrace.atZ;
+        }
+        else if (wade && check.wadeTrace.refused)
         {
             check.liquidX = check.wadeTrace.x;
             check.liquidY = check.wadeTrace.y;
@@ -303,6 +420,9 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
             std::snprintf(buffer, sizeof buffer, "%.1f %.1f %.1f", point.x, point.y, point.z);
             check.liquidAt = buffer;
         }
+        // A swim move refused at the destination itself (no route sample decided): the swim part is what failed.
+        if (swim && !check.swimTrace.decided && check.liquidPart == liquid::RunWetPart::None)
+            check.liquidPart = liquid::RunWetPart::Water;
         check.liquidProbe = liquid::ProbeOnMap(map, check.liquidX, check.liquidY, check.liquidZ);
     }
     return check;
@@ -495,6 +615,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     wanted.y = p.y;
     wanted.z = p.z;
     bool const wade = WadeOrder(ctx);
+    bool const swim = SwimOrder(ctx);
     OrderAnswer answer;
 
     if (p.direct)
@@ -562,12 +683,23 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
             return Refuse(judged);
         // R6 (review item 7): a direct step walks the straight line, so the whole line is read, not its end: any liquid on it (lava, water: TbRunLiquid.h rule,
         // sampled every <= 1.5 yd, both ends; wet only as the prefix that holds the lead's own spot, the end dry) refuses the step with the code a point with no safe ground gets.
-        bool const wetLine = wade ? liquid::SegmentWadeRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground)
-                                  : liquid::SegmentPrefixRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
+        // With the swim mode on the run's own direct step swims the line instead (the swim rule: water at any depth, the end too;
+        // magma, dark water, a damaging liquid and a wet stretch over 80 yd still refuse).
+        liquid::SwimState swimTrace;
+        bool const wetLine = swim
+            ? liquid::SegmentSwimRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground, &swimTrace)
+            : wade ? liquid::SegmentWadeRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground)
+                   : liquid::SegmentPrefixRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
         if (wetLine)
         {
             float wx, wy, wz;
-            if (wade)
+            if (swim)
+            {
+                wx = swimTrace.decided ? swimTrace.atX : p.x;
+                wy = swimTrace.decided ? swimTrace.atY : p.y;
+                wz = swimTrace.decided ? swimTrace.atZ : ground;
+            }
+            else if (wade)
             {
                 liquid::WadeSample trace;
                 liquid::SegmentWadeTraceOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),
@@ -583,9 +715,19 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 liquid::SegmentSamples(where, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground, wetAt);
                 where.Where(wx, wy, wz);
             }
-            LogLiquidRefusal(ctx, NameOf(lead), liquid::ProbeOnMap(lead->GetMap(), wx, wy, wz), wx, wy, wz);
-            return Refuse("no-ground", wade ? "The straight line to the point crosses swimming water (deeper than a wade): a direct step does not walk through it."
-                                           : "The straight line to the point crosses or ends in liquid (lava or water): a direct step does not walk through it.");
+            liquid::LiquidProbe const refusalProbe = liquid::ProbeOnMap(lead->GetMap(), wx, wy, wz);
+            LogLiquidRefusal(ctx, NameOf(lead), refusalProbe, wx, wy, wz);
+            if (swim)
+                LogSwimLiquid(ctx, NameOf(lead), refusalProbe, wx, wy, wz, "refused");
+            return Refuse("no-ground", swim ? "The straight line to the point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid), or a wet stretch over 80 yd: a direct step does not swim it."
+                                           : wade ? "The straight line to the point crosses swimming water (deeper than a wade): a direct step does not walk through it."
+                                                  : "The straight line to the point crosses or ends in liquid (lava or water): a direct step does not walk through it.");
+        }
+        if (swim)
+        {
+            liquid::LiquidProbe const goal = liquid::ProbeOnMap(lead->GetMap(), p.x, p.y, ground);
+            if (goal.known && goal.status != 0)
+                LogSwimLiquid(ctx, NameOf(lead), goal, p.x, p.y, ground, "swum");
         }
         // The crossing must hold for the whole living party: a follower whose order fails (left behind) fails the step, and the run hears it.
         Batch batch(ctx.fromRun);
@@ -635,7 +777,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     if (!h3::PreflightOrder(lead, leadComeSpec, leadPreCode, leadPreDetail))
         return Refuse(leadPreCode.empty() ? "failed" : leadPreCode, NameOf(lead) + ": " + leadPreDetail);
 
-    MoveCheck const check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade);
+    MoveCheck const check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim);
     // A wet hop says once what it waded (the live evidence of the next run): the deepest sample's depth (the core's surface minus
     // the ground under it) and liquid status there, and whether the wade rule refused that point.
     if (wade && check.wadeTrace.wetSamples != 0 && ctx.runRec && ctx.runRec->run.plan &&
@@ -662,12 +804,21 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     if (check.liquidOnWay)
     {
         LogLiquidRefusal(ctx, NameOf(lead), check.liquidProbe, check.liquidX, check.liquidY, check.liquidZ);
-        OrderAnswer refusal = Refuse("unreachable", "The lead bot's way to that point crosses or ends in liquid (lava or water)" +
+        if (swim)
+            LogSwimLiquid(ctx, NameOf(lead), check.liquidProbe, check.liquidX, check.liquidY, check.liquidZ, "refused");
+        OrderAnswer refusal = Refuse("unreachable",
+            (swim && check.liquidPart == liquid::RunWetPart::Land
+                 ? "The walk to the water on the way to that point crosses swimming water or a liquid a run move does not wade"
+                 : swim && check.liquidPart == liquid::RunWetPart::Water
+                       ? "The swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
+                       : "The lead bot's way to that point crosses or ends in liquid (lava or water)") +
             (check.liquidAt.empty() ? std::string() : " at " + check.liquidAt) + ": no walkable path avoids it.");
         refusal.movePathRead = answer.movePathRead;
         refusal.movePathType = answer.movePathType;
         return refusal;
     }
+    if (swim && check.pointProbed && check.pointProbe.status != 0)
+        LogSwimLiquid(ctx, NameOf(lead), check.pointProbe, check.point.x, check.point.y, check.pointProbeZ, "swum");
     Batch batch(ctx.fromRun);
     batch.Add(lead, "come", true, true);
     batch.Back().x = check.point.x;
@@ -682,6 +833,8 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 OrderAnswer refusal = Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
                 return refusal;
             }
+            if (IsRouteOrWalkOwned(ctx, bot))
+                continue;
             batch.Add(bot, "follow", false, false);
         }
     OrderAnswer refusal;
@@ -712,15 +865,69 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     // The run's own `walk <bot>` (a straggler to the lead, a carrier to a stand) is a move inside the leg too: the same
     // origin gate and the same shallow rule.
     bool const wade = WadeOrder(ctx);
-    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade);
+    bool const swim = SwimOrder(ctx);
+    // The dead lead's corpse walk (DungeonRun::LeadCorpseTick) is the run's own order to the body, and the only one
+    // checked along the route it really walks against the read of live, unpulled packs: the policy's straight-line
+    // test cannot see a stair's detour, and a snapshot left behind by an earlier tick must not jail another walk.
+    bool const corpseWalk = ctx.runRec && order == ctx.runRec->run.leadCorpseOrder;
+    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk);
     od::Judged const judged = od::JudgeMove(check.facts);
     if (!judged.ok)
         return Refuse(judged);
     if (check.liquidOnWay)
     {
         LogLiquidRefusal(ctx, NameOf(bot), check.liquidProbe, check.liquidX, check.liquidY, check.liquidZ);
-        return Refuse("unreachable", NameOf(bot) + "'s way to that point crosses or ends in liquid (lava or water): no walkable path avoids it.");
+        if (swim)
+            LogSwimLiquid(ctx, NameOf(bot), check.liquidProbe, check.liquidX, check.liquidY, check.liquidZ, "refused");
+        return Refuse("unreachable",
+            (swim && check.liquidPart == liquid::RunWetPart::Land
+                 ? NameOf(bot) + "'s walk to the water on its way to that point crosses swimming water or a liquid a run move does not wade"
+                 : swim && check.liquidPart == liquid::RunWetPart::Water
+                       ? NameOf(bot) + "'s swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
+                       : NameOf(bot) + "'s way to that point crosses or ends in liquid (lava or water)") +
+            ": no walkable path avoids it.");
     }
+    if (corpseWalk)
+    {
+        // The whole way must lie inside the walk's own envelope around the body: the run only walks members read end
+        // to end, and a way that leaves it is not the run's regroup any more. The read itself reaches kCorpseScanYd, so
+        // a pack that could hold a point of that envelope near its edge is in it.
+        if (!check.pathRead)
+            return Refuse("unread", NameOf(bot) + "'s way to the lead bot's body was not read.");
+        for (G3D::Vector3 const& p : check.way)
+            if (ai::PlanDistance(p.x, p.y, p.z, ctx.runRec->run.corpseScanX, ctx.runRec->run.corpseScanY,
+                    ctx.runRec->run.corpseScanZ) > DungeonRun::kFleeScanYd)
+                return Refuse("unread", NameOf(bot) + "'s way to the lead bot's body leaves the walk's envelope around it.");
+        auto const none = [](std::uint64_t) { return false; };
+        auto const beside = [&](float x, float y, float z)
+        {
+            return ai::RunnerBesidePack(0, x, y, z, ctx.runRec->run.corpseWayPacks, none,
+                DungeonRun::kLiveHostileMarginYd);
+        };
+        for (std::size_t i = 0; i < check.way.size(); ++i)
+        {
+            G3D::Vector3 const& p = check.way[i];
+            if (beside(p.x, p.y, p.z))
+                return Refuse("pack", NameOf(bot) + "'s way to the lead bot's body passes a live, unpulled pack.");
+            // The vertices alone can straddle a pack's reach on a long leg: each leg is sampled like the policy's
+            // straight-line test (kLiveHostileMarginYd steps), so a pack beside the middle of a detour is seen.
+            if (i == 0)
+                continue;
+            G3D::Vector3 const& q = check.way[i - 1];
+            float const dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z;
+            float const leg = std::sqrt(dx * dx + dy * dy + dz * dz);
+            std::uint32_t const steps =
+                leg > 0.0f ? static_cast<std::uint32_t>(leg / DungeonRun::kLiveHostileMarginYd) : 0;
+            for (std::uint32_t s = 1; s < steps; ++s)
+            {
+                float const t = static_cast<float>(s) / static_cast<float>(steps);
+                if (beside(q.x + dx * t, q.y + dy * t, q.z + dz * t))
+                    return Refuse("pack", NameOf(bot) + "'s way to the lead bot's body passes a live, unpulled pack.");
+            }
+        }
+    }
+    if (swim && check.pointProbed && check.pointProbe.status != 0)
+        LogSwimLiquid(ctx, NameOf(bot), check.pointProbe, check.point.x, check.point.y, check.pointProbeZ, "swum");
     Batch batch(ctx.fromRun);
     batch.Add(bot, "come", true, true);
     batch.Back().x = check.point.x;
@@ -735,11 +942,76 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     return Accept(answer, "bot:" + NameOf(bot), 1);
 }
 
+// One member's teleport of an approach skip (the policy sends "rescue <name> from ... to ... skip" for each other member, before the lead
+// bot's own): the member stands on its own landing beside the lead bot's, judged as the lead bot's is in DoRescue (alive, out of
+// combat, not moved since it was read, on the lead bot's map, its landing dry and on its floor), and is kept still there.
+OrderAnswer DoRescueMember(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs)
+{
+    Player* lead = party.lead;
+    if (!LeadAvailable(lead))
+        return Refuse("lead-unavailable", "The lead bot is dead, on a taxi or teleporting.");
+    Player* bot = nullptr;
+    for (Player* candidate : party.bots)
+        if (candidate && candidate != lead && NameOf(candidate) == p.bot)
+            bot = candidate;
+    if (!bot)
+        return Refuse("invalid", p.bot + " is not in the party.");
+    if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsInFlight() || bot->IsBeingTeleported())
+        return Refuse("wait", NameOf(bot) + " is dead, on a taxi or teleporting.");
+    // A full wipe's return takes the bots out of the fight the revived party walked into at the entrance
+    // (DungeonRun::WipeGraveyardFight): every other rescue waits for a fight to end, this one may leave it behind.
+    bool const wipeReturn = ctx.runRec && DungeonRun::WipeSkip(ctx.runRec->run);
+    if (!wipeReturn && bot->IsInCombat())
+        return Refuse("wait", NameOf(bot) + " is in combat.");
+    if (!wipeReturn && lead->IsInCombat())
+        return Refuse("wait", "The lead bot is in combat.");
+    for (Player* other : party.bots)
+        if (!wipeReturn && other && other != lead && other->IsInWorld() && other->IsAlive() && other->IsInCombat())
+            return Refuse("wait", NameOf(other) + " is in combat.");
+    Map* const map = lead->FindMap();
+    PlayerbotAI* const botAi = AiOf(bot);
+    if (!botAi || !map || bot->FindMap() != map)
+        return Refuse("no-engine", NameOf(bot) + " has no engine on the lead bot's map.");
+    if (!Trinity::IsValidMapCoord(p.x, p.y, p.z))
+        return Refuse("invalid", "The rescue point is not on the map.");
+    if (ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.fromX, p.fromY, p.fromZ) >
+        DungeonRun::kEscapeMovedYd)
+        return Refuse("wait", NameOf(bot) + " moved since it was read stranded.");
+    // The stay is judged first: a refused one never teleports the member.
+    Batch batch(ctx.fromRun);
+    batch.Add(bot, "stay", true, true);
+    OrderAnswer refusal;
+    if (!PreflightBatch(batch, refusal))
+        return refusal;
+    float const floor = GetHeightCompat(map, p.x, p.y, p.z, true, 4.0f);
+    float const ground = floor > INVALID_HEIGHT ? floor : p.z;
+    bool const onFloor = floor > INVALID_HEIGHT && floor >= p.z - DungeonRun::kSkipFloorBelowYd &&
+        floor <= p.z + DungeonRun::kSkipFloorAboveYd;
+    bool const swim = SwimOrder(ctx);
+    float const landingZ = ground + DungeonRun::kSkipFloorAboveYd;
+    bool const wetPoint = liquid::PointRefusedOnMap(map, p.x, p.y, p.z);
+    bool const wetLanding = liquid::PointRefusedOnMap(map, p.x, p.y, landingZ);
+    bool const swimPoint = swim && liquid::SwimPointOnMap(map, p.x, p.y, p.z) != liquid::SwimWay::Refused;
+    bool const swimLanding = swim && liquid::SwimPointOnMap(map, p.x, p.y, landingZ) != liquid::SwimWay::Refused;
+    if (!onFloor || !DungeonRun::TeleportLandingLiquidOk(swim, wetPoint, wetLanding, swimPoint, swimLanding))
+        return Refuse("landing", NameOf(bot) + "'s landing is off its floor band or in liquid.");
+    bot->NearTeleportTo(p.x, p.y, ground + 0.5f, bot->GetOrientation());
+    botAi->DropQueuedMovementOrders();
+    botAi->Reset();
+    botAi->SetMovementStrategy("stay");
+    bot->GetMotionMaster()->Clear();
+    OrderAnswer answer;
+    Commit(ctx, order, nowMs, batch, answer);
+    return Accept(answer, "bot:" + NameOf(bot), 1);
+}
+
 // The stranded lead bot's teleport (DungeonRun::StrandedTeleportTick): the run's own order, never a `.tb cmd` one. The lead bot is
 // moved to a plan point it already walked and put on stay there; a fight, a dead or teleporting lead, a point off the map, or a lead
 // that moved since the run read it refuses the order (the run tries again or pauses with the note).
 OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs)
 {
+    if (!p.bot.empty())
+        return DoRescueMember(ctx, party, p, order, nowMs);
     Player* lead = party.lead;
     if (!LeadAvailable(lead))
         return Refuse("lead-unavailable", "The lead bot is dead, on a taxi or teleporting.");
@@ -752,10 +1024,12 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     if (ai::PlanDistance(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.fromX, p.fromY, p.fromZ) >
         DungeonRun::kEscapeMovedYd)
         return Refuse("wait", "The lead bot moved since it was read stranded.");
-    if (lead->IsInCombat())
+    // The full wipe's return leaves the entrance fight behind (see DoRescueMember): the bots only, the lead bot last.
+    bool const wipeReturn = ctx.runRec && DungeonRun::WipeSkip(ctx.runRec->run);
+    if (!wipeReturn && lead->IsInCombat())
         return Refuse("wait", "The lead bot is in combat.");
     for (Player* bot : party.bots)
-        if (bot && bot != lead && bot->IsInWorld() && bot->IsAlive() && bot->IsInCombat())
+        if (!wipeReturn && bot && bot != lead && bot->IsInWorld() && bot->IsAlive() && bot->IsInCombat())
             return Refuse("wait", NameOf(bot) + " is in combat.");
     // The stay is judged first: a refused one never teleports the lead bot.
     Batch batch(ctx.fromRun);
@@ -763,16 +1037,74 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))
         return refusal;
-    float const floor = GetHeightCompat(map, p.x, p.y, p.z);
+    // The approach skip (the order's `skip`) lands only where the policy's own read found it dry: the floor of its 4-yd probe
+    // within DungeonRun::kSkipFloorBelowYd / kSkipFloorAboveYd of the point, and out of liquid both at the point and at the
+    // height the lead bot lands on (SkipLandingDry); with the swim mode on a landing may be in non-damaging liquid
+    // (SkipLandingSwim). The order's coordinates are rounded to 0.1 yd and a wider search can find another floor, so the same
+    // checks are made here on the coordinates the teleport goes to.
+    float const floor = p.skip ? GetHeightCompat(map, p.x, p.y, p.z, true, 4.0f) : GetHeightCompat(map, p.x, p.y, p.z);
     float const ground = floor > INVALID_HEIGHT ? floor : p.z;
+    if (p.skip)
+    {
+        bool const onFloor = floor > INVALID_HEIGHT && floor >= p.z - DungeonRun::kSkipFloorBelowYd &&
+            floor <= p.z + DungeonRun::kSkipFloorAboveYd;
+        bool const swim = SwimOrder(ctx);
+        float const landingZ = ground + DungeonRun::kSkipFloorAboveYd;
+        bool const wetPoint = liquid::PointRefusedOnMap(map, p.x, p.y, p.z);
+        bool const wetLanding = liquid::PointRefusedOnMap(map, p.x, p.y, landingZ);
+        bool const swimPoint = swim && liquid::SwimPointOnMap(map, p.x, p.y, p.z) != liquid::SwimWay::Refused;
+        bool const swimLanding = swim && liquid::SwimPointOnMap(map, p.x, p.y, landingZ) != liquid::SwimWay::Refused;
+        if (!onFloor || !DungeonRun::TeleportLandingLiquidOk(swim, wetPoint, wetLanding, swimPoint, swimLanding))
+            return Refuse("landing", "The approach skip's landing is off its floor band or in liquid.");
+    }
     lead->NearTeleportTo(p.x, p.y, ground + 0.5f, lead->GetOrientation());
     ai->DropQueuedMovementOrders();
     ai->Reset();
     ai->SetMovementStrategy("stay");
+    // #846: the run's own hold, so a fight lifts it (TbOrders.cpp LiftRunHoldInFight).
+    ai->SetRunHoldActive(true);
     lead->GetMotionMaster()->Clear();
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);
     return Accept(answer, "bot:" + NameOf(lead), 1);
+}
+
+// The route return's teleport (DungeonRun::RouteReturnTick): one member that made no way to the lead bot for the stall
+// budget is brought to it (a bot left to walk back pulls every pack on the way). The run's own order, never a `.tb cmd`;
+// a host bot only, never a real player. The glue refuses the teleport while either side is in combat or teleporting: the
+// member keeps walking and the next stall budget tries again. It takes `stay` at the lead bot once it lands; the run's
+// next tick orders it on. A refused stay never teleports it.
+OrderAnswer DoBring(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs)
+{
+    if (!ctx.fromRun)
+        return Refuse("unsupported", "bring is the run leader's own order: a commander's `.tb cmd` does not teleport a party member.");
+    Player* lead = party.lead;
+    if (!LeadAvailable(lead))
+        return Refuse("lead-unavailable", "The lead bot is dead, on a taxi or teleporting.");
+    Player* bot = FindBotNamed(party, p.bot);
+    if (!bot)
+        return Refuse("no-bot", "That bot is not in your commanded group.");
+    if (bot == lead)
+        return Refuse("invalid", "bring names a party member, not the lead bot.");
+    if (!IsHostBot(bot))
+        return Refuse("not-bot", "bring teleports a host bot only, never a real player.");
+    if (!bot->IsAlive() || bot->IsBeingTeleported() || bot->IsInFlight())
+        return Refuse("unavailable", NameOf(bot) + " is dead, on a taxi or teleporting.");
+    Batch batch(ctx.fromRun);
+    batch.Add(bot, "stay", true, true);
+    OrderAnswer refusal;
+    if (!PreflightBatch(batch, refusal))
+        return refusal;
+    h3::Rec rec("bring");
+    rec.S("bot", NameOf(bot)).S("to", NameOf(lead));
+    h4::TeleportResult const tele = h4::TeleportBotNextTo(bot, lead, false, rec);
+    if (!tele)
+        return Refuse(tele.code.empty() ? "failed" : tele.code, tele.text);
+    if (PlayerbotAI* ai = AiOf(bot))
+        ai->DropQueuedMovementOrders();
+    OrderAnswer answer;
+    Commit(ctx, order, nowMs, batch, answer);
+    return Accept(answer, "bot:" + NameOf(bot), 1);
 }
 
 OrderAnswer DoPull(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs)
@@ -819,6 +1151,10 @@ OrderAnswer DoAttack(Party const& ctx, ResolvedParty const& party, od::Parsed co
             continue;
         if (!bot->IsAlive())
             continue;
+        // A member held where it stands for its own revive bring, route return or summon walk is no part of a fight
+        // order: those go out in exactly the lead bot's fight, and one would pull it off its `stay`.
+        if (IsRouteOrWalkOwned(ctx, bot))
+            continue;
         if (!named)
         {
             // A party-wide order leaves the healers healing and a tank on the mob it holds (RemoteCommander::PartyAttackLeavesTankOnItsMob).
@@ -851,7 +1187,7 @@ OrderAnswer DoFocus(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return Refuse(judged.ok ? od::Refused("invalid-target", "No unit with that GUID is on the group's map and instance.") : judged);
     Batch batch(ctx.fromRun);
     for (Player* bot : party.bots)
-        if (bot->IsAlive())
+        if (bot->IsAlive() && !IsRouteOrWalkOwned(ctx, bot))
         {
             batch.Add(bot, "focus", true, false);
             batch.Back().unit = guid;
@@ -983,6 +1319,10 @@ OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::strin
         if (!only.empty() && !StringEqualI(bot->GetName(), only))
             continue;
         std::string const verb = verbFor(bot);
+        // A `follow` is movement: a member held where it stands for its own revive bring, route return or summon walk
+        // keeps that hold (the run's own `stay` there still reaches it).
+        if (verb == "follow" && IsRouteOrWalkOwned(ctx, bot))
+            continue;
         if (verb == "follow" && h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
             return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
         batch.Add(bot, verb, true, false);
@@ -1012,7 +1352,8 @@ OrderAnswer DoReviveParty(Party const& ctx, ResolvedParty const& party, std::str
             {
                 if (h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
                     return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
-                batch.Add(bot, "follow", false, false);
+                if (!IsRouteOrWalkOwned(ctx, bot))
+                    batch.Add(bot, "follow", false, false);
             }
             continue;
         }
@@ -1055,14 +1396,30 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
     std::string code, message;
     if (!od::ParseOrder(order, p, code, message))
         return Refuse(code, message);
-    if (p.verb == od::Verb::Summon)
-        return Refuse("unsupported", "summon is not carried out on this core (decision D3): no bot is teleported to the lead bot; the party walks to it.");
     if (p.verb == od::Verb::Rescue && !ctx.fromRun)
         return Refuse("unsupported", "rescue is the run leader's own order: a commander's `.tb cmd` does not teleport a party.");
     ResolvedParty party;
     OrderAnswer refusal;
     if (!ReadParty(ctx, party, refusal))
         return refusal;
+    if (p.verb == od::Verb::Summon)
+    {
+        // The run's own straggler order (a gather's ceiling, a revived member, a bot left behind the lead bot): on
+        // this core it is the walk to the lead bot, never a teleport of the bot (decision D3). The walk holds at
+        // the lead's spot, the same arrival a summon would give.
+        if (!ctx.fromRun)
+            return Refuse("unsupported", "summon is not carried out for a player's `.tb cmd` (decision D3): no bot is teleported to the lead bot; the party walks to it.");
+        if (!party.lead || !Usable(party.lead))
+            return Refuse("lead-unavailable", "The lead bot is not in the world.");
+        if (Player* target = FindBotNamed(party, p.bot); IsRouteReturnOwned(ctx, target))
+            return Refuse("route-return", NameOf(target) + " is walking the cleared route back.");
+        od::Parsed walk = p;
+        walk.verb = od::Verb::Walk;
+        walk.x = party.lead->GetPositionX();
+        walk.y = party.lead->GetPositionY();
+        walk.z = party.lead->GetPositionZ();
+        return DoWalk(ctx, party, walk, order, nowMs);
+    }
     switch (p.verb)
     {
         case od::Verb::Move:
@@ -1071,6 +1428,8 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
             return DoWalk(ctx, party, p, order, nowMs);
         case od::Verb::Rescue:
             return DoRescue(ctx, party, p, order, nowMs);
+        case od::Verb::Bring:
+            return DoBring(ctx, party, p, order, nowMs);
         case od::Verb::Pull:
         case od::Verb::Pullback:
             return DoPull(ctx, party, p, order, nowMs);
@@ -1092,17 +1451,21 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
             return DoCc(ctx.runRec, ctx, party, p);
         case od::Verb::CcClear:
             return DoCcClear(ctx.runRec, ctx, party, p);
-        // S9 (O9): the object, loot and loot-method orders are the task module's (TbRunTasks.cpp); `use <item>` is refused with its reason.
+        // S9 (O9): the object, loot, use-item and loot-method orders are the task module's (TbRunTasks.cpp). A `use <item> <bot>`
+        // with no target is the run's own use_item step (the item is cast from the carrier's bags); at the console the item
+        // form stays refused (TbCmdTasks) and only an object use, with a resolved target, comes this way.
         case od::Verb::Open:
         case od::Verb::Loot:
+        case od::Verb::Use:
             return ctx.runRec ? tasks::Begin(*ctx.runRec, party.lead, party.bots, p.task, nowMs) : Refuse("unsupported", "The order `" + p.word + "` is not carried out by `.tb cmd`.");
         case od::Verb::LootMethod:
             return ctx.runRec ? tasks::SetLootMethod(*ctx.runRec, party.lead, party.bots, p.task) : Refuse("unsupported", "The order `lootmethod` is not carried out by `.tb cmd`.");
         case od::Verb::Gossip:
             return ctx.runRec ? tasks::BeginGossip(*ctx.runRec, party.lead, party.bots, p.task, nowMs)
                               : Refuse("unsupported", "The order `gossip` is not carried out by `.tb cmd` (the run's own gossip steps are).");
-        case od::Verb::Use:
-            return Refuse("unsupported", tasks::UseUnsupportedText());
+        case od::Verb::Ritual:
+            return ctx.runRec ? tasks::BeginRitual(*ctx.runRec, party.lead, party.bots, p.ritual, nowMs)
+                              : Refuse("unsupported", "ritual is a run-owned group task.");
         default:
             break;
     }
@@ -1146,6 +1509,14 @@ void TakeLateFailures(RunRec& rec, uint32 nowMs, std::vector<LateFailure>& out)
     if (found == PendingByRun().end())
         return;
     std::vector<Pending>& list = found->second;
+    // The breath watchdog owns a member's movement while it surfaces, and its queued movement orders wait (TbOrders.cpp). The run
+    // must not call such an order failed for the wait: refresh the pending age and let Settle see the slot as still queued.
+    auto const surfacing = [](ObjectGuid bot)
+    {
+        Player* member = ObjectAccessor::FindPlayer(bot);
+        PlayerbotAI* memberAi = member ? AiOf(member) : nullptr;
+        return memberAi && ai::SurfacingForBreath(memberAi);
+    };
     auto const lookup = [](ObjectGuid bot, uint32 seq)
     {
         od::SlotResult r;
@@ -1163,6 +1534,12 @@ void TakeLateFailures(RunRec& rec, uint32 nowMs, std::vector<LateFailure>& out)
     };
     for (auto it = list.begin(); it != list.end();)
     {
+        for (od::Slot<ObjectGuid> const& slot : it->slots)
+            if (surfacing(slot.bot))
+            {
+                it->queuedMs = nowMs;
+                break;
+            }
         std::string failure;
         if (od::Settle(*it, nowMs, lookup, failure))
         {
@@ -1182,6 +1559,84 @@ void ForgetRunOrders(ObjectGuid leader)
     PendingByRun().erase(leader);
 }
 
+ObjectGuid BindingPlayerOf(ObjectGuid leader)
+{
+    ObjectGuid const commander = h3::CommanderGuid(leader);
+    return commander.IsEmpty() || BotMgr::Instance().IsBot(commander) ? ObjectGuid::Empty : commander;
+}
+
+partyplayers::LeadCommander ReadLeadCommander(ObjectGuid leader)
+{
+    ObjectGuid const commander = h3::CommanderGuid(leader);
+    partyplayers::LeadCommander out;
+    out.set = !commander.IsEmpty();
+    out.bot = out.set && BotMgr::Instance().IsBot(commander);
+    return out;
+}
+
+partyplayers::Member ReadMember(ObjectGuid bindingPlayer, ObjectGuid member, std::string const& name)
+{
+    partyplayers::Member out;
+    out.name = name;
+    out.isBindingPlayer = !member.IsEmpty() && member == bindingPlayer;
+    // FindPlayer answers only for a player in the world; a loading screen keeps the character loaded, a logout does not.
+    Player* const player = ObjectAccessor::FindConnectedPlayer(member);
+    out.presence = !player ? partyplayers::Presence::LoggedOut
+        : player->IsInWorld() ? partyplayers::Presence::InWorld : partyplayers::Presence::BetweenMaps;
+    return out;
+}
+
+partyplayers::PartyVerdict JudgeRunParty(ObjectGuid leader, Group const* group)
+{
+    ObjectGuid const bindingPlayer = BindingPlayerOf(leader);
+    std::vector<partyplayers::Member> members;
+    if (group)
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (!BotMgr::Instance().IsBot(slot.guid))
+                members.push_back(ReadMember(bindingPlayer, slot.guid, slot.name));
+    return partyplayers::JudgeParty(ReadLeadCommander(leader), members);
+}
+
+namespace
+{
+// The lead bot's commander and what the party-leader rule reads of it. Only an in-party binding keeps its player in the party as its leader: a
+// Remote binding's player stands outside the party, and a GameMaster's `.tb master` holds no player binding at all. Not JudgeRunParty's presence read:
+// that asks whether the player is in the world (a run waits for him then), and a loading screen must not take the party's lead from him.
+RunPartyCommander PartyCommanderOf(ObjectGuid leader, ObjectGuid& commander)
+{
+    commander = h3::CommanderGuid(leader);
+    RunPartyCommander facts;
+    facts.set = !commander.IsEmpty();
+    facts.bot = facts.set && BotMgr::Instance().IsBot(commander);
+    if (facts.set && !facts.bot)
+    {
+        RemoteCommander::BindingKind kind = RemoteCommander::BindingKind::Remote;
+        ObjectGuid boundLead;
+        std::vector<ObjectGuid> members;
+        facts.inPartyLead = cmd::BindingKindOf(commander, kind) && kind == RemoteCommander::BindingKind::InParty &&
+            cmd::ResolveBinding(commander, boundLead, members) && boundLead == leader;
+    }
+    return facts;
+}
+}
+
+ObjectGuid RunPartyPlayerLeader(ObjectGuid leader)
+{
+    ObjectGuid commander;
+    return PlayerMayLeadRunParty(PartyCommanderOf(leader, commander)) ? commander : ObjectGuid::Empty;
+}
+
+bool LeadsRunParty(Group* group, ObjectGuid leader)
+{
+    if (!group)
+        return false;
+    if (group->IsLeader(leader))
+        return true;
+    ObjectGuid commander;
+    RunPartyCommander const facts = PartyCommanderOf(leader, commander);
+    return LeadsRunPartyRule(true, false, facts.set && group->IsLeader(commander), facts);
+}
+
 bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
 {
     Player* lead = ObjectAccessor::FindPlayer(leader);
@@ -1198,7 +1653,7 @@ bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
         return false;
     }
     Group* group = lead->GetGroup();
-    if (!group || !group->IsLeader(lead->GetGUID()))
+    if (!LeadsRunParty(group, lead->GetGUID()))
     {
         code = "not-leader";
         message = NameOf(lead) + " does not lead a group.";
@@ -1211,12 +1666,12 @@ bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
         return false;
     }
     // Slice 10: the role bit alone is not a tank kit. `PlayerbotAI::IsTank` reads the forced role first, so a shaman ordered tank answered true while its
-    // kit was the restoration one; only the warrior tank and the bear druid lead a run (D1: the protection paladin is recorded only). The kit itself must
+    // kit was the restoration one; only a class with a run tank kit leads a run (warrior protection, bear druid, protection paladin). The kit itself must
     // carry "pull", which the run's first tank order needs (TbOrders.cpp:844); a class with a tank order but no tank kit is refused here, not started.
     if (!TortoiseBots::slice::hybrid::CanLeadRun(unsigned(lead->GetClass())))
     {
         code = "no-tank";
-        message = NameOf(lead) + " cannot lead a run as its tank: only a warrior tank and a bear druid can.";
+        message = NameOf(lead) + " cannot lead a run as its tank: only a warrior tank, a bear druid or a protection paladin can.";
         return false;
     }
     if (!AiOf(lead)->HasStrategy("pull", BotState::BOT_STATE_COMBAT))
@@ -1230,6 +1685,9 @@ bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
         if (slot.guid == lead->GetGUID())
             continue;
         Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!BotMgr::Instance().IsBot(slot.guid) &&
+            partyplayers::Judge(ReadLeadCommander(leader), ReadMember(BindingPlayerOf(leader), slot.guid, slot.name)) == partyplayers::Verdict::Carried)
+            continue;                               // the binding's own player: never ordered, no engine
         if (!Usable(member) || !IsHostBot(member))
         {
             code = "not-bot";
@@ -1280,7 +1738,7 @@ bool PlayerLedStartCheck(ObjectGuid tank, std::string& code, std::string& messag
     if (!TortoiseBots::slice::hybrid::CanLeadRun(unsigned(lead->GetClass())))
     {
         code = "no-tank";
-        message = NameOf(lead) + " cannot lead a run as its tank: only a warrior tank and a bear druid can.";
+        message = NameOf(lead) + " cannot lead a run as its tank: only a warrior tank, a bear druid or a protection paladin can.";
         return false;
     }
     if (!AiOf(lead)->HasStrategy("pull", BotState::BOT_STATE_COMBAT))

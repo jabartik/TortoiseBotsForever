@@ -24,6 +24,7 @@ SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
 CONF = ROOT / "forever/conf/tortoisebots.conf.dist"
 DOC = ROOT / "docs/server/dashboard.md"
 CMAKE = ROOT / "CMakeLists.txt"
+MAIN_GO = ROOT / "tools/observability/cmd/server/main.go"
 
 
 def text(path):
@@ -76,29 +77,90 @@ class DashboardAutostartWiring(unittest.TestCase):
         self.assertIn("dashboard_autostart::NormalizeBindHost(", text(LAUNCHER_CPP))
 
     def test_stop_lets_the_dashboard_flush_before_killing_it(self):
-        # The daemon spends up to 5 s draining HTTP and 10 s flushing queued fights; a 1 s kill loses them.
+        # The daemon spends up to 5 s draining HTTP and 10 s flushing queued fights; a 1 s kill loses them. The
+        # launcher's own wait starts at the request, before the daemon reads it, so it must outlast both budgets.
         cpp = text(LAUNCHER_CPP)
-        self.assertIn("constexpr int kStopGraceMs = 15000;", cpp)
+        self.assertIn("constexpr int kStopGraceMs = 20000;", cpp)
         self.assertIn("CREATE_NEW_PROCESS_GROUP", cpp)
+        main_go = text(MAIN_GO)
+        self.assertIn("shutdownTimeout        = 5 * time.Second", main_go)
+        self.assertIn("historyShutdownTimeout = 10 * time.Second", main_go)
+        grace = int(re.search(r"constexpr int kStopGraceMs = (\d+);", cpp).group(1))
+        self.assertGreater(grace, 15000, "the hard stop must leave room beyond the daemon's 5 s + 10 s budgets")
         stop = re.search(r"void Stop\(\)\s*\{(.*)\n\}", cpp, re.S).group(1)  # greedy: Stop is the last function; a lazy match ends at the first inner block
         self.assertIn("g_childStdinWrite", stop)
         # Linux: SIGTERM, then up to the grace period for the daemon's own shutdown.
         self.assertIn("waited < kStopGraceMs", stop)
         self.assertIn("CreatePipe(&hChildStdin, &hStdinWrite", cpp)
 
-    def test_windows_stop_terminates_at_once(self):
-        # Windows live check of 55e74e901: the stop took 17 s instead of 2 s. A CREATE_NO_WINDOW child runs on a hidden
-        # console of its own, GenerateConsoleCtrlEvent reaches only the caller's console yet reported success, and Stop()
-        # waited the whole grace period for a Ctrl+Break that never arrived. Nothing can ask the child to stop today (#510).
+    def test_windows_stop_asks_the_daemon_then_kills_it(self):
+        # Windows has no SIGTERM, and a CREATE_NO_WINDOW child runs on a hidden console of its own that Ctrl+Break never
+        # reaches (the Windows live check of 55e74e901). The launcher closes the child's stdin pipe instead; the daemon
+        # reads it (TBDASH_STOP_ON_STDIN_EOF) and takes its normal shutdown, and the hard stop waits that budget out.
         cpp = text(LAUNCHER_CPP)
         stop = re.search(r"void Stop\(\)\s*\{(.*)\n\}", cpp, re.S).group(1)
         win = stop[stop.index("#ifdef _WIN32"):stop.index("#else")]
         self.assertNotIn("GenerateConsoleCtrlEvent(", win)
-        self.assertNotIn("kStopGraceMs", win)
-        self.assertIn("TerminateProcess(proc, 0);", win)
-        self.assertIn("#510", win)
-        # stdin EOF still goes first, then the kill.
-        self.assertLess(win.index("g_childStdinWrite"), win.index("TerminateProcess(proc, 0)"))
+        self.assertIn("CloseHandle(static_cast<HANDLE>(g_childStdinWrite));", win)
+        # The handshake decides the wait; Stop() never probes the network or guesses from timing.
+        self.assertIn("PeekNamedPipe(static_cast<HANDLE>(g_childReadyRead)", win)
+        self.assertIn("if (requested && (!checked || answered))", win)
+        self.assertIn("WaitForSingleObject(proc, kStopGraceMs)", win)
+        self.assertNotIn("dashboard_probe::Probe(", win)
+        self.assertNotIn("kStopRequestConfirmMs", cpp)
+        self.assertLess(win.index("CloseHandle(static_cast<HANDLE>(g_childStdinWrite))"),
+                        win.index("TerminateProcess(proc, 0)"),
+                        "the stop request must go out before the hard stop")
+        # The daemon reads stdin only when the Windows launch plan asks it to, and never the server's own stdin when the
+        # pipe could not be made.
+        policy = text(POLICY)
+        self.assertIn('plan.env.push_back({"TBDASH_STOP_ON_STDIN_EOF", in.windows ? "1" : "0"});', policy)
+        self.assertIn('plan.env.push_back({"TBDASH_READY_HANDLE", "0"});', policy)
+        self.assertIn("kv.value = \"0\";", cpp)
+        self.assertIn("kv.value = std::to_string(reinterpret_cast<std::uintptr_t>(hReadyWrite));", cpp)
+        main_go = text(ROOT / "tools/observability/cmd/server/main.go")
+        self.assertIn('flag.Bool("stop-on-stdin-eof"', main_go)
+        self.assertIn("acknowledgeStopRequest()", main_go)
+        self.assertIn('os.Getenv("TBDASH_READY_HANDLE")', main_go)
+        self.assertIn("stopOnStdinEnd(ctx, os.Stdin)", main_go)
+        self.assertIn("firstRead := make(chan struct{})", main_go)
+        self.assertIn("in.Read(buf)", main_go)
+        self.assertIn("Stopping on stdin end of file", main_go)
+        shutdown = text(ROOT / "tools/observability/cmd/server/shutdown_test.go")
+        self.assertIn("TestStdinEndFlushesQueuedFight", shutdown)
+        handshake = text(ROOT / "tools/observability/cmd/server/stoprequest_test.go")
+        self.assertIn("TestAcknowledgeStopHandleWritesOneByte", handshake)
+        self.assertNotIn("no stop request can reach it on Windows", text(DOC))
+
+    def test_stop_is_armed_before_ingestion(self):
+        # A stop that arrives during startup must never be missed: the signal and stdin handling are armed before the
+        # blocking startup work, ingestion starts after all of it, and a stop seen before then flushes instead of ingesting.
+        main_go = text(MAIN_GO)
+        armed = main_go.index("signal.NotifyContext(")
+        stdin_armed = main_go.index("stopOnStdinEnd(ctx, os.Stdin)")
+        icon_cache = main_go.index("iconCache := iconCacheDir()")
+        self.assertLess(armed, icon_cache, "the stop signal must be armed before the blocking startup work")
+        self.assertLess(stdin_armed, icon_cache, "the stdin stop must be armed before the blocking startup work")
+        self.assertLess(main_go.index("flag.Parse()"), stdin_armed,
+                        "the stdin reader must follow the flag, or -stop-on-stdin-eof would be ignored")
+        after_first_stop = main_go[armed:stdin_armed]
+        self.assertIn("<-ctx.Done()", after_first_stop)
+        restore = after_first_stop[after_first_stop.index("<-ctx.Done()"):]
+        self.assertIn("stop()", restore, "a second stop signal must end a stalled startup")
+        start = main_go.index("udpListener.StartContext(ctx)")
+        gate = main_go.index("stopDuringStartup(")
+        self.assertLess(main_go.index("httpListener, port, err := listenHTTP("), start,
+                        "the web port is settled before ingestion can accept a fight")
+        self.assertLess(gate, start, "a stop seen during startup must be handled before ingestion starts")
+        self.assertLess(main_go.index("history.Open("), start)
+        helper = main_go[main_go.index("func stopDuringStartup("):]
+        self.assertIn("fights.Close(deadline)", helper)
+        shutdown = text(ROOT / "tools/observability/cmd/server/startupstop_test.go")
+        self.assertIn("TestStopDuringStartupFlushesQueuedHistory", shutdown)
+        listener_go = text(ROOT / "tools/observability/internal/udp/listener.go")
+        self.assertIn("func (l *Listener) StartContext(ctx context.Context) error", listener_go)
+        startcontext = text(ROOT / "tools/observability/internal/udp/startcontext_test.go")
+        self.assertIn("TestStartContextDoesNotOpenIngestionWhenCancelled", startcontext)
 
     def test_stop_aborts_the_port_scan(self):
         # Stop() joins the worker, which may sit in the ten-port probe loop; the flag check keeps the join short.

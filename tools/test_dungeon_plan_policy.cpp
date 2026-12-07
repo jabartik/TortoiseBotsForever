@@ -960,7 +960,37 @@ static void TestRequiredBossEntryIsNeverWaived()
     CHECK(!table.MarkBossEntryNoSkip("p", 3654)); // sealed
 }
 
-// ai::kPlanFlagWadeOk (131072): a move, pull or boss row may wade shallow water; any other kind is refused.
+// ai::kPlanFlagSwimOk (524288): a move, pull or boss row may end in deep water; any other kind is refused. Plan data only.
+static void TestSwimFlagOnRowKinds()
+{
+    CHECK(kPlanFlagSwimOk == 524288);
+    CHECK((kPlanFlagSwimOk & (kPlanFlagWadeOk | kPlanFlagNoSkip | kPlanFlagEscortNpc | kPlanFlagExact | kPlanFlagStandPull)) == 0);
+    PlanStep move = Step(0, 250, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
+    move.flags = kPlanFlagSwimOk;
+    CHECK(NormalizePlanStep(move) == PlanStepRefusal::None && (move.flags & kPlanFlagSwimOk));
+    PlanStep pull = Step(0, 251, PlanStepKind::Pull);
+    pull.entries = {5053};
+    pull.flags = kPlanFlagSwimOk;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None && (pull.flags & kPlanFlagSwimOk));
+    PlanStep boss = Step(0, 252, PlanStepKind::Boss);
+    boss.entry = 3654;
+    boss.flags = kPlanFlagSwimOk;
+    CHECK(NormalizePlanStep(boss) == PlanStepRefusal::None && (boss.flags & kPlanFlagSwimOk));
+    PlanStep hold = Step(0, 253, PlanStepKind::Hold);
+    hold.entries = {3636};
+    hold.flags = kPlanFlagSwimOk;
+    CHECK(NormalizePlanStep(hold) == PlanStepRefusal::BadParam);
+    PlanStep gossip = Step(0, 254, PlanStepKind::Gossip, 1.0f, 2.0f, 3.0f);
+    gossip.entry = 3678;
+    gossip.param = 1;
+    gossip.flags = kPlanFlagSwimOk;
+    CHECK(NormalizePlanStep(gossip) == PlanStepRefusal::BadParam);
+    PlanStep direct = Step(0, 255, PlanStepKind::MoveDirect, 1.0f, 2.0f, 3.0f);
+    direct.flags = kPlanFlagSwimOk;
+    CHECK(NormalizePlanStep(direct) == PlanStepRefusal::BadParam);
+}
+
+
 static void TestWadeFlagOnRowHopsOnly()
 {
     CHECK(kPlanFlagWadeOk == 131072);
@@ -1198,6 +1228,25 @@ static void TestPullRowItemIsTheBodiesCeiling()
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::None);
 }
 
+// rest_full (1048576, kPlanFlagRestFull): a `rest` row rests to 95 % health and mana (DungeonRunPolicy.h
+// kFullRestLines) instead of the ordinary end lines; on any other kind it is refused, and a rest row takes no other flag.
+static void TestRestFullFlag()
+{
+    CHECK(kPlanFlagRestFull == 1048576);
+    PlanStep rest = Step(0, 40, PlanStepKind::Rest, -690.0f, 526.0f, -276.4f);
+    rest.flags = kPlanFlagRestFull;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::None && (rest.flags & kPlanFlagRestFull));
+    rest.flags = kPlanFlagAlliance;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::BadParam);
+    PlanStep move = Step(0, 41, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
+    move.flags = kPlanFlagRestFull;
+    CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
+    PlanStep pull = Step(0, 42, PlanStepKind::Pull);
+    pull.entries = {7286};
+    pull.flags = kPlanFlagRestFull;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam);
+}
+
 int main()
 {
     TestPullRowItemIsTheBodiesCeiling();
@@ -1214,6 +1263,7 @@ int main()
     TestGatedBossesAreNeverWaivedByDefault();
     TestRequiredBossEntryIsNeverWaived();
     TestWadeFlagOnRowHopsOnly();
+    TestSwimFlagOnRowKinds();
     TestResetToGossipFlagOnlyOnUnitsHold();
     TestDeadGossipFlagOnlyOnUnitsHold();
     TestHoldTimeoutCeiling();
@@ -1225,6 +1275,7 @@ int main()
     TestKinds();
     TestEntries();
     TestNormalize();
+    TestRestFullFlag();
     TestTable();
     TestStepLabel();
     TestBossEntries();

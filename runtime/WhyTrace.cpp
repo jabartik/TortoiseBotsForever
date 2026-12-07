@@ -88,7 +88,7 @@ public:
         if (!verdict.chosen)
         {
             verdict.hasTarget = action->GetTarget() != nullptr;
-            verdict.strategyActive = engine_ ? engine_->HasActionNode(verdict.name) : true;
+            verdict.strategyActive = engine_ ? (engine_->HasActionNode(verdict.name) || engine_->HasTriggerAction(verdict.name)) : true;
             // NoteOutcome stores the cast check of a FAILED/IMPOSSIBLE verdict
             // just before this listener runs.
             if (outcome == ai::ActionOutcome::Impossible && engine_)
@@ -475,7 +475,7 @@ std::string WhyTraceService::TickLine(PlayerbotAI* ai, uint32_t nowMs)
         candidate.relevance = entry.second;
         candidate.queuedOnly = true;
         if (ai::Engine* engine = ai->GetCurrentEngine())
-            candidate.strategyActive = engine->HasActionNode(entry.first);
+            candidate.strategyActive = engine->HasActionNode(entry.first) || engine->HasTriggerAction(entry.first);
         candidates.push_back(candidate);
     }
 
@@ -514,18 +514,26 @@ std::string WhyTraceService::TickLine(PlayerbotAI* ai, uint32_t nowMs)
 
     std::string targetText;
     std::string victimText;
+    // The fight as the core sees it: the bot's health, the target's, whether the bot's own swing is on that target, the
+    // distance, whether it faces it, and the spell on the bot's cast bar.
+    char fight[160];
+    Spell const* casting = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    std::snprintf(fight, sizeof(fight), "hp=%.0f", bot->GetHealthPct());
     if (target)
     {
         targetText = WhyTrace::FormatTarget(GuidText(target->GetGUID()), target->GetName());
         if (Unit* victim = target->GetVictim())
             victimText = WhyTrace::FormatTarget(GuidText(victim->GetGUID()), victim->GetName());
+        std::snprintf(fight, sizeof(fight), "hp=%.0f,thp=%.1f,swing=%d,dist=%.1f,front=%d,cast=%u", bot->GetHealthPct(),
+            target->GetHealthPct(), bot->GetVictim() == target ? 1 : 0, bot->GetDistance(target),
+            bot->HasInArc(float(M_PI) * 2.0f / 3.0f, target) ? 1 : 0, casting ? casting->m_spellInfo->Id : 0u);
     }
 
     char const* state = ai->GetCurrentEngine() ?
         WhyTrace::EngineStateName(static_cast<uint8_t>(ai->GetCurrentEngine()->GetState())) : "none";
 
     return WhyTrace::FormatTickLine(botName_, session_.ElapsedMs(nowMs), session_.ticks(), state,
-        chosenName, chosenRelevance, !chosenName.empty(), targetText, victimText, lostText);
+        chosenName, chosenRelevance, !chosenName.empty(), targetText, victimText, lostText, fight);
 }
 
 } // namespace TortoiseBots

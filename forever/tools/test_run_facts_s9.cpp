@@ -142,7 +142,7 @@ void Read(Facts& f, World& w, Run& r, float x, float y)
     fx::ReadLeadFacts(f, lo);
     f.pointLiquid = [](float, float, float) { return false; };
     fx::LeadView lead;
-    lead.x = x; lead.y = y; lead.z = 0; lead.alive = true; lead.mapId = 36; lead.name = "Mtank";
+    lead.x = x; lead.y = y; lead.z = 0; lead.alive = true; lead.mapId = r.plan ? r.plan->map : 36; lead.name = "Mtank";
     w.runRef = &r;
     DungeonRun::MoveProbeCache probe;
     fx::ReadStepFacts(f, r, lead, probe, w);
@@ -484,8 +484,165 @@ void TestDoorFacts()
     }
 }
 
+void TestRitualFacts()
+{
+    class RitualWorld : public World
+    {
+    public:
+        long long event = 0;
+        std::uint32_t requested = 0;
+        bool InstanceData(std::uint32_t id, long long& out) override
+        {
+            requested = id;
+            out = event;
+            return true;
+        }
+    };
+    for (std::uint32_t id : {1u, 2u})
+    {
+        ai::DungeonPlan plan;
+        plan.map = 70;
+        PlanStep start;
+        start.kind = ai::PlanStepKind::Ritual;
+        start.entry = id == 1 ? 130511 : 133234;
+        start.param = 3;
+        PlanStep hold;
+        hold.kind = ai::PlanStepKind::Hold;
+        hold.entry = id;
+        hold.param = 3;
+        hold.flags = ai::kPlanFlagDoneData | ai::kPlanFlagEncounter;
+        plan.steps = {start, hold};
+        Run r = Start(&plan, 0);
+        RitualWorld w;
+        w.view.reply = 1; // stale reply from an earlier task must not advance
+        Facts before;
+        Read(before, w, r, 0, 0);
+        CHECK(before.carrier == "Mtank" && before.taskReply == 0 && before.eventData == 0);
+        CHECK(w.requested == id && !w.notKnown.count("stepKind"));
+        r.orderSent = true;
+        w.view.reply = 0;
+        w.view.busyKeys = {1, 2, 3};
+        Facts busy;
+        Read(busy, w, r, 0, 0);
+        CHECK(busy.carrierBusy && busy.taskReply == 0);
+        w.view.busyKeys.clear();
+        w.view.reply = 1;
+        w.view.replyText = "instance event started";
+        w.event = 1;
+        Facts done;
+        Read(done, w, r, 0, 0);
+        CHECK(!done.carrierBusy && done.taskReply == 1 && done.eventData == 1);
+        std::string order;
+        RitualStep(r, done, plan.steps[0], kTickMs, order);
+        CHECK(r.step == 1 && order.empty()); // next is the hold, not dungeon completion
+        Run alreadyDone = Start(&plan, 0);
+        w.event = 3;
+        Facts skipped;
+        Read(skipped, w, alreadyDone, 0, 0);
+        RitualStep(alreadyDone, skipped, plan.steps[0], kTickMs, order);
+        CHECK(alreadyDone.step == 1 && order.empty());
+    }
+}
+
+
+void TestDataHoldReadsCombatUnits()
+{
+    class HoldWorld : public World
+    {
+    public:
+        long long data = 1;
+        int scans = 0;
+        std::vector<fx::CreatureObs> creatures;
+        bool InstanceData(std::uint32_t, long long& value) override { value = data; return true; }
+        std::vector<fx::CreatureObs> CreaturesOfEntry(std::uint32_t entry, float) override
+        {
+            ++scans;
+            std::vector<fx::CreatureObs> result;
+            for (auto const& c : creatures) if (c.entry == entry) result.push_back(c);
+            return result;
+        }
+    };
+    for (auto entry : {4857u, 2748u})
+    {
+        ai::DungeonPlan plan;
+        plan.name = "uldaman";
+        plan.map = 70;
+        PlanStep hold;
+        hold.kind = ai::PlanStepKind::Hold;
+        hold.entry = entry == 4857 ? 1 : 2;
+        hold.param = 3;
+        hold.flags = ai::kPlanFlagDoneData | ai::kPlanFlagEncounter;
+        hold.radius = 30;
+        hold.timeoutS = 600;
+        hold.entries = {entry};
+        CHECK(ai::NormalizePlanStep(hold) == ai::PlanStepRefusal::None);
+        plan.steps = {hold};
+        Run r = Start(&plan, 0);
+        HoldWorld w;
+        fx::CreatureObs awake;
+        awake.handle = 701;
+        awake.entry = entry;
+        awake.x = awake.distLead = 17;
+        awake.engaged = true;
+        // Pet-tanked / not yet hitting a party player: no partyAttackers fallback.
+        w.creatures = {awake};
+        Facts f;
+        Read(f, w, r, 0, 0);
+        f.leadIsTank = f.leadStaying = f.anyInCombat = true;
+        f.carrier = "Mtank";
+        CHECK(f.eventData == 1);
+        CHECK(w.scans == 1 && f.holdUnitsRead && f.units.size() == 1);
+        // Combat starts on entry to the hold, before its non-combat HoldStep ever ran.
+        std::string order = Tick(r, f);
+        CHECK(r.eventOn);
+        CHECK(order == "attack 701 Mtank");
+        CHECK(r.holdUnstayed);
+
+        // Once the attack has released stay and the tank owns it, do not resend.
+        f.leadStaying = false;
+        if (!f.units.empty()) f.units[0].victimLead = true;
+        CHECK(Tick(r, f).empty());
+        // An unread/far event is no authority to release a tank from stay.
+        Run unread = Start(&plan, 0);
+        Facts far;
+        Read(far, w, unread, 200, 0);
+        far.leadIsTank = far.leadStaying = far.anyInCombat = true;
+        far.carrier = "Mtank";
+        CHECK(!far.holdUnitsRead && far.units.empty());
+        CHECK(Tick(unread, far).empty() && !unread.eventOn);
+
+        // Dormant statues remain visible facts but never become attack orders.
+        w.creatures[0].engaged = false;
+        w.creatures[0].attackable = false;
+        Run dormant = Start(&plan, 0);
+        dormant.eventOn = true;
+        Facts g;
+        Read(g, w, dormant, 0, 0);
+        g.leadIsTank = g.leadStaying = g.anyInCombat = true;
+        g.carrier = "Mtank";
+        order.clear();
+        CheckGuard(dormant, g, kTickMs, order);
+        CHECK(order.empty());
+
+        // Dead/absent units cannot complete an instance-data hold prematurely.
+        w.creatures.clear();
+        Facts waiting;
+        Read(waiting, w, dormant, 0, 0);
+        order.clear();
+        HoldStep(dormant, waiting, hold, kTickMs, order);
+        CHECK(dormant.step == 0);
+        w.data = 3;
+        Facts done;
+        Read(done, w, dormant, 0, 0);
+        HoldStep(dormant, done, hold, kTickMs, order);
+        CHECK(dormant.step == 1);
+    }
+}
+
 int main()
 {
+    TestDataHoldReadsCombatUnits();
+    TestRitualFacts();
     auto table = MakePlan();
     ai::DungeonPlan const* plan = table->Find("s9test");
     if (!plan || plan->steps.size() != kSteps)

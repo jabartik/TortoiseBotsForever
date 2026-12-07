@@ -15,6 +15,22 @@
 #include "playerbot/ForceRebuffPolicy.h"
 #include "../../../runtime/ObservabilityEmitter.h"
 #include "../../../runtime/WhyTrace.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"
+#include "SpellHistory.h"
+#include "SpellMgr.h"
+
+namespace
+{
+    bool SpellActionOnCooldown(Player* bot, ai::Action* action)
+    {
+        ai::CastSpellAction* const cast = dynamic_cast<ai::CastSpellAction*>(action);
+        uint32 const spellId = cast ? cast->GetSpellID() : 0;
+        if (!bot || !spellId)
+            return false;
+        SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        return info && bot->GetSpellHistory()->GetRemainingCooldown(info).count() > 0;
+    }
+}
 
 #ifdef BUILD_ELUNA
 #include "LuaEngine/LuaEngine.h"
@@ -489,6 +505,12 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                         PushAgain(actionNode, relevance, event);
                         continue;
                     }
+
+                    // A spell on its own cooldown cannot be cast after any prerequisite either: changing form for it only
+                    // undoes the form the next row wants (live 2026-12-05: a balance druid swapped Moonkin and caster form
+                    // every GCD for Nature's Swiftness on cooldown and cast no damage). Its alternatives still run.
+                    if (!skipPrerequisites && SpellActionOnCooldown(ai->GetBot(), action))
+                        skipPrerequisites = true;
 
                     if (!skipPrerequisites)
                     {

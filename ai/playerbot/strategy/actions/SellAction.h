@@ -4,6 +4,8 @@
 
 namespace ai
 {
+    class QuestStockPass;
+
     class SellAction : public ChatCommandAction
     {
     public:
@@ -13,8 +15,9 @@ namespace ai
         bool Sell(Player* requester, FindItemVisitor* visitor);
         bool Sell(Player* requester, Item* item);
         // Same sale against an already resolved vendor, so a batch pays for one
-        // reach scan instead of one per item.
-        bool Sell(Player* requester, Item* item, Creature* vendor);
+        // reach scan instead of one per item. count 0 sells the whole stack; a
+        // smaller count leaves the rest, as the between-runs quest guard needs.
+        bool Sell(Player* requester, Item* item, Creature* vendor, uint32 count = 0);
 
         // True when the NPC actually has vendor stock (npc_vendor rows or template rows).
         // A flagged-but-stockless NPC (entry 1650) only prints a core "empty trading
@@ -33,6 +36,14 @@ namespace ai
         // buy something.
         // includeAH adds AH-usage stock, as the sale does now and then on full bags.
         static std::list<Item*> VendorSaleStock(PlayerbotAI* ai, bool includeAH = false);
+
+        // Between-runs auto-vendor when standing next to a vendor with < 12 free plain slots:
+        // sells grey + non-soulbound unneeded items (including AH-tagged greens/blues).
+        static std::list<Item*> BetweenRunsVendorStock(PlayerbotAI* ai, QuestStockPass& pass);
+        static bool BetweenRunsVendorReady(PlayerbotAI* ai);
+        // The config gate (AiPlayerbot.DungeonRunBetweenRunsVendor, default off): every between-runs entry point checks it first.
+        static bool BetweenRunsVendorEnabled();
+        bool SellBetweenRuns(Player* requester);
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "sell"; } //Must equal iternal name

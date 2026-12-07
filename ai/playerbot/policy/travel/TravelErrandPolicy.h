@@ -39,7 +39,8 @@ namespace travel_errand
         GatherHerbalism = 1u << 16,
         GatherFishing = 1u << 17,
         Explore = 1u << 18,
-        SpellFocus = 1u << 19
+        SpellFocus = 1u << 19,
+        GuildVault = 1u << 20
     };
 
     // A template's classification and spawn count decide the boss errand: a plain elite only when it spawns once (a
@@ -73,9 +74,9 @@ namespace travel_errand
     }
 
     // What a game object can be visited for: a mailbox is the mail errand, a spell focus serves the guild-order focus
-    // trip, and the lock's skill line tells an ore node from a herb node.
+    // trip, the lock's skill line tells an ore node from a herb node, and a guild bank vault is the deposit trip.
     inline std::uint32_t GameObjectPurposeFlags(std::uint32_t questMask, bool mailbox, bool spellFocus,
-        bool miningNode, bool herbalismNode)
+        bool miningNode, bool herbalismNode, bool guildVault = false)
     {
         std::uint32_t purpose = questMask;
         if (mailbox)
@@ -86,6 +87,8 @@ namespace travel_errand
             purpose |= GatherMining;
         if (herbalismNode)
             purpose |= GatherHerbalism;
+        if (guildVault)
+            purpose |= GuildVault;
         return purpose;
     }
 

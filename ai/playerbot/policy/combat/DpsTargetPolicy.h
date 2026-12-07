@@ -41,4 +41,13 @@ namespace ai
     // General/combo buckets (donor GeneralFindTargetSmartStrategy): in range
     // (10) beats out of range (0); lifetime only orders within a bucket.
     inline int GeneralTargetBucket(bool inRange) { return inRange ? 10 : 0; }
+
+    // #846: the skull mark only decides the DPS pick while the group tank is on
+    // it or on nothing. With the tank fighting another mob, that mob is the
+    // assist: a skull left on a pull target is not a reason to pull threat off
+    // the tank's fight.
+    inline bool SkullYieldsToTank(bool hasSkull, bool hasTankTarget, bool tankTargetIsSkull)
+    {
+        return hasSkull && hasTankTarget && !tankTargetIsSkull;
+    }
 }

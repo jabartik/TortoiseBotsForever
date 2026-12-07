@@ -103,8 +103,16 @@ class TaskModule(unittest.TestCase):
         self.assertIn('spec.verb = "come"', body)
         self.assertIn("++rt.queuedOrders", body)
 
-    def test_the_use_of_an_item_is_refused_not_carried_out(self):
-        self.assertIn('Refuse("unsupported", tasks::UseUnsupportedText())', ORDERS)
+    def test_a_runs_use_item_step_is_carried_out_as_a_task(self):
+        # The run's own `use <item> <bot>` step (no target) goes to the task module, which casts the item from the bags;
+        # `.tb cmd use <itemId>` stays refused in the console handler.
+        body = func(ORDERS, "OrderAnswer IssueOrder(")
+        self.assertIn("case od::Verb::Use:", body)
+        self.assertNotIn("tasks::UseUnsupportedText()", body)
+        begin = func(TASKS, "OrderAnswer BeginTask(")
+        self.assertIn("Kind::Use", begin)
+        self.assertIn("GetItemByEntry(order.itemId", begin)
+        self.assertIn("BeginItemUseAct(task, bot, ai)", func(TASKS, "bool Look("))
 
     def test_the_loot_method_is_read_back_from_the_group(self):
         body = func(TASKS, "OrderAnswer SetLootMethodForParty(")

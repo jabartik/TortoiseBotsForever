@@ -7,6 +7,7 @@
 #include "ObjectGuid.h"
 #include "ai/playerbot/FollowTrailPolicy.h"   // shared with the Turtle build, no core includes
 #include "runtime/AdaptiveBudget.h"          // the tick-budget controller, shared with the Turtle build
+#include "runtime/BotTurnScheduler.h"        // when a pool bot is due its next turn, shared with the Turtle build
 #include "host/TbEngineBrain.h"                 // the engine brain: opaque here, no legacy header
 #include "ai/playerbot/policy/death/GhostRescuePolicy.h"   // W1: when a ghost may be rescued (core-free)
 #include "ai/playerbot/policy/world/FreeMapCapPolicy.h"     // F-population: the per-map free-bot cap (core-free)
@@ -23,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+class Map;
 class Player;
 
 namespace TortoiseBots
@@ -217,6 +219,19 @@ public:
     // calls Map::PlayerCannotEnter is still CanEnterMap).
     struct EntryCheck { std::string code; std::string text; };
     static EntryCheck CheckEntry(Player* who, uint32 mapId);
+    // #842 (`.bot summon` into an instance, host/TbSummonPartyPure.h): the core's entry rules for `who` entering the copy `copy`, each
+    // read on its own for that copy and changing nothing, so the summon decides on the state its party join would make before it makes
+    // it. Empty codes = no objection. A GM, or a map that is no instance copy, reads as no objection.
+    struct CopyEntryFacts
+    {
+        std::string accessCode, accessText;   // Player::Satisfy at the copy's difficulty (EntryRefusalCode's words: level, other, difficulty)
+        bool needsRaidGroup = false;          // a current-expansion raid without Instance.IgnoreRaid
+        bool full = false;                    // the copy holds its maximum of players
+        std::string lockCode, lockText;       // the instance lock refuses this copy (locked)
+        bool freeCapReached = false;          // TortoiseBots.Free.MaxPerMap.* reached on the map (applies only to a bot that stays free)
+        std::string freeCapText;
+    };
+    static CopyEntryFacts ReadCopyEntry(Player* who, Map* copy);
 
     // F-population: the per-map free-bot cap. How many free bots stand in the world on that map now (the entering bot is never
     // on it yet), and the configured caps by kind (TortoiseBots.Free.MaxPerMap.*). CheckEntry refuses a free bot past the cap.
@@ -331,6 +346,8 @@ private:
         uint32 ownerLoadingMs = 0;   // how long the account's real session has been loading a character
         uint32 thinkMs = 0;
         uint32 lastTurnMs = 0;       // world time of this bot's last pass, so a budgeted bot gets the time since its last turn
+        uint32 turnDueMs = 0;        // pool bots: when the next turn is due (0 = at once)
+        TurnSituation turnSituation = TurnSituation::Normal;   // the situation that capped that wait
         std::int64_t lastSlowLogMs = 0;   // when this bot last wrote a BOTSLOW line (one per 10 s at most)
         bool useEngine = false;      // marked "engine": runs the real PlayerbotAI instead of the spike's follow/assist
         bool engineFailed = false;   // the brain could not be built: the bot stays on the spike behaviour until re-marked
@@ -378,6 +395,9 @@ private:
         uint32 rescues = 0;
         uint32 teleports = 0;
         bool rescuedThisDeath = false;
+        bool ghostReviveSent = false;     // the bounded revive already moved this ghost to the graveyard
+        time_t rescueDeathTime = 0;       // corpse ghost time the per-death rescue state belongs to (a new death restarts it)
+        time_t lastRescueAt = 0;          // when the last rescue of this death ran (another is due only after a full deadline)
         bool wasGhost = false;            // the release teleport was already counted for this death
         time_t diedAt = 0;
         int reviveHow = -1;
@@ -477,9 +497,10 @@ private:
     uint32 _budgetGateMs = 0;
     uint64 _budgetUs = 0;              // the sum this pass could spend; 0 = no budget
     uint32 _lastPoolTurnsMs = 0;       // budgeted turns the previous pass spent
-    std::vector<ObjectGuid> _turnOrder; // the pass order of the bots the budget may cut
+    std::vector<ObjectGuid> _turnOrder; // the bots the budget may cut
     std::vector<ObjectGuid> _alwaysOrder; // bots never cut: player-owned, loading, teleporting or logging out
-    ObjectGuid _nextPoolTurn;           // first bot the previous pass cut off (first this pass)
+    std::vector<DueTurn> _dueTurns;     // this pass's due pool turns, most overdue first
+    bool _poolCut = false;              // the budget stopped the last pass before every due bot ran
     BudgetStats _lastBudget;
     // N1 (package N): NO decision is cached by instance id alone (the core hands out ids from one pool for all maps and reuses them): what is kept is keyed by
     // (map id, instance id), and a cached trigger is used only when its target is that map. The entrance itself is read from the instance script every time.

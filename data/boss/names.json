@@ -1,5 +1,9 @@
 {
   "spells": {
+    "13376": {
+      "name": "Fire Shield",
+      "castMs": 0
+    },
     "96": {
       "name": "Dismember",
       "castMs": 0
@@ -4729,9 +4733,67 @@
     "20800": {
       "name": "Immolate",
       "castMs": 0
+    },
+    "9771": {
+      "name": "Radiation Bolt",
+      "castMs": 0
+    },
+    "11986": {
+      "name": "Healing Wave",
+      "castMs": 0
+    },
+    "13952": {
+      "name": "Holy Light",
+      "castMs": 0
+    },
+    "14034": {
+      "name": "Fireball",
+      "castMs": 0
+    },
+    "15242": {
+      "name": "Fireball",
+      "castMs": 0
+    },
+    "15498": {
+      "name": "Holy Smite",
+      "castMs": 0
+    },
+    "15585": {
+      "name": "Prayer of Healing",
+      "castMs": 0
+    },
+    "18266": {
+      "name": "Curse of Agony",
+      "castMs": 0
+    },
+    "20791": {
+      "name": "Shadow Bolt",
+      "castMs": 0
+    },
+    "22167": {
+      "name": "Heal",
+      "castMs": 0
     }
   },
   "creatures": {
+    "250483": {
+      "name": "Witherfang"
+    },
+    "250657": {
+      "name": "Rath'mael"
+    },
+    "250660": {
+      "name": "The Baron"
+    },
+    "250631": {
+      "name": "The Abandoned"
+    },
+    "256097": {
+      "name": "Bjork"
+    },
+    "256035": {
+      "name": "Viktor the Vile"
+    },
     "2139": {
       "name": "Loktanag the Vile"
     },
@@ -6786,6 +6848,60 @@
     },
     "61970": {
       "name": "Spectral Cleric"
+    },
+    "3840": {
+      "name": "Druid of the Fang"
+    },
+    "5056": {
+      "name": "Deviate Dreadfang"
+    },
+    "6329": {
+      "name": "Irradiated Pillager"
+    },
+    "6392": {
+      "name": "Holdout Medic"
+    },
+    "8895": {
+      "name": "Anvilrage Officer"
+    },
+    "8896": {
+      "name": "Shadowforge Peasant"
+    },
+    "8898": {
+      "name": "Anvilrage Marshal"
+    },
+    "8900": {
+      "name": "Doomforge Arcanasmith"
+    },
+    "8902": {
+      "name": "Shadowforge Citizen"
+    },
+    "8904": {
+      "name": "Shadowforge Senator"
+    },
+    "8909": {
+      "name": "Fireguard"
+    },
+    "8910": {
+      "name": "Blazing Fireguard"
+    },
+    "8912": {
+      "name": "Twilight's Hammer Torturer"
+    },
+    "8913": {
+      "name": "Twilight Emissary"
+    },
+    "8915": {
+      "name": "Twilight's Hammer Ambassador"
+    },
+    "11319": {
+      "name": "Ragefire Shaman"
+    },
+    "11322": {
+      "name": "Searing Blade Cultist"
+    },
+    "11324": {
+      "name": "Searing Blade Warlock"
     }
   }
 }

@@ -219,6 +219,47 @@ be taken back, the drain rule), and `test_bg1_wiring.py` test 30 plus `test_fill
 
 There was no live run in this round.
 
+## R4: autonomous bot-only matches (issue #597, round 4)
+
+`TortoiseBots.Bg.Autonomous` now seeds as well as permits. With it on and no real player waiting in a queue, the host runs a
+seeder after the human fill (`SeedAutonomousQueues`, one bracket per map in `Bg.Maps`):
+
+- **Bracket:** the bucket the module already holds bots in is kept fed first (a running match is topped up); otherwise the bracket
+  with the most free, ungrouped bots wins, provided both sides can reach the module's per-side floor (`BgSideMin`). A bracket that
+  cannot form that pair is left to the pool.
+- **Target and pace:** free, ungrouped pool bots are queued through `WorldSession::JoinBattlegroundQueue` on both teams up to the
+  same per-side target the human fill uses (`HumanBgSideTarget`, module minimum plus one), five a side per 5 s pass, under
+  `Bg.AutonomousMaxInstances` (default 1, always clamped below `Bg.MaxInstancesWithBots` so the last slot stays with a human's
+  fill) and `Bg.MaxBots`. The held count is queued + invited + inside, so a running match is not over-queued. A bucket with no
+  running match must fit both teams' floor under what `Bg.MaxBots` leaves before one bot is queued, and pays that floor before
+  the margin; waiting seeds are released when it no longer fits. A running match is topped up only into the physical room its own
+  instance has per faction (`SeedRoomOf`: everyone inside and every invitation, humans included), never behind a full side. At
+  the core's creation hook (`CanCreateBattleground` → `SeedCreateAllowed`) a queued seed opens a new bot-only match only while
+  `Bg.AutonomousMaxInstances` still has room for one, so a budget lowered after the entries were queued does not start a second.
+- **Predicate:** every candidate goes through `BgQueueRefusalOf`, so a commanded, grouped, already queued, inside, run-bound, in-LFG,
+  deserter, out-of-bracket or capped bot is never picked. `BgQueueCaps.ownBucketRunning` lets a top-up of the bucket's own running
+  match pass the instance cap: the core's free-slot fill takes the bot, so no new instance is created.
+- **No-human accept and no orphan:** a track the seeder queued carries `autonomous`; while the switch is on,
+  `BgHumanEntryInviteAnswer`'s `botOnlySeeded` argument lets it accept on its rolled delay without a human, and `TickBots` passes
+  that flag as the bucket's demand so the orphan grace does not drop it. A bot that got a master meanwhile does not get the
+  exception (`track.autonomous && S().autonomous && free`). A seeded entry with no invitation yet leaves the queue as soon as a
+  real player waits anywhere (`BgSeededQueueYields`), so it cannot hold an instance slot for the queue timeout; an invited or
+  inside bot stays.
+- **Default stays off:** `TortoiseBots.Bg.Autonomous = 0`; the switch costs pool bots (a WSG match is twelve at the default minimum,
+  AB another twelve, AV twenty-two) and is documented as such on the queue settings page. `FillHumanQueues` is independent: with
+  the seeder on and a human waiting, the human fill still owns queueing.
+
+Tests: `tools/test_autonomous_bg_seed_policy.cpp` (switch off/on, empty bracket to the per-side target, floor, top-up, a
+single leaver replaced on its own side, caps and their exemptions, the seeder's own instance budget and the human slot it leaves,
+the uninvited-entry yield, the combined floor against `Bg.MaxBots` with the floor paid before the margin, the live room a top-up is
+bounded by, the creation budget, every candidate refusal — commanded, hired, queued, inside, run-bound, out-of-bracket, deserter —
+and no-human accept); `forever/tools/test_bg_seeder_wiring.py` builds and runs it and pins the gate, both teams, the shared
+candidate predicate, track flag and resets, default, the instance budget, the yield, the room read and the creation budget; the
+`botOnlySeeded` cases live in `test_bg_join_leave_policy.cpp`. `test_bg1_wiring.py` pins the cap condition, the invite argument,
+the release filter and the creation hook's seed check.
+
+There was no live run in this round.
+
 ## Open item: D4.2 short pool
 
 D4.2 says offline in-bracket pool characters are logged in for a short pool. This round uses only bots the pool already has online:

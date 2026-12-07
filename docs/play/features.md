@@ -44,6 +44,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | `.bot revive <bot\|all> [here]` raises a dead bot, or all your dead bots, with full health and mana | Yes | `TortoiseBots.Player.Revive = 1` (and the same per-bot wait) | [Revive](commands/roster-and-hiring.md#revive) |
 | `.bot goto <bot>` takes you to one of your own bots | No | `AiPlayerbot.PlayerGotoOwnBot = 0`, `PlayerGotoOwnBotCooldown = 0`, `PlayerGotoOwnBotCostCopper = 0` | [Go to](commands/roster-and-hiring.md#go-to) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
+| A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |
 | `.bot autogear <bot>` dresses an owned bot in fitting gear | No | `AiPlayerbot.OwnedBotAutogearEnabled = 0` | [Autogear](commands/roster-and-hiring.md#gearing) |
 | `.autogear` for your own player character | GM only | `AiPlayerbot.PlayerAutogearForAll = 0` | [Autogear](commands/roster-and-hiring.md#autogear) |
@@ -150,7 +151,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Free bots who are in a guild mail surplus gold and materials to guildmates | Yes | `TortoiseBots.World.GuildMail = 1` | [Social](../world/social.md) |
 | Free bots seek world PvP | Yes | `AiPlayerbot.WorldPvpSeek = 2`, `AiPlayerbot.WorldPvpSeekBotPercent = 25` | [PvP](../world/queues.md) |
 | Free bots chase rare spawns | Yes | `AiPlayerbot.HuntRares = 1` | [Living world](../world/living-world.md) |
-| Free bots pick a destination and travel there by foot, flight path, boat, zeppelin, tram or lift, a known class teleport, a hearthstone trip home or a spellcaster portal | Always | — (`AiPlayerbot.GenerateTravelNodes = 1` builds and saves the graph) | [Travel](../world/living-world.md) |
+| Free bots pick a destination and travel there by foot, flight path from any flight master they reach (every path of their faction is known), boat, zeppelin, tram or lift, a known class teleport, a hearthstone trip home or a spellcaster portal | Always | — (`AiPlayerbot.GenerateTravelNodes = 1` builds and saves the graph; `TortoiseBots.World.AllFlightPaths = 1` knows the paths) | [Travel](../world/living-world.md) |
 | Travel for quests, grind spots, towns, vendors, repairs, auction houses, mailboxes, bosses and leaving an outgrown zone | Yes | `TortoiseBots.World.Auction = 1` gates auction-house trips | [Living world](../world/living-world.md) |
 | Free bots travel to the class, mount, trade or pet trainer that teaches them a rank they can learn and pay for | Yes | — | [Living world](../world/living-world.md) |
 | Free bots travel to a guild meeting announced in the guild message of the day | Yes | — | [Living world](../world/living-world.md) |
@@ -208,7 +209,9 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Battleground fill for human WSG, AB and (opt-in) AV queues | Yes | `TortoiseBots.Bg.Enable = 1`; turn it off with `0` | [Battlegrounds](../world/queues.md) |
 | Bot-only battleground matches | No | `TortoiseBots.Bg.Autonomous = 0` | [Battlegrounds](../world/queues.md) |
 | Alterac Valley fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `av`) | [Battlegrounds](../world/queues.md) |
-| Alterac Valley tactics: bots take and hold towers and graveyards, then the general | No | `TortoiseBots.Bg.Av.Tactics = 0` | [Queue settings](../server/settings/queues.md#tortoisebotsbgavtactics) |
+| Warsong Gulch objectives: carriers run the flag home, defenders return a dropped flag, midfield escorts its carrier | Yes | `TortoiseBots.Bg.Enable = 1` (on with the round) | [Battlegrounds](../world/queues.md) |
+| Arathi Basin objectives: bots assault their side's nodes in order, defend assaulted ones and use the banners | Yes | `TortoiseBots.Bg.Enable = 1` (on with the round) | [Battlegrounds](../world/queues.md) |
+| Alterac Valley tactics: bots take and hold towers and graveyards, then the general | Yes (with `av`) | `TortoiseBots.Bg.Av.Tactics = 1` | [Queue settings](../server/settings/queues.md#tortoisebotsbgavtactics) |
 | Random battleground queue fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `random`, and every map of the core's list) | [Battlegrounds](../world/queues.md) |
 | Arenas | No | `TortoiseBots.Bg.Maps` | [Battlegrounds](../world/queues.md) |
 
@@ -231,7 +234,7 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Turtle custom raids and dungeons.**
 - **Camp spots.**
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
-- **`Enemy player` battleground roles.** WSG, AB and (opt-in) AV can be filled; only AV has objective tactics ([`TortoiseBots.Bg.Av.Tactics`](../server/settings/queues.md#tortoisebotsbgavtactics)), WSG and AB have no objective roles yet.
+- **Battleground leader following.** WSG, AB and (opt-in) AV bots now play their flags, nodes, towers and graveyards, but a bot does not follow a player-designated battleground leader.
 - **Channel posts and model-driven chat.** Bots do not post suggestions in trade, general or city channels and do not hold language-model conversations: the broadcast suggestion engine, its text tables and the language-model bridge are not built. Local `/say` versions of the suggestion and role-play rows are opt-in (`TortoiseBots.Chat.Suggest`, `TortoiseBots.Chat.Rpg`), as are their short battle calls (`TortoiseBots.Chat.Say`).
 
 For the full technical reason and the exact list of `not ported yet` features, see [Known limitations](known-limitations.md).

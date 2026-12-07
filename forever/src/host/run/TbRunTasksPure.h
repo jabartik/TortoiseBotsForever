@@ -6,9 +6,9 @@
 // task clock (the Turtle machine of runtime/RemoteCommanderTasks.h: walk, act, result, one task per bot) as ONE function over an observation of the world,
 // and the loot-method rule. The core half (TbRunTasks.cpp) fills the observation from the core's public API and carries out what this half decides.
 //
-// Everything the module cannot do on ForeverCore is refused with a code, never answered "ok" (findings rule of slice 1): `use <item>` (no plan of the two
-// dungeons has a use_item row, and the item-use path is not ported), a lock whose key the bot does not carry (the core's `Use` would not look: the host
-// does). Every loot method is carried out; the run itself goes on only under group loot and need-before-greed (TbRollMethodsPure.h).
+// Everything the module cannot do on ForeverCore is refused with a code, never answered "ok" (findings rule of slice 1): a lock whose key the bot does
+// not carry (the core's `Use` would not look: the host does), an item with no castable on-use effect. Every loot method is carried out; the run itself
+// goes on only under group loot and need-before-greed (TbRollMethodsPure.h).
 #pragma once
 
 #include "runtime/GossipOrderPolicy.h"
@@ -39,6 +39,28 @@ constexpr int kLootNone = -1;                   // the policy's "no group / not 
 // ---- the words the policy matches (runtime/DungeonRunPolicy.h kLootRightsText, kLootEmptyText, TaskResendable, GoneIsDone) ----
 inline char const* LootRightsText() { return "nothing this bot may loot"; }
 inline char const* LootEmptyText() { return "Nothing is left to loot"; }
+
+// The answer to a chest the bot's loot code refuses (LootObject::IsLootPossible's why, #874): the condition by name, so a stalled chest says which
+// one held it ("bags-full", "not-for-quest", "in-use", "key-missing", ...) instead of a guess list.
+inline std::string LootRefusalText(std::string const& why)
+{
+    std::string plain;
+    if (why == "bags-full")
+        plain = "its bags are full";
+    else if (why == "not-for-quest" || why == "no-quest-items")
+        plain = "the contents are quest-only and this bot has no use for them";
+    else if (why == "in-use")
+        plain = "the object is in use or already open";
+    else if (why == "key-missing")
+        plain = "the lock needs a key the bot does not carry";
+    else if (why == "no-skill" || why == "skill-too-low")
+        plain = "the lock needs a skill the bot lacks";
+    else if (why == "no-object")
+        plain = "the object is gone or no longer lootable";
+    else
+        plain = "the loot code refused it";
+    return "Nothing in it for this bot: " + plain + " (refused: " + (why.empty() ? std::string("unknown") : why) + ").";
+}
 
 // ---- the grammar ----
 enum class Verb : uint8_t { None, Open, Loot, LootMethod, Use, Gossip };
@@ -160,8 +182,9 @@ inline bool ParseTaskOrder(std::string const& verb, std::vector<std::string> con
 
 // ---- verdicts that need no world ----
 
-// `use <item>`: refused on ForeverCore. The text names why, so a run that needs it pauses with the reason (the policy shows `cmd <order> refused: <text>`).
-inline char const* UseUnsupportedText() { return "using an item is not carried out by a run task on this core (no plan of this slice has a use_item row); the console `.tb use <character> <item id>` casts an item"; }
+// `use <item>` at the console: `.tb cmd` does not carry an item order; the run's own use_item steps are carried out by the task module,
+// and the console casts an item with `.tb use <character> <item id>`. The text names both, so nothing reads as a missing port.
+inline char const* UseUnsupportedText() { return "using an item is not carried out by `.tb cmd` (a run's own use_item step is); the console command `.tb use <character> <item id>` casts an item"; }
 
 // `lootmethod`: the methods the module carries out. The core's own handler refuses a threshold below uncommon (GroupHandler.cpp HandleSetLootMethodOpcode).
 struct MethodVerdict
@@ -241,6 +264,48 @@ inline bool RunLootMethodOk(int policyMethod, std::string& why)
 constexpr uint32_t kStartFreeSlots = 12;
 inline bool StartBagsOk(uint32_t freeSlots) { return freeSlots >= kStartFreeSlots; }
 
+// One member's bags at a start: the empty inventory slots it counts and the slots its own disposable
+// junk can free (the picks of the loot code's room-making rule: grey or white junk it does not need,
+// cheapest first; 0 for an autonomous alt, which throws nothing out).
+struct StartBagsMember
+{
+    uint32_t freeSlots = 0;
+    uint32_t reliefSlots = 0;
+};
+
+// What a start does about the party's bags: `clean` is the slots to free per member. A member that is
+// ready is left alone; a member short of the floor loses exactly its shortfall. The whole party either
+// cleans or the start refuses (`refuseAt` is the first member whose junk cannot cover its shortfall):
+// a partial clean that still refuses would cost the junk for nothing.
+struct StartBagsPlan
+{
+    std::vector<uint32_t> clean;
+    bool refuse = false;
+    size_t refuseAt = 0;
+};
+
+inline StartBagsPlan PlanStartBags(std::vector<StartBagsMember> const& members)
+{
+    StartBagsPlan plan;
+    plan.clean.assign(members.size(), 0);
+    for (size_t i = 0; i < members.size(); ++i)
+    {
+        if (StartBagsOk(members[i].freeSlots))
+            continue;
+        uint32_t const shortfall = kStartFreeSlots - members[i].freeSlots;
+        if (members[i].reliefSlots < shortfall)
+        {
+            plan.refuse = true;
+            plan.refuseAt = i;
+            for (uint32_t& slots : plan.clean)
+                slots = 0;
+            return plan;
+        }
+        plan.clean[i] = shortfall;
+    }
+    return plan;
+}
+
 // ---- the lock (RCT CheckLock on the core's lock row) ----
 struct LockJudgement
 {
@@ -270,7 +335,7 @@ inline uint32_t PackState(uint32_t lootState, uint32_t goState) { return (lootSt
 inline bool AlreadyUsed(uint32_t goState) { return goState != 1u; }
 
 // ---- the task clock ----
-enum class Kind : uint8_t { Open, Loot, Gossip };
+enum class Kind : uint8_t { Open, Loot, Gossip, Use };
 
 struct TaskRec
 {
@@ -289,7 +354,13 @@ struct TaskRec
     bool scriptUse = false;         // a goober: its script handles the use (GameObject::Use, GOOBER case: `OnGossipHello` / the linked event), so the object's own state may never change
     uint32_t actMs = 0;             // since the use was delivered
     std::string lastCode, lastMessage;
+    uint32_t openSpell = 0;         // a chest: the opening cast the act started (0: none was running when the act returned)
+    bool castSeen = false;          // a chest: an opening cast was seen at the act or at any later look
 };
+
+// The two item-use failures the policy sends the order again after (runtime/DungeonRunPolicy.h TaskResendable), and the texts both halves use.
+inline char const* ItemCastNotStartedText() { return "The item's cast did not start."; }
+inline char const* ItemCastInterruptedText() { return "The item's cast was interrupted before it finished."; }
 
 inline RC::TaskKind ToRcKind(Kind kind)
 {
@@ -298,6 +369,7 @@ inline RC::TaskKind ToRcKind(Kind kind)
         case Kind::Open: return RC::TaskKind::Open;
         case Kind::Loot: return RC::TaskKind::Loot;
         case Kind::Gossip: return RC::TaskKind::Gossip;
+        case Kind::Use: return RC::TaskKind::Use;
     }
     return RC::TaskKind::Open;
 }
@@ -310,7 +382,10 @@ inline TaskRec MakeRec(Kind kind, bool lootLike, bool corpse, uint32_t itemId, f
     r.lootLike = lootLike;
     r.corpse = corpse;
     r.itemId = itemId;
-    r.state = RC::MakeTask(ToRcKind(kind), startDistance, true, lootLike);
+    // A use from the bags has nothing to walk to: the cast starts where the bot stands (an item's own target, if any, is
+    // the item or the caster), and a fight does not end it (RC::MakeInPlaceTask).
+    r.state = kind == Kind::Use ? RC::MakeInPlaceTask(ToRcKind(kind))
+                                : RC::MakeTask(ToRcKind(kind), startDistance, true, lootLike);
     return r;
 }
 
@@ -318,6 +393,7 @@ inline TaskRec MakeRec(Kind kind, bool lootLike, bool corpse, uint32_t itemId, f
 struct Obs
 {
     bool botAvailable = true;       // in the world, alive, not teleporting, not on a taxi, still the commander's
+    bool hostBot = true;            // a module bot (h3::IsHostBot): an item use never runs on a player's character
     bool teleporting = false;
     bool inCombat = false;
     bool targetPresent = true;
@@ -330,11 +406,16 @@ struct Obs
     bool objectPresent = true;
     uint32_t objectState = 0;       // PackState now
     // the act (a loot window)
+    bool lootViewPresent = false;
+    bool openingCastActive = false;
     bool watchFound = false;        // the ledger still holds this bot's watch
     bool windowFinished = false;
     bool windowRefused = false;
     uint32_t itemsTaken = 0;        // items the window gave (all of them, or only the ordered one)
     std::string looted;             // RC::FormatLootedItems
+    // the act (a use_item from the bags)
+    bool casting = false;           // the bot has a spell under way (the item's cast; the act is over when it is)
+    bool castInterrupted = false;   // the core reported this cast broken (SMSG_SPELL_FAILURE / a late CAST_FAILED)
 };
 
 enum class Do : uint8_t { Wait, OrderWalk, BeginAct, Succeed, Fail };
@@ -354,6 +435,9 @@ inline bool ActDone(TaskRec const& r, Obs const& o)
     // The core runs the choice inside the select handler (commands/Commander.cpp TaskActDone: "the act is over at once").
     if (r.kind == Kind::Gossip)
         return true;
+    // The item's cast is the act: it is over when the bot casts nothing any more (an instant use is over on the next look).
+    if (r.kind == Kind::Use)
+        return !o.casting;
     if (r.lootLike)
         return o.watchFound && o.windowFinished;
     return RC::JudgeObjectEffect(o.objectPresent, r.baseline, o.objectState) == RC::ObjectEffect::Reacted;
@@ -376,6 +460,13 @@ inline Step Finished(TaskRec const& r, Obs const& o)
         Step s;
         s.what = Do::Succeed;
         s.message = r.gossipPicked.empty() ? std::string("gossip") : r.gossipPicked;
+        return s;
+    }
+    if (r.kind == Kind::Use)
+    {
+        Step s;
+        s.what = Do::Succeed;
+        s.message = "used";
         return s;
     }
     if (r.lootLike)
@@ -401,7 +492,22 @@ inline Step Finished(TaskRec const& r, Obs const& o)
 // `NoteActStart`; the next look tries again while the bot may still act, up to RC::kActTries.
 inline Step Advance(TaskRec& r, Obs const& o, uint32_t diffMs)
 {
+    // An item use runs on a module bot only, never on a player's character a commander named.
+    if (r.kind == Kind::Use && !o.hostBot)
+        return Failed(RC::kCodeUnavailable, "An item use runs on a bot, never on a player's character.");
+
     r.totalMs += diffMs;
+    if (r.lootLike && o.openingCastActive)
+        r.castSeen = true;
+    if (r.actStarted)
+        r.actMs += diffMs;
+
+    // The item's cast is the act: it is over when the bar is gone, and interrupted when the core reported the cast
+    // broken (its failure is kept beside the engine's queue; a completed or instant cast sends none). The act's own
+    // clock is not used: a cast the caster's modifiers shorten would look broken next to the spell's base time.
+    if (r.kind == Kind::Use && r.state.stage == RC::TaskStage::Act && r.actStarted && !o.casting && o.castInterrupted)
+        return Failed(RC::kCodeFailed, ItemCastInterruptedText());
+
     RC::TaskFacts facts;
     facts.botAvailable = o.botAvailable;
     facts.teleporting = o.teleporting;
@@ -412,8 +518,9 @@ inline Step Advance(TaskRec& r, Obs const& o, uint32_t diffMs)
     facts.distance = o.distance;
     facts.actDone = r.state.stage == RC::TaskStage::Act && ActDone(r, o);
 
-    // A used door that vanished (despawn, map change) is no "opened".
-    if (o.botAvailable && r.state.stage == RC::TaskStage::Act && r.actStarted && !r.lootLike && r.kind != Kind::Gossip && !o.objectPresent)
+    // A used door that vanished (despawn, map change) is no "opened"; a use from the bags has no object to lose.
+    if (o.botAvailable && r.state.stage == RC::TaskStage::Act && r.actStarted && !r.lootLike && r.kind != Kind::Gossip &&
+        r.kind != Kind::Use && !o.objectPresent)
         return Failed(RC::kCodeFailed, "The object disappeared while the bot used it.");
 
     // A refused attempt that may pass the next look.
@@ -431,7 +538,6 @@ inline Step Advance(TaskRec& r, Obs const& o, uint32_t diffMs)
 
     // A goober whose use was delivered and whose own state did not change: the core's handler gives no answer, and the script's effect is on another object
     // (the cannon sets the Iron Clad Door). The use is reported as delivered, in those words (never "opened"); the plan's wait_object step reads the effect.
-    if (r.actStarted) r.actMs += diffMs;
     if (r.scriptUse && r.actStarted && !facts.actDone && o.botAvailable && o.objectPresent && r.state.stage == RC::TaskStage::Act && r.actMs >= kScriptSettleMs)
     {
         Step s;
@@ -477,6 +583,18 @@ inline Step Advance(TaskRec& r, Obs const& o, uint32_t diffMs)
                 {
                     code = r.lastCode;
                     message = r.lastMessage;
+                }
+                else if (r.lootLike && r.state.stage == RC::TaskStage::Act)
+                {
+                    message = std::string("Loot timed out: act-started=") + (r.actStarted ? "yes" : "no") +
+                        ", watch=" + (o.watchFound ? "yes" : "no") +
+                        ", loot-view=" + (o.lootViewPresent ? "yes" : "no") +
+                        ", cast-active=" + (o.openingCastActive ? "yes" : "no") +
+                        ", window-finished=" + (o.windowFinished ? "yes" : "no") +
+                        ", in-range=" + (o.inRange ? "yes" : "no") +
+                        ", items-taken=" + std::to_string(o.itemsTaken) +
+                        ", open-spell=" + std::to_string(r.openSpell) +
+                        ", cast-seen=" + (r.castSeen ? "yes" : "no") + ".";
                 }
                 else if (r.kind == Kind::Open && !r.lootLike && r.state.stage == RC::TaskStage::Act)
                 {

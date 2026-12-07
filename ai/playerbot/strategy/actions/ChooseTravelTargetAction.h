@@ -25,6 +25,23 @@ namespace ai
     bool SharedRouteIsSurvivable(Player* bot, WorldPosition* position, std::string& blocker,
         int avoidTownsOverride = -1);
 
+    // The same walk for a guild-order leg: an order trip can fly, so it refuses
+    // ground above the bot's own level instead of the pool's +5 margin. Farm
+    // destinations already obey zone level <= bot level; this covers the
+    // corridor between the bot and the zone (Silithus/Winterspring at 55-57).
+    // `allowHighStartSameZoneWalk`: a bot standing above its level may cross
+    // its own start zone to leave it; pass false when the destination is in
+    // that zone and the caller can hand over on the spot, so the walk-out
+    // exemption does not hide a high walk to the box.
+    bool SharedOrderRouteIsSurvivable(Player* bot, WorldPosition* position, std::string& blocker,
+        int avoidTownsOverride = -1, bool allowHighStartSameZoneWalk = true);
+
+    // The same verdict plus the travel graph's route length (walk, taxi, boat
+    // edges) and its time, cached with it. The farm planner ranks zones by
+    // the journey the bot would actually take, not the straight line.
+    bool SharedOrderRouteLength(Player* bot, WorldPosition* position, float& routeYd,
+        std::string& blocker, float* routeSecondsOut = nullptr, int avoidTownsOverride = -1);
+
     // SharedRouteIsSurvivable's live cached verdict only, never a search: 1 ok, 0 blocked (blocker set), -1 none cached.
     int SharedRouteVerdictCached(Player* bot, WorldPosition* position, std::string& blocker,
         int avoidTownsOverride = -1);
@@ -40,8 +57,20 @@ namespace ai
     // Decide-once flight plan (#426): evaluates fly-or-walk for a freshly
     // set travel target and stores the verdict on manual values. Defined in
     // MoveToTravelTargetAction.cpp (owns the boarding helper); called from
-    // ChooseTravelTargetAction::setNewTarget.
-    void DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget const* target);
+    // ChooseTravelTargetAction::setNewTarget. Returns whether a plan was
+    // stored. `force` lets a leg that already lost the walk to deaths take a
+    // taxi even where the landing saves less than the normal worthwhile walk.
+    bool DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget const* target,
+        bool force = false);
+
+    // The same evaluation without storing the plan: a plan-time probe asks
+    // whether the order leg could board a taxi to this point right now. The
+    // farm planner runs it on a zone's best spots so it never offers a zone
+    // whose only roads are refused on the next travel tick. `routeYd`, when
+    // given, receives the boarded route's length for plan ranking;
+    // `routeSeconds` its walk and flight time.
+    bool EvaluateFlightPlan(Player* bot, WorldPosition const& location, bool orderTrip, bool force,
+        uint32_t& fromNode, uint32_t& toNode, float* routeYd = nullptr, float* routeSeconds = nullptr);
 
     class ChooseTravelTargetAction : public Action {
     public:
@@ -118,6 +147,17 @@ namespace ai
     class ResetTargetAction : public ChooseTravelTargetAction {
     public:
         ResetTargetAction(PlayerbotAI* ai, std::string name = "reset travel target") : ChooseTravelTargetAction(ai, name) {}
+
+        virtual bool Execute(Event& event) override;
+        virtual bool isUseful() override;
+    };
+
+    // The way off a map the travel graph cannot take a bot off (TravelNodeMap::IsMapIsolated): walk to a teleport
+    // portal on the map that lands elsewhere, use it, and - when the object's own use is refused for a bot - move the
+    // bot to the portal spell's own destination. Pure decisions: policy/travel/IsolatedMapPortalPolicy.h.
+    class UseExitPortalAction : public MovementAction {
+    public:
+        UseExitPortalAction(PlayerbotAI* ai, std::string name = "use exit portal") : MovementAction(ai, name) {}
 
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;

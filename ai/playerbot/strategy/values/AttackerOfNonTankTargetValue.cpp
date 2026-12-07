@@ -6,6 +6,7 @@
 #include "CcMarkHoldPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "../../../../runtime/CommandedGroupQuery.h"
 
 using namespace ai;
 
@@ -25,6 +26,14 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
 
     std::vector<AttackerOfNonTankCandidate> candidates;
     std::vector<Unit*> units;
+    auto const consider = [&](Unit* unit, AttackerOfNonTankCandidate candidate)
+    {
+        for (Unit* have : units)
+            if (have == unit)
+                return;
+        candidates.push_back(candidate);
+        units.push_back(unit);
+    };
     for (ObjectGuid guid : attackers)
     {
         Unit* unit = ai->GetUnit(guid);
@@ -61,9 +70,41 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
                 FindNonCcTargetStrategy::IsCrowdControlled(ai, unit),
                 ccGuard.GroupCastsCcAt(unit), candidate.victimIsHealer);
 
-        candidates.push_back(candidate);
-        units.push_back(unit);
+        consider(unit, candidate);
     }
+    // A unit on the running escort event's NPC: the event ends with him, so it outranks every party member's attacker
+    // (the run's guard sends the party at it; the tank's taunt takes it off him). The value reads the NPC from the run
+    // itself, because a unit only on the NPC threatens no group member and so is no possible attack target.
+    ObjectGuid const escortNpcGuid = TortoiseBots::BotCommands::RunEscortNpc(bot);
+    if (!escortNpcGuid.IsEmpty() && !bot->IsBeingTeleported())
+        if (Unit* npc = ObjectAccessor::GetUnit(*bot, escortNpcGuid))
+            if (npc->IsAlive())
+                for (Unit* unit : npc->getAttackers())
+                {
+                    if (!unit || !unit->IsAlive() || unit->IsPlayer() || unit->GetVictim() != npc)
+                        continue;
+                    // The NPC's attacker set also holds a charmed party bot (Dominate Mind): a taunt on it does
+                    // nothing and it is no mob on the escort.
+                    if (!sServerFacade.IsHostileTo(unit, bot))
+                        continue;
+                    // The same needs_aura gate as the party-attacker candidates above: a unit this bot cannot hurt
+                    // (the Shade of Jin'do without the curse) is no pick for the taunt or the Charge.
+                    std::uint32_t const requiredAura = GetBossTactics().RequiredAura(bot->GetMapId(), unit->GetEntry());
+                    if (AttackerOfNonTankSkipsUnit(sPlayerbotAIConfig.dungeonRunTauntGate, requiredAura,
+                            requiredAura != 0 && bot->HasAura(requiredAura)))
+                        continue;
+                    AttackerOfNonTankCandidate candidate;
+                    candidate.victimIsEscortNpc = true;
+                    candidate.distance = sServerFacade.GetDistance2d(bot, unit);
+                    if (candidate.distance > scanRadius)
+                        continue;
+                    candidate.heldCcMark = ccGuard.IsHeldCcMark(unit);
+                    if (candidate.heldCcMark)
+                        candidate.heldMarkTauntAllowed = CcHeldMarkTauntAllowed(tankTaunt,
+                            FindNonCcTargetStrategy::IsCrowdControlled(ai, unit),
+                            ccGuard.GroupCastsCcAt(unit), false);
+                    consider(unit, candidate);
+                }
 
     std::size_t const pick = AttackerOfNonTankPick(candidates);
     return pick < units.size() ? units[pick] : NULL;

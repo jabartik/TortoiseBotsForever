@@ -5,6 +5,7 @@
 #include "playerbot/strategy/NamedObjectContext.h"
 #include "PaladinBuffStrategies.h"
 #include "HolyPaladinStrategy.h"
+#include "PaladinPullStrategy.h"
 #include "ProtectionPaladinStrategy.h"
 #include "RetributionPaladinStrategy.h"
 
@@ -24,7 +25,7 @@ namespace ai
                 creators["offheal"] = [](PlayerbotAI* ai) { return new OffhealPlaceholderStrategy(ai); };
                 creators["boost"] = [](PlayerbotAI* ai) { return new BoostPlaceholderStrategy(ai); };
                 creators["offdps"] = [](PlayerbotAI* ai) { return new OffdpsPlaceholderStrategy(ai); };
-                creators["pull"] = [](PlayerbotAI* ai) { return new PullStrategy(ai, "judgement", "seal of righteousness"); };
+                creators["pull"] = [](PlayerbotAI* ai) { return new PaladinPullStrategy(ai); };
             }
         };
 

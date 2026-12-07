@@ -6,7 +6,9 @@ Real story (observer run 2026-11-25, runA1): one pull at leg 8 step 76; the heal
 was killed at the pack, revived at the entrance, and died five more times walking back ALONE on the navmesh's shortest path through packs
 the party never cleared. The tank's pause `lead-off-map` was correct; the tank left the instance alive and died on map 1.
 
-(a) A member revived at the entrance walks the plan's own cleared points back, one `walk` per point, never a `follow`.
+(a) A member revived away from the party walks to the lead bot's own spot, never a plan point and never a `follow`; a member that
+    makes no way there is brought to it by the run's own teleport (`bring`, bots only). A summon walk refused beyond
+    AiPlayerbot.ReactDistance falls back to the party's cleared points, one `walk` per point, to the lead bot's own point.
 (b) The run's own `pull` / `pullback` keeps each healer where it stands, under the pull window's own release, and lets it go when the tank
     leaves the pull healer's reach or its sight.
 (c) A live run's member holds the Dungeon lease the abandoned-instance sweep exempts, and a member seen alive off the plan's map writes an
@@ -99,38 +101,76 @@ class Run313WiringTest(unittest.TestCase):
         self.assertIn("bool const routeReturn = sPlayerbotAIConfig.dungeonRunReviveRouteReturn && ctx.commander.IsEmpty();", revive)
         self.assertIn("if (!routeReturn &&", revive)
         self.assertIn('batch.Add(bot, "follow", false, false);', revive)
-        # The policy drives it: started from the run's fallen wait, one `walk` per cleared point, before the fight and regroup rules.
+        # The policy drives it: started from the run's fallen wait, one `walk` to the lead bot's own spot (never a plan
+        # point), before the fight and regroup rules.
         self.assertIn("std::map<std::string, RouteReturn> routeReturn;", POLICY)
         tick = body(POLICY, "inline bool RouteReturnTick(", "\n}\n")
         self.assertIn("if (!f.reviveRouteReturn || r.state != State::Running || !r.plan)", tick)
         self.assertIn("r.waitFor", tick)
-        self.assertIn("WalkOrder(it->first, point.x, point.y, point.z)", tick)
+        self.assertIn("WalkOrder(it->first, f.leadX, f.leadY, f.leadZ)", tick)
         self.assertIn("route return: ", tick)
         self.assertIn('order = "stay " + who;', tick)
         self.assertIn("f.routeReturnStallMs", tick)
-        tick_at = POLICY.index("inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines)\n{")
+        # No way to the lead bot for the stall budget: the member is brought to it by the run's own teleport, hosts bots only.
+        self.assertIn('order = "bring " + who;', tick)
+        self.assertIn("kRouteReturnBringTries", tick)
+        self.assertIn("!f.players.empty()", tick)
+        bring = body(RUN_ORDERS, "OrderAnswer DoBring(", "\n}\n")
+        self.assertIn('if (!ctx.fromRun)', bring)
+        self.assertIn("if (!IsHostBot(bot))", bring)
+        self.assertIn("h4::TeleportBotNextTo(bot, lead, false, rec)", bring)
+        self.assertIn("case od::Verb::Bring:", RUN_ORDERS)
+        self.assertIn('if (verb == "bring")', ORDERS_PURE)
+        tick_at = POLICY.index("inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)\n{")
         body_of_tick = POLICY[tick_at:]
         self.assertIn("if (RouteReturnTick(r, f, dt, order))", body_of_tick)
-        self.assertLess(body_of_tick.index("if (RouteReturnTick(r, f, dt, order))"), body_of_tick.index("if (r.regroup && !runBackWait && !f.anyInCombat)"))
-        # ... and the regroup holds instead of gathering the walker in.
-        regroup = body(POLICY, "    if (r.regroup && !runBackWait && !f.anyInCombat)\n    {\n        r.regroupMs += dt;", "r.fightMs = 0;")
-        self.assertIn("if (!r.routeReturn.empty())", regroup)
-        # The single-member stop the stall and the fight rule send.
+        self.assertLess(body_of_tick.index("if (RouteReturnTick(r, f, dt, order))"), body_of_tick.index("if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))"))
+        # ... and the regroup holds instead of gathering the walker in (a member the revive raised at the graveyard is the
+        # revive bring's and holds it the same way, #898).
+        regroup = body(POLICY, "    if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))\n    {\n        r.regroupMs += dt;", "r.fightMs = 0;")
+        self.assertIn("if (!r.routeReturn.empty() || !r.reviveBring.empty())", regroup)
+        # #898: the run's own revive raises a member at the graveyard; it drinks there and is brought to the lead bot by
+        # the same `bring`, before the route return could start a walk. The facts carry whether it is still seated, and
+        # the glue names the bring as the revive's in the run event.
+        self.assertIn("if (ReviveBringTick(r, f, dt, order))", body_of_tick)
+        self.assertLess(body_of_tick.index("if (ReviveBringTick(r, f, dt, order))"), body_of_tick.index("if (RouteReturnTick(r, f, dt, order))"))
+        self.assertIn("m.resting = e.eating || bot->GetStandState() != UNIT_STAND_STATE_STAND;", FACTS)
+        self.assertIn("run.bringWhy", RUN)
+        # A released ghost is not a member the run's revive raised (it is left alone), so the covered set skips it.
+        self.assertIn("e.ghost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);", FACTS)
+        self.assertIn("f.ghostNames.push_back(e.name);", FACTS_PURE)
+        # The host's own self-recover revive goes out through the executor too: it arms the same covered set.
+        self.assertIn("DungeonRun::RevivePartySent(run, facts);", RUN)
+        # A walk that cannot move does not pause the run: the point is passed, then the gather takes the member.
+        self.assertNotIn("Pause(r, \"route return: \" + who + \" made no", tick)
+        # A fight of its own (the party not in it) is no pause: the tank is sent at the enemy (#790); only the fight ceiling stops the member.
+        self.assertIn('order = "attack " + std::to_string(enemy->guid) + " " + tank;', tick)
+        self.assertIn('order = "stay " + who;', tick)   # reached only when the fight lasts routeReturnFightCeilingMs with the enemy losing no health
+        self.assertIn("f.routeReturnFightCeilingMs", tick)
+        self.assertIn("r.routeReturnFailed.insert(who)", tick)
+        self.assertIn("r.routeReturnFailed.count(name) || r.reviveBring.count(name))", tick)  # ... and a failed walk is not started again (with the summon-route resume check before it)
+        # The single-member stop the fight rule sends.
         self.assertIn('if (verb == "stay")', ORDERS_PURE)
         self.assertIn("out.bot = args[0];", body(ORDERS_PURE, 'if (verb == "stay")', "if (verb == \"rest\""))
         self.assertIn("DoPartyWide(ctx, party, order, nowMs, [](Player*) { return std::string(\"stay\"); }, p.bot);", RUN_ORDERS)
         # The facts carry the key's values, read from the config.
         self.assertIn("bool reviveRouteReturn = false;", POLICY)  # the do-less default for a bare Facts
         self.assertIn('config.GetBoolDefault("AiPlayerbot.DungeonRunReviveRouteReturn", true)', CONFIG)
-        self.assertIn('config.GetIntDefault("AiPlayerbot.DungeonRunRouteReturnStallSec", 30)', CONFIG)
-        self.assertIn('config.GetFloatDefault("AiPlayerbot.DungeonRunRouteReturnFarYd", 60.0f)', CONFIG)
+        self.assertIn('config.GetIntDefault("AiPlayerbot.DungeonRunRouteReturnStallSec", 60)', CONFIG)
+        self.assertIn('config.GetFloatDefault("AiPlayerbot.DungeonRunRouteReturnFarYd", 30.0f)', CONFIG)
         self.assertIn("c.routeReturnFarYd = sPlayerbotAIConfig.dungeonRunRouteReturnFarYd;", FACTS)
         self.assertIn("f.routeReturnFarYd = c.routeReturnFarYd;", FACTS_PURE)
-        # Start only far from the party or at the entrance, at the nearest cleared point; the stall clock stays still while the walk is held for a fight.
+        # A summon walk refused beyond ReactDistance walks the party's cleared points under the same tick, one `walk` per
+        # point (the plan-point machinery stays for that fallback), and one `walk`'s reach skips a point it cannot walk.
+        self.assertIn("NearestRoutePoint", POLICY)
+        self.assertIn("WalkOrder(it->first, point.x, point.y, point.z)", tick)
+        self.assertIn("float moveReachYd = 0.0f;", POLICY)
+        self.assertIn("c.moveReachYd = sPlayerbotAIConfig.reactDistance;", FACTS)
+        self.assertIn("f.moveReachYd = c.moveReachYd;", FACTS_PURE)
+        # Start only far from the party or at the entrance; the stall clock stays still while the walk is held for a fight.
         self.assertIn("m->yd >= f.routeReturnFarYd", tick)
-        self.assertIn("NearestRoutePoint(r, m->x, m->y, m->z)", tick)
         self.assertIn("if (f.anyInCombat)\n            it->second.ms = r.runMs;", tick)
-        # The player-led driver switches the route return off (one place): its walk would be dropped and its stall clock would pause the run.
+        # The player-led driver switches the route return off (one place): its walk would be dropped and its points passed.
         self.assertIn("f.reviveRouteReturn = false;", body(PLAYER_LED, "    DungeonRun::Facts f = in;", "    if (a.read)"))
 
     def test_a_run_member_is_never_evicted_and_off_map_is_seen(self):
@@ -154,6 +194,52 @@ class Run313WiringTest(unittest.TestCase):
         # Nothing in the glue says a dead lead counts as back or off the map "wherever it stands" (the rule is the plan's map).
         self.assertNotIn("a dead lead bot counts as back", RUN)
         self.assertNotIn("A DEAD lead bot is not off the map wherever it stands", RUN)
+
+    def test_one_movement_owner_and_summon_walk_budgets(self):
+        # Route-returning or active summon-walk members never get overwritten by `follow` or `summon`.
+        do_move = body(RUN_ORDERS, "OrderAnswer DoMove(", "\n}\n")
+        self.assertIn("IsRouteOrWalkOwned(ctx, bot)", do_move)
+        revive = body(RUN_ORDERS, "OrderAnswer DoReviveParty(", "\n}\n")
+        self.assertIn("IsRouteOrWalkOwned(ctx, bot)", revive)
+        issue = body(RUN_ORDERS, "OrderAnswer IssueOrder(", "\n}\n")
+        self.assertIn("IsRouteReturnOwned(ctx, target)", issue)
+        # Policy summon-to-walk paths skip route-return members and carry walking-time budgets.
+        self.assertIn("inline bool MemberQualifiesForRouteReturn(", POLICY)
+        self.assertIn("inline std::uint32_t SummonWalkBudgetMs(", POLICY)
+        for fn in ("SummonRevived", "SummonStraggler", "SummonStuckInRegroup", "StragglerLadderTick",
+                   "RunawaySummon", "WedgedSummon", "SummonHeldToLead"):
+            self.assertIn("MemberQualifiesForRouteReturn(", body(POLICY, f"inline bool {fn}(", "\n}\n"))
+        self.assertIn("r.routeReturn.count(name)", body(POLICY, "inline bool QueueFetch(", "\n}\n"))
+        self.assertIn("r.routeReturn.count(m.name)", body(POLICY, "inline bool FarReturnTick(", "\n}\n"))
+        self.assertIn("triesIt->second >= kStrandSummonTries",
+                      body(POLICY, "inline bool StrandedTeleportTick(", "\n}\n"))
+
+
+    def test_a_revive_bring_member_keeps_its_move_against_the_runs_own_orders(self):
+        # The run's own second `revive party` (a member still dead, the lead down) must leave a member held where it
+        # stands for its graveyard bring alone, and so must the lead's come batch: a `follow` would walk it through the
+        # packs the way out of the entrance crosses, past the `stay` that holds it.
+        owned = body(RUN_ORDERS, "bool IsRouteOrWalkOwned(Party const& ctx, Player* bot)", "\n}\n")
+        self.assertIn("run.reviveBring.count(name) > 0", owned)
+        self.assertIn("IsRouteOrWalkOwned(ctx, bot)", body(RUN_ORDERS, "OrderAnswer DoReviveParty(", "\n}\n"))
+        self.assertIn("IsRouteOrWalkOwned(ctx, bot)", body(RUN_ORDERS, "OrderAnswer DoMove(", "\n}\n"))
+        # The swim mode's revived-member watcher leaves it alone too: it makes no progress on purpose (the drink, the
+        # lead bot's fight) and its `bring` is the only order that moves it.
+        watcher = body(RUN, "void TeleportStuckRevived(", "\n}\n")
+        self.assertIn("if (rec.run.reviveBring.count(member->GetName()))", watcher)
+        self.assertLess(watcher.index("if (rec.run.reviveBring.count(member->GetName()))"),
+                        watcher.index("ai::revwater::Tick(watch"))
+
+    def test_the_runs_own_fight_orders_leave_the_held_member_alone(self):
+        # The party-wide fight orders go out in exactly the lead bot's fight: `attack` (the flee chase included), `focus`
+        # and the flee withdrawal's `follow` must skip a member held where it stands for its graveyard bring, route
+        # return or summon walk, or it is walked off the `stay` through the packs the way out of the entrance crosses.
+        self.assertIn("IsRouteOrWalkOwned(ctx, bot)", body(RUN_ORDERS, "OrderAnswer DoAttack(", "\n}\n"))
+        self.assertIn("IsRouteOrWalkOwned(ctx, bot)", body(RUN_ORDERS, "OrderAnswer DoFocus(", "\n}\n"))
+        party_wide = body(RUN_ORDERS, "OrderAnswer DoPartyWide(", "\n}\n")
+        self.assertIn('if (verb == "follow" && IsRouteOrWalkOwned(ctx, bot))', party_wide)
+        # The hold itself is a `stay`: a gated stay would leave the member free to walk.
+        self.assertNotIn('verb == "stay" && IsRouteOrWalkOwned(ctx, bot)', party_wide)
 
 
 if __name__ == "__main__":

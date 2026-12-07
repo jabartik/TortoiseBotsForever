@@ -27,6 +27,7 @@ import gen_decision_capture as gen  # noqa: E402
 PRIVACY_ALLOW = {
     "botKeysForPlayers": "doorKeys",
     "stepPass": "runPass",
+    "passes": "routePass",
     "aheadNotedPass": "runPass",
     "passSpotKnown": "islandPass",
     "passX": "islandPass",
@@ -34,6 +35,8 @@ PRIVACY_ALLOW = {
     "passZ": "islandPass",
     "passed": "pullPassed",
     "goalKey": "goalSpot",
+    "authoredSpawn": "planRowSpawn",
+    "stepAuthoredSpawn": "planRowSpawn",
 }
 
 PRIVACY = re.compile(r"pass|secret|token|cred|auth|key|account|ip(addr)?\b|email|pwd|pw\b|session|salt",

@@ -168,6 +168,29 @@ void SystemJoin(ai::DungeonPlan const& plan)
 }
 }
 
+void SwimWalk(ai::DungeonPlan const& plan)
+{
+    // AiPlayerbot.DungeonRunSwim: the plan point sits on the pool floor and the glue read the surface the bot floats at. The
+    // walk judges that height, so it arrives over the point instead of 7.8 yd under it.
+    Run r = Start(&plan);
+    r.step = 0;
+    Facts f = PartyAt(10.0f);
+    f.leadZ = -57.2f;
+    f.swim = true;
+    f.walkSwim = true;
+    f.walkSwimX = 10.0f;
+    f.walkSwimY = 0.0f;
+    f.walkSwimZ = -57.2f;
+    std::string order;
+    Check(WalkTo(r, f, 10.0f, 0.0f, -65.0f, false, 1000, order), "a swim walk arrives over a pool-floor point");
+    Check(r.anchorZ == f.walkSwimZ, "the anchor is the surface the bot floats at, not the pool floor");
+    // Without the read, the same point is 7.8 yd below the lead bot: no arrival.
+    Facts dry = PartyAt(10.0f);
+    dry.leadZ = -57.2f;
+    std::string order2;
+    Check(!WalkTo(r, dry, 10.0f, 0.0f, -65.0f, false, 1000, order2), "without the swim read the floor point is not arrived");
+}
+
 int main()
 {
     ai::DungeonPlan const plan = MakePlan();
@@ -176,6 +199,7 @@ int main()
     LeadOffMap(plan);
     CommandPauseAndStop(plan);
     SystemJoin(plan);
+    SwimWalk(plan);
     std::printf("%s: %d checks, %d failed\n", failures ? "FAIL" : "RESULT: PASS", checks, failures);
     return failures ? 1 : 0;
 }

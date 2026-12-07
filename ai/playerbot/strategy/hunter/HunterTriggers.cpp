@@ -203,7 +203,39 @@ bool ChoiceStingTrigger::IsActive()
 
 bool HuntersPetDeadTrigger::IsActive()
 {
-    return AI_VALUE(bool, "pet dead") && !AI_VALUE2(bool, "mounted", "self target");
+    bool const petDead = AI_VALUE(bool, "pet dead");
+    bool const mounted = AI_VALUE2(bool, "mounted", "self target");
+    // This trigger is evaluated every tick in both hunter strategies, so it is
+    // also where a successful revive clears the retry hold. A mounted bot's
+    // "pet dead" is false even for a dead pet, so do not read that as alive.
+    if (!petDead && !mounted)
+        SET_AI_VALUE2(int32, "manual int", kPetReviveAttemptValue, 0);
+    return petDead && !mounted;
+}
+
+// The load window starts when the pet leaves or the slot changes, not when
+// the trigger is first asked: a pet that stood beside the hunter for an hour
+// and then vanished must still get the grace.
+bool HunterNoPet::IsActive()
+{
+    ObjectGuid const slot = bot->GetPetGUID();
+    bool const hasPet = bot->GetPet() != nullptr;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (slot != m_slot || hasPet != m_hadPet)
+    {
+        m_slot = slot;
+        m_hadPet = hasPet;
+        m_slotSinceMs = nowMs;
+    }
+
+    TortoiseBots::HunterPetCallInputs call;
+    call.petOut = hasPet;
+    call.petDead = AI_VALUE(bool, "pet dead");
+    call.slotNamesPet = !slot.IsEmpty() && slot.IsPet();
+    call.slotNamesMinion = !slot.IsEmpty() && !slot.IsPet();
+    call.mounted = AI_VALUE2(bool, "mounted", "self target");
+    call.slotAgeMs = nowMs - m_slotSinceMs;
+    return TortoiseBots::ShouldCallPet(call);
 }
 
 // PET-5: dead pet plus nobody hitting the bot — the 10s Revive channel only
@@ -257,6 +289,31 @@ bool PetHasAggroTrigger::IsActive()
         cower.tankThreat = ThreatValue::GetTankThreat(ai, target);
     }
     return TortoiseBots::ShouldPetCower(cower);
+}
+
+// Out of combat while its pet fights: the owner rejoins that fight
+// (runtime/PetEngagePolicy.h ShouldOwnerRejoinPetFight). Feign Death drops the
+// hunter's combat and wipes its threat, the pet keeps the mobs, and the
+// non-combat kit had no row that picked the fight back up. Cheap-first: the
+// combat read, then the pet read.
+bool PetFightingTrigger::IsActive()
+{
+    if (sServerFacade.IsInCombat(bot))
+        return false;
+
+    Unit* pet = AI_VALUE(Unit*, "pet target");
+    if (!pet || !pet->IsAlive())
+        return false;
+
+    Unit* target = pet->GetVictim();
+    TortoiseBots::PetFightRejoinInputs rejoin;
+    rejoin.ownerInCombat = false;
+    rejoin.petAlive = true;
+    rejoin.petVictimAlive = target && target->IsAlive() && target->IsInWorld() && target->IsCreature();
+    rejoin.victimHostile = target && bot->IsHostileTo(target);
+    rejoin.withinSight = target && target->GetMapId() == bot->GetMapId() &&
+        sServerFacade.GetDistance2d(bot, target) <= sPlayerbotAIConfig.sightDistance;
+    return TortoiseBots::ShouldOwnerRejoinPetFight(rejoin);
 }
 
 // PET-4 (donor GenericHunterStrategy.cpp:72-73): the medium band below

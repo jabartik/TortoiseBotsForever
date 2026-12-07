@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/GuildOrderSources.h"
 #include "ChooseRpgTargetAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/values/PossibleRpgTargetsValue.h"
@@ -576,6 +577,13 @@ bool ChooseRpgTargetAction::TravelJourneyInFlight(PlayerbotAI* ai)
 bool ChooseRpgTargetAction::isUseful()
 {
     if (!ai->AllowActivity(RPG_ACTIVITY))
+        return false;
+
+    // An order leg owns the bot's walk: rpg errands (vendor, explore, social)
+    // outrank the order's travel move once the order target is arrived or
+    // cooling down, and a farm bot sent to a far zone spent the trip visiting
+    // vendors instead. Rest and food stay (their actions are not rpg).
+    if (ai::GuildOrderLegOwnsBot(bot))
         return false;
 
     GuidPosition guidP = AI_VALUE(GuidPosition, "rpg target");

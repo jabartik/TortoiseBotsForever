@@ -38,5 +38,12 @@ std::string Line(std::string_view qualifier, std::uint32_t pick)
     return TortoiseBots::tbtext::For(nullptr, TortoiseBots::botsay::pure::PickLine(*row, pick));
 }
 
+std::string SayItLine()
+{
+    if (!Enabled())
+        return std::string();
+    return TortoiseBots::tbtext::For(nullptr, TortoiseBots::botsay::pure::kSayItLine);
+}
+
 }
 }

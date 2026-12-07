@@ -338,7 +338,7 @@ inline std::string FormatLostEntry(std::string const& name, float relevance, Los
 
 inline std::string FormatTickLine(std::string const& bot, uint32_t elapsedMs, uint32_t tick,
     std::string const& state, std::string const& chosenName, float chosenRelevance, bool hasChosen,
-    std::string const& target, std::string const& victim, std::string const& lost)
+    std::string const& target, std::string const& victim, std::string const& lost, std::string const& fight = std::string())
 {
     std::string chosen = "-";
     if (hasChosen)
@@ -346,7 +346,8 @@ inline std::string FormatTickLine(std::string const& bot, uint32_t elapsedMs, ui
     return "TBWHY|tick|" + ClipName(bot) + "|t=" + FormatFixed(static_cast<float>(elapsedMs) / 1000.0f, 3) +
         "|n=" + std::to_string(tick) + "|st=" + ClipName(state) + "|chosen=" + chosen +
         "|tgt=" + (target.empty() ? "-" : ClipName(target, 80)) +
-        "|victim=" + (victim.empty() ? "-" : ClipName(victim, 80)) + "|lost=" + (lost.empty() ? "-" : lost);
+        "|victim=" + (victim.empty() ? "-" : ClipName(victim, 80)) + (fight.empty() ? "" : "|fight=" + fight) +
+        "|lost=" + (lost.empty() ? "-" : lost);
 }
 
 inline char const* StopReasonName(StopReason reason)

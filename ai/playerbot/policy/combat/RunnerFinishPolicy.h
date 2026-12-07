@@ -16,13 +16,19 @@
 // as no-threat so DPS may hit it freely; its lifetime-bucket DPS pick then ranks
 // a nearly dead mob in range first. mod-playerbots has no dedicated runner
 // finisher; the explicit "finish it" priority, the leash and the hold rule below
-// are reimplemented here for 1.12 groups.
+// are reimplemented here for 1.12 groups. The tank goes after a runner too, and
+// melee bots without a gap closer chase one the way any other melee does: the
+// party that left a runner stood still while it healed (Razorfen Kraul 4442 sat
+// at 4 % through a whole run). What bounds a chase in a dungeon run is where that step's first fight started
+// (RunnerFacts::anchorDistance, read only for a bot in a running run), not the bot's own spot alone; outside a run
+// the bot's own leash is the whole rule, as before.
 //
 // Unit* glue lives in DpsTargetValue.cpp; everything here is plain data so it
 // is tested on its own (tools/test_runner_finish_policy.cpp).
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace ai
@@ -30,10 +36,13 @@ namespace ai
     // Below this health a running mob is finished rather than left to fetch help.
     constexpr float kRunnerFinishHealthPct = 30.0f;
 
-    // How far a melee bot whose gap closer is castable now (Intercept: in
-    // combat, Berserker Stance, rage, off cooldown) goes after a runner: the
-    // gap closer's own reach. Short on purpose so the
-    // party does not chase into the next pack.
+    // How far a runner may be from where this step's fight started and still be chased, in a dungeon run: the
+    // party's melee and its tank go after a runner now, and this is what keeps them out of the pack it runs to. Read
+    // only for a bot in a running run (the run's own step anchor); -1: no bound from here.
+    constexpr float kRunnerFightLeashYd = 30.0f;
+
+    // How far a melee bot (or the tank) goes after a runner: short on purpose, so the party does not chase into the
+    // next pack. Ranged bots stay within their spell range instead; healers never chase.
     constexpr float kRunnerMeleeLeash = 25.0f;
 
     // Slack a ranged bot gets beyond its spell range when it is free to move a
@@ -61,6 +70,41 @@ namespace ai
     constexpr unsigned kRunnerLedgeReadMs = 1000;
     // The most runners one bot's book keeps (PurgeRunnerBook).
     constexpr std::size_t kRunnerBookCap = 32;
+
+    // A live pack by the runner's way, as the glue's flee read gives it (the run's own guard and the bots' chase read
+    // the same facts): its position and the aggro reach it holds the runner within.
+    struct RunnerPackReach
+    {
+        std::uint64_t guid = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        float reachYd = 0.0f;
+    };
+
+    // The slack over a pack's aggro reach that still counts as "its way": a runner this close to an unpulled pack is
+    // no chase, whatever the chasing bot's own leash says.
+    constexpr float kRunnerPackMarginYd = 8.0f;
+
+    // Whether a live, unpulled pack stands within its aggro reach plus `marginYd` of the runner: chasing it walks the
+    // party into that pack. `pulled(guid)` names a unit of this fight (the pack the row pulled, a unit already
+    // engaged): it is this fight's, not another pack's. The one rule both the run's chase (DungeonRunPolicy.h
+    // FleeChaseIntoPack) and the bots' own finish pick (DpsTargetValue.cpp) read.
+    template <typename PackRange, typename PulledFn>
+    inline bool RunnerBesidePack(std::uint64_t runnerGuid, float x, float y, float z, PackRange const& packs,
+        PulledFn pulled, float marginYd = kRunnerPackMarginYd)
+    {
+        for (auto const& g : packs)
+        {
+            if (!g.guid || g.guid == runnerGuid || pulled(g.guid))
+                continue;
+            float const reach = g.reachYd + marginYd;
+            float const dx = g.x - x;
+            float const dy = g.y - y;
+            float const dz = g.z - z;
+            if (dx * dx + dy * dy + dz * dz <= reach * reach)
+                return true;
+        }
+        return false;
+    }
 
     struct RunnerPathPoint
     {
@@ -127,6 +171,10 @@ namespace ai
         bool inPartyFight = false; // in the bot's attackers list
         float healthPct = 100.0f;
         float distance = 0.0f;     // bot to mob, yards
+        // Mob to where this step's fight started (the run's step anchor), yards (-1: not ready: the bot is in no
+        // running run, or the step has not fought yet). A runner farther than kRunnerFightLeashYd from it is not
+        // chased: that way lies the pack it runs to.
+        float anchorDistance = -1.0f;
         // How far the mob, or the end of its run (its movement's last point
         // when it has one), lies below the bot's floor, whichever is lower;
         // 0 or less: not below.
@@ -134,14 +182,16 @@ namespace ai
         // The bot lets this runner go at a ledge (the glue's
         // LetRunnerGoAtLedge verdict, run bots only): not finished.
         bool letGo = false;
+        // A live unpulled pack stands by its way (RunnerBesidePack over the run's flee read, run bots only): chasing
+        // it would walk the party into that pack, so it is left alone like one past the leash.
+        bool besidePack = false;
     };
 
     struct RunnerChaser
     {
         bool healer = false;       // healers keep healing
-        bool tank = false;         // the tank stays on the pack
+        bool tank = false;         // chases a runner like any melee bot, within the leash
         bool ranged = false;
-        bool hasGapCloser = false; // melee only: castable on this mob right now
         bool holding = false;      // "stay" in combat: the run leader's hold
         float spellRange = 30.0f;
         float meleeReach = 5.0f;
@@ -190,21 +240,24 @@ namespace ai
     // How far this bot may go after a runner (0 = not at all).
     inline float RunnerLeash(RunnerChaser const& bot)
     {
-        if (bot.healer || bot.tank)
+        if (bot.healer)
             return 0.0f;
         if (bot.ranged)
             return bot.holding ? bot.spellRange : bot.spellRange + kRunnerRangedSlack;
-        // A held melee bot does not leave its spot; one without a gap closer
-        // only takes a runner it can already hit.
-        if (bot.holding || !bot.hasGapCloser)
+        // A held melee bot (the tank too) does not leave its spot: only a
+        // runner it can already hit.
+        if (bot.holding)
             return bot.meleeReach;
         return kRunnerMeleeLeash;
     }
 
-    // This bot should go after this runner now.
+    // This bot should go after this runner now: within its own leash, the runner within the step's fight leash
+    // (kRunnerFightLeashYd of the run's step anchor, when it was read), and no live unpulled pack by its way.
     inline bool ShouldFinishRunner(RunnerFacts const& mob, RunnerChaser const& bot)
     {
-        if (!IsFinishableRunner(mob) || mob.letGo)
+        if (!IsFinishableRunner(mob) || mob.letGo || mob.besidePack)
+            return false;
+        if (mob.anchorDistance >= 0.0f && mob.anchorDistance > kRunnerFightLeashYd)
             return false;
         float const leash = RunnerLeash(bot);
         return leash > 0.0f && mob.distance <= leash;

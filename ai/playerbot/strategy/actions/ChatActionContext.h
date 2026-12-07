@@ -232,6 +232,7 @@ namespace ai
             creators["faction"] = [](PlayerbotAI* ai) { return new FactionAction(ai); };
             creators["set value"] = [](PlayerbotAI* ai) { return new SetValueAction(ai); };
             creators["speak"] = [](PlayerbotAI* ai) { return new SpeakAction(ai); };
+            creators["say it"] = [](PlayerbotAI* ai) { return new SayItAction(ai); };
        }
     };
 };

@@ -28,6 +28,13 @@ enum class SayKind : std::uint8_t
 
 inline constexpr std::size_t kSayKindCount = static_cast<std::size_t>(SayKind::Count);
 
+// The `say it` chat command's line (the old TB bots had it). Not a say row: the command is not in kKinds, has no repeat
+// window and is not picked by the strategy.
+inline constexpr char const* kSayItLine = "tb_say_it";
+// The command's own floor: PlayerbotAI::Say skips the core's chat flood checks, and `do say it` orders can be chained,
+// so one bot says the line at most once in this many seconds. Kept apart from the say rows' `last said` stamp.
+inline constexpr std::int64_t kSayItCooldownSeconds = 10;
+
 // One bot speaks at most once in this many seconds across all say rows; the trigger still fires every turn under it.
 inline constexpr std::int64_t kRepeatSeconds = 30;
 

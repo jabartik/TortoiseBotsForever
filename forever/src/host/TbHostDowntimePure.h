@@ -161,8 +161,8 @@ inline Recall PlanRecall(bool gaveUp, bool ownerKnown, uint32_t botMap, uint32_t
 }
 
 // A hand-off that the core refuses for a passing reason (either side in combat, a teleport already running,
-// a dead owner that will revive) is kept and retried; the window is bounded so a bot never chases an owner
-// that stays unreachable.
+// a dead owner that will revive, a pet still loading) is kept and retried; the window is bounded so a bot
+// never chases an owner that stays unreachable.
 inline constexpr uint32_t kHandoffSeconds = 300;
 inline constexpr uint32_t kHandoffRetrySeconds = 2;
 // A worldport acknowledgement that refuses the instance (it filled while the bot was on its way) ports the
@@ -171,7 +171,9 @@ inline constexpr uint32_t kHandoffLostTries = 3;
 
 inline bool TransientRecallRefusal(std::string_view code)
 {
-    return code == "in-combat" || code == "teleporting" || code == "in-flight" || code == "dead";
+    return code == "in-combat" || code == "teleporting" || code == "in-flight" || code == "dead" ||
+           // The recall is a cross-map summon; a bot whose pet is still loading waits instead of losing the pet.
+           code == "pet-loading";
 }
 
 // A retry deadline of 0 means "not set"; equality is already expired.

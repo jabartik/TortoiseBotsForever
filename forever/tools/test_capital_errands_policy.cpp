@@ -229,6 +229,18 @@ int main()
         ++checks;
     }
 
+    // 10. #932: two bots of one group never duel, whatever their setup; two bots in different groups keep #797's rule for each side
+    //     (a free world pair duels, a pair with one bot in a setup does not).
+    {
+        assert(!BotPairMayDuel(true, true, true));
+        assert(!BotPairMayDuel(true, false, false));
+        assert(BotPairMayDuel(false, BotsMayDuel(false, false, false), BotsMayDuel(false, false, false)));
+        assert(!BotPairMayDuel(false, BotsMayDuel(true, false, false), BotsMayDuel(false, false, false)));
+        assert(!BotPairMayDuel(false, BotsMayDuel(false, false, false), BotsMayDuel(false, false, true)));
+        assert(!BotPairMayDuel(false, false, true));
+        ++checks;
+    }
+
     std::printf("PASS: test_capital_errands_policy (%d checks, 0 failed)\n", checks);
     return 0;
 }

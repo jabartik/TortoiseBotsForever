@@ -34,6 +34,9 @@ int main()
     window.passSumUs = 3000;
     window.maxPassUs = 1500;
     window.worldSumMs = 9;
+    window.pathsMax = 4;
+    window.travelMax = 2;
+    window.worst = "pass/services/-:2100";
     CHECK(TortoiseBots::perf::AveragePassUs(window) == 1000);
     CHECK(TortoiseBots::perf::AverageWorldMs(window) == 3);
     CHECK(CoreMs(window) == 2);
@@ -60,7 +63,13 @@ int main()
     CHECK(line.find("owned=3 ") != std::string::npos);
     CHECK(line.find("mastered=6 ") != std::string::npos);
     CHECK(line.find("free=2 ") != std::string::npos);
-    CHECK(line.find("pool=1") != std::string::npos);
+    CHECK(line.find("pool=1 ") != std::string::npos);
+    CHECK(line.find("paths=4 ") != std::string::npos);
+    CHECK(line.find("travel=2 ") != std::string::npos);
+    CHECK(line.find("worst=pass/services/-:2100") != std::string::npos);
+    // A window with no completed pass reads `-`, never an empty field.
+    Window fresh;
+    CHECK(BotPerfLine(fresh, 0, 0, 0, 0, 0, 0).find(" worst=-") != std::string::npos);
     std::cout << "  [PASS] the line carries every field\n";
 
     std::cout << "RESULT: PASS (test_bot_perf)\n";

@@ -2,8 +2,8 @@
 // synchronously with a judged verdict (forever/docs/RUN-S6-O-NOTES.md; spec FOREVER-RUN-S5S6-SPEC.md 5.2).
 //
 // It is the ForeverCore counterpart of `IssueRunOrder` + `HandleCommanderOrder` (commands/Commander.cpp:7043, 6498): the Turtle run leader sends one
-// string per tick (`move x y z [direct]`, `walk <bot> x y z`, `pull|pullback <handle>`, `attack <handle> <bot>`, `focus <handle>`, `rest`, `revive party`,
-// `summon <bot>` ...) and reads the answer to see whether the module took it. `Issue` is that call: ONE path for every order the policy emits.
+// string per tick (`move x y z [direct]`, `walk <bot> x y z`, `bring <bot>`, `pull|pullback <handle>`, `attack <handle> <bot>`, `focus <handle>`,
+// `rest`, `revive party`, `summon <bot>` ...) and reads the answer to see whether the module took it. `Issue` is that call: ONE path for every order the policy emits.
 //
 // The answer is TRUE: `accepted` only when the judge found the order carriable AND every order it queued passed the host's pre-flight (engine present,
 // legacy action registered, queue not full, target still valid). An order the module cannot carry out is refused with a code and a reason, never "ok".
@@ -19,10 +19,13 @@
 
 #include "Define.h"
 #include "ObjectGuid.h"
+#include "host/run/TbRunPartyPlayersPure.h"
 
 #include <functional>
 #include <string>
 #include <vector>
+
+class Group;
 
 namespace TortoiseBots
 {
@@ -65,8 +68,10 @@ OrderAnswer Issue(Party const& party, std::string const& order, uint32 nowMs, bo
 // `order` is exactly the string the policy returned (`DungeonRun::MoveOrder`, `WalkOrder`, "pull 12 body", "pullback 12", "attack 12 Mdps", "focus 12",
 // "rest", "revive party", "summon Mdps", ...). `nowMs` is the run tick's clock (GameTime::GetGameTimeMS). `gather`: DungeonRun::IsGatherOrder(run, order):
 // a move onto the lead bot's own spot is "hold here" within 3 yd (T s_runGather). Unit guids in the order are handles from ReadFacts: they are resolved
-// with run::ResolveHandle and a handle that no longer resolves is refused invalid-target, never guessed. Unsupported verbs (escape rescue fetch return
-// rejoin cc loot lootmethod open use ritual gossip, and `summon` by decision D3) are refused `unsupported`.
+// with run::ResolveHandle and a handle that no longer resolves is refused invalid-target, never guessed. Unsupported verbs (escape fetch return
+// rejoin cc loot lootmethod open use ritual gossip) are refused `unsupported`; `summon` of a run's bot is carried out as a walk to
+// the lead bot (no teleport, decision D3), and a commander's `summon` is refused. `rescue` and `bring` are the run's own
+// teleports and only from a run.
 OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather = false);
 
 // Orders accepted earlier whose queued work FAILED when the bot's engine ran it (or never ran within 20 s). Each is reported once, with the order text the
@@ -91,5 +96,19 @@ bool StartCheck(ObjectGuid leader, std::string& code, std::string& message);
 // Issue #139: the same question for a player-led run's tank bot. It need not lead its group (the player does); it is a host bot with an engine, the tank role and
 // a tank kit that carries `pull`, in a party, and every bot of that party has a running engine (the real players are not ordered). Codes: not-bot no-engine no-tank not-grouped.
 bool PlayerLedStartCheck(ObjectGuid tank, std::string& code, std::string& message);
+
+// The members of a bot-led run's party, read for the pure rule (TbRunPartyPlayersPure.h): the lead bot's commander when it is a real player (Empty
+// otherwise), that commander, one slot that is no live host bot, and the verdict over every such slot of `group`.
+ObjectGuid BindingPlayerOf(ObjectGuid leader);
+partyplayers::LeadCommander ReadLeadCommander(ObjectGuid leader);
+partyplayers::Member ReadMember(ObjectGuid bindingPlayer, ObjectGuid member, std::string const& name);
+partyplayers::PartyVerdict JudgeRunParty(ObjectGuid leader, Group const* group);
+
+// Who may lead the party of a bot-led run: the lead bot, or the real player whose in-party binding holds the lead bot, so a player who binds
+// his own party need not hand the party's lead to the tank. Decided from the binding (PlayerMayLeadRunParty, host/run/TbRunBindingPure.h),
+// never from whether the player is in the world. Every bot-led run check of the party's leader asks this.
+bool LeadsRunParty(Group* group, ObjectGuid leader);
+// The real player who may lead `leader`'s party in its place (LeadsRunParty), else empty.
+ObjectGuid RunPartyPlayerLeader(ObjectGuid leader);
 }
 }

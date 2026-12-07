@@ -21,7 +21,7 @@ class RecoverWiring(unittest.TestCase):
     def test_call_order(self):
         run = text("forever/src/host/run/TbRun.cpp")
         self.assertIn("recover::Decide(rec.recover", run)
-        self.assertIn("DungeonRun::Resume(run)", run)
+        self.assertIn("DungeonRun::Resume(run, DungeonRun::ResumeKind::Automatic)", run)
         tick = run.index("DungeonRun::Tick(run, facts, dt)")
         gather = run.index("gather::Decide(rec.gatherExt")
         recover = run.index("recover::Decide(rec.recover")

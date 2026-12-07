@@ -214,9 +214,11 @@ static void TestStrandedSummonDoneOnlyOnArrival()
     std::string order;
     CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order == "summon Left");
     CHECK(r.strandSummoned.count("Left") && !r.strandArrived.count("Left") && r.returnHold.count("Left"));
-    // Still 30 yd away: pending, not done, and not summoned again before kReviveSummonWaitMs.
+    // Still 30 yd away: pending, not done, and not summoned again before its walk budget (SummonWalkBudgetMs: the walk
+    // at 7 yd/s plus the margin, 53698c1f0; a 30 yd walk outlasts the flat kReviveSummonWaitMs).
+    std::uint32_t const budgetMs = SummonWalkBudgetMs(30.0f, kReviveSummonWaitMs);
     std::uint32_t ms = 0;
-    for (; ms + kTickMs < kReviveSummonWaitMs; ms += kTickMs)
+    for (; ms + kTickMs < budgetMs; ms += kTickMs)
     {
         order.clear();
         CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order.empty() && r.strandSummon);

@@ -49,8 +49,10 @@ bool GiveOrder(OrderRecord record)
     return true;
 }
 
-bool CancelOrder(uint32_t botGuidLow)
+bool CancelOrder(uint32_t botGuidLow, bool* outDeliveryKept)
 {
+    if (outDeliveryKept)
+        *outDeliveryKept = false;
     auto const it = Store().orders.find(botGuidLow);
     if (it == Store().orders.end())
         return false;
@@ -100,6 +102,15 @@ bool RecordGuildGoldRefunded(uint32_t botGuidLow, uint32_t guildId, uint32_t mov
 }
 
 } // namespace guild_orders
+} // namespace tbhost
+
+namespace tbhost
+{
+namespace guild_order_access
+{
+// The refund pass ticks the deferred bank grant; this check has no guild store.
+void FlushPendingGuildBankAccess() { }
+} // namespace guild_order_access
 } // namespace tbhost
 
 static int g_checks = 0, g_fail = 0;

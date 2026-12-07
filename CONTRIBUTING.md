@@ -47,7 +47,7 @@ Using an AI agent? Read [`AGENTIC_GUIDELINES.md`](AGENTIC_GUIDELINES.md).
 
 ## Current core target
 
-TortoiseBots targets the `forever-bots` branch of
+TortoiseBots targets the `forever` branch of
 [`Karrz1/TrinityCore`](https://github.com/Karrz1/TrinityCore) (ForeverCore; the pin
 is in `forever/PINNED_CORE`). Build and test integration changes against it.
 

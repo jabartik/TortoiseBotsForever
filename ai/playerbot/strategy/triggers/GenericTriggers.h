@@ -168,9 +168,10 @@ namespace ai
 		virtual bool IsActive() override;
 	};
 
-    // A mob is on a non-tank group member, the healer's attacker first:
-    // fires when the "attacker of non-tank target" value picks a mob. Only
-    // tank strategies arm a row for it; every class context registers it.
+    // A mob is on a non-tank group member, the healer's attacker first, or on
+    // the running escort event's NPC (whose death ends the event): fires when
+    // the "attacker of non-tank target" value picks a mob. Only tank
+    // strategies arm a row for it; every class context registers it.
     class PartyMemberAttackedTrigger : public Trigger
     {
     public:
@@ -598,6 +599,19 @@ namespace ai
         NoTargetTrigger(PlayerbotAI* ai) : Trigger(ai, "no target") {}
         virtual bool IsActive() override;
     };
+
+    // The damage memory's own combat order (DefendSelfAction): active while a
+    // unit that hit the bot has not been answered and the bot holds no other
+    // live fight. This is what the "no target" trigger alone could not do - it
+    // lives in the non-combat grind strategy, whose row loses to travel - and
+    // what the combat target chains skip when one of their filters drops the
+    // attacker.
+    class SelfDefenceNeededTrigger : public Trigger
+    {
+    public:
+        SelfDefenceNeededTrigger(PlayerbotAI* ai) : Trigger(ai, "self defence needed") {}
+        virtual bool IsActive() override;
+    };
     // A roaming elite the bot must not fight is coming close (out of combat).
     class DangerousEliteNearTrigger : public Trigger
     {
@@ -722,6 +736,13 @@ namespace ai
         // (first check at time(0) - rand() % interval). 300 bots spread over
         // ~300 ticks instead of stampeding every 60 s.
         EquipmentAuditTrigger(PlayerbotAI* ai) : TimeTrigger(ai, "equipment audit", 300) {}
+    };
+
+    class VendorBetweenRunsTrigger : public Trigger
+    {
+    public:
+        VendorBetweenRunsTrigger(PlayerbotAI* ai) : Trigger(ai, "vendor between runs", 5) {}
+        virtual bool IsActive() override;
     };
 
     class AndTrigger : public Trigger, public Qualified

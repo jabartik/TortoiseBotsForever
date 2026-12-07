@@ -1,5 +1,35 @@
 # map 429 spawns of the pinned world DB (TDB_full_world_forever_2026_10_14, Karrz1/TrinityCore forever-tdb-2026-10-14),
 # spawnDifficulties holding 1 (normal) or empty. Columns: guid entry x y z movetype kind path (path: waypoint_path id of a patroller, 0 none)
+# Live-only spawns of Dire Maul East (y <= -150, x <= 300): the creature rows of the ForeverCore world DB on the test
+# servers that the pinned TDB above lacks (read-only SELECT of world.creature + creature_addon.PathId, 2026-12-06, identical
+# on three test servers; positions as stored, to 0.001 yd). Critters (1412, 4075, 4076) are left out. Of 4290349-4290363
+# only 49-54, 59 and 61-63 exist; 4290355-4290358 and 4290360 exist on no server.
+4290254	11451	-14.498	-399.140	-4.138	1	creature	0
+4290262	11452	74.955	-417.913	-58.599	1	creature	0
+4290263	11452	-16.002	-395.454	-58.530	1	creature	0
+4290266	11452	-96.648	-388.518	-58.520	1	creature	0
+4290269	11453	68.729	-422.430	-58.602	1	creature	0
+4290271	11453	-10.348	-393.132	-58.530	1	creature	0
+4290273	11453	-79.741	-389.324	-58.511	1	creature	0
+4290349	11462	-159.065	-285.835	-4.175	0	creature	0
+4290350	11462	-159.065	-285.835	-4.175	0	creature	0
+4290351	11462	-34.021	-368.150	-4.101	0	creature	0
+4290352	11462	-34.021	-368.150	-4.101	0	creature	0
+4290353	11462	-96.518	-347.559	-4.048	0	creature	0
+4290354	11462	-96.518	-347.559	-4.048	0	creature	0
+4290359	11464	-36.193	-205.040	-4.107	0	creature	0
+4290361	11464	-159.065	-285.835	-4.175	0	creature	0
+4290362	11464	-34.021	-368.150	-4.101	0	creature	0
+4290363	11464	-96.518	-347.559	-4.048	0	creature	0
+4290610	13022	109.902	-329.777	-4.003	1	creature	0
+4290611	13022	112.820	-334.044	-4.137	1	creature	0
+4290612	13022	114.940	-320.727	-4.046	1	creature	0
+4290613	13022	110.844	-255.060	-4.094	1	creature	0
+4290615	13022	111.401	-260.037	-4.099	1	creature	0
+4290617	13022	110.253	-269.029	-4.089	1	creature	0
+4290618	13022	106.298	-266.643	-3.973	1	creature	0
+4290619	13022	111.893	-272.557	-4.103	1	creature	0
+4290846	13196	-51.430	-358.119	-4.054	0	creature	0
 20002026	14369	121.172	468.779	-48.380	0	creature	0
 20002070	14369	121.754	476.583	-48.382	0	creature	0
 20002072	14369	186.675	457.618	-48.359	0	creature	0

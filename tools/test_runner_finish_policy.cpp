@@ -35,10 +35,9 @@ static RunnerChaser Ranged(bool holding)
     return bot;
 }
 
-static RunnerChaser Melee(bool gapCloser, bool holding)
+static RunnerChaser Melee(bool holding)
 {
     RunnerChaser bot;
-    bot.hasGapCloser = gapCloser;
     bot.holding = holding;
     bot.meleeReach = 6.5f;
     return bot;
@@ -76,19 +75,13 @@ int main()
         std::cout << "  [PASS] ranged leash\n";
     }
 
-    // (3) Melee: a gap closer allows a short leash, none only what it reaches.
+    // (3) Melee: every melee bot chases a runner on the short leash, gap closer or not.
     {
-        CHECK(ShouldFinishRunner(Runner(10.0f, 20.0f), Melee(true, false)));
-        CHECK(ShouldFinishRunner(Runner(10.0f, kRunnerMeleeLeash), Melee(true, false)));
-        CHECK(!ShouldFinishRunner(Runner(10.0f, kRunnerMeleeLeash + 1.0f), Melee(true, false)));
-        CHECK(!ShouldFinishRunner(Runner(10.0f, 15.0f), Melee(false, false)));
-        CHECK(ShouldFinishRunner(Runner(10.0f, 4.0f), Melee(false, false)));
-        // A known but not castable gap closer (Charge in combat, Intercept
-        // out of stance, rage or on cooldown) falls back to melee reach.
-        RunnerChaser notReady = Melee(false, false);
-        CHECK(RunnerLeash(notReady) == notReady.meleeReach);
-        CHECK(!ShouldFinishRunner(Runner(10.0f, 12.0f), notReady));
-        CHECK(ShouldFinishRunner(Runner(10.0f, 12.0f), Melee(true, false)));
+        CHECK(ShouldFinishRunner(Runner(10.0f, 20.0f), Melee(false)));
+        CHECK(ShouldFinishRunner(Runner(10.0f, kRunnerMeleeLeash), Melee(false)));
+        CHECK(!ShouldFinishRunner(Runner(10.0f, kRunnerMeleeLeash + 1.0f), Melee(false)));
+        CHECK(ShouldFinishRunner(Runner(10.0f, 15.0f), Melee(false)));
+        CHECK(ShouldFinishRunner(Runner(10.0f, 4.0f), Melee(false)));
         std::cout << "  [PASS] melee leash\n";
     }
 
@@ -96,20 +89,64 @@ int main()
     {
         CHECK(ShouldFinishRunner(Runner(10.0f, 30.0f), Ranged(true)));
         CHECK(!ShouldFinishRunner(Runner(10.0f, 32.0f), Ranged(true)));
-        CHECK(!ShouldFinishRunner(Runner(10.0f, 15.0f), Melee(true, true)));
-        CHECK(ShouldFinishRunner(Runner(10.0f, 4.0f), Melee(true, true)));
+        CHECK(!ShouldFinishRunner(Runner(10.0f, 15.0f), Melee(true)));
+        CHECK(ShouldFinishRunner(Runner(10.0f, 4.0f), Melee(true)));
         std::cout << "  [PASS] hold respected\n";
     }
 
-    // (5) Healers heal and the tank stays on the pack.
+    // (5) Healers heal; the tank chases a runner like any melee bot, and is held like one.
     {
         RunnerChaser healer = Ranged(false); healer.healer = true;
-        RunnerChaser tank = Melee(true, false); tank.tank = true;
+        RunnerChaser tank = Melee(false); tank.tank = true;
         CHECK(RunnerLeash(healer) == 0.0f);
-        CHECK(RunnerLeash(tank) == 0.0f);
+        CHECK(RunnerLeash(tank) == kRunnerMeleeLeash);
         CHECK(!ShouldFinishRunner(Runner(10.0f, 3.0f), healer));
-        CHECK(!ShouldFinishRunner(Runner(10.0f, 3.0f), tank));
-        std::cout << "  [PASS] healer and tank stay out\n";
+        CHECK(ShouldFinishRunner(Runner(10.0f, 3.0f), tank));
+        RunnerChaser heldTank = Melee(true); heldTank.tank = true;
+        CHECK(ShouldFinishRunner(Runner(10.0f, 4.0f), heldTank));  // in its reach: no move needed
+        CHECK(!ShouldFinishRunner(Runner(10.0f, 15.0f), heldTank)); // a held tank does not leave its spot
+        std::cout << "  [PASS] healer stays out, the tank chases\n";
+    }
+
+    // (5b) The fight-start leash: a runner past kRunnerFightLeashYd from where the fight started is left alone,
+    // whatever its distance from the bot (the way it runs is its pack's). Not read (-1): only the bot's own leash.
+    {
+        RunnerFacts near = Runner(10.0f, 10.0f);
+        near.anchorDistance = 20.0f;
+        CHECK(ShouldFinishRunner(near, Melee(false)));
+        CHECK(ShouldFinishRunner(near, Ranged(false)));
+        RunnerFacts far = Runner(10.0f, 5.0f);
+        far.anchorDistance = kRunnerFightLeashYd;
+        CHECK(ShouldFinishRunner(far, Melee(false)));
+        far.anchorDistance = kRunnerFightLeashYd + 1.0f;
+        CHECK(!ShouldFinishRunner(far, Melee(false)));
+        CHECK(!ShouldFinishRunner(far, Ranged(false)));
+        CHECK(!ShouldFinishRunner(far, Melee(true)));
+        std::cout << "  [PASS] fight-start leash\n";
+    }
+
+    // (5c) A live unpulled pack by the runner's way: no chase, whatever the bot's leash. The rule is the one the run's
+    // own chase reads (DungeonRunPolicy.h FleeChaseIntoPack); a unit of this fight (already pulled) is not another
+    // pack's.
+    {
+        std::vector<RunnerPackReach> packs = {{900, 45.0f, 0.0f, 0.0f, 19.0f}};
+        auto const nonePulled = [](std::uint64_t) { return false; };
+        CHECK(RunnerBesidePack(77, 20.0f, 0.0f, 0.0f, packs, nonePulled));        // 25 yd: inside reach + 8
+        CHECK(!RunnerBesidePack(77, 20.0f, 0.0f, 0.0f, packs, nonePulled, 5.0f)); // 25 > 19 + 5
+        CHECK(!RunnerBesidePack(900, 20.0f, 0.0f, 0.0f, packs, nonePulled));      // the pack's own unit is no pack
+        auto const pulled = [](std::uint64_t guid) { return guid == 900; };
+        CHECK(!RunnerBesidePack(77, 20.0f, 0.0f, 0.0f, packs, pulled));           // this fight's pack: chased
+        CHECK(!RunnerBesidePack(77, 20.0f, 0.0f, 0.0f, std::vector<RunnerPackReach>{}, nonePulled));
+        CHECK(kRunnerPackMarginYd == 8.0f);
+
+        // A runner beside a pack is not finished, whoever chases it.
+        RunnerFacts beside = Runner(10.0f, 10.0f);
+        beside.besidePack = true;
+        CHECK(!ShouldFinishRunner(beside, Melee(false)));
+        CHECK(!ShouldFinishRunner(beside, Ranged(false)));
+        CHECK(!ShouldFinishRunner(beside, Melee(true)));
+        CHECK(ShouldFinishRunner(Runner(10.0f, 10.0f), Melee(false)));
+        std::cout << "  [PASS] runner beside a pack is left alone\n";
     }
 
     // (6) The current runner is never dropped for a fresh one.
@@ -182,9 +219,9 @@ int main()
         RunnerFacts letGo = below;
         letGo.letGo = true;
         CHECK(!ShouldFinishRunner(letGo, Ranged(false)));
-        CHECK(!ShouldFinishRunner(letGo, Melee(true, false)));
+        CHECK(!ShouldFinishRunner(letGo, Melee(false)));
         CHECK(ShouldFinishRunner(below, Ranged(false)));       // below on a stair: still finished
-        CHECK(ShouldFinishRunner(below, Melee(true, false)));
+        CHECK(ShouldFinishRunner(below, Melee(false)));
 
         // The mark: let go while it holds and the unit is still below.
         CHECK(RunnerStaysLetGo(true, 1000, 31000, 12.0f));

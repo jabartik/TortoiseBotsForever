@@ -4,13 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark">
-  <title>TortoiseBots — Server & Bot Observability</title>
+  <title>ForeverCore — Server & Bot Observability</title>
   <link rel="stylesheet" href="/static/css/app.css?v=35">
   <link rel="stylesheet" href="/static/css/underperf.css?v=1">
   <link rel="stylesheet" href="/static/css/v2-base.css?v=2">
   <link rel="stylesheet" href="/static/css/v2-overview.css?v=3">
   <link rel="stylesheet" href="/static/css/v2-profile.css?v=4">
   <link rel="stylesheet" href="/static/css/v2-map.css?v=2">
+  <link rel="stylesheet" href="/static/css/worldmap.css?v=1">
   <link rel="stylesheet" href="/static/css/v2-3d.css?v=1">
   <script src="/static/js/uiv2.js?v=3"></script>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%232ea043%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22><polygon points=%2212 2 2 7 12 12 22 7 12 2%22/><polyline points=%222 17 12 22 22 17%22/><polyline points=%222 12 12 17 22 12%22/></svg>">
@@ -28,8 +29,8 @@
       <svg class="brand-icon" viewBox="0 0 24 24" fill="currentColor">
         <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
       </svg>
-      <span class="brand-title">Tortoise WoW</span>
-      <span class="brand-version">1.18.1</span>
+      <span class="brand-title">ForeverCore</span>
+      <span class="brand-version" data-core="forever"></span>
     </div>
 
     <nav class="sidebar-menu">
@@ -46,6 +47,10 @@
       <a class="menu-item" data-tab="map" href="#/map" title="Where the bots are right now">
         <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
         <span>Map</span>
+      </a>
+      <a class="menu-item" data-tab="worldmap" href="#/world-map" title="Both continents on one canvas: pan and zoom the client's art, with every bot on them">
+        <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3 3 15 0 18-3-3-3-15 0-18z"/></svg>
+        <span>World map</span>
       </a>
 
       <a class="menu-item" data-tab="dungeons" href="#/dungeons" title="Live view of every dungeon copy that has bots in it">
@@ -74,10 +79,6 @@
       <a class="menu-item" data-tab="dungeon-runs" href="#/dungeon-runs" title="Dungeon runs: success rate, clear times, boss kill times and where the party wiped (run trace summaries)">
         <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21V10a9 9 0 0 1 18 0v11"/><path d="M9 21v-6a3 3 0 0 1 6 0v6"/><line x1="2" y1="21" x2="22" y2="21"/></svg>
         <span>Dungeon runs</span>
-      </a>
-      <a class="menu-item" data-tab="coverage" href="#/coverage" title="Raid coverage: which boss abilities the bots have an answer for, and which gaps are still open">
-        <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><polyline points="8.5 12 11 14.5 15.5 9.5"/></svg>
-        <span>Raid coverage</span>
       </a>
       <a class="menu-item" data-tab="progress" href="#/progress" title="Levelling speed, XP and gear behind level">
         <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
@@ -301,9 +302,13 @@
         <div class="card toolbar-card">
           <div class="toolbar">
             <input type="text" id="go-search" placeholder="Bot or item…" class="input grow" autocomplete="off">
-            <div class="seg" id="go-guild" role="group" aria-label="Guild"></div>
+            <label class="go-guild-pick" id="go-guild-wrap">Guild:
+              <select id="go-guild" class="input" aria-label="Guild"></select>
+            </label>
             <div class="seg" id="go-show" role="group" aria-label="Which orders">
-              <button class="seg-btn active" data-v="active">Running</button>
+              <button class="seg-btn active" data-v="progress">In progress</button>
+              <button class="seg-btn" data-v="waiting">Waiting</button>
+              <button class="seg-btn" data-v="finished">Finished</button>
               <button class="seg-btn" data-v="all">All</button>
             </div>
             <span class="card-hint" id="go-polled"></span>
@@ -457,6 +462,40 @@
         </div>
       </section>
 
+      <!-- TAB: WORLD MAP — both continents on one canvas, in the drawing plane's yards -->
+      <section id="tab-worldmap" class="tab-view" style="display: none;">
+        <div class="v2-hero" hidden>
+          <div class="v2-kicker">WoW Forever &middot; The World at Every Zoom</div>
+          <h2 class="v2-display">Azeroth, whole.</h2>
+          <p class="v2-lede">Both continents on one canvas, in the client's own drawing plane. Drag to pan, wheel or the buttons to zoom, hover a zone for its name. Every bot and player on maps 0 and 1 stands where it stands; instances, battlegrounds and other maps are not on this map.</p>
+        </div>
+        <div class="card wm-bar">
+          <div class="toolbar">
+            <div class="seg" role="group" aria-label="map style">
+              <button class="seg-btn active" id="wm-style-terrain" type="button" title="Terrain: the client's own terrain tiles">Terrain</button>
+              <button class="seg-btn" id="wm-style-atlas" type="button" title="Atlas: the hand-drawn world map">Atlas</button>
+            </div>
+            <span class="badge badge-info" id="wm-count"></span>
+            <span class="wm-zoom">
+              <button class="btn" id="wm-zoom-out" type="button" title="Zoom out">&minus;</button>
+              <span class="badge badge-info" id="wm-zoom-label">1&times;</span>
+              <button class="btn" id="wm-zoom-in" type="button" title="Zoom in">+</button>
+              <button class="btn" id="wm-zoom-reset" type="button" title="Show the whole world">Whole world</button>
+            </span>
+          </div>
+          <p class="wm-note" id="wm-note"></p>
+        </div>
+        <div class="card wm-off" id="wm-off" hidden>
+          <p><strong>No map art folder yet.</strong> Start the daemon with <code>--map-art-dir DIR</code> (or <code>TBDASH_MAP_ART_DIR=DIR</code>), pointing at a folder built from your own game client with forever-agent's exporter. With its world frame and pictures the whole map draws here; with only the zone files, the zones and the bots still draw on a plain grid.</p>
+          <pre>python tools/mapart/export_mapart.py --map-dir &lt;extract&gt; --out &lt;folder&gt;</pre>
+          <p>The folder is never committed: it is built from your own client, and the daemon only reads it.</p>
+        </div>
+        <div class="map-viewport wm-stage" id="wm-stage">
+          <svg id="wm-svg" class="wm-svg" role="img" aria-label="World map of both continents with the live bots"></svg>
+          <div id="wm-tooltip" class="map-tooltip wm-tooltip" hidden></div>
+        </div>
+      </section>
+
       <!-- TAB: PROGRESS — are the bots levelling? -->
       <section id="tab-progress" class="tab-view" style="display: none;">
         <div class="kpi-row" id="progress-kpis">
@@ -572,12 +611,6 @@
       <!-- TAB: DUNGEON RUNS — how do the dungeon runs go: success rate, clear and boss times, wipes (run trace summaries) -->
       <section id="tab-dungeon-runs" class="tab-view" style="display: none;">
         <div id="dg-root"></div>
-      </section>
-
-      <!-- TAB: RAID COVERAGE — which boss abilities the bots have an answer for, boss by boss, and what the table does not classify -->
-      <section id="tab-coverage" class="tab-view" style="display: none;">
-        <div id="core-note-coverage" class="card cmd-empty core-note" style="display: none;"><p class="empty-hint"></p></div>
-        <div id="cov-root" class="cov-root"></div>
       </section>
 
       <!-- TAB: DUNGEONS — every live dungeon copy that has bots in it, one run per copy (issue #895) -->
@@ -949,10 +982,11 @@
 <script src="/static/js/live.js?v=2"></script>
 <script src="/static/js/fdlive.js?v=4"></script>
 <script src="/static/js/fighthistory.js?v=1"></script>
-<script src="/static/js/coverage.js?v=1"></script>
 <script src="/static/js/trash.js?v=1"></script>
 <script src="/static/js/underperf.js?v=2"></script>
 <script src="/static/js/model3d.js?v=7"></script>
-<script src="/static/js/app.js?v=69"></script>
+<script src="/static/js/mapdraw.js?v=1"></script>
+<script src="/static/js/worldmap.js?v=1"></script>
+<script src="/static/js/app.js?v=70"></script>
 </body>
 </html>

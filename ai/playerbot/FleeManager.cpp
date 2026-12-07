@@ -9,6 +9,7 @@
 #include "strategy/values/MoveStyleValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PoolFleePolicy.h"
+#include "playerbot/policy/move/FleeLandingPolicy.h"
 
 using namespace ai;
 
@@ -115,6 +116,25 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
                     continue;
 
                 bot->UpdateAllowedPositionZ(x, y, z);
+
+                // The pathfinder can only walk to a landing that has a navmesh
+                // polygon under it; with none, MoveTo answers NOPATH and drops
+                // the move, which leaves the bot standing where the pack found
+                // it (live: every revive escape at Flame Crest). Probe the box
+                // the core's GetPolyByLocation starts with and keep the snapped
+                // floor as the landing. No mesh on this map: a plain walk.
+                WorldPosition const landing(bot->GetMapId(), x, y, z);
+                bool const navMesh = landing.isMmapLoaded(bot->GetInstanceId());
+                WorldPosition onMesh = landing;
+                bool const floorFound = navMesh && onMesh.ClosestCorrectPoint(3.0f, 5.0f, bot->GetInstanceId());
+                if (!ai::FleeLandingWalkable(navMesh, floorFound))
+                    continue;
+                if (navMesh)
+                {
+                    x = onMesh.getX();
+                    y = onMesh.getY();
+                    z = onMesh.getZ();
+                }
 
                 const TerrainInfo* terrain = startPosition.getTerrain();
                 if (TerrainIsInWaterCompat(terrain, x, y, z))

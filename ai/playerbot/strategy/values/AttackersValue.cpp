@@ -139,6 +139,20 @@ std::list<ObjectGuid> AttackersValue::Calculate()
                     result.push_back(target->GetGUID());
             }
 
+            // A neighbour's list can never stand in for the bot's own: its entries
+            // are validated against this bot, so a fight that threatens only the
+            // neighbour is dropped and the bot is left with no "attackers" - the
+            // state a spirit-healer camp died in, several bots on one spot sharing
+            // each other's lists. Union own damage memory and own attackers first,
+            // so a single-target read returns the unit hitting us.
+            std::list<ObjectGuid> own;
+            if (Unit* attacker = ai->SelfDefenceTarget())
+                own.push_back(attacker->GetGUID());
+            for (Unit* attacker : bot->getAttackers())
+                if (attacker)
+                    own.push_back(attacker->GetGUID());
+            result.insert(result.begin(), own.begin(), own.end());
+
             // Validate these targets and enforce the invariant of distinct hostile units,
             // preserving original sequence (first-seen stable deduplication).
             // A copied target counts when it threatens us or anyone we fight for
@@ -316,6 +330,14 @@ void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std:
             units.insert(attacker);
         }
 
+        // Self-defence: the damage memory outlives the attacker set. The core drops
+        // an evading/unreachable creature from getAttackers() (combat stop) before
+        // the bot stops taking its hits; without this the fresh scan came back
+        // empty and nothing answered.
+        if (player == bot)
+            if (Unit* attacker = ai->SelfDefenceTarget())
+                units.insert(attacker);
+
         // Add the duel opponent (Only consider the owner bot)
         if (bot == player && !DuelOpponentGuid(bot).IsEmpty())
         {
@@ -420,13 +442,21 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
     // side has threat, so it passes the combat-only gate below until the pull begins.
     // Every other check (friendly, evade, range, CC, immunity) still applies.
     bool explicitAttackTarget = false;
+    PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(playerToCheckAgainst);
     if (target)
     {
-        if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(playerToCheckAgainst))
-            explicitAttackTarget = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() == target->GetGUID();
+        if (viewerAi)
+            explicitAttackTarget = viewerAi->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() == target->GetGUID();
     }
+    // Self-defence: a unit that holds this player as its victim, or that damaged it
+    // inside the answer window, passes the combat/evade/ignore pick gates below.
+    // The damage hook is the only record of an attacker the core has already
+    // dropped from getAttackers() (the evade / not-reachable combat stop), and
+    // answering it starts no new fight.
+    bool const selfDefence = target && viewerAi &&
+        (target->GetVictim() == playerToCheckAgainst || viewerAi->WasRecentlyDamagedBy(target));
     // Validate possible target
-    if (validatePossibleTarget && !PossibleTargetsValue::IsValid(target, playerToCheckAgainst))
+    if (validatePossibleTarget && !selfDefence && !PossibleTargetsValue::IsValid(target, playerToCheckAgainst))
     {
         return false;
     }
@@ -493,7 +523,8 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
         // (or was never fighting to begin with) stayed "valid" forever just by being nearby
         // and PvP-flagged, keeping "has attackers" true and the bot latched into combat
         // state with nothing to do (see AttackersValue::AddTargetsOf and InCombat()).
-        if (checkInCombat && !explicitAttackTarget && !isDuelOpponent && !InCombat(target, player, (player == owner)))
+        if (checkInCombat && !explicitAttackTarget && !isDuelOpponent && !selfDefence &&
+            !InCombat(target, player, (player == owner)))
         {
             bool isRtiTarget = false;
             if (PlayerbotAIStorage::Instance().GetAI(player) && !PlayerbotAIStorage::Instance().GetAI(player)->HasActivePlayerMaster())
@@ -522,7 +553,8 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
         }
 
         // If the target is not fighting the player (and if the owner bot is not pulling the target)
-        if (checkInCombat && !explicitAttackTarget && !InCombat(target, player, (player == owner)))
+        if (checkInCombat && !explicitAttackTarget && !selfDefence &&
+            !InCombat(target, player, (player == owner)))
         {
             bool isRtiTarget = false;
             if (PlayerbotAIStorage::Instance().GetAI(player) && !PlayerbotAIStorage::Instance().GetAI(player)->HasActivePlayerMaster())
@@ -542,9 +574,10 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
             return false;
         }
 
-        // If the target is evading
+        // If the target is evading - unless it is the unit that just hit the bot:
+        // the core's own evade flag is no reason to leave a self-defence target.
         const Creature* creature = dynamic_cast<Creature*>(target);
-        if (creature)
+        if (creature && !selfDefence)
         {
             if (creature->IsInEvadeMode())
             {
@@ -553,7 +586,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
         }
     }
 
-    if (IgnoreTarget(target, playerToCheckAgainst))
+    if (!selfDefence && IgnoreTarget(target, playerToCheckAgainst))
         return false;
 
     return true;

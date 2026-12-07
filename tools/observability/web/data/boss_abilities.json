@@ -677,6 +677,18 @@
         7361,
         7800
       ]
+    },
+    {
+      "key": "ruins_of_lordaeron",
+      "mapId": 2999,
+      "name": "Ruins of Lordaeron",
+      "bosses": [
+        250483,
+        250657,
+        250660,
+        250631,
+        256097
+      ]
     }
   ],
   "bosses": {
@@ -41789,6 +41801,157 @@
       "notes": [
         "One knock-away timer (first 17-20 s after the pull): Knock Away 10101 on his current victim every 17-20 s, and below 50 percent 11130 (10 yd) every 12 s instead. One bomb-activation timer (first 10-15 s): Activate Bomb A every 12-17 s, Activate Bomb B every 6-12 s below 50 percent; neither spell summons (both are effect 3 dummy spells): each activates a random gnome face whose button deactivates it, and the script spawns one Walking Bomb 7915 per active face every 10-25 s while fewer than six bombs live (boss_thermaplugg.cpp:211-235). The bombs follow him and explode (11504).",
         "The EventAI rows 780001/780002/780006 never run because script_name boss_thermaplugg wins; the script timers are the ones above."
+      ]
+    },
+    "250483": {
+      "entry": 250483,
+      "name": "Witherfang",
+      "map": "ruins_of_lordaeron",
+      "order": 393,
+      "abilities": [],
+      "phases": [],
+      "adds": [],
+      "aliases": [],
+      "notes": [
+        "Witherfang has no SmartAI casts at the pin: a melee elite who patrols path 213000000 (259 yd / about 104 s a round). The boss step waits on his spot."
+      ]
+    },
+    "250657": {
+      "entry": 250657,
+      "name": "Rath'mael",
+      "map": "ruins_of_lordaeron",
+      "order": 394,
+      "abilities": [
+        {
+          "sid": 13376,
+          "name": "Fire Shield",
+          "castMs": 0,
+          "a": 1400,
+          "b": 2200,
+          "c": 3800,
+          "phase": "",
+          "target": "aoe",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "heal",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 18399,
+          "name": "Flamestrike",
+          "castMs": 0,
+          "a": 5000,
+          "b": 12000,
+          "c": 16000,
+          "phase": "",
+          "target": "victim",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        }
+      ],
+      "phases": [],
+      "adds": [],
+      "aliases": [],
+      "notes": []
+    },
+    "250660": {
+      "entry": 250660,
+      "name": "The Baron",
+      "map": "ruins_of_lordaeron",
+      "order": 395,
+      "abilities": [
+        {
+          "sid": 5568,
+          "name": "Trample",
+          "castMs": 0,
+          "a": 4000,
+          "b": 8000,
+          "c": 12000,
+          "phase": "",
+          "target": "aoe",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "heal",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 17307,
+          "name": "Knockout",
+          "castMs": 0,
+          "a": 7700,
+          "b": 8000,
+          "c": 12000,
+          "phase": "",
+          "target": "victim",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        }
+      ],
+      "phases": [],
+      "adds": [],
+      "aliases": [],
+      "notes": []
+    },
+    "250631": {
+      "entry": 250631,
+      "name": "The Abandoned",
+      "map": "ruins_of_lordaeron",
+      "order": 396,
+      "abilities": [],
+      "phases": [],
+      "adds": [],
+      "aliases": [],
+      "notes": [
+        "The Abandoned has no SmartAI casts of his own: the statue's stalker summons him after its four waves and he flies from the statue to the courtyard. The plan's hold is the event."
+      ]
+    },
+    "256097": {
+      "entry": 256097,
+      "name": "Bjork",
+      "map": "ruins_of_lordaeron",
+      "order": 397,
+      "abilities": [],
+      "phases": [],
+      "adds": [],
+      "aliases": [],
+      "notes": [
+        "Bjork has no SmartAI casts at the pin: a melee elite who patrols a 906 yd loop (path 213002940 / about 6 min a round). The boss step waits up to 300 s for him."
       ]
     }
   },

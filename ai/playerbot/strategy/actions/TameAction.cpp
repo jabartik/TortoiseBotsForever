@@ -157,7 +157,11 @@ bool TameAction::AbandonPet(Player* requester)
         return false;
     }
 
-    tbhost::pet::RemovePet(bot);
+    if (!tbhost::pet::RemovePet(bot))
+    {
+        ai->TellPlayer(requester, "My pet is still arriving; try again in a moment.");
+        return false;
+    }
     ai->SetPetAbandoned(true);
     ai->TellPlayer(requester, "Pet abandoned.");
     return true;

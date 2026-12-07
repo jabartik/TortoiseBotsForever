@@ -3,18 +3,25 @@
 #include "SellAction.h"
 #include "ServiceNpcsInReach.h"
 #include "host/TbTownHelpers.h"
+#include "host/TbItemTemplateHelpers.h"
+#include "host/TbSaleMoney.h"
+#include "runtime/GearEffectiveLevelPolicy.h"
+#include "runtime/PoolGearTopUpPolicy.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
+#include "playerbot/strategy/actions/LootRollAction.h"
 #include "playerbot/policy/gear/SellRefusalPolicy.h"
+#include "playerbot/policy/gear/BetweenRunsVendorPolicy.h"
+#include "playerbot/policy/loot/QuestStockPassPolicy.h"
 #include "../../../runtime/ClaimLifecycle.h"
+#include "../../../runtime/HireLifecycle.h"
 #include "../../../runtime/policy/hire/ClaimedBotPolicy.h"
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
+#include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../../../runtime/RunGivenItemRegistry.h"
-#include "../../../../runtime/GuildOrderStore.h"
-#include "../../../../runtime/GuildOrderProtectedItems.h"
-#include "playerbot/GuildOrderCraft.h"
+#include "TradeData.h"
 #include "TbBotMgr.h"
 
 using namespace ai;
@@ -74,6 +81,9 @@ bool SellAction::Execute(Event& event)
 
 
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
+
+    if (event.getSource() == "vendor between runs")
+        return SellAction::BetweenRunsVendorEnabled() && SellBetweenRuns(requester);
 
     std::string text = event.GetParam();
 
@@ -267,50 +277,215 @@ std::list<Item*> SellAction::VendorSaleStock(PlayerbotAI* ai, bool includeAH)
     return stock;
 }
 
+// The level the bot must reach before it can wear the piece, read the way the usage and equip rules read it: the instance's
+// own required level, and for a pool bot under the pool top-up gate the effective level that hides a placeholder 0 or 1.
+static bool BetweenRunsLevelGated(PlayerbotAI* ai, Player* bot, Item* item, ItemTemplate const* proto)
+{
+    bool const poolGate = (proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR) &&
+        TortoiseBots::PoolGearTopUpEligible(sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel,
+            TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID()),
+            TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
+            TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),
+            ai->HasRealPlayerMaster());
+    std::int32_t const effective = poolGate
+        ? static_cast<std::int32_t>(TortoiseBots::GearEffectiveRequiredLevel(tbhost::GetItemRequiredLevel(proto), proto->GetBaseItemLevel()))
+        : 0;
+    return ai::LevelGatedFor(item->GetRequiredLevel(), effective, bot->GetLevel());
+}
+
+// Copies of this stack the between-runs vendor may take while the quest log still needs the item,
+// from the stock pass's shared totals: the bag total above every quest that awaits its turn-in,
+// capped at the stack. A quest starter is never stock.
+static uint32 BetweenRunsQuestSellCount(ai::QuestStockPass& pass, Item* item)
+{
+    ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+    return proto ? pass.SellCount(proto->GetStartQuest() != 0, item->GetEntry(), item->GetCount()) : 0;
+}
+
+// The stock pass of one stock list: each item's quest need and bag total are read once, and a
+// confirmed sale lowers the total it hands the next stack. An empty quest log reads no bag total.
+static ai::QuestStockPass MakeQuestStockPass(PlayerbotAI* ai)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    return ai::QuestStockPass(
+        [bot](uint32 itemId) { return bot ? ItemUsageValue::QuestLogKeepCount(bot, itemId) : 0u; },
+        [bot](uint32 itemId) { return bot ? bot->GetItemCount(itemId) : 0u; });
+}
+
+// The existing keep rules decide first; the quest guard only takes more away.
+static bool BetweenRunsSellableStock(PlayerbotAI* ai, Item* item, ai::QuestStockPass& pass,
+                                     TradeData* trade, uint32 guildId)
+{
+    ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+    if (!proto)
+        return false;
+
+    bool const inTrade = trade && trade->HasItem(item->GetGUID());
+    bool const runGiven = TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter());
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    bool const guildProtected = guildId != 0 && GuildOrderConsumesItem(bot, item->GetEntry());
+    // A piece the bot can still use later stays (see IsKeptForFutureUse in the vendor policy).
+    bool futureUse = false;
+    if (bot)
+    {
+        ai::EquipRefusalFacts const refusal = ai::EquipRefusalOf(bot, item);
+        bool const isEquipGear = proto->GetClass() == ITEM_CLASS_ARMOR || proto->GetClass() == ITEM_CLASS_WEAPON;
+        bool const levelGated = BetweenRunsLevelGated(ai, bot, item, proto);
+        futureUse = ai::IsKeptForFutureUse(refusal.recoverable, refusal.permanent, isEquipGear, proto->GetQuality(), levelGated);
+    }
+    if (!IsBetweenRunsVendorItem(proto->GetQuality(), proto->GetSellPrice(),
+            item->IsSoulBound(), inTrade, runGiven, guildProtected, futureUse))
+        return false;
+    // A completed-but-not-turned-in quest still needs its copies: the usage verdict above
+    // skips those quests, so the stack stays while the log above the surplus has not moved.
+    return BetweenRunsQuestSellCount(pass, item) > 0;
+}
+
+std::list<Item*> SellAction::BetweenRunsVendorStock(PlayerbotAI* ai, ai::QuestStockPass& pass)
+{
+    std::list<Item*> stock = VendorSaleStock(ai, true);
+    Player* bot = ai->GetBot();
+    TradeData* trade = bot ? bot->GetTradeData() : nullptr;
+    uint32 const guildId = bot ? bot->GetGuildId() : 0;
+
+    stock.remove_if([&](Item* item)
+    {
+        return !BetweenRunsSellableStock(ai, item, pass, trade, guildId);
+    });
+
+    return stock;
+}
+
+bool SellAction::BetweenRunsVendorReady(PlayerbotAI* ai)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    if (!bot)
+        return false;
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!context)
+        return false;
+
+    bool const cooldownActive = AI_VALUE2(time_t, "manual time", "between runs vendor cooldown") > time(0);
+    bool const inRunningRun = TortoiseBots::BotCommands::IsInRunningDungeonRun(bot);
+    bool const isHired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
+    uint32 const freeSlots = ai::FreePlainBagSlots(bot);
+
+    // The state, ownership, cooldown and bag-floor rules run first, with the vendor check standing in as true:
+    // FindSellVendor walks the map, so it runs only for a bot the rules let sell.
+    if (!ShouldVendorBetweenRuns(bot->IsInWorld(), bot->IsAlive(), bot->IsInCombat(), bot->InBattleground(),
+            ai->HasRealPlayerMaster(), isHired, inRunningRun, freeSlots,
+            true, cooldownActive))
+        return false;
+    if (!FindSellVendor(bot))
+        return false;
+
+    // "Is anything sellable" stops at the first stack that passes: one stock pass, and the
+    // filtered list is never built for this yes/no question.
+    ai::QuestStockPass pass = MakeQuestStockPass(ai);
+    TradeData* const trade = bot->GetTradeData();
+    uint32 const guildId = bot->GetGuildId();
+    for (Item* item : VendorSaleStock(ai, true))
+        if (BetweenRunsSellableStock(ai, item, pass, trade, guildId))
+            return true;
+    return false;
+}
+
+// A cached usage verdict can predate a level-up or a trained proficiency, so each automatic sale takes a fresh one and
+// sells the piece only when that verdict is one the vendor takes.
+static bool StillBetweenRunsVendorStock(PlayerbotAI* ai, Item* item)
+{
+    ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+    if (!ai || !proto)
+        return false;
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!context)
+        return false;
+    ItemQualifier qualifier(item);
+    RESET_AI_VALUE2(ItemUsage, "item usage", qualifier.GetQualifier());
+    ItemUsage const usage = AI_VALUE2_LAZY(ItemUsage, "item usage", qualifier.GetQualifier());
+    return ai::IsVendorUsageToSell(uint8(usage), proto->GetSellPrice());
+}
+
+bool SellAction::BetweenRunsVendorEnabled()
+{
+    return ai::BetweenRunsVendorStepAllowed(sPlayerbotAIConfig.dungeonRunBetweenRunsVendor);
+}
+
+bool SellAction::SellBetweenRuns(Player* requester)
+{
+    // Off unless AiPlayerbot.DungeonRunBetweenRunsVendor is set: nothing past this gate runs for a bot with the step off.
+    if (!BetweenRunsVendorEnabled() || !BetweenRunsVendorReady(ai))
+        return false;
+
+    Creature* const vendor = FindSellVendor(bot);
+    if (!vendor)
+        return false;
+
+    // One pass serves the stock list and every sale below, so each item's need and bag total
+    // are read once; a confirmed sale lowers the total the next stack is judged against.
+    ai::QuestStockPass pass = MakeQuestStockPass(ai);
+    std::list<Item*> items = BetweenRunsVendorStock(ai, pass);
+    items.sort([](Item* i, Item* j)
+    {
+        return i->GetTemplate()->GetSellPrice() * i->GetCount() < j->GetTemplate()->GetSellPrice() * j->GetCount();
+    });
+
+    std::vector<ObjectGuid> itemGuids;
+    itemGuids.reserve(items.size());
+    for (Item* item : items)
+        if (item)
+            itemGuids.push_back(item->GetGUID());
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    uint32 soldItems = 0;
+    for (ObjectGuid const& guid : itemGuids)
+    {
+        Item* item = bot->GetItemByGuid(guid);
+        // Each stack takes its own fresh verdict against the bags as they are after the sales so far: a sold stack can change
+        // the surplus a quest objective leaves for the next one. A sale also clears the bag-space value the verdicts read.
+        if (!item || !StillBetweenRunsVendorStock(ai, item))
+            continue;
+        // A completed-but-not-turned-in quest keeps its copies: sell only what the log leaves as surplus on this stack.
+        uint32 const itemId = item->GetEntry();
+        uint32 const count = BetweenRunsQuestSellCount(pass, item);
+        if (!count || !Sell(requester, item, vendor, count))
+            continue;
+        // The stack may be gone with the sale: the pass keeps the item id it needs.
+        pass.RecordSale(itemId, count);
+        ++soldItems;
+        RESET_AI_VALUE(uint8, "bag space");
+    }
+
+    if (soldItems)
+    {
+        RESET_AI_VALUE(uint8, "bag space");
+        RESET_AI_VALUE2(time_t, "manual time", "vendor trip since");
+        RESET_AI_VALUE(bool, "can sell");
+        RESET_AI_VALUE(bool, "should sell");
+        RESET_AI_VALUE(bool, "vendor trip needed");
+        return true;
+    }
+
+    SET_AI_VALUE2(time_t, "manual time", "between runs vendor cooldown",
+        time(0) + kBetweenRunsVendorCooldownSec);
+    return false;
+}
+
 bool SellAction::Sell(Player* requester, Item* item)
 {
     return Sell(requester, item, FindSellVendor(bot));
 }
 
-bool SellAction::Sell(Player* requester, Item* item, Creature* vendor)
+bool SellAction::Sell(Player* requester, Item* item, Creature* vendor, uint32 maxCount)
 {
     bool didSell = false;
     // A dungeon run's given item is never sold: the run takes it back.
     if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
         return false;
     // A guild order's protected items are never sold: quality and vendor
-    // filters bypass usage, so the check repeats the keep set here (order
-    // item, supply item, whole known-recipe reagent tree).
+    // filters bypass usage, so the check repeats the keep set here.
     if (item && ai->GetBot()->GetGuildId() && GuildOrderConsumesItem(ai->GetBot(), item->GetEntry()))
         return false;
-    // Same set computed fresh on this map thread: a sale cannot be undone,
-    // so a stale or not yet computed stored set must not let one through.
-    if (item && ai->GetBot()->GetGuildId())
-    {
-        uint32 const itemId = item->GetEntry();
-        std::optional<TortoiseBots::GuildOrders::OrderRecord> order =
-            TortoiseBots::GuildOrders::Find(ai->GetBot()->GetGUID().GetCounter());
-        if (order && !order->cancelled && order->state == TortoiseBots::GuildOrders::OrderState::Working)
-        {
-            Player* owner = ai->GetBot();
-            std::unordered_set<uint32_t> kept;
-            TortoiseBots::GuildOrders::CollectOrderProtectedItems(order->itemId, false,
-                order->type == TortoiseBots::GuildOrders::OrderType::Craft ||
-                    order->type == TortoiseBots::GuildOrders::OrderType::Enchant, order->supplyItemId,
-                [owner](uint32_t parent) { return ai::KnownReagentsFor(owner, parent); },
-                [](uint32_t vendorItemId)
-                {
-                    ItemTemplate const* vendorProto = sObjectMgr->GetItemTemplate(vendorItemId);
-                    return vendorProto && ItemUsageValue::IsItemSoldByAnyVendor(vendorProto) &&
-                        !ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(vendorProto);
-                }, kept);
-            if (kept.count(itemId))
-            {
-                sPlayerbotAIConfig.logEvent(ai, "OrderKeepMiss", item->GetTemplate()->GetDefaultLocaleName(), std::to_string(itemId));
-                return false;
-            }
-        }
-    }
 
     if (!vendor)
         return false;
@@ -326,19 +501,14 @@ bool SellAction::Sell(Player* requester, Item* item, Creature* vendor)
         return false;
 
     ObjectGuid itemguid = item->GetGUID();
-    uint32 count = item->GetCount();
-
-    uint32 botMoney = bot->GetMoney();
+    uint32 count = maxCount && maxCount < item->GetCount() ? maxCount : item->GetCount();
 
     sPlayerbotAIConfig.logEvent(ai, "SellAction", item->GetTemplate()->GetDefaultLocaleName(), std::to_string(item->GetEntry()));
 
-    if (!tbhost::town::SellItem(bot, vendor, item, count))
+    // The gold cheat keeps the bot's copper as it was; the helper holds the core's 64-bit balance.
+    if (!tbhost::town::SellKeepingBalance(bot, ai->HasCheat(BotCheatMask::gold),
+            [&] { return tbhost::town::SellItem(bot, vendor, item, count); }))
         return false;
-
-    if (ai->HasCheat(BotCheatMask::gold))
-    {
-        bot->SetMoney(botMoney);
-    }
 
     out << "Selling " << chat->formatItem(item);
     if (sPlayerbotAIConfig.globalSoundEffects)

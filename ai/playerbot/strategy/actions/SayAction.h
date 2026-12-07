@@ -29,6 +29,32 @@ namespace ai
 #endif
     };
 
+    // The `say it` chat command (party chat or a whisper): the bot says the old TB line in /say, once per command. Every
+    // bot of the party hears a party-chat command, so they all say it at once. Text from the host catalog
+    // (host/TbBotSay.*, key tb_say_it); it refuses while TortoiseBots.Chat.Say is 0 (the default), like SayAction. An
+    // explicit command skips the say rows' 30 s window and leaves "last said" alone, so it never mutes their callouts; it
+    // has its own 10 s floor per bot (PlayerbotAI::Say skips the core's flood checks) and a dead bot stays silent.
+    class SayItAction : public Action
+    {
+    public:
+        SayItAction(PlayerbotAI* ai) : Action(ai, "say it") {}
+        virtual bool Execute(Event& event) override;
+        virtual bool isUseful() override;
+        virtual bool isUsefulWhenStunned() override { return true; }
+        virtual bool ConsumesTurn() const override { return false; }
+
+#ifdef GenerateBotHelp
+        virtual std::string GetHelpName() { return "say it"; }
+        virtual std::string GetHelpDescription()
+        {
+            return "This chat command makes every bot that hears it say the old TortoiseBots line in say. It needs "
+                   "TortoiseBots.Chat.Say = 1.";
+        }
+        virtual std::vector<std::string> GetUsedActions() { return {}; }
+        virtual std::vector<std::string> GetUsedValues() { return {}; }
+#endif
+    };
+
     class SpeakAction : public Action, public Qualified
     {
     public:

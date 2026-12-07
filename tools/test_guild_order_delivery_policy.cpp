@@ -2,9 +2,11 @@
 // and runtime/GuildOrderDeliveryQueue.h (world-thread handoff).
 // No core, no DB: feeds ClassifyDelivery plain counters.
 #include "../runtime/GuildOrderDeliveryPolicy.h"
+#include "../runtime/GuildOrderWorkPolicy.h"
 #include "../runtime/GuildOrderDeliveryQueue.h"
 
 #include <cstdio>
+#include <string>
 #include <vector>
 
 using namespace TortoiseBots::GuildOrders;
@@ -14,13 +16,15 @@ static int failures = 0;
 
 int main()
 {
-    CHECK(kDeliveryFirstTab == 1);
-    CHECK(kDeliveryTabCount == 5);
+    // ForeverCore numbers bank tabs from 0 and allows 8: a guild with its
+    // first tab bought stores deposits in tab 0.
+    CHECK(kDeliveryFirstTab == 0);
+    CHECK(kDeliveryTabCount == 8);
     CHECK(kDeliveryBankRetries == 3);
 
-    // Tabs are tried in order, 1 through 5.
-    CHECK(DeliveryTabAt(0) == 1);
-    CHECK(DeliveryTabAt(4) == 5);
+    // Tabs are tried in order, 0 through 7.
+    CHECK(DeliveryTabAt(0) == 0);
+    CHECK(DeliveryTabAt(7) == 7);
     for (size_t i = 1; i < kDeliveryTabCount; ++i)
         CHECK(DeliveryTabAt(i) == DeliveryTabAt(i - 1) + 1);
 
@@ -144,6 +148,125 @@ int main()
     CHECK(DeliverySkipsBanker(0));
     CHECK(!DeliverySkipsBanker(1));
     CHECK(!DeliverySkipsBanker(5));
+
+    // The order turns to delivery on the first tick the held amount reaches
+    // the quota: equality is the switch, not one item later. The w12 reports
+    // read late switches, but the log shows the deliver-walk on the tick the
+    // bags crossed (Dinkla 9 -> 11 between 01:38:53 and 01:40:36, delivering
+    // at 01:40:36); the lateness was the farm filling after the deadline.
+    {
+        OrderStepInput in;
+        in.type = OrderType::Farm;
+        in.want = 10;
+        in.delivered = 1;
+        in.inBags = 9;             // exactly reached, split across a partial
+        in.canDeliverBank = true;  // hand-off in reach
+        in.canGather = true;       // a node is still in sight: delivery wins
+        OrderStepDecision const d = DecideOrderStep(in);
+        CHECK(d.action == OrderStepAction::DeliverBank);
+        CHECK(d.have == 10);
+        CHECK(d.remaining == 0);
+        CHECK(std::string(d.reason) == "deliver-bank");
+    }
+    {
+        OrderStepInput in;
+        in.type = OrderType::Farm;
+        in.want = 10;
+        in.inBags = 10;            // all in the bags
+        in.canDeliverMail = true;  // only a mailbox in reach
+        in.canGather = true;
+        OrderStepDecision const d = DecideOrderStep(in);
+        CHECK(d.action == OrderStepAction::DeliverMail);
+        CHECK(d.have == 10 && d.remaining == 0);
+        CHECK(std::string(d.reason) == "deliver-mail");
+    }
+    {
+        OrderStepInput in;
+        in.type = OrderType::Farm;
+        in.want = 10;
+        in.inBags = 10;            // neither carrier in reach: walk
+        in.canGather = true;
+        OrderStepDecision const d = DecideOrderStep(in);
+        CHECK(d.action == OrderStepAction::DeliverBags);
+        CHECK(std::string(d.reason) == "deliver-away");
+    }
+    {
+        OrderStepInput in;
+        in.type = OrderType::Farm;
+        in.want = 10;
+        in.inBags = 9;             // one short: keep gathering, never deliver
+        in.canGather = true;
+        OrderStepDecision const d = DecideOrderStep(in);
+        CHECK(d.action == OrderStepAction::Gather);
+        CHECK(d.remaining == 1);
+    }
+    {
+        OrderStepInput in;
+        in.type = OrderType::Farm;
+        in.want = 10;
+        in.delivered = 10;         // already handed over, bags empty
+        in.inBags = 0;
+        in.canGather = true;
+        OrderStepDecision const d = DecideOrderStep(in);
+        CHECK(d.action == OrderStepAction::Complete);
+    }
+
+    // The delivery walk keeps its own point: the engine's travel clock expires
+    // on fights, deaths and the flight staging, and taking another candidate
+    // there sends the bot to a farther mailbox.
+    CHECK(DeliveryTripStep(true, true, false) == DeliveryTripAction::Keep);
+    // Our clock ran out (a stop for a fight, a death) or the engine parked the
+    // destination in cooldown: re-arm the same point.
+    CHECK(DeliveryTripStep(true, false, false) == DeliveryTripAction::ReArm);
+    // Another purpose's pick holds the engine target: take ours back.
+    CHECK(DeliveryTripStep(false, true, false) == DeliveryTripAction::ReArm);
+    CHECK(DeliveryTripStep(false, false, false) == DeliveryTripAction::ReArm);
+    // The engine cleared the point after repeated failed moves: spend it,
+    // never walk into the same wall again.
+    CHECK(DeliveryTripStep(false, false, true) == DeliveryTripAction::Spend);
+
+    // A walk that stops getting closer spends its budget and hands the stock
+    // over from where the bot stands; a tick that closes the gap restarts it.
+    CHECK(kDeliveryWalkStallSeconds == 8 * 60);
+    CHECK(!DeliveryWalkStalled(0));
+    CHECK(!DeliveryWalkStalled(7 * 60));
+    CHECK(DeliveryWalkStalled(8 * 60));
+    CHECK(DeliveryWalkStalled(9 * 60 + 59));
+    {
+        float best = -1.0f;
+        CHECK(DeliveryWalkProgressed(best, 500.0f));      // first measurement
+        CHECK(best == 500.0f);
+        CHECK(!DeliveryWalkProgressed(best, 495.0f));     // less than the step
+        CHECK(best == 500.0f);
+        CHECK(DeliveryWalkProgressed(best, 489.0f));      // closes more than a step
+        CHECK(best == 489.0f);
+        CHECK(!DeliveryWalkProgressed(best, 520.0f));     // retreating does not count
+        CHECK(best == 489.0f);
+        CHECK(DeliveryWalkProgressed(best, 478.0f));
+    }
+
+    // Three road deaths change the delivery walk to a flight; three more after
+    // that stop the walk and hand the stock over from where the bot stands.
+    CHECK(kDeliveryDeathRerouteDeaths == 3);
+    CHECK(DeliveryDeathMoveFor(0, false) == DeliveryDeathMove::None);
+    CHECK(DeliveryDeathMoveFor(1, false) == DeliveryDeathMove::None);
+    CHECK(DeliveryDeathMoveFor(2, false) == DeliveryDeathMove::None);
+    CHECK(DeliveryDeathMoveFor(3, false) == DeliveryDeathMove::Reroute);
+    CHECK(DeliveryDeathMoveFor(99, false) == DeliveryDeathMove::Reroute);
+    CHECK(DeliveryDeathMoveFor(0, true) == DeliveryDeathMove::None);
+    CHECK(DeliveryDeathMoveFor(2, true) == DeliveryDeathMove::None);
+    CHECK(DeliveryDeathMoveFor(3, true) == DeliveryDeathMove::HandOver);
+    CHECK(DeliveryDeathMoveFor(99, true) == DeliveryDeathMove::HandOver);
+
+    // The guild bank is the planned hand-off; a mailbox wins only when the
+    // bank is unusable, absent, or much farther.
+    CHECK(DeliveryPrefersMail(false, 100.0f, 900.0f));     // no usable bank
+    CHECK(DeliveryPrefersMail(true, 100.0f, 40.0f));      // mail 40 * 2 < bank 100
+    CHECK(DeliveryPrefersMail(true, 100.0f, 49.0f));      // mail 49 * 2 < bank 100
+    CHECK(!DeliveryPrefersMail(true, 100.0f, 50.0f));     // exactly half is not much closer
+    CHECK(!DeliveryPrefersMail(true, 60.0f, 40.0f));      // 40 is nearer but not half of 60
+    CHECK(!DeliveryPrefersMail(true, 100.0f, -1.0f));     // no mailbox known
+    CHECK(DeliveryPrefersMail(true, -1.0f, 600.0f));      // no banker point
 
     // One request per bot pending; the drain takes all in arrival order.
     DeliveryQueue queue;

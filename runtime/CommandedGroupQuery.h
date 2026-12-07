@@ -35,6 +35,13 @@ bool IsRunKillFirst(Player* bot, uint32_t entry);
 std::vector<uint32_t> const* RunArmedAreaTriggers(Player* bot);
 // The plan map of the bot's running or paused run (HoldsItsDead), 0 = none. One lookup, world thread.
 uint32_t BoundRunPlanMap(Player* bot);
+// The NPC an escort event of the bot's running run protects (the Disciple of Naralex, while he is alive): the unit a
+// tank's taunt takes a mob off him. Empty = no run, no escort event, or the NPC is not read alive. One lookup.
+ObjectGuid RunEscortNpc(Player* bot);
+// The leader of the bot-led run its party is in (a live run, paused included), empty when there is none or the run is
+// player-led. Its party follows this bot, and the lead itself follows nobody: the binding's commander is never the
+// crew's movement target (host/run/TbRunFollowPure.h). One lookup, world thread.
+ObjectGuid BotLedRunLead(Player* bot);
 // A bot fired an area trigger: the run that armed it disarms it for good.
 void NoteRunAreaTriggerFired(Player* bot, uint32_t id);
 

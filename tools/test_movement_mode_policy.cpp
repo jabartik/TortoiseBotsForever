@@ -41,6 +41,14 @@ int main()
         CHECK(!IsMovementModeStrategy(other));
     std::cout << "  [PASS] movement modes recognised\n";
 
+    // A strategy list that names a movement mode (an added one, a removed one, with or without the +/- or spaces) is a movement
+    // decision: `.bot co +stay` must end a run's claim on the bot's stay (#846). Any other list is not.
+    for (char const* list : { "+stay", "-stay", "~stay", "stay", "+follow,-stay", " +stay , -passive", "+wander", "+guard", "+free", "+passive" })
+        CHECK(ai::StrategyListNamesMovementMode(list));
+    for (char const* list : { "", "+grind", "+dps assist,+loot", "+follow jump", "+collision,-stay put", "tank assist" })
+        CHECK(!ai::StrategyListNamesMovementMode(list));
+    std::cout << "  [PASS] a strategy list names a movement mode, whatever its sign\n";
+
     // Stored non-combat rows read back from a live server (build 11): the
     // rogue that was never told to stay kept follow; the tank lost every
     // default but the snapshot baseline, the mage kept its kit minus any mode.

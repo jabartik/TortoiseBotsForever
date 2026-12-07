@@ -191,11 +191,26 @@ namespace ai
         bool isProfessionTool = false;
         bool isHearthstone = false;
         bool isKey = false;
+        bool isNoUserDestroy = false;    // ITEM_FLAG_NO_USER_DESTROY: the core refuses a player's own destroy
+        bool isSoulbound = false;
+        bool isEquippable = false;
+        bool isNonTrashWhite = false;    // quality >= 1 item that is not disposable trade goods/vendor trash, or is used by professions/class
+        // Facts for the run start's second tier (spare green/blue gear), filled by the call site.
+        bool isEquipped = false;         // worn right now (never a bag slot, so a belt-and-braces guard)
+        bool requiresHigherLevel = false;// RequiredLevel above the bot's level
+        bool cannotUse = false;          // refused for good: class, race or faction, or a proficiency the class never learns (a mage's mail)
+        bool recoverableBlock = false;   // refused for now, but the bot can lift it: a proficiency its class learns later, a skill rank, a spell, a reputation, a holiday
+        bool duplicateOfWorn = false;    // the bot wears every copy it can wear of this item id already
+        bool onTestOrPoolAccount = false;// the bot's OWN account is a pool (TBPOOL) or TortoiseBots.Create.TestAccounts account; a real player's alt is not
     };
 
     inline bool IsWonLootReliefEligible(WonLootReliefCandidate const& c, bool isAutonomousAlt)
     {
         if (isAutonomousAlt || c.itemId == 0 || !c.bagFitsWonItem)
+            return false;
+        if (c.quality > 1 || c.isSoulbound || c.isNoUserDestroy)
+            return false;
+        if (c.quality >= 1 && (c.isEquippable || c.isNonTrashWhite))
             return false;
         if (c.hasForceUsage || c.isGuildOrderStock || c.isQuestItem || c.isBag ||
             c.isAmmo || c.isReagentOrConsumableUsed || c.isProfessionTool ||
@@ -264,6 +279,158 @@ namespace ai
             }
         }
         return false;
+    }
+
+    // The run's own cleanup may throw out the same picks, but never a stack of
+    // an item the plan still needs: the start's need check passed on the same
+    // bags and may rely on that copy.
+    inline bool IsRunBagReliefEligible(WonLootReliefCandidate const& c,
+        bool isAutonomousAlt, std::uint32_t const* protectedIds, std::size_t protectedCount)
+    {
+        if (!IsWonLootReliefEligible(c, isAutonomousAlt) || c.isNoUserDestroy)
+            return false;
+        for (std::size_t i = 0; i < protectedCount; ++i)
+            if (protectedIds[i] == c.itemId)
+                return false;
+        return true;
+    }
+
+    // ---- the run start's second tier: spare green/blue gear ----
+    // Used only when greys and white trash cannot reach the free-slot floor. Cheapest vendor value
+    // first within each tier; tier 1 (refused for good, whatever its level) goes before tier 2 (required
+    // level above the bot), which goes before tier 3 (a duplicate of an item the bot wears). A piece the bot
+    // can still lift a refusal on (recoverableBlock, no level gate) is kept.
+    enum class RunGearReliefReason : std::uint8_t { None = 0, TooHighLevel, Unusable, DuplicateOfWorn };
+
+    // The armour and weapon proficiency that CanUseItem(ItemTemplate) does not check (only the Item overload
+    // does): an item that needs a skill (ItemTemplate::GetSkill, 0 when none) is lacking for a bot whose value in
+    // that skill is 0, e.g. a mail chest on a mage.
+    inline bool LacksItemProficiency(std::uint32_t itemSkill, std::uint32_t botSkillValue)
+    {
+        return itemSkill != 0 && botSkillValue == 0;
+    }
+
+    // What the core answered for CanUseItem (asked without the level check), reduced to the two facts the run-start
+    // cleanup and the automatic vendor use. permanent: a class, race or faction mismatch, or a proficiency the class
+    // never learns. recoverable: a refusal the bot can still lift (a proficiency its class learns later, a skill rank,
+    // a spell, a reputation, a holiday). EQUIP_ERR_NONE is a recipe whose learn effects are all known: it blocks nothing.
+    struct EquipRefusalFacts
+    {
+        bool permanent = false;
+        bool recoverable = false;
+    };
+
+    inline EquipRefusalFacts ClassifyEquipRefusal(bool refusalOk, bool refusalNone, bool refusalPermanent,
+        std::uint32_t itemSkill, std::uint32_t botSkillValue, bool skillNeverLearned)
+    {
+        bool const lacks = LacksItemProficiency(itemSkill, botSkillValue);
+        EquipRefusalFacts facts;
+        facts.permanent = refusalPermanent || (lacks && skillNeverLearned);
+        facts.recoverable = !facts.permanent && ((!refusalOk && !refusalNone) || lacks);
+        return facts;
+    }
+
+    inline RunGearReliefReason RunGearReliefReasonFor(WonLootReliefCandidate const& c)
+    {
+        // A permanent refusal first, even when the piece is also level-gated; a level gate is the second tier.
+        // A refusal the bot can still lift keeps the piece: it may be usable after training or progression.
+        if (c.cannotUse)
+            return RunGearReliefReason::Unusable;
+        if (c.requiresHigherLevel)
+            return RunGearReliefReason::TooHighLevel;
+        if (c.recoverableBlock)
+            return RunGearReliefReason::None;
+        if (c.duplicateOfWorn)
+            return RunGearReliefReason::DuplicateOfWorn;
+        return RunGearReliefReason::None;
+    }
+
+    inline char const* RunGearReliefReasonText(RunGearReliefReason reason)
+    {
+        switch (reason)
+        {
+        case RunGearReliefReason::TooHighLevel: return "required level above the bot";
+        case RunGearReliefReason::Unusable: return "the bot cannot use it";
+        case RunGearReliefReason::DuplicateOfWorn: return "duplicate of an item it wears";
+        default: return "none";
+        }
+    }
+
+    inline int RunGearReliefTier(RunGearReliefReason reason)
+    {
+        switch (reason)
+        {
+        case RunGearReliefReason::Unusable: return 1;
+        case RunGearReliefReason::TooHighLevel: return 2;
+        case RunGearReliefReason::DuplicateOfWorn: return 3;
+        default: return 0;
+        }
+    }
+
+    // Usage values a spare piece of gear may carry: NONE 0, BAD_EQUIP 2, AH 9, BROKEN_AH 10, VENDOR 12.
+    // Anything else (equip, quest, skill, use, guild task, disenchant, keep, ammo, forced) keeps it.
+    inline bool IsRunGearDisposableUsage(std::uint8_t usage)
+    {
+        return usage == 0 || usage == 2 || usage == 9 || usage == 10 || usage == 12;
+    }
+
+    inline bool IsRunGearReliefEligible(WonLootReliefCandidate const& c,
+        bool isAutonomousAlt, std::uint32_t const* protectedIds, std::size_t protectedCount)
+    {
+        if (isAutonomousAlt || !c.onTestOrPoolAccount || c.itemId == 0)
+            return false;
+        if (c.quality != 2 && c.quality != 3)             // green or blue only
+            return false;
+        if (!c.isEquippable || c.isEquipped || c.isSoulbound || c.isNoUserDestroy)
+            return false;
+        if (c.hasForceUsage || c.isGuildOrderStock || c.isQuestItem || c.isBag || c.isAmmo ||
+            c.isReagentOrConsumableUsed || c.isProfessionTool || c.isHearthstone || c.isKey)
+            return false;
+        if (!IsRunGearDisposableUsage(c.usage))
+            return false;
+        if (RunGearReliefReasonFor(c) == RunGearReliefReason::None)
+            return false;
+        for (std::size_t i = 0; i < protectedCount; ++i)
+            if (protectedIds && protectedIds[i] == c.itemId)
+                return false;
+        return true;
+    }
+
+    // The next spare gear slot to destroy, or -1: lowest tier, then cheapest vendor value, then the
+    // lower quality, then the earlier slot.
+    inline int SelectRunGearReliefIndex(WonLootReliefCandidate const* candidates, std::size_t count,
+        bool isAutonomousAlt, std::uint32_t const* protectedIds, std::size_t protectedCount)
+    {
+        int best = -1;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            WonLootReliefCandidate const& cur = candidates[i];
+            if (!IsRunGearReliefEligible(cur, isAutonomousAlt, protectedIds, protectedCount))
+                continue;
+            if (best < 0)
+            {
+                best = static_cast<int>(i);
+                continue;
+            }
+            WonLootReliefCandidate const& prev = candidates[best];
+            int const curTier = RunGearReliefTier(RunGearReliefReasonFor(cur));
+            int const prevTier = RunGearReliefTier(RunGearReliefReasonFor(prev));
+            if (curTier != prevTier)
+            {
+                if (curTier < prevTier)
+                    best = static_cast<int>(i);
+                continue;
+            }
+            if (cur.stackSellValue != prev.stackSellValue)
+            {
+                if (cur.stackSellValue < prev.stackSellValue)
+                    best = static_cast<int>(i);
+                continue;
+            }
+            if (cur.quality < prev.quality)
+                best = static_cast<int>(i);
+        }
+        return best;
     }
 
     enum class WonLootPickupStatus

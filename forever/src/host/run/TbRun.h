@@ -13,6 +13,7 @@
 #include "host/run/TbRunStopPure.h"
 #include "host/run/TbRunHooks.h"
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
+#include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "runtime/DungeonRunPolicy.h"
 #include "runtime/PlayerLedPolicy.h"
 
@@ -30,7 +31,7 @@ namespace run
 {
 constexpr size_t kEventRing = 1024;   // a 63-minute run overflowed 200 events; `events since=` names the oldest seq kept
 
-// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt, and since
+// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | bag-clear | event-hp, and since
 // slice 9 (package C9) open | object | loot | item | clear (a task or a wait step of the plan ended: `unit` = the object's or boss's entry, `why` = what it saw).
 // `step`, `leg` and `unit` are -1 when the event has none (the record then omits the key: an unknown number is never written as a number).
 struct RunEvent
@@ -106,18 +107,29 @@ struct RunRec
     uint32 ticks = 0;
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end
     uint32 releasePendingSinceMs = 0;            // the clock of that stop; kReleasePendingMaxMs later the release runs whatever the fight does
+    uint8 stopDropPasses = stoppolicy::kStopDropPasses;   // #879: the combat-drop passes since the run ended (kStopDropPasses: none pending); a deferred stop starts it at 0
+    uint32 stopDropNextMs = 0;                   // #879: the clock of that next pass (the stop's own runs at once, then kStopDropRecheckMs on)
     stoppolicy::LeadWatch leadWatch;             // #805: how long the lead bot could not be read / has been dead (TbRunStopPure.h)
     uint32 instanceId = 0;                       // R6 (review item 4): the leader's instance of the plan's map at the start; the lead in another instance ends the run
     std::string pauseCode;                       // the machine word of the next pause event's `why=` (outside-order, player-in-group, lead-off-map, command, bags-full, loot-method); empty: the run's own note
     bool pausedForPlayer = false;                // the system run's join flag (SystemRun::JoinFlagAfterScan)
+    ObjectGuid bindingPlayer;                    // a bot-led run started on a player's binding: that player (the lead bot's commander at the start)
+    bool bindingPlayerInParty = false;           // he was a member of the party when it was last read (TbRunPartyPlayersPure.h BindingEnded)
     // What the last tick saw, to name the events (start .. stop) of the next one.
     bool seenInit = false;
     DungeonRun::State seenState = DungeonRun::State::Running;
     DungeonRun::Phase seenPhase = DungeonRun::Phase::Begin;
     size_t seenStep = 0;
+    std::string seenHold;                        // the step hold the last `hold` event named (DungeonRun::StepHoldText); empty: none
+    size_t seenHoldStep = 0;                     // ... and the step it held
     bool seenCombat = false;
+    // A fight-end event the kill grace still holds: its line goes out when the grace ends, so a kill that lands a
+    // second after the fight is in it (Run::fightGraceOn).
+    bool fightEndPending = false;
+    std::string fightEndWhy;
     bool seenWipe = false;
-    std::set<std::string> seenDead;
+    std::set<std::string> seenDead;             // #809: the members whose current death is counted; an absent member keeps its mark
+    std::set<std::string> seenAbsent;           // #809: the members really out of the world, the connected only between maps left out (a 'left' event is written once per absence)
     gather::Extension gatherExt;                 // G8: the regroup gather's bounded extensions at the current step (TbRunGatherPure.h)
     recover::State recover;                     // proof-1 B: the self-recover after "regroups did not hold" pauses, per step and per run (TbRunRecoverPure.h)
     ai::stall::TankStillWatch tankStill;        // [tank_still]: where the tank stopped and when it last said why (TankStillPolicy.h)
@@ -131,6 +143,24 @@ struct RunRec
     // to explain bots leaving the instance.
     std::set<std::string> offPlanSeen;
     size_t wadeLoggedStep = size_t(-1);          // the step whose wet wade hop was logged (one line per wet hop, not per order)
+    size_t swimLoggedStep = size_t(-1);          // the step whose swum route or refusal named the liquid it read (one line per step)
+    // A revived member still walking back that is stuck on its way (in water or not): its distance to the lead when the stall window opened and
+    // since when (ReviveWaterPolicy.h), so the run can put it beside the lead instead of waiting for the regroup's gather pause.
+    std::map<ObjectGuid, ai::revwater::Watch> reviveStuck;
+    // Revived members the run put beside the lead because their run-back walk was refused `unreachable`, and when: the gather
+    // does not pause on one while its teleport is in flight (bounded by kReviveTeleportPendingMs).
+    std::map<ObjectGuid, uint32> revivePending;
+    // The last "run-back refused, teleport held back" note per member (ai::revwater::kBlockedNoteMs apart), so a refusal with no
+    // teleport says which condition held it without a line per refused order.
+    std::map<ObjectGuid, uint32> reviveRefusedNoteMs;
+    // The last hold note a pending revive teleport wrote (gather::kHoldNoteMs): the gather's hold is a record, not a per-tick line.
+    uint32 reviveHoldNoteMs = 0;
+    // The run clock (Run::runMs) of the last `event-hp` event: an escort event's NPC health is logged every
+    // kEscortHpEventMs, so a live run shows its damage curve. 0 = none logged yet.
+    uint32 escortHpNoteMs = 0;
+    // The game time of the last `combat-drop` event (a held unit's combat dropped): one line per kCombatDropRepeatMs
+    // while the same fight is dropped, so a live run says which unit the drop was for.
+    uint32 combatDropNoteMs = 0;
 
     // ---- S9 (package C9): what the run keys and the step-end events read. Plain data from the last tick's facts: the facts the policy decided on. ----
     std::string carrier;                         // the bot a loot / open / use_item step goes to (empty on any other step)
@@ -171,6 +201,9 @@ inline bool IsPlayerLed(RunRec const& rec) { return !rec.commander.IsEmpty(); }
 // player's walk, the capture records the policy's ticks, and an empty capture folder would only be a read path that
 // answers with no rows.
 RunRec* Find(ObjectGuid leader);
+// A leader or bound member of a run whose live read let its whole fight go (DungeonRun::CombatLetGo): the setup
+// teleport and summon paths read its combat flag as quiet.
+bool CombatLetGoFor(ObjectGuid bot);
 RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0,
     bool captureTicks = true);
 bool Remove(ObjectGuid leader);
@@ -226,7 +259,7 @@ void DropPendingCc(std::string const& botName);
 
 struct StartOutcome
 {
-    std::string code;           // empty = started; else not-bot not-leader group-raid group-bg group-too-large raid-map mixed-faction player-in-group not-tank no-engine wrong-map already-running not-commanded bind-failed no-plan bags loot-method requirement
+    std::string code;           // empty = started; else not-bot not-leader group-raid group-bg group-too-large raid-map mixed-faction player-in-group player-away not-tank no-engine wrong-map too-far already-running not-commanded bind-failed no-plan bags loot-method requirement
     std::string detail;
     std::string warn;           // item-leg skip: what the run needs and the party does not carry (empty: nothing)
     RunRec* rec = nullptr;

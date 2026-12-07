@@ -20,8 +20,10 @@
 #include "Globals/ObjectMgr.h"
 #include "Map.h"
 #include "host/TbH3.h"
+#include "host/TbGraveyardGuard.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/GraveyardTeleportPolicy.h"
+#include "playerbot/policy/travel/LongStuckRescuePolicy.h"
 #include "playerbot/policy/rpg/GroupHygienePolicy.h"
 #include "playerbot/policy/death/DeathReleasePausePolicy.h"
 
@@ -71,6 +73,10 @@ namespace ai
             WorldSession* const session = bot->GetSession();
             if (!session)
                 return false;
+            // The core handler's own first answers; a second release while the first teleport runs, or a
+            // prevent-resurrection aura, must not be turned into a homebind jump either.
+            if (bot->IsBeingTeleported() || bot->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION))
+                return false;
             // A release inside a multi-door dungeon revives at the door nearest the body
             // (CorpseEntrancePolicy.h; Scarlet Monastery and Uldaman only). A fresh death has
             // no Corpse object yet (BuildPlayerRepop creates it during HandleRepopRequest), so
@@ -84,12 +90,21 @@ namespace ai
             InstanceScript* const script = door ? bot->GetInstanceScript() : nullptr;
             if (script)
                 script->SetTemporaryEntranceLocation(door);
-            WorldPackets::Misc::RepopRequest packet{ WorldPacket(CMSG_REPOP_REQUEST) };
-            session->HandleRepopRequest(packet);
+            // The core's repop asks the zone's closest graveyard when the map has no battlefield or instance entrance, and that
+            // lookup asserts the zone's AreaTable row: below the map with no zone it is row 0 and takes the worldserver down.
+            bool released = false;
+            if (!tbhost::pet::PetLoadPending(bot) && RepopZoneSafe(bot))
+            {
+                WorldPackets::Misc::RepopRequest packet{ WorldPacket(CMSG_REPOP_REQUEST) };
+                session->HandleRepopRequest(packet);
+                released = bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+            }
+            else
+                released = RepopAtHomebind(bot);
             if (script)
                 script->SetTemporaryEntranceLocation(0);
             repopDoor_ = 0;
-            return bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+            return released;
         }
 
         // A dead, non-ghost player with a corpse on its own map cannot release (BuildPlayerRepop refuses it): wake it as bones.
@@ -375,7 +390,7 @@ namespace ai
                 // up in Booty Bay. Only follow the pick when it shares the
                 // bot's map and is reasonably near (GraveyardTeleportPolicy.h);
                 // otherwise fall through to the spawn/homebind path below.
-                WorldSafeLocsEntry const* grave = sObjectMgr->GetClosestGraveyard(*bot, bot->GetTeam(), bot);
+                WorldSafeLocsEntry const* grave = ClosestGraveyardCompat(bot);
                 if (grave)
                 {
                     WorldPosition gravePos(grave);
@@ -419,6 +434,13 @@ namespace ai
         virtual bool isUseful() override
         {
             if (bot->InBattleground())
+                return false;
+
+            // A repop of a LIVING bot is the unstuck chain's forced relocation, and its targets are
+            // world maps. A bot inside a dungeon or raid is kept there by its party's run
+            // (LongStuckRescuePolicy.h). A dead bot keeps the repop: an instance whose entrance is
+            // unknown has no other way out (the release and the dead backstop both wait).
+            if (bot->IsAlive() && !StuckRescueMayRelocate(bot->GetMap() && bot->GetMap()->Instanceable()))
                 return false;
 
             if (ai->HasActivePlayerMaster())

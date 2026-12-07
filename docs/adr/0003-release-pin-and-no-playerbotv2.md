@@ -2,7 +2,7 @@
 id: developers-adr-0003
 title: "ADR 0003: Pinned to ForeverCore releases; the core author's bots stay off"
 category: developers
-summary: "The module follows ForeverCore release by release (pinned on forever-bots) and refuses to build next to PlayerbotV2."
+summary: "The module follows ForeverCore release by release (pinned on forever) and refuses to build next to PlayerbotV2."
 tags: [adr, forevercore, release, playerbotv2]
 relates_to:
   - developers-adr-index
@@ -17,7 +17,7 @@ same player and session events and both answer `.bot`.
 
 ## Decision
 
-- The module is tested against one ForeverCore release at a time; the pin moves per release (0.1.39 today), not per commit. It sits on the core author's `forever-bots` branch at his request, and the module must still build on plain `forever`.
+- The module is tested against one ForeverCore release at a time; the pin moves per release (0.1.40 today), not per commit. It sits on the core's `forever` branch (2026-12-04; from 0.1.39 until then it sat on the core author's `forever-bots` branch at his request).
 - PlayerbotV2 stays off: the build stops with an error when both are switched on (`CMakeLists.txt`, guarded by `forever/tools/test_playerbot_v2_guard.py`).
 
 ## Considered Options

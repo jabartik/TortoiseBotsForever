@@ -1,0 +1,71 @@
+// #846: the run's own holds never root a bot in a fight. PURE: only plain values in, one answer out, so tools/test_run_hold_policy.cpp
+// runs it without a server; the host reads the world (TbOrders.cpp MobsOnPartyMember) and lifts the hold.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace TortoiseBots
+{
+namespace run
+{
+// Lift the run's hold while the bot fights a live mob whose victim is a party member: the tank has to move and taunt, and the rest
+// has to assist. Out of the fight the hold stands, and a hold that is not the run's (a `stay` a player gave the bot, never marked)
+// is never lifted.
+inline bool RunHoldLifted(bool runHold, bool inCombat, bool mobOnPartyMember)
+{
+    return runHold && inCombat && mobOnPartyMember;
+}
+
+// Whether lifting the hold may put the bot's default movement back. A run that is still going keeps it off: the default is
+// `follow` for a bot with a real player master, its engine runs in a fight, and the lead would walk to its commander mid-pull. A
+// run that has ended (a stop's final stay) releases the party the usual way.
+inline bool RunHoldRestoresDefault(bool runActive, bool inFight)
+{
+    return !(runActive && inFight);
+}
+
+// Why a hold a fight lifted is or is not put back once the bot leaves the fight. The order of the answers is the order of the
+// questions: a run that is gone outranks a restart, a restart a pause or a stop, and those a step that moved on.
+enum class HoldFate : std::uint8_t
+{
+    PutBack,
+    NoRun,
+    Restarted,
+    NotRunning,
+    StepMoved,
+    TakenOver,
+};
+
+// `found`: the run that placed the hold is still in the table. `running`: it is running (not paused, stopped or done). `same step`:
+// the run is still on the step the hold was placed on. A hold that is no longer the run's own order is dropped, never replayed
+// stale; the host also passes TakenOver itself when another movement order took the bot over.
+inline HoldFate RunHoldFate(bool found, std::uint32_t holdRunId, std::uint32_t runId, bool running,
+    std::size_t holdStep, std::size_t step)
+{
+    if (!found)
+        return HoldFate::NoRun;
+    if (holdRunId != runId)
+        return HoldFate::Restarted;
+    if (!running)
+        return HoldFate::NotRunning;
+    if (holdStep != step)
+        return HoldFate::StepMoved;
+    return HoldFate::PutBack;
+}
+
+inline char const* HoldFateNote(HoldFate fate)
+{
+    switch (fate)
+    {
+        case HoldFate::PutBack: return "the run still wants it";
+        case HoldFate::NoRun: return "the run has ended";
+        case HoldFate::Restarted: return "the run has been restarted";
+        case HoldFate::NotRunning: return "the run is stopped or paused";
+        case HoldFate::StepMoved: return "the run has moved on to another step";
+        case HoldFate::TakenOver: return "another movement order took the bot over";
+    }
+    return "the run no longer wants it";
+}
+}  // namespace run
+}  // namespace TortoiseBots

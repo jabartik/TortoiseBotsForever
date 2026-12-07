@@ -94,6 +94,9 @@ namespace ai
         static Item* CurrentItemInSlot(ItemTemplate const* proto, Player* bot);
         static uint32 ItemCreatedFrom(uint32 wantItemId);
         static bool IsNeededForQuest(Player* player, uint32 itemId, bool ignoreInventory = false);
+        // Copies of the item every quest the player has not turned in yet still needs
+        // (incomplete or complete, ReqItemId and ReqSourceId counts summed per quest).
+        static uint32 QuestLogKeepCount(Player* player, uint32 itemId);
     private:
         bool IsItemNeededForSkill(ItemTemplate const* proto);
         bool IsItemUsefulForSkill(ItemTemplate const* proto);

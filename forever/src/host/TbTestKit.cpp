@@ -11,6 +11,7 @@
 #include "host/cmd/TbTestTargetPure.h"
 #include "runtime/ReplacedGear.h"
 
+#include "Bag.h"
 #include "DB2Stores.h"
 #include "Chat.h"
 #include "Item.h"
@@ -996,6 +997,66 @@ bool HandleUnequip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         tbhost::loot::NoteBagItem(bot, guid);
         say("unequipped", "", int(to >> 8), int(to & 255));
     }
+    return true;
+}
+
+// ---- `.tb bags <character> [#token]` ----
+// The GM's view of what fills a test character's bags (#827): one line per bag stack (item id, name, count, quality, soulbound) and an end
+// record with the free and total bag slots. The backpack and the bag slots only (never the equipment, the bank or the keyring): the same stacks
+// `.tb removeitem` may take. The target is the test kit's (TB-1): a host bot, or the sender's own character. Read-only.
+
+bool HandleBags(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
+{
+    Words const args = Split(tail);
+    if (!RequireBuilt(handler, args, "bags"))
+        return false;
+    size_t start = 1;
+    Player* bot = TargetArg(handler, args, "bags", start);
+    if (!bot)
+        return false;
+    if (args.w.size() > start)
+        return Fail(handler, args, "bags", "unexpected-argument", args.w[start]);
+
+    uint8 const backpackSlots = uint8(bot->GetInventorySlotCount());
+    std::vector<Item*> stacks;
+    auto visit = [&](Item* it)
+    {
+        if (target::IsBagStack(it->GetBagSlot(), it->GetSlot(), backpackSlots, false))
+            stacks.push_back(it);
+        return ItemSearchCallbackResult::Continue;
+    };
+    bot->ForEachItem(ItemSearchLocation::Inventory, visit);
+
+    // Free and total slots: the backpack, then the bag slots of every equipped bag.
+    uint32 freeSlots = 0;
+    uint32 totalSlots = backpackSlots;
+    for (uint32 slot = INVENTORY_SLOT_ITEM_START; slot < uint32(INVENTORY_SLOT_ITEM_START) + backpackSlots; ++slot)
+        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, uint8(slot)))
+            ++freeSlots;
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        if (Bag* const bag = bot->GetBagByPos(bagSlot))
+        {
+            freeSlots += bag->GetFreeSlots();
+            totalSlots += bag->GetBagSize();
+        }
+    }
+
+    Reply reply(handler, args, "bags");
+    reply.Begin();
+    for (Item* const stack : stacks)
+    {
+        ItemTemplate const* const proto = stack->GetTemplate();
+        Rec rec("bags");
+        rec.S("bot", bot->GetName()).N("item", stack->GetEntry())
+           .S("name", proto ? proto->GetName(LOCALE_enUS) : std::string())
+           .N("count", stack->GetCount()).N("quality", proto ? proto->GetQuality() : 0)
+           .B("soulbound", stack->IsSoulBound());
+        reply.Line(rec);
+    }
+    Rec end("bags");
+    end.S("bot", bot->GetName()).N("free", freeSlots).N("total", totalSlots);
+    reply.End(end);
     return true;
 }
 

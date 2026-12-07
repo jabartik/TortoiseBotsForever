@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <string>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -13,6 +14,7 @@
 
 using ai::kHunterMeleeGlueYd;
 using ai::kHunterRangedReturnYd;
+using ai::HunterDefaultCombatAction;
 using ai::ShouldSwitchToMelee;
 using ai::ShouldSwitchToRanged;
 using ai::HunterKitState;
@@ -239,6 +241,15 @@ int main()
         CHECK(ScoreShootingSpot(15.0f, 0.0f) > ScoreShootingSpot(15.0f, 0.5f));
         CHECK(ScoreShootingSpot(15.0f, 0.5f) > ScoreShootingSpot(10.0f, 0.0f));
         std::cout << "  [PASS] shooting spot safety and scoring\n";
+    }
+
+    // The kit's idle action: the ranged kit keeps Auto Shot; the close kit
+    // must bring an attack row, or the swing never arms while the pet holds
+    // the mob and the hunter deals no damage at all.
+    {
+        CHECK(std::string(HunterDefaultCombatAction(true)) == "auto shot");
+        CHECK(std::string(HunterDefaultCombatAction(false)) == "melee");
+        std::cout << "  [PASS] default combat action per kit\n";
     }
 
     std::cout << "All hunter-switch checks PASSED!\n";

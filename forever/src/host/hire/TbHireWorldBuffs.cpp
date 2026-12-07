@@ -11,6 +11,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/hire/TbHireWorldBuffsPure.h"
+#include "host/TbPerfGuard.h"
 
 #include "Chat.h"
 #include "Creature.h"
@@ -467,6 +468,7 @@ public:
 
     void OnMapChanged(Player* player) override
     {
+        TortoiseBots::perfguard::ScopedWork perfWork("entry", "map-changed", "worldbuffs");
         if (!player || !player->GetMap())
             return;
         if (!ShouldStripOnRaidEntry(sPlayerbotAIConfig.worldBuffsEnabled,

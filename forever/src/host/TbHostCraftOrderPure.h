@@ -32,6 +32,10 @@ struct ReagentRequirement
     // lane is open (setting on, not denied; a banker in reach is checked
     // when the withdraw runs).
     bool canBank = false;
+    // This component is already being supplied elsewhere (a running
+    // sub-order, a queued request, or the player's need list): the ladder
+    // skips it and works the remaining components instead of stopping here.
+    bool blocked = false;
 };
 
 struct CraftReagentDecision
@@ -48,10 +52,19 @@ struct CraftReagentDecision
 // search.
 inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequirement> const& reagents)
 {
+    bool blockedMissing = false;
     for (ReagentRequirement const& r : reagents)
     {
         if (r.needPerCraft == 0 || r.inBags >= r.needPerCraft)
             continue;
+        if (r.blocked)
+        {
+            // Supplied elsewhere: keep it out of this pass so the other
+            // components still get sourced (parallel sub-orders, a need-list
+            // item the player will bring).
+            blockedMissing = true;
+            continue;
+        }
         uint32_t const missing = r.needPerCraft - r.inBags;
         if (r.canBank)
             return { CraftReagentAction::WithdrawBank, r.itemId, missing };
@@ -63,7 +76,25 @@ inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequiremen
             return { CraftReagentAction::Gather, r.itemId, missing };
         return { CraftReagentAction::MissingReagents, r.itemId, missing };
     }
+    // Nothing sourceable is left and at least one component is supplied
+    // elsewhere: wait on it instead of trying the target craft.
+    if (blockedMissing)
+        return { CraftReagentAction::MissingReagents, 0, 0 };
     return { CraftReagentAction::CraftTarget, 0, 0 };
+}
+
+// How many of one reagent the whole remaining run of crafts still needs: the
+// recipe asks `needPerCraft` every craft and the bags already hold `inBags`.
+// Never below one craft's shortfall, so a single-order request stays 1 and a
+// request for a run is not answered round after round.
+inline uint32_t ReagentRunShortfall(uint32_t needPerCraft, uint32_t inBags, uint32_t remainingCrafts)
+{
+    uint32_t const crafts = remainingCrafts ? remainingCrafts : 1;
+    uint64_t const asked = uint64_t(needPerCraft) * crafts;
+    uint64_t const shortfall = asked > inBags ? asked - inBags : 0;
+    uint64_t const capped = shortfall > UINT32_MAX ? UINT32_MAX : shortfall;
+    uint32_t const perCraft = needPerCraft > inBags ? needPerCraft - inBags : 0;
+    return capped > perCraft ? uint32_t(capped) : perCraft;
 }
 
 struct CraftAhBudget

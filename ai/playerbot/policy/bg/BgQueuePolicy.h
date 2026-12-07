@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <set>
 #include <utility>
 #include <vector>
@@ -74,6 +75,10 @@ struct BgQueueCaps
     // The candidate's own (list, bracket) holds a queued reservation: the fill in progress paid for this bucket, and the
     // instance cap must not stop it half-filled. A match already running in the bracket is not that reservation.
     bool ownBucketCounted = false;
+    // The candidate's own (list, bracket) already holds a running match, which the core's free-slot fill will take it into: it
+    // creates no instance, so the instance cap must not refuse a top-up. The autonomous seeder sets this for the bucket it keeps
+    // filled; the human fill leaves it false (a new human queue in the bracket needs its own reservation).
+    bool ownBucketRunning = false;
 };
 
 // One bot the module holds in a queue or a match, as the caps see it. A queued bot has no instance yet (0): it reserves its
@@ -126,6 +131,15 @@ inline BgQueueCaps BgCapsOfTracks(std::vector<BgTrackFact> const& tracks, std::u
     return caps;
 }
 
+// The bot-only seeder's own instance budget: Bg.AutonomousMaxInstances matches, and never the last slot the human fill may need
+// (Bg.MaxInstancesWithBots). With fewer than two slots there is no spare one, so the seeder seeds nothing.
+inline std::uint32_t BgSeedInstances(std::uint32_t maxInstancesWithBots, std::uint32_t autonomousMaxInstances)
+{
+    if (maxInstancesWithBots < 2)
+        return 0;
+    return std::min(autonomousMaxInstances, maxInstancesWithBots - 1);
+}
+
 struct BgQueueFacts
 {
     bool pool = false;          // BotMgr::IsPoolBot
@@ -164,8 +178,10 @@ inline BgRefusal BgQueueRefusalOf(BgQueueFacts const& facts)
         return BgRefusal::OutOfBracket;
     if (facts.inCombat)
         return BgRefusal::InCombat;
-    // A candidate joining a bucket the module already counts (its human's own match) adds no instance: only Bg.MaxBots decides.
-    if (!facts.caps.ownBucketCounted && facts.caps.instancesWithBots >= facts.caps.maxInstances)
+    // A candidate joining a bucket the module already counts (its human's own match, or a running match the autonomous seeder
+    // tops up) adds no instance: only Bg.MaxBots decides.
+    if (!facts.caps.ownBucketCounted && !facts.caps.ownBucketRunning &&
+        facts.caps.instancesWithBots >= facts.caps.maxInstances)
         return BgRefusal::MaxInstances;
     if (facts.caps.botsInBattlegrounds >= facts.caps.maxBots)
         return BgRefusal::MaxBots;
@@ -372,6 +388,88 @@ inline bool BgVetoCreate(BgBucketFacts const& facts)
     if (facts.deficitDone)
         return false;
     return BgSideNeed(facts, 0) != 0 || BgSideNeed(facts, 1) != 0;
+}
+
+// ---- autonomous (bot-only) seeding ----
+//
+// TortoiseBots runs one bot-only match per bracket on its own when no human waits. This port keeps the same shape on every map Bg.Maps
+// plays: the bracket the module already holds bots in is kept fed first, otherwise the most populated bracket that can form the
+// module's minimum pair is seeded, on both teams, up to the fill target (BgSideMin plus its one-bot margin). The module's own
+// instance and bot caps are folded into `available` (BgQueueRefusalOf), so the plan only answers how many bots each side wants.
+//
+// `minimum` is the module's per-side match floor (BgSideMin, before the margin): a bracket that cannot reach it on both sides is
+// not seeded at all, because the bots would wait for a match the pool cannot form. `target` is what the seeder fills to; a side
+// already there wants no more.
+struct BgAutonomousSeedFacts
+{
+    bool autonomous = false;        // Bg.Autonomous
+    bool humanWaiting = false;      // a non-bot session waits in any queue: the human fill owns queueing then
+    bool mapPlayed = false;         // Bg.Maps lists the map and its data and template are loaded
+    std::uint32_t minimum = 0;      // module per-side match floor (BgSideMin)
+    std::uint32_t target = 0;       // HumanBgSideTarget for the map
+    std::uint32_t held[2] = {};     // module bots the bracket holds: queued, invited and inside (0 = alliance, 1 = horde)
+    std::uint32_t available[2] = {}; // further free, ungrouped, eligible pool bots of the bracket
+    // A bracket with no running match: the bots queue for a new one, so both teams' floor must fit what Bg.MaxBots still pays for.
+    bool opening = false;
+    std::uint32_t budget = std::numeric_limits<std::uint32_t>::max();   // bots the shared cap can still pay for (Bg.MaxBots minus held)
+    // A running match: the physical room its own instance has per side, everyone inside and every outstanding invitation counted.
+    std::uint32_t freeSeats[2] = { std::numeric_limits<std::uint32_t>::max(),
+        std::numeric_limits<std::uint32_t>::max() };
+};
+
+struct BgAutonomousSeedPlan
+{
+    bool seed = false;
+    bool budgetShort = false;       // the combined floor does not fit Bg.MaxBots: the bucket's waiting seeds cannot start a match
+    std::uint32_t side[2] = {};     // bots to queue now per side (0 = alliance, 1 = horde)
+};
+
+inline BgAutonomousSeedPlan BgPlanAutonomousSeed(BgAutonomousSeedFacts const& facts)
+{
+    BgAutonomousSeedPlan plan;
+    if (!facts.autonomous || facts.humanWaiting || !facts.mapPlayed || !facts.minimum)
+        return plan;
+    for (std::uint32_t side = 0; side < 2; ++side)
+        if (facts.held[side] + facts.available[side] < facts.minimum)
+            return plan;
+    std::uint32_t floor[2] = { 0, 0 };
+    for (std::uint32_t side = 0; side < 2; ++side)
+        floor[side] = facts.held[side] >= facts.minimum ? 0 : facts.minimum - facts.held[side];
+    if (facts.opening && floor[0] + floor[1] > facts.budget)
+    {
+        plan.budgetShort = true;
+        return plan;
+    }
+    // A new match pays both sides' floor first and only then the target's margin, so a tight cap never queues one side alone while
+    // the other stays below the floor. A running match already started: its cap was paid when it was created.
+    std::uint32_t left = facts.opening ? facts.budget - floor[0] - floor[1] : std::numeric_limits<std::uint32_t>::max();
+    for (std::uint32_t side = 0; side < 2; ++side)
+    {
+        std::uint32_t const need = facts.held[side] >= facts.target ? 0 : facts.target - facts.held[side];
+        std::uint32_t const first = std::min(need, floor[side]);
+        std::uint32_t const extra = std::min(need - first, left);
+        left -= extra;
+        plan.side[side] = std::min(facts.available[side], first + extra);
+        plan.side[side] = std::min(plan.side[side], facts.freeSeats[side]);
+    }
+    plan.seed = plan.side[0] != 0 || plan.side[1] != 0;
+    return plan;
+}
+
+// A queued seed may open a new bot-only match only while the seeder's own budget has room for one more: `matches` counts bot-only
+// matches already running, `queued` the other buckets waiting for one, and a cap lowered under entries already queued must not
+// start the second match.
+inline bool BgSeedMayOpen(std::uint32_t matches, std::uint32_t queued, std::uint32_t budget)
+{
+    return matches + queued < budget;
+}
+
+// A seeded queue entry with no invitation yet gives its instance slot back the moment a real player waits in any queue: the
+// seeder has stopped, and the entry would otherwise reserve a slot the human fill needs until the queue timeout. An invited or
+// inside bot stays, because the match already counts its slot.
+inline bool BgSeededQueueYields(bool autonomous, bool autonomousOn, bool invited, bool inside, bool humanWaiting)
+{
+    return autonomous && autonomousOn && humanWaiting && !invited && !inside;
 }
 
 // Refusals that still matter when an invitation comes due. A dead accepter is revived by the core and combat does not block

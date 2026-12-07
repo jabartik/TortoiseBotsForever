@@ -18,6 +18,7 @@
 #include "playerbot/policy/pull/PullFiringPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/HunterSwitchPolicy.h"
+#include "host/bg/TbBgObjective.h"
 #include "playerbot/policy/combat/EvadeChasePolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
@@ -104,7 +105,9 @@ namespace ai
                 float maxSpellRange;
                 if (ai->GetSpellRange(spellName, &maxSpellRange))
                 {
-                    range = maxSpellRange;
+                    // A spell centred on the caster (Psychic Scream, range 0) hits within melee reach; a 0 yd reach
+                    // is never met, so two priests stood 1 yd apart re-running the walk and never cast (live 2026-12-05).
+                    range = maxSpellRange > 0.0f ? maxSpellRange : ATTACK_DISTANCE;
                 }
             }
         }
@@ -127,7 +130,8 @@ namespace ai
                 if (range > ATTACK_DISTANCE && !RequiresAttackableTarget())
                 {
                     float const stopDist = bot->GetDistance(target);
-                    if (RangedApproachInPosition(stopDist, range, bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)))
+                    if (RangedApproachInPosition(stopDist, range, bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)) &&
+                        !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
                     {
                         if (!bot->IsStopped())
                             ai->StopMoving();
@@ -778,18 +782,18 @@ namespace ai
 
         bool IsWithinReach(Unit* target)
         {
-            // GetSpellRange's combat-index result is only the caster's reach.
-            // Match the core melee spell envelope, including the target's reach
-            // and range modifiers (Spell::CheckRange), instead of chasing into it.
+            if (!target)
+                return false;
+            // One question, one test: the cast this reach precedes asks SpellInCastReach (CastSpellAction::isPossible),
+            // so the reach asks it too. The old exact-centre test against Spell::CalcMinMaxRange said "out of reach" to a
+            // point-blank spell the cast could already start (the two disagreed by one body radius), and the reach, pushed
+            // above its own cast, won every tick while the cast behind it never ran (2026-12-03: 39 minutes, three attackers).
             if (!spellName.empty())
             {
-                SpellInfo const* info = sSpellMgr->GetSpellInfo(
-                    AI_VALUE2(uint32, "spell id", spellName), DIFFICULTY_NONE);
-                if (info && info->RangeEntry && info->RangeEntry->ID == SPELL_RANGE_IDX_COMBAT)
-                {
-                    SpellRange const spellRange = Spell::CalcMinMaxRange(bot, target, false, info, false);
-                    return bot->GetExactDistSq(target) <= spellRange.Max * spellRange.Max;
-                }
+                uint32 const spellId = AI_VALUE2(uint32, "spell id", spellName);
+                SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+                if (info)
+                    return ai::SpellInCastReach(ai, bot, target, spellName, range, info);
             }
             if (range <= 0.0f && RequiresAttackableTarget())
                 return bot->IsWithinMeleeRange(target);
@@ -1188,9 +1192,11 @@ namespace ai
 
         // A stand set that seats this healer (ai_boss_stand) wins over the walk to its patient, as it does over the
         // caster reach: otherwise the heal walk and the stand walk pull the bot back and forth across the lane.
+        // A healer held on a post's tank is exempt: its seat never moves it (the duty healer outranks the stand in
+        // BossMovementOwnerPolicy.h), so the guard would otherwise refuse its walk to its holder forever.
         bool MoveIntoRange(Unit* target, float distance) override
         {
-            if (FindBossStand(ai, bot).valid)
+            if (FindBossStand(ai, bot).valid && !BossHealerHeldOnPost(ai, bot))
                 return false;
             return ReachTargetAction::MoveIntoRange(target, distance);
         }

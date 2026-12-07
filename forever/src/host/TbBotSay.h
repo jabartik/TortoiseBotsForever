@@ -22,6 +22,8 @@ namespace botsay
 void LoadConfig();
 bool Enabled();
 std::string Line(std::string_view qualifier, std::uint32_t pick);
+// The `say it` chat command's line (catalog key tb_say_it), empty while the switch is off.
+std::string SayItLine();
 
 }
 }

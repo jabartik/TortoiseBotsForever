@@ -67,9 +67,17 @@ namespace ai
         // The node walk behind TravelNode::getNodeMap: breadth-first from `start` over the links `passes` accepts, in discovery
         // order, exactly the old loop (open list, close list, the important-only filter, the ignore list, the same-map filter).
         // `Node` is a pointer-like handle; `linksOf(node)` lists (neighbour, link) pairs; `mapOf` and `important` read the node and `usable` the link.
-        template <class Node, class LinksOf, class MapOf, class Important, class Usable>
+        // `enter(current, next, link)` is the transition gate: it sees the edge so an excluded-zone exit can use a vehicle the
+        // allowlist otherwise refuses. The default admits every edge.
+        struct AllowAllEntries
+        {
+            template <class Current, class Next, class Link>
+            bool operator()(Current const&, Next const&, Link const&) const { return true; }
+        };
+
+        template <class Node, class LinksOf, class MapOf, class Important, class Usable, class Enter = AllowAllEntries>
         std::vector<Node> CollectReachable(Node start, bool importantOnly, std::vector<Node> const& ignoreNodes, bool mapOnly,
-            LinksOf linksOf, MapOf mapOf, Important important, Usable usable)
+            LinksOf linksOf, MapOf mapOf, Important important, Usable usable, Enter enter = Enter())
         {
             std::vector<Node> openList;
             std::vector<Node> closeList;
@@ -89,6 +97,9 @@ namespace ai
                     Node next = link.first;
 
                     if (!usable(link.second))
+                        continue;
+
+                    if (!enter(current, next, link.second))
                         continue;
 
                     if (mapOnly && mapOf(next) != mapOf(start))

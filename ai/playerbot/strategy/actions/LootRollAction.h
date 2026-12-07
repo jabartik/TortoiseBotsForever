@@ -4,6 +4,9 @@
 #include "LootAction.h"
 #include "GenericActions.h"
 #include "host/TbLootHelpers.h"
+#include "../../policy/loot/LootRollPolicy.h"
+
+#include <vector>
 
 namespace ai
 {
@@ -25,6 +28,52 @@ namespace ai
     // Queues the source of every pending won roll still waiting on its corpse
     // or chest without modifying inventory. False when nothing was queued.
     bool ServicePendingWonLoot(PlayerbotAI* ai, bool explicitPlayerOrder = false);
+
+    // One stack a dungeon run's start may throw out. The instance, not the
+    // position: roles and the binding may move or equip items between the
+    // check and the sweep.
+    struct RunBagPick
+    {
+        ObjectGuid guid;
+        uint32 itemId = 0;
+        // 0 = grey or white junk (the first tier); otherwise the RunGearReliefReason of a spare green or blue
+        // piece of gear the start may also throw out when the junk cannot reach the floor.
+        uint8 gearReason = 0;
+        // Gear picks only: the bot's account was a pool or test account when the pick was made. The cleanup pass
+        // trusts that answer (same bot, same tick) instead of reading the account again.
+        bool onTestOrPoolAccount = false;
+    };
+
+    // One item a start destroyed, for the run's event ring.
+    struct RunBagDestroyed
+    {
+        std::string name;
+        uint32 quality = 0;
+        std::string reason;
+    };
+
+    // What the core refuses a bot for an item, reduced to two facts (see ClassifyEquipRefusal). Shared by the run-start
+    // cleanup and the automatic vendor, so neither sells or destroys a piece the bot can still learn to use.
+    EquipRefusalFacts EquipRefusalOf(Player* bot, Item* item);
+
+    // Empty slots ordinary loot can use: the backpack plus general-purpose bags
+    // (excludes quivers, ammo pouches and profession bags).
+    uint32 FreePlainBagSlots(Player* bot);
+
+    // The cheapest disposable stacks of `slotsNeeded` (none for an autonomous
+    // alt, which throws nothing out); never an id in `protectedItems` (the
+    // plan's needs) and never an item the core protects from a player's own
+    // destroy. Grey and white junk go first; only when that cannot reach the
+    // floor does it add spare non-soulbound green/blue gear the bot cannot use
+    // (wrong armour or weapon class, level too high), then duplicates of what
+    // it wears. The start counts with this and deletes nothing.
+    std::vector<RunBagPick> SelectRunBagRoom(PlayerbotAI* ai, Player* bot, uint32 slotsNeeded, std::vector<uint32> const& protectedItems);
+
+    // Deletes the still-eligible picks in order until `slotsToFree` stacks
+    // went, tells the master what went and answers the stacks destroyed. Each
+    // destroyed item is appended to `destroyedOut` (when given) for the run events.
+    uint32 DestroyRunBagPicks(PlayerbotAI* ai, Player* bot, std::vector<RunBagPick> const& picks, uint32 slotsToFree, std::vector<uint32> const& protectedItems,
+        std::vector<RunBagDestroyed>* destroyedOut = nullptr);
 
     class LootStartRollAction : public ChatCommandAction
     {

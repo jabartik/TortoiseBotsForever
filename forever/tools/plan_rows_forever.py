@@ -340,8 +340,19 @@ NEVER_KILLABLE = {
            "twice, 'a fight lasted more than 180 s (kept on by nothing hostile engaged)')",
 }
 
+# Bosses this world spawns but cannot be fought: the spawn's unit flags hold them (Fairbanks lies on his altar with
+# UNINTERACTIBLE + STUNNED) and no core script clears them, so a boss step would wait on an attack that never comes.
+# The step and its unit rows go; a spawn this world makes fightable again needs its step back.
+UNFIGHTABLE_BOSSES = {
+    4542: "flags 0x22040000 (uninteractible, stunned); the core never clears them; put the step back if ForeverCore "
+          "spawns him fightable",
+}
+
 # Bosses with no creature row that this world's scripts bring in: their boss steps stay.
 EVENT_BOSSES = {
+    1853: "Gandling: summoned after the six Scholomance chamber bosses die",
+    10808: "Timmy: summoned by Crimson Guardsman spawn 20054070 on death",
+    10439: "Ramstein: summoned after the slaughterhouse abominations die",
     10813: "Balnazzar: Grand Crusader Dathrohan (10812) turns into him in the fight (Stratholme)",
     # Turtle-route plans (--from-steps): each entry is summoned by the instance script named.
     7273: "Gahz'rilla: the gong (object 141832, Mallet 9240) summons him (classic_instance_zulfarrak)",
@@ -352,9 +363,449 @@ EVENT_BOSSES = {
     15989: "Sapphiron: the Naxxramas wing event brings him in (classic_boss_sapphiron)",
 }
 
+def fix_razorfen_kraul(steps, units, log):
+    """Route fixes to the Turtle plan for this world's mesh.
+
+    Leg 4 pull group 9 approach (TBF #829). The Turtle route reaches the packs of pull groups 9 and 10 (z 56, 55) from a
+    ledge: four `approach` moves at z 77.8 -> 73.1 along y 1801 -> 1797 (x 1989.7 -> 1970.9), then a drop to the pack. This
+    world's mesh has no floor there: the nearest floor under those points is z 108.3 / 101.8 / 95.3 / 90.0 (the points hang
+    20-30 yd off it) and the pack's floor is a separate pocket with no link from the ledge side (live runs 2026-12-03: the
+    hop loop never got within 60 yd of step 152 and paused 3 times in a row). The only walkable way in is the long way round
+    the mesh: pull group 0's stand, back down the entry route and round through the south (2155 1493, 2043 1479, 2028 1523),
+    then up the z 55-65 corridor the leg's own `approach path` rows walk the other way afterwards (forever path-check, map 47:
+    complete, 1147 yd). The four ledge moves are replaced by waypoints of that route (every corner of the mesh path, one
+    every ~45 yd), so each hop is a short sight line and the 8-hop cap counts progress along it.
+
+    Leg 4 -> leg 5. Leg 4 ends at pull group 11 in the rotthorn pocket, below the rim; leg 5 opens at the agathelos den
+    entry 2090.7 1922.9 66.3, 189 yd away. The walker's route from the pocket to the den entry is the 1158-yd one that
+    stops 26.5 yd short, so a live run's party could not get nearer than 195 yd and paused at the leg's first move after
+    8 approach hops. The den's floor is reached by the corridor the plan walks the other way in legs 7 and 8: the route
+    from the leg's own pull group 0 and 1 stands (2089.82 1750.24, 2092.61 1774.1, the corridor's south mouth) up past the
+    leg 7 via point 2110.1 1827.2 to the leg 8 corner over the den (2112 1877.3), then down to the den. The pocket stands
+    26.6 yd from that leg's pull group 0 stand, so the tail of leg 4 gets four move rows on points the plan already
+    carries: 26.6, 24.0, 51.1, 50.7 and 50.7 yd to the leg 5 point (each a complete walk on map 47; the drops are 7.6 yd
+    over 51 yd and 6.5 yd over 51 yd, a slope rather than a ledge).
+
+    That corridor passes the leg 8 pull group 0 pack: its two 4623 spawns (2105.5 and 2112.4 1822.5) stand 5.2 and 6.6 yd
+    from the 2110.1 1827.2 waypoint, and leg 8 is not cleared yet, so the walk aggroed the pack mid-move. It is the only
+    way into the den, so the pack is cleared on the way: the leg 8 pull row itself (same stand 2108.93 1822.5, same
+    radius 13.5, same entry) is inserted right before that waypoint, and the pack's two unit rows move to it (`.tb plan
+    check` matches a spawn to one row of the plan). Leg 8's own pull of group 0 stays: it finds the units gone and clears
+    at once (DungeonRunPolicy.h, WaitForPatroller: a pull step with no unit in reach is cleared as before).
+
+    Leg 0 pull group 10 (z 80 platform). Turtle's route walks straight from pull group 9's pocket to the pack, but this
+    world's mesh has no walk up there: the row's walk goes round the lower floor and the east ramp, and the pull picked
+    the lower floor's strays of the same entries before the pack 16 z above the party came into reach (#877). The plan
+    walks to the platform a second time on its own route: after the lower floor's packs (16-19) its 'pull group 20
+    approach' move stands at 2110.0 1600.0 82.1, 6.2 yd from the row's point and 1.4 yd above the pack's own floor, and
+    its 'pull group 23 approach' move returns to the same stand. The row (its point, radius, entries and unit rows)
+    moves right after that stand, so the pack is pulled from where the route already stands; no detour is walked, and
+    no move point on the way stands within 15 yd of a pack a later step owns (the stand is the pack's own pull's).
+    Pull group 11's 4516 (2115.3 1580.9) is one pack with it (19.3 yd from the pack's 4442, same floor): its unit row
+    joins the row and the radius grows to cover it, so the whole camp is pulled once at the stand instead of that 4516
+    being pulled on its own 20 yd from the pack it would wake."""
+    way = [
+        (2113.330, 1709.870, 81.620), (2128.710, 1666.110, 82.650), (2161.900, 1631.510, 81.920),
+        (2177.160, 1585.890, 78.640), (2170.300, 1538.160, 72.200), (2155.490, 1492.810, 68.030),
+        (2125.300, 1456.180, 66.660), (2078.640, 1446.510, 66.940), (2043.200, 1479.300, 68.530),
+        (2028.440, 1522.570, 79.720), (2055.200, 1559.730, 68.520), (2061.730, 1606.030, 62.750),
+        (2067.970, 1653.620, 61.710), (2107.960, 1674.400, 59.150), (2150.150, 1696.060, 57.210),
+        (2115.870, 1727.590, 53.390), (2074.690, 1707.600, 57.410), (2045.310, 1743.160, 60.770),
+        (2069.130, 1782.050, 57.380), (2094.110, 1846.800, 50.810), (2046.860, 1855.210, 55.850),
+    ]
+    old = sorted((s for s in steps if s['leg'] == 4 and s['kind'] == 'move' and s['comment'] == 'pull group 9 approach'),
+                 key=lambda s: s['seq'])
+    if old:
+        assert len(old) == 4 and [s['seq'] for s in old] == list(range(old[0]['seq'], old[0]['seq'] + 4)), 'leg 4 pull group 9 approach'
+        first = old[0]['seq']
+        for s in old:
+            steps.remove(s)
+        for s in steps:
+            if s['leg'] == 4 and s['seq'] > first:
+                s['seq'] -= 4
+        for u in units:
+            if u['leg'] == 4 and u['seq'] > first:
+                u['seq'] -= 4
+        for i, (x, y, z) in enumerate(way):
+            insert_step(steps, units, 4, first + i, dict(kind='move', x=x, y=y, z=z,
+                        comment='pull group 9 approach (the walkable way round: this world has no ledge route)'))
+        log.append(f"  fix: leg 4 pull group 9 approach: {len(old)} ledge moves (no floor, z 77.8-73.1) replaced by {len(way)} mesh waypoints")
+
+    den_comment = 'leg 5 approach (the walkable way round: the den corridor)'
+    to5 = step_at(steps, 5, 0)
+    leg4 = sorted((s for s in steps if s['leg'] == 4), key=lambda s: s['seq'])
+    if not any(s['leg'] == 4 and s['comment'] == den_comment for s in steps):
+        assert leg4[-1]['kind'] == 'pull' and str(leg4[-1]['comment']).startswith('pull group ') \
+            and to5['kind'] == 'move' and abs(to5['x'] - 2090.7) < 0.01 and abs(to5['y'] - 1922.9) < 0.01, 'leg 4 -> leg 5'
+        # Points the plan already walks: this leg's pull group 0 and 1 stands, then the corridor's leg 7 via point and the
+        # leg 8 corner over the den.
+        den = [(2089.820, 1750.240, 77.730), (2092.610, 1774.100, 78.280),
+               (2110.100, 1827.200, 80.400), (2112.000, 1877.333, 72.820)]
+        for i, (x, y, z) in enumerate(den):
+            insert_step(steps, units, 4, leg4[-1]['seq'] + 1 + i, dict(kind='move', x=x, y=y, z=z, comment=den_comment))
+        log.append(f"  fix: leg 4 -> leg 5: the {leg4[-1]['x']:.1f} {leg4[-1]['y']:.1f} -> {to5['x']:.1f} {to5['y']:.1f} "
+                   f"walk (a {math.dist((leg4[-1]['x'], leg4[-1]['y'], leg4[-1]['z']), (to5['x'], to5['y'], to5['z'])):.0f} "
+                   f"yd no-walk row) gets {len(den)} waypoints of the den corridor the plan already walks, at most 60 yd apart")
+    # The 2110.1 1827.2 waypoint stands 5.2 and 6.6 yd from the leg 8 pull group 0 spawns and leg 8 is not cleared yet, so
+    # the walk would aggro that pack mid-move. The corridor is the only way in, so the pack is cleared on the way: leg 8's
+    # own pull row (same stand, radius and entry) goes right before the waypoint, and its unit rows move with it (.tb plan
+    # check matches a spawn to one row of the plan, and a step whose members are gone needs none). Leg 8's row stays: it
+    # finds its units gone and clears at once.
+    on_the_way = "pull group 0 (leg 8's pack, cleared on the way in: the corridor walks through it)"
+    if not any(s['leg'] == 4 and s['kind'] == 'pull' and s['comment'] == on_the_way for s in steps):
+        pack = next(s for s in steps if s['leg'] == 8 and s['kind'] == 'pull' and s['comment'] == 'pull group 0')
+        moved = [u for u in units if (u['leg'], u['seq']) == (8, pack['seq'])]
+        assert len(moved) == 2 and {u['entry'] for u in moved} == {4623}, 'leg 8 pull group 0 units'
+        units[:] = [u for u in units if (u['leg'], u['seq']) != (8, pack['seq'])]
+        seq = next(s['seq'] for s in steps if s['leg'] == 4 and s['comment'] == den_comment
+                   and abs(s['x'] - 2110.1) < 0.01 and abs(s['y'] - 1827.2) < 0.01)
+        row = {c: v for c, v in pack.items() if c not in ('plan', 'leg', 'seq')}
+        row['comment'] = on_the_way
+        insert_step(steps, units, 4, seq, row)
+        for u in moved:
+            units.append(dict(u, leg=4, seq=seq))
+        log.append(f"  fix: leg 4: the leg 8 pull group 0 row (4623 at {pack['x']:.1f} {pack['y']:.1f}, radius "
+                   f"{pack['radius']:.1f}) goes before the corridor waypoint 2110.1 1827.2, with its {len(moved)} unit rows: "
+                   f"the walk passes 5.2 and 6.6 yd from the spawns, so the pack is cleared on the way in, not aggroed mid-move")
+
+    # Leg 0 pull group 10 (4442/4519/4516 on the z 80 platform). The row's place after pull group 9's pocket has no
+    # walk up to the platform in this world's mesh: its own walk goes round the lower floor and the east ramp, and the
+    # pull picked the strays of the same entries down there before the pack 16 z above the party came into reach
+    # (#877). The plan walks to the platform a second time on its own route: after the lower floor's packs (16-19) the
+    # 'pull group 20 approach' move stands at 2110.0 1600.0 82.1, 6.2 yd from the row's point and 1.4 yd above the
+    # pack's floor, and the plan's 'pull group 23 approach' move returns to the same stand. The row (point, radius,
+    # entries and unit rows) moves right after that stand: the pack is pulled from where the route already is, no
+    # detour is walked, and every move point between the row's old place and the stand keeps 15 yd from each pack a
+    # later step owns (the stand is its own pull's).
+    pack10 = next(s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and s['comment'] == 'pull group 10')
+    stand_comment = 'pull group 20 approach'
+    stand = next((s for s in steps if s['leg'] == 0 and s['kind'] == 'move' and str(s['comment']) == stand_comment), None)
+    assert stand is not None, 'leg 0: the platform stand move is gone'
+    if pack10['seq'] != stand['seq'] + 1:  # still after pull group 9: the row has not moved
+        later_walks = sorted((s for s in steps if s['leg'] == 0 and s['kind'] in ('move', 'move_direct')
+                              and s['seq'] > pack10['seq']), key=lambda s: s['seq'])
+        near = next((s for s in later_walks if math.dist((s['x'], s['y'], s['z']),
+                    (pack10['x'], pack10['y'], pack10['z'])) <= 40.0 and abs(s['z'] - pack10['z']) <= 2.5), None)
+        assert near is stand, 'leg 0: the platform stand is not the first later walk point within 40 yd on its floor'
+        rows = [u for u in units if (u['leg'], u['seq']) == (0, pack10['seq'])]
+        assert len(rows) == 3 and {u['entry'] for u in rows} == {4442, 4519, 4516}, 'leg 0 pull group 10 units'
+        steps.remove(pack10)
+        units[:] = [u for u in units if (u['leg'], u['seq']) != (0, pack10['seq'])]
+        renumber_leg(steps, units, 0)
+        stand = next(s for s in steps if s['leg'] == 0 and s['kind'] == 'move' and str(s['comment']) == stand_comment)
+        row = {c: v for c, v in pack10.items() if c not in ('plan', 'leg', 'seq')}
+        insert_step(steps, units, 0, stand['seq'] + 1, row)
+        for u in rows:
+            units.append(dict(u, leg=0, seq=stand['seq'] + 1))
+        renumber_leg(steps, units, 0)
+        log.append(f"  fix: leg 0 pull group 10 ({pack10['entries']} at {pack10['x']:.1f} {pack10['y']:.1f} "
+                   f"{pack10['z']:.1f}, radius {pack10['radius']:.1f}) moves from after pull group 9 to right after the "
+                   f"platform stand move {stand['x']:.1f} {stand['y']:.1f} {stand['z']:.1f} ({stand_comment}, "
+                   f"{math.dist((pack10['x'], pack10['y'], pack10['z']), (stand['x'], stand['y'], stand['z'])):.1f} yd): "
+                   f"the route walks the stand after the lower floor's packs, so the pack is pulled from there")
+
+    # Pull group 11's 4516 (2115.3 1580.9) stands 19.3 yd from pull group 10's 4442 (2101.4 1594.2), on the same
+    # platform: one pack for aggro. Pulled on its own the party fought it 20 yd from the platform pack, which joined
+    # and wiped it (live 12-04: five deaths to the platform 4442s, anchored on the row at 2115.3 1580.9). Its unit
+    # row joins the platform row at the stand and the row's radius grows to cover it: one pull of the whole pack from
+    # the stand the route is already at, not two pulls in each other's aggro.
+    pack11 = next((s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and str(s['comment']) == 'pull group 11'),
+                  None)
+    if pack11 is not None:
+        platform = next(s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and str(s['comment']) == 'pull group 10')
+        assert platform['seq'] == stand['seq'] + 1, 'leg 0: pull group 10 is not on the platform stand'
+        moved = [u for u in units if (u['leg'], u['seq']) == (0, pack11['seq'])]
+        assert len(moved) == 1 and moved[0]['entry'] == 4516, 'leg 0 pull group 11 units'
+        apart = math.dist((moved[0]['x'], moved[0]['y'], moved[0]['z']),
+                          (platform['x'], platform['y'], platform['z']))
+        assert apart < 25.0, 'leg 0 pull group 11: its 4516 is not within the platform pull reach'
+        steps.remove(pack11)
+        units[:] = [u for u in units if (u['leg'], u['seq']) != (0, pack11['seq'])]
+        renumber_leg(steps, units, 0)
+        platform = next(s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and str(s['comment']) == 'pull group 10')
+        platform['radius'] = max(float(platform['radius']), math.ceil((apart + 0.5) * 10) / 10)
+        for u in moved:
+            units.append(dict(u, leg=0, seq=platform['seq']))
+        log.append(f"  fix: leg 0 pull group 11 (4516 at {moved[0]['x']:.1f} {moved[0]['y']:.1f} "
+                   f"{moved[0]['z']:.1f}) is one pack with pull group 10: {apart:.1f} yd from its point, on its "
+                   f"floor. Its unit row joins pull group 10's row at seq {platform['seq']}, which grows to radius "
+                   f"{platform['radius']:.1f}: the platform pack is pulled as one at the stand")
+
+
+def fix_gnomeregan(steps, units, log):
+    """The leg 3 wall (pull groups 7-13): a rest to 95 %, one back-off stand per pull, and the patrol and neighbour joins.
+
+    The seven pulls are the descent from the z -291 tier to the z -318 tier: pull groups 10, 11 and 12 stand 16.7 and
+    17.4 yd apart and the rest 22-35 yd. Live runs (2026-12-03 and 2026-12-04) reach the ramp bottom with the healer at
+    2-15 % mana, and the packs chain: the run leader's own stand ring (15-25 yd from the pack centre) lands between two
+    packs, a pulled pack's members assist the other one within the core's 10-yd assistance radius
+    (Creature::CallAssistance, CreatureFamilyAssistanceRadius), and a death or two per pull in that mana state turns into
+    a full wipe (deaths 1 -> 6 in 9 min at the run's steps 151-157, the party back at the instance start).
+
+    The rows fix the pattern without changing a pack:
+      * a `rest` row before the first pull carrying kPlanFlagRestFull (1048576): the run's rest gate then holds until
+        every member is at 95 % health and 95 % mana (its 60 s cap bounds it), not the ordinary 90/80/60 end lines.
+        The 2026-12-04 run rested one second on the row without the flag: the party stood above the ordinary lines.
+      * a `move` row right before each pull row, on the cleared ground above its pack, and kPlanFlagStandPull (8192) on
+        the pull: the party holds that point; the tank shoots from it, and the pack walks up to the party instead of the
+        party standing in the next pack's assistance reach. Each stand is 18-27 yd from its pack's nearest spawn (in the
+        tank's shot) and at least 37 yd from every pack of the wall not cleared yet. The stands use the ramp each pull
+        sits on, were read on map 90's own mmaps (floor z at every point, the straight line from the stand to the pack on
+        walkable polygons, and a complete walk between consecutive stands); their z is the mesh floor under the point.
+      * pull group 8's radius is 10 yd instead of the 14.3 yd the re-anchor grew to cover its two units: the Mobile
+        Alert System 7849 spawned 10.7 yd from the row's centre (TDB guid 20030144, -772.734 555.942 -291.118), so the
+        patrol counted as a pack member and joined pull group 8 in the live run. That spawn's loop passes the stands
+        of pull groups 8 and 9 (24.2 and 16.1 yd from it), and it walks into pull group 7's fight, so the patrol is
+        pulled alone first: a `move` row at its own waypoint 5 (-828.690 489.572 -303.937, 98.3 yd from the nearest
+        wall pack) and a stand-pull `pull` row for 7849, then the rest to full and pull group 7's stand. Pulled after
+        the rest, the 7849 fight spent the party's health and mana again and group 7 opened the wall short of the
+        full lines. The row's 70 yd radius keeps the whole 177 yd loop inside the step's patroller listing (radius +
+        30 = 100 yd, the farthest point 98.6 yd), so the stand-pull gate always lists the patrol and waits for it;
+        the straggler pull fetches it after one loop.
+      * a `wait_clear` row right after pull group 10, at that pack's own centre with a 12 yd radius: pull group 11's
+        stand stands 10.9 yd from the 6232's spawn (TDB guid 20030255, -762.838 625.098 -299.977) and the 6232 joined
+        pull group 11 as a second pack in the live run. The wait holds the party on the cleared ground until the 6232
+        is dead; pull group 11's own pack is 16.5 yd from the point, outside the radius.
+
+    The rows already hold one pack each (radius 10-17.1 yd). Dark Iron Land Mine 8035 has no spawn row on map 90 in the
+    pinned TDB because the wall's Dark Iron Agent 6212 summons it in combat: its SmartAI casts spell 11802 (Dark Iron
+    Land Mine) on itself every 20-24 s (TDB `smart_scripts`, entry 6212, id 1, target self), and the spell summons 8035
+    at the agent's feet for 1 min. No plan row can pull or wait for it: the pull of the 6212 brings it and the party
+    fights it at the stand. The wall's units are 6212 Dark Iron Agent, 6234 Mechanized Guardian and 6232 Arcane
+    Nullifier X-21; the plan's crowd-control lists cannot mark the two mechanical ones, and the live runs show the
+    automatic crowd control on with no mark on the wall, so no cc row is added."""
+    # (pull group, the stand x/y/z on the ramp above its pack, the unit entries of the pack in the export)
+    wall = [
+        ('pull group 7', (-711.0, 529.0, -281.977), [6212, 6234]),
+        ('pull group 8', (-753.0, 542.0, -290.460), [6212, 6234]),
+        ('pull group 9', (-775.8, 578.0, -290.43), [6212]),
+        ('pull group 10', (-768.0, 606.0, -293.578), [6232]),
+        ('pull group 11', (-769.0, 617.0, -296.085), [6234]),
+        ('pull group 12', (-761.0, 631.0, -299.949), [6212, 6234]),
+        ('pull group 13', (-748.0, 697.0, -317.468), [6212, 6232]),
+    ]
+    rest_comment = 'rest to the full lines before the wall'
+    patrol_7849 = (-772.734, 555.942, -291.118)  # its spawn on map 90, guid 20030144 (paths-map90 path 800301440)
+    patrol_stand = (-828.690, 489.572, -303.937)  # waypoint 5 of that path, the loop's middle
+    first_seq = None
+    for group, (x, y, z), want in wall:
+        pull = next((s for s in steps if s['leg'] == 3 and s['kind'] == 'pull'
+                     and str(s['comment']) == group), None)
+        if pull is None:
+            pull = next((s for s in steps if s['leg'] == 3 and s['kind'] == 'pull'
+                         and str(s['comment']).startswith(group + ';')), None)
+        assert pull is not None, group
+        assert sorted(int(e) for e in str(pull['entries']).split(',') if e.strip()) == want, group
+        if first_seq is None:
+            first_seq = pull['seq']
+        stand_comment = group + ' approach (back-off stand: the party waits here, the pack walks up to it)'
+        have = next((s for s in steps if s['leg'] == 3 and s['kind'] == 'move' and s['comment'] == stand_comment), None)
+        if have is None:
+            insert_step(steps, units, 3, pull['seq'], dict(kind='move', x=x, y=y, z=z, comment=stand_comment))
+            log.append(f"  fix: leg 3 {group}: a stand row at {x:.1f} {y:.1f} {z:.1f} before the pull, "
+                       f"{math.dist((x, y, z), (pull['x'], pull['y'], pull['z'])):.1f} yd from the pack's centre")
+        elif (have['x'], have['y'], have['z']) != (x, y, z):
+            # A shipped file (or an older fix) holds the stand elsewhere: the table above is the stand (TBF #919).
+            log.append(f"  fix: leg 3 {group}: the stand row moves from {float(have['x']):.1f} {float(have['y']):.1f} "
+                       f"{float(have['z']):.1f} to {x:.1f} {y:.1f} {z:.1f}")
+            have['x'], have['y'], have['z'] = x, y, z
+        if not (pull['flags'] & 8192):
+            pull['flags'] = int(pull['flags']) | 8192
+        if not str(pull['comment']).endswith('; stand pull'):
+            pull['comment'] = str(pull['comment']) + '; stand pull'
+        own = [u for u in units if (u['leg'], u['seq']) == (3, pull['seq'])]
+        assert own, group
+        if group == 'pull group 8':
+            centre = (pull['x'], pull['y'], pull['z'])
+            cover = max(math.dist((u['x'], u['y'], u['z']), centre) for u in own)
+            patrol_yd = math.dist(patrol_7849, centre)
+            assert cover <= 10.0, (group, cover)
+            assert patrol_yd > 10.0, (group, patrol_yd)
+            if pull['radius'] > 10.0:
+                log.append(f"  fix: leg 3 {group}: radius {float(pull['radius']):.1f} -> 10.0 (its units within "
+                           f"{cover:.1f} yd; the Mobile Alert System 7849 spawn {patrol_yd:.1f} yd out is a patrol, "
+                           f"not a pack member: the stand pull's gate waits for it)")
+                pull['radius'] = 10.0
+    # The rest row goes before the wall's first stand row; it does not walk anywhere, so its point is the row before
+    # it. The flag makes it a rest to 95 %, not the ordinary lines. It stands after the 7849 pair (below): the party
+    # rests where it fought the patrol, so group 7 opens the wall on the full lines instead of on the health and mana
+    # that fight left. (While the rest came first, the 7849 fight spent it before group 7's pull.)
+    rest = next((s for s in steps if s['leg'] == 3 and s['kind'] == 'rest' and s['comment'] == rest_comment), None)
+    if rest is None:
+        insert_step(steps, units, 3, first_seq,
+                    dict(kind='rest', x=patrol_stand[0], y=patrol_stand[1], z=patrol_stand[2], flags=1048576,
+                         comment=rest_comment))
+        rest = next(s for s in steps if s['leg'] == 3 and s['kind'] == 'rest' and s['comment'] == rest_comment)
+        log.append("  fix: leg 3: a rest-to-full row before the wall (the party rests on the 7849 waypoint it fought "
+                   "at, then walks the wall's stands)")
+    elif not int(rest['flags']) & 1048576:
+        rest['flags'] = int(rest['flags']) | 1048576
+        log.append("  fix: leg 3: the rest row before the wall carries the rest-to-full flag (1048576)")
+    # The 7849 that spawns 10.7 yd from pull group 8 walks a 177 yd loop (spawn -772.734 555.942 -> the far point
+    # -861.123 397.329 and back) whose lane passes 24.2 and 16.1 yd from the stands of pull groups 8 and 9, so the
+    # party would meet it at the wall. It is pulled alone first, at its own waypoint 5 (the loop's middle, 98.3 yd
+    # from the nearest wall pack), and then the party rests to full before pull group 7's stand: pulled later it
+    # joined pull group 7's fight (try 1) or pull group 8's (try 2) in the 2026-12-04 live runs. The 70 yd radius
+    # keeps the whole loop inside the step's patroller listing (radius + 30 = 100 yd, the farthest point 98.6 yd), so
+    # the stand-pull gate always lists the patrol and waits for it.
+    patrol_pull_comment = 'Mobile Alert System 7849 (pulled alone before the wall: 10.7 yd from pull group 8)'
+    patrol_radius = 70.0  # its whole loop stays inside the step's patroller listing (radius + 30 yd)
+    pull7 = next(s for s in steps if s['leg'] == 3 and s['kind'] == 'pull'
+                 and str(s['comment']).startswith('pull group 7'))
+    stand7 = next(t for t in steps if t['leg'] == 3 and t['kind'] == 'move' and t['seq'] == pull7['seq'] - 1)
+    # Its own waypoint must stand clear of the two packs the party pulls first: the live run met it in group 7's fight.
+    for group in ('pull group 7', 'pull group 8'):
+        other = next(s for s in steps if s['leg'] == 3 and s['kind'] == 'pull'
+                     and str(s['comment']).startswith(group))
+        own = [u for u in units if (u['leg'], u['seq']) == (3, other['seq'])]
+        assert own, group
+        near = min(math.dist(patrol_stand, (u['x'], u['y'], u['z'])) for u in own)
+        assert near >= 25.0, (group, near)
+    leg3_order = [t for t in sorted(steps, key=lambda t: (t['leg'], t['seq'])) if t['leg'] == 3]
+    at7 = leg3_order.index(stand7)
+    in_place = (at7 >= 4 and leg3_order[at7 - 1]['kind'] == 'rest'
+                and leg3_order[at7 - 1]['comment'] == rest_comment
+                and leg3_order[at7 - 2]['kind'] == 'pull' and str(leg3_order[at7 - 2]['entries']) == '7849'
+                and leg3_order[at7 - 3]['kind'] == 'move'
+                and str(leg3_order[at7 - 3]['comment']).startswith('Mobile Alert System 7849'))
+    if not in_place:
+        # An export (or an older fix) holds the pair elsewhere (after pull group 7, or after the rest): take it out and
+        # put it before the rest row, which is right before group 7's stand. Its unit rows go with it; the leg is
+        # renumbered dense again.
+        old = [t for t in steps if t['leg'] == 3 and (str(t['entries']) == '7849' or
+               (t['kind'] == 'move' and str(t['comment']).startswith('Mobile Alert System 7849')))]
+        old_seqs = {(t['leg'], t['seq']) for t in old}
+        for t in old:
+            steps.remove(t)
+        units[:] = [u for u in units if (u['leg'], u['seq']) not in old_seqs]
+        if old:
+            renumber_leg(steps, units, 3)
+        anchor = rest['seq']
+        insert_step(steps, units, 3, anchor,
+                    dict(kind='move', x=patrol_stand[0], y=patrol_stand[1], z=patrol_stand[2],
+                         comment='Mobile Alert System 7849 approach (its own waypoint 5, 98.3 yd from the wall)'))
+        insert_step(steps, units, 3, anchor + 1,
+                    dict(kind='pull', x=patrol_stand[0], y=patrol_stand[1], z=patrol_stand[2], radius=patrol_radius,
+                         flags=8192, entries='7849', comment=patrol_pull_comment))
+        units.append(dict(plan=steps[0]['plan'], leg=3, seq=anchor + 1, idx=0, entry=7849,
+                          x=patrol_7849[0], y=patrol_7849[1], z=patrol_7849[2], role='patrol', comment=''))
+        nearest = min(math.dist(patrol_stand, (p['x'], p['y'], p['z']))
+                      for p in steps if p['leg'] == 3 and p['kind'] == 'pull' and str(p['entries']) != '7849')
+        log.append("  fix: leg 3: the Mobile Alert System 7849 (guid 20030144, 10.7 yd from pull group 8) is pulled "
+                   f"alone before the rest and pull group 7's stand, from its own waypoint 5 "
+                   f"({patrol_stand[0]:.1f} {patrol_stand[1]:.1f} {patrol_stand[2]:.1f}), {nearest:.1f} yd from the "
+                   f"nearest wall pull; radius {patrol_radius:.0f} yd keeps its whole 177 yd loop in the step's "
+                   "patroller listing")
+    else:
+        for s in steps:
+            if s['leg'] == 3 and s['kind'] == 'pull' and str(s['entries']) == '7849':
+                s['radius'] = patrol_radius
+    # The rest happens where the 7849 pull left the party (the row does not walk anywhere): its point is that waypoint.
+    rest['x'], rest['y'], rest['z'] = patrol_stand
+    # The 6232 of pull group 10's pack is 10.9 yd from pull group 11's stand: a live run left it alive and it joined
+    # pull group 11 as a second pack. The wait_clear row holds the party on the cleared ground until it is dead.
+    g10 = next(s for s in steps if s['leg'] == 3 and s['kind'] == 'pull'
+               and str(s['comment']).startswith('pull group 10'))
+    g11 = next(s for s in steps if s['leg'] == 3 and s['kind'] == 'pull'
+               and str(s['comment']).startswith('pull group 11'))
+    clear_comment = 'previous pack clear before the next stand (a 6232 left behind joined pull group 11)'
+    if not any(s['leg'] == 3 and s['kind'] == 'wait_clear' and s['comment'] == clear_comment for s in steps):
+        g11_own = [u for u in units if (u['leg'], u['seq']) == (3, g11['seq'])]
+        assert g11_own, 'pull group 11 units'
+        gap = min(math.dist((u['x'], u['y'], u['z']), (g10['x'], g10['y'], g10['z'])) for u in g11_own)
+        assert gap > 12.0, gap
+        insert_step(steps, units, 3, g10['seq'] + 1, dict(kind='wait_clear', x=g10['x'], y=g10['y'], z=g10['z'],
+                    radius=12.0, comment=clear_comment))
+        log.append(f"  fix: leg 3: a wait_clear row after pull group 10 at its pack centre (12 yd, pull group 11's "
+                   f"own pack {gap:.1f} yd out) so a left-behind 6232 dies before the next stand")
+
+
+def fix_blackfathom_deeps(steps, units, log):
+    """The instance entrance to the first pool: the route the world's own mesh walks.
+
+    The exported leg 0 opens on the Ghamoo-ra pool's floor (-323.85 193.84 -64.68), 203 yd from the instance entrance
+    (-150.234 106.594 -39.779): a start there refused the run (AiPlayerbot.ReactDistance) and the party had to be
+    teleported onto the pool. The mesh's walk from the entrance to the pool's surface is the entrance corridor, the
+    south cave, the west tunnel and back east over the water, 401.5 yd; every hop below is one `forever path-check`
+    complete on map 48's ForeverCore mesh (the points are the mesh route's own corners, at most 31 yd apart). The walk
+    ends on the surface straight above the pool point, and the plan's own move to the pool point follows: with the swim
+    mode its z is lifted to the surface, so the last hop is the 4 yd swim onto the point.
+
+    The entrance row is what a start at the entrance measures against (0 yd), so `.tb run start ... blackfathom_deeps`
+    now walks the party in instead of requiring a teleport.
+
+    The mesh has one route in, and it runs through the gallery leg 2 pulls: seven of leg 2's pull groups (0, 5, 6, 40, 41,
+    43 and 44: the packs of 4815, 4818 and 4821) leave a unit row 1.3-12.4 yd from a walk point, so the party would walk
+    into them with no pull order. The walk stays the mesh's own corners (the gallery is a cave corridor with no floor 15
+    yd to the side); instead each of those packs is cleared on the way in: the pack's own leg 2 pull row (same stand,
+    same radius, same entries) goes before the walk point nearest it, and its unit rows move with it."""
+    first = step_at(steps, 0, 0)
+    if first['kind'] == 'move' and abs(first['x'] + 150.234) < 0.01 and abs(first['y'] - 106.594) < 0.01:
+        log.append("  fix: the entry walk is already in the plan (leg 0 seq 0 is the instance entrance)")
+    else:
+        assert first['kind'] == 'move' and abs(first['x'] + 323.85) < 0.01 and abs(first['y'] - 193.84) < 0.01 \
+            and abs(first['z'] + 64.68) < 0.01, 'leg 0 seq 0 is not the pool point'
+        walk = [
+            (-150.234, 106.594, -39.779), (-164.14, 87.04, -44.58), (-173.33, 74.40, -45.11),
+            (-190.13, 56.53, -50.98), (-202.40, 47.20, -52.04), (-221.33, 39.73, -53.11),
+            (-227.19, 39.77, -53.18), (-231.18, 40.07, -50.18), (-235.17, 40.37, -53.30),
+            (-239.20, 40.80, -53.11), (-255.62, 52.21, -53.35), (-276.80, 66.93, -57.91),
+            (-296.94, 66.40, -57.91), (-317.07, 65.87, -57.91), (-328.53, 82.40, -57.91),
+            (-335.58, 86.19, -57.91), (-344.80, 87.47, -50.44), (-345.33, 93.87, -47.78),
+            (-341.33, 106.67, -50.44), (-356.09, 130.46, -51.44), (-368.74, 150.86, -49.29),
+            (-373.33, 165.33, -55.24), (-370.40, 180.00, -55.78), (-350.40, 194.93, -55.78),
+            (-320.00, 192.00, -55.78), (-323.85, 193.84, -55.78),
+        ]
+        for i, (x, y, z) in enumerate(walk):
+            where = 'the instance entrance' if i == 0 else (
+                'the pool edge above the pool point' if i == len(walk) - 1 else 'entry walk')
+            insert_step(steps, units, 0, i, dict(kind='move', x=x, y=y, z=z, comment=where))
+        log.append(f"  fix: leg 0: {len(walk)} entry walk moves from the instance entrance to the pool edge above the pool "
+                   f"point (the mesh route, 401.5 yd)")
+
+    # Each pack the walk passes is pulled on the way in. The pull row keeps its own stand, radius and entries (tuned in game
+    # for leg 2), so nothing is invented; only its place in the route changes, and its unit rows move with it (a spawn is
+    # one row of the plan). Leg 2's row stays and finds its units gone: it clears at once.
+    marker = "cleared on the way in"
+    if any(str(s['comment']).startswith(marker) and s['leg'] == 0 for s in steps):
+        log.append("  fix: the entry walk already pulls the packs it passes")
+        return
+    walk_pts = sorted((s for s in steps if s['leg'] == 0 and s['kind'] == 'move'), key=lambda s: s['seq'])
+    by_step = defaultdict(list)
+    for u in units:
+        by_step[(u['leg'], u['seq'])].append(u)
+    picks = []
+    for s in sorted((s for s in steps if s['kind'] == 'pull' and s['leg'] != 0), key=lambda s: (s['leg'], s['seq'])):
+        us = by_step.get((s['leg'], s['seq']))
+        if not us:
+            continue
+        i, yd = min(((i, math.dist((u['x'], u['y'], u['z']), (p['x'], p['y'], p['z'])))
+                     for i, p in enumerate(walk_pts) for u in us), key=lambda t: t[1])
+        if yd <= NEAR_YD:
+            picks.append((i, yd, s))
+    picks.sort(key=lambda t: (t[0], t[1]))
+    for i, yd, s in picks:
+        point = walk_pts[i]
+        # The walk point's seq moves with every pull inserted before it: look it up again for each one.
+        seq = next(p['seq'] for p in steps if p['leg'] == 0 and p['kind'] == 'move'
+                   and abs(p['x'] - point['x']) < 0.01 and abs(p['y'] - point['y']) < 0.01 and abs(p['z'] - point['z']) < 0.01)
+        row = {c: v for c, v in s.items() if c not in ('plan', 'leg', 'seq')}
+        row['comment'] = f"{marker}: leg {s['leg']} {s['comment']}"
+        insert_step(steps, units, 0, seq, row)
+        moved = [u for u in units if (u['leg'], u['seq']) == (s['leg'], s['seq'])]
+        for u in moved:
+            units.remove(u)
+            units.append(dict(u, leg=0, seq=seq))
+        log.append(f"  fix: leg 0: leg {s['leg']} {s['comment']} ({s['entries']}) goes before the entry walk point "
+                   f"{point['x']:.1f} {point['y']:.1f}, {yd:.1f} yd from its pack, with its {len(moved)} unit rows")
+
+
 PLAN_FIXES = {
+    'razorfen_kraul': fix_razorfen_kraul,
+    'gnomeregan': fix_gnomeregan,
     'deadmines': fix_deadmines,
     'shadowfang_keep': fix_shadowfang_keep,
+    'blackfathom_deeps': fix_blackfathom_deeps,
 }
 
 # Turtle custom content this world does not have. A no-spawn entry alone is not proof (a script may summon it), so this
@@ -638,6 +1089,12 @@ WIDTHS = {
 
 
 def write(path, header, plan, P, steps, units):
+    from high_plan_events import apply
+    apply(plan, P, steps, units, read_spawns, read_objects)
+    from uldaman_plan_events import apply as apply_uldaman_events
+    if plan['plan'] == 'uldaman':
+        apply_uldaman_events(plan, P, steps, units)
+        renumber(steps, units)
     name = plan['plan']
     L = []
     L += header
@@ -665,14 +1122,16 @@ def write(path, header, plan, P, steps, units):
         L.append(',\n'.join('(' + ', '.join(sql_val(r[c]) if c in r else '0' for c in cols) + ')' for r in rows) + ';')
     if 'ai_dungeon_boss' in P:
         cols, rows = P['ai_dungeon_boss']
-        for r in rows:
-            for c in cols:
-                w = WIDTHS.get(('ai_dungeon_boss', c))
-                if w is not None and isinstance(r[c], str) and len(r[c]) > w:
-                    r[c] = r[c][:w]
-        L.append(f"INSERT INTO `ai_dungeon_boss` (" + ', '.join(f'`{c}`' for c in cols) + ') VALUES')
-        L.append(',\n'.join('(' + ', '.join(sql_val(r[c]) for c in cols) + ')' for r in rows))
-        L.append("ON DUPLICATE KEY UPDATE `name` = IF(VALUES(`name`) <> '', VALUES(`name`), `name`);")
+        # A plan whose every boss step went (a boss this world cannot fight) has no row of its own to write.
+        if rows:
+            for r in rows:
+                for c in cols:
+                    w = WIDTHS.get(('ai_dungeon_boss', c))
+                    if w is not None and isinstance(r[c], str) and len(r[c]) > w:
+                        r[c] = r[c][:w]
+            L.append(f"INSERT INTO `ai_dungeon_boss` (" + ', '.join(f'`{c}`' for c in cols) + ') VALUES')
+            L.append(',\n'.join('(' + ', '.join(sql_val(r[c]) for c in cols) + ')' for r in rows))
+            L.append("ON DUPLICATE KEY UPDATE `name` = IF(VALUES(`name`) <> '', VALUES(`name`), `name`);")
     L.append('COMMIT;')
     with open(path, 'w') as f:
         f.write('\n'.join(L) + '\n')
@@ -719,7 +1178,11 @@ def main():
         original_nonmove = {leg for leg in original_nonmove if leg not in {l['leg'] for l in legs if l['name'] in drop}}
         spawned = {s['entry'] for s in spawns}
         for s in list(steps):
-            if s['kind'] == 'boss' and s['entry'] not in spawned:
+            if s['kind'] == 'boss' and s['entry'] in UNFIGHTABLE_BOSSES:
+                log.append(f"  dropped boss step leg {s['leg']} seq {s['seq']}: boss {s['entry']} cannot be fought in "
+                           f"this world: {UNFIGHTABLE_BOSSES[s['entry']]}")
+                steps.remove(s)
+            elif s['kind'] == 'boss' and s['entry'] not in spawned:
                 if s['entry'] in EVENT_BOSSES:
                     log.append(f"  kept boss step leg {s['leg']} seq {s['seq']}: {s['entry']} has no spawn row: {EVENT_BOSSES[s['entry']]}")
                 else:
@@ -761,11 +1224,12 @@ def main():
         print('\n'.join(log), file=sys.stderr)
         return
 
-    header = [l for l in text.split('\n') if l.startswith('--') and not re.match(r'-- \w+: map ', l)]
+    tbf_header = ['-- TBF #159: re-anchored to this world by forever/tools/plan_rows_forever.py from the export below: every unit row',
+                  '-- stands on a spawn of the pinned world DB (forever/data/plans/spawns-map<N>.tsv); see the script for the rules.']
+    header = [l for l in text.split('\n') if l.startswith('--') and not re.match(r'-- \w+: map ', l) and l not in tbf_header]
     header = header[:header.index('-- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.') + 1] \
         if '-- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.' in header else header
-    header = ['-- TBF #159: re-anchored to this world by forever/tools/plan_rows_forever.py from the export below: every unit row',
-              '-- stands on a spawn of the pinned world DB (forever/data/plans/spawns-map<N>.tsv); see the script for the rules.'] + header + ['']
+    header = tbf_header + header + ['']
     units, absent, used = reanchor(plan, steps, units, spawns, paths, log)
     for e, why in NEVER_KILLABLE.items():
         if any(u['entry'] == e for u in units):
@@ -784,7 +1248,12 @@ def main():
     # Turtle-only boss and its step goes (the leg's packs stay: they are this world's)
     spawned = {s['entry'] for s in spawns}
     for s in list(steps):
-        if s['kind'] == 'boss' and s['entry'] not in spawned:
+        if s['kind'] == 'boss' and s['entry'] in UNFIGHTABLE_BOSSES:
+            log.append(f"  dropped boss step leg {s['leg']} seq {s['seq']}: boss {s['entry']} cannot be fought in this "
+                       f"world: {UNFIGHTABLE_BOSSES[s['entry']]}")
+            units = [u for u in units if (u['leg'], u['seq']) != (s['leg'], s['seq'])]
+            steps.remove(s)
+        elif s['kind'] == 'boss' and s['entry'] not in spawned:
             if s['entry'] in EVENT_BOSSES:
                 log.append(f"  kept boss step leg {s['leg']} seq {s['seq']}: {s['entry']} has no spawn row: {EVENT_BOSSES[s['entry']]}")
             else:
@@ -797,7 +1266,17 @@ def main():
             plan[k] = ','.join(es)
     # pull steps with no unit row left
     have = {(u['leg'], u['seq']) for u in units}
-    gone = [s for s in steps if s['kind'] == 'pull' and (s['leg'], s['seq']) not in have]
+    claimed = {u['_spawn']: (u['leg'], u['seq']) for u in units if u.get('_spawn')}
+
+    def repull(s):
+        """Its pack is in this world and every member of it is a unit row of an earlier step: a re-pull, kept."""
+        ents = [int(e) for e in str(s['entries']).split(',') if e.strip()]
+        reach = max(float(s['radius']), 10.0)
+        mine = [sp for e in ents for sp in spawns if sp['entry'] == e
+                and math.dist((sp['x'], sp['y'], sp['z']), (s['x'], s['y'], s['z'])) <= reach]
+        return bool(mine) and all(claimed.get(sp['guid'], (s['leg'], s['seq'])) < (s['leg'], s['seq']) for sp in mine)
+
+    gone = [s for s in steps if s['kind'] == 'pull' and (s['leg'], s['seq']) not in have and not repull(s)]
     for s in gone:
         log.append(f"  dropped pull step leg {s['leg']} seq {s['seq']} at {s['x']:.1f} {s['y']:.1f} {s['z']:.1f} ({s['entries']}): none of its pack is in this world")
         steps.remove(s)

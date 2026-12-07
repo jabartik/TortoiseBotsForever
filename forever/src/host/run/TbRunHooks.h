@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "ObjectGuid.h"
+
 class Player;
 class Group;
 
@@ -44,12 +46,31 @@ bool BotRunKillFirst(Player* bot, uint32_t entry);              // BotCommands::
 std::vector<uint32_t> const* BotRunArmedTriggers(Player* bot);  // BotCommands::RunArmedAreaTriggers (null: none armed)
 void BotRunNoteTriggerFired(Player* bot, uint32_t id);          // BotCommands::NoteRunAreaTriggerFired (the run disarms it for good)
 uint32_t BotRunPlanMap(Player* bot);                            // BotCommands::BoundRunPlanMap (0: no bound run)
+// The NPC an escort event (kPlanFlagEscortNpc) of the bot's running run protects, alive and in the world: the unit the
+// party's tank takes its attackers off (BotCommands::RunEscortNpc; the tank's own taunt value reads it). Empty: no run,
+// no escort event, or a dead or gone NPC. World thread only.
+ObjectGuid BotRunEscortNpc(Player* bot);
+ObjectGuid BotLedRunLead(Player* bot);                          // BotCommands::BotLedRunLead (empty: no bot-led run)
 
 // TBF-B1 review finding 7: a bot that leaves the world (BotMgr::OnPlayerLogout) takes its ENDED run record with it: the record otherwise
 // stays in the table until the same leader starts a new run, so a pool character's churn grew the table and the provider's cursors for
 // good. The record's unread events are flushed first (TbRun.h's flush listener); a LIVE run is left alone (the tick stops it through its
 // own rule). World thread only.
 void OnBotLogout(ObjectGuid leader);
+
+// #815: a bot that logs out of a bot-led run's party (BotMgr::OnPlayerLogout, before the core takes it out of the group) is remembered with its
+// leader and group; its next login (PlayerScript::OnLogin, a bot) puts it back into that party once, when the group is the same and its leader is a
+// bot out of combat, out of an instance and out of a run, with no real character in the party and a free seat. A leader that was fighting, inside an
+// instance or in a run keeps the entry, and the next run start re-adds the bot; an entry older than 30 minutes is spent.
+// World thread only.
+void NoteRelogLeave(Player* bot);
+void RestoreRelogOnLogin(Player* bot);
+
+// #809: a member of a live run that logs out (BotMgr::OnPlayerLogout, before the core takes it out of the group) writes the run's
+// `left` event once per absence, on the run's current step, and counts its death when it logs out dead (the tick reads it dead no
+// more: the logout takes it out of the group first, and a paused run reads no facts). A zone-in or a teleport is no logout and
+// writes nothing. World thread only.
+void NoteMemberLeft(Player* bot);
 
 // `.tb grammar selftest`: one `plan`, `leg`, `unit`, `run` and `event` record with fixed example values, built by the real record writers.
 void SelfTestRecords(h3::Reply& reply);

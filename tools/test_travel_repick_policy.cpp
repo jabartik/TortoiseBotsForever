@@ -267,6 +267,20 @@ int main()
         CHECK(TravelStatusTravelMsFloor(120000) == 120000);
     }
     std::cout << "  [PASS] short-hop TRAVEL clock holds the drop window\n";
+
+    // A guild order trip keeps TRAVELing through a fight: the node farm's
+    // destination reads inactive in combat, but the order leg owns its trip.
+    // Anything else (not an order, not traveling, not fighting, no inactive
+    // destination) still cools down as before.
+    {
+        using ai::OrderTripHoldsThroughCombat;
+        CHECK(OrderTripHoldsThroughCombat(true, true, true, true));
+        CHECK(!OrderTripHoldsThroughCombat(false, true, true, true));
+        CHECK(!OrderTripHoldsThroughCombat(true, false, true, true));
+        CHECK(!OrderTripHoldsThroughCombat(true, true, false, true));
+        CHECK(!OrderTripHoldsThroughCombat(true, true, true, false));
+    }
+    std::cout << "  [PASS] an order trip holds TRAVEL through combat\n";
     std::cout << "travel repick policy: OK\n";
     return 0;
 }

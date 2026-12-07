@@ -13,9 +13,12 @@ namespace TortoiseBots
 namespace GuildOrders
 {
 
-// The Turtle bank has five tabs, numbered 1-5 in the deposit message.
-inline constexpr uint8_t kDeliveryFirstTab = 1;
-inline constexpr uint8_t kDeliveryTabCount = 5;
+// ForeverCore numbers guild bank tabs from 0 (`SwapItemsWithInventory` refuses
+// tabId >= the purchased tab count) and allows up to GUILD_BANK_MAX_TABS (8).
+// The drain tried the first five (Turtle's count), so a guild's sixth to
+// eighth tabs were never tried.
+inline constexpr uint8_t kDeliveryFirstTab = 0;
+inline constexpr uint8_t kDeliveryTabCount = 8;
 
 // A save running on the bank refuses everything for a moment. The drain
 // runs one pass per world tick and counts consecutive passes that moved
@@ -83,6 +86,112 @@ inline DeliveryOutcome ClassifyDelivery(uint32_t delivered, uint32_t amount, boo
     if (!movedThisDelivery)
         return DeliveryOutcome::Stuck;
     return DeliveryOutcome::BackToWork;
+}
+
+// The delivery walk is the engine's travel target, and that clock is twice
+// the straight-line walk. Fights, deaths and the flight-master staging make a
+// real trip take longer, so a target that runs out mid-walk is not a failed
+// point: the leg re-arms its own point. Only a point the engine dropped after
+// its failed-move budget proved it cannot walk is spent and the next
+// candidate taken.
+enum class DeliveryTripAction : uint8_t
+{
+    Keep,    // the target is still ours and walking
+    ReArm,   // set the same point again, a fresh travel clock
+    Spend,   // the point is done: take the next candidate
+};
+
+// Whether the current delivery point is being walked, re-armed or spent.
+// `samePoint`: the travel target still holds the leg's own destination.
+// `targetActive`: its status is ready, travelling or working (not expired,
+// cooling down, preparing or none).
+// `nullDestination`: the engine cleared the target (its failed-move budget).
+inline DeliveryTripAction DeliveryTripStep(bool samePoint, bool targetActive, bool nullDestination)
+{
+    // Our own point stays the walk while the bot is on the order: a stop for
+    // a fight, a death or a stray errand only ran the clock out, and taking
+    // another candidate there walks the bot away from the nearest point.
+    if (samePoint)
+        return targetActive ? DeliveryTripAction::Keep : DeliveryTripAction::ReArm;
+    // A target the engine cleared after its failed-move budget is a point it
+    // proved it cannot walk: spend it.
+    if (!targetActive && nullDestination)
+        return DeliveryTripAction::Spend;
+    // Another purpose's pick holds the engine target: take ours back.
+    return DeliveryTripAction::ReArm;
+}
+
+// A delivery walk that keeps fighting or dying at the same place never
+// reaches the box: after this long WITHOUT getting closer to the current
+// point the leg stops walking and hands the stock over from where the bot
+// stands (instant mail needs no mailbox). A normal delivery walk closes the
+// distance well inside it, even when a fight or a death interrupts it.
+inline constexpr uint32_t kDeliveryWalkStallSeconds = 8 * 60;
+
+// How much closer a tick must bring the bot before the walk clock restarts.
+// The donor's hand-in trip uses the same shape (HandInTripProgressed): a walk
+// that is fighting its way across a zone still arrives, and only a bot that
+// stops closing the gap falls back.
+inline constexpr float kDeliveryProgressYd = 10.0f;
+
+// True when this tick is the first measurement or closed the gap by at least
+// kDeliveryProgressYd. `bestDistanceYd` is the closest this walk has come.
+inline bool DeliveryWalkProgressed(float& bestDistanceYd, float nowDistanceYd)
+{
+    if (bestDistanceYd < 0.0f)
+    {
+        bestDistanceYd = nowDistanceYd;
+        return true;
+    }
+    if (nowDistanceYd + kDeliveryProgressYd >= bestDistanceYd)
+        return false;
+    bestDistanceYd = nowDistanceYd;
+    return true;
+}
+
+inline bool DeliveryWalkStalled(uint32_t secondsWithoutProgress)
+{
+    return secondsWithoutProgress >= kDeliveryWalkStallSeconds;
+}
+
+// A delivery walk that keeps dying on the road is the farm approach rule on
+// the delivery leg: three deaths since the walk last changed are a verdict on
+// the way it travels, not on the mailbox. The first verdict forces a flight
+// (and the death spot stays avoided); a second verdict after that flight says
+// the road failed too, so the leg stops walking and mails the stock from where
+// the bot stands. Instant mail needs no mailbox, so the order never loses it.
+enum class DeliveryDeathMove : uint8_t
+{
+    None = 0,
+    Reroute = 1,
+    HandOver = 2,
+};
+
+inline constexpr uint32_t kDeliveryDeathRerouteDeaths = 3;
+
+inline DeliveryDeathMove DeliveryDeathMoveFor(uint32_t deathsAtPlace, bool reroutedBefore)
+{
+    if (deathsAtPlace < kDeliveryDeathRerouteDeaths)
+        return DeliveryDeathMove::None;
+    return reroutedBefore ? DeliveryDeathMove::HandOver : DeliveryDeathMove::Reroute;
+}
+
+// Which endpoint the leg plans first. The guild bank is the primary hand-off
+// (owner rule); the nearest mailbox wins only when the guild has no usable
+// tab, when no banker can be named, or when the mailbox is much closer than
+// the banker (a field mailbox beats a capital walk). The other kind stays in
+// the candidate list as the fallback.
+inline constexpr float kDeliveryMailMuchCloserFactor = 2.0f;
+
+inline bool DeliveryPrefersMail(bool bankUsable, float bankYd, float mailYd)
+{
+    if (!bankUsable)
+        return true;
+    if (mailYd < 0.0f)
+        return false;
+    if (bankYd < 0.0f)
+        return true;
+    return mailYd * kDeliveryMailMuchCloserFactor < bankYd;
 }
 
 // A timed-out (or gain-stalled) delivery never goes back to work: the farm

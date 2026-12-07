@@ -17,6 +17,9 @@ namespace ai
     {
         // Players have no threat list: a taunt on one does nothing. The
         // caller only feeds creatures.
+        // A unit on a running escort event's NPC: the event ends with the NPC, so it outranks every party member's
+        // attacker (the run's guard sends the party at it and the tank takes it off him).
+        bool victimIsEscortNpc = false;
         bool victimIsGroupPlayer = false; // victim is the bot, its master or a group member
         bool victimIsTank = false;        // victim holds it already: no taunt needed
         bool victimIsHealer = false;      // healer victims outrank the rest
@@ -35,23 +38,22 @@ namespace ai
         return tauntGateOn && requiredAura != 0 && !botHasAura;
     }
 
-    // A candidate is tauntable when a group member needs it off them; the
-    // cast's own spell range (read from the spell, not a constant) and its
-    // reach prerequisite move the tank into range. The owner exception only
-    // ever applies to a healer victim (the caller can only set
-    // heldMarkTauntAllowed then); the policy re-checks it so the rule stands
-    // on its own.
+    // A candidate is tauntable when a group member needs it off them, or it is on the run's escort NPC (whose death ends
+    // the event); the cast's own spell range (read from the spell, not a constant) and its reach prerequisite move the
+    // tank into range. The owner exception only ever applies to a healer victim (the caller can only set
+    // heldMarkTauntAllowed then); the policy re-checks it so the rule stands on its own. A unit the tank already took off
+    // the NPC is no candidate any more: its victim is the tank, and only creatures on the NPC are fed here as one.
     inline bool AttackerOfNonTankUsable(AttackerOfNonTankCandidate const& candidate)
     {
-        return candidate.victimIsGroupPlayer && !candidate.victimIsTank &&
+        bool const partyNeeds = candidate.victimIsGroupPlayer && !candidate.victimIsTank;
+        return (candidate.victimIsEscortNpc || partyNeeds) &&
             (!candidate.heldCcMark || (candidate.heldMarkTauntAllowed && candidate.victimIsHealer));
     }
 
     // Returns the chosen index, or candidates.size() when nothing qualifies.
-    // Priority: a mob on the healer first (the healer's death kills the
-    // party, a hit on a DPS does not), then any other non-tank member;
-    // closest mob first within the same rank so a pack split on two members
-    // takes the nearer one.
+    // Priority: a mob on the run's escort NPC first (the event ends with him), then one on the healer (the healer's
+    // death kills the party, a hit on a DPS does not), then any other non-tank member; closest mob first within the same
+    // rank so a pack split on two members takes the nearer one.
     inline std::size_t AttackerOfNonTankPick(std::vector<AttackerOfNonTankCandidate> const& candidates)
     {
         std::size_t best = candidates.size();
@@ -63,6 +65,13 @@ namespace ai
             if (best == candidates.size())
             {
                 best = i;
+                continue;
+            }
+
+            if (candidates[i].victimIsEscortNpc != candidates[best].victimIsEscortNpc)
+            {
+                if (candidates[i].victimIsEscortNpc)
+                    best = i;
                 continue;
             }
 
@@ -78,5 +87,24 @@ namespace ai
         }
 
         return best;
+    }
+
+    // The tank's loose-add pick uses the same victim priority: a mob on a
+    // non-tank group member outranks one on nobody, and the healer's mob
+    // first. 0 = not on a non-tank group member.
+    inline int TankLooseAddVictimRank(bool victimIsNonTankMember, bool victimIsHealer)
+    {
+        if (!victimIsNonTankMember)
+            return 0;
+        return victimIsHealer ? 2 : 1;
+    }
+
+    // Whether a loose add outranks another for the tank's pick: the higher
+    // victim rank first, then the nearer mob (the tank's own distance).
+    inline bool TankLooseAddBetter(int newRank, float newDistance, int oldRank, float oldDistance)
+    {
+        if (newRank != oldRank)
+            return newRank > oldRank;
+        return newDistance < oldDistance;
     }
 }

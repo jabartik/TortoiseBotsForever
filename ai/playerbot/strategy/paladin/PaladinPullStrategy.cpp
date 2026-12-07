@@ -11,25 +11,12 @@
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 
-std::string PaladinPullStrategy::GetPullActionName() const
-{
-    Unit* target = GetTarget();
-    if (!target ||
-        (!botAI->HasStrategy("tank", BOT_STATE_COMBAT) && !botAI->HasStrategy("tank", BOT_STATE_NON_COMBAT)))
-    {
-        return PullStrategy::GetPullActionName();
-    }
-
-    if (botAI->CanCastSpell("judgement", target))
-        return "judgement";
-
-    return PullStrategy::GetPullActionName();
-}
-
 std::string PaladinPullStrategy::GetPreActionName() const
 {
-    if (botAI->HasStrategy("tank", BOT_STATE_COMBAT) || botAI->HasStrategy("tank", BOT_STATE_NON_COMBAT))
-        return "";
-
+    // The protection kit taunts with Judgement while Seal of Fury is up (Judgement of Fury). A swap to Seal of Righteousness would
+    // make the pull's Judgement a plain damage judgement, so a protection paladin opens under Fury: cast it when missing, and leave
+    // a pull already under it alone (a recast is useless, and a refused pre-action would stall the pull).
+    if (botAI->HasStrategy("protection", BOT_STATE_COMBAT) && botAI->HasSpell("seal of fury"))
+        return botAI->HasAura("seal of fury", botAI->GetBot()) ? std::string() : std::string("seal of fury");
     return PullStrategy::GetPreActionName();
 }

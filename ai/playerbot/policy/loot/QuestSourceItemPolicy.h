@@ -20,4 +20,19 @@ namespace ai
 
         return heldCount < stackable;
     }
+
+    // Copies a quest that still awaits its turn-in must see in the bags for its source
+    // item: the unique maximum first, else the quest's own count, else one stack, in the
+    // same order QuestSourceItemStillNeeded answers.
+    inline uint32_t QuestSourceItemKeepCount(uint32_t maxCount, uint32_t reqSourceCount,
+                                             uint32_t stackable)
+    {
+        if (maxCount)
+            return maxCount;
+
+        if (reqSourceCount)
+            return reqSourceCount;
+
+        return stackable;
+    }
 }

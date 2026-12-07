@@ -40,6 +40,9 @@ public:
     // that a warrior's or paladin's protection tab gives way to a damage (or,
     // for a paladin, healing) tab when the bot's forced role leaves out tanking.
     static int GetKitSpecTab(const Player* player, PlayerbotAI* const facade = nullptr);
+    // True when the default combat kit is a feral druid's bear kit: the role check must not take that kit away from a druid
+    // the role calculator does not call a tank (a feral druid without Cat Form fights as a bear).
+    static bool BuildsBearKit(const Player* player, PlayerbotAI* const facade = nullptr);
     static std::map<uint32, int32> GetPlayerSpecTabs(const Player* player);
     static BotRoles GetPlayerRoles(uint8 cls, uint8 specTab);
     static BotRoles GetPlayerRoles(const Player* player);

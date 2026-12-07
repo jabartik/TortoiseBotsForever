@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstring>
 #include <string>
 
@@ -21,6 +22,27 @@ namespace ai
         {
             if (name == mode)
                 return true;
+        }
+        return false;
+    }
+
+    // Whether a strategy list ("+stay,-follow", "stay", " +stay , -passive") names a movement mode. A change of one of the owner's
+    // modes is a movement decision wherever it comes from, so `.bot co +stay` ends a run's claim on the bot's stay the same way a
+    // movement order does (#846).
+    inline bool StrategyListNamesMovementMode(std::string const& list)
+    {
+        std::size_t from = 0;
+        while (from <= list.size())
+        {
+            std::size_t const comma = list.find(',', from);
+            std::string token = list.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+            std::size_t const begin = token.find_first_not_of(" \t+-~");
+            std::size_t const end = token.find_last_not_of(" \t");
+            if (begin != std::string::npos && IsMovementModeStrategy(token.substr(begin, end - begin + 1)))
+                return true;
+            if (comma == std::string::npos)
+                break;
+            from = comma + 1;
         }
         return false;
     }

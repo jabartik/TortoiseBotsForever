@@ -1,5 +1,6 @@
 #include "host/TbHostTaxi.h"
 
+#include "Config.h"
 #include "Creature.h"
 #include "DB2Stores.h"
 #include "DB2Structure.h"
@@ -11,10 +12,16 @@
 #include "TaxiPathGraph.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "playerbot/policy/travel/FlightErrandPolicy.h"
 #include "playerbot/policy/travel/TaxiChoicePolicy.h"
+#include "playerbot/policy/travel/TravelRouteDangerPolicy.h"
+#include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/WorldPosition.h"
+#include "ai/playerbot/policy/travel/AllFlightNodesPolicy.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cfloat>
 #include <cmath>
 #include <cstdlib>
 #include <unordered_map>
@@ -131,6 +138,30 @@ bool Learn(Player* bot, Creature* npc, uint32_t* outNodeId)
     return knownAfter;
 }
 
+uint32_t LearnAllTeamNodes(Player* bot)
+{
+    if (!bot || !sConfigMgr->GetBoolDefault("TortoiseBots.World.AllFlightPaths", true))
+        return 0;
+
+    bool const alliance = bot->GetTeam() == ALLIANCE;
+    uint32_t learned = 0;
+    for (TaxiNodesEntry const* node : sTaxiNodesStore)
+    {
+        if (!node)
+            continue;
+        if (!ai::TeamMayUseNode(node->ID, node->ContinentID, node->MountCreatureID[1] != 0,
+                node->MountCreatureID[0] != 0, alliance))
+            continue;
+        if (bot->m_taxi.SetTaximaskNode(node->ID))
+            ++learned;
+    }
+
+    if (learned)
+        TC_LOG_INFO("tortoisebots", "[W5] taxi-all-nodes bot={} team={} learned={} total_known={}",
+            bot->GetName(), alliance ? "alliance" : "horde", learned, KnownNodeCount(bot));
+    return learned;
+}
+
 std::vector<uint32_t> KnownNodes(Player const* bot)
 {
     std::vector<uint32_t> out;
@@ -155,6 +186,125 @@ uint32_t KnownNodeCount(Player const* bot)
             ++count;
     }
     return count;
+}
+
+uint32_t NearestBoardingNode(Player const* bot, uint32_t mapId, float x, float y, float z)
+{
+    if (!bot)
+        return 0;
+
+    uint32_t const teamIdx = bot->GetTeam() == ALLIANCE ? 1 : 0;
+    uint32_t best = 0;
+    float bestSq = FLT_MAX;
+    for (TaxiNodesEntry const* node : sTaxiNodesStore)
+    {
+        if (!node || node->ContinentID != mapId || !node->MountCreatureID[teamIdx])
+            continue;
+        float const dx = node->Pos.X - x;
+        float const dy = node->Pos.Y - y;
+        float const dz = node->Pos.Z - z;
+        float const sq = dx * dx + dy * dy + dz * dz;
+        if (sq < bestSq)
+        {
+            bestSq = sq;
+            best = node->ID;
+        }
+    }
+    return best;
+}
+
+uint32_t NearestKnownNode(Player const* bot, uint32_t mapId, float x, float y, float z)
+{
+    if (!bot)
+        return 0;
+
+    uint32_t const teamIdx = bot->GetTeam() == ALLIANCE ? 1 : 0;
+    uint32_t best = 0;
+    float bestSq = FLT_MAX;
+    for (TaxiNodesEntry const* node : sTaxiNodesStore)
+    {
+        if (!node || node->ContinentID != mapId || !node->MountCreatureID[teamIdx])
+            continue;
+        if (!bot->m_taxi.IsTaximaskNodeKnown(node->ID))
+            continue;
+        float const dx = node->Pos.X - x;
+        float const dy = node->Pos.Y - y;
+        float const dz = node->Pos.Z - z;
+        float const sq = dx * dx + dy * dy + dz * dz;
+        if (sq < bestSq)
+        {
+            bestSq = sq;
+            best = node->ID;
+        }
+    }
+    return best;
+}
+
+uint32_t NearestKnownNodeAvoidingTowns(Player const* bot, uint32_t mapId, float x, float y, float z)
+{
+    if (!bot || !sPlayerbotAIConfig.avoidHostileTowns)
+        return 0;
+
+    uint32_t const teamIdx = bot->GetTeam() == ALLIANCE ? 1 : 0;
+    float nearestSq = FLT_MAX;
+    uint32_t best = 0;
+    float bestSq = FLT_MAX;
+    for (TaxiNodesEntry const* node : sTaxiNodesStore)
+    {
+        if (!node || node->ContinentID != mapId || !node->MountCreatureID[teamIdx])
+            continue;
+        if (!bot->m_taxi.IsTaximaskNodeKnown(node->ID))
+            continue;
+        float const dx = node->Pos.X - x;
+        float const dy = node->Pos.Y - y;
+        float const dz = node->Pos.Z - z;
+        float const sq = dx * dx + dy * dy + dz * dz;
+        // The plain nearest node is the landing the town rule has to beat:
+        // the detour cap is measured against it, not against the town-free
+        // search that shares this loop.
+        if (sq < nearestSq)
+            nearestSq = sq;
+        if (sq >= bestSq)
+            continue;
+        // The walk the bot faces after landing, sampled exactly the way the
+        // travel layer's route gate samples a walk leg.
+        uint32_t const samples = ai::TravelRouteSampleCount(std::sqrt(sq));
+        bool crosses = false;
+        for (uint32_t i = 0; i < samples && !crosses; ++i)
+        {
+            float const t = ai::TravelRouteSampleFraction(i, samples);
+            ai::WorldPosition const sample(mapId, node->Pos.X + (x - node->Pos.X) * t,
+                node->Pos.Y + (y - node->Pos.Y) * t, node->Pos.Z + (z - node->Pos.Z) * t);
+            crosses = sample.IsGuardedHostileTownFor(bot, ai::TRAVEL_ROUTE_SAMPLE_RADIUS_YD, false);
+        }
+        if (crosses)
+            continue;
+        bestSq = sq;
+        best = node->ID;
+    }
+    // A town-free node across the next zone is not a landing: past the
+    // detour cap the plain nearest known node wins (0 tells the caller to
+    // use it).
+    if (!best || !ai::FlightLandingDetourAcceptable(std::sqrt(nearestSq), std::sqrt(bestSq)))
+        return 0;
+    return best;
+}
+
+std::vector<uint32_t> NodeRoute(Player const* bot, uint32_t fromNode, uint32_t toNode)
+{
+    std::vector<uint32_t> nodes;
+    if (!bot || !fromNode || !toNode || fromNode == toNode)
+        return nodes;
+
+    TaxiNodesEntry const* from = sTaxiNodesStore.LookupEntry(fromNode);
+    TaxiNodesEntry const* to = sTaxiNodesStore.LookupEntry(toNode);
+    if (!from || !to)
+        return nodes;
+
+    TaxiPathGraph::GetCompleteNodeRoute(from, to, bot, nodes);
+    if (nodes.size() < 2)
+        nodes.clear();
+    return nodes;
 }
 
 uint32_t ResolveNodeArg(Player const* bot, std::string const& arg)

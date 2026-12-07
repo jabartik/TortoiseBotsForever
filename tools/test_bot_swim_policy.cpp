@@ -145,6 +145,184 @@ static void TestFollowSettleKeepsRange()
     CHECK(!SettleKeepsFollowRange(0.0f, 0.0f, 0.0f, 0.4f));
 }
 
+// The goal z a move takes: shallow water and an ask above the surface keep the ask; a deliberate dive keeps its depth; a plan
+// point on the pool floor (a run move or pull, purposeful false) swims at the surface.
+static void TestSwimGoalZ()
+{
+    float const level = 10.0f;
+    float const swimZ = SwimZ(level, kBody);
+    // A pool point 9 yd down (the BFD plan's pool floor): too deep to wade, not a dive the run asked for: swim.
+    CHECK(std::fabs(SwimGoalZ(1.0f, level, 1.0f, kBody, swimZ, false) - swimZ) < kClose);
+    // A deliberate dive for an object on the floor keeps its z.
+    CHECK(std::fabs(SwimGoalZ(7.0f, level, 1.0f, kBody, swimZ, true) - 7.0f) < kClose);
+    // The same point without purpose is a swim.
+    CHECK(std::fabs(SwimGoalZ(7.0f, level, 1.0f, kBody, swimZ, false) - swimZ) < kClose);
+    // Shallow water is waded on the floor, whatever the ask.
+    CHECK(std::fabs(SwimGoalZ(9.0f, level, 8.5f, kBody, 9.0f, false) - 9.0f) < kClose);
+    // An ask above the surface is a deck or a ledge, not a water goal.
+    CHECK(std::fabs(SwimGoalZ(14.0f, level, 1.0f, kBody, swimZ, false) - 14.0f) < kClose);
+    // The surface ask itself (a pool point at the water level) swims a body's depth under.
+    CHECK(std::fabs(SwimGoalZ(level, level, 1.0f, kBody, swimZ, false) - swimZ) < kClose);
+    // A dive that is not deep enough to count as one swims anyway.
+    CHECK(std::fabs(SwimGoalZ(swimZ - 1.0f, level, 1.0f, kBody, swimZ, true) - swimZ) < kClose);
+}
+
+// A follower settles in deep water only while it stays inside its follow range, unless it is under water and must surface.
+static void TestShouldSettle()
+{
+    float const level = 10.0f;
+    float const swimZ = SwimZ(level, kBody);
+    // In range and off its swim z: settle.
+    CHECK(ShouldSettle(true, false, level, swimZ, 1.0f, 0.0f, 0.0f, 8.0f, false));
+    // Out of range by the leader's next step: the follow generator owns it, no settle.
+    CHECK(!ShouldSettle(true, false, level, swimZ, 9.0f, 0.0f, 0.0f, 8.0f, false));
+    // The breath timer overrides the range: a bot under water comes up wherever it is.
+    CHECK(ShouldSettle(true, false, level, swimZ, 9.0f, 0.0f, 0.0f, 8.0f, true));
+    // Already at its swim z: nothing to do.
+    CHECK(!ShouldSettle(true, false, swimZ, swimZ, 0.0f, 0.0f, 0.0f, 8.0f, true));
+    // Shallow water: no settle.
+    CHECK(!ShouldSettle(false, false, level, swimZ, 0.0f, 0.0f, 0.0f, 8.0f, true));
+    // A moving bot is left to the generator.
+    CHECK(!ShouldSettle(true, true, level, swimZ, 0.0f, 0.0f, 0.0f, 8.0f, true));
+}
+
+// In combat the settle is only for a bot under water whose breath timer runs out; a bot with water breathing (the core's -1) cannot
+// drown and is never surfaced out of its fight.
+static void TestCombatSettleNeedsLowBreath()
+{
+    CHECK(CombatSettleAllowed(false, false, -1));      // no fight: the follow settle keeps its own rules
+    CHECK(CombatSettleAllowed(false, true, 5000));
+    CHECK(!CombatSettleAllowed(true, false, 5000));    // a fight on dry ground: never
+    CHECK(!CombatSettleAllowed(true, true, -1));       // water breathing: no timer, no drowning
+    CHECK(!CombatSettleAllowed(true, true, kCombatBreathLowMs)); // exactly the threshold: not yet
+    CHECK(CombatSettleAllowed(true, true, kCombatBreathLowMs - 1));
+    CHECK(CombatSettleAllowed(true, true, 0));
+    CHECK(!CombatSettleAllowed(true, false, 0));       // under water only
+}
+
+// The breath watchdog: under water with the breath below the low line starts a surfacing; the timer full again (the core's -1) or
+// a minute spent ends it; a timed-out ascent leaves a retry window of normal movement; a disabled timer is surfaced after the
+// unknown-timer wait, never before.
+static void TestBreathWatchdog()
+{
+    using Watch = BreathWatch;
+    std::uint32_t underwater = 0, surface = 0, retry = 0;
+    // Under water with 30 s of breath: nothing to do.
+    CHECK(BreathWatchStep(true, 30000, 1000, underwater, surface, retry) == Watch::None);
+    CHECK(underwater == 1000);
+    CHECK(surface == 0);
+    // Exactly the low line is not yet low; one ms under it starts the surfacing.
+    CHECK(BreathWatchStep(true, kBreathLowMs, 2000, underwater, surface, retry) == Watch::None);
+    CHECK(BreathWatchStep(true, kBreathLowMs - 1, 3000, underwater, surface, retry) == Watch::Surface);
+    CHECK(surface == 3000);
+    // Still under water on the way up: hold, never a second log.
+    CHECK(BreathWatchStep(true, 5000, 4000, underwater, surface, retry) == Watch::Hold);
+    CHECK(surface == 3000);
+    // At the surface the timer refills: hold until the core stops it (full = -1), then resume.
+    CHECK(BreathWatchStep(false, 20000, 5000, underwater, surface, retry) == Watch::Hold);
+    CHECK(underwater == 0);
+    CHECK(BreathWatchStep(false, -1, 6000, underwater, surface, retry) == Watch::End);
+    CHECK(surface == 0);
+    // Normal ticks afterwards do nothing.
+    CHECK(BreathWatchStep(false, -1, 7000, underwater, surface, retry) == Watch::None);
+
+    // A bot that cannot reach air is given back after one minute, then gets a retry window before the watchdog may take it again.
+    underwater = 0;
+    surface = 0;
+    retry = 0;
+    CHECK(BreathWatchStep(true, 1000, 10000, underwater, surface, retry) == Watch::Surface);
+    CHECK(BreathWatchStep(true, 0, 10000 + kBreathSurfaceMaxMs - 1, underwater, surface, retry) == Watch::Hold);
+    CHECK(BreathWatchStep(true, 0, 10000 + kBreathSurfaceMaxMs, underwater, surface, retry) == Watch::End);
+    CHECK(surface == 0);
+    CHECK(retry == 10000 + kBreathSurfaceMaxMs);
+    CHECK(BreathWatchStep(true, 0, 10000 + kBreathSurfaceMaxMs + 1, underwater, surface, retry) == Watch::None);
+    CHECK(BreathWatchStep(true, 0, 10000 + kBreathSurfaceMaxMs + kBreathRetryMs - 1, underwater, surface, retry) == Watch::None);
+    CHECK(BreathWatchStep(true, 0, 10000 + kBreathSurfaceMaxMs + kBreathRetryMs, underwater, surface, retry) == Watch::Surface);
+
+    // A disabled timer: surfaced only after the unknown-timer wait under water; a known timer uses the low line at once.
+    underwater = 0;
+    surface = 0;
+    retry = 0;
+    CHECK(BreathWatchStep(true, -1, 100, underwater, surface, retry) == Watch::None);
+    CHECK(BreathWatchStep(true, -1, 100 + kBreathUnknownMs - 1, underwater, surface, retry) == Watch::None);
+    CHECK(BreathWatchStep(true, -1, 100 + kBreathUnknownMs, underwater, surface, retry) == Watch::Surface);
+    // Leaving the water before the wait resets the clock.
+    underwater = 0;
+    surface = 0;
+    retry = 0;
+    CHECK(BreathWatchStep(true, -1, 1000, underwater, surface, retry) == Watch::None);
+    CHECK(BreathWatchStep(false, -1, 2000, underwater, surface, retry) == Watch::None);
+    CHECK(underwater == 0);
+    CHECK(BreathWatchStep(true, -1, 3000, underwater, surface, retry) == Watch::None);
+    CHECK(underwater == 3000);
+
+    // The trigger's read agrees with the rule, without advancing the clock, and honours the retry window.
+    CHECK(!BreathWatchDue(false, 30000, 1000, 0, 0, 0));
+    CHECK(BreathWatchDue(true, 19999, 1000, 1000, 0, 0));
+    CHECK(!BreathWatchDue(true, 20000, 1000, 1000, 0, 0));
+    CHECK(BreathWatchDue(true, -1, 100 + kBreathUnknownMs, 100, 0, 0));
+    CHECK(!BreathWatchDue(true, -1, 100 + kBreathUnknownMs - 1, 100, 0, 0));
+    CHECK(BreathWatchDue(true, 60000, 100, 0, 1, 0));
+    CHECK(!BreathWatchDue(true, 1000, 5000, 1000, 0, 4000));
+    CHECK(BreathWatchDue(true, 1000, 5000 + kBreathRetryMs, 1000, 0, 5000));
+
+    // The seen row: every bot the trigger reaches under water, whatever its breath, at most once per window.
+    CHECK(BreathSeenDue(true, 1000, 0));                     // the first sight writes at once
+    CHECK(!BreathSeenDue(true, 1000 + kBreathSeenMs - 1, 1000));
+    CHECK(BreathSeenDue(true, 1000 + kBreathSeenMs, 1000));  // the window is spent
+    CHECK(!BreathSeenDue(false, 600000, 1000));              // out of the water: no row (and no clock spent)
+}
+
+// The live rows of the breath watch (BFD, bot_events BreathWatchSeen, every one of them deep=0 because the depth probe read no map
+// grid in a model-only dungeon): a bot under water with the breath the row shows. The decision functions (what the trigger and the
+// action call) must be due for 19.4 s and below, quiet above, and the surfacing must aim above the bot, never at ground level 0.
+static void TestBreathWatchLiveFacts()
+{
+    // Live rows: breath in ms of a living human-race bot under water, in the order the run saw them.
+    std::int32_t const due[] = { 19453, 7539, 5327, 4184, 801, 684, 289, 253 };
+    std::int32_t const quiet[] = { 59960, 58995, 49906, 34213, 29427, 26077, 25521, 20000 };
+    for (std::int32_t breath : due)
+        CHECK(BreathWatchDue(true, breath, 100000, 40000, 0, 0));
+    for (std::int32_t breath : quiet)
+        CHECK(!BreathWatchDue(true, breath, 100000, 40000, 0, 0));
+    // One bot walked through: 60 s of air, fine at 34 s, due at 19.4 s, surfaced by the action's own step.
+    std::uint32_t underwater = 0, surface = 0, retry = 0;
+    CHECK(BreathWatchStep(true, 59960, 1000, underwater, surface, retry) == BreathWatch::None);
+    CHECK(BreathWatchStep(true, 34213, 26000, underwater, surface, retry) == BreathWatch::None);
+    CHECK(BreathWatchStep(true, 19453, 41000, underwater, surface, retry) == BreathWatch::Surface);
+    CHECK(BreathWatchStep(true, 7539, 53000, underwater, surface, retry) == BreathWatch::Hold);
+
+    // The move aims one yard over the surface when the surface is known, else well above the bot; never below the bot.
+    CHECK(SurfaceTargetZ(true, -48.0f, -61.0f) == -47.0f);
+    CHECK(SurfaceTargetZ(false, 0.0f, -61.0f) == -53.0f);
+    CHECK(SurfaceTargetZ(false, 0.0f, -61.0f) > -61.0f);
+    // A pool read the way the core reads it: surface -48, floor -66, collision height 2.03: deep, and a bot at -61 is 13 yd down.
+    CHECK(IsDeep(-48.0f, -66.0f, 2.03128f));
+}
+
+// A surfacing that cannot end is dropped by the order queue's reader: the action that owns the flag does not run while the bot is
+// dead (the dead engine has no dungeon strategy) or its move is refused (stunned, rooted, feared), so the flag would freeze the
+// queued orders forever. Dead, out of the water, or the minute spent is stale; a surfacing still in the water keeps its hold.
+static void TestBreathSurfaceStale()
+{
+    // Not surfacing: nothing to drop, whatever the bot's state.
+    CHECK(!BreathSurfaceStale(false, false, 5000, 0));
+    CHECK(!BreathSurfaceStale(true, true, 5000, 0));
+    // A live bot still in the water is surfacing: the hold lasts until the timer is full (the action ends it) or the minute.
+    CHECK(!BreathSurfaceStale(true, true, 1000, 1000));
+    CHECK(!BreathSurfaceStale(true, true, 1000 + kBreathSurfaceMaxMs - 1, 1000));
+    // One ms short of the minute is not stale; the minute itself is (the action may not run to end it).
+    CHECK(BreathSurfaceStale(true, true, 1000 + kBreathSurfaceMaxMs, 1000));
+    // A dead bot is stale at once: its engine never runs the surfacing action again.
+    CHECK(BreathSurfaceStale(false, true, 1000, 1000));
+    CHECK(BreathSurfaceStale(false, false, 1000, 1000));
+    // Out of the water is stale too: the surfacing has no water left to surface from.
+    CHECK(BreathSurfaceStale(true, false, 1000, 1000));
+    // The elapsed read is wrap-safe like the watchdog's own clock.
+    CHECK(!BreathSurfaceStale(true, true, 999, 0xFFFFFF00u));
+    CHECK(BreathSurfaceStale(true, true, 0xFFFFFF00u + kBreathSurfaceMaxMs, 0xFFFFFF00u));
+}
+
 int main()
 {
     TestSwimDepthKeepsHeadOut();
@@ -153,8 +331,14 @@ int main()
     TestSurfacesForBreath();
     TestAskedFromAboveIsNotAWaterGoal();
     TestPurposefulDives();
+    TestSwimGoalZ();
     TestLoweredLegsRestoreWhenUnderTheBank();
     TestFollowSettleKeepsRange();
+    TestShouldSettle();
+    TestCombatSettleNeedsLowBreath();
+    TestBreathWatchdog();
+    TestBreathWatchLiveFacts();
+    TestBreathSurfaceStale();
     std::cout << "bot swim policy: all tests passed\n";
     return 0;
 }

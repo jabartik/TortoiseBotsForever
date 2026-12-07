@@ -336,4 +336,16 @@ namespace ai
 
         bool IsActive() override;
     };
+
+    // The breath watchdog (BotSwimPolicy.h BreathWatchDue, AiPlayerbot.DungeonRunSwim): on when the bot is under water and the
+    // core's breath timer is below the low line, when its timer is unknown and it has been under for kBreathUnknownMs, or while
+    // a surfacing is already under way. The dungeon strategy carries it in the combat and the non-combat engine, so an idle,
+    // following or fighting bot is surfaced whichever of them is ticking. Its underwater clock lives in "last movement" beside the
+    // surfacing clock, so the trigger and the action count the same time.
+    class BreathWatchTrigger : public Trigger
+    {
+    public:
+        BreathWatchTrigger(PlayerbotAI* ai) : Trigger(ai, "breath low", 1) {}
+        bool IsActive() override;
+    };
 }

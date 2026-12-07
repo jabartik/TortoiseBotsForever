@@ -1,7 +1,7 @@
 // Standalone test of the tick budget's core-free half: the feedback controller
-// (runtime/AdaptiveBudget.h, the self-tuning cut-off) and the pool pass order
-// (forever/src/host/TbTickBudgetPure.h: the first bot a pass cuts off runs
-// first next pass, so no bot waits two rounds).
+// (runtime/AdaptiveBudget.h, the self-tuning cut-off) and the pass gate
+// (forever/src/host/TbTickBudgetPure.h). The pool's turn order is TB's queue,
+// tested in tools/test_bot_turn_scheduler.cpp.
 //
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_tick_budget.cpp -o /tmp/test_tick_budget && /tmp/test_tick_budget
 #include "forever/src/host/TbTickBudgetPure.h"
@@ -9,7 +9,6 @@
 
 #include <cstdint>
 #include <cstdio>
-#include <vector>
 
 using namespace TortoiseBots;
 
@@ -32,68 +31,6 @@ static void TestBudgetGate()
     CHECK(!tickbudget::PassIsBudgeted(37000, 150, 150));
     CHECK(!tickbudget::PassIsBudgeted(37000, 150, 100));
     CHECK(!tickbudget::PassIsBudgeted(0, 0, 200));
-}
-
-static void TestRotation()
-{
-    std::vector<uint32_t> keys{ 1, 2, 3, 4, 5 };
-    // A key that is gone (logged out, or a master bound it) leaves the order alone.
-    tickbudget::RotateToFirst(keys, uint32_t(0));
-    CHECK((keys == std::vector<uint32_t>{ 1, 2, 3, 4, 5 }));
-    tickbudget::RotateToFirst(keys, uint32_t(9));
-    CHECK((keys == std::vector<uint32_t>{ 1, 2, 3, 4, 5 }));
-    // The cut bot moves to the front; the ones before it follow in their old order.
-    tickbudget::RotateToFirst(keys, uint32_t(3));
-    CHECK((keys == std::vector<uint32_t>{ 3, 4, 5, 1, 2 }));
-    tickbudget::RotateToFirst(keys, uint32_t(3));
-    CHECK((keys == std::vector<uint32_t>{ 3, 4, 5, 1, 2 }));
-    // A rotation that wraps every bot is still the same order.
-    tickbudget::RotateToFirst(keys, uint32_t(4));
-    CHECK((keys == std::vector<uint32_t>{ 4, 5, 1, 2, 3 }));
-}
-
-static void TestFairRounds()
-{
-    // The pass order is rebuilt from the bot map each tick and then rotated to
-    // the bot the last pass cut, so simulate that: ten bots, three turns a
-    // pass, bot 4 is the first key the pass did not start, and bot 4 must be
-    // the first turn of the next pass. Four passes serve every bot at least
-    // once; the two that got a second turn are the ones the rotation wrapped
-    // onto, not duplicates of one bot.
-    std::vector<uint32_t> const base{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
-    std::vector<uint32_t> order = base;
-    std::vector<int> served(11, 0);
-    uint32_t next = 0;
-    for (int pass = 0; pass < 4; ++pass)
-    {
-        order = base;
-        tickbudget::RotateToFirst(order, next);
-        if (next)
-            CHECK(order.front() == next);
-        for (int i = 0; i < 3; ++i)
-            ++served[order[i]];
-        next = order[3];
-    }
-    for (int bot = 1; bot <= 10; ++bot)
-        CHECK(served[bot] >= 1);
-    CHECK(served[1] == 2 && served[2] == 2);
-    CHECK(served[3] == 1 && served[10] == 1);
-    CHECK(next == 3);
-
-    // A tight budget (one turn a pass) still reaches every bot in one round.
-    std::vector<int> once(11, 0);
-    next = 0;
-    for (int pass = 0; pass < 10; ++pass)
-    {
-        order = base;
-        tickbudget::RotateToFirst(order, next);
-        if (next)
-            CHECK(order.front() == next);
-        ++once[order.front()];
-        next = order[1];
-    }
-    for (int bot = 1; bot <= 10; ++bot)
-        CHECK(once[bot] == 1);
 }
 
 static void TestOffHoldsCeilings()
@@ -144,8 +81,6 @@ static void TestCoreBoundTickHolds()
 int main()
 {
     TestBudgetGate();
-    TestRotation();
-    TestFairRounds();
     TestOffHoldsCeilings();
     TestPoolOverloadShrinksAndFloors();
     TestHealthyTickReclaims();

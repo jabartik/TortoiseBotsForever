@@ -278,14 +278,15 @@ def check_kit(src):
 
 
 def check_class_kits_untouched():
-    # The PR's base is tbf/dev: the branch's own diff must not remove a line of Sagiroth's class kits.
-    run = subprocess.run(["git", "-C", str(ROOT), "diff", "--numstat", "tbf/dev...HEAD", "--", FILES["factory"]],
+    # The PR's base is tbf/dev: the branch's own diff must not remove a line of Sagiroth's class kits. A comment is not a kit, so a
+    # corrected comment may change; only code removals fail.
+    run = subprocess.run(["git", "-C", str(ROOT), "diff", "--unified=0", "tbf/dev...HEAD", "--", FILES["factory"]],
                          capture_output=True, text=True)
     if run.returncode != 0:
         raise unittest.SkipTest("git cannot name the base ref")
-    for line in run.stdout.splitlines():
-        added, removed, _ = line.split("\t")
-        assert removed == "0", f"SliceAiFactory.cpp lost {removed} lines: the class kits are Sagiroth's and stay as they are"
+    removed = [line for line in run.stdout.splitlines()
+               if line.startswith("-") and not line.startswith("---") and not line[1:].lstrip().startswith("//")]
+    assert not removed, f"SliceAiFactory.cpp lost {len(removed)} code lines: the class kits are Sagiroth's and stay as they are"
 
 
 def check_tick_reset(src):
