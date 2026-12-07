@@ -9,15 +9,15 @@
 #include "strategy/values/MoveStyleValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PoolFleePolicy.h"
+#include "playerbot/policy/move/FleeLandingPolicy.h"
 
 using namespace ai;
 
 IdleMobVeto::IdleMobVeto(PlayerbotAI* ai, Player* bot, std::list<ObjectGuid> const& units, Unit* ignore, float stepLength)
 {
+    std::vector<Sleeper> relevant;
     for (ObjectGuid const& guid : units)
     {
-        if (count >= kMaxSleepers)
-            break;
         Unit* unit = ai->GetUnit(guid);
         if (!unit || unit == ignore || !sServerFacade.IsAlive(unit) || unit->IsInCombat())
             continue;
@@ -28,8 +28,13 @@ IdleMobVeto::IdleMobVeto(PlayerbotAI* ai, Player* bot, std::list<ObjectGuid> con
         float const toBot = sServerFacade.GetDistance2d(unit, bot);
         if (radius <= 0.0f || !PoolFleeMobInReach(toBot, radius, stepLength))
             continue;
-        sleepers[count++] = { unit, radius, toBot };
+        relevant.push_back({ unit, radius, toBot });
     }
+    // The kMaxSleepers nearest ones are kept (#947), so a near pack is never the one a crowded list drops; truncated says a relevant
+    // one farther out was cut (Saturated()).
+    truncated = PoolFleeKeepNearest(relevant, static_cast<std::size_t>(kMaxSleepers), [](Sleeper const& s) { return s.toBot; });
+    for (Sleeper const& sleeper : relevant)
+        sleepers[count++] = sleeper;
 }
 
 bool IdleMobVeto::Wakes(float x, float y) const
@@ -115,6 +120,25 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
                     continue;
 
                 bot->UpdateAllowedPositionZ(x, y, z);
+
+                // The pathfinder can only walk to a landing that has a navmesh
+                // polygon under it; with none, MoveTo answers NOPATH and drops
+                // the move, which leaves the bot standing where the pack found
+                // it (live: every revive escape at Flame Crest). Probe the box
+                // the core's GetPolyByLocation starts with and keep the snapped
+                // floor as the landing. No mesh on this map: a plain walk.
+                WorldPosition const landing(bot->GetMapId(), x, y, z);
+                bool const navMesh = landing.isMmapLoaded(bot->GetInstanceId());
+                WorldPosition onMesh = landing;
+                bool const floorFound = navMesh && onMesh.ClosestCorrectPoint(3.0f, 5.0f, bot->GetInstanceId());
+                if (!ai::FleeLandingWalkable(navMesh, floorFound))
+                    continue;
+                if (navMesh)
+                {
+                    x = onMesh.getX();
+                    y = onMesh.getY();
+                    z = onMesh.getZ();
+                }
 
                 const TerrainInfo* terrain = startPosition.getTerrain();
                 if (TerrainIsInWaterCompat(terrain, x, y, z))

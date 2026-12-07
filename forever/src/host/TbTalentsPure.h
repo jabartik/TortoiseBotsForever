@@ -814,6 +814,22 @@ inline bool RespecKeepsEntry(int32_t grantedRanks)
     return grantedRanks > 0;
 }
 
+// A spec word (`.tb spec`, `.bot role <spec>`) re-spends the talents into its tree (#927): when the spec changed, or when a
+// spent point sits outside the word's tree (a Fury warrior told `protection` keeps its Fury points otherwise). A bare role
+// (no tab, -1) or no word written (-2) never respecs. Counts are the bot's spent points per tab (0-2).
+inline bool SpecWordRespecs(int wantedTab, bool specChanged, int32_t tab0Spent, int32_t tab1Spent, int32_t tab2Spent)
+{
+    if (wantedTab < 0 || wantedTab > 2)
+        return false;
+    if (specChanged)
+        return true;
+    int32_t const counts[3] = { tab0Spent, tab1Spent, tab2Spent };
+    for (int tab = 0; tab < 3; ++tab)
+        if (tab != wantedTab && counts[tab] > 0)
+            return true;
+    return false;
+}
+
 struct FallbackNode
 {
     int32_t traitNodeId = 0;

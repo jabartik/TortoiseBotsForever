@@ -55,7 +55,10 @@ namespace ai
         GatherFishing = 1 << 17,
         Explore = 1 << 18,
         SpellFocus = 1 << 19,
-        MaxFlag = 1 << 20
+        // A ForeverCore guild bank is a vault gameobject (type 34), not a
+        // banker NPC; the guild-order delivery leg walks to one.
+        GuildVault = 1 << 20,
+        MaxFlag = 1 << 21
     };
 
     const std::unordered_map<TravelDestinationPurpose, std::string> TravelDestinationPurposeName =
@@ -81,6 +84,7 @@ namespace ai
         {TravelDestinationPurpose::GatherFishing, "GatherFishing"},
         {TravelDestinationPurpose::Explore, "Explore"},
         {TravelDestinationPurpose::SpellFocus, "SpellFocus"},
+        {TravelDestinationPurpose::GuildVault, "GuildVault"},
         {TravelDestinationPurpose::MaxFlag, "MaxFlag"}
     };
 

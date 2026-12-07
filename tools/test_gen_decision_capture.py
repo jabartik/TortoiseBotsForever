@@ -37,6 +37,7 @@ PRIVACY_ALLOW = {
     "goalKey": "goalSpot",
     "authoredSpawn": "planRowSpawn",
     "stepAuthoredSpawn": "planRowSpawn",
+    "liquidExitSkip": "a count, not a bool flag; 'Skip' matches the ip pattern",
 }
 
 PRIVACY = re.compile(r"pass|secret|token|cred|auth|key|account|ip(addr)?\b|email|pwd|pw\b|session|salt",

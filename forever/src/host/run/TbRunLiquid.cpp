@@ -91,7 +91,6 @@ bool SegmentWadeTraceOnMap(Map* map, float ax, float ay, float az, float bx, flo
     float const dx = bx - ax, dy = by - ay, dz = bz - az;
     float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
     std::size_t const steps = length > kSegmentSampleYd ? static_cast<std::size_t>(std::ceil(length / kSegmentSampleYd)) : 1;
-    bool refused = false;
     for (std::size_t i = 0; i <= steps; ++i)
     {
         float const t = static_cast<float>(i) / static_cast<float>(steps);
@@ -100,9 +99,8 @@ bool SegmentWadeTraceOnMap(Map* map, float ax, float ay, float az, float bx, flo
         std::uint32_t const status = static_cast<std::uint32_t>(LiquidStatusCompat(terrain, px, py, pz, MAP_ALL_LIQUIDS, &data));
         WadeWay const way = WadePointOf(status, data.level, data.depth_level, pz, data.type_flags);
         out.Keep(way, status, data.level - data.depth_level, px, py, pz);
-        refused = refused || way == WadeWay::Refused;
     }
-    return refused;
+    return out.prefix.Refused();
 }
 
 bool SegmentRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz)

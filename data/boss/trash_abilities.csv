@@ -135,3 +135,67 @@ blackfathom_deeps,4814,ability,15039,0,0,0,t=victim;aura,sql/base/tw_world_spell
 blackfathom_deeps,4814,ability,12548,0,0,0,t=victim,sql/base/tw_world_spell_template.sql:9810;sql/base/tw_world_creature_spells.sql:127
 blackfathom_deeps,4814,ability,11824,0,0,0,t=victim,sql/base/tw_world_spell_template.sql:9405;sql/base/tw_world_creature_spells.sql:127
 blackfathom_deeps,4814,note,,"Every shock it casts is instant, so no kick stops any of them; four damage schools on the same pull. It runs at 15% hp.",,,,
+gnomeregan,6329,mob,,2,caster,3,,sql/base/tw_world_creature_template.sql:118
+gnomeregan,6329,ability,9771,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:7868;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:7777
+gnomeregan,6329,note,,"Kick Radiation Bolt (9771). Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+gnomeregan,6392,mob,,3,healer;runner,3,,sql/base/tw_world_creature_template.sql:118
+gnomeregan,6392,ability,22167,0,0,0,t=ally;int,sql/base/tw_world_spell_template.sql:17303;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:7820
+gnomeregan,6392,note,,"Kick Heal (22167). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+blackrock_depths,8895,mob,,3,healer;caster;runner,3,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8895,ability,13952,0,0,0,t=ally;int,sql/base/tw_world_spell_template.sql:10763;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9177
+blackrock_depths,8895,note,,"Kick Holy Light (13952). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+blackrock_depths,8896,mob,,3,healer;caster;runner,3,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8896,ability,9053,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:7480;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9202
+blackrock_depths,8896,ability,11642,0,0,0,t=ally;int,sql/base/tw_world_spell_template.sql:9249;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9203
+blackrock_depths,8896,note,,"Kick Fireball (9053), Heal (11642). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+blackrock_depths,8898,mob,,3,healer;runner,3,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8898,ability,15493,0,0,0,t=ally;int,sql/base/tw_world_spell_template.sql:11936;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9214
+blackrock_depths,8898,note,,"Kick Holy Light (15493). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+blackrock_depths,8900,mob,,2,caster;runner,3,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8900,ability,13748,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:10605;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9221
+blackrock_depths,8900,note,,"Kick Arcane Bolt (13748). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+blackrock_depths,8902,mob,,1,caster;runner,1,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8902,ability,9613,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:7815;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9228
+blackrock_depths,8902,note,,Kick Shadow Bolt (9613). It runs at low health.,,,,
+blackrock_depths,8904,mob,,2,caster;runner,3,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8904,ability,12471,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:9746;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9244
+blackrock_depths,8904,ability,14034,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:10798;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9245
+blackrock_depths,8904,ability,15498,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:11941;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9246
+blackrock_depths,8904,note,,"Kick Shadow Bolt (12471), Fireball (14034), Holy Smite (15498). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+blackrock_depths,8909,mob,,2,caster,3,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8909,ability,15242,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:11748;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9253
+blackrock_depths,8909,note,,"Kick Fireball (15242). Crowd-control it first (Banish, Freezing Trap).",,,,
+blackrock_depths,8910,mob,,1,caster,1,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8910,ability,12742,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:9985;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9254
+blackrock_depths,8910,note,,Kick Immolate (12742).,,,,
+blackrock_depths,8912,mob,,1,runner,0,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8912,ability,14032,0,0,0,t=victim;aura,sql/base/tw_world_spell_template.sql:10796;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9259
+blackrock_depths,8912,note,,Dispel Shadow Word: Pain (14032). It runs at low health.,,,,
+blackrock_depths,8913,mob,,2,caster;runner,3,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8913,ability,12466,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:9741;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9264
+blackrock_depths,8913,ability,15043,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:11666;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9265
+blackrock_depths,8913,ability,13748,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:10605;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9266
+blackrock_depths,8913,note,,"Kick Fireball (12466), Frostbolt (15043), Arcane Bolt (13748). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+blackrock_depths,8915,mob,,2,caster;runner,3,,sql/base/tw_world_creature_template.sql:118
+blackrock_depths,8915,ability,12466,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:9741;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9275
+blackrock_depths,8915,ability,15043,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:11666;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9276
+blackrock_depths,8915,ability,13748,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:10605;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:9277
+blackrock_depths,8915,note,,"Kick Fireball (12466), Frostbolt (15043), Arcane Bolt (13748). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+wailing_caverns,3840,mob,,3,healer;caster;runner,3,,sql/base/tw_world_creature_template.sql:117
+wailing_caverns,3840,ability,5187,0,0,0,t=ally;int,sql/base/tw_world_spell_template.sql:4350;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:5235
+wailing_caverns,3840,ability,8040,0,0,0,t=victim;int;aura,sql/base/tw_world_spell_template.sql:6712;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:5236
+wailing_caverns,3840,ability,9532,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:7789;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:5237
+wailing_caverns,3840,note,,"Kick Healing Touch (5187), Druid's Slumber (8040), Lightning Bolt (9532); dispel Druid's Slumber (8040). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+wailing_caverns,5056,mob,,2,fear,3,,sql/base/tw_world_creature_template.sql:119
+wailing_caverns,5056,ability,7399,0,0,0,t=victim;aura,sql/base/tw_world_spell_template.sql:6143;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:6727
+wailing_caverns,5056,note,,"Dispel Terrify (7399). Crowd-control it first (Freezing Trap, Hibernate, Polymorph, Scare Beast).",,,,
+ragefire_chasm,11319,mob,,3,healer;caster;runner,3,,sql/base/tw_world_creature_template.sql:118
+ragefire_chasm,11319,ability,11986,0,0,0,t=ally;int,sql/base/tw_world_spell_template.sql:9474;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:10549
+ragefire_chasm,11319,ability,9532,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:7789;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:10550
+ragefire_chasm,11319,note,,"Kick Healing Wave (11986), Lightning Bolt (9532). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,
+ragefire_chasm,11322,mob,,1,caster,0,,sql/base/tw_world_creature_template.sql:118
+ragefire_chasm,11322,ability,18266,0,0,0,t=victim;aura,sql/base/tw_world_spell_template.sql:14305;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:10554
+ragefire_chasm,11322,note,,Dispel Curse of Agony (18266).,,,,
+ragefire_chasm,11324,mob,,2,caster;runner,3,,sql/base/tw_world_creature_template.sql:118
+ragefire_chasm,11324,ability,20791,0,0,0,t=victim;int,sql/base/tw_world_spell_template.sql:16447;sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql:10558
+ragefire_chasm,11324,note,,"Kick Shadow Bolt (20791). It runs at low health. Crowd-control it first (Freezing Trap, Polymorph, Sap).",,,,

@@ -176,6 +176,17 @@ static void TestTabGrant()
     }
 }
 
+static void TestOrderTravelBlockedByMaster()
+{
+    using namespace TortoiseBots::GuildOrders;
+    // A free bot or a normal companion travels for the order.
+    CHECK(!OrderTravelBlockedByMaster(false, true));
+    CHECK(!OrderTravelBlockedByMaster(false, false));
+    CHECK(!OrderTravelBlockedByMaster(true, true));
+    // A bot bound to a real player whose kit will not leave cannot: refuse.
+    CHECK(OrderTravelBlockedByMaster(true, false));
+}
+
 static void TestBankLaneTiming()
 {
     using namespace TortoiseBots::GuildOrders;
@@ -188,12 +199,82 @@ static void TestBankLaneTiming()
     CHECK(!BankCountFresh(400 + kBankCountCacheMs, 400));
 }
 
+static void TestBankSetupAndSharedGate()
+{
+    // A bot-led guild with no tab buys tab 1; the master deposits the shortfall.
+    {
+        access::BotGuildBankSetup const plan = access::PlanBotGuildBankSetup(true, false, 0);
+        CHECK(plan.buyFirstTab);
+        CHECK(plan.depositCopper == access::kFirstGuildBankTabCopper);
+    }
+    {
+        access::BotGuildBankSetup const plan = access::PlanBotGuildBankSetup(true, false, 750000);
+        CHECK(plan.buyFirstTab);
+        CHECK(plan.depositCopper == 250000);
+    }
+    CHECK(!access::PlanBotGuildBankSetup(false, false, 0).buyFirstTab);
+    CHECK(!access::PlanBotGuildBankSetup(true, true, 0).buyFirstTab);
+
+    // A purchase the characters read cannot see yet (the core commits the row
+    // asynchronously) counts as a tab: no second deposit, and tab 0 is planned
+    // for the grant from the core's in-memory list.
+    CHECK(access::GuildBankTabExists(0, true));
+    CHECK(access::GuildBankTabExists(1, false));
+    CHECK(!access::GuildBankTabExists(0, false));
+    // A readable read with no rows is the normal no-tab case and still buys;
+    // only the column guard refusing the query is unreadable (the pool's null
+    // QueryResult means zero rows, not a failure).
+    CHECK(access::ClassifyBankTabRead(true, 0) == access::BankTabRead::NoTab);
+    CHECK(access::ClassifyBankTabRead(true, 1) == access::BankTabRead::Tabs);
+    CHECK(access::ClassifyBankTabRead(false, 0) == access::BankTabRead::Unreadable);
+    {
+        CHECK(access::ClassifyBankTabRead(true, 0) == access::BankTabRead::NoTab);
+        access::BotGuildBankSetup const plan =
+            access::PlanBotGuildBankSetup(true, access::GuildBankTabExists(0, false), 0);
+        CHECK(plan.buyFirstTab);
+        CHECK(plan.depositCopper == access::kFirstGuildBankTabCopper);
+    }
+    CHECK(!access::PlanBotGuildBankSetup(true, access::GuildBankTabExists(0, true), 0).buyFirstTab);
+    CHECK(access::PlanBotGuildBankSetup(true, access::GuildBankTabExists(0, true), 0).depositCopper == 0);
+    {
+        std::vector<access::BankTabState> const tabs = access::BankTabsToGrant({}, true);
+        CHECK(tabs.size() == 1);
+        CHECK(tabs[0].tabId == 0 && tabs[0].rights == 0 && tabs[0].slots == 0);
+    }
+    CHECK(access::BankTabsToGrant({}, false).empty());
+    {
+        std::vector<access::BankTabState> const tabs =
+            access::BankTabsToGrant({ { 0, access::kBankRightDepositItem, 5 } }, true);
+        CHECK(tabs.size() == 1 && tabs[0].rights == access::kBankRightDepositItem && tabs[0].slots == 5);
+    }
+
+    // The shared delivery/craft gate: deposit needs VIEW|PUT, withdrawal VIEW
+    // and a positive budget, and the master passes on a bought tab alone.
+    CHECK(access::TabServesGuildBankOp({ 0, access::kBankRightDepositItem, 0 }, access::GuildBankOp::Deposit));
+    CHECK(!access::TabServesGuildBankOp({ 0, access::kBankRightViewTab, 5 }, access::GuildBankOp::Deposit));
+    CHECK(access::TabServesGuildBankOp({ 0, access::kBankRightViewTab, 5 }, access::GuildBankOp::Withdraw));
+    CHECK(!access::TabServesGuildBankOp({ 0, access::kBankRightViewTab, 0 }, access::GuildBankOp::Withdraw));
+    CHECK(!access::AnyTabServesGuildBankOp({}, access::GuildBankOp::Deposit, true));
+    CHECK(access::AnyTabServesGuildBankOp({ { 0, 0, 0 } }, access::GuildBankOp::Withdraw, true));
+
+    // Every bought tab gets the grant; already sufficient rows stay untouched.
+    std::vector<access::BankTabGrantWrite> const writes = access::PlanBotRankTabGrants(
+        { { 0, access::kBankRightDepositItem, 10 }, { 1, access::kBankRightViewTab, 0 } }, true);
+    CHECK(writes.size() == 1);
+    CHECK(writes[0].tabId == 1);
+    CHECK(writes[0].rights == access::kBankRightDepositItem);
+    CHECK(writes[0].slots == access::kBotRankTabSlots);
+    CHECK(access::PlanBotRankTabGrants({ { 0, 0, 0 } }, false).empty());
+}
+
 int main()
 {
     TestBankBeforeTheOtherLegs();
     TestCraftLegNeedsTheRecipeNotStock();
+    TestOrderTravelBlockedByMaster();
     TestTabGrant();
     TestBankLaneTiming();
+    TestBankSetupAndSharedGate();
     std::printf("PASS: test_guild_order_bank_source (%d checks, 0 failed)\n", checks);
     return 0;
 }

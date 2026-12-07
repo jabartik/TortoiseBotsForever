@@ -33,7 +33,7 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 - Keeps *Maul* queued every swing from 15 rage instead of waiting for 40.
 - Uses *Enrage* when healthy (at or above 70% health) and rage-starved (below 20 rage).
 - Saves *Challenging Roar* for real emergencies: 3 or more loose mobs on non-tanks, not for a pack it already holds.
-- Activates *Frenzied Regeneration* when health is low (20–50%; critical health uses direct heals instead).
+- Activates *Frenzied Regeneration* when health is low or critical, before any direct heal: the instant keeps its armor and rage, and *Regrowth*/*Healing Touch* follow only while it cannot run (on cooldown, no rage, not learned, or already active).
 
 ### Feral (Cat Melee DPS)
 - Enters Cat Form and opens from stealth with *Ravage* (the stronger opener) or *Pounce*, both of which need the target's back on this core; it falls back to its normal rotation from the front if it cannot get there.

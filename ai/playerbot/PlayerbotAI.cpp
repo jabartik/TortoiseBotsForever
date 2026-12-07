@@ -17,6 +17,8 @@
 #include "host/TbPerfGuard.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
+#include "host/TbGridHelpers.h"
+#include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "../../runtime/CommandedGroupQuery.h"
 #include <stdarg.h>
@@ -75,6 +77,8 @@
 #include "PathGenerator.h"
 // The portal walk's verdict (UpdatePortalFollow below).
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/actions/UseMeetingStoneAction.h"
+#include "host/run/TbRunPlan.h"
 #include "playerbot/PartyFlightPolicy.h"
 #include "playerbot/TaxiRouteGuard.h"
 #include "BotDiagnostics.h"
@@ -485,6 +489,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // not called while the core follow runs: a straggler needs the points from
     // before it fell behind, and a back-off needs the ground the group came from.
     UpdateLeadTrail();
+    // The player's own way, his jumps included, and the catch-up that brings a bot beside him when it still cannot follow
+    // (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner).
+    UpdateOwnerSteps();
 
     if(aiInternalUpdateDelay > elapsed)
     {
@@ -1119,6 +1126,199 @@ void PlayerbotAI::UpdateLeadTrail()
         FollowTrailRecord(leadTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 }
 
+// The player's way for the jumps a follower cannot walk (AiPlayerbot.FollowOwnerSteps) and the catch-up for a bot that still cannot
+// get to him (AiPlayerbot.CatchUpToOwner). Karrz's rules (policy/move/OwnerTrailPolicy.h, OwnerCatchUpPolicy.h; Upper Blackrock Spire: a
+// run up a chain, a jump to the next, a jump onto the ledge, no route on the navmesh); the world reads and the moves are ours.
+//
+// Every AI tick the bot copies his steps and jumps (a step every 3 yd, a jump with its take-off, landing and air time). Once a second,
+// while he is away and his way has a jump in it, the bot asks the navmesh for a route to him; two looks in a row with none and it
+// joins his way at the step it stands by (one it can walk to), and FollowAction::FollowOwnerSteps walks the steps and makes the
+// jumps. A bot that fell off or cannot do it is left to the catch-up, which sets it down beside him after 15 s of no way closer.
+// Free follow and the followers of a player-led run only; a bot-led run keeps its own summons (ai::OwnerFollowRoleAllowed).
+void PlayerbotAI::UpdateOwnerSteps()
+{
+    Map* map = bot ? bot->FindMap() : nullptr;
+    Group* group = bot ? bot->GetGroup() : nullptr;
+    // With the dungeon's hold-before-packs follow on, neither half may carry a bot past the pack it holds the bot short of.
+    bool const inDungeon = map && map->IsDungeon();
+    bool stepsOn = OwnerStepsWanted(sPlayerbotAIConfig.followOwnerSteps, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks, inDungeon);
+    bool catchUpOn = OwnerCatchUpWanted(sPlayerbotAIConfig.catchUpToOwner, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks, inDungeon);
+    if ((!stepsOn && !catchUpOn) || !map || !group || !aiObjectContext || !bot->IsInWorld() || bot->InBattleground())
+    {
+        ownerSteps.Reset();
+        return;
+    }
+
+    OwnerRunRole runRole = OwnerRunRole::None;
+    Unit* followTarget = aiObjectContext->GetValue<Unit*>("follow target")->Get();
+    Player* owner = followTarget && followTarget != bot && IsRealPlayer(followTarget) ? followTarget->ToPlayer() : nullptr;
+    if (!owner)
+    {
+        // The follow target can be another bot (a line formation hands each bot the one before it): the bot still has the player it
+        // answers to. Only an order to follow a given unit (the manual follow target) is that order's, and the bot is left to it.
+        bool const ordered = aiObjectContext->GetValue<GuidPosition>("manual follow target")->Get().GetUnit(bot->GetInstanceId()) != nullptr;
+        Player* const master = ordered ? nullptr : GetMaster();
+        owner = master && master != bot && IsRealPlayer(master) ? master : nullptr;
+    }
+    if (!owner || !owner->IsInWorld() || owner->GetGroup() != group || owner->FindMap() != map ||
+        !OwnerFollowRoleAllowed(runRole = TortoiseBots::run::RunRoleOf(bot)))
+    {
+        ownerSteps.Reset();
+        return;
+    }
+    // The modes: the steps need the follow mode, the catch-up only that the player has not parked or freed the bot (stay, guard, free).
+    stepsOn = stepsOn && OwnerStepsModeOk(HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));
+    catchUpOn = catchUpOn && OwnerCatchUpModeOk(HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT),
+        HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT), HasStrategy("free", BotState::BOT_STATE_NON_COMBAT),
+        HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));
+    if (!stepsOn && !catchUpOn)
+    {
+        ownerSteps.Reset();
+        return;
+    }
+
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint64 const ownerKey = owner->GetGUID().GetCounter();
+    if (ownerSteps.ownerKey != ownerKey || ownerSteps.mapId != map->GetId() || ownerSteps.instanceId != map->GetInstanceId())
+    {
+        ownerSteps.Reset();
+        ownerSteps.ownerKey = ownerKey;
+        ownerSteps.mapId = map->GetId();
+        ownerSteps.instanceId = map->GetInstanceId();
+    }
+
+    // Only a player on his own two feet leaves a way worth copying. Anything else (a ride, a vehicle, water, the air, a teleport in
+    // progress, death) puts him in the "carried" class below and his recorded way is dropped.
+    auto const carried = [](Player* p)
+    {
+        return p->IsInFlight() || p->GetTransport() || p->GetVehicle() || p->IsBeingTeleported() || p->IsInWater() || p->IsFlying();
+    };
+    bool const ownerGone = !owner->IsAlive() || owner->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+    bool const ownerUsable = !ownerGone && !carried(owner);
+    if (stepsOn)
+        TrailRecord(ownerSteps.trail, owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ(), owner->IsFalling(), ownerUsable, nowMs);
+    else
+        ownerSteps.trail.Clear();
+
+    bool const botFree = bot->IsAlive() && !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() && !bot->IsBeingTeleported() &&
+        !bot->IsFalling() && !bot->IsInWater();
+    float const gap = bot->GetDistance(owner);
+
+    // The walk: it ends when he is in a fight or off his feet, or the bot is in one or something else carries it (its own jump is no reason).
+    bool const botCarried = !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() || bot->GetTransport() || bot->IsBeingTeleported();
+    if (ownerSteps.walk.active && (!stepsOn || !ownerUsable || owner->IsInCombat() || botCarried))
+    {
+        sLog.outString("TortoiseBots: owner steps: %s leaves %s's way, reason: %s", bot->GetName().c_str(), owner->GetName().c_str(),
+            !ownerUsable || owner->IsInCombat() ? "the player fights or is not on foot" : "the bot fights or is carried");
+        ownerSteps.ResetWalk();
+    }
+
+    // Not walking: ask the navmesh for a route to him, at most once a second, and only with a reason (see OwnerProbeWanted) and a jump in his way.
+    if (stepsOn && !ownerSteps.walk.active && botFree && ownerUsable && !owner->IsInCombat() && CanMove() && !IsJumping() &&
+        int32(nowMs - ownerSteps.probeMs) >= 0)
+    {
+        ownerSteps.probeMs = nowMs + kOwnerStepsProbeMs;
+        LastMovement const& lastMove = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+        bool const lastMoveFailed = lastMove.moveFailReason == MOVE_FAIL_NO_LAND_PATH || lastMove.moveFailReason == MOVE_FAIL_DISPATCH_SHORT ||
+            lastMove.moveFailReason == MOVE_FAIL_EMPTY_ROUTE;
+        if (!OwnerStepsProbeWorth(ownerSteps.trail, gap) ||
+            !OwnerProbeWanted(gap, bot->GetPositionZ() - owner->GetPositionZ(), lastMoveFailed))
+            ownerSteps.noRoute = 0;
+        else
+        {
+            PathGenerator path(bot);
+            WorldPosition::ExcludeSteepSlopes(path);
+            path.CalculatePath(owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ(), false);
+            uint32 const type = static_cast<uint32>(path.GetPathType());
+            G3D::Vector3 const end = path.GetActualEndPosition();
+            float const endGap = owner->GetDistance(end.x, end.y, end.z);
+            bool const missing = OwnerRouteMissing((type & PATHFIND_NOPATH) != 0, (type & PATHFIND_SHORTCUT) != 0,
+                (type & PATHFIND_INCOMPLETE) != 0, endGap);
+            if (OwnerStepsRouteLook(ownerSteps, missing))
+            {
+                // Pick the step of his way to start from: one near the bot that the navmesh lets it walk to, so steps on the ledge above
+                // it are passed over.
+                int const join = TrailJoin(ownerSteps.trail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    [this](TrailStep const& step)
+                    {
+                        PathGenerator stepPath(bot);
+                        WorldPosition::ExcludeSteepSlopes(stepPath);
+                        stepPath.CalculatePath(step.x, step.y, step.z, false);
+                        uint32 const stepType = static_cast<uint32>(stepPath.GetPathType());
+                        G3D::Vector3 const stepEnd = stepPath.GetActualEndPosition();
+                        float const dx = stepEnd.x - step.x, dy = stepEnd.y - step.y, dz = stepEnd.z - step.z;
+                        return !(stepType & (PATHFIND_NOPATH | PATHFIND_SHORTCUT)) &&
+                            !((stepType & PATHFIND_INCOMPLETE) && std::sqrt(dx * dx + dy * dy + dz * dz) > kOwnerRouteEndGapYd);
+                    });
+                ownerSteps.noRoute = 0;
+                TrailBegin(ownerSteps.trail, ownerSteps.walk, join, nowMs);
+                if (ownerSteps.walk.active)
+                {
+                    ownerSteps.nextStepMs = ownerSteps.trail.steps[ownerSteps.walk.next].ms;
+                    ownerSteps.joinStepMs = ownerSteps.nextStepMs;
+                    ownerSteps.issuedStepMs = 0;
+                    sLog.outString("TortoiseBots: owner steps: %s found no walking route to %s (%.0f yd off, %.0f yd %s) and starts on his way at step %d of %d",
+                        bot->GetName().c_str(), owner->GetName().c_str(), gap, std::fabs(bot->GetPositionZ() - owner->GetPositionZ()),
+                        bot->GetPositionZ() < owner->GetPositionZ() ? "below" : "above", join, int(ownerSteps.trail.steps.size()));
+                }
+            }
+        }
+    }
+
+    // The catch-up: 15 looks with no way closer while he is far off or on another level. It never works across maps (the dungeon entry
+    // and the run's summons own that) and stands down while he or the bot is fighting, falling, carried or teleporting.
+    if (catchUpOn)
+    {
+        bool const ownerSettled = !ownerGone && !carried(owner) && !owner->IsInCombat() && !owner->IsFalling();
+        bool eligible = ownerSettled && bot->IsAlive() && !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() &&
+            !bot->IsFalling() && !bot->IsBeingTeleported() && !bot->GetVehicle() && !IsJumping() &&
+            // A movement ban (a run's revive hold, a root, a stun, a fear) means someone else owns the bot: no looks count.
+            CanMove();
+        // The far rule's limits: not while the bot keeps setting a new best gap, never in a dungeon for a player-led run's follower.
+        if (gap > kCatchUpFarYards)
+            ownerSteps.closingIn = OwnerFarClosingIn(ownerSteps.farTrack, gap, nowMs);
+        else
+        {
+            ownerSteps.farTrack = OwnerFarTrack();
+            ownerSteps.closingIn = false;
+        }
+        if (gap > kCatchUpFarYards && !OwnerCatchUpFarAllowed(inDungeon, runRole, ownerSteps.closingIn))
+            eligible = false;
+        if (CatchUpDue(ownerSteps.catchUp, nowMs) &&
+            CatchUpUpdate(ownerSteps.catchUp, eligible, false, gap, bot->GetPositionZ() - owner->GetPositionZ(), nowMs))
+        {
+            // The spot beside him is the core's own near-point search. The summon helper is not used: the slice build links a stand-in
+            // for it that always answers "no spot" (SliceLinkStubs.cpp), which kept the first live check's far bot where it was.
+            float x = owner->GetPositionX(), y = owner->GetPositionY(), z = owner->GetPositionZ();
+            {
+                float nx = x, ny = y, nz = z;
+                GetNearPointCompat(owner, bot, nx, ny, nz, 0.0f, std::min(GetRange("follow"), 5.0f), owner->GetOrientation() + float(M_PI));
+                float const floorZ = map->GetHeight(PhasingHandler::GetEmptyPhaseShift(), nx, ny, nz + 2.0f);
+                bool const inSight = owner->IsWithinLOS(nx, ny, nz, LINEOFSIGHT_ALL_CHECKS);
+                if (OwnerBesideSpotSane(owner->GetPositionZ(), nz, floorZ > INVALID_HEIGHT, floorZ, inSight))
+                    x = nx, y = ny, z = nz;
+            }
+            {
+                float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
+                bot->GetMotionMaster()->Clear();
+                // A rescue, not a fight change: the core's same-map teleport drops combat and the pet unless told not to.
+                bool const moved = bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+                if (moved)
+                {
+                    Pet* const pet = bot->GetPet();
+                    if (pet && pet->IsInWorld() && pet->IsAlive() && pet->GetMapId() == bot->GetMapId())
+                        pet->NearTeleportTo(x, y, z, pet->GetOrientation());
+                    ownerSteps.ResetWalk();
+                }
+                sLog.outString("TortoiseBots: catch-up: %s made no headway toward %s in %u s (%.0f yd off, %.0f yd %s, at %.0f %.0f %.0f): %s",
+                    bot->GetName().c_str(), owner->GetName().c_str(), uint32(kCatchUpStrikes * kCatchUpCheckMs / 1000u), gap,
+                    std::fabs(fromZ - owner->GetPositionZ()), fromZ < owner->GetPositionZ() ? "below" : "above", fromX, fromY, fromZ,
+                    moved ? "teleported next to him" : "teleport refused");
+            }
+        }
+    }
+}
+
 void PlayerbotAI::UpdateFaceTarget(uint32 elapsed, bool minimal)
 {
     faceTargetUpdateDelay = faceTargetUpdateDelay > elapsed ? faceTargetUpdateDelay - elapsed : 0U;
@@ -1362,12 +1562,13 @@ bool PlayerbotAI::CanEnterArea(const AreaTrigger* area)
     if (bot->GetMapId() == mapId)
         return true;
 
+    // The instance's own admission answers: the capacity the config may have raised (Instance.MaxPlayers.Dungeon/Raid),
+    // and the encounter check that also asks the scripts (OnInstanceEncounterCheck).
     InstanceMap* instance = map->ToInstanceMap();
-    if (instance->GetPlayersCountExceptGMs() >= instance->GetMaxPlayers())
+    if (instance->GetPlayersCountExceptGMs() >= instance->GetPlayerCapacity())
         return false;
 
-    // An encounter in progress closes the instance.
-    if (InstanceScript* script = instance->GetInstanceScript(); script && script->IsEncounterInProgress())
+    if (instance->IsEncounterInProgress())
         return false;
 
     // A player locked to another instance of the same map may not join this one.
@@ -1919,6 +2120,180 @@ void PlayerbotAI::NoteDamager(Unit* damager)
     lastDamager_.time = WorldTimer::getMSTime();
     lastDamager_.entry = damager->IsCreature() ? damager->GetEntry() : 0;
     lastDamager_.healthPct = damager->GetHealthPct();
+
+    // Self-defence memory: the hit itself, not an attacker scan, is what proves
+    // the unit is fighting the bot. The core drops an evading/unreachable
+    // creature from getAttackers() (combat stop) long before it stops hurting the
+    // bot, and every "attackers" read then comes back empty while the bot dies.
+    RecentDamager& slot = recentDamagers_[recentDamagerNext_];
+    slot.guid = damager->GetGUID();
+    slot.ms = lastDamager_.time;
+    recentDamagerNext_ = (recentDamagerNext_ + 1) % kRecentDamagerSlots;
+}
+
+void PlayerbotAI::ClearRecentDamagers()
+{
+    for (RecentDamager& damager : recentDamagers_)
+        damager = RecentDamager();
+    recentDamagerNext_ = 0;
+    noAnswerLogGuid_ = ObjectGuid();
+    noAnswerLogMs_ = 0;
+    noAnswerSeenGuid_ = ObjectGuid();
+    noAnswerSeenMs_ = 0;
+}
+
+bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
+{
+    if (!unit || !unit->IsInWorld() || !unit->IsAlive())
+        return false;
+    uint32 const now = WorldTimer::getMSTime();
+    for (RecentDamager const& damager : recentDamagers_)
+    {
+        if (!damager.guid.IsEmpty() && damager.guid == unit->GetGUID() &&
+            ai::AttackedBotRecently(WorldTimer::getMSTimeDiff(damager.ms, now)))
+            return true;
+    }
+    return false;
+}
+
+Unit* PlayerbotAI::RecentHostileDamager()
+{
+    if (!bot || !bot->IsInWorld())
+        return nullptr;
+    uint32 const now = WorldTimer::getMSTime();
+    // Newest slot first: the ring is filled in damage order, so walk backwards
+    // from the last written slot.
+    for (uint8 i = 0; i < kRecentDamagerSlots; ++i)
+    {
+        uint8 const index = (recentDamagerNext_ + kRecentDamagerSlots - 1 - i) % kRecentDamagerSlots;
+        RecentDamager const& damager = recentDamagers_[index];
+        if (damager.guid.IsEmpty() || !ai::AttackedBotRecently(WorldTimer::getMSTimeDiff(damager.ms, now)))
+            continue;
+        Unit* unit = GetUnit(damager.guid);
+        if (!unit || unit == bot || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() ||
+            !unit->IsAlive() || sServerFacade.IsFriendlyTo(bot, unit))
+            continue;
+        return unit;
+    }
+    return nullptr;
+}
+
+Unit* PlayerbotAI::SelfDefenceTarget()
+{
+    if (!bot || !bot->IsInWorld())
+        return nullptr;
+
+    // A unit that holds the bot as its victim is attacking it right now; prefer
+    // that over the damage memory (a second attacker that hit seconds ago).
+    for (Unit* attacker : bot->getAttackers())
+    {
+        if (!attacker || attacker == bot || !attacker->IsInWorld() ||
+            attacker->GetMapId() != bot->GetMapId() || !attacker->IsAlive() ||
+            sServerFacade.IsFriendlyTo(bot, attacker))
+            continue;
+        if (attacker->GetVictim() == bot)
+            return attacker;
+    }
+    if (Unit* damager = RecentHostileDamager())
+        return damager;
+
+    // A hostile fighting a unit the bot controls is fighting the bot's fight,
+    // but it is in neither getAttackers() nor the damage memory: a mob chews a
+    // totem while the owner stands flagged, targetless and idle. Answer it
+    // only from where the bot stands - a totem left behind on a travel must
+    // not walk the bot back.
+    Unit* controlledFight = nullptr;
+    TortoiseBots::units::ForEachControlledUnit(bot, [&](Unit* controlled)
+    {
+        if (controlledFight || !controlled || controlled == bot || !controlled->IsInWorld() ||
+            !controlled->IsAlive() || controlled->GetMapId() != bot->GetMapId())
+            return;
+        for (Unit* attacker : controlled->getAttackers())
+        {
+            if (!attacker || attacker == bot || attacker == controlled || !attacker->IsInWorld() ||
+                attacker->GetMapId() != bot->GetMapId() || !attacker->IsAlive() ||
+                !attacker->IsCreature() || sServerFacade.IsFriendlyTo(bot, attacker))
+                continue;
+            Creature* creature = static_cast<Creature*>(attacker);
+            if (creature->IsInEvadeMode() || creature->CanNotReachTarget())
+                continue;
+            if (!bot->IsWithinDistInMap(attacker, sPlayerbotAIConfig.reactDistance))
+                continue;
+            controlledFight = attacker;
+            return;
+        }
+    });
+    return controlledFight;
+}
+
+void PlayerbotAI::NoteNoAnswer(Unit* attacker, char const* gate)
+{
+    if (!bot || !attacker || !gate)
+        return;
+    uint32 const now = WorldTimer::getMSTime();
+    ObjectGuid const guid = attacker->GetGUID();
+    if (guid == noAnswerLogGuid_ && WorldTimer::getMSTimeDiff(noAnswerLogMs_, now) < 10000)
+        return;
+    noAnswerLogGuid_ = guid;
+    noAnswerLogMs_ = now;
+    // bot_events.csv row: this TU sees the module's BotLog as sLog, not the core logger.
+    sPlayerbotAIConfig.logEvent(this, "NoAnswer", gate,
+        std::to_string(attacker->IsCreature() ? attacker->GetEntry() : 0));
+}
+
+// Observation only: the damage hook proves the bot was hit; after the engine has
+// had its tick, if the bot still has neither attacker as victim nor target, name
+// the state that blocks it. Two seconds of sustained non-answer keeps the one-tick
+// engine flip (reaction -> combat engine) out of the log.
+void PlayerbotAI::UpdateSelfDefenceProbe()
+{
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+    {
+        noAnswerSeenGuid_ = ObjectGuid();
+        return;
+    }
+
+    uint32 const now = WorldTimer::getMSTime();
+    if (lastSelfDefenceProbeMs_ && WorldTimer::getMSTimeDiff(lastSelfDefenceProbeMs_, now) < 2000)
+        return;
+    lastSelfDefenceProbeMs_ = now;
+
+    Unit* attacker = RecentHostileDamager();
+    if (!attacker)
+    {
+        noAnswerSeenGuid_ = ObjectGuid();
+        return;
+    }
+
+    if (bot->GetVictim() == attacker || bot->GetTarget() == attacker->GetGUID())
+    {
+        noAnswerSeenGuid_ = ObjectGuid();
+        return;
+    }
+
+    if (noAnswerSeenGuid_ != attacker->GetGUID())
+    {
+        noAnswerSeenGuid_ = attacker->GetGUID();
+        noAnswerSeenMs_ = now;
+        return;
+    }
+    if (WorldTimer::getMSTimeDiff(noAnswerSeenMs_, now) < 2000)
+        return;
+
+    char const* gate = "unanswered";
+    if (IsStateActive(BotState::BOT_STATE_DEAD))
+        gate = "engine-dead";
+    else if (attacker->IsCreature() && static_cast<Creature*>(attacker)->IsInEvadeMode())
+        gate = "evading";
+    else if (attacker->IsCreature() && static_cast<Creature*>(attacker)->CanNotReachTarget())
+        gate = "unreachable";
+    else if (!IsStateActive(BotState::BOT_STATE_COMBAT))
+        gate = "no-combat";
+    else if (AiObjectContext* context = GetAiObjectContext();
+        context && AI_VALUE(Unit*, "current target") != attacker &&
+        AI_VALUE(ObjectGuid, "attack target") != attacker->GetGUID())
+        gate = "no-target";
+    NoteNoAnswer(attacker, gate);
 }
 
 void PlayerbotAI::SetLastKiller(Unit* killer)
@@ -2029,6 +2404,15 @@ bool PlayerbotAI::IsDeathSpotAvoided(uint32 mapId, float x, float y, uint32 nowM
     return ai::IsDeathPositionAvoided(mapId, x, y, nowMs, deathAvoidSpots_, ai::kDeathAvoidSpots);
 }
 
+void PlayerbotAI::MarkDeathSpotAvoided(uint32 mapId, float x, float y, uint32 nowMs)
+{
+    if (!bot)
+        return;
+    uint32 const botLevel = bot->GetLevel();
+    ai::AddDeathAvoidSpot(deathAvoidSpots_, ai::kDeathAvoidSpots, mapId, x, y, nowMs,
+        ai::DeathAvoidDurationMs(botLevel), ai::DeathAvoidRadiusYd(botLevel));
+}
+
 // Death-cluster escape (OnDeath): how many deaths inside one hunting ground,
 // within how long, before the bot leaves it, and for how long the
 // destination/kind stays blacklisted. Calibrated on the cycle-3 pool's 769
@@ -2132,7 +2516,12 @@ void PlayerbotAI::OnDeath()
                 TravelDestination* errandDest = errandTarget ? errandTarget->GetDestination() : nullptr;
                 uint32 const errandPurpose = errandDest ? (uint32)errandDest->GetPurpose() : 0;
                 int32 const errandEntry = errandDest ? errandDest->GetEntry() : 0;
-                if (errandDest && !errandTarget->IsForced() && errandEntry != 0 &&
+                // An explicit guild order owns its own trip: its leg counts
+                // its own zone deaths and moves on, so a death on the way
+                // must not park the destination for half an hour and leave
+                // the order without the walk it re-armed.
+                bool const orderErrand = errandTarget && errandTarget->IsGuildOrderTrip();
+                if (errandDest && !orderErrand && !errandTarget->IsForced() && errandEntry != 0 &&
                     errandPurpose != (uint32)TravelDestinationPurpose::None &&
                     errandPurpose != (uint32)TravelDestinationPurpose::Grind &&
                     typeid(*errandDest) != typeid(NullTravelDestination))
@@ -2203,45 +2592,47 @@ void PlayerbotAI::OnDeath()
                         context->GetValue<std::map<uint32, uint32>&>("unreachable entries")->Get()[clusterEntry] = nowClusterMs + kDeathClusterBlacklistMs;
                         sPlayerbotAIConfig.logEvent(this, "DeathClusterEscape", std::to_string(clusterEntry), WorldPosition(bot).GetAreaName());
                         TellDebug(GetMaster(), "Leaving this hunting ground for a while - it killed me " + std::to_string(kDeathClusterDeaths) + " times", "debug move");
-                        // Rotating killers defeat the kind blacklist above (issue
-                        // #398: median 7 killer kinds per loop bot), so the escape
-                        // escalates to the spot itself at once: grind and
-                        // quest-objective picks inside the camp are refused for
-                        // a while and the bot walks elsewhere. Lowbies (<= 5,
-                        // stuck in their starter valley) avoid a smaller camp
-                        // for a shorter while; a ding clears the list. Owned
-                        // bots and bots with a real player master stay out -
-                        // their player decides where to hunt.
-                        if (!HasRealPlayerMaster())
+                    }
+                    // Rotating killers defeat the kind blacklist above (issue
+                    // #398: median 7 killer kinds per loop bot), so the escape
+                    // escalates to the spot itself at once: grind and
+                    // quest-objective picks inside the camp are refused for
+                    // a while and the bot walks elsewhere. The spot needs no
+                    // killer kind - an Environment death loop has none to
+                    // name - so it is avoided even when clusterEntry is 0.
+                    // Lowbies (<= 5, stuck in their starter valley) avoid a
+                    // smaller camp for a shorter while; a ding clears the
+                    // list. Owned bots and bots with a real player master
+                    // stay out - their player decides where to hunt.
+                    if (!HasRealPlayerMaster())
+                    {
+                        deathEscapeCount_ = ai::NextDeathEscapeCount(deathEscapeCount_, nowClusterMs, deathLastEscapeMs_);
+                        deathLastEscapeMs_ = nowClusterMs;
+                        if (ai::DeathAvoidanceEscalated(deathEscapeCount_))
                         {
-                            deathEscapeCount_ = ai::NextDeathEscapeCount(deathEscapeCount_, nowClusterMs, deathLastEscapeMs_);
-                            deathLastEscapeMs_ = nowClusterMs;
-                            if (ai::DeathAvoidanceEscalated(deathEscapeCount_))
+                            uint32 const botLevel = bot->GetLevel();
+                            ai::AddDeathAvoidSpot(deathAvoidSpots_, ai::kDeathAvoidSpots, bot->GetMapId(),
+                                bot->GetPositionX(), bot->GetPositionY(), nowClusterMs,
+                                ai::DeathAvoidDurationMs(botLevel), ai::DeathAvoidRadiusYd(botLevel));
+                            sPlayerbotAIConfig.logEvent(this, "DeathSpotAvoided", WorldPosition(bot).GetAreaName());
+                            // The bot is standing in the camp it must leave:
+                            // drop the current target now so the corpse run
+                            // and the next pick start from a clean slate
+                            // instead of walking back to the same point.
+                            // SetBestTarget's per-point filter (not the
+                            // whole-destination IsActive gates) decides
+                            // where the next pick lands.
+                            TravelTarget* escapeTarget = AI_VALUE(TravelTarget*, "travel target");
+                            if (escapeTarget && escapeTarget->GetDestination() &&
+                                typeid(*escapeTarget->GetDestination()) != typeid(NullTravelDestination))
                             {
-                                uint32 const botLevel = bot->GetLevel();
-                                ai::AddDeathAvoidSpot(deathAvoidSpots_, ai::kDeathAvoidSpots, bot->GetMapId(),
-                                    bot->GetPositionX(), bot->GetPositionY(), nowClusterMs,
-                                    ai::DeathAvoidDurationMs(botLevel), ai::DeathAvoidRadiusYd(botLevel));
-                                sPlayerbotAIConfig.logEvent(this, "DeathSpotAvoided", WorldPosition(bot).GetAreaName());
-                                // The bot is standing in the camp it must leave:
-                                // drop the current target now so the corpse run
-                                // and the next pick start from a clean slate
-                                // instead of walking back to the same point.
-                                // SetBestTarget's per-point filter (not the
-                                // whole-destination IsActive gates) decides
-                                // where the next pick lands.
-                                TravelTarget* escapeTarget = AI_VALUE(TravelTarget*, "travel target");
-                                if (escapeTarget && escapeTarget->GetDestination() &&
-                                    typeid(*escapeTarget->GetDestination()) != typeid(NullTravelDestination))
+                                WorldPosition* escapePoint = escapeTarget->getPosition();
+                                if (escapePoint && IsDeathSpotAvoided(escapePoint->GetMapId(), escapePoint->getX(),
+                                    escapePoint->getY(), nowClusterMs))
                                 {
-                                    WorldPosition* escapePoint = escapeTarget->getPosition();
-                                    if (escapePoint && IsDeathSpotAvoided(escapePoint->GetMapId(), escapePoint->getX(),
-                                        escapePoint->getY(), nowClusterMs))
-                                    {
-                                        sTravelMgr.SetNullTravelTarget(escapeTarget);
-                                        escapeTarget->SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
-                                        escapeTarget->SetExpireIn(1000);
-                                    }
+                                    sTravelMgr.SetNullTravelTarget(escapeTarget);
+                                    escapeTarget->SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                                    escapeTarget->SetExpireIn(1000);
                                 }
                             }
                         }
@@ -2578,6 +2969,9 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 
     SC_PHASE("UpdateAIInternal.DoNextAction", bot ? bot->GetName().c_str() : "(null)");
 	DoNextAction(minimal);
+    // After the engine has had its tick: a damaged bot that still is not
+    // answering gets the throttled `NoAnswer` bot_events row (diagnostics only).
+    UpdateSelfDefenceProbe();
     SC_PHASE("UpdateAIInternal.exit", bot ? bot->GetName().c_str() : "(null)");
 }
 
@@ -3317,9 +3711,39 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
             aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get() != ObjectGuid() ||
             aiObjectContext->GetValue<Unit*>("dps target")->Get() != NULL)
         {
+            staleCombatSinceMs_ = 0;
             Reset();
         }
+        else
+        {
+            // Nothing is fighting the bot but the core flag still stands: a
+            // mob only holds it on its threat list, or fights its totem. Every
+            // IsInCombat waiter (travel, host order, movement) then parks the
+            // bot. A live attacker is answered by self defence; past the
+            // window the stale flag is ended the way a normal combat end does.
+            bool const realFight = bot->GetVictim() != nullptr || SelfDefenceTarget() != nullptr ||
+                IsGroupMemberNearInCombat();
+            bool const combatHeld = bot->IsInFlight() || bot->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL) ||
+                (bot->GetMap() && bot->GetMap()->IsDungeon()) ||
+                bot->InBattleground() || (bot->duel && bot->duel->Opponent);
+            uint32 const now = WorldTimer::getMSTime();
+            if (realFight || combatHeld)
+                staleCombatSinceMs_ = 0;
+            else if (!staleCombatSinceMs_)
+                staleCombatSinceMs_ = now;
+            uint32 const staleSeconds = staleCombatSinceMs_
+                ? WorldTimer::getMSTimeDiff(staleCombatSinceMs_, now) / 1000
+                : 0;
+            if (ai::StaleCombatFlagDropDue(sServerFacade.IsInCombat(bot),
+                    IsStateActive(BotState::BOT_STATE_COMBAT), realFight, combatHeld, staleSeconds))
+            {
+                bot->CombatStop();
+                staleCombatSinceMs_ = 0;
+            }
+        }
     }
+    else
+        staleCombatSinceMs_ = 0;
 
     bool minimal = !AllowActivity();
 

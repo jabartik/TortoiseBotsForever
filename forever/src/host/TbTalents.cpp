@@ -567,6 +567,20 @@ TalentsReport Apply(Player* bot, bool reset)
     return report;
 }
 
+TalentsReport RespecForSpec(Player* bot, int tab, bool specChanged)
+{
+    TalentsReport none;
+    if (!bot || tab < 0 || tab > 2)
+        return none;
+    int32_t counts[3] = { 0, 0, 0 };
+    for (SpentTalent const& row : ReadSpentTalents(bot))
+        if (row.tab >= 0 && row.tab <= 2)
+            counts[row.tab] += int32_t(row.rank);
+    if (!SpecWordRespecs(tab, specChanged, counts[0], counts[1], counts[2]))
+        return none;
+    return Apply(bot, true);
+}
+
 std::string Describe(Player* bot, TalentsReport const& report)
 {
     std::ostringstream out;

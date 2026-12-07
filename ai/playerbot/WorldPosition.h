@@ -523,6 +523,12 @@ namespace ai
         // without rewalking the spawn table per query.
         uint32 getHighestHostileEliteLevelNear(float radius, Team botTeam) const;
         uint32 GetHighestHostileEliteLevelNear(float radius, Team botTeam) const { return getHighestHostileEliteLevelNear(radius, botTeam); }
+        // Hostile-to-the-bot indexed spawns within radius (same index, cells
+        // and hostility rule as getHighestHostileLevelNear). A spawn standing
+        // on a revive point is a real hostile even when that point's map grid
+        // is not loaded and the live scan therefore reads it empty.
+        uint32 getHostileSpawnCountNear(float radius, Team botTeam) const;
+        uint32 GetHostileSpawnCountNear(float radius, Team botTeam) const { return getHostileSpawnCountNear(radius, botTeam); }
     private:
         static constexpr float PointDangerCellSize() { return 32.0f; }
         static int32 PointDangerCellCoord(float c) { return (int32)floorf(c / PointDangerCellSize()); }

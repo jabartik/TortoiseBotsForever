@@ -16,7 +16,7 @@ int main()
         OrderState back = OrderState::Working;
         CHECK(ParseState(StateToken(OrderState(i)), back) && back == OrderState(i));
     }
-    for (uint8_t i = 0; i <= uint8_t(OrderReason::Cooldown); ++i)
+    for (uint8_t i = 0; i <= uint8_t(OrderReason::ZonePlan); ++i)
     {
         OrderReason back = OrderReason::None;
         CHECK(ParseReason(ReasonToken(OrderReason(i)), back) && back == OrderReason(i));
@@ -39,6 +39,16 @@ int main()
     CHECK(StateForReason(OrderReason::NoAuctioneer) == OrderState::Working);
     CHECK(std::string(ReasonToken(OrderReason::NoListing)) == "nolisting");
     CHECK(StateForReason(OrderReason::NoListing) == OrderState::Working);
+    // A working farm order's zone-move reasons stay Working: the row keeps
+    // running and only says why the zone changed.
+    CHECK(std::string(ReasonToken(OrderReason::ZoneSearch)) == "search");
+    CHECK(StateForReason(OrderReason::ZoneSearch) == OrderState::Working);
+    CHECK(std::string(ReasonToken(OrderReason::ZoneDeaths)) == "deaths");
+    CHECK(StateForReason(OrderReason::ZoneDeaths) == OrderState::Working);
+    CHECK(std::string(ReasonToken(OrderReason::ZoneNoProgress)) == "dry-zone");
+    CHECK(StateForReason(OrderReason::ZoneNoProgress) == OrderState::Working);
+    CHECK(std::string(ReasonToken(OrderReason::ZonePlan)) == "plan");
+    CHECK(StateForReason(OrderReason::ZonePlan) == OrderState::Working);
 
     for (uint8_t i = 0; i <= uint8_t(SupplyStep::Deliver); ++i)
     {

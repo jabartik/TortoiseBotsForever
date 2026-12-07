@@ -2,6 +2,8 @@
 
 #include "runtime/GuildOrderDisenchantPolicy.h"
 #include "runtime/GuildOrderContract.h"
+#include "runtime/GuildOrderDeliveryPolicy.h"
+#include "runtime/GuildOrderGiveUpPolicy.h"
 #include "runtime/GuildOrderRelistPolicy.h"
 #include "runtime/GuildOrderStepHistoryPolicy.h"
 #include "runtime/GuildOrderSourcesPolicy.h"
@@ -48,20 +50,6 @@ std::vector<OrderRecord> All();
 // bags keeps its row as a live top-level delivery instead, and the normal
 // bank deposit path stands alone per order.
 bool Cancel(uint32_t botGuidLow);
-// True when the item is reserved for the bot's unfinished order: the order
-// item, the current supply item, or (craft orders) a known-recipe reagent
-// from the stored protected set. A set lookup under the lock, no spell-map
-// walk, safe on any thread (the world-thread market service included).
-// A cancelled (parked refund stub) or finished order protects nothing, and a
-// guild mismatch protects nothing either.
-bool IsOrderProtectedItem(Player* bot, uint32_t itemId);
-// Recompute the bot's stored protected set when its keys changed (order or
-// supply item, craft flag). Call only on the bot's own map thread, where its
-// spell map is safe to read (the supply-ladder refresh and the item-usage
-// gate do this); the world thread never touches the spell map. No-op when
-// the stored keys already match, and clears the set for cancelled, finished
-// or absent orders. Only the finished set crosses the lock.
-void RefreshOrderProtectedSet(Player* bot);
 // A pending Meet press per bot, kept in memory only (a restart clears it,
 // and the giver presses Meet again). RequestMeet records the giver and the
 // world time; PendingMeet answers the stored giver (nullopt when none);
@@ -145,10 +133,15 @@ bool IsOthersAlt(uint32_t guidLow, uint32_t requesterAccountId);
 // has a usable farm plan. Reads only the passed player; the world-thread
 // drain and the reassign path share it.
 bool SubOrderCandidateUsable(Player* bot, uint32_t itemId, bool& canMake, bool& canFarm, bool& gathers);
-// Remember the zone the bot farms in (0 = re-plan next time), with its
-// position in the current farm plan and the item actually farmed there (the
-// order item, or the reagent of the current craft leg; 0 = the order item).
-void SetFarmZone(uint32_t botGuidLow, uint32_t zoneId, uint8_t chance, uint32_t zoneIndex, uint32_t farmItemId);
+// Remember the zone the bot farms in, with its position in the current farm
+// plan and the item actually farmed there (the order item, or the reagent of
+// the current craft leg; 0 = the order item). fromZone is the zone the leg
+// worked before (0 when the row was cleared by failed searches: the store
+// remembers the cleared zone) and moveReason says why it moved, so every
+// zone change is logged as [W9] zone-move and the reason lands on the row the
+// order window reads. OrderReason::None is the first pick and logs nothing.
+void SetFarmZone(uint32_t botGuidLow, uint32_t zoneId, uint8_t chance, uint32_t zoneIndex,
+    uint32_t farmItemId, uint32_t fromZone, OrderReason moveReason = OrderReason::None);
 
 // Change state and reason (the next Update reports it to the giver).
 void SetState(uint32_t botGuidLow, OrderState state, OrderReason reason);
@@ -333,11 +326,55 @@ void NoteFarmRest(uint32_t botGuidLow);
 // The bot died while the order ran. Only deaths in Working count.
 void NoteDeath(uint32_t botGuidLow);
 
+// A death verdict moved the farm leg out of `zoneId` while it farmed `itemId`:
+// a later death move never returns there for the same item, so a short plan
+// cannot cycle through the same deadly zones. Memory only (a restart forgets
+// it). False when the history is full: the leg then ends noprogress instead
+// of cycling.
+bool NoteFarmDeathZone(uint32_t botGuidLow, uint32_t itemId, uint32_t zoneId);
+
+// Where the last counted farm-order death happened and whether the bot stood
+// in the order's farm zone there. Three deaths off the zone are approach
+// verdicts: the leg changes the way it travels, not just a spot. Memory only
+// (a restart forgets it); false when no death is recorded.
+bool LastFarmDeathPlace(uint32_t botGuidLow, uint32_t& mapId, float& x, float& y, bool& inFarmZone);
+
+// Whether (mapId, x, y) lies inside a hunting ground that already killed the
+// bot on this leg for `itemId`: the spot picker refuses such a destination,
+// so a camp that killed the bot is worked at another cluster instead. The ring
+// is kOrderDeathPlaceYd (a camp, not the exact death point); the places live
+// for the order's lifetime. Memory only (a restart forgets them). Only a
+// Working farm row for the item answers; false otherwise.
+bool FarmLegDeathSpotNear(uint32_t botGuidLow, uint32_t itemId, uint32_t mapId, float x, float y,
+    float radiusYd = kOrderDeathPlaceYd);
+
+// The bot finally stands in the farm zone it was walking to: the deaths on
+// the road are spent, not a verdict on the ground it reached. Clears the
+// road count so the first tick in the zone is not read as a death loop.
+// Only Working farm rows in `zoneId` with a count; false otherwise.
+bool ClearFarmRoadDeaths(uint32_t botGuidLow, uint32_t zoneId);
+
+// The delivery leg's road deaths since it last changed route. Three while the
+// row is Delivering force a flight (Reroute); three more after that stop the
+// walk and hand the stock over from where the bot stands (HandOver). Returns
+// the place of the last death and consumes the verdict. Memory only, keyed by
+// bot; the delivery trip clears it when the leg ends.
+DeliveryDeathMove TakeDeliveryDeathMove(uint32_t botGuidLow, uint32_t& mapId, float& x, float& y);
+
+// Drop the delivery death watch (the trip ended, delivered or the order is
+// gone). Cheap while no row was marked.
+void ForgetDeliveryDeathWatch(uint32_t botGuidLow);
+
+// The work reason shown on a working farm row (`deaths` after a farm-rule
+// move); a landed zone or the next reason clears it. Only Working farm rows.
+void NoteFarmReason(uint32_t botGuidLow, OrderReason reason);
+
 // The farm leg's travel probe found no route to one target point in the
-// planned zone (a mesh hole or a partial path): remember that point per bot
-// and zone, so the plan leaves the zone out once two different points in it
-// failed inside kFarmZoneUnreachableMs. Only the zone the order currently
-// farms and a Farm supply step count. Map thread only (travel move).
+// planned zone (a mesh hole or a partial path), or the trip stalled without
+// closing the distance: remember that per bot and zone, so the plan leaves
+// the zone out once two different points failed or one stall is fresh inside
+// kFarmZoneUnreachableMs. Only the zone the order currently farms counts.
+// Map thread only (travel move).
 void NoteFarmZoneTargetFailed(uint32_t botGuidLow, uint32_t zoneId, uint32_t mapId,
     float x, float y, float z);
 // The failed farm-leg travel targets remembered for the zone, policy-shaped:

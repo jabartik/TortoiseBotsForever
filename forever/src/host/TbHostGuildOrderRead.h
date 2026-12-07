@@ -22,6 +22,8 @@ namespace guild_read
 // The read-only `.tb guildorder` verbs. They answer from the store and live
 // bot state and never write an order.
 bool IsReadVerb(std::string const& sub);
+// The farm sources (SourceHerb | SourceOre | SourceSkin | SourceDrop) the item index knows for an item.
+uint8_t ItemSources(uint32_t itemId);
 bool Handle(ChatHandler* handler, Words const& words, Player* sender, std::string const& sub);
 
 // One entry of the memory-only step timeline a `steps` reply prints. Time is

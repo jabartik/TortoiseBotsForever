@@ -126,9 +126,9 @@ class Kits(unittest.TestCase):
         body = body[1].split("\nvoid ", 1)[0]
         add = body.index('nonCombatEngine->addStrategy("emote");')
         free = body.index("sRandomBotFacade.IsFreeBot(player)")
-        switch = body.index("switch (player->GetClass())")
+        kit = body.index("AddClassNonCombatKit(player, facade, nonCombatEngine, tab, followStrategy)")
         self.assertGreater(add, free, "a free bot's kit is the policy array; the emote line must follow its branch")
-        self.assertLess(add, switch, "the emote line must run for every commanded class kit")
+        self.assertLess(add, kit, "the emote line must run for every commanded class kit")
 
     def test_a_free_bot_gets_the_strategy_from_its_kit(self):
         self.assertIn('"default", "buff", "emote", nullptr', read(KIT))

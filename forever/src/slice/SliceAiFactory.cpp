@@ -300,6 +300,14 @@ uint8 EffectiveRole(Player const* player, PlayerbotAI* const facade)
     return TortoiseBots::slice::hybrid::ResolveGroupRole(self, members, sPlayerbotAIConfig.substituteTank);
 }
 
+// A feral druid fights in Bear Form until it knows Cat Form (trained at 20): the cat kit has no action a druid
+// without the form can take, so a level 10-19 feral druid chose nothing and stood in caster form trading
+// punches (live 2026-12-05: 657 deaths against 1445 kills, two deaths in a row to an even-level Thistle Bear).
+bool DruidFightsAsBear(Player const* player, PlayerbotAI* const facade)
+{
+    return EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK) || !player->HasSpell(768);
+}
+
 int KitSpecTab(Player const* player, PlayerbotAI* const facade)
 {
     if (!player)
@@ -331,6 +339,12 @@ int AiFactory::GetPlayerSpecTab(const Player* player)
         tabs.at(0),
         tabs.at(1),
         tabs.at(2));
+}
+
+bool AiFactory::BuildsBearKit(const Player* player, PlayerbotAI* const facade)
+{
+    return player && player->GetClass() == CLASS_DRUID && player->GetLevel() >= 10 && KitSpecTab(player, facade) == 1 &&
+        DruidFightsAsBear(player, facade);
 }
 
 int AiFactory::GetKitSpecTab(const Player* player, PlayerbotAI* const facade)
@@ -615,7 +629,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             }
             if (tab == 1)
             {
-                if (EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK))
+                if (DruidFightsAsBear(player, facade))
                 {
                     combatEngine->addStrategies("tank feral", "tank assist", "pull", "pull back", "close", "tank face", "cure", "buff", "cc", "aoe", "boost", NULL);
                     return;
@@ -708,8 +722,8 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         combatEngine->addStrategy("threat");
 }
 
-// W1 (spec D4): a free bot's non-combat kit is its class spec strategy plus the world kit, both from the pure policy
-// (policy/world/FreeKitPolicy.h; forever/tools/test_free_kit_policy.cpp). No follow, no wander, no rpg, quests or vendors;
+// W1 (spec D4): a free bot's non-combat kit is its class kit (AddClassNonCombatKit below) plus the world kit from the pure
+// policy (policy/world/FreeKitPolicy.h; forever/tools/test_free_kit_policy.cpp). No follow, no wander, no rpg, quests or vendors;
 // the group and guild social strategies are in the kit, and travel is the one world move a free bot makes.
 static_assert(TortoiseBots::world::ClassWarrior == CLASS_WARRIOR, "FreeKitPolicy.h: warrior id");
 static_assert(TortoiseBots::world::ClassPaladin == CLASS_PALADIN, "FreeKitPolicy.h: paladin id");
@@ -720,6 +734,71 @@ static_assert(TortoiseBots::world::ClassShaman == CLASS_SHAMAN, "FreeKitPolicy.h
 static_assert(TortoiseBots::world::ClassMage == CLASS_MAGE, "FreeKitPolicy.h: mage id");
 static_assert(TortoiseBots::world::ClassWarlock == CLASS_WARLOCK, "FreeKitPolicy.h: warlock id");
 static_assert(TortoiseBots::world::ClassDruid == CLASS_DRUID, "FreeKitPolicy.h: druid id");
+
+// The class's own non-combat kit on its talent tab: the spec strategy and the class extras (pet, pet auto, aspect,
+// poisons, stealth, aura, blessing, totems), shared by every bot. A free pool bot used to get a fixed per-class spec
+// and none of the extras, so a warlock never summoned a demon again after its first death (live 2026-12-05: no warlock
+// of the 93 in the pool held "pet" out of combat, 5 of 7 sampled fought without one) and a hunter never revived its pet.
+void AddClassNonCombatKit(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine, int tab, char const* followMode)
+{
+    // A free bot follows nobody: its slot in each list repeats "default", which the kit already holds.
+    char const* const followStrategy = followMode ? followMode : "default";
+    switch (player->GetClass())
+    {
+        case CLASS_PRIEST:
+            nonCombatEngine->addStrategies(tab == 2 ? "shadow" : (tab == 1 ? "holy" : "discipline"), "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", NULL);
+            return;
+        case CLASS_DRUID:
+        {
+            if (player->GetLevel() < 10)
+            {
+                nonCombatEngine->addStrategies("leveling", "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", NULL);
+                return;
+            }
+            if (tab == 1)
+            {
+                bool const tank = DruidFightsAsBear(player, facade);
+                nonCombatEngine->addStrategies(tank ? "tank feral" : "dps feral", tank ? "tank assist" : "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", "aoe", "cc", NULL);
+                ApplyDruidCatProwlKit(player, facade, nonCombatEngine);
+                return;
+            }
+            nonCombatEngine->addStrategies(tab == 0 ? "balance" : "restoration", "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", "aoe", "cc", NULL);
+            return;
+        }
+        case CLASS_PALADIN:
+        {
+            if (tab == 1)
+                nonCombatEngine->addStrategies("protection", "tank assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "aura", "blessing", "buff protection pve", "boost", NULL);
+            else
+                nonCombatEngine->addStrategies(tab == 2 ? "retribution" : "holy", "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "aura", "blessing", "boost", NULL);
+            return;
+        }
+        case CLASS_SHAMAN:
+            nonCombatEngine->addStrategies(tab == 0 ? "elemental" : (tab == 1 ? "enhancement" : "restoration"), "dps assist", followStrategy, "cure", "totems", "buff", "food", "loot", "roll", "default", "boost", "aoe", NULL);
+            return;
+        case CLASS_MAGE:
+            nonCombatEngine->addStrategies(tab == 0 ? "arcane" : (tab == 2 ? "frost" : "fire"), "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", NULL);
+            return;
+        case CLASS_ROGUE:
+            nonCombatEngine->addStrategies(tab == 0 ? "assassination" : (tab == 2 ? "subtlety" : "combat"), "dps assist", followStrategy, "buff", "food", "loot", "roll", "default", "boost", "stealth", "poisons", NULL);
+            return;
+        case CLASS_HUNTER:
+            nonCombatEngine->addStrategies(tab == 0 ? "beast mastery" : (tab == 2 ? "survival" : "marksmanship"), "dps assist", "aspect", "pet", "buff", followStrategy, "food", "loot", "roll", "default", "boost", "cc", "aoe", NULL);
+            return;
+        case CLASS_WARLOCK:
+            nonCombatEngine->addStrategies(tab == 1 ? "demonology" : (tab == 2 ? "destruction" : "affliction"), "dps assist", "pet", "pet auto", "buff", followStrategy, "food", "loot", "roll", "default", "boost", NULL);
+            return;
+        case CLASS_WARRIOR:
+        default:
+        {
+            if (tab == 2)
+                nonCombatEngine->addStrategies("protection", "tank assist", followStrategy, "buff", "food", "loot", "roll", "default", "boost", NULL);
+            else
+                nonCombatEngine->addStrategies(tab == 1 ? "fury" : "arms", "dps assist", followStrategy, "food", "loot", "roll", "default", "boost", NULL);
+            return;
+        }
+    }
+}
 
 void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
 {
@@ -764,7 +843,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
     // A free bot plays the world on its own: grind targets, food, loot, rolls, the class spec and the engine's default handler.
     if (player && sRandomBotFacade.IsFreeBot(player) && !facade->HasRealPlayerMaster())
     {
-        nonCombatEngine->addStrategy(TortoiseBots::world::FreeSpecStrategy(player->GetClass()));
+        AddClassNonCombatKit(player, facade, nonCombatEngine, KitSpecTab(player, facade), nullptr);
         for (char const* const* kit = TortoiseBots::world::FreeWorldKit(); *kit; ++kit)
             nonCombatEngine->addStrategy(*kit);
         // Questing is the owner's config: with AiPlayerbot.AutoDoQuests off a free bot only grinds and travels, exactly
@@ -798,61 +877,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
                                   sPlayerbotAIConfig.useWanderAsDefaultFollowStrategy)
             ? "wander" : "follow";
 
-    switch (player->GetClass())
-    {
-        case CLASS_PRIEST:
-            nonCombatEngine->addStrategies(tab == 2 ? "shadow" : (tab == 1 ? "holy" : "discipline"), "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", NULL);
-            return;
-        case CLASS_DRUID:
-        {
-            if (player->GetLevel() < 10)
-            {
-                nonCombatEngine->addStrategies("leveling", "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", NULL);
-                return;
-            }
-            if (tab == 1)
-            {
-                bool const tank = EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK);
-                nonCombatEngine->addStrategies(tank ? "tank feral" : "dps feral", tank ? "tank assist" : "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", "aoe", "cc", NULL);
-                ApplyDruidCatProwlKit(player, facade, nonCombatEngine);
-                return;
-            }
-            nonCombatEngine->addStrategies(tab == 0 ? "balance" : "restoration", "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", "aoe", "cc", NULL);
-            return;
-        }
-        case CLASS_PALADIN:
-        {
-            if (tab == 1)
-                nonCombatEngine->addStrategies("protection", "tank assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "aura", "blessing", "buff protection pve", "boost", NULL);
-            else
-                nonCombatEngine->addStrategies(tab == 2 ? "retribution" : "holy", "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "aura", "blessing", "boost", NULL);
-            return;
-        }
-        case CLASS_SHAMAN:
-            nonCombatEngine->addStrategies(tab == 0 ? "elemental" : (tab == 1 ? "enhancement" : "restoration"), "dps assist", followStrategy, "cure", "totems", "buff", "food", "loot", "roll", "default", "boost", "aoe", NULL);
-            return;
-        case CLASS_MAGE:
-            nonCombatEngine->addStrategies(tab == 0 ? "arcane" : (tab == 2 ? "frost" : "fire"), "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", NULL);
-            return;
-        case CLASS_ROGUE:
-            nonCombatEngine->addStrategies(tab == 0 ? "assassination" : (tab == 2 ? "subtlety" : "combat"), "dps assist", followStrategy, "buff", "food", "loot", "roll", "default", "boost", "stealth", "poisons", NULL);
-            return;
-        case CLASS_HUNTER:
-            nonCombatEngine->addStrategies(tab == 0 ? "beast mastery" : (tab == 2 ? "survival" : "marksmanship"), "dps assist", "aspect", "pet", "buff", followStrategy, "food", "loot", "roll", "default", "boost", "cc", "aoe", NULL);
-            return;
-        case CLASS_WARLOCK:
-            nonCombatEngine->addStrategies(tab == 1 ? "demonology" : (tab == 2 ? "destruction" : "affliction"), "dps assist", "pet", "pet auto", "buff", followStrategy, "food", "loot", "roll", "default", "boost", NULL);
-            return;
-        case CLASS_WARRIOR:
-        default:
-        {
-            if (tab == 2)
-                nonCombatEngine->addStrategies("protection", "tank assist", followStrategy, "buff", "food", "loot", "roll", "default", "boost", NULL);
-            else
-                nonCombatEngine->addStrategies(tab == 1 ? "fury" : "arms", "dps assist", followStrategy, "food", "loot", "roll", "default", "boost", NULL);
-            return;
-        }
-    }
+    AddClassNonCombatKit(player, facade, nonCombatEngine, tab, followStrategy);
 }
 
 void AiFactory::AddDefaultDeadStrategies(Player* player, PlayerbotAI* const facade, Engine* deadEngine)
@@ -902,7 +927,7 @@ void AiFactory::AddDefaultReactionStrategies(Player* player, PlayerbotAI* const 
             if (player->GetLevel() < 10)
                 spec = "leveling";
             else if (tab == 1)
-                spec = EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK) ? "tank feral" : "dps feral";
+                spec = DruidFightsAsBear(player, facade) ? "tank feral" : "dps feral";
             else
                 spec = tab == 0 ? "balance" : "restoration";
             break;

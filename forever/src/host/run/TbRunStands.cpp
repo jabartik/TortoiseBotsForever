@@ -250,6 +250,35 @@ bool SearchStallStand(RunRec const& rec, float& ox, float& oy, float& oz, StandC
     return false;
 }
 
+void ReadTooFarLegWay(RunRec const& rec, float maxYd, std::vector<DungeonRun::PathPoint>& path, std::vector<DungeonRun::StandHostile>& hostiles)
+{
+    using namespace DungeonRun;
+    path.clear();
+    hostiles.clear();
+    Player* const lead = LeadOf(rec);
+    if (!lead || maxYd <= 0.0f)
+        return;
+    Run const& run = rec.run;
+    float const ox = lead->GetPositionX(), oy = lead->GetPositionY(), oz = lead->GetPositionZ();
+    // The mover's own path step loads the tiles between its spot and the goal before it queries (CheckLeadMove does the same): a goal in a part of the map
+    // nothing has loaded yet answers NOPATH while the move itself would find the route.
+    ai::WorldPosition const startPos(lead->GetMapId(), ox, oy, oz);
+    ai::WorldPosition const goalPos(lead->GetMapId(), run.walkX, run.walkY, run.walkGoalZ);
+    startPos.loadMapAndVMaps(goalPos, lead->GetInstanceId());
+    PathGenerator way(lead);
+    PathCalculateCompat(way, G3D::Vector3(ox, oy, oz), G3D::Vector3(run.walkX, run.walkY, run.walkGoalZ), false);
+    uint32 const type = static_cast<uint32>(PathTypeCompat(way));
+    // A leg is cut only from a complete navmesh route: a partial path may end at a dead end, a shortcut or a path not using the mesh is a straight line.
+    // None of those: no path, and the plan's own earlier points are the legs (DungeonRun::PlanLegBack).
+    if (!(type & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_NOT_USING_PATH | PATHFIND_SHORTCUT)))
+        for (G3D::Vector3 const& v : PathPointsCompat(way))
+            path.push_back(PathPoint{v.x, v.y, v.z});
+    std::list<Unit*> around;
+    HostileCreaturesAround(lead, maxYd + kHopPullYd, around);
+    for (Unit* unit : around)
+        hostiles.push_back(StandHostile{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), unit->GetEntry()});
+}
+
 StandCost const& StandTotals()
 {
     return TotalsRw();

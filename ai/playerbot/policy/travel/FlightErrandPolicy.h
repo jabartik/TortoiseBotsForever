@@ -33,6 +33,26 @@ namespace ai
     // the bot paid a fare to stand where it started.
     constexpr float FLIGHT_TRANSPORT_MIN_SAVED_YD = 500.0f;
 
+    // The town-avoiding landing may cost this much extra walking over the
+    // nearest known node. The rule exists to keep a bot out of a guarded
+    // town, not to send it across the next zone: past this detour the plain
+    // nearest node is the better landing (a Feralas spot was flown to
+    // Cenarion Hold, Silithus - a town-free node 1,000 yd farther - and the
+    // long hostile walk never finished). One saved-walk unit is the cap: the
+    // town rule may undo at most what the flight itself has to save.
+    constexpr float FLIGHT_LANDING_TOWN_DETOUR_MAX_YD = FLIGHT_TRANSPORT_MIN_SAVED_YD;
+
+    // Whether a town-free landing beats the nearest known node: the caller
+    // passes both walking distances and keeps the town-free one only while
+    // its detour stays inside the cap. A missing/zero distance is no
+    // candidate, so the nearest node is kept.
+    inline bool FlightLandingDetourAcceptable(float nearestYd, float avoidingYd)
+    {
+        if (!(avoidingYd > 0.0f) || !(nearestYd > 0.0f))
+            return false;
+        return avoidingYd <= nearestYd + FLIGHT_LANDING_TOWN_DETOUR_MAX_YD;
+    }
+
     // Highest destination area level a bot may fly to: its own level plus the
     // margin the RPG walk gate allows (RpgTravelDestination::IsPossible).
     // Unknown levels FAIL CLOSED (<= 0 refuses): an unresolvable destination
@@ -45,7 +65,7 @@ namespace ai
     constexpr std::int32_t FLIGHT_TRANSPORT_OUTGROWN_MARGIN = 10;
 
     inline bool FlightTransportDestinationUsable(std::uint32_t botLevel, bool botInCapital,
-        std::int32_t destAreaLevel, bool destZoneIsCapital)
+        std::int32_t destAreaLevel, bool destZoneIsCapital, bool allowOutgrown = false)
     {
         // Fail closed: no resolvable area (unloaded tile, cross-map node),
         // no flight. The walk layer never gets to vet a bot that never lands.
@@ -55,7 +75,10 @@ namespace ai
         if (destAreaLevel > (std::int32_t)botLevel + FLIGHT_TRANSPORT_LEVEL_CEILING_OVER_BOT)
             return false;
 
-        if (!destZoneIsCapital &&
+        // An order trip farms where its order says, however low the zone: its
+        // source planner already vetted the ground, so only the leisure
+        // outgrown rule is skipped for it.
+        if (!allowOutgrown && !destZoneIsCapital &&
             destAreaLevel + FLIGHT_TRANSPORT_OUTGROWN_MARGIN < (std::int32_t)botLevel)
             return false;
 
@@ -101,6 +124,10 @@ namespace ai
         bool destinationUsable = false; // the cached destination zone resolves and passes the level gate
         bool legWorthwhile = false;     // long trip, and the landing is meaningfully closer
         bool affordable = false;        // the fare leaves the trainer reserve
+        // A leg that already lost the walk to deaths (a guild order's approach)
+        // boards even where the landing saves little: the flight leaves a lethal
+        // corridor, it is not there to shorten the walk.
+        bool forced = false;
     };
 
     struct FlightPlanDecision
@@ -123,7 +150,7 @@ namespace ai
             return { false, "no-route" };
         if (!facts.destinationUsable)
             return { false, "bad-destination" };
-        if (!facts.legWorthwhile)
+        if (!facts.legWorthwhile && !facts.forced)
             return { false, "not-worthwhile" };
         if (!facts.affordable)
             return { false, "money" };

@@ -44,9 +44,19 @@ void TankFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
         "has greater blessing of salvation",
         NextAction::array(0, new NextAction("remove greater blessing of salvation", ACTION_EMERGENCY), NULL)));
 
+    // The form-preserving heal runs first: Frenzied Regeneration is instant,
+    // keeps the bear's armor multiplier and rage, and costs no mana. The tank
+    // kits add caster-form heals on these same triggers, so this row has to
+    // outbid them; regrowth and healing touch stay right behind it for the
+    // cases where Frenzied Regeneration cannot run (cooldown, no rage, not
+    // trained, aura already up, or out of bear form).
+    triggers.push_back(new TriggerNode(
+        "critical health",
+        NextAction::array(0, new NextAction("frenzied regeneration", ACTION_CRITICAL_HEAL + 2), NULL)));
+
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("frenzied regeneration", ACTION_LIGHT_HEAL), NULL)));
+        NextAction::array(0, new NextAction("frenzied regeneration", ACTION_MEDIUM_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "enemy out of melee",

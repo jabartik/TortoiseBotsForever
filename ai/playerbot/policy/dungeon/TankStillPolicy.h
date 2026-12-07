@@ -124,8 +124,8 @@ inline std::string TankStillReasons(TankStillSelf const& self, std::vector<TankS
             add(m.name + " outside the instance");
             continue;
         }
-        float const far = m.healer ? lim.healerFarYd : lim.otherFarYd;
-        if (m.yd > far)
+        float const farYd = m.healer ? lim.healerFarYd : lim.otherFarYd;
+        if (m.yd > farYd)
         {
             std::snprintf(buf, sizeof(buf), "%s far %.0f y", m.healer ? " (healer)" : "", m.yd);
             add(m.name + buf);

@@ -122,4 +122,12 @@ namespace ai
                 return i;
         return candidates.size();
     }
+    // Whether a creature is a boss for the gap closer: a rank 3 (world boss) elite or the boss of a dungeon plan
+    // (DungeonPlanTable::IsBossEntry), the pair the paladin and warlock boss checks use. A creature that only has
+    // ai_boss_tactic rows is no boss: the trash kick and cleanse rows (TBF #955) would make it one.
+    inline bool WarriorGapCloserBossUnit(bool worldBoss, bool planBoss)
+    {
+        return worldBoss || planBoss;
+    }
+
 } // namespace ai

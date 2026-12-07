@@ -39,7 +39,8 @@ class CatProwlWiringTest(unittest.TestCase):
     def setUp(self):
         factory = FACTORY.read_text()
         self.combat = method_body(factory, "void AiFactory::AddDefaultCombatStrategies(")
-        self.non_combat = method_body(factory, "void AiFactory::AddDefaultNonCombatStrategies(")
+        # Every bot's class kit (AddClassNonCombatKit) is part of the non-combat build.
+        self.non_combat = method_body(factory, "void AddClassNonCombatKit(") + method_body(factory, "void AiFactory::AddDefaultNonCombatStrategies(")
         self.cat_kit = add_strategies_call(self.combat, "dps feral")
         self.bear_kit = add_strategies_call(self.combat, "tank feral")
         match = re.search(r'nonCombatEngine->addStrategies\(tank \? "tank feral" : "dps feral"[^;]*;', self.non_combat)
@@ -63,8 +64,7 @@ class CatProwlWiringTest(unittest.TestCase):
                          r'addStrategies\("stealth", "stealth dps feral pve", NULL\);')
 
     def test_free_cat_non_combat_kit_arms_the_prowl_row(self):
-        # A free bot takes the pure policy kit: its non-combat spec strategy is the class's healer placeholder, so
-        # the same helper arms the prowl kit for it.
+        # A free bot takes the class kit too, and the free branch arms the prowl kit as well.
         self.assertEqual(2, self.non_combat.count("ApplyDruidCatProwlKit(player, facade, nonCombatEngine);"))
         self.assertIn('player->GetClass() != CLASS_DRUID', self.prowl_kit)
         self.assertRegex(self.prowl_kit,

@@ -13,7 +13,6 @@ import (
 
 	"tortoise-observability/internal/combat"
 	"tortoise-observability/internal/history"
-	zoneproject "tortoise-observability/internal/map"
 	"tortoise-observability/internal/metrics"
 	"tortoise-observability/internal/ringbuf"
 	"tortoise-observability/internal/state"
@@ -47,12 +46,8 @@ type daemonFixture struct {
 // newDaemonFixture starts HTTP and UDP ingestion and a history writer in dir, the parts shutdown stops.
 func newDaemonFixture(t *testing.T, dir string) daemonFixture {
 	t.Helper()
-	zp, err := zoneproject.New([]byte(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
 	listener := udp.NewListener("127.0.0.1", 0, state.New(state.Config{RosterTTL: 30 * time.Second}, ringbuf.New(16)),
-		sharedMetrics(), zp, quietHub{})
+		sharedMetrics(), quietHub{})
 	fights, err := history.Open(history.Config{Dir: dir}, nil, nil)
 	if err != nil {
 		t.Fatal(err)

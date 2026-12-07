@@ -199,7 +199,10 @@ TBM:ACTION_ERR|<intent>|<code>|<message>
 ```
 `<scope>` is `party`, `raid` or `bot:<Name>`; `<count>` is the number of bots the order
 reached; `<detail>` is verb-specific (`on`/`off`/`mixed`, a stance, a CC mark, a meet
-state, `-` for none). Unknown intents are shown in the status line, never crash.
+state, `-` for none). An `order` give's detail starts with the order kind and, for a
+farm order, carries the preview's estimate sentence, e.g.
+`farm, estimate ~70 min: travel 55 + work 5 + delivery 10 min; zone Desolace`.
+Unknown intents are shown in the status line, never crash.
 
 ## 6. Compatibility rules for the Forever module
 

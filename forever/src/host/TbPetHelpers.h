@@ -13,7 +13,9 @@
 #include "PetDefines.h"
 #include "PetPackets.h"
 #include "Player.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "CharmInfo.h"
 #include "WorldSession.h"
 
 namespace tbhost
@@ -116,11 +118,19 @@ inline void SetNameTimestamp(Pet* pet, uint32 timestamp)
         pet->SetPetNameTimestamp(timestamp);
 }
 
-// A bot's pet removed for good: the hunter pet is saved as deleted, and its stable rows are removed.
-inline void RemovePet(Player* bot)
+// A pet load hands the owner the guid at once and the Pet object only when the async database load finishes.
+// Until then GetPet() is null: a map change cancels the load and the pet is gone, and RemovePet only sees the
+// stable rows, so callers wait instead of acting on the empty slot.
+inline bool PetLoadPending(Player const* bot)
 {
-    if (!bot)
-        return;
+    return bot && !bot->GetPetGUID().IsEmpty() && !bot->GetPet();
+}
+
+// A bot's pet removed for good: the hunter pet is saved as deleted, and its stable rows are removed.
+inline bool RemovePet(Player* bot)
+{
+    if (!bot || PetLoadPending(bot))
+        return false;
     if (Pet* pet = bot->GetPet())
         bot->RemovePet(pet, pet->getPetType() == HUNTER_PET ? PET_SAVE_AS_DELETED : PET_SAVE_NOT_IN_SLOT);
     if (PetStable const* stable = bot->GetPetStable())
@@ -132,6 +142,7 @@ inline void RemovePet(Player* bot)
         for (uint32 petNumber : petNumbers)
             bot->DeletePetFromDB(petNumber);
     }
+    return true;
 }
 
 inline bool IsTameable(Player const* player, Creature const* creature)

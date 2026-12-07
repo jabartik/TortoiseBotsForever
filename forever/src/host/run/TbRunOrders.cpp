@@ -335,6 +335,9 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         if (keepWay)
             check.way.assign(way.begin(), way.end());
         auto const wet = [map](float x, float y, float z) { return liquid::PointRefusedOnMap(map, x, y, z); };
+        // A run move of a bot standing in a damaging liquid may start there: the refused samples are the way out, as the
+        // wade rule below reads them (#947, mara-10).
+        check.swimTrace.startPrefixOk = true;
         if (swim)
         {
             // A swim move (SwimOrder): water and ocean pass at any depth (the destination included), the route is refused by
@@ -405,11 +408,10 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
             check.liquidY = check.swimTrace.atY;
             check.liquidZ = check.swimTrace.atZ;
         }
-        else if (wade && check.wadeTrace.refused)
+        else if (wade && check.wadeTrace.prefix.Refused())
         {
-            check.liquidX = check.wadeTrace.x;
-            check.liquidY = check.wadeTrace.y;
-            check.liquidZ = check.wadeTrace.z;
+            // The sample that decided (the first refused one after a good one, else the refused end), not the deepest kept one.
+            check.wadeTrace.prefix.Where(check.liquidX, check.liquidY, check.liquidZ);
         }
         else if (check.liquidAt.empty())
         {
@@ -686,6 +688,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         // With the swim mode on the run's own direct step swims the line instead (the swim rule: water at any depth, the end too;
         // magma, dark water, a damaging liquid and a wet stretch over 80 yd still refuse).
         liquid::SwimState swimTrace;
+        swimTrace.startPrefixOk = true;     // a direct step of a bot standing in a damaging liquid starts there (#947): the way out
         bool const wetLine = swim
             ? liquid::SegmentSwimRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground, &swimTrace)
             : wade ? liquid::SegmentWadeRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground)
@@ -704,9 +707,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 liquid::WadeSample trace;
                 liquid::SegmentWadeTraceOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),
                     p.x, p.y, ground, trace);
-                wx = trace.x;
-                wy = trace.y;
-                wz = trace.z;
+                trace.prefix.Where(wx, wy, wz);      // the sample that decided, not the deepest one kept
             }
             else
             {
@@ -789,7 +790,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         sLog.outString("TortoiseBots run: %s wade hop step=%u leg=%u: depth=%.1f yd status=0x%02x at %.1f %.1f %.1f "
                        "(%u of %u samples wet, %s)", NameOf(lead).c_str(), unsigned(ctx.runRec->run.step), unsigned(row.leg),
             wet.depth, wet.status, wet.x, wet.y, wet.z, wet.wetSamples, wet.samples,
-            wet.refused ? "refused" : "waded");
+            wet.prefix.Refused() ? "refused" : "waded");
     }
     answer.movePathRead = check.pathRead;
     answer.movePathType = check.facts.pathType;

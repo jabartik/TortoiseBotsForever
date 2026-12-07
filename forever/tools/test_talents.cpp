@@ -576,6 +576,15 @@ int main()
         check(pick(7, 2, 1, 0, 0, 0, false) == 2 && pick(7, -1, 1, 0, 0, 9, true) == 2, "shaman tank role: no lasting tree, the roll/points rule");
     }
 
+    // 11. A spec word (.tb spec, .bot role <spec>) re-spends the talents into its tree when the spec changed or a spent point
+    //     sits outside it (#927: a Fury warrior told `protection` kept its 31 Fury points). A bare role (no tab) never respecs.
+    check(SpecWordRespecs(2, false, 0, 31, 0), "#927: a Fury warrior told protection respecs even when the forced tab was already 2");
+    check(SpecWordRespecs(2, true, 0, 0, 0), "#927: a changed spec respecs even before any point is spent");
+    check(SpecWordRespecs(0, false, 3, 0, 28), "#927: a point outside the word's tree respecs");
+    check(!SpecWordRespecs(2, false, 0, 0, 31), "#927: points already in the word's tree and no change: no respec");
+    check(!SpecWordRespecs(-1, true, 0, 31, 0), "#927: a bare role (no spec tab) never respecs");
+    check(!SpecWordRespecs(-2, true, 0, 31, 0), "#927: no spec word written: never respecs");
+
     if (fails == 0)
         std::printf("PASS: test_talents (all checks passed)\n");
     else

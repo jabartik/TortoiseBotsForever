@@ -67,7 +67,8 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `behavior`, `totem`, `blessing`, `choice`, `service` | The class and behaviour orders behind those `.bot` verbs. `behavior`, `totem`, `blessing` and `choice` take `bot`, `party` or `raid`, and `raid` resolves every bot in the raid, not only your subgroup; `service` takes `bot` or `party`. |
 | `professions` | A bot's profession skills, known recipes and the recipes it could learn. |
 | `lootlog` | Paged loot and roll history. Rows for new loot and roll votes are also pushed live as bots find them. |
-| `order` | Guild orders: list, search, preview, steps and the guild-bot rank report. |
+| `order` | Guild orders: list, search, preview, steps, the guild-bot rank report, and the give (`farm`, `craft`, `buy`, `enchant`), `cancel`, `reassign` and `meet` mutations. |
+| `command <bot> bank [query]` | The bank panel's transport: `command <bot> bank` lists the bot's personal bank at a nearby banker, `command <bot> bank <item>` deposits and `command <bot> bank -<item>` withdraws, exactly as the [whisper words](whispers.md#banking) do. The bank words are claimed by the whisper path; any other `command` tail runs as the `.bot command` proxy. |
 | `ai` | Saved strategy presets. |
 | `features` | The server's player-facing switches; `features all <text>` searches the module's settings. |
 | `run` | Run status, the nearest plan (`run here`) and the plan list; `run start [<plan>] ...`, `run pause`, `run resume`, `run stop [reason]` and `run events [since=<seq>]` drive the player commander's run (`.bot run`) and answer its lines plus the one `TBM:ACTION_ACK`/`TBM:ACTION_ERR`. |
@@ -82,7 +83,7 @@ At server start the module asks GitHub once, in the background, for the newest r
 
 ### Capabilities
 
-The handshake sends `TBM:CAPS` with the features this server really has. Always: `claimed-roster`, `inventory`, `professions`, `loot-log`, `behavior`, `service`, `totem`, `blessing`, `blessing-player`, `choice`, `ai`, `pull-seconds`, `flee`, `engage`, `use-object`, `downtime`, `armory`, `guild-orders`, `guild-order-steps`, `guild-order-nobuy`; in the engine build also `dungeon-run` (the `run` verb). For a GameMaster: `tb-gm`. When companion hiring is on: `hiring`; when `.bot hire` works away from a recruiter: `hire-anywhere`. `focus-mark` stays off until the direct focus order lands. The addon only lights a button whose capability is on the line.
+The handshake sends `TBM:CAPS` with the features this server really has. Always: `claimed-roster`, `inventory`, `professions`, `loot-log`, `behavior`, `service`, `totem`, `blessing`, `blessing-player`, `choice`, `ai`, `pull-seconds`, `flee`, `engage`, `use-object`, `downtime`, `armory`, `guild-orders`, `guild-order-steps`; in the engine build also `dungeon-run` (the `run` verb). `guild-order-nobuy` is added while `AiPlayerbot.GuildOrderPlayerBuy` is off, so the addon hides its Buy option; with the switch on the token is absent and Buy is offered. `guild-order-farm` is added while `AiPlayerbot.GuildOrderPlayerFarm` allows any Farm order; without it the addon hides Farm. `guild-order-farm-nodes` is added as well at the default (herbs and ore only), so the addon's Farm window offers only the Herbs and Ore filters. For a GameMaster: `tb-gm`. When companion hiring is on: `hiring`; when `.bot hire` works away from a recruiter: `hire-anywhere`. `focus-mark` stays off until the direct focus order lands. The addon only lights a button whose capability is on the line.
 
 ## Transport
 
@@ -110,17 +111,17 @@ Every structured line starts with `TBM:`. The ones the Forever server sends:
 | `PROF_BEGIN`, `PROF`, `RECIPE`, `RECIPE_MISSING`, `PROF_END` | A bot's professions, known recipes (with their skill steps and order verdict) and learnable recipes. |
 | `TOTEM`, `BLESSING`, `CHOICE`, `SERVICE` | The shaman totem loadout, paladin blessings, class choices, and what a bot can conjure or portal. |
 | `LOOT_BEGIN`, `LOOT`, `LOOT_END` | One page of loot and roll history with the cursor for the next page. A single `TBM:LOOT` row also arrives live, outside any page, as each bot loots an item or casts a roll vote. |
-| `ORDER_BEGIN`, `ORDER`, `ORDER_END` | The guild order list: each row is `TBM:ORDER\|<bot>\|<type>\|<itemId>\|<item>\|<have>\|<want>\|<state>\|<reason>\|<zone>\|<difficulty>\|<hours>\|<keep>\|<parent>\|<goldCap>\|<step>\|<need>\|<carry>\|<bring>`. `<hours>` is `1`–`24` or `inf` (no time limit); `<carry>` is the count in the bot's bags and mailbox not delivered yet (`0` once the hand-off succeeded). |
+| `ORDER_BEGIN`, `ORDER`, `ORDER_END` | The guild order list: each row is `TBM:ORDER\|<bot>\|<type>\|<itemId>\|<item>\|<have>\|<want>\|<state>\|<reason>\|<zone>\|<difficulty>\|<hours>\|<keep>\|<parent>\|<goldCap>\|<step>\|<need>\|<carry>\|<bring>`. `<type>` is `farm`, `craft`, `buy` or `enchant`; an enchant row's `<itemId>` is the enchant spell and `<item>` its name. `<reason>` is `-` while nothing needs explaining; a working farm row carries `deaths` after three deaths at one place moved its zone or route, until the bot reaches the zone. `<hours>` is `1`–`24` or `inf` (no time limit); `<keep>` is `keep` or `-`; `<bring>` is the comma-separated materials the player supplies, or `-`; `<carry>` is the count in the bot's bags and mailbox not delivered yet (`0` once the hand-off succeeded). |
 | `ORDER_ACCESS` | The guild's bot rank and what it reaches: bank tabs, guild gold and whether you may change the rank. |
 | `ORDER_STEPS_BEGIN`, `ORDER_STEP`, `ORDER_STEPS_END` | The on-demand step timeline of one order. |
-| `ORDER_ENCHANTS_BEGIN`, `ORDER_ENCHANT`, `ORDER_ENCHANTS_END` | An enchant search result. |
+| `ORDER_ENCHANTS_BEGIN`, `ORDER_ENCHANT`, `ORDER_ENCHANTS_END` | An enchant search result or the enchant catalogue a bot knows: `TBM:ORDER_ENCHANT\|<spellId>\|<name>\|<slot>\|<reqSkill>\|<verdict>\|<reagents>`, where `<reagents>` is `itemId:need:have` joined by `;` (`-` when the cast needs none) and `<verdict>` is `ok` or the reason token. |
 | `ORDER_ITEMS_BEGIN`, `ORDER_ITEM`, `ORDER_ITEMS_END` | An item search result. |
-| `ORDER_WHO_BEGIN`, `ORDER_WHO`, `ORDER_WHO_END` | A guild-wide craft or enchant search. |
-| `ORDER_PREVIEW` | What an order would do, from the same planner the order uses. |
+| `ORDER_WHO_BEGIN`, `ORDER_WHO`, `ORDER_WHO_END` | A guild-wide craft or enchant search: `TBM:ORDER_WHO\|<kind>\|<id>\|<name>\|<quality>\|<slot>\|<reqSkill>\|<bots>`. An enchant row's `<id>` is the spell, `<slot>` its slot token and `<bots>` is `name:skill:have:need:busy` joined by `;`. |
+| `ORDER_PREVIEW` | What an order would do, from the same planner the order uses: `TBM:ORDER_PREVIEW\|<bot>\|<kind>\|<itemId>\|<item>\|<want>\|<missing>\|<difficulty>\|<zone>\|<reagents>\|<minutes>\|<goldCap>\|<bring>`. `<minutes>` is the farm order's rough finish time (travel, work and delivery) or `0` when the order has no estimate. |
 | `RUN`, `RUN_HERE` | The party's run status and the nearest plan on your map. |
 | `FEATURE`, `CONFIG_BEGIN`, `CONFIG`, `CONFIG_END` | The server's switches, and the result of a settings search. |
 | `ACTION_TARGET`, `ACTION_PENDING` | A slow order (the `cmd loot\|open\|use\|gossip` tasks) resolved its target and was accepted: `ACTION_TARGET\|<intent>\|bot:<Name>\|<guid>\|<entry>` and `ACTION_PENDING\|<intent>\|bot:<Name>\|<seconds>\|<guid>`, sent before the result line. `<guid>` is the target's 32-hex server guid, the same text the order's reply `target=` field carries. |
-| `ACTION_ACK`, `ACTION_ERR` | One answer to one request: what ran (with the scope and count) or why it did not. |
+| `ACTION_ACK`, `ACTION_ERR` | One answer to one request: what ran (with the scope and count) or why it did not. An order give's `ACTION_ACK` detail starts with its kind and, for a farm order, carries the same estimate sentence as its preview. |
 
 The Turtle build's perception feed (`VIEW`) and the scout lines are not wired on Forever, so they never arrive.
 

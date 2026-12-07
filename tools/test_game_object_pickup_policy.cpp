@@ -74,6 +74,28 @@ int main()
     CHECK(!AllowActivatedChestLoot(true, false, true));
     CHECK(!AllowActivatedChestLoot(false, true, true));
 
+    // #940: an explicit order reopens an activated chest with loot left for this bot and no other looter (a Zul'Farrak
+    // grave whose window its own fight closed); never without the order, a spent one, another looter's or a non-chest.
+    CHECK(AllowReopenOrderedChest(true, true, true, true, false));
+    CHECK(!AllowReopenOrderedChest(true, true, false, true, false)); // the bot's own pickup: no
+    CHECK(!AllowReopenOrderedChest(true, true, true, false, false)); // spent (nothing left for this bot)
+    CHECK(!AllowReopenOrderedChest(true, true, true, true, true));   // another player has its window open
+    CHECK(!AllowReopenOrderedChest(true, false, true, true, false)); // not activated (ready: the normal open)
+    CHECK(!AllowReopenOrderedChest(false, true, true, true, false)); // not a chest
+
+    // #940 round 5: a grave with a normal group-loot item left and no gold is loot left (hasItemFor sees only quest/FFA).
+    CHECK(OrderedChestLootLeft(false, false, false, true));          // normal item left, no gold
+    CHECK(OrderedChestLootLeft(false, true, false, false));          // a quest or FFA item for the bot
+    CHECK(OrderedChestLootLeft(false, false, true, false));          // gold
+    CHECK(!OrderedChestLootLeft(false, false, false, false));        // nothing this bot may take
+    CHECK(!OrderedChestLootLeft(true, true, true, true));            // looted out
+    CHECK(LootSlotTakeable(true, kLootSlotAllowLoot));
+    CHECK(LootSlotTakeable(true, kLootSlotOwner));
+    CHECK(!LootSlotTakeable(true, 1));                               // a roll still running
+    CHECK(!LootSlotTakeable(true, 2));                               // locked (shown in red)
+    CHECK(!LootSlotTakeable(true, 3));                               // master loot
+    CHECK(!LootSlotTakeable(false, kLootSlotAllowLoot));             // not shown to this bot
+
     std::printf("OK (%d checks)\n", checks);
     return 0;
 }

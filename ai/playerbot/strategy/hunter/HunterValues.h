@@ -7,6 +7,12 @@
 
 namespace ai
 {
+    // "manual int" slot shared by the revive action and trigger: the second of
+    // the last started Revive Pet cast, 0 once the pet has been seen alive
+    // again. Kept on the AI, not the action, so the per-tick trigger can drop
+    // the hold when a revive succeeds (runtime/PetRevivePolicy.h).
+    inline constexpr char kPetReviveAttemptValue[] = "pet revive attempt sec";
+
     // Per-bot kit-switch dwell and dead-zone step-out bookkeeping
     // (HunterSwitchPolicy.h). Hunter-only: registered in HunterAiObjectContext,
     // so other classes get a null value and callers must check for it.

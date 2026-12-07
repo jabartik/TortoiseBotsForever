@@ -1475,6 +1475,76 @@ static void TestDeadGossipHoldWithoutAStartStepDoesNotEnd()
     CHECK(!Has(r.note, "the NPC that starts it was dead"));
 }
 
+// Zul'Farrak's pyramid event (TBF #953, live run zf-3): the hold at the stairs top waits for instance data 1 to read 3 (wave 1).
+// The script only raises that value, and a wipe in wave 3 (data 7) sent the run back to this hold, which then waited the 90 s
+// for a 3 that never came again ("event not done after 90 s (18 of 18 down)"). With kPlanFlagDoneDataAtLeast the hold is done
+// at 3 or more; without it the exact read is unchanged.
+static PlanStep ZfPyramidWaveHold(bool atLeast)
+{
+    PlanStep s;
+    s.kind = PlanStepKind::Hold;
+    s.entry = 1;
+    s.param = 3;
+    s.flags = ai::kPlanFlagDoneData | (atLeast ? ai::kPlanFlagDoneDataAtLeast : 0u);
+    s.timeoutS = 90;
+    s.radius = 30.0f;
+    s.entries = {7787, 7788, 7789, 8876, 8877};
+    CHECK(ai::NormalizePlanStep(s) == PlanStepRefusal::None);
+    return s;
+}
+
+static void TestDataAtLeastHoldIsDonePastItsValue()
+{
+    CHECK(ai::kPlanFlagDoneDataAtLeast == 2097152);
+    PlanStep const exact = ZfPyramidWaveHold(false);
+    PlanStep const atLeast = ZfPyramidWaveHold(true);
+    Facts k;
+    k.eventData = 2;
+    CHECK(HoldDoneNote(atLeast, k).empty() && HoldDoneNote(exact, k).empty());
+    k.eventData = 3;
+    CHECK(HoldDoneNote(atLeast, k) == "event done: data 1 reads 3");
+    CHECK(HoldDoneNote(exact, k) == "event done: data 1 reads 3");
+    k.eventData = 7;
+    CHECK(HoldDoneNote(atLeast, k) == "event done: data 1 reads 7 (past 3)");
+    CHECK(HoldDoneNote(exact, k).empty());
+    k.eventData = -1; // the map has no instance data: never done
+    CHECK(HoldDoneNote(atLeast, k).empty());
+    // The run, back at the hold after a wipe in wave 3: the exact row waits out its 90 s and pauses (the live pause), the
+    // at-least row ends on the first tick.
+    for (bool const flag : {false, true})
+    {
+        DungeonPlan plan;
+        plan.steps = {Move(-30), ZfPyramidWaveHold(flag), DoorWait()};
+        Run r = Start(&plan, 1);
+        Facts f = Party();
+        f.units = {};
+        f.eventData = 7;
+        for (int i = 0; i < 100 && r.state == State::Running && r.step == 1; ++i)
+            Tick(r, f);
+        if (flag)
+            CHECK(r.state == State::Running && r.step == 2); // the door wait's note follows on the same tick
+        else
+            CHECK(r.state == State::Paused && r.step == 1 && Has(r.note, "event not done after 90 s"));
+    }
+}
+
+// The flag is for a data hold with a phase value: any other row, and an encounter hold, refuse it (BadParam).
+static void TestDataAtLeastFlagIsRefusedElsewhere()
+{
+    PlanStep unitsHold = ZfPyramidWaveHold(false);
+    unitsHold.flags = ai::kPlanFlagDoneDataAtLeast;
+    CHECK(ai::NormalizePlanStep(unitsHold) == PlanStepRefusal::BadParam);
+    PlanStep objectHold = ZfPyramidWaveHold(false);
+    objectHold.flags = ai::kPlanFlagDoneObject | ai::kPlanFlagDoneDataAtLeast;
+    CHECK(ai::NormalizePlanStep(objectHold) == PlanStepRefusal::BadParam);
+    PlanStep encounterHold = ZfPyramidWaveHold(false);
+    encounterHold.flags = ai::kPlanFlagDoneData | ai::kPlanFlagEncounter | ai::kPlanFlagDoneDataAtLeast;
+    CHECK(ai::NormalizePlanStep(encounterHold) == PlanStepRefusal::BadParam);
+    PlanStep move = Move(5.0f);
+    move.flags = ai::kPlanFlagDoneDataAtLeast;
+    CHECK(ai::NormalizePlanStep(move) == PlanStepRefusal::BadParam);
+}
+
 static void TestMograineWhitemaneHoldWaitsForValueFour()
 {
     DungeonPlan plan;
@@ -1686,6 +1756,8 @@ int main()
     TestDeadGossipHoldEndsWithFriendlySurvivors();
     TestDeadGossipHoldWithoutTheDeadNoteWaits();
     TestDeadGossipHoldWithoutAStartStepDoesNotEnd();
+    TestDataAtLeastHoldIsDonePastItsValue();
+    TestDataAtLeastFlagIsRefusedElsewhere();
     TestMograineWhitemaneHoldWaitsForValueFour();
     TestCrystalHoldWaitsForActive();
     TestCrystalHoldMissingObject();

@@ -91,6 +91,21 @@ int main()
         std::cout << "  [PASS] elites under 10 levels below bar solo pool bots only\n";
     }
 
+    // -------------------------------------------------------------
+    // Packs: a lone mob is pulled, one neighbour pushes it back, two or more
+    // leave it unless a quest needs it, and a mob far below the bot is no
+    // threat in any number.
+    {
+        CHECK(ai::PackPullVerdict(0, 30, 30, false) == ai::PackVerdict::Pull);
+        CHECK(ai::PackPullVerdict(1, 30, 30, false) == ai::PackVerdict::Penalize);
+        CHECK(ai::PackPullVerdict(2, 30, 30, false) == ai::PackVerdict::Skip);
+        CHECK(ai::PackPullVerdict(4, 31, 30, false) == ai::PackVerdict::Skip);
+        CHECK(ai::PackPullVerdict(2, 30, 30, true) == ai::PackVerdict::Penalize);
+        CHECK(ai::PackPullVerdict(3, 25, 30, false) == ai::PackVerdict::Pull);
+        CHECK(ai::PackPullVerdict(3, 26, 30, false) == ai::PackVerdict::Skip);
+        std::cout << "  [PASS] packs: lone mobs first, packs left to groups\n";
+    }
+
     std::cout << "All point-danger gate checks PASSED!\n";
     return 0;
 }

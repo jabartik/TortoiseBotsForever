@@ -9,6 +9,7 @@
 //
 // Header-only and free of core types on purpose: forever/tools/test_guild_order_access_policy.cpp
 // exercises the matrix standalone, the host code feeds plain values it already read.
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -22,6 +23,109 @@ namespace guild_order_access
 inline constexpr uint8_t kBankRightViewTab = 0x01;
 inline constexpr uint8_t kBankRightPutItem = 0x02;
 inline constexpr uint8_t kBankRightDepositItem = kBankRightViewTab | kBankRightPutItem;
+
+// The first guild bank tab's price (BankTab.db2, Guild type, OrderIndex 0).
+// Guild creation makes no tab, and only the guild master may buy one.
+inline constexpr uint32_t kFirstGuildBankTabCopper = 1000000;
+
+// The two ways guild orders use the bank: delivery puts stock in, the craft
+// leg takes a reagent out.
+enum class GuildBankOp : uint8_t
+{
+    Deposit = 0,
+    Withdraw = 1,
+};
+
+// One bought tab and the bot rank's rights on it, as guild_bank_right holds
+// them. `rights` is the unsigned view of the signed tinyint (-1 = FULL).
+struct BankTabState
+{
+    uint8_t tabId = 0;
+    uint8_t rights = 0;
+    int32_t slots = 0;
+};
+
+// A deposit move needs VIEW|PUT (Guild.cpp:933-940). A withdrawal move is not
+// an extra right bit: the core asks for VIEW and a positive daily slot budget
+// (Guild.cpp:3419-3433), so a positive stored budget is the stand-in for one.
+inline bool TabServesGuildBankOp(BankTabState const& tab, GuildBankOp op)
+{
+    if (op == GuildBankOp::Deposit)
+        return (tab.rights & kBankRightDepositItem) == kBankRightDepositItem;
+    return (tab.rights & kBankRightViewTab) != 0 && tab.slots > 0;
+}
+
+// The guild master bypasses the rank rights (Guild.cpp:3456-3466) and has
+// unlimited withdrawals, so a bought tab is enough for it.
+inline bool AnyTabServesGuildBankOp(std::vector<BankTabState> const& tabs, GuildBankOp op, bool guildMaster)
+{
+    if (tabs.empty())
+        return false;
+    if (guildMaster)
+        return true;
+    for (BankTabState const& tab : tabs)
+        if (TabServesGuildBankOp(tab, op))
+            return true;
+    return false;
+}
+
+// What a bot-led guild's bank still needs before orders can use it. The master
+// pays the tab from the guild bank's own money, so it deposits the shortfall
+// first (the module mints the master's purse like the other bot cheats).
+struct BotGuildBankSetup
+{
+    bool buyFirstTab = false;
+    uint32_t depositCopper = 0;
+};
+
+inline BotGuildBankSetup PlanBotGuildBankSetup(bool botLedGuild, bool hasTab,
+    uint64_t bankCopper, uint64_t tabCopper = kFirstGuildBankTabCopper)
+{
+    BotGuildBankSetup plan;
+    if (!botLedGuild || hasTab)
+        return plan;
+    plan.buyFirstTab = true;
+    plan.depositCopper = bankCopper < tabCopper ? uint32_t(tabCopper - bankCopper) : 0;
+    return plan;
+}
+
+// Whether the guild already has its bank tab as far as the module can tell.
+// The core adds a bought tab to the guild's in-memory list at once and writes
+// the characters row on an async commit, so a read taken right after the
+// purchase can miss the tab. Trusting only the read would mint and deposit the
+// price a second time and ask for a tab the core no longer has free.
+inline bool GuildBankTabExists(std::size_t storedTabs, bool boughtInCore)
+{
+    return storedTabs != 0 || boughtInCore;
+}
+
+// The tabs to plan the bot rank's grant from: the rows the read returned, or
+// tab 0 with no rights yet when the core bought it and its row has not landed.
+// The caller fills in the planned grant before handing the list to the core.
+inline std::vector<BankTabState> BankTabsToGrant(std::vector<BankTabState> const& stored, bool purchasedRowPending)
+{
+    if (!stored.empty() || !purchasedRowPending)
+        return stored;
+    return { BankTabState{ 0, 0, 0 } };
+}
+
+// What the tab-list read answered. Only the column guard refusing the query
+// (the table or its columns are missing) leaves the guild's state unknown; the
+// characters pool answers a query with no rows with a null result, which is the
+// normal "no tab yet" case a bot-led guild buys for.
+enum class BankTabRead : uint8_t
+{
+    Unreadable = 0,
+    NoTab,
+    Tabs,
+};
+
+inline BankTabRead ClassifyBankTabRead(bool answered, std::size_t rows)
+{
+    if (!answered)
+        return BankTabRead::Unreadable;
+    return rows == 0 ? BankTabRead::NoTab : BankTabRead::Tabs;
+}
 
 // A member counts as an order bot for the rank rule when the module owns it: a
 // pool character, online or offline. A player's own character running as a bot
@@ -141,6 +245,32 @@ inline BankTabGrant PlanBotRankTabGrant(bool tabPurchased, bool appliesInGuild,
     grant.rights = wanted > 127 ? int8_t(-1) : int8_t(wanted);
     grant.slots = slotsShort ? kBotRankTabSlots : currentSlots;
     return grant;
+}
+
+// One guild_bank_right write for a bought tab.
+struct BankTabGrantWrite
+{
+    uint8_t tabId = 0;
+    int8_t rights = 0;
+    int32_t slots = 0;
+};
+
+// Every bought tab the bot rank cannot yet use: guild orders bank into and
+// withdraw from any tried tab, so the grant covers them all. Same raise-only
+// rule as PlanBotRankTabGrant.
+inline std::vector<BankTabGrantWrite> PlanBotRankTabGrants(std::vector<BankTabState> const& tabs,
+    bool appliesInGuild)
+{
+    std::vector<BankTabGrantWrite> out;
+    if (!appliesInGuild)
+        return out;
+    for (BankTabState const& tab : tabs)
+    {
+        BankTabGrant const grant = PlanBotRankTabGrant(true, true, tab.rights, tab.slots);
+        if (grant.write)
+            out.push_back(BankTabGrantWrite{ tab.tabId, grant.rights, grant.slots });
+    }
+    return out;
 }
 
 // The rank id at a 0-based rank order, from the guild's ranks ordered by

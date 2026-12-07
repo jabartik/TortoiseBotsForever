@@ -128,7 +128,7 @@ Microseconds added to the shared pool budget per world tick.
 <details>
 <summary>How it works in detail</summary>
 
-The second half of the combined pool budget. The two values are added; there is one budget and one rotation order, so this setting only makes the pool's share larger, not a separate combat queue. `0` switches the whole budget off, like `PoolTickBudgetUs = 0`.
+The second half of the combined pool budget. The two values are added; there is one budget, and the turn queue already serves bots in combat first (400 ms tolerance against 3 s for the rest), so this setting only makes the pool's share larger, not a separate combat queue. `0` switches the whole budget off, like `PoolTickBudgetUs = 0`.
 
 </details>
 

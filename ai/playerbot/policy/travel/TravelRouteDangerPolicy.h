@@ -107,6 +107,44 @@ namespace ai
             areaLevel > static_cast<std::int32_t>(botLevel) + TRAVEL_ROUTE_LEVEL_MARGIN;
     }
 
+    // A guild-order leg may fly, so it never walks ground rated above the
+    // bot's own level. The pool's +5 margin lets a level-55 bot cross level-60
+    // Silithus and a level-57 bot cross level-60 Winterspring - the corridors
+    // that killed Gwen (7), Ravenblade (7) and Dreadward (3) in the 2026-12-05
+    // w11 run. Farm destinations are already held to zone level <= bot level
+    // (FarmZoneSafe); this is the same rule for the walk between them.
+    inline bool TravelRouteAreaTooHighForOrder(std::int32_t areaLevel, std::uint32_t botLevel)
+    {
+        return areaLevel > 0 && areaLevel > static_cast<std::int32_t>(botLevel);
+    }
+
+    // A guild-order leg inside the bot's own zone walks ground the farm plan
+    // already vetted. A zone the plan chose is at or under the bot's level
+    // (FarmZoneSafe), but a spot inside the current zone can rate a level or
+    // two over it (Dustwallow 40 for a level-39 bot), and an in-zone spot has
+    // no shorter flight to replace the walk: refusing it leaves a one-zone
+    // plan with no road at all (varcus, w14: four refused searches, then the
+    // one-zone plan gave up noprogress). The zone's own ground uses the pool
+    // margin; other zones keep the strict order rule, because a flight can
+    // replace that walk.
+    inline bool OrderRouteAreaTooHigh(std::int32_t areaLevel, std::uint32_t botLevel,
+        bool sameZoneGround)
+    {
+        return sameZoneGround
+            ? TravelRouteAreaTooHigh(areaLevel, botLevel)
+            : TravelRouteAreaTooHighForOrder(areaLevel, botLevel);
+    }
+
+    // Whether a high-starting order trip keeps the walk-out exemption: it is
+    // for crossing the start zone to reach a destination outside it. A
+    // delivery box inside that zone gets none, because the bot can hand the
+    // stock over from where it stands instead of walking high ground to it.
+    inline bool RouteKeepsHighStartWalkOut(bool orderTrip, bool startTooHigh,
+        bool allowHighStartSameZoneWalk, std::uint32_t destZoneId, std::uint32_t startZoneId)
+    {
+        return orderTrip && startTooHigh && (allowHighStartSameZoneWalk || destZoneId != startZoneId);
+    }
+
     // Number of samples on a leg of this length: the two endpoints plus one
     // per step between them, never fewer than two (a leg shorter than a step
     // still gets both ends checked) and never more than the cap.

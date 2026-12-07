@@ -28,6 +28,10 @@ namespace ai
         // question from the raw object, the same object Refresh classifies.
         static bool HoldsWonLoot(Player* bot, GameObject* go);
 
+        // #940: an activated chest an explicit order may reopen (ai::AllowReopenOrderedChest): loot this bot may take is
+        // left in it (an item for it or gold) and no other player on the map has its window open.
+        static bool ReopenableByOrder(Player* bot, GameObject* go, bool playerOrder);
+
         // True when the bot stands inside the server's own loot range of this object (see the
         // implementation): creatures use the 3D Player::GetMaxLootDistance rule, game objects
         // INTERACTION_DISTANCE. One rule for "can loot", "far from loot target" and "open loot".

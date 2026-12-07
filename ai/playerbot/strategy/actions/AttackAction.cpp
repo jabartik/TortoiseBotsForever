@@ -253,9 +253,12 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
 
 bool AttackAction::ArmsMeleeSwing()
 {
-    // Why "ranged" bots without a ranged weapon still swing: see Attack().
-    return !ai->IsHeal(bot) &&
-        (!ai->IsRanged(bot) || !bot->GetWeaponForAttack(RANGED_ATTACK, true));
+    // Every bot but a grouped healer arms the swing, ranged ones too (see
+    // Attack()). A healer with no group is solo and may swing
+    // (HealerMayArmMeleeSwing, runtime/AttackOrderPolicy.h): its heal rows have
+    // nobody to heal and a refused damage cast leaves it no other way to damage
+    // the mob.
+    return TortoiseBots::HealerMayArmMeleeSwing(ai->IsHeal(bot), bot->GetGroup() != nullptr);
 }
 
 bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim)
@@ -371,15 +374,15 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         if (!ai->HasStrategy("stealthed", BotState::BOT_STATE_COMBAT) && !isWaitingForAttack && !stealthOpenerPending)
         {
             ai->PlayAttackEmote(1);
-            // The second argument arms the auto-attack state (UNIT_STAT_MELEE_ATTACKING),
+            // The second argument arms the auto-attack state (UNIT_STATE_MELEE_ATTACKING),
             // and in this core that state *is* the auto-attack: Player::Update only swings
-            // while it is set. A bot the strategy set calls "ranged" but which has no
-            // ranged weapon (pre-10 druid on Wrath, elemental shaman - no wand, no bow)
-            // was therefore left with no auto-attack at all, however close the mob came:
-            // measured over 99 min at level 1, druid 0.008 and shaman 0.013 kills per
-            // attack order against 0.035-0.079 for warrior/paladin/rogue and 0.11-0.23 for
-            // the nukers. "ranged" describes the talent spec, not what the bot attacks
-            // with; healers keep the old, deliberate hands-off handling.
+            // while it is set. A "ranged" bot left unarmed did no damage at all once the
+            // mob reached it: a bow cannot fire inside its minimum range and nothing else
+            // swings, so hunters, and casters out of mana or between casts, stood and died
+            // with the mob untouched (live 2026-12-05: a hunter 26 s at 0 yd, mob at 100 %).
+            // The armed swing costs a caster nothing: the core holds it while a spell is
+            // cast, and out of melee reach it simply does not land. Grouped healers keep
+            // the deliberate hands-off handling.
             const bool meleeEval = ArmsMeleeSwing();
             // Unit::Attack returns false for the victim the bot is already
             // attacking (unless it only has to arm the melee swing). For an

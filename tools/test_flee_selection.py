@@ -7,6 +7,33 @@ import unittest
 
 
 class FleeSelectionTest(unittest.TestCase):
+    def test_landings_are_probed_on_the_navmesh(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        text = (root / "ai/playerbot/FleeManager.cpp").read_text()
+        self.assertIn('playerbot/policy/move/FleeLandingPolicy.h', text)
+
+        body = text[text.index("void FleeManager::calculatePossibleDestinations"):]
+        body = body[:body.index("bool FleeManager::isTooCloseToEdge")]
+
+        # The terrain height alone let a candidate inside a cliff face win the
+        # pick; the pathfinder then answered NOPATH and MoveTo dropped the move,
+        # so the revive escape never left the pack (live: Flame Crest).
+        height = body.index("bot->UpdateAllowedPositionZ(x, y, z)")
+        probe = body.index("landing.isMmapLoaded(bot->GetInstanceId())")
+        decided = body.index("FleeLandingWalkable(navMesh, floorFound)")
+        picked = body.index("new FleePoint")
+        self.assertLess(height, probe)
+        self.assertLess(probe, decided)
+        self.assertLess(decided, picked)
+
+        check = body[probe:picked]
+        self.assertIn("ClosestCorrectPoint(3.0f, 5.0f, bot->GetInstanceId())", check)
+        self.assertIn("FleeLandingWalkable(navMesh, floorFound)", check)
+        self.assertIn("continue;", check)
+        # The snapped floor becomes the landing the distance test and the
+        # caller see, not the raw ring point.
+        self.assertIn("onMesh.getX()", body[decided:picked])
+
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_successful_heading_repeats_failed_heading_defers_and_fallback_survives(self):
         root = pathlib.Path(__file__).resolve().parents[1]

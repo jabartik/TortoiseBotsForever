@@ -86,6 +86,26 @@ namespace ai
         std::string GetTargetName() override { return "least hp target"; }
     };
 
+    // The damage hook's own attack order: the unit that holds the bot as victim
+    // or that hit it inside ai::AttackerAnswerWindowMs. It reads the memory
+    // directly (not a target value), so no target-list filter - visibility, the
+    // "is it fighting anyone" chain, the DPS tournament - can drop the attacker
+    // before the order; it never picks a unit that has not already attacked.
+    class DefendSelfAction : public AttackAction
+    {
+    private:
+        ObjectGuid lastLogGuid;
+        uint32 lastLogMs = 0;
+
+        void LogTarget(Unit* target);
+
+    public:
+        DefendSelfAction(PlayerbotAI* ai) : AttackAction(ai, "defend self") {}
+        Unit* GetTarget() override;
+        bool isUseful() override;
+        bool Execute(Event& event) override;
+    };
+
     class AttackEnemyPlayerAction : public AttackAction
     {
     public:

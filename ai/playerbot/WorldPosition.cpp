@@ -8,6 +8,7 @@
 #include "TravelNode.h"
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/SwimPathPolicy.h"
+#include "playerbot/policy/travel/TownGuardNamePolicy.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
 
 #include "Map.h"
@@ -15,6 +16,7 @@
 #include "World.h"
 #include "CellImpl.h"
 #include "ObjectAccessor.h"
+#include "playerbot/policy/death/SafeRevivePolicy.h"
 #include "Transport.h"
 
 #include "MMapManager.h"
@@ -793,16 +795,7 @@ void WorldPosition::EnsureHostileTownIndex()
                 bool isGuard = (info->flags_extra & CREATURE_FLAG_EXTRA_GUARD) != 0 ||
                     sPlayerbotAIConfig.IsExtraTownGuard(entry);
                 if (!isGuard && !info->Name.empty())
-                {
-                    const char* n = info->Name.c_str();
-                    isGuard = strstr(n, "Guard") != nullptr ||
-                        strstr(n, "Sentinel") != nullptr || strstr(n, "Sentry") != nullptr ||
-                        strstr(n, "Deathguard") != nullptr || strstr(n, "Brave") != nullptr ||
-                        strstr(n, "Grunt") != nullptr || strstr(n, "Watcher") != nullptr ||
-                        strstr(n, "Elite") != nullptr || strstr(n, "Cavalryman") != nullptr ||
-                        strstr(n, "Mountaineer") != nullptr || strstr(n, "Gardien") != nullptr ||
-                        strstr(n, "Schildwache") != nullptr || strstr(n, "Guardia") != nullptr;
-                }
+                    isGuard = ai::TownGuardNameIsGuardTitle(info->Name.c_str());
                 if (!isGuard)
                     return false;
                 // Faction routing (data-driven, core IsHostileTo: enemy/friend
@@ -1003,6 +996,41 @@ uint32 WorldPosition::getHighestHostileEliteLevelNear(float radius, Team botTeam
         }
     return highest;
 }
+uint32 WorldPosition::getHostileSpawnCountNear(float radius, Team botTeam) const
+{
+    // Same cell walk as getHighestHostileLevelNear, count instead of level:
+    // the revive judge asks whether anything hostile is spawned on a point, not
+    // what it is worth.
+    if (botTeam != ALLIANCE && botTeam != HORDE)
+        return 0;
+    EnsurePointDangerIndex();
+    bool const isHorde = botTeam == HORDE;
+    int32 minCX = PointDangerCellCoord(x - radius);
+    int32 maxCX = PointDangerCellCoord(x + radius);
+    int32 minCY = PointDangerCellCoord(y - radius);
+    int32 maxCY = PointDangerCellCoord(y + radius);
+    float const radiusSq = radius * radius;
+    uint32 count = 0;
+    for (int32 cx = minCX; cx <= maxCX; ++cx)
+        for (int32 cy = minCY; cy <= maxCY; ++cy)
+        {
+            auto it = s_pointDangerCells.find(PointDangerCellKey{ mapId, cx, cy });
+            if (it == s_pointDangerCells.end())
+                continue;
+            for (auto const& spawn : it->second)
+            {
+                if (!(isHorde ? spawn.hostileToHorde : spawn.hostileToAlliance))
+                    continue;
+                float dx = spawn.x - x;
+                float dy = spawn.y - y;
+                if (dx * dx + dy * dy > radiusSq)
+                    continue;
+                ++count;
+            }
+        }
+    return count;
+}
+
 // Diagnostics only: 0 until the one-time build completes (callers must check
 // IsHostileTownIndexBuilt() first). After the build the maps are immutable, so
 // size reads need no lock.
@@ -2037,7 +2065,16 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
         if (!unit) continue;
 
+        // A hostile, aggressive creature pulls from its aggro radius, not from
+        // melee range: counting only melee range let a ghost revive inside the
+        // camp that killed it and die again within seconds.
+        // The core measures aggro edge to edge, so both bodies are added, plus the revive slack for a mob
+        // that wanders in while the fresh bot stands at half health (SafeRevivePolicy.h).
         float attackDistance = unit->GetMeleeRange(bot);
+        if (Creature const* creature = unit->ToCreature())
+            if (creature->HasReactState(REACT_AGGRESSIVE) && creature->IsHostileTo(bot))
+                attackDistance = std::max(attackDistance, creature->GetAttackDistance(bot) + creature->GetCombatReach() +
+                    bot->GetCombatReach() + TortoiseBots::kReviveAggroMarginYd);
         if (this->sqDistance(unit) > attackDistance * attackDistance)
             continue;
 

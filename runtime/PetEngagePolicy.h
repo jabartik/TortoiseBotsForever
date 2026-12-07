@@ -66,4 +66,25 @@ inline bool ShouldPetCower(PetThreatLeadInputs const& inputs)
     return inputs.petThreat > 0.0f && inputs.petThreat > inputs.tankThreat;
 }
 
+struct PetFightRejoinInputs
+{
+    bool ownerInCombat = false;   // the owner's combat clock is running
+    bool petAlive = false;
+    bool petVictimAlive = false;  // the pet's target is alive, in world and a creature
+    bool victimHostile = false;   // the target is hostile to the owner
+    bool withinSight = false;     // same map and inside the sight distance
+};
+
+// The owner rejoins a fight its pet already holds. Feign Death drops the
+// hunter's combat and wipes its threat while the pet keeps the mobs, and the
+// owner's out-of-combat kit has no row for that fight: the hunter stood by and
+// the fight ended with the pet alone. In combat the ordinary rotation owns the
+// target and this rule stays out of the way.
+inline bool ShouldOwnerRejoinPetFight(PetFightRejoinInputs const& inputs)
+{
+    if (inputs.ownerInCombat)
+        return false;
+    return inputs.petAlive && inputs.petVictimAlive && inputs.victimHostile && inputs.withinSight;
+}
+
 } // namespace TortoiseBots

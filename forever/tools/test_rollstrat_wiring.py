@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring pin: every class in SliceAiFactory::AddDefaultNonCombatStrategies carries "loot" and "roll"."""
+"""Wiring pin: every class kit in SliceAiFactory (AddClassNonCombatKit, used by AddDefaultNonCombatStrategies) carries "loot" and "roll"."""
 
 import re
 import sys
@@ -69,7 +69,7 @@ def check_all(factory_override: str | None = None) -> list[str]:
     check("FreeWorldKit()" in non_combat, "AddDefaultNonCombatStrategies must apply FreeWorldKit()")
     check('"loot"' in free_kit_policy and '"roll"' in free_kit_policy, "FreeKitPolicy.h must include loot and roll")
 
-    blocks = extract_case_blocks(non_combat)
+    blocks = extract_case_blocks(extract_func(factory, "void AddClassNonCombatKit("))
     for cls in CLASSES:
         if cls not in blocks:
             failures.append(f"FAIL: missing case {cls} in AddDefaultNonCombatStrategies")

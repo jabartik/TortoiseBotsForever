@@ -283,6 +283,10 @@ def check_boundaries():
                "ai/playerbot/MovementModePolicy.h", "ai/playerbot/PullJoinWindowPolicy.h",
                "ai/playerbot/PlayerbotAI.cpp", "ai/playerbot/PlayerbotAI.h",
                "ai/playerbot/strategy/actions/PullActions.cpp", "ai/playerbot/strategy/triggers/PullTriggers.cpp",
+               # Copying the player's jumps and the catch-up (issue #956) are the follow's own feature: the trail policy that
+               # holds the per-bot state and the gates, and Karrz's two ported rule headers, change with it.
+               "ai/playerbot/FollowTrailPolicy.h", "ai/playerbot/strategy/actions/FollowActions.h", "ai/playerbot/policy/move/OwnerTrailPolicy.h",
+               "ai/playerbot/policy/move/OwnerCatchUpPolicy.h",
                "ai/playerbot/policy/combat/AttackerOfNonTankPolicy.h", "ai/playerbot/policy/combat/DpsTargetPolicy.h",
                "ai/playerbot/strategy/values/DpsTargetValue.cpp", "ai/playerbot/strategy/values/TankTargetValue.cpp",
                # A live run's crew is its own engine case: the master-target value (the follow target a bound bot

@@ -121,6 +121,43 @@ static void TestNoThreatLeadCowerWithoutTank()
     CHECK(ShouldPetCower(CowerInputs(true, 300.0f, -1.0f)));
 }
 
+static PetFightRejoinInputs RejoinInputs(bool ownerInCombat, bool petAlive, bool petVictimAlive,
+    bool victimHostile, bool withinSight)
+{
+    PetFightRejoinInputs in;
+    in.ownerInCombat = ownerInCombat;
+    in.petAlive = petAlive;
+    in.petVictimAlive = petVictimAlive;
+    in.victimHostile = victimHostile;
+    in.withinSight = withinSight;
+    return in;
+}
+
+// The Feign Death case: the owner is out of combat, the pet holds a live
+// hostile creature in sight — the hunter must rejoin.
+static void TestOwnerRejoinsPetFightAfterFeignDeath()
+{
+    CHECK(ShouldOwnerRejoinPetFight(RejoinInputs(false, true, true, true, true)));
+}
+
+// In combat the ordinary rotation owns the target: no extra rejoin row.
+static void TestNoRejoinWhileInCombat()
+{
+    CHECK(!ShouldOwnerRejoinPetFight(RejoinInputs(true, true, true, true, true)));
+}
+
+// Each half alone blocks the rejoin: no pet, a dead or gone pet victim, a
+// target that is not hostile (a charmed ally, an evade), or a fight the pet
+// carried out of sight.
+static void TestNoRejoinWithoutAFightToJoin()
+{
+    CHECK(!ShouldOwnerRejoinPetFight(RejoinInputs(false, false, true, true, true)));
+    CHECK(!ShouldOwnerRejoinPetFight(RejoinInputs(false, true, false, true, true)));
+    CHECK(!ShouldOwnerRejoinPetFight(RejoinInputs(false, true, true, false, true)));
+    CHECK(!ShouldOwnerRejoinPetFight(RejoinInputs(false, true, true, true, false)));
+    CHECK(!ShouldOwnerRejoinPetFight(RejoinInputs(false, false, false, false, false)));
+}
+
 int main()
 {
     TestMasterlessPartyHoldsDuringTankLeadWindow();
@@ -133,6 +170,9 @@ int main()
     TestCowerOnAggro();
     TestCowerOnThreatLead();
     TestNoThreatLeadCowerWithoutTank();
+    TestOwnerRejoinsPetFightAfterFeignDeath();
+    TestNoRejoinWhileInCombat();
+    TestNoRejoinWithoutAFightToJoin();
 
     std::printf("ok: %d checks\n", checks);
     return 0;

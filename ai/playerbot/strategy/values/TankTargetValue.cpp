@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "TankTargetValue.h"
 #include "playerbot/strategy/actions/FankrissTankActions.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "PossibleAttackTargetsValue.h"
@@ -184,6 +185,10 @@ public:
             return;
 
         if (IsCcTarget(attacker)) return;
+
+        // #947 (liquid r3): a runner the reach action would stop at a damaging liquid's edge is no pick (ai::RunnerNotPicked): the tank
+        // would attack, stop, drop and pick it again every tick, and build no threat on its other mobs meanwhile.
+        if (::ai::RunnerNotPicked(ai, bot, attacker)) return;
 
         // The tank's pick skips a subject a ranged_only row holds above it (the adds are its fight until it lands).
         if (IsRangedOnlyHeld(ai, ai->GetBot(), attacker)) return;
@@ -371,6 +376,10 @@ Unit* TankTargetValue::Calculate()
         if (MarkYieldsToNearerPickup(ai, bot, rti))
             rti = nullptr;
     }
+    // #947 (liquid r3): a marked runner the reach action would stop at a damaging liquid's edge is no pick either (the same read as the
+    // tournament below): the mark stays, the tank takes its next normal target. An explicit attack order is read above and is kept.
+    if (rti && ::ai::RunnerNotPicked(ai, bot, rti))
+        rti = nullptr;
     if (rti)
     {
         Unit* victim = rti->GetVictim();

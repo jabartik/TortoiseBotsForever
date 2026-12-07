@@ -31,6 +31,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapManager.h"
+#include "host/TbPetHelpers.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
@@ -941,6 +942,11 @@ TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec&
         return refuse("dead", dest->GetName() + " is dead");
     if (!source->IsAlive() && !revive)
         return refuse("dead", source->GetName() + " is dead (add `revive` to raise it at the teleport)");
+    // A pet load is still running: the guid is set, the Pet object not yet. The hand-over cannot see it, and a map
+    // change cancels the load and loses the pet, so wait for it to finish (host/TbPetHelpers.h). Checked before the
+    // party join, so the refusal leaves nothing changed.
+    if (source->GetMapId() != (landing ? landing->GetMapId() : dest->GetMapId()) && tbhost::pet::PetLoadPending(source))
+        return refuse("pet-loading", source->GetName() + "'s pet is still loading: try again in a moment");
     Map* destMap = dest->GetMap();
     uint32 instanceId = dest->GetInstanceId();
     // #842 (`joinDestParty`): the party change this teleport needs and the bot's entry into the copy, decided on the state the join

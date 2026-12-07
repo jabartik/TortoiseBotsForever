@@ -231,6 +231,7 @@
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/strategy/values/GrindTargetValue.h"
 #include "playerbot/strategy/values/GroupValues.h"
+#include "playerbot/strategy/values/GuildValues.h"
 #include "playerbot/strategy/values/HasAvailableLootValue.h"
 #include "playerbot/strategy/values/HasOwnTotemValue.h"
 #include "playerbot/strategy/values/HasTotemValue.h"
@@ -455,7 +456,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (198 of its keys)
+    // the registry of ActionContext (199 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -523,6 +524,7 @@ namespace slice
             creators["update gear"] = [](PlayerbotAI* ai) { return new UpdateGearAction(ai); };
             creators["pool money top up"] = [](PlayerbotAI* ai) { return new PoolMoneyTopUpAction(ai); };
             creators["auto share quest"] = [](PlayerbotAI* ai) { return new AutoShareQuestAction(ai); };
+            creators["defend self"] = [](PlayerbotAI* ai) { return new DefendSelfAction(ai); };
             creators["avoid aoe"] = [](PlayerbotAI* ai) { return new AvoidAoeAction(ai); };
             creators["flee from area"] = [](PlayerbotAI* ai) { return new FleeFromAreaAction(ai); };
             creators["runaway"] = [](PlayerbotAI* ai) { return new RunAwayAction(ai); };
@@ -806,7 +808,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (215 of its keys)
+    // the registry of TriggerContext (216 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -920,6 +922,7 @@ namespace slice
             creators["val"] = [](PlayerbotAI* ai) { return new ValueTrigger(ai); };
             creators["equipment audit"] = [](PlayerbotAI* ai) { return new EquipmentAuditTrigger(ai); };
             creators["vendor between runs"] = [](PlayerbotAI* ai) { return new VendorBetweenRunsTrigger(ai); };
+            creators["self defence needed"] = [](PlayerbotAI* ai) { return new SelfDefenceNeededTrigger(ai); };
             creators["feared"] = [](PlayerbotAI* ai) { return new FearedTrigger(ai); };
             creators["stunned"] = [](PlayerbotAI* ai) { return new StunnedTrigger(ai); };
             creators["fear sleep sap"] = [](PlayerbotAI* ai) { return new FearSleepSapTrigger(ai); };
@@ -1183,7 +1186,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (287 of its keys)
+    // the registry of ValueContext (289 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1472,6 +1475,8 @@ namespace slice
             creators["enemy flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, false, true); };
             creators["team flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, true, true); };
             creators["has reagents for"] = [](PlayerbotAI* ai) { return new HasReagentsForValue(ai); };
+            creators["has guild travel order"] = [](PlayerbotAI* ai) { return new HasGuildTravelOrderValue(ai); };
+            creators["has guild order delivery"] = [](PlayerbotAI* ai) { return new HasGuildOrderDeliveryValue(ai); };
             creators["outfit list"] = [](PlayerbotAI* ai) { return new OutfitListValue(ai); };
             creators["line target"] = [](PlayerbotAI* ai) { return new LineTargetValue(ai); };
             creators["near leader"] = [](PlayerbotAI* ai) { return new IsNearLeaderValue(ai); };
@@ -1480,7 +1485,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 111, kActions = 324, kTriggers = 350, kValues = 287;
+    constexpr unsigned kStrategies = 111, kActions = 325, kTriggers = 351, kValues = 289;
 }
 }
 

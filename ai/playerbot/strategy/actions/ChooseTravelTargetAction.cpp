@@ -19,6 +19,7 @@
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/policy/rpg/ZoneMigratePolicy.h"
 #include "playerbot/policy/travel/TravelInstancePolicy.h"
+#include "playerbot/policy/travel/IsolatedMapPortalPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/policy/travel/TravelRouteDangerPolicy.h"
 #include "playerbot/policy/rpg/WorkIdlePolicy.h"
@@ -26,6 +27,7 @@
 #include "../../policy/gear/VendorTripPolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "host/TbHostShareMobs.h"
+#include "host/TbGameObjectUse.h"
 #include "host/TbTownHelpers.h"
 #include "host/travel/TbTravelCore.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
@@ -325,6 +327,7 @@ static void WanderOnEmptyPick(PlayerbotAI* ai, Player* bot)
 {
     AiObjectContext* context = ai->GetAiObjectContext();
     if (ai->HasRealPlayerMaster() || !sRandomBotFacade.IsFreeBot(bot) || bot->InBattleground() ||
+        ai::GuildOrderLegOwnsBot(bot) ||
         bot->IsInCombat() || !bot->IsAlive() || bot->IsInFlight() || bot->GetTransport() || bot->isMoving() ||
         AI_VALUE2(time_t, "manual time", "empty pick wander at") + 20 > time(0))
         return;
@@ -1270,7 +1273,8 @@ inline std::string PrintPartion(uint32 sqPartition)
 // bad spot with no way to pick a trip out of it. Ground the *journey* crosses
 // is what the level rule is for.
 static bool RouteLegIsSurvivable(Player* bot, WorldPosition const& from, WorldPosition const& to,
-    TravelNodePath* edge, bool avoidTowns, bool checkLevel, std::string& blocker)
+    TravelNodePath* edge, bool avoidTowns, bool checkLevel, bool orderTrip, bool exemptStartZone,
+    uint32 startZoneId, uint32 destZoneId, std::string& blocker)
 {
     if (from.GetMapId() != to.GetMapId())
         return true;
@@ -1281,6 +1285,12 @@ static bool RouteLegIsSurvivable(Player* bot, WorldPosition const& from, WorldPo
     if (!(length > 0.0f))
         return true;
 
+    // The order's destination zone is ground the farm plan already vetted for
+    // this bot, so the walk inside it takes the pool margin; the corridor
+    // through other zones keeps the strict rule. Gating this on the start zone
+    // left a level-49 bot in Tanaris refused Un'Goro (51) for its whole order
+    // (round 15), while the plan had picked Un'Goro for it.
+    bool const sameZoneTrip = orderTrip && destZoneId != 0;
     uint32 const samples = ai::TravelRouteSampleCount(length);
     for (uint32 i = 0; i < samples; ++i)
     {
@@ -1298,7 +1308,18 @@ static bool RouteLegIsSurvivable(Player* bot, WorldPosition const& from, WorldPo
         if (checkLevel)
         {
             int32 const areaLevel = sample.GetAreaLevel();
-            if (ai::TravelRouteAreaTooHigh(areaLevel, bot->GetLevel()))
+            // Walk-out: the bot is already standing in ground above its level,
+            // so the start zone's own ground may be crossed on the way out.
+            // Ground outside it is still checked, and only the order margin
+            // needs this (the pool rule closes at the first outside node).
+            bool const ownStartGround = exemptStartZone &&
+                AreaZoneOrSelf(sample.GetArea()) == startZoneId;
+            bool const sameZoneGround = sameZoneTrip &&
+                AreaZoneOrSelf(sample.GetArea()) == destZoneId;
+            bool const tooHigh = !ownStartGround && (orderTrip
+                ? ai::OrderRouteAreaTooHigh(areaLevel, bot->GetLevel(), sameZoneGround)
+                : ai::TravelRouteAreaTooHigh(areaLevel, bot->GetLevel()));
+            if (tooHigh)
             {
                 blocker = sample.getAreaName(true, true) + " (level " + std::to_string(areaLevel) + ")";
                 return false;
@@ -1316,8 +1337,11 @@ static bool RouteLegIsSurvivable(Player* bot, WorldPosition const& from, WorldPo
 // follow, checked both at its waypoints and along the legs between them; a route that
 // does not exist at all (another continent without a transfer) is rejected too.
 static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, WorldPosition* position,
-    std::string& blocker, bool avoidTowns)
+    std::string& blocker, bool avoidTowns, bool orderTrip, bool allowHighStartSameZoneWalk, float& routeYd,
+    float& routeSeconds)
 {
+    routeYd = -1.0f;
+    routeSeconds = -1.0f;
     std::vector<WorldPosition> beginPath, endPath;
     TravelNodeRoute route = sTravelNodeMap.getRoute(start, *position, beginPath, endPath, bot);
     if (route.isEmpty() && start.getMapId() != position->getMapId())
@@ -1325,19 +1349,82 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
         blocker = "no route to that continent";
         return false;
     }
+    // The plan's cost signal: the graph route the bot would follow, its walk
+    // legs to and from the nodes included. With no node route on one map, the
+    // direct leg is the journey. The taxi edges count their own leg distance,
+    // so a flight route is comparable to a walk over the same graph.
+    auto pathYd = [](std::vector<WorldPosition> const& path)
+    {
+        float yd = 0.0f;
+        for (size_t i = 1; i < path.size(); ++i)
+            yd += path[i - 1].distance(path[i]);
+        return yd;
+    };
+    if (route.isEmpty())
+    {
+        routeYd = start.distance(*position);
+        routeSeconds = routeYd / std::max(1.0f, bot->GetSpeed(MOVE_RUN));
+    }
+    else
+    {
+        std::vector<TravelNode*> const& nodes = route.getNodes();
+        float const head = beginPath.size() >= 2 ? pathYd(beginPath)
+            : (nodes.empty() ? 0.0f : start.distance(*nodes.front()->getPosition()));
+        float const tail = endPath.size() >= 2 ? pathYd(endPath)
+            : (nodes.empty() ? 0.0f : nodes.back()->getPosition()->distance(*position));
+        routeYd = route.getTotalDistance() + head + tail;
+
+        // The same route priced in seconds with the travel layer's own edge
+        // costs (walk, flight, boat and portal time, level and fare rules),
+        // so a far flight can outrank a nearer walk. The walk legs outside
+        // the nodes use the same run speed the graph does.
+        ai::TravelCostContext context(bot);
+        uint32 const gold = bot->GetMoney();
+        float seconds = 0.0f;
+        for (size_t i = 1; i < nodes.size(); ++i)
+        {
+            TravelNode* const prev = nodes[i - 1];
+            TravelNode* const next = nodes[i];
+            if (!prev || !next || !prev->hasPathTo(next))
+                continue;
+            TravelNodePath* const path = prev->getPathTo(next);
+            context.leavingExcludedZone = prev->isExcludedZone() && !next->isExcludedZone();
+            float const cost = path ? path->getCost(context, gold) : -1.0f;
+            context.leavingExcludedZone = false;
+            if (cost > 0.0f)
+                seconds += cost;
+        }
+        routeSeconds = seconds + (head + tail) / std::max(1.0f, context.speed);
+    }
     bool ok = true;
+    AreaTableEntry const* startArea = start.GetArea();
+    uint32 const startZoneId = AreaZoneOrSelf(startArea);
+    uint32 const destZoneId = AreaZoneOrSelf(position->GetArea());
+    // The order's destination zone is vetted ground (see RouteLegIsSurvivable).
+    bool const sameZoneTrip = orderTrip && destZoneId != 0;
+    bool const startTooHigh = orderTrip
+        ? ai::TravelRouteAreaTooHighForOrder(start.GetAreaLevel(), bot->GetLevel())
+        : ai::TravelRouteAreaTooHigh(start.GetAreaLevel(), bot->GetLevel());
+    // The walk-out exemption only makes sense when the route leaves the high
+    // start zone. A destination inside it (a delivery box in the same zone)
+    // gets no exemption, so its own ground is judged.
+    bool const walkOutHighStart = ai::RouteKeepsHighStartWalkOut(orderTrip, startTooHigh,
+        allowHighStartSameZoneWalk, destZoneId, startZoneId);
     // Pool rule: masterless bots only; the town check needs an ai for the
     // master gate. Callers pass the resolved flag in.
     if (route.isEmpty())
     {
         // Same map without a node route: the pathfinder walks straight there,
-        // so the direct leg is the journey. The level rule applies unless the
-        // bot already stands in ground above it (or inside a hostile town), or
-        // it could never walk out.
-        bool const checkLevel = !ai::TravelRouteAreaTooHigh(start.GetAreaLevel(), bot->GetLevel());
+        // so the direct leg is the journey. The pool rule skips the level scan
+        // when the bot already stands above it (or in a hostile town), or it
+        // could never walk out. The order trip scans the leg but lets the
+        // start zone's own ground through, so it can walk out without walking
+        // back in or across high ground outside.
+        bool const checkLevel = orderTrip || !startTooHigh;
         bool const checkTowns = avoidTowns &&
             !start.IsGuardedHostileTownFor(bot, ai::TRAVEL_ROUTE_SAMPLE_RADIUS_YD, false);
-        return RouteLegIsSurvivable(bot, start, *position, nullptr, checkTowns, checkLevel, blocker);
+        return RouteLegIsSurvivable(bot, start, *position, nullptr, checkTowns, checkLevel, orderTrip,
+            walkOutHighStart, startZoneId, destZoneId, blocker);
     }
     // Walk waypoints and legs together: one stranded-bot walk-out state for
     // both, so the exemption that frees a waypoint also frees the leg into
@@ -1346,12 +1433,12 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
     // the bot walks with the navmesh pathfinder, not node to node: a leg can
     // cross danger no waypoint sits in. Head leg keeps its original free
     // level pass; the town rule on it is what strands town bots (B1).
-    AreaTableEntry const* startArea = start.GetArea();
-    uint32 const startZoneId = AreaZoneOrSelf(startArea);
-    ai::RouteStartGround ground(
-        ai::TravelRouteAreaTooHigh(start.GetAreaLevel(), bot->GetLevel()),
+    // The pool rule keeps its own walk-out exemption (its head leg never had
+    // one); only the order strict mode narrows it by destination zone.
+    ai::RouteStartGround ground(orderTrip ? walkOutHighStart : startTooHigh,
         avoidTowns && start.IsGuardedHostileTownFor(bot, ai::TRAVEL_ROUTE_SAMPLE_RADIUS_YD, false));
     TravelNode* prevNode = nullptr;
+    bool leftStartGround = false;
     for (TravelNode* node : route.getNodes())
     {
         WorldPosition* p = node ? node->getPosition() : nullptr;
@@ -1361,7 +1448,11 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
         uint32 const nodeZoneId = AreaZoneOrSelf(nodeArea);
         bool const exemptLevel = ground.LevelExempt(nodeZoneId, startZoneId);
         int32 const level = p->GetAreaLevel();
-        if (!exemptLevel && ai::TravelRouteAreaTooHigh(level, bot->GetLevel()))
+        bool const nodeSameZoneGround = sameZoneTrip && nodeZoneId == destZoneId;
+        bool const nodeTooHigh = orderTrip
+            ? ai::OrderRouteAreaTooHigh(level, bot->GetLevel(), nodeSameZoneGround)
+            : ai::TravelRouteAreaTooHigh(level, bot->GetLevel());
+        if (!exemptLevel && nodeTooHigh)
         {
             blocker = p->getAreaName(true, true) + " (level " + std::to_string(level) + ")";
             ok = false;
@@ -1384,11 +1475,14 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
         }
         WorldPosition const& from = prevNode ? *prevNode->getPosition() : start;
         bool const checkLevel = prevNode != nullptr && !exemptLevel;
-        if (!RouteLegIsSurvivable(bot, from, *p, edge, avoidTowns && !exemptTown, checkLevel, blocker))
+        if (!RouteLegIsSurvivable(bot, from, *p, edge, avoidTowns && !exemptTown, checkLevel, orderTrip,
+            walkOutHighStart && !leftStartGround, startZoneId, destZoneId, blocker))
         {
             ok = false;
             break;
         }
+        if (startZoneId != 0 && nodeZoneId != startZoneId)
+            leftStartGround = true;
         prevNode = node;
     }
 
@@ -1398,11 +1492,12 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
     if (ok && prevNode)
     {
         AreaTableEntry const* destArea = position->GetArea();
-        uint32 const destZoneId = AreaZoneOrSelf(destArea);
-        bool const tailExemptLevel = ground.LevelExempt(destZoneId, startZoneId);
+        uint32 const tailZoneId = AreaZoneOrSelf(destArea);
+        bool const tailExemptLevel = ground.LevelExempt(tailZoneId, startZoneId);
         bool const tailExemptTown = ground.TownExempt(start.distance(*position));
         if (!RouteLegIsSurvivable(bot, *prevNode->getPosition(), *position, nullptr,
-            avoidTowns && !tailExemptTown, !tailExemptLevel, blocker))
+            avoidTowns && !tailExemptTown, !tailExemptLevel, orderTrip,
+            walkOutHighStart && !leftStartGround, startZoneId, destZoneId, blocker))
             ok = false;
     }
 
@@ -1450,6 +1545,8 @@ namespace
     {
         bool ok;
         std::string blocker;
+        float routeYd; // the travel graph's route length, -1 when no route was read
+        float routeSeconds; // that route's time, -1 when no route was read
         time_t expires;
     };
 
@@ -1473,17 +1570,20 @@ namespace
             : (avoidTownsOverride != 0 && sPlayerbotAIConfig.avoidHostileTowns);
     }
 
-    std::string RouteVerdictKey(Player* bot, WorldPosition const& start, WorldPosition const* position, bool avoidTowns)
+    std::string RouteVerdictKey(Player* bot, WorldPosition const& start, WorldPosition const* position,
+        bool avoidTowns, bool orderTrip, bool allowHighStartSameZoneWalk)
     {
         std::ostringstream key;
         key << bot->GetGUID().GetCounter() << ':' << bot->GetLevel() << ':' << avoidTowns << ':'
+            << (orderTrip ? (allowHighStartSameZoneWalk ? 'o' : 's') : 'p') << ':'
             << start.getMapId() << ':' << int32(std::floor(start.getX() / 200.0f)) << ':' << int32(std::floor(start.getY() / 200.0f)) << ':'
             << position->getMapId() << ':' << int32(std::floor(position->getX() / 25.0f)) << ':' << int32(std::floor(position->getY() / 25.0f));
         return key.str();
     }
 
     // The live cached verdict for this key, or false when there is none (expired or never computed).
-    bool CachedRouteVerdict(std::string const& key, time_t now, bool& ok, std::string& blocker)
+    bool CachedRouteVerdict(std::string const& key, time_t now, bool& ok, std::string& blocker,
+        float& routeYd, float& routeSeconds)
     {
         std::lock_guard<std::mutex> lock(RouteVerdictMutex());
         auto it = RouteVerdicts().find(key);
@@ -1491,26 +1591,41 @@ namespace
             return false;
         ok = it->second.ok;
         blocker = it->second.blocker;
+        routeYd = it->second.routeYd;
+        routeSeconds = it->second.routeSeconds;
         return true;
     }
 }
 
-bool ai::SharedRouteIsSurvivable(Player* bot, WorldPosition* position, std::string& blocker,
-    int avoidTownsOverride)
+static bool SharedRouteVerdict(Player* bot, WorldPosition* position, std::string& blocker,
+    int avoidTownsOverride, bool orderTrip, bool allowHighStartSameZoneWalk, float* routeYdOut = nullptr,
+    float* routeSecondsOut = nullptr)
 {
     if (!position)
         return false;
 
     WorldPosition start(bot);
     bool const avoidTowns = RouteAvoidsTowns(bot, avoidTownsOverride);
-    std::string const key = RouteVerdictKey(bot, start, position, avoidTowns);
+    std::string const key = RouteVerdictKey(bot, start, position, avoidTowns, orderTrip,
+        allowHighStartSameZoneWalk);
 
     time_t const now = time(nullptr);
     bool cachedOk = false;
-    if (CachedRouteVerdict(key, now, cachedOk, blocker))
+    float cachedRouteYd = -1.0f;
+    float cachedRouteSeconds = -1.0f;
+    if (CachedRouteVerdict(key, now, cachedOk, blocker, cachedRouteYd, cachedRouteSeconds))
+    {
+        if (routeYdOut)
+            *routeYdOut = cachedRouteYd;
+        if (routeSecondsOut)
+            *routeSecondsOut = cachedRouteSeconds;
         return cachedOk;
+    }
 
-    bool const ok = RouteIsSurvivableUncached(bot, start, position, blocker, avoidTowns);
+    float routeYd = -1.0f;
+    float routeSeconds = -1.0f;
+    bool const ok = RouteIsSurvivableUncached(bot, start, position, blocker, avoidTowns, orderTrip,
+        allowHighStartSameZoneWalk, routeYd, routeSeconds);
     std::lock_guard<std::mutex> lock(RouteVerdictMutex());
     auto& cache = RouteVerdicts();
     if (cache.size() > 50000)
@@ -1520,8 +1635,34 @@ bool ai::SharedRouteIsSurvivable(Player* bot, WorldPosition* position, std::stri
         if (cache.size() > 50000)
             cache.clear();
     }
-    cache[key] = { ok, ok ? std::string() : blocker, now + 300 };
+    cache[key] = { ok, ok ? std::string() : blocker, routeYd, routeSeconds, now + 300 };
+    if (routeYdOut)
+        *routeYdOut = routeYd;
+    if (routeSecondsOut)
+        *routeSecondsOut = routeSeconds;
     return ok;
+}
+
+bool ai::SharedRouteIsSurvivable(Player* bot, WorldPosition* position, std::string& blocker,
+    int avoidTownsOverride)
+{
+    return SharedRouteVerdict(bot, position, blocker, avoidTownsOverride, false, true);
+}
+
+bool ai::SharedOrderRouteIsSurvivable(Player* bot, WorldPosition* position, std::string& blocker,
+    int avoidTownsOverride, bool allowHighStartSameZoneWalk)
+{
+    return SharedRouteVerdict(bot, position, blocker, avoidTownsOverride, true, allowHighStartSameZoneWalk);
+}
+
+bool ai::SharedOrderRouteLength(Player* bot, WorldPosition* position, float& routeYd,
+    std::string& blocker, float* routeSecondsOut, int avoidTownsOverride)
+{
+    if (routeSecondsOut)
+        *routeSecondsOut = -1.0f;
+    routeYd = -1.0f;
+    return SharedRouteVerdict(bot, position, blocker, avoidTownsOverride, true, true, &routeYd,
+        routeSecondsOut);
 }
 
 int ai::SharedRouteVerdictCached(Player* bot, WorldPosition* position, std::string& blocker, int avoidTownsOverride)
@@ -1530,8 +1671,10 @@ int ai::SharedRouteVerdictCached(Player* bot, WorldPosition* position, std::stri
         return 0;
     WorldPosition start(bot);
     bool ok = false;
-    if (!CachedRouteVerdict(RouteVerdictKey(bot, start, position, RouteAvoidsTowns(bot, avoidTownsOverride)),
-            time(nullptr), ok, blocker))
+    float routeYd = -1.0f;
+    float routeSeconds = -1.0f;
+    if (!CachedRouteVerdict(RouteVerdictKey(bot, start, position, RouteAvoidsTowns(bot, avoidTownsOverride),
+            false, true), time(nullptr), ok, blocker, routeYd, routeSeconds))
         return -1;
     return ok ? 1 : 0;
 }
@@ -1555,6 +1698,8 @@ char const* tbhost::travel::ClassTrainerPointRejection(PlayerbotAI* ai, Player* 
         return "hostiletown";
     AreaTableEntry const* area = position->GetArea();
     uint32 zoneId = AreaZoneOrSelf(area);
+    if (sPlayerbotAIConfig.IsExcludedZone(zoneId) || (area && sPlayerbotAIConfig.IsExcludedZone(area->ID)))
+        return "excludedzone";
     if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
         (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) ||
          (area && PlayerbotAIConfig::IsIsolatedCustomZone(area->ID))))
@@ -1775,6 +1920,13 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
 
                     AreaTableEntry const* area = areaAt->GetArea();
                     uint32 zoneId = AreaZoneOrSelf(area);
+                    if (sPlayerbotAIConfig.IsExcludedZone(zoneId) || (area && sPlayerbotAIConfig.IsExcludedZone(area->ID)))
+                    {
+                        ai->TellDebug(requester, "Skipping " + destination->GetTitle() + " - excluded zone", "debug travel");
+                        ++rejects["excludedzone"];
+                        if (slicing) scan.verdicts[{ destination, position }] = PICK_VERDICT_REJECT;
+                        continue;
+                    }
                     if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
                         (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(area->ID))))
                     {
@@ -2340,6 +2492,127 @@ bool ResetTargetAction::isUseful()
     return true;
 }
 
+namespace
+{
+    // TortoiseBots.World.IsolatedMapPortalExit, read every pass so `.reload config` reaches logged-in bots.
+    bool ExitPortalEnabled()
+    {
+        return sConfigMgr->GetBoolDefault("TortoiseBots.World.IsolatedMapPortalExit", true);
+    }
+
+    // The teleport portals standing on the bot's map, with what the ranker needs. The destination is the portal
+    // spell's own target position; nothing here invents a landing point.
+    void CollectExitPortals(Player* bot, std::vector<ai::isolated_portal::PortalCandidate>& candidates,
+        std::vector<ai::TravelPortalExit>& portals)
+    {
+        WorldPosition const botPosition(bot);
+        for (ai::TravelPortalExit const& portal : sTravelNodeMap.GetPortalExits(bot->GetMapId()))
+        {
+            ai::isolated_portal::PortalCandidate candidate;
+            candidate.entry = portal.entry;
+            candidate.destMapId = portal.destMapId;
+            candidate.walkDistanceYd = botPosition.distance(
+                WorldPosition(portal.mapId, portal.x, portal.y, portal.z, portal.o));
+
+            WorldPosition const destination(portal.destMapId, portal.destX, portal.destY, portal.destZ, portal.destO);
+            candidate.destCapital = destination.HasAreaFlag(AreaFlags::LinkedChat);
+            // A capital's own guards stand up to ~190 yd from where its portal lands, and only the other side's are
+            // hostile: the level tells the bot's own capital from the enemy's, which the area's faction mask does not.
+            candidate.destHostileLevel = destination.getHighestHostileLevelNear(250.0f, bot->GetTeam());
+
+            MapEntry const* destinationMap = sMapStore.LookupEntry(portal.destMapId);
+            candidate.destInstance = destinationMap && (destinationMap->IsDungeon() || destinationMap->IsRaid());
+
+            candidates.push_back(candidate);
+            portals.push_back(portal);
+        }
+    }
+
+    // Index into `portals` of the one to walk to, or -1 when the exit does not apply. Fills `portals` with the same
+    // candidates either way.
+    int PickExitPortal(PlayerbotAI* ai, Player* bot, std::vector<ai::TravelPortalExit>& portals)
+    {
+        AiObjectContext* context = ai->GetAiObjectContext();
+
+        ai::isolated_portal::PortalExitFacts facts;
+        facts.enabled = ExitPortalEnabled();
+        if (!facts.enabled)
+            return -1;
+
+        facts.freeBot = sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster();
+        facts.alive = bot->IsAlive();
+        facts.inWorld = bot->IsInWorld();
+        facts.beingTeleported = bot->IsBeingTeleported();
+        Map* map = bot->GetMap();
+        facts.inInstance = map && (map->IsDungeon() || map->IsRaid());
+        facts.battleground = bot->InBattleground();
+        facts.mapIsolated = sTravelNodeMap.IsMapIsolated(bot->GetMapId());
+        facts.leavingZone = AI_VALUE(bool, "should leave outgrown zone");
+
+        std::vector<ai::isolated_portal::PortalCandidate> candidates;
+        CollectExitPortals(bot, candidates, portals);
+        if (candidates.empty())
+            return -1;
+
+        std::size_t leavingMap = 0;
+        for (ai::isolated_portal::PortalCandidate const& candidate : candidates)
+            if (candidate.destMapId != bot->GetMapId())
+                ++leavingMap;
+        facts.portalCount = leavingMap;
+
+        if (!ai::isolated_portal::PortalExitApplies(facts))
+            return -1;
+
+        return ai::isolated_portal::ChooseExitPortal(bot->GetMapId(), candidates);
+    }
+}
+
+bool UseExitPortalAction::isUseful()
+{
+    if (bot->InBattleground() || AI_VALUE(bool, "travel target active"))
+        return false;
+
+    std::vector<ai::TravelPortalExit> portals;
+    return PickExitPortal(ai, bot, portals) >= 0;
+}
+
+bool UseExitPortalAction::Execute(Event& event)
+{
+    std::vector<ai::TravelPortalExit> portals;
+    int const index = PickExitPortal(ai, bot, portals);
+    if (index < 0)
+        return false;
+
+    ai::TravelPortalExit const& portal = portals[index];
+    WorldPosition const portalPosition(portal.mapId, portal.x, portal.y, portal.z, portal.o);
+
+    if (WorldPosition(bot).distance(portalPosition) > INTERACTION_DISTANCE + 2.0f)
+        return MoveTo(portalPosition, false, false);
+
+    // A player walks into the object; a bot clicks it the same way. The object is quest-gated for players, so a
+    // refused use (or one that cast nothing) falls back to the portal spell's own destination.
+    std::string method = "portal";
+    GameObject* object = bot->FindNearestGameObject(portal.entry, 10.0f);
+    bool const used = object && tbhost::UseGameObject(bot, object);
+    if (!used || !bot->IsBeingTeleported())
+    {
+        if (!bot->TeleportTo(portal.destMapId, portal.destX, portal.destY, portal.destZ, portal.destO, TELE_TO_NONE))
+            return false;
+        method = "teleport";
+    }
+
+    // The old trip led around this map; the leave rule starts a fresh search from the destination.
+    if (TravelTarget* target = AI_VALUE(TravelTarget*, "travel target"))
+    {
+        sTravelMgr.SetNullTravelTarget(target);
+        target->SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+        target->SetExpireIn(1000);
+    }
+
+    sPlayerbotAIConfig.logEvent(ai, "ExitPortal", WorldPosition(bot).GetAreaName(true, true), method);
+    return true;
+}
+
 bool RequestTravelTargetAction::Execute(Event& event)
 {
     TravelDestinationPurpose actionPurpose = TravelDestinationPurpose(stoi(getQualifier()));
@@ -2440,6 +2713,13 @@ bool RequestTravelTargetAction::isUseful() {
         return false;
 
     if (!ai->AllowActivity(TRAVEL_ACTIVITY))
+        return false;
+
+    // An order leg owns the bot's travel target while it works or delivers:
+    // a leisure pick (grind, rpg, quest, a vendor run) only fights that leg
+    // for the target and stalls the order. Its own legs stay requestable.
+    if (!IsGuildOrderTravelName(getQualifier()) &&
+        (AI_VALUE(bool, "has guild travel order") || AI_VALUE(bool, "has guild order delivery")))
         return false;
 
     if (AI_VALUE(TravelTarget*, "travel target")->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
@@ -2741,7 +3021,6 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     else if (travelName == "guild order" && AI_VALUE(bool, "has guild order delivery"))
     {
         Team team = bot->GetTeam();
-        uint32 botFaction = bot->GetFaction();
         bool mailLeg = TortoiseBots::GuildOrders::DeliveryMailsAfterNoBanker(
             uint32(AI_VALUE2(int32, "manual int", "guild order no banker")));
         // A guild with no bank tabs has nowhere to deposit: skip the banker
@@ -2767,34 +3046,24 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         }
         else
         {
-            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, team, botFaction, entries = GuildBankerEntries()]()
+            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, team]()
                 {
-                    // Order legs search the whole continent (0 = no cap); the zone
-                    // pin and the route gate still scope safety.
-                    PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::GenericRpg, entries, true, 0.0f);
+                    // ForeverCore's guild bank is a vault gameobject, not
+                    // Turtle's banker NPCs: ask the destination map for that
+                    // purpose, then keep the vaults of this team's reach.
+                    PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo,
+                        (uint32)TravelDestinationPurpose::GuildVault, {}, true, 0.0f);
 
                     for (auto& [partition, travelPoints] : list)
                     {
-                        travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [team, botFaction](TravelPoint point)
+                        travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [team](TravelPoint point)
                             {
                                 EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                                if (!dest->GetCreatureTemplate())
-                                    return true;
-                                if (!IsGuildBankerDestination(dest))
+                                GameObjectTemplate const* go = dest ? dest->GetGoInfo() : nullptr;
+                                if (!go || go->type != GAMEOBJECT_TYPE_GUILD_BANK)
                                     return true;
                                 WorldPosition* position = std::get<WorldPosition*>(point);
-                                if (!position || !position->HasAreaFlag(AreaFlags::LinkedChat))
-                                    return true;
-                                if (position->IsEnemyHomeZoneFor(team))
-                                    return true;
-                                FactionTemplateEntry const* bankerFaction =
-                                    sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
-                                FactionTemplateEntry const* botTemplate =
-                                    sFactionTemplateStore.LookupEntry(botFaction);
-                                if (bankerFaction && botTemplate &&
-                                    PlayerbotAI::GetFactionReaction(botTemplate, bankerFaction) < REP_NEUTRAL)
-                                    return true;
-                                return false;
+                                return !position || position->IsEnemyHomeZoneFor(team);
                             }), travelPoints.end());
                     }
                     return list;
@@ -2993,7 +3262,10 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 farmZoneId = plan.zones[pick].zoneId;
                 TB_LOG_DETAIL("TortoiseBots: order %s farm item %u: zone %u picked (%u of %u, bot map %u)",
                     (bot->GetName().c_str()), itemId, farmZoneId, uint32_t(pick + 1), uint32_t(plan.zones.size()), bot->GetMapId());
-                SetFarmZone(bot->GetGUID().GetCounter(), farmZoneId, plan.zones[pick].chance, uint32_t(pick), itemId);
+                TortoiseBots::GuildOrders::SetFarmZone(bot->GetGUID().GetCounter(), farmZoneId,
+                    plan.zones[pick].chance, uint32_t(pick), itemId, record->farmZoneId,
+                    TortoiseBots::GuildOrders::FarmZoneMoveReason(record->farmZoneId, listed, acrossSea,
+                        TortoiseBots::GuildOrders::ZoneMoveTrigger::None));
             }
 
             if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId))
@@ -3034,10 +3306,10 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 if (source.entry > 0 &&
                     TortoiseBots::GuildOrders::CreatureRankExcludedFromSoloFarm(source.rank))
                     continue;
-                // Same hostility rule as the planner: only creatures hostile
-                // to the bot become grind entries, or the pick rejects them as
-                // inactive and the leg parks on a zone it can never farm.
-                if (source.entry > 0 && !ai::GuildOrderPreyHostileToBot(bot, source.entry))
+                // Same attackability rule as the planner: hostile and
+                // neutral creatures become grind entries, so a boar farm
+                // order is not rejected as inactive.
+                if (source.entry > 0 && !ai::GuildOrderPreyAttackableByBot(bot, source.entry))
                     continue;
                 if (source.skillId != SKILL_NONE)
                 {
@@ -3069,11 +3341,18 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                         continue;
                     // Second tier for the search below: mobs one level past
                     // the plan (+4, the grind cap) still farm when the planned
-                    // entries yield no spot in this zone.
-                    if (source.entry > 0 && !TortoiseBots::GuildOrders::SourceLevelFits(level, botLevel) &&
-                        TortoiseBots::GuildOrders::FallbackSourceLevelFits(level, botLevel))
+                    // entries yield no spot in this zone. A drop mob has its
+                    // own kill window (bot + 2, the loot gate's), so it has no
+                    // second tier: a +4 source would be no huntable prey.
+                    namespace orders = TortoiseBots::GuildOrders;
+                    bool const dropSource = source.flag == orders::SourceDrop;
+                    if (source.entry > 0 && !dropSource &&
+                        !orders::SourceLevelFits(level, botLevel) &&
+                        orders::FallbackSourceLevelFits(level, botLevel))
                         zoneFallback = true;
-                    if (!TortoiseBots::GuildOrders::SourceLevelFits(level, botLevel))
+                    bool const fits = dropSource ? orders::DropSourceLevelFits(level, botLevel)
+                                                 : orders::SourceLevelFits(level, botLevel);
+                    if (!fits)
                         continue;
                     zoneUsable = true;
                     break;

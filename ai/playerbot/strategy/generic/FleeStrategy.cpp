@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "FleeStrategy.h"
+#include "playerbot/SurvivePolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/Action.h"
@@ -19,6 +20,27 @@ float FleeMultiplier::GetValue(Action* action)
     // priority. (Same predicate MoveTo() uses before it calls InterruptSpell().)
     if (bot->IsNonMeleeSpellCast(true))
         return 0.0f;
+
+    // A run only gains ground when nothing on the bot can keep up (ai::FleeCanGainDistance): count the
+    // attackers that hold the bot as victim, and those of them held in place or slower than the bot.
+    // An area flee (standing in fire) is a step out, not an escape: it keeps its relevance.
+    if (action->getName() == "flee")
+    {
+        int onBot = 0;
+        int heldOrSlower = 0;
+        float const botSpeed = bot->GetSpeed(MOVE_RUN);
+        for (Unit* attacker : bot->getAttackers())
+        {
+            if (!attacker || attacker->GetVictim() != bot)
+                continue;
+            ++onBot;
+            if (attacker->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED) ||
+                attacker->GetSpeed(MOVE_RUN) < botSpeed)
+                ++heldOrSlower;
+        }
+        if (!FleeCanGainDistance(onBot, heldOrSlower))
+            return 0.0f;
+    }
 
     // The subsequent-flee loop break only applies to ranged casters (mage/warlock/priest).
     // Melee bots and hunter-kite logic are left untouched.

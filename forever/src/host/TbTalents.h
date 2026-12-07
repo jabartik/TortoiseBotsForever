@@ -57,6 +57,10 @@ uint32_t Sync(Player* bot, char const* why);
 // gear mode like an explicit spec change.
 TalentsReport Apply(Player* bot, bool reset);
 
+// A spec word (`.tb spec`, `.bot role <spec>`) that set tree `tab` (#927): a respec into it when the spec changed or a spent
+// point sits outside it (SpecWordRespecs in TbTalentsPure.h), else nothing (applied 0, respecced false).
+TalentsReport RespecForSpec(Player* bot, int tab, bool specChanged);
+
 // One chat line for a report: "spent 3 point(s) in holy (12/0/2), 0 free", or "reset and spent 12 ...".
 std::string Describe(Player* bot, TalentsReport const& report);
 

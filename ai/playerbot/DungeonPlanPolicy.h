@@ -150,7 +150,7 @@ namespace ai
     // otherwise deferred when nothing later in the plan needs it gone (runtime/DungeonRunPolicy.h PullMayBeDeferred,
     // DeferUnreachablePack); with this flag it pauses the run as before. Any other kind with this flag is refused (BadParam).
     constexpr std::uint32_t kPlanFlagNoDefer = 1024;
-    // open_proof only: the proof entry is a creature (alive). The next free bit: 2097152 (8192 is kPlanFlagStandPull, a boss or a
+    // open_proof only: the proof entry is a creature (alive). The next free bit: 4194304 (2097152 is kPlanFlagDoneDataAtLeast; 8192 is kPlanFlagStandPull, a boss or a
     // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold; 65536 kPlanFlagEscortNpc;
     // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull).
     constexpr std::uint32_t kPlanFlagProofCreature = 2048;
@@ -207,6 +207,13 @@ namespace ai
     // Gnomeregan's wall needs the party actually full after the healer reached it at 2-15 % mana in live runs.
     // Any other kind with this flag is refused (BadParam); a rest row with any other flag is refused too.
     constexpr std::uint32_t kPlanFlagRestFull = 1048576;
+    // hold with kPlanFlagDoneData, no kPlanFlagEncounter: the data's own value only ever rises through the script's phases
+    // (Zul'Farrak's pyramid event, data 1: 3 wave 1 ... 7 wave 3, 8 all trolls dead), so the hold is done when the data reads
+    // `param` OR MORE, not only exactly `param`. Without it a hold that is entered after the event already passed its phase
+    // (a wipe in wave 3 sends the run back to the wave 1 hold while the data reads 7) waits for a value that never returns
+    // and pauses "event not done". Any other kind, a hold without kPlanFlagDoneData and a hold with kPlanFlagEncounter
+    // (its data is a state, not a phase) are refused (BadParam).
+    constexpr std::uint32_t kPlanFlagDoneDataAtLeast = 2097152;
     constexpr std::uint32_t kPlanEncounterNotStarted = 0;
     constexpr std::uint32_t kPlanEncounterFail = 2;
     constexpr std::uint32_t kPlanEncounterMax = 4;
@@ -568,6 +575,7 @@ namespace ai
                           // outside 1-15, a flag but 512/4096/2/4, or a door on another kind; use_on with a flag
                           // but 2/4 or a param; a stand_pull pull with param above kPlanMaxStandPullClear;
                           // a boss with both the old skip flag and the never-skip flag;
+                          // the data-at-least flag on a row that is not a data hold, or on an encounter hold;
                           // the never-skip flag on a kind other than boss;
                           // the wade flag on a kind other than move, pull or boss;
                           // a pull row whose item (the bodies ceiling) is above kPlanMaxPullBodies;
@@ -652,6 +660,9 @@ namespace ai
         if ((step.flags & kPlanFlagProofCreature) && !step.openProof)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagRestFull) && step.kind != PlanStepKind::Rest)
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagDoneDataAtLeast) &&
+            (step.kind != PlanStepKind::Hold || !(step.flags & kPlanFlagDoneData) || (step.flags & kPlanFlagEncounter)))
             return PlanStepRefusal::BadParam;
         if (step.kind == PlanStepKind::Rest && (step.flags & ~kPlanFlagRestFull) != 0)
             return PlanStepRefusal::BadParam;

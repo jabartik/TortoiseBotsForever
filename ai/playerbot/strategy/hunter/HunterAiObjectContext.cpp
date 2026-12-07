@@ -194,6 +194,7 @@ namespace ai
                 creators["safe to revive pet"] = [](PlayerbotAI* ai) { return new SafeToRevivePetTrigger(ai); };
                 creators["hunters pet low health"] = [](PlayerbotAI* ai) { return new HuntersPetLowHealthTrigger(ai); };
                 creators["pet has aggro"] = [](PlayerbotAI* ai) { return new PetHasAggroTrigger(ai); };
+                creators["pet fighting"] = [](PlayerbotAI* ai) { return new PetFightingTrigger(ai); };
                 creators["hunters pet medium health"] = [](PlayerbotAI* ai) { return new HuntersPetMediumHealthTrigger(ai); };
                 creators["hunter's mark"] = [](PlayerbotAI* ai) { return new HuntersMarkTrigger(ai); };
                 creators["freezing trap"] = [](PlayerbotAI* ai) { return new FreezingTrapTrigger(ai); };
@@ -279,6 +280,7 @@ namespace ai
                 creators["revive pet"] = [](PlayerbotAI* ai) { return new CastRevivePetAction(ai); };
                 creators["call pet"] = [](PlayerbotAI* ai) { return new CastCallPetAction(ai); };
                 creators["cower"] = [](PlayerbotAI* ai) { return new CastPetCowerAction(ai); };
+                creators["defend pet"] = [](PlayerbotAI* ai) { return new DefendPetAction(ai); };
                 creators["rapid fire"] = [](PlayerbotAI* ai) { return new CastRapidFireAction(ai); };
                 creators["boost"] = [](PlayerbotAI* ai) { return new CastRapidFireAction(ai); };
                 creators["readiness"] = [](PlayerbotAI* ai) { return new CastReadinessAction(ai); };

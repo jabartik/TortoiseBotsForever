@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/HunterSwitchPolicy.h"
 #include "HunterStrategy.h"
 #include "HunterAiObjectContext.h"
 
@@ -51,7 +52,10 @@ HunterStrategy::HunterStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 
 NextAction** HunterStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("auto shot", ACTION_IDLE), NULL);
+    // The default rows are rebuilt every tick, so the kit read is live (the
+    // same flag CastAutoShotAction uses) and a switch answers on the next tick.
+    const bool hasRangedKit = ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT);
+    return NextAction::array(0, new NextAction(HunterDefaultCombatAction(hasRangedKit), ACTION_IDLE), NULL);
 }
 
 void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -709,6 +713,15 @@ void HunterPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "hunters pet medium health",
         NextAction::array(0, new NextAction("mend pet", ACTION_NORMAL), NULL)));
+
+    // The pet's fight is the hunter's fight. Feign Death drops the hunter's
+    // combat and wipes its threat while the pet keeps the mobs, and nothing in
+    // the out-of-combat kit picked that fight back up. Below the pet upkeep
+    // rows, so a mend or revive comes first, and below "remove feign death"
+    // (ACTION_HIGH), which stands the hunter up first.
+    triggers.push_back(new TriggerNode(
+        "pet fighting",
+        NextAction::array(0, new NextAction("defend pet", ACTION_NORMAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "hunters pet dead",

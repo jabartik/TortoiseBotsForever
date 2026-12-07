@@ -33,6 +33,12 @@ namespace ai
     // (BossMovementOwnerPolicy.h), the kill-pick reach does not own the bot. Rule off: the seat alone, as before.
     bool BossSeatVetoesReach(PlayerbotAI* ai, Player* bot);
 
+    // Whether `unit` is the one supported passive kill_first add (a Viscidus glob while the encounter is in progress,
+    // bot in combat, the glob alive and attackable): kill_first picks it before it fights anybody, and the current
+    // target check (InvalidTargetValue) keeps it until the first damage lands instead of dropping it as out of combat.
+    // Defined in forever/src/slice/SliceBossTactics.cpp.
+    bool PassiveKillFirstTarget(PlayerbotAI* ai, Player* bot, Unit* unit);
+
     // With the movement owner rule on, whether the owner keeps the caster reach from moving the bot (or stopping its
     // spline) toward `target` this tick. Rule off: false, the reach runs as before.
     bool BossOwnerHoldsCasterReach(PlayerbotAI* ai, Player* bot, Unit* target);
@@ -46,4 +52,8 @@ namespace ai
     // Whether any boss tactic's movement owner holds this bot this tick (BossMovementOwnerOf, BossMovementOwnerPolicy.h): a
     // post, the seek, the kill-pick reach, a seat or the spread. The run's water teleport leaves such a bot alone.
     bool BossMovementOwnedByTactics(PlayerbotAI* ai, Player* bot);
+    // Whether this healer is held on a post's tank (FindTankPostHealDuty has a holder): its seat does not veto the heal
+    // reach toward the holder (#537). Declared here, not through BossTacticsActions.h, which ReachTargetActions.h cannot
+    // include (ChangeStrategyAction.h needs GenericActions.h complete).
+    bool BossHealerHeldOnPost(PlayerbotAI* ai, Player* bot);
 }

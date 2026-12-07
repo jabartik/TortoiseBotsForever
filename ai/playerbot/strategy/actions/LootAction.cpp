@@ -307,7 +307,8 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         return false;
     if (go && go->getLootState() != GO_READY &&
         !ai::AllowActivatedChestLoot(go->GetGoType() == GAMEOBJECT_TYPE_CHEST,
-            go->getLootState() == GO_ACTIVATED, LootObject::HoldsWonLoot(bot, go)))
+            go->getLootState() == GO_ACTIVATED, LootObject::HoldsWonLoot(bot, go)) &&
+        !LootObject::ReopenableByOrder(bot, go, lootObject.playerOrder))
         return false;
 
     // The cast on the object (Opening, Mining, Herb Gathering, a key) breaks on
@@ -685,10 +686,11 @@ bool StoreLootAction::Execute(Event& event)
             !ai::ShouldSkipLootFilter((uint32)internalLootType, guid.IsGameObject(), gatherSkill) &&
             !IsLootAllowed(itemQualifier, ai))
         {
-            // A Working skin order needs the corpse empty before the
-            // Skinning cast is legal, so kills of order mobs give up
-            // their grey loot too.
-            if (!guid.IsCreature() || !GuildOrderSkinMobFor(bot, guid.GetEntry()))
+            // A Working skin or drop order needs the corpse empty (the skin)
+            // or the ordered item taken (the drop), so kills of order mobs
+            // give up their grey loot too.
+            if (!guid.IsCreature() || (!GuildOrderSkinMobFor(bot, guid.GetEntry()) &&
+                !GuildOrderDropMobFor(bot, guid.GetEntry())))
             {
                 sLog.outDebug("[BOT LOOT] %s: skip item=%u (IsLootAllowed=false)", (bot->GetName()).c_str(), itemid);
                 continue;

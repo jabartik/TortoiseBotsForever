@@ -51,13 +51,12 @@ const ctx = {
   document: { hidden: false, createElement: (t) => dom.document.createElement(t) },
   window: { location: { hash: "" } },
   state: { commanders: { list: [] } },
-  cmdFd: {}, cmdMaps: {}, cmdCards: new Map(), fdLive: {}, covRows: undefined,
+  cmdFd: {}, cmdMaps: {}, cmdCards: new Map(), fdLive: {}, fmTactics: undefined,
   fdRendered: [], hashed: [], drawn: [],
   fdRender: (k) => ctx.fdRendered.push(k), fdViewHash: (k) => ctx.hashed.push(k), drawCmdMap: (k) => ctx.drawn.push(k),
   cmdFindBind: () => ctx.theBind,
   fdLiveJson: (url) => { requests.push(url); return Promise.resolve(answers[url.split("?")[0]] || { missing: true, json: null }); },
   raidFightHash: (c, k) => "#/commanders/" + encodeURIComponent(c) + "/fight/" + encodeURIComponent(k),
-  covFetch: () => Promise.resolve(),
 };
 ctx.theBind = null;
 vm.createContext(ctx);
@@ -102,7 +101,7 @@ const bindA = { commander: KEY, bots: [{ name: "A", guid: 1, role: "tank" }, { n
 ctx.theBind = bindA;
 
 // ---- the source: a finished fight with its loaded track, units standing at the end of the range with no replay
-ctx.covRows = { loadedAt: "t1", tactics: hakkar };
+ctx.fmTactics = { loadedAt: "t1", tactics: hakkar };
 ctx.cmdFd[KEY] = mkFd();
 let s = run("fdMapSource(key, fd, bind)", { key: KEY, fd: ctx.cmdFd[KEY], bind: bindA });
 assert.ok(s && !s.live && s.frames.length > 20 && s.fight === fight, "the picked fight with its frames");
@@ -142,7 +141,7 @@ model(Object.assign({}, ALL_ON, { heat: false }));
 assert.strictEqual(built, 3, "a layer switched off rebuilds it");
 model(Object.assign({}, ALL_ON, { heat: false }));
 assert.strictEqual(built, 3, "and the same layers again do not");
-ctx.covRows = { loadedAt: "t2", tactics: hakkar.concat([{ map: 309, boss: 1, kind: "anchor" }]) };
+ctx.fmTactics = { loadedAt: "t2", tactics: hakkar.concat([{ map: 309, boss: 1, kind: "anchor" }]) };
 model(Object.assign({}, ALL_ON, { heat: false }));
 assert.strictEqual(built, 4, "the boss rows arriving rebuild it");
 model(Object.assign({}, ALL_ON, { heat: false }), null, 249);
@@ -152,7 +151,7 @@ model(Object.assign({}, ALL_ON, { heat: false }));
 assert.strictEqual(built, 6, "another fight rebuilds it");
 fdA.sel = "K1"; fdA.view = FdView.create("K1");
 FightMap.model = realModel;
-ctx.covRows = { loadedAt: "t1", tactics: hakkar };
+ctx.fmTactics = { loadedAt: "t1", tactics: hakkar };
 
 // ---- the SVG: every layer's element, the replay moment's clouds, the colours by role
 const on = ALL_ON_LAYERS;

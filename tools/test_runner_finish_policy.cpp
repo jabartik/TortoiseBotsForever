@@ -261,6 +261,44 @@ int main()
         std::cout << "  [PASS] runner book purged and capped\n";
     }
 
+    // (liquid r2) A runner whose chase the reach action would veto (it stands in a damaging liquid, or the way to it enters one) is no
+    // pick: the melee bot takes the mob that hits the healer instead of looping attack, stop, drop on the runner at the pool's edge.
+    {
+        // The host's pick loop (DpsTargetValue.cpp FinishRunnerTarget): the best finishable runner by RunnerBetter, or none, in which
+        // case the bot's normal pick takes the next mob.
+        struct Cand { RunnerFacts facts; int id; };
+        auto const pick = [](std::vector<Cand> const& cands, RunnerChaser const& bot, int current) -> int
+        {
+            int best = 0;
+            RunnerFacts bestFacts;
+            for (Cand const& c : cands)
+            {
+                if (!ShouldFinishRunner(c.facts, bot))
+                    continue;
+                if (!best || RunnerBetter(c.facts, c.id == current, bestFacts, best == current))
+                {
+                    best = c.id;
+                    bestFacts = c.facts;
+                }
+            }
+            return best;
+        };
+        constexpr int kRunner = 1, kMobOnHealer = 2;
+        RunnerFacts runner = Runner(10.0f, 8.0f);                       // low, running, in the pool at the edge
+        RunnerFacts mob;                                                // on the healer: a normal mob, not running
+        mob.alive = true; mob.inPartyFight = true; mob.healthPct = 80.0f; mob.distance = 12.0f;
+        std::vector<Cand> cands = {{runner, kRunner}, {mob, kMobOnHealer}};
+        CHECK(pick(cands, Melee(false), 0) == kRunner);                 // before the veto read: the runner wins
+        cands[0].facts.chaseVetoed = true;                              // the runner is in the pool
+        CHECK(!ShouldFinishRunner(cands[0].facts, Melee(false)));
+        CHECK(pick(cands, Melee(false), kRunner) == 0);                 // no finish pick, even as the current target: the normal pick runs
+        CHECK(pick(cands, Melee(false), 0) == 0);
+        CHECK(!IsFinishableRunner(mob) && !ShouldFinishRunner(mob, Melee(false)));   // the mob is the normal pick's, not the finish's
+        cands[0].facts.chaseVetoed = false;                             // it comes out of the pool: finished again
+        CHECK(pick(cands, Melee(false), kMobOnHealer) == kRunner);
+        std::cout << "  [PASS] a runner whose chase is vetoed is no finish pick\n";
+    }
+
     std::cout << "All runner-finish tests passed.\n";
     return 0;
 }

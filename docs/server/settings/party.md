@@ -26,6 +26,8 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a c
 | [`AiPlayerbot.DungeonFollowHoldBeforePacks`](#aiplayerbotdungeonfollowholdbeforepacks) | `0` | Stops a follower short of an unpulled pack in a dungeon. |
 | [`AiPlayerbot.DefaultFormation`](#aiplayerbotdefaultformation) | `chaos` | The idle formation bots take around the leader. |
 | [`AiPlayerbot.RaidFollowWedge`](#aiplayerbotraidfollowwedge) | `0` | Spreads instance followers behind the leader and has stragglers walk its path. |
+| [`AiPlayerbot.FollowOwnerSteps`](#aiplayerbotfollowownersteps) | `0` | A follower repeats your jumps where the navmesh has no route to you (the chains up to Upper Blackrock Spire, a ledge). |
+| [`AiPlayerbot.CatchUpToOwner`](#aiplayerbotcatchuptoowner) | `0` | A follower that still cannot reach you after 15 seconds is set down beside you. |
 | [`AiPlayerbot.TeleportLandingFall`](#aiplayerbotteleportlandingfall) | `0` | Drops a bot to the floor after a teleport that ends in mid-air. |
 | [`AiPlayerbot.OwnedBotMaintenanceEnabled`](#aiplayerbotownedbotmaintenanceenabled) | `0` | Enables `.bot maintenance`. |
 | [`AiPlayerbot.OwnedBotAutogearEnabled`](#aiplayerbotownedbotautogearenabled) | `0` | Enables `.bot autogear`. |
@@ -123,6 +125,32 @@ Inside a dungeon or raid, the chosen formation gives way to a `near` formation s
 With more than ten followers the non-tank, non-healer bots use a second ring 3 yards further back; tanks and healers stay on the inner ring.
 
 A follower more than 20 yards behind the leader, with neither in combat, walks the leader's recorded recent positions instead of the direct line to its slot, so stairs and corners are taken the way the leader took them. The open world keeps the configured formation.
+
+</details>
+
+### `AiPlayerbot.FollowOwnerSteps`
+A follower repeats your jumps where the navmesh has no route to you.
+**Default:** `0` (off until it has been checked live) · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+Each follower of a real player keeps the last stretch of his way: a step every 3 yards while he runs, and every jump with where he left the ground, where he came down and how long he was in the air. Once a second, while his way has a jump in it and he is 8 yards or more away and more than 3 yards above or below the bot (or the bot's own last move found no route while he is 8 yards or more away or more than 3 yards above or below it), the bot asks the navmesh for a walking route to him. After two looks in a row with no route (none, a straight shortcut only, or a partial route that stops more than 4 yards short) it joins his way at the nearest step it can walk to, walks the steps one by one and makes his jumps. That is the run up the chains to Upper Blackrock Spire (a chain, a jump to the next, a jump onto the ledge), and any ledge with no walkway. The walk ends at his latest step; a bot that does not reach a step in 4 seconds, or comes down short of his landing, has lost the way and is left to `AiPlayerbot.CatchUpToOwner`.
+
+The catch-up works in any movement mode (follow, wander or none) except a stay, guard or free the player gave the bot (a free bot is never brought back, unless the player has set it to follow again); the steps need the follow mode. It applies to free follow and to the followers of a player-led run. A bot-led run keeps its own summons and orders, and the lead bot of a player-led run walks the run's pulls, so neither is moved by it. With `AiPlayerbot.DungeonFollowHoldBeforePacks` on, neither this nor the catch-up works inside a dungeon, so the hold keeps its pack. It stops while he or the bot is in a fight, and it forgets his way on a taxi, a ship, a swim, a flying mount or a teleport. The jumps are his own: a bot copies a jump he made, from the spot he took off, so the open-world and instance rule against automatic jumps (`AiPlayerbot.JumpWithPlayer`, `AiPlayerbot.JumpFollow` and the dungeon jump ban) does not apply to it. The rules come from Karrz's bots (credited in `NOTICE.md`).
+
+</details>
+
+### `AiPlayerbot.CatchUpToOwner`
+A follower that still cannot reach you after 15 seconds is set down beside you.
+**Default:** `0` (off until it has been checked live) · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+Once a second each follower of a real player counts a look as "no way closer" when it is more than 40 yards from him, or more than 8 yards above or below him and more than 12 yards away, and has not come at least 3 yards closer than its best gap so far. A bot that gets closer, or comes within reach, starts the count again; a bot more than 100 yards away counts even while it walks closer (a long teleport of the player), unless it set a new best gap more than 2 yards under its smallest so far within the last 5 seconds (a gap that only swings back and forth does not count), and never over that distance for a follower of a player-led run inside a dungeon. Under 100 yards a dungeon follower that makes no progress may still be set beside the player, since he is out of combat and the spot is his own; with both keys off by default this is checked live first. After 15 such looks the bot is teleported to a spot beside him (the core's free spot next to him, behind him; combat and pet kept), at most once every 10 seconds. The count stops while the bot or he is in a fight, in the air, swimming, flying, on a ship or a taxi, being teleported or dead, and it never brings a bot from another map: the dungeon entry and the run's own summons do that.
+
+It applies to free follow and to the followers of a player-led run (whose own summon of a straggler only fires while the player stands still). A bot-led run keeps its own summons, and the lead bot of a player-led run is not moved by it. The rule comes from Karrz's bots (credited in `NOTICE.md`).
 
 </details>
 

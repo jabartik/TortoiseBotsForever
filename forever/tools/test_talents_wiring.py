@@ -103,6 +103,11 @@ def check(files):
         "the `.tb role` order must write the lasting role")
     pin("SetPlayerLastingRole(bot->GetGUID(), role);" in o, "`.tb role` on a bot without an engine must store the lasting role")
     pin("write.lasting = true;" in files["playercmd"], "`.bot role` must write the lasting role")
+    # #927: a spec word re-spends the talents, after the forced tab is saved (the respec reads the tab the word set).
+    pin("TortoiseBots::talents::RespecForSpec(bot, write.specTab, specChanged)" in apply_role
+        and apply_role.find("SetPlayerForcedSpecTab(guid, write.specTab)") < apply_role.find("RespecForSpec("),
+        "#927: ApplyRoleSpec must respec the talents for a spec word, after the forced tab is saved")
+    pin("SpecWordRespecs(tab, specChanged" in t, "#927: RespecForSpec must decide with SpecWordRespecs")
     pin("roles::RunEndRole(plan, storedNow, lastingNow, target)" in body(files["run"], "void RestoreRoleChange("),
         "a run's end must put the bot's own role back through RunEndRole, never the role the start replaced")
     pin("SetPlayerLastingRole(guid, pending.role);" in files["hire"], "a hire must store its role as the lasting role")

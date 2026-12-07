@@ -1,3 +1,4 @@
+#include "AuctionHouseMgr.h"
 #include "host/TbOnyxia.h"
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
 #include "TbBotMgr.h"
@@ -20,11 +21,13 @@
 #include "host/cmd/TbCmdCombat.h"
 #include "host/raids/TbObservedRaids.h"
 #include "host/cmd/TbCmdTrace.h"
+#include "host/cmd/TbArena.h"
 #include "host/run/TbPlanCommands.h"
 #include "host/run/TbRunCommands.h"
 #include "host/hire/TbHireWorldBuffs.h"
 #include "host/TbPet.h"
 #include "host/TbHostTravelPurposes.h"
+#include "host/TbHostTaxi.h"
 #include "host/TbAddonAi.h"
 #include "host/hire/TbHireRecruiter.h"
 #include "host/TbItemTemplateHelpers.h"
@@ -172,6 +175,7 @@
 #include "host/TbAddonInv.h"
 #include "host/TbAddonBehaviorService.h"
 #include "host/TbAddonTrade.h"
+#include "host/TbHostCraftWhisper.h"
 #include "host/TbAddonProfessions.h"
 #include "host/TbAddonLootLog.h"
 #include "host/TbAddonOrders.h"
@@ -516,7 +520,7 @@ public:
                 TortoiseBots::cmd::LoadFeeds();      // P4: the boss roster (the plans are sealed now) and the feeds' keys
                 tbhost::guild_orders::LoadOrders();  // W9: guarded characters-DB load of tortoise_bots_guild_order
                 tbhost::guild_order_access::LoadBotRankAtStartup();  // the stored guild bot ranks
-                tbhost::guild_order_access::OpenBotBankTabForNextStart();  // tab 1 for the bot rank, from the next start
+                tbhost::guild_order_access::ApplyGuildBankAccessAtStartup();  // the bot rank's tabs, through the core where a leader is online
                 tbhost::guild_order_access::LoadBotRankManagementAtStartup();  // the mixed-guild management gate
                 tbhost::guild_orders::LoadDisenchantQueue(); // W9: the disenchant service queue
                 TortoiseBots::h3::RebuildQuestEligibility();
@@ -626,6 +630,7 @@ public:
         TortoiseBots::cmd::UpdateView(diff);    // the `.bot commander view on|off` TBM:VIEW feed (AiPlayerbot.RemoteCommanderViewMs)
         TortoiseBots::cmd::combat::Update(diff);   // P5: the fight monitor's 1 Hz sample, 250 ms cast poll and COMBAT_FIGHT/EVENTS
         TortoiseBots::raids::Update(diff);         // the Raids tab's observed-raid fight books (AiPlayerbot.ObservabilityRaids)
+        TortoiseBots::arena::Update(diff);         // the arena fights' own clock (host/cmd/TbArena.cpp)
         TortoiseBots::RunTraceService::Instance().Update(diff);   // run trace: the frame, the end poll, listener detach
         TortoiseBots::WhyTraceService::Instance().Update(diff);   // why trace: the timeout, a bot gone, strategy lines
         TortoiseBots::DecisionCaptureService::Instance().Update();   // decision capture: reap finished segment writers
@@ -768,6 +773,7 @@ public:
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
     {
         TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
+        TortoiseBots::arena::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
         // A shot that executed, for the run leader's participation clock (runtime/RangedShotLedger.h): the hook is past
         // the spell's target checks, so a shot CheckCast refused is not counted. Auto Shot and a wand's Shoot are both
         // auto-repeat spells; the repeating Spell object that fires each shot passes here.
@@ -809,6 +815,11 @@ public:
         {
             TC_LOG_INFO("tortoisebots", "bot {} entered the world on map {}", player->GetName(), player->GetMapId());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // Every flight path its team can use, learned once at login: the travel layer checks the taxi
+            // mask directly, and a bot has no player to visit each master. Owned characters and alts keep
+            // their own masks.
+            if (!BotMgr::Instance().IsOwnedBot(player->GetGUID()))
+                tbhost::taxi::LearnAllTeamNodes(player);
             // The start level before the level-bound spell, talent and profession syncs below.
             TortoiseBots::poolspawn::ApplyStartLevel(player);
             tbhost::prof::ClearBotErrands(player->GetGUID());
@@ -817,7 +828,7 @@ public:
             player->SetPreferDrawableAmmo(true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
-            if (!TortoiseBots::p11::EnsureHunterStarterWeapon(player))
+            if (!TortoiseBots::p11::EnsureHunterStarterWeapon(player) && player->GetClass() == CLASS_HUNTER)
                 TC_LOG_INFO("tortoisebots", "TortoiseBots: hunter {} (level {}) has no ranged weapon; Auto Shot stays off until it gets a bow, gun or crossbow",
                     player->GetName(), uint32(player->GetLevel()));
             TortoiseBots::p11::EnsureShamanStarterTotems(player);
@@ -826,6 +837,9 @@ public:
             // A bot that went offline (or died) mid-fishing errand logs back in
             // with the pole in hand and would fight with a tool.
             tbhost::fishing::RepairPoleInHand(player);
+            // The work flag is memory-only: resume the row a relog or a world
+            // restart left behind.
+            tbhost::guild_orders::OnBotLogin(player);
 #endif
             // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
             TortoiseBots::resistgear::RecoverLogin(player);
@@ -867,6 +881,11 @@ public:
             tbhost::cosmetic::ApplyOnLogin(player);
 #endif
         }
+        // The guild master's login is when a bot-led guild's tab can be bought
+        // and a stored rank grant can reach the core's loaded guild.
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        tbhost::guild_order_access::EnsureGuildBankAccessOnLogin(player);
+#endif
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
         // A GM can open the dashboard that this server runs; the port is the one it actually picked (the next free one
         // when another program holds the configured port).
@@ -966,6 +985,10 @@ public:
 
     void OnLogout(Player* player) override
     {
+        // The core settles a posting's deposit on a later world tick; its branch for a poster who is already gone
+        // advances the iterator before reading it and crashes. Settling it now keeps every logout off that branch.
+        if (sAuctionMgr->PendingAuctionCount(player))
+            sAuctionMgr->PendingAuctionProcess(player);
         if (BotMgr::Instance().IsBot(player->GetGUID()))
             TC_LOG_INFO("tortoisebots", "bot {} left the world", player->GetName());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1108,6 +1131,7 @@ public:
             { "bg",     HandleBg,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // BG1: `.tb bg status|events` (host/bg/TbBgQueue.h)
             { "gear",   TortoiseBots::h3::HandleGear,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "gearup", TortoiseBots::h3::HandleGearup, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // a level-appropriate test set
+            { "arena",  TortoiseBots::arena::HandleArena, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // the test arena: one bot against temporary creatures on GM Island
             { "cmd",      TortoiseBots::cmd::HandleCmd,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "quest",     TortoiseBots::h3::HandleQuest,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ignore", TortoiseBots::i13::HandleIgnore, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -2529,6 +2553,9 @@ void AddSC_tortoisebots()
     TortoiseBots::behsvc::RegisterAddonVerbsBehaviorService(); // #133 c-behsvc: `behavior` + `service` addon verbs
     TortoiseBots::inv::RegisterAddonVerbsInv();   // #134 i-inv: the `inv`/`inventory`/`item` verbs + `inventory` cap (host/TbAddonInv.cpp)
     TortoiseBots::trade::RegisterAddonVerbsTrade(); // #134 P134-C: `trade` addon verb + trade window driver
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    tbhost::craftwhisper::RegisterScripts();        // the `craft` plan windows and the pool `wts` answer
+#endif
     TortoiseBots::professions::RegisterAddonVerbsProfessions(); // #134 P134-D: `professions` verb + `professions` cap (host/TbAddonProfessions.cpp)
     TortoiseBots::lootlog::RegisterAddonVerbsLootLog(); // #134 i-loot: `lootlog` verb + `loot-log` cap (host/TbAddonLootLog.cpp)
     TortoiseBots::aipreset::RegisterAddonVerbsAi(); // #135 P135-C: `ai` verb + `ai` cap (host/TbAddonAi.cpp)

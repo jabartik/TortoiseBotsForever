@@ -94,6 +94,11 @@ namespace ai
     BEGIN_TRIGGER(PetHasAggroTrigger, Trigger)
     END_TRIGGER()
 
+    // Out of combat while its pet fights a hostile creature: the owner rejoins
+    // (runtime/PetEngagePolicy.h ShouldOwnerRejoinPetFight).
+    BEGIN_TRIGGER(PetFightingTrigger, Trigger)
+    END_TRIGGER()
+
     BEGIN_TRIGGER(HuntersPetMediumHealthTrigger, Trigger)
     END_TRIGGER()
 
@@ -721,16 +726,18 @@ private:
     // both call-pet nodes exactly when a dismissed pet waited to be called.
     // Ordering is by relevance now: instant Call Pet outranks the 20s Tame
     // wherever castable; Tame stays for the genuine no-call-pet case.
+    //
+    // A pet that is neither out nor dead: Call Pet
+    // (runtime/PetRevivePolicy.h ShouldCallPet). A dead pet is the revive
+    // rows' case, and a slot that names no pet must not read as one.
     class HunterNoPet : public Trigger
     {
+        ObjectGuid m_slot;
+        bool m_hadPet = false;
+        uint32 m_slotSinceMs = 0;
     public:
         HunterNoPet(PlayerbotAI* ai) : Trigger(ai, "no pet", 1) {}
-        virtual bool IsActive() override
-        {
-            if (AI_VALUE2(bool, "mounted", "self target"))
-                return false;
-            return !bot->GetPetGUID();
-        }
+        virtual bool IsActive() override;
     };
 
     class StealthedNearbyTrigger : public Trigger

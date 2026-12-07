@@ -162,6 +162,8 @@ std::string EntryTravelDestination::GetShortName() const
         return "repair";
     case TravelDestinationPurpose::Mail:
         return "mail";
+    case TravelDestinationPurpose::GuildVault:
+        return "guildvault";
     case TravelDestinationPurpose::Trainer:
         return "trainer";
     case TravelDestinationPurpose::Explore:
@@ -630,6 +632,9 @@ bool RpgTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     {
         AreaTableEntry const* area = point->GetArea();
         uint32 zoneId = area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
+        if (sPlayerbotAIConfig.IsExcludedZone(zoneId) || (area && sPlayerbotAIConfig.IsExcludedZone(area->ID)))
+            return false;
+
         if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
             (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(area->ID))))
             return false;
@@ -765,6 +770,9 @@ bool ExploreTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         return false;
 
     uint32 zoneId = area->ParentAreaID ? area->ParentAreaID : area->ID;
+    if (sPlayerbotAIConfig.IsExcludedZone(zoneId) || (area && sPlayerbotAIConfig.IsExcludedZone(area->ID)))
+        return false;
+
     if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
         (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(area->ID))))
         return false;
@@ -864,6 +872,9 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     {
         AreaTableEntry const* area = point->GetArea();
         uint32 zoneId = area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
+        if (sPlayerbotAIConfig.IsExcludedZone(zoneId) || (area && sPlayerbotAIConfig.IsExcludedZone(area->ID)))
+            return false;
+
         if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
             (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(area->ID))))
             return false;
@@ -1599,6 +1610,17 @@ void TravelTarget::CheckStatus()
         bool destinationInactive = !IsDestinationActive() && !IsForced();
         bool conditionsInactive = !destinationInactive && !IsConditionsActive(); // Only check conditions if destination is still active
 
+        // A fight on the way is not a dead destination for an explicit
+        // order: the node spot deliberately reads inactive while the bot is
+        // in combat, and cooling the trip down there lost it between fights
+        // (a farm bot that landed in hostile ground then walked off under
+        // free travel instead of reaching its zone). The order leg still
+        // ends the trip itself when the order stops working.
+        if (destinationInactive && !conditionsInactive &&
+            ai::OrderTripHoldsThroughCombat(IsGuildOrderTrip(),
+                GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL, bot->IsInCombat(), true))
+            return;
+
         if (destinationInactive || conditionsInactive)
         {
             // A grind spot the bot has simply outgrown is not a temporary failure:
@@ -1767,6 +1789,15 @@ bool TravelTarget::IsActive() {
 
     return true;
 };
+
+bool TravelTarget::IsGuildOrderTrip() const
+{
+    for (std::string const& condition : travelConditions)
+        if (condition == "has guild travel order" || condition == "has guild order delivery" ||
+            condition.rfind("should travel named::order ", 0) == 0)
+            return true;
+    return false;
+}
 
 TravelState TravelTarget::GetTravelState() {
     if (!tDestination || typeid(*tDestination) == typeid(NullTravelDestination))
@@ -2072,7 +2103,7 @@ void TravelMgr::LoadQuestTravelTable()
         if (guidpMap.find(entry) == guidpMap.end())
             continue;
 
-        for (uint32 purposeFlagNr = 6; purposeFlagNr < 20; purposeFlagNr++)
+        for (uint32 purposeFlagNr = 6; purposeFlagNr < 21; purposeFlagNr++)
         {
             TravelDestinationPurpose purposeFlag = (TravelDestinationPurpose)(1 << purposeFlagNr);
             if (purpose & (uint32)purposeFlag)
@@ -2084,6 +2115,7 @@ void TravelMgr::LoadQuestTravelTable()
                 case TravelDestinationPurpose::Vendor:
                 case TravelDestinationPurpose::AH:
                 case TravelDestinationPurpose::Mail:
+                case TravelDestinationPurpose::GuildVault:
                     dests.push_back(AddDestination<RpgTravelDestination>(entry, purposeFlag));
                     break;
                 case TravelDestinationPurpose::GatherSkinning:
@@ -2916,7 +2948,8 @@ bool TravelMgr::FishZoneNearestSpot(uint32 zoneId, WorldPosition const& from, Wo
 }
 
 bool TravelMgr::NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, float maxDistance,
-    uint32 maxZoneSkill, WorldPosition& spot, uint32& zoneId, int32& zoneSkill) const
+    uint32 maxZoneSkill, WorldPosition& spot, uint32& zoneId, int32& zoneSkill,
+    std::function<bool(uint32)> const& zoneAllowed) const
 {
     bool found = false;
     float bestDistance = maxDistance;
@@ -2930,6 +2963,8 @@ bool TravelMgr::NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, fl
 
         uint32 const pointZone = GetFishZone(point);
         if (!pointZone)
+            continue;
+        if (zoneAllowed && !zoneAllowed(pointZone))
             continue;
 
         int32 const required = tbhost::travel::FishingBaseSkill(pointZone);
@@ -2945,7 +2980,7 @@ bool TravelMgr::NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, fl
     return found;
 }
 
-DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance) const
+DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const
 {
     WorldPosition center = info.getPosition();
     DestinationList retDests;
@@ -2965,9 +3000,12 @@ DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 
 
                 for (auto& dest : it->second)
                 {
-                    float dist = dest->DistanceTo(center);
-                    if (dist == FLT_MAX || (maxDistance > 0 && dist > maxDistance))
-                        continue;
+                    if (!allMaps)
+                    {
+                        float const dist = dest->DistanceTo(center);
+                        if (dist == FLT_MAX || (maxDistance > 0 && dist > maxDistance))
+                            continue;
+                    }
 
                     if (onlyPossible && !dest->IsPossible(info))
                         continue;
@@ -2982,9 +3020,12 @@ DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 
             {
                 for (auto& dest : dests)
                 {
-                    float dist = dest->DistanceTo(center);
-                    if (dist == FLT_MAX || (maxDistance > 0 && dist > maxDistance))
-                        continue;
+                    if (!allMaps)
+                    {
+                        float const dist = dest->DistanceTo(center);
+                        if (dist == FLT_MAX || (maxDistance > 0 && dist > maxDistance))
+                            continue;
+                    }
 
                     if (onlyPossible && !dest->IsPossible(info))
                         continue;
@@ -3049,10 +3090,16 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     // whatsoever.
     //
     AreaTableEntry const* posArea = position.GetArea();
-    if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones && posArea)
+    if (posArea)
     {
         uint32 posZoneId = AreaZoneOrSelf(posArea);
-        if (PlayerbotAIConfig::IsIsolatedCustomZone(posZoneId) || PlayerbotAIConfig::IsIsolatedCustomZone(posArea->ID))
+        // The shared list is unconditional: even a quest hand-in does not
+        // send the bot into an excluded zone.
+        if (sPlayerbotAIConfig.IsExcludedZone(posZoneId) || sPlayerbotAIConfig.IsExcludedZone(posArea->ID))
+            return false;
+
+        if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
+            (PlayerbotAIConfig::IsIsolatedCustomZone(posZoneId) || PlayerbotAIConfig::IsIsolatedCustomZone(posArea->ID)))
             return false;
     }
 
@@ -3612,6 +3659,14 @@ void TravelMgr::LoadMapTransfers()
             // every pick (ai/playerbot/policy/travel/TravelGraphPolicy.h).
             if (!ai::travel_graph::MapTransferWanted(ai::travel_graph::LinkUsableOnForever(uint8(path->getPathType())),
                 startNode->getPosition()->GetMapId(), endNode->getPosition()->GetMapId()))
+                continue;
+            // A custom vehicle the allowlist does not name is no cross-map
+            // transfer, except the one-way exit a bot already inside an
+            // excluded zone may take. MapTransDistance must not call Zephras
+            // reachable from outside, but must not trap a bot there either.
+            if (path->getPathType() == TravelNodePathType::transport &&
+                !sPlayerbotAIConfig.IsTransportEntryAllowed(path->getPathObject()) &&
+                !(startNode->isExcludedZone() && !endNode->isExcludedZone()))
                 continue;
 
             AddMapTransfer(*startNode->getPosition(), *endNode->getPosition(), path->getDistance());

@@ -9,6 +9,88 @@ using namespace ai;
 
 extern std::vector<std::string> split(const std::string &s, char delim);
 
+namespace
+{
+// ForeverCore refuses these aura effects on a pet that is not the caster while Classic.PetGearScaling is on:
+// the pet's stats come from the hidden owner-scaling auras (Spell::CheckEffectTarget). A party buff whose
+// spell carries any of them can never land on a pet, so offering one only repeats a refused cast.
+bool PetRefusesAura(AuraType aura)
+{
+    switch (aura)
+    {
+        case SPELL_AURA_MOD_STAT:
+        case SPELL_AURA_MOD_PERCENT_STAT:
+        case SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE:
+        case SPELL_AURA_MOD_ATTACK_POWER:
+        case SPELL_AURA_MOD_RANGED_ATTACK_POWER:
+        case SPELL_AURA_MOD_ATTACK_POWER_PCT:
+        case SPELL_AURA_MOD_RANGED_ATTACK_POWER_PCT:
+        case SPELL_AURA_MOD_DAMAGE_DONE:
+        case SPELL_AURA_MOD_DAMAGE_DONE_CREATURE:
+        case SPELL_AURA_MOD_DAMAGE_DONE_VERSUS:
+        case SPELL_AURA_MOD_HEALING:
+        case SPELL_AURA_MOD_HEALING_PCT:
+        case SPELL_AURA_MOD_HEALING_DONE:
+        case SPELL_AURA_MOD_HEALING_DONE_PERCENT:
+        case SPELL_AURA_MOD_RESISTANCE:
+        case SPELL_AURA_MOD_RESISTANCE_PCT:
+        case SPELL_AURA_MOD_BASE_RESISTANCE:
+        case SPELL_AURA_MOD_REGEN:
+        case SPELL_AURA_MOD_POWER_REGEN:
+        case SPELL_AURA_MOD_POWER_REGEN_PERCENT:
+        case SPELL_AURA_MOD_HEALTH_REGEN_PERCENT:
+        case SPELL_AURA_MOD_MANA_REGEN_INTERRUPT:
+        case SPELL_AURA_MOD_INCREASE_HEALTH:
+        case SPELL_AURA_MOD_INCREASE_HEALTH_PERCENT:
+        case SPELL_AURA_MOD_INCREASE_ENERGY:
+        case SPELL_AURA_MOD_INCREASE_ENERGY_PERCENT:
+        case SPELL_AURA_MOD_INCREASE_SPEED:
+        case SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED:
+        case SPELL_AURA_MOD_INCREASE_SWIM_SPEED:
+        case SPELL_AURA_MOD_INCREASE_FLIGHT_SPEED:
+        case SPELL_AURA_MOD_RATING:
+        case SPELL_AURA_MOD_EXPERTISE:
+        case SPELL_AURA_MOD_WEAPON_CRIT_PERCENT:
+        case SPELL_AURA_MOD_SPELL_CRIT_CHANCE:
+        case SPELL_AURA_MOD_HIT_CHANCE:
+        case SPELL_AURA_MOD_SPELL_HIT_CHANCE:
+        case SPELL_AURA_MOD_ARMOR_PENETRATION_PCT:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The config gates the core rule, so a server that turned pet gear scaling off still buffs pets as before.
+bool PetRefusesBuff(std::string const& name)
+{
+    if (!sWorld->getBoolConfig(CONFIG_CLASSIC_PET_GEAR_SCALING))
+        return false;
+
+    for (uint32 id : ChatHelper::SpellIds(name))
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
+        if (!info)
+            continue;
+
+        for (SpellEffectInfo const& effect : info->GetEffects())
+            if (effect.IsEffect() && PetRefusesAura(effect.ApplyAuraName))
+                return true;
+    }
+
+    return false;
+}
+
+bool PetRefusesAnyBuff(std::vector<std::string> const& auras)
+{
+    for (std::string const& aura : auras)
+        if (PetRefusesBuff(aura))
+            return true;
+
+    return false;
+}
+}
+
 class PlayerWithoutAuraPredicate : public FindPlayerPredicate, public PlayerbotAIAware
 {
 public:
@@ -19,7 +101,7 @@ public:
     virtual bool Check(Unit* unit) override
     {
         Pet* pet = dynamic_cast<Pet*>(unit);
-        if (pet && pet->getPetType() == SUMMON_PET)
+        if (pet && (pet->getPetType() == SUMMON_PET || PetRefusesAnyBuff(auras)))
             return false;
 
         if (!sServerFacade.IsAlive(unit)) return false;
@@ -106,7 +188,7 @@ public:
     virtual bool Check(Unit* unit) override
     {
         Pet* pet = dynamic_cast<Pet*>(unit);
-        if (pet && pet->getPetType() == SUMMON_PET)
+        if (pet && (pet->getPetType() == SUMMON_PET || PetRefusesAnyBuff(auras)))
             return false;
 
         if (!sServerFacade.IsAlive(unit)) return false;

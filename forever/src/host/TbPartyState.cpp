@@ -19,6 +19,7 @@
 #include "host/TbHostTransport.h"
 #include "host/TbHostAuction.h"
 #include "host/TbHostGuildOrders.h"
+#include "host/TbHostGuildOrderDeliver.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 6: RoleWord, the role word both `.tb state` and the provider write
@@ -447,6 +448,16 @@ Rec StateRec(Player* bot, Readiness& ready)
     rec.S("ah", std::to_string(ahPosted) + "/" + std::to_string(ahSold));
     if (auto gorder = tbhost::guild_orders::FindOrder(guid.GetCounter()))
         rec.P("order", {std::to_string(gorder->itemId), std::to_string(gorder->delivered) + "/" + std::to_string(gorder->amount)});
+    // The delivery walk's own target, so a GM can read where a delivering bot
+    // is going and whether it is still closing the distance (the no-progress
+    // clock is what hands the stock over from where the bot stands).
+    tbhost::guild_order_deliver::DeliveryWalkState walk;
+    if (tbhost::guild_order_deliver::WalkState(bot, walk) && walk.walking)
+    {
+        rec.S("dlv", walk.banker ? "bank" : "mail");
+        rec.N("dlvd", int64(walk.distanceYd + 0.5f));
+        rec.N("dlvt", int64(walk.noProgressSec));
+    }
     return rec;
 }
 

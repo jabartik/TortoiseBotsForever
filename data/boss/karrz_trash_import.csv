@@ -1,0 +1,40 @@
+map,entry,creature,spell,spell_name,counter,forever_smartai_line,status,reason
+gnomeregan,6222,Leprous Technician,13398,Throw Wrench,kick,7713,dropped,core cannot kick it (instant or no kick flags)
+gnomeregan,6224,Leprous Machinesmith,13398,Throw Wrench,kick,7729,dropped,core cannot kick it (instant or no kick flags)
+gnomeregan,6329,Irradiated Pillager,9771,Radiation Bolt,kick,7777,kept,
+gnomeregan,6392,Holdout Medic,22167,Heal,kick,7820,kept,
+blackrock_depths,8890,Anvilrage Warden,14030,Hooked Net,kick,9156,dropped,core cannot kick it (instant or no kick flags)
+blackrock_depths,8894,Anvilrage Medic,15585,Prayer of Healing,kick,9171,dropped,creature is a boss add (Angerforge) with its own boss-table rows
+blackrock_depths,8894,Anvilrage Medic,15586,Heal,kick,9172,dropped,creature is a boss add (Angerforge) with its own boss-table rows
+blackrock_depths,8894,Anvilrage Medic,15587,Mind Blast,kick,9173,dropped,creature is a boss add (Angerforge) with its own boss-table rows
+blackrock_depths,8895,Anvilrage Officer,13952,Holy Light,kick,9177,kept,
+blackrock_depths,8895,Anvilrage Officer,15620,Shoot,kick,9183,dropped,core cannot kick it (instant or no kick flags)
+blackrock_depths,8896,Shadowforge Peasant,9053,Fireball,kick,9202,kept,
+blackrock_depths,8896,Shadowforge Peasant,11642,Heal,kick,9203,kept,
+blackrock_depths,8897,Doomforge Craftsman,15619,Throw Wrench,kick,9209,dropped,core cannot kick it (instant or no kick flags)
+blackrock_depths,8898,Anvilrage Marshal,15493,Holy Light,kick,9214,kept,
+blackrock_depths,8899,Doomforge Dragoon,15620,Shoot,kick,9218,dropped,core cannot kick it (instant or no kick flags)
+blackrock_depths,8900,Doomforge Arcanasmith,13748,Arcane Bolt,kick,9221,kept,
+blackrock_depths,8902,Shadowforge Citizen,9613,Shadow Bolt,kick,9228,kept,
+blackrock_depths,8904,Shadowforge Senator,12471,Shadow Bolt,kick,9244,kept,
+blackrock_depths,8904,Shadowforge Senator,14034,Fireball,kick,9245,kept,
+blackrock_depths,8904,Shadowforge Senator,15498,Holy Smite,kick,9246,kept,
+blackrock_depths,8909,Fireguard,15242,Fireball,kick,9253,kept,
+blackrock_depths,8910,Blazing Fireguard,12742,Immolate,kick,9254,kept,
+blackrock_depths,8911,Fireguard Destroyer,15285,Fireball Volley,kick,9257,dropped,core cannot kick it (instant or no kick flags)
+blackrock_depths,8912,Twilight's Hammer Torturer,14032,Shadow Word: Pain,dispel,9259,kept,
+blackrock_depths,8913,Twilight Emissary,12466,Fireball,kick,9264,kept,
+blackrock_depths,8913,Twilight Emissary,15043,Frostbolt,kick,9265,kept,
+blackrock_depths,8913,Twilight Emissary,13748,Arcane Bolt,kick,9266,kept,
+blackrock_depths,8915,Twilight's Hammer Ambassador,12466,Fireball,kick,9275,kept,
+blackrock_depths,8915,Twilight's Hammer Ambassador,15043,Frostbolt,kick,9276,kept,
+blackrock_depths,8915,Twilight's Hammer Ambassador,13748,Arcane Bolt,kick,9277,kept,
+wailing_caverns,3840,Druid of the Fang,5187,Healing Touch,kick,5235,kept,
+wailing_caverns,3840,Druid of the Fang,8040,Druid's Slumber,kick+dispel,5236,kept,
+wailing_caverns,3840,Druid of the Fang,9532,Lightning Bolt,kick,5237,kept,
+wailing_caverns,5056,Deviate Dreadfang,7399,Terrify,dispel,6727,kept,
+ragefire_chasm,11319,Ragefire Shaman,11986,Healing Wave,kick,10549,kept,
+ragefire_chasm,11319,Ragefire Shaman,9532,Lightning Bolt,kick,10550,kept,
+ragefire_chasm,11322,Searing Blade Cultist,18266,Curse of Agony,dispel,10554,kept,
+ragefire_chasm,11324,Searing Blade Warlock,12746,Summon Voidwalker,kick,10557,dropped,core cannot kick it (instant or no kick flags)
+ragefire_chasm,11324,Searing Blade Warlock,20791,Shadow Bolt,kick,10558,kept,

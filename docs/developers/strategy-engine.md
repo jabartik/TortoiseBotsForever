@@ -47,7 +47,7 @@ A *minimal* tick processes triggers normally but defers queue entries whose rele
 The module drives every bot from one pass on the world thread: `BotMgr::Update`, called from `WorldScript::OnBeforeMapsUpdate` at the start of a world tick. The pass has two ordered phases:
 
 1. **Bots with a master first.** A bot with a master (a real player or a bot leader), or an owned alt of a player, is visited whole on every pass and is never cut by the budget: a player waits on its reactions.
-2. **The pool second, as one rotation.** Pool bots with no player waiting are visited in the order the previous pass left them; the bot the budget cut becomes first next pass, so no bot waits two rounds.
+2. **The pool second, by due time** (`runtime/BotTurnScheduler.h`, TB's turn queue). A pool bot is due again when its AI asked to think, but never later than its situation allows: in combat 400 ms, dead or in a battleground 1 s, otherwise 3 s. A change of situation (pulled into combat, died, started a teleport) makes it due at once. The due bots run most overdue first relative to that tolerance, so under load a fight never waits behind a questing walk; a bot the budget did not reach only gets later and climbs the order.
 
 The budget engages only while the previous world tick ran longer than `AiPlayerbot.PoolBudgetWhenTickOverMs` (default 0 = every tick). `AiPlayerbot.PoolTickBudgetUs` and `AiPlayerbot.CombatTickBudgetUs` are its ceilings, and the `AiPlayerbot.TargetWorldTickMs` controller reclaims the full ceilings on healthy ticks. The engine config is read through `engine::ReadTickBudgetConfig`, so the operator keeps TB's key names.
 

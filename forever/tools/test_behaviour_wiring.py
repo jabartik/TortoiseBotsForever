@@ -155,12 +155,16 @@ class Hooks(unittest.TestCase):
         The companion route requires an active player master, so it is not a counted bot and records none."""
         for name in ("MoveToTravelTargetAction.cpp", "RpgSubActions.cpp"):
             text = read(ENGINE[name])
-            activations = text.count("ActivateTaxiPathTo(")
+            # The travel-target trip boards through the host's core-handler
+            # seam (tbhost::taxi::Fly, which flies the complete route); the
+            # RPG route still calls the core activation directly.
+            anchor = "tbhost::taxi::Fly(" if name == "MoveToTravelTargetAction.cpp" else "ActivateTaxiPathTo("
+            activations = text.count(anchor)
             flights = text.count("tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::TFlight)")
             self.assertGreater(activations, 0, f"{name}: the anchor moved")
             self.assertEqual(flights, activations, f"{name}: one flight recorded per taxi activation")
             self.assertGreater(text.index("tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::TFlight)"),
-                               text.index("ActivateTaxiPathTo("))
+                               text.index(anchor))
 
         companion = read(ENGINE["PlayerbotAI.cpp"])
         self.assertEqual(companion.count("ActivateTaxiPathTo("), 1)
@@ -332,6 +336,13 @@ struct Unit {{
     bool IsCreature() const {{ return creature; }}
     uint32_t GetEntry() const {{ return entry; }}
     float GetHealthPct() const {{ return hpPct; }}
+    uint32_t GetGUID() const {{ return entry; }}
+}};
+// The self-defence ring NoteDamager feeds (ai/playerbot/PlayerbotAI.h): the harness
+// only exercises the death-attribution path, so the guid is the entry.
+struct RecentDamager {{
+    uint32_t guid = 0;
+    uint32_t ms = 0;
 }};
 struct LastKillerInfo {{
     std::string name;
@@ -346,6 +357,9 @@ public:
     Unit* bot = nullptr;
     LastKillerInfo lastKiller_;
     LastKillerInfo lastDamager_;
+    static constexpr uint8_t kRecentDamagerSlots = 4;
+    RecentDamager recentDamagers_[kRecentDamagerSlots];
+    uint8_t recentDamagerNext_ = 0;
     void NoteDamager(Unit* damager);
     void SetLastKiller(Unit* killer);
 }};

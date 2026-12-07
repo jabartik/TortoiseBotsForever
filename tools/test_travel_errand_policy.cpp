@@ -68,6 +68,10 @@ void TestGameObjectPurposeFlags()
     CHECK((both & QuestGiver) && (both & Mail));
     // Mining and herbalism are separate bits, so a lock cannot be both.
     CHECK(GameObjectPurposeFlags(0, false, false, true, true) == (GatherMining | GatherHerbalism));
+    // A guild bank vault is its own destination reason (ForeverCore's bank is
+    // a gameobject, not a banker NPC).
+    CHECK(GameObjectPurposeFlags(0, false, false, false, false, true) == GuildVault);
+    CHECK((GameObjectPurposeFlags(QuestGiver, false, false, false, false, true) & GuildVault));
 }
 
 void TestCityGate()

@@ -362,6 +362,46 @@ def check(path, map_id):
                 errs.append('gnomeregan: the wait_clear after pull group 10 is not at its pack centre with 12 yd')
             elif min(math.dist(pos(row), q) for q in pack[4]) <= 12.0:
                 errs.append('gnomeregan: the wait_clear after pull group 10 reaches pull group 11\'s own pack')
+            # live runs 2026-12-06 (#919, 881e): the run stopped at pull group 9 (step 159), three death rounds in both
+            # tries, the deaths 100+ yd from the stand where the party started. From the stand at -774 572 the pack's
+            # nearest 6212 stood 23.0 yd off and the Dark Iron Agent that walks path 800303410 stood 23.3 yd off at the
+            # nearest point of its loop: 12.8 yd BELOW the stand's floor (z -303.8), 247 yd by the mesh (forever
+            # path-check, map 90: stand -> its waypoint at -755.2 575.8 -303.8), so the party sees it but never meets
+            # it the way it walks. The stand moves to the west edge of the ramp, 17.6 yd from the pack's nearest 6212 and
+            # 23.9 yd from that loop; the pack is the nearest 6212 by more than 5 yd, on the pack's own floor.
+            # Mesh facts of the new stand (-775.8 578.0 -290.43, forever path-check map 90, every hop one straight
+            # complete path): from pull group 8's stand 42.6 yd, to the pack's nearest 6212 17.5 yd, to pull group 10's
+            # stand 29.2 yd.
+            stand9 = leg3[leg3.index(wall[2]) - 1]
+            pack9 = pack[2]
+            if not pack9:
+                errs.append('gnomeregan: pull group 9 has no pack unit rows')
+            else:
+                if any(abs(float(stand9['z']) - q[2]) > 3.0 for q in pack9):
+                    errs.append('gnomeregan: pull group 9\'s stand is not on its pack\'s floor (z within 3 yd)')
+                near9 = min(math.dist(pos(stand9), q) for q in pack9)
+                rival = []
+                for sp in by_entry.get(6212, []):
+                    q = (sp['x'], sp['y'], sp['z'])
+                    if q in pack9:
+                        continue
+                    loop = paths.get(sp['path'], []) if sp['path'] else []
+                    if loop:
+                        # a patroller: the nearest point of its loop (sampled every ~1 yd)
+                        for a, b in zip(loop, loop[1:] + loop[:1]):
+                            n = max(1, int(math.dist(a, b)))
+                            rival.append((min(math.dist(pos(stand9), tuple(a[i] + (b[i] - a[i]) * t / n for i in range(3)))
+                                              for t in range(n + 1)), sp['guid']))
+                if not rival:
+                    errs.append('gnomeregan: the 6212 patrol loops of the wall are gone from the path list')
+                elif min(rival)[0] - near9 < 5.0:
+                    errs.append('gnomeregan: pull group 9\'s stand is %.1f yd from its pack and %.1f yd from the loop of '
+                                'the 6212 patrol (spawn %d): the patrol must be 5 yd farther than the pack'
+                                % (near9, min(rival)[0], min(rival)[1]))
+            # Dark Iron Land Mine 8035 is summoned by the 6212 in combat (no spawn on the map): no row names it.
+            if any(str(t['entries']).split(',').count('8035') or int(t['entry']) == 8035 for t in steps.values()
+                   if t['kind'] in ('pull', 'boss')) or any(int(u['entry']) == 8035 for u in units):
+                errs.append('gnomeregan: a row names the Dark Iron Land Mine 8035, which the 6212 summons in combat')
     if plan['plan'] == 'razorfen_kraul':
         # The z 80 platform pack (pull group 10) is pulled from the plan's own platform stand: the 'pull group 20
         # approach' move at 2110.0 1600.0 82.1, 6.2 yd from the row's point and 1.4 yd above the pack's floor, which
@@ -579,6 +619,101 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
     return problems
 
 
+def cathedral_route_problems(path):
+    """The Cathedral plan's way in (#959): no pack of a later leg may stand where leg 0's route walks.
+
+    The run's wipe return treats a pull or boss step the party has not reached yet as holding every point within its
+    radius plus 10 yd on its floor (DungeonRunPolicy.h PackFootprintAt, kPackClearanceYd = 10, kAggroFloorDz = 12), and a
+    Cathedral elite wakes from about 20 yd. A pack still ahead of a leg-0 move point (a later leg-0 pull, any later leg)
+    with a unit within 25 yd of it, or with a footprint over it, joins the fight on the way in and holds every point the
+    party can be returned to (live run
+    smcath-dev-2: 11 deaths at steps 19, 20 and 22, then `wipe return refused: every recent point is held by hostiles`)."""
+    problems = []
+    T = read_plan(path)
+    steps = [dict(s) for s in T['ai_dungeon_step'][1]]
+    units = T.get('ai_dungeon_step_unit', (None, []))[1]
+    by_step = {}
+    for u in units:
+        by_step.setdefault((int(u['leg']), int(u['seq'])), []).append(u)
+    pos = lambda r: (float(r['x']), float(r['y']), float(r['z']))
+    dz = 12.0   # kAggroFloorDz
+    steps.sort(key=lambda s: (int(s['leg']), int(s['seq'])))
+    for k, p in enumerate(steps):
+        # (leg 0 seq 0 is the instance entrance, where the plan's first pack stands: its pull is the run's first step.)
+        if int(p['leg']) != 0 or p['kind'] != 'move' or int(p['seq']) == 0:
+            continue
+        # every pack the run has not pulled yet when the party stands on this walk point: the later steps of leg 0 and all later legs
+        for s in steps[k + 1:]:
+            if s['kind'] not in ('pull', 'boss'):
+                continue
+            where = f"leg {s['leg']} seq {s['seq']} ({s['entries'] or s['entry']}) from the leg-0 walk point {int(p['seq'])}"
+            if abs(float(s['z']) - float(p['z'])) <= dz and math.dist(pos(s), pos(p)) <= float(s['radius']) + 10.0:
+                problems.append(f"{where}: its footprint covers the point")
+                continue
+            near = min((math.dist(pos(u), pos(p)) for u in by_step.get((int(s['leg']), int(s['seq'])), [])
+                        if abs(float(u['z']) - float(p['z'])) <= dz), default=999.0)
+            if near <= 25.0:
+                problems.append(f"{where}: a unit stands {near:.1f} yd from it")
+    return problems
+
+
+def test_cathedral_clears_its_way_in(shipped_files, work):
+    """The shipped Cathedral plan clears the packs its leg-0 route passes (cathedral_route_problems), each one by its own
+    pull row before the first walk point that has it in reach (same stand, radius and entries as the leg-1 row it came from,
+    its unit rows moved with it, the leg-1 row gone); the exporter without the fix leaves the problem (the check bites), and the fix runs once."""
+    path = shipped_files.get('scarlet_cathedral')
+    if not path:
+        return ['scarlet_cathedral: no shipped file']
+    problems = [f'scarlet_cathedral: {p}' for p in cathedral_route_problems(path[0])]
+    T = read_plan(path[0])
+    steps = {(int(s['leg']), int(s['seq'])): s for s in T['ai_dungeon_step'][1]}
+    units = T.get('ai_dungeon_step_unit', (None, []))[1]
+    leg0 = sorted((s for k, s in steps.items() if k[0] == 0), key=lambda s: int(s['seq']))
+    pulls = [s for s in leg0 if str(s['comment']).startswith('cleared on the way in: leg 1 ')]
+    if len(pulls) != 17:
+        problems.append(f'scarlet_cathedral: {len(pulls)} packs are cleared on the way in, not 17')
+    for s in pulls:
+        i = leg0.index(s)
+        nxt = next((t for t in leg0[i:] if t['kind'] == 'move'), None)
+        mine = [u for u in units if (int(u['leg']), int(u['seq'])) == (0, int(s['seq']))]
+        if nxt is None or not mine:
+            problems.append(f"scarlet_cathedral: {s['comment']} has no walk point after it or no unit rows")
+    hold = [s for k, s in steps.items() if k[0] == 1 and s['kind'] == 'hold']
+    if not hold or hold[0]['entries'] != '3976,3977':
+        problems.append('scarlet_cathedral: the leg-1 event hold changed')
+
+    # The same export without the fix has the problem the check names, so the check is not vacuous.
+    source, src_text = FROM_STEPS['scarlet_cathedral']
+    out = os.path.join(work, 'cathedral_nofix.sql')
+    saved_fixes, saved_argv = dict(P.FROM_STEPS_FIXES), sys.argv
+    P.FROM_STEPS_FIXES.clear()
+    stderr, sys.stderr = sys.stderr, open(os.devnull, 'w')
+    try:
+        sys.argv = ['plan_rows_forever.py', '--from-steps', '--plan', 'scarlet_cathedral', '--sql', os.path.join(REPO, source),
+                    '--source', src_text, '--out', out]
+        P.main()
+    finally:
+        sys.stderr.close()
+        sys.stderr = stderr
+        sys.argv = saved_argv
+        P.FROM_STEPS_FIXES.update(saved_fixes)
+    before = cathedral_route_problems(out)
+    if len(before) < 17:
+        problems.append(f'scarlet_cathedral: the unfixed export has only {len(before)} route problems (the check is blind)')
+
+    # The fix is idempotent.
+    T2 = read_plan(path[0])
+    st = [dict(s) for s in T2['ai_dungeon_step'][1]]
+    un = [dict(u) for u in T2.get('ai_dungeon_step_unit', (None, []))[1]]
+    key = lambda rows, c: sorted(tuple(str(r[k]) for k in c) for r in rows)
+    scols, ucols = ('leg', 'seq', 'kind', 'x', 'y', 'comment', 'entries'), ('leg', 'seq', 'idx', 'entry', 'x', 'y')
+    a, b, log = key(st, scols), key(un, ucols), []
+    P.fix_scarlet_cathedral(st, un, log)
+    if key(st, scols) != a or key(un, ucols) != b or not any('already pulls' in l for l in log):
+        problems.append('scarlet_cathedral: the fix runs twice and changes the plan again')
+    return problems
+
+
 def test_blackfathom_entry_walk(shipped_files, work):
     """The BFD plan starts at the instance entrance and walks in.
 
@@ -700,8 +835,10 @@ def test_zulfarrak_trigger_is_armed_by_the_shipped_migrations():
     for path in files:
         text = open(path, encoding='utf-8').read()
         if re.search(r"INSERT INTO `ai_dungeon_step`.*?\('zulfarrak',", text, re.S):
-            inserting = path
             table = P.parse_sql(text)
+            if 'ai_dungeon_plan' not in table:
+                continue    # a later fix of single legs (TBF #928) is no plan insert
+            inserting = path
             rows = {(int(s['leg']), int(s['seq'])): dict(s)
                     for s in table['ai_dungeon_step'][1] if s['plan'] == 'zulfarrak'}
     if inserting is None or not rows:
@@ -735,26 +872,398 @@ def test_zulfarrak_trigger_is_armed_by_the_shipped_migrations():
         return 'no migration after the insert arms 962'
     # A later re-insert would write entry 0 over it.
     for path in files:
-        if path > applied and re.search(r"INSERT INTO `ai_dungeon_step`.*?\('zulfarrak',",
-                                      open(path, encoding='utf-8').read(), re.S):
+        if path <= applied:
+            continue
+        later = open(path, encoding='utf-8').read()
+        if not re.search(r"INSERT INTO `ai_dungeon_step`.*?\('zulfarrak',", later, re.S):
+            continue
+        if any(s['plan'] == 'zulfarrak' and (int(s['leg']), int(s['seq'])) == (leg, seq)
+               for s in P.parse_sql(later).get('ai_dungeon_step', (None, []))[1]):
             return f'{os.path.basename(path)} re-inserts the zulfarrak steps after the trigger update'
     return ''
 
 
-def test_dire_maul_east_live_fix():
-    """Issue #920's live-run fixes in the rows-only dire_maul_east migration.
+# TBF #928: the first live Zul'Farrak run (a test server, 2026-12-06) and what its migration fixes.
+ZF_FIX = os.path.join(ROOT, 'sql', 'world', '2026_12_06_00_tortoisebots_plan_zulfarrak_leg9_fix.sql')
+ZF_LONG_HOP_YD = 60.0          # DungeonPlanPolicy.h CountLongHops: kLongHopYd of the loader's warning
+ZF_USE_REACH_YD = 5.0          # INTERACTION_DISTANCE 5.5 minus kInteractMargin 0.5 (RemoteCommanderTasks.h)
+ZF_ARRIVE_YD = 3.0             # kArriveYd (DungeonRunPolicy.h): a walk is done this close to its point
+ZF_STAND_MAX_YD = ZF_USE_REACH_YD - ZF_ARRIVE_YD   # a chest stand this far from its chest keeps the arrived bot in reach
+ZF_FIX_LEGS = (9, 11)          # the only legs the fix migration may write
+# The return from the north pulls: the dry east bank of leg 9's pool, read on map 209's navmesh tiles
+# (every point 0 yd off the mesh, no hop across a water polygon; the hop from (1706 1206) to the leg 10 start keeps 2 yd).
+ZF_RETURN = [(1706.0, 1206.0, 9.15), (1690.667, 1199.733, 9.433)]
+
+
+def zf_apply_fix(rows, units, text):
+    """The zulfarrak step and unit rows after the fix migration: its DELETEs, its INSERTs, its UPDATE."""
+    table = P.parse_sql(text)
+    rows = {k: dict(v) for k, v in rows.items()}
+    units = [dict(u) for u in units]
+    for m in re.finditer(r"DELETE FROM `(ai_dungeon_step|ai_dungeon_step_unit)` WHERE `plan` = 'zulfarrak' AND `leg` = (\d+);",
+                         text):
+        leg = int(m.group(2))
+        if m.group(1) == 'ai_dungeon_step':
+            rows = {k: v for k, v in rows.items() if k[0] != leg}
+        else:
+            units = [u for u in units if int(u['leg']) != leg]
+    for s in table.get('ai_dungeon_step', (None, []))[1]:
+        rows[(int(s['leg']), int(s['seq']))] = dict(s)
+    units += [dict(u) for u in table.get('ai_dungeon_step_unit', (None, []))[1]]
+    for m in re.finditer(r"UPDATE `ai_dungeon_step` SET `x` = ([-\d.]+), `y` = ([-\d.]+), `z` = ([-\d.]+),.*?"
+                         r"WHERE `plan` = 'zulfarrak' AND `leg` = (\d+) AND `seq` = (\d+)", text, re.S):
+        row = rows.get((int(m.group(4)), int(m.group(5))))
+        if row is not None:
+            row['x'], row['y'], row['z'] = m.group(1), m.group(2), m.group(3)
+    return rows, units
+
+
+def zf_xyz(row):
+    return (float(row['x']), float(row['y']), float(row['z']))
+
+
+def test_zulfarrak_leg9_and_chest_fix():
+    """TBF #928: leg 9 starts at the leg 8 end and has no 260 yd hop, no use_on of the Mallet, a dry way back from the north
+    pulls, contiguous rows and unit rows on its pull steps; leg 11's first chest stand is inside the loot reach; the
+    migration writes the same rows when it runs twice."""
+    problems = []
+    base = None
+    for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*_tortoisebots_plan_zulfarrak.sql'))):
+        table = read_plan(path)
+        base = ({(int(s['leg']), int(s['seq'])): s for s in table['ai_dungeon_step'][1]},
+                [u for u in table['ai_dungeon_step_unit'][1]])
+    if base is None:
+        return ['no zulfarrak plan file']
+    if not os.path.exists(ZF_FIX):
+        return [f'{os.path.basename(ZF_FIX)} is missing']
+    text = open(ZF_FIX, encoding='utf-8').read()
+    rows, units = zf_apply_fix(base[0], base[1], text)
+    again_rows, again_units = zf_apply_fix(rows, units, text)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    if not re.search(r"DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'zulfarrak' AND `leg` = 9;.*?"
+                     r"DELETE FROM `ai_dungeon_step` WHERE `plan` = 'zulfarrak' AND `leg` = 9;.*?INSERT INTO `ai_dungeon_step`",
+                     text, re.S):
+        problems.append('the migration does not delete the leg 9 rows (children first) before inserting them')
+    if 'DELETE FROM `ai_dungeon_plan`' in text or 'DELETE FROM `ai_dungeon_leg`' in text:
+        problems.append('the migration touches more than the leg 9 and leg 11 rows')
+    # Every DELETE or UPDATE of a step or unit row names leg 9 or leg 11 (an INSERT is checked by the rows above).
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE)\s+`(ai_dungeon_step(?:_unit)?)`(.*?);", text, re.S):
+        leg_m = re.search(r"`leg` = (\d+)", m.group(3))
+        if leg_m is None or int(leg_m.group(1)) not in ZF_FIX_LEGS:
+            named = leg_m.group(1) if leg_m else 'no leg'
+            problems.append(f'the migration {m.group(1)} {m.group(2)} rows of {named}, not legs {sorted(ZF_FIX_LEGS)}')
+    leg9 = sorted((k[1], v) for k, v in rows.items() if k[0] == 9)
+    if [k for k, _ in leg9] != list(range(len(leg9))):
+        problems.append(f'leg 9 seqs are not 0..{len(leg9) - 1}: {[k for k, _ in leg9]}')
+    if any(r['kind'] == 'use_on' or str(r['item']) == '9240' for _, r in leg9):
+        problems.append('leg 9 still uses the Mallet (item 9240 is not in this world)')
+    if leg9 and leg9[-1][1]['kind'] != 'boss':
+        problems.append('leg 9 does not end on its boss row')
+    # The hops the loader counts: a move more than 60 yd from the move before it, over the plan's order.
+    order = sorted(rows.items())
+    moves = [(k, zf_xyz(r)) for k, r in order if r['kind'] in ('move', 'move_direct')]
+    for (ka, a), (kb, b) in zip(moves, moves[1:]):
+        if kb[0] == 9 and math.dist(a, b) > ZF_LONG_HOP_YD:
+            problems.append(f'leg {kb[0]} seq {kb[1]} is {math.dist(a, b):.0f} yd from the move before it {ka}')
+    first = next(r for k, r in leg9 if r['kind'] == 'move')
+    leg8_end = zf_xyz(rows[max(k for k in rows if k[0] == 8)])
+    if math.dist(zf_xyz(first), leg8_end) > 15.0:
+        problems.append(f'leg 9 opens {math.dist(zf_xyz(first), leg8_end):.0f} yd from the leg 8 end {leg8_end}')
+    if any(float(r['y']) > 1300.0 for _, r in leg9):
+        problems.append('leg 9 still has a row of the old north route (y over 1300)')
+    tail = [zf_xyz(r) for _, r in leg9 if r['kind'] == 'move'][-len(ZF_RETURN):]
+    if tail != ZF_RETURN:
+        problems.append(f'leg 9 does not end its walk on the dry east-bank way {ZF_RETURN}: {tail}')
+    for _, r in leg9:
+        if r['kind'] == 'pull' and not any(int(u['leg']) == 9 and int(u['seq']) == int(r['seq']) for u in units):
+            problems.append(f'leg 9 seq {r["seq"]} is a pull without a unit row')
+    for u in units:
+        if (int(u['leg']), int(u['seq'])) not in rows:
+            problems.append(f'unit row leg {u["leg"]} seq {u["seq"]} stands on no step')
+    # leg 11: every chest stand (a move row directly before a loot of a chest) is within ZF_STAND_MAX_YD of its chest, so
+    # a stand plus the 3 yd arrival stays inside the 5 yd loot reach.
+    chests = sorted(k for k, r in rows.items() if k[0] == 11 and r['kind'] == 'loot' and str(r['entry']) == '128403')
+    if not chests:
+        problems.append('leg 11 has no chest loot rows')
+    for _, seq in chests:
+        stand, loot = rows.get((11, seq - 1)), rows[(11, seq)]
+        if stand is None or stand['kind'] != 'move':
+            problems.append(f'leg 11 seq {seq} loots a chest with no move before it as its stand')
+            continue
+        d = math.dist(zf_xyz(stand)[:2], zf_xyz(loot)[:2])
+        if d > ZF_STAND_MAX_YD:
+            problems.append(f'leg 11 seq {seq - 1} stand is {d:.2f} yd from its chest (seq {seq}), over {ZF_STAND_MAX_YD:.1f} yd: '
+                            f'with the {ZF_ARRIVE_YD:.0f} yd arrival the lead bot may stand {d + ZF_ARRIVE_YD:.1f} yd away '
+                            f'(reach {ZF_USE_REACH_YD:.0f})')
+    first = rows.get((11, 9))
+    if first is None or first['kind'] != 'loot':
+        problems.append('leg 11 seq 9 is not the loot of the first chest')
+    else:
+        spawns = [(float(p[2]), float(p[3])) for p in
+                  (l.split('\t') for l in open(os.path.join(ROOT, 'data', 'plans', 'spawns-map209.tsv'))
+                   if l and l[0].isdigit()) if p[1] == str(first['entry'])]
+        if not any(math.dist(sp, zf_xyz(first)[:2]) < 0.5 for sp in spawns):
+            problems.append('the first chest row is not on a spawn of entry %s' % first['entry'])
+    return problems
+
+
+DME_LIVE_FIX = '2026_12_06_00_tortoisebots_plan_dire_maul_east_live_fix.sql'
+DME_CAMP_FIX = '2026_12_06_01_tortoisebots_plan_dire_maul_east_camp_fix.sql'
+# The plan file the two migrations leave alone (the regeneration test compares it byte for byte).
+DME_PLAN_SHA256 = '22ca7fcde856262a7e397f19fdcbd584758bd10362e353435f94413f6efe10c8'
+
+
+DME_OPENING_STAND = (-176.0, -337.0)  # issue #931 round 5: the opening stand (both patrol lanes 26-29 yd off)
+# The plan's own walk from -181.6 -334.9 to -166.4 -321.1 (the dme-4 run walked it). No point of it is both outside the
+# stomper's aggro and in shot of both lanes, so the stand sits a few yd off it (no navmesh data in the repo).
+DME_WALK_SEGMENT = ((-181.6, -334.933), (-166.4, -321.067))
+DME_SHOT_YD = 33.0       # a ranged pull's shot (about 34 yd less kStandPullMarginYd 1, DungeonRunPolicy.h StandPullPackInShot)
+DME_SHOT_MARGIN_YD = 4.0  # the own lane must come inside the shot with this margin
+DME_AGGRO_YD = 22.0      # nothing else may stand or patrol closer than this to a stand
+DME_SEEN_YD = 55.0       # a stand-pull row's centre is at most this far from its stand (the run reads a point within 60)
+DME_IN_SHOT_UNIT_YD = 25.0  # no unit that is not pulled earlier within this of the own lane's in-shot points
+# (row, guid) pairs exempt from the in-shot rule: the phase lasher 20300907 stands 17.3 yd from the turnaround (node 12) of
+# the formation 803009430, 44.7 yd from the tank; it cannot be pulled earlier (its stand -110 -200 is on that turnaround).
+DME_IN_SHOT_WAIVER = {((0, 25), 20300907)}
+
+
+def seg_dist(p, a, b):
+    """Distance from point p to the segment a-b (2 or 3 coordinates, all the same length)."""
+    d = [bi - ai for ai, bi in zip(a, b)]
+    length = sum(c * c for c in d)
+    t = max(0.0, min(1.0, sum((pi - ai) * di for pi, ai, di in zip(p, a, d)) / length)) if length else 0.0
+    return math.dist(p, [ai + t * di for ai, di in zip(a, d)])
+
+
+def dme_round2_opening(steps, by_step, order, start_stand, dist):
+    """The rebuilt opening of dire_maul_east (issue #931): one pack per fight from a new stand that the two patrol
+    lanes pass in shot but outside aggro. The phase lasher and the whip lashers go first (every one of them stood
+    22-25 yd from the stomper's in-shot loop node), then the stomper, then the tangler formation as a stand pull, then
+    the static tangler camp 4290361 from its own stand on the walk (dme-8: the camp's old stand -172 -310 was 8.6 yd off
+    the navmesh and the run stalled there twice; the walk lane at x -166.1 is the mesh, but there the formation's loop
+    passes 18-21 yd off, so the camp is pulled once both loops are dead)."""
+    errors = []
+    after = order[order.index(start_stand) + 1:order.index(start_stand) + 12]
+    kinds = [s['kind'] for s in after]
+    want_kinds = ['move', 'pull', 'pull', 'pull', 'pull', 'move', 'pull', 'move', 'pull', 'move', 'pull']
+    if kinds != want_kinds:
+        return [f'the rows after the start stand are {kinds}, not stand, lasher, 3 whip lashers, stand, stomper, stand, '
+                f'tangler group, camp stand, camp']
+    stand1, lasher, lasher1, lasher2, lasher3, stand2, stomper, stand3, tangler, stand_camp, camp = after
+    lashers = [lasher1, lasher2, lasher3]
+    for st in (stand1, stand2, stand3):
+        if abs(float(st['x']) - DME_OPENING_STAND[0]) > 0.01 or abs(float(st['y']) - DME_OPENING_STAND[1]) > 0.01:
+            errors.append(f"the opening stand is at {st['x']} {st['y']}, not {DME_OPENING_STAND}")
+        if str(st['comment']) != 'pull stand':
+            errors.append('an opening stand row is not commented pull stand')
+        # No navmesh/LOS data in the repo: the point stays within 6 yd of the plan's own walk.
+        if seg_dist((float(st['x']), float(st['y'])), *DME_WALK_SEGMENT) > 6.0:
+            errors.append('the opening stand is more than 6 yd from the plan walk -181.6 -334.9 to -166.4 -321.1')
+    want = [(stomper, '11465', 8192, 60), (tangler, '11464,11462', 8192, None), (lasher, '13196', None, None),
+            (camp, '11464,11462', None, None)]
+    for row, entries, flags, param in want:
+        if str(row['entries']) != entries:
+            errors.append(f"opening pull {row['comment']} has entries {row['entries']}, not {entries}")
+        if flags is not None and int(row['flags']) & flags == 0:
+            errors.append(f'opening pull {entries} is not a stand pull (flag 8192)')
+        if param is not None and int(row['param']) != param:
+            errors.append(f'opening pull {entries} has param {row["param"]}, not {param} (clearance in yd)')
+    if int(camp['flags']) != 0:
+        errors.append('the static camp pull is not a plain pull')
+    if [str(r['entries']) for r in lashers] != ['13022'] * 3 or [int(r['item']) for r in lashers] != [3, 2, 2]:
+        errors.append('the whip lasher pulls are not 13022 in packs of 3/2/2')
+    want_units = {int(stomper['seq']): [11465], int(tangler['seq']): [11462, 11462, 11464],
+                  int(lasher['seq']): [13196], int(lashers[0]['seq']): [13022] * 3,
+                  int(lashers[1]['seq']): [13022] * 2, int(lashers[2]['seq']): [13022] * 2,
+                  int(camp['seq']): [11462, 11462, 11464]}
+    for seq, entries in want_units.items():
+        got = sorted(int(u['entry']) for u in by_step.get((0, seq), []))
+        if got != entries:
+            errors.append(f'opening step {seq} owns {got}, not {entries}')
+    stand = stand1
+    spawn = {11465: (-146.365, -347.14), 13196: (-146.427, -366.639)}
+    for row, entry in ((stomper, 11465), (lasher, 13196)):
+        near = math.dist((float(stand['x']), float(stand['y'])), spawn[entry])
+        if near < 30.0:
+            errors.append(f'the opening stand is {near:.1f} yd from the {entry} spawn')
+    paths = {}
+    for line in open(os.path.join(ROOT, 'data', 'plans', 'paths-map429.tsv'), encoding='utf-8'):
+        if line.startswith('#'):
+            continue
+        pid, _node, x, y, _z = line.split()
+        paths.setdefault(int(pid), []).append((float(x), float(y)))
+    for pid in (803009440, 803009470):
+        near = min(math.dist((float(stand['x']), float(stand['y'])), pt) for pt in paths[pid])
+        # Out of aggro and in a ranged pull's shot (33 yd) of the lane with a 4 yd margin.
+        if not 26.0 <= near <= DME_SHOT_YD - DME_SHOT_MARGIN_YD:
+            errors.append(f'patrol {pid} passes {near:.1f} yd from the opening stand (want 26-29)')
+    # The static camp 4290361 (+ treants 4290349/50, -159.1 -285.8) sits on the walk north and on both loops: it is pulled
+    # after the stomper and the tangler formation (both loops dead) from a stand ON the walk lane x -166.133 (the navmesh
+    # there: a server-filter path-check from the opening stand -176 -337 is complete to it; the old stand -172 -310 was
+    # 8.6 yd off the mesh, dme-8 stalled on it twice), in shot of the camp and at least 30 yd from every pack still alive.
+    cx, cy = float(camp['x']), float(camp['y'])
+    if math.dist((cx, cy), (-159.1, -285.8)) > 0.2:
+        errors.append(f"the camp pull is at {cx} {cy}, not at the camp -159.1 -285.8")
+    sx, sy = float(stand_camp['x']), float(stand_camp['y'])
+    if str(stand_camp['comment']) != 'pull stand':
+        errors.append('the camp stand row is not commented pull stand')
+    if seg_dist((sx, sy), (-166.133, -320.0), (-166.133, -303.733)) > 0.01:
+        errors.append(f'the camp stand {sx} {sy} is not on the walk lane x -166.133 (y -320 to -303.7, the path-checked mesh)')
+    if not int(stomper['seq']) < int(tangler['seq']) < int(camp['seq']):
+        errors.append('the camp is not pulled after the stomper and the tangler formation (their loops pass 8-10 yd from it)')
+    ckey = (0, int(camp['seq']))
+    shot = math.dist((sx, sy), (cx, cy))
+    if not 22.0 <= shot <= DME_SHOT_YD - 1.0:
+        errors.append(f'the camp stand is {shot:.1f} yd from the camp (want 22-32: out of aggro, in shot)')
+    for k, us in by_step.items():
+        if k <= ckey or k[0] != 0:
+            continue
+        for u in us:
+            d = math.dist((sx, sy), (float(u['x']), float(u['y'])))
+            if d < 30.0:
+                errors.append(f"the camp stand is {d:.1f} yd from unit {u['entry']} of step {k[1]} (want 30+)")
+    for row in (stomper, tangler, camp):
+        # Units of an earlier step are dead by then (the stomper's spawn is 7.5 yd from the tangler row's centre).
+        others = [u for k, us in by_step.items() if k[0] == 0 and k[1] > int(row['seq']) for u in us
+                  if int(u['entry']) in (11465, 11464, 11462) and k[1] < 35
+                  and dist(row, u) <= float(row['radius'])]
+        if others:
+            errors.append(f"unit {others[0]['entry']} of another step stands inside the {row['entries']} row's radius")
+    return errors
+
+
+# TBF #953: the third live Zul'Farrak run (a test server, 2026-12-06) and the stairs migration.
+ZF_STAIRS = os.path.join(ROOT, 'sql', 'world', '2026_12_06_02_tortoisebots_plan_zulfarrak_stairs_fix.sql')
+ZF_MESH_POINTS = os.path.join(ROOT, 'data', 'zulfarrak-mesh-points.tsv')
+ZF_MESH_MAX_YD = 5.0           # the run refuses a move whose path ends farther than this from its point (off-mesh)
+ZF_AT_LEAST = 2097152          # ai::kPlanFlagDoneDataAtLeast
+ZF_DONE_DATA = 8               # ai::kPlanFlagDoneData
+ZF_STAIRS_ROWS = {(12, 11): 'move', (12, 17): 'hold', (13, 0): 'hold'}   # the only rows the stairs migration may write
+
+
+def zf_apply_updates(rows, text):
+    """The rows after a migration's `UPDATE ai_dungeon_step SET `col` = number, ... WHERE plan, leg, seq, kind` statements."""
+    rows = {k: dict(v) for k, v in rows.items()}
+    for m in re.finditer(r"UPDATE `ai_dungeon_step` SET (.*?)\s+WHERE `plan` = 'zulfarrak' AND `leg` = (\d+) AND "
+                         r"`seq` = (\d+) AND `kind` = '(\w+)';", text, re.S):
+        row = rows.get((int(m.group(2)), int(m.group(3))))
+        if row is None:
+            continue
+        assert row['kind'] == m.group(4), f'update of leg {m.group(2)} seq {m.group(3)} names kind {m.group(4)}'
+        for col, val in re.findall(r"`(\w+)` = ([-\d.]+)", m.group(1)):
+            row[col] = val
+    return rows
+
+
+def zf_final_rows():
+    """(the plan file's rows, the rows after EVERY zulfarrak migration on the tree, in filename order): the plan file, then each
+    other `*zulfarrak*.sql` file's DELETEs, INSERTs and UPDATEs (the leg 9 fix, the trigger, the stairs fix, and whatever a
+    later one adds, e.g. a leg 8 change). An UPDATE of a row the applied plan does not have is skipped."""
+    base = None
+    later = []
+    for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*zulfarrak*.sql'))):
+        if path.endswith('_tortoisebots_plan_zulfarrak.sql'):
+            table = read_plan(path)
+            base = ({(int(s['leg']), int(s['seq'])): s for s in table['ai_dungeon_step'][1]},
+                    [u for u in table['ai_dungeon_step_unit'][1]])
+            later = []
+        else:
+            later.append(path)
+    rows, units = base
+    for path in later:
+        text = open(path, encoding='utf-8').read()
+        rows, units = zf_apply_fix(rows, units, text)
+        rows = zf_apply_updates(rows, text)
+    return base[0], rows
+
+
+def test_zulfarrak_stairs_fix():
+    """TBF #953: the stairs move is on the mesh, every move point of the plan is within 5 yd of it (the offline probe's list),
+    and the two event holds that wait for the pyramid phase end at the phase or later.
+
+    The mesh itself (ForeverCore map 209's tiles) is not in the repository, so the check reads the probe's own output,
+    forever/data/zulfarrak-mesh-points.tsv (nearest walkable point of every move row), and holds the plan to it: every move
+    row of the final plan (after every zulfarrak migration on the tree) is listed at its point, and none is farther than
+    5 yd."""
+    problems = []
+    if not os.path.exists(ZF_STAIRS):
+        return [f'{os.path.basename(ZF_STAIRS)} is missing']
+    text = open(ZF_STAIRS, encoding='utf-8').read()
+    before, rows = zf_final_rows()
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(1) != 'UPDATE' or m.group(2) != 'ai_dungeon_step':
+            problems.append(f'the stairs migration does more than UPDATE ai_dungeon_step: {m.group(1)} {m.group(2)}')
+    touched = set((int(a), int(b)) for a, b in re.findall(r"`leg` = (\d+) AND `seq` = (\d+)", text))
+    if touched != set(ZF_STAIRS_ROWS):
+        problems.append(f'the stairs migration writes rows {sorted(touched)}, not {sorted(ZF_STAIRS_ROWS)}')
+    if zf_apply_updates(rows, text) != rows:
+        problems.append('the stairs migration is not idempotent')
+    # (1) the stairs move: moved up the ramp, still between its neighbours, listed on the mesh.
+    old, new = zf_xyz(before[(12, 11)]), zf_xyz(rows[(12, 11)])
+    if new == old:
+        problems.append('leg 12 seq 11 still has the off-mesh point (1889.094 1244.127 28.903)')
+    if abs(new[2] - 28.9) > 0.2 or math.dist(new[:2], old[:2]) > 6.0:
+        problems.append(f'leg 12 seq 11 {new} moved off the stairs path (z 28.9, within 6 yd of {old})')
+    for a, b in (((12, 10), (12, 11)), ((12, 11), (12, 12))):
+        if math.dist(zf_xyz(rows[a]), zf_xyz(rows[b])) > ZF_LONG_HOP_YD:
+            problems.append(f'leg {b[0]} seq {b[1]} is over {ZF_LONG_HOP_YD:.0f} yd from leg {a[0]} seq {a[1]}')
+    # (2) every move point of the plan is on the mesh. The probe's list is matched by POINT (leg and seq are only where it
+    # was probed): every move row of the plan, after every zulfarrak migration on the tree, must have its point listed within
+    # 0.0015 yd, kind included, and none is farther than 5 yd. A listed point the plan does not use (a row another branch's
+    # migration renumbers or drops) is not checked, so branches that move rows around merge in either order.
+    probe = []
+    if not os.path.exists(ZF_MESH_POINTS):
+        problems.append('forever/data/zulfarrak-mesh-points.tsv is missing')
+    else:
+        for line in open(ZF_MESH_POINTS, encoding='utf-8'):
+            if line.startswith('#') or not line.strip():
+                continue
+            leg, seq, kind, x, y, z, off = line.rstrip('\n').split('\t')[:7]
+            probe.append((kind, (float(x), float(y), float(z)), float(off)))
+    moves = {k: r for k, r in rows.items() if r['kind'] in ('move', 'move_direct')}
+    missing = []
+    for k, r in sorted(moves.items()):
+        near = [e for e in probe if e[0] == r['kind'] and all(abs(a - b) <= 0.0015 for a, b in zip(e[1], zf_xyz(r)))]
+        if not near:
+            missing.append(k)
+            continue
+        off = max(e[2] for e in near)
+        if off > ZF_MESH_MAX_YD:
+            problems.append(f'leg {k[0]} seq {k[1]} {zf_xyz(r)} is {off:.2f} yd off the mesh (over {ZF_MESH_MAX_YD:.0f})')
+    if missing:
+        problems.append(f'move rows of the plan whose point is not in the mesh list (probe them and add them): {missing[:8]}')
+    stairs = [e for e in probe if all(abs(a - b) <= 0.0015 for a, b in zip(e[1], zf_xyz(rows[(12, 11)])))]
+    if not stairs or max(e[2] for e in stairs) > 0.5:
+        problems.append('leg 12 seq 11 is not on the stairs floor (over 0.5 yd off the mesh)')
+    # (3) the pyramid phase holds: data 1 at 3 (wave 1) and 7 (wave 3) or more; the last phase (8) stays exact.
+    for key, param in (((12, 17), '3'), ((13, 0), '7')):
+        r = rows[key]
+        if r['kind'] != 'hold' or str(r['entry']) != '1' or str(r['param']) != param:
+            problems.append(f'leg {key[0]} seq {key[1]} is not the data 1 hold for {param}: {r["kind"]} {r["entry"]} {r["param"]}')
+        if int(r['flags']) != ZF_DONE_DATA | ZF_AT_LEAST:
+            problems.append(f'leg {key[0]} seq {key[1]} flags {r["flags"]}, not {ZF_DONE_DATA | ZF_AT_LEAST} (data, at least)')
+    last = rows.get((15, 1))
+    if last is None or int(last['flags']) != ZF_DONE_DATA or str(last['param']) != '8':
+        problems.append('leg 15 seq 1 (the last phase, data 1 = 8) must stay an exact data hold')
+    return problems
+
+
+def test_dire_maul_east_live_fix(name=DME_LIVE_FIX):
+    """Issue #920's live-run fixes in the rows-only dire_maul_east migration (and, replayed, in issue #931's round 2).
 
     The plan file 2026_12_03_92 stays byte-identical to regenerate_high_plans.py, so the fix is a newer migration
     that replaces the step and unit rows only. It must pull the spawn-point group in parts from the start stand, give
     the treant/crusher and satyr packs a stand out of the next live pack's reach, and leave no move-to-move hop over
     60 yd (the loader's warning)."""
-    path = os.path.join(ROOT, 'sql', 'world', '2026_12_06_00_tortoisebots_plan_dire_maul_east_live_fix.sql')
+    path = os.path.join(ROOT, 'sql', 'world', name)
     if not os.path.exists(path):
-        return ['the dire_maul_east live-fix migration is gone']
+        return [f'{name} is gone']
     T = read_plan(path)
     steps = {(int(s['leg']), int(s['seq'])): s for s in T['ai_dungeon_step'][1]}
     units = T.get('ai_dungeon_step_unit', (None, []))[1]
     errors = []
+    round2 = name == DME_CAMP_FIX  # issue #931: the treants are pulled with the tangler, kill_first opens 11462
     if 'ai_dungeon_plan' in T:
         errors.append('the live-fix migration inserts a plan row (the plan test would treat it as the plan)')
     legs = sorted({l for (l, _q) in steps})
@@ -816,8 +1325,14 @@ def test_dire_maul_east_live_fix():
     if stand is None:
         return errors + ['the opening stand move at -188.8 -336.3 is gone']
     order = [steps[(0, q)] for q in range(1 + max(q for (l, q) in steps if l == 0))]
-    opening = order[order.index(stand) + 1:order.index(stand) + 7]
-    if [s['kind'] for s in opening] != ['pull'] * 6:
+    if round2:
+        errors += dme_round2_opening(steps, by_step, order, stand, dist)
+        opening = []
+    else:
+        opening = order[order.index(stand) + 1:order.index(stand) + 7]
+    if round2:
+        pass
+    elif [s['kind'] for s in opening] != ['pull'] * 6:
         errors.append(f'the six rows after the opening stand are {[s["kind"] for s in opening]}')
     else:
         want_entries = ['11464', '13196', '11465', '13022', '13022', '13022']
@@ -831,7 +1346,7 @@ def test_dire_maul_east_live_fix():
             errors.append(f"the whip lasher pulls carry {[int(s['item']) for s in lashers]}, not 3/2/2")
         opening_units = [u for s in opening for u in by_step.get((0, int(s['seq'])), [])]
         want_keys = [11464, 11465] + [13022] * 7 + [13196]
-        if sorted(int(u['entry']) for u in opening_units) != want_keys:
+        if sorted(int(u['entry']) for u in opening_units) != sorted(want_keys):
             errors.append(f'the opening pulls own {sorted(int(u["entry"]) for u in opening_units)}')
         near = min(dist(stand, u) for u in opening_units)
         if near < 40.0:
@@ -851,11 +1366,14 @@ def test_dire_maul_east_live_fix():
         errors.append('an old opening pull row (leg 0 groups 10-12) is still in the plan')
     g8 = next((s for s in steps.values() if int(s['leg']) == 0 and s['kind'] == 'pull'
                and str(s['comment']) == 'pull group 8'), None)
-    if g8 is None or str(g8['entries']) != '11462':
+    if round2:
+        if g8 is not None:
+            errors.append('pull group 8 (the treants) is still a separate pull: they are pulled with the tangler')
+    elif g8 is None or str(g8['entries']) != '11462':
         errors.append(f"pull group 8 is {None if g8 is None else g8['entries']}, not the treants only")
 
     # Decisions 2 and 3: one stand per pack, out of the next live pack's reach.
-    for group in (8, 9, 14, 15, 25):
+    for group in ((9, 14, 15, 25) if round2 else (8, 9, 14, 15, 25)):
         pull = next((s for s in steps.values() if int(s['leg']) == 0 and s['kind'] == 'pull'
                      and str(s['comment']) == f'pull group {group}'), None)
         if pull is None:
@@ -896,9 +1414,436 @@ def test_dire_maul_east_live_fix():
             if got != (len(steps), len(units)):
                 errors.append(f'the migration is not idempotent (second run leaves {got})')
                 break
-        if db.execute('SELECT kill_first FROM ai_dungeon_plan').fetchone()[0] != '11464,13196,11461,11457':
-            errors.append('the migration does not put the tangler first in kill_first')
+        want_kill = '11462,11464,13196,11461,11457' if round2 else '11464,13196,11461,11457'
+        if db.execute('SELECT kill_first FROM ai_dungeon_plan').fetchone()[0] != want_kill:
+            errors.append(f'the migration does not set kill_first to {want_kill}')
     return errors
+
+
+def dme_named_guids_exist(path, T, spawns, paths):
+    """Every spawn a dire_maul_east row names (a map 429 guid, `429xxxx`, in a step row's comment; `patrol N` is a waypoint path)
+    is a spawn of spawns-map429.tsv, its entry is one the row pulls, and a unit row of that row stands on it (within
+    0.01 yd). Each `patrol N` is a path of the file. dme-8 (12-08): the run note asked for guids 4290355-4290358 and
+    4290360, which exist on no server; the rows name 4290349/50/59/61, which exist (live-only, read from the world DB)."""
+    errors = []
+    name = os.path.basename(path)
+    by_guid = {s['guid']: s for s in spawns}
+    units = T['ai_dungeon_step_unit'][1]
+    for s in T['ai_dungeon_step'][1]:
+        key = (int(s['leg']), int(s['seq']))
+        for m in re.finditer(r'(\bpatrol )?\b(429\d{4}|(?<=patrol )\d{7,9})\b', str(s['comment'])):
+            num = int(m.group(2))
+            if m.group(1):
+                if num not in paths:
+                    errors.append(f'{name} {key}: patrol {num} is no waypoint path of spawns-map429.tsv')
+                continue
+            sp = by_guid.get(num)
+            if sp is None:
+                errors.append(f'{name} {key}: guid {num} named in the row is not a spawn of spawns-map429.tsv')
+                continue
+            entries = {int(e) for e in str(s['entries']).split(',') if e}
+            if int(s['entry']):
+                entries.add(int(s['entry']))
+            if sp['entry'] not in entries:
+                errors.append(f'{name} {key}: guid {num} is a {sp["entry"]}, not an entry the row pulls')
+            if not any((int(u['leg']), int(u['seq'])) == key and int(u['entry']) == sp['entry'] and
+                       math.dist((float(u['x']), float(u['y']), float(u['z'])), (sp['x'], sp['y'], sp['z'])) <= 0.01
+                       for u in units):
+                errors.append(f'{name} {key}: guid {num} ({sp["entry"]}) has no unit row of the row on its spawn')
+    return errors
+
+
+def dme_stand_pull_distances(steps, by_step, units, spawns, paths):
+    """Every stand-pull row (flag 8192) of dire_maul_east: its stand (the move row right before it) is at least 22 yd from
+    every spawn and every patrol lane that is still alive then (not owned by an earlier or the same step) and not the
+    row's own, and the row's own patrol lane comes within 33 - 4 yd of it (in the ranged shot with a margin). A lane is
+    measured to its segments for the 22 yd floor and to its nodes for the 29 yd ceiling, so the check is the harder one."""
+    errors = []
+
+    def owner(spawn):
+        best = None
+        for u in units:
+            if int(u['entry']) != spawn['entry']:
+                continue
+            d = math.dist((float(u['x']), float(u['y']), float(u['z'])), (spawn['x'], spawn['y'], spawn['z']))
+            if d <= 15.0 and (best is None or d < best[0]):
+                best = (d, (int(u['leg']), int(u['seq'])))
+        return None if best is None else best[1]
+
+    owners = {s['guid']: owner(s) for s in spawns}
+
+    def lane_nodes(pid):
+        return list(paths[pid])
+
+    for key, row in sorted(steps.items()):
+        if row['kind'] != 'pull' or int(row['flags']) & 8192 == 0:
+            continue
+        stand = steps.get((key[0], key[1] - 1))
+        if stand is None or stand['kind'] != 'move':
+            errors.append(f'stand pull {key} has no stand row before it')
+            continue
+        at = (float(stand['x']), float(stand['y']), float(stand['z']))
+        own_lanes = {s['path'] for s in spawns if s['path'] and owners[s['guid']] == key}
+        for s in spawns:
+            if owners[s['guid']] is not None and owners[s['guid']] <= key:
+                continue  # pulled by this or an earlier row: dead by the time the next stand is taken
+            d = math.dist(at, (s['x'], s['y'], s['z']))
+            if owners[s['guid']] != key and d < DME_AGGRO_YD:
+                errors.append(f"stand {key}: {s['entry']} (guid {s['guid']}) spawns {d:.1f} yd from the stand (min 22)")
+            if s['path'] and s['path'] not in own_lanes and s['path'] in paths:
+                nodes = lane_nodes(s['path'])
+                near = min(seg_dist(at, nodes[i], nodes[(i + 1) % len(nodes)]) for i in range(len(nodes)))
+                if near < DME_AGGRO_YD:
+                    errors.append(f"stand {key}: lane {s['path']} of {s['entry']} passes {near:.1f} yd from the stand (min 22)")
+        # The run only reads a row's point within kSeeYd (60 yd) of the lead bot (TbRunFactsPure.h f.seen): at the stand the
+        # point must be well inside it, else the row walks off its stand 'approaching the pack' (dme-7 steps 5 and 22).
+        to_centre = math.dist(at[:2], (float(row['x']), float(row['y'])))
+        if to_centre > DME_SEEN_YD:
+            errors.append(f"stand {key}: the row's centre is {to_centre:.1f} yd from the stand (want <= {DME_SEEN_YD:.0f}: the run sees 60)")
+        if not own_lanes:
+            continue  # a stand pull of a static pack: nothing to check against a lane
+        # Where the own lane is in the tank's shot, no unit that is not pulled earlier may stand within 25 yd of it.
+        for pid in own_lanes:
+            nodes = lane_nodes(pid)
+            shot_pts = []
+            for i in range(len(nodes)):
+                a, b = nodes[i], nodes[(i + 1) % len(nodes)]
+                n = max(1, int(math.dist(a, b)))
+                shot_pts += [tuple(a[j] + (b[j] - a[j]) * t / n for j in range(3)) for t in range(n + 1)]
+            shot_pts = [pt for pt in shot_pts if math.dist(at[:2], pt[:2]) <= DME_SHOT_YD - DME_SHOT_MARGIN_YD]
+            for s in spawns:
+                if owners[s['guid']] is not None and owners[s['guid']] <= key:
+                    continue
+                if (key, s['guid']) in DME_IN_SHOT_WAIVER:
+                    continue
+                d = min((math.dist(pt, (s['x'], s['y'], s['z'])) for pt in shot_pts), default=float('inf'))
+                if d < DME_IN_SHOT_UNIT_YD:
+                    errors.append(f"stand {key}: {s['entry']} (guid {s['guid']}) stands {d:.1f} yd from where lane {pid} is "
+                                  f"in shot of the stand and is not pulled earlier (min {DME_IN_SHOT_UNIT_YD:.0f})")
+        for pid in own_lanes:
+            near = min(math.dist(at, n) for n in lane_nodes(pid))
+            if near > DME_SHOT_YD - DME_SHOT_MARGIN_YD:
+                errors.append(f"stand {key}: its own lane {pid} comes within {near:.1f} yd of the stand (want <= 29)")
+    return errors
+
+
+def test_dire_maul_east_camp_fix():
+    """Issue #931 (round 2 of the Dire Maul East live run): the tangler opening, the strip at y -200 and the satyr camps.
+
+    The opening (steps 2-9) pulls one pack per fight from a new stand at -176 -337: stomper 11465 (stand pull, param
+    60), then the tangler 11464 + treants 11462 (stand pull; the treants have no pull of their own), the phase lasher
+    13196 and the whip lashers 3/2/2. On the strip at y -200 the whip lashers, stomper 11465, the tangler + treants pack
+    (group 3, a stand pull from -132 -201: its patrol walks to its turnaround 27 yd off), phase lasher 13196 and crusher 13021 are
+    each pulled alone, west to east; all but group 3 from a stand 19-25 yd off.
+    The leg-0 camp 11454/11455/11456 (pull group 49) is one social group, pulled from a stand 19-25 yd off. In leg 1
+    the three camps on the walk west (pull groups 26, 27, 28, and 29's 13197 next to them) are each pulled once, east
+    to west, before the walk reaches them, group 26 and 28 from a stand 19-25 yd east of their nearest unit."""
+    import hashlib
+    path = os.path.join(ROOT, 'sql', 'world', DME_CAMP_FIX)
+    if not os.path.exists(path):
+        return [f'{DME_CAMP_FIX} is gone']
+    errors = []
+    plan92 = os.path.join(ROOT, 'sql', 'world', '2026_12_03_92_tortoisebots_plan_dire_maul_east.sql')
+    if hashlib.sha256(open(plan92, 'rb').read()).hexdigest() != DME_PLAN_SHA256:
+        errors.append('2026_12_03_92 (the plan file) is changed: the fixes belong in the rows-only migrations')
+    errors += test_dire_maul_east_live_fix(DME_CAMP_FIX)
+    T = read_plan(path)
+    steps = {(int(s['leg']), int(s['seq'])): s for s in T['ai_dungeon_step'][1]}
+    units = T['ai_dungeon_step_unit'][1]
+    by_step = {}
+    for u in units:
+        by_step.setdefault((int(u['leg']), int(u['seq'])), []).append(u)
+
+    def pos(r):
+        return (float(r['x']), float(r['y']), float(r['z']))
+
+    def named(leg, comment):
+        # `pull group 3` is the stand pull `pull group 3; stand pull ...`: its comment only starts with the name.
+        found = [k for k, s in steps.items() if k[0] == leg and s['kind'] == 'pull'
+                 and (str(s['comment']) == comment or str(s['comment']).startswith(comment + ';'))]
+        if len(found) != 1:
+            errors.append(f'leg {leg} {comment}: {len(found)} rows, not one')
+            return None
+        return found[0]
+
+    spawns, paths_429 = P.read_spawns(429)
+    # 1. The opening tangler row: the tangler and both treants in one stand pull; the treants have no pull of their own.
+    step2 = next((s for k, s in steps.items() if k[0] == 0 and str(s['entries']) == '11464,11462'
+                  and str(s['comment']).startswith('opening: tangler')), None)
+    key2 = None if step2 is None else (0, int(step2['seq']))
+    if step2 is None or float(step2['radius']) < 5.0 or int(step2['flags']) & 8192 == 0:
+        errors.append('the opening tangler + treants row is gone, has no radius or is not a stand pull')
+    else:
+        own2 = by_step.get(key2, [])
+        if sorted(int(u['entry']) for u in own2) != [11462, 11462, 11464]:
+            errors.append('the opening tangler row does not own the tangler 11464 and the two treants 11462')
+        # A stand-pull row's centre sits on its own formation's loop (the run only reads a point within 60 yd of the lead
+        # bot, and the formation's spawn is 80 yd from the stand); its unit rows stay on the spawns.
+        lane_pt = min(math.dist(pos(step2)[:2], pt[:2]) for pt in paths_429[803009440])
+        if lane_pt > 0.5:
+            errors.append(f'the opening tangler row centre is {lane_pt:.1f} yd from a node of its loop 803009440')
+        if not any(int(u['entry']) == 11464 and u['role'] == 'pack' and math.dist(pos(u)[:2], (-143.531, -263.738)) < 0.1
+                   for u in own2):
+            errors.append('the opening tangler row does not keep the unit rows on the formation spawns')
+        for other, us in by_step.items():
+            for u in us:
+                if other != key2 and other[0] == 0 and int(u['entry']) in (11462, 11464) \
+                        and math.dist(pos(step2), pos(u)) <= float(step2['radius']):
+                    errors.append(f"unit {u['entry']} of step {other} stands inside the opening radius")
+    if sum(1 for s in steps.values() if str(s['entries']) == '11464,11462' and int(s['leg']) == 0
+           and float(s['y']) < -150 and float(s['x']) < 0) != 3:
+        errors.append('leg 0 does not have exactly three tangler + treants pull rows west of x 0 (opening camp, opening '
+                      'formation, group 3)')
+    if any(str(s['entries']) == '11462' for s in steps.values()):
+        errors.append('a separate treant 11462 pull row is left in the plan')
+    if any(int(u['entry']) == 11462 and (int(u['leg']), int(u['seq'])) != key2 and int(u['leg']) == 0
+           and math.dist(pos(u), (-143.0, -261.0, -4.1)) < 10 for u in units):
+        errors.append('a treant at the opening spawn is owned by a second step')
+
+    # 2. The new pull rows: their units inside the radius, no other row's unit inside it, stands 19-25 yd off.
+    camps = {(0, 'pull group 44'): True, (0, 'pull group 49'): True, (1, 'pull group 29'): False,
+             (1, 'pull group 28'): True, (1, 'pull group 27'): False, (1, 'pull group 26'): True}
+    keys = {}
+    for (leg, comment), staged in camps.items():
+        key = named(leg, comment)
+        if key is None:
+            continue
+        keys[(leg, comment)] = key
+        pull = steps[key]
+        own = by_step.get(key, [])
+        if not own:
+            errors.append(f'leg {leg} {comment} has no unit rows')
+        for u in own:
+            if math.dist(pos(pull), pos(u)) > float(pull['radius']):
+                errors.append(f'leg {leg} {comment}: unit {u["entry"]} is outside the pull radius')
+        for other, us in by_step.items():
+            if other == key:
+                continue
+            for u in us:
+                if math.dist(pos(pull), pos(u)) <= float(pull['radius']):
+                    errors.append(f'leg {leg} {comment}: unit {u["entry"]} of step {other} stands inside its radius')
+        if staged:
+            stand = steps.get((key[0], key[1] - 1))
+            if stand is None or stand['kind'] != 'move' or str(stand['comment']) != 'pull stand':
+                errors.append(f'leg {leg} {comment} has no pull stand right before it')
+                continue
+            nearest = min((math.dist(pos(stand), pos(u)) for u in own), default=0.0)
+            if not 19.0 <= nearest <= 25.0:
+                errors.append(f'leg {leg} {comment}: the stand is {nearest:.1f} yd from its nearest unit (want 19-25)')
+            later = [u for k, us in by_step.items() if k > key for u in us]
+            other = min((math.dist(pos(stand), pos(u)) for u in later), default=float('inf'))
+            if other <= 30.0:
+                errors.append(f'leg {leg} {comment}: the stand is {other:.1f} yd from the next live pack')
+    # 2b. The strip at y -200: each pack pulled alone, west to east. The stand packs (whip lashers, stomper, phase lasher,
+    # crusher) are pulled from a stand 19-25 yd off and 30+ yd off any later pack. The tangler + treants pack (group 3) is
+    # a patrol that walks to its turnaround 27 yd from its stand at -132 -201: a stand pull (8192), after the stomper and BEFORE the phase lasher.
+    strip = [named(0, f'pull group {g}') for g in (1, 7, 3, 2, 6)]
+    if None not in strip:
+        if strip != sorted(strip) or strip[-1][1] - strip[0][1] > 12:
+            errors.append('leg 0: the strip packs (groups 1, 7, 3, 2, 6) are not pulled west to east in one block')
+        for key in strip:
+            stand = steps.get((key[0], key[1] - 1))
+            if stand is None or stand['kind'] != 'move' or str(stand['comment']) != 'pull stand':
+                errors.append(f'leg 0 {steps[key]["comment"]} has no pull stand right before it')
+                continue
+            own = by_step.get(key, [])
+            if key == strip[2]:
+                if abs(float(stand['x']) + 132.0) > 0.01 or abs(float(stand['y']) + 201.0) > 0.01:
+                    errors.append('leg 0 pull group 3 is not pulled from the stand at -132 -201')
+                if int(steps[key]['flags']) & 8192 == 0:
+                    errors.append('leg 0 pull group 3 is not a stand pull (flag 8192)')
+                if str(steps[key]['entries']) != '11464,11462' or sorted(int(u['entry']) for u in own) != [11462, 11462, 11464]:
+                    errors.append('leg 0 pull group 3 is not the tangler 11464 + two treants 11462')
+                continue
+            nearest = min(math.dist(pos(stand), pos(u)) for u in own)
+            if not 19.0 <= nearest <= 25.0:
+                errors.append(f'leg 0 {steps[key]["comment"]}: the stand is {nearest:.1f} yd from its nearest unit (want 19-25)')
+            later = [u for k, us in by_step.items() if k > key for u in us]
+            other = min(math.dist(pos(stand), pos(u)) for u in later)
+            if other <= 30.0:
+                errors.append(f'leg 0 {steps[key]["comment"]}: the stand is {other:.1f} yd from the next live pack')
+            elites = [u for u in own if int(u['entry']) != 13022]
+            if len(elites) > 2:
+                errors.append(f'leg 0 {steps[key]["comment"]} takes {len(elites)} elites; at most 2 per strip pull')
+        lone = {k: sorted(int(u['entry']) for u in by_step[k]) for k in strip}
+        if lone[strip[1]] != [11465] or lone[strip[3]] != [13196] or lone[strip[4]] != [13021]:
+            errors.append('leg 0: stomper, phase lasher and crusher are not three separate single-unit pulls')
+        if [k for k, s in steps.items() if k[0] == 0 and abs(float(s['x']) + 75.0) < 0.01 and abs(float(s['y']) + 195.0) < 0.01]:
+            errors.append('leg 0: the walk-in point -75 -195 (18 yd from the treants) is still a route point')
+    errors += dme_stand_pull_distances(steps, by_step, units, spawns, paths_429)
+    errors += dme_named_guids_exist(path, T, spawns, paths_429)
+    if len(T['ai_dungeon_step'][1]) != 366:
+        errors.append(f'{DME_CAMP_FIX} has {len(T["ai_dungeon_step"][1])} step rows, want 366')
+    if len(units) != 282:
+        errors.append(f'{DME_CAMP_FIX} has {len(units)} unit rows, want 282')
+    camp44 = keys.get((0, 'pull group 44'))
+    if camp44 is not None and sorted(int(u['entry']) for u in by_step[camp44]) != [11452, 11452, 11453]:
+        errors.append('pull group 44 is not 11452 x2 + 11453')
+    camp0 = keys.get((0, 'pull group 49'))
+    if camp0 is not None:
+        want = sorted([11454, 11455, 11456])
+        if sorted(int(u['entry']) for u in by_step[camp0]) != want:
+            errors.append('pull group 49 is not 11454/11455/11456')
+        if len(by_step[camp0]) > 3:
+            errors.append('pull group 49 grew past the one social group of three')
+
+    # 3. Leg 1: each camp pulled once, east to west, before the walk turns north (-137.9 -380.5).
+    turn = next((k for k, s in steps.items() if k[0] == 1 and s['kind'] == 'move'
+                 and abs(float(s['x']) + 137.867) < 0.01 and abs(float(s['y']) + 380.533) < 0.01), None)
+    if turn is None:
+        errors.append('leg 1: the walk-west turn point is gone')
+    chain = [keys.get((1, c)) for c in ('pull group 29', 'pull group 28', 'pull group 27', 'pull group 26')]
+    if None not in chain:
+        if chain != sorted(chain):
+            errors.append('leg 1: the camps are not pulled east to west (groups 29, 28, 27, 26)')
+        if turn is not None and chain[-1] > turn:
+            errors.append('leg 1: a camp is still pulled after the walk west passed it')
+        tail = [s for k, s in steps.items() if k[0] == 1 and k > chain[-1] and s['kind'] == 'pull'
+                and str(s['entries']) in ('11452,11453', '11452,11453,13276,11457', '11456')
+                and abs(float(s['y']) + 395) < 15 and float(s['x']) > -100 and float(s['x']) < 5]
+        if tail:
+            errors.append('leg 1: a camp pull row is left in the tail of the leg (one pull per camp)')
+    return errors
+
+
+# TBF #970: the deep-water flag (524288) on dev's Blackfathom Deeps plan.
+BFD_SWIM_FIX = os.path.join(ROOT, 'sql', 'world', '2026_12_07_00_tortoisebots_plan_blackfathom_deeps_swim_rows.sql')
+BFD_SWIM_FLAG = 524288
+# The entrance pool and the Ghamoo-ra basin, from the forever-agent export's flagged rows (v16 map probe, 2026-12-05):
+# (leg, seq, kind) of the plan rows that stand on the pool crossing. The entry walk's rows before seq 15 are dry.
+BFD_POOL_CROSSING = [(0, 15, 'move'), (0, 16, 'pull'), (0, 17, 'move'), (0, 18, 'move'), (0, 19, 'pull'), (0, 20, 'move'),
+                     (0, 21, 'move'), (0, 32, 'move'), (0, 33, 'move'), (0, 34, 'pull')]
+BFD_DRY_ENTRY = list(range(0, 15))
+# Every row the migration flags, as (leg, seq, kind, x, y, z) read from the export's wet rows (nearest rule in the migration header):
+# the test fails on a missing or an extra flagged row, whatever the header says.
+BFD_SWIM_ROWS = [
+    (0, 15, 'move', -276.8, 66.93, -57.91),
+    (0, 16, 'pull', -302.44, 70.65, -63.5),
+    (0, 17, 'move', -296.94, 66.4, -57.91),
+    (0, 18, 'move', -317.07, 65.87, -57.91),
+    (0, 19, 'pull', -334.29, 78.18, -60.67),
+    (0, 20, 'move', -328.53, 82.4, -57.91),
+    (0, 21, 'move', -335.58, 86.19, -57.91),
+    (0, 29, 'move', -370.4, 180.0, -55.78),
+    (0, 30, 'move', -350.4, 194.93, -55.78),
+    (0, 31, 'move', -320.0, 192.0, -55.78),
+    (0, 32, 'move', -323.85, 193.84, -55.78),
+    (0, 33, 'move', -323.85, 193.84, -64.68),
+    (0, 34, 'pull', -326.35, 191.84, -65.6),
+    (0, 38, 'pull', -361.31, 200.09, -65.44),
+    (0, 39, 'pull', -365.81, 221.56, -67.72),
+    (0, 41, 'pull', -374.64, 237.53, -67.06),
+    (0, 49, 'move', -447.53, 260.64, -57.36),
+    (0, 50, 'pull', -462.53, 279.64, -62.82),
+    (0, 51, 'pull', -480.21, 274.26, -65.29),
+    (0, 52, 'pull', -505.23, 249.24, -64.08),
+    (0, 53, 'pull', -516.05, 223.75, -62.81),
+    (0, 54, 'pull', -534.88, 220.77, -62.74),
+    (0, 55, 'pull', -550.86, 225.47, -61.45),
+    (0, 56, 'pull', -567.35, 221.68, -57.47),
+    (0, 57, 'pull', -568.34, 238.63, -57.4),
+    (0, 68, 'pull', -515.22, 189.16, -65.34),
+    (0, 70, 'pull', -495.37, 213.27, -59.64),
+    (0, 78, 'pull', -389.2, 178.55, -56.87),
+    (2, 6, 'pull', -302.44, 70.65, -63.5),
+    (2, 7, 'pull', -334.29, 78.18, -60.67),
+    (2, 93, 'pull', -277.16, 43.62, -66.96),
+    (2, 137, 'move', -500.0, -74.4, -43.698),
+    (2, 140, 'move', -495.467, -80.0, -43.698),
+    (2, 141, 'move', -500.0, -74.4, -43.698),
+    (4, 0, 'move', -726.514, -118.253, -36.898),
+    (4, 1, 'pull', -726.51, -118.25, -36.9),
+    (4, 8, 'pull', -753.07, -87.34, -40.87),
+    (4, 14, 'pull', -721.46, -80.0, -37.7),
+    (4, 15, 'pull', -700.74, -77.35, -38.34),
+    (4, 35, 'boss', -746.744, -169.427, -50.624),
+]
+
+
+def bfd_swim_rows():
+    """{(leg, seq): row} of dev's blackfathom_deeps steps after the swim migration's UPDATEs (flags OR-ed in), and the
+    UPDATE keys the migration names, as (leg, seq, kind, x, y)."""
+    base = os.path.join(ROOT, 'sql', 'world', '2026_12_04_00_tortoisebots_plan_blackfathom_deeps.sql')
+    rows = {(int(s['leg']), int(s['seq'])): dict(s) for s in read_plan(base)['ai_dungeon_step'][1]}
+    keys = []
+    if os.path.exists(BFD_SWIM_FIX):
+        text = open(BFD_SWIM_FIX, encoding='utf-8').read()
+        for m in re.finditer(r"UPDATE `ai_dungeon_step` SET `flags` = `flags` \| (\d+) WHERE `plan` = 'blackfathom_deeps' AND "
+                             r"`leg` = (\d+) AND `seq` = (\d+) AND `kind` = '(\w+)' AND ABS\(`x` - \(([-\d.]+)\)\) < 0.01 "
+                             r"AND ABS\(`y` - \(([-\d.]+)\)\) < 0.01;", text):
+            flag, leg, seq, kind, x, y = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4), float(m.group(5)), float(m.group(6))
+            keys.append((leg, seq, kind, x, y))
+            row = rows.get((leg, seq))
+            if row and row['kind'] == kind and abs(float(row['x']) - x) < 0.01 and abs(float(row['y']) - y) < 0.01:
+                row['flags'] = int(row['flags']) | flag
+    return rows, keys
+
+
+def test_blackfathom_swim_rows():
+    """TBF #970: dev's Blackfathom Deeps plan carries the deep-water flag on the pool crossings.
+
+    The 12-04 plan had no row with the flag, so the swim walks never met flagged data. The swim migration flags the rows the
+    forever-agent export's wet rows cover and changes nothing else: every UPDATE names a real row of the plan (leg, seq, kind,
+    point), only move, pull and boss rows are flagged, the entrance pool and the Ghamoo-ra pool crossings are flagged, the dry
+    entry walk before the pool is not, and the file adds no plan row (the plan test would treat it as the plan)."""
+    problems = []
+    if not os.path.exists(BFD_SWIM_FIX):
+        return [f'{os.path.basename(BFD_SWIM_FIX)} is missing: dev\'s Blackfathom plan has no wet rows']
+    text = open(BFD_SWIM_FIX, encoding='utf-8').read()
+    if re.search(r'\b(INSERT|DELETE)\b', text):
+        problems.append('the swim migration inserts or deletes rows (it only sets the flag)')
+    if len(re.findall(r'UPDATE `', text)) != len(re.findall(r"UPDATE `ai_dungeon_step` SET `flags` = `flags` \| 524288 WHERE `plan` = 'blackfathom_deeps'", text)):
+        problems.append('an UPDATE of the swim migration is not the flag OR on a blackfathom_deeps step')
+    rows, keys = bfd_swim_rows()
+    flagged = {k: r for k, r in rows.items() if int(r['flags']) & BFD_SWIM_FLAG}
+    if len(keys) != len(set(keys)):
+        problems.append('the swim migration flags a row twice')
+    if len(flagged) != len(keys):
+        problems.append(f'{len(keys)} UPDATEs but {len(flagged)} flagged rows: an UPDATE names no row of the plan')
+    for leg, seq, kind, x, y in keys:
+        row = rows.get((leg, seq))
+        if row is None or row['kind'] != kind or abs(float(row['x']) - x) > 0.01 or abs(float(row['y']) - y) > 0.01:
+            problems.append(f'UPDATE leg {leg} seq {seq} {kind} ({x} {y}) matches no row of the plan')
+        elif kind not in ('move', 'pull', 'boss'):
+            problems.append(f'leg {leg} seq {seq}: the flag is only valid on a move, pull or boss row, not {kind}')
+    counts = re.search(r'-- blackfathom_deeps: map 48, (\d+) legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows, (\d+) swim rows', text)
+    legs = {int(r['leg']) for r in rows.values()}
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    if not counts:
+        problems.append('the swim migration has no `-- blackfathom_deeps: map 48, N legs, N steps, N pull groups, N unit rows, N swim rows` header')
+    elif tuple(int(g) for g in counts.groups()) != (len(legs), len(rows), pulls,
+                                                    len(read_plan(os.path.join(ROOT, 'sql', 'world', '2026_12_04_00_tortoisebots_plan_blackfathom_deeps.sql')).get('ai_dungeon_step_unit', (None, []))[1]),
+                                                    len(keys)):
+        problems.append(f'the swim migration header counts {counts.groups()} do not match the plan ({len(legs)} legs, '
+                        f'{len(rows)} steps, {pulls} pulls, {len(flagged)} flagged)')
+    for leg, seq, kind in BFD_POOL_CROSSING:
+        row = rows.get((leg, seq))
+        if row is None or row['kind'] != kind:
+            problems.append(f'leg {leg} seq {seq} is not the {kind} row of the pool crossing')
+        elif not int(row['flags']) & BFD_SWIM_FLAG:
+            problems.append(f'leg {leg} seq {seq} ({row["x"]} {row["y"]} {row["z"]}) is on the pool crossing and has no 524288')
+    for seq in BFD_DRY_ENTRY:
+        if int(rows[(0, seq)]['flags']) & BFD_SWIM_FLAG:
+            problems.append(f'leg 0 seq {seq} (the dry entry walk) is flagged as deep water')
+    got = sorted((l, q, r['kind'], round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+                 for (l, q), r in flagged.items())
+    want = sorted(BFD_SWIM_ROWS)
+    for row in sorted(set(want) - set(got)):
+        problems.append(f'the row {row} should carry 524288 and does not')
+    for row in sorted(set(got) - set(want)):
+        problems.append(f'the row {row} carries 524288 and is not in the expected list')
+    # Flags other than the swim bit are untouched: every row's flags equal the plan file's, or the plan file's with the bit.
+    base = {(int(s['leg']), int(s['seq'])): int(s['flags']) for s in read_plan(os.path.join(ROOT, 'sql', 'world', '2026_12_04_00_tortoisebots_plan_blackfathom_deeps.sql'))['ai_dungeon_step'][1]}
+    for k, r in rows.items():
+        if int(r['flags']) & ~BFD_SWIM_FLAG != base[k] & ~BFD_SWIM_FLAG:
+            problems.append(f'leg {k[0]} seq {k[1]}: a flag other than 524288 changed')
+    # idempotent: the flag is OR-ed in, so a second run changes nothing
+    again = {k: dict(r) for k, r in rows.items()}
+    for leg, seq, kind, x, y in keys:
+        again[(leg, seq)]['flags'] = int(again[(leg, seq)]['flags']) | BFD_SWIM_FLAG
+    if any(again[k]['flags'] != rows[k]['flags'] for k in rows):
+        problems.append('the migration is not idempotent')
+    return problems
 
 
 def main():
@@ -944,6 +1889,11 @@ def main():
         for problem in problems:
             print('   ', problem)
         bad += bool(problems)
+        problems = test_cathedral_clears_its_way_in(files, work)
+        print('cathedral way in:', 'PASS' if not problems else 'FAIL')
+        for problem in problems:
+            print('   ', problem)
+        bad += bool(problems)
         for problem in test_from_steps_reproduces(files, work):
             print('reproduce:', problem)
             bad += 1
@@ -952,8 +1902,28 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_zulfarrak_leg9_and_chest_fix()
+    print('zulfarrak leg 9 and chest fix:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackfathom_swim_rows()
+    print('blackfathom swim rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_zulfarrak_stairs_fix()
+    print('zulfarrak stairs fix:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
     problems = test_dire_maul_east_live_fix()
     print('dire_maul_east live fix:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_dire_maul_east_camp_fix()
+    print('dire_maul_east camp fix:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

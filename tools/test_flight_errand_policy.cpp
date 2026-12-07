@@ -12,11 +12,13 @@
     } \
 } while (0)
 
+using ai::FLIGHT_LANDING_TOWN_DETOUR_MAX_YD;
 using ai::FLIGHT_TRANSPORT_LEVEL_CEILING_OVER_BOT;
 using ai::FLIGHT_TRANSPORT_MIN_SAVED_YD;
 using ai::FLIGHT_TRANSPORT_MIN_TRIP_YD;
 using ai::FLIGHT_TRANSPORT_OUTGROWN_MARGIN;
 using ai::DecideFlightTransportPlan;
+using ai::FlightLandingDetourAcceptable;
 using ai::FlightPlanFacts;
 using ai::FlightTransportAffordable;
 using ai::FlightTransportDestinationUsable;
@@ -46,6 +48,13 @@ int main()
     CHECK(FlightTransportDestinationUsable(40, false, 30, false));
     CHECK(FlightTransportDestinationUsable(40, false, 10, true));
     std::cout << "  [PASS] outgrown destinations refused except capitals\n";
+
+    // 3b. An order trip farms where its order says: the outgrown floor is
+    //     the leisure rule and does not veto it, while the over-level
+    //     ceiling still protects the bot on landing.
+    CHECK(FlightTransportDestinationUsable(40, false, 10, false, true));
+    CHECK(!FlightTransportDestinationUsable(40, false, 46, false, true));
+    std::cout << "  [PASS] order trips may fly to an outgrown zone\n";
 
     // 4. A bot sitting in a capital never flies to another capital (donor
     //    GetOptimalFlightDestinations guard: that just shuffles cities).
@@ -126,7 +135,20 @@ int main()
         FlightPlanFacts pointless = plan;
         pointless.legWorthwhile = false;
         CHECK(std::strcmp(DecideFlightTransportPlan(pointless).refuseCode, "not-worthwhile") == 0);
-        std::cout << "  [PASS] planner refuses unknown destination, no fare and no flight master\n";
+
+        // A leg that already lost the walk to deaths boards even where the
+        // landing saves less than the worthwhile walk: the flight is there to
+        // leave the lethal corridor. Every other fact still gates it.
+        FlightPlanFacts forced = pointless;
+        forced.forced = true;
+        CHECK(DecideFlightTransportPlan(forced).planned);
+        FlightPlanFacts forcedNoRoute = forced;
+        forcedNoRoute.route = false;
+        CHECK(std::strcmp(DecideFlightTransportPlan(forcedNoRoute).refuseCode, "no-route") == 0);
+        FlightPlanFacts forcedNoFare = forced;
+        forcedNoFare.affordable = false;
+        CHECK(std::strcmp(DecideFlightTransportPlan(forcedNoFare).refuseCode, "money") == 0);
+        std::cout << "  [PASS] a death re-route may board a leg that saves little\n";
     }
 
     // 10. The taxi node zone cache fails closed: unknown, unresolved (0) and
@@ -146,6 +168,21 @@ int main()
         CHECK(cache.ZoneOf(9) == 0);
         CHECK(cache.ZoneOf(0) == 0);
         std::cout << "  [PASS] taxi node zone cache lookup fails closed\n";
+    }
+
+    // 11. The town-free landing only beats the nearest known node while its
+    //     detour stays inside the cap. The Feralas -> Cenarion Hold case:
+    //     nearest 1,316 yd, town-free 2,320 yd -> the nearer node wins.
+    {
+        CHECK(FLIGHT_LANDING_TOWN_DETOUR_MAX_YD == FLIGHT_TRANSPORT_MIN_SAVED_YD);
+        CHECK(FlightLandingDetourAcceptable(1000.0f, 1000.0f));
+        CHECK(FlightLandingDetourAcceptable(1000.0f, 1000.0f + FLIGHT_LANDING_TOWN_DETOUR_MAX_YD));
+        CHECK(!FlightLandingDetourAcceptable(1000.0f, 1000.0f + FLIGHT_LANDING_TOWN_DETOUR_MAX_YD + 1.0f));
+        CHECK(!FlightLandingDetourAcceptable(1316.0f, 2320.0f));
+        // No town-free node, or a zero/negative reading: keep the nearest.
+        CHECK(!FlightLandingDetourAcceptable(1000.0f, 0.0f));
+        CHECK(!FlightLandingDetourAcceptable(0.0f, 1000.0f));
+        std::cout << "  [PASS] a town-free landing must not detour past the cap\n";
     }
 
     std::cout << "TortoiseBots flight transport policy tests passed.\n";

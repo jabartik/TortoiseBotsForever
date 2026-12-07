@@ -578,7 +578,7 @@ def fix_gnomeregan(steps, units, log):
     wall = [
         ('pull group 7', (-711.0, 529.0, -281.977), [6212, 6234]),
         ('pull group 8', (-753.0, 542.0, -290.460), [6212, 6234]),
-        ('pull group 9', (-774.0, 572.0, -290.532), [6212]),
+        ('pull group 9', (-775.8, 578.0, -290.43), [6212]),
         ('pull group 10', (-768.0, 606.0, -293.578), [6232]),
         ('pull group 11', (-769.0, 617.0, -296.085), [6234]),
         ('pull group 12', (-761.0, 631.0, -299.949), [6212, 6234]),
@@ -599,10 +599,16 @@ def fix_gnomeregan(steps, units, log):
         if first_seq is None:
             first_seq = pull['seq']
         stand_comment = group + ' approach (back-off stand: the party waits here, the pack walks up to it)'
-        if not any(s['leg'] == 3 and s['kind'] == 'move' and s['comment'] == stand_comment for s in steps):
+        have = next((s for s in steps if s['leg'] == 3 and s['kind'] == 'move' and s['comment'] == stand_comment), None)
+        if have is None:
             insert_step(steps, units, 3, pull['seq'], dict(kind='move', x=x, y=y, z=z, comment=stand_comment))
             log.append(f"  fix: leg 3 {group}: a stand row at {x:.1f} {y:.1f} {z:.1f} before the pull, "
                        f"{math.dist((x, y, z), (pull['x'], pull['y'], pull['z'])):.1f} yd from the pack's centre")
+        elif (have['x'], have['y'], have['z']) != (x, y, z):
+            # A shipped file (or an older fix) holds the stand elsewhere: the table above is the stand (TBF #919).
+            log.append(f"  fix: leg 3 {group}: the stand row moves from {float(have['x']):.1f} {float(have['y']):.1f} "
+                       f"{float(have['z']):.1f} to {x:.1f} {y:.1f} {z:.1f}")
+            have['x'], have['y'], have['z'] = x, y, z
         if not (pull['flags'] & 8192):
             pull['flags'] = int(pull['flags']) | 8192
         if not str(pull['comment']).endswith('; stand pull'):
@@ -800,6 +806,85 @@ PLAN_FIXES = {
     'deadmines': fix_deadmines,
     'shadowfang_keep': fix_shadowfang_keep,
     'blackfathom_deeps': fix_blackfathom_deeps,
+}
+
+# Scarlet Monastery Cathedral (#959): the packs leg 0's route walks past are cleared on the way in.
+# A pack counts when one of its units stands within CATHEDRAL_NEAR_YD of a leg-0 move point (a Cathedral elite aggroes from
+# about 20 yd; the 4303s of the live run joined a fight 21.5 yd from the route) or when the pull row's footprint (its radius
+# plus the run's 10 yd pack clearance, DungeonRunPolicy.h kPackClearanceYd) covers a move point on its floor.
+CATHEDRAL_NEAR_YD = 25.0
+CATHEDRAL_CLEARANCE_YD = 10.0
+CATHEDRAL_FLOOR_DZ = 12.0   # kAggroFloorDz (ai/playerbot/PullAggroEstimatePolicy.h)
+
+
+def fix_scarlet_cathedral(steps, units, log):
+    """Leg 0 is the way to Fairbanks; leg 1 clears the Cathedral back from the nave. The way in runs through the nave's
+    packs (17 of leg 1's pull groups stand 2.7-25 yd from a leg-0 move point or have one inside their footprint), so the
+    party met them as joiners of whatever it was fighting: live run smcath-dev-2 died at steps 19, 20 (5 deaths) and 22 (5 deaths) to
+    Monks, Champions, Centurions and Wizards that were no pack of those steps, and the wipe return found every reached
+    point inside the footprint of a pack it had not pulled yet ("every recent point is held by hostiles").
+
+    Each such pack is pulled on the way in instead: its own leg-1 pull row (same stand, radius and entries) goes before
+    the leg-0 move point nearest its units, with its unit rows, so the party takes the packs one at a time and the walk
+    points behind them are cleared ones. The leg-1 row and its approach moves go (a pull step not reached yet holds the
+    points within its radius plus 10 yd for the wipe return, unit rows or not). Nothing is invented: only the place of
+    the pull in the route changes."""
+    marker = "cleared on the way in"
+    if any(str(s['comment']).startswith(marker) and s['leg'] == 0 for s in steps):
+        log.append("  fix: leg 0 already pulls the packs it passes")
+        return
+    walk_pts = sorted((s for s in steps if s['leg'] == 0 and s['kind'] == 'move'), key=lambda s: s['seq'])
+    by_step = defaultdict(list)
+    for u in units:
+        by_step[(u['leg'], u['seq'])].append(u)
+    # A pack is pulled before the FIRST walk point that has it in reach (a unit within CATHEDRAL_NEAR_YD, or the row's
+    # footprint over the point): the walk before that point is out of its reach, so the pull is the first thing that wakes it.
+    picks = []
+    for s in sorted((s for s in steps if s['kind'] == 'pull' and s['leg'] != 0), key=lambda s: (s['leg'], s['seq'])):
+        us = by_step.get((s['leg'], s['seq']))
+        if not us:
+            continue
+        for i, p in enumerate(walk_pts):
+            near = min((math.dist((u['x'], u['y'], u['z']), (p['x'], p['y'], p['z'])) for u in us
+                        if abs(u['z'] - p['z']) <= CATHEDRAL_FLOOR_DZ), default=None)
+            foot = math.dist((s['x'], s['y'], s['z']), (p['x'], p['y'], p['z']))
+            foot_hit = abs(s['z'] - p['z']) <= CATHEDRAL_FLOOR_DZ and foot <= float(s['radius']) + CATHEDRAL_CLEARANCE_YD
+            if (near is not None and near <= CATHEDRAL_NEAR_YD) or foot_hit:
+                last = walk_pts[i - 1] if i else walk_pts[0]
+                from_last = min(math.dist((u['x'], u['y'], u['z']), (last['x'], last['y'], last['z'])) for u in us)
+                picks.append((i, from_last, near if near is not None else foot, s))
+                break
+    # Within one walk point the pack nearest the party's last point goes first.
+    picks.sort(key=lambda t: (t[0], t[1]))
+    for i, _from_last, yd, s in picks:
+        point = walk_pts[i]
+        # The walk point's seq moves with every pull inserted before it: look it up again for each one.
+        seq = next(p['seq'] for p in steps if p['leg'] == 0 and p['kind'] == 'move'
+                   and abs(p['x'] - point['x']) < 0.01 and abs(p['y'] - point['y']) < 0.01 and abs(p['z'] - point['z']) < 0.01)
+        row = {c: v for c, v in s.items() if c not in ('plan', 'leg', 'seq')}
+        row['comment'] = f"{marker}: leg {s['leg']} {s['comment']}"
+        insert_step(steps, units, 0, seq, row)
+        moved = [u for u in units if (u['leg'], u['seq']) == (s['leg'], s['seq'])]
+        for u in moved:
+            units.remove(u)
+            units.append(dict(u, leg=0, seq=seq))
+        log.append(f"  fix: leg 0: leg {s['leg']} {s['comment']} ({s['entries']}) goes before the walk point "
+                   f"{point['x']:.1f} {point['y']:.1f}, {yd:.1f} yd from it, with its {len(moved)} unit rows")
+        # The leg-1 row goes (it would find its units gone): a pull step the run has not reached holds the points within its
+        # radius plus 10 yd for the wipe return, unit rows or not. Its approach moves (the exporter's "pull group N approach")
+        # lead to a pack that is gone.
+        m = re.match(r'pull group (\d+)$', str(s['comment']))
+        gone = [s] + ([t for t in steps if t['leg'] == s['leg'] and t['kind'] == 'move'
+                       and str(t['comment']) == f'pull group {m.group(1)} approach'] if m else [])
+        for t in gone:
+            steps.remove(t)
+    for leg in sorted({s['leg'] for s in steps}):
+        renumber_leg(steps, units, leg)
+
+
+# Fixes of a --from-steps plan (the Turtle-route plans), run after the exporter's own steps and before the final renumber.
+FROM_STEPS_FIXES = {
+    'scarlet_cathedral': fix_scarlet_cathedral,
 }
 
 # Turtle custom content this world does not have. A no-spawn entry alone is not proof (a script may summon it), so this
@@ -1187,6 +1272,10 @@ def main():
         snap_object_points(steps, objects, spawns, log)
         legs, steps, units = prune_legs(steps, units, legs, original_nonmove, log)
         renumber(steps, units)
+        fix = FROM_STEPS_FIXES.get(plan['plan'])
+        if fix:
+            fix(steps, units, log)
+            renumber(steps, units)
         names = {}
         if a.boss_names:
             with open(a.boss_names) as f:

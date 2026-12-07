@@ -9,6 +9,7 @@
 #include "HunterActions.h"
 #include "HunterValues.h"
 #include "../generic/ClassChoicePolicy.h"
+#include "../../../../runtime/PetRevivePolicy.h"
 #include "../../../../runtime/policy/class/HunterFeignDeathPolicy.h"
 
 using namespace ai;
@@ -165,6 +166,17 @@ bool FeedPetAction::Execute(Event& event)
         pet->SetPower(POWER_HAPPINESS, pet->GetMaxPower(POWER_HAPPINESS));
 
     return true;
+}
+
+Unit* DefendPetAction::GetTarget()
+{
+    Unit* pet = AI_VALUE(Unit*, "pet target");
+    if (!pet || !pet->IsAlive())
+        return nullptr;
+    Unit* victim = pet->GetVictim();
+    if (!victim || victim->IsPlayer() || !victim->IsInWorld() || !victim->IsAlive())
+        return nullptr;
+    return victim;
 }
 
 bool CastAutoShotAction::isUseful()
@@ -528,4 +540,38 @@ bool CastAspectOfThePackAction::isUseful()
     if (!ordered.empty())
         return ordered == "aspect of the pack";
     return CastBuffSpellAction::isUseful() && !AI_VALUE(bool, "has attackers");
+}
+
+// A revive that leaves the pet dead has already cost the hunter all of its
+// base mana (spell 982 is 100% power), so the non-combat row refires as soon
+// as mana refills and the rest never finishes (runtime/PetRevivePolicy.h).
+// Hold the retry; HuntersPetDeadTrigger clears it once the pet lives again.
+bool CastRevivePetAction::isUseful()
+{
+    int32 const attemptSec = AI_VALUE2(int32, "manual int", kPetReviveAttemptValue);
+
+    TortoiseBots::PetReviveBackoffInputs backoff;
+    backoff.petDead = AI_VALUE(bool, "pet dead");
+    // Only the stable-only case fails (the core's SummonPet loads the pet
+    // asynchronously and the effect reads it back too early); a corpse that is
+    // already out is revived by that same effect.
+    backoff.petOut = bot->GetPet() != nullptr;
+    backoff.attempted = attemptSec > 0;
+    if (attemptSec > 0)
+    {
+        time_t const now = time(0);
+        backoff.sinceAttemptSec = now > attemptSec ? uint32(now - attemptSec) : 0;
+    }
+
+    if (TortoiseBots::RevivePetBackedOff(backoff))
+        return false;
+    return CastBuffSpellAction::isUseful();
+}
+
+bool CastRevivePetAction::Execute(Event& event)
+{
+    bool const cast = CastBuffSpellAction::Execute(event);
+    if (cast)
+        SET_AI_VALUE2(int32, "manual int", kPetReviveAttemptValue, int32(time(0)));
+    return cast;
 }

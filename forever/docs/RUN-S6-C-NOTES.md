@@ -56,7 +56,7 @@ Spec: `FOREVER-RUN-S5S6-SPEC.md` 5.1-5.4 (C6's row), D1 and D3; common brief `RU
 
 ## 7. Limits (said, not hidden)
 
-* The stand-in searches (`NearestReachablePoint`, `ApproachStandSearch`) are not ported: a refused unreachable move PAUSES the run (`MoveRefusedUnreachable`, which would skip it with a note, is NOT called: its note says a stand-in was searched for and none found, which would be untrue); too-far legs (`TooFarLegWanted`) are not taken. The run pauses with the executor's answer; `resume` retries.
+* The stand-in searches (`NearestReachablePoint`, `ApproachStandSearch`) are not ported: a refused unreachable move PAUSES the run (`MoveRefusedUnreachable`, which would skip it with a note, is NOT called: its note says a stand-in was searched for and none found, which would be untrue); too-far legs (`TooFarLegWanted`) are taken since #951 (`TakeTooFarLeg` in TbRun.cpp). The run pauses with the executor's answer; `resume` retries.
 * `leadWalkReset` (stand a seated leader up before a walk) is dropped: O6's `come` does `ai->Reset()`; observation g (rest) must confirm the tank walks on after a meal.
 * A pause while paused only watches the two auto-resumes above; door, hold and player-hold pauses do not occur in RFC.
 * Only host-bot parties: a real player in the group pauses; nothing is ordered for a player.

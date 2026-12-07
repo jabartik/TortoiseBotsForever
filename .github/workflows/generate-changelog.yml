@@ -13,7 +13,7 @@ on:
           - 'custom (specify custom version below)'
         default: 'patch (bug fixes, tidy up, small tweaks: 1.0.X)'
       custom_version:
-        description: 'Custom version (when filled in, used instead of the bump, e.g. 1.2.0 or 0.1.0-beta; a hyphenated suffix marks a pre-release)'
+        description: 'Custom version (when filled in, used instead of the bump, e.g. 1.2.0 or 0.2.2-beta)'
         required: false
         default: ''
 
@@ -97,8 +97,7 @@ jobs:
               else:
                   target_ver = f"{maj}.{min_}.{pat + 1}"
 
-          is_prerelease = "true" if "-" in target_ver else "false"
-          print(f"Computed release version: {target_ver} (prerelease={is_prerelease}, from previous: {latest_semver}, bump: {bump})")
+          print(f"Computed release version: {target_ver} (from previous: {latest_semver}, bump: {bump})")
           with open("VERSION.txt", "w") as f:
               f.write(target_ver + "\n")
 
@@ -107,7 +106,6 @@ jobs:
               with open(github_output, "a") as f:
                   f.write(f"build_version={target_ver}\n")
                   f.write(f"release_tag=v{target_ver}\n")
-                  f.write(f"is_prerelease={is_prerelease}\n")
                   f.write(f"release_date={subprocess.check_output(['date', '-u', '+%Y-%m-%d'], text=True).strip()}\n")
           EOF
 
@@ -144,27 +142,20 @@ jobs:
             NOTES_ARGS=(--notes "Release ${{ steps.version.outputs.release_tag }}")
           fi
 
-          if [ "${{ steps.version.outputs.is_prerelease }}" = "true" ]; then
-            CREATE_FLAGS=(--prerelease)
-            EDIT_FLAGS=(--prerelease --latest=false)
-          else
-            CREATE_FLAGS=(--latest)
-            EDIT_FLAGS=(--prerelease=false --latest)
-          fi
-
           if gh release view "${{ steps.version.outputs.release_tag }}" --json tagName >/dev/null 2>&1; then
             echo "Release ${{ steps.version.outputs.release_tag }} already exists. Updating release notes..."
             gh release edit "${{ steps.version.outputs.release_tag }}" \
               --title "TortoiseBotsForever ${{ steps.version.outputs.release_tag }}" \
               "${NOTES_ARGS[@]}" \
-              "${EDIT_FLAGS[@]}"
+              --prerelease=false \
+              --latest
           else
             echo "Creating new release ${{ steps.version.outputs.release_tag }}..."
             gh release create "${{ steps.version.outputs.release_tag }}" \
               --title "TortoiseBotsForever ${{ steps.version.outputs.release_tag }}" \
               "${NOTES_ARGS[@]}" \
               --target main \
-              "${CREATE_FLAGS[@]}"
+              --latest
           fi
 
       - name: Checkout shared scripts
@@ -177,14 +168,13 @@ jobs:
       - name: Post the release to Discord
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_RELEASES_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASES_WEBHOOK_URL }}
+          DISCORD_CHANGELOG_WEBHOOK_URL: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK_URL }}
           TAG: ${{ steps.version.outputs.release_tag }}
         run: |
           gh release view "$TAG" --json body --jq .body > /tmp/discord_notes.md
           python3 .gh-workflows/scripts/discord_post.py --name TortoiseBotsForever --repo "${{ github.repository }}" \
-            --tag "$TAG" --notes /tmp/discord_notes.md \
-            --thread-id "${{ vars.DISCORD_RELEASES_THREAD_ID }}" \
-            --changelog-thread-id "${{ vars.DISCORD_CHANGELOG_THREAD_ID }}"
+            --tag "$TAG" --notes /tmp/discord_notes.md
 
       - name: Set up Go
         uses: actions/setup-go@v5

@@ -44,6 +44,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "host/TbGuidKey.h"
 #include "Pet.h"
 #include "Player.h"
 
@@ -1917,6 +1918,54 @@ void HoldGatherForReviveTeleport(RunRec& rec, DungeonRun::Facts& facts, uint32 n
             "a revived member is being put beside the lead: the gather does not count it");
 }
 
+// A move of the walk refused `too-far` (beyond AiPlayerbot.ReactDistance, #951; Blackfathom Deeps step 291, 155 yd from the swim point): the run sends the walk
+// in legs instead of pausing (DungeonRun::TooFarLegWanted decides whether this is one). The leg is the point at most min(120 yd, ReactDistance - 10 yd) along
+// the lead bot's navmesh path to the walk's point, clear of hostiles, else the plan's own earlier move points walked back in order (a wet or cut way has no
+// usable path); it goes out through the same executor as any run move, so a swim run's leg may swim like the walk's own order. The walk's point is sent again
+// from the leg (DungeonRun::WalkTo), so the next order is a leg again until the point is within reach. A leg the executor refuses is tried once more as the
+// other kind (the plan's point after a path point); only a refused leg pauses, and `legNote` says why. True: a leg went out, the refusal is handled.
+bool TakeTooFarLeg(RunRec& rec, Player* lead, DungeonRun::Facts const& facts, std::string const& order, std::string const& answer, uint32 nowMs,
+    std::string& legNote)
+{
+    DungeonRun::Run& run = rec.run;
+    if (!DungeonRun::TooFarLegWanted(run, order, answer) || !lead->IsAlive() || !lead->IsInWorld())
+        return false;
+    float const maxYd = DungeonRun::TooFarLegMaxYd(sPlayerbotAIConfig.reactDistance);
+    std::vector<DungeonRun::PathPoint> path;
+    std::vector<DungeonRun::StandHostile> hostiles;
+    ReadTooFarLegWay(rec, maxYd, path, hostiles);
+    // Two tries: the path's leg (or the plan's, when the path has none), then, if the executor refused a path leg, the plan's own point.
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        float lx = 0.0f, ly = 0.0f, lz = 0.0f;
+        bool fromPlan = false;
+        if (!DungeonRun::TooFarLegPick(run, facts, path, hostiles, maxYd, lx, ly, lz, fromPlan))
+        {
+            if (legNote.empty())
+                legNote = " (no leg of the way within " + std::to_string(int(maxYd)) + " yd: no complete navmesh path clear of hostiles, and no earlier move point of the plan nearer to it)";
+            return false;
+        }
+        if (DungeonRun::TooFarLegRepeats(run, lx, ly, lz))
+        {
+            legNote = DungeonRun::TooFarLegRepeatNote(run, lx, ly, lz);
+            return false;
+        }
+        OrderAnswer const leg = Issue(rec, DungeonRun::MoveOrder(lx, ly, lz, false), nowMs);
+        if (DungeonRun::TooFarLegTaken(run, facts, lx, ly, lz, leg.accepted, leg.text, fromPlan))
+        {
+            if (leg.movePathRead)
+                DungeonRun::NoteMovePathType(run, DungeonRun::MoveOrder(lx, ly, lz, false), leg.movePathType);
+            Note(rec, nowMs, "too-far-leg", run.step < (run.plan ? run.plan->steps.size() : 0) ? int32(run.step) : -1, run.note);
+            return true;
+        }
+        legNote = " (a leg of the way was refused too: " + leg.text + ")";
+        if (fromPlan)
+            return false;
+        path.clear();       // the path's leg was refused: the plan's own points are the next try
+    }
+    return false;
+}
+
 // ---- one second of one run ----
 void TickRun(RunRec& rec, uint32 nowMs)
 {
@@ -2366,8 +2415,12 @@ void TickRun(RunRec& rec, uint32 nowMs)
         }
         else if (!DungeonRun::StallDirectRefused(run, order, answer.text))
         {
-            TeleportRevivedRefused(rec, lead, order, answer.text, nowMs);
-            DungeonRun::OrderRefused(run, order, answer.text, &facts);
+            std::string legNote;
+            if (!TakeTooFarLeg(rec, lead, facts, order, answer.text, nowMs, legNote))
+            {
+                TeleportRevivedRefused(rec, lead, order, answer.text, nowMs);
+                DungeonRun::OrderRefused(run, order, answer.text + legNote, &facts);
+            }
         }
         // Everything the executor queued above is the run's own: the baseline of the outside-order check moves past it.
         BaselineOrders(rec);
@@ -3512,8 +3565,10 @@ SkipOutcome SkipRun(RunRec& rec, uint32 nowMs, Player* commander)
     // A bare combat flag holds no skip (a pet's alone included, #806); the run's counted fight and a fighting member
     // or pet do (PartyFighting). A fight the run let go is no fight to the skip (DungeonRun::CombatLetGoAllowsSkip).
     // A run paused on a death or wipe back-off skips its pack out even while that fight goes on: the pause is there
-    // because the pack is not clearing, so the fight must not hold the skip.
-    if (!DungeonRun::CombatLetGoAllowsSkip(rec.run, PartyFighting(rec)) && !DungeonRun::BackOffSkipAllowed(rec.run))
+    // because the pack is not clearing, so the fight must not hold the skip. The same for a fight of units the run itself
+    // judged unkillable (a script holds them at 1 hp), or a pause that named the skip for such a unit (#959: Mograine).
+    if (!DungeonRun::CombatLetGoAllowsSkip(rec.run, PartyFighting(rec)) && !DungeonRun::BackOffSkipAllowed(rec.run) &&
+        !DungeonRun::HeldFightSkipAllowed(rec.run))
     {
         out.code = "in-fight";
         out.detail = "the party is in a fight: skip once it is over";
@@ -3719,6 +3774,25 @@ ai::DungeonPlan const* PlanOfMember(Player* member)
     return nullptr;
 }
 
+ai::OwnerRunRole RunRoleOf(Player* member)
+{
+    if (!member)
+        return ai::OwnerRunRole::None;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec))
+            continue;
+        if (rec->leader != guid && !rec->bound.count(guid))
+            continue;
+        if (!IsPlayerLed(*rec))
+            return ai::OwnerRunRole::BotLed;
+        return rec->leader == guid ? ai::OwnerRunRole::PlayerLedLead : ai::OwnerRunRole::PlayerLedMember;
+    }
+    return ai::OwnerRunRole::None;
+}
+
 bool FightAnchorOfMember(Player* member, float& x, float& y, float& z)
 {
     if (!member)
@@ -3737,6 +3811,33 @@ bool FightAnchorOfMember(Player* member, float& x, float& y, float& z)
         x = rec->run.fightAnchorX;
         y = rec->run.fightAnchorY;
         z = rec->run.fightAnchorZ;
+        return true;
+    }
+    return false;
+}
+
+bool StandLeashOfMember(Player* member, ai::StandPullLeash& out, bool& tankFighting, uint64_t& tankTarget)
+{
+    if (!member)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec) || rec->run.state != State::Running)
+            continue;
+        if (rec->leader != guid && !rec->bound.count(guid))
+            continue;
+        ai::StandPullLeash const leash = DungeonRun::StandLeashFor(rec->run);
+        if (!leash.on)
+            return false;
+        out = leash; // the stand, the fight's clock, the tank's release and the members' suspension
+        // The tank of the moment, read live (the run's tick is a second old): on the member's own map only.
+        Player* const lead = rec->leader == guid ? member : ObjectAccessor::GetPlayer(*member, rec->leader);
+        // Before the fight starts (the pull just went out, the tank's shot not landed) the tank still holds it (r5).
+        tankFighting = ai::StandPullTankHolds(lead && lead->IsAlive(), lead && lead->IsInCombat(), leash.fightMs);
+        Unit* const victim = lead ? lead->GetVictim() : nullptr;
+        tankTarget = victim ? TortoiseBots::guid::Key(victim->GetGUID()) : 0;
         return true;
     }
     return false;

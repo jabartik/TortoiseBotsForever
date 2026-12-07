@@ -352,4 +352,19 @@ namespace ai
         bestDistance = distance;
         return true;
     }
+
+    // A guild order trip is an explicit order (the order leg sets its own
+    // destination and re-arms it every tick while the order works): a fight
+    // on the way is not a dead destination. Without this, a node farm's
+    // destination (inactive by design while the bot is in combat) sent the
+    // trip to COOLDOWN on the first fight and on to EXPIRED after the
+    // cooldown, so a bot that landed in hostile ground lost its order trip
+    // between fights and the free travel layer walked it elsewhere. Only a
+    // trip that is still TRAVEL and whose conditions still hold is held; a
+    // dead order (conditions inactive) still cools down normally.
+    inline bool OrderTripHoldsThroughCombat(bool orderTrip, bool traveling, bool inCombat,
+        bool destinationInactive)
+    {
+        return orderTrip && traveling && inCombat && destinationInactive;
+    }
 }

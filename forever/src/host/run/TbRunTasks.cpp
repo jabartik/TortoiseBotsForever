@@ -442,7 +442,13 @@ ActResult BeginLootAct(Task& task, Player* bot, PlayerbotAI* ai, Player* lead, T
                 return ActFailed(RC::kCodeFailed, std::string(LootEmptyText()) + " on this corpse.");
             return ActFailed(RC::kCodeFailed, std::string("This corpse has ") + LootRightsText() + " under the group's loot rules (another member's turn, already looted, or not tapped by the group).");
         }
-        return ActFailed(RC::kCodeFailed, "The object cannot be looted right now (already open, used up, or on the bot's skip list).");
+        GameObject* go = target.go;
+        static_assert(GO_NOT_READY == kLootStateNotReady && GO_READY == kLootStateReady && GO_ACTIVATED == kLootStateActivated &&
+            GO_JUST_DEACTIVATED == kLootStateJustDeactivated, "ChestReadsOpen reads the core's LootState numbers");
+        if (go && ChestReadsOpen(go->GetGoType() == GAMEOBJECT_TYPE_CHEST, go->isSpawned(), uint32(go->getLootState()), go->HasFlag(GO_FLAG_IN_USE),
+                go->GetGoState() == GO_STATE_READY))
+            return ActFailed(RC::kCodeFailed, LootChestOpenText());
+        return ActFailed(RC::kCodeFailed, LootObjectSkippedText());
     }
     ai::LootObjectStack* stack = ai->GetAiObjectContext()->GetValue<ai::LootObjectStack*>("available loot")->Get();
     if (target.go)

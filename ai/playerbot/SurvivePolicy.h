@@ -203,14 +203,67 @@ namespace ai
         return (ungrouped || !hasRealPlayerMaster) && ShouldGrantPoolFlee(meleeHoldGround, true);
     }
 
+    // A flee only gains ground when nothing chasing the bot can keep up: every
+    // attacker that has the bot as its victim is held (rooted, stunned, feared,
+    // confused) or slower than the bot. Otherwise the mob runs as fast, hits the
+    // bot's back and the bot stops dealing damage: live 2026-12-05, a flee was the
+    // last action in 34% of pool deaths (warriors 22 of 26, rogues 29 of 31).
+    // The class kits make the flee real first (Frost Nova, Wing Clip, Fear,
+    // Hamstring, the pet's taunt, Feign Death), and the bot fights on until then.
+    inline bool FleeCanGainDistance(int chasersOnBot, int chasersHeldOrSlower)
+    {
+        return chasersHeldOrSlower >= chasersOnBot;
+    }
+
+    // Self-defence memory: a unit that dealt damage to the bot this recently is
+    // still attacking it for target choice, even after the core dropped the fight
+    // from getAttackers() (evade / not-reachable reset) and every attacker scan
+    // stopped listing it. The damage hook fires on the hit itself, so it cannot
+    // miss a fight the way a scan can.
+    inline constexpr std::uint32_t AttackerAnswerWindowMs = 10000;
+    inline bool AttackedBotRecently(std::uint32_t lastDamageAgeMs)
+    {
+        return lastDamageAgeMs <= AttackerAnswerWindowMs;
+    }
+
     // Revenge (self-defence) answers before every other gate in
     // AttackAnythingAction::isUseful: a mob that already holds the bot as
-    // its victim is fought while travelling, while wounded, and by healers
-    // that otherwise start no fights. Answering pulls nothing new.
-    // Callers pass target->GetVictim() == bot (non-player hostile target).
-    inline bool ShouldAnswerAttacker(bool victimIsBot)
+    // its victim, or that damaged it in the answer window above, is fought
+    // while travelling, while wounded, and by healers that otherwise start no
+    // fights. Answering pulls nothing new.
+    inline bool ShouldAnswerAttacker(bool victimIsBot, bool damagedBotRecently = false)
     {
-        return victimIsBot;
+        return victimIsBot || damagedBotRecently;
+    }
+
+    // The self-defence order (DefendSelfAction and its trigger): the damage
+    // memory is the only record of a unit the bot is not allowed to leave
+    // unanswered, so the order fires for a remembered damager even when no
+    // target chain resolves one (possible attack targets drops an unseen,
+    // unreachable or CC'd unit before the pick; the grind row loses to travel
+    // and to pass-through actions). It never starts a new fight: the target is
+    // the damager itself. A bot that already fights somebody else keeps that
+    // fight - switching between two attackers only spreads the damage - and an
+    // already-engaged damager needs no order.
+    inline bool SelfDefenceOrderDue(bool hasDamager, bool damagerIsPlayer, bool damagerIsVictim,
+        bool fightingSomebodyElse)
+    {
+        if (!hasDamager || damagerIsPlayer || damagerIsVictim)
+            return false;
+        return !fightingSomebodyElse;
+    }
+
+    // The order's movement half. Attack() arms the core victim but carries no
+    // movement of its own: the bot keeps the travel/follow spline it was on, so
+    // its cast is refused while moving and a swing never gets in range, and the
+    // attacker keeps its full health. The reach stops the bot inside its kit's
+    // range or walks it there, the same movement every other attack order
+    // carries. An evading creature is walking home invulnerable, where damage
+    // is dropped; the reach refuses that chase on purpose, so the order is not
+    // walked.
+    inline bool SelfDefenceOrderCarriesWalk(bool targetEvading)
+    {
+        return !targetEvading;
     }
 
     // Hard-mob ignore (AttackersValue::IgnoreTarget): a +6 mob on a long

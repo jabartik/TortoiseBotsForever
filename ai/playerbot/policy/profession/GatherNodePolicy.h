@@ -4,6 +4,7 @@
 // Core-free so forever/tools/test_w7_professions.cpp tests it standalone.
 
 #include <cstdint>
+#include <cstring>
 #include <unordered_map>
 #include <vector>
 
@@ -20,6 +21,37 @@ enum class GatherDifficulty : std::uint8_t
     Green = 3,
     Grey = 4
 };
+
+// A unit ten levels below the bot is grey: it neither aggroes nor is it a fight the gather has to wait for.
+inline bool IsGreyForBot(std::uint32_t botLevel, std::uint32_t unitLevel)
+{
+    return unitLevel + 10 <= botLevel;
+}
+
+struct GatherThreatFacts
+{
+    bool hostile = false;
+    bool alive = true;
+    bool inCombat = false;
+    bool targetsBot = false;
+    bool wouldAggro = false;
+    bool elite = false;
+    std::uint32_t unitLevel = 0;
+    std::uint32_t botLevel = 0;
+};
+
+// Only a unit already on the bot, or one that would pull it, is a reason to leave a node: a fight
+// between other units nearby (or a grey mob) does not block the gather. A low elite still hits hard.
+inline bool IsGatherThreat(GatherThreatFacts const& f)
+{
+    if (!f.hostile || !f.alive)
+        return false;
+    if (!f.elite && IsGreyForBot(f.botLevel, f.unitLevel))
+        return false;
+    if (f.targetsBot)
+        return true;
+    return !f.inCombat && f.wouldAggro;
+}
 
 struct GatherNodeFacts
 {
@@ -166,9 +198,19 @@ struct GatherErrandFacts
     // so a bag rise since the cast started also proves the gather.
     std::uint32_t bagItemsGained = 0;
     std::uint32_t phaseElapsedMs = 0;
+    // A refused cast is retried after the core's answer (moving, combat, out of range), not waited out.
+    bool castRetryDue = false;
+    bool castRetryPending = false;
+    // Every cast the errand issued on this node. A cast the core ended without loot leaves the node
+    // ready, so it is cast again; the attempts (and the phase budget) bound a node that never works.
+    std::uint32_t castAttempts = 0;
+    std::uint32_t castMaxAttempts = 8;
+    // The fight is not the errand's time: its own timers only run out of combat, the fight has its own bound.
+    std::uint32_t combatElapsedMs = 0;
     std::uint32_t walkTimeoutMs = 20000;
     std::uint32_t castTimeoutMs = 10000;
     std::uint32_t lootTimeoutMs = 3000;
+    std::uint32_t combatTimeoutMs = 30000;
 };
 
 enum class GatherErrandAction : std::uint8_t
@@ -196,8 +238,24 @@ inline GatherErrandStep StepGatherErrand(GatherErrandFacts const& f)
         return { GatherPhase::Failed, GatherErrandAction::FinishFail, "fail:not-in-world", "not-in-world" };
     if (!f.alive)
         return { GatherPhase::Failed, GatherErrandAction::FinishFail, "fail:dead", "dead" };
+
+    // A node the bot already opened is looted before the tick looks at a fight: the window closes otherwise.
+    if (f.phase == GatherPhase::Casting)
+    {
+        if (f.lootAvailable)
+            return { GatherPhase::Looting, GatherErrandAction::LootNode, "pending:looting", "" };
+        if (f.bagItemsGained > 0)
+            return { GatherPhase::Done, GatherErrandAction::FinishOk, "ok", "" };
+    }
+
+    // Fight first, gather after: a mob that pulled the bot is not a reason to drop the node. The bot's
+    // combat brain owns the fight; the errand waits it out and only gives up on a fight that never ends.
     if (f.inCombat)
-        return { GatherPhase::Failed, GatherErrandAction::FinishFail, "fail:danger", "danger" };
+    {
+        if (f.combatElapsedMs >= f.combatTimeoutMs)
+            return { GatherPhase::Failed, GatherErrandAction::FinishFail, "fail:danger", "danger" };
+        return { f.phase, GatherErrandAction::Wait, "pending:combat", "" };
+    }
 
     switch (f.phase)
     {
@@ -216,22 +274,23 @@ inline GatherErrandStep StepGatherErrand(GatherErrandFacts const& f)
             };
 
         case GatherPhase::Casting:
-            if (f.lootAvailable)
-                return { GatherPhase::Looting, GatherErrandAction::LootNode, "pending:looting", "" };
-            if (f.bagItemsGained > 0)
-                return { GatherPhase::Done, GatherErrandAction::FinishOk, "ok", "" };
             if (!f.nodeExists)
                 return { GatherPhase::Failed, GatherErrandAction::FinishFail, "fail:node-gone", "node-gone" };
             if (f.phaseElapsedMs >= f.castTimeoutMs)
                 return { GatherPhase::Failed, GatherErrandAction::FinishFail, "fail:timeout", "timeout" };
-            if (!f.isCasting && f.phaseElapsedMs >= 1500)
-                return {
-                    GatherPhase::Failed,
-                    GatherErrandAction::FinishFail,
-                    f.nodeReady ? "fail:timeout" : "fail:node-gone",
-                    f.nodeReady ? "timeout" : "node-gone"
-                };
-            return { GatherPhase::Casting, GatherErrandAction::Wait, "pending:casting", "" };
+            // The cast is the errand's own spell: while it runs, nothing else is decided.
+            if (f.isCasting)
+                return { GatherPhase::Casting, GatherErrandAction::Wait, "pending:casting", "" };
+            if (!f.nodeReady)
+                return { GatherPhase::Failed, GatherErrandAction::FinishFail, "fail:node-gone", "node-gone" };
+            if (f.castAttempts >= f.castMaxAttempts)
+                return { GatherPhase::Failed, GatherErrandAction::FinishFail, "fail:cast-failed", "cast-failed" };
+            // A refused cast waits out the core's answer; otherwise no cast is running and the node is still
+            // ready: the core ended it (the bot stepped off the spot, moved, or another bot took the node
+            // mid-cast), and that is not a verdict on the node, so it is cast on again.
+            if (f.castRetryPending && !f.castRetryDue)
+                return { GatherPhase::Casting, GatherErrandAction::Wait, "pending:casting", "" };
+            return { GatherPhase::Casting, GatherErrandAction::CastGather, "pending:casting", "" };
 
         case GatherPhase::Looting:
             if (f.itemsGained > 0 || f.bagItemsGained > 0)
@@ -249,6 +308,26 @@ inline GatherErrandStep StepGatherErrand(GatherErrandFacts const& f)
         default:
             return { f.phase, GatherErrandAction::None, "", "" };
     }
+}
+
+// A node whose gather failed is not offered to the same bot again until this runs out: the leg's own miss
+// pause expires while the bot still stands beside the node, so the same spot and the same answer cost the
+// order another walk and another cast each time.
+inline constexpr std::uint32_t kGatherNodeCooldownMs = 5 * 60 * 1000;
+
+inline bool GatherNodeOnCooldown(std::uint32_t untilMs, std::uint32_t nowMs)
+{
+    return untilMs != 0 && std::int32_t(nowMs - untilMs) < 0;
+}
+
+// Only a failure the node can answer for puts it on the cooldown: a dead bot, a lost node or a fight says
+// nothing about the spot.
+inline bool GatherFailureBlamesNode(char const* code)
+{
+    if (!code)
+        return false;
+    return std::strcmp(code, "timeout") == 0 || std::strcmp(code, "no-loot") == 0 ||
+        std::strcmp(code, "cast-failed") == 0 || std::strcmp(code, "cast-refused") == 0;
 }
 
 class GatherErrandRegistry

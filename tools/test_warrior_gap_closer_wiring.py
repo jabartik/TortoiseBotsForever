@@ -110,6 +110,14 @@ class WarriorGapCloserWiringTest(unittest.TestCase):
         self.assertIn("FindBossStand(ai, bot).valid", text)
         self.assertIn("GetVictim() == bot && IsBossUnit(attacker)", text)
 
+    def test_a_creature_with_only_tactic_rows_is_no_boss(self):
+        # TBF #955: trash creatures carry ai_boss_tactic interrupt/dispel rows, so a table row alone is no boss signal.
+        text = (WARRIOR / "WarriorGapCloser.cpp").read_text(encoding="utf-8")
+        body = text[text.index("bool IsBossUnit(Unit* unit)"):text.index("bool TankHoldsBoss")]
+        self.assertNotIn("GetBossTactics()", body)
+        self.assertIn("GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry())", body)
+        self.assertIn("WarriorGapCloserBossUnit(creature->isWorldBoss()", body)
+
 
 if __name__ == "__main__":
     unittest.main()

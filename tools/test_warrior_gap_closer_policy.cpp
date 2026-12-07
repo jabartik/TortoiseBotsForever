@@ -258,6 +258,15 @@ int main()
     }
     std::cout << "  [PASS] a tank holding a boss does not Intercept to rescue\n";
 
+    {
+        // A creature is a boss for the gap closer by the world-boss rank or the plan's boss entry, never by its
+        // boss-tactics rows alone (a trash creature with interrupt rows is no boss).
+        CHECK(WarriorGapCloserBossUnit(true, false));
+        CHECK(WarriorGapCloserBossUnit(false, true));
+        CHECK(!WarriorGapCloserBossUnit(false, false));
+    }
+    std::cout << "  [PASS] boss unit: world boss or plan boss only\n";
+
     std::cout << "All warrior gap closer policy checks PASSED!\n";
     return 0;
 }

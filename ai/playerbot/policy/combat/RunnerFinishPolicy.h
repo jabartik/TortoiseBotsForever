@@ -185,6 +185,10 @@ namespace ai
         // A live unpulled pack stands by its way (RunnerBesidePack over the run's flee read, run bots only): chasing
         // it would walk the party into that pack, so it is left alone like one past the leash.
         bool besidePack = false;
+        // The reach action would not chase this runner now (RunnerLiquidPolicy.h DecideRunnerChase answers Stop or WalkOut: it
+        // stands in a damaging liquid, or the way to it enters one): it is no pick, so the bot takes its next normal target
+        // (a mob on the healer) instead of picking it, stopping at the edge and picking it again on the next tick.
+        bool chaseVetoed = false;
     };
 
     struct RunnerChaser
@@ -255,7 +259,7 @@ namespace ai
     // (kRunnerFightLeashYd of the run's step anchor, when it was read), and no live unpulled pack by its way.
     inline bool ShouldFinishRunner(RunnerFacts const& mob, RunnerChaser const& bot)
     {
-        if (!IsFinishableRunner(mob) || mob.letGo || mob.besidePack)
+        if (!IsFinishableRunner(mob) || mob.letGo || mob.besidePack || mob.chaseVetoed)
             return false;
         if (mob.anchorDistance >= 0.0f && mob.anchorDistance > kRunnerFightLeashYd)
             return false;

@@ -10,6 +10,7 @@
 #include "PlayerTalentSpec.h"
 #include <queue>
 #include <stack>
+#include <vector>
 #include "strategy/IterateItemsMask.h"
 #include "BotDiagnostics.h"
 #include "HealerDiagnostics.h"
@@ -961,6 +962,10 @@ public:
     // A death-spot query needs only plain data (map + coordinates), so the
     // travel layer can ask without pulling in the policy header.
     bool IsDeathSpotAvoided(uint32 mapId, float x, float y, uint32 nowMs) const;
+    // Record a place the order leg keeps dying at even when the cluster
+    // escape did not run (an environment death, an owned bot): the same
+    // memory grind and gather picks read, so the next approach avoids it.
+    void MarkDeathSpotAvoided(uint32 mapId, float x, float y, uint32 nowMs);
     // Hostile-town death loop (see OnDeath): deaths within 120 yd of the guards
     // of a town hostile to the bot, the last one less than half an hour ago.
     // The post-rez rescue (the host's relocation) moves the bot away at
@@ -1024,13 +1029,23 @@ public:
     uint32 avoidPlayerKillerMs_ = 0;
     void SetLastKiller(Unit* killer);
     const LastKillerInfo& GetLastKiller() const { return lastKiller_; }
-    void ClearLastKiller() { lastKiller_ = LastKillerInfo(); lastDamager_ = LastKillerInfo(); }
+    void ClearLastKiller() { lastKiller_ = LastKillerInfo(); lastDamager_ = LastKillerInfo(); ClearRecentDamagers(); }
     // Last non-self damager, fed by the UNITHOOK_ON_DAMAGE hook: a death the
     // core reports with no killer (a periodic tick whose caster left the map)
     // is credited to it within 30 s. Environmental self-damage clears it, so a
     // fall or lava death is still reported as Environment. Cleared on
-    // resurrect with the killer.
+    // resurrect with the killer. The same hook also keeps the short self-defence
+    // memory below, so a hit is answered even after the attacker scan drops it.
     void NoteDamager(Unit* damager);
+    // Self-defence: the live hostile unit that holds this bot as victim, else the
+    // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
+    Unit* SelfDefenceTarget();
+    // The most recent live hostile damager inside the answer window, if any.
+    Unit* RecentHostileDamager();
+    bool WasRecentlyDamagedBy(Unit* unit);
+    // Throttled `NoAnswer` bot_events row: a unit hit the bot and the named gate
+    // refused the answer. Per bot and attacker at most one row per 10 s.
+    void NoteNoAnswer(Unit* attacker, char const* gate);
     // 10-minute avoidance window after a player kill (matches the lethal-kind
     // 15-min/30-min shape, shorter because the killer is one named player).
     void SetAvoidPlayerKiller(std::string const& name) { avoidPlayerKiller_ = name; avoidPlayerKillerMs_ = WorldTimer::getMSTime(); }
@@ -1069,6 +1084,27 @@ public:
     uint32 safeReviveUnsafeSinceMs_ = 0;
     time_t safeReviveCorpseGhostTime_ = 0;
     bool safeReviveNoSafePoint_ = false;
+    // The spirit-healer graveyard chosen for the current death when the
+    // ordinary pick sits in a hostile camp (SpiritHealerAction): the
+    // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse
+    // ghost time the choice belongs to, and whether the healer is skipped for
+    // a corpse run instead.
+    uint32 reviveGraveSafeLocId_ = 0;
+    time_t reviveGraveDecidedGhostTime_ = 0;
+    bool reviveGraveCorpseRun_ = false;
+    // Yards rejected for this death: the ghost walked there and a live scan
+    // found hostiles on the revive point (a pack that respawned during the
+    // walk). They are skipped for the rest of this death only, so the list is
+    // cleared when the corpse's ghost time changes - NOT by
+    // ClearReviveGraveChoice, which the same death calls before re-deciding.
+    std::vector<uint32> reviveGraveRejectedIds_;
+    time_t reviveGraveRejectedGhostTime_ = 0;
+    void ClearReviveGraveChoice()
+    {
+        reviveGraveSafeLocId_ = 0;
+        reviveGraveDecidedGhostTime_ = 0;
+        reviveGraveCorpseRun_ = false;
+    }
     // Last seek-role roll (world-thread ms, 0 = never) and its next deadline
     // with jitter applied by RandomBotService.
     uint32 worldPvpSeekRollMs_ = 0;
@@ -1158,14 +1194,19 @@ private:
     bool UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned);
     void UpdateFaceTarget(uint32 elapsed, bool minimal);
     void UpdateLeadTrail();
+    void UpdateOwnerSteps();
     void UpdatePortalFollow(Player* master, Group* group);
     void UpdatePartyFlight(Player* master, Group* group);
 public:
     bool PortalFollowActive() const { return !m_portalFollowGuid.IsEmpty(); }
     void StartPartyFlight();
     bool PartyFlightActive() const;
+    // The player's way with his jumps and this bot's walk on it (FollowAction::FollowOwnerSteps drives it).
+    OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
+    bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
 private:
     std::vector<FollowTrailPoint> leadTrail;
+    OwnerStepsState ownerSteps;
 
 protected:
 	Player* bot;
@@ -1275,6 +1316,30 @@ protected:
     SpellCastResult lastCastCheckFail = SPELL_CAST_OK;
     LastKillerInfo lastKiller_;
     LastKillerInfo lastDamager_; // last non-self damager (UNITHOOK_ON_DAMAGE); fallback for a death with no killer
+    // Self-defence damage memory (NoteDamager): the last few units that damaged
+    // the bot, newest first by ring position. Fixed size - the damage hook runs
+    // on every hit and must not allocate. A target is answered while its damage
+    // age is within ai::AttackerAnswerWindowMs.
+    struct RecentDamager
+    {
+        ObjectGuid guid;
+        uint32 ms = 0;
+    };
+    static constexpr uint8 kRecentDamagerSlots = 4;
+    RecentDamager recentDamagers_[kRecentDamagerSlots];
+    uint8 recentDamagerNext_ = 0;
+    void ClearRecentDamagers();
+    // `NoAnswer` row throttle and the sustained-hit watchdog that writes it.
+    ObjectGuid noAnswerLogGuid_;
+    uint32 noAnswerLogMs_ = 0;
+    ObjectGuid noAnswerSeenGuid_;
+    uint32 noAnswerSeenMs_ = 0;
+    uint32 lastSelfDefenceProbeMs_ = 0;
+    // WorldTimer ms when the core combat flag was first seen with the engine
+    // out of combat and nothing fighting the bot; 0 = not timing (see
+    // StaleCombatFlagDropDue). DoNextAction ends the flag past the window.
+    uint32 staleCombatSinceMs_ = 0;
+    void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
     ai::PullJoinWindow pullWindow_; // see StartPullWindow
     bool runHealOnly_ = false;      // see RunHealOnly

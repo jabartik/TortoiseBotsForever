@@ -10,11 +10,14 @@
 // Also the order-permission gate (a real player of the bot's guild whose rank may
 // edit officer notes) and the bank-access report `.tb guildorder access` prints.
 //
-// World thread only: every entry point is a `.tb guildorder` command or a guild
-// join, never the bot tick.
+// World thread only: the `.tb guildorder` commands, the guild join/login hooks,
+// the startup pass and the order tick; the tick reads only the cached tab
+// rights, so it never turns into a per-bot database read.
 #include <cstdint>
 #include <optional>
 #include <string>
+
+#include "host/TbHostGuildOrderAccessPure.h"
 
 class Player;
 
@@ -30,6 +33,10 @@ bool BotRankEnabled();
 // Characters the module owns: a pool character, online or offline. Never a
 // player's own character running as a bot.
 bool IsOrderBot(uint32_t guidLow);
+
+// Who an order may go to: a guild bot of the pool or a player's own alt running
+// as a bot, never a hired companion. Guild membership is checked by the caller.
+bool TakesGuildOrders(uint32_t guidLow);
 
 // Stored choice for the guild, or nullopt when nobody picked one (or the store
 // is unavailable).
@@ -78,12 +85,40 @@ bool MayChangeBotRank(uint32_t guildId, Player* asker, std::string& outCode, std
 // table is missing. Called from TbScripts.cpp with the order store's load.
 void LoadBotRankAtStartup();
 
-// Grants the bots' rank tab 1 in guild_bank_right for every guild where the
-// rank rule applies and the tab is bought, raising a row short of the deposit
-// mask or a daily slot budget (never lowering an existing one). The core loads
-// bank tab rights once at startup, so the write shows from the next server
-// start. One pass at startup; world thread only.
-void OpenBotBankTabForNextStart();
+// Brings a guild's bank into service for the orders it runs and answers whether
+// the guild now has a bought tab the bot rank may use. A guild whose master is a
+// bot buys tab 1 itself: the master deposits the shortfall into the guild bank
+// (the module mints its purse like the other bot cheats) and the purchase goes
+// through the core's Guild API. A player-led guild is never bought for. The bot
+// rank is granted deposit and withdrawal on every bought tab for bot-led guilds
+// and for guilds the rank rule applies in; the grant goes through the core's own
+// Guild API, so it applies now when the guild master is online and is stored for
+// the leader's next login otherwise. World thread only.
+bool EnsureGuildBankAccess(uint32_t guildId);
+
+// One shared answer for the delivery and craft legs: the guild has a bought tab
+// and the bot's rank may use it for `op` (the guild master bypasses the rights).
+// It does not check a vault in reach. Read from the characters database at most
+// once a minute per guild and rank, so an order tick may ask it.
+bool HasUsableGuildBank(Player const* bot, uint64_t guildId, GuildBankOp op);
+
+// The startup pass over the loaded guilds: EnsureGuildBankAccess for each one.
+// World thread only, once after the guilds and the bot pool are loaded.
+void ApplyGuildBankAccessAtStartup();
+
+// Runs the deferred grants of guilds whose tab was bought during the run (the
+// core's own buy-tab event fires before the tab row is committed). Cheap when
+// nothing is pending; the world tick calls it.
+void FlushPendingGuildBankAccess();
+
+// The login entry point: only a guild master's login can buy a tab or load a
+// stored grant into the core, so every other login answers without a database
+// read. World thread only.
+void EnsureGuildBankAccessOnLogin(Player* player);
+
+// Whether the rank may take items out of a bought tab: the core's view right plus a positive daily slot budget
+// (`guild_bank_right.SlotPerDay`). Read and cached the same way as the deposit check.
+bool RankMayWithdrawItems(uint32_t guildId, uint32_t rankId);
 
 // The management gate, read from a cache so no bot tick touches the roster or the
 // database: true when the guild has a real player member and the bots hold the

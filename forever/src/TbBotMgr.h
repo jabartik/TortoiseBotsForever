@@ -7,6 +7,7 @@
 #include "ObjectGuid.h"
 #include "ai/playerbot/FollowTrailPolicy.h"   // shared with the Turtle build, no core includes
 #include "runtime/AdaptiveBudget.h"          // the tick-budget controller, shared with the Turtle build
+#include "runtime/BotTurnScheduler.h"        // when a pool bot is due its next turn, shared with the Turtle build
 #include "host/TbEngineBrain.h"                 // the engine brain: opaque here, no legacy header
 #include "ai/playerbot/policy/death/GhostRescuePolicy.h"   // W1: when a ghost may be rescued (core-free)
 #include "ai/playerbot/policy/world/FreeMapCapPolicy.h"     // F-population: the per-map free-bot cap (core-free)
@@ -345,6 +346,8 @@ private:
         uint32 ownerLoadingMs = 0;   // how long the account's real session has been loading a character
         uint32 thinkMs = 0;
         uint32 lastTurnMs = 0;       // world time of this bot's last pass, so a budgeted bot gets the time since its last turn
+        uint32 turnDueMs = 0;        // pool bots: when the next turn is due (0 = at once)
+        TurnSituation turnSituation = TurnSituation::Normal;   // the situation that capped that wait
         std::int64_t lastSlowLogMs = 0;   // when this bot last wrote a BOTSLOW line (one per 10 s at most)
         bool useEngine = false;      // marked "engine": runs the real PlayerbotAI instead of the spike's follow/assist
         bool engineFailed = false;   // the brain could not be built: the bot stays on the spike behaviour until re-marked
@@ -392,6 +395,9 @@ private:
         uint32 rescues = 0;
         uint32 teleports = 0;
         bool rescuedThisDeath = false;
+        bool ghostReviveSent = false;     // the bounded revive already moved this ghost to the graveyard
+        time_t rescueDeathTime = 0;       // corpse ghost time the per-death rescue state belongs to (a new death restarts it)
+        time_t lastRescueAt = 0;          // when the last rescue of this death ran (another is due only after a full deadline)
         bool wasGhost = false;            // the release teleport was already counted for this death
         time_t diedAt = 0;
         int reviveHow = -1;
@@ -491,9 +497,10 @@ private:
     uint32 _budgetGateMs = 0;
     uint64 _budgetUs = 0;              // the sum this pass could spend; 0 = no budget
     uint32 _lastPoolTurnsMs = 0;       // budgeted turns the previous pass spent
-    std::vector<ObjectGuid> _turnOrder; // the pass order of the bots the budget may cut
+    std::vector<ObjectGuid> _turnOrder; // the bots the budget may cut
     std::vector<ObjectGuid> _alwaysOrder; // bots never cut: player-owned, loading, teleporting or logging out
-    ObjectGuid _nextPoolTurn;           // first bot the previous pass cut off (first this pass)
+    std::vector<DueTurn> _dueTurns;     // this pass's due pool turns, most overdue first
+    bool _poolCut = false;              // the budget stopped the last pass before every due bot ran
     BudgetStats _lastBudget;
     // N1 (package N): NO decision is cached by instance id alone (the core hands out ids from one pool for all maps and reuses them): what is kept is keyed by
     // (map id, instance id), and a cached trigger is used only when its target is that map. The entrance itself is read from the instance script every time.

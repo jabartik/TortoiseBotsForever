@@ -9,7 +9,12 @@
 // The step below is a checked point move instead (mod-playerbots @ 79bd4281
 // MovementAction::MoveAway shape): straight away from the target first, then
 // fanned out to either side in 22.5 degree steps up to 90 degrees.
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace ai
 {
@@ -48,6 +53,99 @@ namespace ai
     inline bool PoolFleeLandingWakesMob(float mobToLanding, float mobToBot, float aggroRadius)
     {
         return mobToLanding < aggroRadius + kPoolFleeAggroMargin && mobToLanding < mobToBot;
+    }
+
+    // #947: a flee to a group member goes along a line, not to one point: a member 40 yd away behind a sleeping pack
+    // is no refuge if the walk passes through the pack's reach. The line bot -> landing point is sampled (every
+    // kPoolFleeWalkSampleYd, at most kPoolFleeWalkSamples points, the last one the landing point itself, a longer
+    // walk spaces them wider) and any sample the veto wakes refuses the walk. `wakes(x, y)` is IdleMobVeto::Wakes.
+    constexpr float kPoolFleeWalkSampleYd = 5.0f;
+    constexpr int kPoolFleeWalkSamples = 10;
+    template <typename WakesFn>
+    inline bool PoolFleeWalkWakes(float bx, float by, float tx, float ty, WakesFn wakes)
+    {
+        float const dx = tx - bx, dy = ty - by;
+        float const len = std::sqrt(dx * dx + dy * dy);
+        if (len <= 0.0f)
+            return wakes(tx, ty);
+        int n = static_cast<int>(len / kPoolFleeWalkSampleYd) + 1;
+        if (n > kPoolFleeWalkSamples)
+            n = kPoolFleeWalkSamples;
+        for (int i = 1; i <= n; ++i)
+        {
+            float const t = static_cast<float>(i) / static_cast<float>(n);
+            if (wakes(bx + dx * t, by + dy * t))
+                return true;
+        }
+        return false;
+    }
+
+    // The same read along the walk the bot will really take: `points` is the navmesh path (the bot's own spot first), each
+    // segment sampled as above. A path of fewer than two points is no path: the straight line from (bx, by) to (tx, ty) is
+    // read instead. A path that stops short of the member (an INCOMPLETE one) is read to the member too: the stretch from its
+    // last point to (tx, ty) is a segment of its own. A path of more than kPoolFleePathSegments segments is a winding walk
+    // the check cannot cover: it is refused (a flee to a member that far round is no refuge).
+    constexpr std::size_t kPoolFleePathSegments = 64;
+    constexpr float kPoolFleePathEndSlackYd = 1.0f;
+    inline std::vector<std::pair<float, float>> PoolFleeWalkPoints(std::vector<std::pair<float, float>> const& points, float bx,
+        float by, float tx, float ty)
+    {
+        if (points.size() < 2)
+            return { { bx, by }, { tx, ty } };
+        std::vector<std::pair<float, float>> out = points;
+        float const ex = out.back().first - tx, ey = out.back().second - ty;
+        if (std::sqrt(ex * ex + ey * ey) > kPoolFleePathEndSlackYd)
+            out.emplace_back(tx, ty);
+        return out;
+    }
+    // The length of that walk: the stepLength the sleeping-mob prefilter (PoolFleeMobInReach) needs, since a bending path's far
+    // points lie farther from the bot than the member does.
+    inline float PoolFleeWalkLength(std::vector<std::pair<float, float>> const& points, float bx, float by, float tx, float ty)
+    {
+        std::vector<std::pair<float, float>> const walk = PoolFleeWalkPoints(points, bx, by, tx, ty);
+        float len = 0.0f;
+        for (std::size_t i = 0; i + 1 < walk.size(); ++i)
+        {
+            float const dx = walk[i + 1].first - walk[i].first, dy = walk[i + 1].second - walk[i].second;
+            len += std::sqrt(dx * dx + dy * dy);
+        }
+        return len;
+    }
+    template <typename WakesFn>
+    inline bool PoolFleePathWakes(std::vector<std::pair<float, float>> const& points, float bx, float by, float tx, float ty,
+        WakesFn wakes)
+    {
+        std::vector<std::pair<float, float>> const walk = PoolFleeWalkPoints(points, bx, by, tx, ty);
+        std::size_t const segments = walk.size() - 1;
+        if (segments > kPoolFleePathSegments)
+            return true;
+        for (std::size_t i = 0; i < segments; ++i)
+            if (PoolFleeWalkWakes(walk[i].first, walk[i].second, walk[i + 1].first, walk[i + 1].second, wakes))
+                return true;
+        return false;
+    }
+
+    // A flee to a group member the pack veto refused is not read again for this long (the path query runs once a second
+    // while the bot is hit, not every tick). The refusal belongs to that member: another member picked meanwhile is read at
+    // once. refusedMs == 0 means none remembered.
+    constexpr std::uint32_t kPoolFleeMemberBackoffMs = 1000;
+    inline bool PoolFleeMemberBackedOff(std::uint32_t refusedMs, std::uint32_t nowMs, std::uint64_t refusedKey, std::uint64_t memberKey)
+    {
+        return refusedMs != 0 && refusedKey == memberKey && std::uint32_t(nowMs - refusedMs) < kPoolFleeMemberBackoffMs;
+    }
+
+    // #947: the sleeping mobs a veto reads are the `cap` NEAREST to the bot, not the first `cap` of the grid's list order (a near
+    // pack beside the walk must not be the one dropped). Returns true when more than `cap` relevant mobs were given and the
+    // farther ones were cut (a veto that found nothing is then no proof of a clear way). `distOf(item)` is the bot-to-mob distance.
+    template <typename Item, typename DistFn>
+    inline bool PoolFleeKeepNearest(std::vector<Item>& items, std::size_t cap, DistFn distOf)
+    {
+        if (items.size() <= cap)
+            return false;
+        std::partial_sort(items.begin(), items.begin() + static_cast<std::ptrdiff_t>(cap), items.end(),
+            [&distOf](Item const& a, Item const& b) { return distOf(a) < distOf(b); });
+        items.resize(cap);
+        return true;
     }
 
     // A mob too far for one step to bring the bot into its radius is not

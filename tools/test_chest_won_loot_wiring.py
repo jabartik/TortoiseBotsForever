@@ -59,6 +59,28 @@ class ChestWonLootWiringTest(unittest.TestCase):
         rule = body(POLICY, "inline bool AllowActivatedChestLoot(")
         self.assertIn("return activated && isChest && holdsWonLootForBot;", rule)
 
+    # #940: an explicit order also reopens an activated chest with loot left for this bot and no other looter (a grave
+    # whose window its own fight closed). Every gate that lets the won roll through lets the order through too.
+    def test_every_gate_lets_an_ordered_reopen_through(self):
+        refresh = body(STACK, "void LootObject::Refresh(")
+        self.assertIn("ReopenableByOrder(bot, go, playerOrder)", refresh)
+        possible = body(STACK, "bool LootObject::IsLootPossible(")
+        self.assertIn("!ReopenableByOrder(bot, go, playerOrder)", possible)
+        do_loot = body(ACTION, "bool OpenLootAction::DoLoot(")
+        self.assertIn("!LootObject::ReopenableByOrder(bot, go, lootObject.playerOrder)", do_loot)
+        self.assertIn("static bool ReopenableByOrder(Player* bot, GameObject* go, bool playerOrder);", HEADER)
+
+    def test_the_reopen_reads_loot_left_and_other_looters(self):
+        reopen = body(STACK, "bool LootObject::ReopenableByOrder(")
+        self.assertIn("go->getLootState() != GO_ACTIVATED", reopen)
+        self.assertIn("item.GetUiTypeForPlayer(bot, *loot)", reopen)
+        self.assertIn("ai::OrderedChestLootLeft(loot->isLooted(), loot->hasItemFor(bot), loot->gold > 0,", reopen)
+        self.assertIn("normalItemTakeable", reopen)
+        self.assertIn("player != bot && player->GetLootByWorldObjectGUID(go->GetGUID())", reopen)
+        self.assertIn("ai::AllowReopenOrderedChest(", reopen)
+        rule = body(POLICY, "inline bool AllowReopenOrderedChest(")
+        self.assertIn("return isChest && activated && playerOrder && lootLeftForBot && !anotherLooter;", rule)
+
 
 if __name__ == "__main__":
     unittest.main()

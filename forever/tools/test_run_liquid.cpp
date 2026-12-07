@@ -159,6 +159,100 @@ int main()
     trace.Keep(L::WadeWay::Refused, 0x04, 1.9f, 13.0f, 0.0f, 0.0f);
     CHECK(trace.refused && trace.depth == 2.0f && trace.x == 12.0f);            // a shallower refusal does not replace it
 
+    // #947 (mara-10): the lead stood in a damaging pool (slime with a damage spell: Refused at every sample of the pool, however
+    // shallow) after chasing a fleeing larva into it, and the run's move to the stand on the shore was refused "crosses or ends in
+    // liquid" because the START was in liquid. The refused samples are the way OUT of it only: one contiguous prefix from the
+    // origin, then dry or shallow samples to the end.
+    std::vector<P> outOfPool = { {20, 0, 0}, {40, 0, 0} };                      // the lead at x=20, in the pool x 10..30
+    auto damagingPool = [](float x, float, float) { return x >= 10.0f && x <= 30.0f ? L::WadeWay::Refused : L::WadeWay::Dry; };
+    CHECK(!L::PathWadeRefused(outOfPool, outOfPool.size(), damagingPool));               // a wet start walking out to a dry end: walked
+    CHECK(!L::SegmentWadeRefused(20, 0, 0, 40, 0, 0, damagingPool));                     // the same for the move-direct line
+    std::vector<P> deeperIn = { {20, 0, 0}, {25, 0, 0} };
+    CHECK(L::PathWadeRefused(deeperIn, deeperIn.size(), damagingPool));                  // ending in the pool: refused
+    std::vector<P> outAndIn = { {20, 0, 0}, {40, 0, 0}, {20, 0, 0} };
+    CHECK(L::PathWadeRefused(outAndIn, outAndIn.size(), damagingPool));                  // out and back in: refused
+    std::vector<P> acrossPool = { {0, 0, 0}, {40, 0, 0} };
+    CHECK(L::PathWadeRefused(acrossPool, acrossPool.size(), damagingPool));              // a dry start across the pool: still refused
+    CHECK(L::SegmentWadeRefused(0, 0, 0, 40, 0, 0, damagingPool));
+    {
+        // The trace the executor keeps says the same, and names the sample that decided.
+        L::WadeSample trace2;
+        for (float x = 20.0f; x <= 40.0f; x += 1.5f)
+            trace2.Keep(damagingPool(x, 0, 0), x <= 30.0f ? 0x04 : 0, 1.0f, x, 0.0f, 0.0f);
+        CHECK(!trace2.prefix.Refused());                                          // out of the pool: no refusal (the kept sample stays refused)
+        CHECK(trace2.refused);
+        L::WadeSample trace3;
+        for (float x = 0.0f; x <= 40.0f; x += 1.5f)
+            trace3.Keep(damagingPool(x, 0, 0), x >= 10.0f && x <= 30.0f ? 0x04 : 0, 1.0f, x, 0.0f, 0.0f);
+        CHECK(trace3.prefix.Refused());
+        float wx = 0, wy = 0, wz = 0;
+        trace3.prefix.Where(wx, wy, wz);
+        CHECK(wx >= 10.0f && wx <= 11.6f);                                        // the first refused sample after the dry ones
+    }
+
+    {
+        // The swim mode reads the same way out (SwimState::startPrefixOk, set for a run's own move): a start in a damaging liquid
+        // that the route leaves is walked; one that never leaves it, goes deeper in after leaving, or ends in it refuses; a stand's
+        // route (the flag off) keeps the every-sample rule.
+        auto swimRead = [](float x, float, float) { return x >= 10.0f && x <= 30.0f ? L::SwimWay::Refused : L::SwimWay::Dry; };
+        std::vector<P> out = { {20, 0, 0}, {40, 0, 0} };
+        L::SwimState on;
+        on.startPrefixOk = true;
+        CHECK(!L::PathSwimRefused(out, out.size(), swimRead, &on));
+        L::SwimState seg;
+        seg.startPrefixOk = true;
+        CHECK(!L::SegmentSwimRefused(20, 0, 0, 40, 0, 0, swimRead, &seg));
+        L::SwimState off;
+        CHECK(L::PathSwimRefused(out, out.size(), swimRead, &off));                   // a stand's route: refused as before
+        L::SwimState deeper;
+        deeper.startPrefixOk = true;
+        std::vector<P> in = { {20, 0, 0}, {25, 0, 0} };
+        CHECK(L::PathSwimRefused(in, in.size(), swimRead, &deeper) && deeper.decided);  // the whole route in the liquid: refused
+        L::SwimState back;
+        back.startPrefixOk = true;
+        std::vector<P> outIn = { {20, 0, 0}, {40, 0, 0}, {20, 0, 0} };
+        CHECK(L::PathSwimRefused(outIn, outIn.size(), swimRead, &back));                // out and back in: refused
+        L::SwimState across;
+        across.startPrefixOk = true;
+        std::vector<P> acr = { {0, 0, 0}, {40, 0, 0} };
+        CHECK(L::PathSwimRefused(acr, acr.size(), swimRead, &across));                  // a dry start across it: refused
+        // The wet-target move (RunMoveToWetRefused): a start in the damaging liquid walks out to water.
+        auto wadeRead = [](float x, float, float) { return x >= 10.0f && x <= 30.0f ? L::WadeWay::Refused : L::WadeWay::Dry; };
+        auto swimOrWater = [](float x, float, float) {
+            return x >= 10.0f && x <= 30.0f ? L::SwimWay::Refused : x >= 60.0f ? L::SwimWay::Swim : L::SwimWay::Dry;
+        };
+        std::vector<P> toWater = { {22, 0, 0}, {40, 0, 0}, {70, 0, 0} };
+        L::SwimState wet;
+        wet.startPrefixOk = true;
+        CHECK(!L::RunMoveToWetRefused(toWater, toWater.size(), wadeRead, swimOrWater, &wet));
+        L::SwimState wetOff;
+        CHECK(L::RunMoveToWetRefused(toWater, toWater.size(), wadeRead, swimOrWater, &wetOff));
+    }
+
+    {
+        // The wet prefix is the way OUT of the liquid, not a route through it: it is capped (kStartPrefixMaxYd, 10 yd). A lead 9 yd
+        // from the pool's edge walks out; one 15 yd inside it, whose route stays in the liquid across it to a far stand, is refused.
+        CHECK(L::kStartPrefixMaxYd == 10.0f);
+        auto pool2 = [](float x, float, float) { return x >= 10.0f && x <= 30.0f ? L::WadeWay::Refused : L::WadeWay::Dry; };
+        std::vector<P> near = { {21, 0, 0}, {40, 0, 0} };
+        std::vector<P> far = { {15, 0, 0}, {40, 0, 0} };
+        CHECK(!L::PathWadeRefused(near, near.size(), pool2));                        // 9 yd of prefix: walked
+        CHECK(L::PathWadeRefused(far, far.size(), pool2));                           // 15 yd of prefix: refused
+        CHECK(L::SegmentWadeRefused(15, 0, 0, 40, 0, 0, pool2));
+        L::WadeSample cap;
+        for (float x = 15.0f; x <= 40.0f; x += 1.5f)
+            cap.Keep(pool2(x, 0, 0), x <= 30.0f ? 0x04 : 0, 1.0f, x, 0.0f, 0.0f);
+        float cx = 0, cy = 0, cz = 0;
+        cap.prefix.Where(cx, cy, cz);
+        CHECK(cap.prefix.Refused() && cx > 25.0f && cx < 27.0f);                     // decided where the prefix ran past 10 yd
+        auto swimPool = [](float x, float, float) { return x >= 10.0f && x <= 30.0f ? L::SwimWay::Refused : L::SwimWay::Dry; };
+        L::SwimState sNear, sFar;
+        sNear.startPrefixOk = true;
+        sFar.startPrefixOk = true;
+        CHECK(!L::PathSwimRefused(near, near.size(), swimPool, &sNear));
+        CHECK(L::PathSwimRefused(far, far.size(), swimPool, &sFar) && sFar.decided);
+    }
+
     // ---- the run's own move: the permission (DR::MoveMayWade: the origin flag and a live plan step), then the wade rule ----
     // Live run 4, step 60 of leg 6: the run's move to -30.3 133.5 was refused over a 0.2 yd cell at -28.5 135.4, on a
     // leg whose rows carry no wet bit, with the lead dry at -8.7 157.1. Live run 3: the run's cross-leg regroup at

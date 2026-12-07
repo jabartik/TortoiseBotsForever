@@ -252,6 +252,7 @@ void FoundGuild(Player* bot)
             }
             TC_LOG_INFO("tortoisebots", "[W9] guild-founded bot={} guild={} name={} signs={}",
                 bot->GetName(), bot->GetGuildId(), bot->GetGuild() ? bot->GetGuild()->GetName() : std::string(), uint32_t(required));
+            tbhost::guild_order_access::EnsureGuildBankAccess(static_cast<uint32_t>(bot->GetGuildId()));
             return;
         }
 

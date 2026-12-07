@@ -27,6 +27,8 @@ inline constexpr uint64_t kMountCooldownMs = 120000;
 inline constexpr uint32_t kBankFreeSlotsThreshold = 6;
 
 inline constexpr uint64_t kDuelCooldownMs = 120000;
+// A duel between two bots ends after this long (seconds); see RespondToDuel.
+inline constexpr long long kBotDuelMaxSecs = 120;
 inline constexpr uint64_t kDuelScanIntervalMs = 5000;
 
 inline bool IsCapitalZoneId(uint32_t zoneId)

@@ -98,6 +98,17 @@ summons it in combat: its SmartAI casts spell 11802 (Dark Iron Land Mine) on its
 entry 6212, id 1, target self), and the spell summons 8035 at the agent's feet for 1 min. No row can pull or wait for
 it; the pull of the 6212 brings it and the party fights it at the stand.
 
+Pull group 9's stand (#919, the 2026-12-06 live check of #881: the run stopped at step 159 in both tries, three death
+rounds, the deaths 100 yd and more from the stand) moved from -774.0 572.0 to -775.8 578.0 -290.43. At the old stand the
+pack's nearest Dark Iron Agent stood 23.0 yd away and the agent of waypoint path 800303410 passed 23.3 yd away at the
+nearest point of its loop, 12.8 yd below the stand's floor (z -303.8) and 247 yd away by the mesh (the lower chamber under the
+ramp has no short way up, and neither has the east corridor's patrol 20030132 at 31.7 yd): a unit the party sees from the
+stand but can only meet after a walk through the wall's front. The new stand is the ramp's west edge, 17.6 yd from the
+pack's nearest agent and 23.9 yd from the lower loop, so the pack is the nearest 6212 by 6.3 yd; it is on the pack's
+floor (mesh z -290.43 against -290.98), one straight walk from pull group 8's stand (42.6 yd) and to the pack (17.5 yd), and
+29.2 yd from pull group 10's stand (`forever path-check`, map 90). Dark Iron Land Mine 8035 stays unrowed (summoned in
+combat); the plan test checks that no row names it.
+
 ## 4. The plans
 
 ### Current event replacements (December 5)
@@ -109,7 +120,7 @@ historical match/navmesh results do **not** certify the changed routes.
 |---|---|---|---|---|
 | scholomance | `2026_12_03_90` | 11 | 639 | 353 |
 | stratholme_live | `2026_12_03_91` | 3 | 185 | 208 |
-| dire_maul_east | `2026_12_03_92` + `2026_12_06_00` live fix | 4 | 356 | 278 |
+| dire_maul_east | `2026_12_03_92` + `2026_12_06_00` live fix + `2026_12_06_01` camp fix | 4 | 366 | 282 |
 | dire_maul_west | `2026_12_03_93` | 6 | 439 | 249 |
 | stratholme_undead | `2026_12_03_94` | 6 | 209 | 299 |
 | sunken_temple | `2026_12_03_95` | 8 | 4328 | 342 |
@@ -120,6 +131,38 @@ historical match/navmesh results do **not** certify the changed routes.
 Dire Maul East's `2026_12_06_00` migration is rows-only (the `2026_12_03_92` bytes stay): the spawn-point group is
 pulled in parts from the start stand, the treant/crusher and satyr packs get a stand out of the next live pack's reach,
 and 40 route points plus 5 pull stands leave no move-to-move hop over 60 yd (issue #920's live run).
+
+Its round 2, `2026_12_06_01` (issue #931, the 2026-12-06 level-57 runs: wipes at run steps 2, 17, 162 and 196), replaces the same
+rows again (366 steps, 91 pulls, 282 units; the run's step number is the step index across the legs, leg 1 starts at 182):
+the opening (steps 2-12, rebuilt after the dme-4/dme-5/dme-7 runs) is one pack per fight from a new stand at -176 -337 (5 yd off a walked
+point, no navmesh data in the repo; 27-29 yd from both patrol loops 803009440/803009470): the stomper 11465 (stand pull 8192, param 60),
+then the tangler 11464 + two treants 11462 (stand pull; they join any pull of it, entries `11464,11462`; the treants' own later
+pull is gone, same units), the phase lasher 13196 and the whip lashers 3/2/2; the second tangler + treants pack (old group 3,
+patrol 803009430) is pulled as a stand pull from -132 -201 before the phase lasher, not after the crusher. The pinned spawn file
+holds one tangler and two treants at the opening and the live instance more (dme-5: two 11464, three 11462), so the live list
+is still owed.
+The dme-7 run (fix/931 71f7b7ad9) added: the phase lasher and the whip lashers are pulled before the stomper (they stood 20-22 yd
+from its in-shot loop node and joined it); the live-only static camp 4290361/4290349/4290350 at -159.1 -285.8 (on both loops and
+19 yd from the walk north) is its own pull after the stomper, from a stand at -172 -310; the lone tangler 4290359 at -36.2 -205.0 is
+pulled with pull group 4's phase lasher; and the two tangler stand-pull rows (the opening one and group 3) have their centre on
+their own loop (nodes 6 and 12), within 55 yd of the stand, because the run reads a row's point only within 60 yd of the lead bot
+(they were 80.2 and 73.4 yd, so the rows walked off their stands). The dme-8 run (12-08) stalled twice on the camp's stand -172 -310,
+8.6 yd off the navmesh: the camp is now pulled after the tangler formation (both loops dead) from -166.133 -312 on the walk lane
+(path-checked from the opening stand). `spawns-map429.tsv` carries every live-only Dire Maul East creature exactly as the test
+servers' world DB stores it (4290355-4290358 and 4290360 exist on none); a plan test checks that every guid a row names is a spawn
+of the file with a unit row of that row on it. Still unowned by any row: the tangler camps 4290353/54/63 (-96.5 -347.6, 5.6 yd
+from the seq 50 stand) and 4290351/52/62 (-34.0 -368.2), the phase lasher 4290846 (-51.4 -358.1), the whip lashers
+4290610-4290613 and 4290618 (near seq 66-68), the satyr 4290254 (11451) and the lower-floor satyrs 4290262, 4290269 and 4290273. `kill_first` is `11462,11464,...`
+(the melee treants first on the tank, then the caster, so the party is not split); on the strip at y -200 the walk east no
+longer passes the stomper 11465 (a patrol), phase lasher 13196 and crusher 13021 unpulled (14 deaths at steps 17-20): the
+whip lashers, stomper, the second tangler + treants pack, phase lasher and crusher are each pulled alone, west to east, from
+a stand 20-25 yd off and 30+ yd from the next live pack; the leg-0 satyr camp
+11454/11455/11456 (pull group 49, three bodies within 5 yd of each other, so one pull) is pulled from a stand 23 yd off;
+and leg 1's walk west along y -398 no longer meets three unpulled camps (the 11452/11453/13276/11457 camp at -22..-33 that
+killed the party at step 196, the 11456 ambusher and the 11452/11453 camp at -79..-95): each is pulled once, east to west,
+right after the point that reaches it (the camps at -22..-33 and -79..-95 from stands 24 yd east of them), and the duplicate
+rows at the end of the leg are gone. Leg 0's pull group 44 (11452/11453 at -80..-93 -464) is pulled from a stand 22.4 yd off
+at -115.0 -458.5 (it was pulled at 0 yd; its rogues are the likely source of the stray 11452 at step 162).
 
 All nine regenerate byte-for-byte on dev after #840's repull-preservation change.
 Migrations 90–98 were already applied in the [PR test run](https://github.com/TortoiseBots/TortoiseBotsForever/pull/864#issuecomment-7434046889),
@@ -174,6 +217,8 @@ walk proves. **At the November snapshot, no plan except Deadmines had had a live
 
 Blackfathom Deeps was regenerated after a live run with an entry walk: leg 0 now opens at the instance entrance and the world mesh's own 401.5 yd route (26 move rows, every hop a complete path-check on map 48) ends at the pool edge, where the plan's original pool point follows as a 4 yd swim. The walk's one route in runs past the packs leg 2 pulls, so seven of leg 2's pull groups (0, 5, 6, 40, 41, 43 and 44: the packs of 4815, 4818 and 4821, whose unit rows stand 1.3-12.4 yd off a walk point) are pulled on the way in: each pack's own pull row keeps its stand, radius and entries and moves to just before the walk point nearest it, with its unit rows (leg 2's rows stay and find their units gone). That file is 355 steps, 205 unit rows; the 322 in the table above is the 2026-11-23 export.
 
+Blackfathom Deeps' deep-water flag (TBF #970): dev's plan carried no row with the swim flag 524288, so the forever-agent export's swim rows (a different route: 5 legs, 385 steps, 126 flagged rows, with no Sarevess or Velthelaxx leg and no entry walk) never reached it. `2026_12_07_00_tortoisebots_plan_blackfathom_deeps_swim_rows.sql` is a rows-only migration that ORs the flag into the 40 dev rows the export's wet rows cover (same spot, or within 3 yd of a wet point or wet hop and nearer to it than to a dry export row): leg 0 the entrance pool and the Ghamoo-ra basin (28), leg 2 (6), leg 4 (6); an export row at the identical spot decides, so leg 2 seq 101 (a dry export row stands there) is left unflagged. The plan file 2026_12_04_00 stays as the generator wrote it. The export's other wet rows are chain points on its own route; dev's route reaches the Kelris area on a dry ledge (leg 5, z about -25), so the export's far wet approach point (-796.3 -123.2) has no dev row. The flag only acts with `AiPlayerbot.DungeonRunSwim = 1` (default 0, `forever/conf/aiplayerbot.conf.dist` line 234); the leg 4 boss row's flag is inert today (the swim walk takes move and pull steps only). Regenerating the 2026_12_04_00 plan file would drop these flags: re-run the swim migration's matching against the new rows, or keep the migration applied after it.
+
 Not exported (the exporter refuses rows this module has no format for; nothing written):
 
 | plan | why |
@@ -221,6 +266,29 @@ named in `TortoiseBots.Create.TestAccounts` (added for TBRAID20-25); talents aut
 so `.tb spec` must come first (or `reset talents` + `.tb talents`); the kits' priest/mage daggers and rogue crossbow need the
 weapon skill (`.tb learn` 1180 / 5011); a masterless tank has no engine (`.tb master party` first); loot filled the tank's
 bags below the 12 free slots a run start needs (two bags each).
+
+**Zul'Farrak: first live run (2026-12-06, a test server, TBF #928).** 90 minutes from step 0 to step 177 of 312 (83 pulls
+planned, 47 done): it stopped three times in leg 9 and once in leg 11, all plan rows. Leg 9's 27 opening rows ran a route
+over ground with no navmesh (`no walkable path toward 1718.4 1431.2`, then `unreachable` on every hop); the way back from the
+north pulls crossed the pool (`crosses or ends in liquid`); the gong row asked for the Mallet of Zul'Farrak (item 9240),
+which this world does not have (`no bot of the party carries item 9240`, `.tb additem` stores nothing). Leg 11's first chest
+stand was 3.55 yd from the chest and the lead bot stopped 3.5 yd short of it (`too-far`, reach 5 yd); the other 30
+chest stands of leg 11 sat 3.0-3.6 yd from their chests. Fixed by
+`2026_12_06_00_tortoisebots_plan_zulfarrak_leg9_fix.sql` (leg 9 renumbered 0..13: starts at the leg 8 end, dry east-bank
+way back, no `use_on`; the boss row waits for Gahz'rilla at his spot and the run goes on; all 31 chest stands 1.5 yd from their chests),
+pinned by `test_zulfarrak_leg9_and_chest_fix` in `forever/tools/test_plan_rows_forever.py`. Gahz'rilla himself cannot be
+summoned in this world until ForeverCore has the Mallet. Still open: ten other plan moves more than 60 yd from the move
+before them (loader warning).
+
+**Zul'Farrak: third live run (2026-12-06, TBF #953).** The stairs paused twice. Leg 12 seq 11 walked to (1889.094 1244.127 28.903),
+4.73 yd above the stairs' floor at that x and y (z 24.18; the z 28.9 floor is 4.8 yd further up the ramp): `off-mesh`. It is now
+(1888.750 1248.970 28.900), 0.01 yd off the mesh with a complete route in and out. The hold at leg 12 seq 17 read the pyramid
+event's data 1 for exactly 3 (wave 1); a wipe in wave 3 (data 7) sent the run back to it and it waited its 90 s for a value the script
+never writes again (`event not done after 90 s (18 of 18 down)`). The script only raises that data, so the holds at leg 12 seq 17
+and leg 13 seq 0 carry the new flag 2097152 (done at the value or more); leg 15's hold (8, the last phase) stays exact. Fixed by
+`2026_12_06_02_tortoisebots_plan_zulfarrak_stairs_fix.sql`. Every move row of the plan is listed with its distance to the mesh in
+`forever/data/zulfarrak-mesh-points.tsv` (probed offline on map 209's tiles, none over 3 yd) and `test_zulfarrak_stairs_fix` holds
+the plan to it.
 
 ## 6. The protection warrior's shield (kits)
 
