@@ -177,14 +177,13 @@ jobs:
       - name: Post the release to Discord
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_RELEASES_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASES_WEBHOOK_URL }}
+          DISCORD_CHANGELOG_WEBHOOK_URL: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK_URL }}
           TAG: ${{ steps.version.outputs.release_tag }}
         run: |
           gh release view "$TAG" --json body --jq .body > /tmp/discord_notes.md
           python3 .gh-workflows/scripts/discord_post.py --name TortoiseBotsForever --repo "${{ github.repository }}" \
-            --tag "$TAG" --notes /tmp/discord_notes.md \
-            --thread-id "${{ vars.DISCORD_RELEASES_THREAD_ID }}" \
-            --changelog-thread-id "${{ vars.DISCORD_CHANGELOG_THREAD_ID }}"
+            --tag "$TAG" --notes /tmp/discord_notes.md
 
       - name: Set up Go
         uses: actions/setup-go@v5
