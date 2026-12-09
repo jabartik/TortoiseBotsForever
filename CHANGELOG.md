@@ -2,6 +2,36 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## v0.4.0-beta (2026-12-09)
+
+- ci: post Discord alerts and releases to per-channel webhooks [#990](https://github.com/TortoiseBots/TortoiseBotsForever/pull/990)
+- Patch 0.3.1: AH bids on player auctions, finished guild-order rows, bank tab, custom-map mail and vaults [#1014](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1014)
+- Fix the run-knobs gate test on dev (stale line citations) [#1024](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1024)
+- Fix a world crash when a warlock dies while its pet returns after login [#1138](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1138)
+- Wire four missing bot behaviours into the Forever action set [#1160](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1160)
+- A ship ride order ends at its dock after the crossing [#1161](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1161)
+- Pool bots give up a target they cannot reach in 30 s, not 5 min (#1153) [#1158](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1158)
+- A free pool bot stops following once its party ends (#1154) [#1157](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1157)
+- Bots follow you onto boats, zeppelins, the tram and lifts (#577) [#1135](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1135)
+- Bots no longer replay a stored route leg that hangs in the air (#1152) [#1159](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1159)
+- Free bots travel to the auction house and mailbox only to finish an errand (#302) [#1136](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1136)
+- CI: bridge GitLab merge requests to pull requests [#1169](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1169)
+- Formations: instant fallback for held bots and cleaner placement lifecycle (#15) [#1171](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1171)
+- Guild orders: reliable drop, skin, herb, and ore farming (#952) [#1137](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1137)
+- Uldaman: Archaedas event kill order, seats clear of the statues, hold spot by his spawn (#1163) [#1173](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1173)
+- Open world: grind deny list, quest kills stay fair prey, levelling food on the XP boost (#1074 part A) [#1174](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1174)
+- Carry-XP: the LFG fill respects the 12-level carry-XP rule and never strips a run (#1079) [#1176](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1176)
+- Gear-up and hire kit give warriors and rogues ammo for a bow or gun [#1172](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1172)
+- AQ40 Fankriss: the add handoff also moves the Spawn's aggro [#1166](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1166)
+- Role and spec orders settle each other so the last one wins (#1029) [#1175](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1175)
+- GitLab sync: copy dev and main on every push [#1178](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1178)
+- Dungeon runs: the wipe return never walks back into a stand a pack holds (#1104) [#1177](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1177)
+- Stop bots from climbing into the sky on all movement paths (#1180) [#1182](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1182)
+- Give starting gear and items to the 12 non-vanilla race and class combinations (#1181) [#1183](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1183)
+- GitLab sync: issues copied and kept open/closed in step [#1189](https://github.com/TortoiseBots/TortoiseBotsForever/pull/1189)
+
+---
+
 ## v0.3.0-beta (2026-12-07)
 
 - Bots say it: a chat command where every bot says the line [#752](https://github.com/TortoiseBots/TortoiseBotsForever/pull/752)
