@@ -69,6 +69,7 @@ KEYS = [
     ("action", "rpg emote"),
     ("action", "rpg cancel"),
     ("action", "rpg use"),
+    ("action", "rpg item"),
     ("action", "rpg start quest"),
     ("action", "rpg end quest"),
     ("action", "rpg sell"),
@@ -87,6 +88,7 @@ KEYS = [
     ("trigger", "rpg train"),
     ("trigger", "rpg use"),
     ("trigger", "rpg quest use"),
+    ("trigger", "rpg item"),
     ("value", "possible rpg targets"),
     ("value", "next rpg action"),
     ("value", "can fight equal"),
@@ -116,6 +118,16 @@ KEYS = [
     ("value", "nearby service target"),
     ("value", "should service nearby npc"),
     ("value", "nearby service fail parks"),
+    ("action", "rpg ah sell"),
+    ("action", "rpg ah buy"),
+    ("action", "rpg get mail"),
+    ("trigger", "rpg ah sell"),
+    ("trigger", "rpg ah buy"),
+    ("trigger", "rpg get mail"),
+    ("value", "should ah sell"),
+    ("value", "can ah sell"),
+    ("value", "can ah buy"),
+    ("value", "should get mail"),
     ("strategy", "rpg craft"),
     ("action", "rpg spell"),
     ("action", "rpg craft"),
@@ -130,6 +142,8 @@ KEYS = [
     ("value", "can craft spell"),
     ("value", "should craft spell"),
     ("value", "has reagents for"),
+    ("value", "train cost"),
+    ("value", "trainable spells"),
 ]
 
 # Rows the life strategies name but this round leaves inert: a missing trigger reads as null in RpgAction's search of
@@ -148,7 +162,6 @@ UNREGISTERED = [
     ("trigger", "rpg trade useful"),
     ("trigger", "rpg enchant"),
     ("trigger", "rpg duel"),
-    ("trigger", "rpg item"),
     ("action", "destroy all gray"),
     ("value", "vendor map"),
     ("value", "item vendor list"),
@@ -192,6 +205,43 @@ class Generator(unittest.TestCase):
     def test_the_deliberately_inert_rows_stay_out(self):
         for kind, key in UNREGISTERED:
             self.assertNotIn(key, gen.KEYS[kind], "%s '%s' must not be registered" % (kind, key))
+        self.assertNotIn("check mail", gen.KEYS["action"],
+                         "check mail stays unregistered: mailbox collection runs via rpg get mail -> mail")
+
+    def test_rpg_ah_vendor_arrival_is_wired(self):
+        ah_action = read("ai/playerbot/strategy/actions/AhAction.cpp")
+        self.assertIn('LowerCopy(query) == "vendor"', ah_action)
+        self.assertIn("tbhost::ah_market::IsBuyCandidate", ah_action)
+        self.assertIn("ItemUsage::ITEM_USAGE_EQUIP", ah_action)
+        self.assertIn('event.getSource() == "rpg action"', ah_action)
+
+
+class MailArrival(unittest.TestCase):
+    """A free bot that travelled to a mailbox can take the mail (TBF #302).
+
+    The rpg leg of the travel chooser builds every candidate as GuidPosition(guid, mapId, instanceId) and skips the ones
+    that stay empty, so the constructor's live lookup is the seam between "the travel list walks the bot to the mailbox"
+    and "rpg get mail fires". ForeverCore's game-object guid carries no spawn id, so the position has to come from the
+    live map object; a guid that resolves nowhere silently removes the mailbox from every rpg target list - live: 24
+    mail trips, no take, because the bot's pick stood next to the mailbox and still chose an NPC.
+    """
+
+    def test_a_game_object_position_comes_from_the_live_map_object(self):
+        source = read("ai/playerbot/WorldPosition.cpp")
+        start = source.index("void WorldPosition::set(const ObjectGuid& guid")
+        case = source[start:source.index("case HighGuid::Creature:", start)]
+        case = case[case.index("case HighGuid::GameObject:"):]
+        self.assertIn("sMapMgr->FindMap(mapId, instanceId)", case)
+        self.assertIn("map->GetGameObject(guid)", case)
+        self.assertIn("set(go);", case)
+        # The counter-keyed static-data route is what this core cannot answer; do not bring it back.
+        self.assertNotIn("GetGameObjectData", case)
+
+    def test_the_rpg_chooser_builds_candidates_through_that_constructor(self):
+        chooser = read("ai/playerbot/strategy/actions/ChooseRpgTargetAction.cpp")
+        self.assertIn("GuidPosition guidP(guid, bot->GetMapId(), bot->GetInstanceId());", chooser)
+        # An empty candidate is dropped, so the constructor's live lookup is what keeps the mailbox in the list.
+        self.assertIn('"not found on map/instance."', chooser)
 
 
 # A key named inside a "group or"/"and" qualifier is invisible to slice_registry_check.py, which only parses macro
@@ -284,6 +334,39 @@ class Config(unittest.TestCase):
         proc = subprocess.run([sys.executable, os.path.join(HERE, "gen_aiplayerbot_conf.py"), "--check"],
                               capture_output=True, text=True, timeout=300)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+
+class TrainerValues(unittest.TestCase):
+    # The reserve ("free money for::spells") and the sell gate read these two; without them both answered 0, so every
+    # later buy saw the whole purse and `should sell` never flipped on a bot short of its next rank.
+    def test_the_two_answers_read_the_host_catalog(self):
+        value = read("forever/src/slice/SliceTrainerValues.cpp")
+        self.assertIn("tbhost::travel::TrainableSpellRows(bot, TrainerTypeOf(getQualifier()))", value)
+        self.assertIn("tbhost::travel::TrainableSpellCost(bot, TrainerTypeOf(getQualifier()))", value)
+
+        header = read("forever/src/host/TbHostTravelPurposes.h")
+        self.assertIn("std::vector<TrainerSpell const*> TrainableSpellRows(Player const* bot, uint32_t type)", header)
+        self.assertIn("uint32_t TrainableSpellCost(Player const* bot, uint32_t type)", header)
+        host = read("forever/src/host/TbHostTravelPurposes.cpp")
+        self.assertIn("TrainableSpellRows(Player const* bot, uint32_t type)", host)
+        self.assertIn("ForEachLearnableClassSpell(bot,", host)
+        self.assertIn("if (!RowDueIgnoringMoney(bot, row))", host)
+        self.assertIn("cached.rows = CollectTrainableSpellRows(bot, type);", host)
+
+    def test_the_consumers_read_both_keys(self):
+        maintenance = read("ai/playerbot/strategy/values/MaintenanceValues.cpp")
+        self.assertIn('AI_VALUE2(uint32, "train cost", (uint32)TRAINER_TYPE_CLASS)', maintenance)
+        self.assertIn('AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", TRAINER_TYPE_CLASS)', maintenance)
+        budget = read("ai/playerbot/strategy/values/BudgetValues.cpp")
+        self.assertIn('moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_CLASS);', budget)
+        self.assertIn('moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_TRADESKILLS);', budget)
+        self.assertIn('moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_MOUNTS);', budget)
+
+    def test_the_shared_trainer_helpers_are_not_stubbed(self):
+        stubs = read(STUBS)
+        for line in ("uint32 TrainerSpellPrice(", "bool TrainerTrainsForFree(", "uint32 TrainerSpendableMoney("):
+            self.assertIn(line, stubs)
+        self.assertNotIn("TrainerValues.cpp (its spell map scans the 1.12 trainer templates) is not in the slice", stubs)
 
 
 class StandIns(unittest.TestCase):

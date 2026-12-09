@@ -66,10 +66,7 @@
 #include "generic/MoltenCoreDungeonStrategies.h"
 #include "generic/BlackwingLairDungeonStrategies.h"
 #include "generic/NaxxramasDungeonStrategies.h"
-#include "generic/EmeraldSanctumDungeonStrategies.h"
-#include "generic/LowerKarazhanDungeonStrategies.h"
 #include "generic/ClassicRaidDungeonStrategies.h"
-#include "generic/KarazhanCryptDungeonStrategies.h"
 #include "generic/GluthDungeonStrategies.h"
 #include "generic/ThaddiusDungeonStrategies.h"
 #include "generic/KelthuzadDungeonStrategies.h"
@@ -210,9 +207,6 @@ namespace ai
             creators["zul'gurub"] = [](PlayerbotAI* ai) { return new ZulgurubDungeonStrategy(ai); };
             creators["ruins of ahn'qiraj"] = [](PlayerbotAI* ai) { return new RuinsOfAhnqirajDungeonStrategy(ai); };
             creators["ahn'qiraj temple"] = [](PlayerbotAI* ai) { return new AhnqirajTempleDungeonStrategy(ai); };
-            creators["emerald sanctum"] = [](PlayerbotAI* ai) { return new EmeraldSanctumDungeonStrategy(ai); };
-            creators["lower karazhan"] = [](PlayerbotAI* ai) { return new LowerKarazhanDungeonStrategy(ai); };
-            creators["karazhan crypt"] = [](PlayerbotAI* ai) { return new KarazhanCryptDungeonStrategy(ai); };
 
             // Dungeon Boss Strategies
             creators["onyxia"] = [](PlayerbotAI* ai) { return new OnyxiaFightStrategy(ai); };
@@ -239,9 +233,6 @@ namespace ai
             creators["heigan"] = [](PlayerbotAI* ai) { return new HeiganFightStrategy(ai); };
             creators["anub'rekhan"] = [](PlayerbotAI* ai) { return new AnubrekhanFightStrategy(ai); };
             creators["ossirian"] = [](PlayerbotAI* ai) { return new OssirianFightStrategy(ai); };
-            creators["solnius"] = [](PlayerbotAI* ai) { return new SolniusFightStrategy(ai); };
-            creators["araxxna"] = [](PlayerbotAI* ai) { return new AraxxnaFightStrategy(ai); };
-            creators["moroes"] = [](PlayerbotAI* ai) { return new MoroesFightStrategy(ai); };
 
         }
     };

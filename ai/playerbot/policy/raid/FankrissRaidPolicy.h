@@ -48,8 +48,8 @@ inline bool FankrissAtRear(float x, float y, FankrissRearPoint goal, bool melee,
 inline bool FankrissOrdinaryMovement(std::string const& name)
 {
     return name == "follow" || name == "follow master" || name == "formation station" ||
-        name == "move to position" || name == "reach melee" || name == "reach spell" ||
-        name == "reach target" || name == "set behind" || name == "move out of contact" ||
+        name == "move to position" || name == "return to stay position" || name == "reach melee" ||
+        name == "reach spell" || name == "reach target" || name == "set behind" || name == "move out of contact" ||
         name == "move out of enemy contact" || name == "flee" || name == "flee to master";
 }
 inline bool FankrissMovementBlocked(std::string const& name, bool stack, bool healing, bool healHere)

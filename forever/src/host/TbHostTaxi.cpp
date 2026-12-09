@@ -18,6 +18,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/WorldPosition.h"
 #include "ai/playerbot/policy/travel/AllFlightNodesPolicy.h"
+#include "TbGridHelpers.h"
 
 #include <algorithm>
 #include <cctype>
@@ -98,6 +99,64 @@ uint32_t NodeOfFlightMaster(Player const* bot, Creature const* npc)
     if (!bot || !npc)
         return 0;
     return sObjectMgr->GetNearestTaxiNode(npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ(), npc->GetMapId(), bot->GetTeam());
+}
+
+bool FlightMasterAtNode(Player const* bot, uint32_t nodeId, uint32_t& mapId,
+    float& x, float& y, float& z)
+{
+    if (!bot || !nodeId || !bot->IsInWorld())
+        return false;
+    TaxiNodesEntry const* node = sTaxiNodesStore.LookupEntry(nodeId);
+    if (!node || node->ContinentID != bot->GetMapId())
+        return false;
+    Map* map = bot->FindMap();
+    if (!map)
+        return false;
+
+    // The lookup only matters at the end of the walk to the node. Beyond this
+    // range the grid search would sweep a huge area every tick for an NPC the
+    // caller does not need yet; the DBC position stages the walk until then.
+    constexpr float kFlightMasterLookupRangeYd = 120.0f;
+    float const dx = node->Pos.X - bot->GetPositionX();
+    float const dy = node->Pos.Y - bot->GetPositionY();
+    float const dz = node->Pos.Z - bot->GetPositionZ();
+    float const distSq = dx * dx + dy * dy + dz * dz;
+    if (distSq > kFlightMasterLookupRangeYd * kFlightMasterLookupRangeYd)
+        return false;
+    float const reach = std::sqrt(distSq) + 60.0f;
+
+    std::list<Unit*> units;
+    Trinity::AnyUnitInObjectRangeCheck check(bot, reach);
+    TortoiseBots::units::VisitUnits(bot, units, check, reach);
+
+    Creature* best = nullptr;
+    float bestSq = 60.0f * 60.0f;
+    for (Unit* unit : units)
+    {
+        Creature* creature = unit ? unit->ToCreature() : nullptr;
+        if (!creature || !creature->IsAlive() || !creature->HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
+            continue;
+        if (creature->IsHostileTo(bot) || creature->GetReactionTo(bot) < REP_NEUTRAL)
+            continue;
+        if (NodeOfFlightMaster(bot, creature) != nodeId)
+            continue;
+        float const cdx = creature->GetPositionX() - node->Pos.X;
+        float const cdy = creature->GetPositionY() - node->Pos.Y;
+        float const cdz = creature->GetPositionZ() - node->Pos.Z;
+        float const sq = cdx * cdx + cdy * cdy + cdz * cdz;
+        if (!best || sq < bestSq)
+        {
+            best = creature;
+            bestSq = sq;
+        }
+    }
+    if (!best)
+        return false;
+    mapId = best->GetMapId();
+    x = best->GetPositionX();
+    y = best->GetPositionY();
+    z = best->GetPositionZ();
+    return true;
 }
 
 bool Learn(Player* bot, Creature* npc, uint32_t* outNodeId)

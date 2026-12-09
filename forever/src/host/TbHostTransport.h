@@ -6,6 +6,8 @@
 #include <string>
 
 class Player;
+class Unit;
+class WorldObject;
 
 namespace tbhost
 {
@@ -36,6 +38,27 @@ bool IsOnBoard(Player const* bot);
 
 // Returns the GUID of the transport the bot is currently aboard (or Empty).
 ObjectGuid CurrentTransportGuid(Player const* bot);
+
+// #577: the follow step onto a master's platform uses the ride's own stop state, so a follower and a ride board alike.
+// The platform a unit stands on as a world object (a ship or zeppelin, or the type-11 game object of the Deeprun Tram or
+// a city lift), or null (none, or a vehicle seat).
+WorldObject* PlatformObjectOf(Unit const* unit);
+// Whether that platform stands at its stop, read as the ride reads it (ships through their template's dock pause, type-11
+// game objects through their animation). False for an unknown platform: a deck that cannot be read is never boarded or
+// left.
+bool PlatformStopped(WorldObject const* platform);
+
+// #577: a passenger attached off its deck (a catch-up teleport that landed while the platform moved:
+// local z +4.4 / -3.39 on the Deeprun Tram lift) can neither board nor step off. Re-seat it on the deck surface under it,
+// or, when no deck surface is found there, detach it so the follow can recover it. False while the bot is not that
+// platform's passenger, or already stands within the ride's band of the deck.
+bool ResetPassengerOnDeck(Player* bot, WorldObject const* platform);
+
+// #577 item 4: a bot that already stands on that platform's deck (as a hire landing was teleported there) becomes its
+// passenger where it stands, the way the ride boards; a bot ported onto a platform that moved during the port is put on
+// the deck surface (<= 10 yd away) explicitly and boards there. False farther off the deck, on a platform without a
+// collision model, or without a transport base (a vehicle seat).
+bool AttachPassengerOnDeck(Player* bot, WorldObject const* platform);
 
 } // namespace ride
 } // namespace tbhost

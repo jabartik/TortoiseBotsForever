@@ -3,6 +3,7 @@
 #include "host/TbHostBehaviourFeed.h"
 
 #include "GameTime.h"
+#include "Map.h"
 #include "Player.h"
 #include "Unit.h"
 
@@ -11,6 +12,8 @@
 
 #include "host/TbUnitHelpers.h"
 #include "host/run/TbRunDeathCause.h"
+#include "host/run/TbRunFactsPure.h"
+#include "host/run/TbRunHurtLog.h"
 
 namespace tbhost
 {
@@ -19,6 +22,16 @@ namespace botai
 
 void NoteDamager(Unit* victim, Unit* attacker)
 {
+    // The run's hurt log (the engaged read counts a unit that hurt the party in the last few seconds as reaching its target, UnitFact::
+    // reachesTarget): melee, ranged, spell or instant cast alike, as the core fires this hook after a spell's own. Nothing runs, no lock
+    // is taken, unless a dungeon run is watching the victim's instance (HurtNoteWanted).
+    {
+        std::uint32_t const nowMs = GameTime::GetGameTimeMS();
+        if (TortoiseBots::run::hurtlog::Active(nowMs) &&
+            TortoiseBots::run::facts::HurtNoteWanted(true, victim && (victim->IsPlayer() || victim->IsPet()), attacker && attacker != victim,
+                victim && victim->GetMap() && (victim->GetMap()->IsDungeon() || victim->GetMap()->IsRaid())))
+            TortoiseBots::run::hurtlog::Note(victim->GetInstanceId(), GuidKeyCompat(attacker->GetGUID()), nowMs);
+    }
     if (!victim || !victim->IsPlayer())
         return;
     if (PlayerbotAI* ai = GET_PLAYERBOT_AI(victim->ToPlayer()))

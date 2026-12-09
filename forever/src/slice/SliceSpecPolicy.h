@@ -124,11 +124,91 @@ inline int PickSpecTab(unsigned classId, std::uint32_t level, int forcedSpecTab,
     return DefaultClassSpecTab(classId);
 }
 
-inline int ResolveKitSpecTab(unsigned classId, std::uint32_t level, int forcedSpecTab, std::uint8_t effectiveRole, int tab0, int tab1, int tab2)
+// The tab a class's protection (tank) kit plays, where the tank kit is a talent tree of its own: warrior 2, paladin 1. A druid's feral tree
+// is bear and cat at once, so its tab names no single role. -1 = the class has no such tree.
+inline int ProtectionTreeTab(unsigned classId)
+{
+    if (classId == ClassWarrior)
+        return 2;
+    if (classId == ClassPaladin)
+        return 1;
+    return -1;
+}
+
+// The two writes that name a role and a spec tab (issue #1029): `.tb role` / `.bot role` set a role, `.tb spec` a tab, and `.bot role <spec>`
+// both. A later order settles the earlier one, as a bare `.bot role` word drops the tab an earlier spec word set, so the two never disagree
+// about the kit the bot plays.
+struct RoleSpecOrder
+{
+    bool roleSet = false;     // this write sets a role
+    std::uint8_t role = 0;    // 1 tank, 2 healer, 4 damage (SliceHybridPolicy.h)
+    bool lasting = false;     // the bot's own order; a role a run, the dungeon finder or a group fill holds leaves it false
+    int specTab = -2;         // -2 untouched, -1 cleared, 0..2 forced
+    int storedSpecTab = -1;   // the forced tab before this write
+    std::uint8_t storedLasting = 0;   // the bot's lasting role before this write (1 tank, 2 healer, 4 damage, 0 none)
+    std::uint8_t storedRole = 0;      // the active forced role before this write
+};
+
+inline RoleSpecOrder SettleRoleSpecOrder(unsigned classId, RoleSpecOrder order)
+{
+    int const protTab = ProtectionTreeTab(classId);
+    // A protection-tab write is a tank order when the write names no role: the tab says the bot plays the tank kit, so the role follows (the
+    // way a `.bot role <protection>` word sets both). Without this an owner's earlier dps role would still disarm the tab it just set.
+    if (protTab >= 0 && order.specTab == protTab && !order.roleSet)
+    {
+        order.roleSet = true;
+        order.role = 1 /*RoleTank*/;
+        order.lasting = true;
+    }
+    // A spec write onto another tree is the newer role order too: a holy, retribution, arms or fury order makes a warrior or paladin the role that
+    // tree plays, and writes it to the lasting role, so the kit, the reported role and a released temporary role all agree (a stored healing
+    // role no longer survives a retribution order, or the reverse). An active temporary role (a run's, a fill's) is left to its own holder: the
+    // caller refuses a spec order in that state. An explicit damage or healing role also keeps a Defensive Stance or a held shield from reading
+    // the bot as a tank again.
+    bool const temporary = order.storedRole != 0 && order.storedRole != order.storedLasting;
+    if (protTab >= 0 && !order.roleSet && order.specTab >= 0 && order.specTab != protTab && !temporary)
+    {
+        order.role = classId == ClassWarrior ? 4 /*RoleDps*/ : (order.specTab == 0 ? 2 /*RoleHealer*/ : 4 /*RoleDps*/);
+        order.lasting = true;
+        order.roleSet = true;
+    }
+    // A lasting role order that names no tab also drops a stored tab another role plays: an owner's dps or healer order on a protection tab,
+    // a tank order on a retribution tab, a healer order on a retribution tab. The role is the newer order, so the role's own tree plays; the
+    // tab is cleared, not written (a role word never re-spends the talents). A tab of another tree the same role plays (fury for damage) stays.
+    // Only warriors and paladins reach here: their trees each play one role.
+    if (protTab >= 0 && order.roleSet && order.lasting && order.specTab == -2 && order.role != 0 && order.storedSpecTab >= 0)
+    {
+        std::uint8_t const tabRole = classId == ClassWarrior
+            ? (order.storedSpecTab == 2 ? 1 /*RoleTank*/ : 4 /*RoleDps*/)
+            : (order.storedSpecTab == 0 ? 2 /*RoleHealer*/ : (order.storedSpecTab == 1 ? 1 /*RoleTank*/ : 4 /*RoleDps*/));
+        if (tabRole != order.role)
+            order.specTab = -1;
+    }
+    return order;
+}
+
+inline int ResolveKitSpecTab(unsigned classId, std::uint32_t level, int forcedSpecTab, std::uint8_t effectiveRole, int tab0, int tab1, int tab2,
+                             bool roleIsOrdered = true)
 {
     int const tab = PickSpecTab(classId, level, forcedSpecTab, tab0, tab1, tab2);
+    // A forced spec wins, except that a forced tank tree gives way to a non-tank role the bot's owner ordered (`roleIsOrdered`: the role
+    // is the bot's lasting one, SliceHybridPolicy.h RoleIsOwnOrder): the order names the role, and the tank kits cast Righteous Fury /
+    // hold threat, which a dps or healer order does not want (issue #1029: a protection hire ordered `.tb role <bot> dps` kept its
+    // protection kit and recast the aura). A role a run, the dungeon finder or a group fill holds for a while leaves the forced tab alone,
+    // so a protection tank demoted for one run keeps its tank kit, and the gear resolver (`GetKitSpecTab`) applies the same rule. A role
+    // that still holds the tank bit, or none, keeps the forced tab.
     if (forcedSpecTab >= 0 && forcedSpecTab <= 2)
+    {
+        bool const forcedTankTree = forcedSpecTab == ProtectionTreeTab(classId);
+        if (forcedTankTree && roleIsOrdered && (effectiveRole & 1 /*RoleTank*/) == 0)
+        {
+            if (effectiveRole & 4 /*RoleDps*/)
+                return classId == ClassWarrior ? 0 : 2;                 // arms / retribution
+            if (effectiveRole & 2 /*RoleHealer*/)
+                return classId == ClassPaladin ? 0 : forcedSpecTab;     // holy
+        }
         return forcedSpecTab;
+    }
 
     // One tanking tree per class: a forced tank plays it even with talent
     // points still in a damage tree, so the group that reads the bot as the

@@ -50,7 +50,6 @@
 #include "playerbot/strategy/actions/UseMeetingStoneAction.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
-#include "playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h"
 #include "playerbot/strategy/values/FankrissSpawnTarget.h"
 #include "playerbot/strategy/values/GrindTargetValue.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
@@ -85,7 +84,7 @@ inline void NoteMisc()      { tbcompat::Unported(tbcompat::Feature::MiscLegacySe
 
 // =====================================================================================================================
 // Boss and raid tactics. Owner files: ai/playerbot/strategy/actions/BossTacticsActions.cpp, Fankriss*Actions.cpp,
-// PatchwerkSoakerActions.cpp, PatchwerkSafety.cpp, ViscidusActions.cpp, EmeraldSanctumDungeon*.cpp,
+// PatchwerkSoakerActions.cpp, PatchwerkSafety.cpp, ViscidusActions.cpp,
 // FankrissGauntletPolicy (header), BossTacticsMgr.cpp, BossStandMgr.cpp, DungeonPlanMgr.cpp.
 // Answer: no boss rule applies (false / null / 0 / empty); the table getters return an empty table.
 // =====================================================================================================================
@@ -161,10 +160,6 @@ std::list<HazardPosition> GetViscidusToxinHazards(PlayerbotAI*) { NoteBoss(); re
 bool IsViscidusShatterTarget(Player*, Unit*) { NoteBoss(); return false; }
 void UpdateViscidus(PlayerbotAI*) { NoteBoss(); }
 bool ViscidusBlocksSpell(PlayerbotAI*, uint32, Unit*) { NoteBoss(); return false; }
-
-// EmeraldSanctumDungeonTriggers.cpp
-Unit* FindSolniusAdd(PlayerbotAI*) { NoteBoss(); return nullptr; }
-bool IsSolniusAdd(Unit*) { NoteBoss(); return false; }
 
 // ThreatResetHolds is the real function now (slice 3: ThreatStrategy.cpp is in the slice; its stand-in answered "never held" and is removed). Its
 // readers of the boss table still end in the stand-ins above (GetBossTactics: no row for any map and entry), so on a target without a row it answers
@@ -307,7 +302,8 @@ bool SeekCycleSnapshot(std::uint32_t, std::uint64_t, SeekCycleView& out) { NoteB
 #include "playerbot/TravelMgr.h"
 namespace ai
 {
-// TrainerValues.cpp (its spell map scans the 1.12 trainer templates) is not in the slice; these are its plain helpers.
+// The trainer values are host-backed (SliceTrainerValues.cpp); these shared helpers stay here because the town actions,
+// the trainer trigger and the host travel answers call them without one owning the other.
 uint32 TrainerSpellPrice(TrainerSpell const* tSpell, float discountMod) { return uint32(floor(tSpell->spellCost * discountMod)); }
 bool TrainerTrainsForFree(PlayerbotAI* ai) { return sPlayerbotAIConfig.autoTrainSpells == "free" || ai->HasCheat(BotCheatMask::gold); }
 uint32 TrainerSpendableMoney(PlayerbotAI* ai, TrainerType type)

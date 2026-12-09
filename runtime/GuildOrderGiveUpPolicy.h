@@ -156,6 +156,18 @@ inline bool OrderNeedsRecovery(bool resurrectionSickness, float healthPct)
     return resurrectionSickness || healthPct <= 50.0f;
 }
 
+// A recovering bot may travel, but only when staying is itself the risk:
+// walking to the plan's zone (the bot stands somewhere else), escaping the
+// ground the AI remembers killing it, or a resurrection sickness that must be
+// waited out somewhere other than where it died. A hurt bot already in its
+// farm zone with no death ground under it rests in place: the old
+// unconditional travel here walked it back into the camp that had just killed
+// it at half health.
+inline bool OrderRecoveryMayTravel(bool resurrectionSickness, bool leavingFarmZone, bool escapingDeathSpot)
+{
+    return resurrectionSickness || leavingFarmZone || escapingDeathSpot;
+}
+
 // Player-chosen farm time on `.bot order ... [hours|inf]`: whole hours 1-24,
 // or 0 for no time limit (the hours slot carries `inf` on the wire). No
 // hours given means no time limit.
@@ -174,12 +186,13 @@ enum class ZoneMoveTrigger : uint8_t
 
 // A zone the order already gathered the item in is workable through a few
 // empty searches, so only a real dry spell (the worked hour without a new
-// item) re-plans it. The caller also passes the stock it still carries,
-// because the flag itself lives in memory and a restart must not turn a
-// gathered zone back into an unknown one.
-inline bool FarmZoneHasProgress(bool gatheredInZone, uint32_t heldOfItem)
+// item) re-plans it. Carried stock does not count: a bot parked outside the
+// planned zone (round 16 Wolffury: plan 45, bot across the hills in 36/47)
+// still held the first Mageweave and never failed a search, so the leg did
+// not move for 107 minutes though the zone had paid nothing.
+inline bool FarmZoneHasProgress(bool gatheredInZone)
 {
-    return gatheredInZone || heldOfItem > 0;
+    return gatheredInZone;
 }
 
 inline ZoneMoveTrigger ClassifyZoneMove(uint32_t workedSinceNewItemSec, uint32_t deathsInZone)
@@ -232,6 +245,26 @@ inline size_t NextLiveZonePick(std::vector<FarmZone> const& zones, size_t start,
             return i;
     }
     return zones.size();
+}
+
+// The next planned zone after `start`, never the zone the leg just left. Used
+// when a failed search cleared the row's zone: the plan may have re-sorted so
+// the zone it abandoned now sits at the stored index, and the plain pick would
+// wrap straight back into the same ground. Drop and skin zones carry no node
+// rows (liveNodes -1), so this pick does not filter on live nodes; the NoNodes
+// rule above owns that. A one-zone plan has nowhere else to go and keeps the
+// wrap.
+inline size_t NextFarmZonePick(std::vector<FarmZone> const& zones, size_t start, uint32_t skipZoneId)
+{
+    if (zones.empty())
+        return zones.size();
+    for (size_t step = 0; step < zones.size(); ++step)
+    {
+        size_t const i = (start + step) % zones.size();
+        if (zones[i].zoneId != skipZoneId)
+            return i;
+    }
+    return start % zones.size();
 }
 
 // Which of two farm zones is the safer ground for a death move: a zone the
@@ -352,6 +385,52 @@ inline bool LocalGatherBlocked(uint32_t gatherMisses, uint32_t lastMissMs, uint3
 inline bool SearchFailsMoveZone(uint32_t searchFailsInZone, bool zoneGathered = false)
 {
     return !zoneGathered && searchFailsInZone >= kSearchFailZoneMove;
+}
+
+// A skin or drop spot has no node to see: its first dwell only proves the bot
+// has not found prey yet, and a respawn wave or a fight that started just
+// outside the scan looks exactly like an empty spot. Until the bot has worked
+// this zone for a while, an empty skin/drop spot is waited out instead of
+// feeding the three-empty-spots rule (Hyjal: three 15-second dwells moved the
+// leg out of a zone it had just reached). Node spots keep the immediate rule:
+// their 150-yard scan already covered the ground.
+inline constexpr uint32_t kDropSkinZoneDwellSeconds = 5 * 60;
+
+inline bool SearchFailsMoveZoneGated(uint32_t searchFailsInZone, bool zoneGathered,
+    bool dropOrSkin, uint32_t zoneDwellSec, bool arrivedInZone = true, bool travelStuck = false)
+{
+    if (!SearchFailsMoveZone(searchFailsInZone, zoneGathered))
+        return false;
+    // The dwell grace is about working a drop or skin zone: its first empty
+    // spots prove nothing while prey is still being found. A travel-stuck
+    // vote is about the road, and a bot that never arrived has not worked the
+    // ground at all, so neither waits for the dwell clock.
+    if (travelStuck || !dropOrSkin || !arrivedInZone)
+        return true;
+    return zoneDwellSec >= kDropSkinZoneDwellSeconds;
+}
+
+// A farm trip that stays armed but stops closing the distance: the travel
+// layer still calls its target active (it stands at the staging point, or a
+// flight plan it cannot board), so the leg re-arms the same walk every tick
+// forever. A displacement this large restarts the clock; this long without
+// one is a stall. Doric sat at a flight master from minute 30 to minute 110
+// this way with a working row and no loot.
+inline constexpr float kFarmTravelStallMoveYd = 5.0f;
+inline constexpr uint32_t kFarmTravelStallMs = 2 * 60 * 1000;
+// After this many stalls the point is treated as a failed search so the zone
+// rule can move the leg; the first stalls only re-plan the approach as a
+// flight, because a walk that stalls at a flight master is not a dead zone.
+inline constexpr uint32_t kFarmTravelStallsBeforeZoneMove = 3;
+
+inline bool FarmTravelStalled(bool anchored, uint32_t lastMoveMs, uint32_t nowMs)
+{
+    return anchored && lastMoveMs != 0 && nowMs - lastMoveMs >= kFarmTravelStallMs;
+}
+
+inline bool FarmTravelStallMovesZone(uint32_t stalls)
+{
+    return stalls >= kFarmTravelStallsBeforeZoneMove;
 }
 
 // A zone that already paid is not workable forever. The gathered exemption

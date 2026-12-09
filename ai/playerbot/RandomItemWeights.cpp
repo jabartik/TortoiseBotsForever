@@ -685,7 +685,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
         uint32 statDivisor = 1;
         if (weightName.empty())
         {
-            if (char const* classicName = ai::ClassicItemStatWeightName(statType))
+            if (char const* classicName = ai::ClassicItemStatWeightNameForSpec(statType, spec))
             {
                 weightName = classicName;
                 statDivisor = ai::ClassicItemStatRatingDivisor(statType);
@@ -1592,10 +1592,13 @@ uint32 RandomItemMgr::GetPlayerSpecId(Player* player, PlayerbotAI* facade)
 
 uint32 RandomItemMgr::GetFallbackSpecId(uint8 playerclass)
 {
-    // First weight scale registered for the class: generic enough for
-    // pre-10 bots with no spent talents, filtered by weapon rules downstream.
+    // First weight scale registered for the class that is not a tank table:
+    // generic enough for pre-10 bots with no spent talents, filtered by weapon
+    // rules downstream. A bot with no talents is not a tank, so a shaman gets
+    // the elemental scale and not shamantank, the lowest id of the class.
     for (auto const& itr : m_weightScales)
-        if (itr.second.info.classId == playerclass && itr.second.info.id)
+        if (itr.second.info.classId == playerclass && itr.second.info.id &&
+            !ai::IsTankScaleName(itr.second.info.name))
             return itr.second.info.id;
     return 0;
 }

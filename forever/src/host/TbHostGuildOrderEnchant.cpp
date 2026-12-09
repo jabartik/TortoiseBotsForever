@@ -1303,6 +1303,10 @@ bool HandleEnchantCreate(ChatHandler* handler, TortoiseBots::h3::Words const& wo
     if (!GiveOrder(record))
         return Fail(handler, words, "guildorder", "store-write-failed", bot->GetName());
 
+    // The row ticks only for a bot the store calls working; a GM-made enchant
+    // order must arm it exactly like the addon's create does.
+    SetOrderWorking(record.botGuidLow, true);
+
     Sessions()[record.botGuidLow] = Session{};
     MeetFailed().erase(record.botGuidLow);
     TC_LOG_INFO("tortoisebots", "[W9] enchant-give bot={} spell={} giver={} skill={}", bot->GetName(), spellId,

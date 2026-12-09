@@ -2709,8 +2709,10 @@ bool BossTacticsTankPostAction::Execute(Event&)
         // Still walking there: the attack below would consume the turn while 65 yd off.
         if (!bot->IsWithinMeleeRange(task.subject)) return true;
     }
-    if (sPlayerbotAIConfig.dungeonRunTankPostTaunts &&
-        (!task.subject->GetVictim() || !PlayerbotAI::IsTank(task.subject->GetVictim()->GetCharmerOrOwnerPlayerOrPlayerItself())))
+    Unit* const victim=task.subject->GetVictim();
+    if (sPlayerbotAIConfig.dungeonRunTankPostTaunts && TankPostMayTaunt(int(task.row->priority),
+        victim && PlayerbotAI::IsTank(victim->GetCharmerOrOwnerPlayerOrPlayerItself()),
+        victim && task.boss && task.boss->GetVictim()==victim))
     {
         char const* taunt=TauntSpellFor(ai,task.subject);
         if (taunt && ai->CastSpell(std::string(taunt),task.subject)) return true;

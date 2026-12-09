@@ -17,7 +17,7 @@ namespace social
 {
 // One pass for one bot with a master. Remembers the party and the master it had there; when that master is no longer a
 // member, the bot leaves with him, unless it is a hire, a commanded bot or a dungeon crew.
-void Tick(Player* bot);
+void Tick(Player* bot, bool ownedBot);
 
 // The bot left the world: its remembered party goes with it.
 void ForgetBot(ObjectGuid guid);

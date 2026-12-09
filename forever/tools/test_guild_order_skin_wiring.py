@@ -73,6 +73,10 @@ class TestGuildOrderSkin(unittest.TestCase):
         header = read(SKIN_HEADER)
         for symbol in ("struct SkinSource", "LoadSkinSources", "SkinSourcesSnapshot"):
             self.assertIn(symbol, header)
+        # The corpse gate uses the same level window as the plan (+3): a
+        # creature the plan never named is no skin source, however high the
+        # bot's skill.
+        self.assertIn("SourceLevelFits(source.level, bot->GetLevel())", source)
 
     def test_farm_order_skins_only_its_own_prey(self):
         # The free skin sweep emptied every skinnable corpse around the spot:

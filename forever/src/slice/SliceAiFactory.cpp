@@ -315,6 +315,11 @@ int KitSpecTab(Player const* player, PlayerbotAI* const facade)
     int8 const forced = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(player->GetGUID());
     std::map<uint32, int32> const tabs = AiFactory::GetPlayerSpecTabs(player);
     uint8 const role = EffectiveRole(player, facade);
+    // Only the bot's own role (its lasting role: a `.tb role` / `.bot role` order or a hire's) may disarm a forced tank spec. A role a
+    // run, the dungeon finder or a group fill sets is held for a while (SetBotRole) and leaves the lasting role as it is, so a protection
+    // tank demoted for one run keeps its protection kit: its talents and gear are the tank's (issue #1029). The gear resolver
+    // (GetKitSpecTab) applies the same rule.
+    uint8 const lasting = PlayerbotAIStorage::Instance().GetPlayerLastingRole(player->GetGUID());
     return TortoiseBots::slice::spec::ResolveKitSpecTab(
         unsigned(player->GetClass()),
         player->GetLevel(),
@@ -322,7 +327,8 @@ int KitSpecTab(Player const* player, PlayerbotAI* const facade)
         role,
         tabs.at(0),
         tabs.at(1),
-        tabs.at(2));
+        tabs.at(2),
+        TortoiseBots::slice::hybrid::RoleIsOwnOrder(role, lasting));
 }
 }
 
@@ -356,6 +362,9 @@ int AiFactory::GetKitSpecTab(const Player* player, PlayerbotAI* const facade)
     // Use explicit forced/ordered role only, not group-inferred tank signals (such as a starter shield on a low-level warrior).
     // A facade that belongs to another player must not lend its role (the loot roll reads every member's AI in turn).
     uint8 const ordered = facade && facade->GetBot() == player ? OrderedRole(player, facade) : OrderedRoleNoFacade(player);
+    // The ordered role here also holds a temporary one (a run, the dungeon finder, a group fill), so the same rule as KitSpecTab: only the
+    // bot's own lasting role disarms a forced tank tree, and the gear side then picks the spec the combat kit plays (issue #1029).
+    uint8 const lasting = PlayerbotAIStorage::Instance().GetPlayerLastingRole(player->GetGUID());
     return TortoiseBots::slice::spec::ResolveKitSpecTab(
         unsigned(player->GetClass()),
         player->GetLevel(),
@@ -363,7 +372,15 @@ int AiFactory::GetKitSpecTab(const Player* player, PlayerbotAI* const facade)
         ordered,
         tabs.at(0),
         tabs.at(1),
-        tabs.at(2));
+        tabs.at(2),
+        TortoiseBots::slice::hybrid::RoleIsOwnOrder(ordered, lasting));
+}
+
+int AiFactory::GetCombatKitSpecTab(const Player* player, PlayerbotAI* const facade)
+{
+    // The combat kit's own resolution (KitSpecTab: the group-inferred role counts). A facade that belongs to another player must not lend
+    // its role (the loot roll reads every member's AI in turn), as in GetKitSpecTab.
+    return KitSpecTab(player, facade && player && facade->GetBot() == player ? facade : nullptr);
 }
 
 // The full factory's text (AiFactory.cpp:633-642), compiled here because AiFactory.cpp is not in the slice: non-tank bots of a party with a real

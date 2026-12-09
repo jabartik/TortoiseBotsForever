@@ -49,6 +49,24 @@ inline std::string HireTierKitName(uint8_t tier)
     return std::string(name) + " kit";
 }
 
+// A tier-looking token: "t" or "tier" followed by digits (t8, tier10). True whether or not ParseHireTierWord takes
+// it, so a caller can refuse the tokens it does not know instead of ignoring them (issue #1071: a t8 used to hire
+// Standard gear for the fee).
+inline bool IsTierNumberToken(std::string const& word)
+{
+    std::size_t digitsAt = std::string::npos;
+    if (word.compare(0, 4, "tier") == 0)
+        digitsAt = 4;
+    else if (!word.empty() && word[0] == 't')
+        digitsAt = 1;
+    if (digitsAt == std::string::npos || digitsAt >= word.size())
+        return false;
+    for (std::size_t i = digitsAt; i < word.size(); ++i)
+        if (word[i] < '0' || word[i] > '9')
+            return false;
+    return true;
+}
+
 // `.bot hire` tier word -> tier 0..7. word is lower case (HandleHire lowercases
 // tokens, like HireSpecIndexForWord). Accepts t<N>/tier<N> and the tier names
 // with short aliases (mc, bwl, zg, aq, naxx, kara, ...). Bare numbers are NOT

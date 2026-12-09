@@ -558,10 +558,11 @@ Probe WorldProbe(Player* commander, std::vector<Player*> const& bots, float base
 constexpr uint32 kUpdateMs = 1000;
 
 // Queues one `come` per planned bot and fills the hold rows; returns how many were queued. A planned refusal is already in the plan's count.
+// Only a bot whose order was queued gets a row: a refused slot leaves that bot's previous hold standing.
 // `placed` marks a placement's own order (only its `come` keeps the combat-time behaviour); `disengage` is a fall back: the order stops the bot's
 // swing, its cast and its pet's attack, and holds it passive until it reaches the spot.
 uint32 ApplyPlan(h3::Reply& reply, std::string const& verb, PlanResult const& plan, Picked const& picked,
-    AnchorFacts const& anchor, bool placed, bool disengage, std::vector<HoldRow>& rows, std::vector<GuidKey>& addressed, uint32& failed)
+    AnchorFacts const& anchor, bool placed, bool disengage, std::vector<HoldRow>& rows, uint32& failed)
 {
     uint32 const now = NowMs();
     for (Step const& step : plan.steps)
@@ -569,7 +570,6 @@ uint32 ApplyPlan(h3::Reply& reply, std::string const& verb, PlanResult const& pl
         Player* bot = picked.bots[step.bot];
         Rec rec("cmd");
         rec.S("bot", bot->GetName()).S("verb", verb).S("role", RankWord(picked.info[step.bot].rank)).N("slot", int64(step.slot));
-        addressed.push_back(KeyOf(bot->GetGUID()));
         if (!step.placed)
         {
             rec.S("status", "refused").S("code", step.code).T("msg", step.detail);
@@ -636,7 +636,7 @@ void ReleaseRow(HoldRow const& row, Release how)
         }
     }
     else
-        h3::ReleasePlaceStay(bot, row.seq);
+        h3::ReleasePlaceStay(bot, row.seq, row.x, row.y, row.z, row.map);
     if (row.disengage)
         h3::ReleasePlacePassive(bot, PassiveOwner(row));      // the emergency hold never outlives its row (cancel, death, logout, unbind), and never strips another's
 }
@@ -716,11 +716,9 @@ bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Bi
     for (Rec const& rec : picked.refused)
         reply.Line(rec);
     std::vector<HoldRow> rows;
-    std::vector<GuidKey> addressed;
-    uint32 const placed = ApplyPlan(reply, "place", plan, picked, anchor, true, false, rows, addressed, failed);
+    uint32 const placed = ApplyPlan(reply, "place", plan, picked, anchor, true, false, rows, failed);
     refused += failed;
-    std::vector<HoldRow> const dropped = StorePlace(Memory(), commander->GetGUID().GetCounter(), rows, addressed, placed > 0);
-    ReleaseDropped(commander->GetGUID(), dropped);
+    StorePlace(Memory(), commander->GetGUID().GetCounter(), rows);
     NoteOrder(binding, "place " + std::string(ShapeWord(command.shape)) + " " + GapText(command.gapSpec) + " " + anchorName,
         "placed " + std::to_string(placed));
 
@@ -797,6 +795,8 @@ bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander,
         PendingRequest pending;
         pending.commander = commander->GetGUID().GetCounter();
         pending.deadline = NowMs() + uint32(kCursorWaitSeconds) * 1000u;
+        pending.map = commander->GetMapId();
+        pending.instance = commander->GetInstanceId();
         pending.shape = command.shape;
         pending.gap = command.gapSpec;
         pending.hasFace = command.hasFace;
@@ -885,8 +885,7 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
     for (Rec const& rec : picked.refused)
         reply.Line(rec);
     std::vector<HoldRow> rows;
-    std::vector<GuidKey> addressed;
-    uint32 const placed = ApplyPlan(reply, "fallback", plan, picked, facts, false, true, rows, addressed, failed);
+    uint32 const placed = ApplyPlan(reply, "fallback", plan, picked, facts, false, true, rows, failed);
     refused += failed;
     std::vector<HoldRow> const dropped = StoreFallback(Memory(), commander->GetGUID().GetCounter(), rows);
     ReleaseDropped(commander->GetGUID(), dropped);
@@ -1077,6 +1076,13 @@ h3::Words WordsOf(PendingRequest const& pending)
     args.badToken = pending.badToken;
     return args;
 }
+
+// The one timeout reply, from the tick and from a ping that comes back too late.
+void FailCursorTimeout(ChatHandler* handler, h3::Words const& args)
+{
+    h3::Fail(handler, args, "cmd", "timeout",
+        "no minimap ping within " + std::to_string(kCursorWaitSeconds) + " s: nothing was moved");
+}
 }
 
 bool Handle(ChatHandler* handler, h3::Words const& args, Refusal* refusal)
@@ -1174,8 +1180,14 @@ void NoteBotOrdered(Player* bot, std::string const& verb)
         return;
     h3::CancelPlaceWalkBackOrders(bot->GetGUID());
     for (HoldRow const& row : DropBotRows(Memory(), KeyOf(bot->GetGUID())))
+    {
+        // The row's hold is the stay its `come` wrote; `guard`/`free` keep the stay strategy, so the bot would otherwise be walked back to
+        // the old slot outside combat. Clear it only while it is still the row's: a newer stay elsewhere is not this row's to clear. A `stay`
+        // action notes this before writing its own point, so the release cannot swallow the stay the player just gave.
+        h3::ReleasePlaceHold(bot, row.x, row.y, row.z);
         if (row.disengage)
             h3::ReleasePlacePassive(bot, PassiveOwner(row));
+    }
 }
 
 bool IsPlaceText(std::string const& text)
@@ -1218,13 +1230,27 @@ void OnPacket(WorldSession* session, WorldPacket& packet)
     auto it = Memory().pendings.find(commander->GetGUID().GetCounter());
     if (it == Memory().pendings.end())
         return;
+    PendingRequest const pending = it->second;
+    CursorAnswer const answer = JudgeCursor(NowMs(), pending.deadline, pending.map, pending.instance,
+        commander->GetMapId(), commander->GetInstanceId());
+    if (answer != CursorAnswer::Accept)
+    {
+        Memory().pendings.erase(it);
+        ChatHandler handler(session);
+        h3::Words const args = WordsOf(pending);
+        if (answer == CursorAnswer::Timeout)
+            FailCursorTimeout(&handler, args);
+        else
+            h3::Fail(&handler, args, "cmd", "other-map",
+                "the commander changed map or instance while the cursor request waited: nothing was moved");
+        return;
+    }
     CursorPoint point;
     // data() starts at the opcode the socket already read: the body starts at rpos() (ParseMinimapPingPacket).
     if (!ParseMinimapPingPacket(packet.data(), packet.size(), packet.rpos(), point))
         return;
     if (!Trinity::IsValidMapCoord(point.x, point.y))
         return;
-    PendingRequest const pending = it->second;
     Memory().pendings.erase(it);
     ChatHandler handler(session);
     h3::Words const args = WordsOf(pending);
@@ -1284,8 +1310,7 @@ void Update()
         {
             h3::Words const args = WordsOf(pending);
             ChatHandler handler(commander->GetSession());
-            h3::Fail(&handler, args, "cmd", "timeout",
-                "no minimap ping within " + std::to_string(kCursorWaitSeconds) + " s: nothing was moved");
+            FailCursorTimeout(&handler, args);
         }
         sLog.outString("TortoiseBots place: the cursor request timed out after %d s", kCursorWaitSeconds);
         it = Memory().pendings.erase(it);
@@ -1355,8 +1380,7 @@ void Update()
                 ended.emplace_back(row, end);
                 continue;
             }
-            float const dx = bot->GetPositionX() - row.x, dy = bot->GetPositionY() - row.y;
-            float const distance = std::sqrt(dx * dx + dy * dy);
+            float const distance = SlotDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), row.x, row.y, row.z);
             if (RowDisengageEnds(row, distance, bot->IsInCombat(), bot->movespline->Finalized(), now))
             {
                 // The fall back has landed, or the bot stopped short in a fight (a blocked spot), or the walk outlived its cap: the

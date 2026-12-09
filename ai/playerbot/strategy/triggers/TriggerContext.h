@@ -26,9 +26,7 @@
 #include "MoltenCoreDungeonTriggers.h"
 #include "BlackwingLairDungeonTriggers.h"
 #include "NaxxramasDungeonTriggers.h"
-#include "EmeraldSanctumDungeonTriggers.h"
 #include "ClassicRaidDungeonTriggers.h"
-#include "LowerKarazhanDungeonTriggers.h"
 #include "GluthDungeonTriggers.h"
 #include "ThaddiusDungeonTriggers.h"
 #include "KelthuzadDungeonTriggers.h"
@@ -100,6 +98,7 @@ namespace ai
             creators["party member almost full health"] = [](PlayerbotAI* ai) { return new PartyMemberAlmostFullHealthTrigger(ai); };
 
             creators["protect party member"] = [](PlayerbotAI* ai) { return new ProtectPartyMemberTrigger(ai); };
+            creators["blessing of protection target"] = [](PlayerbotAI* ai) { return new BlessingOfProtectionTargetTrigger(ai); };
 
             creators["light rage available"] = [](PlayerbotAI* ai) { return new LightRageAvailableTrigger(ai); };
             creators["medium rage available"] = [](PlayerbotAI* ai) { return new MediumRageAvailableTrigger(ai); };
@@ -399,12 +398,6 @@ namespace ai
             creators["leave ruins of ahn'qiraj"] = [](PlayerbotAI* ai) { return new RuinsOfAhnqirajLeaveDungeonTrigger(ai); };
             creators["enter ahn'qiraj temple"] = [](PlayerbotAI* ai) { return new AhnqirajTempleEnterDungeonTrigger(ai); };
             creators["leave ahn'qiraj temple"] = [](PlayerbotAI* ai) { return new AhnqirajTempleLeaveDungeonTrigger(ai); };
-            creators["enter emerald sanctum"] = [](PlayerbotAI* ai) { return new EmeraldSanctumEnterDungeonTrigger(ai); };
-            creators["leave emerald sanctum"] = [](PlayerbotAI* ai) { return new EmeraldSanctumLeaveDungeonTrigger(ai); };
-            creators["enter lower karazhan"] = [](PlayerbotAI* ai) { return new LowerKarazhanEnterDungeonTrigger(ai); };
-            creators["leave lower karazhan"] = [](PlayerbotAI* ai) { return new LowerKarazhanLeaveDungeonTrigger(ai); };
-            creators["enter karazhan crypt"] = [](PlayerbotAI* ai) { return new KarazhanCryptEnterDungeonTrigger(ai); };
-            creators["leave karazhan crypt"] = [](PlayerbotAI* ai) { return new KarazhanCryptLeaveDungeonTrigger(ai); };
 
             creators["environmental hazard nearby"] = [](PlayerbotAI* ai) { return new EnvironmentalHazardTrigger(ai); };
             creators["raid bomb debuff"] = [](PlayerbotAI* ai) { return new RaidBombDebuffTrigger(ai); };
@@ -523,16 +516,6 @@ namespace ai
             creators["anub'rekhan adds"] = [](PlayerbotAI* ai) { return new AnubrekhanAddsTrigger(ai); };
             creators["anub'rekhan swarm"] = [](PlayerbotAI* ai) { return new AnubrekhanSwarmTrigger(ai); };
             creators["void zone too close"] = [](PlayerbotAI* ai) { return new FourHorsemanVoidZoneTrigger(ai); };
-            creators["start solnius fight"] = [](PlayerbotAI* ai) { return new SolniusStartFightTrigger(ai); };
-            creators["end solnius fight"] = [](PlayerbotAI* ai) { return new SolniusEndFightTrigger(ai); };
-            creators["solnius emerald rot"] = [](PlayerbotAI* ai) { return new SolniusEmeraldRotTrigger(ai); };
-            creators["solnius adds"] = [](PlayerbotAI* ai) { return new SolniusAddsTrigger(ai); };
-            creators["start araxxna fight"] = [](PlayerbotAI* ai) { return new AraxxnaStartFightTrigger(ai); };
-            creators["end araxxna fight"] = [](PlayerbotAI* ai) { return new AraxxnaEndFightTrigger(ai); };
-            creators["araxxna swarm"] = [](PlayerbotAI* ai) { return new AraxxnaSwarmTrigger(ai); };
-            creators["start moroes fight"] = [](PlayerbotAI* ai) { return new MoroesStartFightTrigger(ai); };
-            creators["end moroes fight"] = [](PlayerbotAI* ai) { return new MoroesEndFightTrigger(ai); };
-            creators["moroes vanished"] = [](PlayerbotAI* ai) { return new MoroesVanishedTrigger(ai); };
 
         }
     };

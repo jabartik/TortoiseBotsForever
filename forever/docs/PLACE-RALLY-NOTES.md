@@ -72,11 +72,12 @@ what decides what, why, and what has to be checked live.
    counts for a commander's own chat: a whisper to one of its own bots, or party/raid chat that holds at least one of the commander's bots; it runs
    the same `h3::CheckBotAccess` as `.tb cmd`, and a non-commander's text is left alone (`ResolveBinding` decides). The bare aliases (`back`, `fallback`, `resume`, `rally`) only count when the whole message is the command, so ordinary conversation ("back
    off, pull!") is never an order.
-9. **The hold's rows are released, not just forgotten.** Dropping a row (a new placement, a fall back replacing a place hold, a death, a map change, a
+9. **The hold's rows are released, not just forgotten.** Dropping a row (a death, a map change, a
    run taking the bot, a newer order off stay, an unreachable slot) releases the bot: `follow` while this commander still commands it (`h3::QueueOrder`),
    or `h3::ReleasePlaceStay` when it changed commander — that clears the stay only while the placement's own `come` (by `seq`) is still the bot's last
-   order, so the old commander never orders a bot it no longer owns. A placement replaces only the rows of the bots it addressed; a placement that put
-   nobody leaves the hold exactly as it was (a fall back always replaces the whole hold).
+   order, so the old commander never orders a bot it no longer owns. A placement replaces only the rows of the bots it placed; the rows of every other
+   bot stay (a refused slot keeps that bot's previous hold), a placement that put nobody leaves the hold exactly as it was, and a fall back always
+   replaces the whole hold (a bot the fall back refused is released from the older hold).
 10. **The clock and the walk-back.** `Update` gates on a `uint32` clock with a wrap-safe compare (`TimeReached`, `int32(now - target) >= 0`), never an
    `int64` wall comparison. A walk-back re-runs the placement's own `VerdictFor` first (no-path, liquid path and detour included) and gives up after three failed checks, logging the rule that refused; the row is then released. The queued order outlives the cap (it may run up to 15 s, the fall back's cap is 10 s), so it carries the row's passive owner (`OrderSpec::passiveToken`): once the cap released that record the come only moves the bot, where before it claimed the passive under its own new number and left the bot passive for good.
 11. **The cursor request is cancellable.** A pending `place ... cursor` is ended by any later command from the commander — every `.tb cmd` verb, every
@@ -102,7 +103,7 @@ Each finding of `claude-module-15.md` and `codex-module-15.txt` has a test that 
 | Claude 1 (critical): `.tb cmd` sliced the verb off, so `place circle` reached nothing and `fall back` ran `back` | `TbCmdOrders.cpp` passes `args` unchanged; `place::Handle` parses with `ParseCommand` (the chat form's parse too) | `TestCommandWords` (`{ "fall", "back" }` is one fall back; `{ "fall" }` is a missing argument, never `back`), routing pin |
 | Claude 2: the fall-back front pointed at the rally point | `FallbackFront`: from a stored rally point it faces the commander | `TestFallbackFront` (tank row towards the commander; facing without a point) |
 | Claude 3: the wiring tests only pinned strings | the behaviour test drives the full `.tb cmd` words through `ParseCommand` and the plan, and checks who moved and to which slot | `TestPlaceCircle`, `TestPlaceRefusalsArePerBot`, `TestCommanderSpot` |
-| Claude 4 / codex 3: a subset placement replaced or erased the whole hold | `StorePlace` merges by bot (the addressed rows only), a placement that put nobody keeps the old hold; every dropped row is released | `TestHoldBookkeeping` |
+| Claude 4 / codex 3: a subset placement replaced or erased the whole hold | `StorePlace` merges by bot (the placed rows only), a placement that put nobody keeps the old hold; no placement row is released (round 8: a refused slot keeps that bot's row) | `TestHoldBookkeeping` |
 | Claude 5 / codex 4: a later command did not cancel a pending cursor request | `CancelPending` on every `.tb cmd`/`.tb order`/place command, answering the old token with `cancelled` | `TestHoldBookkeeping` (`TakePending`/`Forget`), wiring pins |
 | Claude 6: a slot could stand on the commander's own spot for `target`/`cursor` | `ClearCommanderSpot` for every anchor and for the fall back | `TestCommanderSpot`, `TestFallbackFront` |
 | Claude 7: an unreachable slot was walked back forever | the walk-back re-checks `Reachable`, gives up after three failures, logs once and releases the row | `TestHoldBookkeeping` (`WalkGiveUp`), wiring pins |
@@ -642,8 +643,9 @@ slot: the hold ends at exactly 10 s (on the reviewed head's clock it never ends 
 cap, the in-fight grace counts from the start. Wiring: Update calls `RowDisengageEnds(..., now)`, no `now - row.walkMs` is left, the row starts
 with `StartRowClock`; mutation mode adds "the fall back's cap restarts with every walk back" and "the walk back restarts the fall back's cap".
 
-Open for the live re-run: why the bots did not walk to their slots at all (positions unchanged for 40 s). The engine's passive multiplier
-lets `return to stay position` through ("stay" part), so the passive alone does not explain it; the re-run must show whether the bots walk.
+Open for the live re-run: why the bots did not walk to their slots at all (positions unchanged for 40 s). Round 8 found that the engine's
+passive multiplier does NOT let the stay walk through: the action object was named "move to position" (the guard's name), which contains no
+allowed part, so `+passive` vetoed the walk until the cap ended the hold. The re-run must show whether the bots now walk.
 
 ## Round 6 (bug round, #316): a hold a whisper superseded, and the passive's owner
 
@@ -712,5 +714,46 @@ three bodies. Mutation mode adds "the walk back's come takes the passive over" a
 
 Fail-before: with `RanComePassiveOwner` returning the new number for a carried `come`, `TestExecutedWalkBackPassiveOwner` fails five checks
 (owner, last, the release and its one-shot behaviour) while the no-walk-back and never-run cases pass.
+
+## Round 8 (live fix): a refused slot kept nothing, and the fall back's walk was vetoed by its own name
+
+Live 12-08 (t42, `live-form15-report.md` 3.6 and 4): a `place` followed by a narrower `place` that refused a bot dropped that bot's row and
+sent it a `follow` (it left the slot it still held); and a `fallback` froze four bots off their slots for 12.4 s each (the 10 s cap plus the
+first pass after it) before they walked.
+
+**(1) A refused slot released the bot.** `ApplyPlan` pushed every selected bot into `addressed` before the plan's own refusal and before its
+`come` was queued, and `StorePlace` replaced the row of every addressed bot: a refused (or queue-failed) bot lost its row, and the old row was
+released with a `follow`. `StorePlace` now takes only the fresh rows and replaces only their bots' rows; it returns nothing, so no placement
+drops or releases anything. A refused slot leaves that bot's previous hold exactly as it was, walking back to its own slot. The `addressed`
+vector is gone from `ApplyPlan` and both callers. A fall back still replaces the whole hold (`StoreFallback`), so a bot the fall back refused
+is released from the older hold: the group re-forms.
+
+**(2) The stay walk could not run while the fall back held the bot passive.** `ReturnToStayPositionAction` is registered as `return to stay
+position` (the `stay` strategy's next action, the trigger's key) but its action object was named `move to position`, the guard's name. The
+engine's `PassiveMultiplier` vetoes an action whose name matches none of `follow`, `stay`, `chat shortcut`, so `+passive` zeroed the walk the
+fall back itself needs to reach its slot: the bot stood still until `kDisengageMaxMs` (10 s) released the passive. The action is now named
+after its own key (`return to stay position`): the `stay` part lets it run passive, and its failure back-off and log line (`A:return to stay
+position - FAILED`) no longer share the guard's. `FankrissOrdinaryMovement` gains the new name, so the Fankriss stack keeps blocking it (the
+guard's `move to position` entry stays, for the guard).
+
+Tests:
+
+* `TestHoldBookkeeping` (`test_place_plan.cpp`): after a placement of A, B, C, a placement that places only A leaves B and C at their own
+  points (B's row is not dropped, nothing is released), a placement that places nobody changes nothing, and a fall back still replaces the
+  whole hold.
+* `tools/test_raid_strategy_policy.cpp`: `FankrissOrdinaryMovement("return to stay position")` is true and both block paths apply to it,
+  while the guard's `move to position` stays blocked too.
+* Wiring (`test_place_wiring.py`): `test_the_stay_walk_survives_the_passive_hold` reads the action's name from its constructor and checks it
+  equals its `ActionContext` key, differs from the guard's, contains one of the passive multiplier's allowed parts, and is in the Fankriss
+  ordinary list; `test_a_refused_slot_keeps_the_previous_hold` pins the store's signature and merge over its own rows, the place caller's
+  missing release, and the absence of `addressed`. Mutation mode adds "a refused placement drops the bot's old hold" and "the stay walk keeps
+  the guard's action name" (34 of 34 caught).
+
+Fail-before: with the guard's name restored, `test_the_stay_walk_survives_the_passive_hold` fails on the allowed part (the live bug's exact
+condition); with `replaced = true`, `TestHoldBookkeeping` fails three checks (B's row, the count, the untouched point).
+
+Boundary, documented: a placement that replaces only some rows still marks the hold as a placement (`fallback = false`), so a surviving fall
+back row no longer ends the hold through the newest order's kind rule; its own `disengage` flag still releases its passive, and `follow` and
+`resume` still end it.
 
 #315 (the battleground bind's authorisation) is recorded in `forever/docs/BG2-NOTES.md`; the same round, a separate commit.

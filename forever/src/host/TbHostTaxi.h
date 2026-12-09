@@ -37,6 +37,15 @@ struct FlightLinkInfo
 // Finds the nearest alive, non-hostile flight master within range on the bot's current map.
 Creature* NearestFlightMaster(Player const* bot, float range = 30.0f);
 
+// The spawn position of the alive, friendly flight master whose taxi node is
+// `nodeId`, looked up in the loaded grid around the DBC node position. The
+// DBC node can sit a floor or tens of yards below the NPC the bot talks to
+// (Everlook: node z 701.6, plaza z 725), so a walk staged at it never reaches
+// the master. False when the grid holds no matching NPC: the caller falls
+// back to the DBC position and the next tick retries once the grid loads.
+bool FlightMasterAtNode(Player const* bot, uint32_t nodeId, uint32_t& mapId,
+    float& x, float& y, float& z);
+
 // Returns the taxi node id associated with a flight master for the bot's team (0 if none).
 uint32_t NodeOfFlightMaster(Player const* bot, Creature const* npc);
 

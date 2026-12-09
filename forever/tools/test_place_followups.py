@@ -70,8 +70,9 @@ int main() {
     assert(h3::CancelPlaceWalkBacks(q,[](auto const&){}) == 0);
     using namespace place;
     assert(ResumeProgress(50,51,"queued") == ResumeStep::Wait);
-    assert(ResumeProgress(50,51,"ok") == ResumeStep::Wait);
-    assert(ResumeProgress(50,51,"fail:evicted") == ResumeStep::Wait);
+    assert(ResumeProgress(50,51,"ok") == ResumeStep::Done);
+    assert(ResumeProgress(50,49,"ok") == ResumeStep::Done);
+    assert(ResumeProgress(50,51,"fail:evicted") == ResumeStep::Failed);
     assert(ResumeProgress(50,50,"fail:busy") == ResumeStep::Failed);
     assert(ResumeProgress(50,50,"queued") == ResumeStep::Wait);
     assert(ResumeProgress(50,50,"ok") == ResumeStep::Done);

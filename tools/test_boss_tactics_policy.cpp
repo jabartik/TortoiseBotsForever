@@ -1211,6 +1211,12 @@ static void TestTankPost_EngagesSelectableOutOfCombatSubject()
     CHECK(!TankPostHandoffDropsRecord(1, 0, TankPostHolderIndex(1, 1), true));
     CHECK(!TankPostHandoffDropsRecord(1, 0, TankPostHolderIndex(1, 0), false)); // a record for another boss stays
     CHECK(!TankPostHandoffDropsRecord(0, 1, TankPostHolderIndex(0, 0), true));  // a main-slot row never hands over
+    // The handoff moves aggro too: the post's tank taunts its unit off the tank now holding the boss.
+    CHECK(TankPostMayTaunt(1, true, true));    // Fankriss: the Spawn still attacks the tank that took the boss
+    CHECK(!TankPostMayTaunt(1, true, false));  // a tank not on the boss keeps what it holds
+    CHECK(!TankPostMayTaunt(0, true, true));   // a main-slot row is unchanged
+    CHECK(TankPostMayTaunt(1, false, false));  // loose or on a non-tank: taunted as before
+    CHECK(TankPostMayTaunt(0, false, false));
     CHECK(TankPostArrived(true, true, true, 2.0f, 15.0f));
     CHECK(TankPostStep(in) == TankPostDecision::Engage);
     // The not-selectable case still holds.

@@ -48,6 +48,17 @@ static void TestTierWords()
     CHECK(ParseHireTierWord("t0", tier) && tier == 0);
     CHECK(ParseHireTierWord("t3", tier) && tier == 3);
     CHECK(ParseHireTierWord("t7", tier) && tier == 7);
+    // Issue #1071: t8 and tier10 are tier-looking tokens that the parser refuses; plain words are not tokens.
+    CHECK(!ParseHireTierWord("t8", tier));
+    CHECK(IsTierNumberToken("t8"));
+    CHECK(IsTierNumberToken("tier10"));
+    CHECK(IsTierNumberToken("t7"));
+    CHECK(!IsTierNumberToken("t"));
+    CHECK(!IsTierNumberToken("tier"));
+    CHECK(!IsTierNumberToken("tx"));
+    CHECK(!IsTierNumberToken("t8x"));
+    CHECK(!IsTierNumberToken("mc"));
+    CHECK(!IsTierNumberToken("frost"));
     CHECK(ParseHireTierWord("tier3", tier) && tier == 3);
     CHECK(ParseHireTierWord("tier0", tier) && tier == 0);
     CHECK(ParseHireTierWord("mc", tier) && tier == 3);

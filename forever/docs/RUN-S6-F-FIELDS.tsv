@@ -98,6 +98,7 @@ minHealerManaPct	1746	A	filled	2	Unit::GetHealth/GetPower of the living bots; pr
 minManaPct	1747	A	filled	2	Unit::GetHealth/GetPower of the living bots; priest, paladin or shaman out of combat
 eating	1748	A	filled	4	PlayerbotAI::HasSeatedMeal(food/drink) PlayerbotAI.h:1060
 rezzer	1749	A	filled	1	Unit::GetHealth/GetPower of the living bots; priest, paladin or shaman out of combat
+rezzerAlive	2229	A	filled	1	RollUpParty: a living bot that knows its resurrection (RunRezzerCounts), in combat or not; NearWipeLeadLost
 rezHold	1754	A	forced	2	forced off: the rescue and return teleports are GM powers (spec 5.2), the revive stand-still hold and the dry walk have no reader
 rezMembers	1755	check	skipped	7	not read by an RFC run (rez hold, resurrection): the Facts() default stands
 rezInProgress	1756	check	skipped	2	not read by an RFC run (rez hold, resurrection): the Facts() default stands
@@ -111,12 +112,12 @@ approachZ	1771	A	filled	5	one PathGenerator query toward the step point (PathGen
 leadIsland	1776	A	filled	2	one PathGenerator query toward the step point (PathGenerator.h:86/100/102); a path that cannot be read: leadPathGood=false, approachKnown=false
 leadPathGood	1777	A	filled	1	one PathGenerator query toward the step point (PathGenerator.h:86/100/102); a path that cannot be read: leadPathGood=false, approachKnown=false
 goodSpotCut	1781	check	notknown	1	default: the stall fallback reads (second island sign, stay-walk back-off, swim line) are not ported
-units	1782	A	filled	47	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942)
-patrollers	1790	A	filled	11	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942)
+units	1782	A	filled	47	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942) and cycleMs (one lap of the patrol's waypoint path, #1028)
+patrollers	1790	A	filled	11	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942) and cycleMs (one lap of the patrol's waypoint path, #1028)
 standPatrols	1794	no	filled	1	on a stand-pull pull row with a shot, out of combat (fx::StandPatrolsWanted, #943): one grid scan of unfriendly units (AnyUnfriendlyUnitInObjectRangeCheck) out to max(kStandPullClearMaxYd, shot + kStandPullPathClearYd); hostile, alive, out of combat, WAYPOINT or a living WAYPOINT leader's follower, on the row's floor (lead/row z band +-kPackResidueZYd), not the row's own, the 16 nearest (fx::FillStandPatrols)
 standPullOwnRead	1798	no	filled	1	on a stand-pull pull row, the lead alive (fx::StandPullOwnWanted, #942): the formations (FormationOf) of the row's own spawns (fx::StandPullOwnSpawnIds: its matched spawns; of an entry no unit row names, the spawns in radius + kSpawnOwnTolYd no later step owns), resolved by spawn id (Map::GetCreatureBySpawnId), each once (fx::FillStandPullOwn)
 standPullOwnAlive	1799	no	filled	1	the standPullOwnRead formations with a member alive (CreatureGroup::HasAliveMembers; no group: the creature), each once (fx::FillStandPullOwn, #942)
-packResidue	1802	A	filled	13	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942)
+packResidue	1802	A	filled	13	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942) and cycleMs (one lap of the patrol's waypoint path, #1028)
 packClearMarginYd	1805	A	config	12	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 packClearRepulls	1806	yes	config	4	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 stragglerPull	1809	no	forced	1	forced off whatever the conf says: the readers of these features (aggro estimate, firing stand, totems, nests, straggler pull) are not ported
@@ -184,6 +185,11 @@ eventNpcZ	1914	no	skipped	3	not read by an RFC run (hold, ritual, event): the Fa
 eventNpcGuid	2041	no	skipped	0	not read by an RFC run (hold, ritual, event): the Facts() default stands (an escort hold's NPC: the unit on him is UnitFact::victimNpc)
 eventNpcHealthPct	2134	no	skipped	0	not read by an RFC run (hold, ritual, event): the Facts() default stands
 eventNpcName	2199	no	skipped	0	not read by an RFC run (hold, ritual, event): the Facts() default stands (the escort NPC's own name, read from his gossip entry when he is not alive)
+keyNpcRead	2498	no	skipped	0	not read by an RFC run (a kPlanFlagCrewGuard hold's key NPC, TBF #1055): the Facts() default stands
+keyNpcAlive	2499	no	skipped	0	not read by an RFC run (a kPlanFlagCrewGuard hold's key NPC, TBF #1055): the Facts() default stands
+keyNpcGuid	2500	no	skipped	0	not read by an RFC run (a kPlanFlagCrewGuard hold's key NPC, TBF #1055): the Facts() default stands
+keyNpcCorpse	2500	no	skipped	0	not read by an RFC run (a kPlanFlagCrewGuard hold's key NPC, TBF #1055): the Facts() default stands
+keyNpcName	2501	no	skipped	0	not read by an RFC run (a kPlanFlagCrewGuard hold's key NPC, TBF #1055): the Facts() default stands
 escortAttackers	2137	no	skipped	2	not read by an RFC run (hold, ritual, event): the Facts() default stands
 escortAttackersRead	2138	no	skipped	0	not read by an RFC run (hold, ritual, event): the Facts() default stands
 clearUnits	1903	check	filled	2	a wait_clear row's hostiles: the world scan around the lead and each creature's own DB spawn (the row guards a spawn in its radius, wherever a standing or random-moving creature has walked; a waypoint patroller's spawn is not guarded; Creature::GetDefaultMovementType, GetFormation)
@@ -193,8 +199,8 @@ itemsSplit	1909	no	skipped	4	not read by an RFC run (doors, objects, loot, items
 taskActStarted	1913	no	skipped	2	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 objectReacted	1914	no	skipped	2	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 summonSeen	1915	no	skipped	1	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
-proofRead	1919	no	skipped	2	not read by an RFC run (other): the Facts() default stands
-proofUp	1920	no	skipped	2	not read by an RFC run (other): the Facts() default stands
+proofRead	1919	no	filled	2	TbRunFacts.cpp CoreStepWorld::ProofAt (#1035): the open_proof row's one `entries` entry within its radius of the row's point, a spawned game object (GameObject::isSpawned) or, with flag 2048, a living creature; read only when the lead is alive on the plan's map, the point in reach and its grid loaded
+proofUp	1920	no	filled	2	TbRunFacts.cpp CoreStepWorld::ProofAt (#1035): the open_proof row's one `entries` entry within its radius of the row's point, a spawned game object (GameObject::isSpawned) or, with flag 2048, a living creature; read only when the lead is alive on the plan's map, the point in reach and its grid loaded
 carrierHasItem	1921	no	skipped	5	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 carrierHasEntryItem	1922	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 carrierBusy	1923	no	skipped	10	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
@@ -235,6 +241,7 @@ standClearance	1988	A	forced	2	forced off whatever the conf says: the readers of
 standDiscipline	1993	A	forced	4	forced off whatever the conf says: the readers of these features (aggro estimate, firing stand, totems, nests, straggler pull) are not ported
 walkBackAfterWonFight	1999	A	config	2	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 retreatAt2Dead	2002	A	config	1	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
+losPull	2562	A	config	1	PlayerbotAIConfig DungeonRunLosPull (default 0), copied once per read
 leadShotYd	2007	A	filled	10	PullStrategy::GetRangedOpeningRange of the lead bot, on an authored stand-pull step only (fx::LeadShotYd, #942); 0 elsewhere and under 20 yd
 shotStandGuid	2013	no	filled	1	no firing-stand reader: a stand request reads as none found (fx::AnswerShotStandUnread, #942)
 shotStandKnown	2014	no	skipped	5	not read by an RFC run (firing stand, shot, stand-pull): the Facts() default stands
@@ -278,7 +285,10 @@ routeReturnStallMs	1765	no	skipped	0	not read by an RFC run (rescue, fetch, retu
 routeReturnFightCeilingMs	1797	no	skipped	3	conf DungeonRunRouteReturnFightCeilingSec (default 120, TbRunFacts.cpp:262, TbRunFactsPure.h:121): RouteReturnTick (DungeonRunPolicy.h:21199-21222) stops and pauses a route-returning member once its own fight has lasted this long with the enemy losing no health; not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 routeReturnFarYd	1770	no	skipped	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 moveReachYd	1807	A	config	2	AiPlayerbot.ReactDistance: one `walk`'s far limit, copied once per read
+followYd	2283	A	config	1	AiPlayerbot.RaidFollowDistance: the executor's stay deadband (a `cmd move` leaves the lead bot on stay and its return-to-stay walks it again only beyond this range), copied once per read (TbRunFacts.cpp, TbRunFactsPure.h); DirectLosAtPoint widens the direct step's walk-back arrival by it
 fleeReadGuid	1933	A	filled	1	the runner the live pack read answers for (the glue asks for it on the tick after the policy wants it)
+fleeReadGaveUp	1933	A	filled	1	the runner whose pack read gave up this tick (grids not loaded, or the list cap): the policy names it once per wait guard (#946)
+fleeReadGaveUpWhy	1933	A	filled	1	why that read gave up ("grids unloaded", "N hostiles"), for the guard-chase-skipped event (#946)
 fleeReach	1934	A	filled	2	the live packs around that runner within kLiveHostileMarginYd of its walk (one grid read, the tick after the policy asks)
 corpseRead	2181	A	filled	1	the corpse regroup's own pack read answered (Run::corpseScanWanted): ReadCorpseFacts (TbRunFacts.cpp) sets it once the scan around the dead lead bot's body ran; the walk waits for it
 corpseReach	2182	A	filled	2	the live, not friendly creatures within kCorpseScanYd of the dead lead bot's body with their aggro reach (ReadCorpseFacts, the flee read's scan keyed to a living member)
@@ -291,3 +301,13 @@ walkSwimPointZ	1915	A	filled	2	the walk point's own z, the walk identity the rea
 stepFightUnits	1931	check	filled	1	one ObjectAccessor::GetUnit per guid of the step's own fight record (Run::stepOwnFought; Alive/Dead/Gone and its entry, place, health and flags; a handle past the cap stays Unknown)
 stepFightRead	1932	A	filled	1	one ObjectAccessor::GetUnit per guid of the step's own fight record (Run::stepOwnFought; Alive/Dead/Gone and its entry, place, health and flags; a handle past the cap stays Unknown)
 stepPackSpawns	1937	A	filled	1	the current pull row's exact-matched spawns: Map::GetCreatureBySpawnId and GetCreatureRespawnTime, each read with the creature's alive/hostile/attackable/role, and flagged readLeft when the pull read classified it as Left
+fightWalkerWaitMs	2121	no	config	2	conf DungeonRunFightWalkerWaitSec (default 600, TbRunFacts.cpp:409, TbRunFactsPure.h:156): the fight ceiling does not count the time a returning member is still walking back, at most this long
+returnWalkBackYd	2126	no	config	3	conf DungeonRunReturnWalkBackYd (default 60, TbRunFacts.cpp:410, TbRunFactsPure.h:157): DriftWalkBackTick walks a party this far off the way between the last reached point and the step's point back to it
+returnWalkBackIdleMs	2127	no	config	2	conf DungeonRunReturnWalkBackIdleSec (default 30, TbRunFacts.cpp:411, TbRunFactsPure.h:158): how long nobody moved before DriftWalkBackTick walks the drifted party back
+returnWalkBackTries	2128	no	config	4	conf DungeonRunReturnWalkBackTries (default 3, TbRunFacts.cpp:412, TbRunFactsPure.h:159): DriftWalkBackTick's walk-backs a step before the 'walk-back failed' pause
+heldProbe	1992	A	filled	7	RollUpParty: the held-wait probe (HpHeldTick asks): the living units near the lead and the Scarlet Monastery boss-pair instance data and doors, read only while heldProbeDue and the lead is alive
+standPullLosPause	2580	A	config	2	PlayerbotAIConfig DungeonRunStandPullLosPause (default 0), copied once per read (TbRunFacts.cpp, TbRunFactsPure.h): a stand-pull row's pull whose unit the stand cannot see pauses instead of the tank walking off the stand (DungeonRunPolicy.h StandPullNoLosCheck)
+standPullLeash	2585	A	config	1	PlayerbotAIConfig DungeonRunStandPullLeash (default 1), copied once per read (TbRunFacts.cpp, TbRunFactsPure.h): once a stand-pull row's pack is engaged the tank is walked back to the stand and held there (DungeonRunPolicy.h StandTankHoldTick)
+leadPullRead	2560	A	filled	1	PullStrategy::Get(lead ai): the guard read asked the lead bot pull strategy (#1016; read in fights, with leadPullActive)
+leadPullActive	2561	A	filled	1	PullStrategy::HasPullStarted() || IsCommandActive() of the lead bot (TbRunFacts.cpp ReadGuard): the pullback is still running; the stand pull tank walk back waits for its end (DungeonRunPolicy.h StandHoldPartyJoined)
+standPullPlainFallback	2679	A	config	2	PlayerbotAIConfig (AiPlayerbot.DungeonRunStandPullPlainFallback, #1028), copied once per read

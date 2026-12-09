@@ -186,11 +186,15 @@ inline constexpr uint32_t kSourceWaitAfterLoginMs = 30 * 1000;
 // farm, and the row parked on it until the slow ladder recheck. Anything else
 // missing can still be brought by the giver. A bot still waiting for its
 // engine retries instead of ending the order on a plan it could not read.
-inline SourceFailureAction DecideSourceFailure(OrderType type, uint32_t remaining, bool engineWaiting)
+// The same retry covers a bot the engine cannot use right now (in combat,
+// dead, or dueling): those ticks read no source for reasons that say nothing
+// about the item, so a verdict taken then ended live farm orders no-source.
+inline SourceFailureAction DecideSourceFailure(OrderType type, uint32_t remaining, bool engineWaiting,
+    bool botBusy)
 {
     if (remaining == 0)
         return SourceFailureAction::Refuse;
-    if (engineWaiting)
+    if (engineWaiting || botBusy)
         return SourceFailureAction::Retry;
     if (type == OrderType::Farm)
         return SourceFailureAction::Refuse;

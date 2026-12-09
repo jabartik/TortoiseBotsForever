@@ -51,6 +51,7 @@ TABARD = code_only(read("ai/playerbot/strategy/actions/GuildCreateActions.cpp"))
 LEAVE = code_only(read("ai/playerbot/strategy/actions/LeaveGroupAction.cpp"))
 HOST = code_only(read("forever/src/host/TbHostSocial.cpp"))
 BOTMGR = code_only(read("forever/src/TbBotMgr.cpp"))
+MGR_H = read("forever/src/TbBotMgr.h")
 HOST_JOIN = code_only(read("forever/src/host/TbHostGuildJoin.cpp"))
 CONTEXT = read("forever/src/slice/SliceAiObjectContext.cpp")
 GENERATOR = read("forever/tools/slice_gen_context.py")
@@ -75,7 +76,8 @@ class PureDecisions(unittest.TestCase):
 
     def test_the_pure_test_names_every_rule_it_proves(self):
         for name in ("TestLeaveExemptions", "TestLeavesWithMaster", "TestGroupInviteSwitch",
-                     "TestGroupInviteRefusals", "TestGuildInvite", "TestTabard"):
+                     "TestGroupInviteRefusals", "TestGuildInvite", "TestTabard", "TestFreeBotPartyEnded",
+                     "TestReturnsToFreeLife"):
             self.assertIn(name, PURE_TEST)
 
 
@@ -153,10 +155,35 @@ class GuildInviteGates(unittest.TestCase):
 
 class HostRelease(unittest.TestCase):
     def test_the_host_releases_a_bot_whose_master_left(self):
-        self.assertRegex(BOTMGR, r"if \(!bot\.master\.IsEmpty\(\)\)\s*\n\s*tbhost::social::Tick\(me\);")
+        self.assertRegex(BOTMGR, r"if \(!bot\.master\.IsEmpty\(\)\)\s*\n\s*tbhost::social::Tick\(me, bot\.owned\);")
         for bit in ("LeavesWithMaster", "HireLifecycle::Instance().IsHired", "BotCommands::IsInCommandedGroup",
                     "BotActivity::Dungeon", "HandleLeaveGroupOpcode", "ClearBotMaster"):
             self.assertIn(bit, HOST)
+
+    def test_a_free_bot_forgets_its_master_when_the_party_ends(self):
+        # #1154: a party of two left or disbanded leaves the bot with no group; the free pool bot goes back to its
+        # free life instead of following the player on.
+        start = HOST.index("if (!group)")
+        branch = HOST[start:HOST.index("ObjectGuid const groupGuid", start)]
+        for bit in ("hadPartyWithMaster", "FreeBotPartyEnded(hadPartyWithMaster, false, ownedBot, hired, dungeonCrew)",
+                    "ForgetMasterNow(bot, GiveBackFreeLife(bot, guid, ownedBot, hired, dungeonCrew))"):
+            self.assertIn(bit, branch)
+
+    def test_the_party_end_gives_back_the_free_kit(self):
+        # #1154: the binding cleared free mode, so the party's end must put the flag and the leisure kit back. Only a bot
+        # the binding itself took out of free mode returns: never an alt, a hire, a commanded bot or a dungeon crew.
+        self.assertIn("ReturnsToFreeLife(", HOST)
+        self.assertIn("FreeLifeEndedByMaster(", HOST)
+        self.assertIn("LeaveGroupNow(bot, GiveBackFreeLife(bot, guid, ownedBot, hired, dungeonCrew))", HOST)
+        start = HOST.index("if (backToFree)")
+        free = HOST[start:HOST.index("else", start)]
+        self.assertIn("ReturnToFreeKit(bot->GetGUID())", free)
+        self.assertNotIn("ClearBotMaster", free)
+        # The binding remembers what it ended; every way back to free mode forgets it.
+        self.assertIn("freeBeforeMaster = true", BOTMGR)
+        self.assertGreaterEqual(BOTMGR.count("freeBeforeMaster = false"), 3)
+        self.assertIn("bool freeBeforeMaster = false;", MGR_H)
+        self.assertIn("FreeLifeEndedByMaster(ObjectGuid characterGuid) const", MGR_H)
 
     def test_the_state_goes_with_the_bot_on_both_exit_paths(self):
         self.assertIn("tbhost::social::ForgetBot(leaving);", BOTMGR)
@@ -203,7 +230,8 @@ class SettingsAndDocs(unittest.TestCase):
 
     def test_the_social_page_names_the_leave_and_invite_rules(self):
         for bit in ("Inviting a nearby player", "Inviting a guildmate", "Leaving a dead party",
-                    "A master leaving", "The guild tabard", "AiPlayerbot.GuildMaxBotLimit"):
+                    "A master leaving", "takes its free life back", "The guild tabard",
+                    "AiPlayerbot.GuildMaxBotLimit"):
             self.assertIn(bit, SOCIAL)
 
     def test_the_feature_list_and_capability_table_name_the_kit(self):

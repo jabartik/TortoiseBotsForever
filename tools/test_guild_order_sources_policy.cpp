@@ -603,6 +603,23 @@ int main()
         CHECK(FarmZoneSafe(22, 22));
         CHECK(!FarmZoneSafe(25, 22));
         CHECK(!FarmZoneSafe(0, 22));
+        // The zone is graded on its own ground level, never the source mob's:
+        // an unknown level is unsafe ground, not a guess (Hyjal 616 read the
+        // level-57 prey and sent level-60 bots into the 4.x graveyard zone).
+        {
+            FarmGroundVerdict const known = FarmGroundSafety(22, 22);
+            CHECK(known.level == 22);
+            CHECK(known.safe);
+            FarmGroundVerdict const high = FarmGroundSafety(25, 22);
+            CHECK(high.level == 25);
+            CHECK(!high.safe);
+            FarmGroundVerdict const unknown = FarmGroundSafety(0, 60);
+            CHECK(unknown.level == 0);
+            CHECK(!unknown.safe);
+            FarmGroundVerdict const negative = FarmGroundSafety(-1, 60);
+            CHECK(negative.level == 0);
+            CHECK(!negative.safe);
+        }
         FarmZone nearUnsafe;
         nearUnsafe.zoneId = 11; nearUnsafe.onBotMap = true; nearUnsafe.reachable = true;
         nearUnsafe.distanceSq = 100.0f; nearUnsafe.safe = false;
@@ -652,6 +669,14 @@ int main()
         CHECK(FarmSpotDangerRingYd(SourceDrop) == kFarmSpotPullDangerYd);
         CHECK(FarmSpotDangerRingYd(SourceSkin) == kFarmSpotPullDangerYd);
         CHECK(FarmSpotDangerRingYd(SourceOre | SourceDrop) == kFarmSpotCampDangerYd);
+        // A plan names zone ground: a sub-area resolves to its parent, and a
+        // walk-bridge zone never plans at all.
+        CHECK(NormalizeFarmZoneId(0, 0, false) == 0);
+        CHECK(NormalizeFarmZoneId(2079, 0, false) == 2079);
+        CHECK(NormalizeFarmZoneId(2079, 17, false) == 17);
+        CHECK(NormalizeFarmZoneId(16591, 0, false) == 16591);
+        CHECK(NormalizeFarmZoneId(16591, 0, true) == 0);
+        CHECK(NormalizeFarmZoneId(2079, 17, true) == 0);
         // Two zones equally close: the richer spot (its own walk included)
         // ranks first. A richer camp 632 yd out no longer outranks the one at
         // hand: the zone distance decides before the yield.

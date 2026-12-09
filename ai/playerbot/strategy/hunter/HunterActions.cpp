@@ -6,6 +6,7 @@
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/HunterRangedTelemetry.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/FightTetherGlue.h"
 #include "HunterActions.h"
 #include "HunterValues.h"
 #include "../generic/ClassChoicePolicy.h"
@@ -358,6 +359,9 @@ bool HunterStepOutAction::Execute(Event& event)
         if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
             continue;
         if (!botPos.canPathTo(cand, bot))
+            continue;
+        // #1049: a kite lands inside the fight tether's bound of the tank (30 yd): a hunter kited 70-110 yd off along a patrol lane.
+        if (!ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()))
             continue;
 
         bool safe = true;

@@ -448,6 +448,41 @@ class DungeonPlanSql(unittest.TestCase):
             missing = turtle.get(table, set()) - forever.get(table, set())
             self.assertFalse(missing, "%s: the Turtle migrations add columns forever/sql/world does not: %s" % (table, missing))
 
+    def test_forever_sunken_temple_statues_are_used_in_the_cores_order_with_the_light_as_proof(self):
+        # #1035: the ForeverCore plan (forever/sql/world, the newest file that inserts sunken_temple) opens the six Atal'ai statues of leg 0 in the
+        # order the core script needs (classic_instance_sunken_temple.cpp ClassicSTAtalaiStatueEntries, "this is also the needed order for
+        # activation": 148830 S, 148831 N, 148832 SW, 148833 SE, 148834 NW, 148835 NE; ProcessStatueUsed counts a statue only at its own index, a
+        # wrong one springs a trap). Each right statue respawns the small light 148883 (spawned -1 in the world DB) within INTERACTION_DISTANCE
+        # of itself, so the light is every row's proof; the big lights 148937 come only after all six and are NOT a per-statue proof.
+        # The run reads that proof (TbRunFacts ProofAt); a row with no statue-matching light would pause the run for good.
+        newest = None
+        for name, text in forever_migrations():
+            if re.search(r"INSERT INTO `ai_dungeon_step` .*?\('sunken_temple',", text, re.S):
+                newest = (name, text)
+        self.assertIsNotNone(newest)
+        rows = [r for r in self.step_rows(newest[1]) if r["plan"] == "sunken_temple"]
+        leg0 = leg_steps(rows, 0)
+        proofs = [r for r in leg0 if r["kind"] == "open_proof"]
+        self.assertEqual([r["entry"] for r in proofs], ["148830", "148831", "148832", "148833", "148834", "148835"])
+        self.assertEqual([int(r["seq"]) for r in proofs], sorted(int(r["seq"]) for r in proofs))
+        # each statue stands where the world DB spawns it, and its light (spawned at the statue, world DB 148883 rows) is within the proof radius
+        statues = {"148830": (-515.553, 95.2582), "148831": (-419.849, 94.4837), "148832": (-491.4, 135.97),
+                   "148833": (-491.491, 53.4818), "148834": (-443.855, 136.101), "148835": (-443.417, 53.8312)}
+        lights = [(-515.68, 95.1875), (-419.627, 94.2566), (-491.4, 135.97), (-491.569, 53.2322), (-443.952, 136.128), (-443.417, 53.8312)]
+        for r, light in zip(proofs, lights):
+            self.assertEqual(r["entries"], "148883", r["seq"])
+            self.assertEqual((r["item"], r["param"], r["flags"], r["timeout_s"]), ("0", "0", "0", "0"), r["seq"])
+            self.assertLess(math.hypot(float(r["x"]) - statues[r["entry"]][0], float(r["y"]) - statues[r["entry"]][1]), 0.5, r["seq"])
+            radius = float(r["radius"])
+            self.assertLessEqual(math.hypot(light[0] - float(r["x"]), light[1] - float(r["y"])), 0.5, r["seq"])
+            # no other statue's light stands within this row's radius: only the right statue's light can show it done
+            for other in lights:
+                if other is not light:
+                    self.assertGreater(math.hypot(other[0] - float(r["x"]), other[1] - float(r["y"])), radius, r["seq"])
+        # a statue is used by one `open_proof` row only, and no plain `open` row (no proof, "already open" counted) uses a statue
+        self.assertFalse([r for r in leg0 if r["kind"] == "open" and r["entry"] in statues])
+        self.assertEqual(len([r for r in rows if r["entry"] in statues]), 6)
+
     def test_forever_migrations_add_a_column_before_a_plan_inserts_it(self):
         # The updater applies forever/sql/world in file-name order (and reruns a changed file), so a plan file that
         # inserts a column must sort after the file that adds it to a fresh database: the Shadowfang Keep seed

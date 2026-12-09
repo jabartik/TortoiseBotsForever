@@ -3,7 +3,7 @@
 //
 // The problem (M8, two pauses of the same kind in 80 minutes): after a death the revive puts the dead at the entrance and the others walk back to the lead (a
 // revived priest drinks first, a far member walks the cave's path); the run leader's regroup gives the gather `kRegroupGatherMs` (60 s, longer for a far bot) and
-// then PAUSES: "regroup: the party did not gather within 60 s (a bot is 72.5 yd from the lead bot)". The policy's way out is a `summon` (a teleport of the
+// then PAUSES: "regroup: the party did not gather within 60 s (a bot is 72.5 yd from the lead bot)" (since #1031 the note names the bot and where it stands). The policy's way out is a `summon` (a teleport of the
 // straggler to the lead bot), which this host carries out as a walk to the lead bot instead (decision D3: no teleport of a bot to the lead bot).
 //
 // The choice (the one that does LESS): no teleport (a summon is carried out as a walk). The glue waits a BOUNDED time more, by the policy's own resume (`DungeonRun::Resume` -> `BeginRegroup`: a
@@ -31,7 +31,7 @@ constexpr uint32_t kMaxGatherExtensions = 3;        // per plan step: at most th
 constexpr float kGatherClosingYd = 8.0f;            // the farthest member must be this much closer than at the previous pause for the second and later extension
 constexpr float kGatherFarYd = 400.0f;              // a member this far (the facts say 1000 for another map or absent) is not a walker: no extension
 
-// The pause note of the regroup's gather ceiling (DungeonRunPolicy.h: Pause(r, "regroup: the party did not gather within N s (a bot is X yd ...)")).
+// The pause note of the regroup's gather ceiling (DungeonRunPolicy.h: Pause(r, "regroup: the party did not gather within N s (<who> is X yd from the lead bot, at x y z)")).
 inline bool IsRegroupGatherPause(std::string const& note)
 {
     static char const prefix[] = "regroup: the party did not gather within";

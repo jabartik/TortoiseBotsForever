@@ -186,7 +186,7 @@ static bool LongStuckRescue(PlayerbotAI* ai, Event& event, Player* bot, Player* 
 // never blacklisted; a corpse stays targeted for looting.
 // Declared in CombatStuckGiveUp.h: the combat-stuck trigger calls it too, so a
 // stand-off is ended even when a wedged reach owns every tick of the engine.
-bool ai::GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot, std::string const& extra)
+bool ai::GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot, std::string const& extra, uint32_t entryCooldownMs)
 {
     AiObjectContext* context = ai->GetAiObjectContext();
 
@@ -214,6 +214,8 @@ bool ai::GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot, std::string const
     context->GetValue<std::map<ObjectGuid, uint32>&>("unreachable targets")->Get()[target->GetGUID()] = expiresAt;
     if (ShouldBlacklistCombatStuckEntry(target->IsCreature()))
         context->GetValue<std::map<uint32, uint32>&>("unreachable entries")->Get()[target->GetEntry()] = expiresAt;
+    else if (entryCooldownMs && target->IsCreature())
+        context->GetValue<std::map<uint32, uint32>&>("unreachable entries")->Get()[target->GetEntry()] = nowMs + entryCooldownMs;
 
     std::string const targetName = target->GetName();
     uint32 const targetEntry = target->IsCreature() ? target->GetEntry() : 0;

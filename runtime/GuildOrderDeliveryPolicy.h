@@ -154,12 +154,37 @@ inline bool DeliveryWalkStalled(uint32_t secondsWithoutProgress)
     return secondsWithoutProgress >= kDeliveryWalkStallSeconds;
 }
 
+// The no-progress clock restarts on every stretch that closes the gap, so a
+// bot that keeps fighting or reviving around one point never reaches the
+// stall bound. The whole walk is bounded too: a delivery that has taken this
+// long has failed whatever the per-point clock says, and the stock is mailed
+// from where the bot stands (instant mail needs no mailbox).
+inline constexpr uint32_t kDeliveryWalkCapSeconds = 15 * 60;
+
+inline bool DeliveryWalkExpired(uint32_t walkedSeconds)
+{
+    return walkedSeconds >= kDeliveryWalkCapSeconds;
+}
+
+// While the walk runs, the row is touched at this interval: the trip itself
+// keeps no per-tick row write, so the order row would otherwise look dead to
+// the order window and a restart for the whole walk.
+inline constexpr uint32_t kDeliveryRowWriteSeconds = 60;
+
+inline bool DeliveryRowWriteDue(uint32_t lastWriteMs, uint32_t nowMs)
+{
+    return !lastWriteMs || nowMs - lastWriteMs >= kDeliveryRowWriteSeconds * 1000;
+}
+
 // A delivery walk that keeps dying on the road is the farm approach rule on
-// the delivery leg: three deaths since the walk last changed are a verdict on
-// the way it travels, not on the mailbox. The first verdict forces a flight
-// (and the death spot stays avoided); a second verdict after that flight says
-// the road failed too, so the leg stops walking and mails the stock from where
+// the delivery leg: a death since the walk last changed is a verdict on the
+// way it travels, not on the mailbox. The first verdict forces a flight (and
+// the death spot stays avoided); the next death after that flight says the
+// road failed too, so the leg stops walking and mails the stock from where
 // the bot stands. Instant mail needs no mailbox, so the order never loses it.
+// Three-then-three was too slow: Sylvaril died three times in forty minutes
+// and the flight it rerouted to had no plan, so it walked again and died
+// again before the cap.
 enum class DeliveryDeathMove : uint8_t
 {
     None = 0,
@@ -167,13 +192,19 @@ enum class DeliveryDeathMove : uint8_t
     HandOver = 2,
 };
 
-inline constexpr uint32_t kDeliveryDeathRerouteDeaths = 3;
+inline constexpr uint32_t kDeliveryDeathRerouteDeaths = 1;
+inline constexpr uint32_t kDeliveryDeathHandOverDeaths = 2;
 
 inline DeliveryDeathMove DeliveryDeathMoveFor(uint32_t deathsAtPlace, bool reroutedBefore)
 {
     if (deathsAtPlace < kDeliveryDeathRerouteDeaths)
         return DeliveryDeathMove::None;
-    return reroutedBefore ? DeliveryDeathMove::HandOver : DeliveryDeathMove::Reroute;
+    // The reroute resets the count, so one more death after it is the second
+    // verdict on the same road. A count that was never reset (a restart left
+    // the watch in place) still hands over at the second death.
+    if (reroutedBefore || deathsAtPlace >= kDeliveryDeathHandOverDeaths)
+        return DeliveryDeathMove::HandOver;
+    return DeliveryDeathMove::Reroute;
 }
 
 // Which endpoint the leg plans first. The guild bank is the primary hand-off

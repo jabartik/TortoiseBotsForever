@@ -184,8 +184,8 @@ bool Seller::CreateCharacter(bool alliance, std::string& name)
     std::vector<std::uint8_t> classes;
     for (std::uint32_t attempt = 0; attempt < 5 && race == 0; ++attempt)
     {
-        std::uint8_t const candidate = ai::PickSellerRace(faction, urand(0, 4));
-        if (!sChrRacesStore.LookupEntry(candidate))
+        std::uint8_t const candidate = ai::PickSellerRace(faction, urand(0, 3));
+        if (!ai::RaceMatchesFaction(candidate, faction) || !sChrRacesStore.LookupEntry(candidate))
             continue;
         classes = ClassesForRace(candidate);
         if (!classes.empty())

@@ -262,8 +262,16 @@ bool ai::StayWalkDueNow(PlayerbotAI* ai, Player* bot, PositionEntry const& stayP
     float const dy = bot->GetPositionY() - point.y;
     float const dz = bot->GetPositionZ() - point.z;
     bool const moving = sServerFacade.isMoving(bot) || !bot->movespline->Finalized();
+    // #1037: an opening cast (a chest's lock) is not broken by the walk back to the stay point.
+    bool openingCast = false;
+    if (Spell const* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        if (SpellInfo const* info = cast->GetSpellInfo())
+            for (auto const& effect : info->GetEffects())
+                if (effect.Effect == SPELL_EFFECT_OPEN_LOCK)
+                    openingCast = true;
     return TortoiseBots::StayWalkDue(backoff, TortoiseBots::StayPointReached(dx, dy, dz, ai->GetRange("follow")),
-        TortoiseBots::StayPointDistance(dx, dy, dz), moving, bot->IsInCombat(), bot->GetTransport() != nullptr, WorldTimer::getMSTime());
+        TortoiseBots::StayPointDistance(dx, dy, dz), moving, bot->IsInCombat(), bot->GetTransport() != nullptr, WorldTimer::getMSTime(),
+        openingCast);
 }
 
 bool ReturnToStayPositionAction::isUseful()

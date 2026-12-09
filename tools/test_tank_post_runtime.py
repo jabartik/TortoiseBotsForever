@@ -27,11 +27,11 @@ struct Player:Unit {Spline spline;Spline* movespline=&spline;bool melee=true;
 bool IsWithinMeleeRange(Unit*){return melee;}
 float GetDistance2d(Unit* u){return std::hypot(x-u->x,y-u->y);}
 float GetExactDist2dSq(float px,float py){return (x-px)*(x-px)+(y-py)*(y-py);}};
-struct PlayerbotAI {static bool IsTank(Unit*){return true;} bool CastSpell(std::string,Unit*){return true;}};
+struct PlayerbotAI {static bool IsTank(Unit*){return true;} bool CastSpell(std::string,Unit*){++casts;return true;} static inline int casts=0;};
 struct Event{};
 enum class BossMover{TankPost,DutyHealer};
 struct BossTankPost {bool valid=true;TankPostDecision step=TankPostDecision::Walk;
-float x=0,y=0,z=0;Unit* subject=nullptr;};
+float x=0,y=0,z=0;Unit* subject=nullptr;Unit* boss=nullptr;BossTacticRow const* row=nullptr;};
 BossTankPost task;
 bool MoverYields(PlayerbotAI*,Player*,BossMover){return false;}
 int ScanBossTactics(PlayerbotAI*,Player*){return 0;}
@@ -40,7 +40,7 @@ bool clampOK=true,launchOK=true;int launches=0;
 bool ClampMoveToBossAnchor(PlayerbotAI*,Player*,float&,float&,float&){return clampOK;}
 struct CheckedMove {CheckedMove(PlayerbotAI*){} bool Run(float,float,float,Unit* =nullptr){++launches;return launchOK;}};
 struct Config {bool dungeonRunTankPostTaunts=false;} sPlayerbotAIConfig;
-const char* TauntSpellFor(PlayerbotAI*,Unit*){return nullptr;}
+const char* TauntSpellFor(PlayerbotAI*,Unit*){return "taunt";}
 int attacks=0; bool Attack(Player*,Unit*){++attacks;return true;}
 struct BossTacticsTankPostAction {PlayerbotAI* ai;Player* bot;float lastX=0,lastY=0;bool hasLast=false;bool Execute(Event&);};
 '''
@@ -77,6 +77,13 @@ int main(){
  bot.spline.final=false;assert(healer.Execute(event));assert(nearCalls==2);
  bot.spline.final=true;assert(healer.Execute(event));assert(nearCalls==3);
  bot.x=90;assert(!healer.Execute(event));assert(nearCalls==3);
+ // Tank swap: the post's tank taunts its unit off the tank now on the boss, and off no other tank.
+ sPlayerbotAIConfig.dungeonRunTankPostTaunts=true;task.step=TankPostDecision::Engage;
+ BossTacticRow row;row.priority=1;Unit boss;Player other,third;boss.victim=&other;
+ task.row=&row;task.boss=&boss;bot.victim=&subject;
+ subject.victim=&third;assert(!action.Execute(event));assert(ai.casts==0);
+ subject.victim=&other;assert(action.Execute(event));assert(ai.casts==1);
+ row.priority=0;assert(!action.Execute(event));assert(ai.casts==1);
  TankPostLifetime s;
  auto read=[&](unsigned now){return BeginTankPostRead(s,now,5000,531,15510,15630,99);};
  assert(read(0)); // time zero is a valid initialized record, not a permanent reset sentinel

@@ -364,8 +364,19 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
         break;
     }
     case HighGuid::GameObject:
+    {
         // A spawn record by a bare guid counter is not derivable from a ForeverCore guid: the spawn id is not the counter.
+        // The live map object is: a game object guid built by the map resolves to it while its map holds the object.
+        if (Map* map = sMapMgr->FindMap(mapId, instanceId))
+        {
+            if (GameObject* go = map->GetGameObject(guid))
+            {
+                set(go);
+                return;
+            }
+        }
         break;
+    }
     case HighGuid::Creature:
     {
         setMapId(mapId);
@@ -1972,11 +1983,16 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
 
     dtStatus dtResult = query->findNearestPoly(curPoint, extend, &filter, &polyRef, newPoint);
 
+    // Refuse before the copy: findNearestPoly leaves newPoint uninitialized when it fails or finds no polygon, and every caller
+    // that kept the object on false must keep its own point, not garbage.
+    if (!dtStatusSucceed(dtResult) || polyRef == INVALID_POLYREF)
+        return false;
+
     y = newPoint[0];
     z = newPoint[1];
     x = newPoint[2];
 
-    return dtStatusSucceed(dtResult) && polyRef != INVALID_POLYREF;
+    return true;
 }
 
 bool WorldPosition::GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange)

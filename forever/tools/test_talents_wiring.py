@@ -89,7 +89,7 @@ def check(files):
     pin(0 <= pick < early, "ApplyTalents must pick the build before a fully spent bot returns (Describe names it)")
     o = files["orders"]
     apply_role = body(o, "bool ApplyRoleSpec(")
-    pin(re.search(r"if \(write\.lasting\)\s*PlayerbotAIStorage::Instance\(\)\.SetPlayerLastingRole\(guid, write\.role\)", apply_role)
+    pin(re.search(r"if \(eff\.lasting\)\s*PlayerbotAIStorage::Instance\(\)\.SetPlayerLastingRole\(guid, eff\.role\)", apply_role)
         is not None, "ApplyRoleSpec must write the lasting role only for a lasting write")
     for name in ("bool SetBotRole(", "bool RestoreBotRole("):
         fn = body(o, name)
@@ -101,11 +101,12 @@ def check(files):
         "both no-tank-kit refusals (`.tb role`, ApplyRoleSpec) must clear a lasting tank role")
     pin(re.search(r'o\.verb == "role"\)[\s\S]{0,400}write\.lasting = true;', o) is not None,
         "the `.tb role` order must write the lasting role")
-    pin("SetPlayerLastingRole(bot->GetGUID(), role);" in o, "`.tb role` on a bot without an engine must store the lasting role")
+    pin(re.search(r'if \(!ai\)\s*\{[\s\S]{0,800}write\.lasting = true;[\s\S]{0,400}ApplyRoleSpec\(bot, write, engineNow, code, detail\)', o) is not None,
+        "`.tb role` on a bot without an engine must store the lasting role through ApplyRoleSpec")
     pin("write.lasting = true;" in files["playercmd"], "`.bot role` must write the lasting role")
     # #927: a spec word re-spends the talents, after the forced tab is saved (the respec reads the tab the word set).
-    pin("TortoiseBots::talents::RespecForSpec(bot, write.specTab, specChanged)" in apply_role
-        and apply_role.find("SetPlayerForcedSpecTab(guid, write.specTab)") < apply_role.find("RespecForSpec("),
+    pin("TortoiseBots::talents::RespecForSpec(bot, eff.specTab, specChanged)" in apply_role
+        and apply_role.find("SetPlayerForcedSpecTab(guid, eff.specTab)") < apply_role.find("RespecForSpec("),
         "#927: ApplyRoleSpec must respec the talents for a spec word, after the forced tab is saved")
     pin("SpecWordRespecs(tab, specChanged" in t, "#927: RespecForSpec must decide with SpecWordRespecs")
     pin("roles::RunEndRole(plan, storedNow, lastingNow, target)" in body(files["run"], "void RestoreRoleChange("),

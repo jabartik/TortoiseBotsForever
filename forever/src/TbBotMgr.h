@@ -98,6 +98,9 @@ public:
     // W1: a free bot has no master and plays the grind/live kit. `.tb free <bot> on|off`; empty string = done, else the reason.
     std::string SetFree(ObjectGuid characterGuid, bool on);
     bool IsFreeBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.free; }
+    // #1154: a master binding ended this bot's free mode and nothing has given it back since (host/TbHostSocial returns it when
+    // the party is over). False for a bot nobody took out of free mode: a hire or a console bot stays as it is.
+    bool FreeLifeEndedByMaster(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.freeBeforeMaster; }
     // A free bot that is the pool's or a console bot's, never a player's alt playing on its own (an owned bot that left its
     // owner's party, host/TbHostAltBots). Pool behaviour keyed on free mode asks this, so an alt keeps the player's gear,
     // gold, guild and PvP flag: auction house, guild mail and joining, capital errands, profession upkeep, world PvP.
@@ -386,6 +389,9 @@ private:
         // the pool's count and is never logged out by the pool.
         bool pool = false;
         bool owned = false;            // D-3: an owner's alt (`.bot add`): logs out with its owner, may share the owner's game accounts
+        // W1/#1154: the master binding ended free mode (BindMaster). The party's end gives that free life back; cleared once the
+        // bot is free again, so a bot nobody took out of its free life never becomes free by leaving a party.
+        bool freeBeforeMaster = false;
         // #42: a pool bot bound to a real player met on the same quest mob; it leaves the group and the binding together.
         bool questBuddy = false;
         uint32 ownerBnet = 0;          // D-3: the ADDING owner's Battle.net account at login (the cap and the sharing rule key on it)

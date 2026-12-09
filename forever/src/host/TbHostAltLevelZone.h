@@ -27,8 +27,11 @@ bool TryMove(Player* bot);
 // Moves `bot` to a validated point of a level-fitting zone other than the one it stands in, for the post-death
 // rescue: level 10+, alive, not in combat or flight, not in an instance, not grouped with a real player. No band test
 // on the current zone (the rescue is driven by the area the bot died in). `sameMap` keeps the move on one continent
-// (a bot working a guild order carries its farm zone there); `pure::kAnyMap` leaves the choice open. True only when a
-// teleport was queued; every refusal is logged and answers false.
-bool TryRelocate(Player* bot, std::uint32_t sameMap);
+// (a bot working a guild order carries its farm zone there); `pure::kAnyMap` leaves the choice open. `pointAllowed`
+// drops a validated point the caller refuses (the caller checks the spot's own row zone and validated landing area,
+// then its terrain answer, against the configured isolated start zones); null keeps every validated point. True only
+// when a teleport was queued; every refusal is logged and answers false.
+using PointAllowed = bool (*)(std::uint32_t zone, std::uint32_t area, std::uint32_t map, float x, float y, float z);
+bool TryRelocate(Player* bot, std::uint32_t sameMap, PointAllowed pointAllowed = nullptr);
 } // namespace altlevelzone
 } // namespace tbhost

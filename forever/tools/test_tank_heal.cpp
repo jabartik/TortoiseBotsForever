@@ -106,6 +106,42 @@ int main()
         CHECK(hy::ResolveGroupRole(party[0], party, true) == hy::RoleHealer);
     }
 
+    // #1029: with SubstituteTank off only a talented tank counts its signal. A retribution paladin wearing Righteous Fury
+    // (a stale buff, a kit from an older build) is not the party tank unless the key allows a substitute.
+    {
+        std::vector<hy::GroupMemberRoleInfo> party{
+            {50, hy::ClassPaladin, 0, false, false, false, true,  true,  hy::RoleDps},     // retribution, Righteous Fury up
+            {51, 5 /*priest*/,     0, false, false, false, false, true,  hy::RoleHealer},  // holy priest
+            {52, 8 /*mage*/,       0, false, false, false, false, false, hy::RoleDps},
+        };
+        CHECK(hy::PickSubstituteTankGuid(party, false) == 0);
+        CHECK(hy::PickSubstituteTankGuid(party, true) == 50);
+
+        // The same aura on a protection paladin (its spent talents are the tank tree) still counts with the key off.
+        party[0].defaultRole = hy::RoleTank;
+        CHECK(hy::PickSubstituteTankGuid(party, false) == 50);
+    }
+
+    // A druid in Bear Form is the talented tank: DefaultSpecRole reads the feral tab as damage (it also holds the cat), so
+    // the form is the druid's tank evidence and its signal counts with the key off.
+    {
+        std::vector<hy::GroupMemberRoleInfo> party{
+            {60, hy::ClassDruid, 0, false, false, false, true,  true, hy::RoleTank},
+            {61, 5 /*priest*/,   0, false, false, false, false, true, hy::RoleHealer},
+            {62, 4 /*rogue*/,    0, false, false, false, false, false, hy::RoleDps},
+        };
+        CHECK(hy::PickSubstituteTankGuid(party, false) == 60);
+        party[0].defaultRole = hy::RoleDps;   // the feral tab is also the cat: the bear form is the signal
+        CHECK(hy::PickSubstituteTankGuid(party, false) == 60);
+    }
+
+    // #1029: Righteous Fury belongs to the protection kit alone; the call site decides on the kit the engine plays after the write.
+    CHECK(hy::PaladinKitDropsRighteousFury(hy::ClassPaladin, 0));   // holy
+    CHECK(hy::PaladinKitDropsRighteousFury(hy::ClassPaladin, 2));   // retribution
+    CHECK(!hy::PaladinKitDropsRighteousFury(hy::ClassPaladin, 1));  // protection
+    CHECK(!hy::PaladinKitDropsRighteousFury(hy::ClassWarrior, 0));  // other classes have no such aura
+    CHECK(!hy::PaladinKitDropsRighteousFury(hy::ClassDruid, 2));
+
     // ---- 2. Multi-healer assignment policy ----
     ai::HealingBands const bands{30.0f, 60.0f, 85.0f, 95.0f};
     // Candidates sorted by HealingPriority: DPS1 (50% low), DPS2 (55% low), Tank (80% medium)

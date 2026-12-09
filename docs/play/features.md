@@ -87,6 +87,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Behaviour toggles: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps` | Always | — | [`.bot behavior`](commands/bot-panel.md) |
 | A shaman's totem set, a paladin's blessing, an aura/aspect/poison/sting/pet choice | Always | — | [`.bot choice`](commands/bot-panel.md) |
 | `rest`, `drink`, `eat`, `repair`, `sell`, `learn`, `release` orders | Always | — | [Whisper commands](commands/whispers.md) |
+| Bots follow you onto a boat, zeppelin, tram or city lift, ride with you, and step off with you once you land | Always | — | [Movement](../developers/bot-mechanics.md#3-movement) |
 
 These are the party orders both the `.tb order` console command and the addon's `action` verb accept. Chat users get the four movement/combat orders (`.bot follow`, `stay`, `attack`, `flee`); the rest are reached through the addon or as a server admin with `.tb order`.
 
@@ -113,7 +114,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | A commanded bot's body in a dungeon releases and returns after the backstop | Yes | `TortoiseBots.Slice.DeadBackstopSeconds = 180` | [Wipes](dungeons-and-raids.md#dead-bots) |
 | A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following) |
 | Run leader walks a stored dungeon plan (a server-admin command) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
-| Raid consumables: raid bots keep up their role's flask or elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
+| Raid consumables: raid bots keep up their role's flask or elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast; a levelling bot eats Well Fed food in the open world too | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
 | Boss-specific raid tactics (Molten Core to Naxxramas) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
 | Bots join the multi-user objects you use (the Uldaman altars, the UBRS Blackrock Altar, a summoning ritual) | No | `TortoiseBots.RitualFill.Enable = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
 | A warlock bot summons a group member (`ritual <name>`) or stones one (`soulstone [name]`); `use <object>` sends one bot | No | `TortoiseBots.ObjectUse.Commands = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |

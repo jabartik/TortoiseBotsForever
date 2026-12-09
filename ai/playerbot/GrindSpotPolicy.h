@@ -297,6 +297,34 @@ namespace ai
         return rank == 0;
     }
 
+    // Whether an entry may never become a grind prey, whatever the core's hostility says (#1074): the Southshore
+    // Shadowy Assassin ambush spawns (entry 2434, thirteen stealthed standing spawns in Hillsbrad that kill low-level
+    // bots) and the Nightmare Incursion bosses of ForeverCore 2026_11_22_33 (one spawn each). The list is the whole
+    // rule: creature rank is NOT read here, because AiPlayerbot.HuntRares (default 1) sends a free bot after a rare of
+    // its own level, and a rank rule would refuse exactly the rare it is told to hunt (and every instance boss).
+    // Pure data, safe on the world thread; both the destination gate (TravelMgr) and the free bot's target pick
+    // (FreeGrindPolicy.h) ask it, so they can never disagree.
+    inline bool GrindPreyDenied(std::uint32_t entry)
+    {
+        switch (entry)
+        {
+            case 2434:    // Shadowy Assassin (Southshore, Hillsbrad)
+            case 221204:  // Nightmare Incursion bosses (ForeverCore 2026_11_22_33)
+            case 221206:
+            case 221207:
+            case 221265:
+            case 221266:
+            case 221267:
+            case 221331:
+            case 221334:
+            case 221391:
+            case 221393:  // Tyrannikus (one spawn since the first Incursion migration, so the one-each cleanup never named it)
+                return true;
+            default:
+                return false;
+        }
+    }
+
     // How many bots one grind destination may hold before the picker sends the next
     // bot elsewhere: a third of its spawn points, never below two (a bot may always
     // join a spot a single other bot is working). Without this every bot in a zone

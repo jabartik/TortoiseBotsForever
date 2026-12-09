@@ -261,6 +261,35 @@ static void TestShortPauseIsNotAStop()
     CHECK(!b.attemptOn && b.fails == 1);
 }
 
+// #1037: Baelog's Chest. The 5 s Opening cast ran at a spot short of the stay point; the first engine tick after it
+// (6 ms before the cast landed) took the stay walk and broke it, so the loot window never opened. While an opening
+// cast runs the walk is not due and nothing is judged or counted; right after it the walk is due as before.
+static void TestOpeningCastHoldsTheStayWalk()
+{
+    StayWalkBackoff b;
+    std::uint32_t now = 1000;
+    StayWalkTrack(b, 1.0f, 2.0f, 3.0f, 70);
+    CHECK(StayWalkDue(b, false, 5.4f, false, false, false, now));              // no cast: due
+    CHECK(!StayWalkDue(b, false, 5.4f, false, false, false, now, true));       // opening cast: held
+    CHECK(!StayWalkDue(b, false, 5.4f, false, true, false, now, true));        // also in combat
+    CHECK(!b.attemptOn && b.fails == 0 && !StayWalkBackingOff(b, now));        // nothing judged, nothing counted
+    // Two failed walks already counted, a third under way when the cast starts and the bot gains nothing during it: the cast
+    // is no stall. The attempt is retired without a failure and the walk is due on the tick after the cast, no backoff.
+    StayWalkBackoff c;
+    std::uint32_t t = 1000;
+    StayWalkTrack(c, 1.0f, 2.0f, 3.0f, 70);
+    Refused(c, t);
+    Refused(c, t);
+    CHECK(c.fails == 2 && !StayWalkBackingOff(c, t));
+    StayWalkDispatched(c, true, 5.4f, false, false, t);
+    CHECK(c.attemptOn);
+    t += 5000 + 2 * kStayAttemptGraceMs;
+    CHECK(!StayWalkDue(c, false, 5.4f, false, false, false, t, true));       // the cast: held
+    CHECK(!c.attemptOn && c.fails == 2 && !StayWalkBackingOff(c, t));
+    CHECK(StayWalkDue(c, false, 5.4f, false, false, false, t + 1, false));   // after it: due at once, fails not raised
+    CHECK(c.fails == 2 && !StayWalkBackingOff(c, t + 1));
+}
+
 int main()
 {
     // Crescent Grove r26 step 272: a tauren lead bot (radius about 0.97 yd) 5.67 yd
@@ -297,6 +326,7 @@ int main()
     CHECK(Reached(5.67f, 6.6f, 9.0f));
 
     TestBackoffOnRefusedWalks();
+    TestOpeningCastHoldsTheStayWalk();
     TestAcceptedDispatchThatStopsShortFails();
     TestProgressOrArrivalResets();
     TestCombatFailuresDoNotCount();

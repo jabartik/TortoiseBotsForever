@@ -227,6 +227,28 @@ namespace ai
         return purposeId != fishingPurposeId;
     }
 
+    // A mesh-hop rescue is one step, not progress. A dock, pier or other
+    // off-mesh footing whose nearest walkable polygon never changes answers
+    // the same corrected point every tick; teleporting there again also
+    // resets the move budget, so a refused travel leg was retried forever
+    // (Rageie on Rut'theran's dock: one 4 yd hop a second for 17 min, the
+    // stored leg refused 1781 times). A hop within kMeshHopRepeatYd of the
+    // previous one inside the window is no step: the caller refuses it and
+    // the failed moves accumulate to the drop. A bot that moved to another
+    // spot has a different hop and is still rescued.
+    constexpr float kMeshHopRepeatYd = 3.0f;
+    constexpr time_t kMeshHopRepeatSeconds = 60;
+    inline bool MeshHopRepeats(float lastX, float lastY, float lastZ, time_t lastAt,
+        float x, float y, float z, time_t now)
+    {
+        if (lastAt == 0 || now - lastAt >= kMeshHopRepeatSeconds)
+            return false;
+        float const dx = x - lastX;
+        float const dy = y - lastY;
+        float const dz = z - lastZ;
+        return dx * dx + dy * dy + dz * dz <= kMeshHopRepeatYd * kMeshHopRepeatYd;
+    }
+
     // combat target (ReachTargetActions.h): the creature kind goes on the
     // same "unreachable entries" blacklist, so the grind gate
     // (GrindTravelDestination::IsActive) stops offering it for a while and

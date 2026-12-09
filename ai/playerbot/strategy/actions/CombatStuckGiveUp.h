@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 
 class Player;
@@ -11,5 +12,7 @@ namespace ai
     // genuinely damaged are left alone. `extra` is appended to the logged ReachGiveUp reason (e.g. "|nodmg=301").
     // Returns true when it gave up. Defined in UnstuckAction.cpp beside the order clear it owns; called by the unstuck
     // action and by CombatStuckTrigger, which polls even when a wedged action owns every tick.
-    bool GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot, std::string const& extra = std::string());
+    // entryCooldownMs > 0 also sets this bot's own "unreachable entries" row for the target's kind that long (#1153).
+    bool GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot, std::string const& extra = std::string(),
+        uint32_t entryCooldownMs = 0);
 }

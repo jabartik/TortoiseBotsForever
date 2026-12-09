@@ -111,9 +111,11 @@ class TestGuildOrderNeedList(unittest.TestCase):
         policy = read(WORK_POLICY)
         # The no-source decision is the pure policy; a farm order refuses
         # instead of parking on the need list.
-        self.assertIn("DecideSourceFailure(OrderType type, uint32_t remaining, bool engineWaiting)", policy)
+        self.assertIn("DecideSourceFailure(OrderType type, uint32_t remaining, bool engineWaiting,", policy)
+        self.assertIn("bool botBusy)", policy)
         self.assertIn("SourceFailureAction::Refuse", policy)
-        self.assertIn("DecideSourceFailure(rec.type, dec.remaining, engineWaiting)", source)
+        self.assertIn("DecideSourceFailure(rec.type, dec.remaining, engineWaiting, botBusy)", source)
+        self.assertIn("bool const botBusy = !bot->IsAlive() || bot->IsInCombat() || bot->duel != nullptr;", source)
         self.assertIn("case SourceFailureAction::Retry:", source)
         self.assertIn("MergeNeedItem(list, rec.itemId, dec.remaining);", source)
         # A login's first ticks retry until the engine attaches.

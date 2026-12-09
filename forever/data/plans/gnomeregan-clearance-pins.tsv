@@ -1,0 +1,8 @@
+# gnomeregan clearance pins (issue #1094, round 2): the findings of forever/tools/plan_clearance.py on the plan's changed leg 3 rows
+# (seq 44-48) that no plan row fixes. test_plan_rows_forever.py runs the helper over those rows with these as waivers: a pin holds
+# only while the distance stays at floor_yd or more (a closer finding is an error again), and a pin no finding needs fails the test.
+# Classes:
+#   mover  a random mover (a 6212 with a wander) that stood on the plan's own storey just below the stand point in both live runs
+#          and never joined the fight; it is not pulled at that row, so only the stand's distance names it.
+leg	seq	kind	id	floor_yd	class	reason
+3	45	pack	20033498	24.7	mover	random mover on the same storey 7.6 yd below; never joined at 18.0-20.8 yd in two live runs (2026-12-08); no point on the lane segment clears both it and 20031985 at 25 yd

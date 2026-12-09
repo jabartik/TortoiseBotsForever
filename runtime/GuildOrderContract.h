@@ -380,7 +380,7 @@ struct OrderRecord
     uint32_t farmItemId = 0;   // item actually farmed: order item, or the reagent of the current craft leg (0 = order item)
     bool farmRest = false;     // buy order whose AH attempt is over: farm what is missing
     uint32_t deathsInZone = 0; // deaths at the last place on the leg (road or zone; the store groups by place)
-    bool farmZoneGathered = false; // memory-only: the current farm zone already yielded the order item
+    bool farmZoneGathered = false; // the current farm zone already yielded the order item (persisted)
     // Memory-only: farm zones a death move already took the leg out of. A
     // death verdict never returns to one of them, so a short plan cannot
     // ping-pong through the same deadly zones until the order clock runs out.

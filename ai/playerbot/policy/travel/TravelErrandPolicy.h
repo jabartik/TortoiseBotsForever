@@ -1,10 +1,11 @@
 #pragma once
 
 // Pure decisions for the travel errands of TortoiseBots issue #583: the destination purpose bits the world data adds
-// (auctioneer, mailbox, spell focus, boss, gathering node), the guild-meeting window parsed from the guild message of
-// the day, and the named-purpose gates (city, mount vendor, trainer trips). No core or engine header, so
-// tools/test_travel_errand_policy.cpp builds it standalone. The host half reads the facts from ObjectMgr and the bot
-// (forever/src/host/travel/TbTravelCore.cpp, forever/src/host/TbHostTravelPurposes.cpp).
+// (auctioneer, mailbox, spell focus, boss, gathering node), the auction-house and mailbox trip needs, the
+// guild-meeting window parsed from the guild message of the day, and the named-purpose gates (city, mount vendor,
+// trainer trips). No core or engine header, so tools/test_travel_errand_policy.cpp builds it standalone. The host half
+// reads the facts from ObjectMgr and the bot (forever/src/host/travel/TbTravelCore.cpp,
+// forever/src/host/TbHostTravelPurposes.cpp).
 //
 // The purpose bits are TravelDestinationPurpose's (playerbot/strategy/values/TravelValues.h). They are repeated here so
 // this header stays pure; the host static_asserts every one of them against the engine enum.
@@ -90,6 +91,25 @@ namespace travel_errand
         if (guildVault)
             purpose |= GuildVault;
         return purpose;
+    }
+
+    // "need travel purpose::AH". The seller leg is the pair the arrival action checks for a listing: the bag-pressure
+    // or damaged-stock reason ("should ah sell") plus auctionable stock and a deposit ("can ah sell"). The buyer leg is
+    // the organic shopping trip with its own phase slice. Both need the world auction house on.
+    inline bool AuctionTripNeeded(bool worldAuctionOn, bool sellerReady, bool buyerPhaseOpen, bool buyerNeeded)
+    {
+        if (!worldAuctionOn)
+            return false;
+        if (sellerReady)
+            return true;
+        return buyerPhaseOpen && buyerNeeded;
+    }
+
+    // "need travel purpose::Mail". The arrival action may only take mail it is allowed to collect ("can get mail"),
+    // and the inbox hibernation decides that waiting mail is worth the walk now ("should get mail").
+    inline bool MailTripNeeded(bool canGetMail, bool shouldGetMail)
+    {
+        return canGetMail && shouldGetMail;
     }
 
     // "should travel named::city". The capital's only business here is the auction house, which an autonomous alt never

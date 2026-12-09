@@ -85,6 +85,14 @@ bool OrderPreyHuntActive(Player* bot);
 // spot, so a node in sight that the bot cannot work does not hold the order.
 void NoteGatherMiss(uint32_t botGuidLow, uint32_t itemId);
 
+// Every farm tick reads the bags against the last count this rule saw: a
+// gathered item lands in the core tick before the host's, so the tick's own
+// before/after delta never sees a profession-errand gain. A rise while the
+// bot stands in the order's planned zone is that zone's gain: the row's
+// clocks restart and `farm_zone_gathered` is set, so a zone that keeps
+// paying is not read as a dry spell.
+void NoteFarmBagGain(Player* bot, uint32_t botGuidLow, uint32_t itemId);
+
 // True when the local 150-yard search should be skipped: its last attempts
 // failed and the leg should travel to the planned zone instead.
 bool LocalGatherBlocked(uint32_t botGuidLow, uint32_t itemId);

@@ -41,19 +41,25 @@ inline bool RaidConsApplyFreeCompat(Player* bot, int category)
 }
 
 // The categories due on this bot now, as the policy's Category numbers, in the table's order (the host's MissingCategories:
-// feature on, the map gate, alive, out of combat, a role, the row's level and no aura of the category held), and only in a
-// group that holds a real player: a raid of bots alone is not the ticket (host GroupHasRealPlayer). The brain's trigger and
-// action ask this; the `.tb state` read-outs keep their round-1 answer and do not consult the group.
+// feature on, the category's map gate, alive, out of combat, a role, the row's level and no aura of the category held).
+// A raid or dungeon needs a group that holds a real player (host GroupHasRealPlayer); the open-world levelling food of
+// #1074 needs none. The brain's trigger and action ask this; the `.tb state` read-outs keep their round-1 answer and do
+// not consult the group.
 inline std::vector<int> RaidConsDueCompat(Player* bot)
 {
     std::vector<int> due;
-    if (!TortoiseBots::raidcons::GroupHasRealPlayer(bot))
+    // A real player in the group is the raid/dungeon ticket; the open-world levelling food needs none (#1074).
+    bool const grouped = TortoiseBots::raidcons::GroupHasRealPlayer(bot);
+    if (!grouped && !TortoiseBots::raidcons::OpenWorldLevellingFood(bot, ai::raidcons::Category::Food))
         return due;
     for (std::string const& word : TortoiseBots::raidcons::MissingCategories(bot))
     {
         ai::raidcons::Category category = ai::raidcons::Category::Count;
-        if (ai::raidcons::CategoryFromWord(word, category))
-            due.push_back(static_cast<int>(category));
+        if (!ai::raidcons::CategoryFromWord(word, category))
+            continue;
+        if (!grouped && !TortoiseBots::raidcons::OpenWorldLevellingFood(bot, category))
+            continue;
+        due.push_back(static_cast<int>(category));
     }
     return due;
 }

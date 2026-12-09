@@ -13,7 +13,7 @@ inline bool FiveManMap(uint32_t map)
     }
 }
 // The seven classic raid maps whose bosses carry rows: Onyxia's Lair, Zul'Gurub, Molten Core, Blackwing Lair, the Ruins and the
-// Temple of Ahn'Qiraj and Naxxramas. The custom raids (Emerald Sanctum, Lower Karazhan) stay out until their own tickets.
+// Temple of Ahn'Qiraj and Naxxramas. The custom raids stay out until their own tickets.
 inline bool RaidTacticsMap(uint32_t map)
 {
     switch(map)

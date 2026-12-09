@@ -33,7 +33,7 @@ fire no rule until their rows land.
 - **Charmed ally**: while a creature charms a party member, the party's area spells and harmful bolts skip that member
   (`AiPlayerbot.DungeonRunCharmYield`).
 - **Escape**: a non-tank victim of a boss that cannot be taunted uses its own way out (Feign Death, Vanish, Ice Block,
-  Divine Shield), or a paladin puts Hand of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`).
+  Divine Shield), or a paladin puts Blessing of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`).
 - **Stand seat**: the healer and casters walk to seats around the boss's anchor; a tank row keeps the tank at the
   boss. A seat is given up after three refused moves, and the bot falls back to its ordinary reach.
   A melee seat holds only while the boss is in melee range of the seat itself; out of reach the bot fights from

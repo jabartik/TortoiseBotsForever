@@ -2,6 +2,7 @@
 // decision and the per-encounter fight switch.
 //   g++ -std=c++17 -Wall -Wextra tools/test_raid_strategy_policy.cpp -o /tmp/test_raid_strategy_policy && /tmp/test_raid_strategy_policy
 #include "../ai/playerbot/RaidStrategyPolicy.h"
+#include "../ai/playerbot/policy/raid/FankrissRaidPolicy.h"
 
 #include <cassert>
 #include <cstring>
@@ -80,6 +81,14 @@ int main()
     assert(!RaidBossFightLeaveDue(true, false, false, false));     // holds nothing
     assert(!RaidBossFightLeaveDue(false, false, true, false));
     assert(!RaidBossFightLeaveDue(true, true, true, false));
+
+    // #15: the stay walk is the action named "return to stay position" (it shared the guard's "move to position" before, which the passive
+    // multiplier vetoed, freezing a fall back's bot for its 10 s cap). The Fankriss stack keeps blocking it; the guard stays blocked too.
+    assert(FankrissOrdinaryMovement("return to stay position"));
+    assert(FankrissMovementBlocked("return to stay position", true, false, false));
+    assert(FankrissMovementBlocked("return to stay position", false, true, false));
+    assert(FankrissOrdinaryMovement("move to position"));
+    assert(FankrissMovementBlocked("move to position", true, false, false));
 
     std::cout << "PASS: raid strategies enter and leave with their map, the fight strategy follows the encounter\n";
     return 0;

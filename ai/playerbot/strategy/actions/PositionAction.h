@@ -58,7 +58,9 @@ namespace ai
     class ReturnToStayPositionAction : public MoveToPositionAction
     {
     public:
-        ReturnToStayPositionAction(PlayerbotAI* ai) : MoveToPositionAction(ai, "move to position", "stay") {}
+        // Named after its own key ("return to stay position"), not the guard's "move to position": the passive multiplier lets an action
+        // through by a part of its name ("stay"), and a name shared with GuardAction made the stay walk invisible to it (issue #15).
+        ReturnToStayPositionAction(PlayerbotAI* ai) : MoveToPositionAction(ai, "return to stay position", "stay") {}
         virtual bool isPossible() override;
         // The shared stay arrival rule and back-off (runtime/StayArrivalPolicy.h), the ones its trigger uses.
         virtual bool isUseful() override;

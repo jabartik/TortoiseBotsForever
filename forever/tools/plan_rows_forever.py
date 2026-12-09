@@ -99,9 +99,11 @@ def read_spawns(mp):
         for line in f:
             if line.startswith('#') or not line.strip():
                 continue
-            g, e, x, y, z, mt, kind, path = line.rstrip('\n').split('\t')
+            g, e, x, y, z, mt, kind, path, *extra = line.rstrip('\n').split('\t')
             if kind == 'creature':
-                spawns.append(dict(guid=int(g), entry=int(e), x=float(x), y=float(y), z=float(z), move=int(mt), path=int(path)))
+                # an optional 9th column is the spawn's wander_distance in yd (the committed lists do not carry it yet: 0)
+                spawns.append(dict(guid=int(g), entry=int(e), x=float(x), y=float(y), z=float(z), move=int(mt), path=int(path),
+                                   wander=float(extra[0]) if extra and extra[0] else 0.0))
     pf = os.path.join(DATA, f'paths-map{mp}.tsv')
     if os.path.exists(pf):
         with open(pf) as f:
@@ -800,12 +802,98 @@ def fix_blackfathom_deeps(steps, units, log):
                    f"{point['x']:.1f} {point['y']:.1f}, {yd:.1f} yd from its pack, with its {len(moved)} unit rows")
 
 
+# Fixes made after a plan's migration was applied. The exporter's run applies PLAN_FIXES then these; a re-anchor of the
+# applied file (--applied-input) applies only these, because PLAN_FIXES asserts the exporter's own input.
+LATER_FIXES = {}  # none yet: the leg 6 lane reorder (TBF #1078 rounds 2-3) was reverted and is tracked in its own issue
+# --applied-input re-anchors an applied migration; only plans whose applied rows are re-anchored this way are allowed (any other
+# plan's applied rows would lose their scripted pulls to the pruning: Stratholme Undead's wave pull, TBF #1078 Codex medium)
+APPLIED_INPUT_PLANS = {'shadowfang_keep'}
+
 PLAN_FIXES = {
     'razorfen_kraul': fix_razorfen_kraul,
     'gnomeregan': fix_gnomeregan,
     'deadmines': fix_deadmines,
     'shadowfang_keep': fix_shadowfang_keep,
     'blackfathom_deeps': fix_blackfathom_deeps,
+}
+
+# Scarlet Monastery Cathedral (#959): the packs leg 0's route walks past are cleared on the way in.
+# A pack counts when one of its units stands within CATHEDRAL_NEAR_YD of a leg-0 move point (a Cathedral elite aggroes from
+# about 20 yd; the 4303s of the live run joined a fight 21.5 yd from the route) or when the pull row's footprint (its radius
+# plus the run's 10 yd pack clearance, DungeonRunPolicy.h kPackClearanceYd) covers a move point on its floor.
+CATHEDRAL_NEAR_YD = 25.0
+CATHEDRAL_CLEARANCE_YD = 10.0
+CATHEDRAL_FLOOR_DZ = 12.0   # kAggroFloorDz (ai/playerbot/PullAggroEstimatePolicy.h)
+
+
+def fix_scarlet_cathedral(steps, units, log):
+    """Leg 0 is the way to Fairbanks; leg 1 clears the Cathedral back from the nave. The way in runs through the nave's
+    packs (17 of leg 1's pull groups stand 2.7-25 yd from a leg-0 move point or have one inside their footprint), so the
+    party met them as joiners of whatever it was fighting: live run smcath-dev-2 died at steps 19, 20 (5 deaths) and 22 (5 deaths) to
+    Monks, Champions, Centurions and Wizards that were no pack of those steps, and the wipe return found every reached
+    point inside the footprint of a pack it had not pulled yet ("every recent point is held by hostiles").
+
+    Each such pack is pulled on the way in instead: its own leg-1 pull row (same stand, radius and entries) goes before
+    the leg-0 move point nearest its units, with its unit rows, so the party takes the packs one at a time and the walk
+    points behind them are cleared ones. The leg-1 row and its approach moves go (a pull step not reached yet holds the
+    points within its radius plus 10 yd for the wipe return, unit rows or not). Nothing is invented: only the place of
+    the pull in the route changes."""
+    marker = "cleared on the way in"
+    if any(str(s['comment']).startswith(marker) and s['leg'] == 0 for s in steps):
+        log.append("  fix: leg 0 already pulls the packs it passes")
+        return
+    walk_pts = sorted((s for s in steps if s['leg'] == 0 and s['kind'] == 'move'), key=lambda s: s['seq'])
+    by_step = defaultdict(list)
+    for u in units:
+        by_step[(u['leg'], u['seq'])].append(u)
+    # A pack is pulled before the FIRST walk point that has it in reach (a unit within CATHEDRAL_NEAR_YD, or the row's
+    # footprint over the point): the walk before that point is out of its reach, so the pull is the first thing that wakes it.
+    picks = []
+    for s in sorted((s for s in steps if s['kind'] == 'pull' and s['leg'] != 0), key=lambda s: (s['leg'], s['seq'])):
+        us = by_step.get((s['leg'], s['seq']))
+        if not us:
+            continue
+        for i, p in enumerate(walk_pts):
+            near = min((math.dist((u['x'], u['y'], u['z']), (p['x'], p['y'], p['z'])) for u in us
+                        if abs(u['z'] - p['z']) <= CATHEDRAL_FLOOR_DZ), default=None)
+            foot = math.dist((s['x'], s['y'], s['z']), (p['x'], p['y'], p['z']))
+            foot_hit = abs(s['z'] - p['z']) <= CATHEDRAL_FLOOR_DZ and foot <= float(s['radius']) + CATHEDRAL_CLEARANCE_YD
+            if (near is not None and near <= CATHEDRAL_NEAR_YD) or foot_hit:
+                last = walk_pts[i - 1] if i else walk_pts[0]
+                from_last = min(math.dist((u['x'], u['y'], u['z']), (last['x'], last['y'], last['z'])) for u in us)
+                picks.append((i, from_last, near if near is not None else foot, s))
+                break
+    # Within one walk point the pack nearest the party's last point goes first.
+    picks.sort(key=lambda t: (t[0], t[1]))
+    for i, _from_last, yd, s in picks:
+        point = walk_pts[i]
+        # The walk point's seq moves with every pull inserted before it: look it up again for each one.
+        seq = next(p['seq'] for p in steps if p['leg'] == 0 and p['kind'] == 'move'
+                   and abs(p['x'] - point['x']) < 0.01 and abs(p['y'] - point['y']) < 0.01 and abs(p['z'] - point['z']) < 0.01)
+        row = {c: v for c, v in s.items() if c not in ('plan', 'leg', 'seq')}
+        row['comment'] = f"{marker}: leg {s['leg']} {s['comment']}"
+        insert_step(steps, units, 0, seq, row)
+        moved = [u for u in units if (u['leg'], u['seq']) == (s['leg'], s['seq'])]
+        for u in moved:
+            units.remove(u)
+            units.append(dict(u, leg=0, seq=seq))
+        log.append(f"  fix: leg 0: leg {s['leg']} {s['comment']} ({s['entries']}) goes before the walk point "
+                   f"{point['x']:.1f} {point['y']:.1f}, {yd:.1f} yd from it, with its {len(moved)} unit rows")
+        # The leg-1 row goes (it would find its units gone): a pull step the run has not reached holds the points within its
+        # radius plus 10 yd for the wipe return, unit rows or not. Its approach moves (the exporter's "pull group N approach")
+        # lead to a pack that is gone.
+        m = re.match(r'pull group (\d+)$', str(s['comment']))
+        gone = [s] + ([t for t in steps if t['leg'] == s['leg'] and t['kind'] == 'move'
+                       and str(t['comment']) == f'pull group {m.group(1)} approach'] if m else [])
+        for t in gone:
+            steps.remove(t)
+    for leg in sorted({s['leg'] for s in steps}):
+        renumber_leg(steps, units, leg)
+
+
+# Fixes of a --from-steps plan (the Turtle-route plans), run after the exporter's own steps and before the final renumber.
+FROM_STEPS_FIXES = {
+    'scarlet_cathedral': fix_scarlet_cathedral,
 }
 
 # Turtle custom content this world does not have. A no-spawn entry alone is not proof (a script may summon it), so this
@@ -1111,7 +1199,7 @@ def write(path, header, plan, P, steps, units):
             continue
         cols = list(P[t][0])
         # A gossip row's door is a column the older exports do not carry; the writer adds it when a plan sets one.
-        if t == 'ai_dungeon_step' and any('door' in r for r in rows):
+        if t == 'ai_dungeon_step' and 'door' not in cols and any('door' in r for r in rows):
             cols.append('door')
         for r in rows:
             for c in cols:
@@ -1143,6 +1231,8 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--plan', default='', help='the plan of a migration that carries several (default: the file holds one)')
     ap.add_argument('--source', default='', help='the plan row source text (at most 64 characters)')
+    ap.add_argument('--applied-input', action='store_true',
+                    help='the --sql file is an applied migration (already carries PLAN_FIXES): apply only LATER_FIXES')
     ap.add_argument('--from-steps', action='store_true',
                     help='the export has no ai_dungeon_step_unit rows (a Turtle route): make them from this map\'s '
                          'spawns, take out the Turtle-only entries and legs, and put the object steps on their spawns')
@@ -1157,6 +1247,8 @@ def main():
         if not P['ai_dungeon_plan'][1]:
             raise SystemExit(f"{a.plan}: no ai_dungeon_plan row in {a.sql}")
     plan = dict(P['ai_dungeon_plan'][1][0])
+    if a.applied_input and plan['plan'] not in APPLIED_INPUT_PLANS:
+        raise SystemExit(f"--applied-input is only for {sorted(APPLIED_INPUT_PLANS)}; {plan['plan']} keeps its applied rows")
     if a.source:
         plan['source'] = a.source[:64]
     steps = [dict(s) for s in P['ai_dungeon_step'][1]]
@@ -1193,6 +1285,10 @@ def main():
         snap_object_points(steps, objects, spawns, log)
         legs, steps, units = prune_legs(steps, units, legs, original_nonmove, log)
         renumber(steps, units)
+        fix = FROM_STEPS_FIXES.get(plan['plan'])
+        if fix:
+            fix(steps, units, log)
+            renumber(steps, units)
         names = {}
         if a.boss_names:
             with open(a.boss_names) as f:
@@ -1298,8 +1394,10 @@ def main():
             if u['leg'] == leg:
                 u['seq'] = remap[u['seq']]
     fix = PLAN_FIXES.get(plan['plan'])
-    if fix:
-        fix(steps, units, log)
+    later = list(LATER_FIXES.get(plan['plan'], []))
+    fixes = later if a.applied_input else ([fix] if fix else []) + later
+    for f in fixes:
+        f(steps, units, log)
     # idx again 0.. inside each step
     units.sort(key=lambda u: (u['leg'], u['seq'], u['idx']))
     n = defaultdict(int)

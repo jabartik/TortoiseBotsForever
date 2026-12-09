@@ -11,6 +11,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/VictimEscapePolicy.h"
+#include "playerbot/policy/class/BopTargetPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/VictimEscapeActions.h"
 #include "playerbot/strategy/values/ThreatValues.h"
@@ -148,15 +149,20 @@ VictimEscapeReady ReadyOf(Player* member)
 }
 
 // Another living non-tank stands on the boss's threat list (a charmed member is hostile and does not count).
-bool OtherNonTankTarget(Unit* boss, Player* victim)
+bool OtherNonTankTarget(PlayerbotAI* ai, Unit* boss, Player* victim)
 {
     for (ThreatReference const* ref : boss->GetThreatManager().GetUnsortedThreatList())
     {
-        Unit* const unit = ref ? ref->GetVictim() : nullptr;
+        // An offline reference (the member left the boss's reach) stays in the list but the core never picks it as the
+        // victim, so it is no successor. A suppressed one (threat kept after a breakable crowd control ends) can still be
+        // picked: the core's own victim selection uses IsAvailable.
+        if (!ref || !ref->IsAvailable())
+            continue;
+        Unit* const unit = ref->GetVictim();
         Player* const player = unit ? unit->ToPlayer() : nullptr;
         if (!player || player == victim || !player->IsInWorld() || !sServerFacade.IsAlive(player))
             continue;
-        if (!player->GetCharmerGUID().IsEmpty() || PlayerbotAI::IsTank(player))
+        if (!player->GetCharmerGUID().IsEmpty() || IsProtectedTankMember(ai, player))
             continue;
         return true;
     }
@@ -192,7 +198,7 @@ bool EscapeLanded(Unit* boss, Player* victim)
         victim->IsImmunedToDamage(boss->GetMeleeDamageSchoolMask());
 }
 
-VictimEscapeGuards GuardsFor(Unit* boss, Player* victim, std::uint32_t nowMs)
+VictimEscapeGuards GuardsFor(PlayerbotAI* ai, Unit* boss, Player* victim, std::uint32_t nowMs)
 {
     VictimEscapeGuards guards;
     {
@@ -206,7 +212,7 @@ VictimEscapeGuards GuardsFor(Unit* boss, Player* victim, std::uint32_t nowMs)
             guards.escapedRecently = VictimEscapeRecent(true, record.landed, nowMs - record.castMs);
         }
     }
-    guards.otherNonTankTarget = OtherNonTankTarget(boss, victim);
+    guards.otherNonTankTarget = OtherNonTankTarget(ai, boss, victim);
     guards.holdsDuty = HoldsBossDuty(boss, victim);
     return guards;
 }
@@ -216,10 +222,12 @@ bool BossInScope(Unit* boss)
     return VictimEscapeBossInScope(TargetTauntImmune(boss), ThreatSuccessorTarget(boss));
 }
 
-VictimEscape DecideFor(Unit* boss, Player* victim, std::uint32_t nowMs, VictimEscapeGuards& guards)
+// `ai` is the asking bot's (the victim's own for an own escape, the paladin's for a protection): the tank predicate is
+// the same one the ordinary Blessing of Protection selector uses (IsProtectedTankMember).
+VictimEscape DecideFor(PlayerbotAI* ai, Unit* boss, Player* victim, std::uint32_t nowMs, VictimEscapeGuards& guards)
 {
-    guards = GuardsFor(boss, victim, nowMs);
-    return VictimEscapeFor(sPlayerbotAIConfig.dungeonRunImmuneBossVictimEscape, PlayerbotAI::IsTank(victim),
+    guards = GuardsFor(ai, boss, victim, nowMs);
+    return VictimEscapeFor(sPlayerbotAIConfig.dungeonRunImmuneBossVictimEscape, IsProtectedTankMember(ai, victim),
                            boss->GetVictim() == victim, BossInScope(boss), victim->GetClass(), ReadyOf(victim),
                            guards);
 }
@@ -327,13 +335,13 @@ bool PlanOwnEscape(PlayerbotAI* ai, Player* bot, EscapePlan& plan)
         return false;
     std::uint32_t const nowMs = WorldTimer::getMSTime();
     VictimEscapeGuards guards;
-    VictimEscape const escape = DecideFor(boss, bot, nowMs, guards);
+    VictimEscape const escape = DecideFor(ai, boss, bot, nowMs, guards);
     if (escape == VictimEscape::None)
     {
         const char* const why = guards.escapedRecently ? nullptr : GuardWord(guards);
         if (why)
         {
-            VictimEscape const wanted = VictimEscapeFor(true, PlayerbotAI::IsTank(bot), true, true, bot->GetClass(),
+            VictimEscape const wanted = VictimEscapeFor(true, IsProtectedTankMember(ai, bot), true, true, bot->GetClass(),
                                                         ReadyOf(bot), VictimEscapeGuards());
             if (IsOwnEscape(wanted))
                 LogVictimEscape(ai, boss, bot, SpellIdOf(ai, wanted), false, why, nowMs);
@@ -371,7 +379,7 @@ bool PlanProtection(PlayerbotAI* ai, Player* bot, EscapePlan& plan)
         if (!boss)
             continue;
         VictimEscapeGuards guards;
-        VictimEscape const victimEscape = DecideFor(boss, member, nowMs, guards);
+        VictimEscape const victimEscape = DecideFor(ai, boss, member, nowMs, guards);
         if (victimEscape == VictimEscape::AskProtection)
         {
             bool const bopReady = !member->HasAura(kForbearanceId) && EscapeSpellReady(ai, bot, bop, member);
@@ -385,7 +393,7 @@ bool PlanProtection(PlayerbotAI* ai, Player* bot, EscapePlan& plan)
             continue;
         }
         const char* const why = guards.escapedRecently ? nullptr : GuardWord(guards);
-        if (why && victimEscape == VictimEscape::None && !PlayerbotAI::IsTank(member))
+        if (why && victimEscape == VictimEscape::None && !IsProtectedTankMember(ai, member))
             LogVictimEscape(ai, boss, member, bopId, false, why, nowMs);
     }
     return false;
@@ -429,11 +437,43 @@ Unit* ImmuneBossOnVictim(Unit* member)
     return nullptr;
 }
 
+bool IsProtectedTankMember(PlayerbotAI* ai, Player* member)
+{
+    if (!member)
+        return false;
+    Group const* const group = member->GetGroup();
+    ObjectGuid const guid = member->GetGUID();
+    bool const markedMainTank = group && GroupMainTankGuidCompat(group) == guid;
+    bool const markedMainAssist = group && GroupMainAssistGuidCompat(group) == guid;
+    // The run's lead tank: the `main tank` value (the raid's Main Tank, else a tank Main Assist, else the first tank).
+    bool const leadTank = ai && ai->GetAiObjectContext()->GetValue<Unit*>("main tank")->Get() == member;
+    return IsProtectedTank(PlayerbotAI::IsTank(member), markedMainTank, markedMainAssist, leadTank);
+}
+
+bool ProtectionTargetStillAllowed(PlayerbotAI* ai, Unit* target)
+{
+    Player* const player = target ? target->ToPlayer() : nullptr;
+    // The emergency must still hold: another healer may have topped the ally up since the target value was cached.
+    return player && player->GetHealthPct() <= kBopProtectHealthPct && !IsProtectedTankMember(ai, player) &&
+        !ProtectionVetoedByEncounter(ai, player);
+}
+
+bool ProtectionVetoedByEncounter(PlayerbotAI* ai, Player* victim)
+{
+    Unit* const boss = ImmuneBossOnVictim(victim);
+    if (!boss)
+        return false;
+    VictimEscapeGuards guards;
+    guards.otherNonTankTarget = OtherNonTankTarget(ai, boss, victim);
+    guards.holdsDuty = HoldsBossDuty(boss, victim);
+    return VictimEscapeEncounterVeto(guards);
+}
+
 bool ImmuneBossVictimTrigger::IsActive()
 {
     if (!sPlayerbotAIConfig.dungeonRunImmuneBossVictimEscape)
         return false;
-    if (!sServerFacade.IsAlive(bot) || PlayerbotAI::IsTank(bot))
+    if (!sServerFacade.IsAlive(bot) || IsProtectedTankMember(ai, bot))
         return false;
     EscapePlan plan;
     return PlanOwnEscape(ai, bot, plan);

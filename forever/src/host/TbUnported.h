@@ -244,7 +244,7 @@ inline uint32 FreeTalentPointsCompat(Player* /*bot*/) { tbcompat::Unported(tbcom
 inline bool PremadeSpecsPortedCompat()
 {
     tbcompat::Unported(tbcompat::Feature::TalentSpecs);
-    sLog.outString("TortoiseBots: premade talent specs are not ported (no spec is read, no talent is chosen)");
+    sLog.outString("TortoiseBots: the legacy premade-spec loader is not ported; talents are spent by TbTalents (TortoiseBots.AutoTalentsOnLevel)");
     return false;
 }
 // The tab page of a talent tab row (T `tabpage`). The row type is only declared here. Failure value: page 0.

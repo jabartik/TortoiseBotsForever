@@ -2547,7 +2547,9 @@ namespace
         facts.inInstance = map && (map->IsDungeon() || map->IsRaid());
         facts.battleground = bot->InBattleground();
         facts.mapIsolated = sTravelNodeMap.IsMapIsolated(bot->GetMapId());
-        facts.leavingZone = AI_VALUE(bool, "should leave outgrown zone");
+        facts.leavingZone = ai::isolated_portal::PortalExitLeaving(
+            AI_VALUE(bool, "should leave outgrown zone"),
+            AI_VALUE2(bool, "manual bool", ai::isolated_portal::kOrderMailBlockedValue));
 
         std::vector<ai::isolated_portal::PortalCandidate> candidates;
         CollectExitPortals(bot, candidates, portals);
@@ -3523,9 +3525,9 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             type = TRAINER_TYPE_PETS;
 
         // #302/#583: a trainer list from this world's trainer data (tbhost::travel), only trainers with a rank the visit
-        // can pay for (TrainerSpendableMoney, as TrainerAction::Learn); this build has no `available trainers` or
-        // `trainable spells` value. Class keeps its own class-line table; mount, trade and pet trainers share the
-        // catalog of every trainer's own rows.
+        // can pay for (TrainerSpendableMoney, as TrainerAction::Learn). The trip asks the host directly instead of the
+        // registered `trainable spells` value, whose rows are the same; class keeps its own class-line table, mount, trade
+        // and pet trainers share the catalog of every trainer's own rows.
         std::vector<int32> trainerEntries;
         if (type == TRAINER_TYPE_CLASS)
             trainerEntries = tbhost::travel::AvailableClassTrainers(bot, TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS));

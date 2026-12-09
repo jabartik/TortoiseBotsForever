@@ -1,0 +1,98 @@
+"""The stand pull's tank hold and line-of-sight pause (#1016, AiPlayerbot.DungeonRunStandPullLeash / DungeonRunStandPullLosPause): the
+keys' defaults and their copy into the run's facts, the glue's sight answer (UnitFact::losKnown), the tank hold's place in the run's
+tick and the host's lift (#846 LiftRunHoldInFight) that must not undo it. The pure rules are in tools/test_dungeon_run_policy.cpp."""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CONFIG = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
+CONF_DIST = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
+FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
+FACTS_PURE = (ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text()
+ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+RUN_ORDERS = (ROOT / "forever/src/host/run/TbRunOrders.cpp").read_text()
+POLICY = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+
+
+def body(text, start, end="\n}\n"):
+    i = text.index(start)
+    return text[i:text.index(end, i + len(start))]
+
+
+class StandPullTankHoldWiringTest(unittest.TestCase):
+    def test_the_leash_is_on_and_the_sight_pause_off_by_default_everywhere(self):
+        for key, on in (("StandPullLosPause", False), ("StandPullLeash", True)):
+            word = "true" if on else "false"
+            self.assertIn(f'dungeonRun{key} = config.GetBoolDefault("AiPlayerbot.DungeonRun{key}", {word});', CONFIG)
+            self.assertRegex(CONF_DIST, rf"(?m)^AiPlayerbot\.DungeonRun{key} = {1 if on else 0}$")
+
+    def test_keys_reach_the_facts_every_tick(self):
+        for member, key in (("standPullLosPause", "StandPullLosPause"), ("standPullLeash", "StandPullLeash")):
+            self.assertIn(f"c.{member} = sPlayerbotAIConfig.dungeonRun{key};", FACTS)
+            self.assertIn(f"f.{member} = c.{member};", FACTS_PURE)
+            self.assertIn(f"bool {member} = {'true' if member == 'standPullLeash' else 'false'};", FACTS_PURE)  # the config struct's default is the key's
+
+    def test_the_sight_answer_is_the_stands_and_marks_the_unit_as_asked(self):
+        fn = body(FACTS_PURE, "inline std::size_t FillStandPullUnits(")
+        self.assertIn("u.losStandKnown = wantLos && o.losStandRead;", fn)
+        self.assertLess(fn.index("if (!o.read)"), fn.index("u.losStandKnown ="))  # an unresolved handle is no answer
+        # the glue asks it from the stand's point (the plan's move row), not from the tank
+        reader = FACTS[FACTS.index("DungeonRun::StandPullRowStand(rec.run)"):]
+        reader = reader[:reader.index("StandPatrolsWanted")]
+        self.assertIn("IsInLineOfSightCompat(c.lead->GetMap(), sightStand->x, sightStand->y, sightStand->z + 2.0f,", reader)
+
+    def test_the_hold_ticks_after_the_leash_and_the_pull_arms_it(self):
+        tick = POLICY[POLICY.index("inline std::string TickBody("):]
+        self.assertLess(tick.index("StandLeashTick(r, f, dt);"), tick.index("StandTankHoldTick(r, f, dt);"))
+        # the walk goes out after the body, never as an early return that skips the rest of the tick
+        self.assertNotIn("if (StandTankHoldTick(", tick)
+        after = POLICY.index("StandHoldWalkCommit(r, order);")
+        self.assertLess(POLICY.index("order = TickBody(r, f, dt, lines, combatForRounds);"), after)
+        pull = body(POLICY, "inline void PullUnit(", "\n}\n\n// The step's pull is out")
+        self.assertLess(pull.index("ArmStandLeash(r, f,"), pull.index("ArmStandTankHold(r, f,"))
+        self.assertIn("StandPullNoLosCheck(r, f, u, hop, body)", pull)
+        self.assertLess(pull.index("StandPullNoLosCheck("), pull.index("HoldForShot(r, f, u, dt, order, hop)"))
+        self.assertLess(pull.index("StandPullNoLosCheck("), pull.index('order = body ? "pull "'))
+
+    def test_the_host_lift_keeps_the_stand_hold(self):
+        lift = body(ORDERS, "void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)")
+        # asked through the pure lift rule (behaviour tested in tools/test_dungeon_run_policy.cpp), only for the lead bot of a run, and only
+        # once the fight and the mob on a party member are known (the run lookup is not paid by every held bot on every tick)
+        self.assertIn("run::RunHoldLiftedInFight(true, inCombat, mobOnPartyMember,", lift)
+        self.assertIn("runRec->leader == bot->GetGUID() && DungeonRun::StandTankHoldKeeps(runRec->run)", lift)
+        self.assertLess(lift.index("run::RunHoldLifted(true, inCombat, mobOnPartyMember)"), lift.index("RunOf(bot)"))
+
+    def test_the_hold_is_kept_only_while_running_and_not_released(self):
+        fn = body(POLICY, "inline bool StandTankHoldKeeps(const Run& r)")
+        for part in ("State::Running", "r.standHoldKeeps", "!r.standHoldReleased", "r.standHoldStep == r.step"):
+            self.assertIn(part, fn)
+
+    def test_the_walk_back_carries_the_holds_token_and_keeps_the_pull_handoff(self):
+        # the walk the stand hold sent is tagged in DoWalk with the hold's token ...
+        walk = body(RUN_ORDERS, "OrderAnswer DoWalk(")
+        self.assertIn("order == ctx.runRec->run.standHoldSentWalk", walk)
+        self.assertIn("batch.Back().standHoldToken = DungeonRun::StandHoldWalkToken(ctx.runRec->run);", walk)
+        # ... and the host drops it at execution when the hold is no longer the run's live one, before it resets anything
+        run = body(ORDERS, "std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)")
+        self.assertIn("DungeonRun::StandHoldWalkLive(holdRec->run, o.standHoldToken)", run)
+        self.assertIn('return "fail:cancelled";', run[run.index("o.standHoldToken"):])
+        self.assertLess(run.index("DungeonRun::StandHoldWalkLive("), run.index("ai->Reset();"))
+        # the reset keeps the tank's pull handoff (current target, attack target, selection) for that walk only
+        self.assertIn("keepHandoff = come.reset && o.standHoldToken && bot->IsInCombat()", run)
+        self.assertLess(run.index("handoffTarget = "), run.index("ai->Reset();"))
+        self.assertLess(run.index("ai->Reset();"), run.index("->Set(handoffTarget)"))
+        self.assertIn("bot->SetSelection(handoffSelection)", run)
+        self.assertIn("order.standHoldToken = spec.standHoldToken;", ORDERS)
+
+    def test_the_nearest_left_unit_is_asked_for_the_stands_sight_too(self):
+        fn = body(FACTS_PURE, "inline std::size_t FillStandPullUnits(")
+        self.assertIn("asks.push_back(nearestLeft);", fn)
+        # only the stand's sight is written for it: its patrol read and the tank's sight stay as the step read left them
+        self.assertIn("if (!left)\n            u.losLead", fn)
+        # #1028 put the patrol read and the lap it feeds in one guarded block: both stay as the step read left them.
+        self.assertIn("if (!left)\n        {\n            u.patrols = o.ownWaypoint || o.followsWaypointLeader;\n"
+                      "            u.cycleMs = o.cycleMs;", fn)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,6 +12,7 @@
 #include "playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "playerbot/policy/combat/SetBehindPolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
+#include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/TankFacingPolicy.h"
 #include <atomic>
 
@@ -51,6 +52,16 @@ namespace ai
 
     // True while SurfaceForBreath owns the bot's movement: other movement orders wait until the surfacing ends.
     bool SurfacingForBreath(PlayerbotAI* ai);
+
+    // #947 (mara-10): what the reach action does with a runner this tick (RunnerLiquidPolicy.h DecideRunnerChase): Chase, Stop at the
+    // edge of a damaging liquid (magma, dark water or a damage-spell liquid) the chase would enter, or WalkOut when the bot itself
+    // stands in one (`exit*` then holds the nearest dry floor point; none found reads as Stop). Never remembered: judged every tick.
+    // A target that is not a runner is not even read.
+    // The decision alone (no exit point search): a runner a normal pick should skip is one this does not answer Chase for.
+    RunnerChase RunnerChaseNow(Player* bot, Unit* target);
+    // No pick for a runner the reach action would stop at the liquid's edge (see MovementActions.cpp).
+    bool RunnerNotPicked(PlayerbotAI* ai, Player* bot, Unit* unit);
+    RunnerChase DecideRunnerChaseAt(Player* bot, Unit* target, bool runner, float& exitX, float& exitY, float& exitZ, DryExitCache& cache);
 
     class MovementAction : public Action
     {
@@ -112,6 +123,9 @@ namespace ai
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.
         bool TryPlaceUnstick(LastMovement& lastMove);
+        // The landing spot of that teleport (issue #982): the core's near point beside the master, else his own spot; false when neither
+        // has ground, sight and no liquid within PlaceUnstickLandingOk's bounds.
+        bool PlaceUnstickLandingSpot(Player* master, float& x, float& y, float& z);
         // MoveTo2's swim hand-off (SwimPathPolicy.h ChooseSwimHandoff). Moving (MoveTo2 returns true),
         // Refused (a guard refused its line: MoveTo2 returns false), NotTaken (MoveTo2 goes on).
         // Round 1: takes MoveTo2's packHold (a follow that holds never hands off) and ignoreEnemyTargets
@@ -129,7 +143,7 @@ namespace ai
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr);
         // A chase to a unit walks through the same interrupt: the site names the reason there too.
         bool MoveTo(Unit* target, float distance = 0.0f, const char* castCancelSite = nullptr);
-        bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance);
+        bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance, IdleMobVeto const* veto = nullptr);
         // One checked step on land (LandWalkPolicy.h): asks the core for a real
         // navmesh path with steep slopes excluded and walks it only when the
         // answer is NORMAL (or an INCOMPLETE that closes the gap); NOPATH, a
@@ -140,6 +154,7 @@ namespace ai
         bool Follow(Unit* target, float distance = 0);
         bool Follow(Unit* target, float distance, float angle);
         float MoveDelay(float distance);
+        void HoldTransportFollow();
         bool FollowOnTransport(Unit* target);
 
         void WaitForReach(float distance);

@@ -17,6 +17,13 @@ inline bool RunHoldLifted(bool runHold, bool inCombat, bool mobOnPartyMember)
     return runHold && inCombat && mobOnPartyMember;
 }
 
+// #1016: the same lift, except a hold the run itself keeps in the fight (DungeonRun::StandTankHoldKeeps: the tank held on a stand-pull
+// row's stand until the run's own release). `standHoldKept` is only asked of a bot that is in the fight with a mob on a party member.
+inline bool RunHoldLiftedInFight(bool runHold, bool inCombat, bool mobOnPartyMember, bool standHoldKept)
+{
+    return RunHoldLifted(runHold, inCombat, mobOnPartyMember) && !standHoldKept;
+}
+
 // Whether lifting the hold may put the bot's default movement back. A run that is still going keeps it off: the default is
 // `follow` for a bot with a real player master, its engine runs in a fight, and the lead would walk to its commander mid-pull. A
 // run that has ended (a stop's final stay) releases the party the usual way.

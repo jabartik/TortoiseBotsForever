@@ -45,7 +45,7 @@ constexpr float kMaxRadiusYd = 35.0f;
 constexpr float kSpreadGapFactor = 2.5f;
 // `here`: the nearest slot stands this far in front of the player, so no bot is ever on the player's own spot.
 constexpr float kHereClearYd = 2.0f;
-// The hold: a placed bot this far (2D) from its slot has lost it and is walked back outside combat.
+// The hold: a placed bot this far (3D: a knock to another floor is not its slot) from its slot has lost it and is walked back outside combat.
 constexpr float kSlotToleranceYd = 3.0f;
 // `cursor`: how long the command waits for the player's minimap ping.
 constexpr int kCursorWaitSeconds = 30;
@@ -70,6 +70,13 @@ struct Vec2
     float x = 0.0f;
     float y = 0.0f;
 };
+
+// A placed bot's drift: all three axes, so a knock to a ledge or balcony is not "on the slot" because its X/Y still match.
+inline float SlotDistance(float x, float y, float z, float toX, float toY, float toZ)
+{
+    float const dx = x - toX, dy = y - toY, dz = z - toZ;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
 
 // The move rule's own verdict, so a plan only names the refusal.
 enum class PathVerdict { Ok, NoPath, LiquidPath, Detour };

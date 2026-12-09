@@ -909,8 +909,6 @@ void AppendDynamicOrderCaps(std::vector<std::string>& caps)
         caps.push_back(GuildOrders::PlayerBuyCapToken());
     if (PlayerFarmAllowed())
         caps.push_back(GuildOrders::PlayerFarmCapToken());
-    if (FarmMode() == GuildOrders::PlayerFarmMode::Nodes)
-        caps.push_back(GuildOrders::PlayerFarmNodesCapToken());
 }
 
 } // namespace addonorders

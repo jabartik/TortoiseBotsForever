@@ -25,6 +25,13 @@ std::optional<TortoiseBots::GuildOrders::OrderRecord> FindOrder(uint32_t botGuid
 // Records a farm zone the death rule moved the leg out of (memory only).
 // False when the remembered history is full.
 bool FarmStoreNoteDeathZone(uint32_t botGuidLow, uint32_t farmItemId, uint32_t zoneId);
+// The zone's gain: mark the row paid and restart its worked clocks and
+// empty-search budget. The first gain also flips the paid flag.
+void FarmStoreNoteZoneGathered(uint32_t botGuidLow, uint32_t zoneId);
+// Bump the row's updated_at without rewriting the rest of it: the delivery
+// walk changes no field for minutes, and the order window must still see a
+// live row. No-op unless the row is still delivering.
+void TouchOrderRow(uint32_t botGuidLow);
 // A give was refused before it created a row: drop the bot's stale terminal
 // row (last round's cant/done) so the addon does not show it against the
 // refusal. Never drops a refund stub, a stocked keep watch or a live row.
@@ -60,7 +67,8 @@ enum class MoveRowResult : uint8_t
 };
 MoveRowResult MoveOrderRow(TortoiseBots::GuildOrders::OrderRecord destination,
     std::optional<TortoiseBots::GuildOrders::OrderRecord> const& sourceStub,
-    uint32_t sourceBotGuidLow, std::vector<TortoiseBots::GuildOrders::OrderRecord> const& children);
+    uint32_t sourceBotGuidLow, uint64_t sourceCreatedAt,
+    std::vector<TortoiseBots::GuildOrders::OrderRecord> const& children);
 // An unresolved move may have left the source stub and the destination row in
 // the table while memory still holds either bot's older row; a stale row pays
 // its held guild gold again after a restart pays the stub. Drop every row the

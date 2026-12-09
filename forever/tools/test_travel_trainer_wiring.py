@@ -6,7 +6,7 @@ test_trainer_trip_plan.cpp). The native paths read it: the travel purpose map Tr
 (host/travel/TbTravelCore.cpp), the travel value ShouldTravelNamedValue and the chooser's trainer branch. The old WL4
 compat answers (moved by the dev refactor to host/TbTravelHelpers.cpp) are not touched: their purpose map only feeds the AH
 map set, and no new compat code is written. The chooser
-reads the host list because this build registers neither `available trainers` nor `trainable spells`.
+reads the host list; the registered `trainable spells` value answers from the same rows (SliceTrainerValues.cpp).
 
 Run:
   python3 -m unittest forever/tools/test_travel_trainer_wiring.py

@@ -40,6 +40,10 @@ public:
     // that a warrior's or paladin's protection tab gives way to a damage (or,
     // for a paladin, healing) tab when the bot's forced role leaves out tanking.
     static int GetKitSpecTab(const Player* player, PlayerbotAI* const facade = nullptr);
+    // The same resolution the combat kit itself makes: like GetKitSpecTab, but the group-inferred role counts too, so a bot the party
+    // reads as its tank (a substitute tank) keeps its tank kit. The gear side stays on GetKitSpecTab (explicit roles only); this one is for
+    // a decision that must match the kit the engine plays, such as the paladin's Righteous Fury (issue #1029).
+    static int GetCombatKitSpecTab(const Player* player, PlayerbotAI* const facade = nullptr);
     // True when the default combat kit is a feral druid's bear kit: the role check must not take that kit away from a druid
     // the role calculator does not call a tank (a feral druid without Cat Form fights as a bear).
     static bool BuildsBearKit(const Player* player, PlayerbotAI* const facade = nullptr);

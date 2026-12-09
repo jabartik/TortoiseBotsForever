@@ -250,6 +250,7 @@ struct ObjectMgr
 """,
     "QuestDef.h": """#pragma once
 #include "ObjectMgr.h"
+#include <string>
 #include <vector>
 
 enum QuestObjectiveType { QUEST_OBJECTIVE_MONSTER = 0, QUEST_OBJECTIVE_ITEM = 1, QUEST_OBJECTIVE_GAMEOBJECT = 2 };
@@ -273,6 +274,7 @@ struct Quest
     uint32 GetClassicRequiredMoney() const { return 0; }
     uint32 GetRewChoiceItemsCount() const { return 0; }
     int32 GetExpansion() const { return expansion; }
+    std::string GetLogTitle() const { return {}; }
     bool IsPushedToPartyOnAccept() const { return pushedToPartyOnAccept; }
     std::vector<QuestObjective> const& GetObjectives() const { return objectives; }
 };

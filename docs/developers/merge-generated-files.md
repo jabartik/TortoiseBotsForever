@@ -1,0 +1,106 @@
+---
+id: developers-merge-generated-files
+title: Merging CHANGELOG and Generated Files
+category: developers
+summary: "How .gitattributes keeps both sides of CHANGELOG.md, and how a merge driver plus a regen step rebuild generated files instead of hand-merging them."
+tags: [git, merge, generated-files, changelog, contributing]
+relates_to:
+  - developers-architecture
+---
+
+# Merging CHANGELOG and Generated Files
+
+Three files in this repository are generated from source and must not be hand-merged:
+
+| File | Generator |
+| :--- | :--- |
+| `docs/server/config-keys.md` | `python3 forever/tools/gen_aiplayerbot_conf.py` |
+| `forever/conf/aiplayerbot.conf.dist` | `python3 forever/tools/gen_aiplayerbot_conf.py` |
+| `runtime/DecisionCaptureFields.gen.h` | `python3 tools/gen_decision_capture.py` |
+
+`forever/data/run-knobs-139.tsv` is **not** fully generated: its rows carry authored notes, so it merges
+normally. Only its `file:line` citations move with the code, and `tools/regen-after-merge.sh` refreshes
+them with `python3 forever/tools/test_run_knobs.py --fix` and then validates the table.
+
+`CHANGELOG.md` is different: every line is one entry, so a merge must keep the entries from both sides.
+
+`.gitattributes` at the repository root says so:
+
+- `CHANGELOG.md merge=union` — the built-in union driver keeps the added lines of both sides. This works
+  with no setup.
+- the three generated files carry `merge=tbf-regen` — a custom driver that keeps our version and asks
+  you to regenerate.
+
+## One-time setup
+
+The `tbf-regen` driver has to be configured in each clone where you merge (worktrees of the same
+clone share the configuration; the pending list is per worktree):
+
+```sh
+tools/setup-git-merge.sh
+```
+
+It sets `merge.tbf-regen.name` and `merge.tbf-regen.driver` to `tools/git-merge-regen.sh %O %A %B %P`.
+Without it, git falls back to a normal 3-way merge of the generated files: you get conflict markers and
+must resolve them by regenerating the file yourself (the union rule for `CHANGELOG.md` needs no driver).
+
+## After a merge
+
+When a merge changes a generated file on both sides, the driver keeps our copy, prints a reminder,
+records the path in `.git/tbf-regen-pending` (per worktree) and leaves the file unresolved, so git
+cannot commit the stale bytes. Before committing the merge, run:
+
+```sh
+tools/regen-after-merge.sh
+```
+
+The script runs every generator once, then each generator's `--check` (and the run-knob table test).
+Only when all of them pass does it stage every output (the three generated files and the refreshed
+run-knob table, which the generators read) and clear the pending list. A failure keeps the list and the
+conflict and restores the outputs the run had written, so you can fix the source and run it again from
+the same state; once the outputs are staged, a later failure leaves them staged for review instead.
+
+It stages a conflicted generated file only when the pending record's ours/theirs blobs still match the
+unmerged index stages. That rejects an entry left by an aborted merge, and a modify/delete conflict on
+the same path (which never runs the driver). A generated conflict without a matching record is left
+alone and the script stops before generating, so a modify/delete conflict keeps its surviving copy
+until you resolve it by hand. Because the generators read the working tree, the script also refuses
+while any generator input has uncommitted edits (other than the three generated outputs): otherwise the
+checks could pass on bytes that the commit does not record. It checks the inputs again after generating,
+so an edit saved while the script ran also stops it. Stage or discard those edits first. It also refuses
+when a generated file that merged cleanly has unstaged edits, or when the driver's copy of a conflicted
+file was edited in place, so the generators do not overwrite them.
+
+Running it explicitly with an empty list still runs the generators and checks, so a merge that changed
+only a generator input cannot pass unnoticed; in that case the changes are left unstaged for you to
+review, and you stage every output the script lists before committing. It also refuses when a generated
+file is deleted in the index (a modify/delete you resolved as a deletion), so the generators cannot
+recreate what you removed, and when an untracked or ignored source file sits under the generator input
+trees.
+
+With a live pending record the script stages every output; review and commit:
+
+```sh
+git diff --cached
+git commit --no-edit
+```
+
+With no live record, review and stage the outputs, then commit:
+
+```sh
+git status --short
+git add forever/data/run-knobs-139.tsv docs/server/config-keys.md \
+        forever/conf/aiplayerbot.conf.dist runtime/DecisionCaptureFields.gen.h
+git commit --no-edit
+```
+
+The driver only runs when both sides change the same generated file, so a clean merge can also leave a
+generated file stale. A merge that changes generator inputs should run the regen step before its commit;
+merge with `git merge --no-ff --no-commit`, run the script, then commit. Merge stops for other conflicts
+need those conflicts resolved **and staged** first; the script refuses to regenerate from conflict-marker
+sources or an unmerged knob table. If a merge commit already exists (for example you regenerated after
+committing), use `git commit --amend --no-edit`.
+
+The decision replay fixture `tools/fixtures/decisions/synthetic-pull.json` is an output of the
+`replay_decisions synth` tool, not of these Python generators, so it is not covered here; regenerate it
+with that tool when a capture format change requires it.

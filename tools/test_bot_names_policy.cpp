@@ -58,6 +58,16 @@ void TestNormalize()
     assert(NormalizeBotName("Leeroy2").empty());
 }
 
+void TestLegacyHighelfKey()
+{
+    BotNamePools pools;
+    pools.Parse("[rp:highelf:male]\nAerith\n[surname:highelf]\nDawnblade\n[fun:highelf]\nQuelfie\n");
+    assert(pools.Words("rp:skyborne:male").size() == 1);
+    assert(pools.Words("surname:skyborne").size() == 1);
+    assert(pools.Words("fun:skyborne").size() == 1);
+    assert(pools.Words("rp:highelf:male").empty());
+}
+
 void TestUnfortunate()
 {
     assert(IsUnfortunateBotName("Vajina"));
@@ -78,7 +88,7 @@ void TestAllCombos(bool print)
 {
     BotNamePools pools = BuiltIn();
     Rng rng;
-    uint8_t const races[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+    uint8_t const races[] = { 1, 2, 3, 4, 5, 6, 7, 8, 95, 96 };
     uint8_t const classes[] = { 1, 2, 3, 4, 5, 7, 8, 9, 11 };
     char const* const style_names[] = { "rp", "compound", "fun" };
     for (uint32_t style = 0; style < NAME_STYLE_COUNT; ++style)
@@ -150,6 +160,7 @@ int main(int argc, char** argv)
     TestNormalize();
     TestParse();
     TestUnfortunate();
+    TestLegacyHighelfKey();
     TestEmptyPools();
     TestAllCombos(argc > 1 && std::strcmp(argv[1], "--print") == 0);
     std::printf("test_bot_names_policy: OK\n");

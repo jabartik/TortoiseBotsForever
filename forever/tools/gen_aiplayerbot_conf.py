@@ -102,6 +102,10 @@ TEMPLATE_NOTES = {
         "off: no bot sells between runs. 1 lets a bot sell grey and unneeded gear to a vendor between dungeon runs; "
         "it never sells the copies a quest in its log still awaits a turn-in for (unfinished or ready to turn in), "
         "a quest-starting item, soulbound gear, or stock the other keep rules protect.",
+    "AiPlayerbot.SubstituteTank":
+        "1 (default): a party with no warrior tank and another healer may give the tank role to a paladin or druid with "
+        "no tank talents. 0: only a talented tank is read from its Righteous Fury / Bear Form (a protection paladin, a "
+        "druid in Bear Form); a retribution or holy paladin wearing the aura is not the tank.",
 }
 
 # Keys whose behaviour the census cannot show in a "consumed by" column, and that a reader needs in words.
@@ -113,6 +117,10 @@ DOC_NOTES = {
                                                "between dungeon runs, but never the copies a quest in its log still awaits a "
                                                "turn-in for (unfinished or ready to turn in, counted per stack), a "
                                                "quest-starting item, soulbound gear, or stock the other keep rules protect",
+    "AiPlayerbot.SubstituteTank": "1 (default) lets a party with no warrior tank and another healer give the tank role "
+                                  "to a paladin or druid with no tank talents; 0 reads only a talented tank from its "
+                                  "Righteous Fury / Bear Form (a protection paladin, a druid in Bear Form), so a "
+                                  "retribution or holy paladin wearing the aura is not the tank",
 }
 
 # Wired keys that can still stay idle because the server data does not supply what they act on. Kept in a section under

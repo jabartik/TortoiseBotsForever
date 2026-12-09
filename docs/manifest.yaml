@@ -286,6 +286,10 @@ nodes:
     path: developers/guild-supply.md
     category: developers
     summary: "How the Forever host runs guild orders: store, step policy, providers, delivery, permissions and the addon transport."
+  - id: developers-merge-generated-files
+    path: developers/merge-generated-files.md
+    category: developers
+    summary: "How .gitattributes keeps both sides of CHANGELOG.md and how the merge driver plus the regenerate-after-merge step rebuild generated files."
   - id: developers-data
     path: developers/data/README.md
     category: developers

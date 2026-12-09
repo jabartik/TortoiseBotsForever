@@ -298,7 +298,7 @@ constexpr uint32_t kMapBlackwingLair = 469;
 constexpr uint32_t kMapTempleOfAhnQiraj = 531;
 constexpr uint32_t kMapNaxxramas = 533;
 
-// Dungeon lords: TB's list without the Karazhan Crypt (Turtle-only map 800).
+// Dungeon lords: TB's list without the custom crypt raid (Turtle-only map 800).
 constexpr UnlockBoss kBossesDungeons[] = {
     { 9019, kMapBlackrockDepths, "Emperor Dagran Thaurissan" },
     { 1853, kMapScholomance, "Darkmaster Gandling" },
@@ -394,7 +394,7 @@ constexpr UnlockBoss kBossesNaxxramas[] = {
 #define TB_FOREVER_HIRE_N(arr) static_cast<uint8_t>(sizeof(arr) / sizeof((arr)[0]))
 
 // Credit creatures keep TB's ids for the counters that survive (1000083, 1000086, 1000088 and 1000091 were the
-// Lower Karazhan, Timbermaw Hold, Emerald Sanctum and Tower of Karazhan counters and are not used).
+// custom-raid and Timbermaw Hold counters and are not used).
 constexpr UnlockCounter kUnlockCounters[] = {
     { 1, 0, 1000080, "Dungeon lords slain", kBossesDungeons, TB_FOREVER_HIRE_N(kBossesDungeons) },
     { 2, 0, 1000081, "Zul'Gurub bosses slain", kBossesZulGurub, TB_FOREVER_HIRE_N(kBossesZulGurub) },

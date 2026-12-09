@@ -21,6 +21,7 @@ Technical documentation, architecture invariants, strategy engine details, host 
 | [Donor Hierarchy & Lineage](donor-hierarchy.md) | Codebase lineage, porting priorities, and behavior harvesting principles. |
 | [Host API & Integration Boundary](host-api.md) | Script hooks, bot-session lifecycle, the addon/chat entry points, and host services. |
 | [Licensing Audit & Provenance](licensing-audit.md) | Donor licensing verification, compatibility with the core's licence, and release gates. |
+| [Merging CHANGELOG & Generated Files](merge-generated-files.md) | The merge=union and merge=tbf-regen attributes, the one-time setup, and the regenerate-after-merge step. |
 | [Reference data](data/README.md) | Capability and donor tables used for auditing the build. |
 
 ## Contribution Guidelines & Tools

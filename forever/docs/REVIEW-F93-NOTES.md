@@ -14,7 +14,8 @@ Branch: `fix/pr93-followup`. Topic: PR #93 follow-up on main.
   visit, so training cannot be starved by them. No change.
 - Pool path priorities agree: sell 1.100 > repair 1.095 > train 1.080 > buy
   1.030 (`RpgStrategy.cpp:138-185`). Every vendor buy is gated per item on
-  `free money for <bucket>`, which reserves the full train cost: the savings
+  `free money for <bucket>`, which reserves the full train cost (the slice's
+  host-backed `train cost`, forever/src/slice/SliceTrainerValues.cpp): the savings
   order (`BudgetValues.h:67`) puts spells before travel/consumables/gear, and
   `FreeMoneyFor` subtracts every earlier bucket (`BudgetValues.cpp:278-296`),
   so buys never eat training gold. Two deliberate exceptions, not changed:

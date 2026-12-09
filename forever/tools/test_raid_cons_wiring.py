@@ -11,10 +11,12 @@ test_raid_consumables_wiring.py pin those). This file pins the round-2 wiring th
     (`RaidConsApplyFreeCompat`): a player's bot without `FreeForOwned` stays in items mode, so a server that turns free
     mode on for everyone never gives an owner's bot something for nothing;
   * a use the game refuses waits on one named cooldown (`RefusedUseRetry`) instead of repeating every three seconds;
-  * the bot's own state gates it: never in combat, never mid-cast, never dead, alive, in a raid map (a dungeon with the
-    key, never a battleground), and only in a group that holds a real player (a raid of bots alone is not the ticket);
-  * a category is only taken when the table says it is due (a held flask keeps the elixirs away and the reverse), and a
-    bot never drinks a consumable it does not own (mode 1 reads `BagUseFor`, whose ownership test is the item count);
+  * the bot's own state gates it: never in combat, never mid-cast, never dead, alive, on a map the category allows (a raid,
+    a dungeon with the key, or the open world for the levelling food of #1074, never a battleground), and only in a group
+    that holds a real player - except the open-world levelling food, which needs none;
+  * a category is only taken when the table says it is due (a flask stacks with elixirs, so only the same category is
+    exclusive), and a bot never drinks a consumable it does not own (mode 1 reads `BagUseFor`, whose ownership test is the
+    item count);
   * the keys are registered in the full context headers, listed in the slice generator (and the generated context is
     current), the two new .cpp files are on the slice build list, and the slice factory adds the strategy only when
     `TortoiseBots.RaidConsumables` is not 0;
@@ -180,9 +182,18 @@ def check_weapon_item_uses_the_main_hand_target(src):
     assert "TortoiseBots::raidcons::BagUseFor(" in compat
 
     action = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Execute(Event& event)")
-    # The target travels with the item, and the item use is the one that takes an item target.
+    # The target travels with the item, and the bag item itself is cast: the item cheat's no-item shortcut refuses the
+    # ration the bot really carries (#1074).
     assert "RaidConsBagItemForCompat" not in code_only(src[ACTION_CPP])
-    assert "UseItem(event.GetOwner(), selectedItem, selectedTarget)" in action
+    assert "UseItem(event.GetOwner()" not in action
+    assert "BagItemNotInTrade(bot, selectedItem)" in action
+    trade = func(code_only(src[ACTION_CPP]), "Item* BagItemNotInTrade(Player* bot, uint32 itemId)")
+    assert "item->IsInTrade()" in trade
+    assert "tbhost::itemcast::CastItemSpell(ai, bot, spellId, selectedItem, 0," in action
+    assert "bagItem, nullptr, nullptr, selectedTarget, foodOrDrink)" in action
+    # The item use's own pause and food/drink classifier: a moving bot must not walk off mid-meal.
+    assert "SetDuration(use.castDuration);" in action
+    assert "tbhost::GetItemEffectCategory(tbhost::GetItemEffectBySlot(proto, 0))" in action
     pick = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Pick()")
     assert "tbhost::raidcons::BagUseFor(bot, category)" in pick
     assert "selectedTarget = use.target;" in pick
@@ -200,7 +211,7 @@ def check_refused_use_waits_on_one_cooldown(src):
     assert "ai::raidcons::kRefusedUseRetryKey" in action
     pick = func(action, "bool RaidConsumableAction::Pick()")
     assert "RetryReady(category, 0)" in pick, "a free mode category waits on its own cooldown"
-    assert "RetryReady(category, use.item)" in pick, "an item mode row waits on its item's cooldown"
+    assert "if (!use.item || !RetryReady(category, use.item))" in pick, "an item mode row waits on its item's cooldown"
     execute = func(action, "bool RaidConsumableAction::Execute(Event& event)")
     assert "RetryRefused(category, 0)" in execute, "a refused free cast must start its category's cooldown"
     assert "RetryRefused(selectedCategory, selectedItem)" in execute, "a refused item use must start its item's cooldown"
@@ -226,16 +237,28 @@ def check_state_gates(src):
     # The due list itself refuses combat, death, the wrong map and a group without a real player.
     body = func(code_only(src[HOST]), "std::vector<std::string> MissingCategories(Player* bot)")
     assert "!bot->IsAlive() || bot->IsInCombat()" in body
-    assert "MapAllows(bot)" in body
+    # The map gate is per category (#1074): the food category may be due in the open world for a levelling bot.
+    assert "CategoryMapAllows(bot, category)" in body
 
 
 def check_map_gate(src):
     policy = code_only(src[POLICY])
     body = func(policy, "inline bool MapAllowed(")
     assert "if (bg)\n        return false;" in body
+    # The per-category rule (#1074): only FOOD reaches the open world, and only below the cap with the key on.
+    category = func(policy, "inline bool CategoryMapAllowed(")
+    assert "if (category != Category::Food)" in category
+    assert "levellingFood && belowMaxLevel && worldMap && !raid && !dungeon && !bg" in category
+    host_category = func(code_only(src[HOST]), "bool CategoryMapAllows(Player* bot, ai::raidcons::Category category)")
+    assert "ai::raidcons::CategoryMapAllowed(" in host_category
+    assert "map->IsRaid(), map->IsDungeon()," in host_category
+    assert "map->IsBattleground()" in host_category
+    # An arena is none of raid, dungeon or battleground in the core's map types: the open world is IsWorldMap only.
+    assert "map->IsWorldMap()" in host_category
+    host_open = func(code_only(src[HOST]), "bool OpenWorldLevellingFood(Player* bot, ai::raidcons::Category category)")
+    assert "!map->IsWorldMap()" in host_open
     host_body = func(code_only(src[HOST]), "bool MapAllows(Player* bot)")
-    assert "ai::raidcons::MapAllowed(" in host_body
-    assert "map->IsRaid(), map->IsDungeon(), map->IsBattleground()" in host_body
+    assert "CategoryMapAllows(bot, ai::raidcons::Category::Food)" in host_body
 
 
 def check_group_gate(src):
@@ -244,13 +267,56 @@ def check_group_gate(src):
     assert "GetMembers()" in body
     assert "BotMgr::Instance().IsBot(" in body
     assert "inline std::vector<int> RaidConsDueCompat(Player* bot)" in src[COMPAT_F]
-    assert "if (!TortoiseBots::raidcons::GroupHasRealPlayer(bot))" in code_only(src[COMPAT_F])
+    # A real player's group is the raid/dungeon ticket; the open-world levelling food of #1074 needs none.
+    compat = code_only(src[COMPAT_F])
+    assert "bool const grouped = TortoiseBots::raidcons::GroupHasRealPlayer(bot);" in compat
+    # The early exit (no group and no open-world food: nothing is ever due) and the per-category group filter.
+    assert "if (!grouped && !TortoiseBots::raidcons::OpenWorldLevellingFood(bot, ai::raidcons::Category::Food))" in compat
+    assert "if (!grouped && !TortoiseBots::raidcons::OpenWorldLevellingFood(bot, category))" in compat
+    assert "bool OpenWorldLevellingFood(Player* bot, ai::raidcons::Category category);" in src[HOST_H]
+    trigger = code_only(src[TRIGGER_H])
+    assert "OpenWorldLevellingFood(bot, category)" in trigger
 
 
 def check_owned_items_only(src):
     body = func(code_only(src[HOST]), "ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)")
     assert "bot->GetItemCount(item, false) != 0" in body
     assert "ai::raidcons::BagRow(role, category, bot->GetLevel()" in body
+    # A refused food must not hide another table food the bags hold (#1074): the host lists every food the bags hold, and
+    # the action walks the list through the item precheck, holding a refused one on its own cooldown.
+    foods = func(code_only(src[HOST]), "std::vector<std::uint32_t> FoodBagItems(Player* bot)")
+    assert "ai::raidcons::OpenWorldFoodRole(" in foods
+    # A food whose buff is already on the bot is skipped: eating it only refreshes the aura and carries no XP boost.
+    assert "row.aura != 0 && bot->HasAura(row.aura)" in foods
+    pick = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Pick()")
+    assert "tbhost::raidcons::FoodBagItems(bot)" in pick
+    assert "if (UseItemIdAction::isPossible())" in pick
+    assert "RetryRefused(category, item);" in pick
+
+
+def check_well_fed_suppresses_outdoor_food(src):
+    host = code_only(src[HOST])
+    body = func(host, "bool WellFedXpBoostActive(Player* bot)")
+    assert "ai::raidcons::kWellFedXpBoostAura" in body
+    assert "bot->HasAura(" in body
+    # The core only grants the +5% kill XP when its own player condition holds: no meal for a boost it will not give.
+    assert "ConditionMgr::IsPlayerMeetingCondition(bot, 142418)" in func(host, "bool WellFedXpGranted(Player* bot)")
+    # A world map answers the food question before the raid-wide work, on that boost and never on a stat aura the bot
+    # already carries (#1074).
+    missing = func(host, "std::vector<std::string> MissingCategories(Player* bot)")
+    assert "map->IsWorldMap()" in missing
+    assert "WellFedXpGranted(bot)" in missing
+    assert "WellFedXpBoostActive(bot)" in missing
+    assert "missing.push_back(ai::raidcons::CategoryWord(Category::Food));" in missing
+    # Both use paths re-check the same rule, and the free cast skips the stat-aura due test for the outdoor food.
+    for fn in ("std::vector<std::uint32_t> FoodBagItems(Player* bot)", "bool ApplyFree(Player* bot, ai::raidcons::Category category)"):
+        assert "WellFedXpGranted(bot)" in func(host, fn), fn
+    apply = func(host, "bool ApplyFree(Player* bot, ai::raidcons::Category category)")
+    assert "for (Role candidate : { role, best," in apply
+    assert "indexViews.data(), indexViews.size(), true)" in apply
+    policy = code_only(src[POLICY])
+    assert "inline constexpr std::uint32_t kWellFedXpBoostAura = 1243969;" in policy
+    assert "inline constexpr std::uint32_t kWellFedXpAuras[]" in policy
 
 
 def check_compat_twin_is_inert(src):
@@ -289,6 +355,7 @@ CHECKS = {
     "owned-items": check_owned_items_only,
     "twin": check_compat_twin_is_inert,
     "docs": check_docs_match_the_wiring,
+    "well-fed": check_well_fed_suppresses_outdoor_food,
 }
 
 
@@ -342,6 +409,9 @@ class RaidConsumablesWiring(unittest.TestCase):
     def test_the_docs_describe_the_wiring(self):
         check_docs_match_the_wiring(self.src)
 
+    def test_a_well_fed_aura_suppresses_the_outdoor_food(self):
+        check_well_fed_suppresses_outdoor_food(self.src)
+
 
 # (name, check, source, old, new): one source mutation the named check must reject.
 MUTATIONS = (
@@ -355,7 +425,7 @@ MUTATIONS = (
      "bot->GetItemCount(item, false) != 0",
      "true"),
     ("no-group-gate", "group-gate", COMPAT_F,
-     "if (!TortoiseBots::raidcons::GroupHasRealPlayer(bot))",
+     "if (!grouped && !TortoiseBots::raidcons::OpenWorldLevellingFood(bot, ai::raidcons::Category::Food))",
      "if (false)"),
     ("no-cast-guard", "state-gates", ACTION_CPP,
      "bot->IsNonMeleeSpellCast(",
@@ -367,8 +437,8 @@ MUTATIONS = (
      "if (weaponUse)\n        use.target = equipped;",
      "use.target = equipped;"),
     ("weapon-null-target-path", "weapon-target", ACTION_CPP,
-     "UseItem(event.GetOwner(), selectedItem, selectedTarget)",
-     "UseItemIdAction::Execute(event)"),
+     "bagItem, nullptr, nullptr, selectedTarget, foodOrDrink)",
+     "bagItem, nullptr, nullptr, nullptr, foodOrDrink)"),
     ("weapon-family-ignored", "weapon-target", POLICY,
      "if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))",
      "if (false)"),

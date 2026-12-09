@@ -38,6 +38,8 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | [`AiPlayerbot.ActionCountsLog`](#aiplayerbotactioncountslog) | `0` | Writes cumulative action success/failure counts to CSV. |
 | [`AiPlayerbot.HealerDiagnostics`](#aiplayerbothealerdiagnostics) | `0` | Writes healer snapshots and failed heal checks to `bot_events.csv`. |
 | [`AiPlayerbot.RaidBossDiagnostics`](#aiplayerbotraidbossdiagnostics) | `0` | Writes boss threat samples, boss spell hits and cast cancels to `bot_events.csv`. |
+| [`AiPlayerbot.CastEvents`](#aiplayerbotcastevents) | `0` | Writes how often each bot cast each spell, per window, to `bot_events.csv`. |
+| [`AiPlayerbot.CastEventWindowSeconds`](#aiplayerbotcasteventwindowseconds) | `60` | Length of the window one `Cast` row counts. |
 | [`AiPlayerbot.RunTrace.Enabled`](#aiplayerbotruntraceenabled) | `0` | Allows a GM to record a party's run as a trace file. |
 | [`AiPlayerbot.RunTrace.IntervalMs`](#aiplayerbotruntraceintervalms) | `500` | Milliseconds between two frames of a trace. |
 | [`AiPlayerbot.RunTrace.Dir`](#aiplayerbotruntracedir) | `traces` | Folder for trace files, relative to `LogsDir`. |
@@ -218,6 +220,37 @@ Only acts when `bot_events.csv` is allowed. The rows:
 It is observation only; no cast, move or decision changes. Turn it off after collecting the capture you need.
 
 </details>
+
+### `AiPlayerbot.CastEvents`
+Writes one `Cast` row per bot, spell, rank, target kind and combat state for each window to `bot_events.csv`, so the casts of a spec can be counted.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+Only acts when `bot_events.csv` is allowed. A cast is counted when the core accepts it, so a cast that is cut short afterwards still counts. Self casts, casts on another unit and casts on a spot on the ground are counted; pet abilities, opening locks and skinning are not. Casts of the same spell, rank, target kind and combat state fold into one count, and the row is written when the window ends (or at the bot's next update after the window ended, for a bot that stopped casting). A bot's open window is dropped when it logs out. All rows of one window are written in a single file write. Each bot's window is a little longer than the setting (up to a quarter, fixed per bot), so bots that begin casting together do not all write in the same moment. The role and the talent tree are read when a window opens (a changed forced role, or a rebuild of the bot's strategies such as a respec order or a new master, closes the window at once), so a respec shows from the next window on, and the level column is the level at the moment the row is written.
+
+The row, after the usual columns (time, bot, event, position, race, class, level):
+
+| Column | Content |
+| :--- | :--- |
+| `info1` | the spell name |
+| `info2` | the spell id |
+| `info3` | `rank=<n> target=<self\|ally\|enemy\|ground> combat=<0\|1>`; `rank=0` means the spell has no rank chain |
+| `info4` | `role=<tank\|healer\|dps> spec=<talent tree>`, the tree the bot's kit plays (a forced tab or a forced role first, else the tree with the most spent points, else the class default), so a Retribution paladin ordered to heal reads `holy`; `spec=?` when the read fails |
+| `info5` | `count=<casts in the window>` |
+
+Example: `2026-12-08 21:04:11+00,Bot,Cast,"POINT(...)",1,8,34.00,"Frostbolt","116","rank=3 target=enemy combat=1","role=dps spec=frost","count=14"`.
+
+Cost: a cast does one table lookup and one counter increment, and no file write. Rows come at most once per window for each distinct (spell, rank, target kind, combat) key a bot used, so a fighting caster writes about 4 to 8 rows a minute with the default window and a bot that is not fighting writes none. With 100 bots fighting all the time that is 400 to 800 rows (about 100 to 200 KB) a minute, many times what `bot_events.csv` holds without this key, which is why it ships off. Turn it on for a test box that measures spell use, and off again afterwards. `python3 tools/cast_coverage.py bot_events.csv` counts the rows per class and spec; with `--known-spells forever/data/spell-audit/class-spells.csv` (the spell audit's list, when it is in the tree) it also lists the learnable spells that never fired.
+
+</details>
+
+### `AiPlayerbot.CastEventWindowSeconds`
+Length of the window that one `Cast` row counts. Each bot's window runs from this length to a quarter longer.
+**Default:** `60` · **Values:** `10` to `3600` seconds (a value of `0` or less means `60`) · **Restart:** needed
+
+A longer window gives fewer rows and a coarser time resolution.
 
 ## Run traces
 

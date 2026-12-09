@@ -68,7 +68,8 @@ class TestGuildOrderFlight(unittest.TestCase):
         # bots on their way to Feralas/Un'Goro in the w11 run.
         self.assertIn("ai::SharedOrderRouteIsSurvivable(bot, &trip.destination->Point(), blocker)", farm)
         self.assertIn("ai::TravelRouteAreaTooHighForOrder(", farm)
-        self.assertIn("OrderTravelWantsFlight(routeSafe, startsAboveLevel, approachReroute)", farm)
+        self.assertIn("OrderTravelWantsFlight(routeSafe, startsAboveLevel, approachReroute || zoneDeathFlight || stallFlight)",
+            farm)
         self.assertIn("OrderTravelRefused(routeSafe, planned)", farm)
         self.assertIn("SetTarget(bot, trip, routeRefused)", farm)
         self.assertIn('"[W9] route-blocked bot={} item={} zone={} blocker={}"', farm)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +16,8 @@ enum class TransportWaitStep : std::uint8_t
     Board = 1,
     Leave = 2,
     GiveUp = 3,
-    Approach = 4   // stopped but not yet on the deck: walk onto it, never jump
+    Approach = 4,  // stopped but not yet on the deck: walk onto it, never jump
+    StepOff = 5    // overdue: the ride did not end at its dock, get off at this stop
 };
 
 struct TransportWaitInput
@@ -37,6 +39,8 @@ struct TransportWaitInput
     std::uint32_t totalPathTimeMs = 0;
     std::uint32_t marginMs = 15000;
     std::uint32_t missingTimeoutMs = 30000;
+    std::uint32_t boardedMs = 0;          // time since this ride boarded, not since the order was issued
+    std::uint32_t expectedArrivalMs = 0;  // from boarding to the next dock stop of the route
 };
 
 inline bool IsOnTransportDeck(bool hasDeckZ, float botZ, float deckZ, float maxZDiff)
@@ -46,19 +50,80 @@ inline bool IsOnTransportDeck(bool hasDeckZ, float botZ, float deckZ, float maxZ
     return std::fabs(botZ - deckZ) <= maxZDiff;
 }
 
-inline bool IsApproachPathUsable(std::uint32_t pathType, std::size_t pointCount)
-{
-    constexpr std::uint32_t kNoPath = 0x08;
-    return (pathType & kNoPath) == 0 && pointCount >= 2;
-}
-
 inline bool ShouldRescanTransport(
     bool transportFound,
-    bool boarded,
     std::uint32_t waitedMs,
     std::uint32_t nextRescanMs)
 {
-    return !transportFound && !boarded && waitedMs >= nextRescanMs;
+    // Also while aboard: a map flip can leave the entry lookup on the new map empty for a while, and a
+    // ride that keeps its old transportGuid must still find the transport's dock on the new instance.
+    return !transportFound && waitedMs >= nextRescanMs;
+}
+
+// A stop on the route's own clock: when the transport arrives, and how long it stands.
+struct TransportStop
+{
+    std::uint32_t arrivalMs = 0;
+    std::uint32_t delayMs = 0;
+};
+
+// Time from the transport's clock to the start of the first dock stop after the hold it stands in now.
+// The stop being held is skipped whole: a ride boarded at this dock must not take this same dock for its
+// destination. With one stop the next visit of that same dock is the answer; with none, a full cycle.
+inline std::uint32_t ExpectedArrivalMs(
+    std::vector<TransportStop> const& stops,
+    std::uint32_t timerMs,
+    std::uint32_t periodMs)
+{
+    if (periodMs == 0 || stops.empty())
+        return periodMs;
+
+    std::uint32_t const timer = timerMs % periodMs;
+    std::uint32_t scan = timer;
+    for (TransportStop const& stop : stops)
+    {
+        std::uint32_t const at = stop.arrivalMs % periodMs;
+        std::uint32_t const sinceArrival = (timer + periodMs - at) % periodMs;
+        if (sinceArrival < stop.delayMs)
+        {
+            scan = (at + stop.delayMs) % periodMs;
+            break;
+        }
+    }
+
+    std::uint32_t best = periodMs;
+    for (TransportStop const& stop : stops)
+    {
+        std::uint32_t const at = stop.arrivalMs % periodMs;
+        std::uint32_t const untilArrival = (at + periodMs - scan) % periodMs;
+        if (untilArrival < best)
+            best = untilArrival;
+    }
+    return best;
+}
+
+// One full cycle after the stop the ride expected went by: get off at the next stop instead of riding forever.
+inline bool RideOverdue(
+    std::uint32_t boardedMs,
+    std::uint32_t expectedArrivalMs,
+    std::uint32_t periodMs,
+    std::uint32_t marginMs)
+{
+    if (periodMs == 0)
+        return false;
+    std::uint64_t const deadline = std::uint64_t(expectedArrivalMs) + std::uint64_t(periodMs) + std::uint64_t(marginMs);
+    return std::uint64_t(boardedMs) >= deadline;
+}
+
+// The transport never stopped again: a second full cycle past the expected stop is the hard bound.
+inline bool RideMissedAllStops(
+    std::uint32_t boardedMs,
+    std::uint32_t expectedArrivalMs,
+    std::uint32_t periodMs)
+{
+    if (periodMs == 0)
+        return false;
+    return std::uint64_t(boardedMs) >= std::uint64_t(expectedArrivalMs) + 2 * std::uint64_t(periodMs);
 }
 
 inline std::string RideOrderResult(
@@ -92,6 +157,17 @@ inline TransportWaitStep DecideTransportWait(TransportWaitInput const& in)
     {
         if (in.transportFound && in.transportStopped && in.atDestinationDock)
             return TransportWaitStep::Leave;
+
+        // A ride still aboard one cycle after the dock it expected must not go on forever: at the next
+        // stop it gets off (the order fails with the reason), and if the transport never stops again a
+        // second cycle is the hard bound.
+        if (RideOverdue(in.boardedMs, in.expectedArrivalMs, in.totalPathTimeMs, in.marginMs))
+        {
+            if (in.transportStopped)
+                return TransportWaitStep::StepOff;
+            if (RideMissedAllStops(in.boardedMs, in.expectedArrivalMs, in.totalPathTimeMs))
+                return TransportWaitStep::GiveUp;
+        }
         return TransportWaitStep::Wait;
     }
 
@@ -150,7 +226,7 @@ inline bool PickBoardingPoint(std::vector<DeckPoint> const& samples, float botX,
 
 enum class DeckApproachMode : std::uint8_t
 {
-    Navmesh = 0,   // far: walk the navmesh path to the dock edge (the deck itself is not on the navmesh)
+    Navmesh = 0,   // far: walk the navmesh to the floor edge at the deck's level next to it (the deck itself is off the navmesh)
     Direct = 1     // near: a straight step from the dock onto the deck point
 };
 
@@ -158,6 +234,44 @@ enum class DeckApproachMode : std::uint8_t
 inline DeckApproachMode ChooseDeckApproach(float dist2DToDeckPoint, float directStepYd)
 {
     return dist2DToDeckPoint <= directStepYd ? DeckApproachMode::Direct : DeckApproachMode::Navmesh;
+}
+
+// #577: the last navmesh point before a deck that stands at station-floor height over a trench, the
+// water or a shaft (the tram car over its track trench at 6.9, the Deeprun lift over the shaft, a ship over the sea).
+// A path to the deck point can end on the polygon BELOW such a deck, the bot walks down it and ends under the floor
+// (live: z 2.6 / -0.7 / -11.5 under the tram stop, z -2.5 under the Ironforge floor). The walk instead ends at the first
+// ground point at the deck's own level on the line from the deck point toward the bot (the platform edge, the pier), and
+// the deck is one straight step from there. FloorAt(x, y, floorZ) answers the ground under a point, false for none.
+// Pure: the caller supplies the map ray.
+template <typename FloorAt>
+inline bool FindDeckEdgePoint(float deckX, float deckY, float deckZ, float botX, float botY, float band, FloorAt floorAt,
+                              DeckPoint& out)
+{
+    float const dx = botX - deckX;
+    float const dy = botY - deckY;
+    float const d = std::sqrt(dx * dx + dy * dy);
+    if (d < 0.01f)
+        return false;
+    constexpr float kEdgeStepYd = 1.0f;
+    int const steps = static_cast<int>(std::ceil(d / kEdgeStepYd));
+    for (int i = 0; i <= steps; ++i)
+    {
+        float const along = std::min(i * kEdgeStepYd, d);
+        float const t = along / d;
+        float const x = deckX + dx * t;
+        float const y = deckY + dy * t;
+        float floorZ = 0.0f;
+        if (floorAt(x, y, floorZ) && std::fabs(floorZ - deckZ) <= band)
+        {
+            out.x = x;
+            out.y = y;
+            out.z = floorZ;
+            return true;
+        }
+        if (along >= d)
+            break;
+    }
+    return false;
 }
 
 // #215 stale state: a bot that boarded and is no longer a passenger (it fell off, or something moved it) has lost the

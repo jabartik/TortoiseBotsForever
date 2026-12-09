@@ -1,5 +1,9 @@
 #pragma once
 
+// Relative paths: the standalone verifier compiles this header with the repo root as its only include path.
+#include "../../../../forever/src/host/hire/TbHireTiersPure.h"
+#include "../../../../forever/src/host/hire/TbHireWorldBuffsPure.h"
+
 #include <cstdint>
 
 namespace ai
@@ -117,11 +121,15 @@ namespace ai
     {
         if (questId == 3861)
             return true;
-        // Issue #492: world-buff unlock quests (90000-90013) are per-character
-        // purchases for real players. Pool bots never take, hold or complete
-        // them: the accept gate refuses, the drop rule cleans them, and the
-        // aura/kill credit doors check the quest log (empty by construction).
-        if (questId >= 90000 && questId <= 90013)
+        // Issue #492: world-buff unlock quests are per-character purchases for
+        // real players. Pool bots never take, hold or complete them: the accept
+        // gate refuses, the drop rule cleans them, and the aura/kill credit doors
+        // check the quest log (empty by construction). Issue #1071: these are
+        // Forever's ids, 100000-100013 (world buffs) and 100050-100055 (hire
+        // tier contracts), read from the hire catalogs rather than copied here.
+        if (TortoiseBots::hire::worldbuffs::IsWorldBuffQuest(questId))
+            return true;
+        if (TortoiseBots::hire::TierForQuest(questId) != 0)
             return true;
         return inactive;
     }

@@ -27,6 +27,39 @@ namespace ai
     // the stored stretch as it is instead of the detour.
     constexpr float kRouteReplayDetourRatio = 3.0f;
 
+    // How far above the ground or water under it a stored route point may lie
+    // before the point counts as floating. A ledge, a bridge or a stair reads
+    // well under this; a bad travel point thousands of yards up does not.
+    constexpr float kStoredLegMaxAirYd = 15.0f;
+
+    // Whether a stored route point hangs in the air. `surfaceZ` is
+    // Map::GetWaterOrGroundLevel at the point. A map with no static sample
+    // there (a dock, pier or water gap answers INVALID_HEIGHT, -100000) proves
+    // nothing about the point's height, so it is never refused as floating:
+    // treating the missing sample as ground far below refused a taxi-landed
+    // bot standing on Rut'theran's dock on every tick. NaN is a missed
+    // lookup too, not a height.
+    inline bool StoredLegHangsInTheAir(float pointZ, float surfaceZ)
+    {
+        if (pointZ != pointZ || surfaceZ != surfaceZ)
+            return false;
+        if (surfaceZ <= -100000.0f)
+            return false;
+        return pointZ - surfaceZ > kStoredLegMaxAirYd;
+    }
+
+    // Whether a dispatched walk point hangs in the air. Flying bots and
+    // transport passengers are exempt; a point confirmed by a walkable navmesh
+    // polygon at its own height (a WMO deck or bridge whose static surface
+    // lookup missed) is a real floor, not empty sky.
+    inline bool DispatchPointHangsInTheAir(bool botFlying, bool onTransport,
+        float pointZ, float surfaceZ, bool hasNavmeshFloor)
+    {
+        if (botFlying || onTransport || hasNavmeshFloor)
+            return false;
+        return StoredLegHangsInTheAir(pointZ, surfaceZ);
+    }
+
     // What the leg replay decided (RouteReplayDecide).
     enum class RouteReplayVerdict : std::uint8_t
     {

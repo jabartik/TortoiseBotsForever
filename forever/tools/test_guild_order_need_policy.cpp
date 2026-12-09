@@ -107,24 +107,35 @@ int main()
     // gather, so it never parks on the need list asking the giver for it: with
     // no source it ends as a refusal. A craft order asks the giver as before.
     {
-        CHECK(DecideSourceFailure(OrderType::Farm, 5, false) == SourceFailureAction::Refuse);
-        CHECK(DecideSourceFailure(OrderType::Farm, 5, false) != SourceFailureAction::NeedList);
-        CHECK(DecideSourceFailure(OrderType::Craft, 5, false) == SourceFailureAction::NeedList);
-        CHECK(DecideSourceFailure(OrderType::Buy, 1, false) == SourceFailureAction::NeedList);
+        CHECK(DecideSourceFailure(OrderType::Farm, 5, false, false) == SourceFailureAction::Refuse);
+        CHECK(DecideSourceFailure(OrderType::Farm, 5, false, false) != SourceFailureAction::NeedList);
+        CHECK(DecideSourceFailure(OrderType::Craft, 5, false, false) == SourceFailureAction::NeedList);
+        CHECK(DecideSourceFailure(OrderType::Buy, 1, false, false) == SourceFailureAction::NeedList);
         // A row waiting on its delivery keeps the old refusal, not the list.
-        CHECK(DecideSourceFailure(OrderType::Craft, 0, false) == SourceFailureAction::Refuse);
-        CHECK(DecideSourceFailure(OrderType::Farm, 0, false) == SourceFailureAction::Refuse);
+        CHECK(DecideSourceFailure(OrderType::Craft, 0, false, false) == SourceFailureAction::Refuse);
+        CHECK(DecideSourceFailure(OrderType::Farm, 0, false, false) == SourceFailureAction::Refuse);
     }
 
     // A login's first ticks run before the engine attaches: the row retries
     // instead of judging a bot that cannot read its plan yet, whatever the
     // order type.
     {
-        CHECK(DecideSourceFailure(OrderType::Farm, 5, true) == SourceFailureAction::Retry);
-        CHECK(DecideSourceFailure(OrderType::Craft, 5, true) == SourceFailureAction::Retry);
-        CHECK(DecideSourceFailure(OrderType::Buy, 5, true) == SourceFailureAction::Retry);
-        CHECK(DecideSourceFailure(OrderType::Farm, 0, true) == SourceFailureAction::Refuse);
+        CHECK(DecideSourceFailure(OrderType::Farm, 5, true, false) == SourceFailureAction::Retry);
+        CHECK(DecideSourceFailure(OrderType::Craft, 5, true, false) == SourceFailureAction::Retry);
+        CHECK(DecideSourceFailure(OrderType::Buy, 5, true, false) == SourceFailureAction::Retry);
+        CHECK(DecideSourceFailure(OrderType::Farm, 0, true, false) == SourceFailureAction::Refuse);
         CHECK(kSourceWaitAfterLoginMs >= 10 * 1000);
+    }
+
+    // A bot the engine cannot use right now (combat, death, a duel) also
+    // retries: the tick says nothing about the item, and ending a live farm
+    // order on it left the giver a cant row with the bot still standing in
+    // the zone.
+    {
+        CHECK(DecideSourceFailure(OrderType::Farm, 5, false, true) == SourceFailureAction::Retry);
+        CHECK(DecideSourceFailure(OrderType::Craft, 5, false, true) == SourceFailureAction::Retry);
+        CHECK(DecideSourceFailure(OrderType::Buy, 5, false, true) == SourceFailureAction::Retry);
+        CHECK(DecideSourceFailure(OrderType::Farm, 0, false, true) == SourceFailureAction::Refuse);
     }
 
     if (g_failed)

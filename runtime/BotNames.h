@@ -34,11 +34,11 @@ uint32_t const kBotNameTakenVariantPct = 6;
 inline char const* BotNameRaceKey(uint8_t race)
 {
     static char const* const keys[] = { "", "human", "orc", "dwarf", "nightelf", "undead",
-        "tauren", "gnome", "troll", "goblin", "highelf" };
+        "tauren", "gnome", "troll" };
     // The two Forever Skyborne are of high-elven descent (core comment on their player_racestats rows), so they share that
     // pool instead of falling back to the generic names.
     if (race == 95 || race == 96)
-        return "highelf";
+        return "skyborne";
     return race < sizeof(keys) / sizeof(keys[0]) ? keys[race] : "";
 }
 
@@ -183,6 +183,10 @@ public:
                 for (char& k : key)
                     if (k >= 'A' && k <= 'Z')
                         k = char(k - 'A' + 'a');
+                // An external name file may still key the elven pools by the old
+                // race token; the Skyborne races read them under the new key.
+                for (size_t at = key.find("highelf"); at != std::string::npos; at = key.find("highelf", at))
+                    key.replace(at, 7, "skyborne");
                 i = close + 1;
                 continue;
             }

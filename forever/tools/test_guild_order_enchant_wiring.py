@@ -137,6 +137,9 @@ class TestEnchantWiring(unittest.TestCase):
         self.assertIn("QueueGivenLeftovers(bot, session, record,", service)
         self.assertIn("tbhost::guild::SendMailNow", service)
         self.assertIn("FindNearestMailbox", service)
+        # A GM-made enchant order arms the row like the addon's create does:
+        # an unarmed working row never ticks.
+        self.assertIn("SetOrderWorking(record.botGuidLow, true);", service)
 
     def test_read_verbs_accept_enchant(self):
         text = read(READ)

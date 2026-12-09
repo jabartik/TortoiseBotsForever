@@ -22,6 +22,7 @@ using ai::RangedApproachInPosition;
 using ai::RangedApproachPointSafe;
 using ai::RangedApproachStopDistance;
 using ai::SelectRangedApproachPoint;
+using ai::StepBackToAcceptedPoint;
 using ai::StepBackToPackSafePoint;
 using ai::UseRangedApproach;
 
@@ -247,6 +248,26 @@ int main()
             [](ApproachPoint const&) { return false; }, packs, 1);
         CHECK(!none.valid);
         std::cout << "  [PASS] idle pack: step back to the nearest safe point in range\n";
+    }
+
+    // #1049/#1088: the fight tether's bound is one more rule of the accepted set. A choice outside it steps back to the nearest
+    // path point that is in range, in sight and inside the bound (a winding path holds such stretches before the corner); with
+    // none the caller's own hold follows. An idle pack still vetoes a point the bound would accept.
+    {
+        ApproachPoint const target = P(0, 0);
+        std::vector<ApproachPoint> path = { P(40, 0), P(30, 0), P(19.5f, 0.0f), P(15, 5), P(10, 0) };
+        auto const inside = [](ApproachPoint const& point) { return point.x >= 18.0f; };
+        RangedApproachChoice const back = StepBackToAcceptedPoint(path, P(10, 0), target, 19.5f, seesAll, nullptr, 0, inside);
+        CHECK(back.valid);
+        CHECK(Near(back.point, P(19.5f, 0.0f)));   // (30,0) is out of range, (15,5) outside the bound
+        RangedApproachChoice const none = StepBackToAcceptedPoint(path, P(10, 0), target, 19.5f, seesAll, nullptr, 0,
+            [](ApproachPoint const&) { return false; });
+        CHECK(!none.valid);
+        ApproachIdlePack packs[] = { { 19.5f, 12.0f, 10.0f } };
+        RangedApproachChoice const packed = StepBackToAcceptedPoint(path, P(10, 0), target, 19.5f, seesAll, packs, 1,
+            [](ApproachPoint const& point) { return point.x <= 16.0f; });   // only (15,5) passes the bound; the pack vetoes it
+        CHECK(!packed.valid);
+        std::cout << "  [PASS] tether bound: step back to the nearest accepted point inside it\n";
     }
 
     // Onyxia in P2: the floor path ends under the hover point, the body 21 yd up.

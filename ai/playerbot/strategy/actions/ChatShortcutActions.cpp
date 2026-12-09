@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/Formations.h"
 #include "../../../../behavior/PlayerConvenience.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "host/cmd/TbPlace.h"
 
 using namespace ai;
 
@@ -103,12 +104,14 @@ bool FollowChatShortcutAction::Execute(Event& event)
         {
             if (!ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT) && announce)
                 bot->TextEmote("is following " + targetName + ".");
+            TortoiseBots::place::NoteBotOrdered(bot, "follow");
             return true;
         }
     }
 
     if (!ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT) && announce)
         bot->TextEmote("is following " + targetName + ".");
+    TortoiseBots::place::NoteBotOrdered(bot, "follow");
     return true;
 }
 
@@ -121,6 +124,10 @@ bool StayChatShortcutAction::Execute(Event& event)
     // Latest explicit order wins: a pending summon must not put this bot
     // back on follow when it lands.
     TortoiseBots::PlayerConvenience::Instance().NoteHoldOrder(bot->GetGUID());
+
+    // A placement's hold ends before this stay writes its own point: the row goes and its stay strategies are cleared first, so the release
+    // cannot swallow the stay given here (a bot already on its slot writes the very same point).
+    TortoiseBots::place::NoteBotOrdered(bot, "stay");
 
     ai->Reset();
     // Keep Stay in the reaction engine as well as combat/non-combat so a
@@ -160,6 +167,7 @@ bool GuardChatShortcutAction::Execute(Event& event)
     PrintStrategies(ai, event);
 
     ai->TellPlayerNoFacing(requester, BOT_TEXT("guarding"));
+    TortoiseBots::place::NoteBotOrdered(bot, "guard");
     return true;
 }
 
@@ -176,6 +184,7 @@ bool FreeChatShortcutAction::Execute(Event& event)
     PrintStrategies(ai, event);
 
     ai->TellPlayerNoFacing(requester, BOT_TEXT("free_moving"));
+    TortoiseBots::place::NoteBotOrdered(bot, "free");
     return true;
 }
 

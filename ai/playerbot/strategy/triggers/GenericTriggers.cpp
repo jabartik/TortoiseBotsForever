@@ -1731,6 +1731,21 @@ bool AoeThreatNearbyTrigger::IsActive()
         }
         for (ObjectGuid const& guid : keepouts)
         {
+            // A listed proximity mine (#1080): registered like a keep-out creature for every role that steps out of it, so a
+            // chase or a follow does not walk the bot back into the ring it just left (the mine blows on the first player
+            // in range once armed).
+            Unit* const listed = ai->GetUnit(guid);
+            if (ProximityMine const* mine = listed && listed->IsCreature() ? FindProximityMine(listed->GetMapId(), listed->GetEntry()) : nullptr)
+            {
+                if (ProximityMineAvoidedBy(true, sServerFacade.IsAlive(listed), sServerFacade.IsHostileTo(listed, bot),
+                        PlayerbotAI::IsTank(bot), bot->IsInCombat()))
+                {
+                    Hazard hazard(guid, kCreatureAuraHazardSeconds, ProximityMineHazardYd(*mine));
+                    hazard.SetRefreshOnReAdd();
+                    SET_AI_VALUE(Hazard, "add hazard", std::move(hazard));
+                }
+                continue;
+            }
             CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(ai->GetUnit(guid));
             if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget))
                 continue;

@@ -38,9 +38,17 @@ bool HandlePlayerLfg(Player* who, std::string_view tail);
 // The WorldScript that runs one fill pass per AiPlayerbot.RandomBotLftUpdateInterval.
 void RegisterScripts();
 
+// Whether Forever's five-player carry-XP block is on (the core's own Classic.DungeonCarryXpBlock, on by default). A
+// server that turns it off gets no 12-level cap on its fills: 0 is passed as the mob level there (#1079).
+bool CarryXpBlockOn();
+
 // A Group Finder listing a player posted: arm the fill timer for that player's group. `activity` is the client's plain
-// activity id (the table lives in host/TbGroupFinderPure.h); `role` is the player's own role. The timer starts at zero,
-// so real players who apply before it runs out are in the group first.
+// activity id (the table lives in host/TbGroupFinderPure.h); `role` is the player's own role. `xpBands` holds every
+// five-player dungeon the listing names with its lowest and highest mob level: the fill keeps its bots within 12 levels
+// of the lowest floor among the dungeons the player still earns kill XP in, and recomputes that as the listing runs (a
+// level-up or a re-post updates it while Classic.DungeonCarryXpBlock is on). A re-post whose cap drops releases the
+// fill's own bots above it. The timer starts at zero, so real players who apply before it runs out are in the group
+// first.
 struct ListingFill
 {
     bool ok = false;
@@ -51,7 +59,7 @@ struct ListingFill
 };
 
 ListingFill StartListingFill(Player* player, std::uint32_t activity, std::string const& dungeonName, std::uint8_t role,
-    std::uint8_t size);
+    std::uint8_t size, std::vector<lfgfill::XpBand> const& xpBands);
 
 // The listing came down: stop the timer. Bots already grouped stay with the player; the entry keeps watching them so
 // they are released when the player leaves the party or the world.

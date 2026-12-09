@@ -161,7 +161,7 @@ static void TestClassify()
     CHECK(act::Classify("raid tankface") == K::Raid);
     CHECK(act::Classify("raid douse") == K::Raid);
     CHECK(act::Classify("raid custom on") == K::Unsupported);
-    CHECK(act::WhyUnsupported("raid custom status").find("Emerald Sanctum") != std::string::npos);
+    CHECK(act::WhyUnsupported("raid custom status").find("Turtle custom raids") != std::string::npos);
     CHECK(!act::WhyUnsupported("raid status").empty());
 }
 

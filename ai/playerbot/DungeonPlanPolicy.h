@@ -150,7 +150,7 @@ namespace ai
     // otherwise deferred when nothing later in the plan needs it gone (runtime/DungeonRunPolicy.h PullMayBeDeferred,
     // DeferUnreachablePack); with this flag it pauses the run as before. Any other kind with this flag is refused (BadParam).
     constexpr std::uint32_t kPlanFlagNoDefer = 1024;
-    // open_proof only: the proof entry is a creature (alive). The next free bit: 2097152 (8192 is kPlanFlagStandPull, a boss or a
+    // open_proof only: the proof entry is a creature (alive). Taken: 4194304 kPlanFlagWaitForNpc, 8388608 kPlanFlagQuestOnlyOk, 16777216 kPlanFlagStandPullNoWalk (open PRs), 33554432 kPlanFlagCrewGuard; the next free bit: 67108864 (2097152 is kPlanFlagDoneDataAtLeast; 8192 is kPlanFlagStandPull, a boss or a
     // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold; 65536 kPlanFlagEscortNpc;
     // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull).
     constexpr std::uint32_t kPlanFlagProofCreature = 2048;
@@ -166,6 +166,13 @@ namespace ai
     // `param` yd of the lead bot (0: the run leader's default, at most kPlanMaxStandPullClear), and its patrollers are
     // seen farther out (runtime/DungeonRunPolicy.h PatrolStandPullGate).
     constexpr std::uint32_t kPlanFlagStandPull = 8192;
+    // pull only, together with kPlanFlagStandPull (#1028): the row never falls back to a plain pull by itself. Where the stand
+    // pull cannot shoot the unit from the stand (the tank has no ranged opener, a patroller never came into shot, a unit
+    // stands out of the shot or out of sight, another patrol never left) the run pauses once naming the unit and why, and
+    // `.bot run resume` pulls it as a plain pull; a stall that would end the row "skipped, not cleared" or deferred pauses
+    // too. Any other kind with this flag, and a pull without kPlanFlagStandPull, is
+    // refused (BadParam).
+    constexpr std::uint32_t kPlanFlagStandPullNoWalk = 16777216;
     // hold only, a units hold (no done flag): the script can reset the event, and the hold then goes back to the
     // gossip step that started it (runtime/DungeonRunPolicy.h UnitsHoldResetSeen) instead of waiting out its timeout.
     // Only a hold whose event the script resets on a wipe or an evade sets it (Zul'Farrak's Farraki Arena). Without
@@ -207,6 +214,36 @@ namespace ai
     // Gnomeregan's wall needs the party actually full after the healer reached it at 2-15 % mana in live runs.
     // Any other kind with this flag is refused (BadParam); a rest row with any other flag is refused too.
     constexpr std::uint32_t kPlanFlagRestFull = 1048576;
+    // hold with kPlanFlagDoneData, no kPlanFlagEncounter: the data's own value only ever rises through the script's phases
+    // (Zul'Farrak's pyramid event, data 1: 3 wave 1 ... 7 wave 3, 8 all trolls dead), so the hold is done when the data reads
+    // `param` OR MORE, not only exactly `param`. Without it a hold that is entered after the event already passed its phase
+    // (a wipe in wave 3 sends the run back to the wave 1 hold while the data reads 7) waits for a value that never returns
+    // and pauses "event not done". Any other kind, a hold without kPlanFlagDoneData and a hold with kPlanFlagEncounter
+    // (its data is a state, not a phase) are refused (BadParam).
+    constexpr std::uint32_t kPlanFlagDoneDataAtLeast = 2097152;
+    // gossip only (#1008, zf-13 step 263): an order refused "no-npc" without the dead-NPC wording (none alive within 40 yd of the
+    // bot, a dead one not found nearby) is sent again every few seconds for the row's timeout, then pauses as before. For an NPC
+    // the script walks to the row's point (Zul'Farrak's Weegli Blastfuse 7607 walks from the stairs' foot to the End Door when the
+    // pyramid phase reads 8, a walk at walking speed that starts the moment the run's hold ends). Any other kind with this flag is
+    // refused (BadParam), and so is the flag together with kPlanFlagSkipUnreachable.
+    constexpr std::uint32_t kPlanFlagWaitForNpc = 4194304;
+    // loot only (#1008 round 5): the plan attests that this chest holds quest items only, so a bot with no use for them being refused
+    // "not-for-quest" is no reason to pause: the step is offered to each living party bot in turn and counts as looted when every one
+    // answered so. The module's refusal says only that the object is quest-flagged and this bot lacks the quest, not that no ordinary item
+    // lies in it, so a row without this flag pauses on that answer as before. A loot row with an item (item != 0) and any other kind
+    // with this flag are refused (BadParam).
+    constexpr std::uint32_t kPlanFlagQuestOnlyOk = 8388608;
+    // hold only: the event has friendly NPCs the party defends (Zul'Farrak's pyramid: Sergeant Bly's freed crew) and one KEY NPC whose
+    // death ends the event for good: the row's `item` is the key NPC's creature entry (Weegli Blastfuse 7607: only he opens the End
+    // Door, and the script gives him no second life for hours). While such a hold runs, a hostile unit whose victim is a friendly NPC of
+    // the world (not a party bot or pet) that stands within radius + kCrewNpcOverYd (4 yd) of the spot, and that stands within kCrewGuardYd
+    // of that NPC, is the hold's to fight even outside its radius (DungeonRunPolicy.h CrewGuardUnit, HoldStep), and the fight leash lets the
+    // tank stand beside such an NPC up to radius + 10 yd from the spot (HoldLeashTick). The hold's read and its sweep tiers stay within
+    // radius + 10 yd (HoldReadRadius), and its sweep fights keep the leash on. The key
+    // NPC is read from the first such hold on until the plan's gossip row for the same entry: read alive and then dead, or gone for
+    // kKeyNpcGoneMs, the run pauses at once with the reason (KeyNpcTick) instead of finding him missing minutes later; he is read only while the lead bot is alive on the plan's map within 300 yd of the spot. A row with this
+    // flag and no `item`, no unit entries or no data done condition (flag 8), the escort flag (its reads reach beyond the crew guard's cap), and any other kind with it, is refused (BadParam).
+    constexpr std::uint32_t kPlanFlagCrewGuard = 33554432;
     constexpr std::uint32_t kPlanEncounterNotStarted = 0;
     constexpr std::uint32_t kPlanEncounterFail = 2;
     constexpr std::uint32_t kPlanEncounterMax = 4;
@@ -269,6 +306,9 @@ namespace ai
         std::uint32_t door = 0;
         std::uint32_t flags = 0;
         std::uint32_t timeoutS = 0;
+        // NormalizePlanStep replaced a timeout_s of 0 by kPlanDefaultTimeoutS: the row set no timeout of its own. A wait
+        // that is only capped by a timeout the row authored (a stand pull's patrol wait, #1028) reads this.
+        bool timeoutDefaulted = false;
         std::vector<std::uint32_t> entries;
         // The row's kind was "move_hop_exact" (kPlanKindMoveHopExact):
         // a MoveDirect whose launch point is the exact move right before it.
@@ -568,6 +608,7 @@ namespace ai
                           // outside 1-15, a flag but 512/4096/2/4, or a door on another kind; use_on with a flag
                           // but 2/4 or a param; a stand_pull pull with param above kPlanMaxStandPullClear;
                           // a boss with both the old skip flag and the never-skip flag;
+                          // the data-at-least flag on a row that is not a data hold, or on an encounter hold;
                           // the never-skip flag on a kind other than boss;
                           // the wade flag on a kind other than move, pull or boss;
                           // a pull row whose item (the bodies ceiling) is above kPlanMaxPullBodies;
@@ -620,6 +661,13 @@ namespace ai
         if ((step.flags & kPlanFlagSkipUnreachable) && step.kind != PlanStepKind::Boss &&
             step.kind != PlanStepKind::Gossip)
             return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagWaitForNpc) && step.kind != PlanStepKind::Gossip)
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagQuestOnlyOk) && (step.kind != PlanStepKind::Loot || step.item != 0))
+            return PlanStepRefusal::BadParam;
+        // The wait pauses when its timeout runs out, before a door row's own skip could end the step: the two do not combine.
+        if ((step.flags & kPlanFlagWaitForNpc) && (step.flags & kPlanFlagSkipUnreachable))
+            return PlanStepRefusal::BadParam;
         if (step.door && step.kind != PlanStepKind::Gossip)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagNoSkip) && step.kind != PlanStepKind::Boss)
@@ -630,6 +678,9 @@ namespace ai
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagStandPull) && step.kind == PlanStepKind::Pull && step.param > kPlanMaxStandPullClear)
             return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagStandPullNoWalk) &&
+            (step.kind != PlanStepKind::Pull || !(step.flags & kPlanFlagStandPull)))
+            return PlanStepRefusal::BadParam;
         // A pull row's `item` is the estimate's bodies ceiling (max_bodies), not a use_item item.
         if (step.kind == PlanStepKind::Pull && step.item > kPlanMaxPullBodies)
             return PlanStepRefusal::BadParam;
@@ -638,6 +689,10 @@ namespace ai
         if ((step.flags & kPlanFlagDeadGossipOk) && step.kind != PlanStepKind::Hold)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagEscortNpc) && step.kind != PlanStepKind::Hold)
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagCrewGuard) &&
+            (step.kind != PlanStepKind::Hold || step.item == 0 || !(step.flags & kPlanFlagDoneData) || step.entries.empty() ||
+             (step.flags & kPlanFlagEscortNpc)))
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagWadeOk) && step.kind != PlanStepKind::Move && step.kind != PlanStepKind::Pull &&
             step.kind != PlanStepKind::Boss)
@@ -652,6 +707,9 @@ namespace ai
         if ((step.flags & kPlanFlagProofCreature) && !step.openProof)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagRestFull) && step.kind != PlanStepKind::Rest)
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagDoneDataAtLeast) &&
+            (step.kind != PlanStepKind::Hold || !(step.flags & kPlanFlagDoneData) || (step.flags & kPlanFlagEncounter)))
             return PlanStepRefusal::BadParam;
         if (step.kind == PlanStepKind::Rest && (step.flags & ~kPlanFlagRestFull) != 0)
             return PlanStepRefusal::BadParam;
@@ -692,10 +750,10 @@ namespace ai
             case PlanStepKind::Gossip:
                 if (step.entry == 0)
                     return PlanStepRefusal::MissingEntry;
-                // A gossip reads the dead-is-done and skip-unreachable flags (a door row per team carries 2 or 4): any
+                // A gossip reads the dead-is-done, skip-unreachable and wait-for-npc flags (a door row per team carries 2 or 4): any
                 // other set one is refused, not ignored.
                 if (step.param < 1 || step.param > kPlanMaxGossipOption ||
-                    (step.flags & ~(kPlanFlagDeadNpcIsDone | kPlanFlagSkipUnreachable | kPlanFlagAlliance | kPlanFlagHorde)) != 0)
+                    (step.flags & ~(kPlanFlagDeadNpcIsDone | kPlanFlagSkipUnreachable | kPlanFlagWaitForNpc | kPlanFlagAlliance | kPlanFlagHorde)) != 0)
                     return PlanStepRefusal::BadParam;
                 break;
             case PlanStepKind::UseOn:
@@ -753,7 +811,10 @@ namespace ai
         if (step.kind == PlanStepKind::Ritual && step.param == 0)
             step.param = kPlanDefaultRitualBots;
         if (step.timeoutS == 0)
+        {
             step.timeoutS = kPlanDefaultTimeoutS;
+            step.timeoutDefaulted = true;
+        }
         step.label = PlanStepLabel(step.label);
         return PlanStepRefusal::None;
     }

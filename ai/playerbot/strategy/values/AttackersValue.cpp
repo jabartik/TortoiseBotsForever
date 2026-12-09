@@ -7,6 +7,7 @@
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "MoveSpline.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
+#include "playerbot/policy/combat/TrainingDummyPolicy.h"
 #include "playerbot/CharmYieldPolicy.h"
 #include "PathGenerator.h"
 #include "runtime/RunReleaseHold.h"
@@ -44,16 +45,21 @@ std::list<ObjectGuid> AttackersValue::Calculate()
     {
         Unit* rtiTarget = AI_VALUE(Unit*, "rti target");
 
-        // A mark the aura keep-out set aside is no attacker here either:
-        // this list skips IgnoreTarget, so the tournament would hand the
-        // ringed mark straight back (hold, set aside, re-pick).
-        if (rtiTarget && rtiTarget->IsInWorld() && rtiTarget->GetMapId() == bot->GetMapId() &&
-            !IsKeepoutSetAside(rtiTarget, bot))
+        // A mark on a training dummy nobody ordered this bot onto is no focus: fall through to the normal scan, so the
+        // real enemies that attack the group stay in the list.
+        if (!(rtiTarget && IgnoresTrainingDummy(rtiTarget, bot)))
         {
-            return { rtiTarget->GetGUID() };
-        }
+            // A mark the aura keep-out set aside is no attacker here either:
+            // this list skips IgnoreTarget, so the tournament would hand the
+            // ringed mark straight back (hold, set aside, re-pick).
+            if (rtiTarget && rtiTarget->IsInWorld() && rtiTarget->GetMapId() == bot->GetMapId() &&
+                !IsKeepoutSetAside(rtiTarget, bot))
+            {
+                return { rtiTarget->GetGUID() };
+            }
 
-        return result;
+            return result;
+        }
     }
 
     // Check if we only need one attacker
@@ -770,6 +776,35 @@ bool AttackersValue::RunnerLetGoAtLedge(Unit* target, Player* bot)
     return true;
 }
 
+bool AttackersValue::IsTrainingDummyUnit(Unit* unit)
+{
+    Creature* creature = unit && unit->IsCreature() ? static_cast<Creature*>(unit) : nullptr;
+    if (!creature)
+        return false;
+    // Per-tick path: the entry list, then the per-entry cached name verdict, and the movement facts only for a creature
+    // whose name says dummy (TrainingDummyPolicy.h).
+    return IsTrainingDummyCached(TrainingDummyNames(), creature->GetEntry(),
+        [creature]() -> std::string_view
+        {
+            CreatureTemplate const* tpl = creature->GetCreatureTemplate();
+            return tpl ? std::string_view(tpl->Name) : std::string_view(creature->GetName());
+        },
+        [creature]()
+        {
+            // Cannot move: stationary by default movement, or rooted.
+            return creature->GetDefaultMovementType() == IDLE_MOTION_TYPE || creature->HasUnitState(UNIT_STATE_ROOT);
+        });
+}
+
+bool AttackersValue::IgnoresTrainingDummy(Unit* target, Player* bot)
+{
+    PlayerbotAI* botAi = target && bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    if (!botAi || !IsTrainingDummyUnit(target))
+        return false;
+    bool const orderedTarget = botAi->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() == target->GetGUID();
+    return IgnoreTrainingDummy(true, orderedTarget);
+}
+
 bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
 {
     if (!PlayerbotAIStorage::Instance().GetAI(playerToCheckAgainst))
@@ -881,35 +916,10 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
 
     if (!enemyPlayer)
     {
-        bool isDummy = false;
-        uint32 entry = target->GetEntry();
-
-#define TRAINING_DUMMY_NPC_ENTRY1 190013
-#define TRAINING_DUMMY_NPC_ENTRY2 190014
-#define TRAINING_DUMMY_NPC_ENTRY3 190015
-#define THERAMORE_COMBAT_DUMMY 4952
-#define NAXXRAMAS_COMBAT_DUMMY 16211
-// This server's custom capital-city training dummies (custom_npc_training_dummy,
-// sql/base/tw_world_creature_template.sql) - previously unrecognized here, which let
-// bots latch onto them permanently since their 1,000,000 HP never dies.
-#define HEROIC_TRAINING_DUMMY 50514
-#define APPRENTICE_TRAINING_DUMMY 50515
-#define EXPERT_TRAINING_DUMMY 50516
-
-        switch (entry)
-        {
-        case TRAINING_DUMMY_NPC_ENTRY1:
-        case TRAINING_DUMMY_NPC_ENTRY2:
-        case TRAINING_DUMMY_NPC_ENTRY3:
-        case THERAMORE_COMBAT_DUMMY:
-        case NAXXRAMAS_COMBAT_DUMMY:
-        case HEROIC_TRAINING_DUMMY:
-        case APPRENTICE_TRAINING_DUMMY:
-        case EXPERT_TRAINING_DUMMY:
-            isDummy = true;
-        }
-
-        if (isDummy && ai->GetFixedBotNumber(BotTypeNumber::DUMMY_ATTACK_NUMBER, 10, 0.2f)) //90% of bots, cycle every 5 min.
+        // Training dummies are never picked on the bot's own: not as an attacker, a target or a grind target.
+        // They never die, so a bot that took one stood in the capital and hit it for good. An explicit attack
+        // order (a commander's `attack`, the bench's dummy trial) is the one way onto a dummy.
+        if (IgnoresTrainingDummy(target, playerToCheckAgainst))
             return true;
     }
 

@@ -28,7 +28,7 @@ void GenericPaladinStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("critical health", { NextAction("lay on hands", ACTION_EMERGENCY + 1) }));
     triggers.push_back(new TriggerNode("party member critical health",
         { NextAction("lay on hands on party", ACTION_EMERGENCY + 2) }));
-    triggers.push_back(new TriggerNode("protect party member",
+    triggers.push_back(new TriggerNode("blessing of protection target",
         { NextAction("blessing of protection on party", ACTION_EMERGENCY + 3) }));
 }
 

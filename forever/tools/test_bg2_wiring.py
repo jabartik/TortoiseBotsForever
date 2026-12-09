@@ -247,7 +247,9 @@ def check_keys(src):
     # "pvp", "attack enemy player", "enemy player near" and the enemy player values came with the open-world PvP seek port (WPVP_KEYS);
     # BG2 adds "battleground" and the two flag carrier values.
     assert '"strategy": "battleground"' in gen and '"value": "enemy flag carrier, team flag carrier"' in gen
+    assert '"trigger": "player has flag, enemy flagcarrier near"' in gen, "BG2 must register the two carrier triggers"
     for needle in ('creators["pvp"]', 'creators["battleground"]', 'creators["attack enemy player"]', 'creators["enemy player near"]',
+                   'creators["player has flag"]', 'creators["enemy flagcarrier near"]',
                    'creators["enemy player target"]', 'creators["enemy player targets"]', 'creators["has enemy player targets"]',
                    'creators["enemy flag carrier"]', 'creators["team flag carrier"]'):
         assert needle in context, f"{needle} is not registered by the slice"
@@ -279,14 +281,33 @@ def check_kit(src):
 
 def check_class_kits_untouched():
     # The PR's base is tbf/dev: the branch's own diff must not remove a line of Sagiroth's class kits. A comment is not a kit, so a
-    # corrected comment may change; only code removals fail.
-    run = subprocess.run(["git", "-C", str(ROOT), "diff", "--unified=0", "tbf/dev...HEAD", "--", FILES["factory"]],
+    # corrected comment may change; only code removals fail. The slice's kit-tab resolver below the class kit is the role/spec feature's
+    # own code and changes with it, so only removals inside the two class-kit functions count.
+    base_ref = "tbf/dev"
+    run = subprocess.run(["git", "-C", str(ROOT), "diff", "--unified=0", base_ref + "...HEAD", "--", FILES["factory"]],
                          capture_output=True, text=True)
     if run.returncode != 0:
         raise unittest.SkipTest("git cannot name the base ref")
-    removed = [line for line in run.stdout.splitlines()
-               if line.startswith("-") and not line.startswith("---") and not line[1:].lstrip().startswith("//")]
-    assert not removed, f"SliceAiFactory.cpp lost {len(removed)} code lines: the class kits are Sagiroth's and stay as they are"
+    base_file = subprocess.run(["git", "-C", str(ROOT), "show", f"{base_ref}:{FILES['factory']}"], capture_output=True, text=True)
+    if base_file.returncode != 0:
+        raise unittest.SkipTest("git cannot read the base file")
+    kit_start = base_file.stdout[:base_file.stdout.index("void AiFactory::AddDefaultCombatStrategies(")].count("\n") + 1
+    removed = []
+    base_line = 0
+    for line in run.stdout.splitlines():
+        m = re.match(r"@@ -(\d+)(?:,\d+)? ", line)
+        if m:
+            base_line = int(m.group(1))
+            continue
+        if line.startswith("\\"):
+            continue
+        if line.startswith("+"):
+            continue
+        if line.startswith("-") and not line.startswith("---"):
+            if base_line >= kit_start and line[1:].strip() and not line[1:].lstrip().startswith("//"):
+                removed.append(line)
+        base_line += 1
+    assert not removed, f"SliceAiFactory.cpp lost {len(removed)} class kit code lines: the class kits are Sagiroth's and stay as they are"
 
 
 def check_tick_reset(src):

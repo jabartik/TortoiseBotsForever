@@ -16,6 +16,8 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RaidTankRolePolicy.h"
+#include "playerbot/policy/class/BopTargetPolicy.h"
+#include "playerbot/strategy/actions/VictimEscapeActions.h"
 #include "../../../runtime/CommandedGroupQuery.h"
 #include "ObjectAccessor.h"
 #include <algorithm>
@@ -469,6 +471,47 @@ std::vector<Player*> PartyMemberToHeal::GetPartyMembers()
     }
 
     return partyMembers;
+}
+
+Unit* BlessingOfProtectionTarget::Calculate()
+{
+    Group* group = bot->GetGroup();
+    if (!group)
+        return NULL;
+
+    std::vector<Unit*> victims;
+    std::vector<BopCandidate> candidates;
+    std::list<ObjectGuid> attackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
+    {
+        Unit* unit = ai->GetUnit(*i);
+        if (!unit)
+            continue;
+
+        Unit* victim = unit->GetVictim();
+        if (!victim || !victim->IsPlayer() || !group->IsMember(victim->GetGUID()))
+            continue;
+        if (std::find(victims.begin(), victims.end(), victim) != victims.end())
+            continue;
+
+        Player* const victimPlayer = (Player*)victim;
+        BopCandidate candidate;
+        // The same tank predicate and encounter vetoes as the boss-escape protection (VictimEscapeActions.h): a marked
+        // Main Tank / Main Assist or the run's lead tank is never picked, nor a boss's duty-holding or only-target victim.
+        candidate.isTank = IsProtectedTankMember(ai, victimPlayer);
+        candidate.forbearance = ai->HasAura("forbearance", victim);
+        candidate.alreadyProtected = ai->HasAura("blessing of protection", victim);
+        candidate.encounterVeto = ProtectionVetoedByEncounter(ai, victimPlayer);
+        candidate.healthPct = victim->GetHealthPct();
+        candidate.distance = victim == bot ? 0.0f : bot->GetDistance(victim);
+        candidate.zDelta = bot->GetPositionZ() - victim->GetPositionZ();
+        candidate.lineOfSight = victim == bot || sServerFacade.IsWithinLOSInMap(bot, victim);
+        victims.push_back(victim);
+        candidates.push_back(candidate);
+    }
+
+    int chosen = PickBopTarget(candidates);
+    return chosen < 0 ? NULL : victims[chosen];
 }
 
 Unit* PartyMemberToProtect::Calculate()

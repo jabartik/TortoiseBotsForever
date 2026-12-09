@@ -143,6 +143,15 @@ bool SubOrderCandidateUsable(Player* bot, uint32_t itemId, bool& canMake, bool& 
 void SetFarmZone(uint32_t botGuidLow, uint32_t zoneId, uint8_t chance, uint32_t zoneIndex,
     uint32_t farmItemId, uint32_t fromZone, OrderReason moveReason = OrderReason::None);
 
+// The farm zone just yielded the order item: remember it on the row, so the
+// dry-zone clock and a restart see the zone as paid instead of re-spending a
+// fresh budget in ground that already produced. The first gain sets the flag;
+// every gain restarts the zone's worked clocks and empty-search budgets, so a
+// gain the travel leg noticed (not the step's bag delta) cannot leave the
+// worked-hour move running against fresh progress. A zone change starts the
+// row's flag at false again.
+void NoteFarmZoneGathered(uint32_t botGuidLow, uint32_t zoneId);
+
 // Change state and reason (the next Update reports it to the giver).
 void SetState(uint32_t botGuidLow, OrderState state, OrderReason reason);
 
@@ -354,12 +363,21 @@ bool FarmLegDeathSpotNear(uint32_t botGuidLow, uint32_t itemId, uint32_t mapId, 
 // Only Working farm rows in `zoneId` with a count; false otherwise.
 bool ClearFarmRoadDeaths(uint32_t botGuidLow, uint32_t zoneId);
 
-// The delivery leg's road deaths since it last changed route. Three while the
-// row is Delivering force a flight (Reroute); three more after that stop the
-// walk and hand the stock over from where the bot stands (HandOver). Returns
-// the place of the last death and consumes the verdict. Memory only, keyed by
-// bot; the delivery trip clears it when the leg ends.
-DeliveryDeathMove TakeDeliveryDeathMove(uint32_t botGuidLow, uint32_t& mapId, float& x, float& y);
+// The delivery leg's road deaths since it last changed route. One death while
+// the row is Delivering forces a flight (Reroute); the next death after that
+// stops the walk and hands the stock over from where the bot stands
+// (HandOver). `deaths` receives the count the verdict read. Returns the place
+// of the last death and consumes the verdict. Memory only, keyed by bot; the
+// delivery trip clears it when the leg ends.
+DeliveryDeathMove TakeDeliveryDeathMove(uint32_t botGuidLow, uint32_t& mapId, float& x, float& y,
+    uint32_t* deaths = nullptr);
+
+// The delivery walk outlived its whole-walk bound while the order tick was
+// gated out (the bot was moving, so StepTravel never ran): mark the row to
+// hand the stock over from where it stands and clear the tick throttle, so
+// the next tick the bot is free mails it instead of walking on. Only a
+// Delivering row is marked; false when there is none.
+bool NoteDeliveryWalkOverdue(uint32_t botGuidLow);
 
 // Drop the delivery death watch (the trip ended, delivered or the order is
 // gone). Cheap while no row was marked.
@@ -384,8 +402,16 @@ std::vector<FarmZoneTargetFailure> FarmZoneFailures(uint32_t botGuidLow,
 
 // An order-leg search came back rejected or empty in the planned zone.
 // Counts consecutive failures there; the third moves the order to the next
-// plan zone through the zone-move path. World thread only (travel pick).
-void NoteSearchFailed(uint32_t botGuidLow, uint32_t zoneId);
+// plan zone through the zone-move path. A drop or skin spot's empty dwell
+// only counts after the bot has worked the zone kDropSkinZoneDwellSeconds:
+// its first dwells prove nothing while prey is still being found or
+// respawning. `arrivedInZone` is false while the bot has not stood in the
+// zone, and `travelStuck` marks a failed walk or taxi there: neither waits
+// for the dwell clock, because neither says anything about the ground.
+// World thread only (travel pick).
+void NoteSearchFailed(uint32_t botGuidLow, uint32_t zoneId, bool dropOrSkin = false,
+    uint32_t zoneDwellSec = UINT32_MAX, bool arrivedInZone = true,
+    bool travelStuck = false);
 
 // An order-leg zone search landed: the consecutive-failure count for the
 // zone resets. Farm only; the leg streak restarts on a leg change instead.

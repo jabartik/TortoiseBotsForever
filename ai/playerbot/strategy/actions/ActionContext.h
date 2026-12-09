@@ -89,10 +89,7 @@
 #include "MoltenCoreDungeonActions.h"
 #include "BlackwingLairDungeonActions.h"
 #include "NaxxramasDungeonActions.h"
-#include "EmeraldSanctumDungeonActions.h"
-#include "LowerKarazhanDungeonActions.h"
 #include "ClassicRaidDungeonActions.h"
-#include "KarazhanCryptDungeonActions.h"
 #include "GluthDungeonActions.h"
 #include "ThaddiusDungeonActions.h"
 #include "KelthuzadDungeonActions.h"
@@ -440,12 +437,6 @@ namespace ai
             creators["enable ossirian fight strategy"] = [](PlayerbotAI* ai) { return new OssirianEnableFightStrategyAction(ai); };
             creators["disable ossirian fight strategy"] = [](PlayerbotAI* ai) { return new OssirianDisableFightStrategyAction(ai); };
             creators["use ossirian crystal"] = [](PlayerbotAI* ai) { return new UseOssirianCrystalAction(ai); };
-            creators["enable emerald sanctum strategy"] = [](PlayerbotAI* ai) { return new EmeraldSanctumEnableDungeonStrategyAction(ai); };
-            creators["disable emerald sanctum strategy"] = [](PlayerbotAI* ai) { return new EmeraldSanctumDisableDungeonStrategyAction(ai); };
-            creators["enable lower karazhan strategy"] = [](PlayerbotAI* ai) { return new LowerKarazhanEnableDungeonStrategyAction(ai); };
-            creators["disable lower karazhan strategy"] = [](PlayerbotAI* ai) { return new LowerKarazhanDisableDungeonStrategyAction(ai); };
-            creators["enable karazhan crypt strategy"] = [](PlayerbotAI* ai) { return new KarazhanCryptEnableDungeonStrategyAction(ai); };
-            creators["disable karazhan crypt strategy"] = [](PlayerbotAI* ai) { return new KarazhanCryptDisableDungeonStrategyAction(ai); };
 
             // Dungeon Boss Actions
             creators["enable onyxia fight strategy"] = [](PlayerbotAI* ai) { return new OnyxiaEnableFightStrategyAction(ai); };
@@ -550,13 +541,6 @@ namespace ai
             creators["anub'rekhan choose target"] = [](PlayerbotAI* ai) { return new AnubrekhanChooseTargetAction(ai); };
             creators["anub'rekhan to center"] = [](PlayerbotAI* ai) { return new AnubrekhanToCenterAction(ai); };
             creators["move away from void zone"] = [](PlayerbotAI* ai) { return new FourHorsemanMoveAwayFromVoidZoneAction(ai); };
-            creators["enable solnius fight strategy"] = [](PlayerbotAI* ai) { return new SolniusEnableFightStrategyAction(ai); };
-            creators["disable solnius fight strategy"] = [](PlayerbotAI* ai) { return new SolniusDisableFightStrategyAction(ai); };
-            creators["solnius attack add"] = [](PlayerbotAI* ai) { return new SolniusAttackAddAction(ai); };
-            creators["enable araxxna fight strategy"] = [](PlayerbotAI* ai) { return new AraxxnaEnableFightStrategyAction(ai); };
-            creators["disable araxxna fight strategy"] = [](PlayerbotAI* ai) { return new AraxxnaDisableFightStrategyAction(ai); };
-            creators["enable moroes fight strategy"] = [](PlayerbotAI* ai) { return new MoroesEnableFightStrategyAction(ai); };
-            creators["disable moroes fight strategy"] = [](PlayerbotAI* ai) { return new MoroesDisableFightStrategyAction(ai); };
 
         }
     };

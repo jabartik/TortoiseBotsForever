@@ -32,6 +32,7 @@
 #include "SharedDefines.h"
 #include "TerrainMgr.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -200,6 +201,7 @@ void BuildIndex()
         pure::Spot spot;
         spot.safeLoc = row.safeLoc;
         spot.zone = row.zone;
+        spot.area = loaded.area;
         spot.level = level;
         spot.map = row.map;
         spot.x = safeLoc->Loc.GetPositionX();
@@ -319,8 +321,9 @@ bool TryMove(Player* bot)
 
 // Post-death rescue: the same validated spots, in the near window around the bot's level, minus the zone it stands in.
 // Unlike the alt start there is no band test on the current zone - the rescue is driven by the area the bot died in,
-// which can lie inside a zone whose average fits. The switch is the caller's (AiPlayerbot.RelocateHopelessDeaths).
-bool TryRelocate(Player* bot, std::uint32_t sameMap)
+// which can lie inside a zone whose average fits. The switch is the caller's (AiPlayerbot.RelocateHopelessDeaths),
+// and so is the isolated-zone filter: a caller that refuses a point drops it before the attempt plan is built.
+bool TryRelocate(Player* bot, std::uint32_t sameMap, PointAllowed pointAllowed)
 {
     if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
         return Refuse(bot, pure::Reason::Teleporting);
@@ -347,9 +350,16 @@ bool TryRelocate(Player* bot, std::uint32_t sameMap)
     else
         return Refuse(bot, pure::Reason::NoSpot);
 
+    std::vector<std::size_t> near = pure::RelocationCandidates(g_spots, botLevel, team, bot->GetZoneId(), sameMap);
+    if (pointAllowed)
+        near.erase(std::remove_if(near.begin(), near.end(),
+            [pointAllowed](std::size_t index)
+            {
+                pure::Spot const& spot = g_spots[index];
+                return !pointAllowed(spot.zone, spot.area, spot.map, spot.x, spot.y, spot.z);
+            }), near.end());
     bool teleportRefused = false;
-    std::vector<std::size_t> const plan = pure::AttemptPlan(g_spots,
-        pure::RelocationCandidates(g_spots, botLevel, team, bot->GetZoneId(), sameMap), {}, [](std::size_t count)
+    std::vector<std::size_t> const plan = pure::AttemptPlan(g_spots, near, {}, [](std::size_t count)
     {
         return count ? std::size_t(urand(0, uint32(count - 1))) : std::size_t(0);
     });

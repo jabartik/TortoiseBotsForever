@@ -14,6 +14,7 @@
 #include "host/player/TbPlayerOps.h"
 #include "host/player/TbPlayerReviveRulePure.h"
 #include "host/player/TbPlayerRolePure.h"
+#include "host/hire/TbHireTiersPure.h"
 #include "host/TbSummonPartyPure.h"
 #include "host/player/TbUpkeep.h"
 
@@ -346,7 +347,8 @@ bool HandleHireRaid(Player* player, std::string_view args)
         hire::SendRaidRefusedAddonLine(player, out);
         return true;
     }
-    char const* tierName = HireTierName(out.tier);
+    // Forever names (issue #1071): tier 7 has no Forever name, so it is labelled with no name at all.
+    char const* tierName = TortoiseBots::hire::TierDisplayName(out.tier);
     std::string line = "TortoiseBots: hire raid: hiring " + std::to_string(out.planned) + " companions: " +
         std::to_string(out.planTanks) + " tank / " + std::to_string(out.planHealers) + " healer / " +
         std::to_string(out.planDps) + " dps, tier " + std::to_string(out.tier);
@@ -420,8 +422,18 @@ bool HandleHire(Player* player, std::string_view tail)
 
     hire::Outcome const outcome = hire::Hire(player, selection, nullptr);
     if (outcome.status == hire::Status::Ok)
-        Say(player, "TortoiseBots: hire " + outcome.botName + ": ok tier " + std::to_string(selection.gearTier) +
+    {
+        Say(player, "TortoiseBots: hire " + outcome.botName + ": ok tier " + std::to_string(outcome.gearTier) +
             ", fee " + std::to_string(outcome.cost) + " copper");
+        // The note names what the companion actually got: tier 6 only when the provisioning clamped to it (issue #1071).
+        if (selection.gearTier > TortoiseBots::hire::kTierMax)
+        {
+            if (outcome.gearTier == TortoiseBots::hire::kTierMax)
+                Say(player, "TortoiseBots: hire: tier 7 is not on Forever, so this companion has tier 6 (Naxxramas).");
+            else
+                Say(player, "TortoiseBots: hire: tier 7 is not on Forever, and gear tiers apply only at level 60 with tiers on, so this companion has Standard gear.");
+        }
+    }
     else
         Refuse(player, "hire", HireStatusWord(outcome.status), outcome.message);
     return true;

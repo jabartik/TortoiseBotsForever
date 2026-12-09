@@ -50,6 +50,7 @@ int main()
         { "friendly NPC",       [] { w::FreeGrindFacts f; f.friendly = true; return f; }(),                   false, w::FreeGrindRefusal::Friendly },
         { "reputation mob",     [] { w::FreeGrindFacts f; f.killLowersReputation = true; return f; }(),        false, w::FreeGrindRefusal::ReputationLowering },
         { "tapped mob",         [] { w::FreeGrindFacts f; f.tappedByAnotherPlayer = true; return f; }(),       false, w::FreeGrindRefusal::TappedByAnotherPlayer },
+        { "Southshore assassin", [] { w::FreeGrindFacts f; f.deniedPrey = true; return f; }(),                 false, w::FreeGrindRefusal::DeniedPrey },
     };
 
     for (Candidate const& candidate : scene)
@@ -74,6 +75,19 @@ int main()
     w::FreeGrindFacts questGiver;
     questGiver.serviceNpc = true;
     CHECK(std::strstr(w::FreeGrindRefusalText(w::FreeGrindRefusalOf(questGiver)), "quest giver") != nullptr);
+
+    // DeniedPrey is checked last: a unit that is both denied and tapped keeps the tapped reason, and the new refusal
+    // names the deny list, a rare and a boss.
+    {
+        w::FreeGrindFacts tappedAndDenied;
+        tappedAndDenied.deniedPrey = true;
+        tappedAndDenied.tappedByAnotherPlayer = true;
+        CHECK(w::FreeGrindRefusalOf(tappedAndDenied) == w::FreeGrindRefusal::TappedByAnotherPlayer);
+        w::FreeGrindFacts denied;
+        denied.deniedPrey = true;
+        CHECK(w::FreeGrindRefusalOf(denied) == w::FreeGrindRefusal::DeniedPrey);
+        CHECK(std::strstr(w::FreeGrindRefusalText(w::FreeGrindRefusal::DeniedPrey), "dangerous prey") != nullptr);
+    }
 
     if (g_fail)
     {

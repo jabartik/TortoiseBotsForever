@@ -36,6 +36,13 @@ int main()
     // A body has its own dead-engine rule; this one never keeps an engine for a dead bot.
     Check(!EngineKeptOnOtherMap(false, true, true), "dead, in an instance with its party: not this rule");
 
+    // A ride order holds the bot's movement across the map flip: the engine stays so the ride's own dock end runs
+    // (the ride is ticked by the bot pass, but the brain must not be dropped while the bot is still aboard).
+    Check(EngineKeptOnOtherMap(true, false, false, true), "alive, another map, riding: the engine stays for the ride");
+    Check(EngineKeptOnOtherMap(true, true, false, true), "alive, alone in an instance, riding: the engine stays too");
+    Check(!EngineKeptOnOtherMap(false, false, false, true), "dead and riding: not this rule");
+    Check(!EngineKeptOnOtherMap(true, false, false, false), "alive, another map, not riding: the engine goes");
+
     // "Its party is here" is a question about the group's MEMBERS, not about who leads: one member that is another character, in the world, not between
     // maps, on the bot's exact map (the same Map, so the same instance) is enough. The bot's own row never counts, so a lone leader has no party.
     Check(!PartyMemberOnMap(true, true, false, true), "the bot itself in its own group is no party beside it");

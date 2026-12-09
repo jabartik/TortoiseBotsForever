@@ -13,6 +13,7 @@ using TortoiseBots::run::HoldFate;
 using TortoiseBots::run::HoldFateNote;
 using TortoiseBots::run::RunHoldFate;
 using TortoiseBots::run::RunHoldLifted;
+using TortoiseBots::run::RunHoldLiftedInFight;
 using TortoiseBots::run::RunHoldRestoresDefault;
 
 static int checks = 0;
@@ -38,6 +39,12 @@ int main()
     // A fight with no mob on a party member is not the case the hold steps
     // aside for (a duel on the bot alone, an evading mob).
     CHECK(!RunHoldLifted(true, true, false));
+
+    // #1016: a hold the run keeps in the fight (the tank held on a stand-pull row's stand) is not lifted; the rest of the rule is the same.
+    CHECK(!RunHoldLiftedInFight(true, true, true, true));
+    CHECK(RunHoldLiftedInFight(true, true, true, false));
+    CHECK(!RunHoldLiftedInFight(true, false, true, false));
+    CHECK(!RunHoldLiftedInFight(false, true, true, false));
 
     // The lift never puts the default movement back while a run is still going: `follow` lives in the reaction engine,
     // which runs in a fight, and would walk the lead to its commander mid-pull.

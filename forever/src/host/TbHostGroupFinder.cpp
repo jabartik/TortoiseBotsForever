@@ -334,12 +334,17 @@ bool TryForm(Player* searcher)
         facts.push_back(lfg::BotFacts(bot, teamId, false, false));
     }
 
+    // The listing below carries every five-player dungeon whose band holds the searcher, so the crew must fit the lowest
+    // of their floors: a bot more than 12 levels above any advertised dungeon would deny that party its kill XP. A server
+    // with Classic.DungeonCarryXpBlock off applies no cap (0). Every crew member is filtered to the activity's own band,
+    // so the lowest in-band floor always sits within 12 levels of the searcher: no exemption is needed here.
+    std::uint32_t const xpMobLevel = lfg::CarryXpBlockOn() ? LowestInBandDungeonFloor(searcher->GetLevel()) : 0;
     std::vector<ObjectGuid> picked;
     std::vector<std::uint8_t> pickedRoles;
     for (std::uint8_t role : kCrewRoles)
     {
         lfgfill::Choice const choice = lfgfill::PickCandidate(facts, role, searcher->GetLevel(), teamId,
-            sPlayerbotAIConfig.randomBotLftAllowRoleBorrow);
+            sPlayerbotAIConfig.randomBotLftAllowRoleBorrow, xpMobLevel);
         if (choice.index < 0)
         {
             LogLine("no free " + std::string(lfgfill::RoleName(role)) + " in " + activity->name + " (level " +
@@ -505,16 +510,28 @@ public:
         if (!activity)
         {
             LogLine("listing by " + player->GetName() + " names no known dungeon activity; it is not filled");
+            lfg::CancelListingFill(player);
             return;
         }
         if (activity->size != 5)
         {
             LogLine("listing by " + player->GetName() + " is " + activity->name + " (" + std::to_string(activity->size) +
                 " players); only five-player dungeons are filled");
+            // The core has already replaced the stored listing, so the previous one's fill must stop: its dungeon is
+            // gone from the group, and its cap must not keep releasing bots a raid listing never named.
+            lfg::CancelListingFill(player);
             return;
         }
+        // Every recognized five-player activity the listing names: the fill caps its crew at the lowest floor among the
+        // dungeons the player still earns kill XP in, and drops a dungeon only once the player is past its highest mob,
+        // recomputed while the listing runs (#1079).
+        std::vector<lfgfill::XpBand> xpBands;
+        for (uint32 id : activities)
+            if (Activity const* other = FindListedActivity(id))
+                if (other->kind == ActivityKind::Dungeon && other->size == 5)
+                    xpBands.push_back(lfgfill::XpBand{ std::uint32_t(other->minLevel), std::uint32_t(other->maxLevel) });
         lfg::ListingFill const started = lfg::StartListingFill(player, activity->id, activity->name, RoleOfPlayer(player),
-            activity->size);
+            activity->size, xpBands);
         if (!started.ok)
             LogLine("listing by " + player->GetName() + " was not filled: " + started.code + " (" + started.detail + ")");
     }

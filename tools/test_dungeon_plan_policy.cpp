@@ -123,6 +123,29 @@ static void TestNormalize()
     CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
     CHECK(pull.radius == kPlanDefaultPackRadius);
     CHECK(pull.timeoutS == kPlanDefaultTimeoutS);
+    // #1028: a timeout_s the row left at 0 is marked as the loader's default (no cap on a patrol wait); an authored one is not.
+    CHECK(pull.timeoutDefaulted);
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None && pull.timeoutDefaulted); // a second pass keeps the mark
+    PlanStep own = Step(0, 7, PlanStepKind::Pull);
+    own.entries = {4851};
+    own.timeoutS = 240;
+    CHECK(NormalizePlanStep(own) == PlanStepRefusal::None && own.timeoutS == 240 && !own.timeoutDefaulted);
+
+    // #1028: kPlanFlagStandPullNoWalk (16777216) only on a pull row that is also a stand pull (8192).
+    CHECK(kPlanFlagStandPullNoWalk == 16777216);
+    PlanStep noWalk = Step(0, 8, PlanStepKind::Pull);
+    noWalk.entries = {4851};
+    noWalk.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk;
+    CHECK(NormalizePlanStep(noWalk) == PlanStepRefusal::None);
+    noWalk.flags = kPlanFlagStandPullNoWalk; // no stand pull
+    CHECK(NormalizePlanStep(noWalk) == PlanStepRefusal::BadParam);
+    PlanStep noWalkBoss = Step(0, 9, PlanStepKind::Boss);
+    noWalkBoss.entry = 7228;
+    noWalkBoss.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk; // a boss row
+    CHECK(NormalizePlanStep(noWalkBoss) == PlanStepRefusal::BadParam);
+    PlanStep noWalkMove = Step(0, 10, PlanStepKind::Move);
+    noWalkMove.flags = kPlanFlagStandPullNoWalk;
+    CHECK(NormalizePlanStep(noWalkMove) == PlanStepRefusal::BadParam);
 
     PlanStep boss = Step(0, 2, PlanStepKind::Boss);
     CHECK(NormalizePlanStep(boss) == PlanStepRefusal::MissingEntry);
@@ -1247,9 +1270,58 @@ static void TestRestFullFlag()
     CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam);
 }
 
+// wait_for_npc (4194304, kPlanFlagWaitForNpc, #1008): a gossip row sends its order again while the NPC is not there yet; any other
+// kind refuses it, and a gossip row may carry it next to the dead-is-done flag.
+static void TestWaitForNpcFlag()
+{
+    CHECK(kPlanFlagWaitForNpc == 4194304);
+    PlanStep gossip = Step(0, 50, PlanStepKind::Gossip, 1877.5f, 1199.6f, 8.9f);
+    gossip.entry = 7607;
+    gossip.param = 1;
+    gossip.flags = kPlanFlagWaitForNpc;
+    CHECK(NormalizePlanStep(gossip) == PlanStepRefusal::None && (gossip.flags & kPlanFlagWaitForNpc));
+    gossip.flags = kPlanFlagWaitForNpc | kPlanFlagDeadNpcIsDone;
+    CHECK(NormalizePlanStep(gossip) == PlanStepRefusal::None);
+    gossip.flags = kPlanFlagWaitForNpc | kPlanFlagSkipUnreachable; // the wait pauses before a door row's skip could end the step
+    CHECK(NormalizePlanStep(gossip) == PlanStepRefusal::BadParam);
+    gossip.flags = kPlanFlagWaitForNpc | kPlanFlagNoDefer;
+    CHECK(NormalizePlanStep(gossip) == PlanStepRefusal::BadParam);
+    PlanStep move = Step(0, 51, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
+    move.flags = kPlanFlagWaitForNpc;
+    CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
+    PlanStep boss = Step(0, 52, PlanStepKind::Boss, 1.0f, 2.0f, 3.0f);
+    boss.entry = 7795;
+    boss.flags = kPlanFlagWaitForNpc;
+    CHECK(NormalizePlanStep(boss) == PlanStepRefusal::BadParam);
+}
+
+// quest_only_ok (8388608, kPlanFlagQuestOnlyOk, #1008): a loot row with no item the plan attests as holding quest items only; refused on
+// a loot row with an item and on every other kind.
+static void TestQuestOnlyOkFlag()
+{
+    CHECK(kPlanFlagQuestOnlyOk == 8388608);
+    PlanStep loot = Step(0, 60, PlanStepKind::Loot, 1.0f, 2.0f, 3.0f);
+    loot.entry = 128403;
+    loot.flags = kPlanFlagQuestOnlyOk | kPlanFlagGoneIsDone;
+    CHECK(NormalizePlanStep(loot) == PlanStepRefusal::None && (loot.flags & kPlanFlagQuestOnlyOk));
+    loot.item = 5000;
+    CHECK(NormalizePlanStep(loot) == PlanStepRefusal::BadParam);
+    PlanStep open = Step(0, 61, PlanStepKind::Open, 1.0f, 2.0f, 3.0f);
+    open.entry = 3705;
+    open.flags = kPlanFlagQuestOnlyOk;
+    CHECK(NormalizePlanStep(open) == PlanStepRefusal::BadParam);
+    PlanStep gossip = Step(0, 62, PlanStepKind::Gossip, 1.0f, 2.0f, 3.0f);
+    gossip.entry = 7607;
+    gossip.param = 1;
+    gossip.flags = kPlanFlagQuestOnlyOk;
+    CHECK(NormalizePlanStep(gossip) == PlanStepRefusal::BadParam);
+}
+
 int main()
 {
     TestPullRowItemIsTheBodiesCeiling();
+    TestQuestOnlyOkFlag();
+    TestWaitForNpcFlag();
     TestDoorRowsAndTeamFlags();
     TestLegNeedRowsRefused();
     TestNeedsOfLegSorted();

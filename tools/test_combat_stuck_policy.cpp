@@ -59,9 +59,15 @@ int main()
     // The no-damage window: five minutes with the target at full health in a fight the bot is in. It is the guard that
     // the wedged-reach trace could not reach (a prerequisite always outranks its own cast), so the trigger polls it.
     CHECK(COMBAT_STUCK_NO_DAMAGE_MS == 5u * 60u * 1000u);
+    CHECK(ai::COMBAT_STUCK_PASSIVE_ENTRY_MS == 2u * 60u * 1000u);
     CHECK(CombatStuckNoDamageElapsed(true, false, true, true, COMBAT_STUCK_NO_DAMAGE_MS));
     CHECK(!CombatStuckNoDamageElapsed(true, false, true, true, COMBAT_STUCK_NO_DAMAGE_MS - 1));
     CHECK(!CombatStuckNoDamageElapsed(true, false, true, false, 10u * 60u * 1000u));  // it took damage: a real fight
+    // #1153: a target that does not fight the bot and is still untouched is given up after 30 s, not 5 min.
+    CHECK(CombatStuckNoDamageElapsed(true, false, true, true, 30u * 1000u, false));
+    CHECK(!CombatStuckNoDamageElapsed(true, false, true, true, 29u * 1000u, false));
+    CHECK(!CombatStuckNoDamageElapsed(true, false, true, true, 60u * 1000u, true));    // it hits the bot or the bot is in a dungeon: the long window
+    CHECK(!CombatStuckNoDamageElapsed(true, false, true, false, 60u * 1000u, false));  // the bot hurt it: a real fight
     CHECK(!CombatStuckNoDamageElapsed(true, false, false, true, 10u * 60u * 1000u));  // out of combat: nothing to give up
     CHECK(!CombatStuckNoDamageElapsed(false, false, true, true, 10u * 60u * 1000u));  // corpse: loot it
     CHECK(!CombatStuckNoDamageElapsed(true, true, true, true, 10u * 60u * 1000u));     // never the bot itself

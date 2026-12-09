@@ -16,11 +16,16 @@
 
 using ai::CheckHopeless;
 using ai::CheckRescueScope;
+using ai::ChooseRescueDestination;
 using ai::HopelessFacts;
+using ai::JudgeRescuePoint;
 using ai::RelocateDeathMinimum;
 using ai::RelocateDecision;
 using ai::RelocateEligible;
 using ai::RelocateRefusal;
+using ai::RescueDestination;
+using ai::RescueDestinationFacts;
+using ai::RescuePointVerdict;
 using ai::RescueScope;
 
 namespace pure = tbhost::altlevelzone::pure;
@@ -187,6 +192,62 @@ int main()
         CHECK(RelocateEligible(CheckHopeless(GoodScope(), facts)));
     }
     std::cout << "  [PASS] the town death loop moves the bot without a death count\n";
+
+    // A sub-10 rescue checks both destinations against the isolated start list: a listed one is skipped, and when
+    // neither is allowed the bot is not moved at all (it would only die there again).
+    {
+        RescueDestinationFacts facts;
+        facts.startUsable = true;
+        facts.homeBindUsable = true;
+        CHECK(ChooseRescueDestination(false, facts) == RescueDestination::Start);
+        facts.startIsolated = true;
+        CHECK(ChooseRescueDestination(false, facts) == RescueDestination::HomeBind);
+        facts.homeBindIsolated = true;
+        CHECK(ChooseRescueDestination(false, facts) == RescueDestination::None);
+        // AllowIsolatedCustomStartingZones on: a listed zone is usable again.
+        CHECK(ChooseRescueDestination(true, facts) == RescueDestination::Start);
+        // No row for the race and class: the home bind is the only candidate, and it is filtered the same way.
+        facts.startUsable = false;
+        facts.homeBindIsolated = false;
+        CHECK(ChooseRescueDestination(false, facts) == RescueDestination::HomeBind);
+        facts.homeBindIsolated = true;
+        CHECK(ChooseRescueDestination(false, facts) == RescueDestination::None);
+        facts.homeBindUsable = false;
+        CHECK(ChooseRescueDestination(true, facts) == RescueDestination::None);
+        // A live farm order pins both points to the bot's map, whichever one is chosen.
+        facts = RescueDestinationFacts{};
+        facts.startUsable = true;
+        facts.homeBindUsable = true;
+        facts.startOnOrderMap = false;
+        CHECK(ChooseRescueDestination(false, facts) == RescueDestination::HomeBind);
+        facts.homeBindOnOrderMap = false;
+        CHECK(ChooseRescueDestination(false, facts) == RescueDestination::None);
+        facts.startOnOrderMap = true;
+        CHECK(ChooseRescueDestination(false, facts) == RescueDestination::Start);
+    }
+    std::cout << "  [PASS] a rescue never lands in a listed isolated start zone\n";
+
+    // The point filter behind that choice: the destination's own zone and area answer for it (a cold map answers
+    // nothing), a point nothing places is skipped rather than allowed, and an answer outside the list passes.
+    {
+        auto const listed = [](std::uint32_t id) { return id == 40 || id == 41; };
+        bool (*const isListed)(std::uint32_t) = listed;
+
+        // No answer at all: skipped.
+        CHECK(JudgeRescuePoint(0, 0, 0, 0, isListed) == RescuePointVerdict::Unplaceable);
+        // A listed stored zone or stored subarea: skipped, without any terrain answer.
+        CHECK(JudgeRescuePoint(40, 0, 0, 0, isListed) == RescuePointVerdict::Listed);
+        CHECK(JudgeRescuePoint(12, 40, 0, 0, isListed) == RescuePointVerdict::Listed);
+        // Stored answers outside the list: allowed.
+        CHECK(JudgeRescuePoint(12, 12, 0, 0, isListed) == RescuePointVerdict::Allowed);
+        // The racial start has no stored answers: a live answer outside the list passes, a listed one does not.
+        CHECK(JudgeRescuePoint(0, 0, 12, 12, isListed) == RescuePointVerdict::Allowed);
+        CHECK(JudgeRescuePoint(0, 0, 40, 0, isListed) == RescuePointVerdict::Listed);
+        CHECK(JudgeRescuePoint(0, 0, 0, 41, isListed) == RescuePointVerdict::Listed);
+        // With no list configured the caller never reaches the filter; the empty list itself is a host short-circuit
+        // (pinned by forever/tools/test_relocate_wiring.py) so an unplaceable point still rescues there.
+    }
+    std::cout << "  [PASS] a rescue skips only a listed destination or one nothing places\n";
 
     // The rescue lands in a level-fitting zone other than the one the bot stands in, never a capital or the other
     // team's home zone.

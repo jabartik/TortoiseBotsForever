@@ -429,7 +429,7 @@ inline ExecKind Classify(std::string_view intent)
 inline std::string WhyUnsupported(std::string_view intent)
 {
     if (intent.compare(0, 12, "raid custom ") == 0)
-        return "Turtle custom raids (Emerald Sanctum, Lower Karazhan, Karazhan Crypt) do not exist on ForeverCore";
+        return "Turtle custom raids do not exist on ForeverCore";
     if (intent.compare(0, 5, "raid ") == 0)
         return "no Forever implementation";
     return "no Forever implementation";

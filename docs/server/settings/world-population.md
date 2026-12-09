@@ -558,10 +558,8 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotFactionRatio` | Pool composition balances the factions. |
 | `AiPlayerbot.AmmoStacksNonHunter` | There is no ammo kit on this build. |
 | `AiPlayerbot.RandomBotFormGuild` | Founding guilds is `TortoiseBots.World.GuildForming`. |
-| `AiPlayerbot.GuildOrderBotRank` | The guild-order bot rank is `TortoiseBots.World.GuildOrderBotRank`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
 | `AiPlayerbot.TradeActionExcludedPrefixes` | No chat line opens a trade window on this build: add-on language chat is dropped before it reaches a bot, and the only word-driven trade window stays owner tier. The list has nothing to filter, so `AiPlayerbot.PoolBotTradeMode` above is the switch that matters. |
-| `AiPlayerbot.TurtleMountAtLevel` | Nothing acts on it; the Turtle mount does not exist on Forever. Pool bots get their racial mounts from the 40/60 grant. |
 | `AiPlayerbot.BotInstantFlight` | The instant-arrival shortcut it switched on is not implemented; a bot flies the real route. |
 | `AiPlayerbot.AutoLearnQuestSpells` | Class-quest spells are `TortoiseBots.ClassQuestSpells`. |
 | `AiPlayerbot.AutoLearnQuestSpellsAlts` | See `AutoLearnQuestSpells`. |
@@ -583,4 +581,5 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.CampJoinMaxSec` | See `CampEnabled`. |
 | `AiPlayerbot.CampGreetChancePct` | See `CampEnabled`. |
 | `AiPlayerbot.CampGreetCooldownSec` | See `CampEnabled`. |
-| `AiPlayerbot.AllowIsolatedCustomStartingZones` | Keeps bots out of three isolated custom starting zones from the Turtle data. No Forever zone carries those ids, so it changes nothing here. |
+| `AiPlayerbot.AllowIsolatedCustomStartingZones` | Lets bots use the zones listed in `IsolatedStartZones`. The default list is empty, so it changes nothing here. |
+| `AiPlayerbot.IsolatedStartZones` | Comma-separated zone or area ids treated as isolated starting zones: the pool scatter and travel destination selection skip them unless `AllowIsolatedCustomStartingZones` is on, and a bot found standing in one triggers the death-relocation rule. That rule's own recovery destinations (the racial start, the home bind, and the validated level-fitting spot an older bot is moved to) are checked against the same list, by the destination's own zone and area ids where it has them and by the terrain of an already-loaded grid: a listed one is skipped, a destination nothing can place is skipped too, and the bot is not moved when none is usable, so a rescue never lands it back in the zone it is leaving. Character creation still uses the race's core start position. Empty by default. |

@@ -1,4 +1,6 @@
 #include "../ai/playerbot/GrindSpotPolicy.h"
+#include "../ai/playerbot/policy/world/FreeGrindPolicy.h"
+#include "../ai/playerbot/policy/world/RareHuntPolicy.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -12,6 +14,7 @@
 
 using ai::GRIND_UNATTACKABLE_UNIT_FLAGS;
 using ai::GrindHostilityAllowed;
+using ai::GrindPreyDenied;
 
 namespace
 {
@@ -153,6 +156,55 @@ int main()
         // no XP, so they are not destinations.
         CHECK(!GrindHostilityAllowed(false, false, NPC_NONE, false, true, 0, RANK_NORMAL));
         std::cout << "  [PASS] neutral no-XP creatures are never prey\n";
+    }
+
+    // -------------------------------------------------------------
+    // Test 9: the grind deny list (#1074)
+    // -------------------------------------------------------------
+    {
+        // The Southshore Shadowy Assassin ambush spawn, or any creature in the set, is refused whatever the core
+        // says about it; the Nightmare Incursion bosses (ForeverCore 2026_11_22_33) are, too.
+        CHECK(GrindPreyDenied(2434));
+        CHECK(GrindPreyDenied(221204));
+        CHECK(GrindPreyDenied(221206));
+        CHECK(GrindPreyDenied(221207));
+        CHECK(GrindPreyDenied(221265));
+        CHECK(GrindPreyDenied(221266));
+        CHECK(GrindPreyDenied(221267));
+        CHECK(GrindPreyDenied(221331));
+        CHECK(GrindPreyDenied(221334));
+        CHECK(GrindPreyDenied(221391));
+        CHECK(GrindPreyDenied(221393));   // Tyrannikus, an Incursion boss spawned once from the first migration
+        // Rank decides nothing here: AiPlayerbot.HuntRares (default 1) hunts a rare of the bot's level, and instance
+        // bosses keep their own gates, so a rank 1-4 entry that is not listed stays a candidate.
+        CHECK(!GrindPreyDenied(1));     // any ordinary entry
+        CHECK(!GrindPreyDenied(639));   // Edwin VanCleef, a rank-2 instance boss
+        CHECK(!GrindPreyDenied(299));   // Mottled Boar, an ordinary starter beast
+        std::cout << "  [PASS] only the listed entries are never grind prey\n";
+    }
+
+    // -------------------------------------------------------------
+    // Test 10: the rare hunt survives the deny list (#1074)
+    // -------------------------------------------------------------
+    {
+        // A free bot (no real master) at level 10 with HuntRares on - the shipped default. A rank-2 rare elite of its
+        // own level is what ShouldHuntRare sends it after, and the free-fight gate reads the same deny list, so the two
+        // must agree: the rare is huntable AND not denied.
+        CHECK(TortoiseBots::world::ShouldHuntRare(true, true, false, false, 2, true, 10, 10, 2));
+        TortoiseBots::world::FreeGrindFacts rare;
+        rare.deniedPrey = GrindPreyDenied(14228);   // any rare entry: rank is not part of the list
+        CHECK(TortoiseBots::world::FreeBotMayStartFight(rare));
+
+        // A listed entry is never picked, whatever its rank or the rare setting.
+        TortoiseBots::world::FreeGrindFacts assassin;
+        assassin.deniedPrey = GrindPreyDenied(2434);
+        CHECK(!TortoiseBots::world::FreeBotMayStartFight(assassin));
+
+        // A dungeon boss is not on the list either: an instance keeps its own elite and level gates.
+        TortoiseBots::world::FreeGrindFacts instanceElite;
+        instanceElite.deniedPrey = GrindPreyDenied(639);
+        CHECK(TortoiseBots::world::FreeBotMayStartFight(instanceElite));
+        std::cout << "  [PASS] the rare hunt is not denied and the list still is\n";
     }
 
     std::cout << "All grind-hostility tests passed.\n";

@@ -8,6 +8,7 @@
 #include "host/TbLegacyConfig.h"
 #include "Talentspec.h"
 #include "ActionLogPolicy.h"
+#include "CastEventPolicy.h"
 #include "LogFileRotation.h"
 #include "WorldBuffPolicy.h"
 #include "SharedDefines.h"
@@ -445,14 +446,12 @@ public:
     // compound / fun) and an optional extra names file (read once).
     uint32 randomBotNameStyleWeights[3] = { 55, 20, 25 };
     std::string randomBotNamesFile;
-    // Whether random bots are allowed in custom isolated starting zones
-    // (Blackstone Island 5536, Thalassian Highlands 5225, Alah'Thalas 2040).
-    // Default false (blocked and normalized to mainland starting zones).
+    // Whether random bots are allowed in the isolated starting zones listed
+    // in AiPlayerbot.IsolatedStartZones (default empty: none).
     bool allowIsolatedCustomStartingZones = false;
-    static bool IsIsolatedCustomZone(uint32 zoneOrAreaId)
-    {
-        return zoneOrAreaId == 5536 || zoneOrAreaId == 5225 || zoneOrAreaId == 2040;
-    }
+    // Zone/area ids where a random bot must not start or be relocated to.
+    std::unordered_set<uint32> isolatedStartZones;
+    static bool IsIsolatedCustomZone(uint32 zoneOrAreaId);
     // Relocate a pool (or otherwise masterless) bot that keeps dying where its level cannot survive: after a
     // successful rez, if the validated level of the area it stands in exceeds its own by more than 5 (or it is in a
     // guarded hostile town, a town death loop, or an isolated start zone) with the deaths the rule needs and no
@@ -474,10 +473,6 @@ public:
     // Repop brings a random masterless bot back at the nearest graveyard instead of its
     // racial starting area, so evacuations stop draining bots into the starting zones.
     bool repopAtGraveyard = true;
-    // Turtle mount (quest 40302 "Torta's Egg" -> item 23720 -> spell 30174):
-    // minimum level at which random bots learn the Swift Riding Turtle.
-    // 0 disables. Default 18.
-    uint32 turtleMountAtLevel = 18;
     // Login/level-up mount grant: a free pool bot at 40 or above is set to
     // riding 75 and learns one of its race's normal mounts, and at 60 to riding
     // 150 and one of its epic mounts. Runs on login and on the level change;
@@ -779,9 +774,6 @@ public:
     // Universal raid survival knobs (issue #201): bomb carriers run
     // BombRunoutDistance clear, spread/split steps use HazardEvasionDistance.
     float bombRunoutDistance = 30.0f, hazardEvasionDistance = 12.0f;
-    // Custom Turtle raid tactics (issue #203): Emerald Sanctum / Lower
-    // Karazhan / Karazhan Crypt transition strategies.
-    bool enableCustomRaidTactics = true;
     bool summonAtInnkeepersEnabled;
     std::string combatStrategies, nonCombatStrategies, reactStrategies, deadStrategies;
     std::string randomBotCombatStrategies, randomBotNonCombatStrategies, randomBotReactStrategies, randomBotDeadStrategies;
@@ -814,6 +806,12 @@ public:
     // Inside an instance, a group follows in a 150 degree wedge behind the leader
     // (RaidFollowWedgePolicy.h), with far stragglers walking the leader's trail.
     bool raidFollowWedge;
+    // A follower of a real player repeats his jumps where the navmesh has no route to him (the chains up to Upper Blackrock Spire, ledges):
+    // OwnerTrailPolicy.h, PlayerbotAI::UpdateOwnerSteps, FollowAction::FollowOwnerSteps.
+    bool followOwnerSteps;
+    // A follower that has had no way closer to its player for 15 s while he is well away or on another level is set down beside him
+    // (OwnerCatchUpPolicy.h, PlayerbotAI::UpdateOwnerSteps).
+    bool catchUpToOwner;
     // Dungeon follow holds short of unpulled packs when the leader is far ahead (audit fix 127).
     bool dungeonFollowHoldBeforePacks;
     // Warlock summons the demon that fits its spec in PvE instead of the Voidwalker (opt-in).
@@ -1230,6 +1228,9 @@ public:
     // holding the main tank role) instead of the pause, when the way to it keeps clear of another pack
     // (DungeonRunPolicy.h StragglerPullTick; default off).
     bool dungeonRunStragglerPull = false;
+    // A non-boss stand pull whose patroller never came into shot within its wait pulls it as a plain pull again, as it did
+    // before #1028 (runtime/DungeonRunPolicy.h PatrolStandPullGate). Off (default): the run pauses naming the patroller.
+    bool dungeonRunStandPullPlainFallback = false;
     // The run leader's near-wipe stop: this many wipe events (a near wipe, a wipe, the revive after either) within
     // dungeonRunNearWipeStopMinutes of running time pause the run once the fight is over. 0: off.
     uint32 dungeonRunNearWipeStop;
@@ -1251,6 +1252,13 @@ public:
     // waited for at that stand or clear of the next pull's pack before the row fires (DungeonRunPolicy.h
     // HoldForShot, StandDisciplineOutOfPlace; default off).
     bool dungeonRunStandDiscipline;
+    // 1: a stand-pull row's pull whose unit the stand cannot see pauses the run with "stand <point> has no line of sight to <unit>"
+    // instead of the tank walking off the stand to shoot it (DungeonRunPolicy.h StandPullNoLosCheck). 0 (default): the line is only
+    // logged and the pull goes out as before (a corner stand's pullback can be the plan's design).
+    bool dungeonRunStandPullLosPause;
+    // 1 (default): once a stand-pull row's pack is engaged the tank is walked back to the stand and held there, until it is under 50% hp,
+    // a healer is hit out of range or the fight times out (DungeonRunPolicy.h StandTankHoldTick). 0: no walk back, no hold.
+    bool dungeonRunStandPullLeash;
     // The run leader marks crowd control on a pack from what the raid has when the pull brings more than
     // dungeonRunAutoCcAbove bodies (DungeonRunPolicy.h RunAutoCcPickOrder; default off), the fear families only with
     // dungeonRunAutoCcRisky.
@@ -1261,6 +1269,9 @@ public:
     // 2026-10-22; 0 (default): not once the step's pack is cleared (DungeonRunPolicy.h GuardWalkBackWanted).
     bool dungeonRunWalkBackAfterWonFight;
     bool dungeonRunRetreatAt2Dead;
+    // A pull whose ranged units stand back and shoot: the party steps out of their sight and holds until they close in
+    // (DungeonRunPolicy.h LosPullTick; default off).
+    bool dungeonRunLosPull;
     bool dungeonRunWalkBackRescue;
     // 0 (default): the walk to the next step keeps its own retry rule. 1: a goal re-sent without motion, and a partial route re-driven
     // without closing in, are abandoned with a `stall:` pause note the run's own pause/resume path handles (DungeonRunPolicy.h WalkTo).
@@ -1290,6 +1301,18 @@ public:
     // run pauses naming the healer when it is below.
     uint32 dungeonRunPullHealerWaitSec;
     uint32 dungeonRunPullHealerFloor;
+    // The fight ceiling does not count the time a returning member is still walking back from the graveyard, at most this long a
+    // fight (DungeonRunPolicy.h FightWalkersAway, #921); 0: it counts it as before.
+    uint32 dungeonRunFightWalkerWaitSec;
+    // After a member died at a step, a party that stands more than ReturnWalkBackYd from the last reached point with every fight
+    // over and nobody moving for ReturnWalkBackIdleSec is walked back to it, ReturnWalkBackTries times a step, then the run pauses
+    // "walk-back failed" (DungeonRunPolicy.h DriftWalkBackTick, #930, #921); Tries 0: off.
+    float dungeonRunReturnWalkBackYd;
+    // The fight tether of a bot-only dungeon run (FightTetherPolicy.h, #1049): in a fight every member but the tank stays within this
+    // many yards of the tank (the stand during a stand pull), a healer within its heal range of it too; 0: off.
+    float dungeonRunFightTetherYd;
+    uint32 dungeonRunReturnWalkBackIdleSec;
+    uint32 dungeonRunReturnWalkBackTries;
     // A member revived away from the party walks to the lead bot instead of the plan's earlier points or a follow through the
     // packs the party never cleared (DungeonRunPolicy.h RouteReturnTick); 0: the old follow.
     bool dungeonRunReviveRouteReturn;
@@ -1363,6 +1386,13 @@ public:
     {
         return ai::travel_zone::IsExcluded(zoneOrAreaId, excludedZoneIds);
     }
+    // A custom zone the walk graph only bridges through (Riverglades): the
+    // route from one continent side to the other crosses it, but it is not
+    // planned farm ground.
+    bool IsWalkBridgeZone(uint32 zoneOrAreaId) const
+    {
+        return ai::travel_zone::IsExcluded(zoneOrAreaId, travelWalkBridgeZones);
+    }
     bool IsTransportEntryAllowed(uint64 entry) const
     {
         return ai::travel_zone::TransportAllowed(entry, allowedCustomTransportEntries);
@@ -1404,10 +1434,6 @@ public:
     uint32_t guildOrderPlayerFarm;
     bool guildOrderSubOrders;
     uint32_t guildOrderSubOrderDepth;
-    // Guild bank access for guild bots: every bot in a guild with a real
-    // player member holds one shared rank (`.bot order rank` picks it,
-    // defaulting to the guild's lowest rank).
-    bool guildOrderBotRank;
     uint32 botActiveAlone;
     uint32 minEnchantingBotLevel;
     // Ordered pull: DPS hold after the tank's pull lands (pull) or after the
@@ -1597,6 +1623,10 @@ public:
     // The boss timeline in each fight record (health, victims, watched auras); needs combatMonitor and Observability.
     bool combatTimeline = false;
     bool raidBossDiagnostics = false;
+    // One "Cast" row per bot, spell, rank, target kind and combat state for each window into bot_events.csv: off, the cast
+    // path counts nothing (CastEventPolicy.h). Needs bot_events.csv in AllowedLogFiles.
+    bool castEvents = false;
+    uint32 castEventWindowSeconds = 60;
     std::list<std::string> allowedLogFiles;
     std::list<std::string> debugFilter;
 
@@ -1654,6 +1684,9 @@ public:
     void logEvent(PlayerbotAI* ai, std::string eventName, std::string info1 = "", std::string info2 = "",
         std::string info3 = "", std::string info4 = "", std::string info5 = "");
     void logEvent(PlayerbotAI* ai, std::string eventName, ObjectGuid guid, std::string info2);
+    // Several rows of one event for one bot, written with one lock and one flush (no dashboard mirror: for counted
+    // telemetry rows). Each row is info1..info5.
+    void logEventRows(PlayerbotAI* ai, std::string const& eventName, std::vector<std::array<std::string, 5>> const& rows);
 
     bool CanLogAction(PlayerbotAI* ai, std::string actionName, bool isExecute, std::string lastActionName);
 

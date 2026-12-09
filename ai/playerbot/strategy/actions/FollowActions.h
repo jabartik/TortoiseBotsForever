@@ -22,6 +22,10 @@ namespace ai
         // instead of cutting at its slot.
         bool WalkLeadTrail(Unit* followTarget, bool& moved);
 
+        // The player's own way where the navmesh has no route (AiPlayerbot.FollowOwnerSteps): PlayerbotAI::UpdateOwnerSteps
+        // starts the walk; this runs it, a step at a time, and makes his jumps (OwnerTrailPolicy.h).
+        bool FollowOwnerSteps(Unit* followTarget, bool& moved);
+
         // Dungeon "hold before a pack" follow (AiPlayerbot.DungeonFollowHoldBeforePacks).
         bool UseHoldBeforePacks(Unit* followTarget);
         bool FollowHoldingBeforePacks(Unit* followTarget, bool& moved);

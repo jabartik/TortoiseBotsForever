@@ -126,7 +126,197 @@ historical match/navmesh results do **not** certify the changed routes.
 | sunken_temple | `2026_12_03_95` | 8 | 4328 | 342 |
 | blackrock_depths | `2026_12_03_96` | 10 | 928 | 937 |
 | lower_blackrock_spire | `2026_12_03_97` | 8 | 438 | 358 |
-| maraudon_orange | `2026_12_03_98` | 7 | 843 | 349 |
+| maraudon_orange | `2026_12_03_98` + `2026_12_06_02` sludge fix + `2026_12_06_03` vines fix + `_04` larva patrol + `_05` leg 0 live 9 + `2026_12_07_01` larva first + `2026_12_07_02` leg 2 live 11 + `2026_12_08_01` leg 2 live 13 + `2026_12_08_02` leg 2 live 14 + `2026_12_08_03` leg 2 live 15 + `2026_12_08_04` leg 2 review + `2026_12_08_05` leg 2 live 17 | 7 | 944 | 402 |
+
+Maraudon (orange)'s `2026_12_06_02` migration (issue #929, the 2026-12-06 level-46 runs: two wipes and a back-off pause at run
+steps 10 and 11, the run's step number being the 1-based index across the legs, so leg 0 seq 9 and 10) replaces leg 0's rows
+only (44 steps, 24 pulls, 92 unit rows; the plan row, the other legs and `kill_first` stay, and `2026_12_03_98` stays
+byte-identical for the regeneration test). Pull group 6 (two Creeping Sludges 12222) and pull group 7 (five) were walked in to
+at 0 yd among neighbours: group 11 stands 12.9 yd from group 6, group 8 16.2 yd from group 7, and groups 6, 11 and 9 27-28 yd
+from it, so one pull took two or three packs. Groups 6 and 11 (it sat on the way back, so it moves up behind group 6) now each
+have a `pull stand` move 21-23 yd from their nearest sludge and 32 yd or more from every unit still alive (points of map 349's
+navmesh with a walk between them; patroller 12243's lap through the cave, which is not in the plan, passes 10-15 yd from the
+cave's later packs). Live run 2 (PR #935) passed both with no death (party minimum 21 % and 35 %) but wiped twice at group 7: its
+fight held seven sludges (group 7's five and group 8's two, 16-18 yd from its nearest two, inside the 20 yd call-for-help ring, so
+they wake together in either pull order; a pull walks the tank only to its pull range and the party fights at the stand, so no
+stand splits them) and three of the first five deaths stood 2.5-9.4 yd from group 8's idle 5 yd Poison Shock pulses. Seven
+elites are a wipe for a level-46 party, so **groups 7 and 8 are not fought**: their pull, stand and unit rows (7) are gone.
+Groups 9 (four 12222) and 10 (three 12220) stand 19.5 yd apart, one more wake group of seven (no pull of three or fewer exists),
+so they are skipped too (7 more unit rows: 106 - 14 = 92). No boss, door or key depends on them and no kept row of any leg is
+within 26.8 yd (3D) of one of the fourteen sludges. The walk goes round them: group 11's stand (953 -292), three `bypass path`
+moves (931 -262, 918 -256, 895.5 -277.3), each hop a complete walk on the map 349 navmesh (read with the forever-agent navmesh
+planner on the test server's mmaps) and each of the three 26.8 yd or more from every skipped sludge. Group 12 (926.7 -312.4)
+lies across a pool (water level -50.2, floor 3.3-3.8 yd under it over x 902-923, y -288 to -316: live run 3 had the move refused
+as crossing liquid, and a priest died wading it at 917.3 -308.4), so the walk goes on four more `bypass path` moves down the dry
+west shore (901.5 -296.6, 896.5 -303.9, 896.9 -313.1, 902.9 -319.1; floor cells the game's liquid query reported dry) and a
+`pull stand` at 913.1 -319.8 south of the pool (3.9 yd or more from every wet cell scanned; the navmesh path of each hop crosses
+no water polygon). That floor passes 16 yd from groups 13 and 14, inside the 20 yd wake ring: a live check must show whether
+they stay asleep. The cave has one link to the rest of leg 0 (and to the floor below), a neck at about 924 -255, and it is
+23.1 yd from group 10's westernmost sludge (932.0 -233.2): no walkable path keeps 25 yd there (the widest crossing on the
+navmesh is about 23 yd), so the 14 yd hop between the first two bypass points passes at that distance, a margin of about a yard
+against the 22 yd wake range of a level-48 creature (20 yd plus the levels above the party). `kill_first` keeps 12222: it only
+orders the focus within a fight and keeps the entry out of crowd control and of deferral; it does not make a pack hit the party
+at once. Eleven moves are added: two stands, the four bypass points and five route points that keep every leg-0 move-to-move hop
+at 60 yd or less (including the 102.8 yd walk in from the entrance, seq 0 to 6, one of the plan's 32 load warnings; the other 31
+are in legs 1-6 and unchanged).
+Three Constrictor Vines 12220 that no pull row named (887.3 -278.7, 889.7 -282.2, 888.3 -275.1, rooted) stand 7.5-8.3 yd from the
+west bypass point 895.5 -277.3: live run 3 fought them mid-move with the Celebrian Dryad 11793 whose patrol lap passes them, so
+they are a `pull vines west` row of their own (radius 5 round 888.4 -278.6) right after the bypass point 918 -256, 35.3 yd from the
+nearest vine (leg 0 is now 49 steps, 25 pulls, 95 unit rows). Live run 4b wiped at group 11 on the same rows run 3 passed (party
+minimum 52 %): the held priest trailed the tank onto the pulled sludge's path 13.7 yd ahead of the stand, was hit and ran 27 yd
+north-east to 16.6 yd from group 7 and 13.5 yd from group 8 (seven sludges woke), and the tank at 4-39 % health then ran onto
+group 10's vines (2.8 yd). That is run behaviour (issue #945), not a row: the stand 953 -292 stays (22.6 yd from group 11, 39.4
+yd from group 7), and flag 8192 would not hold the party on the Forever host (the run reads no tank shot range there).
+Live run 5 (PR #935 at 831310271: 0 deaths, steps 0-30) passed group 12 from the stand and the neck groups, but the step 23 fight
+engaged group 12 and group 14's three 12220 vines (921.98 -335.18, 915.16 -341.19, 915.77 -335.57), 17.8 / 21.5 / 16.0 yd from the
+stand 913.1 -319.8 (nearest member 10.6 yd from them), and the vine pull at step 16 took the Celebrian Dryad 11793 with it. Group 12
+(926.7 -312.4) is 23.2 yd from the nearest vine and 15.5 yd from the stand; the navmesh floor that reaches group 12 without passing
+it is the one south of the pool (the way to its north-east side runs past the pack itself), so no stand keeps its pull 22 yd (the
+wake ring of a level 48 creature) from the vines. Group 14 is therefore pulled first (`pull group 14`, the old row and unit rows
+moved before group 12) and the `pull stand` row is repeated before group 12 so the party gathers again (leg 0: 50 steps, 25 pulls,
+95 unit rows). Live run 6 (steps 0-30, 0 wipes, 1 unrelated death) pulled group 14 from 913.1 -319.8, 15.5 yd from group 12, and a 12219
+of group 12 joined (4 engaged, party minimum 41 %). Live run 7 pulled group 14 from the dry bypass point of the step before it,
+902.9 -319.1 (24.7 yd from group 12 and 25.0 / 25.3 / 20.9 yd from the vines, navmesh floor -48.9 (1.3 yd above the pool's water level
+-50.2, 3.8 yd from the nearest wet cell), every hop to and from it a complete walk on the map 349 navmesh with no water polygon
+(the straight walk from it to the nearest vine passes 22.9 yd from group 12, to the pack's point 22.7 yd; the eastern vine is itself
+23.2 yd from group 12 and the walk to it passes 20.4 yd): the tank walked 21 yd to 912.0 -330.8 and pulled from 6 yd, the party
+stayed behind and then spread round the vines' south side (898-910 -342 to -350, the rogue to 932.7 -347.4), where a Vile Larva 12218 of
+group 15 woke (its nearest four are 23.1-27.8 yd from a vine; no larva stands closer) and killed the rogue, and the fight ended in the pool
+(3 deaths, 1 wipe). Round 8: the stand before group 14 is now 909.0 -327.0 -48.6, a point on the tank's own walked line (between
+902.9 -319.1 and 910.4 -328.9, cells the run stood on), 10.9 yd from the nearest vine, 22.9 yd from group 12 and 30.4 yd from the
+nearest larva (the tank's engage point 7 yd short of the vine, 911.4 -330.1, is 23.4 yd and 26.7 yd; both dry, 7.9 and 11.3 yd from a wet
+cell), and the four larvae within 30 yd of a vine move from group 15's row to `patrol` rows of the vines step (they may join, they never hold
+the row; a spawn binds to one row and a pack row would take it first; group 15 is pulled after the vines and no way to it avoids the
+vines' ground, so it keeps its other four larvae). Not planned: where the four other
+members stand once the fight starts (run behaviour, issue #945); the stand-pull rule of PR #943 is not needed for this change. The
+stand before group 12 stays 913.1 -319.8.
+The `pull stand` rows are plain move rows: `AiPlayerbot.DungeonRunPullStand`, `StandClearance` and `StandDiscipline` (0 by default) only
+switch the tank's firing-stand rule (`PullStandRuleOn`, `runtime/DungeonRunPolicy.h:13426-13430`), which also needs a ranged shot
+range (`leadShotYd > kShotMarginYd`) that the Forever host never reads (`TbRunFacts.cpp:2399`), so the rows walk the same with every
+setting of the three keys. The dryad is group 13's patroller (spawn 906.332 -335.134, path 800541290, lap through
+894.6 -281.2 and 893.1 -281.4, 4.9-7 yd from the vines): its unit row is now a `patrol` row of `pull vines west` and leaves group 13,
+which keeps the other dryad (904.478 -335.754, 11.3 yd from the nearest vine). That one is not idle: the world DB makes it the
+formation member of the patroller (leader 20054129, member 20054128 at 1.955 yd, group AI 515), so it walks the lap with it and both
+join every fight the patroller joins (live runs 5 and 6: 2 x 11793 + 2 x 12220 at the vines west, the first at the bypass point
+918 -256, 6.5 yd from the lap's node 5); its pull row finds the pack gone. Not live-proved: whether group 13 stays asleep; the whole stretch past step 22 needs a live check.
+
+Maraudon (orange)'s `2026_12_06_03` migration (issue #946, live run 8 of 2026-12-06) replaces the rows of legs 1 and 2 only
+(leg 1: 26 steps with its rests, 8 pulls; leg 2: 316 steps, 44 pulls; the plan carries a count header again: 888 steps, 130 pull groups, 374 unit
+rows). Constrictor Vines 12220 are rooted (their one spell, Entangling Roots 11922, hits a random hostile within 30 yd), so a vine
+pack is fought where it stands. Leg 1 wiped at run step 56 (leg 1 seq 6): the old `path` moves seq 6-11 walked through the middle
+of the room of groups 0-3 (three vines, the lasher, the two sisters, three vines) before any was pulled, nine elites in one fight.
+They are gone; the room is cleared from its south-east edge one pack at a time (a `pull stand` at 950.0 -185.0 for group 3, one at
+931.0 -158.0, every living vine 25.9 yd or more away and 12.9 yd from the south end of the sisters' patrol lap, for the lasher
+and the sisters, then a `wait_clear` at that stand, radius 14, 300 s (a pull row alone is done once its units walk 40 yd off). The wait
+binds the pull's spawns by spawn id except one that walks its own waypoint path: the patroller 20054327 counts only inside the
+radius, and the wait holds on 20054326, which the world DB's `creature_formations` makes its member (1.76 yd, groupAI 515), so it
+walks the lap with it; one at 948.0 -159.5 for group 0). Groups 4
+and 5 (a ledge and the west corridor) are not reachable from the room: the map 349 navmesh walk from group 3 to group 4 is 265 yd
+round by the north, and live run 8's pull of group 4 dragged the party through groups 6, 8 and 5 before it was skipped as out of
+reach. They lie on leg 2's way, so their pull and unit rows move to leg 2, each with a stand; leg 1 goes from the room north to
+group 6 (stand 960.0 -128.0), group 8 (stand 951.7 -84.9), group 9, group 7 and the boss. Leg 2 had no pull row before its 37th
+step and its moves passed six packs (vines and lashers at 846-918 x, -112 to -250 y; the back-off at 853.3 -234.7 of the first
+runs): every one is now a pull with a stand (`pull corridor vines`, `pull junction vines`, `pull west ledge vines`, `pull south
+vines`, `pull south lashers` from 35.9 yd so they fight out of the vines' reach, `pull south-west vines`). Every new point and hop
+is a complete walk on the map 349 navmesh. `test_maraudon_orange_vines_fix` replays the plan's three migrations and checks that
+no move of legs 1-2 comes within 22 yd of a living vine, lasher or sister except a stand's own pack. Not live-proved: the sisters'
+patrol lap reaches 13.7 yd from group 3, and group 4's ledge stands 20.7 yd (3D) from group 3's westernmost vine (group 3's stand and the
+tank's engage point keep it 32.9 and 29.6 yd away; group 4 cannot be pulled first). Past 853.3 -234.7 (live run 8's pause at run step
+97) leg 2 pulls six more packs from stands: four Noxious Slimes 12221 on the upper floor, five on the ramp, the 12224 below it, two
+sisters west, five slimes on the lower floor and the 12223 to the north; the three patrol pairs whose laps cross that way (the slimes
+20054580 with 20054573 and 20054336 with 20054341, the sisters 20054566 with 20054567) each get a pull of their own and a `wait_clear`
+that binds them, at a spot on or beside the lap and timing out after two laps (a `patrol` unit row never holds a pull, and a pull
+row is done once its units walk 40 yd off). In the wake check a unit that walks a lap counts as dead only after such a wait. The wake check covers every hostile creature spawn of map
+349 no earlier row killed (the leg 0 patroller 13533, a `patrol` row of leg 0, aside), its spawn point and every yard of its patrol lap (a formation member walks its leader's; a spawn more
+than 8 yd above or below is another storey), up to the 218 yd hop of leg 2. The sisters' lap ends 14.0 yd from group 3's nearest
+vine and no stand on it keeps the living vines 25 yd off before group 3 dies: whether they join group 3 is the first live watch
+point; the three vines west of
+the junction (16.9 yd from the old point 906.9 -75.2, walked with no fight in live runs 1 and 8) are its one named exception.
+
+Live run 9 (2026-12-06, rows of `2026_12_06_03` at cc4ef5bbe): leg 1's room went one pack at a time with no death and leg 2's vine
+pulls up to the west ledge with none, but fight forward (after a won fight the run skips up to four plain moves to a pull within
+30 yd of the tank) left out the stand of the south vines after the west ledge fight (party minimum 12 %): the south vines were
+pulled from the ledge with an unrested party, two wipes and a back-off pause at step 91. Every pull stand of legs 1 and 2 that fight
+forward could leave out (the last pull 45 yd or less away, plain moves between) is now followed by a `rest` row with the full-rest flag
+(a rest row ends fight forward's run of moves; the party pulls at 95 %), and one comes between the junction vines and the west ledge
+pack: legs 1 and 2 are 25 and 314 steps. `2026_12_06_04` (leg 0 only) gives the Spewed Larva patroller 13533 (spawn 20054127, path
+800541270, 617 yd to the Noxxion room) a pull of its own after group 15 and a `wait_clear` at 917.64 -337.31 (radius 8, 510 s): it was a
+`patrol` row of the vines step, never held a pull, and in run 9 fled from two fights, killed the hunter at 927.7 -362.3 and joined
+three more (plan: 887 steps, 131 pull groups, 374 unit rows). The run-9 wipes at steps 11 and 16 are leg 0's #929 rows: step 11's fight
+held four sludges (groups 6 and 11, 12.9 yd apart; run 8 drew two), step 16's six vines (the west three and group 10's, where the hunter
+and the rogue died); the aborted first attempt had fought there minutes before, and run 8 passed both.
+
+Round 7 (`2026_12_06_05`, leg 0 only, after `_04`): groups 6 and 11 are stand pulls (flag 8192, working on Forever since TBF #945:
+the tank pulls from the stand with its ranged weapon and the party stays there), from stands in shot of their own pack and 39.5 yd
+from the other (run 9's step 11 held all four sludges); the world DB gives the sludges and vines level 45-46, a 20 yd aggro ring for
+the level-46 party. The cave's only navmesh portal to the west shore is the edge 924.3 -254.9 to 935.5 -249.9; its corner is the
+farthest walkable point from group 10, 23.06 yd (3.06 yd over the ring; no crossing keeps more), and a bypass move now pins the walk
+there. Fight forward's reach is judged with 25 yd of fight drift (55 yd): leg 0 gets a full rest before the stands of groups 6, 11 and
+12 (before, so a stand pull's stand stays right before its pull), legs 1 and 2 three more after theirs (the lower slimes' stand, 58.7 yd
+from the sisters-west pull, stays outside that reach). The larva's wait times out after 750 s, three laps: with the
+larva alive at its timeout the run pauses. Plan: 894 steps, 131 pull groups, 374 unit rows.
+
+Live run 10 (`2026_12_07_01`, leg 0 only): the larva patroller joined the fight at step 28, before its own pull at step 35, and the
+tank chased it into the pool by group 12 (a move refused as crossing liquid, four members killed by the environment). Its lap crosses
+group 14's vines (its second node is 2-6 yd from them), so the larva is now pulled right after them: a full rest, a pull stand at the
+vines' spot (7.1 yd from the lap), a stand pull (flag 8192: the tank waits there while the patroller is out of shot) and the wait_clear
+(750 s). Every leg 0 pull before it but group 14 keeps its stand and pack more than 20 yd from the lap (`_maraudon_larva_first_errors`).
+The stand pull's gate also holds a pull while another waypoint patrol is within 40 yd of the tank or 30 yd of its unit's way; the only
+one there is the Celebrian Dryad pair (path 800541290, its lap ends 11.5 yd from the larva's stand), so it now gets its own stand pull
+right after the west vines, from the west shore point 895.5 -277.3 (4.0 yd from its lap), and a wait_clear (330 s, three laps); group
+13's row and the vines' patrol row for it go (`_maraudon_larva_gate_errors`). Both waits outlast their stand pull: with the straggler
+pull off a stand pull goes out within one loop; the wait then holds a patrol that walked off for up to three laps and pauses if it
+still lives. Plan: 898 steps, 131 pull groups, 374 unit rows.
+
+Round 10 (`2026_12_07_02`, live run 11: legs 0 and 1 cleared with no wipe; leg 2 stopped): the north sisters (patroller 20054566 on
+path 800545660, 545 yd, about 218 s a lap, with member 20054567) were 62 yd from their pull point when the row came up, so the row
+ended without them and the wait timed out with 20054567 alive. Their pull is now a stand pull from 868.0 -170.0 (3.4 yd from the
+lap's south node) after a full rest, and the wait holds three laps (660 s); the 12223 before them is pulled from 853.3 -191.5, off
+the sisters' lap. The 218 yd hop to 787.7 30.7 walked the sisters' corridor past five packs no row named and wiped at 850 -30 to
+sisters and Noxious Slimes; it is now the navmesh walk with a stand, a full rest and a pull for each pack within 22 yd of it (12224
+840.9 -148.7, 12223 849.0 -113.4, slimes east formation 20054458, 12223 831.3 -94.1, 12224 812.6 -37.3, slimes north formation
+20054479). The Spewed Larva 13533 still escapes at 0-13 %: it runs back along its own path past the flee finish's 30 yd leash and
+comes back whole; no plan row could make that a kill, so the run leader now finishes a wait's own running guard up to 60 yd from
+the wait's spot (#946 round 11). Review of round 10: the slimes east get their own stand 864.0 -159.0 (25.5 yd from the nearest
+slime, 65 yd from any other live pack), and the walk to the 12223 corridor stand bends through 848.0 -150.0 to stay 26 yd off them.
+Plan: 925 steps, 137 pull groups, 387 unit rows.
+
+Round 15 (`2026_12_08_01`, live run 13: legs 0 and 1 cleared again; leg 2 wiped at the south vines): the party rested 19.9 yd from
+the nearest south vine and the tank walked round the vines into the south-west vines' ring (a fourth vine held the fight). The south
+vines are now a stand pull from 893.8 -202.8 (28.0-34.3 yd from them, 30 yd or more from the south-west vines), with the rest on the
+stand. Plan unchanged in size: 925 steps, 137 pull groups, 387 unit rows.
+
+Round 17 (`2026_12_08_02`, live run 14 from leg 2's start): the south vines' stand pull held (no wipe). The slimes ramp (five Noxious
+Slimes of one formation, no split) wiped the party three times with no slime killed: the walk in fought on the ramp and a member fell
+to the Cavern Shambler below. It is now a stand pull from 802.3 -240.3 -62.2 on the upper floor (28.1 yd from the nearest slime),
+with the rest on the stand. The arrival wipe at leg 2's first point was the start at leg 2: every pack there is a leg 1 pull row
+(groups 8 and 9), killed before leg 2 in a run from step 0. A run started at leg 2 should start from leg 1's start (step 60) or have
+those packs cleared. Five elite slimes level 46-47 at once stay hard for a level-46 party: level 47-48 is the safer level for this leg.
+
+Round 18 (`2026_12_08_03`, live run 15 from leg 1's start, level 46): the south vines' stand pull held again. The slimes ramp
+wiped the party once more, now from the stand pull: the deaths lie at 770-791 -182..-226 on the ramp and below, so the fight
+did not stay at the upper stand (the tank's pull walks in for its shot and the stand's leash lets the tank go past 20 yd), and a
+member died 5 yd from the slime pair west, so that pair joined; no slime died in either run. Five elite slimes at once are more
+than a level-46 party wins: leg 2 wants level 48 (47 at the least), and the ramp row stays a stand pull. The wipe at leg 1's
+first pull was the start at step 60: leg 0's seq 52-56 (larvae, lashers, vines by leg 1's opening walk) were never pulled in
+that run; a run from step 0 kills them (pinned by a test). The north sisters never came within 60 yd of their pull in 840 s
+(as in run 11): their pull is plain again, with no wait. The approach walk before group 14 (run 15's back-off at its step 290)
+now pulls each pack beside it: two sludge formations (stand pulls), the trickster formation and two Cavern Lurkers. Plan: 939
+steps, 142 pull groups, 401 unit rows.
+
+Round 19 (`2026_12_08_04`, review of round 18): the north sisters' lap rows match the navmesh (all 16 legs of the 555 yd lap
+walk), but both runs met the pair only on the lap's north half (run 11 between nodes 5 and 6, run 15 at the 12224 north pull,
+where it died), and in run 15 it never came within 60 yd of its spawn in 840 s. It is now pulled there: a stand pull from the
+12224 north stand right after that pull, with a 450 s wait. Group 14's patrol (whose lane passes 11-21 yd from the approach walk's
+end and the sludges-west stand) is pulled first from the 718.7 -105.3 stand with a 300 s wait, and leaves group 14's row. Plan:
+944 steps, 143 pull groups, 402 unit rows.
+
+Round 21 (`2026_12_08_05`, live run 17 from step 0 at level 48: Celebras killed): the slimes ramp's stand moves to 795.0 -243.5
+(27 yd from the lower slime pair's lap; the old stand was 22.8 yd from it and the run lost the tank and the healer there). The
+approach sludges (formation 20054587, four Creeping Sludges, about 6 200 health each, a 5 yd poison cloud every 22-26 s) wiped the
+party once at the stand pull and fell on the third try: they cannot be split (formation AI 3: they assist each other) and cannot
+be walked round (no navmesh point 24 yd or more from them between y -160 and -139: the passage runs through them), and the stand
+pull and the rest before it are already there. Recommended level 50 for this plan (Maraudon's range is 45-55); crowd control (AiPlayerbot.DungeonRunAutoCc) is the alternative at a lower level.
 
 Dire Maul East's `2026_12_06_00` migration is rows-only (the `2026_12_03_92` bytes stay): the spawn-point group is
 pulled in parts from the start stand, the treant/crusher and satyr packs get a stand out of the next live pack's reach,
@@ -217,7 +407,9 @@ walk proves. **At the November snapshot, no plan except Deadmines had had a live
 
 Blackfathom Deeps was regenerated after a live run with an entry walk: leg 0 now opens at the instance entrance and the world mesh's own 401.5 yd route (26 move rows, every hop a complete path-check on map 48) ends at the pool edge, where the plan's original pool point follows as a 4 yd swim. The walk's one route in runs past the packs leg 2 pulls, so seven of leg 2's pull groups (0, 5, 6, 40, 41, 43 and 44: the packs of 4815, 4818 and 4821, whose unit rows stand 1.3-12.4 yd off a walk point) are pulled on the way in: each pack's own pull row keeps its stand, radius and entries and moves to just before the walk point nearest it, with its unit rows (leg 2's rows stay and find their units gone). That file is 355 steps, 205 unit rows; the 322 in the table above is the 2026-11-23 export.
 
-Blackfathom Deeps' deep-water flag (TBF #970): dev's plan carried no row with the swim flag 524288, so the forever-agent export's swim rows (a different route: 5 legs, 385 steps, 126 flagged rows, with no Sarevess or Velthelaxx leg and no entry walk) never reached it. `2026_12_07_00_tortoisebots_plan_blackfathom_deeps_swim_rows.sql` is a rows-only migration that ORs the flag into the 40 dev rows the export's wet rows cover (same spot, or within 3 yd of a wet point or wet hop and nearer to it than to a dry export row): leg 0 the entrance pool and the Ghamoo-ra basin (28), leg 2 (6), leg 4 (6); an export row at the identical spot decides, so leg 2 seq 101 (a dry export row stands there) is left unflagged. The plan file 2026_12_04_00 stays as the generator wrote it. The export's other wet rows are chain points on its own route; dev's route reaches the Kelris area on a dry ledge (leg 5, z about -25), so the export's far wet approach point (-796.3 -123.2) has no dev row. The flag only acts with `AiPlayerbot.DungeonRunSwim = 1` (default 0, `forever/conf/aiplayerbot.conf.dist` line 234); the leg 4 boss row's flag is inert today (the swim walk takes move and pull steps only). Regenerating the 2026_12_04_00 plan file would drop these flags: re-run the swim migration's matching against the new rows, or keep the migration applied after it.
+Blackfathom Deeps' deep-water flag (TBF #970): dev's plan carried no row with the swim flag 524288, so the forever-agent export's swim rows (a different route: 5 legs, 385 steps, 126 flagged rows, with no Sarevess or Velthelaxx leg and no entry walk) never reached it. `2026_12_07_00_tortoisebots_plan_blackfathom_deeps_swim_rows.sql` is a rows-only migration that ORs the flag into the 40 dev rows the export's wet rows cover (same spot, or within 3 yd of a wet point or wet hop and nearer to it than to a dry export row): leg 0 the entrance pool and the Ghamoo-ra basin (28), leg 2 (6), leg 4 (6); an export row at the identical spot decides, so leg 2 seq 101 (a dry export row stands there) is left unflagged. The plan file 2026_12_04_00 stays as the generator wrote it. The export's other wet rows are chain points on its own route; dev's route reaches the Kelris area on a dry ledge (leg 5, z about -25), so the export's far wet approach point (-796.3 -123.2) has no dev row. The flag only acts with `AiPlayerbot.DungeonRunSwim = 1` (default 0, `forever/conf/aiplayerbot.conf.dist` line 234); the leg 4 boss row's flag was inert until TBF #975 (the swim walk took move and pull steps only; a swim-flagged wet boss row is now swum to, past one move's reach too, once the navmesh hops stall: in too-far legs (a straight leg over the water first, then the path leg, then the plan's earlier dry points), falling back to the stand search if the swim is refused or stuck). Regenerating the 2026_12_04_00 plan file would drop these flags: re-run the swim migration's matching against the new rows, or keep the migration applied after it.
+
+Blackfathom Deeps' Old Serra'kis (TBF #975, the survey bfd-diag-300c): the boss stands in 18.8 yd of water (no dry or shallow stand within 40 yd), and the plan reached his row from step 299 in the north pool, whose water ends at y -100 behind a solid band; a second band (y -125 to -140) separates the middle pool from him, so no straight swim or navmesh hop worked and every live run paused 'not reachable from this floor'. `2026_12_08_00_tortoisebots_plan_blackfathom_deeps_serrakis_swim_route.sql` inserts, as leg 4 seq 35..52 (steps 300..317), three dry ledge rows back to the middle pool (the plan's own rows of leg 4 seq 6, 5 and 4 in reverse) and the surveyed open-water route (14 points plus one added half-way point, every hop at most 16 yd, all moves with the swim flag 524288, z -33 except the two points of the ridge opening at z -36), and moves the boss row and its unit rows to seq 53 (step 318 of 373). The run must reach the ledge rows with leg 4's packs of seq 2 and 3 cleared (steps 267 and 268); the rows after the boss are unchanged (no return rows are added: the walk to leg 5's first row is the plan's own). The run's executor lifts every swum goal to the water surface, so the two points at z -36 (a ridge opening passable only deep) are swum at the surface level too.
 
 Not exported (the exporter refuses rows this module has no format for; nothing written):
 
@@ -267,7 +459,7 @@ so `.tb spec` must come first (or `reset talents` + `.tb talents`); the kits' pr
 weapon skill (`.tb learn` 1180 / 5011); a masterless tank has no engine (`.tb master party` first); loot filled the tank's
 bags below the 12 free slots a run start needs (two bags each).
 
-**Zul'Farrak: first live run (2026-12-06, forever-test1, TBF #928).** 90 minutes from step 0 to step 177 of 312 (83 pulls
+**Zul'Farrak: first live run (2026-12-06, a test server, TBF #928).** 90 minutes from step 0 to step 177 of 312 (83 pulls
 planned, 47 done): it stopped three times in leg 9 and once in leg 11, all plan rows. Leg 9's 27 opening rows ran a route
 over ground with no navmesh (`no walkable path toward 1718.4 1431.2`, then `unreachable` on every hop); the way back from the
 north pulls crossed the pool (`crosses or ends in liquid`); the gong row asked for the Mallet of Zul'Farrak (item 9240),
@@ -280,6 +472,84 @@ pinned by `test_zulfarrak_leg9_and_chest_fix` in `forever/tools/test_plan_rows_f
 summoned in this world until ForeverCore has the Mallet. Still open: ten other plan moves more than 60 yd from the move
 before them (loader warning).
 
+**Zul'Farrak: leg 8 pull group 0 (2026-12-06, TBF #941).** The pack at 1636-1644 1105-1110 is 3 Sandfury Blood Drinkers (5649,
+Blood Leech, a 10 yd drain), a Witch Doctor (5650) and a Shadowhunter (7246). In the first full run the party came off the
+Witch Doctor camp at 36 % health, rested about 30 s and pulled it 2 s after reaching the stand with no rest of its own: five
+deaths (three Blood Drinkers and two Skeletons of Zum'rah from Velratha's room) and a wipe at step 91; the second try rested to
+the ordinary lines first and cleared it (kills 2, party minimum 61 %). The stand (1633.6 1130.7) was 21 yd from the pack,
+26 yd from pull group 1's Blood Drinker and 35 yd from Velratha's room, so the fight ran on into the next pack. The 12-06 zf-2 run that "looped" at this step started by teleport at step 85 with legs 0-7 uncleared, so
+every walk-back from the entrance pulled the packs of those legs: it is not a plan result. The ids: 5648 is the Sandfury
+Shadowcaster, 5649 the Blood Drinker, 5650 the Witch Doctor. Fixed by `2026_12_06_01_tortoisebots_plan_zulfarrak_leg8_pull.sql`:
+the pack is pulled from a stand 1614.5 1108.5 on the walk to the old stand (21.8 yd from the nearest unit: inside a 30 yd opener's reach less the run's 5 yd margin with 3.2 yd to spare for a walk's 3 yd arrival tolerance, so stand discipline does not search a closer stand; 55 yd from the next pack, 64 yd from Velratha's room; the walk to it from the route point before is complete on the server's navmesh query and the point is 0.08 yd off the mesh), after a
+`rest` row with the full flag (1048576) on the route point before it (1599.2 1097.067, 38 yd from the pack; the stand stays the move right before the pull, so the stand discipline still finds it); a full rest that runs out its 60 s under the ordinary end lines pauses the run (`DungeonRunPolicy.h`, tested in `test_dungeon_run_policy.cpp`); the scarab 7269 (spawn 20081600 at 1609.93 1119.82, random movement, 5 yd wander, hostile: the zf-13 fight-ends name it) stood 11 yd from that stand with no row owning it, so a pull row for it comes first, from a stand of its own 14.8 yd from its spawn (seq 4 and 5), and the party walks back to the rest point (seq 6) to rest there (seq 7); the Witch Doctor 5650 that patrols past group 1 (spawn 20081598) was owned only by leg 9's first pull and joined group 1's fight, so it is now a `patrol` unit of pull group 1; the old stand was the move right before pull group 1 in the first version of this fix and so became its authored stand, 26 and 36 yd from its Blood Drinkers, out of a 30 yd opener's reach: pull group 1 now has a stand of its own at 1627.5 1145.7 (21.7 yd from both). Rows are: scarab stand 4, scarab pull 5, move back 6, rest 7, stand 8, pull group 0 seq 9 (step 94), pull group 1's stand 10, pull group 1 seq 11, pull group 2 seq 14, the boss seq 15; pinned by
+`test_zulfarrak_leg8_pull_group0` in `forever/tools/test_plan_rows_forever.py`. Not done, on purpose: the run has no line-of-sight
+or range pull (the stand-pull gate needs the tank's shot range, `leadShotYd`, which this build does not read) and a split by
+entry does not split a social pack. The shared patrol lanes stay too: a Soul Eater 7247 walks the whole route and a patroller 8095's lane passes within 7 yd of the stand, and no step owns either, so they can reach the rest at the stand (the old stand had the same lanes). The plan's crowd control lists (`cc_priority` 7246,5648) are unchanged, and the live check
+should say whether the Witch Doctor also needs one.
+
+**Zul'Farrak: third live run (2026-12-06, TBF #953).** The stairs paused twice. Leg 12 seq 11 walked to (1889.094 1244.127 28.903),
+4.73 yd above the stairs' floor at that x and y (z 24.18; the z 28.9 floor is 4.8 yd further up the ramp): `off-mesh`. It is now
+(1888.750 1248.970 28.900), 0.01 yd off the mesh with a complete route in and out. The hold at leg 12 seq 17 read the pyramid
+event's data 1 for exactly 3 (wave 1); a wipe in wave 3 (data 7) sent the run back to it and it waited its 90 s for a value the script
+never writes again (`event not done after 90 s (18 of 18 down)`). The script only raises that data, so the holds at leg 12 seq 17
+and leg 13 seq 0 carry the new flag 2097152 (done at the value or more); leg 15's hold (8, the last phase) stays exact. Fixed by
+`2026_12_06_02_tortoisebots_plan_zulfarrak_stairs_fix.sql`. Every move row of the plan is listed with its distance to the mesh in
+`forever/data/zulfarrak-mesh-points.tsv` (probed offline on map 209's tiles, none over 3 yd) and `test_zulfarrak_stairs_fix` holds
+the plan to it.
+
+**Zul'Farrak: fourth and fifth live runs (2026-12-07, TBF #977).** The whole party died in wave 1 of the pyramid event at step 257
+(leg 13 seq 0), in both runs. The hold stood on the landing (1887 1274 42) with radius 30. The script (classic_instance_zulfarrak)
+sends the wave up the ramp to the landing in groups of 2, 3, 4 ... every 10 s, and a hold pulls any awake unit of its row inside its
+radius that has not come within 10 s, so the tank and the party were walked down the 16 yd wide ramp into the stream, away from Bly's
+crew (the freed crew stands at 1883-1891 1263-1273): five deaths with the killers at z 22-41, y 1243-1263, 12 awake and 8 of 20 down
+60 s into the wave. Both holds (leg 12 seq 17 and leg 13 seq 0) now stand on the dais' foot at (1887 1284 43.7), on the navmesh, 10 yd
+behind the arrival points and behind the crew, with radius 14: the circle ends at the landing (y 1270), so no unit on the ramp is read
+or pulled. `2026_12_07_01_tortoisebots_plan_zulfarrak_stairs_event.sql`; `test_zulfarrak_stairs_event` holds the rows to it and
+`forever/data/zulfarrak-mesh-points.tsv` lists the spot. The 6.7 minute `holding the spot` of zf-4 after the wipe: the hold ends on data 1 reading 7, the script raises it only when every unit of the wave is dead, and a hold read only the units inside its radius, so a unit that went home to the foot of the stairs (the killers 7789 and 7788 were not among the four kills after the revive) kept the wave open while nothing was in sight. The run leader now reads a phase-counter data hold with unit entries (flag 2097152) out to 30 yd, idle-pulls only inside the radius, and pulls a unit beyond it once the data has stood still for 120 s (`HoldSweeps`, `kHoldSweepMs`; the clock starts again when the data rises), The hold's guard picks up a mob on a party bot only within radius + 4 yd of the spot (radius + 6 yd less the 2 yd it keeps inside the fight leash's edge; live since #979 set `distSpot` on the party's attackers). Later rounds: a fight or a unit new to the read starts the sweep clock again (the sweep never meets a wave still coming), the sweep is a ranged pull from the spot first and a walk only after a second 120 s, and a fight leash keeps the tank within radius + 6 yd (see the zf-9 paragraph). Leg 12 seq 17 and leg 13 seq 0 time out after 240 s and 600 s, past the sweep. Open until a live run shows whether wave 1 is survivable now.
+
+**Zul'Farrak: sixth live run (zf-6, 2026-12-07, TBF #977).** With the dais hold the party stood still for 2 min 25 s with no death and
+killed 11 of wave 1's 23 units. The 120 s sweep then fired (the data had stood at 3 since the hold began; the fights did not restart
+its clock) on a unit down the ramp, the tank walked to the ramp head (1886 1261, z 40, 23 yd off the dais), and after the fight the run
+rested there: the hold's walk back runs only after the post-fight rest. The ranged followed the tank, the next groups of the wave
+came up the ramp onto a party resting off the dais, and five bots died at y 1254-1269, two of them at z 36-38 on the ramp. Now the sweep clock starts
+again with every fight, the sweep reaches only 8 yd beyond the radius (the landing, not the ramp), and a hold whose tank is more than 8 yd off the
+spot walks back before it rests (the rest is taken on the spot). Tests: `TestHoldSweepWaitsForCalmAfterAFight`,
+`TestHoldWalksBackBeforeRestingAfterAFight`, the reach check in `TestHoldSweepPullsAStragglerOnlyAfterTheDataStoodStill`.
+
+**Zul'Farrak: seventh live run (zf-7, 2026-12-07, TBF #977).** With the round 5-6 policy the party stayed on the dais the whole time (0 deaths,
+min z 43.0), but the event data stood at 3 and the hold sat at "0 of 4 down, 4 awake" for about 400 s until the 600 s pause: the four
+awake units were inside the 30 yd read but past the sweep's reach (radius + 8 = 22 yd), so nothing was pulled, and their positions were not
+logged. The sweep now has three tiers after 120 s of calm with flat data: a unit on the landing; else one the tank can shoot from the spot
+(`pullback`, in sight and within its shot less the margin: the glue reads the lead bot's shot and the units' sight on a sweeping hold's step,
+the stand-pull rules stay off in an event); else, after a second 120 s, any unit of the read (a walk, the party walks back before it rests).
+The hold's status line lists up to three awake units off the circle with their positions and the sweep's wait. Tests:
+`TestHoldSweepPullsAStragglerOnlyAfterTheDataStoodStill` (25 yd: shot, no sight, beyond the shot), `TestHoldNoteNamesTheUnitsOffTheCircle`. A unit new to the read (a wave group coming up while the data stays flat: zf-7 went 1 of 3 to 5 of 19 at data 3) starts the sweep clock again, so the walk tier never meets a group still coming (`TestHoldSweepClockRestartsWhenAUnitArrives`); the glue asks the per-unit sight only within 5 s of the sweep being due.
+
+**Zul'Farrak: eighth live run (zf-8b, 2026-12-08, TBF #977).** The status line showed the four stuck units (7787 x2, 8876 and one more, 29-30 yd off at
+1883-1888 1256, z 35-36, on the stairs; just inside the 30 yd read, so no shot reaches them: the tank's opener is 25-30 yd less the 5 yd margin) and the
+walk tier pulled them after 240 s of calm (t=353, fight-end t=396, kills 6). The fight took the tank to (1857 1297), 30 yd west of the spot, outside the
+point's window (Facts::seen false), and the post-fight rest was taken there for about 35 s (`holdRestAway` required `seen`); the party was out of place when
+wave 2 (24 units, released by the data change when wave 1 died) came up, and all five died around the dais (z 41-47; t=483-504, Acolyte 8876, Zealot
+8877, Drudge 7788) with full hp at the wave's start. `holdRestAway` no longer needs the spot in sight (`TestHoldWalksBackBeforeRestingFromOutOfSight`). Strength:
+every run so far was level 46 with `gearup 46`; wave 2 alone is 24 units on an open plaza.
+
+**Zul'Farrak: ninth live run (zf-9, 2026-12-08, TBF #977; level 50, `gearup 50`; the wave mobs are level 42-45).** The arrival wave peaked at 23 units and the party
+killed 10, then eight 7787 stood at 1884-1888 1255-1256, z 35-36 (29-30 yd off, on the ramp below the lip: out of the tank's shot and, from the dais, probably out of
+sight, since the ramp falls away past the landing's edge at y 1262), idle until the walk tier pulled them after 240 s (12 kills, party min 36%). Wave 2 came up
+during the rest and the fight never ended again (30+ units in 90 s), so HoldStep's walk back never ran; the tank, sent by guard pick-ups bounded at 30 yd (live since #979),
+chased down to (1894 1262, z 43) with the whole party at y 1260-1271; deaths 08:25:31-08:27:05, the rogue at z 22.8 and the mage at 1915 1271 z 39.9. Fix: the guard bounds at
+radius + 4 yd and a fight leash (`HoldLeashTick`) orders the tank back to the spot every 4 s when a fight has it beyond radius + 6 yd, except the 60 s after the sweep's own
+pull. Tests: `TestHoldLeashSendsTheTankBackInAFight`, `TestHoldLeashWaitsAfterTheSweepsOwnPull`, `TestHoldLeashExemptionEndsWithTheSweepsFight` (the exemption ends with the sweep's fight: it is cleared on the first tick out of the fight and counted down on every fight tick), `TestHoldLeashIsOnlyForTheEventsFight` (the hold reached, the event on, a tank for a lead, the lead within 60 yd of the spot). The hold spot is unchanged: a spot 8-10 yd nearer the stairs is the landing
+(the crew's ground, where zf-3/4 wiped), and the units sit below the lip.
+
+**Zul'Farrak: tenth live run (zf-10, 2026-12-08, TBF #977; level 50).** The party held the dais (0 deaths, no leash needed), killed waves 1 and 2 on the spot and the hold paused at its
+600 s ceiling with "8 of 8 down, 0 awake": the script (`classic_instance_zulfarrak`: WAVE_1 3, PRE_WAVE_2 4, WAVE_2 5, PRE_WAVE_3 6, WAVE_3 7, KILLED_ALL 8) raises the
+phase only when `IsWaveAllDead` (every summoned unit of the wave, alive anywhere), and the hold read 30 yd. The crew vanishing from the 60 yd creature dumps after t=555 suggests
+the script reached its next phase, but no log carries the data value (now in the hold line), so which phase it stopped in, and where the straggler stood, is not known;
+every stuck cluster seen so far stood at 28-30 yd, right at the old read edge. The read is now 50 yd (`kHoldReadYd`; the ranged and walk sweeps pull what it lists), leg 13 seq 0 gets
+1200 s (`2026_12_08_00_tortoisebots_plan_zulfarrak_event_timeout.sql`, `test_zulfarrak_stairs_event` holds it to ten sweeps) and the hold line ends `; data N`. A straggler beyond 50 yd (the
+stair base, y 1200-1226) is still unread: if the next run shows `data` flat with no unit listed, the next step is a scout walk.
+
 ## 6. The protection warrior's shield (kits)
 
 Both RFC kits gave the protection warrior a two-hander in the off hand (level 18: Big Bad Basher 276887, level 22: Bronze
@@ -289,3 +559,12 @@ Battle Axe 7958, InventoryType 17), so the tank had no shield. Now: level 18 off
 warrior off_hand that is not InventoryType 14, and its lists gained what they missed (shields as prot armour, the one-hand
 axe as a warrior weapon). Run on both files: 0 failures (dev's files: exactly the 2 two-handed off hands). The armory pickle
 it reads was not on this PC: a stand-in was built from 70959 ItemSparse.db2 + Item.db2 and the TDB hotfix item rows.
+
+Every plan fix runs plan_clearance.clearance on the legs and rows it CHANGES (`scope=scope_rows(...)`; `python3 forever/tools/plan_clearance.py <plan> --scope 2:40-73 --pins <file>`). The helper reports risk, not proven wipes (the plans proven clean live still give hundreds of errors, Deadmines 309), so it is not a whole-plan gate: every error on the changed rows is fixed or pinned in the plan's pins file (`load_pins`: leg, seq, kind pack|lane|join, id, floor_yd, class, reason; `unused_pins` lists pins nothing needs), warnings are printed and read, not enforced, and untouched legs and untouched plans are not required to pass. Walks and rests under 10 yd of a living unit or lane are errors (10-15 yd warnings), stands under 25 yd, a joiner within 16.5 yd of a pull's own units; a lane no row pulls is only a warning. Test: forever/tools/test_plan_clearance.py.
+
+## Shadowfang Keep spawn list (TBF #1078, 2026-12-08)
+`spawns-map33.tsv` still held the Deathsworn Captain pool (20018183 entry 3872, 25072732 entry 3873, both at -185.458 2139.980), which ForeverCore's duplicate-boss fix (`2026_11_19_61`, `_95`) deleted. Leg 6 step 51 had a unit row on that spot. The spawn list now drops both, adds 21176400 and 21176500 (entries 211764 and 211765, normal spawns in the live world DB) and leaves out 20002349 (entry 14682), a game-event spawn of event 81. `2026_12_09_02_tortoisebots_plan_shadowfang_keep_spawns.sql` is the plan tool's output on the applied `2026_11_23_27` file (its own fix for the gossip row is kept, not re-run): the unit row on the pool goes and step 51 keeps its two other 3873 units.
+Lane geometry (not fixed here, pre-existing): the approach and the leg 6 stands pass living patrol lanes of 800164430, 800992910, 800182410 and 800179010 within the joiner distance, and the pack at -192 2129 stands 4-9 yd from those patrollers. The reorder attempts of PR 1089 (rounds 2-3) were reverted; the facts and the decision are in issue #1095.
+
+## Ruins of Lordaeron spawn list (TBF #1078, 2026-12-08)
+Spawn list (TBF #1078, 2026-12-08): `forever/data/plans/spawns-map2999.tsv` now matches the live world DB, which adds the six Cadaver spawns of `2026_11_05_99` (entry 250621, normal difficulty listed as `1,201`) and the patrol paths of 21300100 and 21300209 (paths 213001000 and 213002090). The plan rows are unchanged by the re-anchor. The earlier note of four missing trash spawns (43000409-43000412) did not hold: 43000410-43000412 were already in the list and 43000409 is not in the DB.

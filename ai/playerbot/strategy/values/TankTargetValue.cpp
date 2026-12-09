@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "TankTargetValue.h"
 #include "playerbot/strategy/actions/FankrissTankActions.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "PossibleAttackTargetsValue.h"
@@ -185,6 +186,10 @@ public:
 
         if (IsCcTarget(attacker)) return;
 
+        // #947 (liquid r3): a runner the reach action would stop at a damaging liquid's edge is no pick (ai::RunnerNotPicked): the tank
+        // would attack, stop, drop and pick it again every tick, and build no threat on its other mobs meanwhile.
+        if (::ai::RunnerNotPicked(ai, bot, attacker)) return;
+
         // The tank's pick skips a subject a ranged_only row holds above it (the adds are its fight until it lands).
         if (IsRangedOnlyHeld(ai, ai->GetBot(), attacker)) return;
 
@@ -341,7 +346,7 @@ Unit* TankTargetValue::Calculate()
     // (A tank never holds a creature aura set-aside; a non-tank on "tank
     // assist" does, and its set-aside mark falls through like a dps pick.)
     Unit* rti = RtiTargetValue::CalculateFocus();
-    if (rti && AttackersValue::IsKeepoutSetAside(rti, bot))
+    if (rti && (AttackersValue::IsKeepoutSetAside(rti, bot) || AttackersValue::IgnoresTrainingDummy(rti, bot)))   // a marked dummy is no pick without an order
         rti = nullptr;
     // A ranged_only subject is out of the melee tanks' reach: they take the adds and the boss's threat stays with the
     // ranged until it lands.
@@ -371,6 +376,10 @@ Unit* TankTargetValue::Calculate()
         if (MarkYieldsToNearerPickup(ai, bot, rti))
             rti = nullptr;
     }
+    // #947 (liquid r3): a marked runner the reach action would stop at a damaging liquid's edge is no pick either (the same read as the
+    // tournament below): the mark stays, the tank takes its next normal target. An explicit attack order is read above and is kept.
+    if (rti && ::ai::RunnerNotPicked(ai, bot, rti))
+        rti = nullptr;
     if (rti)
     {
         Unit* victim = rti->GetVictim();

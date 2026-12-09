@@ -45,6 +45,13 @@ class FleePackGlue(unittest.TestCase):
         self.assertIn("c.state->handles.Resolve(skip, runner)", read)
         self.assertIn("reach.guid = c.H(p.guid);", read)
         self.assertIn("f.fleeReadGuid = skip;", read)
+        # #946: the read takes the run's radius (wider around a wait guard's chase line).
+        self.assertIn("ReadRunnerPacksImpl(c.lead, runner, x, y, z, scanYd, packs, &gaveUp)", read)
+        self.assertIn("rec.run.fleeScanYd, f);", facts)
+        # #946: a read the glue gives up on names its reason for the policy's one guard-chase-skipped event.
+        self.assertIn("f.fleeReadGaveUp = skip;", read)
+        self.assertIn("*gaveUp = \"grids unloaded\";", facts)
+        self.assertIn("\" hostiles\";", facts)
         self.assertNotIn("reach.guid = p.guid;", read)
 
     def test_the_bots_bridge_converts_the_same_scan_to_raw_keys(self):
@@ -52,7 +59,7 @@ class FleePackGlue(unittest.TestCase):
         bridge = block(facts, "bool ReadRunnerPacks(Player* lead, ObjectGuid skip", "// One definition for every run read")
         self.assertIn("fact.guid = GuidKeyCompat(p.guid);", bridge)
         plan = text("host/run/TbRunPlan.h")
-        self.assertIn("bool RunnerPacksOfMember(Player* member, Unit* runner, std::vector<ai::RunnerPackReach>& out);", plan)
+        self.assertIn("bool RunnerPacksOfMember(Player* member, Unit* runner, std::vector<ai::RunnerPackReach>& out, bool runOnly = true);", plan)
         run = text("host/run/TbRun.cpp")
         cache = block(run, "bool RunnerPacksOfMember(Player* member", "void NoteInterrupt(")
         self.assertIn("ReadRunnerPacks(member, runner->GetGUID(), rx, ry, rz, packs);", cache)

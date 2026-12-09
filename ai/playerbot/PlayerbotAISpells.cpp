@@ -9,8 +9,10 @@
 #include "../../runtime/RemoteCommanderTasks.h"
 #include "playerbot/InterruptCastingPolicy.h"
 #include "playerbot/CastCancelLog.h"
+#include "playerbot/AiFactory.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/TargetFacingPolicy.h"
+#include "playerbot/policy/combat/SpellReflectPolicy.h"
 #include "playerbot/SchoolSwitchCast.h"
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
@@ -21,6 +23,8 @@
 #include "SpellMgr.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbSpellHelpers.h"
+#include "host/TbSpellChains.h"
+#include <algorithm>
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "strategy/actions/BossTacticsActions.h"
@@ -514,6 +518,18 @@ bool CcKindDenied(PlayerbotAI* ai, std::uint32_t kind, SpellCastResult* checkRes
         *checkResult = SPELL_FAILED_NOT_READY;
     return true;
 }
+
+// Spell reflect (#1077): the schools the unit's reflect auras cover, 0 when it has none. SPELL_AURA_REFLECT_SPELLS covers every
+// school; SPELL_AURA_REFLECT_SPELLS_SCHOOL covers the schools in its misc value (ForeverCore SpellAuraEffects.cpp).
+uint32 ReflectSchoolMaskOf(Unit const* unit)
+{
+    uint32 mask = 0;
+    if (!unit->GetAuraEffectsByType(SPELL_AURA_REFLECT_SPELLS).empty())
+        mask |= SPELL_SCHOOL_MASK_ALL;
+    for (AuraEffect const* effect : unit->GetAuraEffectsByType(SPELL_AURA_REFLECT_SPELLS_SCHOOL))
+        mask |= uint32(effect->GetMiscValue());
+    return mask;
+}
 } // namespace
 
 bool PlayerbotAI::CanCastSpell(std::string name, Unit* target, uint8 effectMask, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
@@ -732,6 +748,26 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
                 if (checkResult)
                 {
                     *checkResult = SPELL_FAILED_TARGET_FRIENDLY;
+                }
+
+                return false;
+            }
+        }
+
+        // Spell reflect (#1077): a harmful spell into a unit that reflects it hits the caster (the Mana Wraith's
+        // Reflection Field 1303458 reflects every school). Refused here, so the rotation falls through to the next spell.
+        if (target != bot && !spellInfo->IsPositive() && sServerFacade.IsHostileTo(bot, target))
+        {
+            uint32 const reflectMask = ReflectSchoolMaskOf(target);
+            bool const canReflect = ai::SpellCanBeReflected(spellInfo->DmgClass == SPELL_DAMAGE_CLASS_MAGIC,
+                spellInfo->HasAttribute(SPELL_ATTR0_IS_ABILITY), spellInfo->HasAttribute(SPELL_ATTR7_ALLOW_SPELL_REFLECTION),
+                spellInfo->HasAttribute(SPELL_ATTR1_NO_REFLECTION), spellInfo->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES),
+                spellInfo->IsPassive());
+            if (ai::WouldBeReflected(reflectMask != 0, reflectMask, uint32(spellInfo->GetSchoolMask()), canReflect))
+            {
+                if (checkResult)
+                {
+                    *checkResult = SPELL_FAILED_IMMUNE;
                 }
 
                 return false;
@@ -1455,6 +1491,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
         return false;
     }
     NoteSpellGlobalCooldown(pSpellInfo);
+    if (sPlayerbotAIConfig.castEvents)
+        NoteCastEvent(pSpellInfo, target);
 
     PlayAttackEmote(6);
 
@@ -1756,6 +1794,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     if (coordPrep != SPELL_CAST_OK)
         return false;
     NoteSpellGlobalCooldown(pSpellInfo);
+    if (sPlayerbotAIConfig.castEvents)
+        NoteCastEvent(pSpellInfo, nullptr);
 
     if (!pSpellInfo->GetEffects().empty() &&
         (pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_OPEN_LOCK ||
@@ -2375,4 +2415,88 @@ bool SchoolSwitchOn()
 {
     return TortoiseBots::school::Enabled();
 }
+}
+
+void PlayerbotAI::NoteCastEvent(SpellInfo const* info, Unit* unitTarget)
+{
+    if (!info || !sPlayerbotAIConfig.hasLog("bot_events.csv"))
+        return;
+    // Opening a lock and skinning are interactions with an object or a corpse, not spells a spec casts.
+    if (!info->GetEffects().empty() &&
+        (info->GetEffects()[0].Effect == SPELL_EFFECT_OPEN_LOCK || info->GetEffects()[0].Effect == SPELL_EFFECT_SKINNING))
+        return;
+
+    castevent::CastKey key;
+    key.spellId = info->Id;
+    key.rank = uint8(std::min<uint32>(TortoiseBots::spells::RankOf(info->Id), 255));
+    key.target = castevent::ClassifyTarget((info->Targets & TARGET_FLAG_DEST_LOCATION) != 0,
+        (info->Targets & TARGET_FLAG_SOURCE_LOCATION) != 0, unitTarget != nullptr, unitTarget == bot,
+        unitTarget && unitTarget != bot && bot->IsFriendlyTo(unitTarget));
+    key.inCombat = bot->IsInCombat();
+
+    // The forced role closes the open window when it changes. Role and talent tree are read once, when a window opens.
+    castevent::CastWho who;
+    who.forcedRole = GetForcedRole();
+
+    std::vector<castevent::CastRow> closed;
+    m_castTally.Note(key, who, uint64(time(0)), CastEventWindow(), closed, [this] {
+        castevent::CastLabels labels;
+        labels.role = IsTank(bot) ? castevent::Role::Tank : IsHeal(bot) ? castevent::Role::Healer : castevent::Role::Dps;
+        labels.tree = AiFactory::GetKitSpecTab(bot, this);
+        return labels;
+    });
+    WriteCastRows(closed);
+}
+
+void PlayerbotAI::TickCastEvents()
+{
+    if (m_castTally.Empty())
+        return;
+    if (!sPlayerbotAIConfig.castEvents)
+    {
+        m_castTally.Clear();
+        return;
+    }
+
+    std::vector<castevent::CastRow> closed;
+    m_castTally.Tick(uint64(time(0)), CastEventWindow(), closed);
+    WriteCastRows(closed);
+}
+
+// The kit is about to be rebuilt (a respec, a role order, a new master): casts after it belong to another kit.
+void PlayerbotAI::CloseCastEvents()
+{
+    if (m_castTally.Empty())
+        return;
+    std::vector<castevent::CastRow> closed;
+    m_castTally.Drain(closed);
+    WriteCastRows(closed);
+}
+
+uint32 PlayerbotAI::CastEventWindow() const
+{
+    return castevent::WindowForBot(sPlayerbotAIConfig.castEventWindowSeconds, bot->GetGUID().GetCounter());
+}
+
+void PlayerbotAI::WriteCastRows(std::vector<castevent::CastRow> const& rows)
+{
+    if (rows.empty())
+        return;
+
+    std::vector<std::array<std::string, 5>> lines;
+    lines.reserve(rows.size());
+    for (castevent::CastRow const& row : rows)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(row.key.spellId, DIFFICULTY_NONE);
+        lines.push_back({
+            info ? TbSpellHelpers::SpellName(info) : "?",
+            std::to_string(row.key.spellId),
+            "rank=" + std::to_string(row.key.rank) + " target=" + castevent::TargetKindName(row.key.target) +
+                " combat=" + (row.key.inCombat ? "1" : "0"),
+            std::string("role=") + castevent::RoleName(row.labels.role) + " spec=" +
+                castevent::SpecWord(bot->GetClass(), row.labels.tree),
+            "count=" + std::to_string(row.count) });
+    }
+    // One lock and one flush for the whole window.
+    sPlayerbotAIConfig.logEventRows(this, "Cast", lines);
 }

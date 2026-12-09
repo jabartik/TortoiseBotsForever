@@ -78,10 +78,10 @@ SLICE3_KEYS = {
               "release pull hold, return to pull position, wait for attack keep safe distance, tank face away, set facing, "
               "successor white cap noop, threat reset white stop noop, attack my target, attack rti target, follow chat shortcut, "
               "stay chat shortcut, follow target",
-    "trigger": "tank assist, lose aggro, has aggro, party member attacked, protect party member, tank face needed, high threat, "
+    "trigger": "tank assist, lose aggro, has aggro, party member attacked, protect party member, blessing of protection target, tank face needed, high threat, "
                "return to stay position, pull start, pull end, pull hold expired, pull anchor done, return to pull position, "
                "wait for attack safe distance, successor white cap, threat reset white stop",
-    "value": "master position",
+    "value": "master position, blessing of protection target",
 }
 # Slice 4 (package P4, FOREVER-SLICE4-SPEC section 3, listed with creator file:line in forever/docs/SLICE4-P-NOTES.md section 4): death and resurrection. Left out on
 # purpose (each one does less): repop, spirit healer, should spirit healer, find corpse, revive from corpse, corpse near, dead (trigger),
@@ -490,15 +490,32 @@ MOUNT_KEYS = {
 # Travel chooser and walker: the travel strategy rows, the actions that pick a destination and walk
 # to it, and the values they read. `travel` joins the free kit (ai/playerbot/policy/world/FreeKitPolicy.h), so a
 # free bot picks a destination and walks there; the rpg keys that would sell on arrival belong to #147. Left out
-# on purpose: `has focus travel target` (only the rpg-quest row reads it, and that row cannot fire without
-# `rpg quest`), `travel target traveling`/`travel target working` (registered with the mount keys).
+# on purpose: `has focus travel target` (only the rpg-quest row reads it; the factory adds `rpg`/`rpg craft` only, so
+# the shipped kits lose nothing, but a player who adds `rpg quest` loses that row silently),
+# `travel target traveling`/`travel target working` (registered with the mount keys).
+# `or` is the quest-giver gate's inner answer, "group or::{following party,or::{can accept quest npc::<entry>,
+# can accept quest low level npc::<entry>}}" (ChooseTravelTargetAction): unregistered, the gate collapses to
+# `following party`, and a solo bot drops its giver destination on the first tick instead of walking there.
 TRAVEL_KEYS = {
     "strategy": "travel, travel once, explore",
     "action": "travel, choose travel target, choose group travel target, refresh travel target, request travel target, "
-              "request named travel target, request quest travel target, reset travel target, move to travel target",
+              "request named travel target, request quest travel target, reset travel target, move to travel target, "
+              "use exit portal",
     "trigger": "",
     "value": "travel target active, travel target ready, no active travel destinations, need travel purpose, "
-             "should travel named, should leave outgrown zone, vendor trip needed, not",
+             "should travel named, should leave outgrown zone, vendor trip needed, not, or",
+}
+# Trainer reserve and sell gate (TBF #302/#583): the gold a trainer visit needs and the rows it would teach now, so
+# `free money for::spells` holds the class visit's price back from every later buy and `should sell` flips when the purse is
+# short. The qualifier is the trainer type (class 0, mount 1, tradeskill 2, pet 3). Implemented in
+# forever/src/slice/SliceTrainerValues.cpp on the host's class/trade/pet catalogs, the same rows the trainer trip and the
+# visit count. The full build's `trainable spell map` and `available trainers` stay unregistered: the chooser and these two
+# answers ask the host directly.
+TRAINER_KEYS = {
+    "strategy": "",
+    "action": "",
+    "trigger": "",
+    "value": "train cost, trainable spells",
 }
 # Stuck rescue: the 5-minute move reset and the 15-minute hearthstone -> repop -> teleport chain, the combat-stuck
 # give-up and the four triggers that fire them (MaintenanceStrategy, ClassStrategy, CombatStrategy, DeadStrategy). `repop` is
@@ -516,23 +533,20 @@ STUCK_KEYS = {
 # Free-bot life (TBF #147, packages A/B/C + this wiring package): the rpg brain that picks an NPC and runs its verbs,
 # the quest values the travel quest rows and the rpg quest verbs read, and the town verbs (smart destroy, the 50-yard
 # nearby service, the vendor/repair/mail values). `rpg` is not in the free kit array: the factory adds it on top when
-# AiPlayerbot.AutoDoQuests is on, as the full build does. Left unregistered on purpose (each row then does less; a
-# missing trigger reads as null in RpgAction's next-action search): `rpg camp`, `rpg heal`, `rpg gossip talk`,
-# `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`, `rpg trade useful`,
-# `rpg enchant`, `rpg duel`, `rpg spell`, `rpg craft`, `rpg item`, `rpg guild`, `castnc`, `destroy all gray`
 # AiPlayerbot.AutoDoQuests is on, as the full build does. The town role-play rows (`rpg spell`, `rpg craft`,
-# `rpg gossip talk`) are RPG_TOWN_KEYS below. Left unregistered on purpose (each row then does less; a missing
-# trigger reads as null in RpgAction's next-action search): `rpg camp`, `rpg heal`, `rpg repeat quest`, `rpg taxi`,
-# `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`, `rpg trade useful`, `rpg enchant`, `rpg duel`,
-# `rpg item`, `rpg guild`, `castnc`, `random jump`, `destroy all gray`
+# `rpg gossip talk`) are RPG_TOWN_KEYS below; `rpg item` is here because the rpg step uses a quest item on the rpg
+# target (a world object or unit), the only way the "use X near Y" quest objectives complete. Left unregistered on
+# purpose (each row then does less; a missing trigger reads as null in RpgAction's next-action search): `rpg camp`,
+# `rpg heal`, `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`,
+# `rpg trade useful`, `rpg enchant`, `rpg duel`, `rpg guild`, `castnc`, `random jump`, `destroy all gray`
 # (no build has a creator for it) and the shared-context values (`vendor map`, `item vendor list`, `entry quest relation`,
 # `quest guidp map`, `quest givers`, `trainable spell map`), which have no LOCAL mapping below.
 LIFE_RPG_KEYS = {
     "strategy": "rpg, rpg quest, rpg vendor, rpg explore, rpg maintenance",
     "action": "rpg, choose rpg target, move to rpg target, service nearby npc, rpg stay, rpg work, rpg emote, "
-              "rpg cancel, rpg use, rpg start quest, rpg end quest, rpg sell, rpg buy, rpg repair, rpg train",
+              "rpg cancel, rpg use, rpg item, rpg start quest, rpg end quest, rpg sell, rpg buy, rpg repair, rpg train",
     "trigger": "no rpg target, far from rpg target, rpg, rpg wander, rpg start quest, rpg end quest, rpg sell, "
-               "rpg buy, rpg repair, rpg train, rpg use, rpg quest use",
+               "rpg buy, rpg repair, rpg train, rpg use, rpg quest use, rpg item",
     "value": "possible rpg targets, next rpg action, can fight equal",
 }
 # The stock quest values (package B): dialog status for a giver/taker, the log slots, the objective rows and the two
@@ -566,6 +580,16 @@ LIFE_TOWN_KEYS = {
     "trigger": "quest log nearly full",
     "value": "can sell, can buy, can repair, should repair, should sell, can get mail, vendor has useful item, "
              "nearby service target, should service nearby npc, nearby service fail parks",
+}
+# Auction-house and mailbox travel/arrival kit: the need values (`should ah sell`, `can ah sell`, `can ah buy`,
+# `should get mail`; `can get mail` is in LIFE_TOWN_KEYS) and the RpgVendorStrategy arrival rows (`rpg ah sell`,
+# `rpg ah buy`, `rpg get mail`) that call `ah`, `ah bid` (W8_KEYS) and `mail` (W2_KEYS) at an auctioneer or mailbox.
+# `check mail` stays unregistered (see the note above W2_KEYS): mailbox collection runs through `rpg get mail` -> `mail`.
+AH_MAIL_RPG_KEYS = {
+    "strategy": "",
+    "action": "rpg ah sell, rpg ah buy, rpg get mail",
+    "trigger": "rpg ah sell, rpg ah buy, rpg get mail",
+    "value": "should ah sell, can ah sell, can ah buy, should get mail",
 }
 # Town role-play: the three small steps a free bot takes while it idles at an rpg target - a random buff cast, a craft
 # at the bench it stands at, and the NPC's gossip. The rows are RpgCraftStrategy's and RpgQuestStrategy's (RpgStrategy.h);
@@ -668,12 +692,14 @@ WPVP_KEYS = {
 # Round BG2 (BATTLEGROUNDS-SPEC.md D9, forever/docs/BG2-NOTES.md): the keys of the PvP fight kit that round WPVP did not already register.
 # `battleground` is the strategy PlayerbotAI::UpdateAIGroupMaster looks for in the non-combat engine of a bot inside a match, and the
 # flag carrier values are what BG3's objective play will read (`pvp`, `attack enemy player`, `enemy player near` and the enemy player
-# values came first with the open-world PvP seek port). Left unregistered on purpose: the triggers and actions of the objective play
-# (BG3) and "attack enemy flag carrier" (the carrier is the first rule of the target order).
+# values came first with the open-world PvP seek port). The two flag triggers fire the carrier speed/escape bursts
+# (DruidStrategy's travel form, HunterStrategy's cheetah, BattlegroundStrategy's rows); they read `position` (slice 1) and the
+# carrier values below. Left unregistered on purpose: the triggers and actions of the objective play (BG3) and "attack enemy flag
+# carrier" (the carrier is the first rule of the target order).
 BG2_KEYS = {
     "strategy": "battleground",
     "action": "",
-    "trigger": "",
+    "trigger": "player has flag, enemy flagcarrier near",
     "value": "enemy flag carrier, team flag carrier",
 }
 # TBF #532 round 2: the classic raid strategy family, the map-driven enter/leave switch and the per-encounter fight
@@ -918,7 +944,7 @@ WHISPER_KEYS = {
 }
 # Every key block above, in one list: a block left out here is never registered, so its strategies, actions,
 # triggers and values read the missing-key stand-ins. _join keeps one entry per key and kind.
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, W1_KEYS, WL0_KEYS, SLICE9_KEYS, W6_KEYS, GEAR_PROGRESSION_KEYS, MONEY_TOPUP_KEYS, W2_KEYS, W3_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, W8_KEYS, W9_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, RPG_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, SAYIT_KEYS, CAST_KEYS, GATHER_KEYS, REAGENT_KEYS, ORDER_TRAVEL_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, TALENTS_KEYS, LINE_KEYS, FREE_SOCIAL_KEYS, TOGGLE_KEYS, FEEDBACK_KEYS, WHISPER_KEYS)
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, W1_KEYS, WL0_KEYS, SLICE9_KEYS, W6_KEYS, GEAR_PROGRESSION_KEYS, MONEY_TOPUP_KEYS, W2_KEYS, W3_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, W8_KEYS, W9_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, TRAINER_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, AH_MAIL_RPG_KEYS, RPG_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, SAYIT_KEYS, CAST_KEYS, GATHER_KEYS, REAGENT_KEYS, ORDER_TRAVEL_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, TALENTS_KEYS, LINE_KEYS, FREE_SOCIAL_KEYS, TOGGLE_KEYS, FEEDBACK_KEYS, WHISPER_KEYS)
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")
 BASE_T = {"strategy": "Strategy", "action": "Action", "trigger": "Trigger", "value": "UntypedValue"}

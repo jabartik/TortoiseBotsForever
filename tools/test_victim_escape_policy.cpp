@@ -196,7 +196,7 @@ int main()
 
     // The cast names the action resolves through the bot's "spell id" lookup (the highest known rank).
     CHECK(std::strcmp(VictimEscapeWord(VictimEscape::IceBlock), "ice block") == 0);
-    CHECK(std::strcmp(VictimEscapeWord(VictimEscape::AskProtection), "hand of protection") == 0);
+    CHECK(std::strcmp(VictimEscapeWord(VictimEscape::AskProtection), "blessing of protection") == 0);
     CHECK(std::strcmp(VictimEscapeWord(VictimEscape::None), "") == 0);
 
     std::cout << "All victim-escape policy tests passed.\n";

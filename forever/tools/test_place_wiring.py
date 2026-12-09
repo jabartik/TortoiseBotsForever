@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 SRC = ROOT / "forever" / "src"
 CMD = SRC / "host" / "cmd"
+AI = ROOT / "ai" / "playerbot"
 
 
 def read(path):
@@ -168,6 +169,9 @@ class Wiring(unittest.TestCase):
         # hold clears its stay/passive, and a dropped row releases the passive on every exit path (cancel, death, logout, unbind).
         self.assertIn("ReleasePlaceDisengage(bot, row.seq)", host)
         self.assertIn("ReleasePlaceHold(bot, row.x, row.y, row.z)", host)
+        # The slot drift is 3D: a bot knocked to a ledge or balcony is off its slot even while its X/Y still match.
+        self.assertIn("SlotDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), row.x, row.y, row.z)", host)
+        self.assertNotIn("float const dx = bot->GetPositionX() - row.x", host)
         # F1: every exit passes the row's own order number, and there is no unconditional clear left: only the passive the fall back
         # set itself is released. #316: the passive belongs to the order that set it (the fall back's `come`), never to a walk-back's newer
         # movement number - asking with that number found no record, "succeeded" and left the bot passive.
@@ -207,9 +211,15 @@ class Wiring(unittest.TestCase):
         self.assertIn("place::PassiveBook* book = nullptr;", orders)
         # Every terminal row releases the bot (follow while ours; only the placement's stay once it changed commander).
         self.assertIn("ReleaseRow(row, ReleaseOn(end, ours))", host)
-        self.assertIn("h3::ReleasePlaceStay(bot, row.seq)", host)
-        self.assertIn("bool ReleasePlaceStay(Player* bot, uint32 seq);", strip_comments(self.orders_api))
-        self.assertIn("bool ReleasePlaceStay(Player* bot, uint32 seq)", strip_comments(self.orders))
+        self.assertIn("h3::ReleasePlaceStay(bot, row.seq, row.x, row.y, row.z, row.map)", host)
+        self.assertIn("bool ReleasePlaceStay(Player* bot, uint32 seq, float x, float y, float z, uint32 map);", strip_comments(self.orders_api))
+        self.assertIn("bool ReleasePlaceStay(Player* bot, uint32 seq, float x, float y, float z, uint32 map)", strip_comments(self.orders))
+        # The stay release clears only the row's own stay; it never resets the bot or forces follow on a newer order's movement mode.
+        release = strip_comments(self.orders).split("bool ReleasePlaceStay(Player* bot, uint32 seq, float x, float y, float z, uint32 map)", 1)[1]
+        release = release.split("\nbool ", 1)[0]
+        self.assertIn("StayOwnedByRow(stay.valueSet, stay.mapId, stay.x, stay.y, stay.z", release)
+        self.assertNotIn("ai->Reset()", release)
+        self.assertNotIn('SetMovementStrategy("follow")', release)
         # Resume re-checks the ownership of every historical row before it queues an order.
         self.assertIn("h3::CommanderGuid(bot->GetGUID()) != commander->GetGUID()", host)
         self.assertIn("!cmd::IsCommandedBy(commander, bot)", host)
@@ -236,6 +246,11 @@ class Wiring(unittest.TestCase):
         self.assertGreaterEqual(route, 0, "TbCmdOrders.cpp does not route the whole command to place::Handle")
         self.assertGreaterEqual(judge, 0)
         self.assertLess(route, judge, "place must be answered before the lifted order judge")
+        # A refused place verb already answered its own `cmd` error; it must not fall through to the judge for a second one.
+        gate = c.find("place::IsPlaceVerbWord(args.w[0])")
+        self.assertGreaterEqual(gate, 0, "a refused place verb still falls through to the order judge")
+        self.assertLess(gate, judge)
+        self.assertLess(route, gate)
         self.assertNotIn("args.w.begin() + 1", c, "the verb must never be sliced off before place::Handle")
         self.assertIn("place::CancelPending(sender->GetGUID(), handler)", c)
         self.assertIn("place::NoteOrdered(sender->GetGUID(), verb)", c)
@@ -431,11 +446,58 @@ class Wiring(unittest.TestCase):
         self.assertTrue(not_bound_pin(self.place))
         self.assertTrue(bot_handle_pin(self.place))
 
+    def test_a_refused_slot_keeps_the_previous_hold(self):
+        host = strip_comments(self.place)
+        plan = strip_comments(self.plan)
+        # Only a bot whose `come` was queued gets a row: the refused branch adds nothing, so the store never hears of it.
+        self.assertNotIn("addressed", host)
+        self.assertNotIn("addressed", plan)
+        self.assertIn("StorePlace(Memory(), commander->GetGUID().GetCounter(), rows);", host)
+        # Nothing a placement stores is released: the row it replaced already has its new order, and a refused bot keeps its old row.
+        call = host.find("StorePlace(Memory(), commander->GetGUID().GetCounter(), rows);")
+        self.assertNotIn("ReleaseDropped", host[call:call + 200])
+        body = re.search(r"inline void StorePlace\(State& state, uint32_t commander, std::vector<HoldRow> const& rows\)\s*\{([\s\S]*?)\n\}", plan)
+        self.assertIsNotNone(body)
+        b = body.group(1)
+        self.assertIn("std::any_of(rows.begin(), rows.end(), [&](HoldRow const& fresh) { return fresh.bot == row->bot; })", b)
+        self.assertNotIn("dropped", b)
+
+    def test_the_stay_walk_survives_the_passive_hold(self):
+        actions = read(AI / "strategy" / "actions" / "PositionAction.h")
+        name = re.search(r'ReturnToStayPositionAction\(PlayerbotAI\* ai\) : MoveToPositionAction\(ai, "([^"]+)"', actions).group(1)
+        guard = re.search(r'GuardAction\(PlayerbotAI\* ai\) : MoveToPositionAction\(ai, "([^"]+)"', actions).group(1)
+        # One name for both actions kept the stay walk out of the passive multiplier's allowed parts: `+passive` vetoed the walk the fall
+        # back itself needs, and the bot stood still until the 10 s cap ended the hold (live 12.4 s).
+        self.assertNotEqual(name, guard)
+        context = read(AI / "strategy" / "actions" / "ActionContext.h")
+        self.assertIn(f'creators["{name}"] = [](PlayerbotAI* ai) {{ return new ReturnToStayPositionAction(ai); }}', context)
+        multiplier = read(AI / "strategy" / "PassiveMultiplier.cpp")
+        allowed = re.findall(r'allowedParts\.push_back\("([^"]+)"\);', multiplier)
+        self.assertTrue(allowed, "the passive multiplier's allowed parts were not found")
+        self.assertTrue(any(part in name for part in allowed), (name, allowed))
+        # The Fankriss stack keeps blocking the walk under its own name.
+        fankriss = read(AI / "policy" / "raid" / "FankrissRaidPolicy.h")
+        first = fankriss.find("inline bool FankrissOrdinaryMovement(")
+        self.assertGreaterEqual(first, 0)
+        self.assertIn(f'name == "{name}"', fankriss[first:first + 900])
+
     def test_guard_replaces_the_placement(self):
         self.assertTrue(guard_release_pin(read(SRC / "host" / "TbTactics.cpp")))
         host = strip_comments(self.place)
         self.assertIn("if (!bot || !OrderReplacesHold(verb))", host)
         self.assertIn("DropBotRows(Memory(), KeyOf(bot->GetGUID()))", host)
+        # `.tb order free` runs its own body in TbOrders (not the chat action): it drops the placement's row too.
+        orders = strip_comments(self.orders)
+        free = orders.split('if (o.verb == "free")', 1)[1].split("\n    if (", 1)[0]
+        self.assertIn('place::NoteBotOrdered(bot, "free")', free)
+        # The chat shortcuts (follow/stay/guard/free) run outside the order numbers: each notes its own successful order.
+        actions = strip_comments(read(ROOT / "ai" / "playerbot" / "strategy" / "actions" / "ChatShortcutActions.cpp"))
+        for verb in ("follow", "stay", "guard", "free"):
+            self.assertIn(f'TortoiseBots::place::NoteBotOrdered(bot, "{verb}")', actions)
+        # A stay must release the placement before it writes its own stay: a bot already on its slot writes the very same point, and a
+        # release after would clear the stay just given.
+        stay = actions.split("bool StayChatShortcutAction::Execute", 1)[1].split("bool GuardChatShortcutAction", 1)[0]
+        self.assertLess(stay.index('NoteBotOrdered(bot, "stay")'), stay.index('SetMovementStrategy("stay")'))
 
     def test_resume_releases_a_placement(self):
         self.assertTrue(resume_pin(self.place))
@@ -446,6 +508,12 @@ class Wiring(unittest.TestCase):
         self.assertTrue(park_seq_pin(self.place))
         self.assertTrue(ping_skip_pin(self.place))
         self.assertIn("uint32 LatestOrderSeq()", read(SRC / "host" / "TbOrdersApi.h"))
+        # A ping that comes back after the deadline or from another map/instance completes nothing.
+        host = strip_comments(self.place)
+        self.assertIn("pending.map = commander->GetMapId()", host)
+        self.assertIn("pending.instance = commander->GetInstanceId()", host)
+        self.assertIn("JudgeCursor(NowMs(), pending.deadline, pending.map, pending.instance,", host)
+        self.assertIn('"other-map"', host)
 
     def test_resume_keeps_the_row_until_follow_ran(self):
         self.assertTrue(resume_keep_pin(self.place))
@@ -671,6 +739,23 @@ def resume_wait_pin(src):
     return wait >= 0 and stay > wait and walk > wait and "end = RowEnd::Resumed;" in b
 
 
+def stay_walk_name_pin(src):
+    """#15: the stay walk's action object is named after its own key, so the passive multiplier's "stay" part lets it run under `+passive`."""
+    c = strip_comments(src)
+    return 'ReturnToStayPositionAction(PlayerbotAI* ai) : MoveToPositionAction(ai, "return to stay position", "stay") {}' in c
+
+
+def store_place_pin(src):
+    """#15: a placement replaces only the rows of the bots it placed; a refused slot keeps that bot's old row, and nothing is released."""
+    c = strip_comments(src)
+    body = re.search(r"inline void StorePlace\(State& state, uint32_t commander, std::vector<HoldRow> const& rows\)\s*\{([\s\S]*?)\n\}", c)
+    if body is None:
+        return False
+    b = body.group(1)
+    return ("std::any_of(rows.begin(), rows.end(), [&](HoldRow const& fresh) { return fresh.bot == row->bot; })" in b
+            and "addressed" not in b and "dropped" not in b)
+
+
 MUTANTS = [
     # (name, file, original text, mutant text, pin)
     ("place verbs fall through to the judge", CMD / "TbCmdOrders.cpp",
@@ -747,6 +832,11 @@ MUTANTS = [
      resume_keep_pin),
     ("a resuming row walks back to its slot", CMD / "TbPlace.cpp",
      "                if (step == ResumeStep::Wait)\n                    continue;\n", "", resume_wait_pin),
+    ("a refused placement drops the bot's old hold", CMD / "TbPlacePlan.h",
+     "        bool const replaced = std::any_of(rows.begin(), rows.end(), [&](HoldRow const& fresh) { return fresh.bot == row->bot; });",
+     "        bool const replaced = true;", store_place_pin),
+    ("the stay walk keeps the guard's action name", AI / "strategy" / "actions" / "PositionAction.h",
+     'MoveToPositionAction(ai, "return to stay position", "stay")', 'MoveToPositionAction(ai, "move to position", "stay")', stay_walk_name_pin),
 ]
 
 

@@ -33,7 +33,7 @@ before 1502) into lower-tier Holy talents; the CSV's `TOP-UP` rows are not enoug
 | Hand of Freedom | **absent by name** | buff action dead |
 | Hand of Reckoning | **runecarving rune only**: enchant 6844 "Hand of Reckoning" applies 407774/409911, from Engrave Gloves 410001, itself from the Libram of Justice (item 208851); the taunt ability is 1219206 | no SkillLineAbility, trainer row, quest or preset grants it; bots do not engrave, so the taunt is dead and its rows are compiled out on Forever |
 | Righteous Defense | **absent by name** | taunt action dead, row compiled out on Forever |
-| Hand of Protection/Sacrifice | present under Classic names | verify exact names live |
+| Blessing of Protection/Sacrifice | present under Classic names (Hand of Protection is not a Forever name) | verify exact names live |
 
 ## Dead conditions and custom differences
 

@@ -153,6 +153,62 @@ int main()
         CHECK(borrowed.borrowed);
     }
 
+    // ---- the carry-XP spread (Classic.DungeonCarryXpBlock): a member 13+ levels above the mobs gives the party no kill XP ----
+    {
+        CHECK(lfg::CarryXpSpreadOk(30, 18));     // 12 above: still inside the block
+        CHECK(!lfg::CarryXpSpreadOk(31, 18));    // 13 above: refused
+        CHECK(lfg::CarryXpSpreadOk(60, 0));      // mobs unknown: always fine
+    }
+
+    // ---- the cap keeps the party's kill XP: only a player past the dungeon's highest mobs has none left to keep ----
+    {
+        // A dungeon whose mobs are 18-26: level 31 outgrew the lowest mobs only, so the crew is still capped at 18.
+        CHECK(lfg::EffectiveXpFloor(31, { { 18, 26 } }) == 18);
+        CHECK(lfg::EffectiveXpFloor(38, { { 18, 26 } }) == 18);   // 12 above the highest mob: still inside
+        CHECK(lfg::EffectiveXpFloor(40, { { 18, 26 } }) == 0);    // 13 above the highest: no kill XP anywhere
+        CHECK(lfg::EffectiveXpFloor(60, { { 17, 26 } }) == 0);    // Deadmines at 60
+        CHECK(lfg::EffectiveXpFloor(60, {}) == 0);                // nothing advertised: no cap
+        CHECK(lfg::EffectiveXpFloor(30, { { 0, 0 }, { 18, 26 } }) == 18);   // an unknown band adds no cap
+        CHECK(lfg::EffectiveXpFloor(25, { { 18, 26 }, { 24, 34 } }) == 18); // the lowest floor among both
+        CHECK(lfg::EffectiveXpFloor(39, { { 18, 26 }, { 24, 34 } }) == 24); // the first is outgrown, the second is not
+        CHECK(lfg::EffectiveXpFloor(47, { { 18, 26 }, { 24, 34 } }) == 0);  // both outgrown: any level
+        // One dungeon's band, the manual fill's form.
+        CHECK(lfg::EffectiveXpFloor(31, 18, 26) == 18);
+        CHECK(lfg::EffectiveXpFloor(40, 18, 26) == 0);
+        CHECK(lfg::EffectiveXpFloor(60, 0, 0) == 0);              // mobs unknown: no cap
+
+        // #1079: the cap holds the whole party's kill XP, so the lowest real member judges it: a leader past the mobs
+        // does not switch it off for a friend below them, while a solo player past the highest mobs still has none.
+        CHECK(lfg::LowestLevel(40, { 20 }) == 20);                // the friend lowers the leader's level
+        CHECK(lfg::EffectiveXpFloor(lfg::LowestLevel(40, { 20 }), { { 18, 26 } }) == 18);
+        CHECK(lfg::LowestLevel(40, {}) == 40);                    // solo: the listing player's own level
+        CHECK(lfg::EffectiveXpFloor(lfg::LowestLevel(40, {}), { { 18, 26 } }) == 0);
+        CHECK(lfg::EffectiveXpFloor(lfg::LowestLevel(60, {}), { { 17, 26 } }) == 0);   // Deadmines solo at 60
+        CHECK(lfg::LowestLevel(20, { 0, 45 }) == 20);             // an unknown level is no floor
+
+        std::vector<lfg::CandidateFacts> bots(2, EligibleBot());
+        bots[0].level = 31;                      // natural tank, 13 above the lowest mobs but inside the highest
+        bots[1].level = 25;                      // natural tank, inside the block
+        CHECK(lfg::PickCandidate(bots, lfg::RoleTank, 31, 469, false,
+                  lfg::EffectiveXpFloor(31, { { 18, 26 } })).index == 1);
+        // A player past every mob of the dungeon gives the party no kill XP whatever the bots are: any level may fill.
+        std::vector<lfg::CandidateFacts> far(1, EligibleBot());
+        far[0].level = 60;
+        CHECK(lfg::PickCandidate(far, lfg::RoleTank, 40, 469, false,
+                  lfg::EffectiveXpFloor(40, { { 18, 26 } })).index == 0);
+        CHECK(lfg::PickCandidate(far, lfg::RoleTank, 31, 469, false,
+                  lfg::EffectiveXpFloor(31, { { 18, 26 } })).index == -1);
+        CHECK(lfg::PickCandidate(bots, lfg::RoleTank, 31, 469, false, 0).index == 0);   // no cap at all
+
+        // A re-post whose cap drops lets go of the fill's own bots above it.
+        std::uint32_t const cap = 13;            // Ragefire Chasm's floor
+        CHECK(lfg::ClaimAboveCap(29, false, false, cap));    // a fill bot 16 above the mobs goes
+        CHECK(!lfg::ClaimAboveCap(25, false, false, cap));   // 12 above: still inside the block
+        CHECK(!lfg::ClaimAboveCap(29, true, false, cap));    // the player's own bot is never touched
+        CHECK(!lfg::ClaimAboveCap(29, false, true, cap));    // already in the instance: the run finishes
+        CHECK(!lfg::ClaimAboveCap(60, false, false, 0));     // no cap to keep: nobody goes
+    }
+
     // ---- release and completion ----
     {
         lfg::PlayerFacts player;

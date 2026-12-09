@@ -33,6 +33,41 @@ bool AutoAttackAction(Action* action)
         action->getName() == "auto shot";
 }
 
+// Whether the bot's own role is healer, for the party-cure exemption. PlayerbotAI::IsHeal falls through to the role
+// calculator, which walks the whole group, and a threat multiplier runs every tick for every action: the answer is kept per
+// bot for kHealerRoleCacheMs (a role changes by respec or a forced role, never within a second or two).
+constexpr uint32 kHealerRoleCacheMs = 5000;
+
+std::mutex g_healerRoleCacheMutex;
+std::unordered_map<uint64, std::pair<uint32, bool>> g_healerRoleCache;
+
+bool BotIsHealerCached(Player* bot)
+{
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+    {
+        std::lock_guard<std::mutex> lock(g_healerRoleCacheMutex);
+        auto const it = g_healerRoleCache.find(key);
+        if (it != g_healerRoleCache.end() && nowMs - it->second.first < kHealerRoleCacheMs)
+            return it->second.second;
+    }
+    bool const healer = PlayerbotAI::IsHeal(bot);
+    std::lock_guard<std::mutex> lock(g_healerRoleCacheMutex);
+    if (g_healerRoleCache.size() > 4096)
+        g_healerRoleCache.clear();
+    g_healerRoleCache[key] = {nowMs, healer};
+    return healer;
+}
+
+// The one exemption both threat checks share (the reset window and the ordinary high-threat veto). The role is read
+// only for a party cure with the key off: a heal, a non-cure and a cure under DungeonRunCureIgnoresThreat decide
+// without it (no roster scan on the common path).
+bool ThreatCapCureExempt(Player* bot, bool heal, bool cure)
+{
+    bool const key = sPlayerbotAIConfig.dungeonRunCureIgnoresThreat;
+    return ThreatCapExempt(heal, cure, key, cure && !key && !heal && BotIsHealerCached(bot));
+}
+
 // One BossTacticsThreatReset row per bot per reset window: a walk reads whether the hold fired when it should. The key
 // packs the reset and which of the three gap windows it is, so one reset can log up to three windows.
 std::mutex g_threatResetLogMutex;
@@ -148,9 +183,8 @@ float ThreatMultiplier::GetValue(Action* action)
     if (sPlayerbotAIConfig.dungeonRunThreatResetWindow)
     {
         Unit* const resetTarget = AI_VALUE(Unit*, "current target");
-        if (!ThreatCapExempt(dynamic_cast<CastHealingSpellAction*>(action) != nullptr,
-                             dynamic_cast<CurePartyMemberAction*>(action) != nullptr,
-                             sPlayerbotAIConfig.dungeonRunCureIgnoresThreat) &&
+        bool const resetCure = dynamic_cast<CurePartyMemberAction*>(action) != nullptr;
+        if (!ThreatCapCureExempt(bot, dynamic_cast<CastHealingSpellAction*>(action) != nullptr, resetCure) &&
             (AutoAttackAction(action) || action->GetThreatType() != ActionThreatType::ACTION_THREAT_NONE) &&
             (!action->GetTarget() || action->GetTarget() == resetTarget) &&
             ThreatResetHolds(ai, bot, resetTarget))
@@ -194,6 +228,8 @@ float ThreatMultiplier::GetValue(Action* action)
     // A party cure or dispel joins the heals behind AiPlayerbot.DungeonRunCureIgnoresThreat: it is a SINGLE-threat
     // CastSpellAction, so a healer whose own threat on its target sat at the high line had every cure vetoed and
     // Jin'do's Hex stayed on the tank for its full 5 s (ThreatCapPolicy.h ThreatCapExempt).
+    // A healer's own party cure is exempt with the key off too (TBF #1002: a holy priest never cast Dispel Magic on a
+    // party member).
     // An interrupt joins the heals behind AiPlayerbot.InterruptIgnoresThreat: Kick and the other pure interrupts are
     // SINGLE-threat spell actions, so a rogue at the high line had every Kick vetoed and stood idle at full energy
     // while the caster finished. It is measured on the interrupt's own target (the "interrupt target" pick, which can
@@ -219,7 +255,7 @@ float ThreatMultiplier::GetValue(Action* action)
         // The core's own test for the 110 % rule: can the mob reach this attacker with a melee swing.
         interruptRanged = !interruptTarget || !interruptTarget->IsWithinMeleeRange(bot);
     }
-    if (ThreatCapExempt(heal, cure, sPlayerbotAIConfig.dungeonRunCureIgnoresThreat) ||
+    if (ThreatCapCureExempt(bot, heal, cure) ||
         ThreatCapInterruptExempt(interrupt, sPlayerbotAIConfig.interruptIgnoresThreat, interruptBotThreat,
                                  interruptTankThreat, interruptFlatThreat, interruptRanged))
         return 1.0f;

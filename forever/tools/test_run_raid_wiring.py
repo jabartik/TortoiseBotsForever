@@ -253,7 +253,7 @@ def check_boundaries():
                "ai/playerbot/policy/move/BotSwimPolicy.h", "ai/playerbot/WorldPosition.cpp",
                "ai/playerbot/WorldPosition.h", # the lowered-point mark the move dispatch reads
                "ai/playerbot/strategy/actions/MovementActions.cpp", "ai/playerbot/strategy/actions/MovementActions.h",
-               "ai/playerbot/strategy/actions/PositionAction.cpp",
+               "ai/playerbot/strategy/actions/PositionAction.cpp", "runtime/StayArrivalPolicy.h",   # #1037: no stay walk during an opening cast
                "ai/playerbot/strategy/PassiveMultiplier.cpp",   # the watchdog runs for a passive bot too
                # The breath watchdog's keys: the trigger header and the action/trigger contexts that register them.
                "ai/playerbot/strategy/triggers/DungeonTriggers.h", "ai/playerbot/strategy/triggers/TriggerContext.h",
@@ -283,6 +283,14 @@ def check_boundaries():
                "ai/playerbot/MovementModePolicy.h", "ai/playerbot/PullJoinWindowPolicy.h",
                "ai/playerbot/PlayerbotAI.cpp", "ai/playerbot/PlayerbotAI.h",
                "ai/playerbot/strategy/actions/PullActions.cpp", "ai/playerbot/strategy/triggers/PullTriggers.cpp",
+               # A pack's summoned proximity mine (Gnomeregan's Dark Iron Land Mine, #1080) is an avoid-aoe hazard: its table
+               # and rules, the trigger list that names it and the stand-pull leash's walk check change with it.
+               "ai/playerbot/AvoidAoePolicy.h", "ai/playerbot/strategy/values/PossibleTargetsValue.cpp",
+               "ai/playerbot/strategy/actions/ReachTargetActions.cpp",
+               # Copying the player's jumps and the catch-up (issue #956) are the follow's own feature: the trail policy that
+               # holds the per-bot state and the gates, and Karrz's two ported rule headers, change with it.
+               "ai/playerbot/FollowTrailPolicy.h", "ai/playerbot/strategy/actions/FollowActions.h", "ai/playerbot/policy/move/OwnerTrailPolicy.h",
+               "ai/playerbot/policy/move/OwnerCatchUpPolicy.h",
                "ai/playerbot/policy/combat/AttackerOfNonTankPolicy.h", "ai/playerbot/policy/combat/DpsTargetPolicy.h",
                "ai/playerbot/strategy/values/DpsTargetValue.cpp", "ai/playerbot/strategy/values/TankTargetValue.cpp",
                # A live run's crew is its own engine case: the master-target value (the follow target a bound bot
@@ -300,7 +308,53 @@ def check_boundaries():
                # that lets a flag carrier's walk survive the fight.
                "ai/playerbot/policy/bg/AbObjectivePolicy.h", "ai/playerbot/policy/bg/WsgObjectivePolicy.h",
                "ai/playerbot/policy/bg/BgIds.h", "ai/playerbot/policy/bg/BgLimits.h",
-               "ai/playerbot/policy/bg/BgObjectiveMove.h", "ai/playerbot/strategy/actions/ReachTargetActions.h"}
+               "ai/playerbot/policy/bg/BgObjectiveMove.h", "ai/playerbot/strategy/actions/ReachTargetActions.h",
+               # The stand-pull leash and the fight tether (#945/#1049) are that feature's own engine code: its leash and tether
+               # policies, the run-to-AI bridge, the reach that asks them, the ranged approach whose firing point the bound
+               # constrains, and the hunter's kite landing behind the bound.
+               "ai/playerbot/policy/combat/FightTetherPolicy.h", "ai/playerbot/policy/combat/StandPullLeashPolicy.h",
+               "ai/playerbot/policy/combat/RangedApproachPolicy.h",
+               "ai/playerbot/FightTetherGlue.h",
+               "ai/playerbot/strategy/hunter/HunterActions.cpp",
+               # #1065: the paladin protection action and its victim-escape word are renamed to the Forever spell name
+               # (one-word edits; the paladin action file and the Hire intro comment are touched by the same rename).
+               "ai/playerbot/VictimEscapePolicy.h", "ai/playerbot/strategy/paladin/PaladinActions.h",
+               "runtime/policy/hire/HireIntroPolicy.h",
+               # #1082: the Blessing of Protection target choice (the pure rule, its standalone test is tools/test_bop_target_policy.cpp)
+               "ai/playerbot/policy/class/BopTargetPolicy.h",
+               # #1082 round 3: the shared Blessing of Protection value and trigger, and the three paladin rows that pair them.
+               "ai/playerbot/strategy/values/PartyMemberToHeal.cpp", "ai/playerbot/strategy/values/PartyMemberToHeal.h",
+               "ai/playerbot/strategy/values/ValueContext.h", "ai/playerbot/strategy/triggers/GenericTriggers.h",
+               "ai/playerbot/strategy/triggers/TriggerContext.h", "ai/playerbot/strategy/paladin/GenericPaladinStrategy.cpp",
+               "ai/playerbot/strategy/paladin/PaladinStrategy.cpp", "ai/playerbot/strategy/paladin/HolyPaladinStrategy.cpp",
+               # #1082 round 4: the one tank predicate and the encounter-veto function both Blessing of Protection paths call.
+               "ai/playerbot/strategy/actions/VictimEscapeActions.h",
+               # #1075: the Turtle-only removals (raid registrations, the dead map row, the mount and
+               # race rows) and the isolated-zone config list; these files hold no run policy.
+               "ai/playerbot/MagmaHazardPolicy.h", "ai/playerbot/PlayerbotFactory.h",
+               "ai/playerbot/TravelNode.cpp", "ai/playerbot/policy/travel/MountShopPolicy.h",
+               "ai/playerbot/strategy/StrategyContext.h",
+               "ai/playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h",
+               "runtime/BotNameData.h", "runtime/BotNames.h", "runtime/RemoteCommanderPolicy.h",
+               # The post-revive rescue's own destination rule: a rescue fix changes it with its policy test and its
+               # wiring pin, and no run path reads it.
+               "ai/playerbot/policy/death/RelocationPolicy.h",
+               # #1073: the quest filter policy is the quest AI's own rule set: its eligibility, deny and spawn-gate
+               # rules change with the quest behaviour that reads them.
+               "ai/playerbot/policy/quest/QuestFilterPolicy.h",
+               # #1074: grind deny list + open-world levelling food
+               "ai/playerbot/GrindSpotPolicy.h", "ai/playerbot/TravelMgr.cpp",
+               "ai/playerbot/policy/raid/RaidConsumablePolicy.h", "ai/playerbot/policy/world/FreeGrindPolicy.h",
+               "ai/playerbot/strategy/actions/RaidConsumableAction.cpp",
+               "ai/playerbot/strategy/triggers/RaidConsumableTrigger.h",
+               "ai/playerbot/strategy/values/GrindTargetValue.cpp",
+               # The combat kit's spec tab is the factory's own resolution: the role/spec feature reads it there (a forced
+               # non-tank role disarms a protection tab), so that factory header changes with it.
+               "ai/playerbot/AiFactory.h"}
+
+    # TbTravelNodeHelpers.h already held its core travel query before #1075; the removal
+    # only deletes the unused high-elf compat, so only added lines are checked.
+    DIFF_ONLY_DB_HOST_FILES = {"forever/src/host/TbUnported.h", "forever/src/host/TbTravelNodeHelpers.h"}
 
     def perf_guard_only(name, base_sha):
         """True when the shared file's change is only perf-guard instrumentation and its config read."""
@@ -339,6 +393,11 @@ def check_boundaries():
         if not name.startswith("forever/src/host/"):
             continue
         text = read(ROOT / name)
+        if name in DIFF_ONLY_DB_HOST_FILES:
+            # A compat header that already calls the core's database API (ForeverCore compat layer, not this branch's code):
+            # only the lines this branch ADDS are checked, so an unrelated edit there is not a database touch.
+            added = git("diff", "--unified=0", base.stdout.strip(), "--", name).stdout
+            text = "\n".join(l[1:] for l in added.splitlines() if l.startswith("+") and not l.startswith("+++"))
         # A host file may pass the core's database connection strings to a child program; naming those config keys is
         # not a database touch, so they do not count as one.
         code = re.sub(r'"(?:Character|World)Database(?:\.Info|Info)"', '""', text)
@@ -346,12 +405,15 @@ def check_boundaries():
         # TbWorldWrite's ExecuteIfSchema for the one guarded write. The characters DB goes through its own guard
         # (TbCharStore), whose stores are the only host code that also commits a direct CharacterDatabase transaction:
         # the async item-durability commit. tools/test_forever_no_direct_queries.py counts every raw pool call
-        # repo-wide; these tokens keep the other host files off the database entirely.
+        # repo-wide; these tokens keep the other host files off the database entirely. The travel module's read is the
+        # compat guarded read (WorldQueryCompat, host/TbWorldQueryHelpers.h): it answers no rows for a missing table
+        # instead of aborting, so the files that call it are on the guarded path too.
         if "WorldDatabase" in code:
             raise AssertionError("%s reads the database directly (WorldDatabase)" % name)
         if "CharacterDatabase" in code and "host/TbCharStore.h" not in code:
             raise AssertionError("%s reads the database directly (CharacterDatabase)" % name)
-        if "QueryResult" in code and "host/TbSqlNames.h" not in code and "host/TbCharStore.h" not in code:
+        if "QueryResult" in code and "host/TbSqlNames.h" not in code and "host/TbCharStore.h" not in code \
+                and "WorldQueryCompat" not in code:
             raise AssertionError("%s reads a query result without the schema guard" % name)
     return None
 

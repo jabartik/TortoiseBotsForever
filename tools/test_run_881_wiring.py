@@ -68,6 +68,8 @@ class WaitClearReadsItsSpawns(unittest.TestCase):
         self.assertIn("_waitRows", read)
         self.assertIn("addon->PathId", read)
         self.assertIn("ReadSpawnFact(row, fact)", read)
+        # #946: a waypoint walker is still listed, marked, so the wait may finish it when it runs (GuardFleeFinishable).
+        self.assertIn("fact.walksPath = addon && addon->PathId;", read)
         ctor = body(FACTS, "if (step->kind == ai::PlanStepKind::WaitClear)", "_waitRows.push_back")
         self.assertIn("MatchedSpawnsOfStep(*held, before.leg, before.seq)", ctor)
         self.assertIn("SpawnsAroundOnMap(c.map, step->x, step->y, step->z", ctor)

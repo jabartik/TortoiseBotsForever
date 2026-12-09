@@ -1,6 +1,6 @@
 // Standalone test of ai/playerbot/policy/travel/TravelErrandPolicy.h (issue #583): the destination purpose bits the world
 // data adds (auctioneer, mailbox, spell focus, boss, gathering node), the guild-meeting window and the named-purpose
-// gates, plus the capital-errand ownership flag.
+// gates (including the auction-house and mailbox trip needs), plus the capital-errand ownership flag.
 //   g++ -std=c++17 -Wall -Wextra tools/test_travel_errand_policy.cpp -o /tmp/test_travel_errand_policy
 //   /tmp/test_travel_errand_policy
 
@@ -107,6 +107,26 @@ void TestMountAndTrainerGates()
     CHECK(!TrainerTripAllowed(true, false, false, true, false));
 }
 
+void TestAuctionAndMailTripNeeds()
+{
+    // An auction house trip needs the world auction on, and either a seller ready to list (the pair the arrival action
+    // re-checks) or an open buyer slice with a buyer need. The seller leg ignores the phase.
+    CHECK(AuctionTripNeeded(true, true, false, false));
+    CHECK(AuctionTripNeeded(true, true, true, false));
+    CHECK(!AuctionTripNeeded(true, false, false, false));
+    CHECK(!AuctionTripNeeded(true, false, false, true));
+    CHECK(AuctionTripNeeded(true, false, true, true));
+    CHECK(!AuctionTripNeeded(true, false, true, false));
+    CHECK(!AuctionTripNeeded(false, true, true, true));
+
+    // A mailbox trip needs both the arrival gate and the inbox hibernation: fresh mail waits, and mail the bot may not
+    // collect leaves the mailbox alone.
+    CHECK(MailTripNeeded(true, true));
+    CHECK(!MailTripNeeded(true, false));
+    CHECK(!MailTripNeeded(false, true));
+    CHECK(!MailTripNeeded(false, false));
+}
+
 void TestCapitalErrandOwnership()
 {
     using TortoiseBots::world::CapitalErrandInput;
@@ -191,6 +211,7 @@ int main()
     TestGameObjectPurposeFlags();
     TestCityGate();
     TestMountAndTrainerGates();
+    TestAuctionAndMailTripNeeds();
     TestGuildMeetingParse();
     TestMeetingWindow();
     TestCapitalErrandOwnership();

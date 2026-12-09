@@ -100,12 +100,13 @@ namespace slice
     // PlayerTravelInfo constructor reads as `focus travel target` (TravelMgr.cpp:72), and WorldPosition is what `current position` and `home bind`
     // are read as (ReleaseSpiritAction.h:305, TravelNode.cpp:1743): an empty set / the origin. forever/tools/test_pc_r5_fix.py fails while any
     // unregistered value is read as a type this list lacks.
-    // #260 (the travel `mount` purpose): the travel chooser (#253) reads `available mount vendors` and `available trainers` as std::vector<int32>,
-    // `items useful to give`/`items useful to enchant` as std::list<Item*> (RpgSubActions.cpp, RpgTriggers.cpp), `rpg bg type` as
-    // BattleGroundTypeId (RpgTriggers.cpp:450, `== BATTLEGROUND_TYPE_NONE`) and `trainable spells` as std::vector<TrainerSpell const*>
-    // (ChooseTravelTargetAction.cpp, MaintenanceValues.cpp). None is registered in the slice: `available mount vendors` needs `full mount list` and
-    // `item vendor list` (neither in the slice), `rpg bg type` needs the battleground manager, the item lists need the item values. Each stand-in
-    // answer is the "do less" one: an empty list (the chooser skips the purpose with its logged reason) / BATTLEGROUND_TYPE_NONE (no join).
+    // #260 (the travel `mount` purpose): the item lists `items useful to give`/`items useful to enchant` are read as
+    // std::list<Item*> (RpgSubActions.cpp, RpgTriggers.cpp), `rpg bg type` as BattleGroundTypeId (RpgTriggers.cpp:450,
+    // `== BATTLEGROUND_TYPE_NONE`) and `trainable spells` as std::vector<TrainerSpell const*> (registered now, in
+    // forever/src/slice/SliceTrainerValues.cpp; the type stays in the union for any other unregistered reader). The
+    // unregistered rows these stand-ins answer are `available mount vendors` (needs `full mount list` and `item vendor
+    // list`, neither in the slice), `rpg bg type` (needs the battleground manager) and the item lists (need the item
+    // values). Each stand-in answer is the "do less" one: an empty list / BATTLEGROUND_TYPE_NONE (no join).
     using SliceInertValue = InertValues<
         bool,
         uint8,

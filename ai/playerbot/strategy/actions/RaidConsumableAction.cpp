@@ -1,5 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "RaidConsumableAction.h"
+#include "host/TbItemCast.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/TbRaidConsHelpers.h"
 #include "playerbot/policy/raid/RaidConsumablePolicy.h"
 
@@ -13,6 +15,35 @@ std::string RetryKey(ai::raidcons::Category category, uint32 itemId)
     if (itemId)
         return std::string(ai::raidcons::kRefusedUseRetryKey) + std::to_string(itemId);
     return std::string(ai::raidcons::kRefusedUseRetryKey) + ai::raidcons::CategoryWord(category);
+}
+
+// The bags' copy of an item, skipping a stack offered in an open trade: a cast would consume the stack the trade shows.
+Item* BagItemNotInTrade(Player* bot, uint32 itemId)
+{
+    Item* found = nullptr;
+    bot->ForEachItem(ItemSearchLocation::Inventory, [&found, itemId](Item* item)
+    {
+        if (item->GetEntry() != itemId || item->IsInTrade())
+            return ItemSearchCallbackResult::Continue;
+        found = item;
+        return ItemSearchCallbackResult::Stop;
+    });
+    return found;
+}
+
+// The bag item's first on-use spell, as a player's use sends it (0 when it has none the core can cast).
+uint32 BagItemOnUseSpell(Item* item)
+{
+    if (!item)
+        return 0;
+    for (ItemEffectEntry const* effect : item->GetTemplate()->Effects)
+        if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE || effect->TriggerType == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+        {
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+            if (spellId && sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+                return spellId;
+        }
+    return 0;
 }
 }
 
@@ -60,6 +91,29 @@ bool RaidConsumableAction::Pick()
     }
     for (int category : due)
     {
+        // On the open-world levelling food path the table foods the bags hold are walked in order, each through the legacy
+        // item precheck below: a food the game refuses, or one still on its refusal cooldown, must not hide another the bot
+        // carries (#1074).
+        std::vector<std::uint32_t> const foods =
+            category == static_cast<int>(ai::raidcons::Category::Food) ? tbhost::raidcons::FoodBagItems(bot)
+                                                                      : std::vector<std::uint32_t>();
+        if (!foods.empty())
+        {
+            for (std::uint32_t item : foods)
+            {
+                if (!RetryReady(category, item))
+                    continue;
+                selectedItem = item;
+                selectedTarget = nullptr;
+                selectedCategory = category;
+                if (UseItemIdAction::isPossible())
+                    return true;
+                // The precheck refused it (its own cooldown, the level or skill, no on-use spell): hold it like a refused
+                // use, so the next pick offers the next food the bags hold.
+                RetryRefused(category, item);
+            }
+            continue;
+        }
         // The host also picks the target: a weapon row's item is used ON the main hand (and only when the row fits it), so
         // the cast can never run with no item target while the category stays due.
         ai::raidcons::BagUse const use = tbhost::raidcons::BagUseFor(bot, category);
@@ -121,11 +175,29 @@ bool RaidConsumableAction::Execute(Event& event)
 
     if (!selectedItem)
         return false;
-    MakeVerbose(event.GetOwner() != nullptr);
-    // The item target is the equipped main hand for a weapon row, exactly as a player's client sends it; with no target the
-    // core refuses the enchant. A refusal starts the named cooldown, so it is not repeated on the next trigger.
-    if (UseItem(event.GetOwner(), selectedItem, selectedTarget))
-        return true;
+    // The bags' own copy is cast as itself. The generic use path skips owning an item while the bot has the item cheat (the
+    // pool's default list), which leaves the core's item cast without an Item* and refuses every ration the bot really
+    // carries: mode 1 would never eat or drink (#1074). The item target stays the equipped main hand for a weapon row,
+    // exactly as a player's client sends it. A refusal starts the named cooldown, so it is not repeated on the next trigger.
+    Item* const bagItem = BagItemNotInTrade(bot, selectedItem);
+    uint32 const spellId = BagItemOnUseSpell(bagItem);
+    if (bagItem && spellId)
+    {
+        ItemTemplate const* const proto = bagItem->GetTemplate();
+        // The shared item-use path's food and drink classifier: the core's own effect categories (food 11, drink 59), which
+        // is what makes the cast stop the bot's movement for the meal.
+        uint32 const effectCategory = tbhost::GetItemEffectCategory(tbhost::GetItemEffectBySlot(proto, 0));
+        bool const foodOrDrink = proto->GetClass() == ITEM_CLASS_CONSUMABLE &&
+            (effectCategory == 11 || effectCategory == 59);
+        tbhost::itemcast::ItemSpellUse const use = tbhost::itemcast::CastItemSpell(ai, bot, spellId, selectedItem, 0,
+            bagItem, nullptr, nullptr, selectedTarget, foodOrDrink);
+        if (use.cast)
+        {
+            // The pause the ordinary item use applies: a moving bot must not walk off with the meal still in its mouth.
+            SetDuration(use.castDuration);
+            return true;
+        }
+    }
     RetryRefused(selectedCategory, selectedItem);
     return false;
 }

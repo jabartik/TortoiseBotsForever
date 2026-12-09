@@ -12,6 +12,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #endif
 
+#include "Conditions/ConditionMgr.h"
 #include "Config.h"
 #include "Group.h"
 #include "GroupReference.h"
@@ -60,6 +61,7 @@ struct Config
     Mode mode = Mode::Off;
     bool dungeons = false;
     bool freeForOwned = false;
+    bool levellingFood = false;
 };
 Config config;
 
@@ -179,6 +181,7 @@ void LoadConfig()
         LogAt("server.loading", LOG_LEVEL_ERROR, "TortoiseBots.RaidConsumables = {} is not a mode (0 off, 1 items, 2 free); raid consumables stay off", mode);
     config.dungeons = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.Dungeons", false);
     config.freeForOwned = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.FreeForOwned", false);
+    config.levellingFood = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.LevellingFood", true);
 }
 
 void BuildIndex()
@@ -314,12 +317,49 @@ ai::raidcons::Mode ModeFor(Player* bot)
     return ai::raidcons::EffectiveMode(config.mode, pool, owned, config.freeForOwned);
 }
 
-bool MapAllows(Player* bot)
+bool CategoryMapAllows(Player* bot, ai::raidcons::Category category)
 {
     Map* const map = bot ? bot->GetMap() : nullptr;
     if (!map)
         return false;
-    return ai::raidcons::MapAllowed(ModeFor(bot), map->IsRaid(), map->IsDungeon(), map->IsBattleground(), config.dungeons);
+    return ai::raidcons::CategoryMapAllowed(ModeFor(bot), category, map->IsRaid(), map->IsDungeon(),
+        map->IsBattleground(), config.dungeons, config.levellingFood, bot->GetLevel() < MaxLevelCompat(),
+        map->IsWorldMap());
+}
+
+bool MapAllows(Player* bot)
+{
+    // The feature runs here for at least one category: the food category in the open world when levelling food is on,
+    // else exactly the raid/dungeon gate. Per-category questions use CategoryMapAllows.
+    return CategoryMapAllows(bot, ai::raidcons::Category::Food);
+}
+
+bool OpenWorldLevellingFood(Player* bot, ai::raidcons::Category category)
+{
+    if (!bot || category != ai::raidcons::Category::Food)
+        return false;
+    Map* const map = bot->GetMap();
+    // Map::IsWorldMap, not the absence of the instance flags: an arena is none of raid, dungeon or battleground in the core's
+    // map types, and the levelling food must never run in one.
+    if (!map || !map->IsWorldMap())
+        return false;
+    return ModeFor(bot) != ai::raidcons::Mode::Off && config.levellingFood &&
+        bot->GetLevel() < MaxLevelCompat();
+}
+
+// Any of Forever's Well Fed XP-boost auras on the bot, whichever food gave it (#1074): the open-world levelling food is not
+// due then, because the auras exclude each other and another one would only spend a ration to replace the same boost.
+bool WellFedXpBoostActive(Player* bot)
+{
+    return bot && bot->HasAura(ai::raidcons::kWellFedXpBoostAura);
+}
+
+// Whether the core would grant Forever's +5% kill XP with the Well Fed aura now: the aura's script asks PlayerCondition
+// 142418 (the levelling event's world state and level range). Eating only for a boost the core will not give spends the
+// ration for the stamina alone, so the open-world food is not due then either (#1074).
+bool WellFedXpGranted(Player* bot)
+{
+    return bot && ConditionMgr::IsPlayerMeetingCondition(bot, 142418);
 }
 
 bool GroupHasRealPlayer(Player* bot)
@@ -404,16 +444,39 @@ ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)
     ai::raidcons::BagUse use;
     if (!Enabled() || !bot)
         return use;
+    if (!CategoryMapAllows(bot, category))
+        return use;
+    // The XP boost is already on, or the core would not give it now: spend no ration on another (#1074), open world only.
+    if (category == Category::Food && OpenWorldLevellingFood(bot, category) &&
+        (!WellFedXpGranted(bot) || WellFedXpBoostActive(bot)))
+        return use;
     Role role = Role::Count;
     if (!RoleOf(bot, role))
         return use;
     EnsureIndex();
+    // The open-world levelling food serves every class, not only the roles the table has a food row for (#1074).
+    if (category == Category::Food)
+        role = ai::raidcons::OpenWorldFoodRole(role, OpenWorldLevellingFood(bot, category), bot->GetLevel(),
+            indexViews.data(), indexViews.size());
     bool const weaponUse = ai::raidcons::BagUseTargetOf(category) == ai::raidcons::BagUseTarget::EquippedWeapon;
     Item* const equipped = weaponUse ? MainHandItem(bot) : nullptr;
     auto held = [bot](std::uint32_t item) { return bot->GetItemCount(item, false) != 0; };
-    ai::raidcons::RowView const* const row = ai::raidcons::BagRow(role, category, bot->GetLevel(),
-        MainHandFacts(equipped), indexViews.data(), indexViews.size(), held);
+    auto bagRow = [&](Role role)
+    {
+        return ai::raidcons::BagRow(role, category, bot->GetLevel(), MainHandFacts(equipped),
+            indexViews.data(), indexViews.size(), held);
+    };
+    ai::raidcons::RowView const* row = bagRow(role);
+    // A levelling bot eats whatever table food it carries: the best row's role first, then every other role, so a healer
+    // holding only the caster food keeps eating after the melee row's level comes in (#1074).
+    if (!row && category == Category::Food && OpenWorldLevellingFood(bot, category))
+        for (Role candidate : { Role::Tank, Role::Melee, Role::Ranged, Role::Caster, Role::Healer })
+            if ((row = bagRow(candidate)))
+                break;
     if (!row)
+        return use;
+    // A buff the bot already carries would only be refreshed, and the XP boost comes with a fresh meal (#1074).
+    if (category == Category::Food && row->aura != 0 && bot->HasAura(row->aura))
         return use;
     use.item = row->item;
     // A weapon row is used ON the weapon: the main hand is the item target the core needs, so an unfit weapon was already
@@ -423,11 +486,54 @@ ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)
     return use;
 }
 
+std::vector<std::uint32_t> FoodBagItems(Player* bot)
+{
+    std::vector<std::uint32_t> items;
+    if (!bot || !CategoryMapAllows(bot, Category::Food) || !OpenWorldLevellingFood(bot, Category::Food))
+        return items;
+    // The XP boost is already on, or the core would not grant it now: nothing to eat (#1074). A stat Well Fed alone does
+    // not count, because eating another food is exactly what puts the boost on.
+    if (!WellFedXpGranted(bot) || WellFedXpBoostActive(bot))
+        return items;
+    Role own = Role::Count;
+    if (!RoleOf(bot, own))
+        return items;
+    EnsureIndex();
+    auto held = [bot](std::uint32_t item) { return bot->GetItemCount(item, false) != 0; };
+    ai::raidcons::MainHand const noWeapon;
+    auto add = [&](Role role)
+    {
+        for (ai::raidcons::RowView const& row : indexViews)
+        {
+            if (row.role != role || row.category != Category::Food || bot->GetLevel() < row.minLevel ||
+                !held(row.item))
+                continue;
+            // A buff the bot already carries would only be refreshed, and the core's script grants the XP boost on a fresh
+            // meal: offer another food instead (#1074).
+            if (row.aura != 0 && bot->HasAura(row.aura))
+                continue;
+            if (std::find(items.begin(), items.end(), row.item) == items.end())
+                items.push_back(row.item);
+            return;
+        }
+    };
+    // The order BagUseFor's food pick uses: its own row, the best row at its level, then the table's other food roles.
+    add(own);
+    add(ai::raidcons::OpenWorldFoodRole(own, true, bot->GetLevel(), indexViews.data(), indexViews.size()));
+    for (Role role : { Role::Tank, Role::Melee, Role::Ranged, Role::Caster, Role::Healer })
+        add(role);
+    return items;
+}
+
 bool ApplyFree(Player* bot, ai::raidcons::Category category)
 {
     if (!Enabled() || !bot)
         return false;
-    if (!ai::raidcons::FreeCastStateOk(ModeFor(bot), MapAllows(bot), bot->IsAlive(), bot->IsInCombat()))
+    if (!ai::raidcons::FreeCastStateOk(ModeFor(bot), CategoryMapAllows(bot, category), bot->IsAlive(), bot->IsInCombat()))
+        return false;
+    // The outdoor levelling food answers on the core's XP boost, never on a stat Well Fed the bot already carries (#1074).
+    bool const openWorldFood = category == Category::Food && OpenWorldLevellingFood(bot, category);
+    if (openWorldFood && (!WellFedXpGranted(bot) || WellFedXpBoostActive(bot)))
         return false;
     Role role = Role::Count;
     if (!RoleOf(bot, role))
@@ -445,8 +551,20 @@ bool ApplyFree(Player* bot, ai::raidcons::Category category)
     bool const weaponHeld = TableWeaponEnchant(bot) != 0;
     Item* const equipped = category == Category::Weapon ? MainHandItem(bot) : nullptr;
     ai::raidcons::MainHand const mainHand = MainHandFacts(equipped);
-    ai::raidcons::RowView const* row = ai::raidcons::DueFreeCastRow(role, category, bot->GetLevel(), heldAuras,
-        weaponHeld, mainHand, indexViews.data(), indexViews.size());
+    ai::raidcons::RowView const* row = nullptr;
+    if (openWorldFood)
+    {
+        // Every role's food in the pick order, the first row whose buff is not already on the bot: a refresh would spend
+        // nothing but the cast and grant no XP boost (#1074).
+        Role const best = ai::raidcons::OpenWorldFoodRole(role, true, bot->GetLevel(), indexViews.data(), indexViews.size());
+        for (Role candidate : { role, best, Role::Tank, Role::Melee, Role::Ranged, Role::Caster, Role::Healer })
+            if ((row = ai::raidcons::DueFreeCastRow(candidate, category, bot->GetLevel(), heldAuras, weaponHeld, mainHand,
+                indexViews.data(), indexViews.size(), true)))
+                break;
+    }
+    else
+        row = ai::raidcons::DueFreeCastRow(role, category, bot->GetLevel(), heldAuras, weaponHeld, mainHand,
+            indexViews.data(), indexViews.size());
     if (!row)
         return false;
 
@@ -496,20 +614,52 @@ std::vector<std::string> MissingCategories(Player* bot)
     std::vector<std::string> missing;
     if (!Enabled() || !bot)
         return missing;
-    if (!MapAllows(bot) || !bot->IsAlive() || bot->IsInCombat())
+    if (!bot->IsAlive() || bot->IsInCombat())
         return missing;
+    // No category can run on this map (not a raid, not a keyed dungeon, not the open-world levelling food): return before
+    // the role, aura and row work, because the brain asks this for every bot every three seconds.
+    if (!MapAllows(bot))
+        return missing;
+    EnsureIndex();
+    // A world map can only want the levelling food, so answer it before the raid-wide work (the spec, every table aura and
+    // the main-hand enchant) (#1074): due when the core would grant its XP boost now, the boost itself is not on, and a
+    // food row the bot meets the level of exists. A stat Well Fed the bot already carries does not block it - eating another
+    // food replaces that aura, and the core's script adds the boost - and a bot below the first food row's level is never due.
+    Map* const map = bot->GetMap();
+    if (map && map->IsWorldMap())
+    {
+        if (!OpenWorldLevellingFood(bot, Category::Food) || !WellFedXpGranted(bot) || WellFedXpBoostActive(bot))
+            return missing;
+        bool foodAvailable = false;
+        for (Row const& row : rows)
+            if (row.category == Category::Food && row.minLevel <= bot->GetLevel() &&
+                (row.aura == 0 || !bot->HasAura(row.aura)))
+                foodAvailable = true;
+        if (!foodAvailable)
+            return missing;
+        missing.push_back(ai::raidcons::CategoryWord(Category::Food));
+        return missing;
+    }
     Role role = Role::Count;
     if (!RoleOf(bot, role))
         return missing;
-    EnsureIndex();
 
     std::vector<std::uint32_t> heldAuras;
     for (Row const& row : rows)
         if (row.aura != 0 && bot->HasAura(row.aura))
             heldAuras.push_back(row.aura);
 
-    for (std::uint8_t id : ai::raidcons::DueCategories(role, heldAuras, TableWeaponEnchant(bot) != 0, bot->GetLevel(), indexViews.data(), indexViews.size()))
-        missing.push_back(ai::raidcons::CategoryWord(static_cast<Category>(id)));
+    bool const weaponHeld = TableWeaponEnchant(bot) != 0;
+    std::vector<std::uint8_t> const due = ai::raidcons::DueCategories(role, heldAuras, weaponHeld, bot->GetLevel(),
+        indexViews.data(), indexViews.size());
+
+    for (std::uint8_t id : due)
+    {
+        Category const category = static_cast<Category>(id);
+        if (!CategoryMapAllows(bot, category))
+            continue;
+        missing.push_back(ai::raidcons::CategoryWord(category));
+    }
     return missing;
 }
 

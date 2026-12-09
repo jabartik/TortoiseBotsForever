@@ -360,9 +360,6 @@ inline float PlayerInfoYCompat(PlayerInfo const* info) { return info->createPosi
 inline float PlayerInfoZCompat(PlayerInfo const* info) { return info->createPosition.Loc.GetPositionZ(); }
 inline float PlayerInfoOrientationCompat(PlayerInfo const* info) { return info->createPosition.Loc.GetOrientation(); }
 
-// Turtle's own high-elf race: ForeverCore has no such race, 0xFF is never reached by the MAX_RACES loop and the name is unused.
-inline uint32 TravelHighElfRaceCompat() { return 0xFF; }
-
 // ===============================================================================================================
 // THE FIGHT GATES OF THE DUNGEON-FOLLOW HOLD (TravelPath::ClipBeforePack) AND THE STACK DISTANCES
 // ===============================================================================================================

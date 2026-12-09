@@ -36,7 +36,7 @@ const info = {
     disable_activity: "0", camps_enabled: "0",
     bot_loot_uncommon: 1.5, bot_loot_rare: 1.2, ah_market: "1",
     auto_learn_trainer_spells: "1", auto_learn_quest_spells: "1", auto_learn_quest_spells_alts: "0",
-    level_up_mounts: "1", turtle_mount_at_level: 40,
+    level_up_mounts: "1",
   },
   rates: { bot_xp_mult: 2 },
   diagnostics: { perf_mon: "0", bot_events: "1", unreachable: "0", deaths: "1" },
@@ -80,7 +80,6 @@ is("BOTS · TUNING", "Loot rate rare", "1.2", "AiPlayerbot.BotLootRateRare");
 is("BOTS · TUNING", "Auto-learn trainer spells", "on", "AiPlayerbot.AutoLearnTrainerSpells");
 is("BOTS · TUNING", "Auto-learn quest spells (alts)", "off", "AiPlayerbot.AutoLearnQuestSpellsAlts");
 is("BOTS · TUNING", "Level-up mounts", "on", "AiPlayerbot.LevelUpMounts");
-is("BOTS · TUNING", "Turtle mount at level", "40", "AiPlayerbot.TurtleMountAtLevel");
 
 // Group and raid behaviour.
 is("BOTS · GROUPS", "Group nearby", "on", "AiPlayerbot.RandomBotGroupNearby");

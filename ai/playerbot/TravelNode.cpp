@@ -407,26 +407,17 @@ TravelNodePath* TravelNode::buildPath(TravelNode* endNode, Unit* bot, bool postP
     if (canPath && path.size() == 2 && this->getDistance(endNode) > 5.0f) //Very small path probably bad pathfinder or flying. Stop using it.
         canPath = false;
 
-    if (canPath && path.size() > 2) //Do not allow the path to slope too much at the end (pathfinder cheating)
+    if (canPath && path.size() > 2) // Do not allow any walk segment to climb or drop sheerly
     {
-        WorldPosition firstPos = path.front();
-        WorldPosition secondPos = path[1];
-
-        float vDist = fabs(firstPos.getZ() - secondPos.getZ());
-        float hDist = firstPos.fDist(secondPos);
-
-        if (vDist > 10 && (hDist == 0 || vDist / hDist > 2))
-            canPath = false;
-        else
+        for (std::size_t i = 1; i < path.size(); ++i)
         {
-            WorldPosition firstPos = path.back();
-            WorldPosition secondPos = path[path.size() - 2];
-
-            float vDist = fabs(firstPos.getZ() - secondPos.getZ());
-            float hDist = firstPos.fDist(secondPos);
-
+            float vDist = fabs(path[i].getZ() - path[i - 1].getZ());
+            float hDist = path[i].fDist(path[i - 1]);
             if (vDist > 10 && (hDist == 0 || vDist / hDist > 2))
+            {
                 canPath = false;
+                break;
+            }
         }
     }
 
@@ -2721,8 +2712,6 @@ void TravelNodeMap::generateStartNodes()
     startNames[RACE_TAUREN] = "Tauren";
     startNames[RACE_GNOME] = "Dwarf and Gnome";
     startNames[RACE_TROLL] = "Orc and Troll";
-    startNames[RACE_GOBLIN] = "Goblin";
-    startNames[0xFF] = "High Elf";
 
     for (uint32 i = 0; i < MAX_RACES; i++)
     {
@@ -3261,22 +3250,17 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
     if (canPath && ai::TravelGenIsTwoPointJump(path.size(), startNode->getDistance(endNode)))
         canPath = false;
 
-    if (canPath && path.size() > 2) // Do not allow the path to slope too much at either end (pathfinder cheating).
+    if (canPath && path.size() > 2) // Do not allow any walk segment to climb or drop sheerly.
     {
-        WorldPosition firstPos = path.front();
-        WorldPosition secondPos = path[1];
-        float vDist = fabsf(firstPos.getZ() - secondPos.getZ());
-        float hDist = firstPos.fDist(secondPos);
-        if (ai::TravelGenEndpointStepTooSteep(vDist, hDist))
-            canPath = false;
-        else
+        for (std::size_t i = 1; i < path.size(); ++i)
         {
-            WorldPosition lastPos = path.back();
-            WorldPosition prevPos = path[path.size() - 2];
-            float vEnd = fabsf(lastPos.getZ() - prevPos.getZ());
-            float hEnd = lastPos.fDist(prevPos);
-            if (ai::TravelGenEndpointStepTooSteep(vEnd, hEnd))
+            float vDist = fabsf(path[i].getZ() - path[i - 1].getZ());
+            float hDist = path[i].fDist(path[i - 1]);
+            if (ai::TravelGenEndpointStepTooSteep(vDist, hDist))
+            {
                 canPath = false;
+                break;
+            }
         }
     }
 

@@ -58,7 +58,8 @@ bool HandleChat(Player* sender, std::string const& text, Group* group = nullptr,
 // The same control check as the chat form, and the cursor anchor completes on this player's minimap ping. False when the verb is not one of these.
 bool HandleBotCommand(Player* player, std::string const& rest);
 
-// A per-bot order that replaces a hold (`guard`): the bot's hold row is dropped before the order runs, and a fall back's passive goes with it.
+// A per-bot order that replaces a hold (`guard`, `stay`, `free`/`freemove`, `follow`): the bot's hold row is dropped before the order runs, the
+// placement's own stay is cleared while it is still that row's point (a new `stay` is left standing), and a fall back's passive goes with it.
 void NoteBotOrdered(Player* bot, std::string const& verb);
 
 // True when `text` starts with one of the place words (the chat hooks ask this before touching anything). Cheap: no world access.

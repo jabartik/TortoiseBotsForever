@@ -10,7 +10,9 @@
 #include "host/TbBackpackSlots.h"
 #include "host/TbCc.h"
 #include "host/TbCcPure.h"
+#include "host/TbGroupFinderPure.h"
 #include "host/TbH4.h"
+#include "host/TbHostLfgFill.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunCombatPure.h"
@@ -44,6 +46,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "host/TbGuidKey.h"
 #include "Pet.h"
 #include "Player.h"
 
@@ -66,6 +69,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace TortoiseBots
@@ -1411,6 +1415,11 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
 uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false)
 {
     Observe(rec, nowMs, nullptr);
+    // The end of a run ends its sight pull with it: its phase goes and its hold is released now, whatever the release below does (a stop in a
+    // fight defers the party release, and an ended run never ticks again to release it).
+    if (rec.run.losPhase != DungeonRun::LosPullPhase::Watch)
+        DungeonRun::EndLosPull(rec.run);
+    h3::ReleaseLosPullHold(rec.leader);
     ClearRunMarks(rec);
     // #879: the drop runs while the record still has its party: ReleaseParty gives every binding back (`rec.bound` empties), and a late end pass
     // would then only see the leader.
@@ -1933,12 +1942,16 @@ bool TakeTooFarLeg(RunRec& rec, Player* lead, DungeonRun::Facts const& facts, st
     std::vector<DungeonRun::PathPoint> path;
     std::vector<DungeonRun::StandHostile> hostiles;
     ReadTooFarLegWay(rec, maxYd, path, hostiles);
-    // Two tries: the path's leg (or the plan's, when the path has none), then, if the executor refused a path leg, the plan's own point.
-    for (int attempt = 0; attempt < 2; ++attempt)
+    // Up to three tries: the far swim walk's straight leg over the water (first), the navmesh path's leg, the plan's own earlier point. A leg the
+    // executor refuses (or a swim leg that ends where an earlier leg of this walk did) is not the end: the next kind is tried; a refused or repeated
+    // path or plan leg ends it as before (the bfd-975 run took a path leg to the shore first, then paused on its repeat with no swim leg tried).
+    bool swimTried = false;
+    for (int attempt = 0; attempt < 3; ++attempt)
     {
         float lx = 0.0f, ly = 0.0f, lz = 0.0f;
         bool fromPlan = false;
-        if (!DungeonRun::TooFarLegPick(run, facts, path, hostiles, maxYd, lx, ly, lz, fromPlan))
+        bool swimLeg = false;
+        if (!DungeonRun::TooFarLegPick(run, facts, path, hostiles, maxYd, lx, ly, lz, fromPlan, &swimLeg, swimTried))
         {
             if (legNote.empty())
                 legNote = " (no leg of the way within " + std::to_string(int(maxYd)) + " yd: no complete navmesh path clear of hostiles, and no earlier move point of the plan nearer to it)";
@@ -1947,10 +1960,17 @@ bool TakeTooFarLeg(RunRec& rec, Player* lead, DungeonRun::Facts const& facts, st
         if (DungeonRun::TooFarLegRepeats(run, lx, ly, lz))
         {
             legNote = DungeonRun::TooFarLegRepeatNote(run, lx, ly, lz);
-            return false;
+            // The far swim walk goes on to the next kind (the swim legs came first: the path's leg, then the plan's dry points); any other
+            // walk pauses on a repeated leg as before.
+            if (!swimLeg && !DungeonRun::SwimLegWalk(run, facts))
+                return false;
+            if (!swimLeg)
+                path.clear();   // the path's leg ends where an earlier one did: the plan's dry points are the next try
+            swimTried = true;   // the swim legs are spent for this answer
+            continue;
         }
         OrderAnswer const leg = Issue(rec, DungeonRun::MoveOrder(lx, ly, lz, false), nowMs);
-        if (DungeonRun::TooFarLegTaken(run, facts, lx, ly, lz, leg.accepted, leg.text, fromPlan))
+        if (DungeonRun::TooFarLegTaken(run, facts, lx, ly, lz, leg.accepted, leg.text, fromPlan, swimLeg))
         {
             if (leg.movePathRead)
                 DungeonRun::NoteMovePathType(run, DungeonRun::MoveOrder(lx, ly, lz, false), leg.movePathType);
@@ -1958,9 +1978,11 @@ bool TakeTooFarLeg(RunRec& rec, Player* lead, DungeonRun::Facts const& facts, st
             return true;
         }
         legNote = " (a leg of the way was refused too: " + leg.text + ")";
-        if (fromPlan)
+        if (fromPlan && !swimLeg)   // a refused swum plan row goes on to the next kind like a refused straight swim leg
             return false;
-        path.clear();       // the path's leg was refused: the plan's own points are the next try
+        swimTried = swimTried || swimLeg;
+        if (!swimLeg)
+            path.clear();   // the path's leg was refused: the plan's own points are the next try
     }
     return false;
 }
@@ -2080,6 +2102,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // ---- paused: only the pauses that end by themselves are watched ----
     if (run.state == State::Paused)
     {
+        // A pause freezes the sight pull too: its phase ends and its hold goes, so the tank is not left parked in cover while the run waits
+        // (a unit on a pet alone would keep the ordinary fight lift away until combat drops).
+        if (run.losPhase != DungeonRun::LosPullPhase::Watch)
+            DungeonRun::EndLosPull(run);
+        h3::ReleaseLosPullHold(rec.leader);
         // A pause freezes the run's ticks while the bots keep living: a member may die and revive unseen, so the water rescue's clock
         // would belong to an older run-back. Whatever paused the run, a resume starts every watch over.
         rec.reviveStuck.clear();
@@ -2345,12 +2372,32 @@ void TickRun(RunRec& rec, uint32 nowMs)
             found ? "found" : "none", cost.candidates, cost.pathQueries, cost.losQueries, cost.costUs);
         DungeonRun::ApproachStandFound(run, facts, found, sx, sy, sz);
     }
+    if (run.losPullWanted)
+    {
+        StandCost cost;
+        SearchLosPoint(rec, run, facts.team, &cost);
+        bool const found = run.losPhase == DungeonRun::LosPullPhase::Go;
+        sLog.outString("TortoiseBots run: %s line-of-sight pull search: %s (%u points, %u paths, %u rays, %u us)%s%s", rec.leaderName.c_str(),
+            found ? "found" : "none", cost.candidates, cost.pathQueries, cost.losQueries, cost.costUs,
+            found ? "" : "; rejected: ", found ? "" : run.losRejects.c_str());
+    }
+    if (run.losSightWanted)
+    {
+        std::vector<std::string> const exposed = LosSightExposed(rec, run, facts.engagedUnits);
+        DungeonRun::LosSightAnswered(run, exposed);
+        if (!exposed.empty())
+            sLog.outString("TortoiseBots run: %s line-of-sight pull sight check: still seen: %s", rec.leaderName.c_str(), run.losExposed.c_str());
+    }
     (void)DungeonRun::SpeedRateNow(run, facts, dt);     // test speed is off (1.0): this touches nothing, the policy keeps its own clock
     // What the policy leaves for the glue to do, and this host does not: dropped with the reason (a flag left set would only repeat).
     (void)DungeonRun::TakeLinkedEvents(run);
     // The run's own named events (#904: the dead lead's corpse regroup and the revival hold): into the event ring.
     for (DungeonRun::Run::EventNote const& event : DungeonRun::TakeRunEvents(run))
         Note(rec, nowMs, event.name.c_str(), run.step < plan->steps.size() ? int32(run.step) : -1, event.why);
+    // The sight pull's hold goes with the pull, in a fight too, whatever ended it (its own ending, a guard, an ineligible fight): the tank's
+    // stay is lifted now, never left until the fight ends. A record on another step is the ordinary hold rules' own.
+    if (run.losMoveSet && !DungeonRun::LosPullKeepsHold(run))
+        h3::ReleaseLosPullHold(rec.leader);
     // An approach skip the run refused (its guard, the spent count): into the event ring, so a live run shows why a
     // skip did not go even when the step defers instead of pausing.
     for (std::string const& refused : DungeonRun::TakeSkipRefusals(run))
@@ -2376,9 +2423,19 @@ void TickRun(RunRec& rec, uint32 nowMs)
         run.focusIconClear = 0;
     }
 
-    if (!order.empty())
+    // The sight pull's move, checked once more as it goes out: a patrol that came within the ring, or a path that no longer ends on the point,
+    // cancels it (the pull goes on as before).
+    bool losVetoed = false;
+    if (!order.empty() && run.losPhase == DungeonRun::LosPullPhase::Go && order == run.losOrder && !LosPointStillClear(rec, run, facts.team))
     {
-        OrderAnswer const answer = Issue(rec, order, nowMs, DungeonRun::IsGatherOrder(run, order));
+        DungeonRun::LosPullEnd(run, "line-of-sight pull: the point is no longer clear (a pack came within reach of the point or its way, or the way "
+            "to it changed): fighting as before");
+        losVetoed = true;
+    }
+    if (!order.empty() && !losVetoed)
+    {
+        OrderAnswer const answer = Issue(rec, order, nowMs, DungeonRun::IsGatherOrder(run, order),
+            run.losPhase == DungeonRun::LosPullPhase::Go && order == run.losOrder ? run.losMoveSerial : 0);
         // G8: a refused automatic cc order assigned nothing: the unit, bot, mark and budget go back for the next pick (the Turtle glue calls it after every order).
         DungeonRun::CcOrderTaken(run, order, answer.accepted);
         if (answer.accepted)
@@ -3440,6 +3497,24 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     GiveNeeded(*rec, tank, needs.give);
     if (!needs.warn.empty())
         out.warn = needs.warn;
+    // #1079: a player-led start never blocks on the carry-XP block, but a member more than 12 levels above the plan map's
+    // lowest five-player mobs gets no kill XP from them (Classic.DungeonCarryXpBlock, on by default). The outcome carries the
+    // warning so the console and the player command both print it; with the core's rule off there is nothing to warn about.
+    if (lfg::CarryXpBlockOn())
+        if (uint32 const floor = groupfinder::LowestDungeonFloor(plan->map))
+            if (groupfinder::Activity const* lowest = groupfinder::LowestDungeon(plan->map))
+                for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                {
+                    Player* member = InWorld(slot.guid);
+                    uint32 const level = member ? uint32(member->GetLevel()) : 0;
+                    if (!member || lfgfill::CarryXpSpreadOk(level, floor))
+                        continue;
+                    if (!out.warn.empty())
+                        out.warn += "; ";
+                    out.warn += slot.name + " (level " + std::to_string(level) + ") is more than 12 levels above " +
+                        lowest->name + "'s lowest mobs (level " + std::to_string(floor) +
+                        "): with Classic.DungeonCarryXpBlock on, the party gets no kill XP from those mobs";
+                }
     rec->run.liveTactics = &ai::GetBossTactics();
     rec->instanceId = tank->GetInstanceId();
     rec->lastTickMs = nowMs;
@@ -3564,8 +3639,10 @@ SkipOutcome SkipRun(RunRec& rec, uint32 nowMs, Player* commander)
     // A bare combat flag holds no skip (a pet's alone included, #806); the run's counted fight and a fighting member
     // or pet do (PartyFighting). A fight the run let go is no fight to the skip (DungeonRun::CombatLetGoAllowsSkip).
     // A run paused on a death or wipe back-off skips its pack out even while that fight goes on: the pause is there
-    // because the pack is not clearing, so the fight must not hold the skip.
-    if (!DungeonRun::CombatLetGoAllowsSkip(rec.run, PartyFighting(rec)) && !DungeonRun::BackOffSkipAllowed(rec.run))
+    // because the pack is not clearing, so the fight must not hold the skip. The same for a fight of units the run itself
+    // judged unkillable (a script holds them at 1 hp), or a pause that named the skip for such a unit (#959: Mograine).
+    if (!DungeonRun::CombatLetGoAllowsSkip(rec.run, PartyFighting(rec)) && !DungeonRun::BackOffSkipAllowed(rec.run) &&
+        !DungeonRun::HeldFightSkipAllowed(rec.run))
     {
         out.code = "in-fight";
         out.detail = "the party is in a fight: skip once it is over";
@@ -3771,6 +3848,25 @@ ai::DungeonPlan const* PlanOfMember(Player* member)
     return nullptr;
 }
 
+ai::OwnerRunRole RunRoleOf(Player* member)
+{
+    if (!member)
+        return ai::OwnerRunRole::None;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec))
+            continue;
+        if (rec->leader != guid && !rec->bound.count(guid))
+            continue;
+        if (!IsPlayerLed(*rec))
+            return ai::OwnerRunRole::BotLed;
+        return rec->leader == guid ? ai::OwnerRunRole::PlayerLedLead : ai::OwnerRunRole::PlayerLedMember;
+    }
+    return ai::OwnerRunRole::None;
+}
+
 bool FightAnchorOfMember(Player* member, float& x, float& y, float& z)
 {
     if (!member)
@@ -3789,6 +3885,81 @@ bool FightAnchorOfMember(Player* member, float& x, float& y, float& z)
         x = rec->run.fightAnchorX;
         y = rec->run.fightAnchorY;
         z = rec->run.fightAnchorZ;
+        return true;
+    }
+    return false;
+}
+
+bool StandLeashOfMember(Player* member, ai::StandPullLeash& out, bool& tankFighting, uint64_t& tankTarget)
+{
+    if (!member)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec) || rec->run.state != State::Running)
+            continue;
+        if (rec->leader != guid && !rec->bound.count(guid))
+            continue;
+        ai::StandPullLeash const leash = DungeonRun::StandLeashFor(rec->run);
+        if (!leash.on)
+            return false;
+        out = leash; // the stand, the fight's clock, the tank's release and the members' suspension
+        // The tank of the moment, read live (the run's tick is a second old): on the member's own map only.
+        Player* const lead = rec->leader == guid ? member : ObjectAccessor::GetPlayer(*member, rec->leader);
+        // Before the fight starts (the pull just went out, the tank's shot not landed) the tank still holds it (r5).
+        tankFighting = ai::StandPullTankHolds(lead && lead->IsAlive(), lead && lead->IsInCombat(), leash.fightMs);
+        Unit* const victim = lead ? lead->GetVictim() : nullptr;
+        tankTarget = victim ? TortoiseBots::guid::Key(victim->GetGUID()) : 0;
+        return true;
+    }
+    return false;
+}
+
+bool FightTetherOfMember(Player* member, ai::FightTether& out)
+{
+    float const limit = sPlayerbotAIConfig.dungeonRunFightTetherYd;
+    if (!member || limit <= 0.0f)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec) || rec->run.state != State::Running)
+            continue;
+        if (rec->leader != guid && !rec->bound.count(guid))
+            continue;
+        // The tank (the lead bot) is the anchor, never tethered; a player-led run, or a party with a real player in it, is not the
+        // bot-only run the tether is for; a member the run itself is bringing back after a revive is on the run's own walk.
+        if (rec->leader == guid || IsPlayerLed(*rec) || rec->run.reviveBring.count(member->GetName()) ||
+            BotMgr::Instance().RunningBack(guid) || DungeonRun::LosPullKeepsHold(rec->run))
+            return false;
+        // A boss tactic's movement and a breath surfacing own their member's moves.
+        PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        if (memberAi && (ai::BossMovementOwnedByTactics(memberAi, member) || ai::SurfacingForBreath(memberAi)))
+            return false;
+        Group* const group = member->GetGroup();
+        if (!group)
+            return false;
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (!BotMgr::Instance().IsBot(slot.guid))
+                return false;
+        Player* const lead = ObjectAccessor::GetPlayer(*member, rec->leader);
+        if (!lead || !lead->IsInWorld() || lead->GetMapId() != member->GetMapId())
+            return false;
+        bool const leadAlive = lead->IsAlive();
+        // The fight: the lead bot or the member is in combat now (the run's own tick is a second old).
+        if (!member->IsInCombat() && !(leadAlive && lead->IsInCombat()))
+            return false;
+        ai::StandPullLeash const leash = DungeonRun::StandLeashFor(rec->run);
+        out = ai::FightTether();
+        out.on = true;
+        out.limitYd = limit;
+        // The stand is the anchor while the leash holds the stand's fight: not once the tank's hold on it was released (no unit came to the
+        // stand: the tank goes to the pack and the ranged members follow it). The tank's own pullback run (the roam grace, 15 s) keeps it.
+        ai::FightTetherAnchor(out, leash.on && !leash.tankReleased, leash.x, leash.y, leash.z, leadAlive, lead->GetPositionX(),
+            lead->GetPositionY(), lead->GetPositionZ());
         return true;
     }
     return false;
@@ -3816,14 +3987,18 @@ std::mutex& RunnerPackCacheMutex()
     return mutex;
 }
 
-std::map<std::uint64_t, RunnerPackCacheEntry>& RunnerPackCache()
+// Keyed by the runner's guid key, the instance copy it stands in (two copies of a dungeon share guids), and the asking
+// member's level and whether it is in a run: the read's aggro reach is the member's, and a run's own pack is left out.
+using RunnerPackKey = std::tuple<std::uint64_t, std::uint32_t, std::uint32_t>;
+
+std::map<RunnerPackKey, RunnerPackCacheEntry>& RunnerPackCache()
 {
-    static std::map<std::uint64_t, RunnerPackCacheEntry> cache;
+    static std::map<RunnerPackKey, RunnerPackCacheEntry> cache;
     return cache;
 }
 }
 
-bool RunnerPacksOfMember(Player* member, Unit* runner, std::vector<ai::RunnerPackReach>& out)
+bool RunnerPacksOfMember(Player* member, Unit* runner, std::vector<ai::RunnerPackReach>& out, bool runOnly)
 {
     out.clear();
     if (!member || !runner || !member->IsInWorld() || !runner->IsInWorld() ||
@@ -3841,46 +4016,57 @@ bool RunnerPacksOfMember(Player* member, Unit* runner, std::vector<ai::RunnerPac
         runRec = rec;
         break;
     }
-    if (!runRec)
+    if (!runRec && runOnly)
         return false; // no running run: the leash and its pack guard are the run's rules, not every group's
     float const rx = runner->GetPositionX();
     float const ry = runner->GetPositionY();
     float const rz = runner->GetPositionZ();
-    std::uint64_t const key = GuidKeyCompat(runner->GetGUID());
+    RunnerPackKey const key{GuidKeyCompat(runner->GetGUID()), static_cast<std::uint32_t>(runner->GetInstanceId()),
+        static_cast<std::uint32_t>(member->GetLevel()) | (runRec ? 0x100u : 0u)};
     uint32 const now = GameTime::GetGameTimeMS();
-    std::lock_guard<std::mutex> lock(RunnerPackCacheMutex());
-    std::map<std::uint64_t, RunnerPackCacheEntry>& cache = RunnerPackCache();
-    auto const hit = cache.find(key);
-    if (hit != cache.end())
     {
-        RunnerPackCacheEntry const& entry = hit->second;
-        float const dx = entry.x - rx;
-        float const dy = entry.y - ry;
-        float const dz = entry.z - rz;
-        if (entry.read && now < entry.untilMs &&
-            dx * dx + dy * dy + dz * dz <= kRunnerPackCacheMoveYd * kRunnerPackCacheMoveYd)
+        // The cache lock covers the lookup and the store only: the grid scan below runs outside it, so the scans of
+        // different maps do not queue behind one another (#954).
+        std::lock_guard<std::mutex> lock(RunnerPackCacheMutex());
+        std::map<RunnerPackKey, RunnerPackCacheEntry>& cache = RunnerPackCache();
+        auto const hit = cache.find(key);
+        if (hit != cache.end())
         {
-            out = entry.packs;
-            return true;
+            RunnerPackCacheEntry const& entry = hit->second;
+            float const dx = entry.x - rx;
+            float const dy = entry.y - ry;
+            float const dz = entry.z - rz;
+            if (now < entry.untilMs && dx * dx + dy * dy + dz * dz <= kRunnerPackCacheMoveYd * kRunnerPackCacheMoveYd)
+            {
+                // A read that failed (an unloaded grid, a cut list) is held as long as one that answered, so the bots
+                // and candidates of one party do not repeat the same scan every tick.
+                out = entry.packs;
+                return entry.read;
+            }
         }
     }
     std::vector<RunnerPackFact> packs;
     bool const read = ReadRunnerPacks(member, runner->GetGUID(), rx, ry, rz, packs);
-    RunnerPackCacheEntry& entry = cache[key];
-    entry.untilMs = now + kRunnerPackCacheMs;
-    entry.x = rx;
-    entry.y = ry;
-    entry.z = rz;
-    entry.read = read;
-    entry.packs.clear();
+    std::vector<ai::RunnerPackReach> kept;
     if (read)
         for (RunnerPackFact const& p : packs)
-            if (!runRec->run.joinerPack.count(p.guid))
-                entry.packs.push_back(ai::RunnerPackReach{p.guid, p.x, p.y, p.z, p.reachYd});
-    out = entry.packs;
-    if (cache.size() > kRunnerPackCacheCap)
-        for (auto it = cache.begin(); it != cache.end();)
-            it = (it->first != key && it->second.untilMs <= now) ? cache.erase(it) : std::next(it);
+            if (!runRec || !runRec->run.joinerPack.count(p.guid))
+                kept.push_back(ai::RunnerPackReach{p.guid, p.x, p.y, p.z, p.reachYd, p.inert});
+    {
+        std::lock_guard<std::mutex> lock(RunnerPackCacheMutex());
+        std::map<RunnerPackKey, RunnerPackCacheEntry>& cache = RunnerPackCache();
+        RunnerPackCacheEntry& entry = cache[key];
+        entry.untilMs = now + kRunnerPackCacheMs;
+        entry.x = rx;
+        entry.y = ry;
+        entry.z = rz;
+        entry.read = read;
+        entry.packs = kept;
+        if (cache.size() > kRunnerPackCacheCap)
+            for (auto it = cache.begin(); it != cache.end();)
+                it = (it->first != key && it->second.untilMs <= now) ? cache.erase(it) : std::next(it);
+    }
+    out = std::move(kept);
     return read;
 }
 

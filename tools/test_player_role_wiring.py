@@ -60,12 +60,14 @@ class RoleWiring(unittest.TestCase):
             self.assertIn(text, body)
             return body.index(text)
 
+        settle = at("SettleRoleSpecOrder(")
         plan = at("PlanTankOrder(")
-        role = at("if (write.roleSet)")
-        stored = at("PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, write.role);")
-        spec = at("PlayerbotAIStorage::Instance().SetPlayerForcedSpecTab(guid, write.specTab);")
-        kit = at("ApplyKit(ai, write.roleSet ? write.role : ai->GetForcedRole(), write.roleSet);")
+        role = at("if (eff.roleSet)")
+        stored = at("PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, eff.role);")
+        spec = at("PlayerbotAIStorage::Instance().SetPlayerForcedSpecTab(guid, eff.specTab);")
+        kit = at("ApplyKit(ai, eff.roleSet ? eff.role : ai->GetForcedRole(), eff.roleSet);")
         refit = at("autogear::RefitRecordedGearMode(bot);")
+        self.assertLess(settle, plan, "the role/spec order settles before the tank-kit refusal and the writes")
         self.assertLess(plan, role, "the tank-kit refusal comes before a role is stored")
         self.assertLess(role, stored)
         self.assertLess(stored, spec, "the role is stored before the spec tab")
@@ -73,12 +75,19 @@ class RoleWiring(unittest.TestCase):
         self.assertLess(kit, refit, "the gear refit follows the kit rebuild")
         # A real player has no bot kit: the tank rule and the role map are for bot characters.
         self.assertIn("bool const hostBot = BotMgr::Instance().IsBot(guid);", body)
-        self.assertIn("write.roleSet && hostBot", body)
+        self.assertIn("eff.roleSet && hostBot", body)
         self.assertIn("if (hostBot)", body)
+        self.assertIn("PlayerbotAIStorage::Instance().GetPlayerLastingRole(guid)", body,
+                      "the settle needs the lasting role: a spec order onto another tree rewrites the tank role the protection order gave")
+        self.assertIn("PlayerbotAIStorage::Instance().GetPlayerForcedRole(guid)", body,
+                      "the settle writes the active role only while it is that tank (a run's temporary role stays active)")
+        self.assertIn('code = "temporary-role";', body)
+        self.assertLess(body.index('code = "temporary-role";'), body.index("SettleRoleSpecOrder("),
+                        "a spec order is refused before it settles on a bot whose role a run or a fill holds")
         # No engine: the stored values wait for the first tick, and the strategy snapshots are invalidated.
         self.assertIn("ai::slice::aistore::InvalidateStrategySnapshots(guid.GetCounter());", body)
         # The gear mode is refitted only when the tab really changed, so a bare role does not re-gear a hire.
-        self.assertIn("bool const specChanged = write.specTab >= -1 && write.specTab != oldSpecTab;", body)
+        self.assertIn("bool const specChanged = eff.specTab >= -1 && eff.specTab != oldSpecTab;", body)
         self.assertIn("if (specChanged)\n            autogear::RefitRecordedGearMode(bot);", body)
 
     def test_gm_paths_share_the_write(self):
@@ -90,6 +99,19 @@ class RoleWiring(unittest.TestCase):
         spec = self.orders[self.orders.index('if (o.verb == "spec")'):self.orders.index("// ---- O6:")]
         self.assertIn("ApplyRoleSpec(bot, write, engineNow, code, detail)", spec)
         self.assertIn("write.specTab = int8(std::atoi(o.arg.c_str()));", spec)
+
+    def test_spec_without_an_engine_settles_through_apply_role_spec(self):
+        # `.tb spec` on a bot with no brain must settle the tab against the stored role (a lasting dps role plus a protection tab
+        # becomes the tank order); a direct tab write skips that and leaves the two disagreeing.
+        body = function_body(self.orders, r"bool HandleSpec\([^)]*\)\s*\{")
+        self.assertNotIn("SetPlayerForcedSpecTab", body, "`.tb spec` must not write the tab directly")
+        no_engine = body[body.index("if (!ai)"):body.index("Order order;", body.index("if (!ai)"))]
+        self.assertIn("RoleSpecWrite write;", no_engine)
+        self.assertIn("write.specTab = int8(tab);", no_engine)
+        self.assertNotIn("write.roleSet", no_engine, "a spec write names no role: the protection tab becomes the tank order in the settle")
+        self.assertNotIn("write.lasting", no_engine)
+        self.assertIn("ApplyRoleSpec(bot, write, engineNow, code, detail)", no_engine)
+        self.assertIn('rec.S("status", "refused").S("code", code).T("msg", detail);', no_engine)
 
     def test_player_commands_route_and_parse_before_writing(self):
         self.assertIn('if (verb == "role")', self.player)

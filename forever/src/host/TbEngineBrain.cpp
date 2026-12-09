@@ -31,6 +31,8 @@
 // build may already have pre-included it). It also defines the legacy `sLog`, which replaces the core's: TC_LOG_* does
 // not compile after it, so this file logs with sLog.outString/outError, as the legacy code does.
 
+#include <algorithm>
+#include <cmath>
 #include <chrono>
 #include <exception>
 #include <filesystem>
@@ -51,6 +53,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
+#include "runtime/policy/movement/TeleportLandingPolicy.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -504,7 +507,6 @@ std::string ServerBotsJson()
        << ",\"auto_learn_quest_spells\":\"" << flag(sPlayerbotAIConfig.autoLearnQuestSpells) << "\""
        << ",\"auto_learn_quest_spells_alts\":\"" << flag(sPlayerbotAIConfig.autoLearnQuestSpellsAlts) << "\""
        << ",\"level_up_mounts\":\"" << flag(sPlayerbotAIConfig.levelUpMounts) << "\""
-       << ",\"turtle_mount_at_level\":" << sPlayerbotAIConfig.turtleMountAtLevel
        << ",\"remote_commander\":\"" << flag(sPlayerbotAIConfig.remoteCommander) << "\""
        << ",\"camps_enabled\":\"" << flag(sPlayerbotAIConfig.campEnabled) << "\"";
     return ss.str();
@@ -673,7 +675,6 @@ void Tick(Brain* brain, uint32 diff)
         DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
         tbhost::taxi::TickLandingWatch(brain->bot);
-        tbhost::ride::TickRide(brain->bot, diff);
         onyxia::Tick(brain->bot, brain->ai, diff);
         // #215: during a ride (waiting at the dock, stepping onto the deck, aboard) the ride alone moves the bot: the
         // engine's follow walked it off the dock and out of the deck in world space. A fight still gets the engine.
@@ -706,6 +707,48 @@ void NoteThrown(Brain* brain, uint32 jumpUntilMs, bool start)
     // plain stamp compare would wrap (non-advancing for 24.8 days of uptime): kb::RaisesDeadline answers both.
     if (kb::RaisesDeadline(pai->GetJumpTime(), jumpUntilMs))
         pai->SetJumpTime(jumpUntilMs);
+}
+
+// How far the navmesh polygon found by NavFloorUnder may lie from the bot's own x/y (yd).
+constexpr float kNavFloorXyToleranceYd = 0.25f;
+
+bool NavFloorUnder(Player* bot, float& z)
+{
+    if (!bot)
+        return false;
+    // PlayerbotAI's jump landing probe: the box spans kFeetProbeDepth either side of a point kFeetProbeDepth below the feet, so only
+    // floor at or under the bot is found; a deck over its head never counts.
+    ai::WorldPosition feet(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() - ai::TeleportLandingPolicy::kFeetProbeDepth);
+    if (!feet.isMmapLoaded(bot->GetInstanceId()) ||
+        !feet.ClosestCorrectPoint(ai::TeleportLandingPolicy::kFeetProbeRange, ai::TeleportLandingPolicy::kFeetProbeDepth, bot->GetInstanceId()))
+        return false;
+    // The search is 2 yd wide and answers the nearest point of the nearest polygon: a raised walkway or a ledge beside the drop must
+    // not lend its height to the bot's own spot. Only a polygon the bot's x/y lies over counts (the tolerance is the mesh's rounding).
+    float const dx = feet.getX() - bot->GetPositionX();
+    float const dy = feet.getY() - bot->GetPositionY();
+    if (dx * dx + dy * dy > kNavFloorXyToleranceYd * kNavFloorXyToleranceYd)
+        return false;
+    z = std::min(feet.getZ(), bot->GetPositionZ());
+    return true;
+}
+
+bool NavPolyAround(Player* bot, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd)
+{
+    if (!bot)
+        return false;
+    ai::WorldPosition probe(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), z);
+    if (!probe.isMmapLoaded(bot->GetInstanceId()) || !probe.ClosestCorrectPoint(rangeYd, heightYd, bot->GetInstanceId()))
+        return false;
+    polyZ = probe.getZ();
+    float const dx = probe.getX() - bot->GetPositionX();
+    float const dy = probe.getY() - bot->GetPositionY();
+    polyDxyYd = std::sqrt(dx * dx + dy * dy);
+    return true;
+}
+
+float JumpHeightLimit()
+{
+    return sPlayerbotAIConfig.jumpHeightLimit;
 }
 
 bool InFlight(Brain* brain)
@@ -1052,6 +1095,9 @@ void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
 void NoteThrown(Brain*, uint32, bool) {}
+bool NavFloorUnder(Player*, float&) { return false; }
+bool NavPolyAround(Player*, float, float, float, float&, float&) { return false; }
+float JumpHeightLimit() { return 60.0f; }
 bool InFlight(Brain*) { return false; }
 uint32 NextThinkMs(Brain const*) { return 0; }
 bool InCombatEngine(Brain const*) { return false; }

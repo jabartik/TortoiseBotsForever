@@ -207,6 +207,61 @@ int main()
     CHECK(lightforge > wizardweave);
     std::cout << "  [PASS] holy paladin scores intellect plate above the spell-power robe\n";
 
+    // 8. Forever stores spell hit and spell crit as the generic ratings 31/32 (no item row holds 18/21), so a caster or healer scale reads them
+    //    as spellhitrtng / spellcritstrkrtng; the physical scales keep hitrtng / critstrkrtng. Brightspark Gloves 18387: +1% spell crit as
+    //    stat 32 (14 rating points); Scepter of Interminable Focus: 31 and 32.
+    uint32_t const kFrostMage = 25, kElemental = 20, kHolyPaladin = 4, kHolyPriest = 14, kRestoDruid = 31, kCombatRogue = 11, kArmsWarrior = 1;
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(32, kFrostMage), "spellcritstrkrtng"));
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(31, kFrostMage), "spellhitrtng"));
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(32, kElemental), "spellcritstrkrtng"));
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(32, kHolyPaladin), "spellcritstrkrtng"));
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(32, kHolyPriest), "spellcritstrkrtng"));
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(32, kRestoDruid), "spellcritstrkrtng"));
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(32, kCombatRogue), "critstrkrtng"));
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(31, kArmsWarrior), "hitrtng"));
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(31, 21), "hitrtng"));   // enhancement shaman stays physical
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(31, 16), "hitrtng"));   // shaman tank
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(31, 0), "hitrtng"));    // no spec
+    // Every other id is the plain mapping, whatever the spec.
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(45, kFrostMage), "splpwr"));
+    CHECK(SameName(ai::ClassicItemStatWeightNameForSpec(39, kArmsWarrior), "atkpwr"));
+    CHECK(ai::ClassicItemStatWeightNameForSpec(7, kFrostMage) == nullptr);
+    // The frost mage scale (spellhit 100, spellcrit 81, int 3 as shipped): the gloves with spell crit beat intellect-only gloves of 8 points.
+    std::unordered_map<std::string, uint32_t> const frostScale = {
+        {"spellhitrtng", 100}, {"spellcritstrkrtng", 81}, {"splpwr", 7}, {"int", 3}
+    };
+    auto scoreFor = [&frostScale](uint32_t statType, int32_t value, uint32_t spec) -> uint32_t {
+        char const* name = ai::ClassicItemStatWeightNameForSpec(statType, spec);
+        if (!name)
+            return 0;
+        auto it = frostScale.find(name);
+        uint32_t const weight = it == frostScale.end() ? 0u : it->second;
+        return ai::ClassicItemStatRounded(static_cast<uint32_t>(value) * weight, ai::ClassicItemStatRatingDivisor(statType));
+    };
+    uint32_t const brightspark = scoreFor(32, 14, kFrostMage);
+    uint32_t const intGloves = 8 * frostScale.at("int");
+    CHECK(brightspark > 0);
+    CHECK(brightspark > intGloves);
+    CHECK(scoreFor(32, 14, kCombatRogue) == 0);   // the same stat on a scale with no crit weight here
+    CHECK(scoreFor(31, 14, kFrostMage) + scoreFor(32, 14, kFrostMage) > brightspark);
+    std::cout << "  [PASS] caster scales price Forever's generic hit/crit as spell hit/crit\n";
+
+    // 9. The spell-rating specs are the caster and healer scales and nothing else.
+    for (uint32_t id : {4u, 13u, 14u, 15u, 20u, 22u, 23u, 24u, 25u, 26u, 27u, 28u, 29u, 31u})
+        CHECK(ai::SpecPricesSpellRatings(id));
+    for (uint32_t id : {0u, 1u, 2u, 3u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 16u, 21u, 30u, 32u})
+        CHECK(!ai::SpecPricesSpellRatings(id));
+    std::cout << "  [PASS] spell-rating specs\n";
+
+    // 10. A bot with no talents falls back to the class's first scale that is not a tank table (a low-level shaman: shamantank is id 16).
+    CHECK(ai::IsTankScaleName("shamantank"));
+    CHECK(ai::IsTankScaleName("prot"));
+    CHECK(ai::IsTankScaleName("feraltank"));
+    CHECK(!ai::IsTankScaleName("elem"));
+    CHECK(!ai::IsTankScaleName("arms"));
+    CHECK(!ai::IsTankScaleName("holy"));
+    std::cout << "  [PASS] tank scale names\n";
+
     std::cout << "0 failed\n";
     return 0;
 }

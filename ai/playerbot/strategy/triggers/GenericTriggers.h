@@ -586,6 +586,19 @@ namespace ai
         }
     };
 
+    // The paladin's Blessing of Protection trigger: the same target as the action (#1082), the caster included.
+    class BlessingOfProtectionTargetTrigger : public Trigger
+    {
+    public:
+        BlessingOfProtectionTargetTrigger(PlayerbotAI* ai) : Trigger(ai, "blessing of protection target") {}
+        virtual std::string GetTargetName() override { return "blessing of protection target"; }
+
+        virtual bool IsActive() override
+        {
+            return AI_VALUE(Unit*, "blessing of protection target");
+        }
+    };
+
     class NoAttackersTrigger : public Trigger
     {
     public:

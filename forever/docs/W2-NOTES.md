@@ -75,7 +75,7 @@ Expected:
 ### Horde (Razor Hill)
 Repeat the same sequence with a Horde bot positioned at Razor Hill near vendor, smith, class trainer, and mailbox.
 
-## What waits for W1
+## Landed with W1/W4
 
-- Autonomous town triggers/strategies (`RpgStrategy`, `RpgVendorStrategy`, `RpgMaintenanceStrategy`, `TravelStrategy`, `MaintenanceValues.cpp`, `VendorValues.cpp`, `TrainerValues.cpp`, and the 300-yard current-zone navmesh walk on masterless `free` bots).
-- `ShouldSellValue::CantAffordNextSpell`, `ai::ParkVendorErrand`, and `TravelMgr::SetNullTravelTarget` remain stubbed in `SliceLinkStubs.cpp` (`"W2"` block) until W1/W4 ports `MaintenanceValues` and `TravelMgr`.
+- The autonomous town triggers/strategies are on `forever/SLICE-W4.txt`, with `MaintenanceValues.cpp`, `VendorValues.cpp` and `TravelMgr.cpp`; the masterless `free` bots walk the 300-yard current-zone navmesh. The trainer reserve and sell gate read the host-backed `train cost` and `trainable spells` values (`forever/src/slice/SliceTrainerValues.cpp`), not the full `TrainerValues.cpp` (its spell map and `available trainers` stay off the list).
+- `ShouldSellValue::CantAffordNextSpell`, `ai::ParkVendorErrand`, and `TravelMgr::SetNullTravelTarget` are implemented in those files, not stubbed in `SliceLinkStubs.cpp`.

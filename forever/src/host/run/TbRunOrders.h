@@ -42,6 +42,7 @@ struct Party
     ObjectGuid commander;                                                                   // a player-led run's player (issue #139): the bots' commander the followers must be bound to; empty: the lead bot
     RunRec* runRec = nullptr;                                                               // non-null only when called from a dungeon run (for cc/task verbs)
     bool fromRun = false;                                                                   // the order's origin: true = the run issued it itself (any of its moves may wade shallow water, TbRunLiquid.h), false = a player's `.tb cmd` (the RFC liquid rule)
+    uint32 losSerial = 0;                                                                   // the line-of-sight pull's move number this order carries (0: none): the hold it places remembers it
     bool persistentIcons = false;                                                           // true for `.tb cmd`: keep the skull raid icon on attack/pull targets
     std::function<bool(uint64 handle, std::string const& token, ObjectGuid& out)> resolveTarget;  // run handle or 32-hex guid -> ObjectGuid
 };
@@ -71,8 +72,9 @@ OrderAnswer Issue(Party const& party, std::string const& order, uint32 nowMs, bo
 // with run::ResolveHandle and a handle that no longer resolves is refused invalid-target, never guessed. Unsupported verbs (escape fetch return
 // rejoin cc loot lootmethod open use ritual gossip) are refused `unsupported`; `summon` of a run's bot is carried out as a walk to
 // the lead bot (no teleport, decision D3), and a commander's `summon` is refused. `rescue` and `bring` are the run's own
-// teleports and only from a run.
-OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather = false);
+// teleports and only from a run. `losSerial`: the line-of-sight pull's move number the order carries (Run::losMoveSerial), so the
+// hold it places is matched by that number after the fight (DungeonRun::LosPullHoldIs), never by its coordinates.
+OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather = false, uint32 losSerial = 0);
 
 // Orders accepted earlier whose queued work FAILED when the bot's engine ran it (or never ran within 20 s). Each is reported once, with the order text the
 // policy sent and an answer text in the refusal shape ("failed: ..."): the caller passes both to DungeonRun::OrderRefused(run, order, text). Call once

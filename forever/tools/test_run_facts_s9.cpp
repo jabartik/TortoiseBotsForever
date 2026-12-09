@@ -20,7 +20,7 @@ static int g_checks = 0, g_fail = 0;
 
 namespace
 {
-enum Index : std::size_t { kOpenDoor = 0, kWaitDoor, kLootChest, kOpenCannon, kWaitBlast, kWaitClear, kSteps };
+enum Index : std::size_t { kOpenDoor = 0, kWaitDoor, kLootChest, kOpenCannon, kWaitBlast, kWaitClear, kOpenProof, kAfterProof, kSteps };
 
 std::shared_ptr<ai::DungeonPlanTable> MakePlan()
 {
@@ -49,6 +49,20 @@ std::shared_ptr<ai::DungeonPlanTable> MakePlan()
     add(3, "open", 16398, 20, 5, 0, 0, 5397, 0, 0);
     add(4, "wait_object", 16397, 22, 8, 0, 0, 0, 2, 60);
     add(5, "wait_clear", 0, 30, 0, 0, 15, 0, 0, 90);
+    // Sunken Temple's first statue: used by `open`, done when the light 148883 stands within 10 yd (#1035)
+    {
+        PlanStep step;
+        step.leg = 0;
+        step.seq = 6;
+        ai::ParsePlanStepRowKind("open_proof", step.kind, step.exactLaunch, step.openProof);
+        step.entry = 148830;
+        step.x = 40; step.y = 0; step.z = 0;
+        step.radius = 10;
+        step.entries = { 148883 };
+        if (table->AddStep("s9test", step) != ai::PlanStepRefusal::None)
+            std::printf("open_proof step refused\n");
+    }
+    add(7, "move", 0, 50, 0, 0, 0, 0, 0, 0);
     table->Seal();
     return table;
 }
@@ -73,6 +87,8 @@ public:
     bool GroundUnder(fx::CreatureObs const&, float, float&) override { return false; }
     void HostilesNear(float, std::vector<fx::ForwardObs>&) override {}
     fx::ObjectObs ObjectAt(ai::PlanStep const&) override { return object; }
+    fx::ProofObs proof;
+    fx::ProofObs ProofAt(ai::PlanStep const&) override { return proof; }
     fx::ObjectObs ObjectNear(std::uint32_t, float, float, float, float) override { return object; }
     void ClearHostiles(float, std::vector<fx::ClearObs>& out) override { out = hostiles; }
     bool TaskBags(ai::PlanStep const& step, fx::TaskView& out) override
@@ -344,6 +360,62 @@ void TestItemCarrier(ai::DungeonPlan const* plan)
     Facts k;
     Read(k, blind, lost, 20, 5);
     CHECK(k.carrier == "Mtank" && !k.carrierHasItem && k.taskReply == 0);
+}
+
+// #1035: an open_proof row's proof (the statue's light) is read into Facts, so the run's OpenProofStep can end the step. Before, no glue filled
+// proofRead/proofUp: the proof never showed, the step paused after the use, and a resume (the statue already used) paused again.
+void TestOpenProofFacts(ai::DungeonPlan const* plan)
+{
+    World w;
+    w.view.bags = { Bag("Mtank", 1), Bag("Mpriest", 2), Bag("Mdpsa", 3) };
+    Run r = At(plan, kOpenProof);
+    // read, not up yet: the order goes out to the lead bot
+    w.proof.read = true;
+    Facts f;
+    Read(f, w, r, 40, 0);
+    CHECK(f.proofRead && !f.proofUp);
+    CHECK(Tick(r, f, kTickMs) == "open " + EntryArg(148830, 40, 0, 0) + " Mtank");
+    // the task answers done and the light is up: the step ends
+    w.view.taskCarrierKey = 1;
+    w.view.reply = 1;
+    w.view.replyText = "done";
+    w.proof.up = true;
+    Facts g;
+    Read(g, w, r, 40, 0);
+    CHECK(g.proofRead && g.proofUp && g.taskReply == 1);
+    (void)Tick(r, g, kTickMs);
+    CHECK(r.step == kAfterProof);
+    // the same answer with the light never showing: the wait ends in a pause (the proof alone decides)
+    Run late = At(plan, kOpenProof);
+    w.proof.up = false;
+    Facts h;
+    Read(h, w, late, 40, 0);
+    (void)Tick(late, h, kTickMs);
+    for (int i = 0; i < 400 && late.step == kOpenProof && late.state == State::Running; ++i)
+    {
+        Facts t;
+        Read(t, w, late, 40, 0);
+        (void)Tick(late, t, kTickMs);
+    }
+    CHECK(late.step == kOpenProof && late.state != State::Running);
+    // a resume after a use that took (the statue says "already open", the light is up): not used again, the step ends
+    Run resumed = At(plan, kOpenProof);
+    w.view.taskCarrierKey = 0;
+    w.view.reply = 0;
+    w.view.replyText.clear();
+    w.proof.read = true;
+    w.proof.up = true;
+    Facts k;
+    Read(k, w, resumed, 40, 0);
+    CHECK(k.proofRead && k.proofUp);
+    CHECK(Tick(resumed, k, kTickMs).empty());
+    CHECK(resumed.step == kAfterProof);
+    // an unreadable search (lead too far, grid not loaded) is never a proof and never a "gone"
+    Run unread = At(plan, kOpenProof);
+    w.proof = fx::ProofObs();
+    Facts u;
+    Read(u, w, unread, 40, 0);
+    CHECK(!u.proofRead && !u.proofUp);
 }
 
 void TestLoot(ai::DungeonPlan const* plan)
@@ -657,6 +729,7 @@ int main()
     TestOpenAndCarrier(plan);
     TestItemCarrier(plan);
     TestLoot(plan);
+    TestOpenProofFacts(plan);
     TestUnreadSteps(plan);
     TestDoorFacts();
     std::printf("test_run_facts_s9: %d checks, %d failed\n", g_checks, g_fail);

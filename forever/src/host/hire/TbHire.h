@@ -55,6 +55,7 @@ struct Outcome
     std::string message;   // plain player-facing text, never a TBM: line
     std::string botName;
     uint32 cost = 0;       // copper charged
+    uint8 gearTier = 0;    // the tier provisioned after the Forever clamp (0 = levelled kit)
 };
 
 // ---- Package P2 (TbHireProvision.cpp) ----

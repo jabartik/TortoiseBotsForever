@@ -66,24 +66,23 @@ int main()
     CHECK(!IsMountAllowed(false, false, false));
     CHECK(IsMountAllowed(false, false, true));
 
-    // Exhaustive per-race tests for every playable race (1..10) at levels 39, 40, 59, 60.
+    // Exhaustive per-race tests for every Forever playable race (1..8) at levels 39, 40, 59, 60.
     // Assert the allowed set is exactly that race's tier list:
     //   39    -> none from the racial list
     //   40/59 -> normal only
     //   60    -> normal + epic (epic preferred)
     uint32_t const allRacialMounts[] = {
-        2411, 2414, 5655, 5656, 12353, 12354, 18776, 18777, 18778, // Human / High Elf
+        2411, 2414, 5655, 5656, 12353, 12354, 18776, 18777, 18778, // Human
         1132, 5665, 5668, 18796, 18797, 18798,                     // Orc
         5864, 5872, 5873, 18785, 18786, 18787,                     // Dwarf
-        8629, 8631, 8632, 18766, 18767, 18902, 80446,              // Night Elf
+        8629, 8631, 8632, 18766, 18767, 18902,                     // Night Elf
         13331, 13332, 13333, 13334, 18791,                         // Undead
         15277, 15290, 18793, 18794, 18795,                         // Tauren
         8563, 8595, 13321, 13322, 18772, 18773, 18774,             // Gnome
-        8588, 8591, 8592, 18788, 18789, 18790,                     // Troll
-        80460, 80461, 80462, 81190, 81191                          // Goblin
+        8588, 8591, 8592, 18788, 18789, 18790                      // Troll
     };
 
-    for (uint8_t race = 1; race <= 10; ++race)
+    for (uint8_t race = 1; race <= 8; ++race)
     {
         MountItemSpan const normalSpan = GetRacialMounts(race, MountTier::Normal);
         MountItemSpan const epicSpan = GetRacialMounts(race, MountTier::Epic);

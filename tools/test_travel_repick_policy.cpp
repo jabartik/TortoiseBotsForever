@@ -281,6 +281,24 @@ int main()
         CHECK(!OrderTripHoldsThroughCombat(true, true, true, false));
     }
     std::cout << "  [PASS] an order trip holds TRAVEL through combat\n";
+
+    // A mesh-hop rescue that lands on the same dock point again is no step:
+    // it would reset the move budget and replay the refused leg forever.
+    // A first hop, a distant hop and a hop past the window all stand.
+    {
+        using ai::MeshHopRepeats;
+        using ai::kMeshHopRepeatSeconds;
+        // Never hopped this trip.
+        CHECK(!MeshHopRepeats(0.0f, 0.0f, 0.0f, 0, 100.0f, 100.0f, 100.0f, 1000));
+        // Same corrected point (with the usual z bob) inside the window.
+        CHECK(MeshHopRepeats(100.0f, 100.0f, 100.0f, 1000, 100.0f, 100.0f, 101.5f, 1005));
+        CHECK(MeshHopRepeats(100.0f, 100.0f, 100.0f, 1000, 101.0f, 101.0f, 100.0f, 1005));
+        // A different landing spot is a real step; far hops are never a repeat.
+        CHECK(!MeshHopRepeats(100.0f, 100.0f, 100.0f, 1000, 110.0f, 100.0f, 100.0f, 1005));
+        // The window expiry lets a later rescue try once more.
+        CHECK(!MeshHopRepeats(100.0f, 100.0f, 100.0f, 1000, 100.0f, 100.0f, 100.0f, 1000 + kMeshHopRepeatSeconds));
+    }
+    std::cout << "  [PASS] a repeated mesh hop is no step\n";
     std::cout << "travel repick policy: OK\n";
     return 0;
 }

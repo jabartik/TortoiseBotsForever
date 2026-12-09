@@ -3,12 +3,16 @@
 //
 // The fill takes free host bots one at a time and groups them with the player who waits, until the party has the
 // composition the core's own finder asks for: 1 tank, 1 healer, 3 damage (DungeonFinding/LFG.h:28-33). The player's
-// declared role takes one of those slots. The eligibility list: in the world, a free bot, ungrouped, not in a
+// declared role takes one of those slots. A five-player fill is an XP run, so a bot more than 12 levels above the mobs
+// is never taken (`CarryXpSpreadOk`, Forever's Classic.DungeonCarryXpBlock), unless the player is already more than 12
+// levels above the dungeon's highest mobs and the party has no kill XP left to keep (`EffectiveXpFloor`). The
+// eligibility list: in the world, a free bot, ungrouped, not in a
 // battleground or its queue, not teleporting, not on a taxi, not in combat, alive, level 10 or more, or the player's own
 // bot, which keeps its master. `IsFreeBot` is the hold against taking a bot that is already commanded or grouped
 // (BotMgr::BindMaster clears free, TbBotMgr.cpp:493-506).
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -253,17 +257,81 @@ struct Choice
     bool borrowed = false;  // eligible only through borrowing
 };
 
+// The core's carry-XP block (Classic.DungeonCarryXpBlock, on by default): in a five-player party a member more than 12
+// levels above the mobs gives the whole party no kill XP. 12 above is still inside the block; 13 is refused. `mobLevel`
+// 0 means the mobs are unknown (the level band is unknown, or a raid), and then every level is fine.
+inline bool CarryXpSpreadOk(std::uint32_t memberLevel, std::uint32_t mobLevel)
+{
+    return mobLevel == 0 || memberLevel <= mobLevel + 12;
+}
+
+// One advertised five-player dungeon: its lowest mob level (the level the crew is capped against) and its highest (the
+// level of the last mob a player still earns XP from). 0 = unknown.
+struct XpBand
+{
+    std::uint32_t floor = 0;
+    std::uint32_t ceiling = 0;
+};
+
+// The mob level one band caps at: its floor, or 0 once the player is more than 12 levels above its highest mob, when
+// the player gives the party no kill XP in that dungeon at all. An unknown ceiling cannot prove the dungeon outgrown,
+// so the floor stays.
+inline std::uint32_t BandCap(std::uint32_t playerLevel, XpBand band)
+{
+    if (!band.floor)
+        return 0;
+    if (band.ceiling && !CarryXpSpreadOk(playerLevel, band.ceiling))
+        return 0;
+    return band.floor;
+}
+
+// The mob level a fill caps its candidates against: the lowest floor among the dungeons the player still earns kill XP
+// in. A dungeon the player is more than 12 levels above takes no part (`BandCap`), so a level-up drops only the dungeons
+// outgrown, and a listing naming several dungeons never switches the cap off for the others. 0 = no cap.
+inline std::uint32_t EffectiveXpFloor(std::uint32_t playerLevel, std::vector<XpBand> const& bands)
+{
+    std::uint32_t cap = 0;
+    for (XpBand band : bands)
+    {
+        std::uint32_t const floor = BandCap(playerLevel, band);
+        if (floor && (!cap || floor < cap))
+            cap = floor;
+    }
+    return cap;
+}
+
+// One dungeon's band, for a caller that resolved a single map (the manual `.bot lfg join`).
+inline std::uint32_t EffectiveXpFloor(std::uint32_t playerLevel, std::uint32_t floor, std::uint32_t ceiling)
+{
+    return BandCap(playerLevel, XpBand{ floor, ceiling });
+}
+
+// The level the cap is judged against: the lowest among the party's real players. The listing's own level seeds it and
+// the other members can only lower it, so one friend below the mobs keeps the cap on for the whole party. A level 0
+// (unknown) is no floor.
+inline std::uint32_t LowestLevel(std::uint32_t listingLevel, std::vector<std::uint32_t> const& memberLevels)
+{
+    std::uint32_t lowest = listingLevel;
+    for (std::uint32_t level : memberLevels)
+        if (level && (!lowest || level < lowest))
+            lowest = level;
+    return lowest;
+}
+
 // The best candidate for one slot: a bot whose own spec covers the role first, then the smallest level gap to the
 // player, then the lowest index (the caller passes the bots in guid order). A borrowed bot never beats a natural one.
+// `xpMobLevel` is the mob level the crew is capped against (`EffectiveXpFloor`; 0 = no cap): a candidate the carry-XP
+// block would refuse (`CarryXpSpreadOk`) is skipped. Every five-player fill today is an XP run; a raid passes 0.
 inline Choice PickCandidate(std::vector<CandidateFacts> const& bots, std::uint8_t role, std::uint32_t playerLevel,
-    std::uint32_t playerTeam, bool allowBorrow)
+    std::uint32_t playerTeam, bool allowBorrow, std::uint32_t xpMobLevel = 0)
 {
     Choice best;
+    std::uint32_t const cap = xpMobLevel;
     std::uint32_t bestGap = 0;
     bool bestNatural = false;
     for (std::size_t i = 0; i < bots.size(); ++i)
     {
-        if (!CandidateEligible(bots[i], role, playerTeam, allowBorrow))
+        if (!CandidateEligible(bots[i], role, playerTeam, allowBorrow) || !CarryXpSpreadOk(bots[i].level, cap))
             continue;
         bool const natural = (bots[i].naturalRoles & role) != 0;
         std::uint32_t const gap = bots[i].level > playerLevel ? bots[i].level - playerLevel : playerLevel - bots[i].level;
@@ -300,6 +368,14 @@ inline bool ShouldRelease(PlayerFacts const& player)
 inline bool PartyComplete(std::size_t members)
 {
     return members >= 5;
+}
+
+// A bot the fill added has to go when a re-post lowers the cap under it: it is fill-owned (a player's own bot stays),
+// still outside an instance (a crew already inside finishes the run), and its level would deny the party the kill XP
+// the new listing keeps. A cap of 0 (none left to keep) releases nobody.
+inline bool ClaimAboveCap(std::uint32_t botLevel, bool owned, bool inInstance, std::uint32_t cap)
+{
+    return !owned && !inInstance && !CarryXpSpreadOk(botLevel, cap);
 }
 
 } // namespace lfgfill

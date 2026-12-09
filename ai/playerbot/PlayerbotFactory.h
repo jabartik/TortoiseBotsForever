@@ -145,10 +145,6 @@ public:
     // level-up): thrown first, then bags, then ammo. Never touches real
     // players - callers gate on the random-pool record.
     void EnsureStarterKit();
-    // Turtle mount (quest 40302 equivalent, spell 30174): idempotent grant
-    // for TurtleMountAtLevel..39, no-op at 40+ and when disabled. Called from
-    // InitMounts (seed path) and the level-up spell hook.
-    void InitTurtleMount();
     // Racial/collection mount set at 40 (slow) and 60 (epic), idempotent per
     // tier. Public so the 40/60 level-up spell hook can grant it behind
     // AiPlayerbot.LevelUpMounts; the seed/hire field kit calls it too.

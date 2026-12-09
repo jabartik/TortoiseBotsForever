@@ -88,6 +88,25 @@ struct GroupMemberRoleInfo
     std::uint8_t defaultRole = RoleNone;
 };
 
+// Righteous Fury (25780) belongs to the paladin's protection kit alone (tab 1): it is the tank's threat buff, a holy (0) or retribution (2)
+// kit never casts it, and one already up under another kit still generates threat and reads the bot as the party's substitute tank (issue
+// #1029). The decision is taken on the kit the engine plays after a role or spec write, never on the role or the written tab alone: a role a
+// run or a group fill sets for a while, a `.tb spec` write (which sets no role) and a cleared spec all pick their kit through the role and
+// the talents. Every other class has no such aura.
+inline bool PaladinKitDropsRighteousFury(unsigned classId, int kitSpecTab)
+{
+    return classId == ClassPaladin && kitSpecTab != 1;
+}
+
+// Whether the active role is the bot's own (PlayerbotAIStorage's lasting role: a `.tb role` / `.bot role` order, or the role it was hired
+// with), the only kind that may change how its forced tank spec resolves. The forced role also holds the roles a run, the dungeon finder or a
+// group fill sets for a while (SetBotRole, RestoreBotRole, TbOrdersApi.h) and those leave the lasting role as it is, so a protection tank
+// demoted for one run keeps its protection kit, with the talents and gear behind it (issue #1029).
+inline bool RoleIsOwnOrder(std::uint8_t role, std::uint8_t lastingRole)
+{
+    return role != RoleNone && role == lastingRole;
+}
+
 inline std::uint8_t DefaultClassRole(unsigned classId)
 {
     switch (classId)
@@ -119,6 +138,12 @@ inline bool HasOtherHealer(std::vector<GroupMemberRoleInfo> const& members, std:
 // When a party has no warrior tank and no explicit/LFG tank, a paladin or druid
 // takes the tank role if the group has at least 2 members and another healer
 // (preferring one who already shows Righteous Fury / Bear Form).
+//
+// A signal alone is a substitute tank only where a real tank stands behind it (issue #1029): with AiPlayerbot.SubstituteTank off, a
+// paladin's Righteous Fury counts only when the paladin is a talented tank (a protection paladin's defaultRole is RoleTank). A
+// retribution or holy paladin that happens to wear the aura (a stale buff, a kit from an older build) is not the party tank; with the
+// key on, the substitute pick is unchanged. A druid's defaultRole is damage even with feral points (the feral tab also holds the cat),
+// so Bear Form itself is its tank talent and its signal keeps counting with the key off.
 inline std::uint64_t PickSubstituteTankGuid(std::vector<GroupMemberRoleInfo> const& members, bool allowSubstitute)
 {
     if (members.size() < 2)
@@ -138,9 +163,11 @@ inline std::uint64_t PickSubstituteTankGuid(std::vector<GroupMemberRoleInfo> con
     std::uint64_t signalCandidate = 0;
     for (GroupMemberRoleInfo const& m : members)
     {
+        bool const talentedTank = m.defaultRole == RoleTank || m.classId == ClassDruid;
         if ((m.classId == ClassPaladin || m.classId == ClassDruid) &&
             m.forcedRole == RoleNone && !m.lfgHealer && !m.lfgDps && m.tankSignal &&
-            HasOtherHealer(members, m.guid))
+            HasOtherHealer(members, m.guid) &&
+            (allowSubstitute || talentedTank))
         {
             if (signalCandidate == 0 || m.guid < signalCandidate)
                 signalCandidate = m.guid;

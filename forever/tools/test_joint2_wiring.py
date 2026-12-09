@@ -39,7 +39,7 @@ class Joint2(unittest.TestCase):
         mgr = text("TbBotMgr.cpp")
         self.assertIn('#include "host/TbEngineMapPure.h"', mgr)
         branch = block(mgr, "bool kept = false;", "if (changed)")
-        self.assertIn("kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere);", branch)
+        self.assertIn("kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove);", branch)
         self.assertRegex(branch, r"else if \(!kept\)\s*\{[\s\S]*?DropBrain\(bot\);")
         self.assertIn("if (!sameMap && !kept)", mgr)
         self.assertLess(mgr.index("kept = EngineKeptOnOtherMap("), mgr.index("if (!sameMap && !kept)"))

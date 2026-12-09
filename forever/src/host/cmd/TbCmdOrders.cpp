@@ -58,6 +58,10 @@ bool HandleCmd(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     // string); they run before the judge and answer with the same `cmd` reply. The words go over as typed: the verb is part of the command.
     if (place::Handle(handler, args))
         return true;
+    // A refused place verb has already answered with its own `cmd` error: falling through to the lifted judge would add a second
+    // `error ... #token` for the same command (the judge knows none of these verbs).
+    if (!args.w.empty() && place::IsPlaceVerbWord(args.w[0]))
+        return true;
 
     std::string const verb = h3::Lower(args.w[0]);
     bool taskOk = false;

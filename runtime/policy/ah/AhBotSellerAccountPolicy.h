@@ -26,9 +26,10 @@ enum class SellerFaction : uint8_t
     Horde = 1,
 };
 
-// Vanilla + Turtle WoW 1.18.1 playable race IDs (SharedDefines.h).
-inline constexpr std::array<uint8_t, 5> kSellerAllianceRaces = { 1, 3, 4, 7, 10 }; // Human, Dwarf, NightElf, Gnome, HighElf
-inline constexpr std::array<uint8_t, 5> kSellerHordeRaces = { 2, 5, 6, 8, 9 };     // Orc, Undead, Tauren, Troll, Goblin
+// Forever's playable race IDs (SharedDefines.h), one per faction in the classic order. Turtle-only races
+// (9 Goblin, 10 High Elf) are not on Forever and are never picked (issue #1071).
+inline constexpr std::array<uint8_t, 4> kSellerAllianceRaces = { 1, 3, 4, 7 }; // Human, Dwarf, NightElf, Gnome
+inline constexpr std::array<uint8_t, 4> kSellerHordeRaces = { 2, 5, 6, 8 };     // Orc, Undead, Tauren, Troll
 
 inline bool IsAllianceRace(uint8_t race)
 {
@@ -66,6 +67,13 @@ inline uint8_t PickSellerRace(SellerFaction faction, uint32_t roll)
     if (faction == SellerFaction::Alliance)
         return kSellerAllianceRaces[roll % kSellerAllianceRaces.size()];
     return kSellerHordeRaces[roll % kSellerHordeRaces.size()];
+}
+
+// The faction check for a race pick: the race must be on the requested side's table.
+inline bool RaceMatchesFaction(uint8_t race, SellerFaction faction)
+{
+    SellerFaction picked{};
+    return FactionForSellerRace(race, picked) && picked == faction;
 }
 
 inline char const* SellerFactionName(SellerFaction faction)

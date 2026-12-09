@@ -89,6 +89,17 @@ void Destroy(Brain* brain);
 // PlayerbotAI::IsJumping holds its own StopMoving and its casts off the flight. No-op without a brain.
 void NoteThrown(Brain* brain, uint32 jumpUntilMs, bool start);
 
+// #1027: a walkable navmesh polygon at or under the bot's feet (z = its height), the floor a knocked-back bot is grounded to.
+// False when there is none, no mmap tile is loaded, or this build has no engine.
+bool NavFloorUnder(Player* bot, float& z);
+
+// #1027: a walkable, not steep navmesh polygon within `rangeYd` horizontally of the bot's x/y and `heightYd` vertically of `z`
+// (`polyZ` is the nearest point's height, `polyDxyYd` its horizontal distance from the bot). False when there is none, no mmap tile is loaded, or this build has no engine.
+bool NavPolyAround(Player* bot, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd);
+
+// #1027: AiPlayerbot.JumpHeightLimit, the deepest drop a map-only floor may be taken for (a deck over deeper terrain is no landing).
+float JumpHeightLimit();
+
 // S3: a core-started flight is still in the air, so the engine holds its own moves and casts off it. The host's stops
 // are held the same way (Unit::StopMoving and MotionMaster::Clear cut the spline and leave the bot hovering). False
 // without a brain.

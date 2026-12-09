@@ -335,6 +335,9 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         if (keepWay)
             check.way.assign(way.begin(), way.end());
         auto const wet = [map](float x, float y, float z) { return liquid::PointRefusedOnMap(map, x, y, z); };
+        // A run move of a bot standing in a damaging liquid may start there: the refused samples are the way out, as the
+        // wade rule below reads them (#947, mara-10).
+        check.swimTrace.startPrefixOk = true;
         if (swim)
         {
             // A swim move (SwimOrder): water and ocean pass at any depth (the destination included), the route is refused by
@@ -405,11 +408,10 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
             check.liquidY = check.swimTrace.atY;
             check.liquidZ = check.swimTrace.atZ;
         }
-        else if (wade && check.wadeTrace.refused)
+        else if (wade && check.wadeTrace.prefix.Refused())
         {
-            check.liquidX = check.wadeTrace.x;
-            check.liquidY = check.wadeTrace.y;
-            check.liquidZ = check.wadeTrace.z;
+            // The sample that decided (the first refused one after a good one, else the refused end), not the deepest kept one.
+            check.wadeTrace.prefix.Where(check.liquidX, check.liquidY, check.liquidZ);
         }
         else if (check.liquidAt.empty())
         {
@@ -686,6 +688,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         // With the swim mode on the run's own direct step swims the line instead (the swim rule: water at any depth, the end too;
         // magma, dark water, a damaging liquid and a wet stretch over 80 yd still refuse).
         liquid::SwimState swimTrace;
+        swimTrace.startPrefixOk = true;     // a direct step of a bot standing in a damaging liquid starts there (#947): the way out
         bool const wetLine = swim
             ? liquid::SegmentSwimRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground, &swimTrace)
             : wade ? liquid::SegmentWadeRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground)
@@ -704,9 +707,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 liquid::WadeSample trace;
                 liquid::SegmentWadeTraceOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),
                     p.x, p.y, ground, trace);
-                wx = trace.x;
-                wy = trace.y;
-                wz = trace.z;
+                trace.prefix.Where(wx, wy, wz);      // the sample that decided, not the deepest one kept
             }
             else
             {
@@ -789,7 +790,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         sLog.outString("TortoiseBots run: %s wade hop step=%u leg=%u: depth=%.1f yd status=0x%02x at %.1f %.1f %.1f "
                        "(%u of %u samples wet, %s)", NameOf(lead).c_str(), unsigned(ctx.runRec->run.step), unsigned(row.leg),
             wet.depth, wet.status, wet.x, wet.y, wet.z, wet.wetSamples, wet.samples,
-            wet.refused ? "refused" : "waded");
+            wet.prefix.Refused() ? "refused" : "waded");
     }
     answer.movePathRead = check.pathRead;
     answer.movePathType = check.facts.pathType;
@@ -821,6 +822,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         LogSwimLiquid(ctx, NameOf(lead), check.pointProbe, check.point.x, check.point.y, check.pointProbeZ, "swum");
     Batch batch(ctx.fromRun);
     batch.Add(lead, "come", true, true);
+    batch.Back().losSerial = ctx.losSerial;   // a sight-pull move: its hold is matched by this number, not by its point
     batch.Back().x = check.point.x;
     batch.Back().y = check.point.y;
     batch.Back().z = check.point.z;
@@ -835,7 +837,13 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
             }
             if (IsRouteOrWalkOwned(ctx, bot))
                 continue;
+            // The sight pull read the routes of the followers within kLosPullMaxPathYd of the tank only: a straggler keeps its own ground
+            // instead of being walked toward the cover along a way the search never checked.
+            if (ctx.losSerial != 0 && ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), lead->GetPositionX(),
+                                             lead->GetPositionY(), lead->GetPositionZ()) > DungeonRun::kLosPullMaxPathYd)
+                continue;
             batch.Add(bot, "follow", false, false);
+            batch.Back().losSerial = ctx.losSerial;   // the whole move is the sight pull's: a follower's follow outlives it the same way
         }
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))
@@ -934,6 +942,10 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     batch.Back().y = check.point.y;
     batch.Back().z = check.point.z;
     batch.Back().map = bot->GetMapId();
+    // #1016: the stand hold's walk of the tank back to its stand carries the hold's token (the host drops it when the hold is gone by the time it
+    // runs) and keeps the tank's pull handoff across its reset.
+    if (ctx.runRec && !ctx.runRec->run.standHoldSentWalk.empty() && order == ctx.runRec->run.standHoldSentWalk)
+        batch.Back().standHoldToken = DungeonRun::StandHoldWalkToken(ctx.runRec->run);
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))
         return refusal;
@@ -1482,7 +1494,7 @@ OrderAnswer Issue(Party const& party, std::string const& order, uint32 nowMs, bo
     return answer;
 }
 
-OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather)
+OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather, uint32 losSerial)
 {
     Party party;
     party.leader = rec.leader;
@@ -1498,6 +1510,7 @@ OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gath
     }
     party.runRec = &rec;
     party.fromRun = true;
+    party.losSerial = losSerial;
     party.persistentIcons = false;
     party.resolveTarget = [leader = rec.leader](uint64 handle, std::string const&, ObjectGuid& out) { return ResolveHandle(leader, handle, out); };
     return Issue(party, order, nowMs, gather);

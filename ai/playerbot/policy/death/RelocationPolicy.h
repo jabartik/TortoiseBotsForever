@@ -132,6 +132,67 @@ namespace ai
         return decision.refusal == RelocateRefusal::None;
     }
 
+    // Where a sub-10 rescue may send the bot: the racial start when the store has a row for the race and class, the
+    // home bind otherwise. A point whose zone or area is listed in AiPlayerbot.IsolatedStartZones is skipped unless
+    // AllowIsolatedCustomStartingZones is on: the rescue exists to get the bot out of such a zone, so landing it
+    // back there only sets up the next death. A live farm order also pins both points to the bot's own map: the plan
+    // it works holds only that map, so a move across the sea would leave it with points it cannot reach.
+    struct RescueDestinationFacts
+    {
+        bool startUsable = false;
+        bool startIsolated = false;
+        bool startOnOrderMap = true;
+        bool homeBindUsable = false;
+        bool homeBindIsolated = false;
+        bool homeBindOnOrderMap = true;
+    };
+
+    enum class RescueDestination : std::uint8_t
+    {
+        None,
+        Start,
+        HomeBind
+    };
+
+    inline bool RescueDestinationAllowed(bool allowIsolatedZones, bool usable, bool isolated, bool onOrderMap)
+    {
+        return usable && onOrderMap && (allowIsolatedZones || !isolated);
+    }
+
+    inline RescueDestination ChooseRescueDestination(bool allowIsolatedZones, RescueDestinationFacts const& facts)
+    {
+        if (RescueDestinationAllowed(allowIsolatedZones, facts.startUsable, facts.startIsolated, facts.startOnOrderMap))
+            return RescueDestination::Start;
+        if (RescueDestinationAllowed(allowIsolatedZones, facts.homeBindUsable, facts.homeBindIsolated,
+                facts.homeBindOnOrderMap))
+            return RescueDestination::HomeBind;
+        return RescueDestination::None;
+    }
+
+    // The isolated-zone verdict for one rescue destination. `storedZoneId`/`storedAreaId` are the zone and subarea
+    // the destination's own data names (a validated level-zone spot's row zone and its validated landing area, the
+    // home bind's stored area and its zone), 0 when it names none; `liveZoneId`/`liveAreaId` are the terrain answers
+    // the caller read for the point, 0 when it read none or the map answered nothing. A listed answer anywhere
+    // refuses the point, and a point no answer places is unplaceable, which the caller skips: a cold, unloaded map
+    // can answer nothing at all, so it must not read as an allowed destination.
+    enum class RescuePointVerdict : std::uint8_t
+    {
+        Allowed,
+        Listed,
+        Unplaceable
+    };
+
+    inline RescuePointVerdict JudgeRescuePoint(std::uint32_t storedZoneId, std::uint32_t storedAreaId,
+        std::uint32_t liveZoneId, std::uint32_t liveAreaId, bool (*isListed)(std::uint32_t))
+    {
+        if (!storedZoneId && !storedAreaId && !liveZoneId && !liveAreaId)
+            return RescuePointVerdict::Unplaceable;
+        if ((storedZoneId && isListed(storedZoneId)) || (storedAreaId && isListed(storedAreaId)) ||
+            (liveZoneId && isListed(liveZoneId)) || (liveAreaId && isListed(liveAreaId)))
+            return RescuePointVerdict::Listed;
+        return RescuePointVerdict::Allowed;
+    }
+
     // Deaths needed before a misplaced bot is moved (a town loop overrides this). An isolated custom start has no
     // walk out at any level, so one death there is enough; a guarded town reports no area level of its own (the
     // guards, not the zone, are the evidence), so only a sub-10 bot takes the one-death shortcut there.

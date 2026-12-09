@@ -12,6 +12,19 @@ namespace ai
     // A boss in scope (immune to taunts, a threat_successor row) whose victim is this member, or null.
     Unit* ImmuneBossOnVictim(Unit* member);
 
+    // The one tank predicate for every Blessing of Protection / escape path (#1082): the tank role, the raid's marked Main
+    // Tank or Main Assist whatever the spec, or the run's lead tank (`main tank` value). `ai` is the asking bot's.
+    bool IsProtectedTankMember(PlayerbotAI* ai, Player* member);
+
+    // The encounter vetoes on a protection of `victim` (the escape's own gate, shared with the ordinary emergency
+    // selector): `victim` is the current victim of a boss in scope and holds a boss-tactic duty, or is the only living
+    // non-tank on that boss's threat list. False when no boss in scope is on the victim.
+    bool ProtectionVetoedByEncounter(PlayerbotAI* ai, Player* victim);
+
+    // The cast-time recheck of a cached Blessing of Protection target: still a player at or below the protect health, no
+    // protected tank, no encounter veto on it now (the boss's threat may have changed since the target value was calculated).
+    bool ProtectionTargetStillAllowed(PlayerbotAI* ai, Unit* target);
+
     // This bot is such a boss's non-tank victim.
     class ImmuneBossVictimTrigger : public Trigger
     {

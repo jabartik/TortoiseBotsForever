@@ -5,6 +5,8 @@
 #include "playerbot/GuildOrderSources.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "MovementActions.h"
+#include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/CastCancelLog.h"
 #include "BossTacticsActions.h"
 #include "playerbot/BossStandPolicy.h"
@@ -12,6 +14,7 @@
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "playerbot/FleeManager.h"
+#include "playerbot/FightTetherGlue.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -34,9 +37,13 @@
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/PoolFleePolicy.h"
+#include <optional>
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpPolicy.h"
 #include "../../../../runtime/policy/movement/WalkModePolicy.h"
+#include "../../../../runtime/policy/movement/TransportFollowPolicy.h"
+#include "playerbot/policy/travel/TransportWaitPolicy.h" // the stop's own exit walks the ride's ground edge search
+#include "host/TbHostTransport.h"
 #include "playerbot/SwimPathPolicy.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
 #include "SpellAuraDefines.h"
@@ -63,8 +70,12 @@
 #include "DB2Stores.h"
 #include "PetPackets.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
+#include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 
 #include <atomic>
+#include <cstdint>
+#include <limits>
+#include <unordered_map>
 #include "Phasing/PhasingHandler.h"
 
 using namespace ai;
@@ -105,18 +116,24 @@ namespace
     // The run swim rule's water at a point (TbRunLiquid.h SwimWaterOf, with DungeonRunSwim on): a liquid present there that is
     // no magma and no dark water and whose type record names no damage spell. Water, ocean, a cave pool the game stores as slime
     // without damage and an untyped liquid pass; a damaging one does not.
-    bool RunSwimWaterAt(TerrainInfo const* terrain, float x, float y, float z)
+    // The swim rule's kind test over one liquid read (a liquid is present in `data`).
+    bool RunSwimWaterOfData(LiquidData const& data)
     {
-        LiquidData data{};
-        ZLiquidStatus const status = TerrainLiquidStatus(terrain, x, y, z, &data);
-        if (status == LIQUID_MAP_NO_WATER)
-            return false;
         if (data.type_flags.HasFlag(map_liquidHeaderTypeFlags::Magma) ||
             data.type_flags.HasFlag(map_liquidHeaderTypeFlags::DarkWater))
             return false;
         if (LiquidTypeEntry const* type = sLiquidTypeStore.LookupEntry(data.entry))
             return type->SpellID == 0;
         return true;
+    }
+
+    bool RunSwimWaterAt(TerrainInfo const* terrain, float x, float y, float z)
+    {
+        LiquidData data{};
+        ZLiquidStatus const status = TerrainLiquidStatus(terrain, x, y, z, &data);
+        if (status == LIQUID_MAP_NO_WATER)
+            return false;
+        return RunSwimWaterOfData(data);
     }
 
     // Whether every sample of the line from -> to lies in the run's swim water (at most 1.5 yd apart, both ends included): the
@@ -228,6 +245,79 @@ namespace
     }
 }
 
+// A damaging liquid at a point (RunnerLiquidPolicy.h): the point lies in the liquid (or within a jump above its surface, the run
+// liquid rule's level slack; the status BITS, as the host's liquid rule reads it) and the liquid is magma, dark water, or one whose type record names a damage spell: the liquids the
+// run's swim rule refuses (RunSwimWaterAt is the complement among the liquids present). Water, ocean and a cave pool stored as
+// slime without a damage spell are no damage.
+// Eye height for the exit point's line of sight, yards.
+static constexpr float kExitSightHeightYd = 1.5f;
+
+static bool RunDamagingLiquidAt(TerrainInfo const* terrain, float x, float y, float z)
+{
+    // ONE terrain read: presence by the status bits (the core ORs OCEAN_FLOOR in near a pool's floor), then the liquid's own kind.
+    LiquidData data{};
+    ZLiquidStatus const status = TerrainLiquidStatus(terrain, x, y, z, &data);
+    if (!ai::LiquidPresentAt(static_cast<uint32>(status), data.level, z))
+        return false;
+    return !RunSwimWaterOfData(data);
+}
+
+ai::RunnerChase ai::RunnerChaseNow(Player* bot, Unit* target)
+{
+    if (!bot || !target || !bot->GetMap())
+        return ai::RunnerChase::Chase;
+    TerrainInfo const* terrain = bot->GetMap()->GetTerrain();
+    if (!terrain)
+        return ai::RunnerChase::Chase;
+    auto const damagingAt = [terrain](float x, float y, float z) { return RunDamagingLiquidAt(terrain, x, y, z); };
+    return ai::DecideRunnerChase(true, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+        target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), damagingAt);
+}
+
+ai::RunnerChase ai::DecideRunnerChaseAt(Player* bot, Unit* target, bool runner, float& exitX, float& exitY, float& exitZ,
+    ai::DryExitCache& cache)
+{
+    ai::RunnerChase decision = runner ? ai::RunnerChaseNow(bot, target) : ai::RunnerChase::Chase;   // the terrain is read for a runner only
+    if (decision != ai::RunnerChase::WalkOut)
+    {
+        ai::DryExitCacheDrop(cache);                        // out of the liquid (or no runner): the next wet spell searches afresh
+        return decision;
+    }
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (ai::DryExitCacheNoneHeld(cache, nowMs))
+        return ai::RunnerChase::Stop;                       // no exit a moment ago (or its walk was refused): no search this tick
+    if (ai::DryExitCacheUsable(cache, nowMs, bot->GetPositionX(), bot->GetPositionY()))
+    {
+        exitX = cache.x;
+        exitY = cache.y;
+        exitZ = cache.z;
+        return decision;
+    }
+    // The bot itself stands in the liquid: the nearest dry floor point around it, with line of sight from the bot (one with no
+    // dry point found stops it instead). Kept while the bot stays wet (ai::DryExitCache).
+    Map* const map = bot->GetMap();
+    TerrainInfo const* const terrain = map->GetTerrain();
+    auto const damagingAt = [terrain](float x, float y, float z) { return RunDamagingLiquidAt(terrain, x, y, z); };
+    auto const floorAt = [map](float x, float y, float zHint)
+    {
+        float const h = GetHeightCompat(map, x, y, zHint, true, 10.0f);
+        return h > INVALID_HEIGHT ? h : std::numeric_limits<float>::quiet_NaN();
+    };
+    float const eyeX = bot->GetPositionX(), eyeY = bot->GetPositionY(), eyeZ = bot->GetPositionZ() + kExitSightHeightYd;
+    auto const visible = [map, eyeX, eyeY, eyeZ](float x, float y, float z)
+    {
+        return MapLineOfSight(map, eyeX, eyeY, eyeZ, x, y, z + kExitSightHeightYd);
+    };
+    if (!ai::FindDryExitPoint(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), floorAt, damagingAt, visible,
+            exitX, exitY, exitZ))
+    {
+        ai::DryExitCacheHoldNone(cache, nowMs);
+        return ai::RunnerChase::Stop;
+    }
+    ai::DryExitCacheSet(cache, exitX, exitY, exitZ, nowMs);
+    return decision;
+}
+
 // Crypt stairs (issue #217): how far UpdateAllowedPositionZ may pull a navmesh
 // waypoint down before the rewrite is treated as a missed floor lookup instead
 // of a real ground clamp. A stair step or slope is well under this; the
@@ -265,6 +355,26 @@ static constexpr float kRouteReplayReachZYd = 5.0f;
 // reaches without an absurd detour (a jump down, a gap). Sets `replayedOut`
 // and `replayedGoal` (index into `stored`) then. A refused grade falls back
 // to the stored points, like getPathStepFrom's own strict answer does.
+static bool DispatchPointAirborne(Player* bot, WorldPosition const& pos, float& surfaceOut)
+{
+    surfaceOut = INVALID_HEIGHT;
+    if (!bot || bot->IsFlying() || bot->GetTransport())
+        return false;
+    Map* const map = bot->GetMap();
+    if (!map)
+        return false;
+    float const surface = map->GetWaterOrGroundLevel(bot->GetPhaseShift(), pos.getX(), pos.getY(), pos.getZ());
+    surfaceOut = surface;
+    if (!ai::StoredLegHangsInTheAir(pos.getZ(), surface))
+        return false;
+    WorldPosition probe = pos;
+    bool const hasNavmeshFloor = probe.isMmapLoaded(bot->GetInstanceId()) &&
+        probe.ClosestCorrectPoint(2.0f, 3.0f, bot->GetInstanceId()) &&
+        std::fabs(probe.getZ() - pos.getZ()) <= 3.0f;
+    return ai::DispatchPointHangsInTheAir(bot->IsFlying(), bot->GetTransport() != nullptr,
+        pos.getZ(), surface, hasNavmeshFloor);
+}
+
 static bool ReplayStoredLeg(Player* bot, const WorldPosition& botPos, const std::vector<WorldPosition>& stored,
     std::size_t& replayedGoal, std::vector<WorldPosition>& replayedOut)
 {
@@ -566,12 +676,6 @@ static bool DryNavmeshPoint(Player* bot, float x, float y, float zRef, WorldPosi
 // MovementAction::Follow also widens the follow distance for mounted bots).
 static constexpr float kMountedFollowSpacing = 3.0f;
 
-// Elevator boarding (issue #216): maximum 3D distance at which a bot may step
-// directly onto the master's transport. Large enough to cover the gap between
-// the shaft edge and a docked platform, small enough that the bot waits for it
-// instead of teleporting across the shaft.
-static constexpr float kTransportBoardDistance = 15.0f;
-
 // "Move to loot" give-up watchdog: when navmesh pathing degrades to a direct spline
 // (MovementAction::ResolveMovePath appends the end position), MoveTo reports success while the
 // bot runs into the geometry, so a corpse behind a rock or on a ledge would be approached
@@ -681,7 +785,7 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk)
 }
 
 
-bool MovementAction::MoveNear(WorldObject* target, float distance)
+bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto)
 {
     if (!target)
         return false;
@@ -706,6 +810,9 @@ bool MovementAction::MoveNear(WorldObject* target, float distance)
              z = target->GetPositionZ();
 #endif
         if (!bot->IsWithinLOS(x, y, z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
+            continue;
+        // #947: the flee to a member lands only on a point that wakes no unpulled pack.
+        if (veto && veto->Wakes(x, y))
             continue;
         bool moved = MoveTo(target->GetMapId(), x, y, z);
         if (moved)
@@ -1239,6 +1346,15 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         // point MoveTo2 probed was dry), so it takes the same magma verdict
         // as every spline waypoint before either launch below.
         WorldPosition movePosition = path.back();
+        float airSurface = INVALID_HEIGHT;
+        if (DispatchPointAirborne(bot, movePosition, airSurface))
+        {
+            TB_LOG_DETAIL("TortoiseBots: %s: move dispatch refuses a point in the air (%.1f %.1f %.1f, surface %.1f)",
+                bot->GetName().c_str(), movePosition.getX(), movePosition.getY(), movePosition.getZ(), airSurface);
+            dispatchMove.moveFailReason = MOVE_FAIL_INVALID_DEST;
+            dispatchMove.setPath(TravelPath());
+            return false;
+        }
         float checkedX = movePosition.getX();
         float checkedY = movePosition.getY();
         float checkedZ = movePosition.getZ();
@@ -1288,6 +1404,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // points, rate-limited on its own stamp so the lead can measure how often
     // it still runs.
     LastMovement& replayLog = AI_VALUE(LastMovement&, "last movement");
+    bool usedStoredFallback = false;
     if (!hazardRewrote && ai::RouteReplayApplies(hazardRewrote,
             bot->IsInWater() || bot->IsUnderWater() || bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) ||
             sServerFacade.IsUnderwater(bot)))
@@ -1303,15 +1420,46 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             path = std::move(replayPath);
         }
         else
+            usedStoredFallback = true;
+    }
+
+    // Refuse or trim any waypoint hanging in the air across every multi-point
+    // branch (stored fallback, replayed prefix with stored tail, hazard
+    // rewrite, water transition, or fresh 2-point path). Keep the grounded
+    // prefix before the first airborne point; fail the move when none remains.
+    std::size_t airAt = path.size();
+    for (std::size_t i = 1; i < path.size(); ++i)
+    {
+        float surface = INVALID_HEIGHT;
+        if (DispatchPointAirborne(bot, path[i], surface))
         {
-            time_t const now = time(nullptr);
-            if (now - replayLog.routeReplayLogAt >= kRouteReplayLogSeconds)
-            {
-                replayLog.routeReplayLogAt = now;
-                TB_LOG_DETAIL("TortoiseBots: %s: route replay kept the stored leg (%u points) to %.1f %.1f %.1f",
-                    (bot->GetName().c_str()), static_cast<uint32>(path.size()),
-                    path.back().getX(), path.back().getY(), path.back().getZ());
-            }
+            TB_LOG_DETAIL("TortoiseBots: %s: move dispatch bypasses a point in the air (%.1f %.1f "
+                "%.1f, surface %.1f; walking %u of %u)", bot->GetName().c_str(), path[i].getX(),
+                path[i].getY(), path[i].getZ(), surface, static_cast<uint32>(i),
+                static_cast<uint32>(path.size()));
+            airAt = i;
+            break;
+        }
+    }
+    if (airAt < path.size())
+    {
+        path.resize(airAt);
+        if (path.size() < 2)
+        {
+            replayLog.moveFailReason = MOVE_FAIL_INVALID_DEST;
+            dispatchMove.setPath(TravelPath());
+            return false;
+        }
+    }
+    else if (usedStoredFallback)
+    {
+        time_t const now = time(nullptr);
+        if (now - replayLog.routeReplayLogAt >= kRouteReplayLogSeconds)
+        {
+            replayLog.routeReplayLogAt = now;
+            TB_LOG_DETAIL("TortoiseBots: %s: route replay kept the stored leg (%u points) to %.1f %.1f %.1f",
+                (bot->GetName().c_str()), static_cast<uint32>(path.size()),
+                path.back().getX(), path.back().getY(), path.back().getZ());
         }
     }
 
@@ -1387,7 +1535,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         // floor. Keep the navmesh elevation on a big dry drop only: a big
         // drop into magma/slime (an unconfirmed polygon over a hole or an
         // open liquid pool) needs the confirmed-floor path below instead.
-        bool const stairRestore = ai::KeepStairNavmeshZ(magmaFloorLowered,
+        float stairSurface = INVALID_HEIGHT;
+        bool const stairAirborne = !bot->GetTransport() && !bot->IsFlying() &&
+            ai::StoredLegHangsInTheAir(navmeshZ, clampedZ) &&
+            DispatchPointAirborne(bot, WorldPosition(bot->GetMapId(), p.x, p.y, navmeshZ), stairSurface);
+        bool const stairRestore = !stairAirborne && ai::KeepStairNavmeshZ(magmaFloorLowered,
             navmeshZ - clampedZ > kMaxWaypointDrop, magmaFloorClampedWet || navmeshWetWater);
         if (stairRestore)
             p.z = navmeshZ;
@@ -1782,7 +1934,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     LiquidData here{};
     f.swimmableHere = TerrainSwimmable(terrain, startPos.getX(), startPos.getY(), startPos.getZ(), 1.5f, &here);
     f.endSwimmable = TerrainSwimmable(terrain, endPos.getX(), endPos.getY(), endPos.getZ());
-    // Karazhan Crypt shaft dive (Fix 2): for the mid-water 0x11 shortcut, the end must be in water too.
+    // Custom raid shaft dive (Fix 2): for the mid-water 0x11 shortcut, the end must be in water too.
     // Sampled at +0.5 yd like SwimPathFits' sight test, so the floor under the end is not read as a wall.
     if (f.coreType == (ai::kPathTypeNormal | ai::kPathTypeNotUsingPath))
     {
@@ -2297,7 +2449,9 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         // with another map id (live 2026-10-03: a level-2 Valley of Trials bot
         // landed on map 0 at its own x,y, in the Hinterlands) must never turn
         // into a cross-continent teleport.
+        float teleAirSurface = INVALID_HEIGHT;
         if (teleportPosition.GetMapId() == bot->GetMapId() &&
+            !DispatchPointAirborne(bot, teleportPosition, teleAirSurface) &&
             !ai->HasPlayerNearby(teleportPosition) && !ai->HasPlayerNearby(startPos))
         {
             time_t now = time(0);
@@ -2544,10 +2698,50 @@ static bool ProbePlaceUnstickIsolated(uint32 mapId, uint32 instanceId, float fx,
     return ai::PlaceUnstickStartIsolated(true, true, true, reachedEnd, reachYd, regionEnclosed);
 }
 
+// Where the navmesh-island unstick puts the bot (issue #982). The summon's helper (SummonAction::FindSpotBeside) is a link stand-in on
+// ForeverCore that always answers "no spot" (SliceLinkStubs.cpp), so the teleport never fired. Same spot as the follow catch-up
+// (PlayerbotAI::UpdateOwnerSteps): the core's own near point behind the master, used only when it passes OwnerBesideSpotSane (floor within
+// 2 yd, line of sight, level within 6 yd of him), is out of liquid and within the flat near-point bound of him; otherwise the master's own
+// spot under the same checks; otherwise nothing, and the bot stays where it is.
+bool MovementAction::PlaceUnstickLandingSpot(Player* master, float& x, float& y, float& z)
+{
+    Map* const map = bot->GetMap();
+    TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
+    if (!terrain)
+        return false;
+    float const mx = master->GetPositionX(), my = master->GetPositionY(), mz = master->GetPositionZ();
+    // The core's near point is this far from him plus both combat reaches (GetNearPoint2D), flat: the bound is flat too.
+    float const nearPointYd = std::min(ai->GetRange("follow"), 5.0f);
+    float const maxFlatYd = PlaceUnstickLandMaxFlatYd(nearPointYd, master->GetCombatReach(), bot->GetCombatReach());
+    auto const landingOk = [&](float px, float py, float pz)
+    {
+        float const floorZ = map->GetHeight(PhasingHandler::GetEmptyPhaseShift(), px, py, pz + 2.0f);
+        bool const inSight = master->IsWithinLOS(px, py, pz, LINEOFSIGHT_ALL_CHECKS);
+        bool const sane = OwnerBesideSpotSane(mz, pz, floorZ > INVALID_HEIGHT, floorZ, inSight);
+        ZLiquidStatus const liquid = TerrainLiquidStatus(terrain, px, py, pz);
+        bool const inLiquid = liquid == LIQUID_MAP_IN_WATER || liquid == LIQUID_MAP_UNDER_WATER || liquid == LIQUID_MAP_WATER_WALK;
+        return PlaceUnstickLandingOk(sane, inLiquid, PlaceUnstickFlatDist(mx, my, px, py), maxFlatYd);
+    };
+    float nx = mx, ny = my, nz = mz;
+    GetNearPointCompat(master, bot, nx, ny, nz, 0.0f, nearPointYd, master->GetOrientation() + float(M_PI));
+    bool const besideOk = landingOk(nx, ny, nz);
+    switch (PlaceUnstickChooseLanding(besideOk, !besideOk && landingOk(mx, my, mz)))
+    {
+        case PlaceUnstickLanding::Beside:
+            x = nx, y = ny, z = nz;
+            return true;
+        case PlaceUnstickLanding::MasterSpot:
+            x = mx, y = my, z = mz;
+            return true;
+        default:
+            return false;
+    }
+}
+
 // The navmesh-island unstick (walk 55 FROZEN-REPRO): a bot on a piece of navmesh with no path
 // off it fails every move as dispatch-short with path type NOPATH and never moves again. After
 // 10 s of that, in a dungeon or raid, with the start proven cut off, it is teleported beside its
-// master: the summon's spot (SummonAction::FindSpotBeside), its own teleport that keeps combat
+// master: the spot PlaceUnstickLandingSpot picks, its own teleport that keeps combat
 // and the pet, no whisper. The decision is PlaceUnstickPolicy.h.
 bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
 {
@@ -2594,8 +2788,12 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
     ai::PlaceUnstickInputs in;
     in.flagOn = true;
     in.inInstance = map->IsDungeon();
+    // Only for a bot of a dungeon run (a bot-led run, paused included, or a running player-led one): any other party in a dungeon or raid
+    // is never moved by this key.
+    in.inDungeonRun = !runLead.IsEmpty() || TortoiseBots::BotCommands::IsInRunningDungeonRun(bot);
     in.inBattleground = bot->InBattleground() || map->IsBattleground();
     in.hasMaster = hasMaster;
+    in.masterInCombat = hasMaster && master->IsInCombat();
     in.masterYd = hasMaster ? bot->GetDistance(master) : 0.0f;
     in.masterOnTransport = hasMaster && master->GetTransport() != nullptr;
     // The misuse cap: the summon command's own bound (SummonAction::Execute), or a commander-bound group.
@@ -2625,7 +2823,7 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
     }
 
     float x = 0.0f, y = 0.0f, z = 0.0f;
-    if (!SummonAction::FindSpotBeside(master, bot, ai->GetRange("follow"), GetFollowAngle(), x, y, z))
+    if (!PlaceUnstickLandingSpot(master, x, y, z))
     {
         ai::PlaceUnstickStamp(state, nowMs);
         return false;
@@ -3899,14 +4097,187 @@ float MovementAction::MoveDelay(float distance)
     return distance / bot->GetSpeed(MOVE_RUN);
 }
 
-bool MovementAction::FollowOnTransport(Unit* target)
+namespace
 {
-    // ForeverCore's passenger model (transport legs board through the W5 ride seam) does not support following a unit
-    // across transports.
-    (void)target;
-    return false;
+    // #577: one INFO line per bot and decision change, never per tick, so the next live run reads the follow's ride
+    // decisions without Detail logging. "board" is the relocation onto the master's own stopped deck spot, "leave" the
+    // relocation to his settled position off every platform, "hold" a wait for a stop or a reachable master, "detach"
+    // a cleared stale transport state. Returning to no decision is silent.
+    enum FollowRideLog : int
+    {
+        FollowRideNone = 0,
+        FollowRideBoard = 1,
+        FollowRideLeave = 2,
+        FollowRideHold = 3,
+        FollowRideDetach = 4
+    };
+
+    char const* FollowRideLogName(int state)
+    {
+        switch (state)
+        {
+            case FollowRideBoard: return "board";
+            case FollowRideLeave: return "leave";
+            case FollowRideHold: return "hold";
+            case FollowRideDetach: return "detach";
+            default: return "none";
+        }
+    }
+
+    void LogFollowRide(Player* bot, Unit* target, int state, float distance2d, float levelGap)
+    {
+        static thread_local std::unordered_map<std::uint64_t, int> lastState;
+        int& last = lastState[bot->GetGUID().GetCounter()];
+        if (last == state)
+            return;
+        last = state;
+        if (state == FollowRideNone)
+            return;
+        sLog.outString("[W5] follow-ride bot=%s master=%s decision=%s dist2d=%.1f dz=%.1f",
+            bot->GetName().c_str(), target->GetName().c_str(), FollowRideLogName(state), distance2d, levelGap);
+    }
+
+    // The master's settle watch behind TransportFollowPolicy::MasterSettled: one per bot, reset every tick the master
+    // rides a platform so his step-off starts the clock. The 1 s keeps a relocation from chasing a position a teleport
+    // or a fall has not finished moving.
+    bool MasterSettledFor(Player* bot, Unit* target, bool masterAboard)
+    {
+        static thread_local std::unordered_map<std::uint64_t, ai::TransportFollowPolicy::MasterSettledWatch> watches;
+        ai::TransportFollowPolicy::MasterSettledWatch& watch = watches[bot->GetGUID().GetCounter()];
+        if (masterAboard)
+        {
+            ai::TransportFollowPolicy::ResetMasterSettled(watch);
+            return false;
+        }
+        Player* const master = target->ToPlayer();
+        bool const teleporting = master && master->IsBeingTeleported();
+        return ai::TransportFollowPolicy::MasterSettled(watch,
+            target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING), teleporting,
+            target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), WorldTimer::getMSTime());
+    }
+
+    // The board lands the bot just beside the master on the deck rather than inside him; local yards, on the platform's
+    // own deck plane.
+    constexpr float kBoardSpotSideOffsetYd = 0.5f;
 }
 
+// The follow step's hold while a transport decision says wait: the walk under way stops and the follow generator goes,
+// so nothing carries the bot on until the decision changes (review of 3cd066baa).
+void MovementAction::HoldTransportFollow()
+{
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE || !bot->movespline->Finalized())
+    {
+        bot->GetMotionMaster()->Clear();
+        bot->StopMoving();
+    }
+}
+
+bool MovementAction::FollowOnTransport(Unit* target)
+{
+    if (!target || !bot->IsInWorld() || !target->IsInWorld() || bot->GetMapId() != target->GetMapId())
+        return false;
+
+    // #577: a passenger whose attach landed while its platform moved (a catch-up teleport onto a
+    // moving lift) carries an offset off the deck (+4.4 / -3.39 yd on the Deeprun Tram) and can neither board nor step
+    // off: the deck check answers "not on the deck" and the platform is the same. Put it back on the deck surface under
+    // it first, or detach it when the hull has none there, and decide on the corrected state.
+    WorldObject* const botPlatformObject = tbhost::ride::PlatformObjectOf(bot);
+    if (botPlatformObject)
+        tbhost::ride::ResetPassengerOnDeck(bot, botPlatformObject);
+    // Either platform implementation counts: a ship or zeppelin, and the Deeprun Tram and the city lifts (animated
+    // type-11 game objects) (review of 666975d9f, high 1). A vehicle seat is a TransportBase too: a bot carried by one
+    // stays the core's vehicle business, and a master riding one has no deck to step onto.
+    TransportBase* const botPlatform = PlatformOfCompat(bot);
+    TransportBase* const masterPlatform = PlatformOfCompat(target);
+    if ((bot->GetTransport() && !botPlatform) || (target->GetTransport() && !masterPlatform))
+        return false;
+
+    WorldObject* const masterPlatformObject = masterPlatform ? tbhost::ride::PlatformObjectOf(target) : nullptr;
+
+    ai::TransportFollowPolicy::TransportFollowInput in;
+    in.botAboard = botPlatform != nullptr;
+    in.masterAboard = masterPlatform != nullptr;
+    in.sameTransport = botPlatform == masterPlatform;
+    in.botStaleTransport = !bot->GetTransport() && !bot->m_movementInfo.transport.guid.IsEmpty();
+    // Feet to feet (review of 1139adb93): GetDistance subtracts both combat reaches.
+    in.distance2d = bot->GetExactDist2d(target);
+    in.levelGap = std::fabs(bot->GetPositionZ() - target->GetPositionZ());
+    // The master's platform must stand at its stop before the bot is put on it; an unreadable platform reads as moving.
+    if (masterPlatformObject)
+        in.platformStopped = tbhost::ride::PlatformStopped(masterPlatformObject);
+    // A bot aboard its own platform rides it until that platform stops; an unreadable platform never lets it off.
+    in.botPlatformStopped = !in.botAboard;
+    if (in.botAboard)
+        in.botPlatformStopped = botPlatformObject && tbhost::ride::PlatformStopped(botPlatformObject);
+    // The leave gate: the master is off every transport and his own position has held still (never falling, never a
+    // teleport in flight). The watch resets while he rides, so his step-off starts the clock; the relocation below is
+    // to that position alone.
+    if (in.botAboard || in.masterAboard)
+        in.masterSettled = MasterSettledFor(bot, target, in.masterAboard);
+
+    switch (ai::TransportFollowPolicy::DecideTransportFollow(in))
+    {
+        case ai::TransportFollowPolicy::TransportFollowStep::None:
+            LogFollowRide(bot, target, FollowRideNone, in.distance2d, in.levelGap);
+            return false;
+        case ai::TransportFollowPolicy::TransportFollowStep::DetachStale:
+            // State with no transport behind it freezes every later move: drop
+            // it here, without a teleport, and let ordinary following resume.
+            LogFollowRide(bot, target, FollowRideDetach, in.distance2d, in.levelGap);
+            ClearStaleTransportStateCompat(bot);
+            return false;
+        case ai::TransportFollowPolicy::TransportFollowStep::Wait:
+            // Out of reach, a moving platform, or a falling master: a HOLD,
+            // not a hand-off (review of 3cd066baa): the core follow checks
+            // neither transports nor a falling target, so ordinary following
+            // would walk a passenger off toward the master or up a lift shaft.
+            // Stop and consume the follow step; this step looks again next tick.
+            LogFollowRide(bot, target, FollowRideHold, in.distance2d, in.levelGap);
+            HoldTransportFollow();
+            return true;
+        case ai::TransportFollowPolicy::TransportFollowStep::Board:
+        {
+            // The master's own transport offset is the only trusted deck spot: relocate the bot there (just beside him)
+            // and make it a passenger. No walk, no navmesh or static-height sample; the decision has checked that the
+            // platform stands at its stop.
+            LogFollowRide(bot, target, FollowRideBoard, in.distance2d, in.levelGap);
+            Position offset = masterPlatform->GetPositionOffsetTo(target->GetPosition());
+            offset.Relocate(offset.GetPositionX() + kBoardSpotSideOffsetYd, offset.GetPositionY(),
+                offset.GetPositionZ(), target->GetOrientation());
+            Position const deckSpot = masterPlatform->GetPositionWithOffset(offset);
+            bot->GetMotionMaster()->Clear();
+            if (Map* const map = bot->GetMap())
+                map->PlayerRelocation(bot, deckSpot.GetPositionX(), deckSpot.GetPositionY(), deckSpot.GetPositionZ(),
+                    deckSpot.GetOrientation());
+            masterPlatform->AddPassenger(bot, offset);
+            // The core's transport-enter movement in the platform's frame, as a vehicle seat is entered, so every client
+            // that sees the bot learns it is aboard (review of 1139adb93, high 3).
+            bot->GetMotionMaster()->LaunchMoveSpline([offset](Movement::MoveSplineInit& init)
+            {
+                init.DisableTransportPathTransformations();
+                init.MoveTo(offset.GetPositionX(), offset.GetPositionY(), offset.GetPositionZ(), false, true);
+                init.SetFacing(offset.GetOrientation());
+                init.SetTransportEnter();
+            });
+            return true;
+        }
+        case ai::TransportFollowPolicy::TransportFollowStep::Leave:
+        {
+            // The master is off every transport and settled, and this platform stands at its stop: drop the seat and
+            // put the bot on his own position. No ground probe, no edge search, no walk across the boundary; the
+            // platform no longer carries it, so a same-map relocation is what the host ride seam uses.
+            LogFollowRide(bot, target, FollowRideLeave, in.distance2d, in.levelGap);
+            bot->GetMotionMaster()->Clear();
+            botPlatform->RemovePassenger(bot);
+            // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
+            // the transport. Combat and the pet stay.
+            bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
+                target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+            return true;
+        }
+    }
+    return false;
+}
 
 void MovementAction::WaitForReach(float distance)
 {
@@ -4113,10 +4484,52 @@ bool MovementAction::Flee(Unit *target)
         }
     }
 
+    // #947: a member hit in a dungeon runs to a group member only where neither the way there nor the spot it lands
+    // on wakes a pack nobody has pulled (an unpulled mob's aggro radius, the same veto the step-away and the lead trail
+    // use). `IsDungeon()` is every dungeon or raid map and every group, not only a run's: a real player's bots in a
+    // dungeon get the same protection. A member standing inside such a pack's reach (a tank fighting at its edge, a
+    // healer that ran ahead) is no refuge, nor is one behind a sleeping pack: the flee goes on to the step-away below,
+    // which refuses those landings too.
+    IdleMobVeto const* memberVeto = nullptr;
+    std::optional<IdleMobVeto> memberVetoStore;
+    if (fleeTarget && instanceMap && instanceMap->IsDungeon())
+    {
+        if (ai::PoolFleeMemberBackedOff(fleeMovement.memberFleeRefusedMs, nowMs, fleeMovement.memberFleeRefusedKey,
+                tbhost::GuidKey(fleeTarget->GetGUID())))
+        {
+            // A flee to a member the veto refused a moment ago is not read again: no path query every tick while the bot is hit and the
+            // step-away finds nothing either.
+            fleeTarget = nullptr;
+        }
+        else
+        {
+            // The walk the bot takes is the navmesh path to the member (it can bend round terrain, and an incomplete one stops short of the
+            // member), so that path is read; with no path the straight line is. The sleeping mobs are picked by that walk's length, not by
+            // the straight distance: a bend takes the far points beyond it.
+            float const memberX = fleeTarget->GetPositionX(), memberY = fleeTarget->GetPositionY();
+            std::vector<std::pair<float, float>> pathPoints;
+            for (WorldPosition const& step : WorldPosition(fleeTarget->GetMapId(), memberX, memberY, fleeTarget->GetPositionZ())
+                     .getPathStepFrom(WorldPosition(bot), bot))
+                pathPoints.emplace_back(step.getX(), step.getY());
+            float const walkYd = ai::PoolFleeWalkLength(pathPoints, bot->GetPositionX(), bot->GetPositionY(), memberX, memberY);
+            memberVetoStore.emplace(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, walkYd);
+            memberVeto = &*memberVetoStore;
+            // The veto keeps the 16 nearest sleepers; a relevant one cut beyond them (Saturated) means nothing found is no proof of a clear
+            // way, which refuses it.
+            if (memberVeto->Saturated() || ai::PoolFleePathWakes(pathPoints, bot->GetPositionX(), bot->GetPositionY(), memberX, memberY,
+                    [memberVeto](float x, float y) { return memberVeto->Wakes(x, y); }))
+            {
+                fleeMovement.memberFleeRefusedMs = nowMs ? nowMs : 1;
+                fleeMovement.memberFleeRefusedKey = tbhost::GuidKey(fleeTarget->GetGUID());
+                fleeTarget = nullptr;
+            }
+        }
+    }
+
     bool succeeded = false;
     if (fleeTarget)
     {
-        succeeded = MoveNear(fleeTarget);
+        succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto);
     }
 
     if (!ai->HasRealPlayerMaster() && !ai->IsRealPlayer(target))
@@ -4346,6 +4759,9 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
         if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
             continue;
         if (!botPos.canPathTo(cand, bot))
+            continue;
+        // #1049: a flee lands inside the fight tether's bound of the tank, like the lead-trail flee's leash.
+        if (!ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()))
             continue;
         if (!MoveTo(bot->GetMapId(), cand.getX(), cand.getY(), cand.getZ()))
             continue;
@@ -4923,6 +5339,22 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
             outCenter = WorldPosition(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
             return true;
         }
+        // A listed proximity mine (Gnomeregan's Dark Iron Land Mine, #1080):
+        // every role but a tank in combat steps out of its ring, armed or still
+        // arming (it blows on the first player in range once armed). The ring is
+        // the mine's trigger range plus a margin, centre to centre in 3D.
+        if (ProximityMine const* mine = unit->IsCreature() ? FindProximityMine(unit->GetMapId(), unit->GetEntry()) : nullptr)
+        {
+            if (!ProximityMineAvoidedBy(sPlayerbotAIConfig.avoidCreatureAuras, true, sServerFacade.IsHostileTo(unit, bot),
+                    PlayerbotAI::IsTank(bot), bot->IsInCombat()))
+                continue;
+            AoeHazardCircle const circle = ProximityMineCircle(*mine, unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
+            if (!InsideAoeHazard(circle, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+                continue;
+            outRadius = circle.radius;
+            outCenter = WorldPosition(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
+            return true;
+        }
         // Selectable spinning bosses (Herod 8989) count; a selectable mob
         // with a permanent burning aura (Fire Shield II 184) does not — its
         // school-damage pulse keeps the invisible-emitter-only rule, or
@@ -5058,6 +5490,22 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     std::vector<AoeHazardCircle> dynObjHazards;
     CollectDamagingDynObjHazards(ai, bot, dynObjHazards);
     damagingHazards.insert(damagingHazards.end(), dynObjHazards.begin(), dynObjHazards.end());
+    // Every live proximity mine round the bot (#1080): a landing inside a mine's ring is no safer than the one being left (the
+    // Agents drop one every 20-24 s, three or four stand round the tank). A scan of its own: the cached 15 yd trigger list
+    // does not reach the widest landing (20 yd) plus a ring (Codex review of #1083).
+    if (sPlayerbotAIConfig.avoidCreatureAuras)
+    {
+        for (ProximityMine const& mine : kProximityMines)
+        {
+            if (mine.mapId != bot->GetMapId())
+                continue;
+            std::list<Creature*> found;
+            bot->GetCreatureListWithEntryInGrid(found, mine.entry, ProximityMineScanYd(mine));
+            for (Creature* const unit : found)
+                if (unit && unit->IsInWorld() && sServerFacade.IsAlive(unit) && sServerFacade.IsHostileTo(unit, bot))
+                    damagingHazards.push_back(ProximityMineCircle(mine, unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()));
+        }
+    }
     // Candidate point for a heading: `stepYd` from the bot, on the ground.
     auto candidateAt = [&](int i, float stepYd)
     {
@@ -5152,6 +5600,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 // unpulled hostile to avoid: every landing is within its aggro
                 // range. Other unpulled hostiles still count.
                 if (guid == keepoutSource)
+                    continue;
+                // A proximity mine (#1080) wakes nothing: it is the hazard, the ring test above already keeps the landing out of it.
+                if (unit->IsCreature() && FindProximityMine(unit->GetMapId(), unit->GetEntry()))
                     continue;
                 if (sServerFacade.IsDistanceLessThan(sServerFacade.GetDistance2d(unit, out.getX(), out.getY()),
                     sPlayerbotAIConfig.aggroDistance))
@@ -6708,4 +7159,21 @@ bool AvoidEliteAction::Execute(Event& event)
             return true;
     }
     return false;
+}
+
+// #947 (liquid r2/r3): a running unit the reach action would not chase (ai::RunnerChaseNow, the reach action's own read; it answers Stop:
+// a bot in the liquid itself is walked out by the reach action and keeps the target) is no pick, in the finish pick, the tank's own
+// pick, the tank assist and the DPS tournaments alike: the reach action stops the bot at the edge and drops the order, and the next pick
+// would take the same unit again, so a mob that hits the healer was never reached (and the tank built no threat on its other mobs). A bot
+// already in position (ranged in range and sight, melee in melee range and sight) is not vetoed: the reach action does not move it, and
+// it hits the unit across or at the edge of the pool. Terrain is read for a running unit only.
+bool ai::RunnerNotPicked(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    if (!ai || !bot || !unit || !AttackersValue::IsRunningMob(unit))
+        return false;
+    bool const inLos = bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS);
+    bool const inPosition = ai->IsRanged(bot)
+        ? ai::RangedApproachInPosition(bot->GetDistance(unit), ai->GetRange("spell"), inLos)
+        : (inLos && bot->IsWithinMeleeRange(unit));
+    return ai::RunnerPickVetoed(inPosition, ai::RunnerChaseNow(bot, unit));
 }

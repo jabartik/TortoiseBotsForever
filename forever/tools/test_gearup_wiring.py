@@ -59,7 +59,12 @@ class EquipPath(unittest.TestCase):
         self.text = read(HANDLER)
 
     def test_choice_comes_from_the_pure_rule_and_the_gear_index(self):
-        self.assertIn("gearup::Preferred", self.text)
+        # The command's attempt order is the pure rule's (#1070): OrderCandidates is the base order Preferred, with the
+        # class's armour type as a tie-break inside a five percent band.
+        self.assertIn("gearup::OrderCandidates(part)", self.text)
+        order = read(PURE)
+        order = order[order.index("inline void OrderCandidates("):]
+        self.assertIn("std::sort(candidates.begin(), candidates.end(), Preferred);", order)
         self.assertIn("gearup::Eligible(", self.text)
         self.assertIn("gear::SlotCandidates(slot)", self.text)
         self.assertIn("ai::GearSetSlotOrder()", self.text)

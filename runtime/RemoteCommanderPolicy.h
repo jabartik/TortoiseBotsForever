@@ -1805,7 +1805,7 @@ inline bool FloorBelowUsable(float pointZ, float belowZ, bool belowValid)
         pointZ - belowZ <= kFloorBelowBand;
 }
 
-// Karazhan Crypt kc316 (2026-10-28, step 292): the plan's water row S2 lay in open water 3.5 yd under the
+// Custom raid kc316 (2026-10-28, step 292): the plan's water row S2 lay in open water 3.5 yd under the
 // shaft's surface (3.0), the floor 46 yd below, a model surface at 5.2 within kFloorSnapRange above; the
 // search from above lifted the point onto it, out of the water and off the navmesh, so the lead bot
 // floating in the shaft was sent to a dry spot no path reaches and the run paused. Height and liquid alone

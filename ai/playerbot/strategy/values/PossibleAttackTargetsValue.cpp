@@ -388,6 +388,11 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     if (AttackersValue::RunnerLetGoAtLedge(target, player))
         return false;
 
+    // A training dummy nobody ordered this bot onto is no target, whatever picked it (the tank's victim and a human
+    // tank's selection skip the attackers list below); an explicit attack order still passes.
+    if (AttackersValue::IgnoresTrainingDummy(target, player))
+        return false;
+
     // Check for the valid attackers value
     if (checkAttackerValid)
     {

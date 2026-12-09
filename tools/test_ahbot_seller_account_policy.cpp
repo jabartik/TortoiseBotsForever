@@ -65,8 +65,18 @@ int main()
             seenAlliance.insert(aRace);
             seenHorde.insert(hRace);
         }
-        CHECK(seenAlliance == (std::set<uint8_t>{ 1, 3, 4, 7, 10 }));
-        CHECK(seenHorde == (std::set<uint8_t>{ 2, 5, 6, 8, 9 }));
+        CHECK(seenAlliance == (std::set<uint8_t>{ 1, 3, 4, 7 }));
+        CHECK(seenHorde == (std::set<uint8_t>{ 2, 5, 6, 8 }));
+        // Issue #1071: races 9 (Goblin) and 10 (High Elf) are Turtle-only and are never picked.
+        CHECK(!ai::IsAllianceRace(10));
+        CHECK(!ai::IsHordeRace(9));
+        // The faction check: a pick is only accepted for the side whose table it came from.
+        CHECK(ai::RaceMatchesFaction(1, ai::SellerFaction::Alliance));
+        CHECK(!ai::RaceMatchesFaction(1, ai::SellerFaction::Horde));
+        CHECK(ai::RaceMatchesFaction(2, ai::SellerFaction::Horde));
+        CHECK(!ai::RaceMatchesFaction(2, ai::SellerFaction::Alliance));
+        CHECK(!ai::RaceMatchesFaction(0, ai::SellerFaction::Alliance));
+        CHECK(!ai::RaceMatchesFaction(9, ai::SellerFaction::Horde));
         ai::SellerFaction f{};
         CHECK(!ai::FactionForSellerRace(0, f));
         CHECK(!ai::FactionForSellerRace(11, f));

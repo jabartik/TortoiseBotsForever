@@ -4,10 +4,15 @@
 // Threading: world thread only (the engine tick and the command handlers).
 #pragma once
 
+#include <cstdint>
+#include <unordered_set>
 #include <vector>
+
+#include "runtime/policy/pet/PetResummonGuardPolicy.h"
 
 #include "Creature.h"
 #include "DB2Stores.h"
+#include "GameTime.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "PetDefines.h"
@@ -124,6 +129,47 @@ inline void SetNameTimestamp(Pet* pet, uint32 timestamp)
 inline bool PetLoadPending(Player const* bot)
 {
     return bot && !bot->GetPetGUID().IsEmpty() && !bot->GetPet();
+}
+
+// The core brings the pet remembered at login back 4 s after the player enters the world (Player::Update reads
+// Player::m_petResummonDelay, set by HandlePlayerLogin), and unlike every pet load the module starts, that one
+// is not gated on combat. A pet load started in a tick that kills the bot aborts the core: the death's
+// RemovePet(nullptr, PET_SAVE_NOT_IN_SLOT) resets the stable's current row while the load is in flight, then
+// RemoveAllControlled UnSummons the loading pet, whose SavePetToDB no-ops while m_loading, so Player::RemovePet's
+// "currentPet && currentPet->PetNumber == pet->GetCharmInfo()->GetPetNumber()" assert fires (8 Dec 2026 world
+// crash, pool warlock Dotster). Push the core's timer out while the bot is in danger; it fires after the fight
+// (the rule and its reasoning: runtime/policy/pet/PetResummonGuardPolicy.h).
+//
+// Called from BotMgr::Update, i.e. WorldScript::OnBeforeMapsUpdate, so the push lands before this tick's map
+// update runs Player::Update and reads the timer.
+inline void DeferPetResummonInDanger(Player* bot)
+{
+    if (!bot || !bot->IsInWorld())
+        return;
+
+    TortoiseBots::PetResummonGuardInputs inputs;
+    inputs.alive = bot->IsAlive();
+    inputs.inCombat = bot->IsInCombat();
+    inputs.healthPct = bot->GetHealthPct();
+    inputs.petRemembered = bot->GetTemporaryUnsummonedPetNumber() != 0;
+    inputs.petGuidSet = !bot->GetPetGUID().IsEmpty();
+    // Only the core's login timer is pushed: setting the delay when no timer runs would START a resummon (a pet parked
+    // for travel or a mount). The core arms it 4 s after login; a timer this host pushed stays ours until the pet is back.
+    static thread_local std::unordered_set<std::uint64_t> pushed;
+    std::uint64_t const key = bot->GetGUID().GetCounter();
+    if (!inputs.petRemembered || inputs.petGuidSet)
+    {
+        pushed.erase(key);
+        return;
+    }
+    bool const loginWindow = GameTime::GetGameTime() - bot->m_logintime < TortoiseBots::PET_RESUMMON_LOGIN_WINDOW_S;
+    if (!loginWindow && !pushed.count(key))
+        return;
+    if (TortoiseBots::ShouldDeferPetResummon(inputs))
+    {
+        bot->DelayPetResummon(TortoiseBots::PET_RESUMMON_DEFER_MS);
+        pushed.insert(key);
+    }
 }
 
 // A bot's pet removed for good: the hunter pet is saved as deleted, and its stable rows are removed.

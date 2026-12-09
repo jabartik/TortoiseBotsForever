@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/VictimEscapeActions.h"
 #include "playerbot/ServerFacade.h"
 
 namespace ai
@@ -872,16 +873,22 @@ namespace ai
     class CastBlessingOfProtectionOnPartyAction : public CastProtectSpellAction
     {
     public:
-        CastBlessingOfProtectionOnPartyAction(PlayerbotAI* ai) : CastProtectSpellAction(ai, "hand of protection") {}
+        CastBlessingOfProtectionOnPartyAction(PlayerbotAI* ai) : CastProtectSpellAction(ai, "blessing of protection") {}
+        // #1082: the target is the shared "blessing of protection target" value, so the reach step and the cast agree.
+        virtual std::string GetTargetName() override { return "blessing of protection target"; }
         bool isUseful() override
         {
-            Unit* target = GetTarget();
-            if(target && target->IsPlayer() && !ai->IsTank((Player*)target) && !ai->HasAura("forbearance", target))
+            Unit* const target = GetTarget();
+            if (!target)
+                return false;
+            // The target value is cached across updates: recheck the tank and encounter vetoes on this exact target now,
+            // and drop the cached pick when they no longer hold so the next update selects again.
+            if (!ProtectionTargetStillAllowed(ai, target))
             {
-                return CastProtectSpellAction::isUseful();
+                ai->GetAiObjectContext()->GetValue<Unit*>("blessing of protection target")->Reset();
+                return false;
             }
-
-            return false;
+            return CastProtectSpellAction::isUseful();
         }
     };
 

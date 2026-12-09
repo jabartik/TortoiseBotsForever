@@ -50,7 +50,8 @@ int main()
     CHECK(sp::PickSpecTab(sp::ClassMage, 20, -1, 0, 0, 11) == 2);    // frost
     CHECK(sp::PickSpecTab(sp::ClassDruid, 20, -1, 11, 0, 0) == 0);   // balance
 
-    // 3. ResolveKitSpecTab: forced spec wins; otherwise role overrides tank/non-tank prot
+    // 3. ResolveKitSpecTab: a forced spec wins, except that a forced tank tree gives way to a forced non-tank role; otherwise
+    // the role overrides tank/non-tank prot
     CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleTank, 11, 0, 0) == 2);
     CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleTank, 0, 11, 0) == 2);
     CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 6, -1, hy::RoleTank, 0, 0, 0) == 2);
@@ -65,6 +66,44 @@ int main()
     CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleDps, 0, 11, 0) == 2);
     CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleHealer, 0, 11, 0) == 0);
     CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, 1, hy::RoleDps, 11, 0, 0) == 1);
+
+    // #1029: a forced tank tree gives way to a forced non-tank role; every other forced spec still wins.
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleDps, 0, 5, 31) == 2);     // forced protection, ordered dps -> retribution
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleHealer, 0, 5, 31) == 0);  // forced protection, ordered healer -> holy
+    CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 40, 2, hy::RoleDps, 0, 5, 31) == 0);     // forced protection, ordered dps -> arms
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 0, hy::RoleDps, 0, 5, 31) == 0);     // forced holy stays holy
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleTank, 0, 5, 31) == 1);    // forced protection + tank role stays protection
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleTank | hy::RoleDps, 0, 5, 31) == 1);  // a role that still holds the tank bit keeps it
+
+    // A role that is not the bot's own lasting role (a run, the dungeon finder or a group fill holds it for a while) does not disarm a
+    // forced tank spec: the gear resolver and the combat kit stay on the forced tab, because the talents and gear behind them are the tank's.
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleHealer, 0, 5, 31, false) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleDps, 0, 5, 31, false) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 40, 2, hy::RoleDps, 0, 5, 31, false) == 2);
+
+    // #1029: only the bot's own lasting role (PlayerbotAIStorage: a `.tb role` / `.bot role` order, a hire's) may disarm a forced tank
+    // tree; the forced role also holds a temporary one, so the caller maps the lasting role into the flag this way.
+    CHECK(hy::RoleIsOwnOrder(hy::RoleDps, hy::RoleDps));         // `.tb role <bot> dps`, a hire ordered dps
+    CHECK(hy::RoleIsOwnOrder(hy::RoleHealer, hy::RoleHealer));   // `.tb role <bot> healer`
+    CHECK(!hy::RoleIsOwnOrder(hy::RoleDps, hy::RoleNone));       // a run demoting an automatic tank
+    CHECK(!hy::RoleIsOwnOrder(hy::RoleDps, hy::RoleTank));       // a run demoting a bot whose owner ordered tank
+    CHECK(!hy::RoleIsOwnOrder(hy::RoleHealer, hy::RoleDps));     // a group fill's healer over the owner's dps
+    CHECK(!hy::RoleIsOwnOrder(hy::RoleNone, hy::RoleNone));
+    // The caller's mapping end to end: the same dps role keeps a forced protection tank on its tank kit when a run set it, and drops it
+    // to retribution when the owner ordered it.
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleDps, 0, 5, 31, hy::RoleIsOwnOrder(hy::RoleDps, hy::RoleTank)) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleDps, 0, 5, 31, hy::RoleIsOwnOrder(hy::RoleDps, hy::RoleDps)) == 2);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 40, 2, hy::RoleDps, 0, 5, 31, hy::RoleIsOwnOrder(hy::RoleDps, hy::RoleNone)) == 2);
+
+    // #1029: this same resolution feeds the Righteous Fury rule (PaladinKitDropsRighteousFury): a temporary dps role keeps a forced
+    // protection tank on its tank kit, so its aura stays, while the owner's dps order and any non-protection spec drop it.
+    CHECK(!hy::PaladinKitDropsRighteousFury(sp::ClassPaladin,
+        sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleDps, 0, 5, 31, hy::RoleIsOwnOrder(hy::RoleDps, hy::RoleTank))));  // run demotion
+    CHECK(hy::PaladinKitDropsRighteousFury(sp::ClassPaladin,
+        sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 1, hy::RoleDps, 0, 5, 31, hy::RoleIsOwnOrder(hy::RoleDps, hy::RoleDps))));    // owner dps
+    // `.tb spec` writes no role: a cleared spec (-1) with retribution talents resolves to retribution, protection talents to protection.
+    CHECK(hy::PaladinKitDropsRighteousFury(sp::ClassPaladin, sp::ResolveKitSpecTab(sp::ClassPaladin, 40, -1, hy::RoleNone, 0, 5, 31)));
+    CHECK(!hy::PaladinKitDropsRighteousFury(sp::ClassPaladin, sp::ResolveKitSpecTab(sp::ClassPaladin, 40, -1, hy::RoleNone, 0, 31, 5)));
 
     // 3b. A forced role names the class's single tree for that role, so the
     // role alone re-targets gear without a respec.
@@ -132,6 +171,98 @@ int main()
         CHECK(sp::ParseSpecArg(sp::ClassHunter, "bm", tab) && tab == 0);
         CHECK(!sp::ParseSpecArg(sp::ClassWarrior, "shadow", tab));
         CHECK(!sp::ParseSpecArg(sp::ClassWarrior, "3", tab));
+    }
+
+    // 7. #1029: a role order and a protection-tab spec order settle each other so the last one wins.
+    CHECK(sp::ProtectionTreeTab(sp::ClassWarrior) == 2);
+    CHECK(sp::ProtectionTreeTab(sp::ClassPaladin) == 1);
+    CHECK(sp::ProtectionTreeTab(sp::ClassDruid) == -1);   // feral is bear and cat at once
+    CHECK(sp::ProtectionTreeTab(sp::ClassShaman) == -1);
+    {
+        // `.tb spec <paladin> protection` on an automatic role: the tab is a tank order, so the role follows it.
+        sp::RoleSpecOrder s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 1, -1});
+        CHECK(s.roleSet && s.role == hy::RoleTank && s.lasting && s.specTab == 1);
+        s = sp::SettleRoleSpecOrder(sp::ClassWarrior, {false, 0, false, 2, -1});
+        CHECK(s.roleSet && s.role == hy::RoleTank && s.lasting);
+        // `.tb spec <druid> 1` names no single role (bear and cat share the feral tree).
+        s = sp::SettleRoleSpecOrder(sp::ClassDruid, {false, 0, false, 1, -1});
+        CHECK(!s.roleSet);
+        // An owner's dps role order supersedes a stored protection tab this write does not name.
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleDps, true, -2, 1});
+        CHECK(s.specTab == -1 && s.role == hy::RoleDps);
+        // A run's or a group fill's temporary dps leaves the stored tab alone (its lasting role still holds it).
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleDps, false, -2, 1});
+        CHECK(s.specTab == -2);
+        // An owner's tank order, and a write that names neither, leave it too.
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleTank, true, -2, 1});
+        CHECK(s.specTab == -2);
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, -2, 1});
+        CHECK(s.specTab == -2 && !s.roleSet);
+        // The chain a bot with no brain takes: an owner's lasting dps order stores its role and clears the stored protection tab
+        // (`.tb role <paladin> dps`), then `.tb spec <paladin> protection` settles against that stored tab while naming no role of its
+        // own, so the tab becomes the lasting tank order the protection kit follows.
+        sp::RoleSpecOrder dps = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleDps, true, -2, 1});
+        CHECK(dps.specTab == -1 && dps.role == hy::RoleDps && dps.lasting);
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 1, dps.specTab});
+        CHECK(s.roleSet && s.role == hy::RoleTank && s.lasting && s.specTab == 1);
+        // Protection then another tree: the newer spec order writes that tree's role, so a holy paladin is a healer and a retribution
+        // paladin, an arms warrior or a fury warrior is damage, and none of them is read as the party's tank while it plays that kit
+        // (an explicit damage role also outranks a Defensive Stance or a shield left over).
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 0, 1, hy::RoleTank, hy::RoleTank});
+        CHECK(s.roleSet && s.role == hy::RoleHealer && s.lasting && s.specTab == 0);
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 2, 2, hy::RoleTank, hy::RoleTank});
+        CHECK(s.roleSet && s.role == hy::RoleDps && s.lasting);
+        s = sp::SettleRoleSpecOrder(sp::ClassWarrior, {false, 0, false, 0, 2, hy::RoleTank, hy::RoleTank});
+        CHECK(s.roleSet && s.role == hy::RoleDps && s.lasting);
+        // An active temporary role (a run's, a fill's) is its holder's: the caller refuses a spec order in that state, and the settle
+        // leaves both stored roles alone.
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 2, 1, hy::RoleTank, hy::RoleDps});
+        CHECK(!s.roleSet && !s.lasting);
+        // A temporary tank over a lasting non-tank is not the protection order's role: the settle leaves both alone.
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 0, 1, hy::RoleNone, hy::RoleTank});
+        CHECK(!s.roleSet && !s.lasting);
+        // `.tb spec auto` names no tree, so the tank role the protection order set stays (the kit follows the role).
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, -1, 1, hy::RoleTank});
+        CHECK(!s.roleSet && !s.lasting);
+        // Protection again re-sets the tank order after such a change.
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 1, 0, hy::RoleNone});
+        CHECK(s.roleSet && s.role == hy::RoleTank && s.lasting);
+        // The engine-visible chain: protection stores the lasting tank role, then holy writes the healer role in the same settle.
+        sp::RoleSpecOrder prot = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 1, -1, hy::RoleNone});
+        CHECK(prot.roleSet && prot.role == hy::RoleTank && prot.lasting);
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 0, prot.specTab, prot.role, prot.role});
+        CHECK(s.roleSet && s.role == hy::RoleHealer && s.lasting && s.specTab == 0);
+        // The kit follows the tab and the new role: holy or retribution, never the protection kit the old role named.
+        CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, s.specTab, s.role, 0, 5, 31) == 0);
+        CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, 2, hy::RoleDps, 0, 5, 31) == 2);
+        // A spec order also settles a stored healing or damage role for a warrior or paladin: the named tree's role replaces it, so the
+        // reported role and the kit never disagree (holy is a healer, retribution and arms are damage).
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 2, 0, hy::RoleHealer, hy::RoleHealer});
+        CHECK(s.roleSet && s.role == hy::RoleDps && s.lasting);
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {false, 0, false, 0, 2, hy::RoleDps, hy::RoleDps});
+        CHECK(s.roleSet && s.role == hy::RoleHealer && s.lasting);
+        // The mirror: an owner's lasting tank order drops a stored tab in another tree (cleared, never re-spent), so the role's own
+        // protection kit plays instead of leaving a tank on its damage kit.
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleTank, true, -2, 2, hy::RoleDps, hy::RoleDps});
+        CHECK(s.specTab == -1 && s.role == hy::RoleTank);
+        s = sp::SettleRoleSpecOrder(sp::ClassWarrior, {true, hy::RoleTank, true, -2, 0, hy::RoleDps, hy::RoleDps});
+        CHECK(s.specTab == -1);
+        CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 40, -1, hy::RoleTank, 0, 5, 31) == 1);
+        // A stored protection tab, an automatic tab, and a temporary tank order are left alone.
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleTank, true, -2, 1, hy::RoleDps, hy::RoleDps});
+        CHECK(s.specTab == -2);
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleTank, true, -2, -1, hy::RoleDps, hy::RoleDps});
+        CHECK(s.specTab == -2);
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleTank, false, -2, 2, hy::RoleDps, hy::RoleDps});
+        CHECK(s.specTab == -2);
+        // A newer healer or damage role order drops a pinned tab of the other role too: a retribution paladin ordered to heal plays holy,
+        // a holy paladin ordered to damage plays retribution, and a fury warrior keeps its damage tree (same role).
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleHealer, true, -2, 2, hy::RoleDps, hy::RoleDps});
+        CHECK(s.specTab == -1);
+        s = sp::SettleRoleSpecOrder(sp::ClassPaladin, {true, hy::RoleDps, true, -2, 0, hy::RoleHealer, hy::RoleHealer});
+        CHECK(s.specTab == -1);
+        s = sp::SettleRoleSpecOrder(sp::ClassWarrior, {true, hy::RoleDps, true, -2, 1, hy::RoleDps, hy::RoleDps});
+        CHECK(s.specTab == -2);
     }
 
     if (g_fail)

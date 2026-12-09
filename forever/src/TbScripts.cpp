@@ -3,6 +3,7 @@
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
 #include "TbBotMgr.h"
 #include "TbDashboard.h"
+#include "host/TbCoreRulesPure.h"
 #include "host/TbDashboardLauncher.h"
 #include "dash/TbDashRuns.h"
 #include "host/bg/TbBgMapData.h"
@@ -483,6 +484,15 @@ public:
             TortoiseBots::questspells::BuildIndex();
         TortoiseBots::talents::LogStartupSelfCheck();
         TC_LOG_INFO("server.loading", "TortoiseBots (ForeverCore port, spike): {}", BotMgr::Instance().Enabled() ? "enabled" : "disabled");
+        // #1079: the core's Classic.* rules in effect, read by name so this compiles against an older core; a key that is
+        // not in worldserver.conf, or that the core does not know, prints `unset`. A core fact, not an engine one: it sits
+        // outside the slice block below.
+        {
+            std::vector<std::pair<std::string, int>> coreRules;
+            for (std::string_view key : TortoiseBots::corerules::kCoreRuleKeys)
+                coreRules.emplace_back(std::string(key), sConfigMgr->GetIntDefault(std::string(key), -1, true));
+            TC_LOG_INFO("server.loading", "{}", TortoiseBots::corerules::CoreRulesLine(coreRules));
+        }
         // Without the slice nothing reaches an unported feature, so the lines are only for a build that has the engine.
 #ifdef TORTOISEBOTS_SLICE1
         if (TortoiseBots::engine::Built())

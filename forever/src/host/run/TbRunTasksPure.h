@@ -16,6 +16,7 @@
 #include "forever/src/host/TbRollMethodsPure.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,23 @@ constexpr int kLootNone = -1;                   // the policy's "no group / not 
 // ---- the words the policy matches (runtime/DungeonRunPolicy.h kLootRightsText, kLootEmptyText, TaskResendable, GoneIsDone) ----
 inline char const* LootRightsText() { return "nothing this bot may loot"; }
 inline char const* LootEmptyText() { return "Nothing is left to loot"; }
+
+// #940: a game object the loot code finds empty (ai::LootObject IsEmpty) either reads open now or is one the loot code will
+// not touch (the bot's skip list, not a chest, a lock it has no way to open, a chest not ready yet). Open is a chest only:
+// no longer spawned, its loot state activated or just deactivated (the core's LootState: GO_NOT_READY 0, GO_READY 1,
+// GO_ACTIVATED 2, GO_JUST_DEACTIVATED 3), in use, or its state no longer the closed one. GO_NOT_READY is a chest the
+// core has not made ready yet (a fresh spawn before its update), never proof of an opening. Only an open chest says "the
+// chest is open already" (runtime/DungeonRunPolicy.h kLootChestOpenText): a step with no item counts that as looted,
+// the rest keeps its pause.
+constexpr uint32_t kLootStateNotReady = 0, kLootStateReady = 1, kLootStateActivated = 2, kLootStateJustDeactivated = 3;
+inline bool ChestReadsOpen(bool isChest, bool spawned, uint32_t lootState, bool inUse, bool goStateReady)
+{
+    if (!isChest || lootState == kLootStateNotReady)
+        return false;
+    return !spawned || lootState == kLootStateActivated || lootState == kLootStateJustDeactivated || inUse || !goStateReady;
+}
+inline char const* LootChestOpenText() { return "The object cannot be looted right now: the chest is open already (used, or despawning)."; }
+inline char const* LootObjectSkippedText() { return "The object cannot be looted by this bot (on its skip list, not a chest, or a lock it has no way to open)."; }
 
 // The answer to a chest the bot's loot code refuses (LootObject::IsLootPossible's why, #874): the condition by name, so a stalled chest says which
 // one held it ("bags-full", "not-for-quest", "in-use", "key-missing", ...) instead of a guess list.
@@ -643,6 +661,21 @@ inline bool PickEntryTarget(std::vector<Candidate> const& candidates, uint64_t& 
     for (Candidate const& c : candidates)
         list.push_back(RC::EntryCandidate{ c.key, c.distance });
     return RC::PickNearestEntry(list, kEntrySearchYd, key);
+}
+
+// ---- where an NPC the by-entry search did not find is (#1018) ----
+// The words the gossip refusal adds when the map's instance script still holds a creature under the entry. Dead: "A dead one: <name>
+// (<entry>) lies dead N yd away at x y z and respawns in <s> s (spawn timer)." (or "(no respawn timer)" when none runs): the run
+// policy's dead-NPC wording (it reads the subject before "lies dead", the distance before "yd away" and the respawn part). Alive:
+// "Instance script: <name> (<entry>) stands alive N yd away at x y z." (no "lies dead": the policy keeps waiting for it).
+inline std::string GossipNpcWhereText(std::string const& name, uint32_t entry, bool alive, float distance, float x, float y, float z, int64_t respawnInS)
+{
+    char where[200];
+    snprintf(where, sizeof(where), "%s (%u) %s %.0f yd away at %.1f %.1f %.1f", name.c_str(), entry, alive ? "stands alive" : "lies dead", distance, x, y, z);
+    if (alive)
+        return std::string(" Instance script: ") + where + ".";
+    std::string const respawn = respawnInS > 0 ? " and respawns in " + std::to_string(respawnInS) + " s (spawn timer)." : " (no respawn timer).";
+    return std::string(" A dead one: ") + where + respawn;
 }
 
 // ---- the answers ----

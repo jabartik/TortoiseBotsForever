@@ -65,6 +65,7 @@ KEYS = [
     ("value", "should travel named"),
     ("value", "should leave outgrown zone"),
     ("value", "vendor trip needed"),
+    ("value", "or"),
 ]
 
 # The definitions that now come from MaintenanceValues.cpp, which is on the slice list.

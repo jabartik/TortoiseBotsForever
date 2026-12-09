@@ -90,6 +90,13 @@ namespace ai
         time_t noProgressSince = 0;
         bool noProgressArmed = false;
 
+        // Where the last mesh-hop rescue put the bot, and when (TravelRepickPolicy.h MeshHopRepeats): teleporting to
+        // the same corrected point again is no step and would reset the move budget.
+        float lastHopX = 0.0f;
+        float lastHopY = 0.0f;
+        float lastHopZ = 0.0f;
+        time_t lastHopAt = 0;
+
         // The lift car this bot stands on (MesaLiftPolicy.h), null when not riding.
         ai::MesaLift const* rideLift = nullptr;
         uint32 rideMapId = 0;

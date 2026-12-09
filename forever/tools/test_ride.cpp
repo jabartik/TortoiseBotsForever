@@ -59,13 +59,8 @@ int main()
             "finding5_on_deck_boards");
     }
 
-    // 2. Finding 7: approach with no navmesh path gives up; usable path check rejects NOPATH.
+    // 2. Finding 7: an approach with no usable edge fails the order; a refused approach gives up.
     {
-        Check(!ai::IsApproachPathUsable(0x08u /*PATHFIND_NOPATH*/, 0),
-            "finding7_nopath_unusable");
-        Check(ai::IsApproachPathUsable(0x01u /*PATHFIND_NORMAL*/, 3),
-            "finding7_normal_path_usable");
-
         ai::TransportWaitInput in;
         in.mapReady = true;
         in.onBoard = false;
@@ -96,11 +91,11 @@ int main()
         Check(ai::DecideTransportWait(in) == ai::TransportWaitStep::GiveUp,
             "finding8_never_found_gives_up");
 
-        Check(!ai::ShouldRescanTransport(/*transportFound=*/false, /*boarded=*/false, 500, 3000),
+        Check(!ai::ShouldRescanTransport(/*transportFound=*/false, 500, 3000),
             "finding8_rescan_throttled");
-        Check(ai::ShouldRescanTransport(/*transportFound=*/false, /*boarded=*/false, 3000, 3000),
+        Check(ai::ShouldRescanTransport(/*transportFound=*/false, 3000, 3000),
             "finding8_rescan_due");
-        Check(!ai::ShouldRescanTransport(/*transportFound=*/true, /*boarded=*/false, 5000, 3000),
+        Check(!ai::ShouldRescanTransport(/*transportFound=*/true, 5000, 3000),
             "finding8_no_rescan_when_found");
 
         Check(ai::RideOrderResult(true, false, false, false, "") == "pending:waiting",
@@ -154,6 +149,77 @@ int main()
         Check(ai::RideHoldsMovement(true, false), "i215_waiting_or_aboard_holds");
         Check(!ai::RideHoldsMovement(false, true), "i215_arrived_releases");
         Check(!ai::RideHoldsMovement(false, false), "i215_ended_releases");
+    }
+
+    // 8. Destination stop: the hold the ride boarded in is skipped whole; the next dock is the expected arrival.
+    {
+        std::vector<ai::TransportStop> const stops = { { 0, 60000 }, { 200000, 60000 } };
+        std::uint32_t const period = 329310;
+        Check(ai::ExpectedArrivalMs(stops, 30000, period) == 140000,
+            "ride_expected_skips_the_boarding_hold");
+        Check(ai::ExpectedArrivalMs(stops, 220000, period) == 69310,
+            "ride_expected_wraps_past_the_last_stop");
+        Check(ai::ExpectedArrivalMs(stops, 100000, period) == 100000,
+            "ride_expected_moving_to_the_next_stop");
+        Check(ai::ExpectedArrivalMs(stops, 329000, period) == 310,
+            "ride_expected_wraps_the_cycle");
+        Check(ai::ExpectedArrivalMs({ { 0, 60000 } }, 10000, period) == 269310,
+            "ride_expected_single_stop_is_its_next_visit");
+        Check(ai::ExpectedArrivalMs({}, 10000, period) == period,
+            "ride_expected_no_stops_is_a_full_cycle");
+        Check(ai::ExpectedArrivalMs(stops, 10000, 0) == 0,
+            "ride_expected_unknown_period_is_zero");
+    }
+
+    // 9. Overdue bounds: one cycle past the expected stop steps off at a stop; two cycles with no stop gives up.
+    {
+        std::uint32_t const expected = 140000;
+        std::uint32_t const period = 329310;
+        std::uint32_t const margin = 15000;
+        Check(!ai::RideOverdue(484309, expected, period, margin), "ride_not_overdue_before_the_deadline");
+        Check(ai::RideOverdue(484310, expected, period, margin), "ride_overdue_at_the_deadline");
+        Check(!ai::RideOverdue(999999, expected, 0, margin), "ride_unknown_period_never_overdue");
+        Check(!ai::RideMissedAllStops(798619, expected, period), "ride_not_missed_before_the_hard_bound");
+        Check(ai::RideMissedAllStops(798620, expected, period), "ride_missed_at_the_hard_bound");
+    }
+
+    // 10. Aboard overdue: get off at the next stop, keep waiting while moving, give up only if no stop comes.
+    {
+        ai::TransportWaitInput in;
+        in.mapReady = true;
+        in.onBoard = true;
+        in.transportFound = true;
+        in.transportStopped = true;
+        in.totalPathTimeMs = 329310;
+        in.marginMs = 15000;
+        in.boardedMs = 484310;
+        in.expectedArrivalMs = 140000;
+        in.atDestinationDock = false;
+        Check(ai::DecideTransportWait(in) == ai::TransportWaitStep::StepOff,
+            "ride_overdue_gets_off_at_the_next_stop");
+
+        in.transportStopped = false;
+        Check(ai::DecideTransportWait(in) == ai::TransportWaitStep::Wait,
+            "ride_overdue_moving_still_waits_for_a_stop");
+
+        in.boardedMs = 798620;
+        Check(ai::DecideTransportWait(in) == ai::TransportWaitStep::GiveUp,
+            "ride_never_stopping_gives_up_at_the_hard_bound");
+
+        in.transportStopped = true;
+        Check(ai::DecideTransportWait(in) == ai::TransportWaitStep::StepOff,
+            "ride_hard_bound_at_a_stop_still_steps_off");
+
+        // A destination dock the host recognised wins over the deadline: the ride arrived, late or not.
+        in.atDestinationDock = true;
+        Check(ai::DecideTransportWait(in) == ai::TransportWaitStep::Leave,
+            "ride_arrived_at_its_dock_leaves_even_late");
+
+        // Before the deadline an aboard ride just waits.
+        in.atDestinationDock = false;
+        in.boardedMs = 483000;
+        Check(ai::DecideTransportWait(in) == ai::TransportWaitStep::Wait,
+            "ride_not_yet_overdue_waits");
     }
 
     if (g_failed > 0)

@@ -43,29 +43,34 @@ inline char const* PlayerBuyCapToken()
 }
 
 // Which Farm orders a player may give (AiPlayerbot.GuildOrderPlayerFarm):
-// herb and ore farming is reliable, creature drops and skins are not yet, so
-// the default allows only items a herb or ore node gives. Craft sub-orders
-// are not affected.
+// `1` takes every source the farm legs implement (herb, ore, creature drop,
+// skin and fishing pool); `2` is the legacy "everything" value and takes the
+// same set. Craft sub-orders are not affected.
 enum class PlayerFarmMode : uint32_t
 {
     Off = 0,
-    Nodes = 1, // herbs and ore only (default)
+    Supported = 1, // every implemented farm source (default)
     All = 2,
 };
 
 inline PlayerFarmMode PlayerFarmModeFrom(uint32_t value)
 {
-    return value == 0 ? PlayerFarmMode::Off : (value >= 2 ? PlayerFarmMode::All : PlayerFarmMode::Nodes);
+    return value == 0 ? PlayerFarmMode::Off : (value >= 2 ? PlayerFarmMode::All : PlayerFarmMode::Supported);
 }
+
+// Sources a farmer actually works: nodes, creature drops and skins, pools.
+// Craft and auction-house entries are ways to get the item, not farm work.
+inline constexpr uint8_t kPlayerFarmSources =
+    SourceDrop | SourceSkin | SourceHerb | SourceOre | SourceFish;
 
 // Whether the mode lets a player farm an item with these sources.
 inline bool PlayerFarmItemAllowed(PlayerFarmMode mode, uint8_t sources)
 {
-    if (mode == PlayerFarmMode::All)
-        return true;
     if (mode == PlayerFarmMode::Off)
         return false;
-    return (sources & (SourceHerb | SourceOre)) != 0;
+    if (mode == PlayerFarmMode::All)
+        return true;
+    return (sources & kPlayerFarmSources) != 0;
 }
 
 inline bool PlayerFarmOrderRefused(OrderType type, PlayerFarmMode mode, uint8_t sources)
@@ -82,7 +87,7 @@ inline char const* PlayerFarmRefusal(PlayerFarmMode mode)
 {
     return mode == PlayerFarmMode::Off
         ? "Farm orders are turned off on this server. Give a Craft or Enchant order instead."
-        : "Bots farm herbs and ore for now; creature drops and skins are not ready yet.";
+        : "Bots farm items a node, a creature drop, a skin or a fishing pool gives; that item has no farm source.";
 }
 
 // Capability token sent while any player Farm order is allowed: an addon
@@ -90,13 +95,6 @@ inline char const* PlayerFarmRefusal(PlayerFarmMode mode)
 inline char const* PlayerFarmCapToken()
 {
     return "guild-order-farm";
-}
-
-// Sent with guild-order-farm while only herbs and ore are taken: the addon
-// then offers only those Farm filters.
-inline char const* PlayerFarmNodesCapToken()
-{
-    return "guild-order-farm-nodes";
 }
 
 } // namespace GuildOrders

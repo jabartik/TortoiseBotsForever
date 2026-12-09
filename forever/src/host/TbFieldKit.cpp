@@ -13,6 +13,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
+#include "host/TbPetFactory.h"
 #endif
 
 #include <chrono>
@@ -195,6 +196,10 @@ Summary Stock(Player* bot)
     summary.itemsGranted += StockKinds(bot, [](KitKind) { return true; });
     summary.itemsGranted += StockCombatItems(bot);
     summary.itemsGranted += StockRations(bot);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // Hire and the hourly restock: ammo for a worn bow, gun or crossbow.
+    p11::EnsureHunterStarterAmmo(bot);
+#endif
     return summary;
 }
 

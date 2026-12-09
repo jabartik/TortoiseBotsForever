@@ -4107,6 +4107,14 @@ namespace ai
         return slot > 0 && botIndex != postTank && recordForThisBoss;
     }
 
+    // Whether the post's tank may taunt its unit. A unit another tank holds is left alone, except on a non-main slot
+    // when that tank is the one on the row's boss: after a swap the post moves to the relieved tank, and the unit still
+    // attacks the tank that took the boss until it is taunted off.
+    inline bool TankPostMayTaunt(int slot, bool victimIsTank, bool victimHoldsBoss)
+    {
+        return !victimIsTank || (slot > 0 && victimHoldsBoss);
+    }
+
     // The awaited unit has arrived when it stands within the row's radius of the spot, alive and selectable. Combat
     // is not asked: a unit that lands and becomes targetable before it enters combat is attacked by the posted tank.
     // An unselectable unit (a second boss still in the air) is not arrived, however close it circles.

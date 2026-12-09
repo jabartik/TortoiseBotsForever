@@ -7,6 +7,7 @@
 #pragma once
 
 #include "ReputationMgr.h"   // the reputation manager is only forward-declared by the pre-included set
+#include "Vehicle.h"         // PlatformOfCompat tells a vehicle seat from a moving platform
 
 // ---------------------------------------------------------------------------------------------------------------
 // Logging. The bot's own `sLog` is BotLog::Instance() (playerbot.h); BotLog falls back to the core logger. T `Log::Instance()`,
@@ -376,6 +377,14 @@ template <class Pair> inline void CoordIncYCompat(Pair& pair, uint32 value) { pa
 // The transport (boat, zeppelin, elevator object) a unit stands on. T `Unit::GetTransport()`, F returns the TransportBase of any
 // carrier (a vehicle too), so only a Transport counts.
 inline Transport* TransportOfCompat(WorldObject const* object) { return dynamic_cast<Transport*>(object->GetTransport()); }
+// The moving platform a unit stands on, of either F implementation (review of 666975d9f, high 1): a ship or zeppelin
+// (Transport) and an animated type-11 game object (the Deeprun Tram, the city lifts; GameObject's own TransportBase), as
+// the host ride seam reads both. A vehicle seat is a TransportBase too and is no platform: null.
+inline TransportBase* PlatformOfCompat(WorldObject const* object)
+{
+    TransportBase* const base = object ? object->GetTransport() : nullptr;
+    return base && !dynamic_cast<Vehicle*>(base) ? base : nullptr;
+}
 // Every transport on a map id, all of them or the ones of one entry. T walks the transport holder, F the transports of each loaded map.
 inline std::set<Transport*> TransportsOnMapCompat(uint32 mapId, uint32 entry)
 {

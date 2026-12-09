@@ -968,6 +968,16 @@ inline bool RowStayGone(bool stayRead, bool stayActive, bool ownComeQueued)
     return stayRead && !stayActive && !ownComeQueued;
 }
 
+// The stay on the bot is still the one this row wrote: its point on its map, within the tolerance ReleasePlaceHold already uses (a yard
+// across, two in height). A newer `stay` elsewhere, or a stay from another map, is not this row's to clear; a release never drives the bot.
+inline bool StayOwnedByRow(bool valueSet, uint32_t map, float x, float y, float z, float rowX, float rowY, float rowZ, uint32_t rowMap)
+{
+    if (!valueSet || map != rowMap)
+        return false;
+    float const dx = x - rowX, dy = y - rowY, dz = z - rowZ;
+    return dx * dx + dy * dy <= 1.0f && std::fabs(dz) <= 2.0f;
+}
+
 // F1 (cold review): the fall back's passive is the row's own only when the row added it. A bot the owner already held passive
 // (`.bot co +passive`, a `hold`, a `flee`) keeps that passive when the fall back ends, and the row's legal walk-back `come`
 // (`carried`: the bot already carries this row's record) takes the record on under its new order number.
@@ -1121,6 +1131,8 @@ struct PendingRequest
 {
     uint32_t commander = 0;
     uint32_t deadline = 0;
+    uint32_t map = 0;                 // the commander's map when the request was parked: a ping from another map/instance answers nothing
+    uint32_t instance = 0;
     Shape shape = Shape::Close;
     GapSpec gap;
     bool hasFace = false;
@@ -1191,48 +1203,35 @@ inline RallyDecision DecideRally(RallyWord word, Vec2 here, float hereZ, uint32_
     return out;
 }
 
-// A new placement replaces only the rows of the bots it addressed (placed or refused); the rows of every other bot stay. A command that placed
-// nobody leaves the hold exactly as it was. The dropped rows are returned for their release.
-inline std::vector<HoldRow> StorePlace(State& state, uint32_t commander, std::vector<HoldRow> const& rows,
-    std::vector<GuidKey> const& addressed, bool anyPlaced)
+// A new placement replaces only the rows of the bots it placed; the rows of every other bot stay, so a refused slot (an unusable point, a
+// queue failure) leaves that bot's previous hold intact. A command that placed nobody leaves the hold exactly as it was. No row is dropped
+// here, so nothing is released: the bot keeps walking back to the slot it already had.
+inline void StorePlace(State& state, uint32_t commander, std::vector<HoldRow> const& rows)
 {
-    std::vector<HoldRow> dropped;
-    if (!anyPlaced)
-        return dropped;
+    if (rows.empty())
+        return;
     auto it = state.holds.find(commander);
     if (it == state.holds.end())
     {
-        if (!rows.empty())
-        {
-            Hold hold;
-            hold.fallback = false;
-            hold.rows = rows;
-            state.holds[commander] = std::move(hold);
-        }
-        return dropped;
+        Hold hold;
+        hold.fallback = false;
+        hold.rows = rows;
+        state.holds[commander] = std::move(hold);
+        return;
     }
     std::vector<HoldRow>& held = it->second.rows;
     for (auto row = held.begin(); row != held.end();)
     {
-        bool const replaced = std::any_of(addressed.begin(), addressed.end(), [&](GuidKey const& key) { return key == row->bot; });
+        bool const replaced = std::any_of(rows.begin(), rows.end(), [&](HoldRow const& fresh) { return fresh.bot == row->bot; });
         if (replaced)
-        {
-            dropped.push_back(*row);
             row = held.erase(row);
-        }
         else
             ++row;
     }
     held.insert(held.end(), rows.begin(), rows.end());
+    // The newest command's kind owns the hold; a kept row from an older fall back is still released by its own `disengage` flag, and
+    // `follow`/`resume` end it as before.
     it->second.fallback = false;
-    if (held.empty())
-        state.holds.erase(it);
-    // A row that a new row of the same bot replaced is not released: the bot already has its new order.
-    dropped.erase(std::remove_if(dropped.begin(), dropped.end(), [&](HoldRow const& row)
-    {
-        return std::any_of(rows.begin(), rows.end(), [&](HoldRow const& fresh) { return fresh.bot == row.bot; });
-    }), dropped.end());
-    return dropped;
 }
 
 // A fall back forms the whole group anew: the old hold (place or fall back) is replaced, never merged.
@@ -1302,6 +1301,20 @@ inline bool OrderedSincePark(uint32_t lastSeq, uint32_t parkedSeq, uint32_t hold
     return lastSeq > parkedSeq && !(holdRowSeq != 0 && lastSeq == holdRowSeq);
 }
 
+// A cursor ping completes only the request it answers. One that arrives after the deadline, or after the commander changed map or instance,
+// completes nothing: the request is answered `timeout` / `other-map` and the old slots are never used on the new map.
+enum class CursorAnswer { Accept, Timeout, Moved };
+
+inline CursorAnswer JudgeCursor(uint32_t now, uint32_t deadline, uint32_t parkedMap, uint32_t parkedInstance,
+    uint32_t map, uint32_t instance)
+{
+    if (TimeReached(now, deadline))
+        return CursorAnswer::Timeout;
+    if (map != parkedMap || instance != parkedInstance)
+        return CursorAnswer::Moved;
+    return CursorAnswer::Accept;
+}
+
 // The bot's row's current `come` in this commander's hold, 0 when it has no row.
 inline uint32_t HoldRowSeq(State const& state, uint32_t commander, GuidKey bot)
 {
@@ -1316,22 +1329,23 @@ inline uint32_t HoldRowSeq(State const& state, uint32_t commander, GuidKey bot)
 
 // Review #383: `resume` queues a `follow` per held bot. The row is kept until that order has run, so a follow that is still waiting in the
 // queue, or that fails, never leaves the bot on the placement's stay with no row to release it.
-//   Wait   - the follow is still queued (or not the last order yet): keep the row, no walk back, no stay check.
-//   Done   - this follow ran ("ok"): drop the row (its own stay and passive are cleared).
-//   Failed - the follow failed: the row stays a hold (resumeSeq cleared), exactly as before the resume.
+//   Wait   - the follow is still queued: keep the row, no walk back, no stay check.
+//   Done   - this follow's own ticket ran ("ok"): drop the row (its own stay and passive are cleared).
+//   Failed - this follow's own ticket failed (or was cancelled/evicted): the row stays a hold (resumeSeq cleared), exactly as before.
+// The answer is the ticket's, not the bot's last order: a follow that ran while another order came after it still ended the hold.
 enum class ResumeStep { None, Wait, Done, Failed };
 
 inline ResumeStep ResumeProgress(uint32_t resumeSeq, uint32_t lastSeq, std::string_view lastResult)
 {
     if (resumeSeq == 0)
         return ResumeStep::None;
-    if (lastSeq != resumeSeq)
-        return ResumeStep::Wait;
     if (lastResult == "queued")
         return ResumeStep::Wait;
     if (lastResult.substr(0, 5) == "fail:")
         return ResumeStep::Failed;
-    return ResumeStep::Done;
+    if (!lastResult.empty())
+        return ResumeStep::Done;
+    return lastSeq == resumeSeq ? ResumeStep::Done : ResumeStep::Wait;
 }
 
 // Marks the bot's row in this commander's hold as resuming under the `follow` order `seq`. False when it has no row.
@@ -1356,10 +1370,12 @@ inline bool ResumeHasWork(State const& state, uint32_t commander)
     return it != state.holds.end() && !it->second.rows.empty();
 }
 
-// A successful guard replaces the hold; a failed guard leaves its row available for resume.
+// A successful direct order replaces the placement hold: `guard`, `stay`, `free`/`freemove` and `follow`. A failed one leaves its row
+// available for resume (the caller notes the order only after the action succeeded).
 inline bool OrderReplacesHold(std::string_view verb)
 {
-    return Lower(verb) == "guard";
+    std::string const w = Lower(verb);
+    return w == "guard" || w == "stay" || w == "free" || w == "freemove" || w == "follow";
 }
 
 // The rows of one bot, dropped from every commander's hold (a bot holds at most one row, but a stale one under an old commander goes too).

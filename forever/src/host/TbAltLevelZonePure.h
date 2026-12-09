@@ -88,6 +88,9 @@ struct Spot
 {
     std::uint32_t safeLoc = 0;
     std::uint32_t zone = 0;
+    // The subarea the point's loaded terrain placed it in when the index was built; a rescue uses it beside the
+    // zone, so a listed landing subarea is refused even when the zone itself is not listed.
+    std::uint32_t area = 0;
     std::int32_t level = 0;
     std::uint32_t map = 0;
     float x = 0.0f;

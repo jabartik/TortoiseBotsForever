@@ -33,9 +33,10 @@ void DeadStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers)
     // Death objective reset (SOC-P6): a bot that dies in a battleground
     // drops its stale objective so the post-rez pick starts fresh instead of
     // walking back to the death spot. Donor mod-playerbots fires this from
-    // its generic BG strategy; here the dead engine is the live path (bg
-    // strategies only evaluate inside the match while alive), so the node
-    // lives here. Inert outside BGs: the action gates on InBattleGround.
+    // its generic BG strategy. This build has no BGTactics class (the action's
+    // only creator), so the engine skips the node as a missing action; the row
+    // stays here so the dead strategy matches the donor. Inert outside BGs
+    // once the action exists: it gates on InBattleGround.
     triggers.push_back(new TriggerNode(
         "dead",
        NextAction::array(0, new NextAction("bg reset objective force", relevance), NULL)));

@@ -30,17 +30,26 @@ namespace ai
     // melee with three attackers for 39 minutes, full mana, every tick on
     // "reach spell", the targets at 100 %, and no give-up row).
     constexpr std::uint32_t COMBAT_STUCK_NO_DAMAGE_MS = 5 * 60 * 1000;
+    // #1153: a target that is not fighting the bot and that the bot has not hurt for this long is one the bot cannot
+    // reach or cannot damage (Deathknell zombies 8-21 yd away in line of sight: five minutes standing still, a give-up,
+    // the next zombie, the same again). Any real approach and opener lands well inside it; a mob hitting the bot keeps
+    // the long window above, so a fight the bot is losing is never dropped early.
+    constexpr std::uint32_t COMBAT_STUCK_NO_DAMAGE_PASSIVE_MS = 30 * 1000;
 
+    // #1153: after such a passive give-up the bot also leaves the mob's kind alone for a short while: the next
+    // zombie of the same camp stood in the same place and wedged the bot the same way. Per bot and short, so a
+    // common starter mob is never dropped pool-wide (see ShouldBlacklistCombatStuckEntry).
+    constexpr std::uint32_t COMBAT_STUCK_PASSIVE_ENTRY_MS = 2 * 60 * 1000;
     // The trigger polls every 5 s while the bot is in combat. A longer gap
     // means the combat state was left (or the engine was idle) in between, so
     // the clock that measured the old fight must not carry over.
     constexpr std::uint32_t COMBAT_STUCK_NO_DAMAGE_POLL_GAP_MS = 30 * 1000;
 
     inline bool CombatStuckNoDamageElapsed(bool targetAlive, bool targetIsSelf, bool botInCombat,
-        bool targetUnhurt, std::uint32_t msUnhurt)
+        bool targetUnhurt, std::uint32_t msUnhurt, bool longWindow = true)
     {
-        return targetAlive && !targetIsSelf && botInCombat && targetUnhurt &&
-            msUnhurt >= COMBAT_STUCK_NO_DAMAGE_MS;
+        std::uint32_t const window = longWindow ? COMBAT_STUCK_NO_DAMAGE_MS : COMBAT_STUCK_NO_DAMAGE_PASSIVE_MS;
+        return targetAlive && !targetIsSelf && botInCombat && targetUnhurt && msUnhurt >= window;
     }
 
     // The no-damage clock belongs to the fight, not to one creature. A healer

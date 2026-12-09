@@ -50,8 +50,20 @@ void BuildIndex();
 // mode only with FreeForOwned on.
 ai::raidcons::Mode ModeFor(Player* bot);
 
-// raid map, or a dungeon with the key, never a battleground; plus mode not Off.
+// raid map, or a dungeon with the key, never a battleground or an arena; plus mode not Off for at least one category (the
+// food category in the open world when TortoiseBots.RaidConsumables.LevellingFood is on and the bot is below the maximum
+// level).
 bool MapAllows(Player* bot);
+
+// Whether one category may run on this bot's map now (#1074): every category uses the raid/dungeon gate, and the FOOD
+// category is also allowed on a world map for a bot below the server's maximum level when LevellingFood is on.
+bool CategoryMapAllows(Player* bot, ai::raidcons::Category category);
+
+// Whether this category's due answer may run WITHOUT a real player in the group: only the food category on the open-world
+// levelling path (the core's own world map, LevellingFood on, below the maximum level; an arena is not one). The
+// raid/dungeon path keeps GroupHasRealPlayer. The brain's due wrappers use it; MissingCategories itself stays
+// group-agnostic for `.tb state`.
+bool OpenWorldLevellingFood(Player* bot, ai::raidcons::Category category);
 
 // Whether the bot's group holds a real player (a character the bot manager does not own): round 2's brain gate — the bot
 // brain only buffs a group a player is actually in, so a raid of bots alone keeps its bags shut. The read-outs do not
@@ -67,8 +79,15 @@ bool RoleOf(Player* bot, ai::raidcons::Role& role);
 // weapon answers no item, so nothing is cast at nothing); every other category answers no target. Never creates an item.
 ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category);
 
+// Mode 1 on the open-world levelling food path (#1074): every table food item the bags hold at or below the bot's level, in
+// the row search's priority order (its own role's row, then the best row at its level, then the other roles), with no
+// duplicates. Empty off that path (a raid or dungeon keeps the bot's own role and BagUseFor). The action walks the list so
+// a food the game refuses, or one on its refusal cooldown, cannot hide another the bot carries.
+std::vector<std::uint32_t> FoodBagItems(Player* bot);
+
 // Mode 2: a triggered cast of one checked index row's spell, chosen for the bot's own role and the category asked for (a
-// weapon row casts on the main-hand item, and only when that weapon is of the family the row names). The generated table is
+// weapon row casts on the main-hand item, and only when that weapon is of the family the row names; on the open-world
+// levelling food path the food row may come from another role, #1074). The generated table is
 // never accepted at this boundary: a row the startup check dropped is not in the index and cannot be cast. False when the
 // mode is not Free for this bot, the map or the bot's state refuses (dead, in combat), the category is not due (already
 // held, or a flask or elixir covers it), the index has no row for the role and category at the bot's level on a weapon the
@@ -80,8 +99,10 @@ bool ApplyFree(Player* bot, ai::raidcons::Category category);
 bool Held(Player* bot, ai::raidcons::Category category, std::uint32_t& auraId);
 
 // The categories due on this bot, as the table's words (flask, battle, guardian, food, weapon, scroll), in that order:
-// what `.tb state` prints as `consmiss=`. Empty while the feature is off, the map refuses, the bot is dead or in combat,
-// or it has no role.
+// what `.tb state` prints as `consmiss=`. Empty while the feature is off, every category's map gate refuses, the bot is
+// dead or in combat, or it has no role. The food category may be due in the open world for a levelling bot, every role
+// included: the table has food rows only for melee, ranged and caster, so a tank or healer bot eats the best one it meets
+// the level of (#1074).
 std::vector<std::string> MissingCategories(Player* bot);
 
 // The slots the table declares uncovered for this bot's role, as the table's words, in the table's order: what `.tb

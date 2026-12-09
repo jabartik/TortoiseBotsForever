@@ -328,6 +328,55 @@ int main()
     CHECK(!DamagingAreaTriggerEffect(0, 0, false));   // no effect
     std::cout << "  [PASS] only hurting areatrigger effects mark a hazard\n";
 
+    // #1080: a listed proximity mine (Gnomeregan's Dark Iron Land Mine 8035: Detonation on any player within 10 yd once armed).
+    // The ring is the trigger range plus the margin; only the listed map and entry count; every role but a tank in combat
+    // keeps out of it; a landing of a step-out must clear the ring of another mine.
+    ai::ProximityMine const* const mine = ai::FindProximityMine(90, 8035);
+    CHECK(mine && mine->triggerYd == 10.0f);
+    CHECK(!ai::FindProximityMine(90, 6212));   // the Agent that summons it is no mine
+    CHECK(!ai::FindProximityMine(349, 8035));  // the entry on another map
+    CHECK(ai::ProximityMineRingYd(*mine) == 10.0f + ai::kProximityMineMarginYd);
+    CHECK(ai::ProximityMineRingYd(*mine) <= kMaxAoeAvoidRadiusYd); // the sensors' own reach
+    CHECK(ai::ProximityMineAvoidedBy(true, true, true, false, true));    // a healer in combat
+    CHECK(ai::ProximityMineAvoidedBy(true, true, true, true, false));    // a tank out of combat
+    CHECK(!ai::ProximityMineAvoidedBy(true, true, true, true, true));    // the tank holding the pack
+    CHECK(!ai::ProximityMineAvoidedBy(false, true, true, false, true));  // AvoidCreatureAuras off: a no-op
+    CHECK(!ai::ProximityMineAvoidedBy(true, false, true, false, true));  // a dead mine
+    CHECK(!ai::ProximityMineAvoidedBy(true, true, false, false, true));  // a friendly one (never the party's own)
+    AoeHazardCircle const ring = ai::ProximityMineCircle(*mine, -775.0f, 575.0f, -290.0f);
+    CHECK(ai::InsideAoeHazard(ring, -775.0f, 575.0f + 11.9f, -290.0f));   // inside the ring
+    CHECK(!ai::InsideAoeHazard(ring, -775.0f, 575.0f + 12.1f, -290.0f));  // just outside it
+    CHECK(!ai::InsideAoeHazard(ring, -775.0f, 575.0f, -290.0f + 12.1f));  // the floor above it (3D)
+    // The healer of the 12-08 run stood 4.7 yd from the stand with a mine at an Agent's feet 3 yd off it: inside; a landing
+    // 13 yd on the far side of the mine is not, and it is judged against the other mines too.
+    std::vector<AoeHazardCircle> mines = { ring, ai::ProximityMineCircle(*mine, -775.0f, 590.0f, -290.0f) };
+    CHECK(LandingInsideHazard(mines, -775.0f, 580.0f, -290.0f));
+    CHECK(LandingInsideHazard(mines, -775.0f, 600.0f, -290.0f));   // clear of the first, inside the second
+    CHECK(!LandingInsideHazard(mines, -775.0f, 555.0f, -290.0f));
+    // A landing is judged against mines out to the widest landing plus a ring, not the 15 yd trigger list: a mine 18 yd off
+    // with a candidate 14 yd that way (4 yd from it) is inside the scan and its ring (Codex review of #1083).
+    CHECK(ai::ProximityMineScanYd(*mine) >= kAoeFallbackWideStepYd + ai::ProximityMineRingYd(*mine));
+    CHECK(ai::ProximityMineScanYd(*mine) > 18.0f && 18.0f > kMaxAoeAvoidRadiusYd);
+    // ... and out to the tank drag step too (30 yd, a landing away from another hazard): a mine 38 yd ahead with a 30 yd
+    // candidate that way lands 8 yd from it (Codex review of #1083).
+    CHECK(ai::ProximityMineScanYd(*mine) >= kMaxTankDragStepYd + ai::ProximityMineRingYd(*mine));
+    CHECK(LandingInsideHazard(std::vector<AoeHazardCircle>{ai::ProximityMineCircle(*mine, 38.0f, 0.0f, 0.0f)}, 30.0f, 0.0f, 0.0f));
+    // The movement hazard a live mine is registered with reaches a yard past the ring, so a chase is not drawn back to its rim.
+    CHECK(ai::ProximityMineHazardYd(*mine) == ai::ProximityMineRingYd(*mine) + ai::kProximityMineHazardMarginYd);
+    AoeHazardCircle const farMine = ai::ProximityMineCircle(*mine, 18.0f, 0.0f, 0.0f);
+    CHECK(LandingInsideHazard(std::vector<AoeHazardCircle>{farMine}, 14.0f, 0.0f, 0.0f));
+    // A leash walk that starts and ends clear of a ring but crosses it is a walk into the mine (Codex review of #1083).
+    AoeHazardCircle const m = ai::ProximityMineCircle(*mine, 0.0f, 0.0f, 0.0f); // ring 12
+    CHECK(ai::WalkEntersAoeHazard(m, -20.0f, 0.0f, 0.0f, 20.0f, 0.0f, 0.0f));   // across the middle
+    CHECK(ai::WalkEntersAoeHazard(m, -20.0f, 8.0f, 0.0f, 20.0f, 8.0f, 0.0f));   // a chord, 8 yd off the centre
+    CHECK(!ai::WalkEntersAoeHazard(m, -20.0f, 13.0f, 0.0f, 20.0f, 13.0f, 0.0f)); // passes 13 yd off: clear
+    CHECK(ai::WalkEntersAoeHazard(m, -20.0f, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f));    // ends inside
+    CHECK(!ai::WalkEntersAoeHazard(m, 5.0f, 0.0f, 0.0f, 20.0f, 0.0f, 0.0f));    // starts inside, walks out: no refusal
+    CHECK(!ai::WalkEntersAoeHazard(m, -20.0f, 0.0f, 0.0f, -14.0f, 0.0f, 0.0f)); // stops short of the ring
+    CHECK(!ai::WalkEntersAoeHazard(m, -20.0f, 0.0f, 0.0f, -20.0f, 0.0f, 0.0f)); // no walk at all
+    CHECK(!ai::WalkEntersAoeHazard(AoeHazardCircle{}, -20.0f, 0.0f, 0.0f, 20.0f, 0.0f, 0.0f)); // no radius
+    std::cout << "  [PASS] proximity mines: ring, listed entries, roles, landings and walks\n";
+
     std::cout << "All avoid-aoe policy tests passed.\n";
     return 0;
 }

@@ -4,7 +4,8 @@
 // The host (forever/src/host/TbRaidConsumables.cpp) reads forever/data/raid/consumables.csv through the generated
 // TbConsumableData.gen.h, turns its rows into RowView and asks these functions: the mode (ModeFromInt), the map gate, the
 // mode for one bot, the categories due (no aura of the category on the bot), the state gate of a free cast
-// (FreeCastStateOk), the checked row a free cast may use (DueFreeCastRow) and the slots the table declares uncovered per
+// (FreeCastStateOk), the checked row a free cast may use (DueFreeCastRow), the role whose food row the open-world levelling
+// path eats when the bot's own role has none (OpenWorldFoodRole) and the slots the table declares uncovered per
 // role (NotCoveredCategories). Round 2's brain (strategy/generic/RaidConsumablesStrategy.cpp, its trigger and action) asks
 // the host for the due categories and then uses the item in the bags (mode 1) or casts an indexed row's spell (mode 2). A
 // weapon row's bag item is a temporary enchantment and is used ON the equipped main hand (BagUseTargetOf, WeaponRowFits),
@@ -28,10 +29,11 @@
 // Tests: forever/tools/test_raid_consumable_policy.cpp (OffDoesNothing, BattlegroundNever, DungeonNeedsKey,
 // OwnedFreeNeedsOptIn, FlaskCoversBothElixirs, MinLevelRespected, WeaponDueWithoutEnchant, InvalidModeStaysOff,
 // FreeCastUsesTheIndex, FreeCastStaysOffInCombat, FreeCastNeverWipesHeldFlaskOrElixir, WeaponFamilyFits, HeldWeaponEnchant,
-// WeaponRowTargetsTheMainHand, BagRowPicksTheHeldRowAndRefusesAnUnfitWeapon, RefusedUseDoesNotLoop,
+// WeaponRowTargetsTheMainHand, BagRowPicksTheHeldRowAndRefusesAnUnfitWeapon, RefusedUseDoesNotLoop, OpenWorldFoodRole,
 // NotCoveredPerRole).
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -289,6 +291,23 @@ inline bool MapAllowed(Mode mode, bool raid, bool dungeon, bool bg, bool dungeon
     return dungeon && dungeonsKey;
 }
 
+// Whether one category may run on this map (#1074). Every category keeps the raid/dungeon gate above; the FOOD category is
+// also allowed in the open world when TortoiseBots.RaidConsumables.LevellingFood is on and the bot is below the server's
+// maximum level. The open world is the core's own answer, `worldMap` (Map::IsWorldMap): a map that is not instanceable is
+// not enough, because an arena is neither a raid, a dungeon nor a battleground there and a bot must not eat a buff in one.
+// The food rows' own min_level still gates a bot that is too low.
+inline bool CategoryMapAllowed(Mode mode, Category category, bool raid, bool dungeon, bool bg, bool dungeonsKey,
+    bool levellingFood, bool belowMaxLevel, bool worldMap)
+{
+    if (mode == Mode::Off)
+        return false;
+    if (MapAllowed(mode, raid, dungeon, bg, dungeonsKey))
+        return true;
+    if (category != Category::Food)
+        return false;
+    return levellingFood && belowMaxLevel && worldMap && !raid && !dungeon && !bg;
+}
+
 // Who pays. A pool bot and a server-run free bot get the configured mode as it stands (mode 2 costs the owner nothing).
 // A player's bot — an owned alt, a hire, anything with a master — gets mode 2 only with FreeForOwned on, else mode 1, so
 // a server that leaves free mode on globally still makes a player's bags pay. `owned` means "bound to a real player".
@@ -401,6 +420,15 @@ inline bool FreeCastStateOk(Mode mode, bool mapAllowed, bool alive, bool inComba
 inline constexpr std::uint32_t kRefusedUseRetryMs = 30000;
 inline constexpr char const* kRefusedUseRetryKey = "raid consumable retry cd ";
 
+// Forever's Well Fed food auras (2026_11_05_05, made mutually exclusive by 2026_11_13_81): the stat buffs food leaves, three
+// of them the table's own rows. The +5% kill XP is a separate aura (kWellFedXpBoostAura) the core's script adds with them
+// while its own player condition holds; the open-world levelling food is due on that boost, never on a stat aura (#1074).
+inline constexpr std::uint32_t kWellFedXpAuras[] = {
+    1248406, 1248420, 1248421, 1248422, 1248688, 1249519, 1249520,
+    1249521, 1249523, 1249907, 1249926, 1249927, 1319310,
+};
+inline constexpr std::uint32_t kWellFedXpBoostAura = 1243969;
+
 // The named retry cooldown of one refused use: ready on the first attempt, then held until the wait has passed. Pure, so
 // the action's gate is tested without a core.
 struct RefusedUseRetry
@@ -414,13 +442,15 @@ struct RefusedUseRetry
 // The row a free cast (mode 2) may use: the first row of the bot's own role and the category asked for, at or below its
 // level, taken from the checked index only — never the generated table, whose dropped rows are not in it. A category that is
 // not due is refused (DueCategories): a held flask keeps a battle elixir away and a held elixir keeps the flask away, so a
-// free cast can never wipe the other slot. A weapon row must also go on the main hand's weapon family (WeaponRowFits); with
-// no weapon there, or none of the family, there is no row. nullptr when the index has no such row.
+// free cast can never wipe the other slot. `forceDue` skips that test for the open-world levelling food, which is due on the
+// core's XP boost rather than on a stat aura the bot already carries (#1074); the host checks the boost itself. A weapon row
+// must also go on the main hand's weapon family (WeaponRowFits); with no weapon there, or none of the family, there is no
+// row. nullptr when the index has no such row.
 inline RowView const* DueFreeCastRow(Role role, Category category, std::uint32_t level,
     std::vector<std::uint32_t> const& heldAuras, bool tableWeaponEnchant, MainHand const& mainHand,
-    RowView const* rows, std::size_t count)
+    RowView const* rows, std::size_t count, bool forceDue = false)
 {
-    bool due = false;
+    bool due = forceDue;
     for (std::uint8_t id : DueCategories(role, heldAuras, tableWeaponEnchant, level, rows, count))
         if (id == static_cast<std::uint8_t>(category))
         {
@@ -434,11 +464,43 @@ inline RowView const* DueFreeCastRow(Role role, Category category, std::uint32_t
         RowView const& row = rows[i];
         if (row.role != role || row.category != category || level < row.minLevel)
             continue;
+        // A row's buff already on the bot is no use: eating it only refreshes that aura, and Forever's XP boost comes with a
+        // fresh meal, so the open-world path must offer another food (#1074).
+        if (row.aura != 0 && std::find(heldAuras.begin(), heldAuras.end(), row.aura) != heldAuras.end())
+            continue;
         if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))
             continue;
         return &row;
     }
     return nullptr;
+}
+
+// The role whose FOOD row an open-world levelling bot eats (#1074): its own role whenever the table has a food row for it
+// at or below its level, else the role of the best food row the table has there (the highest minLevel, table order on a
+// tie). Only melee, ranged and caster carry food rows, and the Well Fed aura - stamina, spirit and, on Forever, the XP
+// boost - is what this path is for, so a tank or healer bot eats the table's food instead of nothing. The raid/dungeon
+// path passes false and keeps the bot's own role.
+inline Role OpenWorldFoodRole(Role role, bool openWorldLevelling, std::uint32_t level,
+    RowView const* rows, std::size_t count)
+{
+    if (!openWorldLevelling)
+        return role;
+    Role best = Role::Count;
+    std::uint8_t bestLevel = 0;
+    for (std::size_t i = 0; rows && i < count; ++i)
+    {
+        RowView const& row = rows[i];
+        if (row.category != Category::Food || level < row.minLevel)
+            continue;
+        if (row.role == role)
+            return role;
+        if (best == Role::Count || row.minLevel > bestLevel)
+        {
+            best = row.role;
+            bestLevel = row.minLevel;
+        }
+    }
+    return best == Role::Count ? role : best;
 }
 
 } // namespace raidcons

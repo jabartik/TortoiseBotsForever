@@ -19,6 +19,7 @@
 #include "host/TbHostCharterSign.h"
 #include "host/TbHostTransport.h"
 #include "host/TbHostGuildOrders.h"
+#include "host/TbHostGuildOrderDeliver.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostGuildOrderQueues.h"
 #include "host/TbHostGuildOrderEnchant.h"
@@ -75,6 +76,7 @@
 #include "MotionMaster.h"
 #include "Corpse.h"
 #include "host/TbPoolHelpers.h"
+#include "host/TbPetHelpers.h"
 #include "host/pool/TbPoolDb.h"
 #include "host/pool/TbPoolDayRhythm.h"
 #include "ObjectAccessor.h"
@@ -89,6 +91,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // PickRepopEntrance: the door of a release inside a dungeon
 #endif
+#include <cmath>
 #include <algorithm>
 #include <chrono>
 #include <future>
@@ -339,7 +342,12 @@ void AppendSurnameUpdate(CharacterDatabaseTransaction& trans, uint64 guidLow, st
 // or a master's: a dead body cannot, so the ghost rescue covers it too.
 bool OrderDrivesBot(Player* bot)
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     return bot && tbhost::guild_orders::OrderLegDrivesBot(bot->GetGUID().GetCounter());
+#else
+    (void)bot;
+    return false; // the host order store is slice-only (TbHost*.cpp): no order drives a bot without it
+#endif
 }
 } // namespace
 
@@ -528,8 +536,11 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     Bot bot;
     bot.session = std::make_shared<BotSession>(accountId, std::move(accountName));
     // R10 (S3): the engine hears of every teleport the session acknowledges for this bot (looked up by guid at the time: the brain comes and goes).
+    // #1062: so does the grounding watcher, which the manager skips while the bot is teleporting: a teleport during a grounding fall is never
+    // taken for the fall's landing.
     bot.session->SetTeleportAckHook([this, characterGuid]()
     {
+        kb::NoteTeleport(characterGuid);
         if (auto itr = _bots.find(characterGuid); itr != _bots.end() && itr->second.brain)
             engine::HandleTeleportAck(itr->second.brain.get());
     });
@@ -737,6 +748,7 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
     if (!master.IsEmpty() && bot.free)
     {
         bot.free = false;
+        bot.freeBeforeMaster = true;
         bot.ghostRescue.Reset();
         bot.ghostYd = -1.0f;
         bot.rescuedThisDeath = false;
@@ -813,6 +825,7 @@ std::string BotMgr::SetEngine(ObjectGuid characterGuid, bool on)
             if (me && me->GetGroup())
                 return "the bot has no master and is in a party: a free bot plays alone";
             bot.free = true;
+            bot.freeBeforeMaster = false;
             TC_LOG_INFO("tortoisebots", "BotMgr: {} runs the engine without a master: it is a free bot", me ? me->GetName() : characterGuid.ToString());
         }
         // Marked again after a failure: try to build the brain once more.
@@ -1440,10 +1453,11 @@ void BotMgr::ReturnToFreeKit(ObjectGuid botGuid)
     bot.chasing.Clear();
     bot.following = false;
     bot.free = true;
+    bot.freeBeforeMaster = false;
     bot.useEngine = true;
     if (bot.brain)
         engine::ReapplyStrategies(bot.brain.get(), true);
-    TC_LOG_INFO("tortoisebots", "BotMgr: {} is a free bot again (its quest group ended)", me ? me->GetName() : botGuid.ToString());
+    TC_LOG_INFO("tortoisebots", "BotMgr: {} is a free bot again (its group ended)", me ? me->GetName() : botGuid.ToString());
 }
 
 
@@ -2078,7 +2092,9 @@ void BotMgr::TrackLife(Bot& bot, Player* me)
             {
                 // Every logged death feeds the order's death rule: the AI's
                 // OnDeath hook is the same death, and the store counts it once.
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                 TortoiseBots::GuildOrders::NoteDeath(me->GetGUID().GetCounter());
+#endif
                 TC_LOG_INFO("tortoisebots", "[W1] death bot={} level={}", me->GetName(), me->GetLevel());
             }
         }
@@ -2185,7 +2201,9 @@ void BotMgr::GhostRescue(Bot& bot, Player* me)
         {
             // The death between two turns: count it, so `.tb state` and the revive line name this death too.
             ++bot.deaths;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             TortoiseBots::GuildOrders::NoteDeath(me->GetGUID().GetCounter());
+#endif
             TC_LOG_INFO("tortoisebots", "[W1] death bot={} level={}", me->GetName(), me->GetLevel());
         }
         bot.rescueDeathTime = corpseTime;
@@ -2407,6 +2425,16 @@ void BotMgr::Update(uint32 diff)
         if (me && me->IsInWorld() && !me->IsBeingTeleported())
             kb::Update(me, bot.brain.get());
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // The ride errand is host state, not the engine's: it must end at the dock even in a visit where Think drops the
+        // brain (a cross-map ride is exactly that state) or where the master-away gate would skip the engine turn.
+        if (me && me->IsInWorld() && !me->IsBeingTeleported() && tbhost::ride::HoldsMovement(me))
+        {
+            perfguard::Work("errands", "ride", "");
+            tbhost::ride::TickRide(me, diff);
+        }
+#endif
+
         // R10 (S2): a bot whose master is away does nothing (no Think, no engine) until it is back; the grace counts down meanwhile.
         if (bot.masterAway)
         {
@@ -2556,9 +2584,14 @@ void BotMgr::Update(uint32 diff)
         // A bot whose own master left its party leaves with him (the engine's `party command` row has no packet on
         // this host; the rule is FreeSocialPolicy.h, the cleanup is LeaveGroupAction's).
         if (!bot.master.IsEmpty())
-            tbhost::social::Tick(me);
+            tbhost::social::Tick(me, bot.owned);
         if (me->IsAlive())
             tbhost::guild_orders::TickOrderWorkClock(me, sinceLastMs);
+        // Outside the moving/combat gate below: a delivery walk is movement, so
+        // the order tick that owns its cap never runs while the bot walks. The
+        // watch ends a walk that outlived the cap and hands the stock over.
+        if (me->IsAlive() && !me->IsInCombat())
+            tbhost::guild_order_deliver::TickDeliveryWatch(me);
         if (me->IsAlive() && !me->IsInCombat() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
             (!me->isMoving() || tbhost::guild_orders::IsOrderWorking(guid.GetCounter())))
             tbhost::guild_orders::TickBotOrder(me);
@@ -2596,7 +2629,13 @@ void BotMgr::Update(uint32 diff)
     _alwaysOrder.reserve(_bots.size());
     _turnOrder.reserve(_bots.size());
     for (auto const& [guid, bot] : _bots)
+    {
+        // The core's login pet resummon is the one pet load the module does not choose and the core does not gate
+        // on combat; keep it out of a tick the bot can die in (host/TbPetHelpers.h, DeferPetResummonInDanger).
+        if (Player* me = bot.session ? bot.session->GetPlayer() : nullptr)
+            tbhost::pet::DeferPetResummonInDanger(me);
         (Budgetable(bot) ? _turnOrder : _alwaysOrder).push_back(guid);
+    }
 
     for (ObjectGuid const& guid : _alwaysOrder)
         if (auto it = _bots.find(guid); it != _bots.end())
@@ -2807,6 +2846,7 @@ void BotMgr::TickQuestGroups(uint32 diff)
                         engine::BindMaster(bIt->second.brain.get(), nullptr);
                     bIt->second.master = ObjectGuid::Empty;
                     bIt->second.free = true;
+                    bIt->second.freeBeforeMaster = false;
                     bIt->second.useEngine = true;
                     if (bIt->second.brain)
                         engine::ReapplyStrategies(bIt->second.brain.get(), true);
@@ -2959,7 +2999,12 @@ void BotMgr::Think(Bot& bot, Player* me)
     if (sameMap && !far)
         bot.outOfSightMs = 0;
     else if (far)
-        bot.outOfSightMs = me->IsWithinLOSInMap(master) ? 0 : bot.outOfSightMs + ThinkIntervalMs;
+    {
+        // #577 (live round 6): a bot at the Great Lift's bottom station "sees" its master at the top through the open
+        // shaft, so line of sight alone never let the pull fire; a floor more than 30 yd apart counts as out of sight.
+        bool const otherFloor = std::fabs(me->GetPositionZ() - master->GetPositionZ()) > 30.0f;
+        bot.outOfSightMs = (me->IsWithinLOSInMap(master) && !otherFloor) ? 0 : bot.outOfSightMs + ThinkIntervalMs;
+    }
     if (sameMap && !far)
     {
         bot.placed = true;
@@ -3012,6 +3057,8 @@ void BotMgr::Think(Bot& bot, Player* me)
         else if (tbhost::ride::HoldsMovement(me))
             reason = "riding";             // #215: a catch-up would pull it off the dock or the deck
 #endif
+        else if (master->GetTransport())
+            reason = "master aboard";      // #577: a plain teleport would land on the deck (or in the shaft)
         else if (sameMap && inInstance)
         {
             // D4 (slice 4): inside an instance the 100-yd distance catch-up is off. A bot that fell behind WALKS (the engine's own follow); nothing is put in `stuck`.
@@ -3031,7 +3078,11 @@ void BotMgr::Think(Bot& bot, Player* me)
             wanted = false;                     // in sight (or not yet 10 s out of it): the engine's own follow walks
             bot.followBlocked = false;
         }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         else if (!tbhost::catchup::CatchUpMayPullBot(sameMap, tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter())))
+#else
+        else if (!tbhost::catchup::CatchUpMayPullBot(sameMap, false)) // no order store in this build: no open order
+#endif
         {
             wanted = false;                     // an open order owns the walk: the catch-up would undo the trip
             bot.followBlocked = false;
@@ -3084,6 +3135,8 @@ void BotMgr::Think(Bot& bot, Player* me)
             // the acceptance of a resurrection (no follow, no path), which are the lifecycle that must run so the body can come back. The bounded wait
             // (DeadBackstop) covers a brain that cannot be built. An alive bot inside an instance its party stands in keeps its engine too
             // (EngineKeptOnOtherMap): it follows the group's leader there, and the bots that entered while their commander stayed outside must go on.
+            // A bot aboard a transport keeps it as well: the ride's dock end is host state, and dropping the brain mid-crossing was how a ship ride
+            // never saw its destination.
             bool kept = false;
             if (!sameMap)
             {
@@ -3103,7 +3156,11 @@ void BotMgr::Think(Bot& bot, Player* me)
                                 break;
                             }
                         }
-                    kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere);
+                    bool rideHoldsMove = false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+                    rideHoldsMove = tbhost::ride::HoldsMovement(me);
+#endif
+                    kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove);
                 }
                 if (!me->IsAlive() && IsCommandedHere(bot, me))
                 {
@@ -3240,6 +3297,7 @@ std::string BotMgr::SetFree(ObjectGuid characterGuid, bool on)
         if (bot.free)
             return std::string();
         bot.free = true;
+        bot.freeBeforeMaster = false;
         bot.useEngine = true;
         if (bot.brain)
             engine::ReapplyStrategies(bot.brain.get(), true);
@@ -3249,6 +3307,7 @@ std::string BotMgr::SetFree(ObjectGuid characterGuid, bool on)
     if (!bot.free)
         return std::string();
     bot.free = false;
+    bot.freeBeforeMaster = false;
     bot.ghostRescue.Reset();
     bot.ghostYd = -1.0f;
     bot.rescuedThisDeath = false;

@@ -307,7 +307,8 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         return false;
     if (go && go->getLootState() != GO_READY &&
         !ai::AllowActivatedChestLoot(go->GetGoType() == GAMEOBJECT_TYPE_CHEST,
-            go->getLootState() == GO_ACTIVATED, LootObject::HoldsWonLoot(bot, go)))
+            go->getLootState() == GO_ACTIVATED, LootObject::HoldsWonLoot(bot, go)) &&
+        !LootObject::ReopenableByOrder(bot, go, lootObject.playerOrder))
         return false;
 
     // The cast on the object (Opening, Mining, Herb Gathering, a key) breaks on

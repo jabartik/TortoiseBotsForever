@@ -245,17 +245,29 @@ int main()
         CHECK(DeliveryWalkProgressed(best, 478.0f));
     }
 
-    // Three road deaths change the delivery walk to a flight; three more after
-    // that stop the walk and hand the stock over from where the bot stands.
-    CHECK(kDeliveryDeathRerouteDeaths == 3);
+    // The whole walk is bounded even while each stretch keeps closing the gap,
+    // and the row heartbeat runs once a minute.
+    CHECK(!DeliveryWalkExpired(0));
+    CHECK(!DeliveryWalkExpired(kDeliveryWalkCapSeconds - 1));
+    CHECK(DeliveryWalkExpired(kDeliveryWalkCapSeconds));
+    CHECK(kDeliveryWalkCapSeconds > kDeliveryWalkStallSeconds);
+    CHECK(DeliveryRowWriteDue(0, 1000));
+    CHECK(!DeliveryRowWriteDue(1000, 1000 + kDeliveryRowWriteSeconds * 1000 - 1));
+    CHECK(DeliveryRowWriteDue(1000, 1000 + kDeliveryRowWriteSeconds * 1000));
+    CHECK(DeliveryRowWriteDue(1000, 1000 + kDeliveryRowWriteSeconds * 1000 + 5));
+
+    // The first road death changes the delivery walk to a flight; the next
+    // death after that flight stops the walk and hands the stock over from
+    // where the bot stands. Sylvaril died three times in forty minutes before
+    // the old three-then-three cap spoke.
+    CHECK(kDeliveryDeathRerouteDeaths == 1);
+    CHECK(kDeliveryDeathHandOverDeaths == 2);
     CHECK(DeliveryDeathMoveFor(0, false) == DeliveryDeathMove::None);
-    CHECK(DeliveryDeathMoveFor(1, false) == DeliveryDeathMove::None);
-    CHECK(DeliveryDeathMoveFor(2, false) == DeliveryDeathMove::None);
-    CHECK(DeliveryDeathMoveFor(3, false) == DeliveryDeathMove::Reroute);
-    CHECK(DeliveryDeathMoveFor(99, false) == DeliveryDeathMove::Reroute);
+    CHECK(DeliveryDeathMoveFor(1, false) == DeliveryDeathMove::Reroute);
+    CHECK(DeliveryDeathMoveFor(2, false) == DeliveryDeathMove::HandOver);
+    CHECK(DeliveryDeathMoveFor(99, false) == DeliveryDeathMove::HandOver);
     CHECK(DeliveryDeathMoveFor(0, true) == DeliveryDeathMove::None);
-    CHECK(DeliveryDeathMoveFor(2, true) == DeliveryDeathMove::None);
-    CHECK(DeliveryDeathMoveFor(3, true) == DeliveryDeathMove::HandOver);
+    CHECK(DeliveryDeathMoveFor(1, true) == DeliveryDeathMove::HandOver);
     CHECK(DeliveryDeathMoveFor(99, true) == DeliveryDeathMove::HandOver);
 
     // The guild bank is the planned hand-off; a mailbox wins only when the

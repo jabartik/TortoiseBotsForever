@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 namespace ai
 {
@@ -50,6 +51,36 @@ inline char const* ClassicItemStatWeightName(uint32_t statType)
     default:
         return nullptr;
     }
+}
+
+// The weight scale ids (ai_playerbot_weightscales.id) of the caster and healer specs, the ones that price SPELL hit and crit: holy paladin
+// 4, discipline/holy/shadow priest 13-15, elemental/restoration shaman 20/22, the mage and warlock trees 23-28, balance and restoration
+// druid 29/31. The tank, feral and melee scales price the physical names.
+inline bool SpecPricesSpellRatings(uint32_t specId)
+{
+    return specId == 4 || (specId >= 13 && specId <= 15) || specId == 20 || specId == 22 ||
+           (specId >= 23 && specId <= 29) || specId == 31;
+}
+
+// ClassicItemStatWeightName for one spec. Forever stores spell hit and spell crit as the generic ratings 31/32 (the hotfix item rows hold
+// 18/21 on no item), so on a spec that prices spell ratings they are spellhitrtng / spellcritstrkrtng, not the physical hitrtng /
+// critstrkrtng a caster scale does not carry.
+inline char const* ClassicItemStatWeightNameForSpec(uint32_t statType, uint32_t specId)
+{
+    if (SpecPricesSpellRatings(specId))
+    {
+        if (statType == 31)
+            return "spellhitrtng";
+        if (statType == 32)
+            return "spellcritstrkrtng";
+    }
+    return ClassicItemStatWeightName(statType);
+}
+
+// The three tank scales' names (prot warrior and paladin, shamantank, feraltank).
+inline bool IsTankScaleName(std::string_view name)
+{
+    return name == "prot" || name == "shamantank" || name == "feraltank";
 }
 
 // The weight scales price crit, hit, dodge, parry and block per percent and

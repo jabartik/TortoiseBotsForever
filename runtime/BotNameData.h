@@ -85,22 +85,12 @@ Zanjira Vanira Jaina Malzara Shazara Talanji Yenniku Zalai Jazira Kazra Lunza Ma
 Sazzi Tazira Vajira Zelira Akira Jinzara Kalita Mira Nala Ranzi Sarji Telanji Volira Yazza Zanza
 Zuli
 )",
-    R"([rp:goblin:male]
-Gazlowe Fizzgig Grizzik Kezzik Nixx Razdunk Sprazzle Wrenix Bix Dizzle Frizz Gikkix Krazzle Mozzle
-Noggle Pazzik Rizzik Snivvle Tazzik Vixx Zazzo Blixx Drizzik Fazzle Grixx Kazzle Muggs Rexxar
-Skizzik Zixx
-)",
-    R"([rp:goblin:female]
-Kezzie Fizzlya Grizzla Nixxa Razzie Sprizza Wrenna Bixxi Dizzla Frizzie Gikka Krizzle Mozzie Nogga
-Pazza Rizza Snivvla Tazzie Vixxie Zazzie Blixa Drizza Fazzla Grixxie Kazzie Mugga Rexxa Skizza Zixxi
-Lizzie
-)",
-    R"([rp:highelf:male]
+    R"([rp:skyborne:male]
 Aerith Belathor Caelan Dorian Elendil Faeron Galathil Halduron Ilmaron Kaelen Lorenthas Maeron
 Nathaniel Quelaron Rommath Saelorn Tirathon Valandil Aelrin Belimar Cyrandil Daelor Erevan Faelar
 Ithaniel Lirandor Myrandil Orelius Sylvaren Theron
 )",
-    R"([rp:highelf:female]
+    R"([rp:skyborne:female]
 Aelira Belinda Caelestra Delenna Elarael Faelith Galadra Halia Ilyana Kaelith Liadrin Maelis Naelia
 Quelara Saelinda Tirana Valeera Aelith Belara Cyrilla Daelia Eloriel Feyra Ilaria Lirael Mirelle
 Nalia Orlaith Sylvara Thalia
@@ -246,16 +236,13 @@ Bone Rot Grave
     R"([prefix:dwarf]
 Ale Beard Stout
 )",
-    R"([prefix:goblin]
-Boom Coin Gob
-)",
     R"([prefix:troll]
 Mon Voodoo Juju
 )",
     R"([prefix:nightelf]
 Moon Elf Leaf
 )",
-    R"([prefix:highelf]
+    R"([prefix:skyborne]
 Quel Sun Fancy
 )",
     R"([prefix:human]
@@ -332,11 +319,7 @@ Cogsworth Gnomaste Wrenchwizard Shortcircuit Anklebiter
 Trollolo Youknowmon Trollbridge Hexmex Stayawaymon Berserkmon Trollhunter Spearitual Mojorising Juju
 Tuskany Voodoodle
 )",
-    R"([fun:goblin]
-Moneybags Timeismoney Explodey Boomstick Kaboomer Profiteer Dealmaker Rustbucket Greenback Bigbucks
-Toxicwaste Sparkplug
-)",
-    R"([fun:highelf]
+    R"([fun:skyborne]
 Pointyears Snobbyelf Highmaintain Elfesteem Arcanejunkie Quelfie Sunbather Fancyfeet Elfrespect
 Highborner
 )",
@@ -396,17 +379,17 @@ Thorn Willow
 bark bloom bough breeze brook crest fall glade glen hollow leaf mist moon shade shadow strider
 walker warden weaver whisper
 )",
-    R"([surname:highelf]
+    R"([surname:skyborne]
 Dawnblade Brightwing Skyhallow Suncrest Goldspire Starspire Sunweaver Dawnspire Lightfeather
 Solarwind Brightcrest Highspire Amberwing Sunfeather Dawnbreeze Gleamblade Skycrest Goldwing
 Starbright Sunbloom Dawncrest Silverdawn Brightspire Skyweaver Sunhearth Goldbreeze Clearwing
 Flamecrest Daybreak Solspire Sunbrook Starwing
 )",
-    R"([surname:highelf:start]
+    R"([surname:skyborne:start]
 Amber Bright Clear Dawn Day Flame Gleam Gold High Light Silver Sky Sol Solar Star Sun Swift Warm
 White Wind
 )",
-    R"([surname:highelf:end]
+    R"([surname:skyborne:end]
 blade bloom bough breeze bright brook crest dawn feather flame gleam hallow hearth light song
 spire star weaver wind wing
 )",
@@ -463,20 +446,6 @@ Night Pale Soot
     R"([surname:undead:end]
 ash bane bleak bone crypt dust end frost gloom grave hollow mire moor mourn rot shade shroud
 stone tomb wood
-)",
-    R"([surname:goblin]
-Fizzlecash Boomspark Coppercog Blastfuse Goldgrinder Nitrobolt Cashgrab Greedspark Sparkfuse
-Silvercoin Coinclip Rocketfuse Boomcoin Fuseblast Copperpot Brasscash Powderkeg Slickcoin Gearcash
-Quickcoin Blastrig Zapcash Goldfuse Tincoin Smokeboom Flashcoin Ironcash Oilspark Fizzboom
-Brassbolt
-)",
-    R"([surname:goblin:start]
-Blast Boom Brass Cash Coin Copper Fizz Fizzle Flash Fuse Gear Gold Greed Nitro Oil Powder Quick
-Rocket Silver Spark
-)",
-    R"([surname:goblin:end]
-blast bolt boom cash clip cog coin fuse grab grinder keg knob pin pot rig spark spin steam
-whiz wrench
 )",
 };
 

@@ -929,6 +929,12 @@ TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec&
     // Player::TeleportTo does not end a taxi flight: a character in flight would keep its flight state at the new place.
     if (source->IsInFlight() || dest->IsInFlight())
         return refuse("in-flight", "one of the two is on a taxi");
+    // #577: a destination riding a moving platform has no walkable ground under it. A plain teleport lands the bot on a deck
+    // the navmesh does not know (or in the shaft) at whatever offset the platform moved during the port, and it can neither
+    // board nor leave there. Refuse while it rides; the caller retries once it has stepped off. An explicit landing is no
+    // better: it is computed from the rider's position and lies on the same deck.
+    if (dest->GetTransport())
+        return refuse("dest-aboard", dest->GetName() + " is on a moving platform: summon it after stepping off");
     // A run that let its whole fight go (a unit the party cannot attack holds it) is no fight: the setup teleport
     // goes ahead and is a way out of the stall (Run::CombatLetGo).
     if (!allowCombat)

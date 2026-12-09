@@ -27,10 +27,15 @@ namespace ai
     // cure poison/disease, remove curse, cleanse, purify on a party member) is a SINGLE-threat CastSpellAction and was
     // vetoed at the high line like a nuke, so a healer high on Jin'do's threat list left his Hex on the tank for its
     // full 5 s (walk 56: 50 of 91 tank Hexes never cured, `dispel magic on party` result I in 10 of 12 frames). With
-    // AiPlayerbot.DungeonRunCureIgnoresThreat on, a party cure is exempt like a heal; off, as before.
-    inline bool ThreatCapExempt(bool heal, bool partyCure, bool cureIgnoresThreat)
+    // AiPlayerbot.DungeonRunCureIgnoresThreat on, a party cure is exempt like a heal; with the key off, only a healer's
+    // party cure is exempt (below), every other cure is vetoed as before.
+    // A healer's party cure is exempt whatever the key says (TBF #1002): the threat value reads 100 for a mob the tank has
+    // not touched yet (and with no tank in the group), so a holy priest with a mob on it or an untanked pull had `dispel
+    // magic on party` vetoed in 12 of 15 listed ticks and never cast it. The cure is the healer's own job, like a heal;
+    // a non-healer's cure (a shadow priest, a mage's Remove Curse) keeps the back-off.
+    inline bool ThreatCapExempt(bool heal, bool partyCure, bool cureIgnoresThreat, bool healerBot = false)
     {
-        return heal || (partyCure && cureIgnoresThreat);
+        return heal || (partyCure && (cureIgnoresThreat || healerBot));
     }
 
     // The high-threat trigger's projection escape (HighThreatTrigger::IsActive): at or over the high line a damage dealer

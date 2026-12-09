@@ -11,7 +11,9 @@
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "playerbot/policy/profession/GatherNodePolicy.h"
 #include "playerbot/policy/profession/CraftForSelfPolicy.h"
+#include "playerbot/policy/move/BotSwimPolicy.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "runtime/GuildOrderSourcesPolicy.h"
 #include "runtime/PlayerbotAIStorage.h"
 
@@ -510,6 +512,12 @@ struct GatherErrandState
     uint32_t castRetryAtMs = 0;
     uint32_t combatElapsedMs = 0;
     bool bagsTaken = false;
+    // The swim watchdog's clock for this errand (see TickErrands): a node
+    // under water is dived to by the errand's own move, so the errand must
+    // surface the bot itself.
+    uint32_t underwaterSinceMs = 0;
+    uint32_t surfaceSinceMs = 0;
+    uint32_t breathRetryMs = 0;
     std::unordered_map<uint32_t, uint32_t> bagsBefore;
 };
 
@@ -1129,6 +1137,39 @@ void TickErrands(Player* bot, uint32_t diffMs)
     if (entry.gather.active)
     {
         GatherErrandState& g = entry.gather;
+
+        // A node under water (Stranglekelp) is dived to by the errand's own
+        // move, which the AI's breath watchdog does not own (it sits behind
+        // AiPlayerbot.DungeonRunSwim, off by default): the bot stayed down
+        // until the breath damage killed it. Use that watchdog's own rule on
+        // the core breath timer and hold the errand's clocks while it
+        // climbs; the node is still there when it comes back.
+        bool const breathApplies = bot->IsAlive() &&
+            !bot->HasAuraType(SPELL_AURA_WATER_BREATHING);
+        bool const underWater = breathApplies && bot->IsUnderWater();
+        ai::BotSwimPolicy::BreathWatch const watch = ai::BotSwimPolicy::BreathWatchStep(underWater,
+            bot->GetMirrorTimerLeft(BREATH_TIMER), WorldTimer::getMSTime(),
+            g.underwaterSinceMs, g.surfaceSinceMs, g.breathRetryMs);
+        if (watch == ai::BotSwimPolicy::BreathWatch::Surface ||
+            watch == ai::BotSwimPolicy::BreathWatch::Hold)
+        {
+            if (bot->IsUnderWater())
+            {
+                float level = 0.0f;
+                float floorZ = 0.0f;
+                bool hazard = false;
+                bool const haveLevel = ai::BotLiquidRead(bot, level, floorZ, hazard) && !hazard;
+                float const surfaceZ = ai::BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ());
+                if (watch == ai::BotSwimPolicy::BreathWatch::Surface)
+                    TC_LOG_INFO("tortoisebots", "[W7] gather-surface bot={} node={} breath={} z={}",
+                        bot->GetName(), g.nodeEntry, bot->GetMirrorTimerLeft(BREATH_TIMER), surfaceZ);
+                bot->GetMotionMaster()->MovePoint(0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false);
+            }
+            if (g.orderSeq != 0)
+                entry.outcome = { g.orderSeq, "pending:surfacing", false };
+            return;
+        }
+
         g.phaseElapsedMs += diffMs;
 
         Map* map = bot->FindMap();

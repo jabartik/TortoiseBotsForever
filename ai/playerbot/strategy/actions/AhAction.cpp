@@ -13,7 +13,10 @@
 #include "runtime/policy/ah/AhSellPolicy.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbHostAuction.h"
+#include "host/TbHostAhMarketBuyPure.h"
 #include "AuctionHouseMgr.h"
+
+#include <unordered_map>
 
 using namespace ai;
 
@@ -98,7 +101,18 @@ bool AhAction::Execute(Event& event)
         return false;
     }
 
-    return ExecuteCommand(requester, text, auctioneer);
+    bool const doneAuction = ExecuteCommand(requester, text, auctioneer);
+
+    // Park the AH purpose after a fruitless RPG seller visit so the bot does not
+    // keep re-picking the auction house while every item fails deposit/price checks.
+    if (!doneAuction && LowerCopy(text) == "vendor" && event.getSource() == "rpg action" && getName() == "ah")
+    {
+        std::string const purposeKey = std::to_string(static_cast<uint32>(TravelDestinationPurpose::AH));
+        SET_AI_VALUE2(bool, "no active travel destinations", purposeKey, true);
+        SET_AI_VALUE2(time_t, "manual time", "no travel purpose until::" + purposeKey, time(0) + 10 * MINUTE);
+    }
+
+    return doneAuction;
 }
 
 bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auctioneerUnit)
@@ -244,6 +258,100 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
     if (query.empty())
         return false;
+
+    if (LowerCopy(query) == "vendor")
+    {
+        static uint32 vendorPageOffset = 0;
+        uint32 const offset = vendorPageOffset;
+        std::vector<tbhost::ah::AhListingView> page = tbhost::ah::QueryMarketByName(bot, auctioneer, "", offset);
+        vendorPageOffset = tbhost::ah_market::NextPageOffset(offset, page.empty());
+        if (page.empty() && offset > 0)
+            page = tbhost::ah::QueryMarketByName(bot, auctioneer, "", 0);
+
+        std::vector<tbhost::ah::AhListingView> cheapestPerItem;
+        std::unordered_map<uint32, size_t> itemIndex;
+        for (tbhost::ah::AhListingView const& l : page)
+        {
+            if (l.itemId == 0 || l.isCommodity || l.buyoutPrice == 0 || l.isOwn)
+                continue;
+            auto inserted = itemIndex.emplace(l.itemId, cheapestPerItem.size());
+            if (inserted.second)
+                cheapestPerItem.push_back(l);
+            else if (l.buyoutPrice < cheapestPerItem[inserted.first->second].buyoutPrice)
+                cheapestPerItem[inserted.first->second] = l;
+        }
+
+        uint32 const budget = AI_VALUE2(uint32, "free money for", static_cast<uint32>(NeedMoneyFor::ah));
+        bool const worldAuctionEnabled = tbhost::ah::IsWorldAuctionEnabled();
+        uint32 probed = 0;
+        std::string lastFailReason;
+
+        for (tbhost::ah::AhListingView const& l : cheapestPerItem)
+        {
+            if (probed >= tbhost::ah_market::kBuyCandidatesPerPage)
+                break;
+
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(l.itemId);
+            if (!proto)
+                continue;
+
+            uint64 const unitValue = tbhost::ah::UnitValue(proto);
+            uint64 const maxUnitPrice = AhComputeMaxUnitPrice(unitValue, proto->GetBuyPrice(), proto->GetSellPrice());
+
+            tbhost::ah_market::BuyCandidateInput candIn;
+            candIn.itemClass = proto->GetClass();
+            candIn.inventoryType = static_cast<uint32>(proto->GetInventoryType());
+            candIn.quality = proto->GetQuality();
+            candIn.requiredLevel = static_cast<uint32>(std::max<int32>(0, proto->GetBaseRequiredLevel()));
+            candIn.botLevel = bot->GetLevel();
+            candIn.canUse = bot->CanUseItem(proto) == EQUIP_ERR_OK;
+            candIn.hasNonOwnListing = true;
+            candIn.unitPrice = l.buyoutPrice;
+            candIn.maxUnitPrice = maxUnitPrice;
+            candIn.maxSpendPerBot = sPlayerbotAIConfig.ahMarketMaxSpendPerBot;
+            if (!tbhost::ah_market::IsBuyCandidate(candIn))
+                continue;
+            if (budget < l.buyoutPrice)
+                continue;
+
+            ++probed;
+            if (AI_VALUE2(ItemUsage, "item usage", ItemQualifier(l.itemId).GetQualifier()) != ItemUsage::ITEM_USAGE_EQUIP)
+                continue;
+
+            AhBuyInput in;
+            in.auctionId = l.auctionId;
+            in.itemId = l.itemId;
+            in.isCommodity = false;
+            in.isOwnAuction = false;
+            in.buyoutOrUnitPrice = l.buyoutPrice;
+            in.isNeededMatOrExplicit = true;
+            in.budgetCopper = budget;
+            in.maxUnitPrice = maxUnitPrice;
+            in.worldAuctionEnabled = worldAuctionEnabled;
+            in.count = l.count ? l.count : 1;
+
+            AhBuyDecision const decision = DecideAhBuy(in);
+            if (!decision.shouldBuy)
+            {
+                lastFailReason = decision.reason;
+                continue;
+            }
+
+            std::string failReason;
+            if (tbhost::ah::BuyFromDecision(bot, auctioneer, l, decision, &failReason))
+            {
+                std::ostringstream out;
+                out << "Bought item=" << l.itemId << " x" << decision.buyQuantity << " for " << decision.totalPrice << "c on AH";
+                ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+                return true;
+            }
+            if (!failReason.empty())
+                lastFailReason = failReason;
+        }
+
+        tbhost::ah::SetLastFailCode(bot, lastFailReason.empty() ? "no-upgrade" : lastFailReason);
+        return false;
+    }
 
     std::vector<tbhost::ah::AhListingView> listings;
     if (std::all_of(query.begin(), query.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))

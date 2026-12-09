@@ -45,7 +45,10 @@ class ZoneHoldWiring(unittest.TestCase):
         self.assertIn("return FarmZoneFailedTargets(failures, nowMs) >= kFarmZoneFailedTargets;", SOURCES)
         # The dry count still rotates: three failed searches in one zone.
         self.assertIn("NoteSearchFailed(botGuidLow, zoneId)", FARM)
-        self.assertIn("SearchFailsMoveZone(record.searchFailsInZone, gathered)", ORDERS)
+        # A drop or skin spot's first empty dwells are waited out (the gate);
+        # the count and the three-empty rule are unchanged.
+        self.assertIn("SearchFailsMoveZoneGated(record.searchFailsInZone, gathered, dropOrSkin, zoneDwellSec,", ORDERS)
+        self.assertIn("arrivedInZone, travelStuck)", ORDERS)
 
 
 if __name__ == "__main__":

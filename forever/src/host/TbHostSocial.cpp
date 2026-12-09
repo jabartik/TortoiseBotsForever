@@ -36,28 +36,55 @@ std::unordered_map<std::uint32_t, SeenParty>& Seen()
     return seen;
 }
 
-// The same cleanup the engine's LeaveGroupAction runs for a free bot: leave through the core handler, forget the
-// durable master, drop the fill role and rebuild the leisure kit from a clean slate.
-void LeaveGroupNow(Player* bot)
+// #1154: whether the party's end gives this bot back the free life its master binding took. The host owns the facts the
+// pure rule weighs: an owner's alt, a hire, a commanded bot and a dungeon crew have their own release paths.
+bool GiveBackFreeLife(Player* bot, ObjectGuid guid, bool ownedBot, bool hired, bool dungeonCrew)
+{
+    return ai::social::ReturnsToFreeLife(TortoiseBots::BotMgr::Instance().FreeLifeEndedByMaster(guid), ownedBot, hired,
+        TortoiseBots::BotCommands::IsInCommandedGroup(bot), dungeonCrew);
+}
+
+// The same cleanup the engine's LeaveGroupAction runs for a free bot: forget the durable master, drop the fill role and
+// rebuild the leisure kit from a clean slate (LeaveGroupNow leaves through the core handler first). A bot whose binding
+// ended its free life gets that free life back, rebuilt as the free kit.
+void ForgetMasterNow(Player* bot, bool backToFree)
+{
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    // The fill role was the party's: it goes before any rebuild, or ResetStrategies would add the role strategy again.
+    if (ai)
+        ai->SetForcedRole(0);
+
+    if (backToFree)
+    {
+        if (ai)
+            ai->Reset(true);
+        TortoiseBots::BotMgr::Instance().ReturnToFreeKit(bot->GetGUID());
+        if (ai)
+            ai->Reset();
+    }
+    else
+    {
+        TortoiseBots::BotManager::Instance().ClearBotMaster(bot->GetGUID());
+        if (ai)
+        {
+            ai->Reset(true);
+            ai->ResetStrategies();
+            ai->Reset();
+        }
+    }
+    bot->StopMoving();
+}
+
+void LeaveGroupNow(Player* bot, bool backToFree)
 {
     WorldPacket raw(CMSG_LEAVE_GROUP);
     WorldPackets::Party::LeaveGroup packet(std::move(raw));
     bot->GetSession()->HandleLeaveGroupOpcode(packet);
-
-    TortoiseBots::BotManager::Instance().ClearBotMaster(bot->GetGUID());
-
-    if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot))
-    {
-        ai->SetForcedRole(0);
-        ai->Reset(true);
-        ai->ResetStrategies();
-        ai->Reset();
-    }
-    bot->StopMoving();
+    ForgetMasterNow(bot, backToFree);
 }
 } // namespace
 
-void Tick(Player* bot)
+void Tick(Player* bot, bool ownedBot)
 {
     if (!bot || !bot->IsInWorld())
         return;
@@ -68,7 +95,16 @@ void Tick(Player* bot)
     Group* group = bot->GetGroup();
     if (!group)
     {
+        // #1154: the party ended under the bot (a party of two left or disbanded): the leave above never sees it, as
+        // there is no group left to compare.
+        auto const it = Seen().find(key);
+        bool const hadPartyWithMaster = it != Seen().end() && !it->second.master.IsEmpty();
         Seen().erase(key);
+        bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(guid);
+        bool const dungeonCrew = TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(key) ==
+            TortoiseBots::BotActivity::Dungeon;
+        if (ai::social::FreeBotPartyEnded(hadPartyWithMaster, false, ownedBot, hired, dungeonCrew))
+            ForgetMasterNow(bot, GiveBackFreeLife(bot, guid, ownedBot, hired, dungeonCrew));
         return;
     }
 
@@ -92,7 +128,7 @@ void Tick(Player* bot)
 
     if (ai::social::LeavesWithMaster(masterLeft, true, hired, commanded, dungeonCrew))
     {
-        LeaveGroupNow(bot);
+        LeaveGroupNow(bot, GiveBackFreeLife(bot, guid, ownedBot, hired, dungeonCrew));
         Seen().erase(key);
         return;
     }

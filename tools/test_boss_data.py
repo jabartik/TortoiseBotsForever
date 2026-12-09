@@ -6744,13 +6744,20 @@ class KarrzTrashImportTest(unittest.TestCase):
                     bosses.add((plan_map[f[0]], int(f[4])))
         trash_file = world / "2026_12_06_03_tortoisebots_trash_tactics_karrz.sql"
         trash = {(int(f[0]), int(f[1])) for f in tuples(texts[trash_file], "ai_boss_tactic")} | self.OLDER_TRASH_WITH_ROWS
+        # An event add may activate a row without being a boss: the plan's own hold step lists it, so the row runs
+        # while that add fights (Uldaman's Vault Warders 10120 open Archaedas's burn row).
+        holds = set()
+        for text in texts.values():
+            for f in tuples(text, "ai_dungeon_step"):
+                if len(f) > 13 and f[3] == "hold" and f[0] in plan_map:
+                    holds |= {(plan_map[f[0]], int(e)) for e in f[13].split(",") if e.strip().isdigit()}
         keys = set()
         for text in texts.values():
             for f in tuples(text, "ai_boss_tactic"):
                 if f[0].isdigit() and f[1].isdigit():
                     keys.add((int(f[0]), int(f[1])))
         self.assertGreater(len(keys), 50)
-        self.assertEqual([], sorted(k for k in keys if k not in trash and k not in bosses))
+        self.assertEqual([], sorted(k for k in keys if k not in trash and k not in bosses and k not in holds))
         for key in ((36, 643), (36, 645), (43, 3671), (70, 2748)):
             self.assertIn(key, bosses)
 

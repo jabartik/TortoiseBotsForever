@@ -14,8 +14,8 @@
 -- and that row is flagged, or, with no row of the export at its spot, when it stands within 3 yd of a flagged export point or of a hop
 -- between two consecutive flagged export points, and nearer to that than to any unflagged export row; an export row at the identical spot always wins (leg 2 seq 101 stands where the export has a dry row, so it is not flagged). 40 rows: leg 0 28
 -- (the entrance pool, the Ghamoo-ra basin and its pulls), leg 2 6, leg 4 6; 15 move, 24 pull, 1 boss.
--- The boss flag on leg 4 seq 35 (Old Serra'kis) is inert today: SwimMoveWalkPoint (runtime/DungeonRunPolicy.h) takes move and pull steps only, so a
--- boss approach keeps the navmesh hops. It is kept because the export flags the same boss row.
+-- The boss flag on leg 4 seq 35 (Old Serra'kis) acts since TBF #975: SwimMoveWalkPoint (runtime/DungeonRunPolicy.h) takes boss rows too, and a boss
+-- point past one move's reach that the navmesh hops got no nearer to is swum to at the hop cap (SwimFarWalkWanted, in too-far legs) before the stand search and the 'not reachable' pause.
 -- The flag gates nothing by itself (the engine reads the liquid); with AiPlayerbot.DungeonRunSwim = 1 the run swims these points.
 --
 -- Each row is one UPDATE keyed on plan, leg, seq, kind and the point, so a renumbered or moved row is never flagged by mistake.

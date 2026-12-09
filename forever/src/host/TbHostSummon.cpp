@@ -169,6 +169,11 @@ PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, P
     Player* origin = anchor ? anchor : requester;
     if (origin == bot || !origin->IsInWorld() || origin->IsBeingTeleported() || origin->IsInFlight())
         return Refuse(outcome, "master-unavailable", "the summon point is not available");
+    // #577: a summon point riding a moving platform has no walkable landing beside it (SummonSpotBeside would find the deck
+    // or the shaft), and a bot ported there is stuck cargo on a hull the navmesh does not know. Refuse while the point rides;
+    // the order is retried once the character steps off.
+    if (origin->GetTransport())
+        return Refuse(outcome, "master-aboard", "the summon point is on a moving platform: step off first");
     if (!allowDeadDestination && !origin->IsAlive())
         return Refuse(outcome, "master-dead", "the summon point is dead");
     if (!bot->IsInWorld() || !bot->GetSession() || !bot->GetSession()->IsBot() || bot->IsBeingTeleported() ||

@@ -90,5 +90,36 @@ class FreeGrindTargetWiringTest(unittest.TestCase):
                                 "the refusal does not skip the candidate: " + statement)
 
 
+TRAVEL = (ROOT / "ai/playerbot/TravelMgr.cpp").read_text()
+DENY = "GrindPreyDenied(GetEntry())"
+
+
+class GrindDenyWiringTest(unittest.TestCase):
+    """The deny list (#1074) answers in every place a free bot could walk into a listed spawn."""
+
+    def test_the_grind_destination_refuses_the_list(self):
+        self.assertIn(DENY, body(TRAVEL, "bool GrindTravelDestination::IsActive(", "\n}\n"))
+
+    def test_autonomous_boss_travel_refuses_the_list(self):
+        # The listed Incursion bosses are single-spawn elites, so they also earn a BossTravelDestination; the free bot's
+        # target pick refuses the fight, and the trip must not be made at all.
+        self.assertIn(DENY, body(TRAVEL, "bool BossTravelDestination::IsPossible(", "\n}\n"))
+
+    def test_the_free_pick_sets_the_fact_from_the_entry(self):
+        self.assertIn("facts.deniedPrey = ai::GrindPreyDenied(creature->GetEntry());", GRIND)
+
+    def test_every_automatic_pick_refuses_the_list(self):
+        # The deny list is not a free-bot rule: a player-led bot's own grind pick must skip these spawns too, in the normal
+        # scan and in the idle fallback (self-defence and explicit orders are other actions).
+        self.assertEqual(GRIND.count("ai::GrindPreyDenied(unit->GetEntry())"), 2)
+        for fn in (body(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(", "\n}\n"),
+                   body(GRIND, "Unit* GrindTargetValue::FindIdleFallbackTarget(", "\n}\n")):
+            self.assertIn("ai::GrindPreyDenied(unit->GetEntry())", fn)
+            # A quest that needs the kill keeps it fair prey: the quest gates own that trip.
+            self.assertIn('AI_VALUE2(bool, "need for quest", std::to_string(unit->GetEntry()))', fn)
+            # The free-bot policy's own deny flag takes the same exception, or a masterless quest would stall here.
+            self.assertIn("facts.deniedPrey = false;", fn)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,7 +27,9 @@
 
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfoPure.h"
+#include "host/TbHostTransport.h"
 #include "runtime/policy/hire/HireIntroPolicy.h"
+#include "runtime/policy/movement/TransportFollowPolicy.h"
 
 #include "TbBotMgr.h"
 
@@ -77,6 +79,9 @@ void LogAt(char const* logger, LogLevel level, fmt::format_string<Args...> messa
 // How long a mustering hire may take before it is undone. Creation and login both run on the world
 // tick; two minutes covers a slow character commit and a busy login queue without pinning a slot.
 constexpr time_t kPendingTimeoutSec = 120;
+// #577: a landing this far off the hirer's level is not a place beside it (a close point over a lift shaft resolves to the
+// floor below, a docking ledge to the water): land on the hirer's own spot instead.
+constexpr float kHireLandingLevelBandYd = 2.5f;
 constexpr uint32_t kUpdateStepMs = 250;
 constexpr uint32_t kProvisionPerStep = 2;
 
@@ -391,10 +396,33 @@ bool PlaceBesideHirer(Player* bot, Player* master, Pending const& pending)
 {
     if (!bot->IsInWorld() || !master->IsInWorld())
         return false;
-    if (bot->GetMap() == master->GetMap() && bot->IsWithinDist(master, 30.0f))
+    // #577 item 4: "beside" is the master's map, within 30 yd AND on its level. The 30 yd radius alone called a hire 5 yd
+    // below the master (on a lift landing under the deck) placed, so a started placement was never retried.
+    bool const beside = ai::TransportFollowPolicy::BesideHirer(bot->GetMap() == master->GetMap(),
+        bot->GetExactDist2d(master), bot->GetPositionZ() - master->GetPositionZ());
+    if (beside)
         return true;
     if (bot->IsBeingTeleported() || master->IsBeingTeleported())
         return false;
+
+    // #577 item 3: a hirer riding a moving platform has no walkable ground beside it. A plain teleport lands the hire on a
+    // deck the navmesh does not know (or in the shaft) at whatever offset the platform moved during the port. Make it a
+    // passenger where it stands when it is already on that deck; a bot teleported to the hirer's own deck point boards on
+    // the next step. A vehicle seat has no deck: wait for the hirer to step off.
+    if (TransportBase* const deck = master->GetTransport())
+    {
+        if (WorldObject* const platform = tbhost::ride::PlatformObjectOf(master))
+        {
+            if (bot->GetTransport() == deck || tbhost::ride::AttachPassengerOnDeck(bot, platform))
+                return true;
+        }
+        else
+        {
+            LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: {} waits: {} rides a vehicle seat (no deck)", bot->GetName(),
+                master->GetName());
+            return false;
+        }
+    }
     float x = 0.0f, y = 0.0f, z = 0.0f;
     if (pending.portalOpened && master->GetMapId() == pending.portalMapId
         && master->GetExactDist2d(pending.portalX, pending.portalY) <= 25.0f)
@@ -405,6 +433,14 @@ bool PlaceBesideHirer(Player* bot, Player* master, Pending const& pending)
     }
     else
         master->GetClosePoint(x, y, z, bot->GetCombatReach());
+    if (std::fabs(z - master->GetPositionZ()) > kHireLandingLevelBandYd)
+    {
+        // The point fell off the hirer's level: a beam or a portal Go over a lift shaft resolves to the floor below (the
+        // frozen hires at z 79.85/80.51 while the hirer stood at 85.4), so land on the hirer's own spot, which it stands on.
+        x = master->GetPositionX();
+        y = master->GetPositionY();
+        z = master->GetPositionZ();
+    }
     float const facing = Position::NormalizeOrientation(std::atan2(master->GetPositionY() - y, master->GetPositionX() - x));
     WorldLocation const landing(master->GetMapId(), x, y, z, facing);
     bool const started = master->GetMap()->Instanceable()
@@ -714,6 +750,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
 
     outcome.status = Status::Ok;
     outcome.cost = cost;
+    outcome.gearTier = tier;
     outcome.botName = name;
     outcome.message = "Hired " + name + " for " + (cost ? MoneyText(cost) : "free") +
         ". Your companion is mustering.";

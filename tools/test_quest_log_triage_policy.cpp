@@ -95,6 +95,15 @@ int main()
         CHECK(!IsBannedQuest(40298, false));
         CHECK(!IsBannedQuest(179, false));
         CHECK(!IsBannedQuest(8515, false));
+        // Issue #1071: the Forever world-buff unlocks (100000-100013) and hire contracts (100050-100055)
+        // are banned; the Turtle ids 90000-90013 are not Forever quests any more and stay untouched.
+        CHECK(IsBannedQuest(100000, false));
+        CHECK(IsBannedQuest(100013, false));
+        CHECK(IsBannedQuest(100050, false));
+        CHECK(IsBannedQuest(100055, false));
+        CHECK(!IsBannedQuest(100014, false));
+        CHECK(!IsBannedQuest(100049, false));
+        CHECK(!IsBannedQuest(90000, false));
         std::cout << "  [PASS] CLUCK!/inactive banned, live quests kept\n";
     }
 

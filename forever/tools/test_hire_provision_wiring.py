@@ -32,7 +32,11 @@ class HireProvisionWiring(unittest.TestCase):
     def test_built_only_with_the_engine(self):
         off = self.cmake.split("if(NOT TORTOISEBOTS_SLICE1)", 1)[1].split("else()", 1)[0]
         self.assertIn('REGEX "/forever/src/host/hire/[^/]*\\\\.cpp$"', off)
-        self.assertNotIn("host/hire", self.pure)   # the pure header pulls no host code
+        # The pure header pulls no host code, except the core-free tier catalog (TbHireTiersPure.h: std and runtime/ only).
+        host_includes = [l.strip() for l in self.pure.splitlines() if l.lstrip().startswith("#include") and "host/" in l]
+        self.assertEqual(host_includes, ['#include "host/hire/TbHireTiersPure.h"'])
+        tiers = read(HOST / "hire" / "TbHireTiersPure.h")
+        self.assertNotIn("host/", "\n".join(l for l in tiers.splitlines() if l.lstrip().startswith("#include")))
 
     def test_fee_formula_is_the_shared_one(self):
         self.assertIn("runtime/HireCost.cpp", self.cmake)

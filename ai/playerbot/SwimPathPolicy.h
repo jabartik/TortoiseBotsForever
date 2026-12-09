@@ -175,7 +175,7 @@ namespace ai
     // step 82 and r29 step 580 (2026-10-23/24): a lead bot in a deep pool got the core's straight swim
     // line (0x81) for a pool point, the route's own swim-line test (SwimPathFits) refused it, the route
     // was the bot's own spot and the move failed (dispatch-short) every 2 s although the core's own
-    // movement walks that line (its follow did, BFD 6b). Karazhan Crypt r40 step 113 (2026-10-25): the
+    // movement walks that line (its follow did, BFD 6b). Custom raid r40 step 113 (2026-10-25): the
     // lead on the flooded shaft's floor stood at the dive link's lower end while the core had a complete
     // path up it. Stormwrought Ruins r41 steps 717/719: the lead on Eldermaw's pool bed, cut off from the
     // shore, had no path at all to the apron at the waterline. Now a bot in water whose own route makes no
@@ -183,7 +183,7 @@ namespace ai
     // core when the core answers a complete path (0x1), its swim line (0x81, no static model on it, at
     // most kSwimHandoffMaxLineYd), or its mid-water shortcut (0x11) when BOTH ends are in water (the bot's
     // spot swimmable and the end, raised 0.5 yd, water or ocean), no model on the line, at most
-    // kSwimHandoffMaxLineYd: Karazhan Crypt refast slot7 step 204, the lead 22 yd over the shaft floor with
+    // kSwimHandoffMaxLineYd: custom raid refast slot7 step 204, the lead 22 yd over the shaft floor with
     // no polygon in reach (the core's PathFinder.cpp:231-233 swim shortcut is 0x11, not 0x81). On land 0x11
     // stays refused (the core's straight line through terrain). A refused 0x11 falls through to the swim-out
     // below, or swims up and out to a shore point at the waterline within kSwimOutMaxGroundYd. Never a real
@@ -236,7 +236,7 @@ namespace ai
         if (f.coreType == (kPathTypeNormal | kPathTypeUnderwater))
             return !f.coreLineHitsModel && f.endFromBot <= kSwimHandoffMaxLineYd ? SwimHandoff::CoreLine
                                                                                   : SwimHandoff::None;
-        // Karazhan Crypt refast slot7 step 204: mid-water the core answers 0x11 for a floor point 22 yd below
+        // Custom raid refast slot7 step 204: mid-water the core answers 0x11 for a floor point 22 yd below
         // (no polygon in reach, swimmable start; PathFinder.cpp:231-233). That shortcut is a straight swim line,
         // but only when BOTH ends are in water: on land 0x11 is the core's straight line through terrain.
         // Otherwise it falls through to the swim-out below (Stormwrought's pool-bed stall still needs that).

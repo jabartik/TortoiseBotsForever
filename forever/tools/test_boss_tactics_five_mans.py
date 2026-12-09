@@ -21,6 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SQL_DIR = ROOT / "forever/sql/world"
 NEW_SQL = SQL_DIR / "2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql"
 EVENT_STANDS = SQL_DIR / "2026_12_05_91_tortoisebots_stratholme_event_stands.sql"
+ARCHAEDAS_SQL = SQL_DIR / "2026_12_10_00_tortoisebots_uldaman_archaedas.sql"
 SPELLS = ROOT / "forever/data/waterys/tactic-spells.csv"
 
 MAPS = {36, 70, 209, 289, 329}
@@ -36,6 +37,32 @@ ROUTE_ONLY = {(209, 7271), (209, 7274)}
 KNOWN_GAPS = {
     (289, 1853): "room teleport not handled: a ported member fights its way out alone",
 }
+
+# TBF #1163, the Uldaman Archaedas event: the kill order, the east seats and the hold spot beside his spawn.
+ARCHAEDAS_ADD = 2748          # Archaedas
+ARCHAEDAS_GUARDIAN = 7076     # the six Earthen Guardians woken at 66 %
+ARCHAEDAS_CUSTODIAN = 7309    # the wall Earthen Custodians (Reconstruct 10260 on him below 50 %)
+ARCHAEDAS_WALL = {7077, 7309} # the wall line: Hallshapers and Custodians
+ARCHAEDAS_WARDER = 10120      # the two inner Vault Warders woken at 33 %
+ARCHAEDAS_SPAWN = (104.34, 272.31)            # his spawn, and the stand set's anchor
+ARCHAEDAS_ANCHOR_R = 8.0
+ARCHAEDAS_HOLD = (102.0, 271.0, -51.7)        # the tank's hold spot (leg 13 seq 4)
+ARCHAEDAS_HOLD_KEY = (13, 4)
+ARCHAEDAS_ENTRIES = "2748,7309,7077,7076,10120"   # the hold step's entries, unchanged by the migration
+# The three east seats: (role, side, seq) -> (x, y, z).
+ARCHAEDAS_SEATS = {('healer', 0, 0): (113.0, 277.0, -51.7),
+                   ('ranged', 0, 0): (112.0, 275.5, -51.7),
+                   ('ranged', 0, 1): (114.0, 278.0, -51.7)}
+SEAT_GUARDIAN_YD = 7.0        # a seat stays this far off every Guardian statue (they used to sit on one)
+SEAT_WALL_YD = 20.0           # and this far off the wall line, which wakes a minion every 10 s
+SEAT_HOLD_YD = 15.0           # heal and cast range: the seats stay close to the tank
+SEAT_ANCHOR_YD = 30.0         # inside the caster's worst-case range from the anchor
+INNER_WARDER_YD = 35.0        # a Vault Warder spawn this close to the anchor is one of the two inner ones
+STAND_COLUMNS = {'map': int, 'boss_entry': int, 'anchor': int, 'anchor_x': float, 'anchor_y': float,
+                 'anchor_r': float, 'role': str, 'window_spell': int, 'aura': int, 'side': int, 'seq': int,
+                 'x': float, 'y': float, 'z': float, 'dx': float, 'dy': float, 'slots': int, 'hold_ms': int,
+                 'release_anchor': int, 'window_signal': str, 'comment': str}
+STAND_DEFAULTS = {'slots': 5, 'hold_ms': 8000, 'window_signal': 'cast'}
 
 
 def _tuples(body):
@@ -73,6 +100,30 @@ def _tuples(body):
     return out
 
 
+def values_body(text, start):
+    """The VALUES text from `start` (after the VALUES keyword) to its `;` outside quotes."""
+    body, quote, i = [], False, start
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            body.append(ch)
+            if ch == "'":
+                if i + 1 < len(text) and text[i + 1] == "'":
+                    body.append(text[i + 1])
+                    i += 1
+                else:
+                    quote = False
+        elif ch == "'":
+            quote = True
+            body.append(ch)
+        elif ch == ";":
+            break
+        else:
+            body.append(ch)
+        i += 1
+    return "".join(body)
+
+
 def values_bodies(text, table):
     """The VALUES bodies of every INSERT into `table`, ending at a `;` outside quotes (comments carry `;`)."""
     out = []
@@ -80,26 +131,46 @@ def values_bodies(text, table):
         at = text.find("VALUES", match.end())
         if at < 0:
             continue
-        body, quote, i = [], False, at + len("VALUES")
-        while i < len(text):
-            ch = text[i]
-            if quote:
-                body.append(ch)
-                if ch == "'":
-                    if i + 1 < len(text) and text[i + 1] == "'":
-                        body.append(text[i + 1])
-                        i += 1
-                    else:
-                        quote = False
-            elif ch == "'":
-                quote = True
-                body.append(ch)
-            elif ch == ";":
-                break
-            else:
-                body.append(ch)
-            i += 1
-        out.append("".join(body))
+        out.append(values_body(text, at + len("VALUES")))
+    return out
+
+
+def strip_line_comments(text):
+    """The text without its `--` comments: a comment's apostrophe or comma must not read as a value or a quote."""
+    out, quote, i = [], False, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            out.append(ch)
+            if ch == "'":
+                if i + 1 < len(text) and text[i + 1] == "'":
+                    out.append(text[i + 1])
+                    i += 1
+                else:
+                    quote = False
+        elif ch == "'":
+            quote = True
+            out.append(ch)
+        elif text.startswith("--", i):
+            at = text.find("\n", i)
+            i = len(text) if at < 0 else at
+            continue
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def named_rows(text, table):
+    """Every inserted row of `table` as a dict of the statement's column list (stripped, unquoted names)."""
+    out = []
+    text = strip_line_comments(text)
+    for match in re.finditer(r"INSERT\s+(?:IGNORE\s+)?INTO\s+`%s`\s*\(([^)]*)\)\s*VALUES" % re.escape(table),
+                             text, re.I):
+        columns = [c.strip().strip("`") for c in match.group(1).split(",")]
+        for raw in _tuples(values_body(text, match.end())):
+            fields = next(csv.reader(io.StringIO(raw), quotechar="'", skipinitialspace=True))
+            out.append(dict(zip(columns, (f.strip() for f in fields))))
     return out
 
 
@@ -137,6 +208,108 @@ def plan_bosses():
                 if kind == "boss" and plan in plans:
                     out.append((plans[plan], plan, int(entry)))
     return out
+
+
+def plan_maps():
+    """{plan: map} from every ai_dungeon_plan row of the shipped files."""
+    out = {}
+    for path in sorted(SQL_DIR.glob("*.sql")):
+        for row in insert_rows(path.read_text(), "ai_dungeon_plan"):
+            out[row[0]] = int(row[1])
+    return out
+
+
+def hold_steps():
+    """(plan, leg, seq) -> the hold step's `entries`, newest file wins (an update of its point keeps them)."""
+    out = {}
+    for path in sorted(SQL_DIR.glob("*.sql")):
+        for row in insert_rows(path.read_text(), "ai_dungeon_step"):
+            if row[3] == "hold":
+                out[(row[0], int(row[1]), int(row[2]))] = row[13]
+    return out
+
+
+def _stand_row(raw):
+    row = {}
+    for column, conv in STAND_COLUMNS.items():
+        value = raw.get(column)
+        if value is None or value == "":
+            row[column] = STAND_DEFAULTS.get(column, "" if conv is str else conv(0))
+        else:
+            row[column] = conv(value)
+    return row
+
+
+def _where_matches(row, where):
+    """Whether a row matches a `col` = N / IN (...) WHERE clause (no condition, no match)."""
+    terms = re.findall(r"`(\w+)`\s*(=\s*\d+|IN\s*\([^)]*\))", where)
+    if not terms:
+        return False
+    for column, condition in terms:
+        if column not in row:
+            return False
+        if row[column] not in {int(v) for v in re.findall(r"\d+", condition)}:
+            return False
+    return True
+
+
+def stand_rows(skip=()):
+    """{key: row} of the ai_boss_stand rows the shipped files leave, in file-name order: a DELETE drops rows, an
+    INSERT replaces the row of its primary key. `skip` leaves files out (the state before a migration)."""
+    out = {}
+    for path in sorted(SQL_DIR.glob("*.sql")):
+        if path.name in skip:
+            continue
+        text = path.read_text()
+        for match in re.finditer(r"DELETE\s+FROM\s+`ai_boss_stand`\s+WHERE(.*?);", text, re.I | re.S):
+            for key in [k for k, row in out.items() if _where_matches(row, match.group(1))]:
+                del out[key]
+        for raw in named_rows(text, "ai_boss_stand"):
+            row = _stand_row(raw)
+            out[(row["map"], row["boss_entry"], row["anchor"], row["role"], row["window_spell"], row["side"],
+                 row["seq"])] = row
+    return out
+
+
+def spawn_list(map_id):
+    """[(guid, entry, x, y)] of the map's committed spawn list (patrol waypoints included)."""
+    out = []
+    path = ROOT / ("forever/data/plans/spawns-map%d.tsv" % map_id)
+    if not path.exists():
+        return out
+    for line in path.read_text().splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        parts = line.split()
+        if parts[6] != "creature":
+            continue
+        out.append((int(parts[0]), int(parts[1]), float(parts[2]), float(parts[3])))
+    return out
+
+
+def seats_on_a_hold_entry(stands, holds, maps):
+    """Seats standing within 1 yd of a spawn of an entry that the boss's own hold step lists in `entries`.
+
+    A hold step frees the spot its own mobs stand on, so no stand seat of that boss may stand on one of them: the
+    Archaedas seats sat on the Earthen Guardians' statues, which is where a waking add found its nearest target.
+    Scope: hold steps whose first entry is a boss entry with stand rows."""
+    spawns = {}
+    hits = []
+    for (plan, leg, seq), entries in sorted(holds.items()):
+        listed = [int(v) for v in entries.split(",") if v.strip()]
+        map_id = maps.get(plan)
+        if not listed or map_id is None:
+            continue
+        seats = [row for row in stands.values() if row["map"] == map_id and row["boss_entry"] == listed[0]]
+        if not seats:
+            continue
+        if map_id not in spawns:
+            spawns[map_id] = spawn_list(map_id)
+        for row in seats:
+            for guid, entry, x, y in spawns[map_id]:
+                if entry in listed and math.hypot(x - row["x"], y - row["y"]) < 1.0:
+                    hits.append((plan, leg, seq, entry, guid))
+    return hits
 
 
 class FiveManRows(unittest.TestCase):
@@ -263,6 +436,168 @@ class FiveManRows(unittest.TestCase):
             keys.add(key)
             have = anchors.setdefault((map_id, boss, anchor), (ax, ay, ar))
             self.assertEqual(have, (ax, ay, ar), "anchor %s disagrees with its first row" % (key,))
+
+
+class ArchaedasRows1163(unittest.TestCase):
+    """TBF #1163: the Uldaman Archaedas event's kill order, its east seats and the hold spot beside his spawn.
+
+    The live run lost two of three attempts at the same point. The only kill_first row kept the damage on the Earthen
+    Guardians while both Vault Warders woke at 33 % and killed the group, and every healer and ranged seat stood on a
+    Guardian statue, 13 yd from the wall line and 18-19 yd from a warder, so a waking add's nearest target was a caster.
+    The migration puts the Custodians first, opens a priority-0 burn of Archaedas while a warder is engaged, moves the
+    seats east inside the guardian ring and the tank's hold spot beside the boss's own spawn."""
+
+    DECOYS = [(36, 644, "kill_first", 4075, 0, 1), (70, 2748, "kill_first", 7077, 0, 3),
+              (70, 2748, "behind", 0, 8374, 0)]
+    TACTIC_DDL = ("CREATE TABLE ai_boss_tactic (map INTEGER, boss_entry INTEGER, kind TEXT, target_entry INTEGER, "
+                  "spell_id INTEGER NOT NULL DEFAULT 0, priority INTEGER NOT NULL DEFAULT 0, "
+                  "param REAL NOT NULL DEFAULT 0, hp_min INTEGER NOT NULL DEFAULT 0, "
+                  "hp_max INTEGER NOT NULL DEFAULT 100, comment TEXT NOT NULL DEFAULT '')")
+    STAND_DDL = ("CREATE TABLE ai_boss_stand (map INTEGER, boss_entry INTEGER, anchor INTEGER, anchor_x REAL, "
+                 "anchor_y REAL, anchor_r REAL, role TEXT, side INTEGER, seq INTEGER, x REAL, y REAL, z REAL, "
+                 "slots INTEGER, comment TEXT)")
+
+    STEP_DDL = ("CREATE TABLE ai_dungeon_step (plan TEXT, leg INTEGER, seq INTEGER, kind TEXT, entry INTEGER, "
+                "x REAL, y REAL, z REAL, radius REAL, item INTEGER, param INTEGER, flags INTEGER, timeout_s INTEGER, "
+                "entries TEXT, comment TEXT)")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = ARCHAEDAS_SQL.read_text()
+        cls.rows = insert_rows(cls.text, "ai_boss_tactic")
+        cls.spawns = spawn_list(70)
+        cls.holds = hold_steps()
+        cls.maps = plan_maps()
+
+    def test_the_migration_names_the_archaedas_rows_and_nothing_else(self):
+        want = {(70, 2748, "kill_first", 7309), (70, 2748, "kill_first", 7076), (70, 10120, "kill_first", 2748)}
+        self.assertEqual({(int(r[0]), int(r[1]), r[2], int(r[3])) for r in self.rows}, want)
+        self.assertEqual([int(r[4]) for r in self.rows], [0, 0, 0], "a kill_first row carries no spell")
+        self.assertEqual({int(r[5]) for r in self.rows if int(r[1]) == ARCHAEDAS_ADD}, {1, 2})
+        self.assertEqual({int(r[5]) for r in self.rows if int(r[1]) == ARCHAEDAS_WARDER}, {0})
+        self.assertEqual({float(r[6]) for r in self.rows}, {0.0}, "no row carries a radius")
+        self.assertEqual(
+            re.findall(r"\b(DELETE FROM|INSERT INTO|UPDATE|ALTER TABLE|CREATE TABLE)\s+`(\w+)`", self.text),
+            [("DELETE FROM", "ai_boss_tactic"), ("INSERT INTO", "ai_boss_tactic"),
+             ("DELETE FROM", "ai_boss_stand"), ("INSERT INTO", "ai_boss_stand"), ("UPDATE", "ai_dungeon_step")])
+
+    def _applied(self, times):
+        """The (tactics, stands, hold) rows after the shipped five-man file and `times` runs of the migration, with
+        decoy rows seeded between them so a statement that reaches past the Archaedas rows shows up."""
+        db = sqlite3.connect(":memory:")
+        db.execute(self.TACTIC_DDL)
+        db.execute(self.STAND_DDL)
+        db.execute(self.STEP_DDL)
+        db.executescript(NEW_SQL.read_text())
+        db.executemany("INSERT INTO ai_boss_tactic (map, boss_entry, kind, target_entry, spell_id, priority) "
+                       "VALUES (?,?,?,?,?,?)", self.DECOYS)
+        db.executemany("INSERT INTO ai_dungeon_step (plan, leg, seq, kind, entry, x, y, z, radius, item, param, "
+                       "flags, timeout_s, entries, comment) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       [("uldaman", 13, 4, "hold", 2, 94.0, 267.8, -52.0, 45.0, 0, 3, 40, 600,
+                         ARCHAEDAS_ENTRIES, "boss hold: the event's mobs are fought on the spot until DONE"),
+                        ("uldaman", 13, 5, "wait_object", 124369, 137.7, 288.1, -52.1, 0.0, 0, 1, 0, 60, "",
+                         "wait for object 124369 active")])
+        for _ in range(times):
+            db.executescript(self.text.replace("START TRANSACTION;", "BEGIN;"))
+        tactics = sorted(db.execute("SELECT map, boss_entry, kind, target_entry, spell_id, priority, param, "
+                                    "hp_min, hp_max FROM ai_boss_tactic").fetchall())
+        stands = sorted(db.execute("SELECT map, boss_entry, role, side, seq, x, y, z, anchor, anchor_x, anchor_y, "
+                                   "anchor_r, slots FROM ai_boss_stand").fetchall())
+        steps = sorted(db.execute("SELECT plan, leg, seq, kind, entry, x, y, z, radius, param, flags, timeout_s, "
+                                  "entries FROM ai_dungeon_step").fetchall())
+        db.close()
+        return tactics, stands, steps
+
+    def test_applied_rows_are_exact_and_idempotent(self):
+        once = self._applied(1)
+        self.assertEqual(once, self._applied(2), "a second run writes other rows")
+        tactics = once[0]
+        for decoy in self.DECOYS:
+            self.assertEqual(sum(1 for row in tactics if row[:6] == decoy), 1,
+                             "the migration rewrote a row it does not own: %s" % (decoy,))
+        decoy_keys = {(decoy[1], decoy[3]) for decoy in self.DECOYS}
+        self.assertEqual({(row[1], row[3]): (row[5], row[4], row[6], row[7], row[8]) for row in tactics
+                          if row[0] == 70 and row[2] == "kill_first" and row[1] in (ARCHAEDAS_ADD, ARCHAEDAS_WARDER)
+                          and (row[1], row[3]) not in decoy_keys},
+                         {(ARCHAEDAS_ADD, 7309): (1, 0, 0.0, 0, 100),
+                          (ARCHAEDAS_ADD, 7076): (2, 0, 0.0, 0, 100),
+                          (ARCHAEDAS_WARDER, ARCHAEDAS_ADD): (0, 0, 0.0, 0, 100)})
+        for entry in (6906, 6907, 6908, 7023):
+            self.assertTrue(any(row[0] == 70 and row[1] == entry and row[2] == "kill_first" for row in tactics),
+                            "the migration dropped the map 70 kill_first rows of %u" % entry)
+        seats = [row for row in once[1] if row[0] == 70 and row[1] == ARCHAEDAS_ADD]
+        self.assertEqual(len(seats), 3, "the stand set of the boss is not the three east seats")
+        for row in seats:
+            role, side, seq = row[2], row[3], row[4]
+            self.assertIn((role, side, seq), ARCHAEDAS_SEATS, "a stand key outside the seats")
+            x, y, z = row[5], row[6], row[7]
+            want_x, want_y, want_z = ARCHAEDAS_SEATS[(role, side, seq)]
+            self.assertAlmostEqual(x, want_x, delta=0.01)
+            self.assertAlmostEqual(y, want_y, delta=0.01)
+            self.assertAlmostEqual(z, want_z, delta=0.01)
+            self.assertEqual((row[8], row[12]), (1, 1), "anchor 1 and one slot per seat")
+            self.assertEqual((row[9], row[10], row[11]),
+                             (ARCHAEDAS_SPAWN[0], ARCHAEDAS_SPAWN[1], ARCHAEDAS_ANCHOR_R))
+        steps = once[2]
+        hold = [row for row in steps if (row[1], row[2]) == ARCHAEDAS_HOLD_KEY]
+        self.assertEqual(len(hold), 1)
+        self.assertEqual(hold[0][5:8], ARCHAEDAS_HOLD, "the hold spot did not move beside the boss's spawn")
+        self.assertEqual(hold[0][8:13], (45.0, 3, 40, 600, ARCHAEDAS_ENTRIES),
+                         "the hold row lost its radius, param, flags, timeout or entries")
+        self.assertEqual([row for row in steps if (row[1], row[2]) == (13, 5)],
+                         [("uldaman", 13, 5, "wait_object", 124369, 137.7, 288.1, -52.1, 0.0, 1, 0, 60, "")],
+                         "the migration moved the step after the hold")
+
+    def _hold(self):
+        at = re.search(r"UPDATE `ai_dungeon_step` SET `x` = ([-\d.]+), `y` = ([-\d.]+), `z` = ([-\d.]+)", self.text)
+        self.assertTrue(at, "the migration has no hold spot UPDATE")
+        return tuple(float(v) for v in at.groups())
+
+    def test_seats_clear_the_statues_the_walls_and_both_warders(self):
+        seats = [row for key, row in stand_rows().items() if key[0] == 70 and key[1] == ARCHAEDAS_ADD]
+        self.assertEqual({(row["role"], row["side"], row["seq"]) for row in seats}, set(ARCHAEDAS_SEATS))
+        guardians = [spawn for spawn in self.spawns if spawn[1] == ARCHAEDAS_GUARDIAN]
+        walls = [spawn for spawn in self.spawns if spawn[1] in ARCHAEDAS_WALL]
+        inner = [spawn for spawn in self.spawns if spawn[1] == ARCHAEDAS_WARDER
+                 and math.hypot(spawn[2] - ARCHAEDAS_SPAWN[0], spawn[3] - ARCHAEDAS_SPAWN[1]) <= INNER_WARDER_YD]
+        self.assertEqual((len(guardians), len(inner)), (6, 2))
+        hold = self._hold()
+        self.assertEqual(hold, ARCHAEDAS_HOLD)
+        for row in seats:
+            where = "%s seat %u/%u" % (row["role"], row["side"], row["seq"])
+            near_guardian = min(math.hypot(s[2] - row["x"], s[3] - row["y"]) for s in guardians)
+            self.assertGreaterEqual(near_guardian, SEAT_GUARDIAN_YD, "%s stands %.1f yd from a Guardian statue"
+                                    % (where, near_guardian))
+            near_wall = min(math.hypot(s[2] - row["x"], s[3] - row["y"]) for s in walls)
+            self.assertGreaterEqual(near_wall, SEAT_WALL_YD, "%s stands %.1f yd from the wall line" % (where, near_wall))
+            for spawn in inner:
+                mine = math.hypot(spawn[2] - row["x"], spawn[3] - row["y"])
+                tank = math.hypot(spawn[2] - hold[0], spawn[3] - hold[1])
+                self.assertGreater(mine, tank, "%s is %.1f yd from warder %u, the tank only %.1f" % (where, mine,
+                                    spawn[0], tank))
+            self.assertLessEqual(math.hypot(row["x"] - hold[0], row["y"] - hold[1]), SEAT_HOLD_YD)
+            self.assertLessEqual(math.hypot(row["x"] - ARCHAEDAS_SPAWN[0], row["y"] - ARCHAEDAS_SPAWN[1]),
+                                 SEAT_ANCHOR_YD)
+            self.assertEqual((row["anchor_x"], row["anchor_y"], row["anchor_r"]),
+                             (ARCHAEDAS_SPAWN[0], ARCHAEDAS_SPAWN[1], ARCHAEDAS_ANCHOR_R), where)
+            self.assertEqual(row["slots"], 1, where)
+        boss = next(spawn for spawn in self.spawns if spawn[1] == ARCHAEDAS_ADD)
+        self.assertLessEqual(math.hypot(boss[2] - hold[0], boss[3] - hold[1]), 3.0,
+                             "the hold spot is not beside the boss's spawn")
+        self.assertLessEqual(math.hypot(hold[0] - ARCHAEDAS_SPAWN[0], hold[1] - ARCHAEDAS_SPAWN[1]),
+                             ARCHAEDAS_ANCHOR_R, "the hold spot left the stand set's anchor circle")
+        warder_yd = [math.hypot(spawn[2] - hold[0], spawn[3] - hold[1]) for spawn in inner]
+        self.assertGreaterEqual(min(warder_yd), 30.0, "the hold spot is inside a Vault Warder's reach")
+        self.assertLessEqual(max(warder_yd) - min(warder_yd), 3.0, "the hold spot favours one Vault Warder")
+
+    def test_no_seat_stands_on_a_hold_entrys_spawn(self):
+        after = seats_on_a_hold_entry(stand_rows(), self.holds, self.maps)
+        self.assertEqual(after, [], "a stand seat stands on a spawn its boss's own hold step lists")
+        before = seats_on_a_hold_entry(stand_rows(skip=(ARCHAEDAS_SQL.name,)), self.holds, self.maps)
+        uldaman = [hit for hit in before if hit[0] == "uldaman"]
+        self.assertGreaterEqual(len(uldaman), len(ARCHAEDAS_SEATS), "the lint does not find the shipped seats")
+        self.assertTrue(any((hit[1], hit[2]) == ARCHAEDAS_HOLD_KEY and hit[3] == ARCHAEDAS_GUARDIAN
+                            for hit in uldaman), "the lint does not find a seat on a Guardian statue")
 
 
 if __name__ == "__main__":

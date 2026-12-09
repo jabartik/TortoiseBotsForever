@@ -222,6 +222,21 @@ class Facts(unittest.TestCase):
         self.assertIn("ReadObject(step.entry", func(FACTS, "fx::ObjectObs ObjectAt("))
         self.assertIn("ReadObject(entry", func(FACTS, "fx::ObjectObs ObjectNear("))
 
+    def test_an_open_proof_row_reads_its_proof_every_tick(self):
+        # #1035: no glue filled Facts::proofRead / proofUp, so every open_proof row (the Sunken Temple statues) paused after its use and a resume paused again
+        # ("already open", proof never up). The pure half reads the proof for an open_proof row only; the core world answers by the row's one `entries` entry.
+        self.assertIn("virtual ProofObs ProofAt(ai::PlanStep const& /*step*/)", FACTS_PURE)
+        self.assertIn("f.proofRead = p.read || p.up;", FACTS_PURE)
+        self.assertIn("f.proofUp = p.up;", FACTS_PURE)
+        self.assertIn("step->kind == ai::PlanStepKind::Open && step->openProof", FACTS_PURE)
+        self.assertIn("ReadOpenProof(f, w.ProofAt(*step));", FACTS_PURE)
+        body = func(FACTS, "fx::ProofObs ProofAt(")
+        self.assertIn("step.entries.front()", body)
+        self.assertIn("kPlanFlagProofCreature", body)
+        self.assertIn("ReadObject(entry, step.x, step.y, step.z, step.radius)", body)   # the readable rules of a row's object
+        self.assertIn("GetCreatureListWithEntryInGrid(", body)
+        self.assertIn("IsAlive()", body)
+
 
 if __name__ == "__main__":
     unittest.main()

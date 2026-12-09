@@ -25,6 +25,7 @@
 #include "playerbot/BotAreaTriggerPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
+#include "playerbot/CastEventPolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
@@ -1194,14 +1195,19 @@ private:
     bool UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned);
     void UpdateFaceTarget(uint32 elapsed, bool minimal);
     void UpdateLeadTrail();
+    void UpdateOwnerSteps();
     void UpdatePortalFollow(Player* master, Group* group);
     void UpdatePartyFlight(Player* master, Group* group);
 public:
     bool PortalFollowActive() const { return !m_portalFollowGuid.IsEmpty(); }
     void StartPartyFlight();
     bool PartyFlightActive() const;
+    // The player's way with his jumps and this bot's walk on it (FollowAction::FollowOwnerSteps drives it).
+    OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
+    bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
 private:
     std::vector<FollowTrailPoint> leadTrail;
+    OwnerStepsState ownerSteps;
 
 protected:
 	Player* bot;
@@ -1380,6 +1386,15 @@ protected:
     // sets no action, value or movement. Defined in BotDiagnostics.cpp, see there.
     botdiag::EvadeProbeState evadeProbe;
     void UpdateEvadeProbe();
+
+    // "Cast" rows (AiPlayerbot.CastEvents): a count per spell for each window. NoteCastEvent runs after the core accepted
+    // a cast, TickCastEvents closes a window for a bot that stopped casting. Defined in PlayerbotAISpells.cpp.
+    ai::castevent::CastTally m_castTally;
+    void NoteCastEvent(SpellInfo const* info, Unit* unitTarget);
+    void TickCastEvents();
+    void CloseCastEvents();
+    uint32 CastEventWindow() const;
+    void WriteCastRows(std::vector<ai::castevent::CastRow> const& rows);
 
 public:
     enum class CampPhase : uint8

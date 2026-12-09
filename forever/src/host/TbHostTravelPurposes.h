@@ -13,6 +13,7 @@ class Player;
 class PlayerbotAI;
 struct CreatureTemplate;
 struct GameObjectTemplate;
+struct TrainerSpell;
 
 namespace ai
 {
@@ -41,6 +42,16 @@ std::vector<int32_t> AvailableClassTrainers(Player const* bot, uint32_t spendabl
 
 // The own-class spells those trainers teach this bot now, counted once per spell id (the chooser's search range reads it).
 uint32_t LearnableClassSpells(Player const* bot);
+
+// The trainer rows this bot can learn now at trainer type `type`: TRAINER_TYPE_CLASS reads the own-class table above,
+// TRAINER_TYPE_MOUNTS/TRADESKILLS/PETS the catalog rows of that type (the trade plan included), any other value all
+// types. Each row appears once per (spell, list price, skill, skill rank, level), the way the full build's spell map keys
+// them. Pointers are into the static tables, so they stay valid while the bot is alive. Backs the "trainable spells"
+// value defined in forever/src/slice/SliceTrainerValues.cpp; the trainer reserve and sell gates read it.
+std::vector<TrainerSpell const*> TrainableSpellRows(Player const* bot, uint32_t type);
+
+// The list price of every row TrainableSpellRows answers (the "train cost" value: the gold a visit of that type needs).
+uint32_t TrainableSpellCost(Player const* bot, uint32_t type);
 
 // The trainer entries of one named-trainer type (mount, tradeskill, pet) with a row this bot can learn now at a price
 // `spendable` covers. TRAINER_TYPE_CLASS answers empty (it has its own table above). Ascending entry order.

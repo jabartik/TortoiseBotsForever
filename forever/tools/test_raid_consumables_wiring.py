@@ -278,14 +278,14 @@ class RaidConsumablesWiring(unittest.TestCase):
 # pure policy function, and the pure test must then fail to build or fail a case.
 MUTATIONS = (
     ("host-no-combat", "combat-guard", HOST,
-     "ai::raidcons::FreeCastStateOk(ModeFor(bot), MapAllows(bot), bot->IsAlive(), bot->IsInCombat())",
-     "ai::raidcons::FreeCastStateOk(ModeFor(bot), MapAllows(bot), true, false)"),
+     "ai::raidcons::FreeCastStateOk(ModeFor(bot), CategoryMapAllows(bot, category), bot->IsAlive(), bot->IsInCombat())",
+     "ai::raidcons::FreeCastStateOk(ModeFor(bot), CategoryMapAllows(bot, category), true, false)"),
     ("host-held-any-enchant", "held-weapon-enchant", HOST,
      "return TableWeaponEnchant(bot) != 0;",
      "return MainHandItem(bot) && MainHandItem(bot)->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) != 0;"),
     ("host-bag-ignores-family", "weapon-family", HOST,
-     "ai::raidcons::BagRow(role, category, bot->GetLevel(),\n        MainHandFacts(equipped), indexViews.data(), indexViews.size(), held);",
-     "ai::raidcons::RowView const* row = nullptr;\n        (void)held;"),
+     "return ai::raidcons::BagRow(role, category, bot->GetLevel(), MainHandFacts(equipped),\n            indexViews.data(), indexViews.size(), held);",
+     "return static_cast<ai::raidcons::RowView const*>(nullptr);"),
     ("policy-no-family", "weapon-family", POLICY,
      "if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))",
      "if (category == Category::Weapon && !mainHand.weapon)"),

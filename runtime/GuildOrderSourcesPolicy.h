@@ -44,6 +44,20 @@ inline bool FarmZoneMapSoloWalkable(uint32_t mapId)
     return mapId == 0 || mapId == 1 || mapId == 530 || mapId == 571;
 }
 
+// The plan names real zone ground, never a sub-area id and never a transit
+// bridge. A sub-area resolves to its parent zone so the leg, the zone memory
+// and the zone level all describe the same ground; a walk-bridge zone
+// (Riverglades) is crossed on foot to reach other ground, not farmed, and a
+// plan that emitted it rotated inside one area under a second id.
+inline uint32_t NormalizeFarmZoneId(uint32_t areaId, uint32_t parentAreaId, bool walkBridgeZone)
+{
+    if (!areaId)
+        return 0;
+    if (walkBridgeZone)
+        return 0;
+    return parentAreaId ? parentAreaId : areaId;
+}
+
 // Drops below this chance never look farmable: rare world drops would
 // otherwise win zones by spawn count while the bot grinds hundreds of kills.
 inline constexpr float kMinFarmDropChancePct = 1.0f;
@@ -333,6 +347,25 @@ inline bool TravelPathUnreachable(std::string const& pathTag)
 inline bool FarmZoneSafe(int32_t zoneLevel, uint32_t botLevel)
 {
     return zoneLevel > 0 && uint32_t(zoneLevel) <= botLevel;
+}
+
+// The ground a farm zone is graded on: the zone's own level, never the source
+// creature's. A source-level fallback graded Mount Hyjal (616, no validated
+// zone level row) by its level-57 prey and sent level-60 bots into a level-70
+// zone whose 4.x graveyards do not release: Prayercrest died fourteen times
+// for one Runecloth. An unknown zone level is unsafe ground, not a guess.
+struct FarmGroundVerdict
+{
+    int32_t level = 0; // the zone level, 0 when unknown
+    bool safe = false;
+};
+
+inline FarmGroundVerdict FarmGroundSafety(int32_t zoneGroundLevel, uint32_t botLevel)
+{
+    FarmGroundVerdict out;
+    out.level = zoneGroundLevel > 0 ? zoneGroundLevel : 0;
+    out.safe = FarmZoneSafe(out.level, botLevel);
+    return out;
 }
 
 // A gather node with hostile creatures this close is guarded: a solo bot that

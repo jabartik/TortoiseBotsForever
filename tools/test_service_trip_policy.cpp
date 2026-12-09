@@ -30,6 +30,7 @@ using ai::ServiceTripRescueEligible;
 using ai::ServiceTripRescueIgnoresForced;
 using ai::ServiceTripStableOffset;
 using ai::WatchedRescueMayStep;
+using ai::StuckTravelRescueWatched;
 
 int main()
 {
@@ -129,6 +130,11 @@ int main()
     CHECK(!WatchedRescueMayStep(false, false));
     CHECK(!WatchedRescueMayStep(false, true));
     std::cout << "  [PASS] watched rescue steps instead of freezing\n";
+    CHECK(StuckTravelRescueWatched(true, false));
+    CHECK(!StuckTravelRescueWatched(true, true));
+    CHECK(!StuckTravelRescueWatched(false, false));
+    CHECK(!StuckTravelRescueWatched(false, true));
+    std::cout << "  [PASS] airborne bot bypasses the watched rescue block\n";
     std::cout << "service trip policy: OK\n";
     return 0;
 }

@@ -20,7 +20,10 @@
 #include "playerbot/HunterSwitchPolicy.h"
 #include "host/bg/TbBgObjective.h"
 #include "playerbot/policy/combat/EvadeChasePolicy.h"
+#include "playerbot/FightTetherGlue.h"
+#include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
+#include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/BossTacticsStand.h"
 #include "CreatureAI.h"
@@ -30,6 +33,20 @@
 namespace ai
 {
     bool PatchwerkDpsOpeningHold(PlayerbotAI* ai);
+    // #945: the stand-pull leash (StandPullLeashPolicy.h) on this member's reach toward a hostile, in the fight a
+    // stand-pull row's pullback from the stand opened (the tank is never leashed). 0: the reach moves as before; 1: it
+    // issues no walk this tick (only its own chase of this target is ended); 2: a point move to (wx, wy, wz) on the
+    // leash's edge, toward the target or back from past the edge (at most once per kStandPullWalkBackMs a member; held
+    // in between).
+    int StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, float& wx, float& wy, float& wz);
+    // #945 r5: the per-tick supervision of the same leash (StandPullLeashWalkBack): true when the member (never the tank) is past
+    // the leash's edge in the stand-pull fight and a point move to (wx, wy, wz) inside the edge is due, at most once per
+    // kStandPullWalkBackMs a member. Called from the host's engine tick (TbOrders.cpp SuperviseStandLeash).
+    bool StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz);
+    // #1080/#1088 r4: whether the walk the party's leash or the fight tether is about to make goes into the ring of a live
+    // hostile proximity mine (AvoidAoePolicy.h's table). The host's one walk-allowed point (TbOrders.cpp PartyWalkAllowed)
+    // asks it for both party walks, so a leash point re-picked by its own sight fallback is checked before the move too.
+    bool StandPullWalkEntersMineRing(Player* bot, float x, float y, float z);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -44,6 +61,9 @@ namespace ai
         float noLosStartX = 0.0f;
         float noLosStartY = 0.0f;
         uint32 lastGiveUpMs = 0;
+
+        // #947: the dry exit point of a bot walking out of a damaging liquid, kept while it stays wet (RunnerLiquidPolicy.h).
+        ai::DryExitCache dryExit;
         uint32 giveUpsInARow = 0;
 
         // Second give-up clock, anchored on the bot's own position instead of the target's
@@ -207,6 +227,34 @@ namespace ai
                         state.combatStartDistanceYd = creature->GetDistance2d(combatStartX, combatStartY);
                         if (ai::ShouldDropDraggedTarget(state))
                             DropAttackTarget();
+                        return false;
+                    }
+                }
+
+                // #947 (mara-10): a runner (fleeing at low health, feared, confused) is not chased into a damaging liquid: the bot
+                // stops at the liquid's edge and drops this attack order. Nothing is remembered (no "unreachable targets" entry):
+                // the next tick judges the runner afresh, so one that stops running, leaves the liquid or turns on a party member
+                // is a normal target at once. A bot that itself stands in the damaging liquid does not stop there: it walks out to
+                // dry ground (the nearest dry floor point around it).
+                if (!isFriend)
+                {
+                    float exitX = 0.0f, exitY = 0.0f, exitZ = 0.0f;
+                    ai::RunnerChase const decision = ai::DecideRunnerChaseAt(bot, target, AttackersValue::IsRunningMob(target), exitX, exitY, exitZ, dryExit);
+                    if (decision == ai::RunnerChase::WalkOut)
+                    {
+                        if (MoveTo(target->GetMapId(), exitX, exitY, exitZ, false, false, false, false, "move_reach"))
+                        {
+                            ai->TellDebug(GetMaster(), "Walking out of a damaging liquid", "debug move");
+                            return true;
+                        }
+                        ai::DryExitCacheHoldNone(dryExit, WorldTimer::getMSTime());   // refused: no search for a second
+                    }
+                    if (decision != ai::RunnerChase::Chase)
+                    {
+                        if (!bot->IsStopped())
+                            ai->StopMoving();
+                        DropAttackTarget();
+                        ai->TellDebug(GetMaster(), "Not chasing " + std::string(target->GetName()) + " into a damaging liquid", "debug move");
                         return false;
                     }
                 }
@@ -549,9 +597,9 @@ namespace ai
             // sight exists: walk back along the path to the nearest such
             // point to the bot. None found: keep the choice, the bot must
             // still be able to fight.
+            std::vector<ApproachIdlePack> idlePacks;
             if (inDungeonGroup)
             {
-                std::vector<ApproachIdlePack> idle;
                 // Around a corner the next pack has no line of sight to the
                 // bot yet, so the list without the sight filter is the one
                 // that knows it (the flee's own veto reads the same list).
@@ -570,27 +618,44 @@ namespace ai
                     pack.x = unit->GetPositionX();
                     pack.y = unit->GetPositionY();
                     pack.radius = radius;
-                    idle.push_back(pack);
-                    if (idle.size() >= 16)
+                    idlePacks.push_back(pack);
+                    if (idlePacks.size() >= 16)
                         break;
                 }
 
-                if (!idle.empty())
+                if (!idlePacks.empty())
                 {
                     ApproachPoint const botPoint = points.front();
-                    auto const packSafe = [&idle, &botPoint, &goal, stop, &seesTarget](ApproachPoint const& point)
+                    auto const packSafe = [&idlePacks, &botPoint, &goal, stop, &seesTarget](ApproachPoint const& point)
                     {
                         return RangedApproachPointSafe(point, goal, botPoint, stop, seesTarget,
-                            idle.data(), idle.size());
+                            idlePacks.data(), idlePacks.size());
                     };
                     if (!packSafe(choice.point))
                     {
                         RangedApproachChoice const nearer = StepBackToPackSafePoint(points, choice.point,
-                            goal, stop, seesTarget, idle.data(), idle.size());
+                            goal, stop, seesTarget, idlePacks.data(), idlePacks.size());
                         if (nearer.valid)
                             choice.point = nearer.point;
                     }
                 }
+            }
+
+            // #1049/#1088 r3: a choice outside the fight tether's bound. A path that winds holds in-range, in-sight stretches before
+            // the corner, and the last one can lie outside the bound: walk back to the nearest such point inside it (clear of the idle
+            // packs read above when there were any). Only when none qualifies is the firing point really outside the bound and the
+            // target is held below.
+            if (!sServerFacade.IsFriendlyTo(bot, target) &&
+                !FightTetherAllowsPoint(ai, bot, choice.point.x, choice.point.y, choice.point.z))
+            {
+                auto const insideBound = [this](ApproachPoint const& point)
+                {
+                    return FightTetherAllowsPoint(ai, bot, point.x, point.y, point.z);
+                };
+                RangedApproachChoice const inside = StepBackToAcceptedPoint(points, choice.point, goal, stop, seesTarget,
+                    idlePacks.data(), idlePacks.size(), insideBound);
+                if (inside.valid)
+                    choice.point = inside.point;
             }
 
             WorldPosition const destination(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
@@ -621,6 +686,15 @@ namespace ai
                             return true;
                     }
                 }
+            }
+
+            // #1049: a firing point outside the fight tether's bound is no walk (a corner can put every point with sight out there):
+            // the unit is held out of this member's reach and pick for a while, and no chase takes its place. Heal reaches are not asked.
+            if (!sServerFacade.IsFriendlyTo(bot, target) &&
+                !FightTetherAllowsPoint(ai, bot, destination.getX(), destination.getY(), destination.getZ()))
+            {
+                FightTetherNoteRefusedReach(ai, bot, target);
+                return true;
             }
 
             return MoveTo(destination.getMapId(), destination.getX(), destination.getY(), destination.getZ(),
@@ -777,7 +851,7 @@ namespace ai
 
         // True for reach actions whose target is always meant to be attacked
         // (melee, pull) - false for "reach spell", which is also used to close
-        // distance on friendly targets (e.g. Hand of Protection/Freedom).
+        // distance on friendly targets (e.g. Blessing of Protection/Freedom).
         virtual bool RequiresAttackableTarget() const { return false; }
 
         bool IsWithinReach(Unit* target)
@@ -951,6 +1025,16 @@ namespace ai
         {
             if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
                 return false;
+            float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+            switch (StandPullLeashVerdict(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, wx, wy, wz))
+            {
+                case 1: return false;
+                case 2: return MoveTo(bot->GetMapId(), wx, wy, wz);
+                default: break;
+            }
+            // #1049: a runner past the fight tether's bound is not chased (a melee member is tethered only then).
+            if (FightTetherReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance))
+                return false;
             return ReachTargetAction::Execute(event);
         }
 
@@ -993,6 +1077,16 @@ namespace ai
         bool Execute(Event& event) override
         {
             if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
+                return false;
+            float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+            switch (StandPullLeashVerdict(ai, bot, GetTarget(), range, wx, wy, wz))
+            {
+                case 1: return false;
+                case 2: return MoveTo(bot->GetMapId(), wx, wy, wz);
+                default: break;
+            }
+            // #1049: no walk to a unit the member would have to leave the fight tether's bound for.
+            if (FightTetherReachHeld(ai, bot, GetTarget(), range))
                 return false;
             return ReachTargetAction::Execute(event);
         }

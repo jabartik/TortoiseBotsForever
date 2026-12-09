@@ -90,7 +90,7 @@ void TestExclusionRejectedInGenerator()
 void TestAllRacesAndPools()
 {
     BotNamePools pools = BuiltIn();
-    uint8_t const races[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 95, 96 };
+    uint8_t const races[] = { 1, 2, 3, 4, 5, 6, 7, 8, 95, 96 };
     Rng rng(517);
 
     // Every race must have whole surnames plus start/end parts, and generate valid distinct surnames.
@@ -161,13 +161,11 @@ void PrintSamples()
         { 3, "dwarf", 1 },
         { 7, "gnome", 8 },
         { 4, "nightelf", 11 },
-        { 10, "highelf", 2 },
         { 95, "skyborne(95)", 8 },
         { 6, "tauren", 1 },
         { 2, "orc", 1 },
         { 8, "troll", 3 },
         { 5, "undead", 9 },
-        { 9, "goblin", 4 },
     };
     for (RaceEntry const& r : races)
     {

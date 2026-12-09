@@ -132,7 +132,7 @@ class Documentation(unittest.TestCase):
 
     def test_generated_census_names_the_behaviour(self):
         text = read(CONFIG_KEYS)
-        self.assertRegex(text, r"\*\*Notable keys\.\*\* `AiPlayerbot\.XPRate`: .*free pool bot")
+        self.assertRegex(text, r"\*\*Notable keys\.\*\* .*`AiPlayerbot\.XPRate`: .*free pool bot")
         self.assertRegex(text, re.compile(r"\| `AiPlayerbot\.XPRate` \| `3\.0` \| float \| yes \| .*`forever/src/host/TbEngineBrain\.cpp`"))
 
 

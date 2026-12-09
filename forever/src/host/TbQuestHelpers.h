@@ -441,7 +441,7 @@ inline bool IsVanillaEligible(Quest const* quest)
         }
     }
 
-    return ai::IsVanillaOrCustomQuest(questId, quest->GetExpansion(), hasGiver, hasEnder);
+    return ai::IsVanillaOrCustomQuest(questId, quest->GetExpansion(), hasGiver, hasEnder, quest->GetLogTitle());
 }
 
 }

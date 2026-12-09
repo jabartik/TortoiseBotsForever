@@ -38,6 +38,17 @@ class CombatStuckGiveUpWiring(unittest.TestCase):
         self.assertNotIn('"combat no damage target"', TRIGGERS)
         self.assertIn('creators["combat stuck"]', (ROOT / "ai/playerbot/strategy/triggers/TriggerContext.h").read_text())
 
+    def test_an_unreachable_target_is_dropped_in_thirty_seconds(self):
+        # #1153: the clock runs on the bot's own combat state (a bot that never reached the mob is not in the core's
+        # combat); a target that does not fight the bot gets the short window outside dungeons and a short per-bot
+        # cooldown on its kind.
+        self.assertIn("bool const inCombat = true;", TRIGGERS)
+        self.assertNotIn("bool const inCombat = sServerFacade.IsInCombat(bot);", TRIGGERS)
+        self.assertIn("standoff->GetVictim() == bot || bot->GetMap()->IsDungeon()", TRIGGERS)
+        self.assertIn("longWindow ? 0u : COMBAT_STUCK_PASSIVE_ENTRY_MS", TRIGGERS)
+        self.assertIn("COMBAT_STUCK_NO_DAMAGE_PASSIVE_MS = 30 * 1000", POLICY)
+        self.assertIn('Get()[target->GetEntry()] = nowMs + entryCooldownMs;', UNSTUCK)
+
     def test_the_give_up_falls_back_to_the_auto_attack_victim(self):
         # Target selection clears "current target" between picks; the victim
         # is the same standoff and must be droppable then.

@@ -105,6 +105,23 @@ namespace ai
         return walkoutPuller || meetPuller || otherCreaturesOnVictim > 0;
     }
 
+    // Whether a member must never be handed an escape or a protection (#1082 round 4): it holds a tank job. One predicate
+    // for every path that casts Blessing of Protection or reads the victim-escape gate (the boss-escape plan and the
+    // ordinary emergency selector): the tank role, the raid's marked Main Tank, the marked Main Assist (whatever the
+    // spec or forced role reports) and the run's lead tank (the `main tank` value).
+    inline bool IsProtectedTank(bool roleTank, bool markedMainTank, bool markedMainAssist, bool runLeadTank)
+    {
+        return roleTank || markedMainTank || markedMainAssist || runLeadTank;
+    }
+
+    // The encounter vetoes on a protection or escape for the victim of an in-scope boss: it holds a boss-tactic duty
+    // (the walk-out puller, the open meet's Son puller, a Son or add on it), or no other living non-tank is left on the
+    // boss's threat list. Shared by the boss-escape gate and the ordinary emergency selector.
+    inline bool VictimEscapeEncounterVeto(const VictimEscapeGuards& guards)
+    {
+        return guards.holdsDuty || !guards.otherNonTankTarget;
+    }
+
     // The gate shared by the victim's own escape and the paladin's protection: the key is on, the victim is no tank,
     // the boss is in scope (VictimEscapeBossInScope) and is on the victim, no escape inside the window, another non-tank
     // target is left for the boss to turn to, and no duty would be dropped.
@@ -113,7 +130,7 @@ namespace ai
     {
         if (!key || victimIsTank || !onVictim || !bossInScope)
             return false;
-        if (guards.escapedRecently || !guards.otherNonTankTarget || guards.holdsDuty)
+        if (guards.escapedRecently || VictimEscapeEncounterVeto(guards))
             return false;
         return true;
     }
@@ -157,7 +174,7 @@ namespace ai
             case VictimEscape::Vanish: return "vanish";
             case VictimEscape::IceBlock: return "ice block";
             case VictimEscape::DivineShield: return "divine shield";
-            case VictimEscape::AskProtection: return "hand of protection";
+            case VictimEscape::AskProtection: return "blessing of protection";
             default: return "";
         }
     }

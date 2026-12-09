@@ -143,7 +143,6 @@ namespace ai
             case 389:  // Ragefire Chasm
             case 409:  // Molten Core
             case 469:  // Blackwing Lair
-            case 800:  // Karazhan Crypt (Turtle)
             case 808:  // Hateforge Quarry (Turtle)
                 return true;
             default:

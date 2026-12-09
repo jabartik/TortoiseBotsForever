@@ -4,6 +4,7 @@
 #include "../runtime/GuildOrderGiveUpPolicy.h"
 
 #include <cstdio>
+#include <vector>
 
 using namespace TortoiseBots::GuildOrders;
 
@@ -30,10 +31,11 @@ int main()
     // since the last gain, and the caller resets it on every gain.
     CHECK(ClassifyZoneMove(kZoneMoveWorkedSeconds, 3) == ZoneMoveTrigger::Deaths);
     // A zone that already yielded keeps the bot through a few empty searches;
-    // only the dry hour re-plans it.
-    CHECK(!FarmZoneHasProgress(false, 0));
-    CHECK(FarmZoneHasProgress(true, 0));
-    CHECK(FarmZoneHasProgress(false, 1));
+    // only the dry hour re-plans it. Carried stock is deliberately not part of
+    // the rule: a parked bot may hold the first item and still be outside the
+    // planned zone, which paid nothing.
+    CHECK(!FarmZoneHasProgress(false));
+    CHECK(FarmZoneHasProgress(true));
     // The pick wraps around the plan: 0 -> 1 -> 2 -> 0.
     CHECK(NextZonePick(false, 0, 0, 3) == 0);
     CHECK(NextZonePick(false, 0, 1, 3) == 1);
@@ -46,6 +48,22 @@ int main()
     CHECK(NextZonePick(false, 0, 7, 1) == 0);
     // An empty plan picks nothing: the caller ends the order as no source.
     CHECK(NextZonePick(false, 0, 0, 0) == 0);
+    // The re-pick after a failed search never lands on the zone just left:
+    // a re-sorted plan can put it at the stored start, and drop/skin zones
+    // carry liveNodes -1 yet remain pickable.
+    {
+        FarmZone first; first.zoneId = 10; first.liveNodes = 1;
+        FarmZone second; second.zoneId = 20; second.liveNodes = -1;
+        FarmZone third; third.zoneId = 30; third.liveNodes = 0;
+        std::vector<FarmZone> zones{ first, second, third };
+        CHECK(NextFarmZonePick(zones, 0, 10) == 1);
+        CHECK(NextFarmZonePick(zones, 2, 30) == 0);
+        CHECK(NextFarmZonePick(zones, 1, 10) == 1);
+        std::vector<FarmZone> one{ first };
+        CHECK(NextFarmZonePick(one, 0, 10) == 0);
+        std::vector<FarmZone> none;
+        CHECK(NextFarmZonePick(none, 0, 10) == none.size());
+    }
     CHECK(ClassifyZoneMove(3600, 0) == ZoneMoveTrigger::NoProgress);
     CHECK(ClassifyZoneMove(7200, 2) == ZoneMoveTrigger::NoProgress);
 
@@ -140,6 +158,49 @@ int main()
     CHECK(!OrderNeedsRecovery(false, 50.01f));
     CHECK(!OrderNeedsRecovery(false, 100.0f));
     CHECK(OrderNeedsRecovery(true, 100.0f));
+
+    // A recovering bot rests in place unless staying is itself the risk: the
+    // plan's zone is elsewhere, this ground killed it, or the sickness has to
+    // be waited out away from the corpse.
+    CHECK(!OrderRecoveryMayTravel(false, false, false));
+    CHECK(OrderRecoveryMayTravel(false, true, false));
+    CHECK(OrderRecoveryMayTravel(false, false, true));
+    CHECK(OrderRecoveryMayTravel(true, false, false));
+    CHECK(OrderRecoveryMayTravel(true, true, true));
+
+    // A drop or skin spot's first empty dwells are waited out: prey may be
+    // respawning or standing outside the scan. Once the zone has been worked
+    // for the dwell bound, the three-empty rule applies as for node spots.
+    CHECK(kDropSkinZoneDwellSeconds == 5 * 60);
+    CHECK(!SearchFailsMoveZoneGated(1, false, false, 0));
+    CHECK(!SearchFailsMoveZoneGated(2, false, false, 0));
+    CHECK(SearchFailsMoveZoneGated(3, false, false, 0));
+    CHECK(!SearchFailsMoveZoneGated(3, false, true, 0));
+    CHECK(!SearchFailsMoveZoneGated(3, false, true, kDropSkinZoneDwellSeconds - 1));
+    CHECK(SearchFailsMoveZoneGated(3, false, true, kDropSkinZoneDwellSeconds));
+    CHECK(SearchFailsMoveZoneGated(3, false, true, kDropSkinZoneDwellSeconds * 3));
+    // A failed walk or taxi is a verdict on the road, and a bot that never
+    // reached the zone has not worked its ground: neither waits for the dwell.
+    CHECK(SearchFailsMoveZoneGated(3, false, true, 0, false));
+    CHECK(SearchFailsMoveZoneGated(3, false, true, 0, true, true));
+    CHECK(!SearchFailsMoveZoneGated(2, false, true, 0, false));
+    // A zone that already paid keeps the bot whatever the dwell.
+    CHECK(!SearchFailsMoveZoneGated(9, true, true, kDropSkinZoneDwellSeconds * 3));
+
+    // A travel leg that stands still with its target still armed is stalled;
+    // small shuffles are not progress, and an unarmed trip never stalls.
+    CHECK(!FarmTravelStalled(false, 1000, 1000 + kFarmTravelStallMs));
+    CHECK(!FarmTravelStalled(true, 0, 1000 + kFarmTravelStallMs));
+    CHECK(!FarmTravelStalled(true, 1000, 1000 + kFarmTravelStallMs - 1));
+    CHECK(FarmTravelStalled(true, 1000, 1000 + kFarmTravelStallMs));
+    CHECK(kFarmTravelStallMoveYd == 5.0f);
+    CHECK(kFarmTravelStallMs == 2 * 60 * 1000);
+    CHECK(kFarmTravelStallsBeforeZoneMove == 3);
+    CHECK(!FarmTravelStallMovesZone(0));
+    CHECK(!FarmTravelStallMovesZone(1));
+    CHECK(!FarmTravelStallMovesZone(2));
+    CHECK(FarmTravelStallMovesZone(3));
+    CHECK(FarmTravelStallMovesZone(4));
 
     // Arrived auction visits without an auctioneer in reach move the leg
     // down at the configured limit: the search layer keeps offering the

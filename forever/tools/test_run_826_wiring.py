@@ -72,7 +72,7 @@ class CombatDropsReachTheHost(unittest.TestCase):
     def test_the_policy_lookup_carries_the_recheck(self):
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
         lookup = block(policy, "inline std::vector<std::string> DropCombatNames(", "// A creature guid as the traces print it")
-        self.assertIn("HeldByUnattackable(*member)", lookup)
+        self.assertIn("HeldByUnattackable(*member, &f)", lookup)
         self.assertIn("HeldByFarUnitsOnly(*member)", lookup)
         self.assertIn("WedgedDropRecheck(", lookup)
 

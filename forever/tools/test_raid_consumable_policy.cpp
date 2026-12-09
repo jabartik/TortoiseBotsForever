@@ -439,6 +439,110 @@ int main()
         CHECK_EQ(rc::NotCoveredCategories(rc::Role::Tank, nullptr, 0).size(), std::size_t(0));
     }
 
+    // LevellingFood (#1074): the open world also allows the FOOD category, and only for a bot below the server's maximum
+    // level with TortoiseBots.RaidConsumables.LevellingFood on, on a world map. Every other category keeps today's
+    // raid/dungeon gate, a battleground or an arena never allows anything, and mode Off allows nothing anywhere.
+    {
+        // Open world, levelling food on, below the cap: only food. (The last argument is the core's world-map answer.)
+        CHECK(rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Food, false, false, false, false, true, true, true));
+        // At the cap, or with the key off: not due.
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Food, false, false, false, false, true, false, true));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Food, false, false, false, false, false, true, true));
+        // An arena is none of raid, dungeon or battleground in the core's map types, and it is not a world map either:
+        // without the world-map answer the food would run in an arena.
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Food, false, false, false, false, true, true, false));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Food, false, false, true, true, true, true, false));
+        // Every other category keeps the raid/dungeon gate: never due in the open world.
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Flask, false, false, false, false, true, true, true));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Battle, false, false, false, false, true, true, true));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Guardian, false, false, false, false, true, true, true));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Weapon, false, false, false, false, true, true, true));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Items, rc::Category::Scroll, false, false, false, false, true, true, true));
+        // Mode Off allows nothing, even the open-world food.
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Off, rc::Category::Food, false, false, false, false, true, true, true));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Off, rc::Category::Food, true, false, false, false, true, true, false));
+        // The raid/dungeon gate is unchanged for every category.
+        CHECK(rc::CategoryMapAllowed(rc::Mode::Items, rc::Category::Food, true, false, false, false, false, false, false));
+        CHECK(rc::CategoryMapAllowed(rc::Mode::Items, rc::Category::Battle, true, false, false, false, false, false, false));
+        CHECK(rc::CategoryMapAllowed(rc::Mode::Items, rc::Category::Food, false, true, false, true, false, false, false));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Items, rc::Category::Food, false, true, false, false, false, false, false));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Food, false, false, true, true, true, true, false));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Free, rc::Category::Food, true, false, true, true, true, true, false));
+
+        // The food row of the table reaches the due list at its own level (the dumplings need 45), and it is the only
+        // category the open-world gate keeps for a levelling bot.
+        std::vector<rc::RowView> const index = TankRows();
+        std::vector<std::uint8_t> const openWorld = Due({}, false, 50, index);
+        CHECK(Has(openWorld, rc::Category::Food));
+        CHECK(rc::CategoryMapAllowed(rc::Mode::Items, rc::Category::Food, false, false, false, false, true, true, true));
+        CHECK(!rc::CategoryMapAllowed(rc::Mode::Items, rc::Category::Battle, false, false, false, false, true, true, true));
+    }
+
+    // The open-world food serves every class (#1074): the table has food rows only for melee, ranged and caster, so a tank
+    // or healer bot eats the best row it is old enough for instead of nothing. The raid/dungeon path keeps its own role.
+    {
+        std::vector<rc::RowView> const index = {
+            Row(rc::Role::Melee, rc::Category::Food, 20452, 1248401, kFoodAura, 45),
+            Row(rc::Role::Ranged, rc::Category::Food, 18254, 1248396, 1248421, 35),
+            Row(rc::Role::Caster, rc::Category::Food, 13931, 1249513, 1249520, 35),
+        };
+        // A role with its own row keeps it.
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Melee, true, 50, index.data(), index.size()) == rc::Role::Melee);
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Ranged, true, 35, index.data(), index.size()) == rc::Role::Ranged);
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Caster, true, 60, index.data(), index.size()) == rc::Role::Caster);
+        // A tank or healer takes the best food row at its level: the level-45 row from 45, the level-35 one below it.
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Tank, true, 50, index.data(), index.size()) == rc::Role::Melee);
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Healer, true, 45, index.data(), index.size()) == rc::Role::Melee);
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Tank, true, 44, index.data(), index.size()) == rc::Role::Ranged);
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Healer, true, 36, index.data(), index.size()) == rc::Role::Ranged);
+        // Below every food row's level there is nothing to eat, and the role stays its own.
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Tank, true, 30, index.data(), index.size()) == rc::Role::Tank);
+        // The raid/dungeon path never substitutes.
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Tank, false, 50, index.data(), index.size()) == rc::Role::Tank);
+        CHECK(rc::OpenWorldFoodRole(rc::Role::Healer, false, 50, index.data(), index.size()) == rc::Role::Healer);
+        // The substituted role makes the food row due and pickable for a tank at its own level.
+        std::vector<std::uint8_t> const tankDue = Due({}, false, 46, index, rc::Role::Melee);
+        CHECK(Has(tankDue, rc::Category::Food));
+    }
+
+    // Forever's Well Fed XP auras (#1074): three are the table's own food rows' auras, the rest come from other food, and
+    // the open-world levelling food is suppressed while any of them is on.
+    {
+        auto has = [](std::uint32_t aura)
+        {
+            for (std::uint32_t listed : rc::kWellFedXpAuras)
+                if (listed == aura)
+                    return true;
+            return false;
+        };
+        CHECK(sizeof(rc::kWellFedXpAuras) / sizeof(rc::kWellFedXpAuras[0]) == 13);
+        CHECK(rc::kWellFedXpBoostAura == 1243969);
+        CHECK(has(1248406));   // food outside the raid table
+        CHECK(has(1248422));   // the melee food row's aura
+        CHECK(has(1248421));   // the ranged row's
+        CHECK(has(1249520));   // the caster row's
+        CHECK(has(1319310));
+        CHECK(!has(0));
+    }
+
+    // The outdoor levelling food is due on the core's XP boost, not on a stat aura the bot already carries (#1074): the
+    // host forces the due answer, and the row still comes from the index at the bot's level.
+    {
+        std::vector<rc::RowView> const index = { Row(rc::Role::Melee, rc::Category::Food, 20452, 1248401, kFoodAura, 45) };
+        rc::MainHand const noWeapon;
+        CHECK(rc::DueFreeCastRow(rc::Role::Melee, rc::Category::Food, 50, { kFoodAura }, false, noWeapon,
+            index.data(), index.size()) == nullptr);
+        // The same buff on the bot would only be refreshed, which never carries the XP boost: no row, forced or not.
+        CHECK(rc::DueFreeCastRow(rc::Role::Melee, rc::Category::Food, 50, { kFoodAura }, false,
+            noWeapon, index.data(), index.size(), true) == nullptr);
+        rc::RowView const* forced = rc::DueFreeCastRow(rc::Role::Melee, rc::Category::Food, 50, {}, false,
+            noWeapon, index.data(), index.size(), true);
+        CHECK(forced && forced->item == 20452);
+        CHECK(rc::DueFreeCastRow(rc::Role::Melee, rc::Category::Food, 44, {}, false, noWeapon,
+            index.data(), index.size(), true) == nullptr);
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
+    std::printf("RESULT: %s (%d checks)\n", g_fail == 0 ? "PASS" : "FAIL", g_checks);
     return g_fail == 0 ? 0 : 1;
 }

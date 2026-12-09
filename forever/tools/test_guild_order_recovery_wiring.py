@@ -69,9 +69,10 @@ class GuildOrderRecoveryWiring(unittest.TestCase):
 
         host = read(HOST)
         if MUTATE:
-            host = host.replace("OrderNeedsRecovery(bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS),",
-                                "false && OrderNeedsRecovery(bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS),")
-        self.assertIn("OrderNeedsRecovery(bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS),", host)
+            host = host.replace("OrderNeedsRecovery(resurrectionSickness, bot->GetHealthPct())",
+                                "false && OrderNeedsRecovery(resurrectionSickness, bot->GetHealthPct())")
+        self.assertIn("bool const resurrectionSickness = bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS);", host)
+        self.assertIn("OrderNeedsRecovery(resurrectionSickness, bot->GetHealthPct())", host)
         self.assertNotIn("bot->GetHealthPct() < 50.0f", host)
 
 

@@ -116,6 +116,11 @@ static void TestCommandWords()
     CHECK(!P::ChatWordsAreCommand({ "rally", "the", "pack" }));
     CHECK(!P::ChatWordsAreCommand({ "fallback", "after", "that" }));
     CHECK(!P::ChatWordsAreCommand({ "move", "1", "2", "3" }));
+
+    // `.tb cmd` stops at place's own refusal for every verb place::Handle recognizes (the host gate uses exactly this word rule).
+    for (char const* verb : { "place", "rally", "fallback", "back", "resume", "fall" })
+        CHECK(P::IsPlaceVerbWord(verb));
+    CHECK(!P::IsPlaceVerbWord("move") && !P::IsPlaceVerbWord("plce") && !P::IsPlaceVerbWord(""));
 }
 
 static void TestPlaceCircle()
@@ -257,28 +262,29 @@ static P::HoldRow Row(uint64_t low, float y, uint32_t seq = 1)
 static void TestHoldBookkeeping()
 {
     P::State state;
-    std::vector<P::GuidKey> const a{ { 0, 1 } }, b{ { 0, 2 } }, c{ { 0, 3 } };
     // First placement: A, B, C.
-    P::StorePlace(state, 7, { Row(1, 1.0f), Row(2, 2.0f), Row(3, 3.0f) }, { a[0], b[0], c[0] }, true);
+    P::StorePlace(state, 7, { Row(1, 1.0f), Row(2, 2.0f), Row(3, 3.0f) });
     CHECK(state.holds[7].rows.size() == 3);
 
-    // A subset placement (A again, B refused): C keeps its row, A is replaced, B's old row is dropped for its release.
-    std::vector<P::HoldRow> const dropped = P::StorePlace(state, 7, { Row(1, 10.0f) }, { a[0], b[0] }, true);
-    CHECK(state.holds[7].rows.size() == 2);
-    CHECK(state.holds[7].rows[0].bot.low == 3);                              // C survived
-    CHECK(state.holds[7].rows[1].bot.low == 1 && std::fabs(state.holds[7].rows[1].y - 10.0f) < 1e-3f);
-    CHECK(dropped.size() == 1 && dropped[0].bot.low == 2);                  // B's old row; A's was replaced by the new order
+    // A subset placement (A again, B refused): C keeps its row, A is replaced, and B's old row stands untouched at its own slot: a refused
+    // slot never releases the hold that bot already had.
+    P::StorePlace(state, 7, { Row(1, 10.0f) });
+    CHECK(state.holds[7].rows.size() == 3);
+    CHECK(state.holds[7].rows[0].bot.low == 2 && std::fabs(state.holds[7].rows[0].y - 2.0f) < 1e-3f);   // B survived at its old point
+    CHECK(state.holds[7].rows[1].bot.low == 3);                                                            // C survived
+    CHECK(state.holds[7].rows[2].bot.low == 1 && std::fabs(state.holds[7].rows[2].y - 10.0f) < 1e-3f);     // A took its new order
+    CHECK(!state.holds[7].fallback);
 
     // A place that put nobody leaves the old hold exactly as it was.
     std::vector<P::HoldRow> const before = state.holds[7].rows;
-    std::vector<P::HoldRow> const none = P::StorePlace(state, 7, {}, { a[0], b[0], c[0] }, false);
-    CHECK(none.empty());
+    P::StorePlace(state, 7, {});
     CHECK(state.holds[7].rows.size() == before.size());
     CHECK(state.holds[7].rows[0].bot.low == before[0].bot.low);
+    CHECK(std::fabs(state.holds[7].rows[0].y - before[0].y) < 1e-3f);
 
     // A fall back forms the group anew: the whole old hold is replaced.
     std::vector<P::HoldRow> const replaced = P::StoreFallback(state, 7, { Row(4, 4.0f) });
-    CHECK(replaced.size() == 2);                                             // both old bots are released
+    CHECK(replaced.size() == 3);                                             // every old row is released
     CHECK(state.holds[7].fallback);
     CHECK(state.holds[7].rows.size() == 1 && state.holds[7].rows[0].bot.low == 4);
 
@@ -1150,15 +1156,17 @@ static void TestBotFormRoutesToTheSameParse()
     CHECK(fallbackRally.kind == P::CommandKind::Fallback && fallbackRally.fallbackTo == P::FallbackTo::Rally && fallbackRally.code.empty());
 }
 
-// `guard` on a placed bot: the latest order wins. The guarded bot's row is dropped (no walk back), the other bots keep theirs.
+// A direct movement order on a placed bot: the latest order wins, so the guard/stay/free/follow replaces the placement's row (no walk back);
+// the other bots keep theirs.
 static void TestGuardReplacesPlace()
 {
     CHECK(P::OrderReplacesHold("guard") && P::OrderReplacesHold("Guard"));
-    CHECK(!P::OrderReplacesHold("attack") && !P::OrderReplacesHold("stay") && !P::OrderReplacesHold("flee"));
+    CHECK(P::OrderReplacesHold("stay") && P::OrderReplacesHold("free") && P::OrderReplacesHold("freemove") && P::OrderReplacesHold("follow"));
+    CHECK(!P::OrderReplacesHold("attack") && !P::OrderReplacesHold("flee") && !P::OrderReplacesHold("hold") && !P::OrderReplacesHold("come"));
 
     P::State state;
     P::GuidKey const a{ 0, 1 }, b{ 0, 2 };
-    P::StorePlace(state, 7, { Row(1, 1.0f), Row(2, 2.0f) }, { a, b }, true);
+    P::StorePlace(state, 7, { Row(1, 1.0f), Row(2, 2.0f) });
     std::vector<P::HoldRow> const dropped = P::DropBotRows(state, a);
     CHECK(dropped.size() == 1 && dropped[0].bot == a);
     CHECK(state.holds[7].rows.size() == 1 && state.holds[7].rows[0].bot == b);
@@ -1178,8 +1186,7 @@ static void TestResumeReleasesPlace()
 {
     P::State state;
     CHECK(!P::ResumeHasWork(state, 7));
-    P::GuidKey const a{ 0, 1 };
-    P::StorePlace(state, 7, { Row(1, 1.0f) }, { a }, true);
+    P::StorePlace(state, 7, { Row(1, 1.0f) });
     CHECK(!state.holds[7].fallback);
     CHECK(P::ResumeHasWork(state, 7));
     P::StoreFallback(state, 7, { Row(1, 1.0f) });
@@ -1205,36 +1212,73 @@ static void TestLatePingYieldsToNewerOrder()
     P::GuidKey const a{ 0, 1 }, b{ 0, 2 };
     P::HoldRow row = Row(1, 1.0f);
     row.seq = 44;
-    P::StorePlace(state, 7, { row }, { a }, true);
+    P::StorePlace(state, 7, { row });
     CHECK(P::HoldRowSeq(state, 7, a) == 44);
     CHECK(P::HoldRowSeq(state, 7, b) == 0);
     CHECK(P::HoldRowSeq(state, 8, a) == 0);       // another commander's hold is not this one's
 }
 
-// Review #383: `resume` keeps the row until its `follow` has run. Queued or superseded by a newer order: wait (no walk back). Ran ok: drop.
-// Failed: the hold stays as it was.
+// Review #383: `resume` keeps the row until its `follow` ticket answers. Queued: wait (no walk back). Ran ok, even with a newer order after it:
+// drop. Failed/cancelled/evicted: the hold stays as it was.
 static void TestResumeWaitsForFollow()
 {
     CHECK(P::ResumeProgress(0, 50, "queued") == P::ResumeStep::None);   // not resuming
     CHECK(P::ResumeProgress(50, 50, "queued") == P::ResumeStep::Wait);  // the follow still waits in the queue
-    CHECK(P::ResumeProgress(50, 49, "ok") == P::ResumeStep::Wait);      // the follow is not the bot's last order yet
+    CHECK(P::ResumeProgress(50, 51, "queued") == P::ResumeStep::Wait);  // a newer order does not make this follow run
+    CHECK(P::ResumeProgress(50, 49, "ok") == P::ResumeStep::Done);      // the follow ran, then a newer order took the bot
     CHECK(P::ResumeProgress(50, 50, "ok") == P::ResumeStep::Done);
-    CHECK(P::ResumeProgress(50, 51, "queued") == P::ResumeStep::Wait);  // a newer order cannot answer for this follow
-    CHECK(P::ResumeProgress(50, 51, "ok") == P::ResumeStep::Wait);
-    CHECK(P::ResumeProgress(50, 51, "fail:busy") == P::ResumeStep::Wait);
-    CHECK(P::ResumeProgress(50, 51, "fail:evicted") == P::ResumeStep::Wait);  // an expired ticket is not this follow's failure either
+    CHECK(P::ResumeProgress(50, 51, "ok") == P::ResumeStep::Done);
+    CHECK(P::ResumeProgress(50, 51, "fail:busy") == P::ResumeStep::Failed);
     CHECK(P::ResumeProgress(50, 50, "fail:busy") == P::ResumeStep::Failed);
+    CHECK(P::ResumeProgress(50, 51, "fail:evicted") == P::ResumeStep::Failed);  // the ticket expired: the hold is kept
+    CHECK(P::ResumeProgress(50, 50, "") == P::ResumeStep::Done);                // a caller with no ticket word reads the last order
+    CHECK(P::ResumeProgress(50, 51, "") == P::ResumeStep::Wait);
     CHECK(P::ReleaseOn(P::RowEnd::Resumed, true) == P::Release::ClearStay);   // never a second follow on top of the ran one
 
     P::State state;
     P::GuidKey const a{ 0, 1 }, b{ 0, 2 };
-    P::StorePlace(state, 7, { Row(1, 1.0f) }, { a }, true);
+    P::StorePlace(state, 7, { Row(1, 1.0f) });
     CHECK(P::MarkResuming(state, 7, a, 50));
     CHECK(!P::MarkResuming(state, 7, b, 51));
     CHECK(!P::MarkResuming(state, 8, a, 52));
     CHECK(state.holds[7].rows.size() == 1);     // marking keeps the row
     CHECK(state.holds[7].rows[0].resumeSeq == 50);
     CHECK(P::ResumeHasWork(state, 7));          // a second `resume` may still re-queue it
+}
+
+// A cursor ping completes only the request it answers: not one that comes after the deadline or from another map/instance.
+static void TestCursorRequestChecksMapAndClock()
+{
+    CHECK(P::JudgeCursor(1000, 2000, 0, 0, 0, 0) == P::CursorAnswer::Accept);
+    CHECK(P::JudgeCursor(2000, 2000, 0, 0, 0, 0) == P::CursorAnswer::Timeout);   // the deadline is inclusive
+    CHECK(P::JudgeCursor(2001, 2000, 0, 0, 0, 0) == P::CursorAnswer::Timeout);
+    CHECK(P::JudgeCursor(1000, 2000, 0, 0, 1, 0) == P::CursorAnswer::Moved);      // another map
+    CHECK(P::JudgeCursor(1000, 2000, 0, 0, 0, 4) == P::CursorAnswer::Moved);      // another instance
+    CHECK(P::JudgeCursor(1000, 2000, 1, 3, 1, 3) == P::CursorAnswer::Accept);
+    // Wrap-safe: 32 ticks before the deadline across the 32-bit rollover, then the deadline itself.
+    CHECK(P::JudgeCursor(0xfffffff0u, 0x10u, 0, 0, 0, 0) == P::CursorAnswer::Accept);
+    CHECK(P::JudgeCursor(0x10u, 0x10u, 0, 0, 0, 0) == P::CursorAnswer::Timeout);
+}
+
+// The hold's slot drift is measured in 3D: a knock to a ledge is off the slot though its X/Y still match.
+static void TestSlotDriftIsThreeDimensional()
+{
+    CHECK(P::SlotDistance(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f) > P::kSlotToleranceYd);
+    CHECK(P::SlotDistance(10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 14.0f) > P::kSlotToleranceYd);
+    CHECK(P::SlotDistance(10.0f, 10.0f, 10.0f, 11.0f, 11.0f, 10.0f) <= P::kSlotToleranceYd);
+    CHECK(std::fabs(P::SlotDistance(10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 14.0f) - 4.0f) < 1e-4f);
+}
+
+// A release clears the stay only while it is still the row's own point on the row's map.
+static void TestStayReleaseOwnsItsPoint()
+{
+    CHECK(P::StayOwnedByRow(true, 7, 10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 7));
+    CHECK(P::StayOwnedByRow(true, 7, 10.9f, 10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 7));
+    CHECK(!P::StayOwnedByRow(true, 7, 11.1f, 10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 7));
+    CHECK(!P::StayOwnedByRow(false, 7, 10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 7));
+    CHECK(!P::StayOwnedByRow(true, 8, 10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 7));   // another map
+    CHECK(P::StayOwnedByRow(true, 7, 10.0f, 10.0f, 12.0f, 10.0f, 10.0f, 10.0f, 7));    // 2 yd up: still the same floor
+    CHECK(!P::StayOwnedByRow(true, 7, 10.0f, 10.0f, 12.1f, 10.0f, 10.0f, 10.0f, 7));
 }
 
 int main()
@@ -1274,6 +1318,9 @@ int main()
     TestResumeReleasesPlace();
     TestLatePingYieldsToNewerOrder();
     TestResumeWaitsForFollow();
+    TestCursorRequestChecksMapAndClock();
+    TestSlotDriftIsThreeDimensional();
+    TestStayReleaseOwnsItsPoint();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

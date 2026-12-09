@@ -77,7 +77,7 @@ class RitualWiring(unittest.TestCase):
         self.assertIn('ritual::EndRelease(rec && RitualOwns(*rec, bot, lead)', body)
         self.assertNotRegex(body, r'if \(rec && RitualOwns\(')
         release = body.index('if (bot && cleanup.releaseWalk)')
-        self.assertLess(release, body.index('h3::ReleasePlaceStay(bot, m.walkSeq)'))
+        self.assertLess(release, body.index('h3::ReleasePlaceStay(bot, m.walkSeq, m.walkX, m.walkY, m.walkZ, m.walkMap)'))
         self.assertLess(release, body.index('h3::ReleasePlacePassive(bot, m.walkSeq)'))
         self.assertLess(body.index('if (bot && cleanup.interruptCast)'), body.index('InterruptNonMeleeSpells('))
 

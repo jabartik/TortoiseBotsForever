@@ -28,12 +28,15 @@ class TestW9GuildWiring(unittest.TestCase):
         self.assertIn("CREATE TABLE IF NOT EXISTS `tortoise_bots_guild_order`", sql)
         # Columns a later migration adds live beside the table in the same
         # folder; the base CREATE stays as it was applied.
-        migrations = read("forever/sql/characters/2026_11_27_02_tb_guild_order_giver_withdraw.sql")
+        migrations = "\n".join((
+            read("forever/sql/characters/2026_11_27_02_tb_guild_order_giver_withdraw.sql"),
+            read("forever/sql/characters/2026_12_08_00_tb_guild_order_farm_zone_gathered.sql"),
+        ))
         cols_h = read("runtime/GuildOrderStoreColumns.h")
         m = re.search(r"kSelect\[\]\s*=\s*\{(.*?)\};", cols_h, re.S)
         self.assertIsNotNone(m)
         cols = re.findall(r'"([a-z0-9_]+)"', m.group(1))
-        self.assertEqual(len(cols), 45)
+        self.assertEqual(len(cols), 46)
         for col in cols:
             self.assertTrue(f"`{col}`" in sql or f"`{col}`" in migrations,
                             f"missing column `{col}` in the guild order schema")

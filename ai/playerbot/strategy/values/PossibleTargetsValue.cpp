@@ -195,6 +195,9 @@ bool PossibleTriggersValue::AcceptUnit(Unit* unit)
     // Listed permanent-aura creature (opt-in keep-out), selectable or not.
     if (KeepoutFor(unit))
         return true;
+    // A listed proximity mine (#1080): hostile and attackable, so no emitter test below would list it.
+    if (sPlayerbotAIConfig.avoidCreatureAuras && unit->IsCreature() && FindProximityMine(unit->GetMapId(), unit->GetEntry()))
+        return true;
     // Selectable bosses spin too (Herod's Whirlwind 8989), but a selectable
     // mob with a permanent burning aura (Fire Shield II 184 on Scarlet
     // Conjuror 4297) must stay fightable: school damage still lists

@@ -24,6 +24,9 @@ import gen_decision_capture as gen  # noqa: E402
 #   passed             the units a pull already passed
 #   stepPass/aheadNotedPass  run counters (how many times a step was entered)
 #   goalKey            the no-motion guard's goal (StallGoalKey: a hash of a spot, not a credential)
+#   liquidExitSkip     a count of dry points a refused lead walk passed over ("Skip" ends in ip)
+#   keyNpc*            the plan's key NPC (#1055 crew guard): creature handle, entry, name, state and death time, not a credential
+#   victimKey          whether a creature is attacking the key NPC (creature data)
 PRIVACY_ALLOW = {
     "botKeysForPlayers": "doorKeys",
     "stepPass": "runPass",
@@ -37,6 +40,17 @@ PRIVACY_ALLOW = {
     "goalKey": "goalSpot",
     "authoredSpawn": "planRowSpawn",
     "stepAuthoredSpawn": "planRowSpawn",
+    "liquidExitSkip": "dryPointSkip",
+    "keyNpcGuid": "planNpc",
+    "keyNpcEntry": "planNpc",
+    "keyNpcName": "planNpc",
+    "keyNpcRead": "planNpc",
+    "keyNpcAlive": "planNpc",
+    "keyNpcNoted": "planNpc",
+    "keyNpcSeen": "planNpc",
+    "keyNpcCorpse": "planNpc",
+    "keyNpcGoneMs": "planNpc",
+    "victimKey": "npcVictim",
 }
 
 PRIVACY = re.compile(r"pass|secret|token|cred|auth|key|account|ip(addr)?\b|email|pwd|pw\b|session|salt",

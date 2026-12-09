@@ -127,6 +127,13 @@ namespace ai
         return watched && !forced;
     }
 
+    // A non-flying bot already hanging in the sky is visibly broken: rescue it
+    // back to ground even while a player or GM is watching within range.
+    inline bool StuckTravelRescueWatched(bool watched, bool botAirborne)
+    {
+        return watched && !botAirborne;
+    }
+
     // An "order vendor" trip is picked forced, but the forced pin must not
     // veto the rescue: the drop below unforces anyway, and every re-pick
     // re-forces, so exempting the pin only lets this trip teleport like any

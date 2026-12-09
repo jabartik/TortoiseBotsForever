@@ -238,9 +238,11 @@ bool EnsureHunterStarterWeapon(Player* bot)
     }
     return HasAutoShotWeapon(bot);
 }
+// Despite the name, warriors and rogues take ammo here too: without it a geared bow or gun never fires. The starter
+// weapon stays hunter-only (EnsureHunterStarterWeapon checks the class).
 void EnsureHunterStarterAmmo(Player* bot)
 {
-    if (!bot || bot->GetClass() != CLASS_HUNTER)
+    if (!bot || (bot->GetClass() != CLASS_HUNTER && bot->GetClass() != CLASS_WARRIOR && bot->GetClass() != CLASS_ROGUE))
         return;
     EnsureHunterStarterWeapon(bot);
     bot->SetPreferDrawableAmmo(true);

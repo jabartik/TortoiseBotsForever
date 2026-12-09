@@ -28,7 +28,7 @@ CONFIG_DOC = (ROOT / "docs/server/config-keys.md").read_text()
 
 class TravelZoneWiringTest(unittest.TestCase):
     def test_the_shared_list_and_allowlist_are_config_keys(self):
-        self.assertIn('AiPlayerbot.ExcludedZoneIds", "16593"', CONFIG_CPP)
+        self.assertIn('AiPlayerbot.ExcludedZoneIds", "16593,616"', CONFIG_CPP)
         self.assertIn('AiPlayerbot.AllowedCustomTransportEntries", "900002"', CONFIG_CPP)
         self.assertIn('AiPlayerbot.TravelWalkBridgeZones", "16591"', CONFIG_CPP)
         self.assertIn('AiPlayerbot.TravelWalkBridgeAnchorZones", "44"', CONFIG_CPP)
@@ -36,7 +36,7 @@ class TravelZoneWiringTest(unittest.TestCase):
         self.assertIn("bool IsExcludedZone(uint32 zoneOrAreaId) const", CONFIG_H)
         self.assertIn("bool IsTransportEntryAllowed(uint64 entry) const", CONFIG_H)
         # Generated docs ship the keys; the generator check covers freshness.
-        self.assertIn("AiPlayerbot.ExcludedZoneIds = 16593", DIST)
+        self.assertIn("AiPlayerbot.ExcludedZoneIds = 16593,616", DIST)
         self.assertIn("AiPlayerbot.AllowedCustomTransportEntries = 900002", DIST)
         self.assertIn("AiPlayerbot.TravelWalkBridgeZones = 16591", DIST)
         self.assertIn("AiPlayerbot.TravelWalkBridgeAnchorZones = 44", DIST)

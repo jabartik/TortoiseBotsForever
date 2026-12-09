@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <list>
 #include <map>
 #include "StringConvert.h"
@@ -85,6 +86,8 @@ struct Task
     bool npcTarget = false;         // a living NPC (gossip)
     GossipOrder::Request gossip;    // Gossip: the entry, the bot and the menu line the order named (both empty: list the menu)
     uint32 walkSeq = 0;             // the order seq of the newest `come`
+    float walkX = 0.0f, walkY = 0.0f, walkZ = 0.0f;   // the stand that `come` was queued to
+    uint32 walkMap = 0;
     std::string order;              // the order the policy sent
     uint32 startedMs = 0;
 };
@@ -95,6 +98,8 @@ struct RitualMember
     std::string name;
     uint32 commandSeq = 0;
     uint32 walkSeq = 0;
+    float walkX = 0.0f, walkY = 0.0f, walkZ = 0.0f;   // the gather walk's stand, so its stay is only cleared while it is still the row's
+    uint32 walkMap = 0;
 };
 
 struct RitualTask
@@ -442,7 +447,13 @@ ActResult BeginLootAct(Task& task, Player* bot, PlayerbotAI* ai, Player* lead, T
                 return ActFailed(RC::kCodeFailed, std::string(LootEmptyText()) + " on this corpse.");
             return ActFailed(RC::kCodeFailed, std::string("This corpse has ") + LootRightsText() + " under the group's loot rules (another member's turn, already looted, or not tapped by the group).");
         }
-        return ActFailed(RC::kCodeFailed, "The object cannot be looted right now (already open, used up, or on the bot's skip list).");
+        GameObject* go = target.go;
+        static_assert(GO_NOT_READY == kLootStateNotReady && GO_READY == kLootStateReady && GO_ACTIVATED == kLootStateActivated &&
+            GO_JUST_DEACTIVATED == kLootStateJustDeactivated, "ChestReadsOpen reads the core's LootState numbers");
+        if (go && ChestReadsOpen(go->GetGoType() == GAMEOBJECT_TYPE_CHEST, go->isSpawned(), uint32(go->getLootState()), go->HasFlag(GO_FLAG_IN_USE),
+                go->GetGoState() == GO_STATE_READY))
+            return ActFailed(RC::kCodeFailed, LootChestOpenText());
+        return ActFailed(RC::kCodeFailed, LootObjectSkippedText());
     }
     ai::LootObjectStack* stack = ai->GetAiObjectContext()->GetValue<ai::LootObjectStack*>("available loot")->Get();
     if (target.go)
@@ -625,6 +636,10 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
     if (!h3::QueueOrder(bot, spec, code, detail, seq))
         return false;
     task.walkSeq = seq;
+    task.walkX = spec.x;
+    task.walkY = spec.y;
+    task.walkZ = spec.z;
+    task.walkMap = spec.map;
     ++rt.queuedOrders;
     return true;
 }
@@ -675,7 +690,7 @@ void EndRitual(ObjectGuid owner, RunTasks& rt, bool ok, std::string const& reaso
             if (bot && cleanup.releaseWalk)
             {
                 h3::ReleasePlacePassive(bot, m.walkSeq);
-                h3::ReleasePlaceStay(bot, m.walkSeq);
+                h3::ReleasePlaceStay(bot, m.walkSeq, m.walkX, m.walkY, m.walkZ, m.walkMap);
                 h3::CancelRunOrders(m.guid);
                 if (PlayerbotAI* ai = AiOf(bot))
                 {
@@ -848,6 +863,10 @@ void LookRitual(ObjectGuid owner, RunTasks& rt, uint32 dt, uint32 nowMs)
                     return;
                 }
                 m.walkSeq = walk.walkSeq;
+                m.walkX = walk.walkX;
+                m.walkY = walk.walkY;
+                m.walkZ = walk.walkZ;
+                m.walkMap = walk.walkMap;
                 m.commandSeq = h3::LastCommandSeq(m.guid);
             }
             if (held) o.valid = false;
@@ -1075,6 +1094,31 @@ bool FindNpcByEntry(Player* bot, uint32 entry, float yd, ObjectGuid& out)
     return true;
 }
 
+// What the instance script knows of a gossip NPC the by-entry search did not find (#1018, zf-13/zf-14: Weegli Blastfuse never came within
+// 40 yd of the party after the pyramid event, and the refusal could not say whether he lay dead on the stairs or stood alive somewhere
+// else). Only a script that keys its creatures BY ENTRY answers (Zul'Farrak's keeps its five freed prisoners that way, GetGuidData(7607));
+// any other script reads the entry as one of its own data indices and returns another guid or none, so the creature the guid names must
+// carry the asked entry (checked here) or the answer is empty, as it is for a script with no creature, one out of the world, or none at all.
+// A body is worded with its distance (it may lie far beyond the 40 yd search) and the respawn timer the creature carries; the format is
+// GossipNpcWhereText (tested in test_run_tasks).
+std::string GossipNpcWhereabouts(Player* bot, uint32 entry)
+{
+    InstanceScript* const script = bot->GetInstanceScript();
+    if (!script)
+        return std::string();
+    ObjectGuid const guid = script->GetGuidData(entry);
+    if (guid.IsEmpty() || !guid.IsCreature())
+        return std::string();
+    Creature* const npc = ObjectAccessor::GetCreature(*bot, guid);
+    if (!npc || !npc->IsInWorld() || npc->GetEntry() != entry)
+        return std::string();
+    int64 respawnInS = 0;
+    if (!npc->IsAlive() && npc->GetRespawnTime() > GameTime::GetGameTime())
+        respawnInS = int64(npc->GetRespawnTime() - GameTime::GetGameTime());
+    return GossipNpcWhereText(npc->GetName(), entry, npc->IsAlive(), bot->GetDistance(npc), npc->GetPositionX(), npc->GetPositionY(),
+        npc->GetPositionZ(), respawnInS);
+}
+
 // ======================================================================================================================================================
 // the orders (shared by run and commander)
 // ======================================================================================================================================================
@@ -1129,7 +1173,8 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
                 {
                     if (!FindNpcByEntry(bot, order.spec.entry, GossipOrder::kSearchYards, guid))
                         return Refuse(GossipOrder::kCodeNoNpc, "No living NPC of entry " + std::to_string(order.spec.entry) +
-                            " is within " + std::to_string(int(GossipOrder::kSearchYards)) + " yd of " + NameOf(bot) + ".");
+                            " is within " + std::to_string(int(GossipOrder::kSearchYards)) + " yd of " + NameOf(bot) + "." +
+                            GossipNpcWhereabouts(bot, order.spec.entry));
                 }
                 else if (!FindByEntry(bot, order.spec, isLoot, guid))
                     return Refuse(RC::kCodeInvalidTarget, NotFoundText(order.spec.entry));

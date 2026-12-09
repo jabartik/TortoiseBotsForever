@@ -128,14 +128,16 @@ namespace ai
     // closer to the bot than the planned destination count, so the walk
     // never goes further than planned. Invalid when none qualifies: the
     // caller keeps the planned destination (the bot must still fight).
-    template <typename LosFn>
-    inline RangedApproachChoice StepBackToPackSafePoint(
+    // accepted is one more rule a point must pass (the fight tether's bound,
+    // #1049/#1088; no packs read: nullptr and 0 are fine).
+    template <typename LosFn, typename AcceptedFn>
+    inline RangedApproachChoice StepBackToAcceptedPoint(
         std::vector<ApproachPoint> const& points, ApproachPoint const& choice,
         ApproachPoint const& target, float distance, LosFn hasLos,
-        ApproachIdlePack const* packs, std::size_t packCount)
+        ApproachIdlePack const* packs, std::size_t packCount, AcceptedFn accepted)
     {
         RangedApproachChoice result;
-        if (points.empty() || packCount == 0)
+        if (points.empty())
             return result;
         ApproachPoint const& bot = points.front();
         float const choiceSq = ApproachDistanceSq(choice, bot);
@@ -145,11 +147,25 @@ namespace ai
                 continue;
             if (!RangedApproachPointSafe(point, target, bot, distance, hasLos, packs, packCount))
                 continue;
+            if (!accepted(point))
+                continue;
             result.valid = true;
             result.point = point;
             return result;
         }
         return result;
+    }
+
+    template <typename LosFn>
+    inline RangedApproachChoice StepBackToPackSafePoint(
+        std::vector<ApproachPoint> const& points, ApproachPoint const& choice,
+        ApproachPoint const& target, float distance, LosFn hasLos,
+        ApproachIdlePack const* packs, std::size_t packCount)
+    {
+        if (packCount == 0)
+            return RangedApproachChoice();
+        return StepBackToAcceptedPoint(points, choice, target, distance, hasLos, packs, packCount,
+            [](ApproachPoint const&) { return true; });
     }
 
     // The path walk replaces the core chase only where the chase fails: inside

@@ -88,6 +88,18 @@ namespace ai
         virtual Unit* Calculate() override;
     };
 
+    // Blessing of Protection target (#1082): the one target the action casts on AND the reach step and the trigger read.
+    // The caster is a candidate (when not the tank); the tank role, the raid main tank and main assist are never picked.
+    class BlessingOfProtectionTarget : public PartyMemberValue
+    {
+    public:
+        BlessingOfProtectionTarget(PlayerbotAI* ai, std::string name = "blessing of protection target") :
+            PartyMemberValue(ai, name) {}
+
+    protected:
+        virtual Unit* Calculate() override;
+    };
+
     // Lowest-mana alive group healer (mod-playerbots parity): other agents'
     // innervate / mana-tide rows target this. Skips self (the caster's own
     // mana is covered by the plain low/medium mana triggers) and non-mana

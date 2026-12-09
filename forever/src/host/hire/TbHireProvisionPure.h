@@ -3,6 +3,7 @@
 // onto hire::Status and does the work. Unit-tested by forever/tools/test_hire_provision_pure.cpp.
 #pragma once
 
+#include "host/hire/TbHireTiersPure.h"
 #include "runtime/HireCost.h"
 #include "runtime/HireFeePolicy.h"
 #include "runtime/HireLevelPolicy.h"
@@ -143,7 +144,8 @@ inline uint8_t EffectiveGearTier(bool tiersEnabled, uint32_t hireLevel, uint8_t 
 {
     if (!tiersEnabled || hireLevel != kHireGearHireLevel)
         return 0;
-    return requestedTier > kHireGearTierMax ? kHireGearTierMax : requestedTier;
+    // Forever has six hire tiers (issue #1071): the provisioned tier never passes hire::kTierMax.
+    return requestedTier > hire::kTierMax ? hire::kTierMax : requestedTier;
 }
 
 struct HireFeeConfig
@@ -618,6 +620,13 @@ inline HireCommandParse ParseHireCommand(std::string_view args, uint32_t hirerLe
             }
         }
         uint8_t tierWord = 0;
+        if (IsTierNumberToken(token) && !ParseHireTierWord(token, tierWord))
+        {
+            // Refused before any fee: a tier the hire does not have must not turn into a Standard kit (issue #1071).
+            out.errorCode = "bad-tier";
+            out.message = "There is no tier " + token + ". The tiers are t0 (Standard) to t6 (Naxxramas); t7 is provisioned as t6. Nothing was charged.";
+            return out;
+        }
         if (ParseHireTierWord(token, tierWord))
         {
             out.gearTier = tierWord;

@@ -19,6 +19,8 @@
 #include "runtime/DecisionCapture.h"
 
 #include "GameTime.h"
+#include "Group.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 
 #include <algorithm>
@@ -241,9 +243,9 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (!check.code.empty())
             return Fail(handler, args, "run", check.code, check.detail);
         // `leader` is the tank bot either way; with `lead=player` the sender is the player who leads and walks (a bot-led run is the default, D1).
-        StartOutcome const started = leadWord == playerled::LeadWord::Player ? StartPlayerLedRun(SenderPlayer(handler), leader, check.plan, nowMs)
-                                                                             : StartRun(leader, check.plan, nowMs, check.fromStep,
-                                                                                   check.untilStep, check.untilText);
+        StartOutcome started = leadWord == playerled::LeadWord::Player ? StartPlayerLedRun(SenderPlayer(handler), leader, check.plan, nowMs)
+                                                                     : StartRun(leader, check.plan, nowMs, check.fromStep,
+                                                                           check.untilStep, check.untilText);
         if (!started.code.empty())
             return Fail(handler, args, "run", started.code, started.detail);
         Rec end("run");

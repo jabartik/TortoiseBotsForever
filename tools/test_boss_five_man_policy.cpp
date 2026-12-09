@@ -89,6 +89,53 @@ int main()
         assert(far.index==-1);
     }
 
+    // TBF #1163 (Uldaman, Archaedas): the Custodian-first and Guardian-second rows, and a priority-0 burn row keyed
+    // on the Vault Warder's entry. Rows load per engaged entry (ScanBossTactics), so the burn row is open only while a
+    // warder fights, and its priority 0 then beats both add rows.
+    {
+        BossTacticTable table;
+        auto row=[](uint32_t boss,uint32_t target,int priority)
+        {
+            BossTacticRow r;r.map=70;r.bossEntry=boss;r.kind=BossTacticKind::KillFirst;r.targetEntry=target;
+            r.priority=static_cast<std::uint8_t>(priority);return r;
+        };
+        assert(table.Add(row(2748,7309,1)));        // priority 0 is a valid row for an entry that is not a boss
+        assert(table.Add(row(2748,7076,2)));
+        assert(table.Add(row(10120,2748,0)));
+        table.Seal();
+        auto const* warder=table.Rows(70,10120);
+        assert(warder && warder->size()==1);
+        assert((*warder)[0].kind==BossTacticKind::KillFirst && (*warder)[0].targetEntry==2748 &&
+            (*warder)[0].priority==0 && (*warder)[0].spellId==0);
+        assert(!RowGateSet((*warder)[0]));                           // no health gate: gates need DungeonRunAuraTactics
+        auto const* archaedas=table.Rows(70,2748);
+        assert(archaedas && archaedas->size()==2);
+        struct Live { uint32_t entry; float yd; bool onHealer; };
+        auto choose=[&](std::vector<BossTacticRow const*> const& open,std::vector<Live> const& units)
+        {
+            FiveManKillFirstPick pick;
+            for (size_t i=0;i<units.size();++i)
+            {
+                int priority=256;
+                for (auto* r:open)
+                    if (r->kind==BossTacticKind::KillFirst && TacticSubjectEntry(*r)==units[i].entry &&
+                        int(r->priority)<priority)
+                        priority=int(r->priority);
+                ConsiderFiveManKillFirst(pick,int(i),{priority,units[i].yd,units[i].onHealer});
+            }
+            return pick.index;
+        };
+        std::vector<BossTacticRow const*> withWarder={&(*archaedas)[0],&(*archaedas)[1],&(*warder)[0]};
+        std::vector<BossTacticRow const*> noWarder={&(*archaedas)[0],&(*archaedas)[1]};
+        // A warder is up: Archaedas 25 yd away is burned before the Guardian on the healer and the Custodian, both 5 yd.
+        assert(choose(withWarder,{{7076,5.0f,true},{7309,5.0f,false},{2748,25.0f,false}})==2);
+        // No warder yet: the Custodian goes before the Guardian even with the Guardian on the healer.
+        assert(choose(noWarder,{{7076,5.0f,true},{7309,5.0f,false}})==1);
+        // The burn row never picks a boss beyond the engage range, and an add still wins from inside it.
+        assert(choose(withWarder,{{2748,40.1f,false}})==-1);
+        assert(choose(withWarder,{{2748,40.1f,false},{7309,12.0f,false}})==1);
+    }
+
     // Loose-add count: 3+ hostile units inside 10 yd hitting non-tank group members.
     assert(!ShouldAoeTaunt(0));
     assert(!ShouldAoeTaunt(2));

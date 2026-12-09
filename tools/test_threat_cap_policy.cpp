@@ -296,6 +296,15 @@ int main()
     CHECK(!ThreatCapExempt(false, false, true));
     CHECK(!ThreatCapExempt(false, false, false));
 
+    // healer_cure_not_vetoed_at_high_threat (TBF #1002, fails without the healer exemption): a holy priest with a mob on it
+    // reads 100 % threat, and with the key at its default 0 `dispel magic on party` was vetoed in 12 of 15 listed ticks. A
+    // healer's party cure is exempt with the key off; a non-healer's (shadow priest, mage Remove Curse) is vetoed as before,
+    // and a healer's nuke is never exempt.
+    CHECK(ThreatCapExempt(false, true, false, true));
+    CHECK(ThreatCapExempt(false, true, true, true));
+    CHECK(!ThreatCapExempt(false, true, false, false));
+    CHECK(!ThreatCapExempt(false, false, false, true));
+
     // successor_no_projection_escape (AiPlayerbot.DungeonRunThreatSuccessorStrict, fails while the escape stays): a damage
     // dealer at 85 % (8500 of 10000) rising 50/s projects to 8750 in 5 s, under the tank: today it escapes the veto. On a
     // successor target with the key on it does not.

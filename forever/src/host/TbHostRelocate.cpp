@@ -20,12 +20,16 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
 
+#include "DB2Stores.h"
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
+#include "MapManager.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "PhasingHandler.h"
 #include "Player.h"
+#include "TerrainMgr.h"
 #include "WorldSession.h"
 
 namespace TortoiseBots
@@ -73,7 +77,8 @@ ai::RescueScope ScopeFor(Player* bot)
     return scope;
 }
 
-// A bot-only group is left before a move so the others do not pull the rescued bot back.
+// A bot-only group is left once a move is accepted, so the others do not pull the rescued bot back. A refused
+// rescue leaves the party intact: nothing moved, so there is nothing to protect the bot from.
 void LeaveBotOnlyGroup(Player* bot)
 {
     if (Group* const group = bot->GetGroup())
@@ -107,13 +112,126 @@ void DropTravelTarget(PlayerbotAI* ai)
     target->SetExpireIn(1000);
 }
 
-// The racial start a sub-10 bot belongs at; the home bind when the store has no row for the race and class.
-bool MoveToStart(Player* bot)
+// The zone a stored area id belongs to: a home bind names its graveyard area, not the zone. 0 when the store has no
+// row, which the filter then reads as no stored answer.
+uint32 StoredZoneOf(uint32 areaId)
+{
+    if (!areaId)
+        return 0;
+    AreaTableEntry const* const area = sAreaTableStore.LookupEntry(areaId);
+    return area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
+}
+
+// The terrain answer for a point, but only when its map grid is already loaded: an unloaded grid answers from the
+// grid file alone because the vmap tree is not loaded, and loading it here would put a disk read on the world thread
+// for a destination the rescue may never use. False when the answer cannot be trusted as the loaded one.
+bool LoadedTerrainAt(WorldLocation const& loc, uint32& zoneId, uint32& areaId)
+{
+    zoneId = 0;
+    areaId = 0;
+    Map* const map = sMapMgr->FindMap(loc.GetMapId(), 0);
+    if (!map || !map->IsGridLoaded(loc.GetPositionX(), loc.GetPositionY()))
+        return false;
+    sTerrainMgr.GetZoneAndAreaId(PhasingHandler::GetEmptyPhaseShift(), zoneId, areaId, loc.GetMapId(),
+        loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ());
+    return zoneId != 0 || areaId != 0;
+}
+
+// True when the point must be skipped as (or possibly) a listed isolated zone. `storedZoneId`/`storedAreaId` are the
+// zone and subarea the destination's own data names (a validated spot's row zone and its validated landing area, the
+// home bind's stored area), 0 when it names none. A destination whose grid is loaded is also judged on the terrain
+// there, so stored metadata that disagrees with the coordinates cannot smuggle a listed point through. A point
+// neither answer places is skipped (fail closed): a cold grid or a stale record must not read as an allowed
+// destination.
+bool IsolatedRescuePoint(WorldLocation const& loc, uint32 storedZoneId, uint32 storedAreaId)
+{
+    if (sPlayerbotAIConfig.isolatedStartZones.empty())
+        return false;   // the shipped default: no zone is isolated, so the point costs no read
+    uint32 liveZoneId = 0;
+    uint32 liveAreaId = 0;
+    LoadedTerrainAt(loc, liveZoneId, liveAreaId);
+    switch (ai::JudgeRescuePoint(storedZoneId, storedAreaId, liveZoneId, liveAreaId,
+        PlayerbotAIConfig::IsIsolatedCustomZone))
+    {
+        case ai::RescuePointVerdict::Allowed:
+            return false;
+        case ai::RescuePointVerdict::Listed:
+            return true;
+        case ai::RescuePointVerdict::Unplaceable:
+            break;
+    }
+    TC_LOG_INFO("tortoisebots",
+        "TortoiseBots: rescue skips map {} ({:.1f}, {:.1f}, {:.1f}): neither its stored zone and area nor a loaded "
+        "grid places it", loc.GetMapId(), loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ());
+    return true;
+}
+
+// The validated rescue point filter the level-10-and-up move takes: the same list check as the lowbie destinations,
+// judged by the spot's row zone and validated landing area rather than a rescue-time terrain read.
+bool RescuePointAllowed(uint32 storedZoneId, uint32 storedAreaId, uint32 mapId, float x, float y, float z)
+{
+    return !IsolatedRescuePoint(WorldLocation(mapId, x, y, z), storedZoneId, storedAreaId);
+}
+
+bool TeleportToDestination(Player* bot, PlayerInfo const* info, ai::RescueDestination destination)
+{
+    switch (destination)
+    {
+        case ai::RescueDestination::Start:
+            return info && bot->TeleportTo(info->createPosition.Loc);
+        case ai::RescueDestination::HomeBind:
+            return bot->TeleportTo(bot->m_homebind);
+        case ai::RescueDestination::None:
+            break;
+    }
+    return false;
+}
+
+// The racial start a sub-10 bot belongs at; the home bind when the store has no row for the race and class, when
+// the start is a zone the operator listed, or when one lies off the map a live farm order pins the bot to. Both
+// destinations are checked: a rescue that lands in a listed zone has not moved the bot out of the deaths it is
+// answering.
+//
+// sameMapOnly: a live farm order pins the rescue to the bot's own map (both destinations are checked, so a start
+// on the map does not license a home bind on another continent).
+bool MoveToStart(Player* bot, bool sameMapOnly)
 {
     PlayerInfo const* const info = sObjectMgr->GetPlayerInfo(bot->GetRace(), bot->GetClass());
-    if (info && bot->TeleportTo(info->createPosition.Loc))
+    auto const onOrderMap = [bot, sameMapOnly](WorldLocation const& loc)
+    {
+        return !sameMapOnly || loc.GetMapId() == bot->GetMapId();
+    };
+    ai::RescueDestinationFacts facts;
+    facts.startUsable = info != nullptr;
+    facts.homeBindUsable = true;
+    // The store's racial start names no zone or area of its own; the home bind's stored area names both.
+    uint32 const homeBindZone = StoredZoneOf(bot->m_homebindAreaId);
+    if (info)
+    {
+        facts.startIsolated = IsolatedRescuePoint(info->createPosition.Loc, 0, 0);
+        facts.startOnOrderMap = onOrderMap(info->createPosition.Loc);
+    }
+    facts.homeBindIsolated = IsolatedRescuePoint(bot->m_homebind, homeBindZone, bot->m_homebindAreaId);
+    facts.homeBindOnOrderMap = onOrderMap(bot->m_homebind);
+
+    bool const allowIsolatedZones = sPlayerbotAIConfig.allowIsolatedCustomStartingZones;
+    ai::RescueDestination choice = ai::ChooseRescueDestination(allowIsolatedZones, facts);
+    if (choice == ai::RescueDestination::None)
+    {
+        TC_LOG_INFO("tortoisebots",
+            "TortoiseBots: no allowed destination for bot {} level {}: its start and home bind are listed isolated "
+            "zones, or the farm order's map excludes them", bot->GetName(), bot->GetLevel());
+        return false;
+    }
+    if (TeleportToDestination(bot, info, choice))
         return true;
-    return bot->TeleportTo(bot->m_homebind);
+    // The chosen point refused the move: the other destination may still be allowed (and is not listed).
+    if (choice == ai::RescueDestination::Start)
+        facts.startUsable = false;
+    else
+        facts.homeBindUsable = false;
+    choice = ai::ChooseRescueDestination(allowIsolatedZones, facts);
+    return choice != ai::RescueDestination::None && TeleportToDestination(bot, info, choice);
 }
 
 // A bot working a farm order farms around where it stands; the plan only
@@ -153,29 +271,21 @@ bool Hopeless(Player* bot, PlayerbotAI* ai, ai::RescueScope const& scope)
         return false;
     }
 
-    LeaveBotOnlyGroup(bot);
-    // A live order keeps the bot on its own continent: a sub-10 bot whose
-    // start lies elsewhere stays put, and an older one is only rescued to a
-    // spot on the map it already farms.
+    // A live order keeps the bot on its own continent: every destination is judged against that map, so a sub-10
+    // bot whose start and bind both lie elsewhere stays put, and an older one is only rescued to a spot on the map
+    // it already farms.
     bool const orderHolds = LiveFarmOrder(bot);
     bool moved = false;
     if (bot->GetLevel() < ai::LOWBIE_GRAVEYARD_MAX_LEVEL)
-    {
-        PlayerInfo const* const info = sObjectMgr->GetPlayerInfo(bot->GetRace(), bot->GetClass());
-        if (orderHolds && info && info->createPosition.Loc.GetMapId() != bot->GetMapId())
-        {
-            TC_LOG_INFO("tortoisebots", "TortoiseBots: farm order keeps {} level {} on map {}: its start is on map {}",
-                bot->GetName(), bot->GetLevel(), bot->GetMapId(), info->createPosition.Loc.GetMapId());
-            return false;
-        }
-        moved = MoveToStart(bot);
-    }
+        moved = MoveToStart(bot, orderHolds);
     else
         moved = tbhost::altlevelzone::TryRelocate(bot,
-            orderHolds ? bot->GetMapId() : tbhost::altlevelzone::pure::kAnyMap);
+            orderHolds ? bot->GetMapId() : tbhost::altlevelzone::pure::kAnyMap,
+            sPlayerbotAIConfig.allowIsolatedCustomStartingZones ? nullptr : &RescuePointAllowed);
     if (!moved)
         return false;
 
+    LeaveBotOnlyGroup(bot);
     bot->SaveToDB();
     ResetDeathCount(ai);
     ai->ClearHostileTownDeaths();
@@ -206,14 +316,29 @@ bool LowbieHome(Player* bot)
         return false;
     if (!ai::ShouldSendLowbieHome(bot->GetLevel(), true, areaLevel, homeLevel))
         return false;
+    if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
+        IsolatedRescuePoint(bot->m_homebind, StoredZoneOf(bot->m_homebindAreaId), bot->m_homebindAreaId))
+    {
+        TC_LOG_INFO("tortoisebots",
+            "TortoiseBots: lowbie {} level {} stays: its home bind is in AiPlayerbot.IsolatedStartZones",
+            bot->GetName(), bot->GetLevel());
+        return false;
+    }
+    if (LiveFarmOrder(bot) && bot->m_homebind.GetMapId() != bot->GetMapId())
+    {
+        TC_LOG_INFO("tortoisebots",
+            "TortoiseBots: farm order keeps lowbie {} level {} on map {}: its home bind is on map {}",
+            bot->GetName(), bot->GetLevel(), bot->GetMapId(), bot->m_homebind.GetMapId());
+        return false;
+    }
 
-    LeaveBotOnlyGroup(bot);
     if (!bot->TeleportTo(bot->m_homebind))
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: lowbie-home teleport failed for bot {}, retaining position",
             bot->GetName());
         return false;
     }
+    LeaveBotOnlyGroup(bot);
     bot->SaveToDB();
 
     PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);

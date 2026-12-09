@@ -154,7 +154,9 @@ bool SkinMobFor(Player* bot, std::uint32_t creatureEntry)
     if (sources == state.byItem.end())
         return false;
     for (SkinSource const& source : sources->second)
-        if (source.entry == creatureEntry && skill >= source.reqSkill)
+        if (source.entry == creatureEntry &&
+            TortoiseBots::GuildOrders::SourceLevelFits(source.level, bot->GetLevel()) &&
+            skill >= source.reqSkill)
             return true;
     return false;
 }

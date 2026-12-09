@@ -66,6 +66,7 @@
 #include <set>
 #include <shared_mutex>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -334,6 +335,7 @@ struct ClassRow
     uint32_t reqSkillLine = 0;
     uint32_t reqSkillRank = 0;
     std::array<uint32_t, 3> reqAbility = {};
+    TrainerSpell view;                   // the row in the shape the trainer values and the action read
 };
 
 struct ClassTable
@@ -387,6 +389,11 @@ ClassTable const& ClassRows(uint8_t classId)
                         if (row.reqAbility[i])
                             relevant.insert(row.reqAbility[i]);
                     }
+                    row.view.spell = row.spellId;
+                    row.view.spellCost = row.cost;
+                    row.view.reqSkill = row.reqSkillLine;
+                    row.view.reqSkillValue = row.reqSkillRank;
+                    row.view.reqLevel = row.reqLevel;
                     if (row.reqSkillLine)
                         skills.insert(row.reqSkillLine);
                     out[classId].rows.push_back(row);
@@ -501,6 +508,7 @@ struct CatalogRow
     Trainer::Type kind = Trainer::Type::None;
     bool riding = false;
     bool pet = false;
+    TrainerSpell view;                   // the row in the shape the trainer values and the action read
 };
 
 struct TrainerCatalog
@@ -573,6 +581,11 @@ TrainerCatalog const& Catalog()
                 row.reqSkillRank = spell.ReqSkillRank;
                 for (std::size_t i = 0; i < row.reqAbility.size() && i < spell.ReqAbility.size(); ++i)
                     row.reqAbility[i] = spell.ReqAbility[i];
+                row.view.spell = row.spellId;
+                row.view.spellCost = row.cost;
+                row.view.reqSkill = row.reqSkillLine;
+                row.view.reqSkillValue = row.reqSkillRank;
+                row.view.reqLevel = row.reqLevel;
                 row.kind = trainer->GetType();
                 row.riding = IsRidingSpellRow(spell.SpellId);
                 row.pet = TeachesPetAbilitySafe(sSpellMgr->GetSpellInfo(spell.SpellId, DIFFICULTY_NONE));
@@ -818,6 +831,105 @@ uint32_t LearnableClassSpells(Player const* bot)
     std::set<uint32_t> spells;
     ForEachLearnableClassSpell(bot, [&](ClassRow const& row) { spells.insert(row.spellId); });
     return uint32_t(spells.size());
+}
+
+// =====================================================================================================================
+// The trainer values ("trainable spells", "train cost"): the same rows the trip and the visit count, one list per bot and
+// trainer type. The full build's TrainerValues.cpp scanned every trainer template for its spell map; ForeverCore's trainer
+// store has no template rows, and the class/trade/pet catalogs above already hold the world half, so the values read here.
+// =====================================================================================================================
+
+namespace
+{
+
+// The full build keyed its spell map by (spell, cost, required skill, rank, level): two trainers that sell the same rank
+// are one rank to reserve gold for.
+std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t> TrainableSpellKey(TrainerSpell const& row)
+{
+    return std::make_tuple(row.spell, row.spellCost, row.reqSkill, row.reqSkillValue, row.reqLevel);
+}
+
+std::vector<TrainerSpell const*> CollectTrainableSpellRows(Player const* bot, uint32_t type)
+{
+    std::vector<TrainerSpell const*> rows;
+    std::set<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>> seen;
+    auto add = [&rows, &seen](TrainerSpell const& row)
+    {
+        if (seen.insert(TrainableSpellKey(row)).second)
+            rows.push_back(&row);
+    };
+    bool const allTypes = type > uint32_t(TRAINER_TYPE_PETS);
+    if (type == TRAINER_TYPE_CLASS || allTypes)
+        ForEachLearnableClassSpell(bot, [&add](ClassRow const& row) { add(row.view); });
+    if (type != TRAINER_TYPE_CLASS)
+        for (uint32_t kind = 1; kind <= 3; ++kind)
+        {
+            if (!allTypes && kind != type)
+                continue;
+            for (CatalogRow const& row : Catalog().rows)
+            {
+                if (!RowMatchesTrainerType(row, TrainerType(kind)))
+                    continue;
+                if (TrainerType(kind) == TRAINER_TYPE_TRADESKILLS && !TradeRowFitsBot(bot, row))
+                    continue;
+                if (!RowDueIgnoringMoney(bot, row))
+                    continue;
+                add(row.view);
+            }
+        }
+    return rows;
+}
+
+struct TrainableSpellCache
+{
+    TrainerStateKey key;
+    bool built = false;
+    std::vector<TrainerSpell const*> rows;
+};
+
+std::mutex& TrainableSpellLock()
+{
+    static std::mutex lock;
+    return lock;
+}
+
+std::unordered_map<uint64_t, TrainableSpellCache>& TrainableSpellCacheByBot()
+{
+    static std::unordered_map<uint64_t, TrainableSpellCache> cache;
+    return cache;
+}
+
+} // namespace
+
+std::vector<TrainerSpell const*> TrainableSpellRows(Player const* bot, uint32_t type)
+{
+    if (!bot)
+        return {};
+    if (type > uint32_t(TRAINER_TYPE_PETS))
+        return CollectTrainableSpellRows(bot, type);
+
+    TrainerType const trainerType = static_cast<TrainerType>(type);
+    TrainerStateKey const now = type == TRAINER_TYPE_CLASS
+        ? KeyOf(bot, ClassRows(bot->GetClass()))
+        : GenericStateKey(bot, trainerType);
+    std::lock_guard<std::mutex> guard(TrainableSpellLock());
+    if (TrainableSpellCacheByBot().size() > 4096) // a long-lived realm drops the states of bots that logged out long ago
+        TrainableSpellCacheByBot().clear();
+    TrainableSpellCache& cached = TrainableSpellCacheByBot()[uint64_t(bot->GetGUID().GetCounter()) * 8u + type];
+    if (cached.built && cached.key == now)
+        return cached.rows;
+    cached.key = now;
+    cached.built = true;
+    cached.rows = CollectTrainableSpellRows(bot, type);
+    return cached.rows;
+}
+
+uint32_t TrainableSpellCost(Player const* bot, uint32_t type)
+{
+    uint32_t total = 0;
+    for (TrainerSpell const* row : TrainableSpellRows(bot, type))
+        total += row->spellCost;
+    return total;
 }
 
 std::vector<int32_t> AvailableTrainerEntries(Player* bot, uint32_t type, uint32_t spendable)

@@ -52,6 +52,10 @@ struct OrderSpec
     bool disengage = false;     // come: a fall back. Stops the swing, the cast and the pet's attack, and holds the bot passive on the way.
     bool placed = false;        // come: a placement's own order (`.tb cmd place`). Only this one keeps the combat-time behaviour: no Reset mid-fight and no `stay` in the combat state.
     uint32 passiveToken = 0;    // come: a walk back carries its row's passive owner; it adds `passive` only while that token still owns the record (0: the fall back's own come)
+    // come: the run's stand-pull tank walk back (DungeonRun::StandHoldWalkToken, #1016). At execution the order is dropped (`fail:cancelled`) when its hold is no
+    // longer the run's live one, and the Reset it makes keeps the tank's pull handoff (current target, attack target, selection). 0: any other come.
+    uint32 standHoldToken = 0;
+    uint32 losSerial = 0;       // the line-of-sight pull's move number (DungeonRun::Run::losMoveSerial): the hold this order places carries it
 };
 
 // Everything the queue could refuse later, asked now and changing nothing: engine present, the legacy actions the verb needs registered, queue not full,
@@ -61,6 +65,10 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
 
 // Preflight, then queue (the bot's engine runs it at its next tick). `seq` is the order's number for `h3::LastOrder`.
 bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::string& detail, uint32& seq);
+
+// The line-of-sight pull ended: the run hold its own move placed (the lead bot's, on that step, by that move's number) goes with it at once, in a
+// fight too, instead of waiting for the fight's lift (a mob on a party member) or the out-of-combat cleanup. A newer hold is left alone.
+void ReleaseLosPullHold(ObjectGuid leader);
 
 // What `.tb order` does right after it queues a verb (HandleOrder's own rule, TBF-B2): the Onyxia ground watch survives only the bot's own pull
 // at its ground boss; any other queued order drops it (`onyxia::ForgetGround`), so a later pull is not still watched as the old one. A caller that
@@ -114,7 +122,11 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
 // keeps the stored values for its first engine tick. A real player's character only stores the values (there is no bot kit to rebuild).
 // `lasting` marks the bot's own role (a `.bot role` or `.tb role` order) and writes it to the lasting role as well
 // (PlayerbotAIStorage::SetPlayerLastingRole), the one the talent build reads; a role a run, the dungeon finder or a group fill sets
-// for a while (SetBotRole, RestoreBotRole) leaves it false. Empty code = done, else the refusal code and detail. World thread only.
+// for a while (SetBotRole, RestoreBotRole) leaves it false. A role order and a protection-tab
+// spec order settle each other, so the one written last wins (slice::spec::SettleRoleSpecOrder): a `.tb spec` of the protection tree is a
+// tank order, the bot's own dps or healer role order drops a stored protection tab the same write does not name, and a spec order onto
+// another tree writes that tree's role. Empty code = done, else the refusal code and detail.
+// World thread only.
 struct RoleSpecWrite
 {
     bool roleSet = false;
@@ -143,8 +155,9 @@ uint32 CancelPlaceWalkBackOrders(ObjectGuid bot);
 uint32 LastCommandSeq(ObjectGuid bot);
 
 // Issue #15: clears the stay a `place`/`fall back` `come` order wrote, but only while that order (by `seq`) is still the bot's last one and it was a
-// `come`: a bot whose commander changed is left to its new master, never given an order by the old one. Safe with no engine.
-bool ReleasePlaceStay(Player* bot, uint32 seq);
+// `come`, and only while the stay on the bot is still the row's own point on its own map (`x,y,z,map`): a bot whose commander changed is left to its
+// new master, a newer stay is left alone, and no order is ever queued. Safe with no engine.
+bool ReleasePlaceStay(Player* bot, uint32 seq, float x, float y, float z, uint32 map);
 
 // Issue #15: a fall back's `come` holds the bot passive so it stops fighting on the way. Releases that passivity (and the combat-state stay) once
 // the bot reaches its fall-back spot, but only while the fall-back order (by `seq`) is still its last one. Safe with no engine.

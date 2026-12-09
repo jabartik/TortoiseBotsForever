@@ -64,7 +64,7 @@ class DryZoneReplans(unittest.TestCase):
     def test_a_gathered_zone_that_stays_dry_is_replanned(self):
         # The worked clock restarts on every new item; the dry bound only
         # applies to a zone that already yielded once.
-        self.assertLess(FARM.index("StartZoneClockOnArrival(trip, nowMs, bagCount);"),
+        self.assertLess(FARM.index("if (StartZoneClockOnArrival(trip, nowMs, bagCount))"),
                         FARM.index("FarmZoneDry(workedSec"))
         body = method_body(FARM, "ZoneMoveTrigger trigger = inZone ?", "// A slow or stalled trip")
         self.assertIn("FarmZoneDry(workedSec, row->farmZoneGathered || trip.gainedInZone)", body)

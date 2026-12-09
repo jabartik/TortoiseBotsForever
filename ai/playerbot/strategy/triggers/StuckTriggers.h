@@ -229,7 +229,9 @@ namespace ai
             if (!standoff)
                 standoff = bot->GetVictim();
             time_t const now = time(0);
-            bool const inCombat = sServerFacade.IsInCombat(bot);
+            // #1153: the bot state, not the core's combat flag: a bot that picked a mob and never reached it is not in
+            // the core's combat, and the no-damage clock then restarted every poll, leaving only the five-minute rule.
+            bool const inCombat = true;
             bool const standoffCreature = standoff && standoff->IsCreature();
             bool const standoffUnhurt = standoffCreature && !sServerFacade.UnitIsDead(standoff) &&
                 standoff->GetHealth() >= standoff->GetMaxHealth();
@@ -244,8 +246,13 @@ namespace ai
             if (standoffUnhurt)
             {
                 uint32 const msUnhurt = now > since ? uint32(now - since) * 1000u : 0;
-                if (CombatStuckNoDamageElapsed(!sServerFacade.UnitIsDead(standoff), standoff == bot, inCombat, true, msUnhurt) &&
-                    GiveUpCombatStuckTarget(ai, bot, "|nodmg=" + std::to_string(msUnhurt / 1000u)))
+                // The short window is open-world only: a dungeon run holds a picked target on purpose (a stand pull's
+                // patrol wait).
+                bool const longWindow = standoff->GetVictim() == bot || bot->GetMap()->IsDungeon();
+                if (CombatStuckNoDamageElapsed(!sServerFacade.UnitIsDead(standoff), standoff == bot, inCombat, true, msUnhurt,
+                        longWindow) &&
+                    GiveUpCombatStuckTarget(ai, bot, "|nodmg=" + std::to_string(msUnhurt / 1000u),
+                        longWindow ? 0u : COMBAT_STUCK_PASSIVE_ENTRY_MS))
                 {
                     SET_AI_VALUE2(time_t, "manual time", "combat no damage since", 0);
                     SET_AI_VALUE2(time_t, "manual time", "combat no damage seen", 0);

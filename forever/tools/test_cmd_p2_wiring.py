@@ -434,7 +434,7 @@ class Wiring(unittest.TestCase):
         issue = function_body(self.orders, r"OrderAnswer Issue\(Party const& party, std::string const& order, uint32 nowMs, bool gather\)\s*\{")
         self.assertIn("cmd::NoteRunOrder(party.leader, order, answer.accepted, answer.code, answer.text);", issue)
         self.assertIn("IssueOrder(party, order, nowMs, gather)", issue)
-        run_issue = function_body(self.orders, r"OrderAnswer Issue\(RunRec& rec, std::string const& order, uint32 nowMs, bool gather\)\s*\{")
+        run_issue = function_body(self.orders, r"OrderAnswer Issue\(RunRec& rec, std::string const& order, uint32 nowMs, bool gather, uint32 losSerial\)\s*\{")
         self.assertIn("Issue(party, order, nowMs, gather)", run_issue)
         self.assertNotIn("NoteRunOrder", code(text(HOST / "run" / "TbRun.cpp")))
 

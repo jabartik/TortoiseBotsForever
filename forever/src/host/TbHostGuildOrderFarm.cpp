@@ -942,7 +942,11 @@ void BuildGuildOrderSourceIndex()
         // not the classic area *bit* a stored fish row uses.
         if (!area || AreaIsInstance(area))
             return false;
-        uint32_t const zoneId = AreaZoneIdOrSelfWL4(area);
+        uint32_t const rawAreaId = AreaIdWL4(area);
+        bool const bridgeZone = sPlayerbotAIConfig.IsWalkBridgeZone(rawAreaId) ||
+            (area->ParentAreaID && sPlayerbotAIConfig.IsWalkBridgeZone(area->ParentAreaID));
+        uint32_t const zoneId = TortoiseBots::GuildOrders::NormalizeFarmZoneId(rawAreaId,
+            area->ParentAreaID, bridgeZone);
         if (!zoneId || instanceAreas.count(zoneId) || !FarmZoneMapSoloWalkable(point.WorldPosition::GetMapId()))
             return false;
         // One shared list: an order never plans a source in an excluded zone,
@@ -981,8 +985,13 @@ void BuildGuildOrderSourceIndex()
             else
             {
                 int32_t level = 0;
-                if (!sTravelMgr.TryGetValidatedAreaLevel(uint32_t(point.GetAreaFlag()), level) || level <= 0)
-                    if (!sTravelMgr.TryGetValidatedAreaLevel(zoneId, level))
+                // The zone row first, the spawn's sub-area second: the travel
+                // route is gated on the area level of the zones it crosses, so
+                // a sub-area that reports a lower level than its parent let the
+                // planner call a zone safe that the walk then refused (and the
+                // order moved zone after zone at its edge).
+                if (!sTravelMgr.TryGetValidatedAreaLevel(zoneId, level) || level <= 0)
+                    if (!sTravelMgr.TryGetValidatedAreaLevel(uint32_t(point.GetAreaFlag()), level))
                         level = 0;
                 slice->zoneLevel = level;
                 zoneLevels[zoneId] = level;
@@ -1404,11 +1413,12 @@ TortoiseBots::GuildOrders::SourcePlan PlanGuildOrderSources(Player* bot, uint32_
         // The ground the bot has to survive is the zone's own: the source
         // level only names the creature farmed there, not the mobs beside it
         // (a level 1 critter stands in the Plaguelands too). With the ground
-        // unknown, the source level is the only evidence and stays the
-        // fallback.
-        int32_t const groundLevel = int32_t(accum.groundLevel > 0 ? accum.groundLevel : accum.level);
-        zone.zoneLevel = groundLevel;
-        zone.safe = FarmZoneSafe(groundLevel, botLevel);
+        // unknown, the zone is not safe: the source level is evidence about
+        // the item, not about the walk in (Hyjal's 616 read the item level and
+        // sent a low bot into the zone's elites).
+        FarmGroundVerdict const ground = FarmGroundSafety(int32_t(accum.groundLevel), botLevel);
+        zone.zoneLevel = ground.level;
+        zone.safe = ground.safe;
         if (auto const spot = bestSpot.find(zoneId); spot != bestSpot.end())
             zone.spotScore = spot->second;
         // Every spot of the zone on the bot's map is dangerous for it: the
@@ -1640,7 +1650,8 @@ struct Trip
     size_t pointIndex = size_t(-1);
     uint32_t pointSinceMs = 0;
     // The bags gained the order item in the current zone: drops and skins
-    // too, which the row's farmZoneGathered (node errands only) misses.
+    // too. The outer tick persists the same fact on the row; this trip-local
+    // copy feeds the rules in the tick that saw the gain.
     bool gainedInZone = false;
     // Worked time in the zone, started only once the bot stands in it: the
     // walk there is not an hour of farming.
@@ -1664,6 +1675,29 @@ struct Trip
     // point like an empty search instead of re-arming the same wall forever.
     bool armed = false;
     uint32_t pointDrops = 0;
+    // Travel-layer wall clock: where the bot stood when the current travel leg
+    // last made progress and since when it has not. A travel target that stays
+    // armed while the bot stands still (the arrival radius, a mesh hole, a
+    // flight master the engine never boards) is dropped and re-armed instead
+    // of being retried forever; a few stalls move the zone.
+    float lastMoveX = 0.0f;
+    float lastMoveY = 0.0f;
+    uint32_t lastMoveMs = 0;
+    uint32_t travelStalls = 0;
+    // The current point is a staged flight master: a standstill there means
+    // the taxi never boards, and a second two-minute wait proves nothing new.
+    bool flightPlanned = false;
+    bool stallFlightTried = false;
+    // Order-margin refusals on this zone's points. The first retires the point
+    // and forces a flight; a refusal after that is a zone with no way in.
+    uint32_t routeRefusals = 0;
+    // The next SetTarget must plan a flight even where the walk is safe: the
+    // leg was stalled on foot, or the zone it leaves killed the bot.
+    bool forceFlight = false;
+    // The ms clock when this trip started a hearth to escape a zone with no
+    // reachable flight master. While the settle window holds, the leg leaves
+    // the bot to the cast and the teleport instead of re-arming the walk.
+    uint32_t hearthEscapeMs = 0;
     std::unique_ptr<FarmZoneDestination> destination;
 };
 
@@ -1677,6 +1711,22 @@ std::unordered_map<uint32_t, std::unique_ptr<Trip>>& Trips()
 {
     static std::unordered_map<uint32_t, std::unique_ptr<Trip>> trips;
     return trips;
+}
+
+// The bag count NoteFarmBagGain saw last for one bot, and which order zone it
+// belonged to. A different item or zone seeds a fresh line instead of
+// comparing against the old order's bags.
+struct GainBaseline
+{
+    uint32_t itemId = 0;
+    uint32_t zoneId = 0;
+    uint32_t count = 0;
+};
+
+std::unordered_map<uint32_t, GainBaseline>& GainBaselines()
+{
+    static std::unordered_map<uint32_t, GainBaseline> baselines;
+    return baselines;
 }
 
 // Bots whose follow row this leg lifted for an order trip. The entry outlives
@@ -1760,6 +1810,62 @@ void ClearApproachReroute(uint32_t botGuidLow)
     Reroutes().erase(botGuidLow);
 }
 
+// A zone move the death rule made: the leg left a zone because it kept killing
+// the bot, so the next approach to that zone flies (when a flight plan exists)
+// instead of walking the ground that produced the deaths. The note outlives
+// the trip (the death move clears the walk) and ends on the next arrival.
+struct ZoneDeathFlight
+{
+    uint32_t itemId = 0;
+    uint32_t zoneId = 0;
+    uint32_t notedMs = 0;
+};
+
+// Long enough for a corpse run, rescue and the next living travel tick; the
+// note is always cleared by an arrival or a fresh leg, so the window only
+// guards against a stale flag after a cancel.
+constexpr uint32_t kZoneDeathFlightMs = 60 * 60 * 1000;
+
+std::mutex& ZoneFlightMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
+std::unordered_map<uint32_t, ZoneDeathFlight>& ZoneFlights()
+{
+    static std::unordered_map<uint32_t, ZoneDeathFlight> flights;
+    return flights;
+}
+
+void NoteZoneDeathFlight(uint32_t botGuidLow, uint32_t itemId, uint32_t zoneId, uint32_t nowMs)
+{
+    if (!botGuidLow || !itemId || !zoneId)
+        return;
+    std::lock_guard<std::mutex> lock(ZoneFlightMutex());
+    ZoneDeathFlight& flight = ZoneFlights()[botGuidLow];
+    flight.itemId = itemId;
+    flight.zoneId = zoneId;
+    flight.notedMs = nowMs;
+}
+
+bool ZoneDeathFlightActive(uint32_t botGuidLow, uint32_t itemId, uint32_t zoneId, uint32_t nowMs)
+{
+    std::lock_guard<std::mutex> lock(ZoneFlightMutex());
+    auto const it = ZoneFlights().find(botGuidLow);
+    if (it == ZoneFlights().end())
+        return false;
+    ZoneDeathFlight const& flight = it->second;
+    return flight.itemId == itemId && flight.zoneId == zoneId && flight.notedMs &&
+        nowMs - flight.notedMs <= kZoneDeathFlightMs;
+}
+
+void ClearZoneDeathFlight(uint32_t botGuidLow)
+{
+    std::lock_guard<std::mutex> lock(ZoneFlightMutex());
+    ZoneFlights().erase(botGuidLow);
+}
+
 std::vector<FarmPoint> PointsFor(uint32_t itemId, uint32_t zoneId, uint32_t mapId)
 {
     std::vector<FarmPoint> points;
@@ -1835,11 +1941,20 @@ bool SetTarget(Player* bot, Trip& trip, bool& routeRefused)
     uint32_t const nowMs = uint32_t(GameTime::GetGameTimeMS());
     bool const approachReroute = trip.itemId && trip.zoneId &&
         ApproachRerouteActive(botGuidLow, trip.itemId, trip.zoneId, nowMs);
+    bool const zoneDeathFlight = trip.itemId && trip.zoneId &&
+        ZoneDeathFlightActive(botGuidLow, trip.itemId, trip.zoneId, nowMs);
+    bool const stallFlight = trip.forceFlight;
+    trip.forceFlight = false;
+    // A started hearth owns the leg until it lands: re-arming the walk now
+    // would send the bot back toward the ground it is escaping.
+    if (HearthEscapeSettling(nowMs, trip.hearthEscapeMs))
+        return false;
     std::string blocker;
     bool const routeSafe = ai::SharedOrderRouteIsSurvivable(bot, &trip.destination->Point(), blocker);
     bool const startsAboveLevel = ai::TravelRouteAreaTooHighForOrder(
         ai::WorldPosition(bot).GetAreaLevel(), bot->GetLevel());
-    bool const wantsFlight = OrderTravelWantsFlight(routeSafe, startsAboveLevel, approachReroute);
+    bool const wantsFlight =
+        OrderTravelWantsFlight(routeSafe, startsAboveLevel, approachReroute || zoneDeathFlight || stallFlight);
 
     target->SetTarget(trip.destination.get(), &trip.destination->Point());
     // A fresh trip starts with a fresh retry budget: SetTarget resets the
@@ -1860,9 +1975,39 @@ bool SetTarget(Player* bot, Trip& trip, bool& routeRefused)
     // same force applies to a walk route the order margin refuses, and to a
     // bot already standing above its level: it flies out instead of walking.
     bool const planned = ai::DecideFlightPlanForTarget(ai, bot, target, wantsFlight);
+    trip.flightPlanned = planned;
+    // Already on the ground the death move chose: nothing to escape. This is
+    // also the arrival tick, when the flag is cleared below.
+    bool const inOrderZone = trip.zoneId != 0 && BotFarmZoneId(bot) == trip.zoneId;
+    if (HearthEscapeWanted(zoneDeathFlight, planned, inOrderZone))
+    {
+        // The ground that killed the bot has no reachable flight master, so
+        // the walk out is the same road again (round 23: Wolffury hopped four
+        // zones and Doric eight). The stone is the escape; when it cannot
+        // start (missing, cooling down, in combat) the walk below still moves
+        // the leg instead of parking it here.
+        bool const started = !bot->IsInCombat() &&
+            ai->DoSpecificAction("hearthstone", ai::Event("guild order farm escape"), true);
+        if (started)
+        {
+            TC_LOG_INFO("tortoisebots", "[W9] zone-death-hearth bot={} item={} from={} zone={} ok=1",
+                bot->GetName(), trip.itemId, BotFarmZoneId(bot), trip.zoneId);
+            trip.hearthEscapeMs = nowMs ? nowMs : 1;
+            DropTarget(bot, trip);
+            trip.armed = false;
+            trip.lastMoveMs = 0;
+            return false;
+        }
+    }
     if (approachReroute)
         TC_LOG_INFO("tortoisebots", "[W9] reroute-flight bot={} item={} zone={} planned={}",
             bot->GetName(), trip.itemId, trip.zoneId, planned ? 1 : 0);
+    else if (zoneDeathFlight)
+        TC_LOG_INFO("tortoisebots", "[W9] zone-death-flight bot={} item={} zone={} planned={} safe={}",
+            bot->GetName(), trip.itemId, trip.zoneId, planned ? 1 : 0, routeSafe ? 1 : 0);
+    else if (stallFlight)
+        TC_LOG_INFO("tortoisebots", "[W9] stall-flight bot={} item={} zone={} safe={} planned={}",
+            bot->GetName(), trip.itemId, trip.zoneId, routeSafe ? 1 : 0, planned ? 1 : 0);
     else if (wantsFlight && (routeSafe || planned))
         TC_LOG_INFO("tortoisebots", "[W9] route-flight bot={} item={} zone={} safe={} start_high={} planned={}",
             bot->GetName(), trip.itemId, trip.zoneId, routeSafe ? 1 : 0, startsAboveLevel ? 1 : 0,
@@ -1882,23 +2027,39 @@ void ClearSpot(Trip& trip)
 {
     trip.pointIndex = size_t(-1);
     trip.pointSinceMs = 0;
+    trip.flightPlanned = false;
+    trip.stallFlightTried = false;
 }
 
 // The worked clock starts on arrival, not on zone selection: the trip there
-// is not farming time.
-void StartZoneClockOnArrival(Trip& trip, uint32_t nowMs, uint32_t bagCount)
+// is not farming time. The bag baseline is seeded when the zone is picked (a
+// step reading), so an item looted on the way there still counts as the zone's
+// first gain instead of being swallowed by an arrival snapshot. Returns true
+// when the zone just gained, so the row can remember the zone paid even when
+// this tick's farm step did not see the bag delta.
+bool StartZoneClockOnArrival(Trip& trip, uint32_t nowMs, uint32_t bagCount)
 {
     if (!trip.zoneSinceMs)
     {
         trip.zoneSinceMs = nowMs;
-        trip.lastCount = bagCount;
+        trip.routeRefusals = 0;
+        if (bagCount > trip.lastCount)
+        {
+            trip.lastCount = bagCount;
+            trip.gainedInZone = true;
+            return true;
+        }
+        return false;
     }
-    else if (bagCount > trip.lastCount)
+    if (bagCount > trip.lastCount)
     {
         trip.lastCount = bagCount;
         trip.zoneSinceMs = nowMs;
         trip.gainedInZone = true;
+        trip.routeRefusals = 0;
+        return true;
     }
+    return false;
 }
 
 void NoteTripPlanMissing(uint32_t botGuidLow, uint32_t nowMs)
@@ -1981,6 +2142,48 @@ uint32_t BotFarmZoneId(Player* bot)
     // Some ground carries no area row (a seam between zones): no zone then.
     AreaTableEntry const* area = WorldPosition(bot).GetArea();
     return area ? AreaZoneIdOrSelfWL4(area) : 0;
+}
+
+void NoteFarmBagGain(Player* bot, uint32_t botGuidLow, uint32_t itemId)
+{
+    if (!bot || !botGuidLow || !itemId || !bot->IsInWorld())
+        return;
+    // Only a gain in the order's own planned zone says that zone still pays:
+    // the walk there, a repair stop, or a city bank says nothing about it.
+    std::optional<OrderRecord> const row = tbhost::guild_orders::FindOrder(botGuidLow);
+    if (!row || row->state != OrderState::Working || row->type != OrderType::Farm ||
+        row->itemId != itemId || !row->farmZoneId)
+        return;
+    uint32_t const zoneId = BotFarmZoneId(bot);
+    if (!zoneId || zoneId != row->farmZoneId)
+        return;
+
+    uint32_t const bagCount = tbhost::guild_orders::BotBagItemCount(bot, itemId);
+    bool gained = false;
+    {
+        std::lock_guard<std::mutex> lock(TripMutex());
+        GainBaseline& base = GainBaselines()[botGuidLow];
+        if (base.itemId != itemId || base.zoneId != zoneId)
+        {
+            // First read of this order's bags in this zone: this tick is the
+            // line, not a gain.
+            base.itemId = itemId;
+            base.zoneId = zoneId;
+            base.count = bagCount;
+            return;
+        }
+        if (bagCount <= base.count)
+        {
+            // A delivery, a sale or a mail hand-over lowered the line; the
+            // next real gain is measured from there.
+            base.count = bagCount;
+            return;
+        }
+        base.count = bagCount;
+        gained = true;
+    }
+    if (gained)
+        TortoiseBots::GuildOrders::NoteFarmZoneGathered(botGuidLow, zoneId);
 }
 
 bool OrderPreyHuntActive(Player* bot)
@@ -2188,6 +2391,10 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
         trip.destination.reset();
         trip.armed = false;
         trip.pointDrops = 0;
+        trip.lastMoveMs = 0;
+        trip.travelStalls = 0;
+        trip.forceFlight = false;
+        trip.hearthEscapeMs = 0;
         trip.itemId = itemId;
         if (trip.gatherMissItemId != itemId)
         {
@@ -2230,10 +2437,12 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
     {
         if (inZone)
         {
-            StartZoneClockOnArrival(trip, nowMs, bagCount);
+            if (StartZoneClockOnArrival(trip, nowMs, bagCount))
+                TortoiseBots::GuildOrders::NoteFarmZoneGathered(botGuidLow, zoneId);
             // The alternate approach worked: stop forcing the flight and
             // stop reporting the move that got the bot here.
             ClearApproachReroute(botGuidLow);
+            ClearZoneDeathFlight(botGuidLow);
             if (row->reason == OrderReason::ZoneDeaths)
                 TortoiseBots::GuildOrders::NoteFarmReason(botGuidLow, OrderReason::None);
         }
@@ -2308,7 +2517,9 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
 
         size_t const pick = trigger == ZoneMoveTrigger::NoNodes && noNodePick < plan.zones.size()
             ? noNodePick
-            : NextZonePick(listed, listedIndex, row->zoneIndex, plan.zones.size());
+            : NextFarmZonePick(plan.zones,
+                NextZonePick(listed, listedIndex, row->zoneIndex, plan.zones.size()),
+                row->farmZoneLeftId);
         if (pick >= plan.zones.size())
         {
             lock.unlock();
@@ -2330,11 +2541,15 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
             DropTarget(bot, trip);
             ClearSpot(trip);
             trip.zoneId = nextZone;
+            trip.lastCount = bagCount;
             trip.points.clear();
             trip.tried.clear();
             trip.destination.reset();
             trip.armed = false;
             trip.pointDrops = 0;
+            trip.travelStalls = 0;
+            trip.lastMoveMs = 0;
+            trip.routeRefusals = 0;
             // A one-zone plan re-arms the same zone; its worked-hour clock
             // keeps running, because that verdict is what ends it.
             if (!reArmsSameZone)
@@ -2350,6 +2565,7 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
             // restart the worked clock so the rule does not fire every tick.
             trip.zoneSinceMs = 0;
             trip.gainedInZone = false;
+            trip.lastCount = bagCount;
         }
     }
 
@@ -2358,11 +2574,15 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
         DropTarget(bot, trip);
         ClearSpot(trip);
         trip.zoneId = zoneId;
+        trip.lastCount = bagCount;
         trip.points.clear();
         trip.tried.clear();
         trip.destination.reset();
         trip.armed = false;
         trip.pointDrops = 0;
+        trip.travelStalls = 0;
+        trip.lastMoveMs = 0;
+        trip.routeRefusals = 0;
     }
     for (FarmZone const& zone : plan.zones)
         if (zone.zoneId == zoneId)
@@ -2413,8 +2633,15 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
                     : (trip.drop ? LivingDropSourceNear(bot) : false);
                 if (!preyNear)
                 {
+                    // A drop or skin spot's empty dwell is only a verdict once
+                    // the bot has worked the zone: the first dwells happen while
+                    // prey is still being found or respawning, and counting
+                    // them tripped the three-empty rule in a live zone.
+                    uint32_t const zoneDwellSec =
+                        trip.zoneSinceMs ? (nowMs - trip.zoneSinceMs) / 1000 : 0;
                     trip.tried.insert(trip.pointIndex);
-                    TortoiseBots::GuildOrders::NoteSearchFailed(botGuidLow, zoneId);
+                    TortoiseBots::GuildOrders::NoteSearchFailed(botGuidLow, zoneId,
+                        trip.drop || trip.skin, zoneDwellSec);
                     DropTarget(bot, trip);
                     ClearSpot(trip);
                     trip.destination.reset();
@@ -2570,8 +2797,13 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
             ai::WorldPosition(point.mapId, point.x, point.y, point.z), trip.skin, trip.drop);
         trip.pointIndex = best;
         trip.pointSinceMs = 0;
-        // A fresh point starts a fresh drop budget.
+        // A fresh point starts a fresh drop budget and a fresh stall clock: a
+        // stall on the way to the previous point is a verdict on that point.
         trip.pointDrops = 0;
+        trip.travelStalls = 0;
+        trip.lastMoveMs = 0;
+        trip.flightPlanned = false;
+        trip.stallFlightTried = false;
         trip.armed = false;
     }
 
@@ -2591,7 +2823,101 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
         trip.lentTravelOnce = true;
 
     ai::TravelTarget* target = TravelTargetFor(bot);
-    if (target && target->GetDestination() == trip.destination.get() && target->IsActive())
+    bool targetOurs = target && target->GetDestination() == trip.destination.get() && target->IsActive();
+    if (targetOurs && trip.armed)
+    {
+        // The order tick only runs for a bot that is not moving, so a bot seen
+        // here is standing still with a travel target still aimed ahead of it:
+        // the arrival radius, a mesh hole, or a flight master the engine never
+        // boards (Doric stood at one for eighty minutes). Only travel counts
+        // as progress: standing on the spot is the spot's own business (dwell,
+        // gather, fight).
+        ai::WorldPosition const& point = trip.destination->Point();
+        // A fight is not a travel verdict: the bot stands still on purpose.
+        // Reset the progress baseline so the combat time never counts as a
+        // stalled walk once the fight ends.
+        if (bot->IsInCombat())
+            trip.lastMoveMs = 0;
+        bool const atPoint = point.GetMapId() == botPos.GetMapId() &&
+            point.sqDistance2d(botPos) <= kArriveYd * kArriveYd;
+        if (atPoint)
+            trip.lastMoveMs = 0;
+        else if (!trip.lastMoveMs)
+        {
+            trip.lastMoveX = botPos.getX();
+            trip.lastMoveY = botPos.getY();
+            trip.lastMoveMs = nowMs ? nowMs : 1;
+        }
+        else
+        {
+            float const dx = botPos.getX() - trip.lastMoveX;
+            float const dy = botPos.getY() - trip.lastMoveY;
+            if (dx * dx + dy * dy >= kFarmTravelStallMoveYd * kFarmTravelStallMoveYd)
+            {
+                trip.lastMoveX = botPos.getX();
+                trip.lastMoveY = botPos.getY();
+                trip.lastMoveMs = nowMs;
+            }
+            else if (FarmTravelStalled(true, trip.lastMoveMs, nowMs))
+            {
+                Creature* master = tbhost::taxi::NearestFlightMaster(bot, 60.0f);
+                bool const flightPoint = trip.flightPlanned || trip.stallFlightTried;
+                ++trip.travelStalls;
+                TC_LOG_INFO("tortoisebots",
+                    "[W9] farm-travel-stall bot={} item={} zone={} stalls={} dist={} at_master={} flight={} flight_planned={}",
+                    bot->GetName(), itemId, zoneId, trip.travelStalls,
+                    uint32_t(std::sqrt(point.sqDistance2d(botPos))), master ? master->GetEntry() : 0,
+                    bot->IsInFlight() ? 1 : 0, trip.flightPlanned ? 1 : 0);
+                DropTarget(bot, trip);
+                trip.armed = false;
+                trip.lastMoveMs = 0;
+                uint32_t const zoneDwellSec =
+                    trip.zoneSinceMs ? (nowMs - trip.zoneSinceMs) / 1000 : 0;
+                bool const arrivedInZone = BotFarmZoneId(bot) == zoneId;
+                if (flightPoint)
+                {
+                    // The point was a flight master and the taxi still never
+                    // boarded; a second wait at the same master only spends
+                    // another two minutes. Retire the point as a travel-stuck
+                    // search: docking and model details left bots standing at
+                    // Everlook for ten to forty minutes apiece.
+                    trip.travelStalls = 0;
+                    if (trip.pointIndex != size_t(-1))
+                        trip.tried.insert(trip.pointIndex);
+                    TortoiseBots::GuildOrders::NoteSearchFailed(botGuidLow, zoneId,
+                        trip.drop || trip.skin, zoneDwellSec, arrivedInZone, true);
+                    DropTarget(bot, trip);
+                    ClearSpot(trip);
+                    trip.destination.reset();
+                    outReason = "walking";
+                    return true;
+                }
+                if (FarmTravelStallMovesZone(trip.travelStalls))
+                {
+                    // Three stalls on one spot: the travel layer cannot get the
+                    // bot there from here. Retire it like an empty search so
+                    // the picker changes point, and the zone on the third.
+                    trip.travelStalls = 0;
+                    TortoiseBots::GuildOrders::NoteSearchFailed(botGuidLow, zoneId,
+                        trip.drop || trip.skin, zoneDwellSec, arrivedInZone, true);
+                    DropTarget(bot, trip);
+                    ClearSpot(trip);
+                    trip.destination.reset();
+                    outReason = "walking";
+                    return true;
+                }
+                // Re-arm below with a fresh budget: the next SetTarget must
+                // plan a flight so a standstill at a flight master becomes a
+                // boarding attempt instead of another two idle minutes. Keep
+                // the retry sticky so a second standstill on this point, even
+                // without a taxi plan, retires it at once.
+                trip.stallFlightTried = true;
+                trip.forceFlight = true;
+                targetOurs = false;
+            }
+        }
+    }
+    if (targetOurs)
     {
         trip.armed = true;
     }
@@ -2623,11 +2949,22 @@ bool StepTravel(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& 
         else if (routeRefused)
         {
             // The order margin refused this point's walk and no flight plan
-            // exists: retire it exactly like a failed search, so the third
-            // one moves the zone instead of walking the killing corridor.
+            // exists. The first refusal retires the point and asks the next
+            // one for a flight first: the point is unreachable, but the zone
+            // may still have a way in. Only a refusal after that retry is a
+            // zone verdict, so one bad point cannot move a farmable zone.
             if (trip.pointIndex != size_t(-1))
                 trip.tried.insert(trip.pointIndex);
-            TortoiseBots::GuildOrders::NoteSearchFailed(botGuidLow, zoneId);
+            ++trip.routeRefusals;
+            if (trip.routeRefusals > 1)
+            {
+                uint32_t const zoneDwellSec =
+                    trip.zoneSinceMs ? (nowMs - trip.zoneSinceMs) / 1000 : 0;
+                TortoiseBots::GuildOrders::NoteSearchFailed(botGuidLow, zoneId,
+                    trip.drop || trip.skin, zoneDwellSec, BotFarmZoneId(bot) == zoneId, true);
+            }
+            else
+                trip.forceFlight = true;
             DropTarget(bot, trip);
             ClearSpot(trip);
             trip.destination.reset();
@@ -2647,6 +2984,7 @@ void ClearTrip(Player* bot)
         return;
     uint32_t const botGuidLow = bot->GetGUID().GetCounter();
     std::lock_guard<std::mutex> lock(TripMutex());
+    GainBaselines().erase(botGuidLow);
     auto it = Trips().find(botGuidLow);
     if (it == Trips().end())
         return;
@@ -2724,26 +3062,51 @@ bool DeathMovesFarmZone(Player* bot, uint32_t botGuidLow, uint32_t itemId)
     }
     if (approach)
     {
-        if (NoteApproachReroute(botGuidLow, itemId, zoneId, deathMapId, deathX, deathY, nowMs))
+        // Another planned zone is a better answer than re-arming the camp the
+        // bot keeps dying before: the spot picker only changes the cluster
+        // inside the same zone, and that cluster lies behind the same road.
+        // Round 16 Fyran died five times at the Blackrock camp, rerouted once,
+        // and gave up at 5/10 with 103 minutes of the order left. Ranked by
+        // the route the travel pick uses, so a zone the bot cannot enter is
+        // not offered (w15 Corin). Only a plan with no other reachable entry,
+        // or one whose other entries a death move already left, keeps the
+        // one-reroute-then-give-up rule: there is no safer ground to walk to.
+        SourcePlan approachPlan = ai::PlanGuildOrderSources(bot, itemId, OrderType::Farm, true);
+        DropCrossSeaFarmZones(approachPlan.zones);
+        bool const sameZoneOnly = approachPlan.zones.size() == 1 &&
+            approachPlan.zones.front().zoneId == zoneId;
+        size_t const otherPick = sameZoneOnly || approachPlan.zones.empty()
+            ? approachPlan.zones.size()
+            : DeathMoveZonePick(approachPlan.zones, zoneId, row->deathLeftZones.data(),
+                row->deathLeftZoneCount);
+        if (sameZoneOnly || approachPlan.zones.empty() || otherPick >= approachPlan.zones.size())
         {
-            TC_LOG_INFO("tortoisebots", "[W9] route-giveup bot={} item={} zone={} deaths={} reason=deaths approach=1",
+            if (NoteApproachReroute(botGuidLow, itemId, zoneId, deathMapId, deathX, deathY, nowMs))
+            {
+                TC_LOG_INFO("tortoisebots", "[W9] route-giveup bot={} item={} zone={} deaths={} reason=deaths approach=1",
+                    bot->GetName(), itemId, zoneId, row->deathsInZone);
+                GiveUpFarmLeg(bot, botGuidLow, itemId);
+                return true;
+            }
+            // The row says why the route changed while the order works; the next
+            // arrival clears it.
+            NoteFarmReason(botGuidLow, OrderReason::ZoneDeaths);
+            // Re-arm the leg on the same zone: the fresh approach starts with the
+            // death count and the worked clock cleared and the trip forgotten.
+            SetFarmZone(botGuidLow, zoneId, row->farmChance, row->zoneIndex, itemId, zoneId);
+            // The row keeps the death count for a same-zone pick, so the
+            // re-armed approach clears it deliberately: without this the rule
+            // fired every tick and the bot never left the camp.
+            ClearFarmRoadDeaths(botGuidLow, zoneId);
+            ClearTrip(bot);
+            NoteGatherMiss(botGuidLow, itemId);
+            TC_LOG_INFO("tortoisebots", "[W9] route-move bot={} item={} zone={} deaths={} reason=deaths approach=1",
                 bot->GetName(), itemId, zoneId, row->deathsInZone);
-            GiveUpFarmLeg(bot, botGuidLow, itemId);
             return true;
         }
-        // The row says why the route changed while the order works; the next
-        // arrival clears it.
-        NoteFarmReason(botGuidLow, OrderReason::ZoneDeaths);
-        // Re-arm the leg on the same zone: the fresh approach starts with the
-        // death count and the worked clock cleared and the trip forgotten.
-        SetFarmZone(botGuidLow, zoneId, row->farmChance, row->zoneIndex, itemId, zoneId);
-        ClearTrip(bot);
-        NoteGatherMiss(botGuidLow, itemId);
-        TC_LOG_INFO("tortoisebots", "[W9] route-move bot={} item={} zone={} deaths={} reason=deaths approach=1",
-            bot->GetName(), itemId, zoneId, row->deathsInZone);
-        return true;
+        // Fall through to the plan move below: it records this zone as left
+        // for deaths and picks another entry, a different approach.
     }
-    ClearApproachReroute(botGuidLow);
     // Rank by the route the travel pick uses, not by zone level alone: the
     // unranked plan offered Stonetalon's ground under the hostile town guards,
     // SetTarget refused the walk, and every approach verdict re-armed an
@@ -2804,6 +3167,9 @@ bool DeathMovesFarmZone(Player* bot, uint32_t botGuidLow, uint32_t itemId)
         // every three deaths, so the fresh approach starts with the death
         // count and the worked clock cleared and the trip forgotten.
         SetFarmZone(botGuidLow, zoneId, row->farmChance, row->zoneIndex, itemId, zoneId);
+        // Same zone, fresh approach: clear the count deliberately (the row
+        // keeps it for a same-zone pick).
+        ClearFarmRoadDeaths(botGuidLow, zoneId);
         ClearTrip(bot);
         NoteGatherMiss(botGuidLow, itemId);
         TC_LOG_INFO("tortoisebots", "[W9] route-move bot={} item={} zone={} deaths={} reason=deaths",
@@ -2813,7 +3179,13 @@ bool DeathMovesFarmZone(Player* bot, uint32_t botGuidLow, uint32_t itemId)
     // Moving to another plan zone is the alternate approach: a forced flight
     // to the zone the leg just left must not pull the bot back. The move and
     // its reason go to the store in one write: the row carries why the zone
-    // changed and the [W9] zone-move line names it.
+    // changed and the [W9] zone-move line names it. The old approach verdict
+    // dies with the old route, or a return to that zone later would give up
+    // on its first approach death.
+    ClearApproachReroute(botGuidLow);
+    // The bot leaves ground that kept killing it: the next SetTarget must plan
+    // a flight to the new zone instead of walking out through the same ambush.
+    NoteZoneDeathFlight(botGuidLow, itemId, nextZone, nowMs);
     SetFarmZone(botGuidLow, nextZone, plan.zones[pick].chance, uint32_t(pick), itemId, zoneId,
         OrderReason::ZoneDeaths);
     ClearTrip(bot);
@@ -2855,9 +3227,11 @@ void ForgetTrip(uint32_t botGuidLow)
     {
         std::lock_guard<std::mutex> lock(TripMutex());
         Trips().erase(botGuidLow);
+        GainBaselines().erase(botGuidLow);
         LiftedFollow().erase(botGuidLow);
     }
     ClearApproachReroute(botGuidLow);
+    ClearZoneDeathFlight(botGuidLow);
 }
 
 } // namespace guild_order_farm

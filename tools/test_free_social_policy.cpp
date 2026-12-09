@@ -1,6 +1,7 @@
 // The free bot's social kit (ai/playerbot/policy/world/FreeSocialPolicy.h), plus the leave rules it reuses from
 // ai/playerbot/policy/rpg/GroupHygienePolicy.h: who may leave a group on its own, the far-away and master-left exemptions,
-// the two group-invite switches, the nearby guild invite with its rank and guild-size gates, and the guild tabard.
+// the free life a party's end gives back, the two group-invite switches, the nearby guild invite with its rank and
+// guild-size gates, and the guild tabard.
 //
 //   g++ -std=c++17 -Wall -Wextra -I. tools/test_free_social_policy.cpp -o /tmp/test_free_social_policy
 //   /tmp/test_free_social_policy
@@ -41,6 +42,26 @@ static void TestLeavesWithMaster()
     CHECK(!social::LeavesWithMaster(true, true, true, false, false));     // hire
     CHECK(!social::LeavesWithMaster(true, true, false, true, false));     // commanded
     CHECK(!social::LeavesWithMaster(true, true, false, false, true));     // dungeon crew
+}
+
+static void TestFreeBotPartyEnded()
+{
+    CHECK(social::FreeBotPartyEnded(true, false, false, false, false));
+    CHECK(!social::FreeBotPartyEnded(false, false, false, false, false));  // never in a party with a master
+    CHECK(!social::FreeBotPartyEnded(true, true, false, false, false));    // still grouped
+    CHECK(!social::FreeBotPartyEnded(true, false, true, false, false));    // the player's own account bot
+    CHECK(!social::FreeBotPartyEnded(true, false, false, true, false));    // hire
+    CHECK(!social::FreeBotPartyEnded(true, false, false, false, true));    // dungeon crew
+}
+
+static void TestReturnsToFreeLife()
+{
+    CHECK(social::ReturnsToFreeLife(true, false, false, false, false));
+    CHECK(!social::ReturnsToFreeLife(false, false, false, false, false));  // the binding did not end free mode
+    CHECK(!social::ReturnsToFreeLife(true, true, false, false, false));    // the player's own account bot
+    CHECK(!social::ReturnsToFreeLife(true, false, true, false, false));    // hire
+    CHECK(!social::ReturnsToFreeLife(true, false, false, true, false));    // commanded
+    CHECK(!social::ReturnsToFreeLife(true, false, false, false, true));    // dungeon crew
 }
 
 // ---- The group invite rows. ----
@@ -247,6 +268,8 @@ int main()
 {
     TestLeaveExemptions();
     TestLeavesWithMaster();
+    TestFreeBotPartyEnded();
+    TestReturnsToFreeLife();
     TestGroupInviteSwitch();
     TestGroupInviteRefusals();
     TestGuildInvite();

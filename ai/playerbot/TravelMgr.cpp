@@ -954,6 +954,11 @@ bool GrindTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info)
     GuidPosition botPos(bot);
     GuidPosition preyPos(HighGuid::Creature, GetEntry());
     CreatureTemplate const* preyInfo = GetCreatureTemplate();
+    // The Forever deny list (#1074): the Southshore assassins and the Incursion bosses are never a grind destination,
+    // though the core calls them hostile. Rank is not read: a rare is what AiPlayerbot.HuntRares asks a free bot to
+    // walk to, and instance bosses keep the rank gates below.
+    if (GrindPreyDenied(GetEntry()))
+        return false;
     bool noReputation = true;
     if (preyInfo)
     {
@@ -989,6 +994,11 @@ std::string GrindTravelDestination::GetTitle() const
 bool BossTravelDestination::IsPossible(const PlayerTravelInfo& info) const
 {
     if (!info.GetBoolValue("can fight boss"))
+        return false;
+
+    // Never walk a party to a grind deny-list spawn (#1074): the free bot's target pick refuses the fight there, so the trip
+    // could only park the group in aggro range of a boss it will not pull.
+    if (GrindPreyDenied(GetEntry()))
         return false;
 
     if ((int32)tbhost::travel::CreatureMaxLevel(GetEntry()) > info.GetLevel() + 3)

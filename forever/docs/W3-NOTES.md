@@ -4,7 +4,9 @@
 
 1. **Pure Vanilla Quest Filter & Bounded Drop Policy (`ai/playerbot/policy/quest/QuestFilterPolicy.h`)**
    - `IsForeverCustomQuestId`: matches Forever's custom re-ID bands (`91xxx`, `99xxx`).
-   - `IsVanillaOrCustomQuest`: accepts only `Expansion == 0` or custom re-IDs (`91xxx`/`99xxx`) that have both a spawned giver and a spawned ender (refuses retail-era leaks like `13504` and unspawned quests like `7961`, `91752`, `91758`).
+   - `IsVanillaOrCustomQuest`: accepts a quest that has both a spawned giver and a spawned ender and lies in bot scope: `Expansion == 0`, Forever's live-imported `Expansion == -2` quests that are not on the deny list, or custom re-IDs (`91xxx`/`99xxx`); refuses retail-era leaks like `13504` and unspawned quests like `7961`, `91752`, `91758`.
+   - `IsDeniedForeverQuest`: refuses `Expansion == -2` junk rows by title (`Bugged`, `[PH]`, `Legacy Reward`, `ZZOLD`, `Unused`, `Deprecated`, `[DNT]`, `NYI`, and the whole words `test` and `challenge`) plus the explicit `kDeniedForeverQuestIds` list; it applies to `Expansion -2` only, so vanilla quests named `Test of ...` or `The Challenge` stay valid, and `Challenger of the Gods` is not denied.
+   - `QuestRelationRowInTravelScope`: a travel starter (giver) row also needs the pickup's spawned-giver/ender gate, so a spawned starter with no spawned ender is never offered; a turn-in row keeps the scope rule only, because an item-started quest has no spawned giver but still has a reward NPC.
    - `PreferQuestByTitle`: deduplicates by title, preferring custom re-IDs over retail copies.
    - `ShouldDropUnresolvableQuest`: bounded drop rule for item objectives with no known source.
 

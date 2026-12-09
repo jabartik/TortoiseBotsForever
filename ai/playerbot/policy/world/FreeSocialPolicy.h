@@ -1,7 +1,8 @@
 #pragma once
 
 // The free bot's social kit, as pure decisions: whether it may leave the group it stands in, follow its master out of a
-// party, invite a nearby player or a guildmate to it, invite an unguilded player into its guild, and buy the guild tabard.
+// party, take its free life back when the party is over, invite a nearby player or a guildmate to it, invite an unguilded
+// player into its guild, and buy the guild tabard.
 //
 // TortoiseBots runs this kit from the `group` and `guild` strategies of every free bot. The slice registers those strategies
 // again (SliceAiFactory.cpp, GroupStrategy.cpp, GuildStrategy.cpp), but the facts the rows weigh are gathered here so the
@@ -21,6 +22,22 @@ namespace social
 inline bool LeavesWithMaster(bool masterLeftParty, bool inGroup, bool hired, bool inCommandedGroup, bool dungeonCrew)
 {
     return masterLeftParty && inGroup && !hired && !inCommandedGroup && !dungeonCrew;
+}
+
+// #1154: a free pool bot whose party with its master is gone (the player left a party of two or disbanded it) goes
+// back to its free life: no group, no master. A bot of the player's own account keeps its owner; a hire and a dungeon
+// crew have owners of their own.
+inline bool FreeBotPartyEnded(bool hadPartyWithMaster, bool inGroup, bool ownedBot, bool hired, bool dungeonCrew)
+{
+    return hadPartyWithMaster && !inGroup && !ownedBot && !hired && !dungeonCrew;
+}
+
+// #1154: the party's end gives the free life back only when the master binding itself ended it, and never to a bot
+// somebody else holds: an owner's alt, a hire, a commanded group and a dungeon crew keep their own hand on it (their
+// own release paths put those back).
+inline bool ReturnsToFreeLife(bool freeLifeEndedByMaster, bool ownedBot, bool hired, bool inCommandedGroup, bool dungeonCrew)
+{
+    return freeLifeEndedByMaster && !ownedBot && !hired && !inCommandedGroup && !dungeonCrew;
 }
 
 // A group invite candidate. The switches answer separately: RandomBotInvitePlayer owns the nearby-player row and

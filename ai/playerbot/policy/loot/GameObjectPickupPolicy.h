@@ -39,4 +39,30 @@ namespace ai
     {
         return activated && isChest && holdsWonLootForBot;
     }
+
+    // #940: an explicit order (a player's use, a commander's or a run's loot act) may also reopen an activated chest
+    // whose window closed with loot still in it: a Zul'Farrak grave its own order opened releases its dead, the fight
+    // closes the window, and the core leaves the chest GO_ACTIVATED (WorldSession::DoLootRelease). Only while loot this
+    // bot may take is left (OrderedChestLootLeft below) and no one else has the chest's window open; a spent chest, one
+    // another player is looting, or a plain activated object stays refused. The two rules add up: a won roll
+    // (AllowActivatedChestLoot) reopens a chest for its winner with or without an order, this one only for an order.
+    inline bool AllowReopenOrderedChest(bool isChest, bool activated, bool playerOrder, bool lootLeftForBot,
+        bool anotherLooter)
+    {
+        return isChest && activated && playerOrder && lootLeftForBot && !anotherLooter;
+    }
+
+    // The "loot this bot may take is left" of AllowReopenOrderedChest. Loot::hasItemFor reads only quest/conditional and
+    // free-for-all items, so the normal items of a group-loot chest (a grave's greens and whites) are read apart: one
+    // unlooted item the core shows this bot as takeable (LootItem::GetUiTypeForPlayer ALLOW_LOOT 0 or OWNER 4; a roll
+    // still running, a master-loot or a locked item is not this bot's to take now).
+    constexpr int kLootSlotAllowLoot = 0, kLootSlotOwner = 4;
+    inline bool LootSlotTakeable(bool shown, int uiType)
+    {
+        return shown && (uiType == kLootSlotAllowLoot || uiType == kLootSlotOwner);
+    }
+    inline bool OrderedChestLootLeft(bool looted, bool questOrFfaItemForBot, bool gold, bool normalItemTakeable)
+    {
+        return !looted && (questOrFfaItemForBot || gold || normalItemTakeable);
+    }
 }

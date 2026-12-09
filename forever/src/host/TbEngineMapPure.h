@@ -4,13 +4,14 @@
 
 namespace TortoiseBots
 {
-// An ALIVE bot outside its master's map keeps its engine only inside an instance its own party stands in. There the engine follows the group's leader
-// (MasterTargetCompat) and fights, and a party that entered while its commander stayed outside must not stand with its engine off after the worldport.
-// Elsewhere the engine goes: its follow cannot path across maps, and the host's own catch-up teleport (open world only) is what reunites the bot with its
-// master. A dead bot is not this rule's (it has its own, dead-engine one).
-inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere)
+// An ALIVE bot outside its master's map keeps its engine inside an instance its own party stands in (the engine follows the group's leader there and
+// fights, and a party that entered while its commander stayed outside must not stand with its engine off after the worldport), and while a ride order
+// holds its movement: the transport's own dock end must run even though the bot crossed the map without its master. Elsewhere the engine goes: its follow
+// cannot path across maps, and the host's own catch-up teleport (open world only) is what reunites the bot with its master. A dead bot is not this rule's
+// (it has its own, dead-engine one).
+inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bool rideHoldsMove = false)
 {
-    return alive && inInstance && partyHere;
+    return alive && ((inInstance && partyHere) || rideHoldsMove);
 }
 
 // "Its party is here" for EngineKeptOnOtherMap, asked of ONE group member: a party stands beside the bot when a member that is ANOTHER character is in

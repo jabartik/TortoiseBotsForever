@@ -27,6 +27,11 @@ void Update(Player* bot, engine::Brain* brain);
 // The bot left the world: drop its record (BotMgr::OnPlayerLogout).
 void Forget(ObjectGuid guid);
 
+// A teleport is being acknowledged for the bot (BotSession's teleport-ack hook). The watcher itself is skipped while a bot is
+// teleporting, so this is where a same-instance teleport is seen while a grounding fall is pending or flying: the grounding is
+// dropped instead of being taken for the fall's landing. The snap's own teleport is not a grounding (its fields are cleared first).
+void NoteTeleport(ObjectGuid guid);
+
 // `.tb state`: thrown=<completed and started flights>, falldmg=<last fall's damage>, runrate=<current run speed rate>.
 void AppendThrownState(h3::Rec& rec, Player* bot);
 

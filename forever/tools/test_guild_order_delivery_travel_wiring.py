@@ -117,6 +117,28 @@ class TestDeliveryTravelWiring(unittest.TestCase):
         self.assertIn("limit", leg)
         self.assertIn("found.resize(limit)", leg)
 
+    def test_leg_finds_mailboxes_on_the_bots_own_map(self):
+        leg = read(DELIVER)
+        # The boot destination index carries only maps 0/1. A guild order
+        # bot on an open-world custom map must still get a mailbox candidate;
+        # otherwise StepTravel(MailboxOnly) refuses with an empty list while
+        # the map has mailboxes.
+        # The same holds for a guild vault.
+        self.assertIn("void CollectCurrentMapObjects(Player* bot, uint32_t goType, bool banker", leg)
+        self.assertIn("CollectCurrentMapObjects(bot, GAMEOBJECT_TYPE_MAILBOX, false, limit, found);", leg)
+        self.assertIn("CollectCurrentMapObjects(bot, GAMEOBJECT_TYPE_GUILD_BANK, true, limit, found);", leg)
+        self.assertIn("if (data.mapId != mapId)", leg)
+        self.assertIn("info->type != goType", leg)
+        self.assertIn("bot->GetMapId() <= 1", leg)
+        self.assertIn("map->IsDungeon() || map->IsBattlegroundOrArena()", leg)
+        self.assertIn("bool HasMailboxOnCurrentMap(Player* bot)", leg)
+        self.assertIn("bool MapHasMailboxSpawn(uint32_t mapId)", leg)
+        # The portal exit stays a fallback: it is only marked when the
+        # current map owns no mailbox at all, not merely none within 300 yd.
+        orders = read(ORDERS)
+        self.assertIn("HasMailboxOnCurrentMap(bot)", orders)
+        self.assertIn("mapIsolated, mapHasMailbox,", orders)
+
     def test_leg_picks_the_nearest_safe_point_over_a_capital(self):
         leg = read(DELIVER)
         # A point beside the other faction's town guards is no more usable
@@ -246,6 +268,32 @@ class TestDeliveryTravelWiring(unittest.TestCase):
         stall = stall[:stall.index("// A point the bot already reached")]
         self.assertIn('outReason = "cannot: travel";', stall)
         self.assertIn("DropTarget(bot, trip);", stall)
+
+    def test_a_walk_that_keeps_progressing_still_has_a_cap(self):
+        # Fights and revives around one point restart the no-progress clock,
+        # so a live delivery could walk for the order's whole clock. The
+        # whole walk is capped and the row is kept live while it runs.
+        policy = read(DELIVERY_POLICY)
+        self.assertIn("inline constexpr uint32_t kDeliveryWalkCapSeconds = 15 * 60;", policy)
+        self.assertIn("DeliveryWalkExpired(uint32_t walkedSeconds)", policy)
+        self.assertIn("inline constexpr uint32_t kDeliveryRowWriteSeconds = 60;", policy)
+        self.assertIn("DeliveryRowWriteDue(uint32_t lastWriteMs, uint32_t nowMs)", policy)
+        leg = read(DELIVER)
+        self.assertIn("(GameTime::GetGameTimeMS() - trip.walkStartedAtMs) / 1000", leg)
+        self.assertIn("DeliveryWalkExpired(walkedSec)", leg)
+        self.assertIn("if (!trip.walkStartedAtMs)", leg)
+        self.assertIn("out.walkedSec =", leg)
+        self.assertIn("bool TakeWalkRowWrite(uint32_t botGuidLow, uint32_t nowMs)", leg)
+        cap = leg[leg.index("DeliveryWalkExpired(walkedSec)"):]
+        cap = cap[:cap.index("// A point the bot already reached")]
+        self.assertIn("DropTarget(bot, trip);", cap)
+        self.assertIn('outReason = "cannot: travel";', cap)
+        orders = read(ORDERS)
+        self.assertIn("TakeWalkRowWrite(botGuidLow, uint32_t(nowMs))", orders)
+        self.assertIn("TouchOrderRow(botGuidLow);", orders)
+        # A delivering row keeps the work flag, or the host's moving-bot gate
+        # skips the tick and the walk (with both clocks) freezes.
+        self.assertIn("SetOrderWorking(botGuidLow, record.state == OrderState::Delivering);", orders)
 
     def test_delivery_prefers_its_own_zone_and_plans_the_endpoint(self):
         leg = read(DELIVER)

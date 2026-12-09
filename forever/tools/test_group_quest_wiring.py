@@ -87,6 +87,7 @@ class PartyRule(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = os.path.join(tmp, "test_group_quest_policy")
             built = subprocess.run(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra",
+                                    "-I", str(ROOT),
                                     POLICY_TEST, "-o", exe], capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             ran = subprocess.run([exe], capture_output=True, text=True)

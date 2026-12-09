@@ -140,7 +140,7 @@ The server advertises one token per intent in its list (`action:<intent>`), plus
 
 The other codes (`no-bots`, `not-allowed`, `in-run`, `requester`, `disabled`, `cooldown`) are the shared `.bot action` refusals.
 
-**Turtle custom raids.** `raid custom status|on|off` is parsed (so the usage line stays TB's) and refused `unsupported`: `Turtle custom raids (Emerald Sanctum, Lower Karazhan, Karazhan Crypt) do not exist on ForeverCore`. Those strategies are not advertised to the addon.
+**Turtle custom raids.** `raid custom status|on|off` is parsed (so the usage line stays TB's) and refused `unsupported`: `Turtle custom raids do not exist on ForeverCore`. Those strategies are not advertised to the addon.
 
 ## Crowd Control
 

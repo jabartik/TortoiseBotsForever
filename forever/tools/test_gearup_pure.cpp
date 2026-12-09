@@ -379,7 +379,7 @@ void TestWords()
     g::Role role = g::Role::None;
     CHECK(g::ParseRole("TANK", role) && role == g::Role::Tank);
     CHECK(g::ParseRole("heal", role) && role == g::Role::Healer);
-    CHECK(g::ParseRole("dps", role) && role == g::Role::Melee);
+    CHECK(g::ParseRole("dps", role) && role == g::Role::Dps);   // resolved per class by ResolveRole (TestRoleWordsPerClass)
     CHECK(g::ParseRole("spell", role) && role == g::Role::Caster);
     CHECK(!g::ParseRole("party", role));
     CHECK(g::DefaultRole(8) == g::Role::Caster);
@@ -409,6 +409,340 @@ void TestReplacedPieceDestroy()
     CHECK(!g::DestroysReplacedPiece(true, true, false, true, false, allowed));
     CHECK(!g::DestroysReplacedPiece(true, true, false, false, true, allowed));
 }
+
+// ---- the gear audit (12-08): role words, agility/ranged weights, caster hit/crit as 31/32, school damage, talent-tree role, armour type ----
+
+// The spec tab the combat kit would read for a bot with these points: the tab with the most (the lower one on a tie), -1 with none.
+int Tabs(int32_t a, int32_t b, int32_t c)
+{
+    if (a <= 0 && b <= 0 && c <= 0)
+        return -1;
+    int best = 0;
+    int32_t const points[3] = { a, b, c };
+    for (int i = 1; i < 3; ++i)
+        if (points[i] > points[best])
+            best = i;
+    return best;
+}
+
+g::Role Resolve(uint8_t playerClass, char const* word, int talents = -1, g::Role forced = g::Role::None)
+{
+    g::Role asked = g::Role::None;
+    if (word && *word)
+        CHECK(g::ParseRole(word, asked));
+    return g::ResolveRole(playerClass, asked, forced, talents);
+}
+
+// A: `dps` is the class's own damage role, not melee for everyone; `ranged` is a hunter's kit; the explicit words stay explicit.
+void TestRoleWordsPerClass()
+{
+    g::Role parsed = g::Role::None;
+    CHECK(g::ParseRole("DPS", parsed) && parsed == g::Role::Dps);
+    CHECK(g::ParseRole("ranged", parsed) && parsed == g::Role::Ranged);
+    CHECK(g::ParseRole("melee", parsed) && parsed == g::Role::Melee);
+    CHECK(g::ParseRole("caster", parsed) && parsed == g::Role::Caster);
+
+    CHECK(Resolve(8, "dps") == g::Role::Caster);          // mage
+    CHECK(Resolve(9, "dps") == g::Role::Caster);          // warlock
+    CHECK(Resolve(5, "dps", Tabs(0, 0, 31)) == g::Role::Caster);   // shadow priest
+    CHECK(Resolve(5, "dps", Tabs(31, 0, 0)) == g::Role::Caster);   // a disc priest told dps still gets the damage kit
+    CHECK(Resolve(11, "dps", Tabs(31, 0, 0)) == g::Role::Caster);  // balance
+    CHECK(Resolve(7, "dps", Tabs(31, 0, 0)) == g::Role::Caster);   // elemental
+    CHECK(Resolve(1, "dps") == g::Role::Melee);           // warrior
+    CHECK(Resolve(4, "dps") == g::Role::Melee);           // rogue
+    CHECK(Resolve(2, "dps", Tabs(0, 0, 31)) == g::Role::Melee);    // retribution
+    CHECK(Resolve(2, "dps", Tabs(31, 0, 0)) == g::Role::Melee);    // a holy paladin told dps: the class default
+    CHECK(Resolve(7, "dps", Tabs(0, 31, 0)) == g::Role::Melee);    // enhancement
+    CHECK(Resolve(11, "dps", Tabs(0, 31, 0)) == g::Role::Melee);   // feral
+    CHECK(Resolve(3, "dps") == g::Role::Ranged);          // hunter
+    CHECK(Resolve(3, "ranged") == g::Role::Ranged);
+    CHECK(Resolve(8, "ranged") == g::Role::Caster);       // the old reading for every non-hunter
+    CHECK(Resolve(3, "caster") == g::Role::Caster);       // explicit stays explicit
+    CHECK(Resolve(8, "melee") == g::Role::Melee);
+    CHECK(Resolve(8, "tank") == g::Role::Tank);
+    CHECK(Resolve(5, "heal", Tabs(0, 0, 31)) == g::Role::Healer);
+}
+
+// 5: with no word the forced tank/healer role, then the talent tree with the most points, then the class default.
+void TestRoleFromTalents()
+{
+    // Tank only from an order or the druid bear kit: the glue passes the order (ChatHelper.h BOT_ROLE_*) and whether the combat factory plays
+    // the bot as a bear, never a shield or the group's substitute tank. An unordered warrior with a starter shield gears as dps.
+    CHECK(g::OrderedRoleFor(0, false) == g::Role::None);
+    CHECK(g::OrderedRoleFor(1, false) == g::Role::Tank);
+    CHECK(g::OrderedRoleFor(2, false) == g::Role::Healer);
+    CHECK(g::OrderedRoleFor(4, false) == g::Role::Dps);
+    CHECK(g::OrderedRoleFor(0, true) == g::Role::Tank);       // a level 10-19 feral without Cat Form, in caster form
+    CHECK(g::OrderedRoleFor(2, true) == g::Role::Healer);     // an order outranks the kit
+    CHECK(g::ResolveRole(1, g::Role::None, g::OrderedRoleFor(0, false), Tabs(0, 0, 0)) == g::Role::Melee);   // unordered warrior, no talents
+    CHECK(g::ResolveRole(1, g::Role::None, g::OrderedRoleFor(0, false), Tabs(31, 0, 0)) == g::Role::Melee);  // arms with a starter shield
+    CHECK(g::ResolveRole(1, g::Role::None, g::OrderedRoleFor(1, false), Tabs(31, 0, 0)) == g::Role::Tank);   // ordered tank
+    CHECK(g::ResolveRole(11, g::Role::None, g::OrderedRoleFor(0, true), Tabs(0, 31, 0)) == g::Role::Tank);   // the bear kit
+    CHECK(g::ResolveRole(11, g::Role::None, g::OrderedRoleFor(0, false), Tabs(0, 31, 0)) == g::Role::Melee); // the cat
+
+    CHECK(Resolve(5, "", Tabs(5, 30, 0)) == g::Role::Healer);     // holy priest
+    CHECK(Resolve(5, "", Tabs(31, 0, 0)) == g::Role::Healer);     // discipline
+    CHECK(Resolve(5, "", Tabs(0, 0, 31)) == g::Role::Caster);     // shadow
+    CHECK(Resolve(5, "") == g::Role::Caster);                     // no talents: the class default
+    CHECK(Resolve(2, "", Tabs(31, 0, 0)) == g::Role::Healer);
+    CHECK(Resolve(2, "", Tabs(0, 31, 0)) == g::Role::Tank);
+    CHECK(Resolve(2, "", Tabs(0, 0, 31)) == g::Role::Melee);
+    CHECK(Resolve(1, "", Tabs(0, 0, 31)) == g::Role::Tank);       // protection warrior
+    CHECK(Resolve(1, "", Tabs(31, 10, 0)) == g::Role::Melee);
+    CHECK(Resolve(7, "", Tabs(0, 0, 31)) == g::Role::Healer);     // restoration shaman
+    CHECK(Resolve(7, "", Tabs(31, 0, 0)) == g::Role::Caster);
+    CHECK(Resolve(11, "", Tabs(0, 31, 0)) == g::Role::Melee);     // feral
+    // A bear kit the combat factory plays as a tank (the caller passes forced=Tank for it) is geared as a tank, not as the feral tab's melee.
+    CHECK(Resolve(11, "", Tabs(0, 31, 0), g::Role::Tank) == g::Role::Tank);
+    CHECK(Resolve(11, "", Tabs(0, 0, 31)) == g::Role::Healer);
+    CHECK(Resolve(3, "", Tabs(0, 31, 0)) == g::Role::Ranged);
+    CHECK(Resolve(3, "") == g::Role::Ranged);
+    CHECK(Resolve(4, "", Tabs(31, 0, 0)) == g::Role::Melee);
+    // An ordered Protection spec on a paladin with Retribution points: the combat kit's tab (1) is what counts, so gearup gives the tank kit.
+    CHECK(g::ResolveRole(2, g::Role::None, g::Role::None, 1) == g::Role::Tank);
+    CHECK(g::ResolveRole(2, g::Role::Melee, g::Role::None, 1) == g::Role::Melee);   // an explicit word still wins
+    // A tie goes to the lower tab; a bot with no talents is not read as a tank (a low-level shaman gets the melee default).
+    CHECK(Resolve(2, "", Tabs(20, 20, 0)) == g::Role::Healer);
+    CHECK(Resolve(7, "") == g::Role::Melee);
+    CHECK(g::RoleForTab(7, Tabs(0, 0, 0)) == g::Role::None);
+    CHECK(g::RoleForTab(7, -1) == g::Role::None);
+    // The forced tank/healer role outranks the tree, and a named word outranks both.
+    CHECK(Resolve(7, "", Tabs(0, 31, 0), g::Role::Tank) == g::Role::Tank);
+    CHECK(Resolve(2, "", Tabs(0, 0, 31), g::Role::Healer) == g::Role::Healer);
+    CHECK(Resolve(2, "melee", Tabs(31, 0, 0), g::Role::Healer) == g::Role::Melee);
+    // A stored `.bot role dps` order reads like the word `dps`: a holy priest ordered to dps is geared as a caster, not a healer.
+    CHECK(Resolve(5, "", Tabs(5, 30, 0), g::Role::Dps) == g::Role::Caster);
+    CHECK(Resolve(2, "", Tabs(31, 0, 0), g::Role::Dps) == g::Role::Melee);
+    CHECK(Resolve(3, "", Tabs(0, 31, 0), g::Role::Dps) == g::Role::Ranged);
+    CHECK(Resolve(5, "heal", Tabs(0, 0, 31), g::Role::Dps) == g::Role::Healer);   // the word wins over the order
+}
+
+// B: a rogue's and a feral druid's melee kit is agility-first, a warrior's strength-first; a hunter wants agility, ranged attack power and
+// a ranged weapon.
+void TestAgilityAndRangedWeights()
+{
+    g::ItemFacts agilityHelm;
+    agilityHelm.Add(g::StatAgility, 20);
+    agilityHelm.Add(g::StatStamina, 10);
+    g::ItemFacts strengthHelm;
+    strengthHelm.Add(g::StatStrength, 20);
+    strengthHelm.Add(g::StatStamina, 10);
+    CHECK(g::ScoreItem(agilityHelm, g::Role::Melee, 4) > g::ScoreItem(strengthHelm, g::Role::Melee, 4));     // rogue
+    CHECK(g::ScoreItem(agilityHelm, g::Role::Melee, 11) > g::ScoreItem(strengthHelm, g::Role::Melee, 11));   // feral druid
+    CHECK(g::ScoreItem(strengthHelm, g::Role::Melee, 1) > g::ScoreItem(agilityHelm, g::Role::Melee, 1));     // warrior
+    CHECK(g::ScoreItem(strengthHelm, g::Role::Melee, 2) > g::ScoreItem(agilityHelm, g::Role::Melee, 2));     // paladin
+    CHECK(g::ScoreItem(agilityHelm, g::Role::Ranged, 3) > g::ScoreItem(strengthHelm, g::Role::Ranged, 3));   // hunter
+    // A rogue's strength still counts, below agility.
+    CHECK(g::ScoreItem(strengthHelm, g::Role::Melee, 4) > g::ScoreItem(g::ItemFacts{}, g::Role::Melee, 4));
+
+    // Ranged attack power (stat 39) is the hunter's own stat.
+    g::ItemFacts rap;
+    rap.Add(g::StatRangedAttackPower, 30);
+    g::ItemFacts intellect;
+    intellect.Add(g::StatIntellect, 30);
+    CHECK(g::ScoreItem(rap, g::Role::Ranged, 3) > g::ScoreItem(intellect, g::Role::Ranged, 3));
+    CHECK(g::ScoreItem(rap, g::Role::Ranged, 3) > 0);
+
+    // A bow beats a melee weapon of the same damage for a hunter; a melee class still takes the melee weapon.
+    g::ItemFacts bow;
+    bow.weaponDps = 30;
+    bow.rangedWeapon = true;
+    g::ItemFacts sword;
+    sword.weaponDps = 30;
+    CHECK(g::ScoreItem(bow, g::Role::Ranged, 3) > g::ScoreItem(sword, g::Role::Ranged, 3));
+    CHECK(g::ScoreItem(sword, g::Role::Melee, 1) >= g::ScoreItem(bow, g::Role::Melee, 1));
+
+    // Through the choice itself: the ranged slot takes the stronger bow, and the melee weapon's own score stays low for a hunter.
+    g::ItemFacts weakGun;
+    weakGun.weaponDps = 20;
+    weakGun.rangedWeapon = true;
+    std::vector<g::Candidate> pool = {
+        Make(1701, g::kQualityRare, 50, 45, 15, kWeapon, 3, g::ScoreItem(weakGun, g::Role::Ranged, 3)),
+        Make(1700, g::kQualityRare, 50, 45, 15, kWeapon, 2, g::ScoreItem(bow, g::Role::Ranged, 3)),
+    };
+    CHECK(g::ChooseBest(pool, Slot(3, g::Role::Ranged, 50, 17)) == 1700);
+    CHECK(g::ScoreItem(sword, g::Role::Ranged, 3) < g::ScoreItem(weakGun, g::Role::Ranged, 3));
+}
+
+// C: Forever stores spell hit and crit as the generic ratings 31/32: a caster or healer prices them, in the real item rows.
+void TestCasterHitAndCrit()
+{
+    // Brightspark Gloves (+1% spell crit stored as stat 32: 14 rating points at level 60) against same-level intellect-only gloves.
+    g::ItemFacts brightspark;
+    brightspark.Add(g::StatCrit, 14);
+    g::ItemFacts intellectGloves;
+    intellectGloves.Add(g::StatIntellect, 8);
+    CHECK(g::ScoreItem(brightspark, g::Role::Caster, 8) > g::ScoreItem(intellectGloves, g::Role::Caster, 8));
+    CHECK(g::ScoreItem(brightspark, g::Role::Caster, 8) > 0);
+    // Scepter of Interminable Focus: spell hit and crit as 31 and 32.
+    g::ItemFacts scepter;
+    scepter.Add(g::StatHit, 14);
+    scepter.Add(g::StatCrit, 14);
+    CHECK(g::ScoreItem(scepter, g::Role::Caster, 9) > g::ScoreItem(brightspark, g::Role::Caster, 9));
+    // A healer reads the crit as its spell crit; a hit rating means nothing to it.
+    CHECK(g::ScoreItem(brightspark, g::Role::Healer, 5) > 0);
+    CHECK(g::StatWeight(g::Role::Healer, g::StatHit) == 0);
+    // The ids Forever never stores stay unpriced.
+    CHECK(g::StatWeight(g::Role::Caster, 18) == 0);
+    CHECK(g::StatWeight(g::Role::Caster, 21) == 0);
+    CHECK(g::StatWeight(g::Role::Healer, 21) == 0);
+}
+
+// D: school spell damage (85-89), ranged attack power (39) and block value (48) count; a tank prefers stamina and defence and a shield.
+void TestSchoolBlockAndTank()
+{
+    // A school counts only for a class that casts it: frost damage helps a mage, never a shadow priest.
+    struct SchoolCase { uint8_t playerClass; uint8_t school; bool counts; };
+    for (SchoolCase c : { SchoolCase{ 8, g::StatFrostDamage, true }, SchoolCase{ 8, g::StatFireDamage, true }, SchoolCase{ 8, g::StatArcaneDamage, true },
+                          SchoolCase{ 8, g::StatShadowDamage, false }, SchoolCase{ 8, g::StatNatureDamage, false },
+                          SchoolCase{ 9, g::StatShadowDamage, true }, SchoolCase{ 9, g::StatFireDamage, true }, SchoolCase{ 9, g::StatFrostDamage, false },
+                          SchoolCase{ 5, g::StatShadowDamage, true }, SchoolCase{ 5, g::StatFrostDamage, false }, SchoolCase{ 5, g::StatFireDamage, false },
+                          SchoolCase{ 7, g::StatNatureDamage, true }, SchoolCase{ 7, g::StatShadowDamage, false },
+                          SchoolCase{ 11, g::StatArcaneDamage, true }, SchoolCase{ 11, g::StatFireDamage, false } })
+    {
+        g::ItemFacts item;
+        item.Add(c.school, 20);
+        CHECK((g::ScoreItem(item, g::Role::Caster, c.playerClass) > 0) == c.counts);
+        CHECK(g::ScoreItem(item, g::Role::Melee, 1) == 0);
+    }
+    // By spec: a fire mage keeps general spell power over frost-only damage, a frost mage the other way, an unknown spec counts both.
+    {
+        g::ItemFacts frost;
+        frost.Add(g::StatFrostDamage, 20);
+        g::ItemFacts fire;
+        fire.Add(g::StatFireDamage, 20);
+        g::ItemFacts spellPower;
+        spellPower.Add(g::StatSpellPower, 10);
+        CHECK(g::ScoreItem(spellPower, g::Role::Caster, 8, 1) > g::ScoreItem(frost, g::Role::Caster, 8, 1));   // fire mage
+        CHECK(g::ScoreItem(fire, g::Role::Caster, 8, 1) > g::ScoreItem(spellPower, g::Role::Caster, 8, 1));
+        CHECK(g::ScoreItem(frost, g::Role::Caster, 8, 2) > g::ScoreItem(spellPower, g::Role::Caster, 8, 2));   // frost mage
+        CHECK(g::ScoreItem(fire, g::Role::Caster, 8, 2) == 0);
+        CHECK(g::ScoreItem(frost, g::Role::Caster, 8, 0) == 0);   // arcane mage
+        CHECK(g::ScoreItem(frost, g::Role::Caster, 8, -1) > 0 && g::ScoreItem(fire, g::Role::Caster, 8, -1) > 0);
+        g::ItemFacts shadow;
+        shadow.Add(g::StatShadowDamage, 20);
+        for (int tab = 0; tab < 3; ++tab)   // every warlock tree casts shadow bolts and Immolate
+            CHECK(g::ScoreItem(fire, g::Role::Caster, 9, tab) > 0 && g::ScoreItem(shadow, g::Role::Caster, 9, tab) > 0);
+        g::ItemFacts frostOnly;
+        frostOnly.Add(g::StatFrostDamage, 20);
+        CHECK(g::ScoreItem(frostOnly, g::Role::Caster, 9, 0) == 0);
+    }
+    // Twenty frost damage is worth nothing to a shadow priest and so never beats twelve general spell power.
+    {
+        g::ItemFacts frost;
+        frost.Add(g::StatFrostDamage, 20);
+        g::ItemFacts spellPower;
+        spellPower.Add(g::StatSpellPower, 12);
+        CHECK(g::ScoreItem(spellPower, g::Role::Caster, 5) > g::ScoreItem(frost, g::Role::Caster, 5));
+    }
+    CHECK(g::StatWeight(g::Role::Tank, g::StatBlockValue) > 0);
+    CHECK(g::StatWeight(g::Role::Ranged, g::StatRangedAttackPower) > 0);
+
+    // A tank prefers stamina and defence to strength, and a shield (block value) to an intellect off hand.
+    g::ItemFacts staminaDefence;
+    staminaDefence.Add(g::StatStamina, 20);
+    staminaDefence.Add(g::StatDefense, 6);
+    g::ItemFacts strengthChest;
+    strengthChest.Add(g::StatStrength, 26);
+    CHECK(g::ScoreItem(staminaDefence, g::Role::Tank, 1) > g::ScoreItem(strengthChest, g::Role::Tank, 1));
+
+    g::ItemFacts shield;
+    shield.armour = 1800;
+    shield.blockValue = 30;
+    shield.Add(g::StatStamina, 8);
+    g::ItemFacts frill;
+    frill.Add(g::StatIntellect, 12);
+    frill.Add(g::StatSpirit, 8);
+    CHECK(g::ScoreItem(shield, g::Role::Tank, 1) > g::ScoreItem(frill, g::Role::Tank, 1));
+    // The block value counts: of two shields with the same armour the higher block wins.
+    g::ItemFacts softShield = shield;
+    softShield.blockValue = 10;
+    CHECK(g::ScoreItem(shield, g::Role::Tank, 1) > g::ScoreItem(softShield, g::Role::Tank, 1));
+    std::vector<g::Candidate> pool = {
+        Make(1800, g::kQualityRare, 50, 45, kInvShield, kArmor, kShield, g::ScoreItem(softShield, g::Role::Tank, 1)),
+        Make(1801, g::kQualityRare, 50, 45, kInvShield, kArmor, kShield, g::ScoreItem(shield, g::Role::Tank, 1)),
+        Make(1802, g::kQualityRare, 50, 45, kInvHoldable, kArmor, 0, g::ScoreItem(frill, g::Role::Tank, 1)),
+    };
+    CHECK(g::ChooseBest(pool, Slot(1, g::Role::Tank, 50, kOffhand)) == 1801);
+}
+
+// 6: a hunter wears mail from level 40 (the policy allows leather too); a leather piece with strength and agility used to outscore the
+// mail. The preferred armour type orders candidates of one quality, and it is not a stat: weak mail never displaces strong worn leather.
+void TestHunterWearsMail()
+{
+    g::ItemFacts leather;
+    leather.Add(g::StatAgility, 20);
+    leather.Add(g::StatStrength, 12);
+    g::ItemFacts mail;   // 152 against the leather's 160: inside the five percent band
+    mail.Add(g::StatAgility, 19);
+    g::ItemFacts muchWorseMail;   // 144: ten percent below
+    muchWorseMail.Add(g::StatAgility, 18);
+    g::ItemFacts weakMail;
+    weakMail.Add(g::StatStamina, 5);
+    g::ItemFacts strongLeather;
+    strongLeather.Add(g::StatAgility, 30);
+
+    auto candidate = [](uint32_t id, uint8_t subClass, g::ItemFacts const& facts, uint32_t level) {
+        g::Candidate c = Make(id, g::kQualityRare, 40, 30, kChest, kArmor, subClass, g::ScoreItem(facts, g::Role::Ranged, 3));
+        c.armourRank = g::ArmourRank(kArmor, subClass, 3, level);
+        return c;
+    };
+    // Mail first at level 40 and up, whatever the leather's stat line; at 39 mail is not preferred (the hunter wears leather then).
+    {
+        std::vector<g::Candidate> pool = { candidate(1900, kLeather, leather, 50), candidate(1901, kMail, mail, 50) };
+        CHECK(pool[0].score > pool[1].score);   // the leather's stat line is the stronger one
+        CHECK(g::ChooseBest(pool, Slot(3, g::Role::Ranged, 50, 4)) == 1901);
+        g::OrderCandidates(pool);
+        CHECK(pool[0].itemId == 1901 && pool[1].itemId == 1900);
+    }
+    // Mail is a tie-break inside the band only: mail ten percent weaker never goes before the leather (empty slot), and the next run
+    // keeps what it chose (no flip back).
+    {
+        std::vector<g::Candidate> pool = { candidate(1900, kLeather, leather, 50), candidate(1903, kMail, muchWorseMail, 50) };
+        CHECK(g::ChooseBest(pool, Slot(3, g::Role::Ranged, 50, 4)) == 1900);
+        g::Candidate const wornLeather = pool[0];
+        CHECK(!g::Replaces(pool[1], wornLeather));
+        // Inside the band: the mail replaces the worn leather, and the leather does not replace the worn mail back.
+        g::Candidate const inBand = candidate(1901, kMail, mail, 50);
+        CHECK(g::Replaces(inBand, wornLeather));
+        CHECK(!g::Replaces(wornLeather, inBand));
+        CHECK(g::ChooseBest(std::vector<g::Candidate>{ wornLeather }, Slot(3, g::Role::Ranged, 50, 4), &inBand) == 0);
+        // A much better piece still replaces worn mail, whatever its armour type.
+        g::ItemFacts stronger;
+        stronger.Add(g::StatAgility, 30);
+        CHECK(g::Replaces(candidate(1904, kLeather, stronger, 50), inBand));
+    }
+    // The order is a strict weak order for the sort: a promoted mail piece sits ahead of the rest, which keep the score order.
+    {
+        std::vector<g::Candidate> pool = { candidate(1905, kLeather, leather, 50), candidate(1906, kLeather, mail, 50),
+                                           candidate(1907, kMail, mail, 50), candidate(1908, kMail, muchWorseMail, 50) };
+        g::OrderCandidates(pool);
+        CHECK(pool[0].itemId == 1907 && pool[1].itemId == 1905 && pool[2].itemId == 1906 && pool[3].itemId == 1908);
+    }
+    {
+        std::vector<g::Candidate> pool = { candidate(1900, kLeather, leather, 39), candidate(1901, kMail, mail, 39) };
+        CHECK(g::ChooseBest(pool, Slot(3, g::Role::Ranged, 39, 4)) == 1900);
+    }
+    // A slot that only has leather still gets leather.
+    {
+        std::vector<g::Candidate> pool = { candidate(1900, kLeather, leather, 50) };
+        CHECK(g::ChooseBest(pool, Slot(3, g::Role::Ranged, 50, 4)) == 1900);
+    }
+    // Weak mail does not displace better worn leather (the armour type is no stat), but mail with the same stats does take its place.
+    {
+        g::Candidate const worn = candidate(1910, kLeather, strongLeather, 50);
+        std::vector<g::Candidate> pool = { candidate(1911, kMail, weakMail, 50) };
+        CHECK(g::ChooseBest(pool, Slot(3, g::Role::Ranged, 50, 4), &worn) == 0);
+        g::ItemFacts sameStats = strongLeather;
+        std::vector<g::Candidate> same = { candidate(1912, kMail, sameStats, 50) };
+        CHECK(g::ChooseBest(same, Slot(3, g::Role::Ranged, 50, 4), &worn) == 1912);
+    }
+    CHECK(g::ArmourRank(kArmor, kMail, 4, 50) == 0);   // a rogue has no heavier type to prefer
+    CHECK(g::ArmourRank(kArmor, kMail, 3, 40) == 1);
+    CHECK(g::ArmourRank(kArmor, kMail, 3, 39) == 0);
+    CHECK(g::ArmourRank(kArmor, kLeather, 3, 50) == 0);
+    CHECK(g::ArmourRank(kWeapon, kMail, 3, 50) == 0);
+}
 } // namespace
 
 int main()
@@ -429,6 +763,12 @@ int main()
     TestLevelCap();
     TestWords();
     TestReplacedPieceDestroy();
+    TestRoleWordsPerClass();
+    TestRoleFromTalents();
+    TestAgilityAndRangedWeights();
+    TestCasterHitAndCrit();
+    TestSchoolBlockAndTank();
+    TestHunterWearsMail();
 
     if (g_fail)
     {

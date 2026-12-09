@@ -1463,7 +1463,9 @@ TortoiseBots.AutoFood = 1
 #                     (or a battle and a guardian elixir), a food buff and a weapon stone or oil for its role, using only
 #                     items already in its bags: nothing is bought, mailed or created. With 2 the same buffs are a triggered
 #                     cast of the table's spell on the bot (no item), for owners who only want the result. Raid maps only
-#                     (see .Dungeons), never a battleground, out of combat, at or above the row's level. A held flask covers
+#                     (see .Dungeons), never a battleground, out of combat, at or above the row's level; the food category
+#                     is also due in the open world while .LevellingFood is on and the bot is below the maximum level.
+#                     A held flask covers
 #                     both elixir slots, a held elixir keeps the flask away, and the core's spell groups decide the
 #                     stacking, so only a category that is actually missing is applied. A weapon stone or oil goes only on
 #                     the weapon family its row names (sharpen stones on bladed weapons, oils on any) and is used on the
@@ -1475,13 +1477,25 @@ TortoiseBots.AutoFood = 1
 #                     feature stays off. A slot a role has no item for is declared uncovered in the table (an elixir leg,
 #                     a food buff, a weapon stone or oil), and `.tb state` prints it as consnotcovered= instead of calling
 #                     the role ready. With 1 or 2 the bot brain keeps the buffs up itself: out of combat, never mid-cast, at
-#                     or above the row's level, only in a group that holds a real player, and at most one consumable per
-#                     three seconds per bot.
+#                     or above the row's level, only in a group that holds a real player (the open-world levelling food
+#                     needs none), and at most one consumable per three seconds per bot.
 #        Default:     0
 #
 #    TortoiseBots.RaidConsumables.Dungeons
 #        Description: Also in 5-man instances (never a battleground).
 #        Default:     0
+#
+#    TortoiseBots.RaidConsumables.LevellingFood
+#        Description: The food category is also due in the open world for a bot below the server's maximum level (alive, out
+#                     of combat, never on a raid, dungeon, battleground or arena map), so a levelling bot eats Forever's Well Fed
+#                     food and keeps its XP boost. Acts only while TortoiseBots.RaidConsumables is 1 or 2 (the feature is off
+#                     at its default 0); the table's food rows (min level 35 and 45) serve this path - a tank or healer
+#                     bot, whose role has no food row, eats the best row it meets the level of, since the Well Fed aura
+#                     is the point - and the open-world food needs no real player in the group. It is due while the
+#                     server's own condition for Forever's Well Fed XP boost holds and that boost is not already on
+#                     the bot; a plain Well Fed stamina buff does not block it, since eating another food replaces
+#                     it, and a food whose own buff is already on the bot is skipped (a refresh carries no boost).
+#        Default:     1
 #
 #    TortoiseBots.RaidConsumables.FreeForOwned
 #        Description: Free mode also applies to a player's own bots (an owned alt, a hire). Off (default) means their free
@@ -1493,6 +1507,7 @@ TortoiseBots.AutoFood = 1
 TortoiseBots.RaidConsumables = 0
 TortoiseBots.RaidConsumables.Dungeons = 0
 TortoiseBots.RaidConsumables.FreeForOwned = 0
+TortoiseBots.RaidConsumables.LevellingFood = 1
 
 #    --- Texts ---
 #

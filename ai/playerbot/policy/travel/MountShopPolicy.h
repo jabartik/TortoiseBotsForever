@@ -94,7 +94,7 @@ namespace MountShopPolicy
 
     // Night Elf (4): sabers
     constexpr uint32_t kNightElfNormalMounts[] = { 8629, 8631, 8632 };
-    constexpr uint32_t kNightElfEpicMounts[]   = { 18766, 18767, 18902, 80446 };
+    constexpr uint32_t kNightElfEpicMounts[]   = { 18766, 18767, 18902 };
 
     // Undead (5): skeletal horses
     constexpr uint32_t kUndeadNormalMounts[] = { 13331, 13332, 13333 };
@@ -111,10 +111,6 @@ namespace MountShopPolicy
     // Troll (8): raptors
     constexpr uint32_t kTrollNormalMounts[] = { 8588, 8591, 8592 };
     constexpr uint32_t kTrollEpicMounts[]   = { 18788, 18789, 18790 };
-
-    // Goblin (9): Rocket Cars (40) and Shredders (60)
-    constexpr uint32_t kGoblinNormalMounts[] = { 80460, 80461, 80462 };
-    constexpr uint32_t kGoblinEpicMounts[]   = { 81190, 81191 };
 
     enum class MountTier : uint8_t
     {
@@ -176,10 +172,6 @@ namespace MountShopPolicy
             return tier == MountTier::Normal
                 ? MountItemSpan{ kTrollNormalMounts, sizeof(kTrollNormalMounts)/sizeof(uint32_t) }
                 : MountItemSpan{ kTrollEpicMounts, sizeof(kTrollEpicMounts)/sizeof(uint32_t) };
-        case 9:  // Goblin
-            return tier == MountTier::Normal
-                ? MountItemSpan{ kGoblinNormalMounts, sizeof(kGoblinNormalMounts)/sizeof(uint32_t) }
-                : MountItemSpan{ kGoblinEpicMounts, sizeof(kGoblinEpicMounts)/sizeof(uint32_t) };
         default:
             return MountItemSpan{ nullptr, 0 };
         }

@@ -22,7 +22,7 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | [`AiPlayerbot.GuildOrderBankWithdraw`](#aiplayerbotguildorderbankwithdraw) | `1` | Lets a craft order take a missing reagent out of the guild bank. |
 | [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `1` | Lets a capped order spend guild gold on auction purchases before its own gold. |
 | [`AiPlayerbot.GuildOrderPlayerBuy`](#aiplayerbotguildorderplayerbuy) | `0` | Lets a player give a Buy order from the addon. Off, the addon refuses one with `buy-disabled`. |
-| [`AiPlayerbot.GuildOrderPlayerFarm`](#aiplayerbotguildorderplayerfarm) | `1` | Which Farm orders a player may give: `0` none, `1` herbs and ore only, `2` everything. A refused Farm order gets `farm-disabled`. |
+| [`AiPlayerbot.GuildOrderPlayerFarm`](#aiplayerbotguildorderplayerfarm) | `1` | Which Farm orders a player may give: `0` none, `1` every implemented farm source, `2` everything. A refused Farm order gets `farm-disabled`. |
 | [`AiPlayerbot.GuildOrderSubOrders`](#aiplayerbotguildordersuborders) | `1` | Lets a craft order ask another free guild bot for a reagent it cannot source. |
 | [`AiPlayerbot.GuildOrderSubOrderDepth`](#aiplayerbotguildordersuborderdepth) | `3` | Deepest sub-order chain (the top order counts as 1). |
 
@@ -67,9 +67,9 @@ See [Buy orders](../../play/guild-orders.md#buy-orders).
 ### `AiPlayerbot.GuildOrderPlayerFarm`
 Which Farm orders a player may give from the addon.
 
-**Default:** `1` · **Values:** `0` none, `1` herbs and ore only, `2` everything · **Restart:** no, read on demand (`.reload config` applies it)
+**Default:** `1` · **Values:** `0` none, `1` every implemented farm source, `2` everything · **Restart:** no, read on demand (`.reload config` applies it)
 
-Bots farm herbs and ore reliably; farming creature drops and skins (cloth, leather) is still being reworked, so the default takes only items a herb or ore node gives. A Farm search lists only the items the mode takes, and a Farm give or preview for any other item is refused with `farm-disabled` and a plain reason. At `0` the server does not advertise `guild-order-farm`, so the addon hides its Farm option and opens on Craft. At `2` every farmable item is offered as before. Craft orders that need a material can still send a helper to farm it; this key only gates a Farm order a player gives directly.
+The bots farm herbs, ore, creature drops, skins (cloth, leather) and fishing pools. At `1` a Farm search lists items with one of those sources, and a Farm give or preview for any other item is refused with `farm-disabled` and a plain reason. At `0` the server does not advertise `guild-order-farm`, so the addon hides its Farm option and opens on Craft. `2` is the legacy "everything" value: it offers the same farmable items. Craft orders that need a material can still send a helper to farm it; this key only gates a Farm order a player gives directly.
 
 
 ### `AiPlayerbot.GuildOrderBankGold`
@@ -101,6 +101,3 @@ The top-level order counts as 1, so the default allows the top order plus two le
 
 ### `AiPlayerbot.GuildOrderAuctionVisits`
 **Not on ForeverCore yet.** The Forever auction leg makes one listing search at the nearest faction auctioneer within 300 yards, then hands off; a reagent's leg is entered at most twice per order round, fixed in the host policy. This key still drives the legacy travel path only, so setting it does not change a Forever order.
-
-### `AiPlayerbot.GuildOrderBotRank`
-**Not on ForeverCore yet.** This key has no effect; the switch is `TortoiseBots.World.GuildOrderBotRank` above.

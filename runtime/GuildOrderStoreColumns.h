@@ -64,6 +64,10 @@ inline constexpr char const* kSelect[] = {
     "bring",
     "given",
     "giver_can_withdraw",
+    // Persisted per-zone "it paid here" flag: a drop or skin zone's gains
+    // survive a restart, so the dry clock and the empty-search exemption know
+    // the ground already yielded the order item.
+    "farm_zone_gathered",
 };
 
 inline constexpr size_t kCount = sizeof(kSelect) / sizeof(kSelect[0]);
@@ -115,6 +119,7 @@ enum Index : size_t
     ColBring,
     ColGiven,
     ColGiverCanWithdraw,
+    ColFarmZoneGathered,
 };
 
 inline std::string SelectList()
