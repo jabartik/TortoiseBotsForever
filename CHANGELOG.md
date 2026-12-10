@@ -2,6 +2,16 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## v0.4.1 (2026-12-10)
+
+- Razorfen Downs: proven end to end (full run 488/488), dungeon guide [!1191](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1191)
+- Zul'Farrak: dungeon branch (plan fix #1110, guide, full-run proof) [!1193](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1193)
+- plan_clearance: --help usage, refuse an unterminated overlay transaction (#22) [!1192](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1192)
+- Daily batch 2026-12-09: 25 follow-up and run fixes [!1194](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1194)
+- Move to GitLab: update check, links, release CI [!1195](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1195)
+
+---
+
 ## v0.4.0-beta (2026-12-09)
 
 - ci: post Discord alerts and releases to per-channel webhooks [#990](https://github.com/TortoiseBots/TortoiseBotsForever/pull/990)
