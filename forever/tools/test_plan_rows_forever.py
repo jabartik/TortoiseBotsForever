@@ -57,8 +57,8 @@ EXPECTED_MAPS = {
     'uldaman': 70, 'sunken_temple': 109, 'dire_maul_west': 429, 'stratholme_undead': 329, 'scarlet_cathedral': 189,
     'zulfarrak': 209, 'molten_core': 409, 'blackwing_lair': 469, 'onyxias_lair': 249, 'naxxramas': 533,
     'ruins_of_ahnqiraj': 509, 'temple_of_ahnqiraj': 531, 'zul_gurub': 309,
-    # TBF #279: the first plan for a new WoW Forever instance.
-    'ruins_of_lordaeron': 2999,
+    # TBF #279: the first plans for new WoW Forever instances.
+    'ruins_of_lordaeron': 2999, 'alcaz_prison': 2994,
 }
 
 # The Turtle-route plans: the data/sql export each was derived from, and the source text in its plan row.
