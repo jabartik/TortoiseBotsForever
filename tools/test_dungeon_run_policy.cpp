@@ -25703,6 +25703,74 @@ static void TestKillFirstNewWardPreemptsHeldTotem()
     CHECK(Tick(r, f) == "focus 501");
 }
 
+static void TestLowKillFirstGoesFirst()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 10505;
+    boss.entries = {10505};
+    plan.steps = {boss};
+    plan.killFirst = {10471, 11582, 10477, 10469};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    auto mk = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp) {
+        UnitFact u = Unit(g, e, d);
+        u.engaged = true;
+        u.hostile = true;
+        u.attackable = true;
+        u.health = hp;
+        u.maxHealth = 100;
+        return u;
+    };
+    UnitFact const n = mk(601, 10477, 5, 80);
+    UnitFact const a = mk(602, 10469, 6, 30);
+    f.killFirst = {n, a};
+    // 1. Key off (0): better rank wins (Necromancer 10477).
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    // 2. Key on (35): low Adept (30 %) goes ahead of every rank and Tick focuses it.
+    f.lowKillFirstPct = 35;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[1]);
+    CHECK(Tick(r, f) == "focus 602");
+    // 3. Held focus: above threshold stays on held N; at boundary (35 <= 35) switches to A.
+    r.focusGuid = 601;
+    f.killFirst[1].health = 36;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    f.killFirst[1].health = 35;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[1]);
+    // 4. Two low units: held one stays; without hold, nearer (5 yd) wins.
+    f.killFirst[0].health = 20;
+    f.killFirst[1].health = 30;
+    r.focusGuid = 602;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[1]);
+    r.focusGuid = 0;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    // 5. Missing hit points (health 0, maxHealth 0): never treated as low.
+    f.killFirst[0].health = 80;
+    f.killFirst[1].health = 0;
+    f.killFirst[1].maxHealth = 0;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    // 6. Bound on a pull step: a low unit beyond kKillFirstMaxYd (20 > 15) is still no new focus; within 15 yd it is.
+    DungeonPlan pullPlan;
+    pullPlan.steps = {Step(PlanStepKind::Pull)};
+    pullPlan.killFirst = plan.killFirst;
+    Run rp = Start(&pullPlan);
+    Facts fp = Party(0);
+    fp.anyInCombat = true;
+    fp.lowKillFirstPct = 35;
+    fp.killFirst = {mk(601, 10477, 5, 80), mk(602, 10469, 20, 30)};
+    CHECK(PickKillFirst(rp, fp) == &fp.killFirst[0]);
+    fp.killFirst[1].distLead = 10;
+    CHECK(PickKillFirst(rp, fp) == &fp.killFirst[1]);
+    // 7. Non-kill_first unit at 10 % is ignored; N stays picked.
+    f.lowKillFirstPct = 35;
+    r.focusGuid = 0;
+    f.killFirst = {n, mk(603, 10476, 3, 10)};
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    f.killFirst = {n};
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+}
+
 // ZG t1106b: the held totem focus was re-sent only while NO damage dealer was on the totem, so one hunter held the
 // refocus off for the totem's whole life (94 % of totem-up frames with no bot on it; totem life 12 s in losses, 5 s
 // in kills). It is due while fewer than kTotemFocusDpsWanted damage dealers (or every living one) are on the totem,
@@ -89374,6 +89442,7 @@ int main()
     TestACrowdControlledFocusTakesItsSkullOff();
     TestKillFirstKeepsItsUnitAgainstAnEqualRank();
     TestKillFirstNewWardPreemptsHeldTotem();
+    TestLowKillFirstGoesFirst();
     TestTotemRefocusWhileFewerDpsThanWantedHoldIt();
     TestTotemRefocusGoesOutAheadOfACcOrder();
     TestGuardLeavesACasterAtItsCamp();
