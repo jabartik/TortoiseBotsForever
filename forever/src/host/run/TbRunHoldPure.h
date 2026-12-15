@@ -162,7 +162,8 @@ std::size_t DrainQueues(Recs& recs, Key const& key, Step&& step)
 }
 
 // run::Update keeps record pointers across work that can remove a record (a release, a stop, a tick). Each is used only while
-// `find(key)` still gives that very pointer; a removed or replaced record is skipped. Returns how many ran.
+// `find(key)` still gives that very pointer; a removed or replaced record is skipped. Returns how many ran. This compares
+// pointers only: a Remove+Create of the same leader inside one Update could reuse an address; nothing does that today.
 template <class Entries, class FindFn, class Fn>
 std::size_t ForEachStillRegistered(Entries const& entries, FindFn&& find, Fn&& fn)
 {

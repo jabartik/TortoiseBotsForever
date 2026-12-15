@@ -14,6 +14,10 @@ namespace run
 // The largest party the run reads: a 40-man raid plus its players.
 constexpr std::size_t kRunDeathMapCap = 64;
 
+// diedAtMs is never erased: it gains every distinct member name the run ever had (mid-run joins included), so it gets its own
+// history cap rather than the current-party cap.
+constexpr std::size_t kRunDiedAtMsCap = 1024;
+
 // True when `c` is sane: size() within `cap`, a walk of begin()..end() of exactly size() steps. A walk that needs a step past size()
 // (a cycle) or ends early (a broken chain) is not sane. `stepsOut`, when given, gets the steps taken (for the test).
 template <class Container>
@@ -40,11 +44,12 @@ bool WalkSane(Container const& c, std::size_t cap, std::size_t* stepsOut = nullp
     return sane;
 }
 
-// True when all three containers are sane; otherwise `bad` names the first that is not.
+// True when all three containers are sane; otherwise `bad` names the first that is not. `cap` bounds the current-party
+// containers (deadNow, incidentDead), `diedCap` bounds diedAtMs.
 template <class RunT>
-bool RunDeathMapsSane(RunT const& r, std::size_t cap, char const*& bad)
+bool RunDeathMapsSane(RunT const& r, std::size_t cap, std::size_t diedCap, char const*& bad)
 {
-    if (!WalkSane(r.diedAtMs, cap))
+    if (!WalkSane(r.diedAtMs, diedCap))
     {
         bad = "diedAtMs";
         return false;

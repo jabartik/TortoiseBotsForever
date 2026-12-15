@@ -233,7 +233,7 @@ static void TestSanity()
     RunStandIn r;
     char const* bad = nullptr;
     // empty maps: sane
-    CHECK(run::RunDeathMapsSane(r, 64, bad));
+    CHECK(run::RunDeathMapsSane(r, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
     // five names: sane (the GM commander is in the players list, never in these)
     for (char const* n : { "Gawar", "Gapri", "Gamag", "Garog", "Gahun" })
     {
@@ -241,18 +241,38 @@ static void TestSanity()
         r.incidentDead.insert(n);
         r.diedAtMs[n] = 1234;
     }
-    CHECK(run::RunDeathMapsSane(r, 64, bad));
-    // size 65 is over the cap, whichever container holds it
+    CHECK(run::RunDeathMapsSane(r, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    // size 65 is over the current-party cap, whichever party container holds it
     RunStandIn big;
     for (int i = 0; i < 65; ++i)
         big.incidentDead.insert("N" + std::to_string(i));
-    CHECK(!run::RunDeathMapsSane(big, 64, bad));
+    CHECK(!run::RunDeathMapsSane(big, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
     CHECK(bad != nullptr && std::string(bad) == "incidentDead");
     CHECK(run::DeathMapSizeOf(big, bad) == 65);
+    RunStandIn bigDeadNow;
+    for (int i = 0; i < 65; ++i)
+        bigDeadNow.deadNow.insert("N" + std::to_string(i));
+    CHECK(!run::RunDeathMapsSane(bigDeadNow, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    CHECK(bad != nullptr && std::string(bad) == "deadNow");
+    // diedAtMs is a history: 80 distinct names (a raid with mid-run joins) still pass
+    RunStandIn history;
+    for (int i = 0; i < 80; ++i)
+        history.diedAtMs["N" + std::to_string(i)] = 1;
+    CHECK(run::RunDeathMapsSane(history, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    // but an over-long diedAtMs history fails its own cap
+    for (int i = 80; i < 1025; ++i)
+        history.diedAtMs["N" + std::to_string(i)] = 1;
+    CHECK(!run::RunDeathMapsSane(history, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    CHECK(bad != nullptr && std::string(bad) == "diedAtMs");
+    CHECK(run::DeathMapSizeOf(history, bad) == 1025);
     RunStandIn atCap;
     for (int i = 0; i < 64; ++i)
+    {
         atCap.diedAtMs["N" + std::to_string(i)] = 1;
-    CHECK(run::RunDeathMapsSane(atCap, 64, bad));
+        atCap.deadNow.insert("N" + std::to_string(i));
+        atCap.incidentDead.insert("N" + std::to_string(i));
+    }
+    CHECK(run::RunDeathMapsSane(atCap, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
 
     // the cyclic list ends within cap + 2 steps, and the walk copies nothing
     std::size_t steps = 0;
@@ -281,7 +301,7 @@ static void TestSanity()
     RunStandIn quiet;
     for (int tick = 0; tick < 30; ++tick)
     {
-        CHECK(run::RunDeathMapsSane(quiet, 64, bad));
+        CHECK(run::RunDeathMapsSane(quiet, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
         CHECK(quiet.diedAtMs.empty() && quiet.deadNow.empty() && quiet.incidentDead.empty());
     }
 }

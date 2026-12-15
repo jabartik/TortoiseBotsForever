@@ -94,6 +94,25 @@ class TheGlueUsesThem(unittest.TestCase):
         self.assertIn("TortoiseBots.Run.CorruptAbort = 1", (ROOT / "forever/conf/tortoisebots.conf.dist").read_text())
         self.assertIn("`TortoiseBots.Run.CorruptAbort`", (ROOT / "docs/server/configuration.md").read_text())
 
+    def test_died_at_ms_has_its_own_cap_and_a_corrupt_stop_skips_the_walk(self):
+        sanity = text("host/run/TbRunSanity.h")
+        self.assertIn("kRunDeathMapCap = 64", sanity)
+        self.assertIn("kRunDiedAtMsCap = 1024", sanity)
+        run_cpp = text("host/run/TbRun.cpp")
+        check = function_body(run_cpp, r"bool CheckRunRecord\(RunRec\* rec, char const\* site\)\s*\{")
+        self.assertIn("RunDeathMapsSane(rec->run, kRunDeathMapCap, kRunDiedAtMsCap, bad)", check)
+        stop = function_body(run_cpp, r"StopOutcome StopRun\(RunRec& rec, uint32 nowMs, std::string const& reason\)\s*\{")
+        self.assertIn('CheckRunRecord(&rec, "StopRun")', stop)
+        finish = function_body(run_cpp, r"uint32 Finish\(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false\)\s*\{")
+        self.assertIn("if (!rec.corrupt)\n        Observe(rec, nowMs, nullptr);", finish)
+        tick = function_body(run_cpp, r"void TickRun\(RunRec& rec, uint32 nowMs\)\s*\{")
+        self.assertLess(tick.index('CheckRunRecord(&rec, "TickRun.beforePolicy")'),
+                        tick.index("DecisionCaptureService::Instance().BeforeTick("))
+        self.assertLess(tick.index("DungeonRun::Tick(run, facts, dt)"),
+                        tick.index('CheckRunRecord(&rec, "TickRun.afterPolicy")'))
+        self.assertLess(tick.index('CheckRunRecord(&rec, "TickRun.afterPolicy")'),
+                        tick.index("DecisionCaptureService::Instance().AfterTick("))
+
     def test_the_policy_is_untouched(self):
         # The corruption's victim stays as it was: the round adds no check or rule to the policy header.
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()

@@ -291,7 +291,7 @@ bool CheckRunRecord(RunRec* rec, char const* site)
     if (!rec || rec->corrupt)
         return true;
     char const* bad = nullptr;
-    if (RunDeathMapsSane(rec->run, kRunDeathMapCap, bad))
+    if (RunDeathMapsSane(rec->run, kRunDeathMapCap, kRunDiedAtMsCap, bad))
     {
         prev = site;
         return true;
@@ -1542,7 +1542,8 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
 // end (the time limit, a dead lead, the plan done, a skip past its last step) lets go of those fights exactly as a stop does.
 uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false)
 {
-    Observe(rec, nowMs, nullptr);
+    if (!rec.corrupt)
+        Observe(rec, nowMs, nullptr);
     tasks::RestoreLootMethod(rec, nowMs);          // a stop, a natural end or a wipe stop puts the group's loot method and threshold back
     // The end of a run ends its sight pull with it: its phase goes and its hold is released now, whatever the release below does (a stop in a
     // fight defers the party release, and an ended run never ticks again to release it).
@@ -2531,12 +2532,17 @@ void TickRun(RunRec& rec, uint32 nowMs)
     run.heldCombatDue = false;
     // Decision capture wraps the bot-led policy tick only: a player-led run is a different driver (TB's hook sites).
     uint64_t const captureKey = CaptureKey(rec.leader);
-    if (!playerLed)
-        DecisionCaptureService::Instance().BeforeTick(captureKey, run, facts, dt);
+    // The death maps are walked by the decision capture's encode: check them before either encode so a corrupt record never
+    // hangs in the capture path.
     CheckRunRecord(&rec, "TickRun.beforePolicy");
     if (rec.corrupt)
         return;
+    if (!playerLed)
+        DecisionCaptureService::Instance().BeforeTick(captureKey, run, facts, dt);
     std::string const order = playerLed ? PlayerLed::Tick(run, rec.pl, facts, anchor, dt) : DungeonRun::Tick(run, facts, dt);
+    CheckRunRecord(&rec, "TickRun.afterPolicy");
+    if (rec.corrupt)
+        return;
     if (!playerLed)
         DecisionCaptureService::Instance().AfterTick(captureKey, run, order);
     // The tank's reach queued a stand-hold stall between ticks: read here, on the tick that just refreshed the leash's clocks
@@ -3891,6 +3897,8 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
 StopOutcome StopRun(RunRec& rec, uint32 nowMs, std::string const& reason)
 {
     StopOutcome out;
+    if (!rec.corrupt && !CheckRunRecord(&rec, "StopRun"))
+        return out;
     // #805: a second stop on a stopped run whose party release still waits for the fight is the owner asking for the release now.
     if (stoppolicy::StopForcesRelease(Ended(rec), rec.releasePending))
     {
