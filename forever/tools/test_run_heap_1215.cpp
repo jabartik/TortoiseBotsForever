@@ -242,18 +242,25 @@ static void TestSanity()
         r.diedAtMs[n] = 1234;
     }
     CHECK(run::RunDeathMapsSane(r, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
-    // size 65 is over the current-party cap, whichever party container holds it
-    RunStandIn big;
-    for (int i = 0; i < 65; ++i)
-        big.incidentDead.insert("N" + std::to_string(i));
-    CHECK(!run::RunDeathMapsSane(big, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
-    CHECK(bad != nullptr && std::string(bad) == "incidentDead");
-    CHECK(run::DeathMapSizeOf(big, bad) == 65);
+    // size 65 is over the current-party cap for deadNow
     RunStandIn bigDeadNow;
     for (int i = 0; i < 65; ++i)
         bigDeadNow.deadNow.insert("N" + std::to_string(i));
     CHECK(!run::RunDeathMapsSane(bigDeadNow, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
     CHECK(bad != nullptr && std::string(bad) == "deadNow");
+    CHECK(run::DeathMapSizeOf(bigDeadNow, bad) == 65);
+    // incidentDead is a history too: 80 distinct names still pass, and 1024 is the last sane size
+    RunStandIn incidentHistory;
+    for (int i = 0; i < 80; ++i)
+        incidentHistory.incidentDead.insert("N" + std::to_string(i));
+    CHECK(run::RunDeathMapsSane(incidentHistory, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    for (int i = 80; i < 1024; ++i)
+        incidentHistory.incidentDead.insert("N" + std::to_string(i));
+    CHECK(run::RunDeathMapsSane(incidentHistory, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    incidentHistory.incidentDead.insert("N1024");
+    CHECK(!run::RunDeathMapsSane(incidentHistory, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    CHECK(bad != nullptr && std::string(bad) == "incidentDead");
+    CHECK(run::DeathMapSizeOf(incidentHistory, bad) == 1025);
     // diedAtMs is a history: 80 distinct names (a raid with mid-run joins) still pass
     RunStandIn history;
     for (int i = 0; i < 80; ++i)
@@ -283,6 +290,18 @@ static void TestSanity()
     CHECK(!sane);
     CHECK(steps <= 64 + 2);
     CHECK(steps == cyc.size() + 1);     // it stops at size() + 1
+
+    struct CyclicRunStandIn
+    {
+        std::unordered_map<std::string, std::uint64_t> diedAtMs;
+        std::unordered_set<std::string> deadNow;
+        CyclicList incidentDead;
+    };
+    CyclicRunStandIn cyclicIncident;
+    alarm(5);
+    CHECK(!run::RunDeathMapsSane(cyclicIncident, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    alarm(0);
+    CHECK(bad != nullptr && std::string(bad) == "incidentDead");
 
     // a size() beyond the cap fails before any step
     CyclicList huge;
