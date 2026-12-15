@@ -308,6 +308,8 @@ bool HoldSweepNearDue(const Run& r);
 
 float HoldReadRadius(const ai::PlanStep& s);
 
+bool LeadEngageTargetAllowed(const Run& r, const Facts& f, const UnitFact& u);
+
 std::vector<Run::LinkedEvent> TakeLinkedEvents(Run& r);
 
 GuardRead GuardReadMode(bool leadAlive, bool leadIsTank, bool raidBoss, bool raidTrashOffTanks);
@@ -331,6 +333,8 @@ Run::CombatDropKind DropKindOf(const Run& r, const std::string& name);
 std::vector<std::string> DropCombatNames(const Run& r, const Facts& f);
 
 const PlanStep* HeldProbeHold(const Run& r);
+
+std::string UnitDropName(const UnitFact& u);
 
 std::uint32_t PartyDead(const Facts& f);
 
