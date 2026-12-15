@@ -844,6 +844,12 @@ run::RunRec* RunOf(Player* bot)
     return fallback;
 }
 
+// 1215: the bounded check of this bot's run record (TbRunSanity.h) at a named site; nothing when the bot is in no run.
+void CheckBotRun(Player* bot, char const* site)
+{
+    run::CheckRunRecord(RunOf(bot), site);
+}
+
 // #945 r5: the stand-pull leash (StandPullLeashPolicy.h) walks a member that stands past its edge back inside it, every engine
 // tick of the fight the row's pullback from the stand opened. The reach actions alone left a member whose target was in range
 // where it stood (DME 12-08 seq 25: priest, mage, rogue and hunter 13-17 yd from the stand for 35 s). The tank is never walked
@@ -1329,7 +1335,7 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
         {
             run::CheckRunRecord(runRec, "LiftRunHoldInFight.before");
             engaged = EngagePartyAttackerForLead(bot, ai, picks);
-            run::CheckRunRecord(RunOf(bot), "LiftRunHoldInFight.after");
+            CheckBotRun(bot, "LiftRunHoldInFight.after");
         }
         // The same write rule as the retry: a fresh find, and only the lift this engagement belongs to (1215).
         if (LiftedRunHold* const hold = run::NoteLeadEngageResult(RunHolds(), bot->GetGUID(), liftRunId, liftStep, engaged || hadVictim))
@@ -1401,7 +1407,7 @@ void RetryLiftedLeadEngagement(Player* bot, PlayerbotAI* ai)
         return;
     run::CheckRunRecord(runRec, "RetryLiftedLeadEngagement.before");
     bool const engaged = EngagePartyAttackerForLead(bot, ai, picks);
-    run::CheckRunRecord(RunOf(bot), "RetryLiftedLeadEngagement.after");
+    CheckBotRun(bot, "RetryLiftedLeadEngagement.after");
     // The result lands only on the same lift (run id and step) the entry still holds; an entry the action dropped or replaced stays as it is.
     if (engaged)
         run::NoteLeadEngageResult(RunHolds(), guid, engageRunId, engageStep, true);
@@ -1478,7 +1484,7 @@ void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
     // the player's (a player-led run's order). The run takes the new baseline past it.
     if (runRec)
         runRec->orderSeen[bot->GetGUID()] = seq;
-    run::CheckRunRecord(RunOf(bot), "ResumeLiftedRunHold.queued");
+    CheckBotRun(bot, "ResumeLiftedRunHold.queued");
 }
 
 // The provenance of the hold the order just placed: the run's own (fromRun) or not. A run hold is remembered (so it can go back after
