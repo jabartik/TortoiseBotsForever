@@ -2967,6 +2967,10 @@ struct Facts
     bool autoCc = false;
     bool autoCcRisky = false;
     std::uint32_t autoCcAbove = 2;   // CC starts above it: 2 marks a pack of 3 or more
+    // AiPlayerbot.DungeonRunLowKillFirstPct (scholo-r19): a kill_first unit of this fight at or under this health (percent)
+    // is focused ahead of every kill_first rank (LowKillFirstUnit), so a unit that flees for help at low health (Scholomance
+    // Adept 10469, Necromancer 10477: flee at 15 %) dies before it brings the next pack. 0: off, the old pick.
+    std::uint32_t lowKillFirstPct = 0;
     std::uint64_t leadTargetGuid = 0;
     // AiPlayerbot.DungeonRunTotemFocus: a kill_first totem (creature type 11) is DPS-only and its focus goes out before
     // the guard, and the guard skips totems. AiPlayerbot.DungeonRunAuraGatedTargets: the guard skips an aura-gated unit
@@ -19355,6 +19359,16 @@ inline bool KillFirstGridReadsOwner(bool totemFocus, bool creature, bool planBos
     return totemFocus && creature && planBoss && !alreadyRead;
 }
 
+// scholo-r19 (AiPlayerbot.DungeonRunLowKillFirstPct): whether a kill_first unit's health is at or under the key's percent. The
+// key off (0), or a read without hit points (a corpse still flagged): false.
+inline bool LowKillFirstUnit(const Facts& f, const UnitFact& u)
+{
+    if (f.lowKillFirstPct == 0 || !u.health || !u.maxHealth)
+        return false;
+    return static_cast<std::uint64_t>(u.health) * 100u <=
+           static_cast<std::uint64_t>(u.maxHealth) * static_cast<std::uint64_t>(f.lowKillFirstPct);
+}
+
 // In a fight: the kill_first unit to focus (best rank, then nearest; not a
 // crowd-controlled one). The unit already focused stays against units of its own rank
 // (2b); only a better rank, or its death, cc or refusal, moves the focus. On a pull or move step (KillFirstBounded) only one
@@ -19393,7 +19407,8 @@ inline const UnitFact* PickKillFirst(const Run& r, const Facts& f)
         // that only a kill_first/linked_death row names still holds the run's skull, so the pack's fallback never
         // takes it over. A linked_death row's unit ranks behind every plan kill_first entry.
         int const rank = r.plan->KillFirstRank(u.entry);
-        int const pickRank = rank >= 0 ? rank : static_cast<int>(r.plan->killFirst.size());
+        // scholo-r19: a plan kill_first unit at or under Facts::lowKillFirstPct health goes ahead of every rank.
+        int const pickRank = rank >= 0 ? (LowKillFirstUnit(f, u) ? -1 : rank) : static_cast<int>(r.plan->killFirst.size());
         bool const heldEntry = u.guid == r.focusGuid && (rank >= 0 || KillFirstEntry(r, u.entry));
         if (rank < 0 && !heldEntry)
             continue;

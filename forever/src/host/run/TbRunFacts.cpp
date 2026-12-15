@@ -650,6 +650,7 @@ fx::Config ReadConfig()
     c.resumeLiveGate = sPlayerbotAIConfig.dungeonRunResumeLiveGate;
     c.autoCc = sPlayerbotAIConfig.dungeonRunAutoCc;
     c.autoCcAbove = sPlayerbotAIConfig.dungeonRunAutoCcAbove;
+    c.lowKillFirstPct = sPlayerbotAIConfig.dungeonRunLowKillFirstPct;
     c.autoCcRisky = sPlayerbotAIConfig.dungeonRunAutoCcRisky;
     c.swim = sPlayerbotAIConfig.dungeonRunSwim;
     c.pullHealerMana = sPlayerbotAIConfig.dungeonRunPullHealerMana;

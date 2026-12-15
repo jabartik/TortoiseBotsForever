@@ -1268,6 +1268,9 @@ public:
     // dungeonRunAutoCcRisky.
     bool dungeonRunAutoCc;
     uint32 dungeonRunAutoCcAbove;
+    // A kill_first unit at or under this health (percent) is the run's focus ahead of every rank (DungeonRunPolicy.h
+    // LowKillFirstUnit). 0: off.
+    uint32 dungeonRunLowKillFirstPct;
     bool dungeonRunAutoCcRisky;
     // 1: the run leader walks the tank back to the guard's stand point after every guarded fight, as before
     // 2026-10-22; 0 (default): not once the step's pack is cleared (DungeonRunPolicy.h GuardWalkBackWanted).
