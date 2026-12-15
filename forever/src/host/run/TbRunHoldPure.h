@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 
 namespace TortoiseBots
 {
@@ -124,6 +125,56 @@ inline char const* HoldFateNote(HoldFate fate)
         case HoldFate::TakenOver: return "another movement order took the bot over";
     }
     return "the run no longer wants it";
+}
+
+// Run-heap-corrupt (1215): a host table entry read before an engine action (a bot attack, an order) is never trusted after it. The action
+// can run code that drops or replaces the entry, so the glue copies what it needs, and writes the result through a fresh find that
+// accepts only the same lift (the engagement's run id and step, still lifted). Returns the entry written, or null when it is gone or
+// is another lift's (nothing is written or created then). Templated on the table's guid and hold types so tools/test_run_heap_1215.cpp
+// needs no core type; the hold needs engageRunId, engageStep, lifted and leadEngageDone.
+template <class Guid, class Hold>
+Hold* NoteLeadEngageResult(std::map<Guid, Hold>& holds, Guid const& guid, std::uint32_t engageRunId, std::size_t engageStep,
+    bool engaged)
+{
+    auto const found = holds.find(guid);
+    if (found == holds.end())
+        return nullptr;
+    Hold& hold = found->second;
+    if (!hold.lifted || !RunLeadEngageLiftMatches(hold.engageRunId, engageRunId, hold.engageStep, engageStep))
+        return nullptr;
+    hold.leadEngageDone = engaged;
+    return &hold;
+}
+
+// The order drain: the record is found again before every order, so an order whose action drops the record (a logout, a replaced
+// record) ends the drain and nothing touches the old one. `step(rec)` runs one order of the record and must not use `rec` after
+// the action that can drop it.
+template <class Recs, class Key, class Step>
+std::size_t DrainQueues(Recs& recs, Key const& key, Step&& step)
+{
+    std::size_t ran = 0;
+    for (auto rec = recs.find(key); rec != recs.end() && !rec->second.queue.empty(); rec = recs.find(key))
+    {
+        step(rec->second);
+        ++ran;
+    }
+    return ran;
+}
+
+// run::Update keeps record pointers across work that can remove a record (a release, a stop, a tick). Each is used only while
+// `find(key)` still gives that very pointer; a removed or replaced record is skipped. Returns how many ran.
+template <class Entries, class FindFn, class Fn>
+std::size_t ForEachStillRegistered(Entries const& entries, FindFn&& find, Fn&& fn)
+{
+    std::size_t ran = 0;
+    for (auto const& entry : entries)
+    {
+        if (!entry.second || find(entry.first) != entry.second)
+            continue;
+        fn(entry.second);
+        ++ran;
+    }
+    return ran;
 }
 }  // namespace run
 }  // namespace TortoiseBots

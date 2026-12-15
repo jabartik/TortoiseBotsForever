@@ -53,5 +53,53 @@ class TheHelpersBehave(unittest.TestCase):
         self.assertIn("RESULT: PASS", ran.stdout)
 
 
+class TheGlueUsesThem(unittest.TestCase):
+    def test_the_lifted_lead_engagement_keeps_no_reference_across_the_action(self):
+        orders = text("host/TbOrders.cpp")
+        retry = function_body(orders, r"void RetryLiftedLeadEngagement\(Player\* bot, PlayerbotAI\* ai\)\s*\{")
+        self.assertNotIn("LiftedRunHold&", retry)
+        self.assertNotIn("hold.", retry)
+        self.assertLess(retry.index("mine->second.leadEngageNextMs"), retry.index("EngagePartyAttackerForLead(bot, ai, picks)"))
+        self.assertLess(retry.index("EngagePartyAttackerForLead(bot, ai, picks)"),
+                        retry.index("run::NoteLeadEngageResult(RunHolds(), guid, engageRunId, engageStep, true)"))
+        lift = function_body(orders, r"void LiftRunHoldInFight\(Player\* bot, PlayerbotAI\* ai\)\s*\{")
+        self.assertIn("run::NoteLeadEngageResult(RunHolds(), bot->GetGUID(), liftRunId, liftStep, engaged || hadVictim)", lift)
+        self.assertLess(lift.index("EngagePartyAttackerForLead(bot, ai, picks)"), lift.index("run::NoteLeadEngageResult("))
+
+    def test_the_drain_and_update_find_their_record_again(self):
+        orders = text("host/TbOrders.cpp")
+        self.assertIn("run::DrainQueues(Recs(), guid, [&](BotRec& queued)", orders)
+        self.assertIn("auto const afterRun = Recs().find(guid);", orders)
+        run_cpp = text("host/run/TbRun.cpp")
+        update = function_body(run_cpp, r"void Update\(uint32 diffMs\)\s*\{")
+        for use in ("ForEachStillRegistered(drops, findRec,", "ForEachStillRegistered(releases, findRec,",
+                    "ForEachStillRegistered(live, findRec,"):
+            self.assertIn(use, update)
+        self.assertNotIn("std::vector<RunRec*> live", update)
+
+    def test_the_tripwire_sites_and_the_key(self):
+        run_cpp = text("host/run/TbRun.cpp")
+        orders = text("host/TbOrders.cpp")
+        for site in ("Create", "StartRun", "StartPlayerLedRun", "TickRun.entry", "TickRun.beforePolicy", "TickRun.exit"):
+            self.assertIn('"%s")' % site, run_cpp)
+        for site in ("LiftRunHoldInFight.before", "LiftRunHoldInFight.after", "RetryLiftedLeadEngagement.before",
+                     "RetryLiftedLeadEngagement.after", "ResumeLiftedRunHold.queued"):
+            self.assertIn('"%s")' % site, orders)
+        check = function_body(run_cpp, r"bool CheckRunRecord\(RunRec\* rec, char const\* site\)\s*\{")
+        self.assertIn("BOTCORRUPT run=%u leader=%s site=%s prev=%s container=%s size=%u", check)
+        self.assertLess(check.index("BOTCORRUPT"), check.index("std::abort()"))
+        self.assertIn("tuning::CorruptAbortOn()", check)
+        self.assertIn('"run record corrupt"', check)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true)', text("host/run/TbRunTuning.cpp"))
+        self.assertIn("TortoiseBots.Run.CorruptAbort = 1", (ROOT / "forever/conf/tortoisebots.conf.dist").read_text())
+        self.assertIn("`TortoiseBots.Run.CorruptAbort`", (ROOT / "docs/server/configuration.md").read_text())
+
+    def test_the_policy_is_untouched(self):
+        # The corruption's victim stays as it was: the round adds no check or rule to the policy header.
+        policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
+        self.assertNotIn("BOTCORRUPT", policy)
+        self.assertNotIn("CorruptAbort", policy)
+
+
 if __name__ == "__main__":
     unittest.main()

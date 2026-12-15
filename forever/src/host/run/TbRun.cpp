@@ -14,7 +14,13 @@
 #include "host/TbGroupFinderPure.h"
 #include "host/TbH4.h"
 #include "host/TbHostLfgFill.h"
+#include <cstdlib>
+#include <utility>
+
 #include "host/run/TbPlanUnits.h"
+#include "host/run/TbRunSanity.h"
+#include "host/run/TbRunTuning.h"
+#include "host/run/TbRunHoldPure.h"
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunCombatPure.h"
 #include "host/run/TbRunDeathCause.h"
@@ -279,6 +285,28 @@ RunRec* Find(ObjectGuid leader)
     return it == Table().end() ? nullptr : it->second.get();
 }
 
+bool CheckRunRecord(RunRec* rec, char const* site)
+{
+    static char const* prev = "none";       // the site of the last check that passed (any run); world thread only
+    if (!rec || rec->corrupt)
+        return true;
+    char const* bad = nullptr;
+    if (RunDeathMapsSane(rec->run, kRunDeathMapCap, bad))
+    {
+        prev = site;
+        return true;
+    }
+    rec->corrupt = true;
+    sLog.outString("TortoiseBots: BOTCORRUPT run=%u leader=%s site=%s prev=%s container=%s size=%u", unsigned(rec->runId),
+        rec->leaderName.c_str(), site, prev, bad, unsigned(DeathMapSizeOf(rec->run, bad)));
+    if (tuning::CorruptAbortOn())
+        std::abort();
+    prev = site;
+    if (!Ended(*rec))
+        StopRun(*rec, GameTime::GetGameTimeMS(), "run record corrupt");
+    return false;
+}
+
 namespace
 {
 EndListener EndHook = nullptr;
@@ -322,6 +350,7 @@ RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan
     if (captureTicks)
         DecisionCaptureService::Instance().Begin(CaptureKey(leader), leaderName, plan->name, DecisionCaptureNowUnixMs(),
             raw->runId, h3::CaptureAccessScope(leader));
+    CheckRunRecord(raw, "Create");
     return raw;
 }
 
@@ -2161,8 +2190,28 @@ bool ActOnStandPullHoldStall(RunRec& rec, DungeonRun::Facts const& facts)
 }
 
 // ---- one second of one run ----
+// The death containers' check at TickRun's entry and exit (1215): one guard on every path out of the tick, so no early return skips it.
+// The exit check runs only while the record is still the table's own.
+struct TickRunSanity
+{
+    explicit TickRunSanity(RunRec& r) : rec(r), leader(r.leader), entryOk(!r.corrupt && CheckRunRecord(&r, "TickRun.entry")) {}
+    ~TickRunSanity()
+    {
+        if (entryOk && Find(leader) == &rec)
+            CheckRunRecord(&rec, "TickRun.exit");
+    }
+    TickRunSanity(TickRunSanity const&) = delete;
+    TickRunSanity& operator=(TickRunSanity const&) = delete;
+    RunRec& rec;
+    ObjectGuid leader;
+    bool entryOk;
+};
+
 void TickRun(RunRec& rec, uint32 nowMs)
 {
+    TickRunSanity const sanity(rec);
+    if (!sanity.entryOk)
+        return;
     DungeonRun::Run& run = rec.run;
     ai::DungeonPlan const* plan = run.plan;
     uint32 dt = rec.lastTickMs && nowMs > rec.lastTickMs ? nowMs - rec.lastTickMs : DungeonRun::kTickMs;
@@ -2484,6 +2533,9 @@ void TickRun(RunRec& rec, uint32 nowMs)
     uint64_t const captureKey = CaptureKey(rec.leader);
     if (!playerLed)
         DecisionCaptureService::Instance().BeforeTick(captureKey, run, facts, dt);
+    CheckRunRecord(&rec, "TickRun.beforePolicy");
+    if (rec.corrupt)
+        return;
     std::string const order = playerLed ? PlayerLed::Tick(run, rec.pl, facts, anchor, dt) : DungeonRun::Tick(run, facts, dt);
     if (!playerLed)
         DecisionCaptureService::Instance().AfterTick(captureKey, run, order);
@@ -3137,32 +3189,35 @@ void Update(uint32 diffMs)
     if (!tick)
         return;
     uint32 const nowMs = GameTime::GetGameTimeMS();
-    std::vector<RunRec*> live;
-    std::vector<RunRec*> releases;
-    std::vector<RunRec*> drops;
+    // Each pointer travels with its leader's guid (1215): a release, a stop or another record's tick can remove a record, so a pointer
+    // is used only while Find(guid) still gives it (ForEachStillRegistered).
+    using Entry = std::pair<ObjectGuid, RunRec*>;
+    auto const findRec = [](ObjectGuid leader) { return Find(leader); };
+    std::vector<Entry> live;
+    std::vector<Entry> releases;
+    std::vector<Entry> drops;
     for (auto const& entry : Table())
     {
         if (!Ended(*entry.second))
-            live.push_back(entry.second.get());
+            live.emplace_back(entry.first, entry.second.get());
         else if (entry.second->releasePending)
-            releases.push_back(entry.second.get());
+            releases.emplace_back(entry.first, entry.second.get());
         if (Ended(*entry.second) && stoppolicy::StopDropDue(entry.second->stopDropPasses, entry.second->stopDropNextMs, nowMs))
-            drops.push_back(entry.second.get());
+            drops.emplace_back(entry.first, entry.second.get());
     }
     // #879: the stop's one re-check of the bots' fights with units that are not attacking them (the stop's own pass ran at the stop). It runs before
     // the release reads the party's combat, so a party the drop just quieted is released in this same tick.
-    for (RunRec* rec : drops)
-        ApplyStopCombatDrops(*rec, nowMs);
+    ForEachStillRegistered(drops, findRec, [&](RunRec* rec) { ApplyStopCombatDrops(*rec, nowMs); });
     // #805: a stop that came in a fight ended its run at once; its party release runs on the first second without combat, or kReleasePendingMaxMs after the
     // stop. A hand order typed to a bot of the party since the stop is the newer decision: the release runs at once, without the `stay` that would override it.
-    for (RunRec* rec : releases)
+    ForEachStillRegistered(releases, findRec, [&](RunRec* rec)
     {
         std::string who, verb;
         bool const handOrder = OutsideOrder(*rec, who, verb);
         bool const inCombat = PartyInCombat(*rec);
         stoppolicy::ReleaseAction const action = stoppolicy::DecideRelease(inCombat, rec->releasePendingSinceMs, nowMs, handOrder);
         if (action == stoppolicy::ReleaseAction::Wait)
-            continue;
+            return;
         uint32 const stayed = ReleaseParty(*rec, nowMs, action == stoppolicy::ReleaseAction::ReleaseSkipStay);
         std::string const how = action == stoppolicy::ReleaseAction::ReleaseSkipStay ? "released early: hand order (" + verb + " to " + who + "), no stay"
             : inCombat ? "the party was released after " + std::to_string(kReleasePendingMaxMs / 1000) + " s in combat"
@@ -3171,8 +3226,8 @@ void Update(uint32 diffMs)
         // The leader logged out while the release waited: its ended record goes now (OnBotLogout left it for this release).
         if (!InWorld(rec->leader))
             Remove(rec->leader);
-    }
-    for (RunRec* rec : live)
+    });
+    ForEachStillRegistered(live, findRec, [&](RunRec* rec)
     {
         auto const started = std::chrono::steady_clock::now();
         TickRun(*rec, nowMs);
@@ -3182,7 +3237,7 @@ void Update(uint32 diffMs)
         ++totals.ticks;
         totals.totalUs += us;
         totals.maxUs = std::max(totals.maxUs, us);
-    }
+    });
 }
 
 // The empty slots ordinary dungeon loot can use: the backpack plus every general-purpose bag. A quiver's or a profession bag's free slot holds
@@ -3630,6 +3685,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     LogRunTank(leader, tankRoleSet);
     if (rec->raid)
         LogRunRaid(leader, others);
+    CheckRunRecord(rec, "StartRun");
     out.rec = rec;
     return out;
 }
@@ -3827,6 +3883,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", 0, plan->name + " (player-led: " + rec->commanderName + ")");
     LogRunTank(tank, tankRoleSet);
+    CheckRunRecord(rec, "StartPlayerLedRun");
     out.rec = rec;
     return out;
 }

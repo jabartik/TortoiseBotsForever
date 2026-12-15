@@ -1,0 +1,80 @@
+// Run-heap-corrupt (1215): the bounded integrity check of a run record's three string-keyed death containers (diedAtMs, deadNow,
+// incidentDead). PURE: templates over any forward-iterable, so tools/test_run_heap_1215.cpp feeds it a hand-built cyclic list. A
+// corrupt record shows as a node chain that never ends (a hang in the policy's find), a size past any real party, or a chain
+// shorter than its size. The walk is bounded by size() + 1 steps and the cap, copies nothing and allocates nothing.
+#pragma once
+
+#include <cstddef>
+#include <cstring>
+
+namespace TortoiseBots
+{
+namespace run
+{
+// The largest party the run reads: a 40-man raid plus its players.
+constexpr std::size_t kRunDeathMapCap = 64;
+
+// True when `c` is sane: size() within `cap`, a walk of begin()..end() of exactly size() steps. A walk that needs a step past size()
+// (a cycle) or ends early (a broken chain) is not sane. `stepsOut`, when given, gets the steps taken (for the test).
+template <class Container>
+bool WalkSane(Container const& c, std::size_t cap, std::size_t* stepsOut = nullptr)
+{
+    std::size_t const size = c.size();
+    std::size_t steps = 0;
+    bool sane = size <= cap;
+    if (sane)
+    {
+        for (auto it = c.begin(); it != c.end(); ++it)
+        {
+            if (++steps > size)
+            {
+                sane = false;
+                break;
+            }
+        }
+        if (sane && steps != size)
+            sane = false;
+    }
+    if (stepsOut)
+        *stepsOut = steps;
+    return sane;
+}
+
+// True when all three containers are sane; otherwise `bad` names the first that is not.
+template <class RunT>
+bool RunDeathMapsSane(RunT const& r, std::size_t cap, char const*& bad)
+{
+    if (!WalkSane(r.diedAtMs, cap))
+    {
+        bad = "diedAtMs";
+        return false;
+    }
+    if (!WalkSane(r.deadNow, cap))
+    {
+        bad = "deadNow";
+        return false;
+    }
+    if (!WalkSane(r.incidentDead, cap))
+    {
+        bad = "incidentDead";
+        return false;
+    }
+    return true;
+}
+
+// The size() a failed check names (0 for an unknown name).
+template <class RunT>
+std::size_t DeathMapSizeOf(RunT const& r, char const* name)
+{
+    if (!name)
+        return 0;
+    if (std::strcmp(name, "diedAtMs") == 0)
+        return r.diedAtMs.size();
+    if (std::strcmp(name, "deadNow") == 0)
+        return r.deadNow.size();
+    if (std::strcmp(name, "incidentDead") == 0)
+        return r.incidentDead.size();
+    return 0;
+}
+}  // namespace run
+}  // namespace TortoiseBots

@@ -520,7 +520,7 @@ def check_order_and_run(orders_src, orders_api, run_src, botmgr_cpp):
     if "OrderTransitionRing ring;" not in orders_src:
         raise AssertionError("BotRec must carry the order transition ring")
     for push in ("rec.ring.Push(order.seq, order.verb, \"queued\");",
-                 "rec->second.ring.Push(order.seq, order.verb, result);"):
+                 "live->ring.Push(order.seq, order.verb, result);"):
         if push not in orders_src:
             raise AssertionError(f"the order transitions must be pushed: {push}")
     if "bool PollOrderEvent(ObjectGuid bot, OrderStatus& out)" not in orders_src:

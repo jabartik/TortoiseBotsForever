@@ -143,7 +143,7 @@ static void TestDrain()
     CHECK(ran == 3);
 
     // no record at all: nothing runs
-    CHECK(run::DrainQueues(recs, 99, [](BotRecStandIn&) { CHECK(false); }) == 0);
+    CHECK(run::DrainQueues(recs, 99, [](BotRecStandIn&) { ++failures; }) == 0);
 }
 
 // Row d: run::Update's raw record pointers are used only while the table still holds them.
@@ -182,7 +182,7 @@ static void TestUpdateSkip()
     RunRecStandIn* const old = table[3].get();
     std::vector<std::pair<int, RunRecStandIn*>> again = { { 3, old } };
     table[3] = std::make_unique<RunRecStandIn>();
-    CHECK(run::ForEachStillRegistered(again, find, [](RunRecStandIn*) { CHECK(false); }) == 0);
+    CHECK(run::ForEachStillRegistered(again, find, [](RunRecStandIn*) { ++failures; }) == 0);
 
     // nothing removed: every entry is processed
     std::vector<std::pair<int, RunRecStandIn*>> all;
