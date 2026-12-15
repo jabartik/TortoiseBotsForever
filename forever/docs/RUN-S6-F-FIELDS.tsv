@@ -302,6 +302,7 @@ holdAheadZ	2041	no	skipped	2	not read by an RFC run (firing stand, shot, stand-p
 autoCc	2045	A	config	13	PlayerbotAIConfig (DungeonRunAutoCc/Above/Risky), copied once per read; the risky families only with DungeonRunAutoCc on
 autoCcRisky	2046	no	config	1	PlayerbotAIConfig (DungeonRunAutoCc/Above/Risky), copied once per read; the risky families only with DungeonRunAutoCc on
 autoCcAbove	2047	no	config	2	PlayerbotAIConfig (DungeonRunAutoCc/Above/Risky), copied once per read; the risky families only with DungeonRunAutoCc on
+lowKillFirstPct	2973	no	config	1	PlayerbotAIConfig (AiPlayerbot.DungeonRunLowKillFirstPct), copied once per read; 0 off
 leadTargetGuid	2048	no	filled	3	the lead bot's selected target as a guid handle, read when the automatic crowd control is on
 totemFocus	2052	A	forced	6	forced off whatever the conf says: the readers of these features (aggro estimate, firing stand, totems, nests, straggler pull) are not ported
 auraGatedTargets	2053	yes	forced	1	forced off whatever the conf says: the readers of these features (aggro estimate, firing stand, totems, nests, straggler pull) are not ported
