@@ -8,6 +8,7 @@
 #include "../forever/src/host/run/TbRunFactsPure.h"
 #include "../forever/src/host/run/TbRunTasksPure.h"
 #include "../forever/src/host/run/TbRunHoldPure.h"
+#include "../forever/src/host/run/TbRunStopPure.h"
 #include "../forever/src/host/run/TbPlanMatch.h"
 
 #include <algorithm>
@@ -19225,6 +19226,101 @@ static void TestStandGuardLeavesTheLaunchReadToTheGate_1213()
     CHECK(b.note.find("wipe return: the route point of step 3 is still held") == 0);
 }
 
+// A route point on the way back to a refused stand, with the plan's own next pull row after it in the same leg:
+// step 1 is the route point, step 2 the pull row, step 3 the stand row, step 4 the stand-pull row.
+static DungeonPlan StandWalkOwnNextPullsPlan()
+{
+    DungeonPlan plan;
+    PlanStep earlier = Step(PlanStepKind::Move, 10.0f);
+    earlier.leg = 1;
+    earlier.seq = 5;
+    PlanStep route = Step(PlanStepKind::Move, 30.0f);
+    route.leg = 1;
+    route.seq = 10;
+    PlanStep pull = PullStep(40.0f, {10477});
+    pull.leg = 1;
+    pull.seq = 20;
+    PlanStep stand = Step(PlanStepKind::Move, 50.0f);
+    stand.leg = 1;
+    stand.seq = 30;
+    PlanStep standPull = PullStep(80.0f, {1}, ai::kPlanFlagStandPull);
+    standPull.leg = 1;
+    standPull.seq = 40;
+    plan.steps = {earlier, route, pull, stand, standPull};
+    return plan;
+}
+
+static Run StandWalkRefusedRun(const DungeonPlan& plan)
+{
+    Run r = Start(&plan, 4);
+    r.step = 1; // the route point on the way back to the stand
+    r.checkpoint = 0;
+    r.routeKnown = true;
+    r.standRefusedIdx = 3;   // the stand row
+    r.standRefusedWalkFrom = 0; // the earlier point the wipe return settled on
+    return r;
+}
+
+static Facts StandWalkHeldFacts(float leadX, std::uint32_t entry, float holderX, float reachYd)
+{
+    Facts f = Party(leadX);
+    f.members = {Mem("Ann", 2), Mem("Bo", 2), Mem("Cy", 2), Mem("Di", 2)};
+    for (MemberFact& m : f.members)
+        m.x = leadX;
+    f.maxMemberYd = 2;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.rescueRead = true;
+    f.rescueReadX = 30.0f;
+    f.rescueReadY = 0.0f;
+    f.rescueReadZ = 0.0f;
+    StandPackReach holder;
+    holder.entry = entry;
+    holder.x = holderX;
+    holder.y = 0.0f;
+    holder.z = 0.0f;
+    holder.reachYd = reachYd;
+    f.rescueReach = {holder};
+    return f;
+}
+
+// A wipe-return route point held only by a unit of the run's own next pull row in this leg is walked: the pull takes
+// it from there, the same exemption the hold path uses. Fails before the fix: the guard paused on the holder.
+static void TestStandRefusedWalkExemptsOwnNextPulls()
+{
+    DungeonPlan const plan = StandWalkOwnNextPullsPlan();
+    Run r = StandWalkRefusedRun(plan);
+    Facts f = StandWalkHeldFacts(10.0f, 10477, 35.0f, 1.0f); // holds 30, within kPullSkipOwnYd of the pull row at 40
+    CHECK(Tick(r, f) == "move 30.0 0.0 0.0");
+    CHECK(r.state == State::Running);
+    CHECK(!r.rescueScanWanted);
+    CHECK(r.standRefusedIdx == 3); // the guard stays with the rows until the stand
+}
+
+// The same route point held by a unit no later pull row owns: the guard refuses the walk as before.
+static void TestStandRefusedWalkRefusesUnownedHolder()
+{
+    DungeonPlan const plan = StandWalkOwnNextPullsPlan();
+    Run r = StandWalkRefusedRun(plan);
+    Facts f = StandWalkHeldFacts(10.0f, 99999, 35.0f, 1.0f);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("wipe return: the route point of step 2 is still held by") == 0);
+    CHECK(!r.rescueScanWanted);
+}
+
+// The same entry on a later pull row is no exemption when the unit stands too far from that row's point
+// (OwnPullUnit's kPullSkipOwnYd rule): the guard still refuses the walk.
+static void TestStandRefusedWalkRefusesHolderFarFromThePullRow()
+{
+    DungeonPlan const plan = StandWalkOwnNextPullsPlan();
+    Run r = StandWalkRefusedRun(plan);
+    Facts f = StandWalkHeldFacts(10.0f, 10477, 12.0f, 20.0f); // holds 30, 28 yd from the pull row at 40
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("wipe return: the route point of step 2 is still held by") == 0);
+}
+
 // T30 (1212, live Maraudon purple step 171): a full wipe on a stand-pull PULL row returns to the row's own stand.
 // The pull row's own point is the pack's ground, ~33 yd from the stand: a placed run (started at the pull row) has no
 // reached point before it, so the generic search named the pull row itself and the landing failed. Fails before the
@@ -38141,29 +38237,59 @@ static void TestLeadOffMapRenameOnlyForSelfResumingPauses()
 static void TestLeadCountsOffMapStates()
 {
     std::uint32_t const plan = 389;
-    // Missing or not in the world: the run waits (a pause that clears when it is back).
-    CHECK(LeadCountsOffMap(false, false, false, false, 0, plan));
-    CHECK(LeadCountsOffMap(false, false, true, false, plan, plan));
-    CHECK(LeadCountsOffMap(true, false, true, false, plan, plan));
+    // Missing or not in the world: a missing lead pauses, while a living lead not yet in the world follows its last map (#1265).
+    CHECK(LeadCountsOffMap(false, false, false, false, 0, 0, plan));
+    CHECK(LeadCountsOffMap(false, false, true, false, plan, plan, plan));
+    CHECK(!LeadCountsOffMap(true, false, true, false, plan, plan, plan));
     // Dead ON the plan's map: the run's own death rules, never this pause (a corpse at the spot, mid release/resurrection too).
-    CHECK(!LeadCountsOffMap(true, true, false, false, plan, plan));
-    CHECK(!LeadCountsOffMap(true, true, false, true, plan, plan));
+    CHECK(!LeadCountsOffMap(true, true, false, false, plan, plan, plan));
+    CHECK(!LeadCountsOffMap(true, true, false, true, plan, plan, plan));
     // Dead AWAY from the plan's map: off the map, the pause holds (a ghost on the graveyard's map, mid-teleport or not).
-    CHECK(LeadCountsOffMap(true, true, false, false, 1, plan));
-    CHECK(LeadCountsOffMap(true, true, false, true, 1, plan));
+    CHECK(LeadCountsOffMap(true, true, false, false, 1, 1, plan));
+    CHECK(LeadCountsOffMap(true, true, false, true, 1, 1, plan));
     // Alive and in place.
-    CHECK(!LeadCountsOffMap(true, true, true, false, plan, plan));
-    // Alive: off the plan's map, or mid-teleport, pauses.
-    CHECK(LeadCountsOffMap(true, true, true, false, 1, plan));
-    CHECK(LeadCountsOffMap(true, true, true, true, plan, plan));
-    CHECK(LeadCountsOffMap(true, true, true, true, 1, plan));
+    CHECK(!LeadCountsOffMap(true, true, true, false, plan, plan, plan));
+    // Alive: off the plan's map, or a teleport to another map, pauses.
+    CHECK(LeadCountsOffMap(true, true, true, false, 1, 1, plan));
+    CHECK(LeadCountsOffMap(true, true, true, true, plan, 1, plan));
+    CHECK(LeadCountsOffMap(true, true, true, true, 1, 1, plan));
+    // #1265: a living lead bot mid-teleport or not yet in the world on the plan's map is not off it (waited out by the glue).
+    CHECK(!LeadCountsOffMap(true, true, true, true, plan, plan, plan));
+    CHECK(!LeadCountsOffMap(true, false, true, true, plan, plan, plan));
+    CHECK(!LeadCountsOffMap(true, false, true, false, plan, plan, plan));
     // A dead lead bot ON the plan's map counts as back: the pause ends and the regroup runs.
     DungeonPlan resumePlan;
     resumePlan.steps = {Step(PlanStepKind::Move, 9)};
     Run r = Start(&resumePlan);
     PauseLeadOffMap(r, plan);
-    CHECK(LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, plan, plan), 10000));
+    CHECK(LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, plan, plan, plan), 10000));
     CHECK(r.state == State::Running && r.regroup);
+}
+
+// #1265: a living lead bot mid-teleport or not yet in the world whose teleport destination / last map is the plan's map is waited
+// out within the dead-lead bound (kLeadUnreadableMaxMs), never paused as lead-off-map; a real off-map lead pauses at once.
+static void TestAliveLeadMidTeleportOnPlanMap()
+{
+    namespace sp = TortoiseBots::run::stoppolicy;
+    std::uint32_t const plan = 349;
+    std::uint32_t const other = 1;
+    CHECK(!LeadCountsOffMap(true, true, true, true, plan, plan, plan));
+    CHECK(!LeadCountsOffMap(true, false, true, true, plan, plan, plan));
+    CHECK(!LeadCountsOffMap(true, false, true, false, plan, plan, plan));
+    sp::LeadWatch w;
+    for (std::uint32_t t = 1; t < sp::kLeadUnreadableMaxMs / 1000; ++t)
+        CHECK(sp::LeadUnreadableTick(w, 1000) == sp::LeadVerdict::Wait);
+    CHECK(sp::LeadUnreadableTick(w, 1000) == sp::LeadVerdict::PauseUnreadable);
+    CHECK(LeadCountsOffMap(true, true, true, false, other, other, plan));
+    CHECK(LeadCountsOffMap(true, true, true, true, plan, other, plan));
+    CHECK(LeadCountsOffMap(true, false, true, true, plan, other, plan));
+    CHECK(LeadCountsOffMap(true, false, true, false, other, other, plan));
+    // The dead-lead path is unchanged.
+    CHECK(LeadCountsOffMap(true, false, false, false, plan, plan, plan));
+    CHECK(!LeadCountsOffMap(true, true, false, false, plan, plan, plan));
+    CHECK(!LeadCountsOffMap(true, true, false, true, plan, plan, plan));
+    CHECK(LeadCountsOffMap(true, true, false, false, other, other, plan));
+    CHECK(LeadCountsOffMap(true, true, false, true, other, other, plan));
 }
 
 // #313 point 2 (the rework): a run paused because its lead bot is ALIVE away from the plan's map stays paused when that lead bot dies away from it.
@@ -38177,14 +38303,14 @@ static void TestDeadLeadOffPlanMapStaysPaused()
     PauseLeadOffMap(r, plan);
     CHECK(r.state == State::Paused && r.leadOffMapPaused);
     // Alive on map 1: not back, the pause holds.
-    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, true, false, 1, plan), 10000));
+    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, true, false, 1, 1, plan), 10000));
     CHECK(r.state == State::Paused && r.leadOffMapPaused);
     // Then DEAD on map 1: still no way back, and the run must not resume with the lead's corpse on another map.
-    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, 1, plan), 10000));
-    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, 1, plan), 10000));
+    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, 1, 1, plan), 10000));
+    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, 1, 1, plan), 10000));
     CHECK(r.state == State::Paused && r.leadOffMapPaused);
     // Its ghost on the plan's map (a corpse run into the instance) is where the death rules take over: the pause ends.
-    CHECK(LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, plan, plan), 10000));
+    CHECK(LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, plan, plan, plan), 10000));
     CHECK(r.state == State::Running && r.regroup);
 }
 
@@ -85601,6 +85727,9 @@ int main()
     TestStandPullNoRestBeforeTheFallbackIsReached_1212();
     TestStandPullStandGuardIgnoresTheGateRead_1212();
     TestStandGuardLeavesTheLaunchReadToTheGate_1213();
+    TestStandRefusedWalkExemptsOwnNextPulls();
+    TestStandRefusedWalkRefusesUnownedHolder();
+    TestStandRefusedWalkRefusesHolderFarFromThePullRow();
     TestStandPullFullWipeReturnsToTheStand_1212();
     TestPlainPullRefusedStandSurvivesResume_1248();
     TestRefusedStandUnderThePartyNeverStays_1248();
@@ -86117,6 +86246,7 @@ int main()
     TestDoorHoldSurvivesLeadOffMap();
     TestLeadOffMapRenameOnlyForSelfResumingPauses();
     TestLeadCountsOffMapStates();
+    TestAliveLeadMidTeleportOnPlanMap();
     TestDeadLeadOffPlanMapStaysPaused();
     TestPullHoldsHealerInPlace();
     TestPullHoldReleasesOutOfReach();

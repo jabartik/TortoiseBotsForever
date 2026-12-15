@@ -11083,19 +11083,25 @@ TB_RUN_FN void PauseLeadOffMap(Run& r, unsigned planMap)
     r.resumesByItself = true;
 }
 // Whether the lead bot is off the plan's map, the one pause PauseLeadOffMap makes (the glue asks it every running tick).
-// A lead bot that is DEAD counts as off the map ONLY when its map is not the plan's map: a corpse or a ghost on the plan's map
-// is where the policy's death rules (the regroup, LeadRevivedAway, the revive) bring it back, so it never pauses; a dead lead
-// bot away from the plan's map (its ghost at an overland graveyard after a release) pauses, because the run's own revive
-// cannot reach it and the party would follow a corpse on another map. The Turtle glue's `deadLeadAway` keeps the same line.
-// `teleporting` is the one tick or two a release or a resurrection takes the bot out of the world: the caller waits it out
-// while the dead lead bot is on the plan's map (its facts are unreadable; the next tick reads them), and pauses otherwise.
-TB_RUN_FN bool LeadCountsOffMap(bool present, bool inWorld, bool alive, bool teleporting, std::uint32_t leadMap, std::uint32_t planMap)
+// A lead bot that is DEAD counts as off the map ONLY when it is out of the world or its map is not the plan's map: a corpse or
+// a ghost on the plan's map is where the policy's death rules (the regroup, LeadRevivedAway, the revive) bring it back, so it
+// never pauses; a dead lead bot away from the plan's map (its ghost at an overland graveyard after a release) pauses, because
+// the run's own revive cannot reach it and the party would follow a corpse on another map. The Turtle glue's `deadLeadAway`
+// keeps the same line.
+// A LIVING lead bot that is mid-teleport or not yet in the world belongs to the map it is going to / last stood on:
+// `teleportMap` is the core's teleport destination while `teleporting`, otherwise the caller's fallback `leadMap`. On the
+// plan's map the lead is not off the map: the glue waits the unreadable tick out with its bounded lead-unreadable wait (the
+// dead lead's bound) instead of pausing; on another map it pauses as before.
+TB_RUN_FN bool LeadCountsOffMap(bool present, bool inWorld, bool alive, bool teleporting, std::uint32_t leadMap, std::uint32_t teleportMap,
+    std::uint32_t planMap)
 {
-    if (!present || !inWorld)
-        return true;   // between maps, logged out: the run waits for it (LeadBackWhilePaused)
+    if (!present)
+        return true;   // logged out: the run waits for it (LeadBackWhilePaused)
     if (!alive)
-        return leadMap != planMap;  // a corpse or a ghost: the death rules only on the plan's map
-    return teleporting || leadMap != planMap;
+        return !inWorld || leadMap != planMap;  // unchanged: a corpse or a ghost out of the world or away from the plan's map
+    if (!inWorld || teleporting)
+        return teleportMap != planMap;  // mid-teleport / between maps: the destination (or last map) decides
+    return leadMap != planMap;
 }
 // A pause that goes on by itself (Run::resumesByItself): the fight ceiling, the player hold, the door hold, the lead bot
 // in another part. These may be renamed to the lead-off-map pause (it goes on by itself too). A pause that needs a human
@@ -30657,7 +30663,8 @@ inline bool StandRefusedWalkTick(Run& r, const Facts& f, std::uint32_t dt)
         return false;
     // The resume gate's own read leaves a lone unlisted non-elite unit out: the row is walked only on the full read,
     // which this guard asks for itself (RescueLiveReachFull).
-    if (RescueLiveReachFull(f, point.x, point.y, point.z) == nullptr)
+    const std::vector<StandPackReach>* const fullRead = RescueLiveReachFull(f, point.x, point.y, point.z);
+    if (fullRead == nullptr)
     {
         if (!r.rescueScanWanted ||
             ai::PlanDistance(r.rescueScanX, r.rescueScanY, r.rescueScanZ, point.x, point.y, point.z) > kArriveYd)
@@ -30678,10 +30685,15 @@ inline bool StandRefusedWalkTick(Run& r, const Facts& f, std::uint32_t dt)
     r.rescueScanMs = 0;
     if (StandPointRefused(f, point))
     {
-        Pause(r, "wipe return: " + which + std::to_string(r.step + 1) + " is still held by " +
-            WipeReturnHeldBy(r, f, f.team) + ": clear it, then '.bot run resume' walks the party on");
-        r.rescueScanWanted = false;
-        return true;
+        // A point held only by the plan's own next pulls in this leg is the run's own work, as in the hold path.
+        std::string entries;
+        if (!OwnNextPullsHoldPoint(r, f, r.step, *fullRead, point.x, point.y, point.z, entries))
+        {
+            Pause(r, "wipe return: " + which + std::to_string(r.step + 1) + " is still held by " +
+                WipeReturnHeldBy(r, f, f.team) + ": clear it, then '.bot run resume' walks the party on");
+            r.rescueScanWanted = false;
+            return true;
+        }
     }
     // Back on the stand on a clear read: the guard is done. Away from it, the walk goes out and the guard stays until
     // the party is on the stand (NextStep ends it past the row). A row on the way: its read passed, the next row reads
