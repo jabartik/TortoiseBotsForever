@@ -11,6 +11,7 @@
 #include "../../policy/loot/CreatureAuraKeepoutPolicy.h"
 #include "playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "playerbot/policy/combat/SetBehindPolicy.h"
+#include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/TankFacingPolicy.h"
@@ -106,6 +107,7 @@ namespace ai
     // pack than the member's spot; false when it is clear, not leashed, or no such point exists (the member keeps its place).
     bool StandLeashEndRinged(PlayerbotAI* ai, float x, float y, float z);
     bool StandLeashEndRinged(PlayerbotAI* ai, float x, float y, float z, std::vector<StandLeashRingUnit>* rings);
+    bool StandLeashEndRinged(PlayerbotAI* ai, Player* bot, float x, float y, float z); // the member's own form: asks StandLeashHoldsMember
     // The plain keep-out ring, no clear radius: a walk of a member no stand pull holds (the fight tether outside a pull).
     bool StandLeashEndKeepout(PlayerbotAI* ai, float x, float y, float z);
     bool StandLeashRingStepOut(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz);
