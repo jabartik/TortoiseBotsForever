@@ -67,16 +67,22 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.assertLess(destroy.index("RestoreStandLeashPet(brain->bot)"), destroy.index("Dispose(brain)"))
         # The stance the holds kept goes on the pet before the restore (a pull or charm hold outlives the leash's release).
         self.assertLess(destroy.index("PersistStandLeashPetStance(brain->bot)"), destroy.index("RestoreStandLeashPet(brain->bot)"))
-        # (b) a logout of ours drops the brain before Tick logs the player out; a kick is read in Tick itself, so it restores first.
+        # (b) a logout of ours drops the brain before Tick logs the player out; a kick or core logout is read in Tick itself, so it restores first.
         update = self.bot_mgr_src[self.bot_mgr_src.index("            DropBrain(bot);   // Destroy puts a parked pet"):]
         update = update[: update.index("bot.session->Tick(diff)")]
         self.assertIn("IsKickRequested()", update)
+        self.assertIn("isLogingOut()", update)
         self.assertIn("engine::RestoreStandLeashPet(bot.session->GetPlayer())", update)
         self.assertLess(update.index("engine::PersistStandLeashPetStance(bot.session->GetPlayer())"),
                         update.index("engine::RestoreStandLeashPet(bot.session->GetPlayer())"))
-        # (c) the core's save hook (autosave, shutdown save, logout save) writes the held stance and keeps the park on.
+        # (c) the core's save hook keeps live pull/charm holds on autosave, but drops keepLiveHold when logging out or kicked.
         save = function_body(self.scripts_src, "void OnSave(Player* player) override")
-        self.assertIn("engine::PersistStandLeashPetStance(player, true)", save)
+        self.assertIn("engine::PersistStandLeashPetStance(player, keepLiveHold)", save)
+        self.assertNotIn("engine::PersistStandLeashPetStance(player, true)", save)
+        self.assertIn("!session->PlayerLogout()", save)
+        self.assertIn("!session->isLogingOut()", save)
+        self.assertIn("!session->IsKickRequested()", save)
+        self.assertIn("!BotMgr::Instance().LogoutRequested(player->GetGUID())", save)
         self.assertNotIn("RestoreStandLeashPet", save)
 
     def test_the_autosave_keeps_a_live_pull_or_charm_hold(self):
