@@ -3572,6 +3572,7 @@ struct Run
     // one that lands within kFightKillGraceMs after the fight-end. Bounded by kFightEngagedKillGuids; cleared at the
     // fight-end (the grace's watch takes over) and at every fight open.
     std::set<std::uint64_t> fightEngagedGuids;
+    std::set<std::uint64_t> fightProtectedPartyGuids;
     // The engaged units' last read hp (percent; -1 unread), for the kill grace: only an engaged unit at low health
     // (kFleeFinishHealthPct or less) holds its round for the death the fight-end tick cannot see; a whole-health one
     // that left the read will not die in the window. Cleared with the fight.
@@ -5718,12 +5719,45 @@ inline void NoteFightShapeUnit(Run::FightShape& shape, std::uint64_t guid, std::
     shape.units.push_back(unit);
 }
 
+// Party member GUIDs identified as possessed/protected in any observation list of `f` (or earlier in `r`):
+// another list such as `partyAttackers` or a member's `engaged` can carry the same GUID without `charmedAllyName`.
+inline std::unordered_set<std::uint64_t> ProtectedPartyGuids(const Facts& f, const Run* r = nullptr)
+{
+    std::unordered_set<std::uint64_t> guids;
+    auto scan = [&](const std::vector<UnitFact>& list)
+    {
+        for (const UnitFact& u : list)
+            if (u.guid && !u.charmedAllyName.empty())
+                guids.insert(u.guid);
+    };
+    scan(f.engagedUnits);
+    scan(f.partyAttackers);
+    scan(f.ccHeld);
+    scan(f.units);
+    scan(f.raid.walkAttackers);
+    if (f.leadHasAttacker && f.leadAttacker.guid && !f.leadAttacker.charmedAllyName.empty())
+        guids.insert(f.leadAttacker.guid);
+    for (const MemberFact& m : f.members)
+        scan(m.engaged);
+    if (r)
+        guids.insert(r->fightProtectedPartyGuids.begin(), r->fightProtectedPartyGuids.end());
+    return guids;
+}
+
+inline bool IsProtectedPartyUnit(const UnitFact& u, const std::unordered_set<std::uint64_t>& protectedGuids)
+{
+    return !u.hostile || !u.charmedAllyName.empty() || (u.guid != 0 && protectedGuids.count(u.guid) != 0);
+}
+
 // One tick's fight reads into the shape: every engaged unit and the party's lowest hp. The kills are the run's own count
 // (a unit of the row's open set proven dead), never a tick read.
-TB_RUN_FN void NoteFightShapeFacts(Run::FightShape& shape, const Facts& f)
+TB_RUN_FN void NoteFightShapeFacts(Run::FightShape& shape, const Facts& f, const Run* r = nullptr)
 {
-    auto note = [&shape](const UnitFact& u)
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, r);
+    auto note = [&shape, &protectedGuids](const UnitFact& u)
     {
+        if (IsProtectedPartyUnit(u, protectedGuids))
+            return;
         std::int32_t const hp = u.maxHealth
             ? static_cast<std::int32_t>(static_cast<std::uint64_t>(u.health) * 100u / u.maxHealth) : -1;
         NoteFightShapeUnit(shape, u.guid, u.entry, hp, u.hitsParty);
@@ -6818,6 +6852,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.fightOpen.clear();
     r.fightPackGuids.clear();
     r.fightEngagedGuids.clear();
+    r.fightProtectedPartyGuids.clear();
     r.fightEngagedHpPct.clear();
     r.fightEngagedFled.clear();
     r.fightEngagedEvaded.clear();
@@ -19641,8 +19676,9 @@ inline const UnitFact* EngagedHostile(const Facts& f, std::uint64_t guid)
 {
     if (!guid)
         return nullptr;
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f);
     for (const UnitFact& u : f.engagedUnits)
-        if (u.guid == guid && u.hostile)
+        if (u.guid == guid && !IsProtectedPartyUnit(u, protectedGuids))
             return &u;
     return nullptr;
 }
@@ -19701,10 +19737,11 @@ inline const UnitFact* PlayerSkullFocus(const Run& r, const Facts& f)
     // until that order lands, and a mark it is taking off now (Run::focusIconClear: its unit left the fight).
     if (!skull || skull == r.focusIconGuid || skull == r.prevFocusIconGuid || skull == r.focusIconClear)
         return nullptr;
-    auto const find = [skull](const std::vector<UnitFact>& units) -> const UnitFact*
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+    auto const find = [skull, &protectedGuids](const std::vector<UnitFact>& units) -> const UnitFact*
     {
         for (const UnitFact& u : units)
-            if (u.guid == skull && u.hostile)
+            if (u.guid == skull && !IsProtectedPartyUnit(u, protectedGuids))
                 return &u;
         return nullptr;
     };
@@ -19822,10 +19859,12 @@ inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)
     int bestClass = 2;
     const UnitFact* held = nullptr;
     int heldClass = 2;
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
     for (const UnitFact& u : f.engagedUnits)
     {
         // The same fleeing-unit veto as PickKillFirst: a withdrawn chase is not re-picked here, and an unread fleer is no focus.
-        if (!u.hostile || !u.attackable || u.evading || !u.engaged || u.polymorphed || FleeingFocusVetoed(r, f, u) ||
+        // Possessed or protected party members are never a focus (the feature side's IsProtectedPartyUnit gate).
+        if (IsProtectedPartyUnit(u, protectedGuids) || !u.hostile || !u.attackable || u.evading || !u.engaged || u.polymorphed || FleeingFocusVetoed(r, f, u) ||
             r.ccSent.count(u.guid))
             continue;
         // A boss step's fallback is for its adds: the boss itself and the units its own rows name keep their rule.
@@ -36364,10 +36403,11 @@ inline bool RaidHealerGuard(Run& r, const Facts& f, std::uint32_t dt, std::strin
     // The nearest healer add still short of kRaidHealerGuardDps, with its nearest free ranged dps in reach of it.
     const UnitFact* pick = nullptr;
     const MemberFact* dps = nullptr;
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
     for (const UnitFact& u : f.partyAttackers)
     {
         if (!u.victimHealer || !u.hostile || !u.attackable || !u.hitting || u.evading || u.polymorphed ||
-            GuardSkipsUnit(r.plan, f, u) ||
+            IsProtectedPartyUnit(u, protectedGuids) || GuardSkipsUnit(r.plan, f, u) ||
             u.distLead > kRaidBossGuardYd || PlanBossEntry(r, u.entry) || LinkedDeathMemberEntry(r, f, u.entry) ||
             GuardLeavesCampAlone(u) ||
             CcOrderOut(r, u.guid) || GuardHeldByRun(r, u.guid) || RaidGuardUnitCapped(r, u))
@@ -36527,11 +36567,13 @@ inline bool RaidGuardTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
     }
     std::vector<const std::string*> const& tanks = free.empty() ? busy : free;
     const UnitFact* pick = nullptr;
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
     bool boss = false;
     if (!f.leadAlive || !f.leadIsTank) // no main tank: the lead bot dead, or a living one that is no tank
         for (const UnitFact& u : f.partyAttackers)
         {
-            if (!PlanBossEntry(r, u.entry) || LinkedDeathMemberEntry(r, f, u.entry) || !u.hostile || !u.attackable ||
+            if (IsProtectedPartyUnit(u, protectedGuids) ||
+                !PlanBossEntry(r, u.entry) || LinkedDeathMemberEntry(r, f, u.entry) || !u.attackable ||
                 !u.hitting || u.evading || TankSkipsUnit(r.plan, f, u) ||
                 u.polymorphed || u.victimTank || u.victimPet || u.distLead > kRaidBossGuardYd ||
                 RaidGuardUnitCapped(r, u))
@@ -36551,7 +36593,7 @@ inline bool RaidGuardTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
     if (!pick)
         for (const UnitFact& u : f.partyAttackers)
         {
-            if (!u.hostile || !u.attackable || u.evading || u.polymorphed || !u.hitting ||
+            if (IsProtectedPartyUnit(u, protectedGuids) || !u.attackable || u.evading || u.polymorphed || !u.hitting ||
                 OffTankSkipsUnit(r.plan, f, u) || u.distLead > kRaidBossGuardYd)
                 continue;
             if (PlanBossEntry(r, u.entry) || u.victimTank || LinkedDeathMemberEntry(r, f, u.entry))
@@ -36639,9 +36681,11 @@ inline bool RaidBossLeadJoin(Run& r, const Facts& f, std::uint32_t dt, std::stri
     // A boss joined within kRaidGuardRearmMs is not eligible. The boss already picked (raidBossJoinGuid) stays the pick
     // while it is eligible, so two bosses trading which one is nearer do not restart the wait every tick; only once it
     // is no longer eligible does the nearest one take over (with its own full wait).
-    auto const eligible = [&r, &f](const UnitFact& u)
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+    auto const eligible = [&r, &f, &protectedGuids](const UnitFact& u)
     {
-        if (!PlanBossEntry(r, u.entry) || !u.hostile || !u.attackable || u.evading || u.polymorphed || !u.hitting ||
+        if (IsProtectedPartyUnit(u, protectedGuids) || !PlanBossEntry(r, u.entry) || !u.attackable || u.evading ||
+            u.polymorphed || !u.hitting ||
             TankSkipsUnit(r.plan, f, u) ||
             u.distLead > kRaidWalkJoinYd || !u.victimTank || u.victimName == f.carrier)
             return false;
@@ -36696,7 +36740,12 @@ inline bool RaidBossLeadJoin(Run& r, const Facts& f, std::uint32_t dt, std::stri
 // to a hold's area.
 inline bool GuardEligible(const UnitFact& u, float holdRadius, const Run* capped, const Run* ccRun, bool raidTrash, const Facts* facts = nullptr, bool restWatch = false)
 {
-    if (!u.hostile || !u.attackable || u.evading || u.polymorphed || !u.hitting || u.distLead > kGuardYd)
+    if (!u.hostile || !u.charmedAllyName.empty() || !u.attackable || u.evading || u.polymorphed || !u.hitting ||
+        u.distLead > kGuardYd)
+        return false;
+    if (capped && capped->fightProtectedPartyGuids.count(u.guid))
+        return false;
+    if (facts && ProtectedPartyGuids(*facts, capped).count(u.guid))
         return false;
     // A mob an off-tank holds is not loose: the raid trash guard never sends the main tank off its stand for it.
     if (raidTrash && u.victimTank)
@@ -36778,7 +36827,9 @@ inline const UnitFact* GuardPickHealerAdd(const Run& r, const Facts& f, bool res
 // holds (the kill_first focus, a cc hold). On a boss the main tank stays; on a held unit the run's order keeps it there.
 inline bool HealerGuardMainTankMayTake(const Run& r, const Facts& f)
 {
-    return f.leadHasAttacker && f.leadAttacker.hostile && f.leadAttacker.attackable && !f.leadAttacker.evading &&
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+    return f.leadHasAttacker && !IsProtectedPartyUnit(f.leadAttacker, protectedGuids) &&
+        f.leadAttacker.attackable && !f.leadAttacker.evading &&
         !f.leadAttacker.polymorphed && !PlanBossEntry(r, f.leadAttacker.entry) &&
         !GuardHeldByRun(r, f.leadAttacker.guid);
 }
@@ -36833,9 +36884,10 @@ inline const UnitFact* RaidAssistTarget(const Run& r, const Facts& f)
 {
     if (!RaidTrashFight(r, f) || !f.leadAlive || !f.leadIsTank || !f.leadStaying || f.leadHasAttacker || f.carrier.empty())
         return nullptr;
-    auto const eligible = [&r, &f](const UnitFact& u)
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+    auto const eligible = [&r, &f, &protectedGuids](const UnitFact& u)
     {
-        return u.victimTank && u.hostile && u.attackable && !u.evading && !u.polymorphed && u.hitting &&
+        return !IsProtectedPartyUnit(u, protectedGuids) && u.victimTank && u.attackable && !u.evading && !u.polymorphed && u.hitting &&
             !TankSkipsUnit(r.plan, f, u) &&
             u.distLead <= kGuardYd && !GuardLeavesCampAlone(u) && !CcOrderOut(r, u.guid) &&
             !r.raidAssisted.count(u.guid);
@@ -36865,9 +36917,10 @@ inline const UnitFact* RaidWalkJoinTarget(const Run& r, const Facts& f)
     if (!RaidTrashFight(r, f) || !Current(r) || Current(r)->kind != PlanStepKind::Move || !f.leadAlive || !f.leadIsTank ||
         !f.leadStaying || f.leadHasAttacker || f.carrier.empty() || r.raidWalkJoined)
         return nullptr;
-    auto const eligible = [&r, &f](const UnitFact& u)
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+    auto const eligible = [&r, &f, &protectedGuids](const UnitFact& u)
     {
-        return u.hostile && u.attackable && !u.evading && !u.polymorphed && u.hitting &&
+        return !IsProtectedPartyUnit(u, protectedGuids) && u.attackable && !u.evading && !u.polymorphed && u.hitting &&
             !TankSkipsUnit(r.plan, f, u) &&
             u.distLead > kGuardYd && u.distLead <= kRaidWalkJoinYd && !GuardLeavesCampAlone(u) && !CcOrderOut(r, u.guid);
     };
@@ -37362,9 +37415,12 @@ inline const UnitFact* EngageTarget(const Run& r, const Facts& f)
     // fight's adds are RaidGuardTick's, and an add on a healer is the ranged dps' first.
     if (!f.leadAlive && (trashGuard || !RaidTrashFight(r, f)))
         return nullptr;
-    auto const engageable = [&r, &f](const UnitFact& u)
+    // A possessed party member (or a duplicate observation of one) is never the tank's engage target.
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+    auto const engageable = [&r, &f, &protectedGuids](const UnitFact& u)
     {
         return u.hostile && u.attackable && !u.evading && !u.polymorphed && u.hitting && u.distLead <= kGuardYd &&
+            !IsProtectedPartyUnit(u, protectedGuids) &&
             !TankSkipsUnit(r.plan, f, u) && !GuardUnitCapped(r, u.guid) && !GuardLeavesCampAlone(u) && !CcOrderOut(r, u.guid);
     };
     const UnitFact* best = nullptr;
@@ -37787,9 +37843,10 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
         // spacing (kGuardRepeatMs after the last order) is kept: fightOrders,
         // not the budgets, says whether an order went out this fight.
         bool joined = false;
-        auto const see = [&r, &joined](const UnitFact& u)
+        std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+        auto const see = [&r, &joined, &protectedGuids](const UnitFact& u)
         {
-            if (u.hostile && r.guardSeen.insert(u.guid).second)
+            if (!IsProtectedPartyUnit(u, protectedGuids) && r.guardSeen.insert(u.guid).second)
                 joined = true;
         };
         for (const UnitFact& u : f.partyAttackers)
@@ -45816,6 +45873,24 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // Fight on: the straggler pull's tries are over (its attack drew the pack, or another fight came in).
     if (f.anyInCombat)
         ResetStragglerPull(r);
+    std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+    if (!protectedGuids.empty())
+    {
+        r.fightProtectedPartyGuids.insert(protectedGuids.begin(), protectedGuids.end());
+        for (std::uint64_t const pg : protectedGuids)
+        {
+            r.fightPackGuids.erase(pg);
+            r.ownFightGuids.erase(pg);
+            r.fightEngagedGuids.erase(pg);
+            r.fightGraceGuids.erase(pg);
+            r.stepFoughtGuids.erase(pg);
+            r.stepOwnFought.erase(pg);
+        }
+        r.fightShape.units.erase(
+            std::remove_if(r.fightShape.units.begin(), r.fightShape.units.end(),
+                [&protectedGuids](Run::FightShape::Unit const& su) { return protectedGuids.count(su.guid) != 0; }),
+            r.fightShape.units.end());
+    }
     // The fight's own units: the current pull or boss row's (its read lists, the pack its pull took), a later row's,
     // and the units the run holds (Facts::ccHeld), remembered for the fight. Only past the 180 s ceiling, with one
     // of them seen and every one of them proven gone, the step is over for the run: unrelated units that still fight
@@ -45881,7 +45956,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     }
                 bool const countable = shapeUnit ? r.fighting
                     : (r.fightOpen.count(u.guid) || r.fightPackGuids.count(u.guid) || r.fightEngagedGuids.count(u.guid));
-                if (dead && watched && !r.fightShape.killed.count(u.guid) && (graced || (skirmished && shapeUnit) || countable))
+                if (dead && watched && !r.fightProtectedPartyGuids.count(u.guid) && !r.fightShape.killed.count(u.guid) &&
+                    (graced || (skirmished && shapeUnit) || countable))
                 {
                     ++r.fightShape.kills;
                     r.fightShape.killed.insert(u.guid);
@@ -45913,7 +45989,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // that was dead in the record before the fight, or died between fights, is no kill of it.
     if (f.stepFightRead)
         for (const OwnUnitFact& u : f.stepFightUnits)
-            if (u.state == OwnUnitState::Dead && u.guid && r.stepFoughtGuids.count(u.guid) && r.fighting &&
+            if (u.state == OwnUnitState::Dead && u.guid && !r.fightProtectedPartyGuids.count(u.guid) &&
+                r.stepFoughtGuids.count(u.guid) && r.fighting &&
                 (r.fightAliveAtStart.count(u.guid) || r.fightEngagedGuids.count(u.guid)) &&
                 !r.fightShape.killed.count(u.guid))
             {
@@ -45974,7 +46051,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     {
         auto const record = [&](const UnitFact& u)
         {
-            if (!u.guid || !u.hostile || !u.attackable || FightRecordIgnoresEntry(u.entry))
+            if (!u.guid || IsProtectedPartyUnit(u, protectedGuids) || !u.attackable || FightRecordIgnoresEntry(u.entry))
                 return;
             r.stepFoughtGuids.insert(u.guid);
             if (!StepFightRecordsOwn(r, f, u))
@@ -46013,6 +46090,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     {
         for (const UnitFact& u : f.engagedUnits)
         {
+            if (IsProtectedPartyUnit(u, protectedGuids))
+                continue;
             if (StepOwnEngagedUnit(r, f, u))
             {
                 r.ownFightGuids.insert(u.guid);
@@ -46097,6 +46176,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 // The kill grace of the fight before this one is over: its round settles now if no kill came in.
                 EndFightKillGrace(r, true);
                 r.fightEngagedGuids.clear();
+                r.fightProtectedPartyGuids.clear();
+                for (std::uint64_t const pg : protectedGuids)
+                    r.fightProtectedPartyGuids.insert(pg);
                 r.fightEngagedHpPct.clear();
                 r.fightEngagedFled.clear();
                 r.fightEngagedEvaded.clear();
@@ -46213,7 +46295,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         {
             auto notePack = [&](const UnitFact& u)
             {
-                if (!u.guid || r.passed.count(u.guid) || r.unreachable.count(u.guid))
+                if (!u.guid || IsProtectedPartyUnit(u, protectedGuids) ||
+                    r.passed.count(u.guid) || r.unreachable.count(u.guid))
                     return;
                 // The row's pack area is its radius on its own floor: a unit of its entries (or an add) overhead or
                 // under it is another spawn, and no pack of this row.
@@ -46237,9 +46320,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // or pack (a stray spawn, a leftover pack of a skipped step, a patrol). Each joins the glue's own-unit lookup,
         // so its death is proven and counted for the step, also one that lands within kFightKillGraceMs after the
         // fight-end. A unit already passed or proven out of reach is no part of this fight.
-        auto noteEngaged = [&r](const UnitFact& u)
+        auto noteEngaged = [&r, &protectedGuids](const UnitFact& u)
         {
-            if (!u.guid || !u.hostile || r.passed.count(u.guid) || r.unreachable.count(u.guid))
+            if (!u.guid || IsProtectedPartyUnit(u, protectedGuids) ||
+                r.passed.count(u.guid) || r.unreachable.count(u.guid))
                 return;
             if (r.fightEngagedGuids.size() >= kFightEngagedKillGuids)
                 return;
@@ -46262,9 +46346,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // read above only knows the row's radius, and a stray of the row's entry outside it is still no joiner.
         if (!r.fightRowEntryEngaged && (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss))
         {
-            auto rowEntry = [&r, s](const UnitFact& u)
+            auto rowEntry = [&r, s, &protectedGuids](const UnitFact& u)
             {
-                if (u.guid && IsStepTarget(*s, u.entry))
+                if (u.guid && !IsProtectedPartyUnit(u, protectedGuids) && IsStepTarget(*s, u.entry))
                     r.fightRowEntryEngaged = true;
             };
             for (const UnitFact& u : f.engagedUnits)
@@ -46277,7 +46361,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         }
         // The fight-end event's shape (FightShapeText): the units the fight engaged, the party's lowest hp and the
         // fight's units proven dead (the kill count above, whatever tick proved the death).
-        NoteFightShapeFacts(r.fightShape, f);
+        NoteFightShapeFacts(r.fightShape, f, &r);
         // A row's unit read running (fleeing at low health, or evading home) is alive at that sight: its leaving the
         // read afterwards is no kill (the fight-end count below). Standing still again clears it.
         auto noteFled = [&r](const UnitFact& u)
