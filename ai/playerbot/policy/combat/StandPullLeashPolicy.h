@@ -636,12 +636,13 @@ namespace ai
             return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
         if (f.parked)
         {
-            if (f.petDistYd <= kStandPullPetBackYd)
+            bool const victimOut = f.hasVictim && f.victimDistYd > kStandPullChaseYd;
+            if (f.petDistYd <= kStandPullPetBackYd && !victimOut)
                 return StandLeashPetStay::Release;
             // A pet settled beside its owner at the stand cannot step closer (the formation slot may sit outside the radius): released,
-            // unless its victim is out past the chase edge; the park rule would park it again, so it stays parked (no park/release cycle).
-            bool const victimOut = f.hasVictim && f.victimDistYd > kStandPullChaseYd;
-            return f.petBesideOwner && !victimOut ? StandLeashPetStay::Release : StandLeashPetStay::Keep;
+            // unless it or its victim is still past the park edge (the park rule would park it again, so it stays parked: no cycle).
+            return f.petBesideOwner && !victimOut && f.petDistYd <= kStandPullPetStrayYd
+                ? StandLeashPetStay::Release : StandLeashPetStay::Keep;
         }
         if (f.hasVictim && f.victimDistYd > kStandPullChaseYd)
             return StandLeashPetStay::Park;

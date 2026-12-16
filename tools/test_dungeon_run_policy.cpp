@@ -59482,6 +59482,18 @@ static void TestStandLeashPetStayR1215()
     CHECK(StandLeashPetStayJudge(PetLeashIn(), true, beside) == StandLeashPetStay::Keep);
     beside.victimDistYd = 9.0f;
     CHECK(StandLeashPetStayJudge(PetLeashIn(), true, beside) == StandLeashPetStay::Release);
+    // 8e. Stationary pet beside an owner at 7 yd while still past 12 yd (rooted/blocked): Park -> Keep, never Park <-> Release.
+    ai::StandLeashPetFacts stationary = PetFactsAt(13.0f, false, 0.0f);
+    stationary.ownerDistYd = 7.0f;
+    stationary.petBesideOwner = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, stationary) == StandLeashPetStay::Park);
+    stationary.parked = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, stationary) == StandLeashPetStay::Keep);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, stationary) == StandLeashPetStay::Keep);
+    // 8f. Stationary pet inside 8 yd whose victim is still past 10 yd stays Keep until the victim clears.
+    ai::StandLeashPetFacts innerVictim = PetFactsAt(7.5f, true, 20.0f);
+    innerVictim.parked = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, innerVictim) == StandLeashPetStay::Keep);
     // 9. Not parked, the leash is off: nothing.
     ai::StandLeashPetFacts notParked = PetFactsAt(30.0f, true, 30.0f);
     CHECK(StandLeashPetStayJudge(PetLeashIn(false), true, notParked) == StandLeashPetStay::None);

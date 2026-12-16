@@ -124,8 +124,8 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.assertLess(judge.index("f.ownerDistYd > kStandPullPetBackYd"), judge.index("StandLeashPetStay::Keep"))
         # The owner check comes before the park rule too, so an unparked pet is not parked for an owner off the stand.
         self.assertLess(judge.index("f.ownerDistYd > kStandPullPetBackYd"), judge.index("StandLeashPetStay::Park"))
-        # A pet beside its owner at the stand is released (the caller reads the owner-pet distance).
-        self.assertIn("f.petBesideOwner && !victimOut", judge)
+        # A pet beside its owner at the stand is released only when inside the stray edge too (no Park <-> Release cycle).
+        self.assertIn("f.petBesideOwner && !victimOut && f.petDistYd <= kStandPullPetStrayYd", judge)
         step = function_body(self.supervise_src, "static bool StandLeashPetStayStep(")
         self.assertIn("f.petBesideOwner = pet->GetDistance(bot) <= ai::kStandPullPetBackYd", step)
         step = function_body(self.supervise_src, "static bool StandLeashPetStayStep(")
