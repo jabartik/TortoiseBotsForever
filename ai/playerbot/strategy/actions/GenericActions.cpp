@@ -730,12 +730,16 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     }
     if (!pet)
         return false;
-    if (verdict == ai::StandLeashPetStay::Park || pet->GetReactState() != REACT_PASSIVE)
+    bool const hadVictim = pet->GetVictim() != nullptr;
+    CharmInfo* const charm = pet->GetCharmInfo();
+    bool const cmdAttack = charm && charm->IsCommandAttack();
+    if (ai::StandLeashPetShouldStopNow(verdict, pet->GetReactState() == REACT_PASSIVE, hadVictim))
         ai->ParkPetForStandLeash();
     uint32 const now = WorldTimer::getMSTime();
     uint64 const key = bot->GetGUID().GetCounter();
     auto const last = lastRecall.find(key);
-    if (last != lastRecall.end() && now - last->second < throttleMs)
+    if (ai::StandLeashPetShouldThrottleFollow(verdict, hadVictim, cmdAttack, bot->IsMounted()) &&
+        last != lastRecall.end() && now - last->second < throttleMs)
         return true;
     if (lastRecall.size() > 4096)
         lastRecall.clear();

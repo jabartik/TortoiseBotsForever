@@ -168,6 +168,17 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.assertIn("petParkedByStandLeash", self.pethold_src)
         self.assertIn("petParkedByStandLeash", self.playerbot_ai_src)
 
+    def test_parked_pet_blocks_hostile_spells_and_stops_victim_during_keep(self):
+        spells_src = read("ai/playerbot/PlayerbotAISpells.cpp")
+        can_cast = function_body(spells_src, "bool PlayerbotAI::CheckCanCastSpell(")
+        self.assertIn("IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target)", can_cast)
+        cast_pet = function_body(spells_src, "bool PlayerbotAI::CastPetSpell(")
+        self.assertIn("IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target)", cast_pet)
+        step = function_body(self.supervise_src, "static bool StandLeashPetStayStep(")
+        self.assertIn("StandLeashPetShouldStopNow(", step)
+        self.assertIn("StandLeashPetShouldThrottleFollow(", step)
+        self.assertLess(step.index("StandLeashPetShouldStopNow("), step.index("StandLeashPetShouldThrottleFollow("))
+
     def test_key_is_read_with_default_false(self):
         self.assertIn(f'GetBoolDefault("{KEY}", false)', self.config_cpp)
         self.assertIn("dungeonRunStandPullPetStay", self.config_h)

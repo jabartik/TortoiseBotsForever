@@ -59530,6 +59530,16 @@ static void TestStandLeashPetStayR1215()
     CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ownerDied) == StandLeashPetStay::Release);
     // 21. H1 in the park: the leash's members released (phase Off) while the pet is parked and still out: it stays parked (Keep).
     CHECK(StandLeashPetStayJudge(PetLeashIn(true, true, true), true, parked) == StandLeashPetStay::Keep);
+    // 22. Keep with a newly acquired victim or CommandAttack stops at once and bypasses the follow throttle; redundant Keep follows throttle.
+    CHECK(ai::StandLeashPetShouldStopNow(StandLeashPetStay::Park, true, false));
+    CHECK(ai::StandLeashPetShouldStopNow(StandLeashPetStay::Keep, false, false));
+    CHECK(ai::StandLeashPetShouldStopNow(StandLeashPetStay::Keep, true, true));
+    CHECK(!ai::StandLeashPetShouldStopNow(StandLeashPetStay::Keep, true, false));
+    CHECK(!ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Park, false, false, false));
+    CHECK(!ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Keep, true, false, false));
+    CHECK(!ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Keep, false, true, false));
+    CHECK(ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Keep, false, true, true));
+    CHECK(ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Keep, false, false, false));
 }
 
 // fu-pet-stays-at-stand-1215: the stance a parked pet gets back. A parked pet keeps the stance of the hold that parked it before (the

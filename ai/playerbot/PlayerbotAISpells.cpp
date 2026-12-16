@@ -587,6 +587,12 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
     Pet* pet = bot->GetPet();
     if (pet && pet->HasSpell(spellid) && !pet->GetSpellHistory()->HasCooldown(spellid))
     {
+        if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))
+        {
+            if (checkResult)
+                *checkResult = SPELL_FAILED_NOT_READY;
+            return false;
+        }
         if (checkResult)
         {
             *checkResult = SPELL_CAST_OK;
@@ -964,6 +970,12 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
     Pet* pet = bot->GetPet();
     if (pet && pet->HasSpell(spellid) && !pet->GetSpellHistory()->HasCooldown(spellid))
     {
+        if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))
+        {
+            if (checkResult)
+                *checkResult = SPELL_FAILED_NOT_READY;
+            return false;
+        }
         if (checkResult)
         {
             *checkResult = SPELL_CAST_OK;
@@ -1090,6 +1102,12 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
     Pet* pet = bot->GetPet();
     if (pet && pet->HasSpell(spellid) && !pet->GetSpellHistory()->HasCooldown(spellid))
     {
+        if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))
+        {
+            if (checkResult)
+                *checkResult = SPELL_FAILED_NOT_READY;
+            return false;
+        }
         if (checkResult)
         {
             *checkResult = SPELL_CAST_OK;
@@ -1854,6 +1872,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
 bool PlayerbotAI::CastPetSpell(uint32 spellId, Unit* target)
 {
     if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target))
+        return false;
+
+    if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))
         return false;
 
     Pet* pet = bot->GetPet();

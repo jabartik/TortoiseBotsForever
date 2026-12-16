@@ -650,6 +650,18 @@ namespace ai
         return StandLeashPetStay::None;
     }
 
+    // During Keep, a newly acquired victim or non-passive stance must be stopped at once regardless of the follow throttle; only
+    // redundant follow commands (already passive, no victim, no pending CommandAttack) are throttled.
+    inline bool StandLeashPetShouldStopNow(StandLeashPetStay verdict, bool petPassive, bool hasVictim)
+    {
+        return verdict == StandLeashPetStay::Park || !petPassive || hasVictim;
+    }
+
+    inline bool StandLeashPetShouldThrottleFollow(StandLeashPetStay verdict, bool hasVictim, bool cmdAttack, bool ownerMounted)
+    {
+        return verdict != StandLeashPetStay::Park && !hasVictim && !(cmdAttack && !ownerMounted);
+    }
+
     // The stance a pet is parked with is saved once. A pet already passive (the pull hold's or the charm hold's park) keeps THEIR saved
     // stance, never PASSIVE from another hold; a pet that is not passive keeps its own; passive with no other hold is the player's PASSIVE.
     inline int StandLeashSavedStanceToKeep(int current, bool currentPassive, int pullSaved, int charmSaved, int noSaved)
