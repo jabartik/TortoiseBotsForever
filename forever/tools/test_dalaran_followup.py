@@ -1,5 +1,7 @@
 """Pin core-only boundaries paired with the standalone policy and task tests."""
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -58,6 +60,77 @@ class Dalaran(unittest.TestCase):
         self.assertLess(use.index("if (gather)"), use.index("SendGameObjectUse("))
         self.assertEqual(use.count("SendGameObjectUse("), 1)
         self.assertIn("SendGameObjectUse(bot, object)", use)
+
+    def test_late_gather_refusal_rolls_back_only_this_batch(self):
+        # Run the host dispatch loop with a bounded queue and the real run cancellation filter.
+        use = read("host/run/TbRunTasks.cpp").split("OrderAnswer UsePortal(", 1)[1]
+        loop = use.split('return Refuse("unavailable", "Gather on the departure floor first.");', 1)[1]
+        loop = loop.split("    auto identify", 1)[0]
+        orders = read("host/TbOrders.cpp")
+        cancel = orders[orders.index("uint32 CancelRunOrders("):orders.index("void HoldRunLead(")]
+        source = r"""
+#include <algorithm>
+#include <cassert>
+#include <optional>
+#include "host/TbOrderQueuePure.h"
+#include <deque>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+using uint32 = unsigned;
+using ObjectGuid = int;
+struct Order { uint32 seq; bool fromRun; std::string verb = "come"; };
+struct Record { std::deque<Order> queue; uint32 seq = 0; std::string result; };
+std::map<int, Record> records;
+auto& Recs() { return records; }
+auto& queue(int id) { return records[id].queue; }
+std::map<uint32, std::string> outcomes;
+void PushOrderOutcome(int, uint32 seq, std::string, std::string result) { outcomes[seq] = result; }
+namespace h3 {
+using TortoiseBots::h3::CancelFromRun;
+""" + cancel + r"""
+}
+struct Player {
+    int id;
+    int GetGUID() { return id; }
+    int GetGameObjectIfCanInteractWith(int) { return id == 3; }
+};
+struct Task { bool useAtPoint; float walkX, walkY, walkZ; uint32 walkSeq; };
+struct Point { float x, y, z; } point, *stand = &point;
+struct { int leader; } rec;
+int table[1];
+int* Table() { return table; }
+int guid = 1, portal = 1;
+int Accepted(const char*, uint32 n) { return n; }
+int Refuse(std::string code, std::string) { return code == "queue-full" ? -1 : -2; }
+bool OrderWalk(int&, Task& walk, Player* bot, int, std::string& code, std::string&) {
+    auto& q = queue(bot->id);
+    if (q.size() >= 3) { code = "queue-full"; return false; }
+    walk.walkSeq = 10 + bot->id;
+    records[bot->id].seq = walk.walkSeq;
+    q.push_back({walk.walkSeq, true});
+    return true;
+}
+int gather(std::vector<Player*> bots) {
+""" + loop + r"""
+int main() {
+    Player a{1}, b{2}, ready{3}, full{4}, later{5};
+    queue(1) = {{1, true}, {2, false}};
+    queue(4) = {{3, false}, {4, true}, {5, true}};
+    assert(gather({&a, &ready, &b, &full, &later}) == -1);
+    assert(queue(1).size() == 2 && queue(1)[0].seq == 1 && queue(1)[1].seq == 2);
+    assert(queue(2).empty() && queue(3).empty() && queue(4).size() == 3 && queue(5).empty());
+    assert(outcomes.size() == 2 && outcomes[11] == "fail:cancelled" && outcomes[12] == "fail:cancelled");
+    assert(gather({&a, &ready, &b}) == 2);
+    assert(queue(1).size() == 3 && queue(2).size() == 1 && queue(3).empty());
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "gather"
+            subprocess.run(["g++", "-std=c++17", "-I", SRC, "-x", "c++", "-", "-o", exe],
+                           input=source, text=True, check=True)
+            subprocess.run([exe], check=True)
 
     def test_partial_dispatch_still_awaits_landing(self):
         use = read("host/run/TbRunTasks.cpp").split("OrderAnswer UsePortal(", 1)[1].split("OrderAnswer Begin(", 1)[0]

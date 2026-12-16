@@ -1649,7 +1649,8 @@ OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bot
         for (Player* bot : bots)
             if (bot->GetExactDist(stand->x, stand->y, stand->z) > 40.0f)
                 return Refuse("unavailable", "Gather on the departure floor first.");
-        uint32 queued = 0;
+        std::vector<std::pair<ObjectGuid, uint32>> queued;
+        queued.reserve(bots.size());
         for (Player* bot : bots)
         {
             if (bot->GetGameObjectIfCanInteractWith(guid) == portal)
@@ -1661,10 +1662,15 @@ OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bot
             walk.walkZ = stand->z;
             std::string code, detail;
             if (!OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail))
+            {
+                // OrderWalk enqueues immediately. Undo this gather before the next engine tick.
+                for (auto const& [member, seq] : queued)
+                    h3::CancelRunOrders(member, seq);
                 return Refuse(code.c_str(), detail);
-            ++queued;
+            }
+            queued.emplace_back(bot->GetGUID(), walk.walkSeq);
         }
-        return Accepted("party", queued);
+        return Accepted("party", uint32(queued.size()));
     }
     auto identify = [](Player* bot) { return GuidKeyCompat(bot->GetGUID()); };
     auto click = [&](Player* bot)
