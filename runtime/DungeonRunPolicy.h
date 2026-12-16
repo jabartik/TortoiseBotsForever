@@ -1530,8 +1530,8 @@ struct UnitFact
     // ... and in a raid's boss fight (RaidBossRulesFight) the victim bot's name (empty for a pet): RaidGuardTick never
     // sends the off-tank holding a plan boss, and sends one nobody hits first.
     std::string victimName;
-    // Facts::partyAttackers only:
-    bool hitting = false;      // it hits its victim now: in melee reach of it, or standing and casting (not running in)
+    // Facts::partyAttackers and Facts::engagedUnits:
+    bool hitting = false;      // it hits its victim now: in melee reach of it, or casting at it from where it stands
     // The engaged read: the name of its victim when that is a party bot (empty for a pet or nobody). The line-of-sight pull ties a
     // hit it cannot see (an instant shot) to that bot's own health.
     std::string victimBot;
@@ -1539,6 +1539,8 @@ struct UnitFact
     // Rooted or stunned (the engaged read): it stands still because it cannot move, not because it shoots from where it is.
     bool immobile = false;
     // ... `hitting` only by a spell cast from where it stands, not in melee reach of its victim (Facts::partyAttackers),
+    // and on Facts::engagedUnits a unit that reaches the party only by casting or a recent ranged hit, never in melee reach
+    // of its victim.
     bool castingAtRange = false;
     // ... and for such a caster farther than kGuardNoWalkYd from the lead bot: how many living hostile creatures out of
     // combat stand within kGuardCampYd of it (a pack not pulled yet). 0: none, or not read.
@@ -16320,7 +16322,9 @@ constexpr float kSurfaceBandYd = 1.5f; // a swimmer at the surface reads up to t
 // carry a position (a hop scan) and no health.
 inline bool UnitStalledPositionOutOfReach(const Facts& f, const UnitFact& u)
 {
-    if (u.reachesTarget)
+    // A unit that hurts the party only by casting from where it stands (castingAtRange) does not become reachable by
+    // that cast while the core cannot reach its victim (or it runs home); at the surface band it is still a real fight.
+    if (u.reachesTarget && !(u.castingAtRange && (u.cannotReach || u.evading)))
         return false;
     if (u.cannotReach || u.evading)
         return true;
@@ -19804,6 +19808,18 @@ inline const UnitFact* PickKillFirst(const Run& r, const Facts& f)
     if (held && heldRank == bestRank)
         return held;
     return best;
+}
+
+// Whether the read proves the unit cannot reach its victim: its own flag, or the engaged copy of the same guid's.
+// The guard's attacker read does not carry the core's cannot-reach while the engaged read does.
+inline bool EngagedCannotReach(const Facts& f, const UnitFact& u)
+{
+    if (u.cannotReach)
+        return true;
+    for (const UnitFact& e : f.engagedUnits)
+        if (e.guid == u.guid && e.cannotReach)
+            return true;
+    return false;
 }
 
 // The unit a recorded skull guid names among this tick's living hostiles in the fight (Facts::engagedUnits: in combat
@@ -37216,8 +37232,10 @@ inline bool RaidBossLeadJoin(Run& r, const Facts& f, std::uint32_t dt, std::stri
 // to a hold's area.
 inline bool GuardEligible(const UnitFact& u, float holdRadius, const Run* capped, const Run* ccRun, bool raidTrash, const Facts* facts = nullptr, bool restWatch = false)
 {
-    if (!u.hostile || !u.charmedAllyName.empty() || !u.attackable || u.evading || u.polymorphed || !u.hitting ||
-        u.distLead > kGuardYd)
+    if (!u.hostile || !u.charmedAllyName.empty() || !u.attackable || u.evading || u.polymorphed ||
+        !(u.hitting || u.castingAtRange) || u.distLead > kGuardYd)
+        return false;
+    if (facts && EngagedCannotReach(*facts, u))
         return false;
     if (capped && capped->fightProtectedPartyGuids.count(u.guid))
         return false;
@@ -37239,6 +37257,13 @@ inline bool GuardEligible(const UnitFact& u, float holdRadius, const Run* capped
     return true;
 }
 
+// Whether an engaged unit is a cast-only add the guard's fallback may take: a unit that hurts the party only from
+// range, reachable by the core, and not fleeing the fight.
+inline bool EngagedCastOnlyGuardCandidate(const UnitFact& u)
+{
+    return u.guid && u.castingAtRange && !u.cannotReach && !u.fleeing;
+}
+
 inline const UnitFact* GuardPick(const Facts& f, float holdRadius, const Run* capped = nullptr, const Run* ccRun = nullptr,
     bool raidTrash = false, bool skipHealer = false, bool restWatch = false)
 {
@@ -37246,30 +37271,39 @@ inline const UnitFact* GuardPick(const Facts& f, float holdRadius, const Run* ca
     // plan, and a totem is then no kill_first unit).
     const DungeonPlan* const plan = capped && capped->plan ? capped->plan : (ccRun ? ccRun->plan : nullptr);
     const UnitFact* best = nullptr;
-    for (const UnitFact& u : f.partyAttackers)
+    auto const consider = [&](const UnitFact& u)
     {
         // A raid trash fight with a living off-tank hands every pick to an off-tank (CheckGuard's round robin), so a
         // tank_ignore unit on a healer may be picked there (OffTankSkipsUnit); anywhere else the pick may be the main
         // tank's, and it is skipped.
         if (raidTrash && !f.raid.offTanksAlive.empty() ? OffTankSkipsUnit(plan, f, u) : TankSkipsUnit(plan, f, u))
-            continue;
+            return;
         if (!GuardEligible(u, holdRadius, capped, ccRun, raidTrash, &f, restWatch))
-            continue;
+            return;
         if (skipHealer && u.victimHealer)
-            continue;
+            return;
         if (f.leadHit && !u.victimHealer)
-            continue;
+            return;
         // A mob on a party pet comes after every mob on a bot, whatever the
         // distances (Uldaman Pause 2: a Scorpid on a pet 15 yd from the tank).
         if (best && best->victimPet != u.victimPet)
         {
             if (u.victimPet)
-                continue;
+                return;
             best = nullptr;
         }
         if (!best || u.distLead < best->distLead)
             best = &u;
-    }
+    };
+    for (const UnitFact& u : f.partyAttackers)
+        consider(u);
+    // A cast-only add in combat with the party (UnitFact::castingAtRange) need not be in the melee attacker read
+    // (`hitting`): when it is reachable it is a valid target for the guard like any attacker. One the core proves out of
+    // reach the stalled release's read is for, not an attack order.
+    if (!best && !raidTrash && !skipHealer && f.engagedRead)
+        for (const UnitFact& u : f.engagedUnits)
+            if (EngagedCastOnlyGuardCandidate(u))
+                consider(u);
     return best;
 }
 
@@ -37895,8 +37929,8 @@ inline const UnitFact* EngageTarget(const Run& r, const Facts& f)
     std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
     auto const engageable = [&r, &f, &protectedGuids](const UnitFact& u)
     {
-        return u.hostile && u.attackable && !u.evading && !u.polymorphed && u.hitting && u.distLead <= kGuardYd &&
-            !IsProtectedPartyUnit(u, protectedGuids) &&
+        return u.hostile && u.attackable && !u.evading && !u.polymorphed && (u.hitting || u.castingAtRange) &&
+            !EngagedCannotReach(f, u) && u.distLead <= kGuardYd && !IsProtectedPartyUnit(u, protectedGuids) &&
             !TankSkipsUnit(r.plan, f, u) && !GuardUnitCapped(r, u.guid) && !GuardLeavesCampAlone(u) && !CcOrderOut(r, u.guid);
     };
     const UnitFact* best = nullptr;
@@ -38329,6 +38363,10 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
             see(u);
         if (f.leadHasAttacker)
             see(f.leadAttacker);
+        if (f.engagedRead)
+            for (const UnitFact& u : f.engagedUnits)
+                if (EngagedCastOnlyGuardCandidate(u))
+                    see(u);
         if (joined && (r.guardOrders >= kGuardOrdersPerFight || r.engageOrders >= kGuardOrdersPerFight) &&
             r.fightOrders < kGuardOrdersFightCap)
         {
@@ -38465,7 +38503,9 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
     }
     if (u)
         r.guardMs += dt;
-    std::uint32_t const wait = engage ? 0u : u->victimHealer ? kGuardHealerWaitMs : kGuardWaitMs;
+    // A cast-only pick (a caster standing at range) does not walk to the tank, so it is taken at once like a healer's add:
+    // waiting out the melee dwell would let a cast gap restart the clock.
+    std::uint32_t const wait = engage ? 0u : (u->victimHealer || u->castingAtRange) ? kGuardHealerWaitMs : kGuardWaitMs;
     // A raid trash fight's healer guard add (RaidHealerGuard): the ranged dps take it, and the off-tanks only when
     // none is free for it (RaidGuardTick's rule). The main tank holds its own target (RaidHealerGuardOn): with no
     // off-tank free for the add it waits, and after kRaidHealerGuardLastResortMs the main tank takes it while its
@@ -40907,6 +40947,7 @@ inline bool UnattackableLetGoStep(const Run& r)
 struct WaterUnitNow
 {
     bool reachesTarget = false; // it hurts a party bot or pet from where it stands (UnitFact::reachesTarget)
+    bool castingAtRange = false; // ... only by casting/ranged from where it stands (UnitFact::castingAtRange)
     bool inLiquid = false;      // a surface read at its spot, and it is under it
     bool belowLead = false;     // more than kDeepUnitYd under the lead bot
     bool stalledOut = false;    // out of the party's reach for the stalled-fight release (UnitStalledOutOfReach)
@@ -40924,6 +40965,7 @@ inline WaterUnitNow WaterUnitNowOf(const Facts& f, const UnitFact& u, const Run*
 {
     WaterUnitNow n;
     n.reachesTarget = u.reachesTarget;
+    n.castingAtRange = u.castingAtRange;
     n.belowLead = u.z < f.leadZ - Tuning().deepUnitYd;
     n.stalledOut = UnitStalledOutOfReach(f, u);
     if (f.pointLiquidSurfaceZ)
@@ -40953,7 +40995,9 @@ inline WaterUnitNow WaterUnitNowOf(const Facts& f, const UnitFact& u, const Run*
 // it that was not at the release (new combat), or a party member died since.
 inline const char* WaterReleaseRevoked(const Run::WaterRelease& rec, const WaterUnitNow& now)
 {
-    if (now.reachesTarget)
+    // A unit that reached the release only by casting while it is still out of the party's reach the stalled way does not
+    // come into reach by casting; every other reach (a melee unit, or a cast-only one back within reach) revokes at once.
+    if (now.reachesTarget && !(now.castingAtRange && now.stalledOut))
         return "it is within reach of the party";
     // A unit that reached the release one way and now stands out of reach another way (a swimmer that sinks a little under
     // the surface band, one whose core path gave up, a joined fish with a member in the water) is no closer to the party,
@@ -43448,9 +43492,12 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
                 mark.seenAt = now; // it lost hp since the last read: it is being fought
             // The stalled release's own clock (UnitStalledOutOfReach): a unit read out of the party's reach the same way,
             // in the last read and at no lower hp, adds to its stretch; anything else starts it over at this read, also the
-            // first read after a gap or a join.
+            // first read after a gap or a join. The core clears cannotReach while casting prevents movement: a read of the
+            // same unit casting at the party is no recovery, so the proof holds until it stands or moves again.
             bool const stalled = UnitStalledOutOfReach(f, u);
-            if (mark.inRead && stalled && u.health >= mark.lastHealth)
+            bool const castPause =
+                !stalled && mark.reachOut && u.hitting && u.castingAtRange && !u.cannotReach && !u.evading;
+            if (mark.inRead && (stalled || castPause) && u.health >= mark.lastHealth)
             {
                 if (!mark.reachOut)
                     mark.reachOutAt = now;
