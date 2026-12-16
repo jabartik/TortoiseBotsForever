@@ -147,6 +147,23 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.assertIn("ai->PlayerPetOrdered(pet->GetGUID())", recall)
         self.assertIn("void NotePlayerPetOrder(ObjectGuid const& petGuid)", self.playerbot_ai_h)
 
+    def test_rejected_pet_orders_never_record_exemption_or_yield_holds(self):
+        pet_helpers = read("forever/src/host/TbPetHelpers.h")
+        order_fn = function_body(pet_helpers, "inline bool HandlePetOrder(")
+        self.assertIn("bot->IsMounted()", order_fn)
+        self.assertIn("!pet->IsAlive()", order_fn)
+        self.assertIn("bot->GetFirstControlled()", order_fn)
+        self.assertIn("IsValidAttackTarget(", order_fn)
+        set_pet = function_body(self.supervise_src, "bool SetPetAction::Execute(")
+        self.assertEqual(6, set_pet.count("tbhost::pet::HandlePetOrder("))
+        # Every YieldPetStanceHolds and NotePlayerPetOrder sits after HandlePetOrder succeeds, never before.
+        for branch in ('"aggressive"', '"defensive"', '"passive"', '"follow"', '"stay"', '"attack"'):
+            pos = set_pet.index(f"command == {branch}")
+            chunk = set_pet[pos : set_pet.index("return true;", pos)]
+            self.assertLess(chunk.index("HandlePetOrder("), chunk.index("NotePlayerPetOrder("))
+            if branch in ('"aggressive"', '"defensive"', '"passive"'):
+                self.assertLess(chunk.index("HandlePetOrder("), chunk.index("YieldPetStanceHolds("))
+
     def test_the_stance_pin_leaves_a_parked_pet_alone(self):
         stance = function_body(self.supervise_src, "bool SetPetStanceAction::Execute(")
         self.assertIn("IsStandLeashPetParked()", stance)

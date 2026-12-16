@@ -340,55 +340,57 @@ bool SetPetAction::Execute(Event& event)
         }
         else if (command == "aggressive")
         {
-            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
             const uint32 spellId = REACT_AGGRESSIVE;
             const uint32 data = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
+            if (!tbhost::pet::HandlePetOrder(bot, pet, data, ObjectGuid()))
+                return false;
             bot->PetSpellInitialize();
             ai->YieldPetStanceHolds();
+            ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
             ai->TellPlayer(requester, "Setting pet to aggressive mode");
             return true;
         }
         else if (command == "defensive")
         {
-            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
             const uint32 spellId = REACT_DEFENSIVE;
             const uint32 data = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
+            if (!tbhost::pet::HandlePetOrder(bot, pet, data, ObjectGuid()))
+                return false;
             bot->PetSpellInitialize();
             ai->YieldPetStanceHolds();
+            ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
             ai->TellPlayer(requester, "Setting pet to defensive mode");
             return true;
         }
         else if (command == "passive")
         {
-            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
             const uint32 spellId = REACT_PASSIVE;
             const uint32 data = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
+            if (!tbhost::pet::HandlePetOrder(bot, pet, data, ObjectGuid()))
+                return false;
             bot->PetSpellInitialize();
             ai->YieldPetStanceHolds();
+            ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
             ai->TellPlayer(requester, "Setting pet to passive mode");
             return true;
         }
         else if (command == "follow")
         {
-            ai->NotePlayerPetOrder(ObjectGuid());  // a follow order hands the pet back to the leash
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const ObjectGuid& targetGuid = ObjectGuid();
@@ -396,14 +398,15 @@ bool SetPetAction::Execute(Event& event)
             const uint32 spellId = COMMAND_FOLLOW;
             const uint32 command = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
+            if (!tbhost::pet::HandlePetOrder(bot, pet, command, targetGuid))
+                return false;
+            ai->NotePlayerPetOrder(ObjectGuid());  // a follow order hands the pet back to the leash
 
             ai->TellPlayer(requester, "Setting pet to follow me");
             return true;
         }
         else if (command == "stay")
         {
-            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const ObjectGuid& targetGuid = ObjectGuid();
@@ -411,14 +414,15 @@ bool SetPetAction::Execute(Event& event)
             const uint32 spellId = COMMAND_STAY;
             const uint32 command = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
+            if (!tbhost::pet::HandlePetOrder(bot, pet, command, targetGuid))
+                return false;
+            ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
             ai->TellPlayer(requester, "Setting pet to stay in place");
             return true;
         }
         else if (command == "attack")
         {
-            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             if (!requester->GetTarget().IsEmpty())
             {
                 constexpr uint32 PET_IMP = 416;
@@ -438,7 +442,9 @@ bool SetPetAction::Execute(Event& event)
                 const uint32 spellId = COMMAND_ATTACK;
                 const uint32 command = (flag << 24) | spellId;
 
-                tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
+                if (!tbhost::pet::HandlePetOrder(bot, pet, command, targetGuid))
+                    return false;
+                ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
                 ai->TellPlayer(requester, "Sending pet to attack");
                 return true;
