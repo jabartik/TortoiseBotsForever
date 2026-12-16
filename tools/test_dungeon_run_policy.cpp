@@ -25705,15 +25705,28 @@ static void TestKillFirstNewWardPreemptsHeldTotem()
 
 static void TestLowKillFirstGoesFirst()
 {
+    namespace facts = TortoiseBots::run::facts;
+    // Neutral fixture through ReadFightFacts: the shipped scholomance plan on dev has kill_first {10471, 11582, 10477}
+    // (10469 is added in the paired scholomance plan branch), so policy tests use neutral entries here.
     DungeonPlan plan;
     PlanStep boss = Step(PlanStepKind::Boss);
-    boss.entry = 10505;
-    boss.entries = {10505};
+    boss.entry = 9000;
+    boss.entries = {9000};
     plan.steps = {boss};
-    plan.killFirst = {10471, 11582, 10477, 10469};
+    plan.killFirst = {9001, 9002};
     Run r = Start(&plan);
     Facts f = Party(0);
     f.anyInCombat = true;
+    auto obs = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp) {
+        facts::EngagedObs o;
+        o.handle = g;
+        o.entry = e;
+        o.distLead = d;
+        o.attackable = true;
+        o.health = hp;
+        o.maxHealth = 100;
+        return o;
+    };
     auto mk = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp) {
         UnitFact u = Unit(g, e, d);
         u.engaged = true;
@@ -25723,16 +25736,16 @@ static void TestLowKillFirstGoesFirst()
         u.maxHealth = 100;
         return u;
     };
-    UnitFact const n = mk(601, 10477, 5, 80);
-    UnitFact const a = mk(602, 10469, 6, 30);
-    f.killFirst = {n, a};
-    // 1. Key off (0): better rank wins (Necromancer 10477).
+    facts::ReadFightFacts(f, &plan, {obs(601, 9001, 5, 80), obs(602, 9002, 6, 30), obs(603, 9003, 3, 10)}, nullptr, nullptr);
+    CHECK(f.killFirst.size() == 2); // 9003 is not in kill_first, so ReadFightFacts filters it out
+    UnitFact const n = f.killFirst[0];
+    // 1. Key off (0): better rank wins (9001).
     CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
-    // 2. Key on (35): low Adept (30 %) goes ahead of every rank and Tick focuses it.
+    // 2. Key on (35): low second-ranked target (30 %) goes ahead of every rank and Tick focuses it.
     f.lowKillFirstPct = 35;
     CHECK(PickKillFirst(r, f) == &f.killFirst[1]);
     CHECK(Tick(r, f) == "focus 602");
-    // 3. Held focus: above threshold stays on held N; at boundary (35 <= 35) switches to A.
+    // 3. Held focus: above threshold stays on held 601; at boundary (35 <= 35) switches to 602.
     r.focusGuid = 601;
     f.killFirst[1].health = 36;
     CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
@@ -25758,17 +25771,29 @@ static void TestLowKillFirstGoesFirst()
     Facts fp = Party(0);
     fp.anyInCombat = true;
     fp.lowKillFirstPct = 35;
-    fp.killFirst = {mk(601, 10477, 5, 80), mk(602, 10469, 20, 30)};
+    facts::ReadFightFacts(fp, &pullPlan, {obs(601, 9001, 5, 80), obs(602, 9002, 20, 30)}, nullptr, nullptr);
     CHECK(PickKillFirst(rp, fp) == &fp.killFirst[0]);
     fp.killFirst[1].distLead = 10;
     CHECK(PickKillFirst(rp, fp) == &fp.killFirst[1]);
-    // 7. Non-kill_first unit at 10 % is ignored; N stays picked.
+    // 7. Non-kill_first unit at 10 % is ignored; 9001 stays picked, and the shipped dev kill_first excludes 10469.
     f.lowKillFirstPct = 35;
     r.focusGuid = 0;
-    f.killFirst = {n, mk(603, 10476, 3, 10)};
+    f.killFirst = {n, mk(603, 9003, 3, 10)};
     CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
     f.killFirst = {n};
     CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+
+    DungeonPlan scholoShipped;
+    scholoShipped.steps = {boss};
+    scholoShipped.killFirst = {10471, 11582, 10477};
+    Run rs = Start(&scholoShipped);
+    Facts fs = Party(0);
+    fs.anyInCombat = true;
+    fs.lowKillFirstPct = 35;
+    facts::ReadFightFacts(fs, &scholoShipped, {obs(701, 10477, 5, 80), obs(702, 10469, 6, 30)}, nullptr, nullptr);
+    CHECK(fs.killFirst.size() == 1);
+    CHECK(PickKillFirst(rs, fs) == &fs.killFirst[0]);
+    CHECK(Tick(rs, fs) == "focus 701");
 }
 
 static void TestLowKillFirstDoesNotOverrideFleePackVeto()
