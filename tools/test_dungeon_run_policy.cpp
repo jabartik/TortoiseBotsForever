@@ -4666,6 +4666,217 @@ static void TestWaterReleaseDecisionTable()
     CHECK(!WaterReleasedFight(base, hurtFight) && !UnattackableFightLetGo(base, hurtFight));
 }
 
+// Stratholme undead step 268 after Nerub'enkan: a summoned Undead Scarab 10876 casting Cripple (a 3 s, 30 yd spell, no
+// melee) stayed in combat at full health and no bot attacked it, so the 180 s ceiling paused the run. A cast-only add
+// (UnitFact::castingAtRange) is missing from the melee attacker read (`hitting`): while it is reachable the guard takes it
+// as an add; one the core proves out of reach (cannotReach) is let go by the stalled release after the existing window.
+static UnitFact CastOnlyScarab(std::uint64_t guid, float dist = 20.0f, bool reachable = true)
+{
+    UnitFact u = Unit(guid, 10876, dist);
+    u.attackable = true;
+    u.engaged = true;
+    u.hostile = true;
+    u.hitsParty = true;
+    u.reachesTarget = true;
+    u.castingAtRange = true;
+    u.caster = true;
+    u.cannotReach = !reachable;
+    u.health = u.maxHealth = 100;
+    return u;
+}
+
+static void TestCastOnlyAddIsAttackedOrReleased()
+{
+    // Reachable cast-only add on the rest/wait row's guard: the tank gets the attack order.
+    {
+        DungeonPlan plan;
+        PlanStep rest;
+        rest.kind = PlanStepKind::Rest;
+        rest.flags = ai::kPlanFlagRestFull;
+        plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.leadIsTank = true;
+        f.leadStaying = false;
+        Tick(r, f);
+        f.anyInCombat = true;
+        f.engagedRead = true;
+        f.engagedUnits = {CastOnlyScarab(7)};
+        CHECK(GuardTarget(r, f) == &f.engagedUnits[0]);
+        CHECK(Tick(r, f) == "attack 7 Tanky");
+        CHECK(r.guardOrders == 1);
+        // A cast-only attacker in the attacker read is taken too (it has no current spell, only castingAtRange).
+        Run p = Start(&plan);
+        Facts g = Party(0);
+        g.leadIsTank = true;
+        g.leadStaying = false;
+        Tick(p, g);
+        g.anyInCombat = true;
+        UnitFact attacker = CastOnlyScarab(9);
+        attacker.hitting = false;
+        g.partyAttackers = {attacker};
+        CHECK(GuardTarget(p, g) == &g.partyAttackers[0]);
+        CHECK(Tick(p, g) == "attack 9 Tanky");
+        // A fleeing unit with a recent hurt (castingAtRange) is not the fallback's target: the guard leaves it to the flee rules.
+        Run q = Start(&plan);
+        Facts h = Party(0);
+        h.leadIsTank = true;
+        h.leadStaying = false;
+        Tick(q, h);
+        h.anyInCombat = true;
+        h.engagedRead = true;
+        UnitFact runner = CastOnlyScarab(11);
+        runner.fleeing = true;
+        h.engagedUnits = {runner};
+        CHECK(GuardTarget(q, h) == nullptr);
+        // A cast-only add joining after the pick-up budgets are spent triggers the joiner refill.
+        Run refill = Start(&plan);
+        Facts rf = Party(0);
+        rf.leadIsTank = true;
+        rf.leadStaying = true;
+        Tick(refill, rf);
+        refill.guardOrders = kGuardOrdersPerFight;
+        refill.engageOrders = kGuardOrdersPerFight;
+        refill.fightOrders = 3;
+        refill.guardSeen.insert(30);
+        rf.anyInCombat = true;
+        rf.engagedRead = true;
+        rf.engagedUnits = {CastOnlyScarab(31)};
+        std::string order;
+        for (int i = 0; i < 5 && order.empty(); ++i)
+            order = Tick(refill, rf);
+        CHECK(refill.guardRefills == 1);
+        CHECK(order == "attack 31 Tanky");
+        CHECK(refill.guardUnitOrders[31] == 1);
+    }
+    // The same caster in both reads: the engaged copy's cannotReach vetoes the guard and arrival picks even though
+    // the attacker read does not carry it.
+    {
+        DungeonPlan bothPlan;
+        PlanStep bothRest;
+        bothRest.kind = PlanStepKind::Rest;
+        bothRest.flags = ai::kPlanFlagRestFull;
+        bothPlan.steps = {bothRest, Step(PlanStepKind::Move, 20, 0, 0)};
+        Run bothRun = Start(&bothPlan);
+        Facts both = Party(0);
+        both.leadIsTank = true;
+        both.leadStaying = true;
+        Tick(bothRun, both);
+        both.anyInCombat = true;
+        both.engagedRead = true;
+        UnitFact caster = CastOnlyScarab(21, 20.0f, true);
+        caster.hitting = true;
+        caster.victimHealer = true;
+        both.partyAttackers = {caster};
+        UnitFact engagedCaster = caster;
+        engagedCaster.cannotReach = true;
+        both.engagedUnits = {engagedCaster};
+        CHECK(GuardTarget(bothRun, both) == nullptr);
+        CHECK(EngageTarget(bothRun, both) == nullptr);
+        both.engagedUnits[0].cannotReach = false;
+        CHECK(GuardTarget(bothRun, both) == &both.partyAttackers[0]);
+        CHECK(EngageTarget(bothRun, both) == &both.partyAttackers[0]);
+    }
+    // Unreachable cast-only add: the stalled release lets it go after the existing window, and the cast does not revoke it.
+    {
+        UnitFact stuck = CastOnlyScarab(17, 20.0f, false);
+        Facts f = Party(0);
+        f.anyInCombat = true;
+        f.leadInCombat = true;
+        f.engagedRead = true;
+        f.engagedUnits = {stuck};
+        CHECK(UnitStalledOutOfReach(f, stuck));
+        DungeonPlan plan;
+        plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 80)};
+        auto ceiling = [&]()
+        {
+            Run r = Start(&plan);
+            r.fighting = true;
+            r.fightMs = kFightCapMs + 5000;
+            r.fightHpMs = kFightProgressWindowMs + 1000;
+            return r;
+        };
+        Run::HpLow mark;
+        mark.entry = stuck.entry;
+        mark.low = 1000;
+        mark.hittable = true;
+        mark.inRead = true;
+        mark.lastHealth = 100;
+        mark.reachOut = true;
+        Run early = ceiling();
+        mark.reachOutAt = early.fightHpMs - (kFightProgressWindowMs - 1000);
+        early.fightHp[stuck.guid] = mark;
+        CHECK(!WaterReleaseBegin(early, f) && early.waterReleased.empty());
+        CHECK(std::string(WaterReleaseWhyNot(early, f, nullptr)) ==
+            "a unit has not been out of the party's reach for the whole window");
+        Run readyRun = ceiling();
+        mark.reachOutAt = readyRun.fightHpMs - kFightProgressWindowMs;
+        readyRun.fightHp[stuck.guid] = mark;
+        CHECK(WaterReleaseBegin(readyRun, f) && readyRun.waterReleased.size() == 1);
+        CHECK(readyRun.waterReleased.at(stuck.guid).byReach && WaterReleasedFight(readyRun, f));
+        // It keeps casting from out of reach: the release holds (casting is no new reach).
+        WaterReleaseTick(readyRun, f);
+        CHECK(readyRun.waterReleased.count(stuck.guid) == 1 && readyRun.waterRevoked.empty());
+        // Back within reach: the release revokes at once, even while it still casts.
+        Facts inReach = f;
+        inReach.engagedUnits[0].cannotReach = false;
+        WaterReleaseTick(readyRun, inReach);
+        CHECK(readyRun.waterReleased.empty() && readyRun.waterRevoked.count(stuck.guid) == 1);
+        // A reachable cast-only add is no stalled release's: it is a target the guard takes instead.
+        Facts reachableRead = f;
+        reachableRead.engagedUnits[0].cannotReach = false;
+        CHECK(!UnitStalledOutOfReach(reachableRead, reachableRead.engagedUnits[0]));
+        Run target = ceiling();
+        target.fightHp[stuck.guid] = mark;
+        CHECK(!WaterReleaseBegin(target, reachableRead) && target.waterReleased.empty());
+    }
+    // The pinned core's chase clears cannotReach while a cast prevents movement: a caster failing its path between
+    // casts alternates failed-path reads with casting reads at the party. The stalled clock keeps its start across
+    // the casting pauses and still releases it after the full window.
+    {
+        DungeonPlan plan;
+        plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 80)};
+        UnitFact stuck = CastOnlyScarab(17, 20.0f, false);
+        Facts failed = Party(0);
+        failed.anyInCombat = true;
+        failed.leadInCombat = true;
+        failed.engagedRead = true;
+        failed.engagedUnits = {stuck};
+        Facts casting = failed;
+        casting.engagedUnits[0].cannotReach = false;
+        casting.engagedUnits[0].hitting = true;
+        Run r = Start(&plan);
+        for (std::uint32_t i = 0; i < kFightProgressWindowMs / kTickMs + 4; ++i)
+            FightProgressTick(r, i % 2 == 0 ? casting : failed, kTickMs);
+        CHECK(r.fightHp.at(stuck.guid).reachOut);
+        CHECK(r.fightHpMs - r.fightHp.at(stuck.guid).reachOutAt >= kFightProgressWindowMs);
+        r.fighting = true;
+        r.fightMs = kFightCapMs + 5000;
+        CHECK(WaterReleaseBegin(r, failed) && r.waterReleased.count(stuck.guid) == 1 &&
+            r.waterReleased.at(stuck.guid).byReach);
+    }
+    // Real ticks into the ceiling release the unreachable cast-only add after the existing window (the Scarab case).
+    {
+        DungeonPlan plan;
+        plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 80)};
+        Facts f = Party(0);
+        f.anyInCombat = true;
+        f.leadInCombat = true;
+        f.engagedRead = true;
+        f.engagedUnits = {CastOnlyScarab(17, 20.0f, false)};
+        Run r = Start(&plan);
+        std::string order;
+        bool attacked = false;
+        for (std::uint32_t i = 0; i < kFightCapMs / kTickMs + 5 && r.state == State::Running && r.waterReleased.empty(); ++i)
+        {
+            order = Tick(r, f);
+            attacked = attacked || order.compare(0, 7, "attack ") == 0;
+        }
+        CHECK(!attacked);
+        CHECK(r.state == State::Running && r.waterReleased.count(17) == 1 && r.waterReleased.at(17).byReach);
+    }
+}
+
 // Blackfathom Deeps step 335 live (bfd-s9a, build with the fish fix): the party stood at the pool's edge (lead bot at -29.95, the
 // surface at -31.8), only the warrior still in combat, the Deep Pool Threshfin 4827 attackable at 100 % and untouched, and three 180 s
 // pauses came with no water release: a lead bot above the water is not 5 yd over a fish that swims 2 yd under the surface.
@@ -5334,6 +5545,14 @@ static void TestStalledReachFightIsLetGo()
     reaches.engagedUnits[1].reachesTarget = true;
     Run r3 = PoolJoinCeilingRun(&plan, reaches);
     CHECK(r3.state == State::Paused && r3.waterReleased.empty());
+    // A caster at the surface band is reachable unless the core reports a path failure: its cast is no stalled release's.
+    Facts bandCaster = PoolJoinFacts();
+    bandCaster.engagedUnits = {PoolThreshfin()};
+    bandCaster.engagedUnits[0].reachesTarget = true;
+    bandCaster.engagedUnits[0].castingAtRange = true;
+    CHECK(!UnitStalledOutOfReach(bandCaster, bandCaster.engagedUnits[0]));
+    bandCaster.engagedUnits[0].cannotReach = true;
+    CHECK(UnitStalledOutOfReach(bandCaster, bandCaster.engagedUnits[0]));
     // R4: the first unit only came out of the party's reach 3 s before the ceiling: its own window proves nothing yet.
     Facts late = PoolJoinFacts();
     late.engagedUnits[0].cannotReach = false;
@@ -26305,6 +26524,26 @@ static void TestHoldGuardStillTakesACasterInTheHold()
     h.partyAttackers = {keeperCaster};
     CHECK(GuardPick(h, 20.0f) == &h.partyAttackers[0]);
     CHECK(GuardPick(h, 0.0f) == nullptr);
+    // An engaged-only cast-only add carries the same hold distance through the engaged fact.
+    namespace facts = TortoiseBots::run::facts;
+    facts::EngagedObs obs;
+    obs.distSpot = 5.0f;
+    CHECK(facts::EngagedFact(obs).distSpot == 5.0f);
+    Facts e = Party(0);
+    UnitFact engagedCaster = Unit(8, 4857, 12.0f);
+    engagedCaster.engaged = true;
+    engagedCaster.hostile = true;
+    engagedCaster.attackable = true;
+    engagedCaster.reachesTarget = true;
+    engagedCaster.castingAtRange = true;
+    engagedCaster.campIdle = 3;
+    engagedCaster.distSpot = 5.0f;
+    e.engagedRead = true;
+    e.engagedUnits = {engagedCaster};
+    CHECK(GuardPick(e, 20.0f) == &e.engagedUnits[0]);
+    CHECK(GuardPick(e, 0.0f) == nullptr);
+    e.engagedUnits[0].distSpot = -1.0f;
+    CHECK(GuardPick(e, 20.0f) == nullptr);
 }
 
 // ZF r5-19z23 step 27, wipe 2 (15:14:23): "kill 5650 first" took every bot off
@@ -92721,6 +92960,7 @@ int main()
     TestSwimWalkRepeatedPathLegGoesOnToTheDryRows();
     TestUnitsDeepUnderTheWaterHoldNoFight();
     TestWaterReleaseDecisionTable();
+    TestCastOnlyAddIsAttackedOrReleased();
     TestWaterReleaseTicksAndCarries();
     TestWaterReleaseShallowSwimmerAtTheEdge();
     TestStalledReachFightIsLetGo();
