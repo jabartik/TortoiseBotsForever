@@ -325,12 +325,65 @@ static void TestSanity()
     }
 }
 
+// Codex follow-up (1215): Remove must not destroy a corrupt record (its destructor walks the cyclic containers). The control row
+// shows the old plain erase destroying it; RetireRecord keeps it alive in the quarantine and still erases a healthy record.
+struct RetireProbe
+{
+    bool corrupt = false;
+    static int destroyed;
+    ~RetireProbe() { ++destroyed; }
+};
+int RetireProbe::destroyed = 0;
+
+static void TestRetire()
+{
+    using Table = std::map<int, std::unique_ptr<RetireProbe>>;
+    using Quarantine = std::vector<std::unique_ptr<RetireProbe>>;
+
+    // control: the old plain erase destroys a corrupt record at once
+    {
+        Table table;
+        table[1] = std::make_unique<RetireProbe>();
+        table[1]->corrupt = true;
+        RetireProbe::destroyed = 0;
+        table.erase(table.find(1));
+        CHECK(RetireProbe::destroyed == 1);
+    }
+
+    // a corrupt record retired: gone from the table, kept alive in the quarantine, never destroyed
+    Table table;
+    Quarantine quarantine;
+    table[2] = std::make_unique<RetireProbe>();
+    table[2]->corrupt = true;
+    RetireProbe::destroyed = 0;
+    CHECK(run::RetireRecord(table, 2, quarantine));
+    CHECK(table.count(2) == 0);
+    CHECK(quarantine.size() == 1);
+    CHECK(RetireProbe::destroyed == 0);
+
+    // a healthy record is erased as before
+    table[3] = std::make_unique<RetireProbe>();
+    CHECK(run::RetireRecord(table, 3, quarantine));
+    CHECK(table.count(3) == 0);
+    CHECK(quarantine.size() == 1);
+    CHECK(RetireProbe::destroyed == 1);
+
+    // an absent key is a no-op
+    CHECK(!run::RetireRecord(table, 4, quarantine));
+    CHECK(RetireProbe::destroyed == 1);
+    // the test's own teardown of the quarantine destroys the one record it holds: exactly one destructor
+    RetireProbe::destroyed = 0;
+    quarantine.clear();
+    CHECK(RetireProbe::destroyed == 1);
+}
+
 int main()
 {
     TestEngageResult();
     TestDrain();
     TestUpdateSkip();
     TestSanity();
+    TestRetire();
     if (failures)
     {
         std::printf("RESULT: FAIL (%d of %d checks)\n", failures, checks);

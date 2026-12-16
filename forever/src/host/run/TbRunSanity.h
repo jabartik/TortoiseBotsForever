@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <utility>
 
 namespace TortoiseBots
 {
@@ -64,6 +65,21 @@ bool RunDeathMapsSane(RunT const& r, std::size_t cap, std::size_t diedCap, char 
         bad = "incidentDead";
         return false;
     }
+    return true;
+}
+
+// Codex follow-up (1215): a record the tripwire flagged corrupt is never destroyed. Its destructor walks the same cyclic node chains
+// (a revisit of freed nodes, or a hang), so Remove moves it into `quarantine` (a container that lives for the process) instead of
+// erasing it. A healthy record is erased as before. Returns false when `key` is not in `table`.
+template <class Table, class Key, class Quarantine>
+bool RetireRecord(Table& table, Key const& key, Quarantine& quarantine)
+{
+    auto it = table.find(key);
+    if (it == table.end())
+        return false;
+    if (it->second && it->second->corrupt)
+        quarantine.push_back(std::move(it->second));
+    table.erase(it);
     return true;
 }
 

@@ -91,10 +91,18 @@ namespace run
 {
 namespace
 {
+// Codex follow-up (1215): the table and the quarantine are never destroyed. A corrupt record's containers are cyclic, so the static
+// destructor at process exit would walk them just as Remove's erase would; the OS reclaims the memory at exit.
 std::map<ObjectGuid, std::unique_ptr<RunRec>>& Table()
 {
-    static std::map<ObjectGuid, std::unique_ptr<RunRec>> table;
-    return table;
+    static auto* table = new std::map<ObjectGuid, std::unique_ptr<RunRec>>();
+    return *table;
+}
+
+std::vector<std::unique_ptr<RunRec>>& Quarantine()
+{
+    static auto* quarantine = new std::vector<std::unique_ptr<RunRec>>();
+    return *quarantine;
 }
 
 // Interrupt events come from bot AI, which can run on a map thread while the
@@ -377,8 +385,8 @@ bool Remove(ObjectGuid leader)
         FlushHook(*it->second);
     TakeGiven(*it->second);     // the item-leg skip's instances go back with the record
     DecisionCaptureService::Instance().End(CaptureKey(leader), "run removed");
-    Table().erase(it);
-    return true;
+    // Codex follow-up (1215): a corrupt record goes to the quarantine, not the destructor (see Table()).
+    return RetireRecord(Table(), leader, Quarantine());
 }
 
 std::vector<RunRec*> All()
