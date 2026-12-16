@@ -61561,23 +61561,6 @@ static void TestStandPullShotWalkResetStep_r29()
     CHECK(r.step == 2 && r.standShotRecalls == 0);
 }
 
-static void TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29()
-{
-    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
-    Run r = Start(&plan, 2);
-    Facts f = DmnEdgeFacts();
-    f.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Prist", kDmnTX, kDmnTY), DmnMember("Magee", kDmnTX - 1.0f, kDmnTY)};
-    CHECK(Tick(r, f) == "pullback 9");
-    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standFightBackStep == r.step);
-    Facts out = f;
-    out.leadX = kDmnTX + 12.0f; // 12 yd off the firing stand while members still stand on the firing side
-    out.members[0].x = out.leadX;
-    CHECK(Tick(r, out) == "move 393.3 320.0 9.9");
-    CHECK(CountEvents(r, "stand-pull-shot-recall") == 1);
-    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && r.standShotRecalls == 1);
-    CHECK(r.standFightBackStep == static_cast<std::size_t>(-1) && !StandTankHoldKeeps(r));
-}
-
 static void TestStandPullShotWalkSecondRecallNamesTarget_r29()
 {
     DungeonPlan plan = StandPullShotWalkPlan(218112000);
@@ -61682,6 +61665,23 @@ static Facts DmnEdgeFightFacts(float leadX, float leadY, const std::string& tank
     f.leadPullActive = false;
     f.standPullLeash = true;
     return f;
+}
+
+static void TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    f.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Prist", kDmnTX, kDmnTY), DmnMember("Magee", kDmnTX - 1.0f, kDmnTY)};
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standFightBackStep == r.step);
+    Facts out = f;
+    out.leadX = kDmnTX + 12.0f; // 12 yd off the firing stand while members still stand on the firing side
+    out.members[0].x = out.leadX;
+    CHECK(Tick(r, out) == "move 393.3 320.0 9.9");
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 1);
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && r.standShotRecalls == 1);
+    CHECK(r.standFightBackStep == static_cast<std::size_t>(-1) && !StandTankHoldKeeps(r));
 }
 
 static void TestStandPullFightBackFightsAtTheRowBeforeTheStand()
