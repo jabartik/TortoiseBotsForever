@@ -25985,6 +25985,59 @@ static void TestLowKillFirstSkipsActiveCrowdControl()
     CHECK(r.focusGuid == 0 && r.focusIconClear == 602);
 }
 
+// Codex lowkill3 (high): the glue's pack read answers for one runner per tick (Facts::fleeReadGuid). Every other fleer
+// is unread and vetoed too: a higher-ranked unread fleer never takes the focus from the healthy unit.
+static void TestUnreadSecondFleerNeverFocused()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001, 9002};
+    auto mk = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp, bool fleeing = false) {
+        UnitFact u = Unit(g, e, d);
+        u.x = d;
+        u.engaged = true;
+        u.hostile = true;
+        u.attackable = true;
+        u.hitsParty = true;
+        u.fleeing = fleeing;
+        u.health = hp;
+        u.maxHealth = 100;
+        return u;
+    };
+    StandPackReach pack;
+    pack.guid = 900;
+    pack.entry = 9900;
+    pack.x = 25.0f;
+    pack.reachYd = 10.0f;
+
+    Run r = Start(&plan);
+    r.restDue = false;
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.lowKillFirstPct = 35;
+    UnitFact const healthy = mk(601, 9002, 5, 80);
+    f.units = {healthy};
+    f.engagedUnits = {healthy};
+    f.killFirst = {healthy};
+    CHECK(Tick(r, f) == "focus 601");
+
+    // 602 is the glue's read and its way runs into a pack: vetoed. 603 is the better rank and was not read: vetoed too.
+    UnitFact const read = mk(602, 9002, 10, 14, true);
+    UnitFact const unread = mk(603, 9001, 8, 14, true);
+    f.units = {healthy, read, unread};
+    f.engagedUnits = {healthy, read, unread};
+    f.killFirst = {healthy, read, unread};
+    f.fleeReadGuid = 602;
+    f.fleeReach = {pack};
+    CHECK(PickKillFirst(r, f) != nullptr && PickKillFirst(r, f)->guid == 601);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 601);
+}
+
 // ZG t1106b: the held totem focus was re-sent only while NO damage dealer was on the totem, so one hunter held the
 // refocus off for the totem's whole life (94 % of totem-up frames with no bot on it; totem life 12 s in losses, 5 s
 // in kills). It is due while fewer than kTotemFocusDpsWanted damage dealers (or every living one) are on the totem,
@@ -89659,6 +89712,7 @@ int main()
     TestLowKillFirstGoesFirst();
     TestLowKillFirstDoesNotOverrideFleePackVeto();
     TestLowKillFirstSkipsActiveCrowdControl();
+    TestUnreadSecondFleerNeverFocused();
     TestTotemRefocusWhileFewerDpsThanWantedHoldIt();
     TestTotemRefocusGoesOutAheadOfACcOrder();
     TestGuardLeavesACasterAtItsCamp();

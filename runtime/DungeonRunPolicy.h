@@ -19379,6 +19379,17 @@ inline bool LowKillFirstUnit(const Facts& f, const UnitFact& u)
            static_cast<std::uint64_t>(u.maxHealth) * static_cast<std::uint64_t>(f.lowKillFirstPct);
 }
 
+// The focus selectors' shared veto on a fleeing unit (PickKillFirst, PickPackFocus): vetoed unless the glue's pack read
+// answered for this very unit (fleeReadGuid), no live unpulled pack stands by its way, no damaging liquid is on it, and
+// it is not the chase a withdrawal dropped (fleeChaseGuid with fleeOrderOut clear). Not fleeing: never vetoed here.
+inline bool FleeingFocusVetoed(const Run& r, const Facts& f, const UnitFact& u)
+{
+    if (!u.fleeing)
+        return false;
+    return !FleeChaseRead(f, u) || FleeChaseIntoPack(r, f, u) || FleeRunnerInLiquid(f, u) ||
+        (r.fleeChaseGuid == u.guid && !r.fleeOrderOut);
+}
+
 // In a fight: the kill_first unit to focus (best rank, then nearest; not a
 // crowd-controlled one). The unit already focused stays against units of its own rank
 // (2b); only a better rank, or its death, cc or refusal, moves the focus. On a pull or move step (KillFirstBounded) only one
@@ -19392,6 +19403,8 @@ inline bool LowKillFirstUnit(const Facts& f, const UnitFact& u)
 // skull and every bot's attack stay), so a held focus is never dropped for
 // distance: a focused unit that walks back to its camp still draws the party.
 // A better rank still takes it.
+// A fleeing unit is a focus only once it has passed the chase's own safety reads (FleeingFocusVetoed): the glue's pack
+// read answers for one runner per tick (Facts::fleeReadGuid), so every other fleer is unread and stays out.
 // Boss steps and events: any distance, as before. Only this fight's units:
 // engaged with the party, the ward of one that is, or one keeping an aura on
 // one that is (UnitFact::auraOnEngaged: Hailar's Ritualists channelled their
@@ -19407,10 +19420,7 @@ inline const UnitFact* PickKillFirst(const Run& r, const Facts& f)
     int heldRank = 0;
     for (const UnitFact& u : f.killFirst)
     {
-        bool const fleeingVetoed = u.fleeing &&
-            ((FleeChaseRead(f, u) && FleeChaseIntoPack(r, f, u)) || FleeRunnerInLiquid(f, u) ||
-                (r.fleeChaseGuid == u.guid && !r.fleeOrderOut));
-        if (!u.hostile || !u.attackable || u.evading || u.stealthed || u.polymorphed || fleeingVetoed ||
+        if (!u.hostile || !u.attackable || u.evading || u.stealthed || u.polymorphed || FleeingFocusVetoed(r, f, u) ||
             r.ccSent.count(u.guid))
             continue;
         // Its focus was refused a moment ago (kFocusRefusedIgnoreMs).
