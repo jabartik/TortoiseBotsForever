@@ -1530,8 +1530,8 @@ struct UnitFact
     // ... and in a raid's boss fight (RaidBossRulesFight) the victim bot's name (empty for a pet): RaidGuardTick never
     // sends the off-tank holding a plan boss, and sends one nobody hits first.
     std::string victimName;
-    // Facts::partyAttackers only:
-    bool hitting = false;      // it hits its victim now: in melee reach of it, or standing and casting (not running in)
+    // Facts::partyAttackers and Facts::engagedUnits:
+    bool hitting = false;      // it hits its victim now: in melee reach of it, or casting at it from where it stands
     // The engaged read: the name of its victim when that is a party bot (empty for a pet or nobody). The line-of-sight pull ties a
     // hit it cannot see (an instant shot) to that bot's own health.
     std::string victimBot;
@@ -43467,9 +43467,12 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
                 mark.seenAt = now; // it lost hp since the last read: it is being fought
             // The stalled release's own clock (UnitStalledOutOfReach): a unit read out of the party's reach the same way,
             // in the last read and at no lower hp, adds to its stretch; anything else starts it over at this read, also the
-            // first read after a gap or a join.
+            // first read after a gap or a join. The core clears cannotReach while casting prevents movement: a read of the
+            // same unit casting at the party is no recovery, so the proof holds until it stands or moves again.
             bool const stalled = UnitStalledOutOfReach(f, u);
-            if (mark.inRead && stalled && u.health >= mark.lastHealth)
+            bool const castPause =
+                !stalled && mark.reachOut && u.hitting && u.castingAtRange && !u.cannotReach && !u.evading;
+            if (mark.inRead && (stalled || castPause) && u.health >= mark.lastHealth)
             {
                 if (!mark.reachOut)
                     mark.reachOutAt = now;

@@ -1991,6 +1991,7 @@ struct EngagedObs
     std::string victimBot;          // ... and that victim is a bot: its name (UnitFact::victimBot)
     bool immobile = false;          // rooted or stunned (UnitFact::immobile)
     bool reachesTarget = false;     // it is within melee reach of that victim, or casts a spell at a party bot or pet (UnitFact::reachesTarget)
+    bool hitting = false;           // it hits its victim now: in melee reach of it, or casting at it from where it stands (UnitFact::hitting)
     bool castingAtRange = false;    // it hurts the party only from range (casting or a recent ranged hit), not in melee reach of its victim
     bool caster = false;
     bool creature = false;          // a creature (not a player)
@@ -2029,6 +2030,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.victimBot = e.victimBot;
     u.immobile = e.immobile;
     u.reachesTarget = e.reachesTarget;
+    u.hitting = e.hitting;
     u.castingAtRange = e.castingAtRange;
     u.caster = e.caster;
     u.creatureType = e.creatureType;

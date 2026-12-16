@@ -4783,6 +4783,31 @@ static void TestCastOnlyAddIsAttackedOrReleased()
         target.fightHp[stuck.guid] = mark;
         CHECK(!WaterReleaseBegin(target, reachableRead) && target.waterReleased.empty());
     }
+    // The pinned core's chase clears cannotReach while a cast prevents movement: a caster failing its path between
+    // casts alternates failed-path reads with casting reads at the party. The stalled clock keeps its start across
+    // the casting pauses and still releases it after the full window.
+    {
+        DungeonPlan plan;
+        plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 80)};
+        UnitFact stuck = CastOnlyScarab(17, 20.0f, false);
+        Facts failed = Party(0);
+        failed.anyInCombat = true;
+        failed.leadInCombat = true;
+        failed.engagedRead = true;
+        failed.engagedUnits = {stuck};
+        Facts casting = failed;
+        casting.engagedUnits[0].cannotReach = false;
+        casting.engagedUnits[0].hitting = true;
+        Run r = Start(&plan);
+        for (std::uint32_t i = 0; i < kFightProgressWindowMs / kTickMs + 4; ++i)
+            FightProgressTick(r, i % 2 == 0 ? casting : failed, kTickMs);
+        CHECK(r.fightHp.at(stuck.guid).reachOut);
+        CHECK(r.fightHpMs - r.fightHp.at(stuck.guid).reachOutAt >= kFightProgressWindowMs);
+        r.fighting = true;
+        r.fightMs = kFightCapMs + 5000;
+        CHECK(WaterReleaseBegin(r, failed) && r.waterReleased.count(stuck.guid) == 1 &&
+            r.waterReleased.at(stuck.guid).byReach);
+    }
     // Real ticks into the ceiling release the unreachable cast-only add after the existing window (the Scarab case).
     {
         DungeonPlan plan;
