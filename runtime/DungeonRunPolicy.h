@@ -16323,8 +16323,8 @@ constexpr float kSurfaceBandYd = 1.5f; // a swimmer at the surface reads up to t
 inline bool UnitStalledPositionOutOfReach(const Facts& f, const UnitFact& u)
 {
     // A unit that hurts the party only by casting from where it stands (castingAtRange) does not become reachable by
-    // that cast: while the core cannot reach its victim (or it runs home) it is the stalled release's after the window.
-    if (u.reachesTarget && !u.castingAtRange)
+    // that cast while the core cannot reach its victim (or it runs home); at the surface band it is still a real fight.
+    if (u.reachesTarget && !(u.castingAtRange && (u.cannotReach || u.evading)))
         return false;
     if (u.cannotReach || u.evading)
         return true;

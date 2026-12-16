@@ -5498,6 +5498,14 @@ static void TestStalledReachFightIsLetGo()
     reaches.engagedUnits[1].reachesTarget = true;
     Run r3 = PoolJoinCeilingRun(&plan, reaches);
     CHECK(r3.state == State::Paused && r3.waterReleased.empty());
+    // A caster at the surface band is reachable unless the core reports a path failure: its cast is no stalled release's.
+    Facts bandCaster = PoolJoinFacts();
+    bandCaster.engagedUnits = {PoolThreshfin()};
+    bandCaster.engagedUnits[0].reachesTarget = true;
+    bandCaster.engagedUnits[0].castingAtRange = true;
+    CHECK(!UnitStalledOutOfReach(bandCaster, bandCaster.engagedUnits[0]));
+    bandCaster.engagedUnits[0].cannotReach = true;
+    CHECK(UnitStalledOutOfReach(bandCaster, bandCaster.engagedUnits[0]));
     // R4: the first unit only came out of the party's reach 3 s before the ceiling: its own window proves nothing yet.
     Facts late = PoolJoinFacts();
     late.engagedUnits[0].cannotReach = false;
