@@ -1441,6 +1441,12 @@ protected:
     ObjectGuid charmHoldPetGuid_;
     int charmHoldPetStance_ = kNoSavedStance;
     std::map<ObjectGuid, int> charmHoldGuardianStances_;
+    // fu-pet-stays-at-stand-1215: the stance of the pet the stand-pull leash parked (ParkPetForStandLeash), guid-keyed like the charm
+    // hold's: a pet summoned again is never handed another pet's stance. kNoSavedStance = not parked by the leash.
+    int standLeashPetStance_ = kNoSavedStance;
+    ObjectGuid standLeashPetGuid_;
+    // The pet of the player's last explicit pet order (NotePlayerPetOrder); empty after a follow order.
+    ObjectGuid playerPetOrderGuid_;
     // After a change to "wait for attack" in the engines of `type` by anyone
     // but the window itself: those copies are no longer the pull's, and the
     // hold is over once the combat engine has none left.
@@ -1452,6 +1458,25 @@ public:
     // the window) restore the pet even when the tank's loop can't reach it.
     void ParkPetForPullHold();
     void RestorePullHoldPet();
+    // The stand-pull leash's pet park (fu-pet-stays-at-stand-1215): passive, stopped, the stance saved once; RestoreStandLeashPet puts the
+    // stance back on the leash's exits (the supervise's release, logout). Never called at the pull window's end: the leash goes on.
+    void ParkPetForStandLeash();
+    void RestoreStandLeashPet();
+    // The stance a save or a death writes for the pet: the one the holds kept (leash, then charm, then pull), set on the pet while the
+    // park stays on, so the supervise parks it again. keepLiveHold (the core's autosave): a live pull or charm hold keeps the pet passive
+    // and nothing is written.
+    void PersistStandLeashPetStance(bool keepLiveHold = false);
+    // Restores any hold-parked pet's saved stance before a module-controlled dismissal so RemovePet saves the pre-hold stance;
+    // FinishPetDismiss clears the leash park if dismissed, or reinstates the previous live stance if dismissal failed.
+    int PreparePetStanceForDismiss();
+    void FinishPetDismiss(int prevReact, bool dismissed);
+    // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
+    void YieldPetStanceHolds();
+    bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance; }
+    // The pet the player last gave an explicit order (attack, stay or a stance); a follow order clears it (ObjectGuid()). The stand leash
+    // yields that pet to the player, so neither its supervise nor the legacy recall replaces the order with FOLLOW.
+    void NotePlayerPetOrder(ObjectGuid const& petGuid) { playerPetOrderGuid_ = petGuid; }
+    bool PlayerPetOrdered(ObjectGuid const& petGuid) const { return !petGuid.IsEmpty() && playerPetOrderGuid_ == petGuid; }
     // Stand every pet and guardian of this bot down while a creature is charming a member of its group, and clear
     // the combat it may already have against that member; restore the stances once no such member is up. Runs every
     // update, before the engines: the core's PetAI target pick is not ours to refuse (see CharmedAllyParksPet).

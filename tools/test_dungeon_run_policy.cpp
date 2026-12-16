@@ -59894,6 +59894,192 @@ static void TestStandLeashGuardedRouteObject()
     CHECK(!ai::StandPullSupportWalkPassesIdlePack(fromWaypoint, 2, unit));   // the member is already inside the radius at that height: it may step away
 }
 
+// fu-pet-stays-at-stand-1215: a party pet is kept at the stand during a stand pull's leash (key AiPlayerbot.DungeonRunStandPullPetStay).
+// The stand is the origin-shifted point (-486.0, -62.0, -90.73); the pet and its victim are given by their distance to the stand. Sunken
+// Temple st-full7-1502 step 2930: the pet went 18.8 yd out to a skeleton while the tank's give-up released the leash's members.
+static ai::StandPullLeash PetLeashIn(bool on = true, bool membersSuspended = false, bool tankReleased = false, std::uint32_t fightMs = 0)
+{
+    ai::StandPullLeash l;
+    l.on = on;
+    l.x = -486.0f;
+    l.y = -62.0f;
+    l.z = -90.73f;
+    l.membersSuspended = membersSuspended;
+    l.tankReleased = tankReleased;
+    l.fightMs = fightMs;
+    return l;
+}
+
+static ai::StandLeashPetFacts PetFactsAt(float petYd, bool hasVictim, float victimYd)
+{
+    ai::StandLeashPetFacts f;
+    f.keyOn = true;
+    f.leashRead = true;
+    f.petDistYd = petYd;
+    f.hasVictim = hasVictim;
+    f.victimDistYd = victimYd;
+    return f;
+}
+
+static const char* PetStayName(ai::StandLeashPetStay v)
+{
+    switch (v)
+    {
+        case ai::StandLeashPetStay::None: return "None";
+        case ai::StandLeashPetStay::Release: return "Release";
+        case ai::StandLeashPetStay::Park: return "Park";
+        case ai::StandLeashPetStay::Keep: return "Keep";
+    }
+    return "?";
+}
+
+static void TestStandLeashPetStayR1215()
+{
+    using ai::StandLeashPetFacts;
+    using ai::StandLeashPetStay;
+    using ai::StandLeashPetStayJudge;
+    // 1-2. The ST 2930 shape: a pet 18.8 yd out on a skeleton, the leash's members released (H1: the phase is Off) or not: Park.
+    ai::StandLeashPetFacts st = PetFactsAt(18.8f, true, 18.8f);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(true, true, true), true, st) == StandLeashPetStay::Park);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(true, false, false, 9000), true, st) == StandLeashPetStay::Park);
+    // 3. Pet 7 yd, victim 9.5 yd: inside the edges, nothing to do.
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, PetFactsAt(7.0f, true, 9.5f)) == StandLeashPetStay::None);
+    // 4. Pet 11 yd, victim 9 yd, not parked: inside the stray edge (hysteresis): nothing to do.
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, PetFactsAt(11.0f, true, 9.0f)) == StandLeashPetStay::None);
+    // 5. Pet 13 yd with no victim: the pet is out on its own, park it.
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, PetFactsAt(13.0f, false, 0.0f)) == StandLeashPetStay::Park);
+    // 6-7. Parked: kept while the pet is more than 8 yd out, released once it is within 8 yd.
+    ai::StandLeashPetFacts parked = PetFactsAt(9.0f, false, 0.0f);
+    parked.parked = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, parked) == StandLeashPetStay::Keep);
+    parked.petDistYd = 7.9f;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, parked) == StandLeashPetStay::Release);
+    // 8. Parked, the leash is off: release.
+    parked.petDistYd = 9.0f;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(false), true, parked) == StandLeashPetStay::Release);
+    // 8b. Parked, the owner 9 yd off the stand (past the 8 yd release radius, FOLLOW cannot bring the pet back): release; an owner 7 yd out: kept.
+    ai::StandLeashPetFacts ownerOff = PetFactsAt(9.0f, false, 0.0f);
+    ownerOff.parked = true;
+    ownerOff.ownerDistYd = 9.0f;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ownerOff) == StandLeashPetStay::Release);
+    ownerOff.ownerDistYd = 7.0f;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ownerOff) == StandLeashPetStay::Keep);
+    // 8c. Not parked, the owner 16 yd off the stand and the pet 16 yd out: nothing is parked for it (no park/release cycle).
+    ai::StandLeashPetFacts ownerAway = PetFactsAt(16.0f, false, 0.0f);
+    ownerAway.ownerDistYd = 16.0f;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ownerAway) == StandLeashPetStay::None);
+    // 8d. Parked, the pet 9 yd out settled beside its owner (no victim): released; with its victim out past the chase edge: kept parked.
+    ai::StandLeashPetFacts beside = PetFactsAt(9.0f, false, 0.0f);
+    beside.parked = true;
+    beside.petBesideOwner = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, beside) == StandLeashPetStay::Release);
+    beside.hasVictim = true;
+    beside.victimDistYd = 20.0f;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, beside) == StandLeashPetStay::Keep);
+    beside.victimDistYd = 9.0f;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, beside) == StandLeashPetStay::Release);
+    // 8e. Stationary pet beside an owner at 7 yd while still past 12 yd (rooted/blocked): Park -> Keep, never Park <-> Release.
+    ai::StandLeashPetFacts stationary = PetFactsAt(13.0f, false, 0.0f);
+    stationary.ownerDistYd = 7.0f;
+    stationary.petBesideOwner = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, stationary) == StandLeashPetStay::Park);
+    stationary.parked = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, stationary) == StandLeashPetStay::Keep);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, stationary) == StandLeashPetStay::Keep);
+    // 8f. Stationary pet inside 8 yd whose victim is still past 10 yd stays Keep until the victim clears.
+    ai::StandLeashPetFacts innerVictim = PetFactsAt(7.5f, true, 20.0f);
+    innerVictim.parked = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, innerVictim) == StandLeashPetStay::Keep);
+    // 9. Not parked, the leash is off: nothing.
+    ai::StandLeashPetFacts notParked = PetFactsAt(30.0f, true, 30.0f);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(false), true, notParked) == StandLeashPetStay::None);
+    // 10. Parked, the tank is no longer fighting: release.
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), false, parked) == StandLeashPetStay::Release);
+    // 11. The lead bot's own pet is never parked.
+    ai::StandLeashPetFacts leadPet = PetFactsAt(30.0f, false, 0.0f);
+    leadPet.ownerIsLead = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, leadPet) == StandLeashPetStay::None);
+    // 12. A pet the player ordered onto a target is the player's: never touched; a run-issued attack target is still parked.
+    ai::StandLeashPetFacts ordered = PetFactsAt(2.0f, true, 30.0f);
+    ordered.playerOrdered = ai::StandPullPlayerOrder(0x1234, 0, 0x1234);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ordered) == StandLeashPetStay::None);
+    ordered.playerOrdered = ai::StandPullPlayerOrder(0x1234, 0x1234, 0x1234);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ordered) == StandLeashPetStay::Park);
+    // 13. Key off: changes nothing (control for every row above).
+    ai::StandLeashPetFacts keyOff = PetFactsAt(30.0f, true, 30.0f);
+    keyOff.keyOn = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, keyOff) == StandLeashPetStay::None);
+    // 14. Parked and the key is switched off: release.
+    ai::StandLeashPetFacts parkedKeyOff = parked;
+    parkedKeyOff.keyOn = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, parkedKeyOff) == StandLeashPetStay::Release);
+    // 15. Parked and the pet is dead: release.
+    ai::StandLeashPetFacts deadPet = parked;
+    deadPet.petAlive = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, deadPet) == StandLeashPetStay::Release);
+    // 16. The owner is dead and nothing is parked: nothing.
+    ai::StandLeashPetFacts deadOwner = PetFactsAt(30.0f, true, 30.0f);
+    deadOwner.ownerAlive = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, deadOwner) == StandLeashPetStay::None);
+    // 17. The window phase (no pack yet, 1 s of fight): a pet 13 yd out is parked as well.
+    CHECK(StandLeashPetStayJudge(PetLeashIn(true, false, false, 1000), true, PetFactsAt(13.0f, false, 0.0f)) == StandLeashPetStay::Park);
+    // 18. The chase edge is inclusive: a victim exactly 10.0 yd out with the pet 9 yd out is left alone.
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, PetFactsAt(9.0f, true, 10.0f)) == StandLeashPetStay::None);
+    // 19. Every exit puts the stance back: the run ended, was stopped or aborted (the member has no leash to read): a parked pet is released
+    // at once, so no save ever finds it parked. An unparked pet is left alone.
+    ai::StandLeashPetFacts runEnded = parked;
+    runEnded.leashRead = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, runEnded) == StandLeashPetStay::Release);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(false), false, runEnded) == StandLeashPetStay::Release);
+    ai::StandLeashPetFacts runEndedFree = PetFactsAt(30.0f, true, 30.0f);
+    runEndedFree.leashRead = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, runEndedFree) == StandLeashPetStay::None);
+    // 20. The owner died while its pet was parked: release (the pet is saved with the stance it has when the owner is removed).
+    ai::StandLeashPetFacts ownerDied = parked;
+    ownerDied.ownerAlive = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ownerDied) == StandLeashPetStay::Release);
+    // 21. H1 in the park: the leash's members released (phase Off) while the pet is parked and still out: it stays parked (Keep).
+    CHECK(StandLeashPetStayJudge(PetLeashIn(true, true, true), true, parked) == StandLeashPetStay::Keep);
+    // 22. Keep with a newly acquired victim or CommandAttack stops at once and bypasses the follow throttle; redundant Keep follows throttle.
+    CHECK(ai::StandLeashPetShouldStopNow(StandLeashPetStay::Park, true, false));
+    CHECK(ai::StandLeashPetShouldStopNow(StandLeashPetStay::Keep, false, false));
+    CHECK(ai::StandLeashPetShouldStopNow(StandLeashPetStay::Keep, true, true));
+    CHECK(!ai::StandLeashPetShouldStopNow(StandLeashPetStay::Keep, true, false));
+    CHECK(!ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Park, false, false, false));
+    CHECK(!ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Keep, true, false, false));
+    CHECK(!ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Keep, false, true, false));
+    CHECK(ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Keep, false, true, true));
+    CHECK(ai::StandLeashPetShouldThrottleFollow(StandLeashPetStay::Keep, false, false, false));
+}
+
+// fu-pet-stays-at-stand-1215: the stance a parked pet gets back. A parked pet keeps the stance of the hold that parked it before (the
+// pull hold's or the charm hold's), so the saved stance is never PASSIVE from another hold; the player's own PASSIVE is kept.
+static void TestStandLeashPetSavedStanceR1215()
+{
+    constexpr int kPassive = 0;      // ReactStates REACT_PASSIVE
+    constexpr int kDefensive = 1;    // REACT_DEFENSIVE
+    constexpr int kAggressive = 2;   // REACT_AGGRESSIVE
+    constexpr int kNone = -1;        // kNoSavedStance
+    // Not passive now: the stance is kept as it is.
+    CHECK(ai::StandLeashSavedStanceToKeep(kDefensive, false, kNone, kNone, kNone) == kDefensive);
+    CHECK(ai::StandLeashSavedStanceToKeep(kDefensive, false, kAggressive, kNone, kNone) == kDefensive);
+    // Passive, the pull hold saved AGGRESSIVE: that one is kept.
+    CHECK(ai::StandLeashSavedStanceToKeep(kPassive, true, kAggressive, kNone, kNone) == kAggressive);
+    // Passive, the charm hold saved DEFENSIVE: that one is kept.
+    CHECK(ai::StandLeashSavedStanceToKeep(kPassive, true, kNone, kDefensive, kNone) == kDefensive);
+    // Passive with no other hold: the player's own PASSIVE is kept.
+    CHECK(ai::StandLeashSavedStanceToKeep(kPassive, true, kNone, kNone, kNone) == kPassive);
+    // Both holds saved: the pull hold's stance wins (the order the pull hold parked first).
+    CHECK(ai::StandLeashSavedStanceToKeep(kPassive, true, kAggressive, kDefensive, kNone) == kAggressive);
+    // fu-pet-stays-at-stand (Codex r3 high 1): an autosave keeps a live pull or charm hold (writes nothing); a logout or death, or a pet
+    // no other hold owns, may write the held stance.
+    CHECK(ai::StandLeashSaveKeepsLiveHold(true, true, false));
+    CHECK(ai::StandLeashSaveKeepsLiveHold(true, false, true));
+    CHECK(!ai::StandLeashSaveKeepsLiveHold(true, false, false));
+    CHECK(!ai::StandLeashSaveKeepsLiveHold(false, true, false));
+    CHECK(!ai::StandLeashSaveKeepsLiveHold(false, true, true));
+}
+
 // dmn-r10: the window ends when the pulled pack is in melee at the stand, not with the 7 s of the pull window: a unit that walks in
 // slowly keeps it, the unit within the chase edge ends it for the fight (latched: it leaves again, the window does not come back).
 static void TestStandLeashWindowEndsWhenThePackArrives()
@@ -92714,6 +92900,8 @@ int main()
     TestStandLeashRingedDestinationIsClampedToTheRingEdge();
     TestStandLeashProjectedEdgePointKeepsOutOfRings();
     TestStandLeashGuardedRouteObject();
+    TestStandLeashPetStayR1215();
+    TestStandLeashPetSavedStanceR1215();
     TestStandLeashWindowEndsWhenThePackArrives();
     TestStandPullTankReachHoldsTheStand();
     TestStandPullIdlePackHoldsTheWalk();

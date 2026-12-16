@@ -1263,6 +1263,9 @@ public:
     // 1 (default): once a stand-pull row's pack is engaged the tank is walked back to the stand and held there, until it is under 50% hp,
     // a healer is hit out of range or the fight times out (DungeonRunPolicy.h StandTankHoldTick). 0: no walk back, no hold.
     bool dungeonRunStandPullLeash;
+    // fu-pet-stays-at-stand-1215: a party pet is kept at the stand during a stand-pull leash (the pet is parked and called back while it is
+    // out, PlayerbotAI::ParkPetForStandLeash). 0 (default): no pet is touched, as before. Read every tick.
+    bool dungeonRunStandPullPetStay;
     // The run leader marks crowd control on a pack from what the raid has when the pull brings more than
     // dungeonRunAutoCcAbove bodies (DungeonRunPolicy.h RunAutoCcPickOrder; default off), the fear families only with
     // dungeonRunAutoCcRisky.

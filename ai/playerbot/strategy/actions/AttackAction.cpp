@@ -356,7 +356,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         if (pet)
         {
             // A charm hold owns the stance while a creature-charmed group member is up.
-            if (pet->GetReactState() == REACT_PASSIVE && !ai->GetMaster() && !ai->IsCharmPetHoldActive())
+            if (pet->GetReactState() == REACT_PASSIVE && !ai->GetMaster() && !ai->IsCharmPetHoldActive() && !ai->IsStandLeashPetParked())
             {
                 pet->SetReactState(REACT_DEFENSIVE);
             }

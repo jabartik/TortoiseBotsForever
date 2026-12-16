@@ -274,7 +274,9 @@ bool HandlePet(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         }
         if (bot->GetClass() != CLASS_WARLOCK)
             return Fail(handler, args, "pet", "wrong-class", "only a hunter's or a warlock's pet");
+        int const prevReact = ai->PreparePetStanceForDismiss();
         bool const gone = PetDismissCommandCompat(bot, pet);
+        ai->FinishPetDismiss(prevReact, gone);
         return Answer(handler, args, bot, "dismiss", gone ? "ok" : "refused", gone, gone ? std::string() : std::string("the core did not put the pet away (a mounted owner, or the pet is not its first controlled unit)"));
     }
 
