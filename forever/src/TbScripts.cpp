@@ -1095,13 +1095,18 @@ public:
 #endif
     }
 
-    // fu-pet-stays-at-stand-1215: the core calls this at the start of Player::SaveToDB, which ends by saving the pet with its
-    // stance: a pet the stand-pull leash parked is saved with the stance its holds kept; the park stays on (the supervise re-parks it).
+    // The core calls this at the start of Player::SaveToDB, which ends by saving the pet with its stance.
+    // An in-world autosave keeps a live pull or charm hold passive; a save while logging out or kicked writes the held stance.
     void OnSave(Player* player) override
     {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (player && BotMgr::Instance().IsBot(player->GetGUID()))
-            TortoiseBots::engine::PersistStandLeashPetStance(player, true);
+        {
+            WorldSession* session = player->GetSession();
+            bool const keepLiveHold = session && !session->PlayerLogout() && !session->isLogingOut() &&
+                !session->IsKickRequested() && !BotMgr::Instance().LogoutRequested(player->GetGUID());
+            TortoiseBots::engine::PersistStandLeashPetStance(player, keepLiveHold);
+        }
 #endif
     }
 
