@@ -3954,6 +3954,8 @@ struct Run
     std::uint64_t standStepOffGuid = 0;
     // How many times a no-walk stand pull's shot walk past kStandPullShotWalkYd recalled the tank this step (StandPullShotWalkBound).
     std::uint32_t standShotRecalls = 0;
+    // Second recall of a no-walk stand pull's shot walk: walk back to the stand before pausing.
+    bool standShotRecallPausePending = false;
     // A stand-pull pull row's own formations (ScopeStandPullFacts), kept for the step once seen: a formation whose
     // member spawned in the radius stays the pack's after that member died (standPullOwnStep: the step they are for).
     std::unordered_set<std::uint64_t> standPullOwn;
@@ -6971,6 +6973,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standPullShotGuid = 0;
     r.standStepOffGuid = 0; // a fresh step walks its own way
     r.standShotRecalls = 0;
+    r.standShotRecallPausePending = false;
     r.standDisciplineGuid = 0;
     r.standDisciplineMs = 0;
     r.holdAheadStep = static_cast<std::size_t>(-1);
@@ -21042,39 +21045,68 @@ inline std::string StandPullCannotShootLine(const std::string& unit, const std::
 // the pull is called off and the tank walks back to the stand. The second such recall pauses the row for a plan fix.
 inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
 {
-    (void)dt;
     if (!StandPullNoWalk(s))
-        return false;
-    const PlanStep* const st = StandPullRowStand(r);
-    if (!st || r.standHoldStep != r.step || r.pullGuid == 0 || !f.leadAlive || f.anyInCombat || f.leadInCombat)
-        return false;
-    float const away = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
-    if (away <= kStandPullShotWalkYd)
-        return false;
-    ++r.standShotRecalls;
-    std::uint32_t entry = s.entry;
-    if (const UnitFact* const target = StepUnit(f, r.pullGuid))
-        entry = target->entry;
-    Run::EventNote event;
-    event.name = "stand-pull-shot-recall";
-    event.why = "stand pull: no fight yet and the tank is " + Num(away) + " yd off the stand (bound 10) after the shot at " +
-        std::to_string(entry) + " " + GuidArg(r.pullGuid) + ": the pull is called off and the tank walks back to the stand";
-    r.runEvents.push_back(event);
-    ClearStandTankHold(r);
-    ClearStandLeash(r);
-    r.pullGuid = 0;
-    r.pullHop = false;
-    r.bodyPullOrder.clear();
-    r.standPullShotGuid = 0;
-    r.standStepOffGuid = 0;
-    order = MoveOrder(st->x, st->y, st->z, false);
-    EnterPhase(r, Phase::Begin);
-    if (r.standShotRecalls >= kStandPullShotRecallsMax)
     {
-        MarkStandPullSpent(r);
-        Pause(r, StandPullCannotShootLine(StandPullRowUnit(r, f, s),
-            "2 shots drew no fight before the tank walked 10 yd off the stand", StandPullResumeAdvice::Plain));
+        r.standShotRecallPausePending = false;
+        return false;
     }
+    const PlanStep* const st = StandPullRowStand(r);
+    if (!st)
+    {
+        r.standShotRecallPausePending = false;
+        return false;
+    }
+    if (!r.standShotRecallPausePending)
+    {
+        if (r.phase != Phase::AwaitPull || r.standHoldStep != r.step || r.pullGuid == 0 ||
+            !f.leadAlive || f.anyInCombat || f.leadInCombat)
+            return false;
+        float const away = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
+        if (away <= kStandPullShotWalkYd)
+            return false;
+        ++r.standShotRecalls;
+        std::uint32_t entry = s.entry;
+        if (const UnitFact* const target = StepUnit(f, r.pullGuid))
+            entry = target->entry;
+        Run::EventNote event;
+        event.name = "stand-pull-shot-recall";
+        event.why = "stand pull: no fight yet and the tank is " + Num(away) + " yd off the stand (bound 10) after the shot at " +
+            std::to_string(entry) + " " + GuidArg(r.pullGuid) + ": the pull is called off and the tank walks back to the stand";
+        r.runEvents.push_back(event);
+        ClearStandTankHold(r);
+        ClearStandLeash(r);
+        r.pullGuid = 0;
+        r.pullHop = false;
+        r.bodyPullOrder.clear();
+        r.standPullShotGuid = 0;
+        r.standStepOffGuid = 0;
+        if (r.standShotRecalls < kStandPullShotRecallsMax)
+        {
+            order = MoveOrder(st->x, st->y, st->z, false);
+            EnterPhase(r, Phase::Begin);
+            return true;
+        }
+        r.standShotRecallPausePending = true;
+    }
+    if (!f.leadAlive || f.anyInCombat || f.leadInCombat)
+        return false;
+    if (f.seen && FightStepEnd(r, f, s, true) != FightEnd::NotYet)
+    {
+        r.standShotRecallPausePending = false;
+        return false;
+    }
+    if (!WalkTo(r, f, st->x, st->y, st->z, false, dt, order))
+    {
+        if (r.state != State::Running)
+            r.standShotRecallPausePending = false;
+        else
+            r.note = "stand pull: walking back to the stand after 2 recalled shots";
+        return true;
+    }
+    r.standShotRecallPausePending = false;
+    MarkStandPullSpent(r);
+    Pause(r, StandPullCannotShootLine(StandPullRowUnit(r, f, s),
+        "2 shots drew no fight before the tank walked 10 yd off the stand", StandPullResumeAdvice::Plain));
     return true;
 }
 
@@ -31388,7 +31420,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     // kPlanFlagStandPullFightBack: once this row's pull has gone out from its stand, the party walks to the row before the
     // stand (one member per tick); a flagged row without one says so once and acts as without the flag.
     StandPullFightBackNote(r, s);
-    if (r.phase == Phase::AwaitPull && StandPullShotWalkBound(r, f, s, dt, order))
+    if (StandPullShotWalkBound(r, f, s, dt, order))
         return;
     if (StandPullFightBackMembersTick(r, f, order))
         return;

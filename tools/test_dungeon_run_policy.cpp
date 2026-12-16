@@ -61520,11 +61520,18 @@ static void TestStandPullShotWalkSecondRecallPauses_r29()
     out.leadX = -12238.0f; // 12 yd east of the stand
     CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
     CHECK(r.standShotRecalls == 1 && r.state == State::Running && r.phase == Phase::Begin);
-    // The next lap pulls from the stand again and its shot walk is recalled a second time: the row pauses.
+    // The next lap pulls from the stand again and its shot walk is recalled a second time: the tank walks back to the stand before pausing.
     CHECK(Tick(r, f) == "pullback 9");
     CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
-    Tick(r, out);
-    CHECK(r.state == State::Paused);
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(r.state == State::Running && r.phase == Phase::Walk && r.standShotRecallPausePending);
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 2);
+    Facts mid = f;
+    mid.leadX = -12244.0f; // 6 yd east of the stand, still returning
+    CHECK(Tick(r, mid).empty());
+    CHECK(r.state == State::Running && r.phase == Phase::Walk && r.standShotRecallPausePending);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && !r.standShotRecallPausePending);
     CHECK(r.standShotRecalls == kStandPullShotRecallsMax);
     CHECK(r.standPullNoWalkAsked && r.standPullMs == StandPullCapMs(r));
     CHECK(r.note == "stand pull: 14750 0x0000000000000009 cannot be shot from the stand (2 shots drew no fight before the tank "
