@@ -61578,6 +61578,30 @@ static void TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29()
     CHECK(r.standFightBackStep == static_cast<std::size_t>(-1) && !StandTankHoldKeeps(r));
 }
 
+static void TestStandPullShotWalkSecondRecallNamesTarget_r29()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(218112000);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(40.0f); // unit 8 (entry 14750) in f.units out of shot; patroller 9 (entry 14751) in f.patrollers in shot
+    f.units = {PatrolUnit(8, 14750, 40.0f, 100)};
+    f.patrollers = {PatrolUnit(9, 14751, 18.0f, 100)};
+    f.standPatrols = {f.patrollers.front()};
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12238.0f; // 12 yd east of the stand
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 2);
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "stand-pull-shot-recall")
+            CHECK(e.why.find("14751 0x0000000000000009") != std::string::npos);
+    CHECK(r.note == "stand pull: 14751 0x0000000000000009 cannot be shot from the stand (2 shots drew no fight before the tank "
+        "walked 10 yd off the stand); .bot run resume waits another lap at the stand for it, or .bot run skip");
+}
+
 // fu: kPlanFlagStandPullFightBack (dmn-hw1-1153 step 94, dmn-r14a-1018 step 93). Dire Maul North's ledge edge: T is the only
 // point that sees the edge laps, and it stands inside three laps' aggro reach; S2b (the rest row right before T) has no
 // sight of the edge. The row still shoots from T, and the party fights at S2b.
@@ -93970,6 +93994,7 @@ int main()
     TestStandPullShotWalkSecondRecallPauses_r29();
     TestStandPullShotWalkResetStep_r29();
     TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29();
+    TestStandPullShotWalkSecondRecallNamesTarget_r29();
     TestStandPullFightBackFightsAtTheRowBeforeTheStand();
     TestStandPullFightBackOffKeepsTheStand();
     TestStandPullFightBackWithoutItsRowNotesAndHoldsAtTheStand();

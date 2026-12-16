@@ -3553,6 +3553,7 @@ struct Run
     std::size_t exactProved = static_cast<std::size_t>(-1);
     // Pulls.
     std::uint64_t pullGuid = 0;
+    std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
     std::unordered_set<std::uint64_t> passed;
@@ -3956,6 +3957,7 @@ struct Run
     std::uint32_t standShotRecalls = 0;
     // Second recall of a no-walk stand pull's shot walk: walk back to the stand before pausing.
     bool standShotRecallPausePending = false;
+    std::string standShotRecallUnit;
     // A stand-pull pull row's own formations (ScopeStandPullFacts), kept for the step once seen: a formation whose
     // member spawned in the radius stays the pack's after that member died (standPullOwnStep: the step they are for).
     std::unordered_set<std::uint64_t> standPullOwn;
@@ -6855,6 +6857,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.noMotionWhy.clear();
     ResetExact(r);
     r.pullGuid = 0;
+    r.pullEntry = 0;
     r.pulls = 0;
     r.pullTries.clear();
     r.passed.clear();
@@ -6974,6 +6977,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standStepOffGuid = 0; // a fresh step walks its own way
     r.standShotRecalls = 0;
     r.standShotRecallPausePending = false;
+    r.standShotRecallUnit.clear();
     r.standDisciplineGuid = 0;
     r.standDisciplineMs = 0;
     r.holdAheadStep = static_cast<std::size_t>(-1);
@@ -20937,6 +20941,7 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
     if (!body)
         ++(walkBack ? r.walkBackPulls : r.pulls);
     r.pullGuid = u.guid;
+    r.pullEntry = u.entry;
     // The pulled pack, recorded by guid now: a unit that dies, evades or leaves
     // the read is still pack, and the joiners are read against this set.
     r.joinerPack = PullPackOf(r, u, cc);
@@ -21024,6 +21029,7 @@ inline void AwaitPull(Run& r)
     ClearStandTankHold(r);
     ClearStandLeash(r);
     r.pullGuid = 0;
+    r.pullEntry = 0;
     r.pullHop = false;
     r.bodyPullOrder.clear(); // a body-pull retry whose pull ended is no order refused later
     EnterPhase(r, Phase::Begin);
@@ -21048,12 +21054,14 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
     if (!StandPullNoWalk(s))
     {
         r.standShotRecallPausePending = false;
+        r.standShotRecallUnit.clear();
         return false;
     }
     const PlanStep* const st = StandPullRowStand(r);
     if (!st)
     {
         r.standShotRecallPausePending = false;
+        r.standShotRecallUnit.clear();
         return false;
     }
     if (!r.standShotRecallPausePending)
@@ -21065,17 +21073,31 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
         if (away <= kStandPullShotWalkYd)
             return false;
         ++r.standShotRecalls;
-        std::uint32_t entry = s.entry;
-        if (const UnitFact* const target = StepUnit(f, r.pullGuid))
-            entry = target->entry;
+        std::uint64_t const pullGuid = r.pullGuid;
+        std::uint32_t entry = r.pullEntry ? r.pullEntry : (s.entry ? s.entry : (s.entries.empty() ? 0u : s.entries.front()));
+        for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+        {
+            bool found = false;
+            for (const UnitFact& u : *list)
+                if (u.guid == pullGuid)
+                {
+                    entry = u.entry;
+                    found = true;
+                    break;
+                }
+            if (found)
+                break;
+        }
+        std::string const recalledUnit = std::to_string(entry) + " " + GuidArg(pullGuid);
         Run::EventNote event;
         event.name = "stand-pull-shot-recall";
         event.why = "stand pull: no fight yet and the tank is " + Num(away) + " yd off the stand (bound 10) after the shot at " +
-            std::to_string(entry) + " " + GuidArg(r.pullGuid) + ": the pull is called off and the tank walks back to the stand";
+            recalledUnit + ": the pull is called off and the tank walks back to the stand";
         r.runEvents.push_back(event);
         ClearStandTankHold(r);
         ClearStandLeash(r);
         r.pullGuid = 0;
+        r.pullEntry = 0;
         r.pullHop = false;
         r.bodyPullOrder.clear();
         r.standPullShotGuid = 0;
@@ -21087,25 +21109,32 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
             return true;
         }
         r.standShotRecallPausePending = true;
+        r.standShotRecallUnit = recalledUnit;
     }
     if (!f.leadAlive || f.anyInCombat || f.leadInCombat)
         return false;
     if (f.seen && FightStepEnd(r, f, s, true) != FightEnd::NotYet)
     {
         r.standShotRecallPausePending = false;
+        r.standShotRecallUnit.clear();
         return false;
     }
     if (!WalkTo(r, f, st->x, st->y, st->z, false, dt, order))
     {
         if (r.state != State::Running)
+        {
             r.standShotRecallPausePending = false;
+            r.standShotRecallUnit.clear();
+        }
         else
             r.note = "stand pull: walking back to the stand after 2 recalled shots";
         return true;
     }
     r.standShotRecallPausePending = false;
+    std::string const unit = r.standShotRecallUnit.empty() ? StandPullRowUnit(r, f, s) : r.standShotRecallUnit;
+    r.standShotRecallUnit.clear();
     MarkStandPullSpent(r);
-    Pause(r, StandPullCannotShootLine(StandPullRowUnit(r, f, s),
+    Pause(r, StandPullCannotShootLine(unit,
         "2 shots drew no fight before the tank walked 10 yd off the stand", StandPullResumeAdvice::Lap));
     return true;
 }
