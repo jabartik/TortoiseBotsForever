@@ -19810,6 +19810,18 @@ inline const UnitFact* PickKillFirst(const Run& r, const Facts& f)
     return best;
 }
 
+// Whether the read proves the unit cannot reach its victim: its own flag, or the engaged copy of the same guid's.
+// The guard's attacker read does not carry the core's cannot-reach while the engaged read does.
+inline bool EngagedCannotReach(const Facts& f, const UnitFact& u)
+{
+    if (u.cannotReach)
+        return true;
+    for (const UnitFact& e : f.engagedUnits)
+        if (e.guid == u.guid && e.cannotReach)
+            return true;
+    return false;
+}
+
 // The unit a recorded skull guid names among this tick's living hostiles in the fight (Facts::engagedUnits: in combat
 // with the party). Any other unit's record is stale.
 inline const UnitFact* EngagedHostile(const Facts& f, std::uint64_t guid)
@@ -37223,6 +37235,8 @@ inline bool GuardEligible(const UnitFact& u, float holdRadius, const Run* capped
     if (!u.hostile || !u.charmedAllyName.empty() || !u.attackable || u.evading || u.polymorphed ||
         !(u.hitting || u.castingAtRange) || u.distLead > kGuardYd)
         return false;
+    if (facts && EngagedCannotReach(*facts, u))
+        return false;
     if (capped && capped->fightProtectedPartyGuids.count(u.guid))
         return false;
     if (facts && ProtectedPartyGuids(*facts, capped).count(u.guid))
@@ -37909,7 +37923,7 @@ inline const UnitFact* EngageTarget(const Run& r, const Facts& f)
     auto const engageable = [&r, &f, &protectedGuids](const UnitFact& u)
     {
         return u.hostile && u.attackable && !u.evading && !u.polymorphed && (u.hitting || u.castingAtRange) &&
-            u.distLead <= kGuardYd && !IsProtectedPartyUnit(u, protectedGuids) &&
+            !EngagedCannotReach(f, u) && u.distLead <= kGuardYd && !IsProtectedPartyUnit(u, protectedGuids) &&
             !TankSkipsUnit(r.plan, f, u) && !GuardUnitCapped(r, u.guid) && !GuardLeavesCampAlone(u) && !CcOrderOut(r, u.guid);
     };
     const UnitFact* best = nullptr;

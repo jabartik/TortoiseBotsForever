@@ -4730,6 +4730,34 @@ static void TestCastOnlyAddIsAttackedOrReleased()
         h.engagedUnits = {runner};
         CHECK(GuardTarget(q, h) == nullptr);
     }
+    // The same caster in both reads: the engaged copy's cannotReach vetoes the guard and arrival picks even though
+    // the attacker read does not carry it.
+    {
+        DungeonPlan bothPlan;
+        PlanStep bothRest;
+        bothRest.kind = PlanStepKind::Rest;
+        bothRest.flags = ai::kPlanFlagRestFull;
+        bothPlan.steps = {bothRest, Step(PlanStepKind::Move, 20, 0, 0)};
+        Run bothRun = Start(&bothPlan);
+        Facts both = Party(0);
+        both.leadIsTank = true;
+        both.leadStaying = true;
+        Tick(bothRun, both);
+        both.anyInCombat = true;
+        both.engagedRead = true;
+        UnitFact caster = CastOnlyScarab(21, 20.0f, true);
+        caster.hitting = true;
+        caster.victimHealer = true;
+        both.partyAttackers = {caster};
+        UnitFact engagedCaster = caster;
+        engagedCaster.cannotReach = true;
+        both.engagedUnits = {engagedCaster};
+        CHECK(GuardTarget(bothRun, both) == nullptr);
+        CHECK(EngageTarget(bothRun, both) == nullptr);
+        both.engagedUnits[0].cannotReach = false;
+        CHECK(GuardTarget(bothRun, both) == &both.partyAttackers[0]);
+        CHECK(EngageTarget(bothRun, both) == &both.partyAttackers[0]);
+    }
     // Unreachable cast-only add: the stalled release lets it go after the existing window, and the cast does not revoke it.
     {
         UnitFact stuck = CastOnlyScarab(17, 20.0f, false);
