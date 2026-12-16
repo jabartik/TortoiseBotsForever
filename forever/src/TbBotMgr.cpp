@@ -2410,7 +2410,9 @@ void BotMgr::Update(uint32 diff)
         // A logout is pending (ours: the console, the owner logging in, a missing master): the next Tick logs the Player
         // out, so the engine goes first.
         if (bot.session->LogoutRequested())
-            DropBrain(bot);
+            DropBrain(bot);   // Destroy puts a parked pet's stance back (fu-pet-stays-at-stand-1215): the core saves the pet first
+        else if (bot.session->IsKickRequested())
+            engine::RestoreStandLeashPet(bot.session->GetPlayer());   // a kick makes Tick log out in the same call: restore before it
 
         if (!bot.session->Tick(diff))
         {

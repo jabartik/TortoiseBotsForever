@@ -650,6 +650,11 @@ bool SetPetStanceAction::Execute(Event& /*event*/)
     if (ai->IsCharmPetHoldActive())
         return true;
 
+    // The stand-pull leash parked the pet (passive, called back to the stand): its stance is the leash's until it lets go
+    // (fu-pet-stays-at-stand-1215).
+    if (ai->IsStandLeashPetParked())
+        return true;
+
     pet->SetReactState(REACT_DEFENSIVE);
 
     struct ApplyStance

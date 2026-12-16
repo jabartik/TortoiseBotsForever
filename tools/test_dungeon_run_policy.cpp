@@ -59494,6 +59494,21 @@ static void TestStandLeashPetStayR1215()
     CHECK(StandLeashPetStayJudge(PetLeashIn(true, false, false, 1000), true, PetFactsAt(13.0f, false, 0.0f)) == StandLeashPetStay::Park);
     // 18. The chase edge is inclusive: a victim exactly 10.0 yd out with the pet 9 yd out is left alone.
     CHECK(StandLeashPetStayJudge(PetLeashIn(), true, PetFactsAt(9.0f, true, 10.0f)) == StandLeashPetStay::None);
+    // 19. Every exit puts the stance back: the run ended, was stopped or aborted (the member has no leash to read): a parked pet is released
+    // at once, so no save ever finds it parked. An unparked pet is left alone.
+    ai::StandLeashPetFacts runEnded = parked;
+    runEnded.leashRead = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, runEnded) == StandLeashPetStay::Release);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(false), false, runEnded) == StandLeashPetStay::Release);
+    ai::StandLeashPetFacts runEndedFree = PetFactsAt(30.0f, true, 30.0f);
+    runEndedFree.leashRead = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, runEndedFree) == StandLeashPetStay::None);
+    // 20. The owner died while its pet was parked: release (the pet is saved with the stance it has when the owner is removed).
+    ai::StandLeashPetFacts ownerDied = parked;
+    ownerDied.ownerAlive = false;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ownerDied) == StandLeashPetStay::Release);
+    // 21. H1 in the park: the leash's members released (phase Off) while the pet is parked and still out: it stays parked (Keep).
+    CHECK(StandLeashPetStayJudge(PetLeashIn(true, true, true), true, parked) == StandLeashPetStay::Keep);
 }
 
 // fu-pet-stays-at-stand-1215: the stance a parked pet gets back. A parked pet keeps the stance of the hold that parked it before (the

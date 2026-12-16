@@ -33,6 +33,9 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.config_h = read("ai/playerbot/PlayerbotAIConfig.h")
         self.config_cpp = read("ai/playerbot/PlayerbotAIConfig.cpp")
         self.bot_mgr_src = read("forever/src/TbBotMgr.cpp")
+        self.engine_src = read("forever/src/host/TbEngineBrain.cpp")
+        self.engine_h = read("forever/src/host/TbEngineBrain.h")
+        self.scripts_src = read("forever/src/TbScripts.cpp")
         self.pull_actions_src = read("ai/playerbot/strategy/actions/PullActions.cpp")
         self.docs = read("docs/server/settings/dungeons-raids.md")
         self.conf = read("forever/conf/aiplayerbot.conf.dist")
@@ -50,6 +53,30 @@ class StandLeashPetStayWiring(unittest.TestCase):
         body = function_body(self.supervise_src, "static bool StandLeashPetStayStep(")
         self.assertIn("RestoreStandLeashPet()", body)
         self.assertIn("ParkPetForStandLeash()", body)
+
+    def test_the_parked_stance_never_reaches_a_save(self):
+        # The core removes and saves the pet (with its stance) in WorldSession::LogoutPlayer BEFORE OnPlayerLogout, and Player::SaveToDB
+        # saves it again at its end: a restore after the logout is too late. Every drop of the brain, every kick and every save goes first.
+        self.assertIn("void RestoreStandLeashPet(Player* bot);", self.engine_h)
+        impl = function_body(self.engine_src, "void RestoreStandLeashPet(Player* bot)\n{")
+        self.assertIn("->RestoreStandLeashPet()", impl)
+        # (a) the brain's drop (BotMgr::DropBrain -> reset -> Destroy), which runs before the Player's logout starts.
+        destroy = function_body(self.engine_src, "void Destroy(Brain* brain)\n{")
+        self.assertIn("RestoreStandLeashPet(brain->bot)", destroy)
+        self.assertLess(destroy.index("RestoreStandLeashPet(brain->bot)"), destroy.index("Dispose(brain)"))
+        # (b) a logout of ours drops the brain before Tick logs the player out; a kick is read in Tick itself, so it restores first.
+        update = self.bot_mgr_src[self.bot_mgr_src.index("            DropBrain(bot);   // Destroy puts a parked pet"):]
+        update = update[: update.index("bot.session->Tick(diff)")]
+        self.assertIn("IsKickRequested()", update)
+        self.assertIn("engine::RestoreStandLeashPet(bot.session->GetPlayer())", update)
+        # (c) the core's save hook (autosave, shutdown save, logout save) runs before the pet is written.
+        save = function_body(self.scripts_src, "void OnSave(Player* player) override")
+        self.assertIn("engine::RestoreStandLeashPet(player)", save)
+
+    def test_the_stance_pin_leaves_a_parked_pet_alone(self):
+        stance = function_body(self.supervise_src, "bool SetPetStanceAction::Execute(")
+        self.assertIn("IsStandLeashPetParked()", stance)
+        self.assertLess(stance.index("IsStandLeashPetParked()"), stance.index("SetReactState(REACT_DEFENSIVE)"))
 
     def test_restore_is_not_called_at_pull_window_end(self):
         self.assertNotIn("RestoreStandLeashPet", function_body(self.playerbot_ai_src, "PlayerbotAI::EndPullWindow("))

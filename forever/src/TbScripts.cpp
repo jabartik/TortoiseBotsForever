@@ -1049,6 +1049,16 @@ public:
 #endif
     }
 
+    // fu-pet-stays-at-stand-1215: the core calls this at the start of Player::SaveToDB, which ends by saving the pet with its
+    // stance: a pet the stand-pull leash parked gets its saved stance back first (the supervise parks it again on its next tick).
+    void OnSave(Player* player) override
+    {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (player && BotMgr::Instance().IsBot(player->GetGUID()))
+            TortoiseBots::engine::RestoreStandLeashPet(player);
+#endif
+    }
+
     void OnLogout(Player* player) override
     {
         // The core settles a posting's deposit on a later world tick; its branch for a poster who is already gone
