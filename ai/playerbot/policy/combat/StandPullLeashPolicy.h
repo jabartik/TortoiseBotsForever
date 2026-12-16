@@ -629,13 +629,12 @@ namespace ai
     {
         if (!f.keyOn || !f.leashRead || !l.on || !tankFighting || f.ownerIsLead || !f.ownerAlive || !f.petAlive || f.playerOrdered)
             return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
+        // An owner past the release radius cannot be followed back to it (FOLLOW is the owner's spot): nothing is parked for it, and a
+        // parked pet is released. Checked before the park too: a pet parked and released each tick cut its own attacks (Codex r3 medium).
+        if (f.ownerDistYd > kStandPullPetBackYd)
+            return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
         if (f.parked)
-        {
-            // An owner past the release radius cannot be followed back to it (FOLLOW is the owner's spot): the pet fights again.
-            if (f.ownerDistYd > kStandPullPetBackYd)
-                return StandLeashPetStay::Release;
             return f.petDistYd <= kStandPullPetBackYd ? StandLeashPetStay::Release : StandLeashPetStay::Keep;
-        }
         if (f.hasVictim && f.victimDistYd > kStandPullChaseYd)
             return StandLeashPetStay::Park;
         if (f.petDistYd > kStandPullPetStrayYd)

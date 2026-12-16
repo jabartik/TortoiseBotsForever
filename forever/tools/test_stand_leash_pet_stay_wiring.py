@@ -122,6 +122,8 @@ class StandLeashPetStayWiring(unittest.TestCase):
         judge = function_body(self.policy_src, "inline StandLeashPetStay StandLeashPetStayJudge(")
         self.assertIn("f.ownerDistYd > kStandPullPetBackYd", judge)
         self.assertLess(judge.index("f.ownerDistYd > kStandPullPetBackYd"), judge.index("StandLeashPetStay::Keep"))
+        # The owner check comes before the park rule too, so an unparked pet is not parked for an owner off the stand.
+        self.assertLess(judge.index("f.ownerDistYd > kStandPullPetBackYd"), judge.index("StandLeashPetStay::Park"))
         step = function_body(self.supervise_src, "static bool StandLeashPetStayStep(")
         self.assertIn("f.ownerDistYd = ai::StandPullLeashDistance(bot->GetPositionX()", step)
 
