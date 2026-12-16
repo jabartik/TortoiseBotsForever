@@ -63731,6 +63731,179 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
     CHECK(Tick(r, atT) == "pullback 9");
 }
 
+// A coordinate-bearing Rest fight point beyond 60 yd still receives navmesh approach and hop-hostile probing during
+// WalkBack so recovery approaches instead of treating missing approachRead as unwalkable, while forward Rest steps
+// probe nothing.
+static void TestStandPullFightBackDistantRestPointProbedForWalkBack()
+{
+    namespace fx = TortoiseBots::run::facts;
+    DungeonPlan plan;
+    plan.map = 429;
+    plan.killFirst = {20134821};
+    PlanStep entryMove = Step(PlanStepKind::Move, kDmnS2bX, kDmnS2bY + 90.0f, kDmnS2bZ);
+    entryMove.leg = 0;
+    PlanStep rest = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    rest.flags = ai::kPlanFlagRestFull;
+    rest.leg = 0;
+    PlanStep stand = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    stand.leg = 0;
+    PlanStep pull = PullStep(kDmnTX + 3.0f, {20134821},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.leg = 0;
+    pull.radius = 10.0f;
+    plan.steps = {entryMove, rest, stand, pull};
+
+    struct RestProbeWorld : fx::StepWorld
+    {
+        float lx = 0.0f, ly = 0.0f, lz = 0.0f;
+        int pathQueries = 0;
+        int hopQueries = 0;
+        bool stepKindUnknown = false;
+        std::vector<fx::HopObs> hops;
+
+        fx::PathObs PathFromLead(float px, float py, float pz) override
+        {
+            ++pathQueries;
+            fx::PathObs p;
+            p.valid = true;
+            p.calculated = true;
+            p.points = {
+                PathPoint{lx, ly, lz},
+                PathPoint{lx + (px - lx) * 0.4f, ly + (py - ly) * 0.4f, lz + (pz - lz) * 0.4f},
+                PathPoint{px, py, pz},
+            };
+            p.endX = px;
+            p.endY = py;
+            p.endZ = pz;
+            p.lengthYd = ai::PlanDistance(lx, ly, lz, px, py, pz);
+            return p;
+        }
+        bool LeadSees(float, float, float) override { return false; }
+        std::vector<fx::CreatureObs> CreaturesOfEntry(std::uint32_t, float) override { return {}; }
+        bool OwnBoss(ai::PlanStep const&, fx::OwnBossObs&) override { return false; }
+        bool BossSpawns(ai::PlanStep const&, std::vector<fx::BossSpawnObs>&) override { return false; }
+        void HopCandidates(float, float, float, float, std::vector<fx::HopObs>& out) override
+        {
+            ++hopQueries;
+            out = hops;
+        }
+        bool GroundUnder(fx::CreatureObs const&, float, float&) override { return false; }
+        void HostilesNear(float, std::vector<fx::ForwardObs>&) override {}
+        void NotKnown(char const* field) override
+        {
+            if (std::string(field) == "stepKind")
+                stepKindUnknown = true;
+        }
+    };
+
+    auto buildFacts = [&](Run const& r, RestProbeWorld& w, MoveProbeCache& probe, float lx, float ly, float lz)
+    {
+        w.lx = lx;
+        w.ly = ly;
+        w.lz = lz;
+        Facts f = DmnEdgeFacts();
+        f.units.clear();
+        f.leadX = lx;
+        f.leadY = ly;
+        f.leadZ = lz;
+        f.walkBackRescue = false;
+        f.resumeLiveGate = false;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        f.members = {DmnMember("Tanky", lx, ly), DmnMember("Prist", lx - 1.0f, ly)};
+        f.members[0].z = lz;
+        f.members[1].z = lz;
+        fx::LeadView lead;
+        lead.x = lx;
+        lead.y = ly;
+        lead.z = lz;
+        lead.alive = true;
+        lead.mapId = plan.map;
+        lead.name = "Tanky";
+        fx::ReadStepFacts(f, r, lead, probe, w);
+        return f;
+    };
+
+    // Distant WalkBack (> 60 yd) toward the Rest fight point probes both approach path and hop hostiles.
+    Run r = Start(&plan, 3);
+    r.walkBack = true;
+    r.walkBackDirect = true;
+    r.walkBackIdx = 1;
+    r.walkBackStart = 1;
+    CHECK(IsWalkBackPoint(r, 1));
+
+    RestProbeWorld farW;
+    fx::HopObs hop;
+    hop.handle = 55;
+    hop.entry = 11450;
+    hop.x = kDmnS2bX;
+    hop.y = kDmnS2bY + 75.0f;
+    hop.z = kDmnS2bZ;
+    hop.distLead = 15.0f;
+    hop.los = true;
+    hop.pathRead = true;
+    hop.endX = hop.x;
+    hop.endY = hop.y;
+    hop.endZ = hop.z;
+    hop.pathYd = 15.0f;
+    hop.straightYd = 15.0f;
+    farW.hops = {hop};
+    MoveProbeCache probe;
+    Facts farFacts = buildFacts(r, farW, probe, kDmnS2bX, kDmnS2bY + 90.0f, kDmnS2bZ);
+    CHECK(!farFacts.seen);
+    CHECK(farFacts.approachRead);
+    CHECK(farFacts.approachKnown);
+    CHECK(!farFacts.leadIsland);
+    CHECK(farFacts.leadPathGood);
+    CHECK(farW.pathQueries == 1);
+    CHECK(farW.hopQueries == 1);
+    CHECK(!farW.stepKindUnknown);
+    CHECK(farFacts.hopUnits.size() == 1 && farFacts.hopUnits[0].guid == 55);
+
+    // Without blocking hop hostiles, WalkBack takes the probed approach hop instead of stalling on missing approachKnown.
+    farW.hops.clear();
+    Facts approachFacts = buildFacts(r, farW, probe, kDmnS2bX, kDmnS2bY + 90.0f, kDmnS2bZ);
+    approachFacts.rescueRead = true;
+    approachFacts.rescueReadX = kDmnS2bX;
+    approachFacts.rescueReadY = kDmnS2bY;
+    approachFacts.rescueReadZ = kDmnS2bZ;
+    std::string const order = Tick(r, approachFacts);
+    CHECK(order.rfind("move ", 0) == 0);
+    CHECK(r.state == State::Running && r.walkBack && r.walkBackIdx == 1 && r.approachHops == 1);
+
+    // Within 60 yd during WalkBack, the Rest fight point also probes navmesh way and hop hostiles.
+    Run nearR = Start(&plan, 3);
+    nearR.walkBack = true;
+    nearR.walkBackDirect = true;
+    nearR.walkBackIdx = 1;
+    nearR.walkBackStart = 1;
+    RestProbeWorld nearW;
+    hop.y = kDmnS2bY + 12.0f;
+    hop.distLead = 8.0f;
+    hop.pathYd = 8.0f;
+    hop.straightYd = 8.0f;
+    nearW.hops = {hop};
+    Facts nearFacts = buildFacts(nearR, nearW, probe, kDmnS2bX, kDmnS2bY + 20.0f, kDmnS2bZ);
+    CHECK(nearFacts.seen);
+    CHECK(!nearFacts.leadIsland);
+    CHECK(nearFacts.leadPathGood);
+    CHECK(nearW.pathQueries == 1);
+    CHECK(nearW.hopQueries == 1);
+    CHECK(!nearW.stepKindUnknown);
+    CHECK(nearFacts.hopUnits.size() == 1 && nearFacts.hopUnits[0].guid == 55);
+
+    // A normal forward Rest step (not WalkBack) skips path and hop probing.
+    Run forwardRest = Start(&plan, 1);
+    RestProbeWorld fwdW;
+    Facts fwdFacts = buildFacts(forwardRest, fwdW, probe, kDmnS2bX, kDmnS2bY + 90.0f, kDmnS2bZ);
+    CHECK(!fwdFacts.seen);
+    CHECK(!fwdFacts.approachKnown);
+    CHECK(fwdW.pathQueries == 0);
+    CHECK(fwdW.hopQueries == 0);
+    CHECK(!fwdW.stepKindUnknown);
+    CHECK(fwdFacts.hopUnits.empty());
+}
+
 // #1016: the releases. The tank under 50% hp, a healer hit out of the tank's reach, the engaged fight's timeout and a tank dragged past
 // kStandHoldBackMaxYd each let go of the stand once, with a line in the events: the host's lift then works as before.
 static void TestStandPullTankHoldReleases()
@@ -94364,6 +94537,7 @@ int main()
     TestStandPullFightBackQueuedRetreatExpiresAcrossPullEndAndRetry();
     TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
+    TestStandPullFightBackDistantRestPointProbedForWalkBack();
     TestStandPullTankHoldReleases();
     TestStandPullTankHoldYieldsToAnotherRule();
     TestStandPullTankWalkKeepsTheRestOfTheTick();
