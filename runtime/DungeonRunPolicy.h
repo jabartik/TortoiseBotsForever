@@ -288,6 +288,7 @@ constexpr std::uint32_t kPullNoFightMs = 25000;   // a pull that started no figh
 // the pulled pack (turtle-agent counts its own from the frames over the same 10 s).
 constexpr std::uint32_t kJoinerWindowMs = 10000;
 constexpr std::uint32_t kPullTriesPerUnit = 2;    // a unit two pulls could not start a fight with is passed
+constexpr std::uint32_t kStandPullShotRecallsMax = kPullTriesPerUnit; // a no-walk stand pull's shot walk past the stand this many times pauses
 constexpr std::uint32_t kMaxPullsPerTarget = 3;  // a unit three fought pulls did not kill is out of reach
 constexpr std::uint32_t kFruitlessPulls = 3;      // three pulls in a row that kill nothing: the rest of the pack is out of reach
 // Fights at one pull or boss step that killed nothing: the pull/rest/fight-end loop (a pack that leashes home and wakes
@@ -911,6 +912,9 @@ constexpr std::uint32_t kStandPullEvadeWaitMs = 30000;
 // the tank to the point within this bound itself (the pull order alone walks it at the unit, past the point and the clearance), and the
 // shot goes out only once the tank's own sight holds from there.
 constexpr float kStandPullStepOffYd = 8.0f;
+// A no-walk stand pull row's shot walk (the core pull action walking the tank at the unit): past this far off the stand with
+// no fight yet, the run recalls the tank (StandPullShotWalkBound). 2 yd over an allowed step-off point.
+constexpr float kStandPullShotWalkYd = kStandPullStepOffYd + 2.0f;
 // ... and the glue looks for that point this far along the way from the stand to the unit (UnitFact::stepOff*): the first point there
 // that sees it lets the row tell how far the tank's own step would be, not only that the stand cannot see the unit.
 constexpr float kStandPullStepOffSearchYd = 30.0f;
@@ -3948,6 +3952,8 @@ struct Run
     // walk back to the stand waits for it (that unit alone: another pick walks back), or the two walks cancel each other on the
     // way. The gate never shoots from beyond the stand's bound on it.
     std::uint64_t standStepOffGuid = 0;
+    // How many times a no-walk stand pull's shot walk past kStandPullShotWalkYd recalled the tank this step (StandPullShotWalkBound).
+    std::uint32_t standShotRecalls = 0;
     // A stand-pull pull row's own formations (ScopeStandPullFacts), kept for the step once seen: a formation whose
     // member spawned in the radius stays the pack's after that member died (standPullOwnStep: the step they are for).
     std::unordered_set<std::uint64_t> standPullOwn;
@@ -6964,6 +6970,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standPullAwayRegroupEvent = false;
     r.standPullShotGuid = 0;
     r.standStepOffGuid = 0; // a fresh step walks its own way
+    r.standShotRecalls = 0;
     r.standDisciplineGuid = 0;
     r.standDisciplineMs = 0;
     r.holdAheadStep = static_cast<std::size_t>(-1);
@@ -21019,6 +21026,58 @@ inline void AwaitPull(Run& r)
     EnterPhase(r, Phase::Begin);
 }
 
+// Forwarded for StandPullShotWalkBound (their definitions are with the stand-pull gate below).
+enum class StandPullResumeAdvice
+{
+    Lap,
+    Opener,
+    Static,
+    Plain,
+};
+inline void MarkStandPullSpent(Run& r);
+inline std::string StandPullCannotShootLine(const std::string& unit, const std::string& why, StandPullResumeAdvice advice);
+
+// A no-walk stand-pull row whose pull went out from the stand: the core pull action can walk the tank at the unit before any
+// fight starts (the shot missed or the unit walked out of sight). Past kStandPullShotWalkYd off the stand with no fight yet,
+// the pull is called off and the tank walks back to the stand. The second such recall pauses the row for a plan fix.
+inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
+{
+    (void)dt;
+    if (!StandPullNoWalk(s))
+        return false;
+    const PlanStep* const st = StandPullRowStand(r);
+    if (!st || r.standHoldStep != r.step || r.pullGuid == 0 || !f.leadAlive || f.anyInCombat || f.leadInCombat)
+        return false;
+    float const away = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
+    if (away <= kStandPullShotWalkYd)
+        return false;
+    ++r.standShotRecalls;
+    std::uint32_t entry = s.entry;
+    if (const UnitFact* const target = StepUnit(f, r.pullGuid))
+        entry = target->entry;
+    Run::EventNote event;
+    event.name = "stand-pull-shot-recall";
+    event.why = "stand pull: no fight yet and the tank is " + Num(away) + " yd off the stand (bound 10) after the shot at " +
+        std::to_string(entry) + " " + GuidArg(r.pullGuid) + ": the pull is called off and the tank walks back to the stand";
+    r.runEvents.push_back(event);
+    ClearStandTankHold(r);
+    ClearStandLeash(r);
+    r.pullGuid = 0;
+    r.pullHop = false;
+    r.bodyPullOrder.clear();
+    r.standPullShotGuid = 0;
+    r.standStepOffGuid = 0;
+    order = MoveOrder(st->x, st->y, st->z, false);
+    EnterPhase(r, Phase::Begin);
+    if (r.standShotRecalls >= kStandPullShotRecallsMax)
+    {
+        MarkStandPullSpent(r);
+        Pause(r, StandPullCannotShootLine(StandPullRowUnit(r, f, s),
+            "2 shots drew no fight before the tank walked 10 yd off the stand", StandPullResumeAdvice::Plain));
+    }
+    return true;
+}
+
 // The row's units a pull or boss step still has open, by guid (OpenUnits' rule): what the fight rounds compare.
 inline void OpenGuids(const Run& r, const std::vector<UnitFact>& units, std::set<std::uint64_t>& out)
 {
@@ -28872,13 +28931,6 @@ inline void MarkStandPullSpent(Run& r)
 // What the resume does depends on the reason, and the line says so: Lap waits another lap; Opener and Static pause again on
 // the first tick (nothing a lap changes: the tank has no ranged opener, the units walk no patrol), so the line names what to
 // do instead; Plain is the row with no stand at all, which has nothing to wait at and whose resume pulls it as a plain pull.
-enum class StandPullResumeAdvice
-{
-    Lap,
-    Opener,
-    Static,
-    Plain,
-};
 inline std::string StandPullCannotShootLine(const std::string& unit, const std::string& why,
     StandPullResumeAdvice advice = StandPullResumeAdvice::Lap)
 {
@@ -31340,6 +31392,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         return;
     if (r.phase == Phase::AwaitPull)
     {
+        if (StandPullShotWalkBound(r, f, s, dt, order))
+            return;
         AwaitPull(r);
         // The fourth fruitless round pauses the row now, not after the re-pull's no-fight wait: the count reads the
         // pull counter and the fights, never the phase.
