@@ -2698,8 +2698,15 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // What the policy leaves for the glue to do, and this host does not: dropped with the reason (a flag left set would only repeat).
     (void)DungeonRun::TakeLinkedEvents(run);
     // The run's own named events (#904: the dead lead's corpse regroup and the revival hold): into the event ring.
+    bool standShotRecalled = false;
     for (DungeonRun::Run::EventNote const& event : DungeonRun::TakeRunEvents(run))
+    {
+        if (event.name == "stand-pull-shot-recall")
+            standShotRecalled = true;
         Note(rec, nowMs, event.name.c_str(), run.step < plan->steps.size() ? int32(run.step) : -1, event.why);
+    }
+    if (standShotRecalled)
+        CancelRunWork(rec, true);
     // The sight pull's hold goes with the pull, in a fight too, whatever ended it (its own ending, a guard, an ineligible fight): the tank's
     // stay is lifted now, never left until the fight ends. A record on another step is the ordinary hold rules' own.
     if (run.losMoveSet && !DungeonRun::LosPullKeepsHold(run))

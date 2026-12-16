@@ -61684,6 +61684,153 @@ static void TestStandPullTankWalksBackToTheStandOnceEngaged()
     CHECK(plain.standHoldStep == static_cast<std::size_t>(-1));
 }
 
+// r29: a no-walk stand-pull row's shot walk (the core pull action walking the tank at the unit before any fight) is bounded to
+// kStandPullShotWalkYd off the stand; past it the pull is called off and the tank walks back to the stand.
+static DungeonPlan StandPullShotWalkPlan(std::uint32_t flags)
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = flags;
+    return plan;
+}
+
+static void TestStandPullShotWalkRecalls_r29()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(218112000);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standHoldStep == r.step);
+    Facts out = f;
+    out.leadX = -12238.0f; // 12 yd east of the stand
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 1);
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && !StandTankHoldKeeps(r));
+    CHECK(r.standShotRecalls == 1 && r.standPullShotGuid == 0 && r.standStepOffGuid == 0);
+    bool eventOk = false;
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "stand-pull-shot-recall")
+            eventOk = e.why == "stand pull: no fight yet and the tank is 12.0 yd off the stand (bound 10) after the shot at 14750 "
+                "0x0000000000000009: the pull is called off and the tank walks back to the stand";
+    CHECK(eventOk);
+}
+
+static void TestStandPullShotWalkWithinBound_r29()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(218112000);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts within = f;
+    within.leadX = -12241.0f; // 9 yd east of the stand
+    CHECK(Tick(r, within).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 0);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standShotRecalls == 0);
+}
+
+static void TestStandPullShotWalkInFight_r29()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(218112000);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.leadInCombat = true;
+    fight.leadX = -12220.0f; // 30 yd east of the stand
+    Tick(r, fight);
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 0);
+    CHECK(CountEvents(r, "stand-pull-open") == 1);
+    CHECK(r.standShotRecalls == 0);
+}
+
+static void TestStandPullShotWalkNeedsNoWalk_r29()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(201334784); // no kPlanFlagStandPullNoWalk
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12220.0f; // 30 yd east of the stand
+    CHECK(Tick(r, out).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 0);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standShotRecalls == 0);
+}
+
+static void TestStandPullShotWalkSecondRecallPauses_r29()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(218112000);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12238.0f; // 12 yd east of the stand
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(r.standShotRecalls == 1 && r.state == State::Running && r.phase == Phase::Begin);
+    // The next lap pulls from the stand again and its shot walk is recalled a second time: the tank walks back to the stand before pausing.
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(r.state == State::Running && r.phase == Phase::Walk && r.standShotRecallPausePending);
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 2);
+    Facts mid = f;
+    mid.leadX = -12244.0f; // 6 yd east of the stand, still returning
+    CHECK(Tick(r, mid).empty());
+    CHECK(r.state == State::Running && r.phase == Phase::Walk && r.standShotRecallPausePending);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && !r.standShotRecallPausePending);
+    CHECK(r.standShotRecalls == kStandPullShotRecallsMax);
+    CHECK(r.standPullNoWalkAsked && r.standPullMs == StandPullCapMs(r));
+    CHECK(r.note == "stand pull: 14750 0x0000000000000009 cannot be shot from the stand (2 shots drew no fight before the tank "
+        "walked 10 yd off the stand); .bot run resume waits another lap at the stand for it, or .bot run skip");
+    CHECK(Resume(r));
+    CHECK(r.state == State::Running && r.standShotRecalls == 0 && !r.standPullNoWalkAsked && StandPullResumedLap(r));
+    Facts wait = PatrolPullFacts(40.0f); // out of shot: resume waits another lap at the stand, not a plain pull
+    for (int i = 0; i < 5; ++i)
+    {
+        CHECK(Tick(r, wait).empty());
+        CHECK(r.state == State::Running);
+    }
+    CHECK(Tick(r, f) == "pullback 9");
+}
+
+static void TestStandPullShotWalkResetStep_r29()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(218112000);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12238.0f; // 12 yd east of the stand
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(r.standShotRecalls == 1);
+    NextStep(r, "step done");
+    CHECK(r.step == 2 && r.standShotRecalls == 0);
+}
+
+static void TestStandPullShotWalkSecondRecallNamesTarget_r29()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(218112000);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(40.0f); // unit 8 (entry 14750) in f.units out of shot; patroller 9 (entry 14751) in f.patrollers in shot
+    f.units = {PatrolUnit(8, 14750, 40.0f, 100)};
+    f.patrollers = {PatrolUnit(9, 14751, 18.0f, 100)};
+    f.standPatrols = {f.patrollers.front()};
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12238.0f; // 12 yd east of the stand
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 2);
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "stand-pull-shot-recall")
+            CHECK(e.why.find("14751 0x0000000000000009") != std::string::npos);
+    CHECK(r.note == "stand pull: 14751 0x0000000000000009 cannot be shot from the stand (2 shots drew no fight before the tank "
+        "walked 10 yd off the stand); .bot run resume waits another lap at the stand for it, or .bot run skip");
+}
+
 // fu: kPlanFlagStandPullFightBack (dmn-hw1-1153 step 94, dmn-r14a-1018 step 93). Dire Maul North's ledge edge: T is the only
 // point that sees the edge laps, and it stands inside three laps' aggro reach; S2b (the rest row right before T) has no
 // sight of the edge. The row still shoots from T, and the party fights at S2b.
@@ -61764,6 +61911,23 @@ static Facts DmnEdgeFightFacts(float leadX, float leadY, const std::string& tank
     f.leadPullActive = false;
     f.standPullLeash = true;
     return f;
+}
+
+static void TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    f.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Prist", kDmnTX, kDmnTY), DmnMember("Magee", kDmnTX - 1.0f, kDmnTY)};
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standFightBackStep == r.step);
+    Facts out = f;
+    out.leadX = kDmnTX + 12.0f; // 12 yd off the firing stand while members still stand on the firing side
+    out.members[0].x = out.leadX;
+    CHECK(Tick(r, out) == "move 393.3 320.0 9.9");
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 1);
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && r.standShotRecalls == 1);
+    CHECK(r.standFightBackStep == static_cast<std::size_t>(-1) && !StandTankHoldKeeps(r));
 }
 
 static void TestStandPullFightBackFightsAtTheRowBeforeTheStand()
@@ -94158,6 +94322,14 @@ int main()
     TestStandLeashInterceptWhileTheMembersStillWait();
     TestStandPullAwayRegroupAfterCombatInterruptedStepOff();
     TestStandPullTankWalksBackToTheStandOnceEngaged();
+    TestStandPullShotWalkRecalls_r29();
+    TestStandPullShotWalkWithinBound_r29();
+    TestStandPullShotWalkInFight_r29();
+    TestStandPullShotWalkNeedsNoWalk_r29();
+    TestStandPullShotWalkSecondRecallPauses_r29();
+    TestStandPullShotWalkResetStep_r29();
+    TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29();
+    TestStandPullShotWalkSecondRecallNamesTarget_r29();
     TestStandPullFightBackFightsAtTheRowBeforeTheStand();
     TestStandPullFightBackOffKeepsTheStand();
     TestStandPullFightBackWithoutItsRowNotesAndHoldsAtTheStand();
