@@ -5125,6 +5125,9 @@ struct Run
     std::map<std::string, float> strandSummonYd;         // baseline distance for each strandSummoned walk
     std::set<std::string> strandArrived;                  // ... and arrived (kGatherYd of the lead bot)
     std::map<std::string, std::uint32_t> strandSummonTries;
+    // Strand summon refusals `unreachable` whose bring a temporary party hold blocked: StrandedTeleportTick
+    // reevaluates the teleport each tick instead of spending the summon retries and pausing early.
+    std::set<std::string> strandSummonUnreachable;
     std::uint32_t strandSummonMs = 0; // how long the summons waited for a bot left behind in a fight
     // The stranded rescue's wait for out-of-gather swimmers before the lead bot's teleport: started on the run clock,
     // bounded by kStrandSwimWaitMs. Once spent the teleport goes ahead as before; the summon phase pauses if the
@@ -7169,6 +7172,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.strandSummonYd.clear();
     r.strandArrived.clear();
     r.strandSummonTries.clear();
+    r.strandSummonUnreachable.clear();
     r.strandSummonMs = 0;
     ClearStrandSwimWait(r);
     r.escapeFromMove = false;
@@ -9488,6 +9492,30 @@ inline bool QueueSwimmerBring(Run& r, const Facts& f, const std::string& name, c
     r.farBringUnreadMs.erase(name);
     r.farBringDeepMs.erase(name);
     return true;
+}
+
+// #1031: the teleport handoff for a summon refused `unreachable` (no walk reaches the lead bot for it): a swimmer in
+// water queues its bring at once (QueueSwimmerBring); any other member queues the far bring when the party is not
+// held off it (no real player, raid, unread member slot, lead bot in another part or lead bot the far one). False:
+// a hold blocks the handoff; a real player or a raid is never handed off (the far bring's older sources serve a raid).
+inline bool HandoffUnreachableSummon(Run& r, const Facts& f, const std::string& name, bool& swimmer)
+{
+    swimmer = false;
+    if (QueueSwimmerBring(r, f, name, "unreachable"))
+    {
+        swimmer = true;
+        return true;
+    }
+    if (f.players.empty() && f.unreadMemberSlots == 0 && !f.raid.on && !r.leadOtherPart && !ReadFarBot(f).leadStray)
+    {
+        r.farBringDue.insert(name);
+        r.farBringUnreachable.insert(name);
+        r.farBringFell.erase(name);
+        r.farBringUnreadMs.erase(name);
+        r.farBringDeepMs.erase(name);
+        return true;
+    }
+    return false;
 }
 
 // The ceiling of a pull's or a direct step's gather (kGatherCapMs). In order:
@@ -14063,6 +14091,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     if (order.compare(0, 7, "summon ") == 0)
     {
         std::string const name = order.substr(7);
+        bool const strandSummon = r.strandSummoned.count(name) > 0;
         bool const tooFar = ReactTooFarAnswer(answer);
         bool const busy = answer.compare(0, 4, "busy") == 0;
         if (!busy)
@@ -14131,31 +14160,25 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             r.note = order + " refused (" + answer + "): walking the cleared route back instead";
             return;
         }
-        if (!busy && facts && QueueSwimmerBring(r, *facts, name, answer))
+        if (!busy && answer.compare(0, 11, "unreachable") == 0)
         {
-            r.note = order + " refused (" + answer + "): the swimmer is teleported to the lead bot";
-            return;
-        }
-        // #1031 (live Razorfen Downs step 94): the summon is a walk of the member to the lead bot on this host, and the host found
-        // no navmesh route for it (`unreachable`: the mage stood 50.4 yd out, off every path to the lead bot). Nothing else would
-        // move it and the gather paused four times on it: the far bring (`bring`, the teleport, with its own gates, tries and
-        // step caps) owns it from here, as for a summon refused beyond ReactDistance.
-        // Not in a raid or with a real player in the party (the far bring's older sources serve a raid as before), and never
-        // when the lead bot is the far one (ReadFarBot: the party stands together and the lead bot may be the one on a
-        // disconnected floor): the pause names the lead bot, and a teleport of the party onto a stranded lead
-        // bot is no recovery. Never while the lead bot stands in another part of the instance (SummonToOtherPartLead's own
-        // recovery owns that summon). Without the facts at hand nothing is handed over.
-        if (answer.compare(0, 11, "unreachable") == 0 && !busy && facts && facts->players.empty() && facts->unreadMemberSlots == 0 &&
-            !facts->raid.on && !r.leadOtherPart && !ReadFarBot(*facts).leadStray)
-        {
-            r.farBringDue.insert(name);
-            r.farBringUnreachable.insert(name);
-            // This bring is the #1031 one now, never gated by the floor-fall check a member may still carry.
-            r.farBringFell.erase(name);
-            r.farBringUnreadMs.erase(name);
-            r.farBringDeepMs.erase(name);
-            r.note = order + " refused (" + answer + "): no walk reaches the lead bot for it: the teleport brings it";
-            return;
+            bool swimmer = false;
+            bool const handed = facts && HandoffUnreachableSummon(r, *facts, name, swimmer);
+            if (handed)
+            {
+                r.strandSummonUnreachable.erase(name);
+                r.note = swimmer ? order + " refused (" + answer + "): the swimmer is teleported to the lead bot"
+                                 : order + " refused (" + answer + "): no walk reaches the lead bot for it: the teleport brings it";
+                return;
+            }
+            // A strand summon refused unreachable while a temporary party-position hold blocks its bring: remember it so
+            // StrandedTeleportTick reevaluates the teleport as the hold clears instead of spending the summon retries.
+            if (strandSummon)
+            {
+                r.strandSummonUnreachable.insert(name);
+                r.note = order + " refused (" + answer + "): the party holds its teleport for now: it is tried again as the party allows";
+                return;
+            }
         }
     }
     // The loot method orders of a loot step's free-for-all detour (LootFfaStep). A refused `ffa` ends the
@@ -25961,6 +25984,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         r.strandSummon = !wipeReturn; // the host refuses every summon (D3): a wipe return teleports each bot itself
         r.strandSummoned.clear();
         r.strandSummonYd.clear();
+        r.strandSummonUnreachable.clear();
         r.strandSummonMs = 0;
         r.note = "the lead bot was stranded at " + spot + " with no way back: teleported " +
             (r.strandParty ? "to the party, the point it would have gone to is held by live hostiles" : "to " + target);
@@ -26010,11 +26034,39 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
                 r.strandArrived.insert(m.name);
                 continue;
             }
+            if (close)
+            {
+                r.strandSummonUnreachable.erase(m.name);
+                continue;
+            }
             // The revive bring or a queued far bring owns it until its retry and landing budgets expire.
             if (r.reviveBring.count(m.name))
+            {
+                r.strandSummonUnreachable.erase(m.name);
                 continue;
+            }
             if (!close && (FarBringMemberPending(r, f, m.name) || FarBringRetryOwned(r, f, m)))
             {
+                r.strandSummonUnreachable.erase(m.name);
+                if (!pending)
+                    pending = &m;
+                continue;
+            }
+            // A strand summon refused `unreachable` while a temporary party hold blocked its bring: reevaluate the
+            // teleport each tick as the hold clears, instead of spending the summon retries and pausing early.
+            if (r.strandSummonUnreachable.count(m.name))
+            {
+                if (m.inCombat || m.attackers > 0)
+                {
+                    if (!busy)
+                        busy = &m;
+                    if (!pending)
+                        pending = &m;
+                    continue;
+                }
+                bool swimmer = false;
+                if (HandoffUnreachableSummon(r, f, m.name, swimmer))
+                    r.strandSummonUnreachable.erase(m.name);
                 if (!pending)
                     pending = &m;
                 continue;
@@ -26109,6 +26161,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         {
             r.strandSummon = false;
             r.strandSummonMs = 0;
+            r.strandSummonUnreachable.clear();
             ClearStrandSwimWait(r);
             return false;
         }

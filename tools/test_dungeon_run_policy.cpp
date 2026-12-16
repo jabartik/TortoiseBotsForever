@@ -92285,6 +92285,93 @@ static void TestTemporaryDispatchHoldsPreserveSwimmerRetryOwnership()
     }
 }
 
+// A strand summon refused `unreachable` while a temporary party-position hold (the lead bot read as the stray one)
+// blocks its bring is remembered: once the hold clears the teleport eligibility is reevaluated and the swimmer is
+// brought instead of spending the summon retries and pausing early, and the overall wait still bounds a hold that
+// never clears.
+static void TestTemporaryPartyHoldReevaluatesUnreachableStrandSummon()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 200, 0, 0)};
+    std::string const answer = "unreachable: no navmesh route";
+    auto setupStranded = [&](Run& r, Facts& f) {
+        f = Party(0);
+        f.reviveRouteReturn = true;
+        f.leadZ = -57.0f;
+        f.leadInWater = true;
+        MemberFact mag = Mem("Bfmag", 128.0f);
+        mag.x = 128.0f;
+        mag.y = 4.0f;
+        mag.z = -55.9f;
+        mag.inWater = true;
+        MemberFact hun = Mem("Bfhun", 129.0f);
+        hun.x = 129.0f;
+        hun.y = 4.0f;
+        hun.z = -55.9f;
+        hun.inWater = true;
+        f.members = {Mem("Tanky", 0.0f), mag, hun};
+        f.maxMemberYd = 129.0f;
+        r = Start(&plan, 1);
+        RescueDue(r, f, 0);
+        for (std::uint32_t ms = 0; ms < kStrandSwimWaitMs; ms += kTickMs)
+            CHECK(Tick(r, f, kTickMs).empty());
+        RescueReadClear(f, r);
+        CHECK(Tick(r, f, kTickMs).find("rescue from ") == 0);
+        f.leadZ = 0.0f;
+        CHECK(Tick(r, f, kStrandSettleMs).empty());
+        CHECK(r.strandSummon);
+    };
+    {
+        Run r;
+        Facts f;
+        setupStranded(r, f);
+        CHECK(ReadFarBot(f).leadStray);
+        // Both swimmers' summons are refused unreachable while the temporary hold blocks their bring.
+        CHECK(Tick(r, f, kTickMs) == "summon Bfmag");
+        OrderRefused(r, "summon Bfmag", answer, &f);
+        CHECK(Tick(r, f, kTickMs) == "summon Bfhun");
+        OrderRefused(r, "summon Bfhun", answer, &f);
+        CHECK(r.farBringDue.empty());
+        CHECK(r.strandSummonTries["Bfmag"] == 1 && r.strandSummonTries["Bfhun"] == 1);
+        // The hold persists: no summon retry is spent and the run does not pause.
+        for (int i = 0; i < 5; ++i)
+        {
+            CHECK(Tick(r, f, kTickMs).empty());
+            CHECK(r.state == State::Running);
+        }
+        // A follower returns to the lead bot, clearing leadStray: the bring is queued and goes out.
+        Facts clear = f;
+        clear.members[2] = Mem("Bfhun", 2.0f);
+        CHECK(!ReadFarBot(clear).leadStray);
+        CHECK(Tick(r, clear, kTickMs).empty());
+        CHECK(r.state == State::Running);
+        CHECK(r.farBringDue.count("Bfmag") == 1 && r.farBringSwim.count("Bfmag") == 1);
+        CHECK(Tick(r, clear, kTickMs) == "bring Bfmag");
+    }
+    {
+        Run r;
+        Facts f;
+        setupStranded(r, f);
+        CHECK(Tick(r, f, kTickMs) == "summon Bfmag");
+        OrderRefused(r, "summon Bfmag", answer, &f);
+        CHECK(Tick(r, f, kTickMs) == "summon Bfhun");
+        OrderRefused(r, "summon Bfhun", answer, &f);
+        for (int i = 0; i < 5; ++i)
+        {
+            CHECK(Tick(r, f, kTickMs).empty());
+            CHECK(r.state == State::Running);
+        }
+        // The hold never clears: no early pause before the overall rescue deadline.
+        while (r.state == State::Running && r.strandSummonMs + kTickMs < kStrandSummonWaitMs)
+            (void)Tick(r, f, kTickMs);
+        CHECK(r.state == State::Running);
+        while (r.state == State::Running && r.strandSummonMs <= kStrandSummonWaitMs + kTickMs)
+            (void)Tick(r, f, kTickMs);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("Bfmag") != std::string::npos);
+    }
+}
+
 // When ArmReviveBring takes ownership of a queued swimmer (or any far-bring entry leaves farBringDue), stale
 // swimmer tags must be pruned so a subsequent ordinary dry far bring for that member is not dropped by swimGone.
 static void TestReviveBringPrunesSwimmerTags()
@@ -92605,6 +92692,7 @@ int main()
     TestDamagingLiquidVetoBoundsRegroupInsteadOfLooping();
     TestStalledSwimmerWalksReachTeleportFallback();
     TestTemporaryDispatchHoldsPreserveSwimmerRetryOwnership();
+    TestTemporaryPartyHoldReevaluatesUnreachableStrandSummon();
     TestStalledSwimmerBringIsHeldWhileThePartyHoldsIt();
     TestBringWaitsForAFallingLeadBot();
     TestInSightSwimWalkHoldsTheSwimmerBring();
