@@ -85,7 +85,7 @@ class TheGlueUsesThem(unittest.TestCase):
         for site in ("LiftRunHoldInFight.before", "LiftRunHoldInFight.after", "RetryLiftedLeadEngagement.before",
                      "RetryLiftedLeadEngagement.after", "ResumeLiftedRunHold.queued"):
             self.assertIn('"%s")' % site, orders)
-        check = function_body(run_cpp, r"bool CheckRunRecord\(RunRec\* rec, char const\* site\)\s*\{")
+        check = function_body(run_cpp, r"bool CheckRunRecord\(RunRec\* rec, char const\* site, bool stopRun\)\s*\{")
         self.assertIn("BOTCORRUPT run=%u leader=%s site=%s prev=%s container=%s size=%u", check)
         self.assertLess(check.index("BOTCORRUPT"), check.index("std::abort()"))
         self.assertIn("tuning::CorruptAbortOn()", check)
@@ -99,10 +99,10 @@ class TheGlueUsesThem(unittest.TestCase):
         self.assertIn("kRunDeathMapCap = 64", sanity)
         self.assertIn("kRunDiedAtMsCap = 1024", sanity)
         run_cpp = text("host/run/TbRun.cpp")
-        check = function_body(run_cpp, r"bool CheckRunRecord\(RunRec\* rec, char const\* site\)\s*\{")
+        check = function_body(run_cpp, r"bool CheckRunRecord\(RunRec\* rec, char const\* site, bool stopRun\)\s*\{")
         self.assertIn("RunDeathMapsSane(rec->run, kRunDeathMapCap, kRunDiedAtMsCap, bad)", check)
         stop = function_body(run_cpp, r"StopOutcome StopRun\(RunRec& rec, uint32 nowMs, std::string const& reason\)\s*\{")
-        self.assertIn('CheckRunRecord(&rec, "StopRun")', stop)
+        self.assertIn('CheckRunRecord(&rec, "StopRun", false)', stop)
         finish = function_body(run_cpp, r"uint32 Finish\(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false\)\s*\{")
         self.assertIn("if (!rec.corrupt)\n        Observe(rec, nowMs, nullptr);", finish)
         tick = function_body(run_cpp, r"void TickRun\(RunRec& rec, uint32 nowMs\)\s*\{")
@@ -122,6 +122,16 @@ class TheGlueUsesThem(unittest.TestCase):
         retry = function_body(orders, r"void RetryLiftedLeadEngagement\(Player\* bot, PlayerbotAI\* ai\)\s*\{")
         self.assertIn('if (!run::CheckRunRecord(runRec, "RetryLiftedLeadEngagement.before") || runRec->corrupt)\n        return;', retry)
         self.assertLess(retry.index("RetryLiftedLeadEngagement.before"), retry.index("EngagePartyAttackerForLead(bot, ai, picks)"))
+
+    def test_an_explicit_stop_reports_its_own_release(self):
+        # Codex follow-up (1215): the integrity check inside a stop only marks the record; the stop runs once and returns its own outcome.
+        run_cpp = text("host/run/TbRun.cpp")
+        check = function_body(run_cpp, r"bool CheckRunRecord\(RunRec\* rec, char const\* site, bool stopRun\)\s*\{")
+        self.assertIn("if (stopRun && !Ended(*rec))", check)
+        stop = function_body(run_cpp, r"StopOutcome StopRun\(RunRec& rec, uint32 nowMs, std::string const& reason\)\s*\{")
+        self.assertIn('CheckRunRecord(&rec, "StopRun", false)', stop)
+        self.assertNotIn("return out;", stop[:stop.index("stoppolicy::StopForcesRelease")])
+        self.assertLess(stop.index('CheckRunRecord(&rec, "StopRun", false)'), stop.index("stoppolicy::StopForcesRelease"))
 
     def test_a_corrupt_record_is_never_replanned_or_copied(self):
         # Codex follow-up (1215): replan's full copy walks the record's cyclic containers, so a corrupt record stops the replan first.

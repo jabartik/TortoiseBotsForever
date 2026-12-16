@@ -294,7 +294,7 @@ RunRec* Find(ObjectGuid leader)
     return it == Table().end() ? nullptr : it->second.get();
 }
 
-bool CheckRunRecord(RunRec* rec, char const* site)
+bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun)
 {
     static char const* prev = "none";       // the site of the last check that passed (any run); world thread only
     if (!rec || rec->corrupt)
@@ -311,7 +311,7 @@ bool CheckRunRecord(RunRec* rec, char const* site)
     if (tuning::CorruptAbortOn())
         std::abort();
     prev = site;
-    if (!Ended(*rec))
+    if (stopRun && !Ended(*rec))
         StopRun(*rec, GameTime::GetGameTimeMS(), "run record corrupt");
     return false;
 }
@@ -3935,8 +3935,9 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
 StopOutcome StopRun(RunRec& rec, uint32 nowMs, std::string const& reason)
 {
     StopOutcome out;
-    if (!rec.corrupt && !CheckRunRecord(&rec, "StopRun"))
-        return out;
+    // Codex follow-up (1215): a failed check here only marks the record; this stop runs once and returns its own outcome (pending, stayed).
+    if (!rec.corrupt)
+        CheckRunRecord(&rec, "StopRun", false);
     // #805: a second stop on a stopped run whose party release still waits for the fight is the owner asking for the release now.
     if (stoppolicy::StopForcesRelease(Ended(rec), rec.releasePending))
     {
