@@ -88,6 +88,9 @@ class TheGlueUsesThem(unittest.TestCase):
         check = function_body(run_cpp, r"bool CheckRunRecord\(RunRec\* rec, char const\* site, bool stopRun\)\s*\{")
         self.assertIn("BOTCORRUPT run=%u leader=%s site=%s prev=%s container=%s size=%u", check)
         self.assertLess(check.index("BOTCORRUPT"), check.index("std::abort()"))
+        # Codex follow-up (1215): the diagnostic reaches stderr and is flushed before the abort (the async log may not write it first).
+        self.assertLess(check.index("std::fprintf(stderr"), check.index("std::fflush(stderr)"))
+        self.assertLess(check.index("std::fflush(stderr)"), check.index("std::abort()"))
         self.assertIn("tuning::CorruptAbortOn()", check)
         self.assertIn('"run record corrupt"', check)
         self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true)', text("host/run/TbRunTuning.cpp"))

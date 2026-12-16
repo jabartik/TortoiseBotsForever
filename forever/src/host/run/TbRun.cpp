@@ -2,6 +2,8 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRun.h"
+#include <cstdio>
+#include <cstdlib>
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -306,10 +308,17 @@ bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun)
         return true;
     }
     rec->corrupt = true;
-    sLog.outString("TortoiseBots: BOTCORRUPT run=%u leader=%s site=%s prev=%s container=%s size=%u", unsigned(rec->runId),
+    char line[512];
+    std::snprintf(line, sizeof(line), "TortoiseBots: BOTCORRUPT run=%u leader=%s site=%s prev=%s container=%s size=%u", unsigned(rec->runId),
         rec->leaderName.c_str(), site, prev, bad, unsigned(DeathMapSizeOf(rec->run, bad)));
+    sLog.outString("%s", line);
     if (tuning::CorruptAbortOn())
+    {
+        // Codex follow-up (1215): the async log may not write the line before the abort, so it also goes to stderr, flushed first.
+        std::fprintf(stderr, "%s\n", line);
+        std::fflush(stderr);
         std::abort();
+    }
     prev = site;
     if (stopRun && !Ended(*rec))
         StopRun(*rec, GameTime::GetGameTimeMS(), "run record corrupt");
