@@ -61535,7 +61535,16 @@ static void TestStandPullShotWalkSecondRecallPauses_r29()
     CHECK(r.standShotRecalls == kStandPullShotRecallsMax);
     CHECK(r.standPullNoWalkAsked && r.standPullMs == StandPullCapMs(r));
     CHECK(r.note == "stand pull: 14750 0x0000000000000009 cannot be shot from the stand (2 shots drew no fight before the tank "
-        "walked 10 yd off the stand); .bot run resume pulls it as a plain pull");
+        "walked 10 yd off the stand); .bot run resume waits another lap at the stand for it, or .bot run skip");
+    CHECK(Resume(r));
+    CHECK(r.state == State::Running && r.standShotRecalls == 0 && !r.standPullNoWalkAsked && StandPullResumedLap(r));
+    Facts wait = PatrolPullFacts(40.0f); // out of shot: resume waits another lap at the stand, not a plain pull
+    for (int i = 0; i < 5; ++i)
+    {
+        CHECK(Tick(r, wait).empty());
+        CHECK(r.state == State::Running);
+    }
+    CHECK(Tick(r, f) == "pullback 9");
 }
 
 static void TestStandPullShotWalkResetStep_r29()

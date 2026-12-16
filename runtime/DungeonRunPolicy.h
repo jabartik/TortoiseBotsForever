@@ -21106,7 +21106,7 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
     r.standShotRecallPausePending = false;
     MarkStandPullSpent(r);
     Pause(r, StandPullCannotShootLine(StandPullRowUnit(r, f, s),
-        "2 shots drew no fight before the tank walked 10 yd off the stand", StandPullResumeAdvice::Plain));
+        "2 shots drew no fight before the tank walked 10 yd off the stand", StandPullResumeAdvice::Lap));
     return true;
 }
 
