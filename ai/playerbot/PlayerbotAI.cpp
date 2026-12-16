@@ -6192,13 +6192,9 @@ void PlayerbotAI::ParkPetForPullHold()
     // pre-hold stance with REACT_PASSIVE.
     if (pullHoldPetStance_ == kNoSavedStance)
     {
-        // The stand leash parked this pet first: its saved stance is the pre-hold one (hand-off, fu-pet-stays-at-stand-1215).
+        // The stand leash parked this pet first: its saved stance is the pre-hold one. The leash keeps its park (it releases the pet itself).
         if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet->GetGUID())
-        {
             pullHoldPetStance_ = standLeashPetStance_;
-            standLeashPetStance_ = kNoSavedStance;
-            standLeashPetGuid_.Clear();
-        }
         else if (pet->GetReactState() != REACT_PASSIVE)
             pullHoldPetStance_ = static_cast<int>(pet->GetReactState());
     }
@@ -6269,6 +6265,9 @@ void PlayerbotAI::RestorePullHoldPet()
         return;
     Pet* pet = bot->GetPet();
     if (!pet)
+        return;
+    // The stand leash still parks this pet and holds the same saved stance: the leash puts it back on its own release.
+    if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet->GetGUID())
         return;
     // Only undo our own park: a stance the player (or another order) set
     // meanwhile is theirs, not the hold's.
@@ -6379,14 +6378,12 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         ObjectGuid const guid = pet->GetGUID();
         if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
         {
-            // The stand leash parked this pet first: its saved stance is the pre-hold one (hand-off, fu-pet-stays-at-stand-1215).
+            // The stand leash parked this pet first: its saved stance is the pre-hold one. The leash keeps its park (it releases the pet itself).
             if (charmHoldPetStance_ == kNoSavedStance || charmHoldPetGuid_ != guid)
             {
                 charmHoldPetStance_ = standLeashPetStance_;
                 charmHoldPetGuid_ = guid;
             }
-            standLeashPetStance_ = kNoSavedStance;
-            standLeashPetGuid_.Clear();
         }
         else if (pet->GetReactState() != REACT_PASSIVE && (charmHoldPetStance_ == kNoSavedStance || charmHoldPetGuid_ != guid))
         {

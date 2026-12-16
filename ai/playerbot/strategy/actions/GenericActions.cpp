@@ -348,6 +348,7 @@ bool SetPetAction::Execute(Event& event)
 
             tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
             bot->PetSpellInitialize();
+            ai->YieldPetStanceHolds();
 
             ai->TellPlayer(requester, "Setting pet to aggressive mode");
             return true;
@@ -362,6 +363,7 @@ bool SetPetAction::Execute(Event& event)
 
             tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
             bot->PetSpellInitialize();
+            ai->YieldPetStanceHolds();
 
             ai->TellPlayer(requester, "Setting pet to defensive mode");
             return true;
@@ -376,6 +378,7 @@ bool SetPetAction::Execute(Event& event)
 
             tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
             bot->PetSpellInitialize();
+            ai->YieldPetStanceHolds();
 
             ai->TellPlayer(requester, "Setting pet to passive mode");
             return true;

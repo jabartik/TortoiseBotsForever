@@ -28,6 +28,7 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.supervise_src = read("ai/playerbot/strategy/actions/GenericActions.cpp")
         self.attack_src = read("ai/playerbot/strategy/actions/AttackAction.cpp")
         self.pethold_src = read("ai/playerbot/policy/combat/PetHoldPolicy.h")
+        self.policy_src = read("ai/playerbot/policy/combat/StandPullLeashPolicy.h")
         self.playerbot_ai_src = read("ai/playerbot/PlayerbotAI.cpp")
         self.playerbot_ai_h = read("ai/playerbot/PlayerbotAI.h")
         self.config_h = read("ai/playerbot/PlayerbotAIConfig.h")
@@ -64,14 +65,51 @@ class StandLeashPetStayWiring(unittest.TestCase):
         destroy = function_body(self.engine_src, "void Destroy(Brain* brain)\n{")
         self.assertIn("RestoreStandLeashPet(brain->bot)", destroy)
         self.assertLess(destroy.index("RestoreStandLeashPet(brain->bot)"), destroy.index("Dispose(brain)"))
+        # The stance the holds kept goes on the pet before the restore (a pull or charm hold outlives the leash's release).
+        self.assertLess(destroy.index("PersistStandLeashPetStance(brain->bot)"), destroy.index("RestoreStandLeashPet(brain->bot)"))
         # (b) a logout of ours drops the brain before Tick logs the player out; a kick is read in Tick itself, so it restores first.
         update = self.bot_mgr_src[self.bot_mgr_src.index("            DropBrain(bot);   // Destroy puts a parked pet"):]
         update = update[: update.index("bot.session->Tick(diff)")]
         self.assertIn("IsKickRequested()", update)
         self.assertIn("engine::RestoreStandLeashPet(bot.session->GetPlayer())", update)
-        # (c) the core's save hook (autosave, shutdown save, logout save) runs before the pet is written.
+        self.assertLess(update.index("engine::PersistStandLeashPetStance(bot.session->GetPlayer())"),
+                        update.index("engine::RestoreStandLeashPet(bot.session->GetPlayer())"))
+        # (c) the core's save hook (autosave, shutdown save, logout save) writes the held stance and keeps the park on.
         save = function_body(self.scripts_src, "void OnSave(Player* player) override")
-        self.assertIn("engine::RestoreStandLeashPet(player)", save)
+        self.assertIn("engine::PersistStandLeashPetStance(player)", save)
+        self.assertNotIn("RestoreStandLeashPet", save)
+
+    def test_the_owner_death_writes_the_held_stance_before_the_core_removes_the_pet(self):
+        # Unit::Kill runs OnUnitDeath before the core's setDeathState(JUST_DIED), whose Player::RemovePet saves the pet with its stance.
+        death = function_body(self.scripts_src, "void OnUnitDeath(Unit* victim, Unit* killer) override")
+        self.assertIn("engine::PersistStandLeashPetStance(player)", death)
+        self.assertLess(death.index("engine::PersistStandLeashPetStance(player)"), death.index("CancelPetLoadBeforeDeath(player)"))
+        impl = function_body(self.engine_src, "void PersistStandLeashPetStance(Player* bot)\n{")
+        self.assertIn("->PersistStandLeashPetStance()", impl)
+
+    def test_the_pull_end_defers_to_a_leash_park_that_still_holds_the_pet(self):
+        body = function_body(self.playerbot_ai_src, "void PlayerbotAI::RestorePullHoldPet()")
+        self.assertIn("standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet->GetGUID()", body)
+        self.assertLess(body.index("standLeashPetGuid_ == pet->GetGUID()"), body.index("pet->SetReactState(stance)"))
+
+    def test_the_hand_offs_keep_the_leash_park(self):
+        # The pull hold and the charm hold copy the leash's saved stance; the leash keeps its own record until it releases the pet.
+        pull = function_body(self.playerbot_ai_src, "void PlayerbotAI::ParkPetForPullHold()")
+        charm = function_body(self.playerbot_ai_src, "void PlayerbotAI::UpdateCharmedAllyPetHold()")
+        self.assertNotIn("standLeashPetStance_ = kNoSavedStance", pull)
+        self.assertNotIn("standLeashPetStance_ = kNoSavedStance", charm)
+
+    def test_an_owner_off_the_stand_releases_the_park(self):
+        judge = function_body(self.policy_src, "inline StandLeashPetStay StandLeashPetStayJudge(")
+        self.assertIn("f.ownerDistYd > kStandPullPetBackYd", judge)
+        self.assertLess(judge.index("f.ownerDistYd > kStandPullPetBackYd"), judge.index("StandLeashPetStay::Keep"))
+        step = function_body(self.supervise_src, "static bool StandLeashPetStayStep(")
+        self.assertIn("f.ownerDistYd = ai::StandPullLeashDistance(bot->GetPositionX()", step)
+
+    def test_an_explicit_stance_order_yields_the_holds(self):
+        # Each of the three player stance orders in SetPetAction gives the pet up to the player (the holds put nothing back).
+        self.assertEqual(3, self.supervise_src.count("ai->YieldPetStanceHolds();"))
+        self.assertIn("void YieldPetStanceHolds();", self.playerbot_ai_h)
 
     def test_the_stance_pin_leaves_a_parked_pet_alone(self):
         stance = function_body(self.supervise_src, "bool SetPetStanceAction::Execute(")
