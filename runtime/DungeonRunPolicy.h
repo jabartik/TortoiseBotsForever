@@ -19359,11 +19359,15 @@ inline bool KillFirstGridReadsOwner(bool totemFocus, bool creature, bool planBos
     return totemFocus && creature && planBoss && !alreadyRead;
 }
 
-// scholo-r19 (AiPlayerbot.DungeonRunLowKillFirstPct): whether a kill_first unit's health is at or under the key's percent. The
-// key off (0), or a read without hit points (a corpse still flagged): false.
+inline bool FleeRunnerInLiquid(const Facts& f, const UnitFact& u);
+inline bool FleeChaseRead(const Facts& f, const UnitFact& u);
+inline bool FleeChaseIntoPack(const Run& r, const Facts& f, const UnitFact& u);
+
+// AiPlayerbot.DungeonRunLowKillFirstPct: whether a kill_first unit's health is at or under the key's percent.
+// Fleeing units stay under FleeFinishTarget and its pack/liquid vetoes, so low-health promotion never overrides them.
 inline bool LowKillFirstUnit(const Facts& f, const UnitFact& u)
 {
-    if (f.lowKillFirstPct == 0 || !u.health || !u.maxHealth)
+    if (f.lowKillFirstPct == 0 || u.fleeing || !u.health || !u.maxHealth)
         return false;
     return static_cast<std::uint64_t>(u.health) * 100u <=
            static_cast<std::uint64_t>(u.maxHealth) * static_cast<std::uint64_t>(f.lowKillFirstPct);
@@ -19397,7 +19401,10 @@ inline const UnitFact* PickKillFirst(const Run& r, const Facts& f)
     int heldRank = 0;
     for (const UnitFact& u : f.killFirst)
     {
-        if (!u.hostile || !u.attackable || u.evading || u.stealthed || r.ccSent.count(u.guid))
+        bool const fleeingVetoed = u.fleeing &&
+            ((FleeChaseRead(f, u) && FleeChaseIntoPack(r, f, u)) || FleeRunnerInLiquid(f, u) ||
+                (r.fleeChaseGuid == u.guid && !r.fleeOrderOut));
+        if (!u.hostile || !u.attackable || u.evading || u.stealthed || fleeingVetoed || r.ccSent.count(u.guid))
             continue;
         // Its focus was refused a moment ago (kFocusRefusedIgnoreMs).
         auto const refused = r.focusRefused.find(u.guid);

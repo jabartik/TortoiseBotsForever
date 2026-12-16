@@ -25771,6 +25771,133 @@ static void TestLowKillFirstGoesFirst()
     CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
 }
 
+static void TestLowKillFirstDoesNotOverrideFleePackVeto()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001, 9002};
+    auto mk = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp, bool fleeing = false) {
+        UnitFact u = Unit(g, e, d);
+        u.x = d;
+        u.engaged = true;
+        u.hostile = true;
+        u.attackable = true;
+        u.hitsParty = true;
+        u.fleeing = fleeing;
+        u.health = hp;
+        u.maxHealth = 100;
+        return u;
+    };
+    StandPackReach pack;
+    pack.guid = 900;
+    pack.entry = 9900;
+    pack.x = 25.0f;
+    pack.reachYd = 10.0f;
+
+    // 1. Blocked chase: another pack vetoes the fleer; low-health focus never overrides it (lower, equal, or higher rank).
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(0);
+        f.anyInCombat = true;
+        f.engagedRead = true;
+        f.lowKillFirstPct = 35;
+        UnitFact const healthy = mk(601, 9001, 5, 80);
+        f.units = {healthy};
+        f.engagedUnits = {healthy};
+        f.killFirst = {healthy};
+        CHECK(Tick(r, f) == "focus 601");
+
+        UnitFact fleer = mk(602, 9002, 10, 14, true);
+        f.units = {healthy, fleer};
+        f.engagedUnits = {healthy, fleer};
+        f.killFirst = {healthy, fleer};
+        f.fleeReadGuid = 602;
+        f.fleeReach = {pack};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+
+        // Same rank: still stays on 601.
+        fleer.entry = 9001;
+        f.units[1] = fleer;
+        f.engagedUnits[1] = fleer;
+        f.killFirst[1] = fleer;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+
+        // Higher-ranked fleer blocked by a pack: still vetoed, focus stays on lower-ranked healthy 601.
+        UnitFact const lowRankHealthy = mk(601, 9002, 5, 80);
+        f.units = {lowRankHealthy, fleer};
+        f.engagedUnits = {lowRankHealthy, fleer};
+        f.killFirst = {lowRankHealthy, fleer};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+    }
+
+    // 2. Withdrawn chase: attack goes out when clear, follow withdraws when pack appears, and next tick does not focus 602.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(0);
+        f.anyInCombat = true;
+        f.engagedRead = true;
+        f.lowKillFirstPct = 35;
+        UnitFact const healthy = mk(601, 9001, 5, 80);
+        f.units = {healthy};
+        f.engagedUnits = {healthy};
+        f.killFirst = {healthy};
+        CHECK(Tick(r, f) == "focus 601");
+
+        UnitFact const fleer = mk(602, 9001, 10, 14, true);
+        f.units = {healthy, fleer};
+        f.engagedUnits = {healthy, fleer};
+        f.killFirst = {healthy, fleer};
+        f.fleeReadGuid = 602;
+        CHECK(Tick(r, f) == "attack 602");
+        CHECK(r.fleeOrderOut && r.fleeChaseGuid == 602);
+        f.fleeReach = {pack};
+        CHECK(Tick(r, f) == "follow");
+        CHECK(!r.fleeOrderOut && r.fleeChaseGuid == 602);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+    }
+
+    // 3. Unanswered chase (pack-read timeout): after kFleeReadWaitMs falls through, focus still stays on 601.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(0);
+        f.anyInCombat = true;
+        f.engagedRead = true;
+        f.lowKillFirstPct = 35;
+        UnitFact const healthy = mk(601, 9001, 5, 80);
+        f.units = {healthy};
+        f.engagedUnits = {healthy};
+        f.killFirst = {healthy};
+        CHECK(Tick(r, f) == "focus 601");
+
+        UnitFact fleer = mk(602, 9002, 10, 14, true);
+        f.units = {healthy, fleer};
+        f.engagedUnits = {healthy, fleer};
+        f.killFirst = {healthy, fleer};
+        CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+
+        // Same rank after timeout: still stays on 601 instead of promoting the fleeing 14% unit.
+        fleer.entry = 9001;
+        f.units[1] = fleer;
+        f.engagedUnits[1] = fleer;
+        f.killFirst[1] = fleer;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+    }
+}
+
 // ZG t1106b: the held totem focus was re-sent only while NO damage dealer was on the totem, so one hunter held the
 // refocus off for the totem's whole life (94 % of totem-up frames with no bot on it; totem life 12 s in losses, 5 s
 // in kills). It is due while fewer than kTotemFocusDpsWanted damage dealers (or every living one) are on the totem,
@@ -89443,6 +89570,7 @@ int main()
     TestKillFirstKeepsItsUnitAgainstAnEqualRank();
     TestKillFirstNewWardPreemptsHeldTotem();
     TestLowKillFirstGoesFirst();
+    TestLowKillFirstDoesNotOverrideFleePackVeto();
     TestTotemRefocusWhileFewerDpsThanWantedHoldIt();
     TestTotemRefocusGoesOutAheadOfACcOrder();
     TestGuardLeavesACasterAtItsCamp();
