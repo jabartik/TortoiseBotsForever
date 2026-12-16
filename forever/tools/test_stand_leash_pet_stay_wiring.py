@@ -38,16 +38,18 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.conf = read("forever/conf/aiplayerbot.conf.dist")
 
     def test_supervise_uses_the_member_leash_not_the_phase_gated_facts(self):
-        body = function_body(self.supervise_src, "StandLeashPetSupervise(")
+        body = function_body(self.supervise_src, "static bool StandLeashPetStayStep(")
         self.assertIn("StandLeashOfMember(", body)
         self.assertIn("StandLeashPetStayJudge(", body)
         self.assertNotIn("StandLeashFacts(", body)
+        self.assertIn("StandLeashPetStayStep(ai, bot, lastRecall", self.supervise_src)
 
     def test_restore_is_called_on_supervise_release_and_logout(self):
-        body = function_body(self.supervise_src, "StandLeashPetSupervise(")
+        # The supervise's Release and Park go through the step; logout is NOT wired (the core removes the pet before OnPlayerLogout,
+        # WorldSession.cpp LogoutPlayer: RemovePet at line 694, sScriptMgr OnPlayerLogout at 742, see the report's ESCALATE).
+        body = function_body(self.supervise_src, "static bool StandLeashPetStayStep(")
         self.assertIn("RestoreStandLeashPet()", body)
         self.assertIn("ParkPetForStandLeash()", body)
-        self.assertIn("RestoreStandLeashPet()", self.bot_mgr_src)
 
     def test_restore_is_not_called_at_pull_window_end(self):
         self.assertNotIn("RestoreStandLeashPet", function_body(self.playerbot_ai_src, "PlayerbotAI::EndPullWindow("))

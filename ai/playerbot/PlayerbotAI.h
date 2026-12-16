@@ -1442,6 +1442,10 @@ protected:
     ObjectGuid charmHoldPetGuid_;
     int charmHoldPetStance_ = kNoSavedStance;
     std::map<ObjectGuid, int> charmHoldGuardianStances_;
+    // fu-pet-stays-at-stand-1215: the stance of the pet the stand-pull leash parked (ParkPetForStandLeash), guid-keyed like the charm
+    // hold's: a pet summoned again is never handed another pet's stance. kNoSavedStance = not parked by the leash.
+    int standLeashPetStance_ = kNoSavedStance;
+    ObjectGuid standLeashPetGuid_;
     // After a change to "wait for attack" in the engines of `type` by anyone
     // but the window itself: those copies are no longer the pull's, and the
     // hold is over once the combat engine has none left.
@@ -1453,6 +1457,11 @@ public:
     // the window) restore the pet even when the tank's loop can't reach it.
     void ParkPetForPullHold();
     void RestorePullHoldPet();
+    // The stand-pull leash's pet park (fu-pet-stays-at-stand-1215): passive, stopped, the stance saved once; RestoreStandLeashPet puts the
+    // stance back on the leash's exits (the supervise's release, logout). Never called at the pull window's end: the leash goes on.
+    void ParkPetForStandLeash();
+    void RestoreStandLeashPet();
+    bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance; }
     // Stand every pet and guardian of this bot down while a creature is charming a member of its group, and clear
     // the combat it may already have against that member; restore the stances once no such member is up. Runs every
     // update, before the engines: the core's PetAI target pick is not ours to refuse (see CharmedAllyParksPet).

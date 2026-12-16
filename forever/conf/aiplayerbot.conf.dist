@@ -220,6 +220,9 @@ AiPlayerbot.DungeonRunStandPullLosPause = 0
 # AiPlayerbot.DungeonRunStandPullLeash  (bool, PlayerbotAIConfig.cpp:260)
 AiPlayerbot.DungeonRunStandPullLeash = 1
 
+# AiPlayerbot.DungeonRunStandPullPetStay  (bool, PlayerbotAIConfig.cpp:261)
+AiPlayerbot.DungeonRunStandPullPetStay = 0
+
 # AiPlayerbot.DungeonRunAutoCc  (bool, PlayerbotAIConfig.cpp:261)
 AiPlayerbot.DungeonRunAutoCc = 0
 

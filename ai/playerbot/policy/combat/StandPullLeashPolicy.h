@@ -599,6 +599,57 @@ namespace ai
         return StandLeashJudgeMove(l, withRings);
     }
 
+    // fu-pet-stays-at-stand-1215: the party pet is kept at the stand during a stand-pull leash (key AiPlayerbot.DungeonRunStandPullPetStay).
+    // A pet that is out (its victim past kStandPullChaseYd, or itself past kStandPullPetStrayYd) is parked: passive, stopped and called
+    // back to its owner; a parked pet within kStandPullPetBackYd of the stand gets its stance back. Read from the member's own leash
+    // (StandLeashOfMember), never the phase-gated facts: membersSuspended, tankReleased, packArrived and phase are not read here (H1).
+    constexpr float kStandPullPetStrayYd = 12.0f; // a pet farther than this from the stand is parked and called back
+    constexpr float kStandPullPetBackYd = 8.0f;   // a parked pet this close to the stand gets its stance back
+
+    struct StandLeashPetFacts
+    {
+        bool keyOn = false;          // AiPlayerbot.DungeonRunStandPullPetStay
+        bool leashRead = false;      // TortoiseBots::run::StandLeashOfMember returned true
+        bool ownerIsLead = false;    // TortoiseBots::run::StandLeashLeadOfMember(owner)
+        bool ownerAlive = true;
+        bool petAlive = true;
+        bool playerOrdered = false;  // the pet's victim is the player-ordered attack target (ai::StandPullPlayerOrdered)
+        bool parked = false;         // this hold parked the pet already (saved stance present for this pet guid)
+        float petDistYd = 0.0f;      // pet to stand, StandPullLeashDistance
+        bool hasVictim = false;
+        float victimDistYd = 0.0f;   // pet's victim to stand
+    };
+
+    // None: nothing to do (no hold of ours, nothing wrong). Release: restore the saved stance (only if parked). Park: save the stance once,
+    // set passive, AttackStop, COMMAND_FOLLOW (throttled). Keep: parked and not back yet: stay passive, resend FOLLOW (throttled).
+    enum class StandLeashPetStay : std::uint8_t { None, Release, Park, Keep };
+
+    inline StandLeashPetStay StandLeashPetStayJudge(StandPullLeash const& l, bool tankFighting, StandLeashPetFacts const& f)
+    {
+        if (!f.keyOn || !f.leashRead || !l.on || !tankFighting || f.ownerIsLead || !f.ownerAlive || !f.petAlive || f.playerOrdered)
+            return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
+        if (f.parked)
+            return f.petDistYd <= kStandPullPetBackYd ? StandLeashPetStay::Release : StandLeashPetStay::Keep;
+        if (f.hasVictim && f.victimDistYd > kStandPullChaseYd)
+            return StandLeashPetStay::Park;
+        if (f.petDistYd > kStandPullPetStrayYd)
+            return StandLeashPetStay::Park;
+        return StandLeashPetStay::None;
+    }
+
+    // The stance a pet is parked with is saved once. A pet already passive (the pull hold's or the charm hold's park) keeps THEIR saved
+    // stance, never PASSIVE from another hold; a pet that is not passive keeps its own; passive with no other hold is the player's PASSIVE.
+    inline int StandLeashSavedStanceToKeep(int current, bool currentPassive, int pullSaved, int charmSaved, int noSaved)
+    {
+        if (!currentPassive)
+            return current;
+        if (pullSaved != noSaved)
+            return pullSaved;
+        if (charmSaved != noSaved)
+            return charmSaved;
+        return current;
+    }
+
     // The one guarded route object (MovementActions.cpp: dispatched unchanged): the spline a guarded move launched is recorded with its
     // id; every tick the member's running spline is asked against it. The same spline: Keep. Another one (the point generator's
     // re-path after a speed change or a root, a later move): Judge, and the new route walks on only if it passes the same guard.
