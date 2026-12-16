@@ -212,6 +212,11 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.assertLess(handle_pet.index("PreparePetStanceForDismiss()"), handle_pet.index("PetDismissCommandCompat("))
         self.assertLess(handle_pet.index("PetDismissCommandCompat("), handle_pet.index("FinishPetDismiss("))
 
+    def test_legacy_recall_respects_player_ordered_attack_target(self):
+        recall = function_body(self.supervise_src, "void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)")
+        self.assertIn("ai::StandPullPlayerOrdered(ai, victim)", recall)
+        self.assertLess(recall.index("ai::StandPullPlayerOrdered(ai, victim)"), recall.index("StandLeashPetHeld(ai, bot, victim)"))
+
     def test_key_is_read_with_default_false(self):
         self.assertIn(f'GetBoolDefault("{KEY}", false)', self.config_cpp)
         self.assertIn("dungeonRunStandPullPetStay", self.config_h)

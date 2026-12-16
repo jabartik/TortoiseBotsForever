@@ -59503,10 +59503,12 @@ static void TestStandLeashPetStayR1215()
     ai::StandLeashPetFacts leadPet = PetFactsAt(30.0f, false, 0.0f);
     leadPet.ownerIsLead = true;
     CHECK(StandLeashPetStayJudge(PetLeashIn(), true, leadPet) == StandLeashPetStay::None);
-    // 12. A pet the player ordered onto a target is the player's: never touched.
+    // 12. A pet the player ordered onto a target is the player's: never touched; a run-issued attack target is still parked.
     ai::StandLeashPetFacts ordered = PetFactsAt(2.0f, true, 30.0f);
-    ordered.playerOrdered = true;
+    ordered.playerOrdered = ai::StandPullPlayerOrder(0x1234, 0, 0x1234);
     CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ordered) == StandLeashPetStay::None);
+    ordered.playerOrdered = ai::StandPullPlayerOrder(0x1234, 0x1234, 0x1234);
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ordered) == StandLeashPetStay::Park);
     // 13. Key off: changes nothing (control for every row above).
     ai::StandLeashPetFacts keyOff = PetFactsAt(30.0f, true, 30.0f);
     keyOff.keyOn = false;

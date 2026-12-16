@@ -771,7 +771,7 @@ void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)
     if (ai->PlayerPetOrdered(pet->GetGUID()))
         return;
     Unit* const victim = pet->GetVictim();
-    if (!victim || !StandLeashPetHeld(ai, bot, victim))
+    if (!victim || ai::StandPullPlayerOrdered(ai, victim) || !StandLeashPetHeld(ai, bot, victim))
         return;
     uint32 const now = WorldTimer::getMSTime();
     uint64 const key = bot->GetGUID().GetCounter();
