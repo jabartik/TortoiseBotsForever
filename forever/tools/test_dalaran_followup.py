@@ -1,5 +1,6 @@
-"""Pin core-only boundaries paired with the standalone policy and task tests."""
+"""Check the Dalaran plan and host integration alongside the standalone policy and task tests."""
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -12,6 +13,27 @@ def read(path):
 
 
 class Dalaran(unittest.TestCase):
+    def test_necromancer_priority_migration(self):
+        world = SRC.parent / "sql" / "world"
+        base = world / "2026_12_15_66_tortoisebots_plan_city_of_dalaran.sql"
+        insert = base.read_text().split("INSERT INTO `ai_dungeon_plan`", 1)[1].split(";", 1)[0]
+        update = world / "2026_12_16_00_tortoisebots_plan_city_of_dalaran_necromancers.sql"
+        self.assertGreater(update.name, base.name)
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("CREATE TABLE ai_dungeon_plan (plan TEXT PRIMARY KEY, map INTEGER, cc_priority TEXT, "
+                         "cc_always TEXT, kill_first TEXT, source TEXT, comment TEXT);"
+                         "INSERT INTO ai_dungeon_plan" + insert + ";"
+                         "INSERT INTO ai_dungeon_plan(plan,map,kill_first) VALUES ('other',2959,'123');")
+        for _ in range(2):
+            db.executescript(update.read_text())
+            self.assertEqual(dict(db.execute("SELECT plan, kill_first FROM ai_dungeon_plan")),
+                             {"city_of_dalaran": "269134", "other": "123"})
+        db.execute("UPDATE ai_dungeon_plan SET kill_first = '255068' WHERE plan = 'city_of_dalaran'")
+        db.executescript(update.read_text())
+        self.assertEqual(db.execute("SELECT kill_first FROM ai_dungeon_plan WHERE plan = 'city_of_dalaran'").fetchone(),
+                         ("255068",))
+
     def test_grate_resurrection_uses_inside_location(self):
         mgr = read("TbBotMgr.cpp").split("void BotMgr::EnsureEntrance(", 1)[1].split("uint32 BotMgr::InstanceEntrance", 1)[0]
         self.assertIn("mapId == 2959", mgr)
