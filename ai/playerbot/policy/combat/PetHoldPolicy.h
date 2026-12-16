@@ -40,12 +40,22 @@ namespace ai
         bool mobIsBoss = false;             // a world boss or a dungeon plan's boss (IsBossEntry), as the other boss checks
         bool planLeavesMobToPet = false;    // a `tank_ignore` row has the tanks leave this creature while its boss fights
         bool petParkedByStandLeash = false; // the pet's owner's stand-pull leash parked it: called back to the stand, it holds nothing
+        bool mobIsElite = false;
+        bool inRaidInstance = false;
+        bool takeRaidElites = true;
+        bool wasRecovering = false;
     };
 
-    // True when the tank stands down because the party's pet holds the mob. Not for a pet below the health floor (it
-    // is about to die, and the mob would then turn on a healer), and not for a boss: a pet is no boss tank, so the tank
-    // takes a boss back unless the plan's own `tank_ignore` row says the tanks leave that creature alone (the row
-    // already says "no guard, no taunt", so it outranks the health floor too).
+    // Once below the floor, a small heal must not immediately cancel the rescue.
+    inline bool PetNeedsRescue(PetHoldFacts const& in)
+    {
+        if (in.takeBackBelowPct == 0)
+            return false;
+        int const threshold = in.takeBackBelowPct + (in.wasRecovering ? 5 : 0);
+        return in.petHealthPct < static_cast<float>(threshold > 100 ? 100 : threshold);
+    }
+
+    // A plan's tank_ignore already forbids taunting, even during a rescue or on a raid elite.
     inline bool PetHoldStandsTankDown(PetHoldFacts const& in)
     {
         if (!in.friendlyPet)
@@ -54,8 +64,8 @@ namespace ai
             return false;
         if (in.planLeavesMobToPet)
             return true;
-        if (in.mobIsBoss)
+        if (in.mobIsBoss || (in.takeRaidElites && in.inRaidInstance && in.mobIsElite))
             return false;
-        return !(in.takeBackBelowPct > 0 && in.petHealthPct < static_cast<float>(in.takeBackBelowPct));
+        return !PetNeedsRescue(in);
     }
 }
