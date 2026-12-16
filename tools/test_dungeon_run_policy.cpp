@@ -59472,6 +59472,16 @@ static void TestStandLeashPetStayR1215()
     ai::StandLeashPetFacts ownerAway = PetFactsAt(16.0f, false, 0.0f);
     ownerAway.ownerDistYd = 16.0f;
     CHECK(StandLeashPetStayJudge(PetLeashIn(), true, ownerAway) == StandLeashPetStay::None);
+    // 8d. Parked, the pet 9 yd out settled beside its owner (no victim): released; with its victim out past the chase edge: kept parked.
+    ai::StandLeashPetFacts beside = PetFactsAt(9.0f, false, 0.0f);
+    beside.parked = true;
+    beside.petBesideOwner = true;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, beside) == StandLeashPetStay::Release);
+    beside.hasVictim = true;
+    beside.victimDistYd = 20.0f;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, beside) == StandLeashPetStay::Keep);
+    beside.victimDistYd = 9.0f;
+    CHECK(StandLeashPetStayJudge(PetLeashIn(), true, beside) == StandLeashPetStay::Release);
     // 9. Not parked, the leash is off: nothing.
     ai::StandLeashPetFacts notParked = PetFactsAt(30.0f, true, 30.0f);
     CHECK(StandLeashPetStayJudge(PetLeashIn(false), true, notParked) == StandLeashPetStay::None);

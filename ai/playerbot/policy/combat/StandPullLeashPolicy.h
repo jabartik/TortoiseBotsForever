@@ -616,6 +616,7 @@ namespace ai
         bool playerOrdered = false;  // the pet's victim is the player-ordered attack target (ai::StandPullPlayerOrdered)
         bool parked = false;         // this hold parked the pet already (saved stance present for this pet guid)
         float petDistYd = 0.0f;      // pet to stand, StandPullLeashDistance
+        bool petBesideOwner = false; // pet within kStandPullPetBackYd of its owner (the pet is back with its owner)
         float ownerDistYd = 0.0f;    // owner to stand, StandPullLeashDistance
         bool hasVictim = false;
         float victimDistYd = 0.0f;   // pet's victim to stand
@@ -634,7 +635,14 @@ namespace ai
         if (f.ownerDistYd > kStandPullPetBackYd)
             return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
         if (f.parked)
-            return f.petDistYd <= kStandPullPetBackYd ? StandLeashPetStay::Release : StandLeashPetStay::Keep;
+        {
+            if (f.petDistYd <= kStandPullPetBackYd)
+                return StandLeashPetStay::Release;
+            // A pet settled beside its owner at the stand cannot step closer (the formation slot may sit outside the radius): released,
+            // unless its victim is out past the chase edge; the park rule would park it again, so it stays parked (no park/release cycle).
+            bool const victimOut = f.hasVictim && f.victimDistYd > kStandPullChaseYd;
+            return f.petBesideOwner && !victimOut ? StandLeashPetStay::Release : StandLeashPetStay::Keep;
+        }
         if (f.hasVictim && f.victimDistYd > kStandPullChaseYd)
             return StandLeashPetStay::Park;
         if (f.petDistYd > kStandPullPetStrayYd)
