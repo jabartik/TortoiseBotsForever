@@ -37,6 +37,8 @@ std::string WipeCounts(const Run& r);
 
 std::string UntilLabel(const Run& r);
 
+bool IsWalkBackPoint(const Run& r, std::size_t i);
+
 bool DirectJoinWanted(const Run& r, float& x, float& y, float& z);
 
 bool DirectJoinWanted(const Run& r);
