@@ -878,6 +878,10 @@ public:
             if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
                 TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // Hunter Dismiss Pet finishes a 5 s cast before EffectDismissPet invokes RemovePet: write the held stance back before that save.
+            if (SpellInfo const* info = spell->GetSpellInfo();
+                info && info->HasEffect(SPELL_EFFECT_DISMISS_PET) && BotMgr::Instance().IsBot(player->GetGUID()))
+                TortoiseBots::engine::PersistStandLeashPetStance(player);
             if (SpellInfo const* info = spell->GetSpellInfo();
                 info && TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()))
             {
