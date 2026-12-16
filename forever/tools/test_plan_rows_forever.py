@@ -121,9 +121,6 @@ def header_counts(path, name):
 
 def check_dalaran_stands(steps, units, spawns, paths):
     """Replay the upgrade twice. Only the surveyed stands may change, even on a shared table."""
-    path = os.path.join(ROOT, 'sql', 'world', '2026_12_16_01_tortoisebots_plan_city_of_dalaran_dry_stands.sql')
-    with open(path, encoding='utf-8') as f:
-        sql = f.read().replace('START TRANSACTION;', 'BEGIN;')
     expected = {key: dict(row) for key, row in steps.items()}
     # Dry banks and island on 2959_31_31. The return crosses the same two island stands.
     for keys, point in [
@@ -146,18 +143,26 @@ def check_dalaran_stands(steps, units, spawns, paths):
         expected[key]['z'] = z
 
     columns = list(steps[0, 0])
-    other = dict(steps[1, 2], plan='other')
+    other = dict(steps[1, 0], plan='other')
     with sqlite3.connect(':memory:') as db:
         db.row_factory = sqlite3.Row
         db.execute('CREATE TABLE ai_dungeon_step (' + ','.join(columns) + ', PRIMARY KEY(plan,leg,seq))')
         db.executemany('INSERT INTO ai_dungeon_step VALUES (' + ','.join(':' + c for c in columns) + ')',
                        [*steps.values(), other])
-        for _ in range(2):
-            db.executescript(sql)
-            rows = [dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step ORDER BY plan,leg,seq')]
-            if rows != [expected[k] for k in sorted(expected)] + [other]:
-                return ['city_of_dalaran: dry stands migration missed a stand or changed unrelated data']
-    return check_city_of_dalaran(expected, units, spawns, paths, raised_circle=True)
+
+        def replay(filename):
+            with open(os.path.join(ROOT, 'sql', 'world', filename), encoding='utf-8') as f:
+                sql = f.read().replace('START TRANSACTION;', 'BEGIN;')
+            for _ in range(2):
+                db.executescript(sql)
+                rows = [dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step ORDER BY plan,leg,seq')]
+                if rows != [expected[k] for k in sorted(expected)] + [other]:
+                    return [f'{filename}: missed a stand or changed unrelated data']
+            return check_city_of_dalaran(expected, units, spawns, paths, raised_circle=True)
+
+        problems = replay('2026_12_16_01_tortoisebots_plan_city_of_dalaran_dry_stands.sql')
+        expected[1, 0].update(x=233, y=316, z=58.8)
+        return problems + replay('2026_12_16_02_tortoisebots_plan_city_of_dalaran_island.sql')
 
 
 def check_city_of_dalaran(steps, units, spawns, paths, raised_circle=False):
