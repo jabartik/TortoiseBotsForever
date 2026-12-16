@@ -99,10 +99,27 @@ static void StandDown()
     CHECK(!PetHoldStandsTankDown(stranger));
 }
 
+// fu-pet-stays-at-stand-1215: a pet the stand leash has parked does not hold a mob for the tank (it is called back to the stand).
+static void ParkedByStandLeash()
+{
+    PetHoldFacts healthy = Hold(80.0f);
+    healthy.petParkedByStandLeash = true;
+    CHECK(!PetHoldStandsTankDown(healthy));              // parked: the tank picks the unit up at the stand
+    healthy.petParkedByStandLeash = false;
+    CHECK(PetHoldStandsTankDown(healthy));               // control: not parked, the pet holds the mob as before
+    // A parked pet holds nothing, even under a `tank_ignore` row.
+    PetHoldFacts row = Hold(80.0f, false, true);
+    row.petParkedByStandLeash = true;
+    CHECK(!PetHoldStandsTankDown(row));
+    row.petParkedByStandLeash = false;
+    CHECK(PetHoldStandsTankDown(row));
+}
+
 int main()
 {
     Ownership();
     StandDown();
+    ParkedByStandLeash();
     std::printf("OK test_pet_hold_policy (%d checks)\n", checks);
     return 0;
 }
