@@ -97,6 +97,7 @@ struct RunRec
     uint32 pauses = 0, deaths = 0, wipes = 0;
     uint32 eventSeq = 0;        // the seq of the newest event (0: none yet)
     bool stopped = false;       // `.tb run stop` took effect (the run's own state stays what it was)
+    bool corrupt = false;       // the death containers failed their bounded walk (CheckRunRecord, 1215): stopped, never ticked again
     std::string stopReason;
     std::deque<RunEvent> events;                    // capped at kEventRing, oldest dropped
     // The state of each plan boss the run KNOWS: entry -> dead. Only the S6 glue sets an entry (from the boss creature it read), so an entry that was
@@ -231,6 +232,12 @@ inline bool IsPlayerLed(RunRec const& rec) { return !rec.commander.IsEmpty(); }
 // player's walk, the capture records the policy's ticks, and an empty capture folder would only be a read path that
 // answers with no rows.
 RunRec* Find(ObjectGuid leader);
+// Run-heap-corrupt (1215): the bounded check of a record's death containers (TbRunSanity.h), run at fixed host sites; `site` names the
+// caller. True when the record is sane (or null / already flagged). On a failure it logs one `BOTCORRUPT` line and, with
+// TortoiseBots.Run.CorruptAbort on (the default), aborts so the box keeps a core of the first corrupt sight; with the key off the
+// record is stopped ("run record corrupt") and never ticked again. `stopRun` false only marks the record (StopRun passes it: the stop
+// that is running ends the run once and returns its own outcome). World thread only.
+bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun = true);
 // A leader or bound member of a run whose live read let its whole fight go (DungeonRun::CombatLetGo): the setup
 // teleport and summon paths read its combat flag as quiet.
 bool CombatLetGoFor(ObjectGuid bot);

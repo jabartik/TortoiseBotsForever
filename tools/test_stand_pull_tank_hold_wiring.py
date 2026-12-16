@@ -104,7 +104,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
 
     def test_a_stale_stand_walk_neither_cancels_the_interrupt_nor_an_errand(self):
         # #1108: a queued stand walk whose hold is gone is dropped before Run, like a stale sight move: no interrupt, no errand, fail:cancelled.
-        loop = body(ORDERS, "Order order = std::move(rec->second.queue.front());", "rec->second.ring.Push(")
+        loop = body(ORDERS, "Order order = std::move(queued.queue.front());", "live->ring.Push(")
         self.assertIn("staleHoldWalk", loop)
         self.assertIn('order.verb == "come" && order.standHoldToken != 0', loop)
         self.assertIn("!StandHoldWalkLiveFor(bot, order)", loop)
