@@ -2979,6 +2979,10 @@ struct Facts
     bool autoCc = false;
     bool autoCcRisky = false;
     std::uint32_t autoCcAbove = 2;   // CC starts above it: 2 marks a pack of 3 or more
+    // AiPlayerbot.DungeonRunLowKillFirstPct (scholo-r19): a kill_first unit of this fight at or under this health (percent)
+    // is focused ahead of every kill_first rank (LowKillFirstUnit), so a unit that flees for help at low health (Scholomance
+    // Adept 10469, Necromancer 10477: flee at 15 %) dies before it brings the next pack. 0: off, the old pick.
+    std::uint32_t lowKillFirstPct = 0;
     std::uint64_t leadTargetGuid = 0;
     // AiPlayerbot.DungeonRunTotemFocus: a kill_first totem (creature type 11) is DPS-only and its focus goes out before
     // the guard, and the guard skips totems. AiPlayerbot.DungeonRunAuraGatedTargets: the guard skips an aura-gated unit
@@ -19310,7 +19314,8 @@ inline bool KillFirstEntry(const Run& r, std::uint32_t entry)
 
 // The living, attackable kill_first unit a guid names, even passive (in no combat yet) and even after it dropped out of
 // every attacker list but still stands in the step (Facts::units): the run's skull stays on it until it dies, and the
-// pack's fallback takes over only then. Null for none.
+// pack's fallback takes over only then. A unit under the run's or a player's crowd control is no living focus (Codex
+// lowkill3: a controlled focus that left the engaged list kept the skull). Null for none.
 inline const UnitFact* LivingKillFirstUnit(const Run& r, const Facts& f, std::uint64_t guid)
 {
     if (!guid)
@@ -19318,7 +19323,7 @@ inline const UnitFact* LivingKillFirstUnit(const Run& r, const Facts& f, std::ui
     auto const find = [&r, guid](const std::vector<UnitFact>& units) -> const UnitFact*
     {
         for (const UnitFact& u : units)
-            if (u.guid == guid && u.hostile && u.attackable && !u.evading && !u.stealthed &&
+            if (u.guid == guid && u.hostile && u.attackable && !u.evading && !u.stealthed && !u.polymorphed &&
                 KillFirstEntry(r, u.entry))
                 return &u;
         return nullptr;
@@ -19335,6 +19340,12 @@ inline bool FocusGone(const Run& r, const Facts& f)
 {
     if (r.ccSent.count(r.focusGuid))
         return true;
+    for (const UnitFact& u : f.killFirst)
+        if (u.guid == r.focusGuid && u.polymorphed)
+            return true;
+    for (const UnitFact& u : f.engagedUnits)
+        if (u.guid == r.focusGuid && u.polymorphed)
+            return true;
     if (LivingKillFirstUnit(r, f, r.focusGuid))
         return false;
     for (const UnitFact& u : f.killFirst)
@@ -19528,6 +19539,31 @@ inline bool KillFirstGridReadsOwner(bool totemFocus, bool creature, bool planBos
     return totemFocus && creature && planBoss && !alreadyRead;
 }
 
+inline bool FleeRunnerInLiquid(const Facts& f, const UnitFact& u);
+inline bool FleeChaseRead(const Facts& f, const UnitFact& u);
+inline bool FleeChaseIntoPack(const Run& r, const Facts& f, const UnitFact& u);
+
+// AiPlayerbot.DungeonRunLowKillFirstPct: whether a kill_first unit's health is at or under the key's percent.
+// Fleeing units stay under FleeFinishTarget and its pack/liquid vetoes, and held CC units stay untouched.
+inline bool LowKillFirstUnit(const Facts& f, const UnitFact& u)
+{
+    if (f.lowKillFirstPct == 0 || u.fleeing || u.polymorphed || !u.health || !u.maxHealth)
+        return false;
+    return static_cast<std::uint64_t>(u.health) * 100u <=
+           static_cast<std::uint64_t>(u.maxHealth) * static_cast<std::uint64_t>(f.lowKillFirstPct);
+}
+
+// The focus selectors' shared veto on a fleeing unit (PickKillFirst, PickPackFocus): vetoed unless the glue's pack read
+// answered for this very unit (fleeReadGuid), no live unpulled pack stands by its way, no damaging liquid is on it, and
+// it is not the chase a withdrawal dropped (fleeChaseGuid with fleeOrderOut clear). Not fleeing: never vetoed here.
+inline bool FleeingFocusVetoed(const Run& r, const Facts& f, const UnitFact& u)
+{
+    if (!u.fleeing)
+        return false;
+    return !FleeChaseRead(f, u) || FleeChaseIntoPack(r, f, u) || FleeRunnerInLiquid(f, u) ||
+        (r.fleeChaseGuid == u.guid && !r.fleeOrderOut);
+}
+
 // In a fight: the kill_first unit to focus (best rank, then nearest; not a
 // crowd-controlled one). The unit already focused stays against units of its own rank
 // (2b); only a better rank, or its death, cc or refusal, moves the focus. On a pull or move step (KillFirstBounded) only one
@@ -19541,6 +19577,8 @@ inline bool KillFirstGridReadsOwner(bool totemFocus, bool creature, bool planBos
 // skull and every bot's attack stay), so a held focus is never dropped for
 // distance: a focused unit that walks back to its camp still draws the party.
 // A better rank still takes it.
+// A fleeing unit is a focus only once it has passed the chase's own safety reads (FleeingFocusVetoed): the glue's pack
+// read answers for one runner per tick (Facts::fleeReadGuid), so every other fleer is unread and stays out.
 // Boss steps and events: any distance, as before. Only this fight's units:
 // engaged with the party, the ward of one that is, or one keeping an aura on
 // one that is (UnitFact::auraOnEngaged: Hailar's Ritualists channelled their
@@ -19556,7 +19594,8 @@ inline const UnitFact* PickKillFirst(const Run& r, const Facts& f)
     int heldRank = 0;
     for (const UnitFact& u : f.killFirst)
     {
-        if (!u.hostile || !u.attackable || u.evading || u.stealthed || r.ccSent.count(u.guid))
+        if (!u.hostile || !u.attackable || u.evading || u.stealthed || u.polymorphed || FleeingFocusVetoed(r, f, u) ||
+            r.ccSent.count(u.guid))
             continue;
         // Its focus was refused a moment ago (kFocusRefusedIgnoreMs).
         auto const refused = r.focusRefused.find(u.guid);
@@ -19566,7 +19605,8 @@ inline const UnitFact* PickKillFirst(const Run& r, const Facts& f)
         // that only a kill_first/linked_death row names still holds the run's skull, so the pack's fallback never
         // takes it over. A linked_death row's unit ranks behind every plan kill_first entry.
         int const rank = r.plan->KillFirstRank(u.entry);
-        int const pickRank = rank >= 0 ? rank : static_cast<int>(r.plan->killFirst.size());
+        // scholo-r19: a plan kill_first unit at or under Facts::lowKillFirstPct health goes ahead of every rank.
+        int const pickRank = rank >= 0 ? (LowKillFirstUnit(f, u) ? -1 : rank) : static_cast<int>(r.plan->killFirst.size());
         bool const heldEntry = u.guid == r.focusGuid && (rank >= 0 || KillFirstEntry(r, u.entry));
         if (rank < 0 && !heldEntry)
             continue;
@@ -19784,7 +19824,9 @@ inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)
     int heldClass = 2;
     for (const UnitFact& u : f.engagedUnits)
     {
-        if (!u.hostile || !u.attackable || u.evading || !u.engaged || u.polymorphed || r.ccSent.count(u.guid))
+        // The same fleeing-unit veto as PickKillFirst: a withdrawn chase is not re-picked here, and an unread fleer is no focus.
+        if (!u.hostile || !u.attackable || u.evading || !u.engaged || u.polymorphed || FleeingFocusVetoed(r, f, u) ||
+            r.ccSent.count(u.guid))
             continue;
         // A boss step's fallback is for its adds: the boss itself and the units its own rows name keep their rule.
         if (boss && (IsStepBoss(*s, u) || (r.plan && r.plan->KillFirstRank(u.entry) >= 0) ||
