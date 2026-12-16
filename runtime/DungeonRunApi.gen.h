@@ -27,6 +27,8 @@ std::string MoveOrder(float x, float y, float z, bool direct);
 
 void EnterPhase(Run& r, Phase p);
 
+void ForgetLootAhead(Run& r);
+
 void Pause(Run& r, const std::string& why);
 
 void ResetStep(Run& r);
@@ -310,6 +312,8 @@ CarrierVerdict OutstandingCarrierVerdict(bool orderSent, std::uint64_t carrierRa
 void RetireOrder(Run& r);
 
 std::string LootRestoreOrder(const Run& r);
+
+bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::uint32_t dt = kTickMs);
 
 std::size_t EventStartStep(const Run& r);
 

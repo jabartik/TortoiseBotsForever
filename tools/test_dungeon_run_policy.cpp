@@ -22,6 +22,8 @@
 #include <limits>
 #include <memory>
 #include <iostream>
+#include <fstream>
+#include <sstream>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -9840,6 +9842,40 @@ static void TestLootFfaFlagEndsOnlyWhenTheMethodIsNotFfa()
         f.lootMethod = RemoteCommander::kLootNeedBeforeGreed;
         CHECK(Tick(r, f).compare(0, 11, "lootmethod ") != 0);
         CHECK(!r.lootFfaLive && r.lootFfa == LootFfa::Idle);
+    }
+}
+
+// Saved FFA detour state belongs strictly to the group where it started: switching to another FFA group
+// (or leaving the group) clears the saved restore without issuing `lootmethod` to the new party.
+static void TestLootFfaRestoreBoundToOriginalGroup()
+{
+    DungeonPlan plan = FfaPlan();
+    // Running-tick restore does not overwrite another FFA group.
+    {
+        Run r = Start(&plan);
+        Facts f = FfaParty();
+        f.lootGroupGuid = 101;
+        f.lootThreshold = 4;
+        OrderRefused(r, Tick(r, f), kFfaRights);
+        CHECK(Tick(r, f) == "lootmethod ffa");
+        CHECK(r.lootFfaLive && r.lootRestoreGroup == 101 && r.lootRestore == RemoteCommander::kLootGroup);
+        r.lootFfa = LootFfa::Idle;
+        f.lootMethod = RemoteCommander::kLootFfa;
+        f.lootGroupGuid = 202;
+        CHECK(Tick(r, f).compare(0, 11, "lootmethod ") != 0);
+        CHECK(!r.lootFfaLive && r.lootRestoreGroup == 0 && r.lootRestore == -1);
+    }
+    // Detour state itself aborts and clears if group changes before loot/restore.
+    {
+        Run r = Start(&plan);
+        Facts f = FfaParty();
+        f.lootGroupGuid = 101;
+        OrderRefused(r, Tick(r, f), kFfaRights);
+        CHECK(Tick(r, f) == "lootmethod ffa");
+        f.lootMethod = RemoteCommander::kLootFfa;
+        f.lootGroupGuid = 0;
+        CHECK(Tick(r, f).compare(0, 11, "lootmethod ") != 0);
+        CHECK(!r.lootFfaLive && r.lootFfa == LootFfa::Idle && r.lootRestoreGroup == 0);
     }
 }
 
@@ -84866,6 +84902,15 @@ static void TestLootRowDecisionThroughTheRun()
         f.lootCands = {unitCand()};
         CHECK(Tick(r, f) == entryOrder && r.lootOrderCorpseGuid == 0);
     }
+    // Chest at the plan point sharing an entry with a transferred creature corpse keeps the entry@point order.
+    {
+        Run r = Start(&plan);
+        r.lootStepCorpse = LootStepCorpse{0, loot.entry, A, loot.x + 40.0f, loot.y, loot.z};
+        Facts f = facts();
+        f.lootCandsRead = false;
+        f.lootObjectAtPoint = true;
+        CHECK(Tick(r, f) == entryOrder && r.lootOrderCorpseGuid == 0);
+    }
     // read, no corpse anywhere (a game object's row, a body not loaded): the entry@point order, with nothing to skip
     {
         Run r = Start(&plan);
@@ -84916,6 +84961,23 @@ static void TestLootRowDecisionThroughTheRun()
         CHECK(entryOrderSkip == entryOrder + " skip:" + GuidArg(A) + "+" + GuidArg(B));
         OrderRefused(r, entryOrderSkip, "invalid-target: No spawned game object or corpse of entry 9956 lies within 5 yd of the plan's point.");
         CHECK(r.state == State::Paused);
+    }
+    // Refusal on ordered candidate B while transferred lootStepCorpse is empty: corpseChecked/corpseHasItem
+    // reflect B (with item for Healy), so TaskStep retries Healy instead of giving up.
+    {
+        Run r = Start(&plan);
+        r.lootStepCorpse = LootStepCorpse{0, loot.entry, A, loot.x + 40.0f, loot.y, loot.z};
+        Facts f = facts();
+        LootCandFact emptyTransferred = unitCand();
+        emptyTransferred.lootable = false;
+        emptyTransferred.hasItem = false;
+        f.lootCands = {pointCand(), emptyTransferred};
+        CHECK(Tick(r, f) == orderOn(B) && r.lootOrderCorpseGuid == B);
+        f.corpseChecked = true;
+        f.corpseHasItem = true;
+        f.lootTurn = "Healy";
+        answer(r, f, "failed: nothing this bot may loot");
+        CHECK(nextOrder(r, f) == orderOn(B, "Healy"));
     }
     // the same for the answers "the guid no longer resolves", "empty" and the act's "cannot be looted"
     for (const char* text : {"failed: The object cannot be looted by this bot (on its skip list, not a chest, or a lock it has no way to open)."})
@@ -85302,9 +85364,11 @@ static void TestLootAheadAndDecayedPause()
         // Next tick the bags are read: no item in a bag, the mark is set and the order goes out by guid.
         g.lootAheadRead = true;
         g.lootAheadCarrier = "Tanky";
+        g.rescueRead = true;
+        g.rescueReadX = 105.0f; g.rescueReadY = -462.23f; g.rescueReadZ = -91.935f;
         std::string const order = Tick(q, g);
         CHECK(order == "loot " + GuidArg(101) + " Tanky 11885");
-        CHECK(q.corpses.count(9956) && q.corpses[9956].guid == 101 && q.lootAhead.active && q.lootAhead.ordered);
+        CHECK(q.lootAhead.guid == 101 && !q.corpses.count(9956) && q.lootAhead.active && q.lootAhead.ordered);
         CHECK(q.note.find("loot by Tanky: the corpse of 9956") != std::string::npos);
         // Still waiting while the task runs: no rest, no next pull.
         CHECK(Tick(q, g).empty() && q.lootAhead.active);
@@ -85328,6 +85392,8 @@ static void TestLootAheadAndDecayedPause()
         h.ownFightUnits.clear();
         h.lootAheadRead = true;
         h.lootAheadCarrier = "Tanky";
+        h.rescueRead = true;
+        h.rescueReadX = 105.0f; h.rescueReadY = -462.23f; h.rescueReadZ = -91.935f;
         std::string const refusedOrder = Tick(w, h);
         CHECK(refusedOrder == "loot " + GuidArg(101) + " Tanky 11885");
         OrderRefused(w, refusedOrder, "busy: Tanky is carrying out an earlier order.");
@@ -85347,6 +85413,8 @@ static void TestLootAheadAndDecayedPause()
         k.ownFightUnits.clear();
         k.lootAheadRead = true;
         k.lootAheadCarrier = "Tanky";
+        k.rescueRead = true;
+        k.rescueReadX = 105.0f; k.rescueReadY = -462.23f; k.rescueReadZ = -91.935f;
         CHECK(Tick(z, k) == "loot " + GuidArg(101) + " Tanky 11885");
         k.lootAheadReply = 2;
         k.lootAheadText = "invalid-target: The object is gone.";
@@ -85401,6 +85469,8 @@ static void TestLootAheadAndDecayedPause()
         g.lootAheadRead = true;
         g.lootAheadCarrier = "Tanky";
         g.lootAheadTurn = "Stabby";
+        g.rescueRead = true;
+        g.rescueReadX = 105.0f; g.rescueReadY = -462.23f; g.rescueReadZ = -91.935f;
         auto active = [&](Run& run)
         {
             run.lootAhead.active = true;
@@ -85409,7 +85479,6 @@ static void TestLootAheadAndDecayedPause()
             run.lootAhead.item = 11885;
             run.lootAhead.guid = 101;
             run.lootAhead.x = 105.0f; run.lootAhead.y = -462.23f; run.lootAhead.z = -91.935f;
-            run.corpses[9956] = CorpseMark{101, 105.0f, -462.23f, -91.935f};
         };
         Run q = Start(&packPlan);
         active(q);
@@ -85418,7 +85487,7 @@ static void TestLootAheadAndDecayedPause()
         CHECK(order == "loot " + GuidArg(101) + " Stabby 11885");
         CHECK(q.lootAhead.bot == "Stabby" && q.lootAhead.tried.size() == 1);
         OrderRefused(q, order, kFfaRights);
-        CHECK(q.state == State::Running && q.lootAhead.active && !q.lootAhead.ordered && q.corpses.count(9956));
+        CHECK(q.state == State::Running && q.lootAhead.active && !q.lootAhead.ordered && q.lootAhead.guid == 101);
         std::string nextOrder;
         CHECK(LootAheadTick(q, g, nextOrder));
         CHECK(nextOrder.compare(0, 5, "loot ") == 0 && nextOrder.find(" Tanky 11885") != std::string::npos);
@@ -85457,7 +85526,7 @@ static void TestLootAheadAndDecayedPause()
         active(held);
         Facts nearFacts = withUnits(g, {unitRow(0, 2, 9001, 113.0f, -462.23f, -91.935f)});
         std::string heldOrder;
-        CHECK(!LootAheadTick(held, nearFacts, heldOrder) && heldOrder.empty() && held.lootAhead.active && held.corpses.count(9956));
+        CHECK(!LootAheadTick(held, nearFacts, heldOrder) && heldOrder.empty() && held.lootAhead.active && held.lootAhead.guid == 101);
         CHECK(held.note == "loot-ahead: item 11885 waits (unpulled pack: 9001 8.0 yd from the body)");
         // Ten vetoed ticks with the same reason write the note once: a later tick's note is not overwritten.
         held.note = "a later note";
@@ -85498,7 +85567,7 @@ static void TestLootAheadAndDecayedPause()
         liveUnit.reachYd = 10.0f;
         liveFacts.rescueReach = {liveUnit};
         std::string liveOrder;
-        CHECK(!LootAheadTick(liveRun, liveFacts, liveOrder) && liveOrder.empty() && liveRun.lootAhead.active && liveRun.corpses.count(9956));
+        CHECK(!LootAheadTick(liveRun, liveFacts, liveOrder) && liveOrder.empty() && liveRun.lootAhead.active && liveRun.lootAhead.guid == 101);
         CHECK(liveRun.note == "loot-ahead: item 11885 waits (live hostile: 8901 8.0 yd from the body)");
         // The task's ERR answer on the loot rules retries the next untried bot and keeps the corpse mark; once every
         // bot is refused the mark is dropped and the run goes on.
@@ -85512,13 +85581,13 @@ static void TestLootAheadAndDecayedPause()
         refused.lootAheadText = kFfaRights;
         std::string none;
         CHECK(LootAheadTick(reply, refused, none) && none.empty());
-        CHECK(reply.lootAhead.active && !reply.lootAhead.ordered && reply.corpses.count(9956));
+        CHECK(reply.lootAhead.active && !reply.lootAhead.ordered && reply.lootAhead.guid == 101);
         CHECK(reply.note.find("asking the next bot") != std::string::npos);
         std::string second;
         CHECK(LootAheadTick(reply, g, second));
         CHECK(second == "loot " + GuidArg(101) + " Tanky 11885");
         CHECK(LootAheadTick(reply, refused, none) && none.empty());
-        CHECK(reply.lootAhead.active && !reply.lootAhead.ordered && reply.corpses.count(9956));
+        CHECK(reply.lootAhead.active && !reply.lootAhead.ordered && reply.lootAhead.guid == 101);
         std::string third;
         CHECK(LootAheadTick(reply, g, third));
         CHECK(third == "loot " + GuidArg(101) + " Healy 11885");
@@ -85678,9 +85747,11 @@ static void TestLootAheadHandover()
         f.lootAheadCarrier = "Tanky";
         f.lootAheadBodyState = LootAheadBodyState::Present;
         f.lootAheadBodyRemainSec = 20;
+        f.rescueRead = true;
+        f.rescueReadX = 1306.0f; f.rescueReadY = -380.0f; f.rescueReadZ = -91.9f;
         std::string const order = Tick(r, f);
         CHECK(order == "loot " + GuidArg(102) + " Tanky 11885");
-        CHECK(r.corpses.count(9956) && r.corpses[9956].guid == 102 && r.lootAhead.active && r.lootAhead.ordered);
+        CHECK(r.lootAhead.guid == 102 && !r.corpses.count(9956) && r.lootAhead.active && r.lootAhead.ordered);
         f.lootAheadItemHeld = true;
         f.lootAheadHolder = "Healy";
         Tick(r, f);
@@ -85704,12 +85775,14 @@ static void TestLootAheadHandover()
         f.lootAheadRead = true;
         f.lootAheadCarrier = "Tanky";
         f.members = {Mem("Tanky", 0)};
+        f.rescueRead = true;
+        f.rescueReadX = 148.0f; f.rescueReadY = 0.0f; f.rescueReadZ = 0.0f;
         std::string order;
         CHECK(!LootAheadTick(r, f, order) && order.empty() && r.lootAhead.pending && !r.lootAhead.active);
         CHECK(r.note == "loot-ahead: item 11885 waits (lead 48.0 yd away)");
         f.leadX = 123.0f; // 25 yd from the body
         CHECK(LootAheadTick(r, f, order) && order == "loot " + GuidArg(201) + " Tanky 11885");
-        CHECK(r.lootAhead.active && r.lootAhead.ordered && r.corpses.count(9956));
+        CHECK(r.lootAhead.active && r.lootAhead.ordered && r.lootAhead.guid == 201 && !r.corpses.count(9956));
         // A retried body with under 5 s left ends the mark with a note and no order.
         Run q = Start(&planC);
         CHECK(NoteLootAheadDeath(q, f, body));
@@ -85751,10 +85824,13 @@ static void TestLootAheadHandover()
         tf.members = {MemberAt("Tanky", 110.0f, 0.0f, 0.0f, 0.0f)};
         tf.lootAheadCarrier = "Tanky";
         tf.lootAheadRead = true;
+        tf.rescueRead = true;
+        tf.rescueReadX = 110.0f; tf.rescueReadY = 0.0f; tf.rescueReadZ = 0.0f;
         std::string const order = Tick(r, tf);
         CHECK(order == "loot " + GuidArg(301) + " Tanky 11885");
         CHECK(!r.lootAhead.pending && !r.lootAhead.active);
-        CHECK(r.corpses.count(9956) && r.corpses[9956].guid == 301 && r.lootCorpseSeen.count(9956));
+        CHECK(r.lootStepCorpse.step == 1 && r.lootStepCorpse.guid == 301 && !r.corpses.count(9956) &&
+            r.lootCorpseSeen.count(9956));
     }
 
     // (k) lifecycle: leg change, run stop and wipe return clear the mark; pause+resume keeps it while the body is present.
@@ -85804,6 +85880,8 @@ static void TestLootAheadHandover()
         f.lootAheadCarrier = "Tanky";
         CHECK(NoteLootAheadDeath(r, f, dead(501, 9956, 148.0f, 0.0f, 0.0f, 30)));
         f.lootAheadRead = true;
+        f.rescueRead = true;
+        f.rescueReadX = 148.0f; f.rescueReadY = 0.0f; f.rescueReadZ = 0.0f;
         std::string first;
         CHECK(LootAheadTick(r, f, first) && first == "loot " + GuidArg(501) + " Tanky 11885");
         CHECK(r.lootAhead.active && r.lootAhead.ordered);
@@ -85823,6 +85901,8 @@ static void TestLootAheadHandover()
         g.lootAheadCarrier = "Tanky";
         CHECK(NoteLootAheadDeath(q, g, dead(502, 9956, 148.0f, 0.0f, 0.0f, 30)));
         g.lootAheadRead = true;
+        g.rescueRead = true;
+        g.rescueReadX = 148.0f; g.rescueReadY = 0.0f; g.rescueReadZ = 0.0f;
         std::string single;
         CHECK(LootAheadTick(q, g, single) && single == "loot " + GuidArg(502) + " Tanky 11885");
         Pause(q, "paused by a test");
@@ -85831,6 +85911,108 @@ static void TestLootAheadHandover()
         CHECK(!LootAheadTick(q, g, none) && none.empty());
         CHECK(!q.lootAhead.active && !q.lootAhead.pending && !q.corpses.count(9956));
         CHECK(q.note == "loot-ahead: item 11885 was refused for every party bot: the run goes on");
+    }
+
+    // Codex 1: Skip drops an in-flight loot-ahead order; lost host tasks/departed carriers retire it; reply timeout abandons it.
+    {
+        DungeonPlan skipPlan;
+        PlanStep sPull0 = pullAt(0, 0, 100.0f, 0.0f, 0.0f, 9956);
+        PlanStep sWalk = moveRow(0, 1, 110.0f, 0.0f, 0.0f);
+        PlanStep sLoot = lootRow(0, 2, 9956, 11885, 115.0f, 0.0f, 0.0f);
+        PlanStep sTail = moveRow(0, 3, 130.0f, 0.0f, 0.0f);
+        skipPlan.steps = {sPull0, sWalk, sLoot, sTail};
+
+        Run r = Start(&skipPlan);
+        Facts f = Party(100.0f);
+        f.leadY = 0.0f; f.leadZ = 0.0f;
+        f.members = {Mem("Tanky", 0), Mem("Healy", 5)};
+        f.lootAheadCarrier = "Tanky";
+        CHECK(NoteLootAheadDeath(r, f, dead(601, 9956, 105.0f, 0.0f, 0.0f, 30)));
+        f.lootAheadRead = true;
+        f.rescueRead = true;
+        f.rescueReadX = 105.0f; f.rescueReadY = 0.0f; f.rescueReadZ = 0.0f;
+        std::string first;
+        CHECK(LootAheadTick(r, f, first) && first == "loot " + GuidArg(601) + " Tanky 11885");
+        CHECK(r.lootAhead.active && r.lootAhead.ordered);
+        CHECK(Skip(r) && r.step == 1);
+        CHECK(r.lootAhead.active && !r.lootAhead.ordered && r.lootAhead.bot.empty() && r.lootAhead.order.empty());
+        std::string next;
+        CHECK(LootAheadTick(r, f, next) && next == "loot " + GuidArg(601) + " Healy 11885");
+
+        // Lost order (host task cancelled or carrier departed) retires to next bot, or abandons when none left.
+        Facts lost = f;
+        lost.lootAheadLost = true;
+        std::string waitNext;
+        CHECK(!LootAheadTick(r, lost, waitNext) && waitNext.empty());
+        CHECK(!r.lootAhead.active && !r.lootAhead.pending);
+        CHECK(r.note.find("order lost") != std::string::npos);
+
+        // Two bots: first bot's order lost retries the second bot.
+        Run two = Start(&skipPlan);
+        CHECK(NoteLootAheadDeath(two, f, dead(602, 9956, 105.0f, 0.0f, 0.0f, 30)));
+        std::string twoFirst;
+        CHECK(LootAheadTick(two, f, twoFirst) && twoFirst == "loot " + GuidArg(602) + " Tanky 11885");
+        std::string retryTick;
+        CHECK(LootAheadTick(two, lost, retryTick) && retryTick.empty());
+        CHECK(two.lootAhead.active && !two.lootAhead.ordered);
+        std::string twoSecond;
+        CHECK(LootAheadTick(two, f, twoSecond) && twoSecond == "loot " + GuidArg(602) + " Healy 11885");
+
+        // Bounded reply deadline abandons a silent ordered mark.
+        Run cap = Start(&skipPlan);
+        CHECK(NoteLootAheadDeath(cap, f, dead(603, 9956, 105.0f, 0.0f, 0.0f, 30)));
+        std::string capOrder;
+        CHECK(LootAheadTick(cap, f, capOrder) && capOrder == "loot " + GuidArg(603) + " Tanky 11885");
+        for (std::uint32_t elapsed = 0; elapsed + kTickMs < kLootAheadOrderCapMs; elapsed += kTickMs)
+        {
+            std::string hold;
+            CHECK(LootAheadTick(cap, f, hold, kTickMs) && hold.empty() && cap.lootAhead.ordered);
+        }
+        std::string timedOut;
+        CHECK(!LootAheadTick(cap, f, timedOut, kTickMs) && timedOut.empty());
+        CHECK(!cap.lootAhead.active && !cap.lootAhead.ordered);
+        CHECK(cap.note.find("timed out") != std::string::npos);
+        CHECK(cap.lootAhead.cancelBot == "Tanky" && cap.lootAhead.cancelOrder == capOrder);
+
+        // Obtaining the item while the carrier is walking also requests host task retirement.
+        Run obtained = Start(&skipPlan);
+        CHECK(NoteLootAheadDeath(obtained, f, dead(604, 9956, 105.0f, 0.0f, 0.0f, 30)));
+        std::string obtainedOrder;
+        CHECK(LootAheadTick(obtained, f, obtainedOrder) && obtainedOrder == "loot " + GuidArg(604) + " Tanky 11885");
+        Facts held = f;
+        held.lootAheadItemHeld = true;
+        held.lootAheadHolder = "Healy";
+        std::string afterHeld;
+        CHECK(!LootAheadTick(obtained, held, afterHeld) && afterHeld.empty());
+        CHECK(!obtained.lootAhead.active && !obtained.lootAhead.ordered);
+        CHECK(obtained.lootAhead.cancelBot == "Tanky" && obtained.lootAhead.cancelOrder == obtainedOrder);
+
+        // Skipping a step while a loot-ahead order is in flight requests host task retirement too.
+        Run skipped = Start(&skipPlan);
+        CHECK(NoteLootAheadDeath(skipped, f, dead(605, 9956, 105.0f, 0.0f, 0.0f, 30)));
+        std::string skippedOrder;
+        CHECK(LootAheadTick(skipped, f, skippedOrder) && skippedOrder == "loot " + GuidArg(605) + " Tanky 11885");
+        CHECK(Skip(skipped));
+        CHECK(skipped.lootAhead.cancelBot == "Tanky" && skipped.lootAhead.cancelOrder == skippedOrder);
+
+        // Bot-specific GUID-loot failures (absent item for this bot, empty timed-out loot window) retry the next carrier.
+        for (char const* retryText : {
+                 "failed: That item was not in the loot for this bot (group rules, taken, or no room in its bags).",
+                 "timeout: Loot timed out: loot-view=yes items-taken=0"})
+        {
+            Run retry = Start(&skipPlan);
+            CHECK(NoteLootAheadDeath(retry, f, dead(606, 9956, 105.0f, 0.0f, 0.0f, 30)));
+            std::string firstBot;
+            CHECK(LootAheadTick(retry, f, firstBot) && firstBot == "loot " + GuidArg(606) + " Tanky 11885");
+            Facts fail = f;
+            fail.lootAheadReply = 2;
+            fail.lootAheadText = retryText;
+            std::string retryTick;
+            CHECK(LootAheadTick(retry, fail, retryTick) && retryTick.empty());
+            CHECK(retry.lootAhead.active && !retry.lootAhead.ordered);
+            std::string secondBot;
+            CHECK(LootAheadTick(retry, f, secondBot) && secondBot == "loot " + GuidArg(606) + " Healy 11885");
+        }
     }
 
     // D1 cannot loop an order on a gone guid: refused or failed gone answers clear the mark and no order is sent again.
@@ -85842,6 +86024,8 @@ static void TestLootAheadHandover()
         CHECK(NoteLootAheadDeath(r, f, dead(401, 9956, 105.0f, 0.0f, 0.0f, 30)));
         f.lootAheadRead = true;
         f.lootAheadCarrier = "Tanky";
+        f.rescueRead = true;
+        f.rescueReadX = 105.0f; f.rescueReadY = 0.0f; f.rescueReadZ = 0.0f;
         std::string order;
         CHECK(LootAheadTick(r, f, order) && order == "loot " + GuidArg(401) + " Tanky 11885");
         OrderRefused(r, order, "invalid-target: The object is gone.");
@@ -85856,6 +86040,8 @@ static void TestLootAheadHandover()
         CHECK(NoteLootAheadDeath(q, g, dead(402, 9956, 105.0f, -5.0f, 0.0f, 30)));
         g.lootAheadRead = true;
         g.lootAheadCarrier = "Tanky";
+        g.rescueRead = true;
+        g.rescueReadX = 105.0f; g.rescueReadY = -5.0f; g.rescueReadZ = 0.0f;
         std::string qOrder;
         CHECK(LootAheadTick(q, g, qOrder) && qOrder == "loot " + GuidArg(402) + " Tanky 11885");
         Facts failed = g;
@@ -85866,6 +86052,411 @@ static void TestLootAheadHandover()
         CHECK(!q.lootAhead.active && !q.lootAhead.pending && !q.corpses.count(9956));
         std::string none3;
         CHECK(!LootAheadTick(q, g, none3) && none3.empty());
+    }
+
+    // Codex 2: advancing onto a blocking pull step still vetoes living units of that pack; unavailable live hostile read defers.
+    {
+        Run r = Start(&planA);
+        Facts f = Party(1306.7f);
+        f.leadY = -377.9f; f.leadZ = -91.9f;
+        f.members = {Mem("Tanky", 0)};
+        CHECK(NoteLootAheadDeath(r, f, dead(701, 9956, 1306.0f, -380.0f, -91.9f, 40)));
+        // Advance cursor onto step 1 (p805, seq 39), which has not been pulled yet.
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+        f.lootAheadRead = true;
+        f.lootAheadCarrier = "Tanky";
+        f.rescueRead = true;
+        f.rescueReadX = 1306.0f; f.rescueReadY = -380.0f; f.rescueReadZ = -91.9f;
+        f.lootAheadPackUnits = [&unitRow](float, float, float, float, std::vector<LootAheadPackUnit>& out)
+        {
+            out.push_back(unitRow(8, 39, 8901, 1306.0f, -389.0f, -91.9f));
+        };
+        std::string blocked;
+        CHECK(!LootAheadTick(r, f, blocked) && blocked.empty() && r.lootAhead.pending && !r.lootAhead.active);
+        CHECK(r.note == "loot-ahead: item 11885 waits (unpulled pack: 8901 9.0 yd from the body)");
+
+        // When the pack read clears, an unavailable live hostile read defers and requests a scan.
+        f.lootAheadPackUnits = nullptr;
+        f.rescueRead = false;
+        std::string deferred;
+        CHECK(!LootAheadTick(r, f, deferred) && deferred.empty() && r.lootAhead.pending && r.lootAhead.scanWanted);
+        CHECK(r.note == "loot-ahead: item 11885 waits (waiting for live hostile read)");
+        // Once the fresh hostile read arrives clear, loot-ahead dispatches and clears scanWanted.
+        f.rescueRead = true;
+        std::string dispatched;
+        CHECK(LootAheadTick(r, f, dispatched) && dispatched == "loot " + GuidArg(701) + " Tanky 11885");
+        CHECK(!r.lootAhead.scanWanted && r.lootAhead.active && r.lootAhead.ordered);
+    }
+
+    // Serializable lootAheadPackRows reproduces the plan-unit veto during decision replay without the callback.
+    {
+        Run r = Start(&planA);
+        Facts f = Party(1306.7f);
+        f.leadY = -377.9f; f.leadZ = -91.9f;
+        f.members = {Mem("Tanky", 0)};
+        CHECK(NoteLootAheadDeath(r, f, dead(702, 9956, 1306.0f, -380.0f, -91.9f, 40)));
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+        f.lootAheadRead = true;
+        f.lootAheadCarrier = "Tanky";
+        f.rescueRead = true;
+        f.rescueReadX = 1306.0f; f.rescueReadY = -380.0f; f.rescueReadZ = -91.9f;
+        f.lootAheadPackUnits = nullptr;
+        f.lootAheadPackRowsRead = true;
+        f.lootAheadPackRows = {unitRow(8, 39, 8901, 1306.0f, -389.0f, -91.9f)};
+        std::string blocked;
+        CHECK(!LootAheadTick(r, f, blocked) && blocked.empty() && r.lootAhead.pending && !r.lootAhead.active);
+        CHECK(r.note == "loot-ahead: item 11885 waits (unpulled pack: 8901 9.0 yd from the body)");
+    }
+
+    // Reaching the target loot row still enforces the live-hostile and unpulled-pack veto:
+    // (1) unread rescue scan at arrival defers transfer and requests a scan;
+    // (2) blocked corpse never transfers to lootStepCorpse and hands over to a later eligible row (or pauses);
+    // (3) ordinary loot row with hostile pack at candidate / plan point is also vetoed before sending any order.
+    {
+        PlanStep pull1 = pullAt(8, 37, 1305.0f, -426.0f, -91.9f, 9956);
+        PlanStep loot1 = lootRow(8, 38, 9956, 11885, 1305.0f, -426.0f, -91.9f);
+        PlanStep packPull = pullAt(8, 39, 1306.0f, -434.0f, -91.9f, 8901);
+        PlanStep loot2 = lootRow(8, 45, 9956, 11885, 1331.0f, -462.0f, -91.9f);
+        PlanStep tail = moveRow(8, 47, 1350.0f, -470.0f, -91.9f);
+        DungeonPlan handoverPlan;
+        handoverPlan.steps = {pull1, loot1, packPull, loot2, tail};
+
+        // 1) Unread hostile scan at target loot row defers instead of transferring blindly.
+        {
+            Run r = Start(&handoverPlan);
+            Facts f = Party(1305.0f);
+            f.leadY = -426.0f; f.leadZ = -91.9f;
+            f.members = {MemberAt("Tanky", 1305.0f, -426.0f, -91.9f, 0.0f)};
+            CHECK(NoteLootAheadDeath(r, f, dead(703, 9956, 1305.0f, -426.0f, -91.9f, 40)));
+            r.step = 1;
+            ResetStep(r);
+            r.restDue = false;
+            f.lootAheadRead = true;
+            f.lootAheadCarrier = "Tanky";
+            std::string const deferred = Tick(r, f);
+            CHECK(deferred.empty() && r.lootAhead.pending && r.lootAhead.scanWanted && !r.lootStepCorpse.guid);
+            f.rescueRead = true;
+            f.rescueReadX = 1305.0f; f.rescueReadY = -426.0f; f.rescueReadZ = -91.9f;
+            std::string const dispatched = Tick(r, f);
+            CHECK(dispatched == "loot " + GuidArg(703) + " Tanky 11885");
+            CHECK(!r.lootAhead.pending && r.lootStepCorpse.guid == 703);
+        }
+
+        // 2) Target corpse blocked by an unpulled pack (live hostile or pack unit) hands over to loot2 (step 3)
+        // without transferring to lootStepCorpse or sending a loot order into the pack.
+        {
+            Run r = Start(&handoverPlan);
+            Facts f = Party(1305.0f);
+            f.leadY = -426.0f; f.leadZ = -91.9f;
+            f.members = {MemberAt("Tanky", 1305.0f, -426.0f, -91.9f, 0.0f)};
+            CHECK(NoteLootAheadDeath(r, f, dead(704, 9956, 1305.0f, -426.0f, -91.9f, 40)));
+            r.step = 1;
+            ResetStep(r);
+            r.restDue = false;
+            f.lootAheadRead = true;
+            f.lootAheadCarrier = "Tanky";
+            f.rescueRead = true;
+            f.rescueReadX = 1305.0f; f.rescueReadY = -426.0f; f.rescueReadZ = -91.9f;
+            f.lootAheadPackRowsRead = true;
+            f.lootAheadPackRows = {unitRow(8, 39, 8901, 1306.0f, -434.0f, -91.9f)};
+            f.lootCandsRead = true;
+            LootCandFact cand;
+            cand.guid = 704; cand.x = 1305.0f; cand.y = -426.0f; cand.z = -91.9f;
+            cand.planPoint = true; cand.lootable = true; cand.hasItem = true;
+            f.lootCands = {cand};
+            std::string const order = Tick(r, f);
+            CHECK(order.empty() && !r.lootStepCorpse.guid && !r.lootAhead.pending && !r.lootAhead.active);
+            CHECK(r.state == State::Running && r.step == 2);
+            CHECK(r.note.find("left to the loot row at step 3") != std::string::npos);
+        }
+
+        // 3) Without lootAhead, a Loot row with no safe candidate or a pack near the plan point pauses when no later row exists.
+        {
+            DungeonPlan singleLoot;
+            singleLoot.steps = {pull1, packPull, loot1, tail};
+            Run r = Start(&singleLoot);
+            r.step = 2;
+            ResetStep(r);
+            r.restDue = false;
+            Facts f = Party(1305.0f);
+            f.leadY = -426.0f; f.leadZ = -91.9f;
+            f.members = {MemberAt("Tanky", 1305.0f, -426.0f, -91.9f, 0.0f)};
+            f.rescueRead = true;
+            f.rescueReadX = 1305.0f; f.rescueReadY = -426.0f; f.rescueReadZ = -91.9f;
+            StandPackReach hostile;
+            hostile.entry = 8901;
+            hostile.x = 1306.0f; hostile.y = -434.0f; hostile.z = -91.9f;
+            hostile.reachYd = 10.0f;
+            f.rescueReach = {hostile};
+            std::string const order = Tick(r, f);
+            CHECK(order.empty() && r.state == State::Paused && r.step == 2);
+            CHECK(r.note.find("blocked by nearby hostiles") != std::string::npos);
+        }
+    }
+
+    // Live-hostile veto throttles repeated loot-ahead scans with kLootAheadScanCooldownMs, re-arms when the
+    // cooldown expires, and resets immediately when a combat encounter ends.
+    {
+        Run r = Start(&planA);
+        Facts f = Party(1306.7f);
+        f.leadY = -377.9f; f.leadZ = -91.9f;
+        f.members = {MemberAt("Tanky", 1306.0f, -380.0f, -91.9f, 0.0f)};
+        CHECK(NoteLootAheadDeath(r, f, dead(705, 9956, 1306.0f, -380.0f, -91.9f, 40)));
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+        f.lootAheadRead = true;
+        f.lootAheadCarrier = "Tanky";
+
+        // 1) Initial unread tick requests a single live hostile scan.
+        std::string out;
+        CHECK(!LootAheadTick(r, f, out, 1000) && out.empty());
+        CHECK(r.lootAhead.scanWanted && r.lootAhead.scanCooldownMs == 0);
+
+        // 2) Live hostile veto clears scanWanted and starts cooldown.
+        Facts liveBlocked = f;
+        liveBlocked.rescueRead = true;
+        liveBlocked.rescueReadX = 1306.0f; liveBlocked.rescueReadY = -380.0f; liveBlocked.rescueReadZ = -91.9f;
+        StandPackReach hostile;
+        hostile.entry = 8901;
+        hostile.x = 1306.0f; hostile.y = -386.0f; hostile.z = -91.9f;
+        hostile.reachYd = 10.0f;
+        liveBlocked.rescueReach = {hostile};
+        CHECK(!LootAheadTick(r, liveBlocked, out, 1000) && out.empty());
+        CHECK(!r.lootAhead.scanWanted && r.lootAhead.scanCooldownMs == kLootAheadScanCooldownMs);
+
+        // 3) While cooldown remains, unread ticks keep scanWanted false and hold the live-hostile note.
+        for (int i = 0; i < 4; ++i)
+        {
+            CHECK(!LootAheadTick(r, f, out, 1000) && out.empty());
+            CHECK(!r.lootAhead.scanWanted);
+        }
+        CHECK(r.lootAhead.scanCooldownMs == 1000);
+        // Cooldown expires on the 5th second -> scanWanted re-arms once.
+        CHECK(!LootAheadTick(r, f, out, 1000) && out.empty());
+        CHECK(r.lootAhead.scanWanted && r.lootAhead.scanCooldownMs == 0);
+
+        // 4) Combat end clears scanCooldownMs immediately so clearing the patrol triggers a fresh scan right away.
+        CHECK(!LootAheadTick(r, liveBlocked, out, 1000) && r.lootAhead.scanCooldownMs == kLootAheadScanCooldownMs);
+        Facts combat = f;
+        combat.anyInCombat = true;
+        Tick(r, combat);
+        CHECK(r.fighting);
+        Facts postFight = f;
+        Tick(r, postFight);
+        CHECK(!r.fighting && r.lootAhead.scanCooldownMs == 0 && r.lootAhead.scanWanted);
+    }
+
+    // Codex 3: a keeper alive on the last combat tick and dead on the first quiet tick (ownFightRead with anyInCombat false)
+    // is still captured by NoteLootAheadDeath before fighting ends.
+    {
+        DungeonPlan singleKeeper;
+        PlanStep pullKeeper = pullAt(8, 37, 1302.93f, -427.47f, -92.0f, 9956);
+        PlanStep walk = moveRow(8, 38, 1320.0f, -440.0f, -91.9f);
+        PlanStep loot = lootRow(8, 44, 9956, 11885, 1331.28f, -462.23f, -91.935f);
+        PlanStep tail = moveRow(8, 45, 1350.0f, -470.0f, -91.9f);
+        singleKeeper.steps = {pullKeeper, walk, loot, tail};
+        Run r = Start(&singleKeeper);
+        Facts combat = Party(1302.93f);
+        combat.leadY = -427.47f; combat.leadZ = -92.0f;
+        combat.anyInCombat = true;
+        combat.engagedRead = true;
+        UnitFact aliveKeeper = Unit(0x956, 9956, 5.0f);
+        aliveKeeper.x = 1305.0f; aliveKeeper.y = -426.387f; aliveKeeper.z = -91.953f;
+        aliveKeeper.health = 50; aliveKeeper.maxHealth = 1000;
+        combat.engagedUnits = {aliveKeeper};
+        combat.ownFightRead = true;
+        OwnUnitFact aliveOwn;
+        aliveOwn.guid = 0x956; aliveOwn.state = OwnUnitState::Alive; aliveOwn.entry = 9956;
+        aliveOwn.x = 1305.0f; aliveOwn.y = -426.387f; aliveOwn.z = -91.953f;
+        combat.ownFightUnits = {aliveOwn};
+        Tick(r, combat);
+        CHECK(r.fighting && r.fightEngagedGuids.count(0x956) && !r.lootAhead.pending);
+
+        // First quiet tick: combat dropped between ticks, ownFightRead reports the keeper dead.
+        Facts quiet = Party(1302.93f);
+        quiet.leadY = -427.47f; quiet.leadZ = -92.0f;
+        quiet.anyInCombat = false;
+        quiet.ownFightRead = true;
+        quiet.ownFightUnits = {dead(0x956, 9956, 1305.0f, -426.387f, -91.953f, 55)};
+        Tick(r, quiet);
+        CHECK(r.lootAhead.pending && r.lootAhead.guid == 0x956 && r.lootAhead.step == 2);
+        CHECK(!r.fighting);
+    }
+
+    // A keeper dying from DoTs or mid-flee on a later quiet tick within fightGraceGuids or skirmishWatchSince
+    // is still captured by NoteLootAheadDeath before the kill-accounting loop erases it.
+    {
+        DungeonPlan gracePlan;
+        PlanStep pullKeeper = pullAt(8, 37, 1302.93f, -427.47f, -92.0f, 9956);
+        PlanStep walk = moveRow(8, 38, 1320.0f, -440.0f, -91.9f);
+        PlanStep loot = lootRow(8, 44, 9956, 11885, 1331.28f, -462.23f, -91.935f);
+        PlanStep tail = moveRow(8, 45, 1350.0f, -470.0f, -91.9f);
+        gracePlan.steps = {pullKeeper, walk, loot, tail};
+
+        // 1) Fight-end grace window (`fightGraceGuids`).
+        {
+            Run r = Start(&gracePlan);
+            Facts combat = Party(1302.93f);
+            combat.leadY = -427.47f; combat.leadZ = -92.0f;
+            combat.anyInCombat = true;
+            combat.engagedRead = true;
+            UnitFact aliveKeeper = Unit(0x957, 9956, 5.0f);
+            aliveKeeper.x = 1305.0f; aliveKeeper.y = -426.387f; aliveKeeper.z = -91.953f;
+            aliveKeeper.health = 50; aliveKeeper.maxHealth = 1000;
+            combat.engagedUnits = {aliveKeeper};
+            OwnUnitFact aliveOwn;
+            aliveOwn.guid = 0x957; aliveOwn.state = OwnUnitState::Alive; aliveOwn.entry = 9956;
+            aliveOwn.x = 1305.0f; aliveOwn.y = -426.387f; aliveOwn.z = -91.953f;
+            combat.ownFightRead = true;
+            combat.ownFightUnits = {aliveOwn};
+            Tick(r, combat);
+
+            Facts firstQuiet = Party(1302.93f);
+            firstQuiet.leadY = -427.47f; firstQuiet.leadZ = -92.0f;
+            firstQuiet.anyInCombat = false;
+            firstQuiet.ownFightRead = true;
+            firstQuiet.ownFightUnits = {aliveOwn};
+            Tick(r, firstQuiet);
+            CHECK(!r.fighting && r.fightGraceOn && r.fightGraceGuids.count(0x957) == 1 && !r.lootAhead.pending);
+
+            Facts graceDeath = firstQuiet;
+            graceDeath.ownFightUnits = {dead(0x957, 9956, 1305.0f, -426.387f, -91.953f, 55)};
+            Tick(r, graceDeath);
+            CHECK(r.lootAhead.pending && r.lootAhead.guid == 0x957 && r.lootAhead.step == 2);
+            CHECK(!r.fightGraceGuids.count(0x957));
+        }
+        // 2) Skirmish kill watch window (`skirmishWatchSince`) when combat opens on a walk step.
+        {
+            Run r = Start(&gracePlan);
+            r.step = 1;
+            ResetStep(r);
+            Facts combat = Party(1310.0f);
+            combat.leadY = -430.0f; combat.leadZ = -91.9f;
+            combat.anyInCombat = true;
+            combat.engagedRead = true;
+            UnitFact aliveKeeper = Unit(0x958, 9956, 5.0f);
+            aliveKeeper.x = 1322.0f; aliveKeeper.y = -440.0f; aliveKeeper.z = -91.9f;
+            aliveKeeper.health = 50; aliveKeeper.maxHealth = 1000;
+            combat.engagedUnits = {aliveKeeper};
+            OwnUnitFact aliveOwn;
+            aliveOwn.guid = 0x958; aliveOwn.state = OwnUnitState::Alive; aliveOwn.entry = 9956;
+            aliveOwn.x = 1322.0f; aliveOwn.y = -440.0f; aliveOwn.z = -91.9f;
+            combat.ownFightRead = true;
+            combat.ownFightUnits = {aliveOwn};
+            Tick(r, combat);
+
+            Facts firstQuiet = Party(1310.0f);
+            firstQuiet.leadY = -430.0f; firstQuiet.leadZ = -91.9f;
+            firstQuiet.anyInCombat = false;
+            firstQuiet.ownFightRead = true;
+            firstQuiet.ownFightUnits = {aliveOwn};
+            Tick(r, firstQuiet);
+            CHECK(!r.fighting && r.skirmishWatchOn && r.skirmishWatchSince.count(0x958) == 1 && !r.lootAhead.pending);
+
+            Facts skirmishDeath = firstQuiet;
+            skirmishDeath.ownFightUnits = {dead(0x958, 9956, 1322.0f, -440.0f, -91.9f, 55)};
+            Tick(r, skirmishDeath);
+            CHECK(r.lootAhead.pending && r.lootAhead.guid == 0x958 && r.lootAhead.step == 2);
+            CHECK(!r.skirmishWatchSince.count(0x958));
+        }
+    }
+
+    // Codex 4: transferred trash corpse is scoped to its step, revalidated against live candidates, falls back on
+    // gone/emptied body, and clears when that row finishes so subsequent torches still mark and loot their own corpse.
+    {
+        PlanStep pull1 = pullAt(8, 37, 1302.93f, -427.47f, -92.0f, 9956);
+        PlanStep loot1 = lootRow(8, 38, 9956, 11885, 1305.0f, -426.387f, -91.953f);
+        PlanStep pull2 = pullAt(8, 43, 1331.28f, -462.23f, -91.94f, 9956);
+        PlanStep loot2 = lootRow(8, 44, 9956, 11885, 1331.28f, -462.23f, -91.935f);
+        PlanStep tail = moveRow(8, 45, 1360.0f, -470.0f, -91.9f);
+        DungeonPlan twoTorches;
+        twoTorches.steps = {pull1, loot1, pull2, loot2, tail};
+
+        // (a) Gone loot-ahead corpse on reaching target row does not suppress fresh candidate at the plan point.
+        {
+            Run r = Start(&twoTorches);
+            Facts f = Party(1305.0f);
+            f.leadY = -426.387f; f.leadZ = -91.953f;
+            f.members = {MemberAt("Tanky", 1305.0f, -426.387f, -91.953f, 0.0f)};
+            CHECK(NoteLootAheadDeath(r, f, dead(801, 9956, 1300.0f, -420.0f, -91.9f, 30)));
+            r.step = 1;
+            ResetStep(r);
+            r.restDue = false;
+            f.lootAheadRead = true;
+            f.lootAheadCarrier = "Tanky";
+            f.lootAheadBodyState = LootAheadBodyState::Gone;
+            f.lootCandsRead = true;
+            LootCandFact fresh;
+            fresh.guid = 802;
+            fresh.x = 1305.0f; fresh.y = -426.387f; fresh.z = -91.953f;
+            fresh.planPoint = true;
+            fresh.lootable = true;
+            fresh.hasItem = true;
+            f.lootCands = {fresh};
+            std::string const order = Tick(r, f);
+            CHECK(order == "loot " + GuidArg(802) + " Tanky 11885");
+            CHECK(!r.corpses.count(9956));
+        }
+
+        // (b) Successful first torch clears step-scoped corpse on NextStep; second keeper can mark loot-ahead and
+        // second torch loots its own fresh corpse instead of the first corpse.
+        {
+            Run r = Start(&twoTorches);
+            Facts f = Party(1305.0f);
+            f.leadY = -426.387f; f.leadZ = -91.953f;
+            f.members = {MemberAt("Tanky", 1305.0f, -426.387f, -91.953f, 0.0f)};
+            CHECK(NoteLootAheadDeath(r, f, dead(811, 9956, 1305.0f, -426.387f, -91.953f, 30)));
+            r.step = 1;
+            ResetStep(r);
+            r.restDue = false;
+            f.lootAheadRead = true;
+            f.lootAheadCarrier = "Tanky";
+            f.rescueRead = true;
+            f.rescueReadX = 1305.0f; f.rescueReadY = -426.387f; f.rescueReadZ = -91.953f;
+            f.lootAheadBodyState = LootAheadBodyState::Present;
+            f.lootAheadBodyRemainSec = 25;
+            f.lootCandsRead = true;
+            LootCandFact c1;
+            c1.guid = 811; c1.x = 1305.0f; c1.y = -426.387f; c1.z = -91.953f;
+            c1.planPoint = false; c1.lootable = true; c1.hasItem = true;
+            f.lootCands = {c1};
+            CHECK(Tick(r, f) == "loot " + GuidArg(811) + " Tanky 11885");
+            CHECK(r.lootStepCorpse.guid == 811 && !r.corpses.count(9956));
+            // First torch row finishes.
+            Facts done1 = f;
+            done1.partyHasItem = true;
+            done1.itemHolder = "Tanky";
+            done1.carrierHasItem = true;
+            done1.taskReply = 1;
+            Tick(r, done1);
+            CHECK(r.step == 2 && r.lootStepCorpse.guid == 0 && !r.corpses.count(9956));
+
+            // Second Fight: entry 9956 is NOT blocked in LootAheadWanted!
+            r.lootAhead.usedThisFight = false;
+            Facts f2 = Party(1331.28f);
+            f2.leadY = -462.23f; f2.leadZ = -91.935f;
+            f2.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
+            CHECK(NoteLootAheadDeath(r, f2, dead(812, 9956, 1331.28f, -462.23f, -91.935f, 30)));
+            CHECK(r.lootAhead.pending && r.lootAhead.guid == 812 && r.lootAhead.step == 3);
+            r.step = 3;
+            ResetStep(r);
+            r.restDue = false;
+            f2.lootAheadRead = true;
+            f2.lootAheadCarrier = "Tanky";
+            f2.rescueRead = true;
+            f2.rescueReadX = 1331.28f; f2.rescueReadY = -462.23f; f2.rescueReadZ = -91.935f;
+            f2.lootCandsRead = true;
+            LootCandFact c2;
+            c2.guid = 812; c2.x = 1331.28f; c2.y = -462.23f; c2.z = -91.935f;
+            c2.planPoint = true; c2.lootable = true; c2.hasItem = true;
+            f2.lootCands = {c2};
+            CHECK(Tick(r, f2) == "loot " + GuidArg(812) + " Tanky 11885");
+        }
     }
 
     // D2: plan shape of BRD leg 8 around the two torch rows (step 2 is the later row of the same entry+item).
@@ -85939,24 +86530,47 @@ static void TestLootAheadHandover()
             CHECK(r.state == State::Paused && r.step == 0);
             CHECK(r.note == LootDecayedPauseText(e815));
         }
-        // An open/use_item/use_on row between 815 and a later torch row that needs 11885 blocks the hand-over.
+        // An open/use_item/use_on row between 815 and a later torch row that needs 11885 (primary or param input)
+        // blocks the hand-over; use_item checks `entry` for its input and `param`, never its `item` output.
         for (PlanStepKind kind : {PlanStepKind::Open, PlanStepKind::UseItem, PlanStepKind::UseOn})
         {
-            PlanStep between = Step(kind, 1330.14f, -508.858f, -88.871f);
-            between.entry = 174744;
-            between.item = 11885;
-            between.leg = 0;
-            between.seq = 48;
-            ai::NormalizePlanStep(between);
-            DungeonPlan blocked;
-            blocked.steps = {e815, between, lootRow(0, 49, 9956, 11885, e815.x, e815.y, e815.z), eTail};
-            Run r = Start(&blocked);
+            for (bool viaParam : {false, true})
+            {
+                PlanStep between = Step(kind, 1330.14f, -508.858f, -88.871f);
+                between.entry = (!viaParam && kind == PlanStepKind::UseItem) ? 11885u : 174744u;
+                between.item = (!viaParam && kind != PlanStepKind::UseItem) ? 11885u : 999u;
+                between.param = viaParam ? 11885u : 0u;
+                between.leg = 0;
+                between.seq = 48;
+                ai::NormalizePlanStep(between);
+                DungeonPlan blocked;
+                blocked.steps = {e815, between, lootRow(0, 49, 9956, 11885, e815.x, e815.y, e815.z), eTail};
+                Run r = Start(&blocked);
+                Facts f = eFacts();
+                r.lootCorpseSeen.insert(9956);
+                std::string const order = Tick(r, f);
+                CHECK(order == eOrder);
+                OrderRefused(r, order, goneByEntry, &f);
+                CHECK(r.state == State::Paused && r.step == 0);
+            }
+        }
+        // A use_item whose output `item` matches 11885 (not its input `entry` or `param`) does not block hand-over.
+        {
+            PlanStep craftedOut = Step(PlanStepKind::UseItem, 1330.14f, -508.858f, -88.871f);
+            craftedOut.entry = 5555u;
+            craftedOut.item = 11885u;
+            craftedOut.leg = 0;
+            craftedOut.seq = 48;
+            ai::NormalizePlanStep(craftedOut);
+            DungeonPlan allowed;
+            allowed.steps = {e815, craftedOut, d815, dTail};
+            Run r = Start(&allowed);
             Facts f = eFacts();
-            r.lootCorpseSeen.insert(9956);
             std::string const order = Tick(r, f);
             CHECK(order == eOrder);
             OrderRefused(r, order, goneByEntry, &f);
-            CHECK(r.state == State::Paused && r.step == 0);
+            CHECK(r.state == State::Running && r.step == 1);
+            CHECK(r.note == "loot 9956: no corpse left (it died away from its post or decayed); item 11885 left to the loot row at step 2");
         }
         // A row between them for another item does not block.
         {
@@ -86038,6 +86652,321 @@ static void TestLootAheadHandover()
         std::string const order = Tick(r, f);
         CHECK(order.empty() && r.state == State::Running && r.step == 1);
         CHECK(r.note.find("already carries item 11885") != std::string::npos);
+    }
+}
+
+// Shipped BRD route + 2026_12_15_10 migration: pull 37 drops the torch at seq 38, and if seq 38's
+// corpse is missing/decayed, handover passes to seq 45 without crossing open 174744 (seq 47), while
+// seq 45 still pauses because seq 47 needs item 11885.
+static void TestBrdLyceumTorchMigrationHandover()
+{
+    std::string root;
+    {
+        std::string const src = __FILE__;
+        std::size_t const slash = src.find_last_of("/\\");
+        std::string base = (slash == std::string::npos ? std::string(".") : src.substr(0, slash)) + "/..";
+        for (int up = 0; up < 8 && root.empty(); ++up, base += "/..")
+            if (std::ifstream(base + "/forever/sql/world/2026_12_03_96_tortoisebots_plan_blackrock_depths.sql"))
+                root = base;
+    }
+    CHECK(!root.empty());
+
+    std::map<std::uint16_t, PlanStep> leg8BySeq;
+    auto applySql = [&](std::string const& relPath, bool removeFrom38)
+    {
+        std::ifstream in(root + "/" + relPath);
+        CHECK(bool(in));
+        if (removeFrom38)
+        {
+            for (auto it = leg8BySeq.begin(); it != leg8BySeq.end();)
+                it = it->first >= 38 ? leg8BySeq.erase(it) : std::next(it);
+        }
+        bool inStepInsert = false;
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (line.find("INSERT INTO `ai_dungeon_step_unit`") != std::string::npos)
+                inStepInsert = false;
+            else if (line.find("INSERT INTO `ai_dungeon_step`") != std::string::npos)
+                inStepInsert = true;
+            if (!inStepInsert || line.compare(0, 21, "('blackrock_depths', ") != 0)
+                continue;
+            std::istringstream ss(line.substr(21));
+            std::uint32_t leg = 0, seq = 0, entry = 0, item = 0, param = 0, flags = 0, timeoutS = 0;
+            float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f;
+            char comma = 0, quote = 0;
+            if (!(ss >> leg >> comma >> seq >> comma >> quote) || leg != 8)
+                continue;
+            std::string kindText;
+            std::getline(ss, kindText, '\'');
+            ss >> comma >> entry >> comma >> x >> comma >> y >> comma >> z >> comma >> radius
+               >> comma >> item >> comma >> param >> comma >> flags >> comma >> timeoutS >> comma >> quote;
+            std::string entriesText;
+            std::getline(ss, entriesText, '\'');
+            PlanStep st;
+            st.leg = static_cast<std::uint8_t>(leg);
+            st.seq = static_cast<std::uint16_t>(seq);
+            ai::ParsePlanStepRowKind(kindText, st.kind, st.exactLaunch, st.openProof);
+            CHECK(st.kind != PlanStepKind::None);
+            st.entry = entry;
+            st.x = x;
+            st.y = y;
+            st.z = z;
+            st.radius = radius;
+            st.item = item;
+            st.param = param;
+            st.flags = flags;
+            st.timeoutS = timeoutS;
+            if (!entriesText.empty())
+            {
+                std::istringstream es(entriesText);
+                std::string tok;
+                while (std::getline(es, tok, ','))
+                    if (!tok.empty())
+                        st.entries.push_back(static_cast<std::uint32_t>(std::stoul(tok)));
+            }
+            ai::NormalizePlanStep(st);
+            leg8BySeq[st.seq] = st;
+        }
+    };
+
+    applySql("forever/sql/world/2026_12_03_96_tortoisebots_plan_blackrock_depths.sql", false);
+    applySql("forever/sql/world/2026_12_15_10_tortoisebots_plan_blackrock_depths_torch_loot.sql", true);
+
+    DungeonPlan brdLeg8;
+    std::size_t idx37 = static_cast<std::size_t>(-1);
+    std::size_t idx38 = static_cast<std::size_t>(-1);
+    std::size_t idx45 = static_cast<std::size_t>(-1);
+    std::size_t idx47 = static_cast<std::size_t>(-1);
+    for (const auto& kv : leg8BySeq)
+    {
+        if (kv.first == 37) idx37 = brdLeg8.steps.size();
+        else if (kv.first == 38) idx38 = brdLeg8.steps.size();
+        else if (kv.first == 45) idx45 = brdLeg8.steps.size();
+        else if (kv.first == 47) idx47 = brdLeg8.steps.size();
+        brdLeg8.steps.push_back(kv.second);
+    }
+    CHECK(idx37 != static_cast<std::size_t>(-1) && idx38 == idx37 + 1);
+    CHECK(idx45 != static_cast<std::size_t>(-1) && idx47 != static_cast<std::size_t>(-1) && idx45 < idx47);
+    CHECK(brdLeg8.steps[idx37].kind == PlanStepKind::Pull);
+    CHECK(std::find(brdLeg8.steps[idx37].entries.begin(), brdLeg8.steps[idx37].entries.end(), 9956u)
+        != brdLeg8.steps[idx37].entries.end());
+    CHECK(brdLeg8.steps[idx38].kind == PlanStepKind::Loot && brdLeg8.steps[idx38].entry == 9956
+        && brdLeg8.steps[idx38].item == 11885);
+    CHECK(brdLeg8.steps[idx45].kind == PlanStepKind::Loot && brdLeg8.steps[idx45].entry == 9956
+        && brdLeg8.steps[idx45].item == 11885);
+    CHECK(brdLeg8.steps[idx47].kind == PlanStepKind::Open && brdLeg8.steps[idx47].entry == 174744
+        && brdLeg8.steps[idx47].item == 11885);
+
+    // At pull 37, loot-ahead targets seq 38 (not seq 45).
+    {
+        Run r = Start(&brdLeg8);
+        r.step = idx37;
+        ResetStep(r);
+        CHECK(LootAheadRowFor(r, 9956) == idx38);
+    }
+    // Missing/decayed corpse at seq 38 hands over directly to seq 45 on the shipped BRD route.
+    std::string const goneByEntry =
+        "invalid-target: No spawned game object or corpse of entry 9956 lies within 5 yd of the plan's point.";
+    {
+        Run r = Start(&brdLeg8);
+        r.step = idx38;
+        ResetStep(r);
+        const PlanStep& s38 = brdLeg8.steps[idx38];
+        Facts f = Party(s38.x);
+        f.leadY = s38.y;
+        f.leadZ = s38.z;
+        f.members = {MemberAt("Tanky", s38.x, s38.y, s38.z, 0.0f)};
+        std::string const order = Tick(r, f);
+        CHECK(order == "loot " + EntryArg(9956, s38.x, s38.y, s38.z) + " Tanky 11885");
+        OrderRefused(r, order, goneByEntry, &f);
+        CHECK(r.state == State::Running && r.step == idx38 + 1);
+        CHECK(r.note == "loot 9956: no corpse left (it died away from its post or decayed); item 11885 left to the loot row at step " + std::to_string(idx45));
+    }
+    // Missing/decayed corpse at seq 45 cannot hand over because open 174744 (seq 47) needs 11885.
+    {
+        Run r = Start(&brdLeg8);
+        r.step = idx45;
+        ResetStep(r);
+        r.lootCorpseSeen.insert(9956);
+        const PlanStep& s45 = brdLeg8.steps[idx45];
+        Facts f = Party(s45.x);
+        f.leadY = s45.y;
+        f.leadZ = s45.z;
+        f.members = {MemberAt("Tanky", s45.x, s45.y, s45.z, 0.0f)};
+        std::string const order = Tick(r, f);
+        CHECK(order == "loot " + EntryArg(9956, s45.x, s45.y, s45.z) + " Tanky 11885");
+        OrderRefused(r, order, goneByEntry, &f);
+        CHECK(r.state == State::Paused && r.step == idx45);
+        CHECK(r.note == LootDecayedPauseText(s45));
+    }
+}
+
+// `untilStep` / `untilHit`: neither loot-ahead nor loot handover may pull a loot row at or past the stop boundary
+// into execution, and any retained loot-ahead mark beyond the stop boundary is cleared on tick or step reset.
+static void TestLootAheadAndHandoverRespectUntilStop()
+{
+    PlanStep sPull = Step(PlanStepKind::Pull, 1300.0f, -420.0f, -92.0f);
+    sPull.leg = 0; sPull.seq = 1; sPull.radius = 8.0f; sPull.entries = {9956};
+    ai::NormalizePlanStep(sPull);
+    PlanStep sLoot1 = Step(PlanStepKind::Loot, 1305.0f, -426.387f, -91.953f);
+    sLoot1.leg = 0; sLoot1.seq = 2; sLoot1.entry = 9956; sLoot1.item = 11885;
+    ai::NormalizePlanStep(sLoot1);
+    PlanStep sLoot2 = Step(PlanStepKind::Loot, 1331.28f, -462.23f, -91.935f);
+    sLoot2.leg = 0; sLoot2.seq = 3; sLoot2.entry = 9956; sLoot2.item = 11885;
+    ai::NormalizePlanStep(sLoot2);
+    DungeonPlan plan;
+    plan.steps = {sPull, sLoot1, sLoot2};
+
+    // 1) LootAheadRowFor ignores rows at or past untilStep, and allows rows strictly before it.
+    {
+        Run r = Start(&plan);
+        r.untilStep = 1; // stop before step 1 (sLoot1)
+        CHECK(LootAheadRowFor(r, 9956) == static_cast<std::size_t>(-1));
+        r.untilStep = 2; // stop before step 2 (sLoot2), so sLoot1 is in range
+        CHECK(LootAheadRowFor(r, 9956) == 1);
+        r.untilHit = true;
+        CHECK(LootAheadRowFor(r, 9956) == static_cast<std::size_t>(-1));
+    }
+    // 2) Retained mark beyond untilStep (or once untilHit is set) is dropped before issuing a loot order.
+    {
+        Run r = Start(&plan);
+        r.lootAhead.pending = true;
+        r.lootAhead.step = 1;
+        r.lootAhead.entry = 9956;
+        r.lootAhead.item = 11885;
+        r.lootAhead.guid = 777;
+        r.lootAhead.x = sLoot1.x; r.lootAhead.y = sLoot1.y; r.lootAhead.z = sLoot1.z;
+        r.untilStep = 1;
+        Facts f = Party(sPull.x);
+        f.leadY = sPull.y; f.leadZ = sPull.z;
+        f.lootAheadRead = true;
+        f.rescueRead = true;
+        std::string order;
+        CHECK(!LootAheadTick(r, f, order));
+        CHECK(order.empty() && !r.lootAhead.pending && !r.lootAhead.active);
+
+        r.lootAhead.pending = true;
+        r.lootAhead.step = 1;
+        r.untilStep = 3;
+        r.untilHit = true;
+        ResetStep(r);
+        CHECK(!r.lootAhead.pending && !r.lootAhead.active);
+    }
+    // 3) LootHandoverLater and TryLootHandover refuse to hand over into a loot row at or past untilStep.
+    {
+        Run r = Start(&plan);
+        r.step = 1; // at sLoot1
+        ResetStep(r);
+        r.untilStep = 2; // stop before sLoot2 -> cannot hand over to step 2
+        CHECK(LootHandoverLater(r, sLoot1) == static_cast<std::size_t>(-1));
+        Facts f = Party(sLoot1.x);
+        f.leadY = sLoot1.y; f.leadZ = sLoot1.z;
+        f.members = {MemberAt("Tanky", sLoot1.x, sLoot1.y, sLoot1.z, 0.0f)};
+        std::string const order = Tick(r, f);
+        std::string const gone =
+            "invalid-target: No spawned game object or corpse of entry 9956 lies within 5 yd of the plan's point.";
+        OrderRefused(r, order, gone, &f);
+        CHECK(r.state == State::Paused && r.step == 1);
+    }
+}
+
+// Player-led skips, finished steps, and non-key loot rows are excluded from loot-ahead and handover selection.
+static void TestLootAheadRespectsPlayerLedSkipsAndNonKeyRows()
+{
+    PlanStep pull0 = Step(PlanStepKind::Pull, 100.0f, 0.0f, 0.0f);
+    pull0.leg = 0; pull0.seq = 1; pull0.radius = 8.0f; pull0.entries = {9956};
+    ai::NormalizePlanStep(pull0);
+    PlanStep loot1 = Step(PlanStepKind::Loot, 105.0f, 0.0f, 0.0f);
+    loot1.leg = 0; loot1.seq = 2; loot1.entry = 9956; loot1.item = 11885;
+    ai::NormalizePlanStep(loot1);
+    PlanStep loot2 = Step(PlanStepKind::Loot, 115.0f, 0.0f, 0.0f);
+    loot2.leg = 0; loot2.seq = 3; loot2.entry = 9956; loot2.item = 11885;
+    ai::NormalizePlanStep(loot2);
+    PlanStep openGate = Step(PlanStepKind::Open, 125.0f, 0.0f, 0.0f);
+    openGate.leg = 0; openGate.seq = 4; openGate.entry = 174744; openGate.item = 11885;
+    ai::NormalizePlanStep(openGate);
+
+    DungeonPlan keyPlan;
+    keyPlan.steps = {pull0, loot1, loot2, openGate};
+    auto dead = [](std::uint64_t guid, std::uint32_t entry, float x, float y, float z, std::int32_t remain = 30)
+    {
+        OwnUnitFact u;
+        u.guid = guid;
+        u.state = OwnUnitState::Dead;
+        u.entry = entry;
+        u.x = x; u.y = y; u.z = z;
+        u.corpseRemainSec = remain;
+        return u;
+    };
+
+    // 1) Skipping or finishing loot1 in a player-led run selects loot2 (or none if loot2 is also skipped),
+    // and drops an already-marked loot1 if skipped later.
+    {
+        Run r = Start(&keyPlan);
+        r.playerLed = true;
+        r.notCleared.insert(1);
+        r.playerLedDone.insert(1);
+        CHECK(LootAheadRowFor(r, 9956) == 2);
+        r.playerLedDone.insert(2);
+        CHECK(LootAheadRowFor(r, 9956) == static_cast<std::size_t>(-1));
+
+        Run active = Start(&keyPlan);
+        active.playerLed = true;
+        active.lootAhead.pending = true;
+        active.lootAhead.step = 1;
+        active.lootAhead.entry = 9956;
+        active.lootAhead.item = 11885;
+        active.lootAhead.guid = 901;
+        active.notCleared.insert(1);
+        active.playerLedDone.insert(1);
+        Facts f = Party(100.0f);
+        f.lootAheadRead = true;
+        f.rescueRead = true;
+        f.rescueReadX = 105.0f;
+        std::string order;
+        CHECK(!LootAheadTick(active, f, order) && order.empty());
+        CHECK(!active.lootAhead.pending && !active.lootAhead.active);
+    }
+    // 2) Handover from loot1 skips a skipped/finished loot2 in player-led mode.
+    {
+        Run r = Start(&keyPlan);
+        r.playerLed = true;
+        r.step = 1;
+        ResetStep(r);
+        r.notCleared.insert(2);
+        r.playerLedDone.insert(2);
+        CHECK(LootHandoverLater(r, loot1) == static_cast<std::size_t>(-1));
+    }
+    // 3) Non-key loot (not needed by any later open/use_item/use_on) is ignored in player-led runs.
+    {
+        DungeonPlan nonKeyPlan;
+        nonKeyPlan.steps = {pull0, loot1, loot2};
+        Run r = Start(&nonKeyPlan);
+        r.playerLed = true;
+        CHECK(LootAheadRowFor(r, 9956) == static_cast<std::size_t>(-1));
+        r.step = 1;
+        ResetStep(r);
+        CHECK(LootHandoverLater(r, loot1) == static_cast<std::size_t>(-1));
+    }
+    // 4) Player-led loot-ahead selects a follower holding the round-robin turn (never the human player).
+    {
+        Run r = Start(&keyPlan);
+        r.playerLed = true;
+        Facts f = Party(100.0f);
+        PlayerFact human;
+        human.name = "LeaderPlayer";
+        f.players = {human};
+        f.members = {Mem("Tanky", 0), Mem("Healy", 4)};
+        CHECK(NoteLootAheadDeath(r, f, dead(902, 9956, 105.0f, 0.0f, 0.0f, 30)));
+        f.lootAheadRead = true;
+        f.lootAheadCarrier = "Tanky";
+        f.lootAheadTurn = "Healy";
+        f.rescueRead = true;
+        f.rescueReadX = 105.0f;
+        std::string order;
+        CHECK(LootAheadTick(r, f, order) && order == "loot " + GuidArg(902) + " Healy 11885");
+        CHECK(r.lootAhead.bot == "Healy");
     }
 }
 
@@ -89385,6 +90314,264 @@ static void TestReviveBringPrunesSwimmerTags()
     CHECK(order == "bring Bfmag");
 }
 
+static void TestLootVetoResumeRequiresCandidateScan()
+{
+    PlanStep sPull = Step(PlanStepKind::Pull, 1300.0f, -420.0f, -92.0f);
+    sPull.leg = 0; sPull.seq = 1; sPull.radius = 8.0f; sPull.entries = {9956};
+    ai::NormalizePlanStep(sPull);
+    PlanStep sLoot = Step(PlanStepKind::Loot, 1305.0f, -426.387f, -91.953f);
+    sLoot.leg = 0; sLoot.seq = 2; sLoot.entry = 9956; sLoot.item = 11885;
+    ai::NormalizePlanStep(sLoot);
+    PlanStep sTail = Step(PlanStepKind::Move, 1350.0f, -470.0f, -91.9f);
+    sTail.leg = 0; sTail.seq = 3;
+    ai::NormalizePlanStep(sTail);
+
+    DungeonPlan plan;
+    plan.steps = {sPull, sLoot, sTail};
+
+    auto candAt = [](std::uint64_t guid, float x, float y, float z, bool planPoint)
+    {
+        LootCandFact c;
+        c.guid = guid;
+        c.x = x; c.y = y; c.z = z;
+        c.planPoint = planPoint;
+        c.lootable = true;
+        c.hasItem = true;
+        return c;
+    };
+
+    // 1) Resuming a vetoed loot step with a live candidate requires a fresh hostile scan at the candidate's
+    // coordinates instead of sending a solo bot into a surviving unlisted patrol.
+    {
+        Run r = Start(&plan);
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+
+        Facts blocked = Party(sLoot.x);
+        blocked.leadY = sLoot.y; blocked.leadZ = sLoot.z;
+        blocked.members = {MemberAt("Tanky", sLoot.x, sLoot.y, sLoot.z, 0.0f)};
+        blocked.lootCandsRead = true;
+        blocked.lootCands = {candAt(701, sLoot.x, sLoot.y, sLoot.z, true)};
+        blocked.rescueRead = true;
+        blocked.rescueReadX = sLoot.x; blocked.rescueReadY = sLoot.y; blocked.rescueReadZ = sLoot.z;
+        StandPackReach patrol;
+        patrol.guid = 0x9901;
+        patrol.entry = 8901;
+        patrol.x = sLoot.x + 5.0f; patrol.y = sLoot.y; patrol.z = sLoot.z;
+        patrol.reachYd = 10.0f;
+        blocked.rescueReach = {patrol};
+
+        CHECK(Tick(r, blocked).empty() && r.state == State::Paused && r.lootStepVetoed == 1);
+        CHECK(Resume(r) && r.state == State::Running && r.lootStepVetoed == 1 && r.lootRejected.empty());
+        r.restDue = false;
+
+        Facts unread = blocked;
+        unread.rescueRead = false;
+        unread.rescueReach.clear();
+        std::string const waiting = Tick(r, unread);
+        CHECK(waiting.empty() && r.state == State::Running && r.lootStepScanWanted);
+
+        std::string const stillBlocked = Tick(r, blocked);
+        CHECK(stillBlocked.empty() && r.state == State::Paused && r.lootStepVetoed == 1);
+        CHECK(r.note.find("blocked by nearby hostiles") != std::string::npos);
+    }
+
+    // 2) If a second candidate exists away from the blocked one, switching to it also requires a fresh scan at
+    // the new candidate's coordinates before dispatching.
+    {
+        Run r = Start(&plan);
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+
+        LootCandFact candA = candAt(702, sLoot.x, sLoot.y, sLoot.z, true);
+        LootCandFact candB = candAt(703, sLoot.x + 25.0f, sLoot.y, sLoot.z, false);
+
+        Facts fA = Party(sLoot.x);
+        fA.leadY = sLoot.y; fA.leadZ = sLoot.z;
+        fA.members = {MemberAt("Tanky", sLoot.x, sLoot.y, sLoot.z, 0.0f)};
+        fA.lootCandsRead = true;
+        fA.lootCands = {candA};
+        fA.rescueRead = true;
+        fA.rescueReadX = candA.x; fA.rescueReadY = candA.y; fA.rescueReadZ = candA.z;
+        StandPackReach patrol;
+        patrol.guid = 0x9902;
+        patrol.entry = 8901;
+        patrol.x = candA.x + 5.0f; patrol.y = candA.y; patrol.z = candA.z;
+        patrol.reachYd = 10.0f;
+        fA.rescueReach = {patrol};
+
+        CHECK(Tick(r, fA).empty() && r.state == State::Paused && r.lootStepVetoed == 1);
+        CHECK(Resume(r) && r.lootStepVetoed == 1);
+        r.restDue = false;
+
+        // Scan at A still sees the patrol near A, while B is now also present 25 yd away:
+        // A is rejected, B becomes selected, and a scan at B is requested (never dispatched on A's scan).
+        Facts fBothAtA = fA;
+        fBothAtA.lootCands = {candA, candB};
+        std::string const scanB = Tick(r, fBothAtA);
+        CHECK(scanB.empty() && r.state == State::Running && r.lootStepScanWanted);
+
+        // Once B's scan arrives clear, B is looted (never ping-ponging back to A).
+        Facts fAtB = fBothAtA;
+        fAtB.rescueReadX = candB.x; fAtB.rescueReadY = candB.y; fAtB.rescueReadZ = candB.z;
+        fAtB.rescueReach.clear();
+        CHECK(Tick(r, fAtB) == "loot " + GuidArg(703) + " Tanky 11885");
+    }
+}
+
+static void TestLootAheadDoesNotInterruptPullInFlight()
+{
+    PlanStep sPull0 = PullStep(100.0f, {9956});
+    sPull0.leg = 0; sPull0.seq = 1;
+    PlanStep sPull1 = PullStep(105.0f, {8901});
+    sPull1.leg = 0; sPull1.seq = 2;
+    PlanStep sLoot = Step(PlanStepKind::Loot, 110.0f, 0.0f, 0.0f);
+    sLoot.leg = 0; sLoot.seq = 3; sLoot.entry = 9956; sLoot.item = 11885;
+    ai::NormalizePlanStep(sLoot);
+    DungeonPlan plan;
+    plan.steps = {sPull0, sPull1, sLoot};
+
+    Run r = Start(&plan);
+    r.step = 1;
+    ResetStep(r);
+    r.restDue = false;
+    r.lootAhead.pending = true;
+    r.lootAhead.step = 2;
+    r.lootAhead.entry = 9956;
+    r.lootAhead.item = 11885;
+    r.lootAhead.guid = 777;
+    r.lootAhead.x = 100.0f; r.lootAhead.y = 0.0f; r.lootAhead.z = 0.0f;
+
+    // Tick 1: loot-ahead needs a live hostile scan; FightStep sees the pack and issues the pull (AwaitPull).
+    Facts f = Party(105.0f);
+    f.members = {MemberAt("Tanky", 105.0f, 0.0f, 0.0f, 0.0f)};
+    f.lootAheadRead = true;
+    f.lootAheadCarrier = "Tanky";
+    f.seen = true;
+    f.units = {Unit(0x8901, 8901, 15.0f)};
+    f.units[0].x = 105.0f; f.units[0].attackable = true; f.units[0].selectable = true;
+    std::string const pullOrder = Tick(r, f);
+    CHECK(pullOrder.compare(0, 9, "pullback ") == 0);
+    CHECK(r.phase == Phase::AwaitPull && r.lootAhead.pending && !r.lootAhead.active);
+
+    // Tick 2: combat has not started yet, while the hostile scan arrives during AwaitPull and leadPullActive.
+    // Loot-ahead must wait instead of emitting a loot order that cancels the pull in flight.
+    Facts inFlight = f;
+    inFlight.leadPullRead = true;
+    inFlight.leadPullActive = true;
+    inFlight.rescueRead = true;
+    inFlight.rescueReadX = 100.0f; inFlight.rescueReadY = 0.0f; inFlight.rescueReadZ = 0.0f;
+    std::string const duringPull = Tick(r, inFlight);
+    CHECK(duringPull.compare(0, 5, "loot ") != 0);
+    CHECK(r.phase == Phase::AwaitPull && r.lootAhead.pending && !r.lootAhead.active && !r.lootAhead.ordered);
+
+    // Also suppressed when leadPullActive is true outside AwaitPull.
+    Run active = Start(&plan);
+    active.step = 1;
+    ResetStep(active);
+    active.restDue = false;
+    active.lootAhead.active = true;
+    active.lootAhead.step = 2;
+    active.lootAhead.entry = 9956;
+    active.lootAhead.item = 11885;
+    active.lootAhead.guid = 778;
+    active.lootAhead.x = 100.0f;
+    std::string out;
+    CHECK(!LootAheadTick(active, inFlight, out) && out.empty() && !active.lootAhead.ordered);
+
+    // Once the pull's combat ends and leadPullActive clears, loot-ahead dispatches cleanly.
+    Facts combat = f;
+    combat.anyInCombat = true;
+    combat.engagedRead = true;
+    combat.engagedUnits = {f.units[0]};
+    Tick(r, combat);
+    CHECK(r.fighting);
+    Facts afterFight = inFlight;
+    afterFight.leadPullActive = false;
+    afterFight.units.clear();
+    std::string const lootOrder = Tick(r, afterFight);
+    CHECK(lootOrder == "loot " + GuidArg(777) + " Tanky 11885");
+}
+
+static void TestDisplacedBossCorpseScanUsesCorpseCoordsAndBoundsRetries()
+{
+    PlanStep sBoss = Step(PlanStepKind::Boss, 100.0f, 0.0f, 0.0f);
+    sBoss.leg = 0; sBoss.seq = 1; sBoss.entry = 9050;
+    ai::NormalizePlanStep(sBoss);
+    PlanStep sLoot = Step(PlanStepKind::Loot, 100.0f, 0.0f, 0.0f);
+    sLoot.leg = 0; sLoot.seq = 2; sLoot.entry = 9050; sLoot.item = 11885;
+    ai::NormalizePlanStep(sLoot);
+    DungeonPlan plan;
+    plan.steps = {sBoss, sLoot};
+
+    float const corpseX = 112.0f, corpseY = 4.0f, corpseZ = 0.0f; // > 3 yd from plan point (100, 0, 0)
+    std::uint64_t const bossGuid = 0xF13000235A000001ull;
+
+    // 1) Vetoed displaced boss corpse requests scan at corpse coords (not plan point) on resume, then dispatches.
+    {
+        Run r = Start(&plan);
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+        r.corpses[9050] = CorpseMark{bossGuid, corpseX, corpseY, corpseZ};
+
+        Facts blocked = Party(corpseX);
+        blocked.leadY = corpseY; blocked.leadZ = corpseZ;
+        blocked.members = {MemberAt("Tanky", corpseX, corpseY, corpseZ, 0.0f)};
+        blocked.rescueRead = true;
+        blocked.rescueReadX = corpseX; blocked.rescueReadY = corpseY; blocked.rescueReadZ = corpseZ;
+        StandPackReach patrol;
+        patrol.guid = 0x9910;
+        patrol.entry = 8901;
+        patrol.x = corpseX + 5.0f; patrol.y = corpseY; patrol.z = corpseZ;
+        patrol.reachYd = 10.0f;
+        blocked.rescueReach = {patrol};
+
+        CHECK(Tick(r, blocked).empty() && r.state == State::Paused && r.lootStepVetoed == 1);
+        CHECK(Resume(r) && r.state == State::Running && r.lootStepVetoed == 1);
+        r.restDue = false;
+
+        Facts unread = blocked;
+        unread.rescueRead = false;
+        unread.rescueReach.clear();
+        CHECK(Tick(r, unread).empty() && r.state == State::Running && r.lootStepScanWanted);
+        CHECK(r.rescueScanX == corpseX && r.rescueScanY == corpseY && r.rescueScanZ == corpseZ);
+
+        // A scan at the plan point (100, 0, 0) does not satisfy the displaced corpse, and once the corpse's own
+        // scan arrives clear, the loot order goes out instead of looping until the 5-minute ceiling.
+        Facts wrongSpot = blocked;
+        wrongSpot.rescueReadX = sLoot.x; wrongSpot.rescueReadY = sLoot.y; wrongSpot.rescueReadZ = sLoot.z;
+        wrongSpot.rescueReach.clear();
+        CHECK(Tick(r, wrongSpot).empty() && r.state == State::Running && r.lootStepScanWanted);
+        CHECK(r.rescueScanX == corpseX && r.rescueScanY == corpseY && r.rescueScanZ == corpseZ);
+
+        Facts clearAtCorpse = blocked;
+        clearAtCorpse.rescueReach.clear();
+        CHECK(Tick(r, clearAtCorpse) == "loot " + GuidArg(bossGuid) + " Tanky 11885");
+        CHECK(!r.lootStepScanWanted && r.rescueScanMs == 0);
+    }
+
+    // 2) Unanswered or non-matching scans are bounded by kRescueScanWaitMs and pause cleanly.
+    {
+        Run r = Start(&plan);
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+        r.corpses[9050] = CorpseMark{bossGuid, corpseX, corpseY, corpseZ};
+        r.lootStepVetoed = 1;
+
+        Facts unread = Party(corpseX);
+        unread.leadY = corpseY; unread.leadZ = corpseZ;
+        unread.members = {MemberAt("Tanky", corpseX, corpseY, corpseZ, 0.0f)};
+        for (std::uint32_t ms = 0; ms < kRescueScanWaitMs && r.state == State::Running; ms += kTickMs)
+            CHECK(Tick(r, unread).empty());
+        CHECK(r.state == State::Paused && !r.lootStepScanWanted);
+        CHECK(r.note.find("live hostile read did not answer") != std::string::npos);
+    }
+}
+
 int main()
 {
     TestSwimmersAreBroughtAtOnceWhenTheWalkIsRefused();
@@ -89877,6 +91064,7 @@ int main()
     TestLootFfaRegroupBetweenAckAndRestoreRestores();
     TestLootFfaRestoreRefusedRetriesThenPauses();
     TestLootFfaFlagEndsOnlyWhenTheMethodIsNotFfa();
+    TestLootFfaRestoreBoundToOriginalGroup();
     TestLootFfaOrderedWaitIsBounded();
     TestLootFfaOrderedThenFallenRegroupRestores();
     TestLootFfaKeyOffIsTheOldPath();
@@ -91322,6 +92510,12 @@ int main()
     TestLootRowDecisionThroughTheRun();
     TestLootAheadAndDecayedPause();
     TestLootAheadHandover();
+    TestBrdLyceumTorchMigrationHandover();
+    TestLootAheadAndHandoverRespectUntilStop();
+    TestLootAheadRespectsPlayerLedSkipsAndNonKeyRows();
+    TestLootVetoResumeRequiresCandidateScan();
+    TestLootAheadDoesNotInterruptPullInFlight();
+    TestDisplacedBossCorpseScanUsesCorpseCoordsAndBoundsRetries();
     TestPrekillSelection();
     TestQuestBuyAndTurnInThenDoor();
     TestQuestVendorOutOfStockPauses();
