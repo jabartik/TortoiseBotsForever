@@ -113,6 +113,16 @@ class TheGlueUsesThem(unittest.TestCase):
         self.assertLess(tick.index('CheckRunRecord(&rec, "TickRun.afterPolicy")'),
                         tick.index("DecisionCaptureService::Instance().AfterTick("))
 
+    def test_a_failed_integrity_check_engages_no_one(self):
+        # Codex follow-up (1215): the check stops the run with CorruptAbort off, so the lead's attack after it is not issued.
+        orders = text("host/TbOrders.cpp")
+        lift = function_body(orders, r"void LiftRunHoldInFight\(Player\* bot, PlayerbotAI\* ai\)\s*\{")
+        self.assertIn('bool const intact = run::CheckRunRecord(runRec, "LiftRunHoldInFight.before") && (!runRec || !runRec->corrupt);', lift)
+        self.assertLess(lift.index("if (intact)"), lift.index("EngagePartyAttackerForLead(bot, ai, picks)"))
+        retry = function_body(orders, r"void RetryLiftedLeadEngagement\(Player\* bot, PlayerbotAI\* ai\)\s*\{")
+        self.assertIn('if (!run::CheckRunRecord(runRec, "RetryLiftedLeadEngagement.before") || runRec->corrupt)\n        return;', retry)
+        self.assertLess(retry.index("RetryLiftedLeadEngagement.before"), retry.index("EngagePartyAttackerForLead(bot, ai, picks)"))
+
     def test_a_corrupt_record_is_never_replanned_or_copied(self):
         # Codex follow-up (1215): replan's full copy walks the record's cyclic containers, so a corrupt record stops the replan first.
         commands = text("host/run/TbRunCommands.cpp")

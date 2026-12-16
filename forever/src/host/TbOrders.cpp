@@ -1333,8 +1333,10 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
         bool engaged = false;
         if (!hadVictim)
         {
-            run::CheckRunRecord(runRec, "LiftRunHoldInFight.before");
-            engaged = EngagePartyAttackerForLead(bot, ai, picks);
+            // Codex follow-up (1215): a failed check stops the run (CorruptAbort off): a stopped run engages no one.
+            bool const intact = run::CheckRunRecord(runRec, "LiftRunHoldInFight.before") && (!runRec || !runRec->corrupt);
+            if (intact)
+                engaged = EngagePartyAttackerForLead(bot, ai, picks);
             CheckBotRun(bot, "LiftRunHoldInFight.after");
         }
         // The same write rule as the retry: a fresh find, and only the lift this engagement belongs to (1215).
@@ -1405,7 +1407,9 @@ void RetryLiftedLeadEngagement(Player* bot, PlayerbotAI* ai)
     std::vector<PartyAttacker> const picks = PickPartyAttackersForLead(bot, ai, runRec);
     if (picks.empty())
         return;
-    run::CheckRunRecord(runRec, "RetryLiftedLeadEngagement.before");
+    // Codex follow-up (1215): a failed check stops the run (CorruptAbort off): a stopped run engages no one.
+    if (!run::CheckRunRecord(runRec, "RetryLiftedLeadEngagement.before") || runRec->corrupt)
+        return;
     bool const engaged = EngagePartyAttackerForLead(bot, ai, picks);
     CheckBotRun(bot, "RetryLiftedLeadEngagement.after");
     // The result lands only on the same lift (run id and step) the entry still holds; an entry the action dropped or replaced stays as it is.
