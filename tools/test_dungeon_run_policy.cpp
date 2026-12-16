@@ -13058,6 +13058,10 @@ static void TestPortalLanding()
         CHECK(&StartDistanceStep(plan, i, 429, 375, 129) == &plan.steps[i == 2 ? 1 : i]);
         CHECK(&StartDistanceStep(plan, i, 440, 360, 294) == &plan.steps[i]);
     }
+    Run placed = Start(&plan, 2);
+    placed.startStep = 2;
+    CHECK(WipeReturnReached(placed) == 1);
+    CHECK(WipeReturnTarget(placed, lower) != 2);
     Run landed = Start(&plan, 2);
     CHECK(Tick(landed, upper).empty() && landed.step == 3);
 
@@ -13087,11 +13091,21 @@ static void TestPortalLanding()
     manual.players = mixed.players;
     manual.players[0].yd = 166;
     CHECK(Tick(bound, manual).empty() && bound.step == 2);
+    Run pending = bound;
+    Facts loading = manual;
+    loading.players[0].portalAtSource = loading.players[0].onMap = false;
+    loading.players[0].portalPending = true;
+    CHECK(Tick(pending, loading).empty() && pending.state == State::Running && pending.step == 2);
+    Run timeout = pending;
+    for (int i = 0; i < 8 && timeout.state == State::Running; ++i)
+        CHECK(Tick(timeout, loading).empty());
+    CHECK(timeout.state == State::Paused && timeout.step == 2);
     Run swapped = bound;
     manual.players[0].portalAtSource = false;
     manual.players[0].portalLanded = true;
     manual.players[0].yd = 3;
     CHECK(Tick(bound, manual).empty() && bound.step == 3);
+    CHECK(Tick(pending, manual).empty() && pending.step == 3);
     manual.players[0].portalGuid = 78;
     CHECK(Tick(swapped, manual).empty() && swapped.state == State::Paused && swapped.step == 2);
     Run humanFirst = r;
@@ -13099,6 +13113,23 @@ static void TestPortalLanding()
     mixed.players[0].portalLanded = true;
     mixed.players[0].yd = 166;
     CHECK(Tick(humanFirst, mixed) == "portal");
+    Run resumed = r;
+    Pause(resumed, "manual pause");
+    CHECK(Resume(resumed));
+    CHECK(Tick(resumed, mixed) == "portal" && !resumed.walkBack);
+    Facts assembling = mixed;
+    assembling.members.back().portalReady = false;
+    Run waiting = r;
+    CHECK(Tick(waiting, assembling) == "portal-gather");
+    Run changed = waiting;
+    Facts replacement = mixed;
+    replacement.players.front().portalGuid = 88;
+    CHECK(Tick(changed, replacement).empty() && changed.state == State::Paused);
+    changed = waiting;
+    replacement = mixed;
+    replacement.members.back().portalGuid = 99;
+    CHECK(Tick(changed, replacement).empty() && changed.state == State::Paused);
+    CHECK(Tick(waiting, mixed) == "portal");
     Run guests = Start(&plan, 2);
     mixed.players.push_back(player);
     mixed.players.back().portalGuid = 99;
@@ -15751,6 +15782,12 @@ static void TestFullPartyWipeReturnsByTheRescue()
         CHECK(Tick(interrupted, back).empty());
         CHECK(interrupted.itemProofStep == 3);
         CHECK(interrupted.step == 3 && interrupted.walkBack && interrupted.strandWipe && interrupted.walkBackIdx == 2);
+        WipeReturnLanded(interrupted, 2, "returned to the move");
+        NextStep(interrupted, "replayed the move");
+        CHECK(interrupted.step == 3 && interrupted.itemProofStep == 3);
+        Facts returned = Party(90);
+        CHECK(Tick(interrupted, returned).empty() && interrupted.step == 4);
+        CHECK(interrupted.itemProofStep == static_cast<std::size_t>(-1));
     }
 
     // Rested: the regroup ends with the whole-party rescue armed, not the walk back. The point is step 3 (index 2, 90 yd out:

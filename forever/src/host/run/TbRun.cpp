@@ -2464,6 +2464,9 @@ void TickRun(RunRec& rec, uint32 nowMs)
         perfguard::ScopedWork perfCaptureAfter("pass", "run", "capture-after");
         DecisionCaptureService::Instance().AfterTick(captureKey, run, order);
     }
+    // Drop the departure stays before dispatch, including a manual landing or a timeout.
+    if (!run.portalGatherMs || run.state != DungeonRun::State::Running)
+        tasks::ReleasePortalWalks(rec.leader);
     // The tank's reach queued a stand-hold stall between ticks: read here, on the tick that just refreshed the leash's clocks
     // with its own damage and engaged units. The tick's order is not sent: the run pauses instead.
     if (ActOnStandPullHoldStall(rec, facts))

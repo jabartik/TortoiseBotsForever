@@ -67,6 +67,9 @@ void Update(uint32 diffMs);
 // the baseline). True once per queued order.
 bool TakeQueuedOrders(ObjectGuid leader);
 
+// Drop only the portal gather's pending orders and owned stays.
+void ReleasePortalWalks(ObjectGuid leader);
+
 // Ends every task of a run: the answers are dropped (the run is paused, stopped or over), the loot watches are given back.
 void Cancel(ObjectGuid leader);
 

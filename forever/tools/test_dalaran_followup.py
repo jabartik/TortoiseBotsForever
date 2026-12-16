@@ -61,6 +61,22 @@ class Dalaran(unittest.TestCase):
         self.assertEqual(use.count("SendGameObjectUse("), 1)
         self.assertIn("SendGameObjectUse(bot, object)", use)
 
+    def test_portal_ack_fact(self):
+        facts = read("host/run/TbRunFacts.cpp")
+        self.assertIn("p.portalPending = bot->IsBeingTeleported()", facts)
+        self.assertIn("p.portalGuid = GuidKeyCompat(order[i])", facts)
+
+    def test_gather_release(self):
+        tasks = read("host/run/TbRunTasks.cpp")
+        self.assertIn("ReleasePortalWalks(leader);", tasks.split("void Cancel(ObjectGuid leader)", 1)[1])
+        self.assertIn("tasks::ReleasePortalWalks(rec.leader);", read("host/run/TbRun.cpp"))
+        self.assertIn("ReleaseItemWalk(walk);", tasks)
+
+    def test_gather_baseline(self):
+        tasks = read("host/run/TbRunTasks.cpp")
+        self.assertIn("if (deferred)", tasks.split("bool OrderWalk(", 1)[1].split("++rt.queuedOrders;", 1)[0])
+        self.assertIn("portal, code, detail, false)", tasks.split("OrderAnswer UsePortal(", 1)[1])
+
     def test_late_gather_refusal_rolls_back_only_this_batch(self):
         # Run the host dispatch loop with a bounded queue and the real run cancellation filter.
         use = read("host/run/TbRunTasks.cpp").split("OrderAnswer UsePortal(", 1)[1]
@@ -68,6 +84,10 @@ class Dalaran(unittest.TestCase):
         loop = loop.split("    auto identify", 1)[0]
         orders = read("host/TbOrders.cpp")
         cancel = orders[orders.index("uint32 CancelRunOrders("):orders.index("void HoldRunLead(")]
+        tasks = read("host/run/TbRunTasks.cpp")
+        release = tasks[tasks.index("void ReleasePortalWalks("):tasks.index("OrderAnswer UsePortal(")]
+        walk = tasks[tasks.index("bool OrderWalk("):tasks.index("// ---- aggregate ritual task")]
+        baseline = tasks[tasks.index("bool TakeQueuedOrders("):tasks.index("void Cancel(ObjectGuid leader)")]
         source = r"""
 #include <algorithm>
 #include <cassert>
@@ -91,27 +111,38 @@ namespace h3 {
 using TortoiseBots::h3::CancelFromRun;
 """ + cancel + r"""
 }
+struct WorldObject;
 struct Player {
     int id;
+    int GetMapId() { return 2959; }
     int GetGUID() { return id; }
-    int GetGameObjectIfCanInteractWith(int) { return id == 3; }
+    WorldObject* GetGameObjectIfCanInteractWith(int);
 };
-struct Task { bool useAtPoint; float walkX, walkY, walkZ; uint32 walkSeq; };
+struct Task { int bot; uint32 walkMap; bool useAtPoint; float walkX, walkY, walkZ; uint32 walkSeq; };
 struct Point { float x, y, z; } point, *stand = &point;
 struct { int leader; } rec;
-int table[1];
-int* Table() { return table; }
-int guid = 1, portal = 1;
+struct RunTasks { std::vector<Task> portalWalks; uint32 queuedOrders = 0; };
+auto& Table() { static std::map<int, RunTasks> table; return table; }
+int guid = 1;
+struct WorldObject {} object, *portal = &object;
+WorldObject* Player::GetGameObjectIfCanInteractWith(int) { return id == 3 ? portal : nullptr; }
 int Accepted(const char*, uint32 n) { return n; }
 int Refuse(std::string code, std::string) { return code == "queue-full" ? -1 : -2; }
-bool OrderWalk(int&, Task& walk, Player* bot, int, std::string& code, std::string&) {
+bool StandPoint(Player*, WorldObject*, float&, float&, float&) { return false; }
+namespace h3 {
+struct OrderSpec { std::string verb; bool fromRun, precisePoint; uint32 map; float x,y,z; };
+bool QueueOrder(Player* bot, OrderSpec spec, std::string& code, std::string&, uint32& seq) {
+    assert(spec.fromRun && spec.precisePoint);
     auto& q = queue(bot->id);
     if (q.size() >= 3) { code = "queue-full"; return false; }
-    walk.walkSeq = 10 + bot->id;
-    records[bot->id].seq = walk.walkSeq;
-    q.push_back({walk.walkSeq, true});
+    seq = records[bot->id].seq = 10 + bot->id;
+    q.push_back({seq, true});
     return true;
 }
+}
+std::vector<uint32> released;
+void ReleaseItemWalk(Task const& walk) { released.push_back(walk.walkSeq); }
+""" + release + walk + baseline + r"""
 int gather(std::vector<Player*> bots) {
 """ + loop + r"""
 int main() {
@@ -122,8 +153,16 @@ int main() {
     assert(queue(1).size() == 2 && queue(1)[0].seq == 1 && queue(1)[1].seq == 2);
     assert(queue(2).empty() && queue(3).empty() && queue(4).size() == 3 && queue(5).empty());
     assert(outcomes.size() == 2 && outcomes[11] == "fail:cancelled" && outcomes[12] == "fail:cancelled");
+    assert(!TakeQueuedOrders(rec.leader));
     assert(gather({&a, &ready, &b}) == 2);
     assert(queue(1).size() == 3 && queue(2).size() == 1 && queue(3).empty());
+    queue(2).clear(); // the engine ran this walk and installed its stay
+    queue(2).push_back({20, false}); // manual command between world ticks
+    assert(!TakeQueuedOrders(rec.leader));
+    ReleasePortalWalks(rec.leader);
+    ReleasePortalWalks(rec.leader);
+    assert(queue(1).size() == 2 && released == std::vector<uint32>{12});
+    assert(queue(2).size() == 1 && queue(2).front().seq == 20);
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
