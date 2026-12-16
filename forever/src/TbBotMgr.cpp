@@ -2412,7 +2412,11 @@ void BotMgr::Update(uint32 diff)
         if (bot.session->LogoutRequested())
             DropBrain(bot);   // Destroy puts a parked pet's stance back (fu-pet-stays-at-stand-1215): the core saves the pet first
         else if (bot.session->IsKickRequested())
-            engine::RestoreStandLeashPet(bot.session->GetPlayer());   // a kick makes Tick log out in the same call: restore before it
+        {
+            // A kick makes Tick log out in the same call: the stance the holds kept goes on the pet before it.
+            engine::PersistStandLeashPetStance(bot.session->GetPlayer());
+            engine::RestoreStandLeashPet(bot.session->GetPlayer());
+        }
 
         if (!bot.session->Tick(diff))
         {

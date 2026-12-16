@@ -1460,6 +1460,11 @@ public:
     // stance back on the leash's exits (the supervise's release, logout). Never called at the pull window's end: the leash goes on.
     void ParkPetForStandLeash();
     void RestoreStandLeashPet();
+    // The stance a save or a death writes for the pet: the one the holds kept (leash, then charm, then pull), set on the pet while the
+    // park stays on, so the supervise parks it again.
+    void PersistStandLeashPetStance();
+    // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
+    void YieldPetStanceHolds();
     bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance; }
     // Stand every pet and guardian of this bot down while a creature is charming a member of its group, and clear
     // the combat it may already have against that member; restore the stances once no such member is up. Runs every

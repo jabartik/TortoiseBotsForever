@@ -1035,12 +1035,24 @@ void RestoreStandLeashPet(Player* bot)
         pai->RestoreStandLeashPet();
 }
 
+void PersistStandLeashPetStance(Player* bot)
+{
+    if (!bot)
+        return;
+    if (PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot))
+        pai->PersistStandLeashPetStance();
+}
+
 void Destroy(Brain* brain)
 {
     // The Player is still alive here (Destroy runs before it is deleted) and the core saves its pet with the stance it has: a parked
     // stance must not reach that save (fu-pet-stays-at-stand-1215).
     if (brain && brain->bot)
+    {
+        // The save of the logout writes the stance the holds kept, even when a hold outlives the leash's release.
+        PersistStandLeashPetStance(brain->bot);
         RestoreStandLeashPet(brain->bot);
+    }
     if (brain && brain->bot && brain->ai && brain->ai->GetAiObjectContext())
     {
         if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))
@@ -1297,6 +1309,7 @@ void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
 void RestoreStandLeashPet(Player*) {}
+void PersistStandLeashPetStance(Player*) {}
 void NoteThrown(Brain*, uint32, bool) {}
 void RunOnAfterJump(Brain*, Player*) {}
 bool NavFloorUnder(Player*, float&) { return false; }

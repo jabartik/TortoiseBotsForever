@@ -89,6 +89,9 @@ void Destroy(Brain* brain);
 // save never writes the parked stance. Idempotent; no-op for a bot without an AI or a parked pet. Called before every drop of the brain
 // (Destroy), before a logout starts (BotMgr::Update, kicks), and from the core's save hook (PlayerScript::OnSave).
 void RestoreStandLeashPet(Player* bot);
+// The stance a save or a death writes for the pet (PlayerbotAI::PersistStandLeashPetStance): the park stays on, so the next
+// supervise tick parks the pet again. Called from the core's save hook and before the core removes the pet on the owner's death.
+void PersistStandLeashPetStance(Player* bot);
 
 // S3: a core-started flight (a knockback or another EFFECT_MOTION) began (`start`) or is still going. On a start the engine drops
 // its cast and its old jump target; both calls raise (never lower) the bot's jump time to `jumpUntilMs` (WorldTimer ms), so

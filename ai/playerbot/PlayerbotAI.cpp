@@ -6277,6 +6277,34 @@ void PlayerbotAI::RestorePullHoldPet()
     pet->SetReactState(stance);
 }
 
+void PlayerbotAI::PersistStandLeashPetStance()
+{
+    if (!bot)
+        return;
+    Pet* pet = bot->GetPet();
+    if (!pet || pet->GetReactState() != REACT_PASSIVE)
+        return;
+    ObjectGuid const guid = pet->GetGUID();
+    int stance = kNoSavedStance;
+    if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
+        stance = standLeashPetStance_;
+    else if (charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid)
+        stance = charmHoldPetStance_;
+    else if (pullHoldPetStance_ != kNoSavedStance)
+        stance = pullHoldPetStance_;
+    if (stance != kNoSavedStance)
+        pet->SetReactState(static_cast<ReactStates>(stance));
+}
+
+void PlayerbotAI::YieldPetStanceHolds()
+{
+    standLeashPetStance_ = kNoSavedStance;
+    standLeashPetGuid_.Clear();
+    pullHoldPetStance_ = kNoSavedStance;
+    charmHoldPetStance_ = kNoSavedStance;
+    charmHoldPetGuid_.Clear();
+}
+
 void PlayerbotAI::UpdateCharmedAllyPetHold()
 {
     if (!bot)

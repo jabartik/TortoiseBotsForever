@@ -750,6 +750,12 @@ public:
         if (victim && victim->GetTypeId() == TYPEID_PLAYER)
         {
             Player* player = victim->ToPlayer();
+            // This hook runs at the start of Unit::Kill; the core then sets JUST_DIED, whose Player::RemovePet saves the pet with its
+            // current stance. The parked stance goes back before that save (fu-pet-stays-at-stand-1215).
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (BotMgr::Instance().IsBot(player->GetGUID()))
+                TortoiseBots::engine::PersistStandLeashPetStance(player);
+#endif
             if (dynamic_cast<TortoiseBots::BotSession*>(player->GetSession()))
                 tbhost::pet::CancelPetLoadBeforeDeath(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1050,12 +1056,12 @@ public:
     }
 
     // fu-pet-stays-at-stand-1215: the core calls this at the start of Player::SaveToDB, which ends by saving the pet with its
-    // stance: a pet the stand-pull leash parked gets its saved stance back first (the supervise parks it again on its next tick).
+    // stance: a pet the stand-pull leash parked is saved with the stance its holds kept; the park stays on (the supervise re-parks it).
     void OnSave(Player* player) override
     {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (player && BotMgr::Instance().IsBot(player->GetGUID()))
-            TortoiseBots::engine::RestoreStandLeashPet(player);
+            TortoiseBots::engine::PersistStandLeashPetStance(player);
 #endif
     }
 
