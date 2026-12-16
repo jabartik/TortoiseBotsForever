@@ -970,12 +970,6 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
     Pet* pet = bot->GetPet();
     if (pet && pet->HasSpell(spellid) && !pet->GetSpellHistory()->HasCooldown(spellid))
     {
-        if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))
-        {
-            if (checkResult)
-                *checkResult = SPELL_FAILED_NOT_READY;
-            return false;
-        }
         if (checkResult)
         {
             *checkResult = SPELL_CAST_OK;
@@ -1102,12 +1096,6 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
     Pet* pet = bot->GetPet();
     if (pet && pet->HasSpell(spellid) && !pet->GetSpellHistory()->HasCooldown(spellid))
     {
-        if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))
-        {
-            if (checkResult)
-                *checkResult = SPELL_FAILED_NOT_READY;
-            return false;
-        }
         if (checkResult)
         {
             *checkResult = SPELL_CAST_OK;
