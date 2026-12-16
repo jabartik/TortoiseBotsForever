@@ -5112,7 +5112,7 @@ struct Run
     bool strandSummon = false;
     std::map<std::string, std::uint32_t> strandSummoned; // a summon out, not arrived yet: the time since it went
     std::map<std::string, float> strandSummonYd;         // baseline distance for each strandSummoned walk
-    std::set<std::string> strandArrived;                  // ... and arrived (kReturnArriveYd of the lead bot)
+    std::set<std::string> strandArrived;                  // ... and arrived (kGatherYd of the lead bot)
     std::map<std::string, std::uint32_t> strandSummonTries;
     std::uint32_t strandSummonMs = 0; // how long the summons waited for a bot left behind in a fight
     // The stranded rescue's wait for out-of-gather swimmers before the lead bot's teleport: started on the run clock,
@@ -25760,7 +25760,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         // A bot left behind that fights (in combat, or with attackers) is only
         // waited for: it is summoned on the first tick it is free, for at most
         // kStrandSummonWaitMs, then the run pauses naming it. A summon counts as
-        // done only once the bot stands within kReturnArriveYd of the lead bot: one
+        // done only once the bot stands within kGatherYd of the lead bot: one
         // the portal dropped, or not there in kReviveSummonWaitMs, goes out again
         // (kStrandSummonTries a bot). One farther than the teleport return's reach
         // is teleported instead (FarReturnTick), in a fight or not. The wait counts
@@ -25776,7 +25776,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         {
             if (m.name.empty() || m.name == f.carrier || m.frozen || r.strandArrived.count(m.name))
                 continue;
-            bool const close = std::fabs(m.dz) <= kStragglerDzYd && m.yd <= ai::kReturnArriveYd;
+            bool const close = std::fabs(m.dz) <= kStragglerDzYd && m.yd <= kGatherYd;
             auto const sent = r.strandSummoned.find(m.name);
             if (sent != r.strandSummoned.end() && close)
             {
@@ -25914,14 +25914,18 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
             return true;
         }
         const MemberFact* const late = busy ? busy : pending;
-        if (r.strandSummonMs >= kStrandSummonWaitMs && !FarBringPending(r, f))
+        if (r.strandSummonMs >= kStrandSummonWaitMs &&
+            (!FarBringPending(r, f) || r.strandSummonMs >= 2 * kStrandSummonWaitMs))
         {
+            std::uint32_t const waitedS = r.strandSummonMs >= 2 * kStrandSummonWaitMs
+                ? r.strandSummonMs / 1000
+                : kStrandSummonWaitMs / 1000;
             std::string const why = busy ? " stayed in a fight "
                 : leadNoFloor ? " could not be summoned (the lead bot has no floor under it), "
                               : " did not arrive, ";
             Pause(r, "the lead bot was teleported to " + target + ", but " + late->name + why + Num(late->yd) +
                 " yd from it at " + Num(late->x) + " " + Num(late->y) + " " + Num(late->z) + " for " +
-                std::to_string(kStrandSummonWaitMs / 1000) + " s: bring it to the lead bot, then .bot run resume");
+                std::to_string(waitedS) + " s: bring it to the lead bot, then .bot run resume");
             return true;
         }
         if (busy)
@@ -39620,6 +39624,8 @@ inline bool FarBringMemberPending(const Run& r, const Facts& f, const std::strin
     const MemberFact* m = MemberNamed(f, name);
     if (!m || m->offPlanMap || m->otherCopy || m->frozen || m->held || m->inCombat || m->attackers > 0)
         return false;
+    if (m->yd <= kGatherYd && std::fabs(m->dz) <= kStragglerDzYd)
+        return false; // landed within the stand tolerance of the lead bot: arrived
     // A member queued by the floor-fall handoff is pending unless it is positively recovered (a fresh conclusive
     // read found a walk back, or it climbed to the lead bot's floor): an unreadable read keeps the bring pending,
     // and FarBringTick drops the entry only on that evidence. That wait is bounded there (kFellWayGraceMs): a read
