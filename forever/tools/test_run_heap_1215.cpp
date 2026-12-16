@@ -254,24 +254,31 @@ static void TestSanity()
     for (int i = 0; i < 80; ++i)
         incidentHistory.incidentDead.insert("N" + std::to_string(i));
     CHECK(run::RunDeathMapsSane(incidentHistory, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
-    for (int i = 80; i < 1024; ++i)
+    // Codex follow-up (1215): a history past the old 1024 names is a long run, not corruption; only a history past the walk ceiling fails.
+    for (int i = 80; i < 1025; ++i)
         incidentHistory.incidentDead.insert("N" + std::to_string(i));
     CHECK(run::RunDeathMapsSane(incidentHistory, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
-    incidentHistory.incidentDead.insert("N1024");
+    for (int i = 1025; i < int(run::kRunDiedAtMsCap); ++i)
+        incidentHistory.incidentDead.insert("N" + std::to_string(i));
+    CHECK(run::RunDeathMapsSane(incidentHistory, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    incidentHistory.incidentDead.insert("N" + std::to_string(run::kRunDiedAtMsCap));
     CHECK(!run::RunDeathMapsSane(incidentHistory, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
     CHECK(bad != nullptr && std::string(bad) == "incidentDead");
-    CHECK(run::DeathMapSizeOf(incidentHistory, bad) == 1025);
-    // diedAtMs is a history: 80 distinct names (a raid with mid-run joins) still pass
+    CHECK(run::DeathMapSizeOf(incidentHistory, bad) == run::kRunDiedAtMsCap + 1);
+    // diedAtMs is a history: 80 distinct names (a raid with mid-run joins) still pass, and so does one past the old 1024 cap
     RunStandIn history;
     for (int i = 0; i < 80; ++i)
         history.diedAtMs["N" + std::to_string(i)] = 1;
     CHECK(run::RunDeathMapsSane(history, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
-    // but an over-long diedAtMs history fails its own cap
     for (int i = 80; i < 1025; ++i)
+        history.diedAtMs["N" + std::to_string(i)] = 1;
+    CHECK(run::RunDeathMapsSane(history, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
+    // only a diedAtMs history past the walk ceiling fails its own cap
+    for (int i = 1025; i <= int(run::kRunDiedAtMsCap); ++i)
         history.diedAtMs["N" + std::to_string(i)] = 1;
     CHECK(!run::RunDeathMapsSane(history, run::kRunDeathMapCap, run::kRunDiedAtMsCap, bad));
     CHECK(bad != nullptr && std::string(bad) == "diedAtMs");
-    CHECK(run::DeathMapSizeOf(history, bad) == 1025);
+    CHECK(run::DeathMapSizeOf(history, bad) == run::kRunDiedAtMsCap + 1);
     RunStandIn atCap;
     for (int i = 0; i < 64; ++i)
     {

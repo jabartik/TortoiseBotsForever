@@ -16,8 +16,10 @@ namespace run
 constexpr std::size_t kRunDeathMapCap = 64;
 
 // diedAtMs is never erased and incidentDead clears only when the party settles (a paused or long incident can collect names of
-// members who left): both gain distinct names beyond the current party, so they get a history cap rather than the current-party cap.
-constexpr std::size_t kRunDiedAtMsCap = 1024;
+// members who left): both gain distinct names beyond the current party, so they get a history walk ceiling rather than the
+// current-party cap. A long run with roster turnover is a real history, not corruption: the ceiling is far above any real one, and a
+// walk stays bounded by it.
+constexpr std::size_t kRunDiedAtMsCap = 65536;
 
 // True when `c` is sane: size() within `cap`, a walk of begin()..end() of exactly size() steps. A walk that needs a step past size()
 // (a cycle) or ends early (a broken chain) is not sane. `stepsOut`, when given, gets the steps taken (for the test).

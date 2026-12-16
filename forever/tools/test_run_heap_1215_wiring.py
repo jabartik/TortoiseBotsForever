@@ -97,7 +97,7 @@ class TheGlueUsesThem(unittest.TestCase):
     def test_died_at_ms_has_its_own_cap_and_a_corrupt_stop_skips_the_walk(self):
         sanity = text("host/run/TbRunSanity.h")
         self.assertIn("kRunDeathMapCap = 64", sanity)
-        self.assertIn("kRunDiedAtMsCap = 1024", sanity)
+        self.assertIn("kRunDiedAtMsCap = 65536", sanity)
         run_cpp = text("host/run/TbRun.cpp")
         check = function_body(run_cpp, r"bool CheckRunRecord\(RunRec\* rec, char const\* site, bool stopRun\)\s*\{")
         self.assertIn("RunDeathMapsSane(rec->run, kRunDeathMapCap, kRunDiedAtMsCap, bad)", check)

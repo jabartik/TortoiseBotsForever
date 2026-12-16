@@ -1192,7 +1192,7 @@ TortoiseBots.Run.RestCapExtend = 1
 #        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
 #                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around
 #                     a lifted lead's attack and the put-back of its hold. A record that fails the walk (a node chain that never ends, more
-#                     than 64 names in deadNow or more than 1024 in diedAtMs/incidentDead, a chain shorter than its size) logs one
+#                     than 64 names in deadNow or more than 65536 in diedAtMs/incidentDead, a chain shorter than its size) logs one
 #                     `BOTCORRUPT run=... site=... prev=... container=... size=...`
 #                     line. With 1 the world server then aborts, so the box keeps a core of the first corrupt sight (a corrupt record
 #                     otherwise hangs the world thread). With 0 that run is stopped with the note "run record corrupt" and never ticked
