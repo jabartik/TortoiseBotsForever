@@ -19141,7 +19141,8 @@ inline bool KillFirstEntry(const Run& r, std::uint32_t entry)
 
 // The living, attackable kill_first unit a guid names, even passive (in no combat yet) and even after it dropped out of
 // every attacker list but still stands in the step (Facts::units): the run's skull stays on it until it dies, and the
-// pack's fallback takes over only then. Null for none.
+// pack's fallback takes over only then. A unit under the run's or a player's crowd control is no living focus (Codex
+// lowkill3: a controlled focus that left the engaged list kept the skull). Null for none.
 inline const UnitFact* LivingKillFirstUnit(const Run& r, const Facts& f, std::uint64_t guid)
 {
     if (!guid)
@@ -19149,7 +19150,7 @@ inline const UnitFact* LivingKillFirstUnit(const Run& r, const Facts& f, std::ui
     auto const find = [&r, guid](const std::vector<UnitFact>& units) -> const UnitFact*
     {
         for (const UnitFact& u : units)
-            if (u.guid == guid && u.hostile && u.attackable && !u.evading && !u.stealthed &&
+            if (u.guid == guid && u.hostile && u.attackable && !u.evading && !u.stealthed && !u.polymorphed &&
                 KillFirstEntry(r, u.entry))
                 return &u;
         return nullptr;

@@ -26075,6 +26075,41 @@ static void TestWithdrawnChaseNotRepickedByPackFocus()
     CHECK(r.focusGuid != 602);
 }
 
+// Codex lowkill3 (medium): the focused unit is crowd-controlled and has left the engaged and kill_first lists, but still
+// stands in the step read (Facts::units). It is no living focus: the focus is gone and its skull is taken off.
+static void TestCcdFocusInStepReadDropsSkull()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    UnitFact a = Unit(601, 9001, 5);
+    a.engaged = true;
+    a.hostile = true;
+    a.attackable = true;
+    a.health = 80;
+    a.maxHealth = 100;
+    f.units = {a};
+    f.engagedUnits = {a};
+    f.killFirst = {a};
+    CHECK(Tick(r, f) == "focus 601");
+
+    UnitFact cc = a;
+    cc.polymorphed = true;
+    f.units = {cc};
+    f.engagedUnits = {};
+    f.killFirst = {};
+    CHECK(LivingKillFirstUnit(r, f, 601) == nullptr);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 0 && r.focusIconClear == 601);
+}
+
 // ZG t1106b: the held totem focus was re-sent only while NO damage dealer was on the totem, so one hunter held the
 // refocus off for the totem's whole life (94 % of totem-up frames with no bot on it; totem life 12 s in losses, 5 s
 // in kills). It is due while fewer than kTotemFocusDpsWanted damage dealers (or every living one) are on the totem,
@@ -89751,6 +89786,7 @@ int main()
     TestLowKillFirstSkipsActiveCrowdControl();
     TestUnreadSecondFleerNeverFocused();
     TestWithdrawnChaseNotRepickedByPackFocus();
+    TestCcdFocusInStepReadDropsSkull();
     TestTotemRefocusWhileFewerDpsThanWantedHoldIt();
     TestTotemRefocusGoesOutAheadOfACcOrder();
     TestGuardLeavesACasterAtItsCamp();
