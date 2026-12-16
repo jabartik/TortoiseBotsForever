@@ -700,6 +700,8 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     Unit* const victim = pet ? pet->GetVictim() : nullptr;
     f.hasVictim = victim != nullptr;
     f.playerOrdered = victim && ai::StandPullPlayerOrdered(ai, victim);
+    if (f.leashRead)
+        f.ownerDistYd = ai::StandPullLeashDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), leash.x, leash.y, leash.z);
     if (pet)
         f.petDistYd = ai::StandPullLeashDistance(pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ(), leash.x, leash.y, leash.z);
     if (victim)

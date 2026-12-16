@@ -616,6 +616,7 @@ namespace ai
         bool playerOrdered = false;  // the pet's victim is the player-ordered attack target (ai::StandPullPlayerOrdered)
         bool parked = false;         // this hold parked the pet already (saved stance present for this pet guid)
         float petDistYd = 0.0f;      // pet to stand, StandPullLeashDistance
+        float ownerDistYd = 0.0f;    // owner to stand, StandPullLeashDistance
         bool hasVictim = false;
         float victimDistYd = 0.0f;   // pet's victim to stand
     };
@@ -629,7 +630,12 @@ namespace ai
         if (!f.keyOn || !f.leashRead || !l.on || !tankFighting || f.ownerIsLead || !f.ownerAlive || !f.petAlive || f.playerOrdered)
             return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
         if (f.parked)
+        {
+            // An owner past the release radius cannot be followed back to it (FOLLOW is the owner's spot): the pet fights again.
+            if (f.ownerDistYd > kStandPullPetBackYd)
+                return StandLeashPetStay::Release;
             return f.petDistYd <= kStandPullPetBackYd ? StandLeashPetStay::Release : StandLeashPetStay::Keep;
+        }
         if (f.hasVictim && f.victimDistYd > kStandPullChaseYd)
             return StandLeashPetStay::Park;
         if (f.petDistYd > kStandPullPetStrayYd)
