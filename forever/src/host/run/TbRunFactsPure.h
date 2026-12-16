@@ -211,6 +211,7 @@ struct Config
     // knows when the pull brings more than autoCcAbove bodies; the fear families only with autoCcRisky.
     bool autoCc = false;
     std::uint32_t autoCcAbove = 2;
+    std::uint32_t lowKillFirstPct = 0;  // AiPlayerbot.DungeonRunLowKillFirstPct
     bool autoCcRisky = false;
     // AiPlayerbot.DungeonRunSwim: the run's moves may swim (MoveMaySwim, the swim rule of TbRunLiquid.h).
     bool swim = false;
@@ -280,6 +281,7 @@ inline void ApplyConfig(Facts& f, Config const& c)
     f.aggroWalkRing = c.aggroEstimate && c.aggroWalkRing;
     f.autoCc = c.autoCc;
     f.autoCcAbove = c.autoCcAbove;
+    f.lowKillFirstPct = c.lowKillFirstPct;
     f.autoCcRisky = c.autoCc && c.autoCcRisky;
     // forced off (no reader ported, or a feature this host does not carry out)
     f.standPullPreCc = false;

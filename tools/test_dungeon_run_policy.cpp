@@ -25739,6 +25739,449 @@ static void TestKillFirstNewWardPreemptsHeldTotem()
     CHECK(Tick(r, f) == "focus 501");
 }
 
+static void TestLowKillFirstGoesFirst()
+{
+    namespace facts = TortoiseBots::run::facts;
+    // Neutral fixture through ReadFightFacts: the shipped scholomance plan on dev has kill_first {10471, 11582, 10477}
+    // (10469 is added in the paired scholomance plan branch), so policy tests use neutral entries here.
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001, 9002};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    auto obs = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp) {
+        facts::EngagedObs o;
+        o.handle = g;
+        o.entry = e;
+        o.distLead = d;
+        o.attackable = true;
+        o.health = hp;
+        o.maxHealth = 100;
+        return o;
+    };
+    auto mk = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp) {
+        UnitFact u = Unit(g, e, d);
+        u.engaged = true;
+        u.hostile = true;
+        u.attackable = true;
+        u.health = hp;
+        u.maxHealth = 100;
+        return u;
+    };
+    facts::ReadFightFacts(f, &plan, {obs(601, 9001, 5, 80), obs(602, 9002, 6, 30), obs(603, 9003, 3, 10)}, nullptr, nullptr);
+    CHECK(f.killFirst.size() == 2); // 9003 is not in kill_first, so ReadFightFacts filters it out
+    UnitFact const n = f.killFirst[0];
+    // 1. Key off (0): better rank wins (9001).
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    // 2. Key on (35): low second-ranked target (30 %) goes ahead of every rank and Tick focuses it.
+    f.lowKillFirstPct = 35;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[1]);
+    CHECK(Tick(r, f) == "focus 602");
+    // 3. Held focus: above threshold stays on held 601; at boundary (35 <= 35) switches to 602.
+    r.focusGuid = 601;
+    f.killFirst[1].health = 36;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    f.killFirst[1].health = 35;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[1]);
+    // 4. Two low units: held one stays; without hold, nearer (5 yd) wins.
+    f.killFirst[0].health = 20;
+    f.killFirst[1].health = 30;
+    r.focusGuid = 602;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[1]);
+    r.focusGuid = 0;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    // 5. Missing hit points (health 0, maxHealth 0): never treated as low.
+    f.killFirst[0].health = 80;
+    f.killFirst[1].health = 0;
+    f.killFirst[1].maxHealth = 0;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    // 6. Bound on a pull step: a low unit beyond kKillFirstMaxYd (20 > 15) is still no new focus; within 15 yd it is.
+    DungeonPlan pullPlan;
+    pullPlan.steps = {Step(PlanStepKind::Pull)};
+    pullPlan.killFirst = plan.killFirst;
+    Run rp = Start(&pullPlan);
+    Facts fp = Party(0);
+    fp.anyInCombat = true;
+    fp.lowKillFirstPct = 35;
+    facts::ReadFightFacts(fp, &pullPlan, {obs(601, 9001, 5, 80), obs(602, 9002, 20, 30)}, nullptr, nullptr);
+    CHECK(PickKillFirst(rp, fp) == &fp.killFirst[0]);
+    fp.killFirst[1].distLead = 10;
+    CHECK(PickKillFirst(rp, fp) == &fp.killFirst[1]);
+    // 7. Non-kill_first unit at 10 % is ignored; 9001 stays picked, and the shipped dev kill_first excludes 10469.
+    f.lowKillFirstPct = 35;
+    r.focusGuid = 0;
+    f.killFirst = {n, mk(603, 9003, 3, 10)};
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    f.killFirst = {n};
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+
+    DungeonPlan scholoShipped;
+    scholoShipped.steps = {boss};
+    scholoShipped.killFirst = {10471, 11582, 10477};
+    Run rs = Start(&scholoShipped);
+    Facts fs = Party(0);
+    fs.anyInCombat = true;
+    fs.lowKillFirstPct = 35;
+    facts::ReadFightFacts(fs, &scholoShipped, {obs(701, 10477, 5, 80), obs(702, 10469, 6, 30)}, nullptr, nullptr);
+    CHECK(fs.killFirst.size() == 1);
+    CHECK(PickKillFirst(rs, fs) == &fs.killFirst[0]);
+    CHECK(Tick(rs, fs) == "focus 701");
+}
+
+static void TestLowKillFirstDoesNotOverrideFleePackVeto()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001, 9002};
+    auto mk = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp, bool fleeing = false) {
+        UnitFact u = Unit(g, e, d);
+        u.x = d;
+        u.engaged = true;
+        u.hostile = true;
+        u.attackable = true;
+        u.hitsParty = true;
+        u.fleeing = fleeing;
+        u.health = hp;
+        u.maxHealth = 100;
+        return u;
+    };
+    StandPackReach pack;
+    pack.guid = 900;
+    pack.entry = 9900;
+    pack.x = 25.0f;
+    pack.reachYd = 10.0f;
+
+    // 1. Blocked chase: another pack vetoes the fleer; low-health focus never overrides it (lower, equal, or higher rank).
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(0);
+        f.anyInCombat = true;
+        f.engagedRead = true;
+        f.lowKillFirstPct = 35;
+        UnitFact const healthy = mk(601, 9001, 5, 80);
+        f.units = {healthy};
+        f.engagedUnits = {healthy};
+        f.killFirst = {healthy};
+        CHECK(Tick(r, f) == "focus 601");
+
+        UnitFact fleer = mk(602, 9002, 10, 14, true);
+        f.units = {healthy, fleer};
+        f.engagedUnits = {healthy, fleer};
+        f.killFirst = {healthy, fleer};
+        f.fleeReadGuid = 602;
+        f.fleeReach = {pack};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+
+        // Same rank: still stays on 601.
+        fleer.entry = 9001;
+        f.units[1] = fleer;
+        f.engagedUnits[1] = fleer;
+        f.killFirst[1] = fleer;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+
+        // Higher-ranked fleer blocked by a pack: still vetoed, focus stays on lower-ranked healthy 601.
+        UnitFact const lowRankHealthy = mk(601, 9002, 5, 80);
+        f.units = {lowRankHealthy, fleer};
+        f.engagedUnits = {lowRankHealthy, fleer};
+        f.killFirst = {lowRankHealthy, fleer};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+    }
+
+    // 2. Withdrawn chase: attack goes out when clear, follow withdraws when pack appears, and next tick does not focus 602.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(0);
+        f.anyInCombat = true;
+        f.engagedRead = true;
+        f.lowKillFirstPct = 35;
+        UnitFact const healthy = mk(601, 9001, 5, 80);
+        f.units = {healthy};
+        f.engagedUnits = {healthy};
+        f.killFirst = {healthy};
+        CHECK(Tick(r, f) == "focus 601");
+
+        UnitFact const fleer = mk(602, 9001, 10, 14, true);
+        f.units = {healthy, fleer};
+        f.engagedUnits = {healthy, fleer};
+        f.killFirst = {healthy, fleer};
+        f.fleeReadGuid = 602;
+        CHECK(Tick(r, f) == "attack 602");
+        CHECK(r.fleeOrderOut && r.fleeChaseGuid == 602);
+        f.fleeReach = {pack};
+        CHECK(Tick(r, f) == "follow");
+        CHECK(!r.fleeOrderOut && r.fleeChaseGuid == 602);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+    }
+
+    // 3. Unanswered chase (pack-read timeout): after kFleeReadWaitMs falls through, focus still stays on 601.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(0);
+        f.anyInCombat = true;
+        f.engagedRead = true;
+        f.lowKillFirstPct = 35;
+        UnitFact const healthy = mk(601, 9001, 5, 80);
+        f.units = {healthy};
+        f.engagedUnits = {healthy};
+        f.killFirst = {healthy};
+        CHECK(Tick(r, f) == "focus 601");
+
+        UnitFact fleer = mk(602, 9002, 10, 14, true);
+        f.units = {healthy, fleer};
+        f.engagedUnits = {healthy, fleer};
+        f.killFirst = {healthy, fleer};
+        CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+
+        // Same rank after timeout: still stays on 601 instead of promoting the fleeing 14% unit.
+        fleer.entry = 9001;
+        f.units[1] = fleer;
+        f.engagedUnits[1] = fleer;
+        f.killFirst[1] = fleer;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.focusGuid == 601);
+    }
+}
+
+static void TestLowKillFirstSkipsActiveCrowdControl()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001, 9002};
+    auto mk = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp, bool polymorphed = false) {
+        UnitFact u = Unit(g, e, d);
+        u.engaged = true;
+        u.hostile = true;
+        u.attackable = true;
+        u.polymorphed = polymorphed;
+        u.health = hp;
+        u.maxHealth = 100;
+        return u;
+    };
+
+    // 1. Player-ordered or active CC (u.polymorphed without r.ccSent) is skipped by low-health promotion.
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.lowKillFirstPct = 35;
+    UnitFact const active = mk(601, 9001, 5, 80);
+    UnitFact ccLow = mk(602, 9002, 6, 14, true);
+    f.units = {active};
+    f.engagedUnits = {active};
+    f.killFirst = {active};
+    CHECK(Tick(r, f) == "focus 601");
+    CHECK(r.ccSent.empty());
+
+    f.units = {active, ccLow};
+    f.engagedUnits = {active, ccLow};
+    f.killFirst = {active, ccLow};
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 601);
+
+    // Higher-ranked unit under active CC is also skipped while lower-ranked 601 stays focused.
+    f.killFirst[0].entry = 9002;
+    f.killFirst[1].entry = 9001;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 601);
+
+    // 2. Once CC breaks, low-health promotion picks 602.
+    f.killFirst[1].polymorphed = false;
+    f.engagedUnits[1].polymorphed = false;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[1]);
+    CHECK(Tick(r, f) == "focus 602");
+
+    // 3. If a player CCs the currently focused unit and no other target remains, the skull is dropped.
+    ccLow.polymorphed = true;
+    f.units = {ccLow};
+    f.engagedUnits = {ccLow};
+    f.killFirst = {ccLow};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 0 && r.focusIconClear == 602);
+}
+
+// Codex lowkill3 (high): the glue's pack read answers for one runner per tick (Facts::fleeReadGuid). Every other fleer
+// is unread and vetoed too: a higher-ranked unread fleer never takes the focus from the healthy unit.
+static void TestUnreadSecondFleerNeverFocused()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001, 9002};
+    auto mk = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp, bool fleeing = false) {
+        UnitFact u = Unit(g, e, d);
+        u.x = d;
+        u.engaged = true;
+        u.hostile = true;
+        u.attackable = true;
+        u.hitsParty = true;
+        u.fleeing = fleeing;
+        u.health = hp;
+        u.maxHealth = 100;
+        return u;
+    };
+    StandPackReach pack;
+    pack.guid = 900;
+    pack.entry = 9900;
+    pack.x = 25.0f;
+    pack.reachYd = 10.0f;
+
+    Run r = Start(&plan);
+    r.restDue = false;
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.lowKillFirstPct = 35;
+    UnitFact const healthy = mk(601, 9002, 5, 80);
+    f.units = {healthy};
+    f.engagedUnits = {healthy};
+    f.killFirst = {healthy};
+    CHECK(Tick(r, f) == "focus 601");
+
+    // 602 is the glue's read and its way runs into a pack: vetoed. 603 is the better rank and was not read: vetoed too.
+    UnitFact const read = mk(602, 9002, 10, 14, true);
+    UnitFact const unread = mk(603, 9001, 8, 14, true);
+    f.units = {healthy, read, unread};
+    f.engagedUnits = {healthy, read, unread};
+    f.killFirst = {healthy, read, unread};
+    f.fleeReadGuid = 602;
+    f.fleeReach = {pack};
+    CHECK(PickKillFirst(r, f) != nullptr && PickKillFirst(r, f)->guid == 601);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 601);
+}
+
+// Codex lowkill3 (high): a withdrawn chase is not re-picked by the pack fallback on a pull step. The read is clear and no
+// pack stands by the way, so only the withdrawal (fleeChaseGuid set, fleeOrderOut clear) keeps the focus off the fleer.
+static void TestWithdrawnChaseNotRepickedByPackFocus()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {9002})};
+    plan.killFirst = {9001, 9002};
+    Run r = Start(&plan);
+    r.restDue = false;
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    UnitFact fleer = Unit(602, 9001, 5);
+    fleer.engaged = true;
+    fleer.hostile = true;
+    fleer.attackable = true;
+    fleer.hitsParty = true;
+    fleer.fleeing = true;
+    fleer.health = 14;
+    fleer.maxHealth = 100;
+    f.units = {fleer};
+    f.engagedUnits = {fleer};
+    f.killFirst = {fleer};
+    f.fleeReadGuid = 602;
+
+    // Positive control: a fleer that was never chased is the pack fallback's pick.
+    CHECK(PickPackFocus(r, f) != nullptr && PickPackFocus(r, f)->guid == 602);
+
+    // Withdrawn: the chase order is no longer out, and neither selector takes the unit back.
+    r.fleeChaseGuid = 602;
+    r.fleeOrderOut = false;
+    CHECK(PickPackFocus(r, f) == nullptr);
+    CHECK(PickKillFirst(r, f) == nullptr);
+    CHECK(Tick(r, f) != "focus 602");
+    CHECK(r.focusGuid != 602);
+}
+
+// Codex lowkill3 (medium): the focused unit is crowd-controlled and has left the engaged and kill_first lists, but still
+// stands in the step read (Facts::units). It is no living focus: the focus is gone and its skull is taken off.
+static void TestCcdFocusInStepReadDropsSkull()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    UnitFact a = Unit(601, 9001, 5);
+    a.engaged = true;
+    a.hostile = true;
+    a.attackable = true;
+    a.health = 80;
+    a.maxHealth = 100;
+    f.units = {a};
+    f.engagedUnits = {a};
+    f.killFirst = {a};
+    CHECK(Tick(r, f) == "focus 601");
+
+    UnitFact cc = a;
+    cc.polymorphed = true;
+    f.units = {cc};
+    f.engagedUnits = {};
+    f.killFirst = {};
+    CHECK(LivingKillFirstUnit(r, f, 601) == nullptr);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 0 && r.focusIconClear == 601);
+}
+
+// Codex lowkill3 (medium): with the shipped default keys (DungeonRunAutoCc and DungeonRunLowKillFirstPct off), a player's
+// crowd control on a kill_first unit still keeps it off the focus. The host's held read now covers every family under any
+// key (TbRunFacts RunCcHeld), so the unit arrives here polymorphed.
+static void TestDefaultKeyCcdKillFirstNeverFocused()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001, 9002};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.lowKillFirstPct = 0;
+    UnitFact healthy = Unit(601, 9002, 5);
+    UnitFact shackled = Unit(602, 9001, 6);
+    for (UnitFact* u : {&healthy, &shackled})
+    {
+        u->engaged = true;
+        u->hostile = true;
+        u->attackable = true;
+        u->maxHealth = 100;
+    }
+    healthy.health = 80;
+    shackled.health = 14;
+    shackled.polymorphed = true;
+    f.units = {healthy, shackled};
+    f.engagedUnits = {healthy, shackled};
+    f.killFirst = {healthy, shackled};
+    CHECK(PickKillFirst(r, f) != nullptr && PickKillFirst(r, f)->guid == 601);
+    CHECK(Tick(r, f) == "focus 601");
+    CHECK(r.focusGuid == 601);
+}
+
 // ZG t1106b: the held totem focus was re-sent only while NO damage dealer was on the totem, so one hunter held the
 // refocus off for the totem's whole life (94 % of totem-up frames with no bot on it; totem life 12 s in losses, 5 s
 // in kills). It is due while fewer than kTotemFocusDpsWanted damage dealers (or every living one) are on the totem,
@@ -80992,7 +81435,9 @@ static void TestFleeReadThatNeverAnswersFallsThrough()
     f.anyInCombat = true; // no fleeReadGuid: the read never answers
     CHECK(Tick(r, f).empty()); // the first 2 s hold the tick (the guard first, then nothing)
     CHECK(Tick(r, f).empty());
-    CHECK(Tick(r, f) == "focus 77"); // the wait is over: the normal fight path (kill_first) goes on
+    // Round 3 (FleeingFocusVetoed): a fleer the glue never read is no focus, so once the wait is over the unread runner
+    // is still not ordered as the kill_first focus.
+    CHECK(Tick(r, f) != "focus 77");
 
     // Out of combat, the same no-answer chase settles its pending round at its ceiling (kFleeRoundSettleMs), so the
     // step's fight-round count is not held open forever.
@@ -91363,6 +91808,13 @@ int main()
     TestACrowdControlledFocusTakesItsSkullOff();
     TestKillFirstKeepsItsUnitAgainstAnEqualRank();
     TestKillFirstNewWardPreemptsHeldTotem();
+    TestLowKillFirstGoesFirst();
+    TestLowKillFirstDoesNotOverrideFleePackVeto();
+    TestLowKillFirstSkipsActiveCrowdControl();
+    TestUnreadSecondFleerNeverFocused();
+    TestWithdrawnChaseNotRepickedByPackFocus();
+    TestCcdFocusInStepReadDropsSkull();
+    TestDefaultKeyCcdKillFirstNeverFocused();
     TestTotemRefocusWhileFewerDpsThanWantedHoldIt();
     TestTotemRefocusGoesOutAheadOfACcOrder();
     TestGuardLeavesACasterAtItsCamp();
