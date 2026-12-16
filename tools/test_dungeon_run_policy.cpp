@@ -4729,6 +4729,25 @@ static void TestCastOnlyAddIsAttackedOrReleased()
         runner.fleeing = true;
         h.engagedUnits = {runner};
         CHECK(GuardTarget(q, h) == nullptr);
+        // A cast-only add joining after the pick-up budgets are spent triggers the joiner refill.
+        Run refill = Start(&plan);
+        Facts rf = Party(0);
+        rf.leadIsTank = true;
+        rf.leadStaying = true;
+        Tick(refill, rf);
+        refill.guardOrders = kGuardOrdersPerFight;
+        refill.engageOrders = kGuardOrdersPerFight;
+        refill.fightOrders = 3;
+        refill.guardSeen.insert(30);
+        rf.anyInCombat = true;
+        rf.engagedRead = true;
+        rf.engagedUnits = {CastOnlyScarab(31)};
+        std::string order;
+        for (int i = 0; i < 5 && order.empty(); ++i)
+            order = Tick(refill, rf);
+        CHECK(refill.guardRefills == 1);
+        CHECK(order == "attack 31 Tanky");
+        CHECK(refill.guardUnitOrders[31] == 1);
     }
     // The same caster in both reads: the engaged copy's cannotReach vetoes the guard and arrival picks even though
     // the attacker read does not carry it.

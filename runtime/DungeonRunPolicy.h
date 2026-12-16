@@ -37257,6 +37257,13 @@ inline bool GuardEligible(const UnitFact& u, float holdRadius, const Run* capped
     return true;
 }
 
+// Whether an engaged unit is a cast-only add the guard's fallback may take: a unit that hurts the party only from
+// range, reachable by the core, and not fleeing the fight.
+inline bool EngagedCastOnlyGuardCandidate(const UnitFact& u)
+{
+    return u.guid && u.castingAtRange && !u.cannotReach && !u.fleeing;
+}
+
 inline const UnitFact* GuardPick(const Facts& f, float holdRadius, const Run* capped = nullptr, const Run* ccRun = nullptr,
     bool raidTrash = false, bool skipHealer = false, bool restWatch = false)
 {
@@ -37295,7 +37302,7 @@ inline const UnitFact* GuardPick(const Facts& f, float holdRadius, const Run* ca
     // reach the stalled release's read is for, not an attack order.
     if (!best && !raidTrash && !skipHealer && f.engagedRead)
         for (const UnitFact& u : f.engagedUnits)
-            if (u.guid && u.castingAtRange && !u.cannotReach && !u.fleeing)
+            if (EngagedCastOnlyGuardCandidate(u))
                 consider(u);
     return best;
 }
@@ -38356,6 +38363,10 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
             see(u);
         if (f.leadHasAttacker)
             see(f.leadAttacker);
+        if (f.engagedRead)
+            for (const UnitFact& u : f.engagedUnits)
+                if (EngagedCastOnlyGuardCandidate(u))
+                    see(u);
         if (joined && (r.guardOrders >= kGuardOrdersPerFight || r.engageOrders >= kGuardOrdersPerFight) &&
             r.fightOrders < kGuardOrdersFightCap)
         {
