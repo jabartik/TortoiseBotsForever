@@ -537,7 +537,12 @@ def check_order_and_run(orders_src, orders_api, run_src, botmgr_cpp):
     remove_at = run_src.index("bool Remove(ObjectGuid leader)")
     remove_body = run_src[remove_at:run_src.index("std::vector<RunRec*> All()")]
     flush = remove_body.index("FlushHook(*it->second);")
-    erase = remove_body.index("Table().erase(it);")
+    if "RetireRecord(Table(), leader, Quarantine());" in remove_body:
+        erase = remove_body.index("RetireRecord(Table(), leader, Quarantine());")
+    elif "Table().erase(it);" in remove_body:
+        erase = remove_body.index("Table().erase(it);")
+    else:
+        raise AssertionError("Remove must retire or erase the record after the flush")
     if not flush < erase:
         raise AssertionError("Remove must flush the record's unread events BEFORE the record dies")
     # TBF-B1 third review finding 7: an ended run record of a logged-out leader is removed.
