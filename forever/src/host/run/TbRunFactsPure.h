@@ -1977,6 +1977,7 @@ struct EngagedObs
     std::uint32_t entry = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float distLead = 0.0f;
+    float distSpot = -1.0f;         // distance from the hold spot during a hold (-1: not read; UnitFact::distSpot)
     bool hostile = true;
     bool attackable = true;
     bool evading = false;
@@ -2014,6 +2015,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.x = e.x;
     u.y = e.y;
     u.z = e.z;
+    u.distSpot = e.distSpot;
     u.hostile = e.hostile;
     u.engaged = true;
     u.attackable = e.attackable;

@@ -1439,6 +1439,8 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     e.x = other->GetPositionX();
     e.y = other->GetPositionY();
     e.z = other->GetPositionZ();
+    if (ai::PlanStep const* const hold = DungeonRun::Current(c.rec->run); hold && hold->kind == ai::PlanStepKind::Hold)
+        e.distSpot = fx::Dist3(e.x, e.y, e.z, hold->x, hold->y, hold->z);
     e.distLead = other->GetMap() == c.lead->GetMap() ? c.lead->GetDistance(other) : 1000.0f;
     e.attackable = !c.judge || c.judge->IsValidAttackTarget(other);
     e.evading = other->IsCreature() && static_cast<Creature*>(other)->IsInEvadeMode();

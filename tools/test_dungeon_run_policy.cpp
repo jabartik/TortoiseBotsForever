@@ -26524,6 +26524,26 @@ static void TestHoldGuardStillTakesACasterInTheHold()
     h.partyAttackers = {keeperCaster};
     CHECK(GuardPick(h, 20.0f) == &h.partyAttackers[0]);
     CHECK(GuardPick(h, 0.0f) == nullptr);
+    // An engaged-only cast-only add carries the same hold distance through the engaged fact.
+    namespace facts = TortoiseBots::run::facts;
+    facts::EngagedObs obs;
+    obs.distSpot = 5.0f;
+    CHECK(facts::EngagedFact(obs).distSpot == 5.0f);
+    Facts e = Party(0);
+    UnitFact engagedCaster = Unit(8, 4857, 12.0f);
+    engagedCaster.engaged = true;
+    engagedCaster.hostile = true;
+    engagedCaster.attackable = true;
+    engagedCaster.reachesTarget = true;
+    engagedCaster.castingAtRange = true;
+    engagedCaster.campIdle = 3;
+    engagedCaster.distSpot = 5.0f;
+    e.engagedRead = true;
+    e.engagedUnits = {engagedCaster};
+    CHECK(GuardPick(e, 20.0f) == &e.engagedUnits[0]);
+    CHECK(GuardPick(e, 0.0f) == nullptr);
+    e.engagedUnits[0].distSpot = -1.0f;
+    CHECK(GuardPick(e, 20.0f) == nullptr);
 }
 
 // ZF r5-19z23 step 27, wipe 2 (15:14:23): "kill 5650 first" took every bot off
