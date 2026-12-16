@@ -7960,7 +7960,7 @@ inline std::size_t WalkBackEnd(const Run& r)
     return r.step;
 }
 
-inline bool IsWalkBackPoint(const Run& r, std::size_t i)
+TB_RUN_FN bool IsWalkBackPoint(const Run& r, std::size_t i)
 {
     if (IsRunMovePoint(r, i))
         return true;
