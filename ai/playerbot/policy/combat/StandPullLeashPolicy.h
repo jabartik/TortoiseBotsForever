@@ -599,6 +599,91 @@ namespace ai
         return StandLeashJudgeMove(l, withRings);
     }
 
+    // fu-pet-stays-at-stand-1215: the party pet is kept at the stand during a stand-pull leash (key AiPlayerbot.DungeonRunStandPullPetStay).
+    // A pet that is out (its victim past kStandPullChaseYd, or itself past kStandPullPetStrayYd) is parked: passive, stopped and called
+    // back to its owner; a parked pet within kStandPullPetBackYd of the stand gets its stance back. Read from the member's own leash
+    // (StandLeashOfMember), never the phase-gated facts: membersSuspended, tankReleased, packArrived and phase are not read here (H1).
+    constexpr float kStandPullPetStrayYd = 12.0f; // a pet farther than this from the stand is parked and called back
+    constexpr float kStandPullPetBackYd = 8.0f;   // a parked pet this close to the stand gets its stance back
+
+    struct StandLeashPetFacts
+    {
+        bool keyOn = false;          // AiPlayerbot.DungeonRunStandPullPetStay
+        bool leashRead = false;      // TortoiseBots::run::StandLeashOfMember returned true
+        bool ownerIsLead = false;    // TortoiseBots::run::StandLeashLeadOfMember(owner)
+        bool ownerAlive = true;
+        bool petAlive = true;
+        bool playerOrdered = false;  // the pet's victim is the player-ordered attack target (ai::StandPullPlayerOrdered)
+        bool parked = false;         // this hold parked the pet already (saved stance present for this pet guid)
+        float petDistYd = 0.0f;      // pet to stand, StandPullLeashDistance
+        bool petBesideOwner = false; // pet within kStandPullPetBackYd of its owner (the pet is back with its owner)
+        float ownerDistYd = 0.0f;    // owner to stand, StandPullLeashDistance
+        bool hasVictim = false;
+        float victimDistYd = 0.0f;   // pet's victim to stand
+    };
+
+    // None: nothing to do (no hold of ours, nothing wrong). Release: restore the saved stance (only if parked). Park: save the stance once,
+    // set passive, AttackStop, COMMAND_FOLLOW (throttled). Keep: parked and not back yet: stay passive, resend FOLLOW (throttled).
+    enum class StandLeashPetStay : std::uint8_t { None, Release, Park, Keep };
+
+    inline StandLeashPetStay StandLeashPetStayJudge(StandPullLeash const& l, bool tankFighting, StandLeashPetFacts const& f)
+    {
+        if (!f.keyOn || !f.leashRead || !l.on || !tankFighting || f.ownerIsLead || !f.ownerAlive || !f.petAlive || f.playerOrdered)
+            return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
+        // An owner past the release radius cannot be followed back to it (FOLLOW is the owner's spot): nothing is parked for it, and a
+        // parked pet is released. Checked before the park too: a pet parked and released each tick cut its own attacks (Codex r3 medium).
+        if (f.ownerDistYd > kStandPullPetBackYd)
+            return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
+        if (f.parked)
+        {
+            bool const victimOut = f.hasVictim && f.victimDistYd > kStandPullChaseYd;
+            if (f.petDistYd <= kStandPullPetBackYd && !victimOut)
+                return StandLeashPetStay::Release;
+            // A pet settled beside its owner at the stand cannot step closer (the formation slot may sit outside the radius): released,
+            // unless it or its victim is still past the park edge (the park rule would park it again, so it stays parked: no cycle).
+            return f.petBesideOwner && !victimOut && f.petDistYd <= kStandPullPetStrayYd
+                ? StandLeashPetStay::Release : StandLeashPetStay::Keep;
+        }
+        if (f.hasVictim && f.victimDistYd > kStandPullChaseYd)
+            return StandLeashPetStay::Park;
+        if (f.petDistYd > kStandPullPetStrayYd)
+            return StandLeashPetStay::Park;
+        return StandLeashPetStay::None;
+    }
+
+    // During Keep, a newly acquired victim or non-passive stance must be stopped at once regardless of the follow throttle; only
+    // redundant follow commands (already passive, no victim, no pending CommandAttack) are throttled.
+    inline bool StandLeashPetShouldStopNow(StandLeashPetStay verdict, bool petPassive, bool hasVictim)
+    {
+        return verdict == StandLeashPetStay::Park || !petPassive || hasVictim;
+    }
+
+    inline bool StandLeashPetShouldThrottleFollow(StandLeashPetStay verdict, bool hasVictim, bool cmdAttack, bool ownerMounted)
+    {
+        return verdict != StandLeashPetStay::Park && !hasVictim && !(cmdAttack && !ownerMounted);
+    }
+
+    // The stance a pet is parked with is saved once. A pet already passive (the pull hold's or the charm hold's park) keeps THEIR saved
+    // stance, never PASSIVE from another hold; a pet that is not passive keeps its own; passive with no other hold is the player's PASSIVE.
+    inline int StandLeashSavedStanceToKeep(int current, bool currentPassive, int pullSaved, int charmSaved, int noSaved)
+    {
+        if (!currentPassive)
+            return current;
+        if (pullSaved != noSaved)
+            return pullSaved;
+        if (charmSaved != noSaved)
+            return charmSaved;
+        return current;
+    }
+
+    // An autosave (the core's save hook) keeps a live pull or charm hold: it writes no stance over a passive pet they own, since that
+    // write releases the pet until the hold's own end. The save then keeps the passive stance it has. False: the save may write the
+    // held stance (a logout or a death, which the brain's drop and the owner's death write first, or a pet the leash alone parked).
+    inline bool StandLeashSaveKeepsLiveHold(bool keepLiveHold, bool pullHeld, bool charmHeld)
+    {
+        return keepLiveHold && (pullHeld || charmHeld);
+    }
+
     // The one guarded route object (MovementActions.cpp: dispatched unchanged): the spline a guarded move launched is recorded with its
     // id; every tick the member's running spline is asked against it. The same spline: Keep. Another one (the point generator's
     // re-path after a speed change or a root, a later move): Judge, and the new route walks on only if it passes the same guard.

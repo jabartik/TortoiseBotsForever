@@ -759,9 +759,27 @@ public:
     // P2: a dead lead bot starts its grace; the binding ends only after it (TortoiseBots.Slice.DeadBackstopSeconds).
     void OnUnitDeath(Unit* victim, Unit* killer) override
     {
+        // A bot's own pet dies: the core's corpse update removes it and saves it with its current stance (Unit::Kill runs this hook
+        // first), so the stance its holds kept goes on it before that save (Codex r3 high 2: a parked demon saved passive).
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (victim && victim->GetTypeId() == TYPEID_UNIT)
+        {
+            if (Player* owner = ObjectAccessor::FindPlayer(victim->GetOwnerGUID()))
+            {
+                if (owner->GetPet() == victim && BotMgr::Instance().IsBot(owner->GetGUID()))
+                    TortoiseBots::engine::PersistStandLeashPetStance(owner);
+            }
+        }
+#endif
         if (victim && victim->GetTypeId() == TYPEID_PLAYER)
         {
             Player* player = victim->ToPlayer();
+            // This hook runs at the start of Unit::Kill; the core then sets JUST_DIED, whose Player::RemovePet saves the pet with its
+            // current stance. The parked stance goes back before that save (fu-pet-stays-at-stand-1215).
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (BotMgr::Instance().IsBot(player->GetGUID()))
+                TortoiseBots::engine::PersistStandLeashPetStance(player);
+#endif
             if (dynamic_cast<TortoiseBots::BotSession*>(player->GetSession()))
                 tbhost::pet::CancelPetLoadBeforeDeath(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1070,6 +1088,16 @@ public:
             return;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         TortoiseBots::luabots::Invalidate(player->GetGUID());
+#endif
+    }
+
+    // fu-pet-stays-at-stand-1215: the core calls this at the start of Player::SaveToDB, which ends by saving the pet with its
+    // stance: a pet the stand-pull leash parked is saved with the stance its holds kept; the park stays on (the supervise re-parks it).
+    void OnSave(Player* player) override
+    {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (player && BotMgr::Instance().IsBot(player->GetGUID()))
+            TortoiseBots::engine::PersistStandLeashPetStance(player, true);
 #endif
     }
 
