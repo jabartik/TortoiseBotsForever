@@ -212,6 +212,16 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.assertLess(handle_pet.index("PreparePetStanceForDismiss()"), handle_pet.index("PetDismissCommandCompat("))
         self.assertLess(handle_pet.index("PetDismissCommandCompat("), handle_pet.index("FinishPetDismiss("))
 
+    def test_dismissing_a_parked_hunter_pet_restores_held_stance_and_reinstates_on_failure(self):
+        on_cast = self.scripts_src[self.scripts_src.index("void OnSpellCast("):self.scripts_src.index("void OnTextEmote(")]
+        self.assertIn("SPELL_EFFECT_DISMISS_PET", on_cast)
+        self.assertIn("TortoiseBots::engine::PersistStandLeashPetStance(player)", on_cast)
+        self.assertLess(on_cast.index("SPELL_EFFECT_DISMISS_PET"), on_cast.index("PersistStandLeashPetStance(player)"))
+        interrupted = function_body(self.playerbot_ai_src, "void PlayerbotAI::SpellInterrupted(uint32 spellid)")
+        self.assertIn("SPELL_EFFECT_DISMISS_PET", interrupted)
+        self.assertIn("pet->SetReactState(REACT_PASSIVE)", interrupted)
+        self.assertLess(interrupted.index("SPELL_EFFECT_DISMISS_PET"), interrupted.index("pet->SetReactState(REACT_PASSIVE)"))
+
     def test_legacy_recall_respects_player_ordered_attack_target(self):
         recall = function_body(self.supervise_src, "void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)")
         self.assertIn("ai::StandPullPlayerOrdered(ai, victim)", recall)
