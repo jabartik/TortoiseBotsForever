@@ -19166,6 +19166,12 @@ inline bool FocusGone(const Run& r, const Facts& f)
 {
     if (r.ccSent.count(r.focusGuid))
         return true;
+    for (const UnitFact& u : f.killFirst)
+        if (u.guid == r.focusGuid && u.polymorphed)
+            return true;
+    for (const UnitFact& u : f.engagedUnits)
+        if (u.guid == r.focusGuid && u.polymorphed)
+            return true;
     if (LivingKillFirstUnit(r, f, r.focusGuid))
         return false;
     for (const UnitFact& u : f.killFirst)
@@ -19364,10 +19370,10 @@ inline bool FleeChaseRead(const Facts& f, const UnitFact& u);
 inline bool FleeChaseIntoPack(const Run& r, const Facts& f, const UnitFact& u);
 
 // AiPlayerbot.DungeonRunLowKillFirstPct: whether a kill_first unit's health is at or under the key's percent.
-// Fleeing units stay under FleeFinishTarget and its pack/liquid vetoes, so low-health promotion never overrides them.
+// Fleeing units stay under FleeFinishTarget and its pack/liquid vetoes, and held CC units stay untouched.
 inline bool LowKillFirstUnit(const Facts& f, const UnitFact& u)
 {
-    if (f.lowKillFirstPct == 0 || u.fleeing || !u.health || !u.maxHealth)
+    if (f.lowKillFirstPct == 0 || u.fleeing || u.polymorphed || !u.health || !u.maxHealth)
         return false;
     return static_cast<std::uint64_t>(u.health) * 100u <=
            static_cast<std::uint64_t>(u.maxHealth) * static_cast<std::uint64_t>(f.lowKillFirstPct);
@@ -19404,7 +19410,8 @@ inline const UnitFact* PickKillFirst(const Run& r, const Facts& f)
         bool const fleeingVetoed = u.fleeing &&
             ((FleeChaseRead(f, u) && FleeChaseIntoPack(r, f, u)) || FleeRunnerInLiquid(f, u) ||
                 (r.fleeChaseGuid == u.guid && !r.fleeOrderOut));
-        if (!u.hostile || !u.attackable || u.evading || u.stealthed || fleeingVetoed || r.ccSent.count(u.guid))
+        if (!u.hostile || !u.attackable || u.evading || u.stealthed || u.polymorphed || fleeingVetoed ||
+            r.ccSent.count(u.guid))
             continue;
         // Its focus was refused a moment ago (kFocusRefusedIgnoreMs).
         auto const refused = r.focusRefused.find(u.guid);

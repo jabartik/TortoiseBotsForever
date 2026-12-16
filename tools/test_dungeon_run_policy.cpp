@@ -25898,6 +25898,68 @@ static void TestLowKillFirstDoesNotOverrideFleePackVeto()
     }
 }
 
+static void TestLowKillFirstSkipsActiveCrowdControl()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001, 9002};
+    auto mk = [](std::uint64_t g, std::uint32_t e, float d, std::uint32_t hp, bool polymorphed = false) {
+        UnitFact u = Unit(g, e, d);
+        u.engaged = true;
+        u.hostile = true;
+        u.attackable = true;
+        u.polymorphed = polymorphed;
+        u.health = hp;
+        u.maxHealth = 100;
+        return u;
+    };
+
+    // 1. Player-ordered or active CC (u.polymorphed without r.ccSent) is skipped by low-health promotion.
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.lowKillFirstPct = 35;
+    UnitFact const active = mk(601, 9001, 5, 80);
+    UnitFact ccLow = mk(602, 9002, 6, 14, true);
+    f.units = {active};
+    f.engagedUnits = {active};
+    f.killFirst = {active};
+    CHECK(Tick(r, f) == "focus 601");
+    CHECK(r.ccSent.empty());
+
+    f.units = {active, ccLow};
+    f.engagedUnits = {active, ccLow};
+    f.killFirst = {active, ccLow};
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 601);
+
+    // Higher-ranked unit under active CC is also skipped while lower-ranked 601 stays focused.
+    f.killFirst[0].entry = 9002;
+    f.killFirst[1].entry = 9001;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[0]);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 601);
+
+    // 2. Once CC breaks, low-health promotion picks 602.
+    f.killFirst[1].polymorphed = false;
+    f.engagedUnits[1].polymorphed = false;
+    CHECK(PickKillFirst(r, f) == &f.killFirst[1]);
+    CHECK(Tick(r, f) == "focus 602");
+
+    // 3. If a player CCs the currently focused unit and no other target remains, the skull is dropped.
+    ccLow.polymorphed = true;
+    f.units = {ccLow};
+    f.engagedUnits = {ccLow};
+    f.killFirst = {ccLow};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 0 && r.focusIconClear == 602);
+}
+
 // ZG t1106b: the held totem focus was re-sent only while NO damage dealer was on the totem, so one hunter held the
 // refocus off for the totem's whole life (94 % of totem-up frames with no bot on it; totem life 12 s in losses, 5 s
 // in kills). It is due while fewer than kTotemFocusDpsWanted damage dealers (or every living one) are on the totem,
@@ -89571,6 +89633,7 @@ int main()
     TestKillFirstNewWardPreemptsHeldTotem();
     TestLowKillFirstGoesFirst();
     TestLowKillFirstDoesNotOverrideFleePackVeto();
+    TestLowKillFirstSkipsActiveCrowdControl();
     TestTotemRefocusWhileFewerDpsThanWantedHoldIt();
     TestTotemRefocusGoesOutAheadOfACcOrder();
     TestGuardLeavesACasterAtItsCamp();
