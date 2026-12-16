@@ -81393,7 +81393,9 @@ static void TestFleeReadThatNeverAnswersFallsThrough()
     f.anyInCombat = true; // no fleeReadGuid: the read never answers
     CHECK(Tick(r, f).empty()); // the first 2 s hold the tick (the guard first, then nothing)
     CHECK(Tick(r, f).empty());
-    CHECK(Tick(r, f) == "focus 77"); // the wait is over: the normal fight path (kill_first) goes on
+    // Round 3 (FleeingFocusVetoed): a fleer the glue never read is no focus, so once the wait is over the unread runner
+    // is still not ordered as the kill_first focus.
+    CHECK(Tick(r, f) != "focus 77");
 
     // Out of combat, the same no-answer chase settles its pending round at its ceiling (kFleeRoundSettleMs), so the
     // step's fight-round count is not held open forever.
