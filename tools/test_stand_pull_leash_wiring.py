@@ -1306,6 +1306,12 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertIn("f.playerOrdered", body(POLICY, "inline bool StandLeashRouteHeld(", "\n    }\n"))
         self.assertIn("f.playerOrdered", body(POLICY, "inline StandLeashMoveVerdict StandLeashJudgeMove("))
 
+    def test_pet_attack_respects_player_ordered_target(self):
+        pet_held = body(REACH, "bool ai::StandLeashPetHeld(PlayerbotAI* ai, Player* bot, Unit* target)")
+        self.assertIn("StandLeashFacts(ai, bot, StandLeashSource::PetCommand, leash, f, target->GetGUID())", pet_held)
+        can_pet = body(self.ATTACK, "bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)")
+        self.assertIn("if (StandLeashPetHeld(ai, bot, target))", can_pet)
+
     def test_a_release_ends_the_melee_chase_already_under_way(self):
         # r4 review high 2: the release's hold is asked for a new reach only. The supervision reads the chase itself, before any
         # walk-back, and ends it where a new walk would be held; every other suspension frees the member.
