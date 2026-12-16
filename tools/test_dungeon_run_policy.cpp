@@ -59940,6 +59940,13 @@ static void TestStandLeashPlayerOrderedMoveIsExempt()
     runIssued.playerOrdered = false;
     CHECK(ai::StandLeashJudgeMove(fight, runIssued).move == StandLeashMove::Hold);
     CHECK(ai::StandLeashRouteHeld(fight, runIssued));
+    // PetCommand beyond the chase edge is also allowed when player-ordered and held when run-issued.
+    ai::StandLeashMoveFacts petOrdered = LeashMove(StandLeashSource::PetCommand, ai::kStandPullChaseYd + 5.0f);
+    petOrdered.playerOrdered = ai::StandPullPlayerOrder(0x1234, 0, 0x1234);
+    CHECK(ai::StandLeashJudgeMove(fight, petOrdered).move == StandLeashMove::Allow);
+    ai::StandLeashMoveFacts petRunIssued = petOrdered;
+    petRunIssued.playerOrdered = ai::StandPullPlayerOrder(0x1234, 0x1234, 0x1234);
+    CHECK(ai::StandLeashJudgeMove(fight, petRunIssued).move == StandLeashMove::Hold);
 }
 
 static void TestStandLeashDestinationDetails()

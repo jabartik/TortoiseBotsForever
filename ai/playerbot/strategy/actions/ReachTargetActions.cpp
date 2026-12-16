@@ -1020,7 +1020,7 @@ bool ai::StandLeashPetHeld(PlayerbotAI* ai, Player* bot, Unit* target)
         return false;
     StandPullLeash leash;
     StandLeashMoveFacts f;
-    if (!StandLeashFacts(ai, bot, StandLeashSource::PetCommand, leash, f))
+    if (!StandLeashFacts(ai, bot, StandLeashSource::PetCommand, leash, f, target->GetGUID()))
         return false;
     f.dx = target->GetPositionX();
     f.dy = target->GetPositionY();
