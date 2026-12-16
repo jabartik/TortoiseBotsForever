@@ -136,6 +136,17 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.assertEqual(3, self.supervise_src.count("ai->YieldPetStanceHolds();"))
         self.assertIn("void YieldPetStanceHolds();", self.playerbot_ai_h)
 
+    def test_an_explicit_pet_order_is_yielded_by_the_leash(self):
+        # Codex r3 medium: a player's attack or stay order on the pet (SetPetAction) is recorded by the pet, not only by the owner's target;
+        # the leash's judge and the legacy recall both read it. A follow order hands the pet back.
+        self.assertEqual(6, self.supervise_src.count("ai->NotePlayerPetOrder("))
+        self.assertIn("ai->NotePlayerPetOrder(ObjectGuid());", self.supervise_src)
+        step = function_body(self.supervise_src, "static bool StandLeashPetStayStep(")
+        self.assertIn("ai->PlayerPetOrdered(pet->GetGUID())", step)
+        recall = function_body(self.supervise_src, "void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)")
+        self.assertIn("ai->PlayerPetOrdered(pet->GetGUID())", recall)
+        self.assertIn("void NotePlayerPetOrder(ObjectGuid const& petGuid)", self.playerbot_ai_h)
+
     def test_the_stance_pin_leaves_a_parked_pet_alone(self):
         stance = function_body(self.supervise_src, "bool SetPetStanceAction::Execute(")
         self.assertIn("IsStandLeashPetParked()", stance)

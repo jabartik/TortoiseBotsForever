@@ -340,6 +340,7 @@ bool SetPetAction::Execute(Event& event)
         }
         else if (command == "aggressive")
         {
+            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
@@ -355,6 +356,7 @@ bool SetPetAction::Execute(Event& event)
         }
         else if (command == "defensive")
         {
+            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
@@ -370,6 +372,7 @@ bool SetPetAction::Execute(Event& event)
         }
         else if (command == "passive")
         {
+            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
@@ -385,6 +388,7 @@ bool SetPetAction::Execute(Event& event)
         }
         else if (command == "follow")
         {
+            ai->NotePlayerPetOrder(ObjectGuid());  // a follow order hands the pet back to the leash
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const ObjectGuid& targetGuid = ObjectGuid();
@@ -399,6 +403,7 @@ bool SetPetAction::Execute(Event& event)
         }
         else if (command == "stay")
         {
+            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             // Send pet action packet
             const ObjectGuid& petGuid = pet->GetGUID();
             const ObjectGuid& targetGuid = ObjectGuid();
@@ -413,6 +418,7 @@ bool SetPetAction::Execute(Event& event)
         }
         else if (command == "attack")
         {
+            ai->NotePlayerPetOrder(pet->GetGUID());  // an explicit order: the stand leash yields this pet
             if (!requester->GetTarget().IsEmpty())
             {
                 constexpr uint32 PET_IMP = 416;
@@ -702,7 +708,8 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     f.petAlive = pet && pet->IsAlive() && pet->IsInWorld();
     Unit* const victim = pet ? pet->GetVictim() : nullptr;
     f.hasVictim = victim != nullptr;
-    f.playerOrdered = victim && ai::StandPullPlayerOrdered(ai, victim);
+    // The player's own orders on the pet (attack, stay, a stance) yield the leash too, not only the owner's explicit attack target.
+    f.playerOrdered = (victim && ai::StandPullPlayerOrdered(ai, victim)) || (pet && ai->PlayerPetOrdered(pet->GetGUID()));
     if (f.leashRead)
         f.ownerDistYd = ai::StandPullLeashDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), leash.x, leash.y, leash.z);
     if (pet)
@@ -746,6 +753,9 @@ void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)
         return;
     Pet* const pet = bot ? bot->GetPet() : nullptr;
     if (!pet || !pet->IsAlive() || !pet->IsInWorld())
+        return;
+    // An explicit player order on this pet (attack, stay, a stance) is the player's until a follow order: the recall does not replace it.
+    if (ai->PlayerPetOrdered(pet->GetGUID()))
         return;
     Unit* const victim = pet->GetVictim();
     if (!victim || !StandLeashPetHeld(ai, bot, victim))

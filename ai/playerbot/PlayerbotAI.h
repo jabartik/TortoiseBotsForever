@@ -1445,6 +1445,8 @@ protected:
     // hold's: a pet summoned again is never handed another pet's stance. kNoSavedStance = not parked by the leash.
     int standLeashPetStance_ = kNoSavedStance;
     ObjectGuid standLeashPetGuid_;
+    // The pet of the player's last explicit pet order (NotePlayerPetOrder); empty after a follow order.
+    ObjectGuid playerPetOrderGuid_;
     // After a change to "wait for attack" in the engines of `type` by anyone
     // but the window itself: those copies are no longer the pull's, and the
     // hold is over once the combat engine has none left.
@@ -1467,6 +1469,10 @@ public:
     // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
     void YieldPetStanceHolds();
     bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance; }
+    // The pet the player last gave an explicit order (attack, stay or a stance); a follow order clears it (ObjectGuid()). The stand leash
+    // yields that pet to the player, so neither its supervise nor the legacy recall replaces the order with FOLLOW.
+    void NotePlayerPetOrder(ObjectGuid const& petGuid) { playerPetOrderGuid_ = petGuid; }
+    bool PlayerPetOrdered(ObjectGuid const& petGuid) const { return !petGuid.IsEmpty() && playerPetOrderGuid_ == petGuid; }
     // Stand every pet and guardian of this bot down while a creature is charming a member of its group, and clear
     // the combat it may already have against that member; restore the stances once no such member is up. Runs every
     // update, before the engines: the core's PetAI target pick is not ours to refuse (see CharmedAllyParksPet).
