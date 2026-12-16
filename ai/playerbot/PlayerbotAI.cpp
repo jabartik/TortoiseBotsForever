@@ -3795,6 +3795,22 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
     if (TortoiseBots::RunTraceService::Instance().Active())
         TortoiseBots::RunTraceService::Instance().NoteSpellInterrupted(this, spellid);
 
+    // OnSpellCast writes the held stance back before CheckCast runs; if Dismiss Pet is then refused or fails, reinstate the hold.
+    if (SpellInfo const* spellInfo = spellid ? sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE) : nullptr;
+        spellInfo && spellInfo->HasEffect(SPELL_EFFECT_DISMISS_PET))
+    {
+        if (Pet* pet = bot ? bot->GetPet() : nullptr; pet && pet->GetReactState() != REACT_PASSIVE)
+        {
+            ObjectGuid const guid = pet->GetGUID();
+            if ((standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid) ||
+                pullHoldPetStance_ != kNoSavedStance ||
+                (charmHoldActive_ && charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid))
+            {
+                pet->SetReactState(REACT_PASSIVE);
+            }
+        }
+    }
+
     LastSpellCast& lastSpell = aiObjectContext->GetValue<LastSpellCast&>("last spell cast")->Get();
     if (!spellid || lastSpell.id != spellid)
         return;
