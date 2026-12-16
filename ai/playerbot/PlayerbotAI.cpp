@@ -6276,7 +6276,7 @@ void PlayerbotAI::RestorePullHoldPet()
     pet->SetReactState(stance);
 }
 
-void PlayerbotAI::PersistStandLeashPetStance()
+void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
 {
     if (!bot)
         return;
@@ -6284,6 +6284,11 @@ void PlayerbotAI::PersistStandLeashPetStance()
     if (!pet || pet->GetReactState() != REACT_PASSIVE)
         return;
     ObjectGuid const guid = pet->GetGUID();
+    // An autosave must not release a pull or charm hold's passive pet (the core saves the live stance, so no other stance can be written
+    // without releasing it): the save keeps the passive stance, and the hold puts its stance back at its own end.
+    bool const charmHeld = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid;
+    if (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHoldPetStance_ != kNoSavedStance, charmHeld))
+        return;
     int stance = kNoSavedStance;
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
         stance = standLeashPetStance_;

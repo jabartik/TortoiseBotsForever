@@ -1061,7 +1061,7 @@ public:
     {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (player && BotMgr::Instance().IsBot(player->GetGUID()))
-            TortoiseBots::engine::PersistStandLeashPetStance(player);
+            TortoiseBots::engine::PersistStandLeashPetStance(player, true);
 #endif
     }
 

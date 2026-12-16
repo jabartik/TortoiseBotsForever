@@ -1035,12 +1035,12 @@ void RestoreStandLeashPet(Player* bot)
         pai->RestoreStandLeashPet();
 }
 
-void PersistStandLeashPetStance(Player* bot)
+void PersistStandLeashPetStance(Player* bot, bool keepLiveHold)
 {
     if (!bot)
         return;
     if (PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot))
-        pai->PersistStandLeashPetStance();
+        pai->PersistStandLeashPetStance(keepLiveHold);
 }
 
 void Destroy(Brain* brain)
@@ -1309,7 +1309,7 @@ void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
 void RestoreStandLeashPet(Player*) {}
-void PersistStandLeashPetStance(Player*) {}
+void PersistStandLeashPetStance(Player*, bool) {}
 void NoteThrown(Brain*, uint32, bool) {}
 void RunOnAfterJump(Brain*, Player*) {}
 bool NavFloorUnder(Player*, float&) { return false; }

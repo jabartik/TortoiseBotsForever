@@ -91,7 +91,8 @@ void Destroy(Brain* brain);
 void RestoreStandLeashPet(Player* bot);
 // The stance a save or a death writes for the pet (PlayerbotAI::PersistStandLeashPetStance): the park stays on, so the next
 // supervise tick parks the pet again. Called from the core's save hook and before the core removes the pet on the owner's death.
-void PersistStandLeashPetStance(Player* bot);
+// keepLiveHold: the core's autosave; a live pull or charm hold keeps its passive pet and nothing is written (fu-pet-stays-at-stand-1215).
+void PersistStandLeashPetStance(Player* bot, bool keepLiveHold = false);
 
 // S3: a core-started flight (a knockback or another EFFECT_MOTION) began (`start`) or is still going. On a start the engine drops
 // its cast and its old jump target; both calls raise (never lower) the bot's jump time to `jumpUntilMs` (WorldTimer ms), so

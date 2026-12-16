@@ -76,16 +76,25 @@ class StandLeashPetStayWiring(unittest.TestCase):
                         update.index("engine::RestoreStandLeashPet(bot.session->GetPlayer())"))
         # (c) the core's save hook (autosave, shutdown save, logout save) writes the held stance and keeps the park on.
         save = function_body(self.scripts_src, "void OnSave(Player* player) override")
-        self.assertIn("engine::PersistStandLeashPetStance(player)", save)
+        self.assertIn("engine::PersistStandLeashPetStance(player, true)", save)
         self.assertNotIn("RestoreStandLeashPet", save)
+
+    def test_the_autosave_keeps_a_live_pull_or_charm_hold(self):
+        # Codex r3 high 1: the core's save writes the live stance, so an autosave must not write a held stance over a passive pet that a
+        # pull or charm hold owns (that release lasts until the next tick). The save keeps the passive stance; the holds restore at their end.
+        impl = function_body(self.playerbot_ai_src, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
+        self.assertIn("ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHoldPetStance_ != kNoSavedStance, charmHeld)", impl)
+        self.assertLess(impl.index("StandLeashSaveKeepsLiveHold"), impl.index("int stance = kNoSavedStance;"))
+        engine = function_body(self.engine_src, "void PersistStandLeashPetStance(Player* bot, bool keepLiveHold)\n{")
+        self.assertIn("->PersistStandLeashPetStance(keepLiveHold)", engine)
 
     def test_the_owner_death_writes_the_held_stance_before_the_core_removes_the_pet(self):
         # Unit::Kill runs OnUnitDeath before the core's setDeathState(JUST_DIED), whose Player::RemovePet saves the pet with its stance.
         death = function_body(self.scripts_src, "void OnUnitDeath(Unit* victim, Unit* killer) override")
         self.assertIn("engine::PersistStandLeashPetStance(player)", death)
         self.assertLess(death.index("engine::PersistStandLeashPetStance(player)"), death.index("CancelPetLoadBeforeDeath(player)"))
-        impl = function_body(self.engine_src, "void PersistStandLeashPetStance(Player* bot)\n{")
-        self.assertIn("->PersistStandLeashPetStance()", impl)
+        impl = function_body(self.engine_src, "void PersistStandLeashPetStance(Player* bot, bool keepLiveHold)\n{")
+        self.assertIn("->PersistStandLeashPetStance(keepLiveHold)", impl)
 
     def test_the_pull_end_defers_to_a_leash_park_that_still_holds_the_pet(self):
         body = function_body(self.playerbot_ai_src, "void PlayerbotAI::RestorePullHoldPet()")

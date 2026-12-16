@@ -59537,6 +59537,13 @@ static void TestStandLeashPetSavedStanceR1215()
     CHECK(ai::StandLeashSavedStanceToKeep(kPassive, true, kNone, kNone, kNone) == kPassive);
     // Both holds saved: the pull hold's stance wins (the order the pull hold parked first).
     CHECK(ai::StandLeashSavedStanceToKeep(kPassive, true, kAggressive, kDefensive, kNone) == kAggressive);
+    // fu-pet-stays-at-stand (Codex r3 high 1): an autosave keeps a live pull or charm hold (writes nothing); a logout or death, or a pet
+    // no other hold owns, may write the held stance.
+    CHECK(ai::StandLeashSaveKeepsLiveHold(true, true, false));
+    CHECK(ai::StandLeashSaveKeepsLiveHold(true, false, true));
+    CHECK(!ai::StandLeashSaveKeepsLiveHold(true, false, false));
+    CHECK(!ai::StandLeashSaveKeepsLiveHold(false, true, false));
+    CHECK(!ai::StandLeashSaveKeepsLiveHold(false, true, true));
 }
 
 // dmn-r10: the window ends when the pulled pack is in melee at the stand, not with the 7 s of the pull window: a unit that walks in

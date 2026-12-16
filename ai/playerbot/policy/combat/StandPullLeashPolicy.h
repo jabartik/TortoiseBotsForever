@@ -656,6 +656,14 @@ namespace ai
         return current;
     }
 
+    // An autosave (the core's save hook) keeps a live pull or charm hold: it writes no stance over a passive pet they own, since that
+    // write releases the pet until the hold's own end. The save then keeps the passive stance it has. False: the save may write the
+    // held stance (a logout or a death, which the brain's drop and the owner's death write first, or a pet the leash alone parked).
+    inline bool StandLeashSaveKeepsLiveHold(bool keepLiveHold, bool pullHeld, bool charmHeld)
+    {
+        return keepLiveHold && (pullHeld || charmHeld);
+    }
+
     // The one guarded route object (MovementActions.cpp: dispatched unchanged): the spline a guarded move launched is recorded with its
     // id; every tick the member's running spline is asked against it. The same spline: Keep. Another one (the point generator's
     // re-path after a speed change or a root, a later move): Judge, and the new route walks on only if it passes the same guard.
