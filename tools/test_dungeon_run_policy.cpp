@@ -63904,6 +63904,95 @@ static void TestStandPullFightBackDistantRestPointProbedForWalkBack()
     CHECK(fwdFacts.hopUnits.empty());
 }
 
+// Once a member has arrived at the fight point for a fight-back pull, combat positioning is governed by StandPullLeashPolicy
+// rather than 5 s StandPullWalkBack retries past 6 yd, while unarrived members still retry every kRunWalkStallMs and a
+// same-step re-pull clears arrival state.
+static void TestStandPullFightBackDefersToLeashAfterArrival()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+
+    // Case 1: member retreats from firing stand to fight point in combat, then steps to 8 yd for melee positioning.
+    {
+        Run r = Start(&plan, 2);
+        Facts pull = DmnEdgeFacts();
+        pull.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Prist", kDmnS2bX, kDmnS2bY),
+            DmnMember("Rogue", kDmnTX - 2.0f, kDmnTY)};
+        CHECK(Tick(r, pull) == "pullback 9");
+
+        Facts fight = DmnEdgeFightFacts(kDmnS2bX, kDmnS2bY);
+        fight.engagedUnits[0].x = kDmnS2bX;
+        fight.engagedUnits[0].y = kDmnS2bY + 6.0f;
+        fight.engagedUnits[0].z = kDmnS2bZ;
+        fight.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX, kDmnS2bY),
+            DmnMember("Rogue", kDmnTX - 2.0f, kDmnTY)};
+        fight.members[1].healer = true;
+        fight.members[1].inCombat = true;
+        fight.members[2].inCombat = true;
+        CHECK(Tick(r, fight) == "walk Rogue 393.3 324.0 8.2" + FightRange(plan));
+
+        // Rogue arrives at the fight point, then steps to 8 yd (within kStandPullChaseYd = 10 yd) in melee combat.
+        fight.members[2] = DmnMember("Rogue", kDmnS2bX, kDmnS2bY);
+        fight.members[2].inCombat = true;
+        CHECK(Tick(r, fight).empty());
+        fight.members[2] = DmnMember("Rogue", kDmnS2bX, kDmnS2bY + 8.0f);
+        fight.members[2].inCombat = true;
+        for (int i = 0; i < 8; ++i)
+            CHECK(Tick(r, fight).empty());
+
+        ai::StandPullLeash const leash = StandLeashFor(r);
+        CHECK(leash.on && !leash.membersSuspended);
+        ai::StandPullReachFacts melee;
+        melee.melee = true;
+        melee.bx = kDmnS2bX;
+        melee.by = kDmnS2bY + 8.0f;
+        melee.bz = kDmnS2bZ;
+        melee.tx = kDmnS2bX;
+        melee.ty = kDmnS2bY + 6.0f;
+        melee.tz = kDmnS2bZ;
+        melee.reachYd = 5.0f;
+        melee.tanksTarget = true;
+        melee.tankFighting = true;
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+        CHECK(ai::StandPullLeashReach(leash, melee, wx, wy, wz) == ai::StandPullReach::Free);
+    }
+
+    // Case 2: member already at the fight point when pullback fires, then steps to 8 yd in combat; unarrived Mage still retries.
+    {
+        Run r = Start(&plan, 2);
+        Facts pull = DmnEdgeFacts();
+        pull.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Rogue", kDmnS2bX, kDmnS2bY),
+            DmnMember("Mage", kDmnTX - 2.0f, kDmnTY)};
+        CHECK(Tick(r, pull) == "pullback 9");
+
+        Facts fight = DmnEdgeFightFacts(kDmnS2bX, kDmnS2bY);
+        fight.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Rogue", kDmnS2bX, kDmnS2bY + 8.0f),
+            DmnMember("Mage", kDmnTX - 2.0f, kDmnTY)};
+        fight.members[1].inCombat = true;
+        fight.members[2].inCombat = true;
+        CHECK(Tick(r, fight) == "walk Mage 393.3 324.0 8.2" + FightRange(plan));
+        for (int i = 0; i < 4; ++i)
+            CHECK(Tick(r, fight).empty());
+        CHECK(Tick(r, fight) == "walk Mage 393.3 324.0 8.2" + FightRange(plan));
+
+        // Fight ends and a second pull goes out on the same step: arrival state was cleared, so Rogue at 8 yd walks back.
+        Facts calm = DmnEdgeFacts();
+        calm.leadX = kDmnS2bX;
+        calm.leadY = kDmnS2bY;
+        calm.leadZ = kDmnS2bZ;
+        calm.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Rogue", kDmnS2bX, kDmnS2bY)};
+        CHECK(Tick(r, calm) == "move 393.3 320.0 9.9" + FightRange(plan));
+        CHECK(r.standFightBackArrived.empty());
+
+        Facts repull = DmnEdgeFacts();
+        repull.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Rogue", kDmnTX - 2.0f, kDmnTY)};
+        CHECK(Tick(r, repull) == "pullback 9");
+        Facts fight2 = DmnEdgeFightFacts(kDmnS2bX, kDmnS2bY);
+        fight2.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Rogue", kDmnS2bX, kDmnS2bY + 8.0f)};
+        fight2.members[1].inCombat = true;
+        CHECK(Tick(r, fight2) == "walk Rogue 393.3 324.0 8.2" + FightRange(plan));
+    }
+}
+
 // #1016: the releases. The tank under 50% hp, a healer hit out of the tank's reach, the engaged fight's timeout and a tank dragged past
 // kStandHoldBackMaxYd each let go of the stand once, with a line in the events: the host's lift then works as before.
 static void TestStandPullTankHoldReleases()
@@ -94538,6 +94627,7 @@ int main()
     TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
     TestStandPullFightBackDistantRestPointProbedForWalkBack();
+    TestStandPullFightBackDefersToLeashAfterArrival();
     TestStandPullTankHoldReleases();
     TestStandPullTankHoldYieldsToAnotherRule();
     TestStandPullTankWalkKeepsTheRestOfTheTick();
