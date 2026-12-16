@@ -472,8 +472,11 @@ bool SetPetAction::Execute(Event& event)
             }
             else
             {
-                // Send pet action packet
-                if (!tbhost::pet::DismissCommand(bot, pet))
+                // Restore any parked stance before RemovePet saves it; reinstate it if dismissal fails.
+                int const prevReact = ai->PreparePetStanceForDismiss();
+                bool const gone = tbhost::pet::DismissCommand(bot, pet);
+                ai->FinishPetDismiss(prevReact, gone);
+                if (!gone)
                     return false;
 
                 ai->ChangeStrategy("+pet", BotState::BOT_STATE_COMBAT);

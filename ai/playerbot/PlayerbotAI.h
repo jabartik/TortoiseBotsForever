@@ -1466,6 +1466,10 @@ public:
     // park stays on, so the supervise parks it again. keepLiveHold (the core's autosave): a live pull or charm hold keeps the pet passive
     // and nothing is written.
     void PersistStandLeashPetStance(bool keepLiveHold = false);
+    // Restores any hold-parked pet's saved stance before a module-controlled dismissal so RemovePet saves the pre-hold stance;
+    // FinishPetDismiss clears the leash park if dismissed, or reinstates the previous live stance if dismissal failed.
+    int PreparePetStanceForDismiss();
+    void FinishPetDismiss(int prevReact, bool dismissed);
     // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
     void YieldPetStanceHolds();
     bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance; }

@@ -196,6 +196,22 @@ class StandLeashPetStayWiring(unittest.TestCase):
         self.assertIn("StandLeashPetShouldThrottleFollow(", step)
         self.assertLess(step.index("StandLeashPetShouldStopNow("), step.index("StandLeashPetShouldThrottleFollow("))
 
+    def test_dismissing_a_parked_demon_restores_held_stance_and_reinstates_on_failure(self):
+        prep = function_body(self.playerbot_ai_src, "int PlayerbotAI::PreparePetStanceForDismiss()")
+        self.assertIn("PersistStandLeashPetStance()", prep)
+        finish = function_body(self.playerbot_ai_src, "void PlayerbotAI::FinishPetDismiss(")
+        self.assertIn("RestoreStandLeashPet()", finish)
+        self.assertIn("SetReactState(static_cast<ReactStates>(prevReact))", finish)
+        set_pet = function_body(self.supervise_src, "bool SetPetAction::Execute(")
+        self.assertIn("ai->PreparePetStanceForDismiss()", set_pet)
+        self.assertLess(set_pet.index("PreparePetStanceForDismiss()"), set_pet.index("tbhost::pet::DismissCommand("))
+        self.assertLess(set_pet.index("tbhost::pet::DismissCommand("), set_pet.index("FinishPetDismiss("))
+        tb_pet = read("forever/src/host/TbPet.cpp")
+        handle_pet = function_body(tb_pet, "bool HandlePet(")
+        self.assertIn("ai->PreparePetStanceForDismiss()", handle_pet)
+        self.assertLess(handle_pet.index("PreparePetStanceForDismiss()"), handle_pet.index("PetDismissCommandCompat("))
+        self.assertLess(handle_pet.index("PetDismissCommandCompat("), handle_pet.index("FinishPetDismiss("))
+
     def test_key_is_read_with_default_false(self):
         self.assertIn(f'GetBoolDefault("{KEY}", false)', self.config_cpp)
         self.assertIn("dungeonRunStandPullPetStay", self.config_h)

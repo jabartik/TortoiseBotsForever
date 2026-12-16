@@ -6300,6 +6300,30 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
         pet->SetReactState(static_cast<ReactStates>(stance));
 }
 
+int PlayerbotAI::PreparePetStanceForDismiss()
+{
+    Pet* pet = bot ? bot->GetPet() : nullptr;
+    if (!pet)
+        return kNoSavedStance;
+    int const prevReact = static_cast<int>(pet->GetReactState());
+    PersistStandLeashPetStance();
+    return prevReact;
+}
+
+void PlayerbotAI::FinishPetDismiss(int prevReact, bool dismissed)
+{
+    if (dismissed)
+    {
+        RestoreStandLeashPet();
+        return;
+    }
+    if (prevReact == kNoSavedStance || !bot)
+        return;
+    Pet* pet = bot->GetPet();
+    if (pet && static_cast<int>(pet->GetReactState()) != prevReact)
+        pet->SetReactState(static_cast<ReactStates>(prevReact));
+}
+
 void PlayerbotAI::YieldPetStanceHolds()
 {
     standLeashPetStance_ = kNoSavedStance;
