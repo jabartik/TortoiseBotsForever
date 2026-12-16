@@ -26038,6 +26038,43 @@ static void TestUnreadSecondFleerNeverFocused()
     CHECK(r.focusGuid == 601);
 }
 
+// Codex lowkill3 (high): a withdrawn chase is not re-picked by the pack fallback on a pull step. The read is clear and no
+// pack stands by the way, so only the withdrawal (fleeChaseGuid set, fleeOrderOut clear) keeps the focus off the fleer.
+static void TestWithdrawnChaseNotRepickedByPackFocus()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {9002})};
+    plan.killFirst = {9001, 9002};
+    Run r = Start(&plan);
+    r.restDue = false;
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    UnitFact fleer = Unit(602, 9001, 5);
+    fleer.engaged = true;
+    fleer.hostile = true;
+    fleer.attackable = true;
+    fleer.hitsParty = true;
+    fleer.fleeing = true;
+    fleer.health = 14;
+    fleer.maxHealth = 100;
+    f.units = {fleer};
+    f.engagedUnits = {fleer};
+    f.killFirst = {fleer};
+    f.fleeReadGuid = 602;
+
+    // Positive control: a fleer that was never chased is the pack fallback's pick.
+    CHECK(PickPackFocus(r, f) != nullptr && PickPackFocus(r, f)->guid == 602);
+
+    // Withdrawn: the chase order is no longer out, and neither selector takes the unit back.
+    r.fleeChaseGuid = 602;
+    r.fleeOrderOut = false;
+    CHECK(PickPackFocus(r, f) == nullptr);
+    CHECK(PickKillFirst(r, f) == nullptr);
+    CHECK(Tick(r, f) != "focus 602");
+    CHECK(r.focusGuid != 602);
+}
+
 // ZG t1106b: the held totem focus was re-sent only while NO damage dealer was on the totem, so one hunter held the
 // refocus off for the totem's whole life (94 % of totem-up frames with no bot on it; totem life 12 s in losses, 5 s
 // in kills). It is due while fewer than kTotemFocusDpsWanted damage dealers (or every living one) are on the totem,
@@ -89713,6 +89750,7 @@ int main()
     TestLowKillFirstDoesNotOverrideFleePackVeto();
     TestLowKillFirstSkipsActiveCrowdControl();
     TestUnreadSecondFleerNeverFocused();
+    TestWithdrawnChaseNotRepickedByPackFocus();
     TestTotemRefocusWhileFewerDpsThanWantedHoldIt();
     TestTotemRefocusGoesOutAheadOfACcOrder();
     TestGuardLeavesACasterAtItsCamp();

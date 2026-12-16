@@ -19650,7 +19650,9 @@ inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)
     int heldClass = 2;
     for (const UnitFact& u : f.engagedUnits)
     {
-        if (!u.hostile || !u.attackable || u.evading || !u.engaged || u.polymorphed || r.ccSent.count(u.guid))
+        // The same fleeing-unit veto as PickKillFirst: a withdrawn chase is not re-picked here, and an unread fleer is no focus.
+        if (!u.hostile || !u.attackable || u.evading || !u.engaged || u.polymorphed || FleeingFocusVetoed(r, f, u) ||
+            r.ccSent.count(u.guid))
             continue;
         // A boss step's fallback is for its adds: the boss itself and the units its own rows name keep their rule.
         if (boss && (IsStepBoss(*s, u) || (r.plan && r.plan->KillFirstRank(u.entry) >= 0) ||
