@@ -31388,12 +31388,12 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     // kPlanFlagStandPullFightBack: once this row's pull has gone out from its stand, the party walks to the row before the
     // stand (one member per tick); a flagged row without one says so once and acts as without the flag.
     StandPullFightBackNote(r, s);
+    if (r.phase == Phase::AwaitPull && StandPullShotWalkBound(r, f, s, dt, order))
+        return;
     if (StandPullFightBackMembersTick(r, f, order))
         return;
     if (r.phase == Phase::AwaitPull)
     {
-        if (StandPullShotWalkBound(r, f, s, dt, order))
-            return;
         AwaitPull(r);
         // The fourth fruitless round pauses the row now, not after the re-pull's no-fight wait: the count reads the
         // pull counter and the fights, never the phase.

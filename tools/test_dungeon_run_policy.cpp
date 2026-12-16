@@ -61545,6 +61545,23 @@ static void TestStandPullShotWalkResetStep_r29()
     CHECK(r.step == 2 && r.standShotRecalls == 0);
 }
 
+static void TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    f.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Prist", kDmnTX, kDmnTY), DmnMember("Magee", kDmnTX - 1.0f, kDmnTY)};
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standFightBackStep == r.step);
+    Facts out = f;
+    out.leadX = kDmnTX + 12.0f; // 12 yd off the firing stand while members still stand on the firing side
+    out.members[0].x = out.leadX;
+    CHECK(Tick(r, out) == "move 393.3 320.0 9.9");
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 1);
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && r.standShotRecalls == 1);
+    CHECK(r.standFightBackStep == static_cast<std::size_t>(-1) && !StandTankHoldKeeps(r));
+}
+
 // fu: kPlanFlagStandPullFightBack (dmn-hw1-1153 step 94, dmn-r14a-1018 step 93). Dire Maul North's ledge edge: T is the only
 // point that sees the edge laps, and it stands inside three laps' aggro reach; S2b (the rest row right before T) has no
 // sight of the edge. The row still shoots from T, and the party fights at S2b.
@@ -93936,6 +93953,7 @@ int main()
     TestStandPullShotWalkNeedsNoWalk_r29();
     TestStandPullShotWalkSecondRecallPauses_r29();
     TestStandPullShotWalkResetStep_r29();
+    TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29();
     TestStandPullFightBackFightsAtTheRowBeforeTheStand();
     TestStandPullFightBackOffKeepsTheStand();
     TestStandPullFightBackWithoutItsRowNotesAndHoldsAtTheStand();
