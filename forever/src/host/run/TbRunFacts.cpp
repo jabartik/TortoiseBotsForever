@@ -669,7 +669,8 @@ fx::Config ReadConfig()
 
 // ---- crowd control (G8; RunCcHeld / RunCcRemainingMs / RunCcImmune, all families with the automatic crowd control) ----
 // With AiPlayerbot.DungeonRunAutoCc on, the run reads every family the automatic crowd control may pick (the policy's kRunCc lists) as held on a unit,
-// the time left on the soonest hold, and the families the unit is immune to. Key off, only the mage's Polymorph is read, as the run did before.
+// the time left on the soonest hold, and the families the unit is immune to. Key off, the held read still covers every family (Codex lowkill3: a
+// player's Shackle or Freezing Trap is crowd control the focus must skip); only the timing and the immunity read stay with the key.
 template <std::size_t N>
 bool HasAnyFamilyAura(Unit const* unit, uint32 const (&spells)[N])
 {
@@ -680,15 +681,13 @@ bool HasAnyFamilyAura(Unit const* unit, uint32 const (&spells)[N])
 }
 
 // A unit holds the run's crowd control when the core says it is polymorphed (transform aura of the polymorph spell family) or carries a rank of one of the
-// families the run knows (kRunCc's auras: the Freezing Trap's effect auras, not the trap spell).
-bool RunCcHeld(Unit const* unit, bool autoCc)
+// families the run knows (kRunCc's auras: the Freezing Trap's effect auras, not the trap spell), whatever the automatic crowd control key.
+bool RunCcHeld(Unit const* unit)
 {
     if (unit->IsPolymorphed())
         return true;
     if (HasAnyFamilyAura(unit, DungeonRun::kPolymorphSpells))
         return true;
-    if (!autoCc)
-        return false;
     return HasAnyFamilyAura(unit, DungeonRun::kShackleUndeadSpells) || HasAnyFamilyAura(unit, DungeonRun::kBanishSpells) ||
         HasAnyFamilyAura(unit, DungeonRun::kSapSpells) || HasAnyFamilyAura(unit, DungeonRun::kHibernateSpells) ||
         HasAnyFamilyAura(unit, DungeonRun::kFreezingTrapAuras) || HasAnyFamilyAura(unit, DungeonRun::kSeductionSpells) ||
@@ -1002,7 +1001,7 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
     o.normalRank = CreatureRankCompat(creature) == 0;
     o.level = creature->GetLevel();
     o.creatureType = creature->GetCreatureType();
-    o.polymorphed = RunCcHeld(creature, c.autoCc);
+    o.polymorphed = RunCcHeld(creature);
     o.ccRemainMs = o.polymorphed ? RunCcRemainingMs(creature, c.autoCc) : 0;
     o.ccImmune = RunCcImmune(creature, c.autoCc);
     o.healthPct = creature->GetHealthPct();
@@ -1464,7 +1463,7 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     e.creatureType = other->GetCreatureType();
     e.normalRank = other->IsCreature() && CreatureRankCompat(static_cast<Creature*>(other)) == 0;
     e.level = other->GetLevel();
-    e.polymorphed = RunCcHeld(other, c.autoCc);
+    e.polymorphed = RunCcHeld(other);
     e.ccRemainMs = e.polymorphed ? RunCcRemainingMs(other, c.autoCc) : 0;
     e.ccImmune = RunCcImmune(other, c.autoCc);
     out.push_back(e);
@@ -1904,7 +1903,7 @@ void ReadGuard(Ctx& c, Facts& f)
             u.normalRank = attacker->IsCreature() && CreatureRankCompat(static_cast<Creature*>(attacker)) == 0;
             u.caster = attacker->GetMaxPower(POWER_MANA) > 0;
             u.level = attacker->GetLevel();
-            u.polymorphed = RunCcHeld(attacker, c.autoCc);
+            u.polymorphed = RunCcHeld(attacker);
             u.ccRemainMs = u.polymorphed ? RunCcRemainingMs(attacker, c.autoCc) : 0;
             u.ccImmune = RunCcImmune(attacker, c.autoCc);
             u.partyHits = partyVictims.count(attacker->GetGUID()) != 0;

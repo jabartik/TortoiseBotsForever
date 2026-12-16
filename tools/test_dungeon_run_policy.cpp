@@ -26110,6 +26110,42 @@ static void TestCcdFocusInStepReadDropsSkull()
     CHECK(r.focusGuid == 0 && r.focusIconClear == 601);
 }
 
+// Codex lowkill3 (medium): with the shipped default keys (DungeonRunAutoCc and DungeonRunLowKillFirstPct off), a player's
+// crowd control on a kill_first unit still keeps it off the focus. The host's held read now covers every family under any
+// key (TbRunFacts RunCcHeld), so the unit arrives here polymorphed.
+static void TestDefaultKeyCcdKillFirstNeverFocused()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss);
+    boss.entry = 9000;
+    boss.entries = {9000};
+    plan.steps = {boss};
+    plan.killFirst = {9001, 9002};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.lowKillFirstPct = 0;
+    UnitFact healthy = Unit(601, 9002, 5);
+    UnitFact shackled = Unit(602, 9001, 6);
+    for (UnitFact* u : {&healthy, &shackled})
+    {
+        u->engaged = true;
+        u->hostile = true;
+        u->attackable = true;
+        u->maxHealth = 100;
+    }
+    healthy.health = 80;
+    shackled.health = 14;
+    shackled.polymorphed = true;
+    f.units = {healthy, shackled};
+    f.engagedUnits = {healthy, shackled};
+    f.killFirst = {healthy, shackled};
+    CHECK(PickKillFirst(r, f) != nullptr && PickKillFirst(r, f)->guid == 601);
+    CHECK(Tick(r, f) == "focus 601");
+    CHECK(r.focusGuid == 601);
+}
+
 // ZG t1106b: the held totem focus was re-sent only while NO damage dealer was on the totem, so one hunter held the
 // refocus off for the totem's whole life (94 % of totem-up frames with no bot on it; totem life 12 s in losses, 5 s
 // in kills). It is due while fewer than kTotemFocusDpsWanted damage dealers (or every living one) are on the totem,
@@ -89787,6 +89823,7 @@ int main()
     TestUnreadSecondFleerNeverFocused();
     TestWithdrawnChaseNotRepickedByPackFocus();
     TestCcdFocusInStepReadDropsSkull();
+    TestDefaultKeyCcdKillFirstNeverFocused();
     TestTotemRefocusWhileFewerDpsThanWantedHoldIt();
     TestTotemRefocusGoesOutAheadOfACcOrder();
     TestGuardLeavesACasterAtItsCamp();
