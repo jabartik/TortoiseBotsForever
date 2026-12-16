@@ -96,6 +96,16 @@ class StandLeashPetStayWiring(unittest.TestCase):
         impl = function_body(self.engine_src, "void PersistStandLeashPetStance(Player* bot, bool keepLiveHold)\n{")
         self.assertIn("->PersistStandLeashPetStance(keepLiveHold)", impl)
 
+    def test_the_pet_death_writes_the_held_stance_before_the_core_removes_the_pet(self):
+        # Codex r3 high 2: a demon that dies is removed by the core's corpse update and saved with its stance; the owner's own death was
+        # the only case covered. The death hook writes the held stance of a bot's own pet before that save.
+        death = function_body(self.scripts_src, "void OnUnitDeath(Unit* victim, Unit* killer) override")
+        self.assertIn("victim->GetTypeId() == TYPEID_UNIT", death)
+        self.assertIn("ObjectAccessor::FindPlayer(victim->GetOwnerGUID())", death)
+        self.assertIn("owner->GetPet() == victim", death)
+        self.assertLess(death.index("TYPEID_UNIT"), death.index("TYPEID_PLAYER"))
+        self.assertLess(death.index("PersistStandLeashPetStance(owner)"), death.index("TYPEID_PLAYER"))
+
     def test_the_pull_end_defers_to_a_leash_park_that_still_holds_the_pet(self):
         body = function_body(self.playerbot_ai_src, "void PlayerbotAI::RestorePullHoldPet()")
         self.assertIn("standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet->GetGUID()", body)
