@@ -89527,6 +89527,78 @@ static void TestStrandedSwimmerSummonSucceedsNoPause()
     CHECK(r.note.find("still in the water") == std::string::npos);
 }
 
+// A summoned swimmer that lands 15 yd short of the bring point (inside kGatherYd, outside the old 10 yd return check)
+// is accepted as arrived instead of keeping strandSummoned open and looping against FarBringPending past 11 minutes;
+// and StrandedTeleportTick's wait stays bounded even if a pending far bring never clears.
+static void TestStrandedSwimmerShortLandingAndWaitBound()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 200, 0, 0)};
+    Facts f = Party(0);
+    f.reviveRouteReturn = true;
+    MemberFact mag = Mem("Bfmag", 128.0f);
+    mag.x = 128.0f;
+    mag.y = 4.0f;
+    mag.z = -55.9f;
+    mag.inWater = true;
+    f.members = {Mem("Tanky", 0.0f), mag};
+    f.maxMemberYd = 128.0f;
+    // 1. Landed 15 yd short after the summon: accepted as arrived without waiting or stalling.
+    Run r = Start(&plan, 1);
+    r.walkBack = true;
+    r.walkBackIdx = 0;
+    r.strandIdx = 0;
+    r.strandSummon = true;
+    CHECK(Tick(r, f) == "summon Bfmag");
+    CHECK(r.strandSummoned.count("Bfmag") == 1);
+    f.members[1].yd = 15.0f;
+    f.members[1].x = 15.0f;
+    f.members[1].y = 0.0f;
+    f.members[1].z = 0.0f;
+    f.members[1].dz = 0.0f;
+    f.maxMemberYd = 15.0f;
+    CHECK(!FarBringPending(r, f));
+    (void)Tick(r, f);
+    CHECK(r.strandArrived.count("Bfmag") == 1 && r.strandSummoned.empty() && !r.strandSummon);
+    CHECK(r.farBringDue.empty() && r.state == State::Running);
+    // 2. Even with kStrandSummonTries spent and farBringDue populated, 15 yd is accepted and never stalls.
+    Run stall = Start(&plan, 1);
+    stall.walkBack = true;
+    stall.walkBackIdx = 0;
+    stall.strandIdx = 0;
+    stall.strandSummon = true;
+    stall.strandSummoned["Bfmag"] = 0;
+    stall.strandSummonYd["Bfmag"] = 128.0f;
+    stall.strandSummonTries["Bfmag"] = kStrandSummonTries;
+    stall.strandSummonMs = kStrandSummonWaitMs;
+    stall.farBringDue.insert("Bfmag");
+    stall.farBringSwim.insert("Bfmag");
+    CHECK(!FarBringPending(stall, f));
+    for (int i = 0; i < 10 && stall.strandSummon; ++i)
+        (void)Tick(stall, f);
+    CHECK(stall.strandArrived.count("Bfmag") == 1 && stall.strandSummoned.empty() && !stall.strandSummon);
+    CHECK(stall.farBringDue.empty() && stall.state == State::Running);
+    // 3. A member still beyond kGatherYd whose pending far bring never clears still hits a bounded pause.
+    Run bounded = Start(&plan, 1);
+    bounded.strandIdx = 0;
+    bounded.strandSummon = true;
+    bounded.strandSummoned["Bfmag"] = 0;
+    bounded.strandSummonYd["Bfmag"] = 128.0f;
+    bounded.strandSummonTries["Bfmag"] = kStrandSummonTries;
+    Facts farF = Party(0);
+    farF.reviveRouteReturn = true;
+    MemberFact farMag = Mem("Bfmag", 25.0f);
+    farMag.inWater = true;
+    farF.members = {Mem("Tanky", 0.0f), farMag};
+    farF.maxMemberYd = 25.0f;
+    std::string order;
+    for (std::uint32_t ms = kTickMs; ms <= 2 * kStrandSummonWaitMs + kTickMs && bounded.state == State::Running;
+         ms += kTickMs)
+        (void)StrandedTeleportTick(bounded, farF, kTickMs, order);
+    CHECK(bounded.state == State::Paused);
+    CHECK(bounded.note.find("Bfmag did not arrive") != std::string::npos);
+}
+
 // TortoiseBots.Run.* (TbRunTuning.cpp) must reach the decision that owns each key: every key the loader accepts is read
 // where it decides, on the next tick, and a reload changes a wait that is already running. The defaults are the constants
 // (the static_asserts beside them); the tables below change one key and check the decision moves.
@@ -91209,6 +91281,7 @@ int main()
     TestStrandedLeadIsNotTeleportedAwayFromSwimmers();
     TestStrandedSwimmerWaitEnds();
     TestStrandedSwimmerSummonSucceedsNoPause();
+    TestStrandedSwimmerShortLandingAndWaitBound();
     TestQueuedSwimmerBringWaitsWhileLeadInDamagingLiquid();
     TestStrandedSwimmerWaitDoesNotRearmAcrossGatherBoundary();
     TestQueuedSwimmerBringIsNotPreemptedByStrandedSummonPause();
