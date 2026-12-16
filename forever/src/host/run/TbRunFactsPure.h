@@ -2970,14 +2970,18 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
         }
         case ai::PlanStepKind::Move:
         case ai::PlanStepKind::MoveDirect:
+        case ai::PlanStepKind::Rest:
         {
+            if (step->kind == ai::PlanStepKind::Rest &&
+                !(run.walkBack && !ownStep && DungeonRun::IsWalkBackPoint(run, run.walkBackIdx)))
+                break;
             float cx = step->x, cy = step->y, cz = step->z;
             if (!f.seen)
             {
                 if (wantsApproach)
                 {
                     bool const direct = run.walkBack && run.walkBackDirect;
-                    approach(step->x, step->y, step->z, step->kind == ai::PlanStepKind::Move, direct);
+                    approach(step->x, step->y, step->z, step->kind != ai::PlanStepKind::MoveDirect, direct);
                     if (direct && f.approachKnown)
                         w.NotKnown("directPathCrossesPack");    // the cross-pack test needs the live pack list: false = not known
                 }
@@ -2998,7 +3002,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
                 else
                     break;
             }
-            else if (step->kind == ai::PlanStepKind::Move && run.phase != Phase::Walk && !run.regroup && lead.alive &&
+            else if (step->kind != ai::PlanStepKind::MoveDirect && run.phase != Phase::Walk && !run.regroup && lead.alive &&
                 lead.mapId == run.plan->map && toPoint > kArriveYd &&
                 (run.walkBack || ForwardMoveProbeWanted(run, true, f.seen, f.anyInCombat, toPoint)))
             {
