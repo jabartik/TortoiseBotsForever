@@ -37281,7 +37281,7 @@ inline const UnitFact* GuardPick(const Facts& f, float holdRadius, const Run* ca
     // reach the stalled release's read is for, not an attack order.
     if (!best && !raidTrash && !skipHealer && f.engagedRead)
         for (const UnitFact& u : f.engagedUnits)
-            if (u.guid && u.castingAtRange && !u.cannotReach)
+            if (u.guid && u.castingAtRange && !u.cannotReach && !u.fleeing)
                 consider(u);
     return best;
 }

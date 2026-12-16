@@ -4717,6 +4717,18 @@ static void TestCastOnlyAddIsAttackedOrReleased()
         g.partyAttackers = {attacker};
         CHECK(GuardTarget(p, g) == &g.partyAttackers[0]);
         CHECK(Tick(p, g) == "attack 9 Tanky");
+        // A fleeing unit with a recent hurt (castingAtRange) is not the fallback's target: the guard leaves it to the flee rules.
+        Run q = Start(&plan);
+        Facts h = Party(0);
+        h.leadIsTank = true;
+        h.leadStaying = false;
+        Tick(q, h);
+        h.anyInCombat = true;
+        h.engagedRead = true;
+        UnitFact runner = CastOnlyScarab(11);
+        runner.fleeing = true;
+        h.engagedUnits = {runner};
+        CHECK(GuardTarget(q, h) == nullptr);
     }
     // Unreachable cast-only add: the stalled release lets it go after the existing window, and the cast does not revoke it.
     {
