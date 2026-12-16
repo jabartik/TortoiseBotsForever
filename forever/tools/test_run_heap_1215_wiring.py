@@ -113,6 +113,18 @@ class TheGlueUsesThem(unittest.TestCase):
         self.assertLess(tick.index('CheckRunRecord(&rec, "TickRun.afterPolicy")'),
                         tick.index("DecisionCaptureService::Instance().AfterTick("))
 
+    def test_a_corrupt_record_is_never_replanned_or_copied(self):
+        # Codex follow-up (1215): replan's full copy walks the record's cyclic containers, so a corrupt record stops the replan first.
+        commands = text("host/run/TbRunCommands.cpp")
+        stop = commands.index('StopRun(*rec, nowMs, "replan")')
+        swap = commands.index("ReloadPlansNow(may.unitKeeper)")
+        copy = commands.index("RunRec const replyRec = *rec;")
+        guard = commands.index('"corrupt-run"')
+        self.assertLess(stop, guard)
+        self.assertLess(guard, swap)
+        self.assertIn("if (rec->corrupt)", commands[:guard])
+        self.assertGreater(commands.rfind("if (rec->corrupt)", 0, copy), swap)   # the recheck right before the copy
+
     def test_the_policy_is_untouched(self):
         # The corruption's victim stays as it was: the round adds no check or rule to the policy header.
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
