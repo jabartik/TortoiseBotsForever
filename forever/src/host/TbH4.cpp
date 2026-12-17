@@ -1193,6 +1193,11 @@ bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     if (!sMapStore.LookupEntry(mapId))
         return Fail(handler, args, "tele", "bad-id", "no such map");
+    // The core's own map-coordinate test (Player::TeleportTo's first refusal):
+    // ask it before the cleanup below clears movement and taxi state, so a
+    // refused destination never ends an active taxi journey.
+    if (!MapManager::IsValidMapCoord(WorldLocation(mapId, x, y, z, o)))
+        return Fail(handler, args, "tele", "bad-argument", "the coordinates are outside the map");
 
     Reply reply(handler, args, "tele");
     reply.Begin();
