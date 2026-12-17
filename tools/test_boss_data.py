@@ -954,10 +954,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 407 bosses and 1463 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10.
-        self.assertEqual(len(doc["bosses"]), 407)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1463)
+        # 412 bosses and 1479 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, The Drowned City adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 412)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1479)
 
     def test_committed_anchored_timers(self):
         rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
@@ -1376,10 +1376,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names, extra_maps=TRASH_MAPS)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 407 bosses and 1463 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10.
-        self.assertEqual(len(doc["bosses"]), 407)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1463)
+        # 412 bosses and 1479 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, The Drowned City adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 412)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1479)
 
 
     def test_every_panel_name_is_present(self):
@@ -2433,6 +2433,24 @@ EXPECTED_SOURCE_PROBLEMS = {
     # the Turtle V2 fixture DB the check reads, so their rows cannot resolve.
     ("ability-missing", 1292602): "Forever custom Anvilmar's Curse, not in the Turtle V2 fixture DB",
     ("ability-missing", 1293228): "Forever custom Combust, not in the Turtle V2 fixture DB",
+    # The Drowned City's spells are ForeverCore custom entries: no spell_template
+    # row in the Turtle V2 fixture DB the check reads.
+    ("ability-missing", 1282504): "Drowned City Zul'Alai Monstrous Slam, a Forever core spell",
+    ("ability-missing", 1282511): "Drowned City Zul'Alai Undying Oath, a Forever core spell",
+    ("ability-missing", 1282519): "Drowned City Zul'Alai Rotted Strike, a Forever core spell",
+    ("ability-missing", 1282615): "Drowned City Var'Taka Harpoon, a Forever core spell",
+    ("ability-missing", 1282842): "Drowned City Dreadrise Embrine, a Forever core spell",
+    ("ability-missing", 1282860): "Drowned City Dreadrise Waterbolt Volley, a Forever core spell",
+    ("ability-missing", 1283027): "Drowned City Marrow Poisoned Blood, a Forever core spell",
+    ("ability-missing", 1283033): "Drowned City Marrow Blood Rite, a Forever core spell",
+    ("ability-missing", 1283034): "Drowned City Marrow Bloodbolt, a Forever core spell",
+    ("ability-missing", 1283233): "Drowned City Min'loth Deluge, a Forever core spell",
+    ("ability-missing", 1283250): "Drowned City Min'loth Drench, a Forever core spell",
+    ("ability-missing", 1283295): "Drowned City Min'loth Transform, a Forever core spell",
+    ("ability-missing", 1283313): "Drowned City Min'loth Poison Bolt Volley, a Forever core spell",
+    ("ability-missing", 1283327): "Drowned City Min'loth Fatal Bite, a Forever core spell",
+    ("ability-missing", 1313471): "Drowned City Min'loth Fear, a Forever core spell",
+    ("phase-aura-missing", 1283295): "Drowned City Min'loth Transform phase aura, a Forever core spell",
 }
 
 

@@ -66,6 +66,8 @@ EXPECTED_MAPS = {
     'hall_of_thanes': 3065,
     'city_of_dalaran': 2959,
     'blackmaw_hold': 2974,
+    # The Drowned City plan round (2026-12-17): the Forever-only 5-man on map 2970.
+    'the_drowned_city': 2970,
 }
 
 # The Turtle-route plans: the data/sql export each was derived from, and the source text in its plan row.
