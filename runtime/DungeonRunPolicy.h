@@ -1421,6 +1421,7 @@ constexpr std::uint32_t kRegroupGatherMaxMs = 180000; // ... from the farthest w
 // before a step, and ends when everybody is at the "end" line (or at kRestCapMs).
 // RestLines is the tunable of DungeonRunTuning.h (TortoiseBots.Run.RestLines); its default lines are the ones below.
 static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines default is the run's own lines");
+static_assert(RunTuning{}.standPullAdoptArrival == false, "TortoiseBots.Run.StandPullAdoptArrival default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -21922,6 +21923,85 @@ inline void BodyPullJoinLatch(Run& r, const Facts& f, const UnitFact& u)
     event.name = "body-pull-join";
     event.why = r.bodyJoinWhy;
     r.runEvents.push_back(event);
+}
+
+// A stand-pull row's fight that opens at the stand before its pullback went out (the walkers reached the stand first: Scholomance
+// step 23, r22a and r24a, where no leash or tank hold was armed and a member stepped off the stand under attackers). With
+// TortoiseBots.Run.StandPullAdoptArrival on, that fight is the row's pull: the leash and the tank's hold arm from the stand, the way
+// PullUnit arms them for a pullback that goes out from there, and the opening's first-tick clocks are set as BodyPullWalkTick sets
+// them. Nothing else of the pull moves (pulls, pullTries, pullGuid and the joiner window stay), so the row's own pullback still goes
+// out for the units left once this fight ends: the fight-end clears free the step. Body rows keep BodyPullWalkTick's path, and a
+// pullback already armed for this step (or a lead bot beyond ai::kStandPullTankRoamYd of the stand) is no arrival. Off, it does nothing.
+inline void StandPullArrivalAdopt(Run& r, const Facts& f)
+{
+    if (!Tuning().standPullAdoptArrival || r.state != State::Running || f.raid.on || !f.leadAlive || !f.leadIsTank)
+        return;
+    if (InEvent(r) || EventHoldAhead(r))
+        return;
+    const PlanStep* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull || StandPullBody(r, *s))
+        return;
+    const PlanStep* const st = StandPullRowStand(r);
+    if (!st)
+        return;
+    if ((r.standLeashOn && r.standLeashStep == r.step) || r.standHoldStep == r.step)
+        return;
+    if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) > ai::kStandPullTankRoamYd)
+        return;
+    auto const distToLead = [&](const UnitFact& u)
+    {
+        if (u.distLead > 0.0f)
+            return u.distLead;
+        return ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z);
+    };
+    // The nearest unit of the row that is engaged now is the fight's (the same read BodyPullWalkTick's adoption picks by).
+    const UnitFact* adopted = nullptr;
+    float best = 0.0f;
+    auto const consider = [&](const UnitFact& u)
+    {
+        if (!StepOwnEngagedUnit(r, f, u))
+            return;
+        float const d = distToLead(u);
+        if (!adopted || d < best)
+        {
+            adopted = &u;
+            best = d;
+        }
+    };
+    for (const UnitFact& u : f.engagedUnits)
+        consider(u);
+    for (const UnitFact& u : f.partyAttackers)
+        consider(u);
+    for (const MemberFact& m : f.members)
+        for (const UnitFact& u : m.engaged)
+            consider(u);
+    if (!adopted)
+        return;
+    Run::EventNote adopt;
+    adopt.name = "stand-pull-adopt";
+    adopt.why = "stand pull: the fight came to the stand before the pullback (" + std::to_string(adopted->entry) + " " +
+        GuidArg(adopted->guid) + ", " + Num(distToLead(*adopted)) + " yd from the lead bot): the fight is the row's pull";
+    r.runEvents.push_back(adopt);
+    ArmStandLeash(r, f, true);
+    ArmStandTankHold(r, f, true);
+    // The adoption is this fight's first combat tick: the clocks that already ran before it (BodyPullWalkTick's adoption).
+    r.standLeashFought = true;
+    r.standLeashWaitMs = 0;
+    if (r.standHoldStep == r.step && !r.standHoldFought)
+    {
+        r.standHoldFought = true;
+        const PlanStep* const anchor = StandPullFightAnchor(r);
+        if (anchor)
+        {
+            Run::EventNote open;
+            open.name = "stand-pull-open";
+            open.why = "stand pull opened: the tank stands at " + StandHoldPoint(f.leadX, f.leadY, f.leadZ) + ", " +
+                Num(ai::PlanDistance(f.leadX, f.leadY, f.leadZ, anchor->x, anchor->y, anchor->z)) + " yd from " +
+                (StandPullRowStand(r) == anchor ? std::string("the stand") : std::string("the fight point")) + " " +
+                StandHoldPoint(anchor->x, anchor->y, anchor->z);
+            r.runEvents.push_back(open);
+        }
+    }
 }
 
 // kPlanFlagStandPullBody: a fight-back stand pull whose tank walks alone to the step-off point for the sight of a unit
@@ -48138,6 +48218,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     {
         // kPlanFlagStandPullBody: a body pull's sight walk that drew a fight adopts it as the row's pull.
         BodyPullWalkTick(r, f, dt, order);
+        // TortoiseBots.Run.StandPullAdoptArrival: a stand-pull row's fight that opened at the stand before its pullback is the row's pull.
+        StandPullArrivalAdopt(r, f);
         // The ritual answered and its event is fighting already (the first
         // Stone Keeper wakes with the cast): the fight is the hold's.
         // An interrupted answer counts too while the event reads in progress:

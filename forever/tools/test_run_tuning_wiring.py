@@ -33,6 +33,7 @@ DEFAULTS = {
     "DeepUnitYd": "5.0",
     "WadeDepthYd": "2.03128",
     "StandHoldRecallSec": "0",
+    "StandPullAdoptArrival": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
 }

@@ -734,6 +734,8 @@ A body pull (step flag `536870912` beside `8192`, `16777216` and `67108864`) is 
 
 The opening is logged whatever the key says: `stand-pull-order` when the pullback goes out (where the tank stands and its distance from the stand) and
 `stand-pull-open` on the fight's first tick (the same two numbers), and `stand-pull-tank-hold` for each walk back.
+
+With `TortoiseBots.Run.StandPullAdoptArrival` on (default `0`), a stand-pull row's fight that opens at the stand before its pullback went out (the walkers reached the stand first) is adopted as the row's pull: the leash and the tank's hold arm as after a pullback, and `stand-pull-adopt` names the unit that drew the fight and its distance from the lead bot. The row's own pullback goes out for the units left once that fight is over.
 </details>
 
 ### `AiPlayerbot.DungeonRunStandPullLosPause`

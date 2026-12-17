@@ -586,6 +586,8 @@ During a crew-guard event (the party defends a freed crew, Zul'Farrak's pyramid 
 
 Every member near a fighting party member enters the fight on its own, also one that stands idle at full health and is not hit.
 
+A stand-pull row's fight that opens at the stand before its pullback went out is not that row's pull, unless `TortoiseBots.Run.StandPullAdoptArrival` is on (default `0`). On, the fight is the row's pull: the leash and the tank's hold arm as after a pullback, and the run logs `stand-pull-adopt` (the unit that drew the fight and its distance from the lead bot). The row's own pullback still goes out for the units left once that fight is over.
+
 ### Totem focus
 
 **Not on ForeverCore yet.** The run does not focus a totem first (`AiPlayerbot.DungeonRunTotemFocus` is not read).
