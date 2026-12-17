@@ -31090,6 +31090,17 @@ inline const UnitFact* StandPullReturnPatrol(const Run& r, const Facts& f, const
     return blocker;
 }
 
+// Whether a body pull's unit is left by the gate to its step-off walk instead of the static pause: the stand's sight is
+// known to be blocked, the glue found a step-off point within the row's bound, and the unit is within the shot's opening band.
+inline bool BodyPullStepOffEligible(const Run& r, const Facts& f, const PlanStep& s, const UnitFact& u)
+{
+    const PlanStep* const st = StandPullStand(r, s);
+    if (!st || !StandPullBody(r, s) || u.losStand || !u.losStandKnown || !u.stepOffKnown ||
+        u.distLead > f.leadShotYd - kShotMarginYd)
+        return false;
+    return ai::PlanDistance(u.stepOffX, u.stepOffY, u.stepOffZ, st->x, st->y, st->z) <= StandPullStepOffYdOf(r, s);
+}
+
 // A stand-pull PULL row (kPlanFlagStandPull on a pull). A patrolling pack's formations walk long loops, neighbours
 // share a lane or turn at one spot, and a pack pulled (or met) while its neighbour walked by came with it (8-10 bats
 // and 3-4 riders, 9-18 dead). The party holds at the stand (the move row right before the row, same leg) and the
@@ -31120,9 +31131,10 @@ inline const UnitFact* StandPullReturnPatrol(const Run& r, const Facts& f, const
 // so the plan must put the stand out of every other lane's aggro reach for the gate to matter.
 // Returns the unit the pull may go out on (standPullShotGuid set); null with `held` true when this tick waits,
 // walks back to the stand, walks to the step-off point or paused; null with `held` false when the gate is off or has
-// nothing to pull.
+// nothing to pull. `wanderReleased` is this tick's WanderHoldTick verdict (Released): the wanderers still out of shot are
+// no static pause this tick, so the shot goes out without judging them.
 inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt,
-    std::string& order, bool& held)
+    std::string& order, bool& held, bool wanderReleased = false)
 {
     held = false;
     if (s.kind != PlanStepKind::Pull || f.anyInCombat)
@@ -31539,16 +31551,6 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         return text;
     };
     std::string staticList; // units first judged unable to come this tick (the one-tick note)
-    // The wander wait's release (WanderHoldTick: Released, a held row with a unit in shot now): the wanderers still out of shot are
-    // no static pause this tick, so the shot goes out (a second wanderer does not hold it back). They are judged again later.
-    bool wanderRelease = false;
-    if (r.wanderHold.guid != 0 && r.wanderHold.step == r.step && !r.wanderHold.spent)
-        for (const UnitFact& u : f.units)
-            if (inShotOf(u) && Pullable(r, f, u))
-            {
-                wanderRelease = true;
-                break;
-            }
     auto judge = [&](const UnitFact& u)
     {
         if (!Pullable(r, f, u) || r.standPullStatic.count(u.guid))
@@ -31558,10 +31560,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         // wipe), so the one-tick hold below is enough: a unit in it is never judged again this step.
         if (fromStand <= kHoldReturnYd && !u.patrols && !inShotOf(u))
         {
-            bool const bodyStepOff = bodyRow && !u.losStand && u.losStandKnown && u.stepOffKnown &&
-                ai::PlanDistance(u.stepOffX, u.stepOffY, u.stepOffZ, st->x, st->y, st->z) <= stepOffBound &&
-                u.distLead <= f.leadShotYd - kShotMarginYd;
-            if (!bodyStepOff && wanderRelease)
+            bool const bodyStepOff = BodyPullStepOffEligible(r, f, s, u);
+            if (!bodyStepOff && wanderReleased)
                 return; // the release tick: the unit in shot is shot, this one is judged later
             if (!bodyStepOff)
             {
@@ -32962,7 +32962,6 @@ inline WanderRead ReadWanderHold(const Run& r, const Facts& f, const PlanStep& s
         if (ai::PlanDistance(st->x, st->y, st->z, fight->x, fight->y, fight->z) > 0.01f &&
             !StandFightBackAtStand(f.leadX, f.leadY, f.leadZ, *st, *fight))
             return out;
-    bool const bodyRow = StandPullBody(r, s);
     float const inShot = f.leadShotYd - kStandPullMarginYd;
     bool inShotNow = false;
     std::size_t qualifying = 0;
@@ -32987,12 +32986,12 @@ inline WanderRead ReadWanderHold(const Run& r, const Facts& f, const PlanStep& s
                 continue;
             }
             // A body row's unit the gate judges by its step-off point (the tank walks in at expiry, no static pause): not a wait.
-            if (bodyRow && !u.losStand && u.losStandKnown && u.stepOffKnown)
+            if (BodyPullStepOffEligible(r, f, s, u))
                 return out;
-            // The reach is the spawn's distance less the wander: the unit can stand no nearer the lead bot than that. Its
-            // distance from the lead bot less its own wander would undercount a spawn that lies beyond the shot.
+            // The spawn itself must lie within the shot: the unit only moves around it, so a spawn farther out could never
+            // come into shot.
             if (u.patrols || !(u.homeYd > 0.0f) || !u.randomMoves || !u.hasSpawn ||
-                ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.spawnX, u.spawnY, u.spawnZ) - u.homeYd > inShot)
+                ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.spawnX, u.spawnY, u.spawnZ) > inShot)
                 return out;
             ++qualifying;
             if (!out.waited || u.distLead < out.waited->distLead)
@@ -33323,7 +33322,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         for (const UnitFact& u : f.units)
             r.bossSeenAlive = r.bossSeenAlive || IsStepBoss(s, u);
     bool patrolHeld = false;
-    const UnitFact* pick = PatrolStandPullGate(r, f, s, dt, order, patrolHeld);
+    const UnitFact* pick = PatrolStandPullGate(r, f, s, dt, order, patrolHeld, wander == WanderTick::Released);
     if (patrolHeld)
     {
         StandPullHoldMembersTick(r, f, order); // #945: the party waits on the stand, nobody ahead in the room

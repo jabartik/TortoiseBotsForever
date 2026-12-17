@@ -96720,8 +96720,7 @@ static void TestWanderWaitControlsOutsideScope()
     CheckWanderControl(NoPrepare, [](Facts& f) { f.units.front().spawnX = f.leadX + 40.0f; }, NoRunSetup, 1);
 }
 
-// 15. The reach is the spawn's distance less the wander, not the unit's distance less it: 29 yd from the lead bot but 32 yd from
-// its spawn (3 yd back toward the bot) is out of the 27.5 yd shot even after the wander, so today's pause.
+// 15. A spawn 32 yd from the lead bot (the unit 29 yd, 3 yd off its spawn) is outside the 27.5 yd shot: today's pause.
 static void TestWanderWaitSpawnBeyondTheShotIsTodaysPause()
 {
     CheckWanderControl(NoPrepare, [](Facts& f)
@@ -96810,8 +96809,9 @@ static void TestWanderWaitReturnsToTheFiringSideFirst()
     CHECK(out[0].note == out[1].note);
 }
 
-// 19. A body row (kPlanFlagStandPullBody) whose wanderer has a step-off point out of its sight from the stand: at expiry the gate's
-// body step-off exception would walk the tank in, so the wait does not apply. The controls: the same as with the key at 0.
+// 19. A body row (kPlanFlagStandPullBody) whose obstructed wanderer has an actionable step-off point (5 yd off the stand, within
+// its 18 yd bound) and stands within the gate's leadShotYd - kShotMarginYd band (20 yd): the gate's step-off walk owns it, so the
+// wait does not apply. The controls: the same as with the key at 0.
 static void TestWanderWaitBodyStepOffUnitIsTodaysPath()
 {
     WanderOutcome out[2];
@@ -96823,10 +96823,12 @@ static void TestWanderWaitBodyStepOffUnitIsTodaysPath()
         Run r = Start(&plan, 2);
         Facts f = WanderFacts(28.6f);
         UnitFact& u = f.units.front();
+        u.distLead = 20.0f;
+        u.losLead = false;
         u.losStandKnown = true;
         u.losStand = false;
         u.stepOffKnown = true;
-        u.stepOffX = plan.steps[1].x;
+        u.stepOffX = plan.steps[1].x + 5.0f;
         u.stepOffY = plan.steps[1].y;
         u.stepOffZ = plan.steps[1].z;
         out[k] = WanderTicks(r, f, 2);
@@ -96834,6 +96836,113 @@ static void TestWanderWaitBodyStepOffUnitIsTodaysPath()
     CHECK(out[0].state == out[1].state);
     CHECK(out[0].order == out[1].order);
     CHECK(out[0].note == out[1].note);
+}
+
+// 20. A returning wanderer in the residue band (packResidue) releases the hold too: the gate shoots it and does not pause the
+// other wanderer still out of shot.
+static void TestWanderWaitReleaseShootsResidueWanderer()
+{
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    UnitFact residue = f.units.front();
+    residue.guid = 10;
+    residue.entry = 14750;
+    f.packResidue = {residue};
+    CHECK(PackResidueOpenUnit(r, f, f.packResidue.front()));
+    CHECK(Tick(r, f).empty());
+    CHECK(r.wanderHold.guid == 9 && !r.wanderHold.spent);
+    f.packResidue.front().distLead = 27.4f;
+    CHECK(Tick(r, f) == "pullback 10");
+    CHECK(r.state == State::Running);
+    CHECK(r.standPullStatic.count(9) == 0);
+}
+
+// 21. The spawn itself lies within the shot: 31 yd from the lead bot with 4 yd of wander outward is 27 yd after subtracting the
+// wander, but the spawn is still outside the 27.5 yd shot, so today's pause.
+static void TestWanderWaitSpawnBeyondTheShotIgnoresTheWander()
+{
+    CheckWanderControl(NoPrepare, [](Facts& f)
+    {
+        UnitFact& u = f.units.front();
+        u.distLead = 35.0f;
+        u.homeYd = 4.0f;
+        u.spawnX = f.leadX + 31.0f;
+        u.spawnY = f.leadY;
+        u.spawnZ = f.leadZ;
+    }, NoRunSetup, 1);
+}
+
+// 22. The wait turned off mid-hold (a configuration reload): the gate takes today's path, not a release from the saved hold.
+static void TestWanderWaitDisabledMidHoldTakesTodaysPath()
+{
+    State controlState = State::Running;
+    std::string controlOrder, controlNote;
+    {
+        TuningGuard guard;
+        DungeonPlan plan = WanderPlan();
+        Run r = Start(&plan, 1);
+        Facts f = WanderFacts(28.6f);
+        UnitFact second = f.units.front();
+        second.guid = 10;
+        second.entry = 11369;
+        f.units.push_back(second);
+        f.units.front().distLead = 27.4f;
+        controlOrder = Tick(r, f);
+        controlState = r.state;
+        controlNote = r.note;
+    }
+    CHECK(controlState == State::Paused && controlOrder.empty());
+    {
+        TuningGuard guard;
+        SetWanderWait(30);
+        DungeonPlan plan = WanderPlan();
+        Run r = Start(&plan, 1);
+        Facts f = WanderFacts(28.6f);
+        UnitFact second = f.units.front();
+        second.guid = 10;
+        second.entry = 11369;
+        f.units.push_back(second);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.wanderHold.guid == 9 && !r.wanderHold.spent);
+        SetWanderWait(0);
+        f.units.front().distLead = 27.4f;
+        std::string const order = Tick(r, f);
+        CHECK(order == controlOrder);
+        CHECK(r.state == controlState);
+        CHECK(r.note == controlNote);
+    }
+}
+
+// 23. A body row's unit with a known but unusable step-off point (obstructed at 26 yd, outside the 23.5 yd gate band; or a
+// point 25 yd off the stand, past the 18 yd step-off bound) is still a wanderer: the wait holds.
+static void TestWanderWaitUnusableStepOffStillWaits()
+{
+    auto check = [](float distLead, float pointYd)
+    {
+        TuningGuard guard;
+        SetWanderWait(30);
+        DungeonPlan plan = FightBackWanderPlan(true);
+        Run r = Start(&plan, 2);
+        Facts f = WanderFacts(28.6f);
+        UnitFact& u = f.units.front();
+        u.distLead = distLead;
+        u.losLead = false;
+        u.losStandKnown = true;
+        u.losStand = false;
+        u.stepOffKnown = true;
+        u.stepOffX = plan.steps[1].x + pointYd;
+        u.stepOffY = plan.steps[1].y;
+        u.stepOffZ = plan.steps[1].z;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running);
+        CHECK(r.wanderHold.guid == 9 && !r.wanderHold.spent);
+        CHECK(r.note.find("stand pull: waiting up to 30 s") == 0);
+    };
+    check(26.0f, 5.0f);
+    check(20.0f, 25.0f);
 }
 
 int main()
@@ -96848,6 +96957,10 @@ int main()
     TestWanderWaitReleaseShootsWithTwoWanderers();
     TestWanderWaitReturnsToTheFiringSideFirst();
     TestWanderWaitBodyStepOffUnitIsTodaysPath();
+    TestWanderWaitReleaseShootsResidueWanderer();
+    TestWanderWaitSpawnBeyondTheShotIgnoresTheWander();
+    TestWanderWaitDisabledMidHoldTakesTodaysPath();
+    TestWanderWaitUnusableStepOffStillWaits();
     TestWanderWaitUnseenRowIsTodaysPath();
     TestWanderWaitMixedPackIsTodaysPath();
     TestWanderWaitStaticNeighbourIsTodaysPause();
