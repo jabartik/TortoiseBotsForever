@@ -1350,6 +1350,19 @@ TortoiseBots.Run.EnterServerAreaTriggers = 0
 TortoiseBots.Run.QuestSteps = 1
 
 #
+#    TortoiseBots.Run.LootAheadOnDeath
+#        Description: A wanted add that dies near the run's lead while the party fights (a loot row of the same leg names its
+#                     item and no party bag holds it) is remembered, and its body is looted at the first out-of-combat tick,
+#                     ahead of the rest of the plan, before its corpse despawns. The glue scans the dead bodies of the wanted
+#                     entries within 80 yd of the lead; a mark is acted on only within 60 yd of the lead, and the unpulled-pack
+#                     and live-hostile vetoes still hold. If the fight outlasts the body, nothing changes: the loot rows hand over
+#                     or pause as they do without this key.
+#        Default:     0
+#
+
+TortoiseBots.Run.LootAheadOnDeath = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Bg.Enable

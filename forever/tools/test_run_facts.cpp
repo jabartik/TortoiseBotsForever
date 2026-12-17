@@ -356,6 +356,18 @@ public:
         out = lootCorpses;
         return true;
     }
+    // Loot-ahead on death (StepWorld::LootAheadBodies): the scripted dead bodies, a call count, and a failed answer.
+    bool lootAheadBodiesKnown = true;
+    int lootAheadCalls = 0;
+    std::vector<DungeonRun::LootAheadDeadFact> lootAheadBodyList;
+    bool LootAheadBodies(std::uint32_t, std::uint32_t, float, std::vector<DungeonRun::LootAheadDeadFact>& out) override
+    {
+        ++lootAheadCalls;
+        if (!lootAheadBodiesKnown)
+            return false;
+        out.insert(out.end(), lootAheadBodyList.begin(), lootAheadBodyList.end());
+        return true;
+    }
     bool BossPatrol(ai::PlanStep const& s, std::uint32_t& cycleMs) override
     {
         if (!step || step->kind != ai::PlanStepKind::Boss || step->entry != s.entry)
@@ -817,6 +829,58 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         if (plan->steps[i].kind == ai::PlanStepKind::Pull) firstPull = i;
         if (plan->steps[i].kind == ai::PlanStepKind::Move) firstMove = i;
         if (plan->steps[i].kind == ai::PlanStepKind::Boss) firstBoss = i;
+    }
+    // T19: the loot-ahead on death read: key off -> no call; key on with no fight and no record -> no call; key on in a fight
+    // -> one call per wanted pair and both bodies listed; one failed answer -> not read.
+    {
+        ai::DungeonPlan lp;
+        ai::PlanStep mv;
+        mv.kind = ai::PlanStepKind::Move;
+        ai::PlanStep ln;
+        ln.kind = ai::PlanStepKind::Loot;
+        ln.entry = 9956;
+        ln.item = 11885;
+        lp.steps = {mv, ln};
+        auto body = [](std::uint64_t guid, float x)
+        {
+            DungeonRun::LootAheadDeadFact d;
+            d.guid = guid;
+            d.entry = 9956;
+            d.x = x;
+            d.y = -400.0f;
+            d.z = -91.8f;
+            d.corpseRemainSec = 50;
+            d.lootRead = true;
+            d.hasItem = true;
+            return d;
+        };
+        ScriptWorld w;
+        w.lootAheadBodyList = {body(0xb7, 1310.0f), body(0xb8, 1320.0f)};
+        Run r = Start(&lp);
+        Facts off;
+        off.lootAheadOnDeath = false;
+        off.anyInCombat = true;
+        fx::ReadLootAheadDeadFacts(off, r, w);
+        if (w.lootAheadCalls != 0 || off.lootAheadDeadRead)
+            failures.push_back("loot-ahead on death: the key off read the bodies");
+        Facts quiet;
+        quiet.lootAheadOnDeath = true;
+        fx::ReadLootAheadDeadFacts(quiet, r, w);
+        if (w.lootAheadCalls != 0 || quiet.lootAheadDeadRead)
+            failures.push_back("loot-ahead on death: a quiet run with no record read the bodies");
+        Facts fight;
+        fight.lootAheadOnDeath = true;
+        fight.anyInCombat = true;
+        fx::ReadLootAheadDeadFacts(fight, r, w);
+        if (w.lootAheadCalls != 1 || !fight.lootAheadDeadRead || fight.lootAheadDead.size() != 2)
+            failures.push_back("loot-ahead on death: a fight did not list both bodies");
+        Facts unknown;
+        unknown.lootAheadOnDeath = true;
+        unknown.anyInCombat = true;
+        w.lootAheadBodiesKnown = false;
+        fx::ReadLootAheadDeadFacts(unknown, r, w);
+        if (unknown.lootAheadDeadRead)
+            failures.push_back("loot-ahead on death: an unanswered scan was read as read");
     }
     // forward / shortcut / anchor: the policy asked on the previous tick
     {

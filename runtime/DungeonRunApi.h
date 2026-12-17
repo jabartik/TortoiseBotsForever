@@ -346,6 +346,13 @@ constexpr float kLootAheadPackYd = 12.0f;
 constexpr std::int32_t kLootAheadMinRemainSec = 5;
 constexpr std::uint32_t kLootAheadOrderCapMs = 30000;
 constexpr std::uint32_t kLootAheadScanCooldownMs = 5000;
+// Loot-ahead on death (TortoiseBots.Run.LootAheadOnDeath): a wanted add that dies within the scan radius of the lead is
+// remembered as a record, and its body is looted at the first out-of-combat tick.
+constexpr float kLootAheadDeathScanYd = 80.0f;        // glue scan radius around the lead for dead wanted entries
+constexpr float kLootAheadOnDeathLeadYd = 60.0f;      // act bound (lead to body) for a mark promoted from a death record
+constexpr std::size_t kLootAheadDeathRecordsMax = 4;  // records kept; a 5th death of a wanted entry is ignored (note once)
+constexpr std::size_t kLootAheadDeathEntriesMax = 4;  // distinct (entry,item) pairs the glue scans for
+constexpr std::uint32_t kLootAheadDeathMaxAgeMs = 180000; // hard bound when the body's remain is unread (-1)
 
 } // namespace DungeonRun
 } // namespace TortoiseBots

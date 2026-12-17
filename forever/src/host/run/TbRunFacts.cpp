@@ -628,6 +628,7 @@ fx::Config ReadConfig()
     c.moveReachYd = sPlayerbotAIConfig.reactDistance;
     c.followYd = sPlayerbotAIConfig.raidFollowDistance;
     c.questSteps = sConfigMgr->GetBoolDefault("TortoiseBots.Run.QuestSteps", true);
+    c.lootAheadOnDeath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LootAheadOnDeath", false);
     c.routeReturnFightCeilingSec = sPlayerbotAIConfig.dungeonRunRouteReturnFightCeilingSec;
     c.walkBackAfterWonFight = sPlayerbotAIConfig.dungeonRunWalkBackAfterWonFight;
     c.retreatAt2Dead = sPlayerbotAIConfig.dungeonRunRetreatAt2Dead;
@@ -2730,6 +2731,53 @@ public:
     bool LootObjectAtPoint(ai::PlanStep const& step) override
     {
         return ReadObject(step.entry, step.x, step.y, step.z, tasks::kEntrySearchYd).found;
+    }
+
+    // loot-ahead on death (fx::StepWorld::LootAheadBodies): the DEAD bodies of `entry` within `range` of the lead, in the lead's
+    // map and group, each with the party's loot views of `item` (the views LootCorpses reads: lootRead = a view was read, all taken or not,
+    // hasItem = a view still holds the item). One grid search per call; no path queries.
+    bool LootAheadBodies(std::uint32_t entry, std::uint32_t item, float range,
+        std::vector<DungeonRun::LootAheadDeadFact>& out) override
+    {
+        ai::DungeonPlan const* plan = _c.rec->run.plan;
+        if (!entry || !_c.map || !_c.lead || !plan || _c.map->GetId() != plan->map)
+            return false;
+        Group* group = _c.lead->GetGroup();
+        if (!group)
+            return false;
+        std::vector<Player*> members{ _c.lead };
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (slot.guid != _c.lead->GetGUID() && members.size() < fx::kMaxMembers)
+                if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                    members.push_back(member);
+        ++_c.R().gridScans;
+        std::list<Creature*> bodies;
+        _c.lead->GetCreatureListWithEntryInGrid(bodies, entry, range);     // Object.h:500
+        for (Creature* body : bodies)
+        {
+            if (!body || body->IsAlive())
+                continue;
+            DungeonRun::LootAheadDeadFact d;
+            d.guid = _c.H(body->GetGUID());
+            d.entry = entry;
+            d.x = body->GetPositionX();
+            d.y = body->GetPositionY();
+            d.z = body->GetPositionZ();
+            d.corpseRemainSec = CorpseRemainSec(body);
+            for (Player* member : members)
+                if (Loot* loot = body->GetLootForPlayer(member))
+                {
+                    // A view all taken is still a view: the body is read (lootRead) with no item left on it, not unknown.
+                    d.lootRead = true;
+                    if (loot->isLooted())
+                        continue;
+                    for (LootItem const& li : loot->items)
+                        if (item && li.itemid == item && !li.is_looted)
+                            d.hasItem = true;
+                }
+            out.push_back(d);
+        }
+        return true;
     }
 
     // loot: the row's candidate corpses (fx::StepWorld::LootCorpses): every dead body of the row's entry within

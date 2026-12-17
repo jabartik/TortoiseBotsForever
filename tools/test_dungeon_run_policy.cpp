@@ -87995,6 +87995,563 @@ static void TestLootAheadAndDecayedPause()
 
 // D1/D2: a vetoed loot-ahead mark is kept until its body is gone or nearly decayed, its target row arrives or the run
 // resets; a gone loot row hands its item over to the next same-leg loot row for the entry+item when nothing needs it in between.
+// ---- loot-ahead on death (TortoiseBots.Run.LootAheadOnDeath) ----
+// The BRD Lyceum shape, numbered as the r22 plan (a step's number is its index): the wanted adds 9956 die in the fights of
+// 811-820; the loot rows of item 11885 are 815, 822, 831 and 842; the braziers 833 and 844 open with it. The rows between are
+// plain moves of the same leg. Rows before 811 are on leg 7.
+static PlanStep TorchRow(PlanStepKind kind, std::size_t index, float x, float y, float z)
+{
+    PlanStep s = Step(kind, x, y, z);
+    s.leg = 8;
+    s.seq = static_cast<std::uint16_t>(index - 776);
+    return s;
+}
+
+static DungeonPlan TorchPlan()
+{
+    DungeonPlan plan;
+    plan.steps.assign(811, Step(PlanStepKind::Move, 1306.7f, -380.2f, -89.7f));
+    for (PlanStep& s : plan.steps)
+        s.leg = 7;
+    for (std::size_t i = 811; i <= 844; ++i)
+        plan.steps.push_back(TorchRow(PlanStepKind::Move, i, 1306.7f, -380.2f, -89.7f));
+    auto pull = [](std::size_t index, float x, float y, float z, std::vector<std::uint32_t> entries)
+    {
+        PlanStep p = PullStep(x, entries);
+        p.y = y;
+        p.z = z;
+        p.leg = 8;
+        p.seq = static_cast<std::uint16_t>(index - 776);
+        return p;
+    };
+    auto loot = [](std::size_t index, float x, float y, float z)
+    {
+        PlanStep l = LootStepOf9956();
+        l.x = x;
+        l.y = y;
+        l.z = z;
+        l.leg = 8;
+        l.seq = static_cast<std::uint16_t>(index - 776);
+        return l;
+    };
+    auto openRow = [](std::size_t index, std::uint32_t entry, float x, float y, float z)
+    {
+        PlanStep o = TorchRow(PlanStepKind::Open, index, x, y, z);
+        o.entry = entry;
+        o.item = 11885;
+        return o;
+    };
+    plan.steps[811] = pull(811, 1306.667f, -377.867f, -91.798f, {8901});
+    plan.steps[812] = pull(812, 1305.0f, -400.0f, -91.8f, {8901});
+    plan.steps[813] = pull(813, 1305.0f, -426.4f, -91.9f, {9956});
+    plan.steps[815] = loot(815, 1305.0f, -426.4f, -91.9f);
+    plan.steps[820] = pull(820, 1331.3f, -462.2f, -91.9f, {9956, 8901});
+    plan.steps[822] = loot(822, 1331.3f, -462.2f, -91.9f);
+    plan.steps[831] = loot(831, 1382.0f, -528.688f, -91.962f);
+    plan.steps[833] = openRow(833, 174744, 1330.14f, -508.858f, -88.871f);
+    plan.steps[842] = loot(842, 1382.0f, -528.688f, -91.962f);
+    plan.steps[844] = openRow(844, 174745, 1330.14f, -508.858f, -88.871f);
+    return plan;
+}
+
+static MemberFact TorchMember(const char* name, float x, float y, float z, bool inCombat = false)
+{
+    MemberFact m;
+    m.name = name;
+    m.x = x;
+    m.y = y;
+    m.z = z;
+    m.yd = ai::PlanDistance(x, y, z, 1306.7f, -380.2f, -89.7f);
+    m.inCombat = inCombat;
+    return m;
+}
+
+// The party of the torch fight: Gawar leads at 1306.7 -380.2 -89.7; Gamag stands 3 yd from a body at 1310 -400.
+static Facts TorchFacts()
+{
+    Facts f = Party(1306.7f);
+    f.leadY = -380.2f;
+    f.leadZ = -89.7f;
+    f.lootAheadOnDeath = true;
+    f.lootAheadCarrier = "Gawar";
+    f.members = {TorchMember("Gapri", 1300.0f, -420.0f, -91.8f), TorchMember("Gamag", 1312.0f, -402.0f, -91.8f),
+        TorchMember("Garog", 1330.0f, -390.0f, -91.8f), TorchMember("Gahun", 1290.0f, -380.0f, -89.7f)};
+    return f;
+}
+
+static LootAheadDeadFact TorchBody(std::uint64_t guid, float x, float y, float z, std::int32_t remain = 50)
+{
+    LootAheadDeadFact d;
+    d.guid = guid;
+    d.entry = 9956;
+    d.x = x;
+    d.y = y;
+    d.z = z;
+    d.corpseRemainSec = remain;
+    d.lootRead = true;
+    d.hasItem = true;
+    return d;
+}
+
+static OwnUnitFact TorchOwnDead(std::uint64_t guid, float x, float y, float z, std::int32_t remain)
+{
+    OwnUnitFact u;
+    u.guid = guid;
+    u.state = OwnUnitState::Dead;
+    u.entry = 9956;
+    u.x = x;
+    u.y = y;
+    u.z = z;
+    u.corpseRemainSec = remain;
+    return u;
+}
+
+static void TestLootAheadOnDeath()
+{
+    DungeonPlan plan = TorchPlan();
+    float const bx = 1310.0f, by = -400.0f, bz = -91.8f;
+
+    // T1 / S2: key off: the fight's own dead add takes the old engaged-unit mark and no record is kept, whatever the glue read.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.lootAheadOnDeath = false;
+        g.anyInCombat = true;
+        g.engagedRead = true;
+        g.engagedUnits = {Unit(0x900, 8901, 8.0f)};
+        g.ownFightRead = true;
+        g.ownFightUnits = {TorchOwnDead(0xb7, bx, by, bz, 55)};
+        g.lootAheadDeadRead = true;
+        g.lootAheadDead = {TorchBody(0xb7, bx, by, bz, 55)};
+        Tick(r, g);
+        CHECK(r.lootAheadDeaths.empty());
+        CHECK(r.lootAheadDeathTried.empty());
+    }
+
+    // T2: key on, one body: recorded for the loot row it serves (815, the first of item 11885 after the fight), with the note;
+    // nothing is ordered in combat.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        g.engagedRead = true;
+        g.engagedUnits = {Unit(0x900, 8901, 8.0f)};
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz, 55));
+        CHECK(r.lootAheadDeaths.size() == 1);
+        CHECK(r.lootAheadDeaths[0].guid == 0xb7 && r.lootAheadDeaths[0].step == 815 && r.lootAheadDeaths[0].item == 11885);
+        CHECK(r.note == "loot-ahead: 9956 died as an add at 1310.0 -400.0 -91.8 (item 11885 for step 815, body 55 s left)");
+        CHECK(!PromoteLootAheadDeath(r, g));
+        std::string order;
+        CHECK(!LootAheadTick(r, g, order) && order.empty() && !r.lootAhead.pending);
+    }
+
+    // T3: three keepers in one fight are three records (no one-mark-per-fight limit), through the fight's tick.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        g.engagedRead = true;
+        g.engagedUnits = {Unit(0x900, 8901, 8.0f)};
+        g.lootAheadDeadRead = true;
+        g.lootAheadDead = {TorchBody(0xb7, bx, by, bz), TorchBody(0xb8, 1328.0f, -440.0f, -91.8f),
+            TorchBody(0xbc, 1318.0f, -452.0f, -91.8f)};
+        Tick(r, g);
+        CHECK(r.lootAheadDeaths.size() == 3);
+        CHECK(!r.lootAhead.pending && !r.lootAhead.active);
+    }
+
+    // T4-T6: out of combat the nearest record becomes the mark (fromDeath, not usedThisFight), the bags are read, the order goes
+    // to the bot nearest the body, and a bag hit drops every record of the item.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        RecordLootAheadDeath(r, g, TorchBody(0xb8, 1328.0f, -440.0f, -91.8f));
+        RecordLootAheadDeath(r, g, TorchBody(0xbc, 1318.0f, -452.0f, -91.8f));
+        Facts ooc = TorchFacts();
+        CHECK(PromoteLootAheadDeath(r, ooc));
+        CHECK(r.lootAhead.fromDeath && r.lootAhead.pending && !r.lootAhead.usedThisFight);
+        CHECK(r.lootAhead.guid == 0xb7 && r.lootAhead.step == 815 && r.lootAheadDeaths.size() == 2);
+        ooc.lootAheadRead = true;
+        ooc.rescueRead = true;
+        ooc.rescueReadX = bx;
+        ooc.rescueReadY = by;
+        ooc.rescueReadZ = bz;
+        std::string order;
+        CHECK(LootAheadTick(r, ooc, order) && order == "loot " + GuidArg(0xb7) + " Gamag 11885");
+        CHECK(r.lootAhead.ordered && r.lootAhead.bot == "Gamag");
+
+        // T5: the bot is the nearest living, out-of-combat member; a human is never chosen.
+        Facts choice = TorchFacts();
+        choice.lootAheadTurn.clear();
+        choice.members = {TorchMember("Gapri", 1310.5f, -399.5f, -91.8f, true), TorchMember("Gamag", 1312.0f, -402.0f, -91.8f),
+            TorchMember("Garog", 1330.0f, -390.0f, -91.8f)};
+        Run q = Start(&plan, 811);
+        q.lootAhead.fromDeath = true;
+        q.lootAhead.x = bx;
+        q.lootAhead.y = by;
+        q.lootAhead.z = bz;
+        CHECK(NextLootAheadBot(q, choice) == "Gamag");
+        PlayerFact human;
+        human.name = "Gamag";
+        choice.players = {human};
+        CHECK(NextLootAheadBot(q, choice) == "Garog");
+
+        // T6: the bag read after the loot: Gamag holds the item; the mark ends and every record of the item is dropped.
+        ooc.lootAheadItemHeld = true;
+        ooc.lootAheadHolder = "Gamag";
+        order.clear();
+        CHECK(!LootAheadTick(r, ooc, order) && order.empty());
+        CHECK(r.note == "loot-ahead: item 11885 is in Gamag's bags");
+        CHECK(!r.lootAhead.active && !r.lootAhead.pending && r.lootAheadDeaths.empty());
+    }
+
+    // T7: the fight outlasts the body: the glue's read gives 4 s left, every record ends with the note, nothing is promoted.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        RecordLootAheadDeath(r, g, TorchBody(0xb8, 1328.0f, -440.0f, -91.8f));
+        Facts late = TorchFacts();
+        late.anyInCombat = true;
+        late.lootAheadDeadRead = true;
+        late.lootAheadDead = {TorchBody(0xb7, bx, by, bz, 4), TorchBody(0xb8, 1328.0f, -440.0f, -91.8f, 4)};
+        AgeLootAheadDeaths(r, late, 1000);
+        CHECK(r.lootAheadDeaths.empty());
+        CHECK(r.note == "loot-ahead: item 11885 skipped (body 4 s left)");
+        CHECK(!PromoteLootAheadDeath(r, TorchFacts()));
+    }
+
+    // T8: a body missing from the glue's read (decayed or despawned) drops its record with the note.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts gone = TorchFacts();
+        gone.lootAheadDeadRead = true;
+        AgeLootAheadDeaths(r, gone, 1000);
+        CHECK(r.lootAheadDeaths.empty());
+        CHECK(r.note == "loot-ahead: item 11885 dropped (the body is gone)");
+    }
+
+    // T10: the act bound for a death mark is 60 yd from the lead (the ownFight mark's 40 yd is the old path).
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts far = TorchFacts();
+        far.leadX = bx;
+        far.leadY = by + 60.6f;
+        far.leadZ = bz;
+        CHECK(PromoteLootAheadDeath(r, far));
+        far.lootAheadRead = true;
+        far.rescueRead = true;
+        far.rescueReadX = bx;
+        far.rescueReadY = by;
+        far.rescueReadZ = bz;
+        std::string order;
+        CHECK(!LootAheadTick(r, far, order) && order.empty());
+        CHECK(r.note == "loot-ahead: item 11885 waits (lead 60.6 yd away)");
+        far.leadY = by + 59.5f;
+        order.clear();
+        CHECK(LootAheadTick(r, far, order) && order == "loot " + GuidArg(0xb7) + " Gamag 11885");
+    }
+
+    // T11: a body whose loot the party has taken (lootRead, no item left) is not recorded.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        LootAheadDeadFact looted = TorchBody(0xb7, bx, by, bz);
+        looted.hasItem = false;
+        RecordLootAheadDeath(r, g, looted);
+        CHECK(r.lootAheadDeaths.empty());
+        CHECK(r.note == "loot-ahead: 9956 died with no item 11885 on it");
+    }
+
+    // T12: a body with under 5 s left at the death is not recorded; an unread remain (-1) is.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz, 4));
+        CHECK(r.lootAheadDeaths.empty());
+        CHECK(r.note == "loot-ahead: item 11885 skipped (body 4 s left)");
+        RecordLootAheadDeath(r, g, TorchBody(0xb8, 1328.0f, -440.0f, -91.8f, -1));
+        CHECK(r.lootAheadDeaths.size() == 1 && r.lootAheadDeaths[0].remainSec == -1);
+    }
+
+    // T13: a fifth body is not kept; the note is written once.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        for (std::uint64_t i = 0; i < 4; ++i)
+            RecordLootAheadDeath(r, g, TorchBody(0xb1 + i, 1310.0f + static_cast<float>(i), by, bz));
+        CHECK(r.lootAheadDeaths.size() == 4);
+        RecordLootAheadDeath(r, g, TorchBody(0xb5, 1314.0f, by, bz));
+        CHECK(r.lootAheadDeaths.size() == 4);
+        CHECK(r.note == "loot-ahead: record list full, 9956 " + GuidArg(0xb5) + " not kept");
+        r.note.clear();
+        RecordLootAheadDeath(r, g, TorchBody(0xb6, 1315.0f, by, bz));
+        CHECK(r.lootAheadDeaths.size() == 4 && r.note.empty());
+    }
+
+    // T14: the run stands on the loot row itself: the record targets it, and the hand-over waits for the record.
+    {
+        Run r = Start(&plan, 815);
+        Facts g = TorchFacts();
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        CHECK(r.lootAheadDeaths.size() == 1 && r.lootAheadDeaths[0].step == 815);
+        std::string const gone = std::string(kGoneByEntryText) + "9956 lies within 5 yd of the plan's point";
+        CHECK(!TryLootHandover(r, &g, plan.steps[815], gone));
+        Run bare = Start(&plan, 815);
+        CHECK(TryLootHandover(bare, &g, plan.steps[815], gone));
+    }
+
+    // T15: no promotion while a task row waits for its answer, while a lead pull is on, or in the await-pull phase; the tick
+    // after they clear it is promoted.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts ooc = TorchFacts();
+        ooc.leadPullActive = true;
+        CHECK(!PromoteLootAheadDeath(r, ooc));
+        ooc.leadPullActive = false;
+        r.orderSent = true;
+        CHECK(!PromoteLootAheadDeath(r, ooc));
+        r.orderSent = false;
+        r.phase = Phase::AwaitPull;
+        CHECK(!PromoteLootAheadDeath(r, ooc));
+        r.phase = Phase::Begin;
+        CHECK(PromoteLootAheadDeath(r, ooc));
+    }
+
+    // T9: an unpulled pack by the body vetoes the mark (the note); the next untried record is promoted on the next tick, and the
+    // vetoed body goes back as a record and is not tried again in this window.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, 1328.0f, -455.0f, -91.9f));
+        LootAheadPackUnit pack;
+        pack.leg = 8;
+        pack.seq = 44;
+        pack.entry = 8901;
+        pack.x = 1328.0f;
+        pack.y = -447.0f;
+        pack.z = -91.9f;
+        Facts ooc = TorchFacts();
+        ooc.lootAheadRead = true;
+        ooc.lootAheadPackUnits = [pack](float, float, float, float, std::vector<LootAheadPackUnit>& out) { out = {pack}; };
+        CHECK(PromoteLootAheadDeath(r, ooc) && r.lootAhead.guid == 0xb7);
+        std::string order;
+        CHECK(!LootAheadTick(r, ooc, order) && order.empty());
+        CHECK(r.note == "loot-ahead: item 11885 waits (unpulled pack: 8901 8.0 yd from the body)");
+        CHECK(r.lootAhead.vetoed);
+        RecordLootAheadDeath(r, g, TorchBody(0xb8, 1312.0f, -398.0f, -91.8f));
+        CHECK(PromoteLootAheadDeath(r, ooc) && r.lootAhead.guid == 0xb8 && r.lootAhead.fromDeath);
+        CHECK(r.lootAheadDeaths.size() == 1 && r.lootAheadDeaths[0].guid == 0xb7);
+        CHECK(r.lootAheadDeathTried.count(0xb7) == 1);
+    }
+
+    // T17: the resets end the records: a run end, a wipe's landing, a reset onto another leg, a reset past the row.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        EndRunEarly(r, "test");
+        CHECK(r.lootAheadDeaths.empty() && r.lootAheadDeathTried.empty());
+    }
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        WipeReturnLanded(r, 811, "wipe");
+        CHECK(r.lootAheadDeaths.empty());
+    }
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        r.step = 832;
+        ResetStep(r);
+        CHECK(r.lootAheadDeaths.empty());
+    }
+    {
+        DungeonPlan leg9 = plan;
+        PlanStep walk = TorchRow(PlanStepKind::Move, 845, 1300.0f, -380.0f, -89.7f);
+        walk.leg = 9;
+        leg9.steps.push_back(walk);
+        Run r = Start(&leg9, 811);
+        Facts g = TorchFacts();
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        r.step = 845;
+        ResetStep(r);
+        CHECK(r.lootAheadDeaths.empty());
+    }
+
+    // T18: the wanted pairs: one (entry, item) for the four rows of item 11885 from step 811; none past the last loot row or
+    // when the run is at its stop.
+    {
+        Run r = Start(&plan, 811);
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> const wants = LootAheadDeathWants(r);
+        CHECK(wants.size() == 1 && wants[0].first == 9956 && wants[0].second == 11885);
+        Run past = Start(&plan, 844);
+        CHECK(LootAheadDeathWants(past).empty());
+        Run stopped = Start(&plan, 811);
+        stopped.untilHit = true;
+        CHECK(LootAheadDeathWants(stopped).empty());
+    }
+
+    // S3: a regroup hold returns before the loot-ahead tick: a promoted death mark is not ordered under it.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts ooc = TorchFacts();
+        CHECK(PromoteLootAheadDeath(r, ooc));
+        r.regroup = true;
+        ooc.lootAheadRead = true;
+        ooc.rescueRead = true;
+        ooc.rescueReadX = bx;
+        ooc.rescueReadY = by;
+        ooc.rescueReadZ = bz;
+        // The death mark is acted on (bag read, veto, live read) but never ordered while the regroup holds. Called on the
+        // loot-ahead tick itself: a Tick would let the regroup end in the same tick (the party is gathered here).
+        std::string held;
+        CHECK(!LootAheadTick(r, ooc, held) && held.empty() && !r.lootAhead.ordered);
+        CHECK(r.lootAhead.active);
+        Run blocked = Start(&plan, 811);
+        RecordLootAheadDeath(blocked, g, TorchBody(0xb7, bx, by, bz));
+        blocked.regroup = true;
+        CHECK(!PromoteLootAheadDeath(blocked, ooc));
+    }
+
+    // The key on and no death: the glue's dead-body list is not needed and no record exists (the glue's own skip lives in
+    // ReadLootAheadDeadFacts; the policy side: nothing is promoted from an empty list).
+    {
+        Run r = Start(&plan, 811);
+        CHECK(!PromoteLootAheadDeath(r, TorchFacts()));
+        CHECK(r.lootAheadDeaths.empty());
+    }
+}
+
+// Review round 1 (Codex, db0053a9c): the promotion spends its tick, the mark arms the live-hostile read and holds for it, a
+// record that is only exhausted does not block a hand-over, the key turning off ends the death state, an aged-out body is not
+// recorded again, the turn holder goes first only under round robin, a regroup holds a death mark at the tick.
+static void TestLootAheadOnDeathReviewRound1()
+{
+    DungeonPlan plan = TorchPlan();
+    float const bx = 1310.0f, by = -400.0f, bz = -91.8f;
+
+    // P1: the promotion tick spends its order (the next tick reads the new body's facts). Stale facts of the body before the
+    // promotion (Gone) must not drop the new mark in the same tick.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts ooc = TorchFacts();
+        ooc.lootAheadBodyState = LootAheadBodyState::Gone;
+        std::string const order = Tick(r, ooc);
+        CHECK(order.empty());
+        CHECK(r.lootAhead.pending && r.lootAhead.fromDeath && r.lootAhead.guid == 0xb7);
+        CHECK(r.note == "loot-ahead: looting the body of 9956 (died as an add) for item 11885 before step 815");
+    }
+
+    // P2 (scan): a promoted death mark arms the live-hostile read for its body.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts ooc = TorchFacts();
+        CHECK(PromoteLootAheadDeath(r, ooc));
+        CHECK(r.lootAhead.scanWanted && r.lootAhead.scanCooldownMs == 0);
+    }
+
+    // P2 (hold): with the bags read and no live-hostile read yet, the death mark holds the tick (no move or pull goes out on
+    // its account); past kRescueScanWaitMs without the read it is dropped and the run goes on.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts ooc = TorchFacts();
+        CHECK(PromoteLootAheadDeath(r, ooc));
+        ooc.lootAheadRead = true;
+        std::string order;
+        CHECK(LootAheadTick(r, ooc, order) && order.empty() && r.lootAhead.pending && r.lootAhead.scanWanted);
+        CHECK(LootAheadTick(r, ooc, order) && order.empty() && r.lootAhead.pending);
+        CHECK(!LootAheadTick(r, ooc, order) && order.empty() && !r.lootAhead.pending && !r.lootAhead.fromDeath);
+        CHECK(r.note == "loot-ahead: item 11885 dropped (no live hostile read at the body)");
+    }
+
+    // P2 (handover): a record that was tried and vetoed (exhausted in this window) does not block the hand-over of its row.
+    {
+        Run r = Start(&plan, 815);
+        Facts g = TorchFacts();
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        CHECK(r.lootAheadDeaths.size() == 1);
+        r.lootAheadDeathTried.insert(0xb7);
+        std::string const gone = std::string(kGoneByEntryText) + "9956 lies within 5 yd of the plan's point";
+        CHECK(TryLootHandover(r, &g, plan.steps[815], gone));
+    }
+
+    // P2 (key off): the death state ends when the key turns off; a death-derived mark is retired with it.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts ooc = TorchFacts();
+        CHECK(PromoteLootAheadDeath(r, ooc) && r.lootAhead.fromDeath);
+        Facts off = TorchFacts();
+        off.lootAheadOnDeath = false;
+        Tick(r, off);
+        CHECK(!r.lootAhead.fromDeath && !r.lootAhead.pending && !r.lootAhead.active);
+        CHECK(r.lootAheadDeaths.empty() && r.lootAheadDeathTried.empty());
+    }
+
+    // P2 (expiry): a body that aged out of its record is not recorded again while it lies there.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts late = TorchFacts();
+        late.anyInCombat = true;
+        late.lootAheadDeadRead = true;
+        late.lootAheadDead = {TorchBody(0xb7, bx, by, bz, 50)};
+        AgeLootAheadDeaths(r, late, kLootAheadDeathMaxAgeMs);
+        CHECK(r.lootAheadDeaths.empty());
+        CHECK(r.note == "loot-ahead: item 11885 dropped (record older than 180 s)");
+        RecordLootAheadDeath(r, late, TorchBody(0xb7, bx, by, bz, 50));
+        CHECK(r.lootAheadDeaths.empty());
+    }
+
+    // P2 (bot choice): under free-for-all any party bot may loot, so the bot nearest the body goes even when a turn holder is
+    // named; under round robin the turn holder goes first.
+    {
+        Run q = Start(&plan, 811);
+        q.lootAhead.fromDeath = true;
+        q.lootAhead.x = bx;
+        q.lootAhead.y = by;
+        q.lootAhead.z = bz;
+        Facts choice = TorchFacts();
+        choice.lootAheadTurn = "Gapri";
+        choice.lootMethod = RemoteCommander::kLootFfa;
+        CHECK(NextLootAheadBot(q, choice) == "Gamag");
+        choice.lootMethod = RemoteCommander::kLootRoundRobin;
+        CHECK(NextLootAheadBot(q, choice) == "Gapri");
+    }
+}
+
 static void TestLootAheadHandover()
 {
     auto dead = [](std::uint64_t guid, std::uint32_t entry, float x, float y, float z, std::int32_t remain = 30)
@@ -96421,6 +96978,8 @@ int main()
     TestLootCandidatesOfTheFacts();
     TestLootRowDecisionThroughTheRun();
     TestLootAheadAndDecayedPause();
+    TestLootAheadOnDeath();
+    TestLootAheadOnDeathReviewRound1();
     TestLootAheadHandover();
     TestBrdLyceumTorchMigrationHandover();
     TestLootAheadAndHandoverRespectUntilStop();
