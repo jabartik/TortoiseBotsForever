@@ -58,7 +58,8 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         # #1057: the run walks the tank to the point the stand's sight needs itself, and only the pause is remembered: the sight is
         # read on every attempt, never skipped from an earlier one's answer (a deferred pull judged on the read that goes out).
         check = body(POLICY, "inline bool StandPullNoLosCheck(", "\n}\n\nTB_RUN_FN ai::StandPullLeash StandLeashFor(")
-        self.assertIn("WalkTo(r, f, u.stepOffX, u.stepOffY, u.stepOffZ, false, dt, order, kStandPullStepOffArriveYd, bodyRow)", check)
+        self.assertIn("float const walkX = bodyWalkHere ? r.bodyWalkX : u.stepOffX;", check)
+        self.assertIn("WalkTo(r, f, walkX, walkY, walkZ, false, dt, order, kStandPullStepOffArriveYd, bodyRow)", check)
         self.assertIn("if (r.standNoLosPaused.count(u.guid))", check)
         self.assertNotIn("standNoLosSeen.insert(u.guid).second)\n        return false", check)
         self.assertIn("bool const sighted = u.losLead && fromStand <= stepOffBound;", check)
@@ -255,14 +256,20 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("std::uint64_t bodyPullReachFor = 0;", facts)
         start = FACTS.index("if (rec.run.bodyScanGuid")
         block = FACTS[start:FACTS.index("#1043 f3", start)]
-        self.assertIn("ReadRunnerPacksImpl(c.lead, skip, scanUnit->stepOffX, scanUnit->stepOffY, scanUnit->stepOffZ,", block)
+        # The scan reads the stored step-off point the claim made, whatever the claimed unit does (a crossing patrol may have
+        # left the band): no gate on the unit's own stepOffKnown, and the handle only picks the skip.
+        self.assertIn("ReadRunnerPacksImpl(c.lead, haveSkip ? skip : ObjectGuid(), rec.run.bodyScanX, rec.run.bodyScanY,", block)
+        self.assertIn("rec.run.bodyScanZ, DungeonRun::kBodyPullScanYd, packs))", block)
+        self.assertIn("c.state->handles.Resolve(rec.run.bodyScanGuid, skip)", block)
+        self.assertNotIn("stepOffKnown", block)
+        self.assertNotIn("scanUnit", block)
         self.assertIn("DungeonRun::kBodyPullScanYd", block)
         self.assertIn("if (p.inert || p.evading)", block)
         self.assertIn("f.bodyPullReachFor = rec.run.bodyScanGuid;", block)
         self.assertIn("TankWalkOrder", POLICY)
         self.assertIn("StandFightBackPartyNotAtFight", POLICY)
         self.assertIn("BodyPullPartyAtFight", POLICY)
-        self.assertLess(block.index("if (ReadRunnerPacksImpl("), block.index("f.bodyPullReachFor = rec.run.bodyScanGuid;"))
+        self.assertLess(block.index("if (ReadRunnerPacksImpl(c.lead"), block.index("f.bodyPullReachFor = rec.run.bodyScanGuid;"))
 
     def test_body_pull_walks_are_tank_only_and_host_route_checked(self):
         self.assertIn("inline std::string TankWalkOrder(const Facts& f, float x, float y, float z)", POLICY)
@@ -270,6 +277,11 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("kStandPullStepOffArriveYd, bodyRow)", check)
         walk = POLICY[POLICY.index("inline bool BodyPullWalkTick("):]
         self.assertIn("order = TankWalkOrder(f, stand->x, stand->y, stand->z);", walk)
+        # A scan with no walk yet is the scan's tick, and the walk out of the band goes to the stored point; the recall is for walks only.
+        self.assertIn("return BodyPullScanTick(r, f, dt, order);", walk)
+        self.assertIn("WalkTo(r, f, r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ, false, dt, order, kStandPullStepOffArriveYd, true)", walk)
+        self.assertIn("std::uint64_t const unitGuid = r.bodyWalkGuid;", walk)
+        self.assertNotIn("std::uint64_t const unitGuid = r.bodyWalkGuid ? r.bodyWalkGuid : r.bodyScanGuid;", walk)
         gate = body(POLICY, "inline const UnitFact* PatrolStandPullGate(", "\n}\n\n")
         self.assertIn("bool const bodyRow = StandPullBody(r, s);", gate)
         self.assertIn("WalkTo(r, f, st->x, st->y, st->z, false, dt, order, kArriveYd, bodyRow)", gate)
@@ -294,9 +306,15 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
     def test_body_pull_r4_fixes_are_wired(self):
         check = body(POLICY, "inline bool StandPullNoLosCheck(", "\n}\n\nTB_RUN_FN ai::StandPullLeash StandLeashFor(")
         # Round 5 (finding 2): a member parks only by a stay at the fight point (not by the bare staying flag)
-        self.assertIn("StandFightBackStayAtFightPoint(m, *st, *fight)", check)
-        self.assertIn("PullManaGateHold(r, f, dt, order)", check)
-        self.assertLess(check.index("PullManaGateHold(r, f, dt, order)"), check.index("r.bodyWalkGuid = u.guid;"))
+        self.assertIn("PullManaGateHold(r, f, dt, order)", body(POLICY, "inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)\n{", "\n}\n\n"))
+        self.assertIn("BodyPullPartyHold(r, f, *st, *fight, dt, order)", check)
+        self.assertIn("StandFightBackStayAtFightPoint(m, st, fight)", body(POLICY, "inline bool BodyPullPartyHold(", "\n}\n\n"))
+        # The healer-mana gate runs on the claim's stored point in the scan tick, before the walk starts (and while it holds, the claim
+        # stays and no scan clock runs).
+        scan = body(POLICY, "inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)\n{", "\n}\n\n")
+        self.assertIn("PullManaGateHold(r, f, dt, order)", scan)
+        self.assertLess(scan.index("PullManaGateHold(r, f, dt, order)"), scan.index("BodyPullStartWalk(r, f, *u, unit, *st, *fight);"))
+        self.assertIn("r.bodyWalkGuid = u.guid;", body(POLICY, "inline void BodyPullStartWalk(", "\n}\n\n"))
         self.assertIn('m.staying = memberAi && memberAi->HasStrategy("stay"', FACTS)
         sup = body(ORDERS, "void SuperviseStandReturnHold(Player* bot, PlayerbotAI* ai)")
         # Round 5 (finding 1): the claim is decided by the pure supervisor; a bot in combat keeps it (KeepForCombat).

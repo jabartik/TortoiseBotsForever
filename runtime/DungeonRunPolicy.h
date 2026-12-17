@@ -925,6 +925,8 @@ constexpr float kBodyPullShotWalkYd = kBodyPullStepOffYd + 2.0f;
 constexpr std::uint32_t kBodyPullWalkMs = 20000;
 constexpr std::uint32_t kBodyPullTriesMax = 2;
 constexpr std::uint32_t kBodyPullPlaceMs = 20000;
+// The body pull's way scan: a claim whose way the glue has not read in this long pauses the row (no try is spent).
+constexpr std::uint32_t kBodyPullScanWaitMs = 5000;
 constexpr std::uint32_t kBodyPullParkTriesMax = 3;
 constexpr float kBodyPullScanYd = 40.0f;
 constexpr float kBodyPullIdleMarginYd = 3.0f;
@@ -4011,10 +4013,26 @@ struct Run
     // join latch an engaged unit outside the row sets (the pause waits for the fight to end). ResetStep clears all.
     std::size_t bodyWalkStep = static_cast<std::size_t>(-1);
     std::uint64_t bodyWalkGuid = 0;
+    // The unit of a walk the sight retired (BodyPullWalkTick) while no shot could be taken from the tank's spot: its pending pull keeps the
+    // fight adoption (and the outsider pause) until the walk restarts, the pull goes out, or the step ends. Only that step counts.
+    std::uint64_t bodyPendingGuid = 0;
+    std::size_t bodyPendingStep = static_cast<std::size_t>(-1);
     std::uint32_t bodyWalkMs = 0;
     std::uint32_t bodyTries = 0;
     std::uint32_t bodyPlaceMs = 0;
     std::uint64_t bodyScanGuid = 0;
+    // The pending scan's point (kPlanFlagStandPullBody): the glue scans around it. bodyScanMs is the scan's own clock
+    // (kBodyPullScanWaitMs), never the walk's.
+    float bodyScanX = 0.0f;
+    float bodyScanY = 0.0f;
+    float bodyScanZ = 0.0f;
+    std::uint32_t bodyScanMs = 0;
+    // The approved point the body walk goes to (kPlanFlagStandPullBody): promoted from bodyScanX/Y/Z only after the scan's
+    // veto and the way's patrol clearance passed for the walk's own unit (bodyWalkGuid). A pending scan for another target
+    // never changes it.
+    float bodyWalkX = 0.0f;
+    float bodyWalkY = 0.0f;
+    float bodyWalkZ = 0.0f;
     bool bodyJoinPending = false;
     std::string bodyJoinWhy;
     // The body pull's step-off point moved during its walk: the walk (and its clock) stays active while the way to the new
@@ -7123,10 +7141,15 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standShotRecallUnit.clear();
     r.bodyWalkStep = static_cast<std::size_t>(-1);
     r.bodyWalkGuid = 0;
+    r.bodyPendingGuid = 0;
+    r.bodyPendingStep = static_cast<std::size_t>(-1);
     r.bodyWalkMs = 0;
     r.bodyTries = 0;
     r.bodyPlaceMs = 0;
     r.bodyScanGuid = 0;
+    r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+    r.bodyScanMs = 0;
+    r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
     r.bodyJoinPending = false;
     r.bodyJoinWhy.clear();
     r.bodyRescan = false;
@@ -14461,7 +14484,10 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             {
                 r.bodyPlaceMs = 0;
                 r.bodyScanGuid = 0;
+                r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+                r.bodyScanMs = 0;
                 r.bodyWalkGuid = 0;
+                r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
                 r.bodyRescan = false;
                 r.bodyWalkOrder.clear();
                 r.bodyOpenAtWalk = 0;
@@ -14536,7 +14562,10 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         bool const outbound = r.bodyWalkGuid != 0 || r.bodyScanGuid != 0;
         r.bodyWalkOrder.clear();
         r.bodyWalkGuid = 0;
+        r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
         r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
         r.bodyRescan = false;
         Run::EventNote event;
         event.name = "body-pull-refused";
@@ -19492,30 +19521,34 @@ inline void BodyPullNoteRow(Run& r, const Facts& f, const UnitFact& u)
 
 // The way scan's veto (kPlanFlagStandPullBody): an idle unit outside the row within its reach of the way to the step-off point
 // pauses the row. True: the row paused.
-inline bool BodyPullScanVeto(Run& r, const Facts& f, const UnitFact& u)
+// The point is the step-off point the walk goes to (the claim's stored point, Run::bodyScanX/Y/Z).
+inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float pz)
 {
     const PlanStep* const st = StandPullRowStand(r);
     if (!st)
         return false;
     ai::StandPullWalkPoint const from{ f.leadX, f.leadY, f.leadZ };
-    ai::StandPullWalkPoint const to{ u.stepOffX, u.stepOffY, u.stepOffZ };
+    ai::StandPullWalkPoint const to{ px, py, pz };
     for (const StandPackReach& e : f.bodyPullReach)
     {
         if (e.guid && (StandPullRowHasGuid(f, e.guid, true) || r.bodyRowGuids.count(e.guid)))
             continue;
         ai::StandPullWalkPoint const at{ e.x, e.y, e.z };
         float const segYd = ai::StandPullSegmentDistanceYd(from, to, at);
-        float const pointYd = ai::PlanDistance(e.x, e.y, e.z, u.stepOffX, u.stepOffY, u.stepOffZ);
+        float const pointYd = ai::PlanDistance(e.x, e.y, e.z, px, py, pz);
         float const d = std::min(segYd, pointYd);
         if (d <= e.reachYd + kBodyPullIdleMarginYd)
         {
             r.bodyScanGuid = 0;
+            r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+            r.bodyScanMs = 0;
             r.bodyWalkGuid = 0;
+            r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
             r.bodyRescan = false;
             r.bodyWalkOrder.clear();
             r.bodyOpenAtWalk = 0;
             Pause(r, "body pull: " + std::to_string(e.entry) + " " + GuidArg(e.guid) + " stands " + Num(d) +
-                " yd from the way to the step-off point " + StandHoldPoint(u.stepOffX, u.stepOffY, u.stepOffZ) +
+                " yd from the way to the step-off point " + StandHoldPoint(px, py, pz) +
                 " (its reach " + Num(e.reachYd) + "): pull it yourself, then .bot run resume, or .bot run skip");
             return true;
         }
@@ -19534,20 +19567,48 @@ inline bool BodyPullStepOffMoved(const Run& r, const Facts& f, const UnitFact& u
 // The rescan of a moved step-off point: the body walk stays active (its fight adoption, its clock and the tank's walk keep
 // their owner) while the glue reads the way to the new point. True: hold this tick (reading, or the scan paused the row).
 // False: the way is clear and the caller walks the tank on to the new point.
+inline bool BodyPullWayHeldAt(Run& r, const Facts& f, const UnitFact* unit, std::uint64_t guid);
+
+// The rescan's answer is read for the point the glue scanned, Run::bodyScanX/Y/Z (the glue scans the point the claim or the last
+// request stored, and the answer carries that unit's handle only). A scan already out for this unit is kept while the step-off point
+// stays within kBodyPullStepOffMoveYd of it: the answer is then for the stored point, and the veto and the walk use that point. A
+// point that moved further is a new request: its scan is read from the next tick, so an answer on this tick is for the old point and
+// is not consumed.
 inline bool BodyPullRescanHold(Run& r, const Facts& f, const UnitFact& u)
 {
     r.bodyRescan = true;
-    r.bodyScanGuid = u.guid;
+    bool const asked = r.bodyScanGuid == u.guid;
+    bool const moved =
+        ai::PlanDistance(u.stepOffX, u.stepOffY, u.stepOffZ, r.bodyScanX, r.bodyScanY, r.bodyScanZ) > kBodyPullStepOffMoveYd;
+    if (!asked || moved)
+    {
+        r.bodyScanGuid = u.guid;
+        r.bodyScanX = u.stepOffX;
+        r.bodyScanY = u.stepOffY;
+        r.bodyScanZ = u.stepOffZ;
+        r.bodyScanMs = 0;
+        if (r.state == State::Running)
+            r.note = "body pull: the step-off point moved: reading the way to the new point";
+        return true;
+    }
     if (f.bodyPullReachFor != u.guid)
     {
         if (r.state == State::Running)
             r.note = "body pull: the step-off point moved: reading the way to the new point";
         return true;
     }
-    if (BodyPullScanVeto(r, f, u))
+    if (BodyPullScanVeto(r, f, r.bodyScanX, r.bodyScanY, r.bodyScanZ))
+        return true;
+    if (BodyPullWayHeldAt(r, f, &u, u.guid))
         return true;
     r.bodyScanGuid = 0;
     r.bodyRescan = false;
+    if (BodyPullWalkActive(r) && r.bodyWalkGuid == u.guid)
+    {
+        r.bodyWalkX = r.bodyScanX;
+        r.bodyWalkY = r.bodyScanY;
+        r.bodyWalkZ = r.bodyScanZ;
+    }
     BodyPullNoteRow(r, f, u);
     return false;
 }
@@ -19564,7 +19625,10 @@ inline bool BodyPullPlaceTick(Run& r, const Facts& f, const PlanStep& stand, con
         std::string const name = behind.name;
         r.bodyPlaceMs = 0;
         r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
         r.bodyWalkGuid = 0;
+        r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
         r.bodyWalkOrder.clear();
         r.bodyOpenAtWalk = 0;
         r.bodyParked.clear();
@@ -19585,6 +19649,28 @@ inline bool BodyPullPlaceTick(Run& r, const Facts& f, const PlanStep& stand, con
 }
 
 inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order, std::string* outNote = nullptr);
+inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order);
+
+// The band of a stand-pull row's no-sight pull: the unit is within the tank's shot, the stand cannot see it, and the glue read that.
+// StandPullNoLosCheck claims the scan from here; a claim's walk goes on while the unit is out of it (BodyPullWalkTick).
+inline bool StandPullNoLosBand(const Facts& f, const UnitFact& u)
+{
+    return f.leadAlive && f.leadShotYd > kShotMarginYd && u.losStandKnown && !u.losStand &&
+        u.distLead <= f.leadShotYd - kShotMarginYd;
+}
+
+// kPlanFlagStandPullBody: the sight the tank has now, from the stand or from where it stands within the row's steps. A body pull's
+// scan ends on it and a walk yields to the shot gate on it, whatever the band says.
+inline bool BodyPullSightOpen(const Run& r, const Facts& f, const UnitFact& u)
+{
+    const PlanStep* const st = StandPullRowStand(r);
+    if (!st)
+        return false;
+    const PlanStep* const cur = Current(r);
+    float const stepOffBound = cur ? StandPullStepOffYdOf(r, *cur) : kStandPullStepOffYd;
+    float const fromStand = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
+    return (u.losStandKnown && u.losStand) || (u.losLead && fromStand <= stepOffBound);
+}
 
 // Whether the current row is a body pull row whose party is still being placed at the fight point (a pull's wait, not a pull).
 inline bool BodyPullPlacingParty(const Run& r, const Facts& f)
@@ -19593,6 +19679,77 @@ inline bool BodyPullPlacingParty(const Run& r, const Facts& f)
     if (!s || !StandPullBody(r, *s))
         return false;
     return r.bodyPlaceMs > 0 || (!PartyGathered(f) && !BodyPullPartyAtFight(r, f) && !r.gatherWaived);
+}
+
+// kPlanFlagStandPullBody: the party's placement before the tank's own walk, checked on every tick of a body pull's claim and scan (the
+// scan waits for it). PLACE: the party waits at the fight point, never on the firing stand, and the tank stays. HOLD: every follower
+// actually confirmed staying at the fight point before the tank's walk leaves the stand. True: the tick is answered (a walk back, a
+// stay order, or the wait); false: the party is placed and the way may be read.
+inline bool BodyPullPartyHold(Run& r, const Facts& f, const PlanStep& st, const PlanStep& fight, std::uint32_t dt, std::string& order)
+{
+    // (1) PLACE: the party waits at the fight point, never on the firing stand; the tank stays.
+    if (const MemberFact* const behind = StandFightBackPartyNotAtFight(f, st, fight))
+    {
+        BodyPullPlaceTick(r, f, st, fight, *behind, dt, order);
+        return true;
+    }
+    if (r.bodyParked.empty())
+        r.bodyPlaceMs = 0;
+    // (1b) HOLD: every follower actually confirmed staying at the fight point before the tank's own walk leaves
+    // the stand. A member already inside the hold radius may still be on follow from the move to the firing
+    // stand, and the tank-only walk does not cancel that follow.
+    std::string waitStayName;
+    for (const MemberFact& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier)
+            continue;
+        // Round 5: a stay that points away from the fight point (a walk's stay on the firing stand) is no parking: a fresh
+        // stay is issued below, and the tank waits for it.
+        if (StandFightBackStayAtFightPoint(m, st, fight))
+        {
+            r.bodyParked.erase(m.name);
+            r.bodyParkTries.erase(m.name);
+            continue;
+        }
+        if (!r.bodyParked.count(m.name))
+        {
+            r.bodyParked.insert(m.name);
+            order = "stay " + m.name;
+            r.note = "body pull: " + m.name + " holds at the fight point " + StandHoldPoint(fight.x, fight.y, fight.z);
+            return true;
+        }
+        if (waitStayName.empty())
+            waitStayName = m.name;
+    }
+    if (!waitStayName.empty())
+    {
+        r.bodyPlaceMs += dt;
+        r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
+        if (r.bodyPlaceMs >= kBodyPullPlaceMs)
+        {
+            r.bodyPlaceMs = 0;
+            r.bodyScanGuid = 0;
+            r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+            r.bodyScanMs = 0;
+            r.bodyWalkGuid = 0;
+            r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
+            r.bodyRescan = false;
+            r.bodyWalkOrder.clear();
+            r.bodyOpenAtWalk = 0;
+            r.bodyParked.clear();
+            r.bodyParkTries.clear();
+            r.standPullShotGuid = 0;
+            Pause(r, "body pull: " + waitStayName + " did not stay at the fight point " +
+                StandHoldPoint(fight.x, fight.y, fight.z) + " in " +
+                std::to_string(kBodyPullPlaceMs / 1000) + " s; .bot run resume tries again, or .bot run skip");
+            return true;
+        }
+        r.note = "body pull: waiting for " + waitStayName + " to stay at the fight point " +
+            StandHoldPoint(fight.x, fight.y, fight.z);
+        return true;
+    }
+    r.bodyPlaceMs = 0;
+    return false;
 }
 
 // A stand-pull row's pull whose unit the stand cannot see (#1016): the pullback would make the tank walk off the stand to get its line
@@ -19616,9 +19773,9 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
     std::string& order)
 {
     const PlanStep* const st = StandPullRowStand(r);
-    if (!st || hop || body || !f.leadAlive || f.leadShotYd <= kShotMarginYd)
+    if (!st || hop || body)
         return false;
-    if (!u.losStandKnown || u.losStand || u.distLead > f.leadShotYd - kShotMarginYd)
+    if (!StandPullNoLosBand(f, u))
         return false;
     const PlanStep* const cur = Current(r);
     bool const bodyRow = cur && StandPullBody(r, *cur);
@@ -19631,7 +19788,7 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
         r.standStepOffGuid = 0;
     }
     float const fromStand = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
-    bool const bodyWalkHere = bodyRow && r.bodyWalkGuid == u.guid;
+    bool const bodyWalkHere = bodyRow && BodyPullWalkActive(r) && r.bodyWalkGuid == u.guid;
     if (fromStand > (bodyWalkHere ? stepOffBound + kStandPullStepOffArriveYd : kHoldReturnYd))
         return false; // off the stand by more than a step: the walk back comes first
     // The tank sees it from where it stands within the few steps the row allows (UnitFact::losLead): the shot can go out from there. The
@@ -19656,7 +19813,8 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
     if (sighted && !f.standPullLosPause)
     {
         r.standStepOffGuid = 0; // no walk is owed any more: the tank sees it from here
-        r.bodyRescan = false;
+        if (bodyWalkHere || r.bodyScanGuid == u.guid)
+            r.bodyRescan = false;
         return false;
     }
     auto const pauseFor = [&](std::string const& why)
@@ -19664,7 +19822,11 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
         r.standNoLosPaused.insert(u.guid);
         r.standStepOffGuid = 0;
         r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
         r.bodyWalkGuid = 0;
+        r.bodyPendingGuid = 0;
+        r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
         r.bodyRescan = false;
         r.bodyWalkOrder.clear();
         r.bodyOpenAtWalk = 0;
@@ -19690,7 +19852,7 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
     if (toPoint <= kStandPullStepOffArriveYd)
         return pauseFor("the tank stands " + Num(fromStand) + " yd off the stand at the first point with a line of sight to it and "
             "still has no line of sight to it");
-    if (bodyRow && r.bodyWalkGuid == u.guid && u.stepOffKnown)
+    if (bodyWalkHere && u.stepOffKnown)
     {
         // The step-off point moved under the walk: the walk stays the body pull's (fight adoption, clock) while the way to
         // the new point is read; the tank walks on to the new point once that scan is clear.
@@ -19699,98 +19861,38 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
         if (r.bodyRescan && BodyPullRescanHold(r, f, u))
             return true;
     }
+    float const walkX = bodyWalkHere ? r.bodyWalkX : u.stepOffX;
+    float const walkY = bodyWalkHere ? r.bodyWalkY : u.stepOffY;
+    float const walkZ = bodyWalkHere ? r.bodyWalkZ : u.stepOffZ;
     if (bodyRow)
     {
         const PlanStep* const fight = StandPullFightPoint(r, *cur);
         if (fight && r.bodyWalkGuid != u.guid)
         {
-            // (1) PLACE: the party waits at the fight point, never on the firing stand; the tank stays.
-            if (const MemberFact* const behind = StandFightBackPartyNotAtFight(f, *st, *fight))
-            {
-                BodyPullPlaceTick(r, f, *st, *fight, *behind, dt, order);
+            // (1) PLACE and (1b) HOLD: the party is placed before the way is read (BodyPullPartyHold).
+            if (BodyPullPartyHold(r, f, *st, *fight, dt, order))
                 return true;
-            }
-            if (r.bodyParked.empty())
-                r.bodyPlaceMs = 0;
-            // (1b) HOLD: every follower actually confirmed staying at the fight point before the tank's own walk leaves
-            // the stand. A member already inside the hold radius may still be on follow from the move to the firing
-            // stand, and the tank-only walk does not cancel that follow.
-            std::string waitStayName;
-            for (const MemberFact& m : f.members)
-            {
-                if (m.name.empty() || m.name == f.carrier)
-                    continue;
-                // Round 5: a stay that points away from the fight point (a walk's stay on the firing stand) is no parking: a fresh
-                // stay is issued below, and the tank waits for it.
-                if (StandFightBackStayAtFightPoint(m, *st, *fight))
-                {
-                    r.bodyParked.erase(m.name);
-                    r.bodyParkTries.erase(m.name);
-                    continue;
-                }
-                if (!r.bodyParked.count(m.name))
-                {
-                    r.bodyParked.insert(m.name);
-                    order = "stay " + m.name;
-                    r.note = "body pull: " + m.name + " holds at the fight point " + StandHoldPoint(fight->x, fight->y, fight->z);
-                    return true;
-                }
-                if (waitStayName.empty())
-                    waitStayName = m.name;
-            }
-            if (!waitStayName.empty())
-            {
-                r.bodyPlaceMs += dt;
-                r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
-                if (r.bodyPlaceMs >= kBodyPullPlaceMs)
-                {
-                    r.bodyPlaceMs = 0;
-                    r.bodyScanGuid = 0;
-                    r.bodyWalkGuid = 0;
-                    r.bodyRescan = false;
-                    r.bodyWalkOrder.clear();
-                    r.bodyOpenAtWalk = 0;
-                    r.bodyParked.clear();
-                    r.bodyParkTries.clear();
-                    r.standPullShotGuid = 0;
-                    Pause(r, "body pull: " + waitStayName + " did not stay at the fight point " +
-                        StandHoldPoint(fight->x, fight->y, fight->z) + " in " +
-                        std::to_string(kBodyPullPlaceMs / 1000) + " s; .bot run resume tries again, or .bot run skip");
-                    return true;
-                }
-                r.note = "body pull: waiting for " + waitStayName + " to stay at the fight point " +
-                    StandHoldPoint(fight->x, fight->y, fight->z);
-                return true;
-            }
             r.bodyPlaceMs = 0;
-            // (2) SCAN: the glue reads the live hostiles around the step-off point before the tank walks there.
-            r.bodyScanGuid = u.guid;
-            BodyPullNoteRow(r, f, u);
-            if (f.bodyPullReachFor != u.guid)
+            // (2) SCAN: the claim. From here the glue reads the live hostiles around the step-off point it stores, whatever the
+            // unit does next (a patrol may cross out of the band), and BodyPullScanTick sends the walk once that way is read.
+            if (r.bodyScanGuid != u.guid)
+            {
+                r.bodyScanGuid = u.guid;
+                r.bodyScanX = u.stepOffX;
+                r.bodyScanY = u.stepOffY;
+                r.bodyScanZ = u.stepOffZ;
+                r.bodyScanMs = 0;
+                BodyPullNoteRow(r, f, u);
+                BodyPullScanTick(r, f, 0, order); // the claim's tick charges no scan time: the clock starts with the next unanswered tick
                 return true;
-            if (BodyPullScanVeto(r, f, u))
-                return true;
-            r.bodyScanGuid = 0;
-            if (PullManaGateHold(r, f, dt, order))
-                return true;
-            // (3) WALK: the tank steps out alone for the sight; the party stays at the fight point.
-            r.bodyWalkStep = r.step;
-            r.bodyWalkGuid = u.guid;
-            r.bodyWalkMs = 0;
-            r.bodyOpenAtWalk = OpenUnits(r, f);
-            BodyPullNoteRow(r, f, u);
-            Run::EventNote event;
-            event.name = "body-pull-walk";
-            event.why = "body pull: " + std::to_string(u.entry) + " " + GuidArg(u.guid) + " at " +
-                StandHoldPoint(u.stepOffX, u.stepOffY, u.stepOffZ) + " (" + Num(stepOffYd) + " yd off the stand, " +
-                Num(ai::PlanDistance(u.stepOffX, u.stepOffY, u.stepOffZ, fight->x, fight->y, fight->z)) +
-                " yd from the fight point): the tank walks there for the sight";
-            r.runEvents.push_back(event);
+            }
+            BodyPullScanTick(r, f, dt, order);
+            return true;
         }
     }
     else
         r.standStepOffGuid = u.guid;
-    if (!WalkTo(r, f, u.stepOffX, u.stepOffY, u.stepOffZ, false, dt, order, kStandPullStepOffArriveYd, bodyRow))
+    if (!WalkTo(r, f, walkX, walkY, walkZ, false, dt, order, kStandPullStepOffArriveYd, bodyRow))
     {
         if (r.state == State::Running)
             r.note = "to " + Num(stepOffYd) + " yd off the stand for the sight of " + std::to_string(u.entry) + " " +
@@ -21375,7 +21477,10 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
         {
             r.standPullShotGuid = 0;
             r.bodyScanGuid = 0;
+            r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+            r.bodyScanMs = 0;
             r.bodyWalkGuid = 0;
+            r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
             r.bodyRescan = false;
             r.bodyWalkOrder.clear();
             r.bodyOpenAtWalk = 0;
@@ -21392,7 +21497,10 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
         {
             r.standPullShotGuid = 0;
             r.bodyScanGuid = 0;
+            r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+            r.bodyScanMs = 0;
             r.bodyWalkGuid = 0;
+            r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
             r.bodyRescan = false;
             r.bodyWalkOrder.clear();
             r.bodyOpenAtWalk = 0;
@@ -21679,11 +21787,15 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
     r.standPullShotGuid = 0; // the pull went out: the authorization is spent
     r.standStepOffGuid = 0;  // ... and so is the walk to the point its sight was opened from
     r.bodyWalkGuid = 0;      // ... and a body pull's sight walk ends with the pull
+    r.bodyPendingGuid = 0;   // ... and so does a pending pull the sight retired
+    r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
     r.bodyRescan = false;
     r.bodyWalkOrder.clear();
     r.bodyOpenAtWalk = 0;
     r.bodyWalkMs = 0;
     r.bodyScanGuid = 0;
+    r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+    r.bodyScanMs = 0;
     // The aggro estimate (Facts::joinerCeiling): the note says how many joiners
     // the estimate expects with this pull (the glue reads it only for units it
     // judged; a unit held or out of the index keeps its earlier read, and its
@@ -21925,6 +22037,110 @@ inline void BodyPullJoinLatch(Run& r, const Facts& f, const UnitFact& u)
     r.runEvents.push_back(event);
 }
 
+// kPlanFlagStandPullBody: the walk's start, shared by the scan's tick. The tank walks alone to the claim's stored step-off point
+// (Run::bodyScanX/Y/Z), which stays stored for the whole walk; the claim itself ends here (bodyScanGuid).
+inline void BodyPullStartWalk(Run& r, const Facts& f, const UnitFact& u, const std::string& unit, const PlanStep& stand,
+    const PlanStep& fight)
+{
+    r.bodyWalkX = r.bodyScanX;
+    r.bodyWalkY = r.bodyScanY;
+    r.bodyWalkZ = r.bodyScanZ;
+    r.bodyScanGuid = 0;
+    r.bodyScanMs = 0;
+    r.bodyRescan = false;
+    r.bodyWalkStep = r.step;
+    r.bodyWalkGuid = u.guid;
+    r.bodyPendingGuid = 0; // the walk restarts: its own fight adoption is the walk's again
+    r.bodyWalkMs = 0;
+    r.bodyOpenAtWalk = OpenUnits(r, f);
+    BodyPullNoteRow(r, f, u);
+    float const stepOffYd = ai::PlanDistance(r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ, stand.x, stand.y, stand.z);
+    Run::EventNote event;
+    event.name = "body-pull-walk";
+    event.why = "body pull: " + unit + " at " + StandHoldPoint(r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ) + " (" + Num(stepOffYd) +
+        " yd off the stand, " + Num(ai::PlanDistance(r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ, fight.x, fight.y, fight.z)) +
+        " yd from the fight point): the tank walks there for the sight";
+    r.runEvents.push_back(event);
+}
+
+// kPlanFlagStandPullBody: the scan of a body pull's claim, with no walk yet. The glue reads the live hostiles around the stored step-off
+// point; once that way is read, the veto and the healer-mana gate run on it and the tank walks there. A way not read within
+// kBodyPullScanWaitMs pauses the row: the scan spends no try and sends no tank order. The unit's band is not asked again: the claim
+// is the attempt, so a patrol that crossed out of the band after the claim is still walked for. A sight from the stand (or from
+// where the tank stands, within the row's steps) ends the claim: the pull goes out from there. True when the tick is answered
+// (a hold, a pause or the walk); false when the claim has ended and the caller goes on.
+inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    const PlanStep* const cur = Current(r);
+    const PlanStep* const st = StandPullRowStand(r);
+    const PlanStep* const fight = cur && StandPullBody(r, *cur) ? StandPullFightPoint(r, *cur) : nullptr;
+    if (!st || !fight)
+    {
+        r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
+        r.bodyRescan = false;
+        return false;
+    }
+    const UnitFact* const u = BodyPullFindUnit(f, r.bodyScanGuid);
+    if (u && BodyPullSightOpen(r, f, *u))
+    {
+        r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
+        r.bodyRescan = false;
+        return false;
+    }
+    // The party is placed before the way is read or the tank walks, every tick (a follower that left the fight point is walked back
+    // here, and the scan waits for it). Its waits are not the scan's clock.
+    if (BodyPullPartyHold(r, f, *st, *fight, dt, order))
+        return true;
+    std::string const unit = BodyPullUnitText(f, r.bodyScanGuid);
+    float const px = r.bodyScanX;
+    float const py = r.bodyScanY;
+    float const pz = r.bodyScanZ;
+    float const stepOffYd = ai::PlanDistance(px, py, pz, st->x, st->y, st->z);
+    if (f.bodyPullReachFor != r.bodyScanGuid)
+    {
+        r.bodyScanMs += dt;
+        if (r.bodyScanMs < kBodyPullScanWaitMs)
+        {
+            if (r.state == State::Running)
+                r.note = "body pull: reading the way to the step-off point " + StandHoldPoint(px, py, pz);
+            return true;
+        }
+        r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
+        r.bodyRescan = false;
+        r.standPullShotGuid = 0; // the pull never went out
+        Pause(r, "body pull: the way to the step-off point " + StandHoldPoint(px, py, pz) + " was not read in " +
+            std::to_string(kBodyPullScanWaitMs / 1000) + " s (" + unit + "); .bot run resume tries again, or .bot run skip");
+        return true;
+    }
+    // The way is read: the veto and the healer-mana gate run on the stored point, and a mana hold keeps the claim (no clock runs).
+    if (BodyPullScanVeto(r, f, px, py, pz))
+        return true;
+    if (PullManaGateHold(r, f, dt, order))
+        return true;
+    if (BodyPullWayHeldAt(r, f, u, r.bodyScanGuid))
+        return true;
+    UnitFact probe;
+    probe.guid = r.bodyScanGuid;
+    if (u)
+        BodyPullStartWalk(r, f, *u, unit, *st, *fight);
+    else
+        BodyPullStartWalk(r, f, probe, unit, *st, *fight);
+    if (!WalkTo(r, f, px, py, pz, false, dt, order, kStandPullStepOffArriveYd, true))
+    {
+        if (r.state == State::Running)
+            r.note = "to " + Num(stepOffYd) + " yd off the stand for the sight of " + unit + " (the stand cannot see it)";
+        return true;
+    }
+    r.note = "at " + Num(stepOffYd) + " yd off the stand for the sight of " + unit + ": reading it";
+    return true;
+}
+
 // A stand-pull row's fight that opens at the stand before its pullback went out (the walkers reached the stand first: Scholomance
 // step 23, r22a and r24a, where no leash or tank hold was armed and a member stepped off the stand under attackers). With
 // TortoiseBots.Run.StandPullAdoptArrival on, that fight is the row's pull: the leash and the tank's hold arm from the stand, the way
@@ -22037,7 +22253,9 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
     }
     bool const scanning = r.bodyScanGuid != 0;
     bool const walking = r.bodyWalkStep == r.step && r.bodyWalkGuid != 0;
-    if (!scanning && !walking)
+    // A pending pull (the sight retired its walk) is only read for a fight that arrives: it adopts the fight, nothing else.
+    bool const pending = r.bodyPendingStep == r.step && r.bodyPendingGuid != 0;
+    if (!scanning && !walking && !(pending && f.anyInCombat))
         return false;
     if (f.anyInCombat)
     {
@@ -22048,7 +22266,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         std::vector<UnitFact> foreign;
         std::set<std::uint64_t> foreignSeen;
         // The unit the walk was authorized for is the row's own, whether or not its read still shows it in a row band.
-        std::uint64_t const walkUnit = r.bodyWalkGuid ? r.bodyWalkGuid : r.bodyScanGuid;
+        std::uint64_t const walkUnit = r.bodyWalkGuid ? r.bodyWalkGuid : (r.bodyScanGuid ? r.bodyScanGuid : r.bodyPendingGuid);
         auto const noteForeign = [&](const UnitFact& u)
         {
             if (!u.guid || foreignSeen.count(u.guid) || u.guid == walkUnit || StepOwnEngagedUnit(r, f, u))
@@ -22126,11 +22344,15 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         ArmStandLeash(r, f, true);
         ArmStandTankHold(r, f, true);
         r.bodyWalkGuid = 0;
+        r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
         r.bodyRescan = false;
         r.bodyWalkOrder.clear();
         r.bodyOpenAtWalk = 0;
         r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
         r.bodyWalkMs = 0;
+        r.bodyPendingGuid = 0;
         // The adoption is this fight's first combat tick: these clocks already ran before it.
         r.standLeashFought = true;
         r.standLeashWaitMs = 0;
@@ -22162,30 +22384,97 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         }
         return false;
     }
+    if (scanning && !walking)
+        return BodyPullScanTick(r, f, dt, order); // a scan's wait is no walk: no clock, no try, no recall
+    const UnitFact* const u = BodyPullFindUnit(f, r.bodyWalkGuid);
+    if (u && BodyPullSightOpen(r, f, *u))
+    {
+        // The shot gate owns the tick now, and the walk's clock stops (a deferred shot spends no recall). The cached outbound
+        // movement goes by ownership: a walk under way is the body pull's, whatever point its cache holds (a rescan that arrived
+        // within reach leaves the cache on the old point), so a renewed walk after the sight closes gets a fresh order.
+        if (BodyPullWalkActive(r) && r.phase == Phase::Walk)
+            EnterPhase(r, Phase::Begin);
+        r.bodyWalkOrder.clear();
+        // A shot the tank can take from where it stands (the unit inside the shot's range and sighted from its lead) keeps the
+        // walk's token: the walk's return bound stays for that shot, and the pull out ends the walk (PullUnit). The token is kept
+        // only inside the gate's own stand bound while a walk runs (the step-off point's reach plus the arrival step, the bound the
+        // gate holds a walking tank to): past it the gate holds the tank without walking it back, so the walk retires here and the
+        // gate walks the tank back under its return bound. The shot then goes out from the stand: no band with neither shot nor walk.
+        const PlanStep* const st = StandPullRowStand(r);
+        float const walkBound = s ? StandPullStepOffYdOf(r, *s) + kStandPullStepOffArriveYd : 0.0f;
+        bool const inWalkBound = st && s && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) <= walkBound;
+        if (inWalkBound && u->losLead && u->distLead <= f.leadShotYd - kStandPullMarginYd)
+            return false;
+        // No shot from here: the walk retires (its token, its logical walk), so the gate walks the tank back under its own
+        // return bound. The pending pull keeps the fight adoption for a fight that arrives meanwhile.
+        r.bodyPendingGuid = u->guid;
+        r.bodyPendingStep = r.step;
+        r.bodyOpenAtWalk = 0;
+        r.bodyWalkGuid = 0;
+        r.bodyWalkMs = 0;
+        r.bodyRescan = false;
+        r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
+        r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
+        return false;
+    }
     r.bodyWalkMs += dt;
     if (r.bodyWalkMs < kBodyPullWalkMs)
-        return false;
+    {
+        // The walk goes on while its unit is out of the band (it crossed out after the scan began): the tank walks to the stored
+        // step-off point. In the band the check drives the walk (StandPullNoLosCheck), and a rescan of the point holds the walk here
+        // until its way is read (the 20 s clock still bounds it).
+        if (u && StandPullNoLosBand(f, *u))
+            return false; // in the band the check drives the walk
+        if (r.bodyScanGuid != 0 && r.bodyScanGuid == r.bodyWalkGuid)
+        {
+            // A rescan of the stored point is out and the unit may be out of the band: the rescan is resolved on the point it asked
+            // for, never on the unit's current read. Until the answer is in, the stored point stands and the hold goes on.
+            UnitFact probe;
+            if (u && u->guid == r.bodyScanGuid)
+                probe = *u;
+            probe.guid = r.bodyScanGuid;
+            probe.stepOffKnown = true;
+            probe.stepOffX = r.bodyScanX;
+            probe.stepOffY = r.bodyScanY;
+            probe.stepOffZ = r.bodyScanZ;
+            if (BodyPullRescanHold(r, f, probe))
+                return true;
+        }
+        if (!WalkTo(r, f, r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ, false, dt, order, kStandPullStepOffArriveYd, true) &&
+            r.state == State::Running)
+            r.note = "body pull: the tank walks alone to the step-off point " + StandHoldPoint(r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ) +
+                " for the sight of " + BodyPullUnitText(f, r.bodyWalkGuid);
+        return true;
+    }
     r.bodyWalkMs = 0;
     ++r.bodyTries;
-    std::uint64_t const unitGuid = r.bodyWalkGuid ? r.bodyWalkGuid : r.bodyScanGuid;
+    std::uint64_t const unitGuid = r.bodyWalkGuid;
     std::string const unit = BodyPullUnitText(f, unitGuid);
     const PlanStep* const stand = StandPullRowStand(r);
     if (r.bodyTries >= kBodyPullTriesMax || !stand)
     {
         r.bodyWalkGuid = 0;
+        r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
         r.bodyRescan = false;
         r.bodyWalkOrder.clear();
         r.bodyOpenAtWalk = 0;
         r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
         Pause(r, "body pull: " + unit + " drew no fight in " + std::to_string(kBodyPullTriesMax) + " walks of " +
             std::to_string(kBodyPullWalkMs / 1000) + " s; .bot run resume tries again, or .bot run skip");
         return true;
     }
     r.bodyWalkGuid = 0;
+    r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
     r.bodyRescan = false;
     r.bodyWalkOrder.clear();
     r.bodyOpenAtWalk = 0;
     r.bodyScanGuid = 0;
+    r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+    r.bodyScanMs = 0;
     r.bodyPlaceMs = 0;
     order = TankWalkOrder(f, stand->x, stand->y, stand->z);
     r.bodyWalkOrder = order;
@@ -30608,8 +30897,9 @@ inline const UnitFact* StandPullOtherPatrol(const Run& r, const Facts& f, const 
 // The clearance read of a plain pull before its order goes out: another patrol of Facts::standPatrols on the way from
 // `u` to the lead bot (or by the point the tank steps off the stand to). `subject` names what waits in the note. True:
 // a patrol stands on the way, the note says so and the caller holds (never a pull into it; the step's idle ceiling
-// ends the wait).
-inline bool StandPullWayHeld(Run& r, const Facts& f, const UnitFact& u, const std::string& subject)
+// ends the wait). `fullClearance`: the patrol gate's whole read (PatrolStandPullGate holds on any patrol StandPullOtherPatrol
+// returns, the lead bot's clearance included), not only the way and the step-off point.
+inline bool StandPullWayHeld(Run& r, const Facts& f, const UnitFact& u, const std::string& subject, bool fullClearance = false)
 {
     const PlanStep* const s = Current(r);
     if (!s)
@@ -30619,13 +30909,17 @@ inline bool StandPullWayHeld(Run& r, const Facts& f, const UnitFact& u, const st
     float pathYd = -1.0f;
     bool nearWay = false;
     const UnitFact* const other = StandPullOtherPatrol(r, f, u, clearYd, pathClearYd, pathYd, nearWay);
-    if (!other || !nearWay)
+    if (!other || (!nearWay && !fullClearance))
         return false;
+    // The note names the reading that held it: its way, else its step-off point (the same bound and floor as the step-off
+    // read), else the lead bot.
+    float const offYd = u.stepOffKnown ? std::hypot(other->x - u.stepOffX, other->y - u.stepOffY) : -1.0f;
+    bool const byStepOff = offYd >= 0.0f && offYd <= clearYd && std::fabs(other->z - u.stepOffZ) <= kPackResidueZYd;
     std::string where;
     if (pathYd >= 0.0f)
         where = Num(pathYd) + " yd from its way";
-    else if (u.stepOffKnown)
-        where = Num(std::hypot(other->x - u.stepOffX, other->y - u.stepOffY)) + " yd from its step-off point";
+    else if (byStepOff)
+        where = Num(offYd) + " yd from its step-off point";
     else
         where = Num(other->distLead) + " yd from the lead bot";
     r.standPullShotGuid = 0; // the pull never went out
@@ -30652,6 +30946,26 @@ inline bool StandPullPlainHoldTick(Run& r, const Facts& f, const UnitFact& u, bo
     if (!force && !r.standPullPlainArmed)
         return false;
     return StandPullWayHeld(r, f, u, std::to_string(u.entry) + " " + GuidArg(u.guid));
+}
+
+// kPlanFlagStandPullBody: the clearance of a body walk's stored point, read again before the walk goes there (a patrol that came into
+// the row's clearance while the scan or a rescan waited holds it). The point is Run::bodyScanX/Y/Z; the unit's own formation and
+// guid are not another patrol. The walk's go-ahead reads the gate's full clearance (lead bot included), as the gate does before
+// any pull. True: held (the note names the patrol).
+inline bool BodyPullWayHeldAt(Run& r, const Facts& f, const UnitFact* unit, std::uint64_t guid)
+{
+    UnitFact point;
+    if (unit)
+        point = *unit;
+    point.guid = guid;
+    point.x = r.bodyScanX;
+    point.y = r.bodyScanY;
+    point.z = r.bodyScanZ;
+    point.stepOffKnown = true;
+    point.stepOffX = r.bodyScanX;
+    point.stepOffY = r.bodyScanY;
+    point.stepOffZ = r.bodyScanZ;
+    return StandPullWayHeld(r, f, point, "body pull " + std::to_string(point.entry) + " " + GuidArg(guid), true);
 }
 
 // The clearance before an unseen row's approach walk: the gate released the row to a plain pull
@@ -31411,10 +31725,13 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             // work: the row's wait bounds it like every other.
             r.standPullMs += dt;
             r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt; // the walk is the step's work, not idling
-            if (!WalkTo(r, f, pick->stepOffX, pick->stepOffY, pick->stepOffZ, false, dt, order,
+            float const walkX = bodyStepOffWalk ? r.bodyWalkX : pick->stepOffX;
+            float const walkY = bodyStepOffWalk ? r.bodyWalkY : pick->stepOffY;
+            float const walkZ = bodyStepOffWalk ? r.bodyWalkZ : pick->stepOffZ;
+            if (!WalkTo(r, f, walkX, walkY, walkZ, false, dt, order,
                     kStandPullStepOffArriveYd, bodyStepOffWalk) &&
                 r.state == State::Running)
-                r.note = "to " + Num(ai::PlanDistance(pick->stepOffX, pick->stepOffY, pick->stepOffZ, st->x, st->y, st->z)) +
+                r.note = "to " + Num(ai::PlanDistance(walkX, walkY, walkZ, st->x, st->y, st->z)) +
                     " yd off the stand for the sight of " + std::to_string(pick->entry) + " (the stand cannot see it)";
             return nullptr;
         }
