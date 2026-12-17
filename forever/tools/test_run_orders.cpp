@@ -557,6 +557,39 @@ static void TestCommanderP3()
     }
 }
 
+// Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
+// tank's roam bound of the firing stand. Body-walk arrival tolerance: DungeonRun::kStandPullStepOffArriveYd (1 yd, round 6); roam bound: ai::kStandPullTankRoamYd.
+static void TestBodyWalkRoute()
+{
+    // Complete: two vertices, the last one on the point.
+    // Round 6 (review, finding 2): the tolerance is the body walk's own arrival (kStandPullStepOffArriveYd, 1 yd), not kArriveYd (3 yd).
+    CHECK(od::BodyWalkRouteComplete(2, 10.0f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd));
+    CHECK(od::BodyWalkRouteComplete(3, 10.5f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd)); // 0.5 yd: inside 1 yd
+    // Incomplete: an empty way, a single vertex, or an endpoint beyond the arrival tolerance (a prefix of the request).
+    CHECK(!od::BodyWalkRouteComplete(0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, DR::kStandPullStepOffArriveYd));
+    CHECK(!od::BodyWalkRouteComplete(1, 10.0f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd));
+    CHECK(!od::BodyWalkRouteComplete(2, 10.0f, 0.0f, 5.0f, 14.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd)); // 4 yd short of the point
+    CHECK(!od::BodyWalkRouteComplete(2, 10.0f, 0.0f, 5.0f, 10.0f, 0.0f, 9.0f, DR::kStandPullStepOffArriveYd)); // 4 yd above the point
+    // A route that ends 2 yd short (inside the old 3 yd tolerance, a 14-yd-of-16 walk) is incomplete now.
+    CHECK(!od::BodyWalkRouteComplete(2, 14.0f, 0.0f, 5.0f, 16.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd));
+
+    // Round 6 (finding 2): only a plain navmesh path is judged. NORMAL 1 alone; the shortcut (2), incomplete (4), no path (8) and
+    // NOT_USING_PATH (0x10, the straight line when tiles are missing) bits each refuse it, alone or with NORMAL.
+    CHECK(od::BodyWalkPathUsable(0x1));
+    CHECK(!od::BodyWalkPathUsable(0x0));
+    CHECK(!od::BodyWalkPathUsable(0x1 | 0x2));
+    CHECK(!od::BodyWalkPathUsable(0x1 | 0x4));
+    CHECK(!od::BodyWalkPathUsable(0x1 | 0x8));
+    CHECK(!od::BodyWalkPathUsable(0x1 | 0x10));
+
+    // Roam: a vertex inside the bound from the firing stand is fine; one beyond it (even with the endpoint inside) is a detour.
+    float const bound = ai::kStandPullTankRoamYd;
+    CHECK(od::BodyWalkVertexInRoam(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, bound));
+    CHECK(od::BodyWalkVertexInRoam(bound, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, bound));
+    CHECK(!od::BodyWalkVertexInRoam(bound + 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, bound));
+    CHECK(!od::BodyWalkVertexInRoam(0.0f, bound, 1.0f, 0.0f, 0.0f, 0.0f, bound));
+}
+
 int main()
 {
     TestParse();
@@ -564,6 +597,7 @@ int main()
     TestSettle();
     TestCommanderP3();
     TestWadeGate();
+    TestBodyWalkRoute();
     if (g_fail)
     {
         std::printf("RESULT: FAIL (%d of %d checks)\n", g_fail, g_checks);

@@ -130,6 +130,12 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("ai->LiftRunHold(true);", sup)
         ret = body(ORDERS, "void SuperviseStandReturnHold(Player* bot, PlayerbotAI* ai)")
         self.assertIn("StandReturnMoveLiveFor(bot, found->second.standReturnToken)", ret)
+        # Round 5 (review, finding 1): the claim is given up only when the stay replaces the walk; a bot in combat keeps it.
+        self.assertIn("DungeonRun::StandReturnBodyRow(standRec->run)", ret)
+        self.assertIn("run::SuperviseStandReturnHold(false, bodyRow, ai->RunHoldActive(), bot->IsInCombat())", ret)
+        self.assertIn("StandReturnHoldFate::KeepForCombat", ret)
+        self.assertLess(ret.index("StandReturnHoldFate::KeepForCombat"), ret.index("found->second.standReturnToken = 0;"))
+        self.assertLess(ret.index("found->second.standReturnToken = 0;"), ret.index("ai->StopMoving();"))
         self.assertIn("ai->StopMoving();", ret)
         self.assertIn("ai->SetRunHoldActive(true);", ret)
         self.assertIn("DungeonRun::StandReturnMoveToken", RUN_ORDERS)

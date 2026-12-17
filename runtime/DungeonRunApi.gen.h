@@ -98,6 +98,10 @@ FromResult ResolveStartStep(const DungeonPlan& plan, StartFrom from, const std::
 UntilResult ResolveUntilStep(const DungeonPlan& plan, UntilKind kind, const std::string& value, std::size_t startStep,
     const std::function<bool(std::uint32_t)>& isBossEntry, std::size_t& stop);
 
+float StandPullStepOffAllowanceYd(const Run& r);
+
+bool StandReturnBodyRow(const Run& r);
+
 bool Resume(Run& r, ResumeKind kind = ResumeKind::Player);
 
 bool ResumeChecked(Run& r, const LeadSpot& lead, std::string& refusal, DoorRead door = DoorRead::Closed);
@@ -169,7 +173,7 @@ bool MoveMayWade(bool runIssued, bool liveStep);
 bool MoveMaySwim(bool runIssued, bool liveStep, bool swimOn);
 
 bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool direct, std::uint32_t dt,
-    std::string& order, float arriveYd = kArriveYd);
+    std::string& order, float arriveYd = kArriveYd, bool tankOnly = false);
 
 std::uint32_t LiveHealthPct(float pct);
 
