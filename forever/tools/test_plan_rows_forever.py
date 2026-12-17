@@ -22272,6 +22272,7 @@ def test_hall_of_thanes_magmatus_stands_r2():
     a full rest and Magmatus are pulled from S_MB, the trash around him follows his death, and four boss tactic rows kill
     his Summoner first and interrupt Combust, Fireball and Summon Fiery Assistant."""
     problems = []
+    notes = []
     path = os.path.join(ROOT, 'sql', 'world', HOT_MAGMATUS_R2)
     if not os.path.exists(path):
         return [f'{HOT_MAGMATUS_R2} is missing']
@@ -22364,8 +22365,8 @@ def test_hall_of_thanes_magmatus_stands_r2():
                 problems.append(f'no point of lane {pid} is within 29.0 yd of {label}')
                 continue
             near = min(d2(p, mag_xy) for p in shot)
-            print(f'  {label} lane {pid}: {len(shot)} of {len(pts)} points within 29.0 yd, '
-                  f'min {near:.2f} yd from Magmatus (want >= {want:.1f})')
+            notes.append(f'  {label} lane {pid}: {len(shot)} of {len(pts)} points within 29.0 yd, '
+                         f'min {near:.2f} yd from Magmatus (want >= {want:.1f})')
             if near < want:
                 problems.append(f'lane {pid} comes {near:.2f} yd from Magmatus within 29 yd of {label} (want >= {want:.1f})')
         sp = by_guid.get(43000415)
@@ -22373,7 +22374,7 @@ def test_hall_of_thanes_magmatus_stands_r2():
             problems.append('the map 3065 spawn list has no 43000415')
         else:
             d = d2(S_A, (sp['x'], sp['y']))
-            print(f'  S_A to 43000415: {d:.2f} yd (want >= 21.0)')
+            notes.append(f'  S_A to 43000415: {d:.2f} yd (want >= 21.0)')
             if d < 21.0:
                 problems.append(f'S_A is {d:.2f} yd from 43000415 (want >= 21.0)')
         u17 = [u for u in units if int(u['leg']) == 1 and int(u['seq']) == 17]
@@ -22381,11 +22382,11 @@ def test_hall_of_thanes_magmatus_stands_r2():
             problems.append('leg 1 seq 17 has no unit rows')
         else:
             ds = [d2(S_A, (float(u['x']), float(u['y']))) for u in u17]
-            print(f'  S_A to units (1,17): {[round(v, 2) for v in ds]} (want >= 33.0)')
+            notes.append(f'  S_A to units (1,17): {[round(v, 2) for v in ds]} (want >= 33.0)')
             if min(ds) < 33.0:
                 problems.append(f'S_A is {min(ds):.2f} yd from a unit of (1,17) (want >= 33.0)')
         d = d2(S_MB, mag_xy)
-        print(f'  S_MB to Magmatus: {d:.2f} yd (want 26.5-28.5)')
+        notes.append(f'  S_MB to Magmatus: {d:.2f} yd (want 26.5-28.5)')
         if not 26.5 <= d <= 28.5:
             problems.append(f'S_MB is {d:.2f} yd from Magmatus (want 26.5-28.5)')
         for guid, want in ((21400104, 25.0), (21400094, 30.0), (21400103, 30.0)):
@@ -22394,7 +22395,7 @@ def test_hall_of_thanes_magmatus_stands_r2():
                 problems.append(f'the map 3065 spawn list has no {guid}')
                 continue
             d = d2(S_MB, (sp['x'], sp['y']))
-            print(f'  S_MB to {guid}: {d:.2f} yd (want >= {want:.1f})')
+            notes.append(f'  S_MB to {guid}: {d:.2f} yd (want >= {want:.1f})')
             if d < want:
                 problems.append(f'S_MB is {d:.2f} yd from {guid} (want >= {want:.1f})')
         tail = [u for u in units if int(u['leg']) == 1 and 26 <= int(u['seq']) <= 31]
@@ -22402,13 +22403,13 @@ def test_hall_of_thanes_magmatus_stands_r2():
             problems.append('leg 1 seq 26-31 has no unit rows')
         else:
             ds = [d2(S_MB, (float(u['x']), float(u['y']))) for u in tail]
-            print(f'  S_MB to units (1,26)-(1,31): {[round(v, 2) for v in ds]} (want >= 30.0)')
+            notes.append(f'  S_MB to units (1,26)-(1,31): {[round(v, 2) for v in ds]} (want >= 30.0)')
             if min(ds) < 30.0:
                 problems.append(f'S_MB is {min(ds):.2f} yd from a unit of (1,26)-(1,31) (want >= 30.0)')
 
     old_errors = PC.clearance_errors(old, old_units, 3065, scope=PC.scope_rows((1, 0, 28)))
     new_errors = PC.clearance_errors(rows, units, 3065, scope=PC.scope_rows((1, 0, 32)))
-    print(f'  plan_clearance: old {len(old_errors)} errors, new {len(new_errors)} errors (want 62 / 53)')
+    notes.append(f'  plan_clearance: old {len(old_errors)} errors, new {len(new_errors)} errors (want 62 / 53)')
     if len(old_errors) != 62 or len(new_errors) != 53:
         problems.append(f'plan_clearance errors are {len(old_errors)} / {len(new_errors)}, want 62 / 53')
 
@@ -22431,7 +22432,7 @@ def test_hall_of_thanes_magmatus_stands_r2():
     )
     for e in sorted(set(new_errors) - old_mapped):
         ok = any(rx.search(e) for rx in accepted)
-        print(f'  new plan_clearance error ({"accepted" if ok else "OTHER"}): {e}')
+        notes.append(f'  new plan_clearance error ({"accepted" if ok else "OTHER"}): {e}')
         if not ok:
             problems.append(f'new plan_clearance error: {e}')
 
@@ -22476,6 +22477,8 @@ def test_hall_of_thanes_magmatus_stands_r2():
             problems.append(f'a re-run of the tactic rows gives {got}, want {want_rows}')
 
     if problems:
+        for note in notes:
+            print(note)
         for p in problems:
             print('   ', p)
         for k in sorted(k for k in rows if k[0] == 1 and 12 <= k[1] <= 33):
@@ -22496,6 +22499,7 @@ def test_hall_of_thanes_north_room_r3():
     hall's north edge into the off-mesh pit. Two move rows (M_A at the west ramp's head, M_B on the north-room floor)
     put the whole party on the north-room floor before pull groups 14-17; leg 0 seq 15-21 move to seq 17-23."""
     problems = []
+    notes = []
     path = os.path.join(ROOT, 'sql', 'world', HOT_NORTH_R3)
     if not os.path.exists(path):
         return [f'{HOT_NORTH_R3} is missing']
@@ -22565,8 +22569,8 @@ def test_hall_of_thanes_north_room_r3():
         bx, by = float(b_row['x']), float(b_row['y'])
         d_a = math.dist((ax, ay), (25.3, 52.0))
         d_b = math.dist((bx, by), (24.8, 60.3))
-        print(f'  M_A {ax:.3f} {ay:.3f} -> ramp point (25.3, 52.0): {d_a:.2f} yd (want <= 20.0)')
-        print(f'  M_B {bx:.3f} {by:.3f} -> ramp foot (24.8, 60.3): {d_b:.2f} yd (want <= 6.0)')
+        notes.append(f'  M_A {ax:.3f} {ay:.3f} -> ramp point (25.3, 52.0): {d_a:.2f} yd (want <= 20.0)')
+        notes.append(f'  M_B {bx:.3f} {by:.3f} -> ramp foot (24.8, 60.3): {d_b:.2f} yd (want <= 6.0)')
         if ax > 31.0 or ay > 40.0:
             problems.append(f'M_A is at {ax:.3f} {ay:.3f}, want x <= 31.0 and y <= 40.0')
         if bx > 31.0 or by < 60.0:
@@ -22578,7 +22582,7 @@ def test_hall_of_thanes_north_room_r3():
 
     old_errors = PC.clearance_errors(old, old_units, 3065, scope=PC.scope_rows((0, 0, 21)))
     new_errors = PC.clearance_errors(rows, units, 3065, scope=PC.scope_rows((0, 0, 23)))
-    print(f'  plan_clearance: old {len(old_errors)} errors, new {len(new_errors)} errors (want 31 / 32)')
+    notes.append(f'  plan_clearance: old {len(old_errors)} errors, new {len(new_errors)} errors (want 31 / 32)')
     if len(old_errors) != 31 or len(new_errors) != 32:
         problems.append(f'plan_clearance errors are {len(old_errors)} / {len(new_errors)}, want 31 / 32')
 
@@ -22595,7 +22599,7 @@ def test_hall_of_thanes_north_room_r3():
     )
     for e in sorted(set(new_errors) - old_mapped):
         ok = any(rx.search(e) for rx in accepted)
-        print(f'  new plan_clearance error ({"accepted" if ok else "OTHER"}): {e}')
+        notes.append(f'  new plan_clearance error ({"accepted" if ok else "OTHER"}): {e}')
         if not ok:
             problems.append(f'new plan_clearance error: {e}')
 
@@ -22619,6 +22623,8 @@ def test_hall_of_thanes_north_room_r3():
                     problems.append(f'{HOT_NORTH_R3}: {table}.{col} is {len(val)} characters, want <= 255: {line[:60]}')
 
     if problems:
+        for note in notes:
+            print(note)
         for p in problems:
             print('   ', p)
         for k in sorted(k for k in rows if k[0] == 0 and 13 <= k[1] <= 23):
