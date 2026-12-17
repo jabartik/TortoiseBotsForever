@@ -1424,6 +1424,16 @@ TortoiseBots.Run.LootAheadOnDeath = 0
 TortoiseBots.Run.TetherIdleGuard = 0
 
 #
+#    TortoiseBots.Run.TetherHoldAfterChecks
+#        Description: The fight tether's target hold (the unit the member was walked back from is neither picked nor reached toward for
+#                     8 s) is stamped only once the walk is actually made: after the party-walk guard, the walk-back veto and the
+#                     walk being remembered all pass. Off, the hold is stamped when the walk is chosen, as before.
+#        Default:     0
+#
+
+TortoiseBots.Run.TetherHoldAfterChecks = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Bg.Enable

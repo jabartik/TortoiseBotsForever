@@ -556,6 +556,16 @@ int main()
         CHECK(GuardedWalkFlatOffYd(dx + 0.6f, dy, x, y) > kGuardedWalkDestYd);
     }
 
+    // TetherHoldAfterChecks (#1265, default off): the hold waits for the host's walk checks only with the key on; off, it is stamped
+    // when the policy chose the walk as before.
+    {
+        FightTether t = TankTether();
+        CHECK(!t.holdAfterChecks);
+        CHECK(!FightTetherHoldAwaitsWalk(t));
+        t.holdAfterChecks = true;
+        CHECK(FightTetherHoldAwaitsWalk(t));
+    }
+
     // TetherIdleGuard (Fix B, brd-r23-1217): a fight-tether walk back never ends in, or runs through, an idle pack's wake range plus
     // kFightTetherIdleSlackYd. Off by default: the guard is asked for nothing then, whatever the walk.
     {

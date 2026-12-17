@@ -1324,6 +1324,26 @@ void ai::FightTetherNoteRefusedReach(PlayerbotAI*, Player* bot, Unit* target)
     FightTetherHoldTarget(walked, TortoiseBots::guid::Key(target->GetGUID()), WorldTimer::getMSTime());
 }
 
+// TortoiseBots.Run.TetherHoldAfterChecks: the host calls this once the walk checks (party walk, walk-back veto, remember) pass, so a
+// refused or unremembered walk holds no target. With the key off FightTetherSupervise already stamped the hold: nothing here.
+void ai::FightTetherHoldCurrentTarget(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot)
+        return;
+    FightTether tether;
+    FightTetherMember m;
+    if (!ReadFightTether(ai, bot, tether, m) || !FightTetherHoldAwaitsWalk(tether))
+        return;
+    Unit* const current = ai->GetAiObjectContext() ? ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() : nullptr;
+    if (!current)
+        return;
+    auto& table = FightTetherWalkStateTable();
+    if (table.size() > 4096)
+        table.clear();
+    FightTetherWalkState& walked = table[TortoiseBots::guid::Key(bot->GetGUID())];
+    FightTetherHoldTarget(walked, TortoiseBots::guid::Key(current->GetGUID()), WorldTimer::getMSTime());
+}
+
 bool ai::FightTetherReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd)
 {
     if (!FightTetherHoldsTarget(ai, bot, target, reachYd))
@@ -1573,9 +1593,13 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
     if ((sPlayerbotAIConfig.avoidCreatureAuras && ai::StandLeashEndKeepout(ai, wx, wy, wz)) ||
         StandPullWalkEntersMineRing(bot, wx, wy, wz))
         return false;
-    // The unit the member fights: no pick and no reach toward it for a while (it was shot from outside the bound).
-    Unit* const current = ai->GetAiObjectContext() ? ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() : nullptr;
-    if (current)
-        FightTetherHoldTarget(walked, TortoiseBots::guid::Key(current->GetGUID()), now);
+    // The unit the member fights: no pick and no reach toward it for a while (it was shot from outside the bound). With
+    // TetherHoldAfterChecks the host stamps it only once the walk checks pass (FightTetherHoldCurrentTarget).
+    if (!FightTetherHoldAwaitsWalk(tether))
+    {
+        Unit* const current = ai->GetAiObjectContext() ? ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() : nullptr;
+        if (current)
+            FightTetherHoldTarget(walked, TortoiseBots::guid::Key(current->GetGUID()), now);
+    }
     return true;
 }
