@@ -177,6 +177,8 @@ lootAheadItemHeld	2747	yes	filled	1	some party bot carries the loot-ahead row it
 lootAheadHolder	2748	yes	filled	1	the first party bot whose bags hold the loot-ahead item
 lootAheadCarrier	2749	yes	filled	1	the default bot for the loot-ahead order (the lead bot), or the bot the order went to
 lootAheadTurn	2750	yes	filled	1	the party bot whose round-robin turn the loot-ahead corpse is (CorpseObs::turn from the corpse's loot view)
+lootAheadLootersRead	2859	yes	filled	1	the loot-ahead corpse read which party bots may loot the wanted item (CorpseObs::lootersRead)
+lootAheadLooters	2860	yes	filled	1	the party bots that may loot the wanted item (CorpseObs::looters, Creature::GetLootForPlayer + LootItem::GetUiTypeForPlayer)
 lootAheadReply	2751	yes	filled	1	the loot-ahead task answer from StateOf once the order is out (0 none, 1 ACK, 2 ERR)
 lootAheadText	2752	yes	filled	1	the loot-ahead task answer text
 lootAheadLost	2753	yes	filled	1	true when the ordered loot-ahead carrier departed or its matching host task is gone

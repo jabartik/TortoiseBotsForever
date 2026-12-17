@@ -88780,6 +88780,182 @@ static void TestLootAheadOnDeathReviewRound1()
     }
 }
 
+// Review round 2: key-off retirement before death capture and combat returns, per-bot looter eligibility,
+// hostile scan timeout not spent on its own cooldown, and expired GUIDs cleared on a same-GUID respawn.
+static void TestLootAheadOnDeathReviewRound2()
+{
+    DungeonPlan plan = TorchPlan();
+    float const bx = 1310.0f, by = -400.0f, bz = -91.8f;
+
+    // Item 1: the key off retires the death state at the tick's start, before combat returns and ordinary death capture.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        CHECK(PromoteLootAheadDeath(r, TorchFacts()) && r.lootAhead.fromDeath && r.lootAhead.pending);
+        Facts combat = TorchFacts();
+        combat.lootAheadOnDeath = false;
+        combat.anyInCombat = true;
+        combat.engagedRead = true;
+        combat.engagedUnits = {Unit(0x900, 8901, 8.0f)};
+        combat.ownFightRead = true;
+        combat.ownFightUnits = {TorchOwnDead(0xb8, bx, by, bz, 50)};
+        Tick(r, combat);
+        CHECK(!r.lootAhead.fromDeath && r.lootAhead.pending && r.lootAhead.guid == 0xb8);
+        CHECK(r.lootAheadDeaths.empty() && r.lootAheadDeathTried.empty());
+    }
+    // Item 1b: the retired death mark's host facts are not the replacement mark's (a stale corpse, looter list or bag read
+    // must not drop the new mark or pick its bot).
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts ooc = TorchFacts();
+        CHECK(PromoteLootAheadDeath(r, ooc));
+        r.fighting = true;
+        Facts stale = TorchFacts();
+        stale.lootAheadOnDeath = false;
+        stale.lootAheadRead = true;
+        stale.lootAheadBodyState = LootAheadBodyState::Present;
+        stale.lootAheadBodyRemainSec = 50;
+        stale.lootAheadLootersRead = true;
+        stale.lootAheadLooters = {"Gapri"};
+        stale.rescueRead = true;
+        stale.rescueReadX = bx;
+        stale.rescueReadY = by;
+        stale.rescueReadZ = bz;
+        stale.ownFightRead = true;
+        stale.ownFightUnits = {TorchOwnDead(0xb8, bx, by, bz, 50)};
+        Tick(r, stale);
+        CHECK(!r.lootAhead.fromDeath && r.lootAhead.pending && r.lootAhead.guid == 0xb8);
+        CHECK(!r.lootAhead.ordered && r.lootAhead.bot.empty());
+        CHECK(r.note.find("checking the party's bags") != std::string::npos);
+        Facts fresh = TorchFacts();
+        fresh.lootAheadOnDeath = false;
+        fresh.lootAheadRead = true;
+        fresh.lootAheadBodyState = LootAheadBodyState::Present;
+        fresh.lootAheadBodyRemainSec = 50;
+        fresh.lootAheadLootersRead = true;
+        fresh.lootAheadLooters = {"Gapri", "Gamag", "Garog", "Gahun"};
+        fresh.rescueRead = true;
+        fresh.rescueReadX = bx;
+        fresh.rescueReadY = by;
+        fresh.rescueReadZ = bz;
+        std::string order;
+        CHECK(LootAheadTick(r, fresh, order) && order == "loot " + GuidArg(0xb8) + " Gapri 11885");
+    }
+    {
+        Run r = Start(&plan, 811);
+        r.lootAheadDeathExpired.insert(0xb7);
+        r.lootAheadDeathFullNoted = true;
+        Facts off = TorchFacts();
+        off.lootAheadOnDeath = false;
+        Tick(r, off);
+        CHECK(r.lootAheadDeathExpired.empty() && !r.lootAheadDeathFullNoted);
+    }
+
+    // Item 2: under group loot and need-before-greed only a bot the corpse read allows may be picked; an unrestricted
+    // corpse (no reservation) still goes to the nearest bot.
+    {
+        Run q = Start(&plan, 811);
+        q.lootAhead.fromDeath = true;
+        q.lootAhead.x = bx;
+        q.lootAhead.y = by;
+        q.lootAhead.z = bz;
+        for (int method : {RemoteCommander::kLootGroup, RemoteCommander::kLootNeedBeforeGreed})
+        {
+            Facts choice = TorchFacts();
+            choice.lootMethod = method;
+            choice.lootAheadTurn = "Gapri";
+            choice.lootAheadLootersRead = true;
+            choice.lootAheadLooters = {"Gapri"};
+            CHECK(NextLootAheadBot(q, choice) == "Gapri");
+            Facts fallback = choice;
+            fallback.lootAheadLootersRead = false;
+            fallback.lootAheadLooters.clear();
+            CHECK(NextLootAheadBot(q, fallback) == "Gapri");
+            Facts open = choice;
+            open.lootAheadTurn.clear();
+            open.lootAheadLooters = {"Gapri", "Gamag", "Garog", "Gahun"};
+            CHECK(NextLootAheadBot(q, open) == "Gamag");
+        }
+    }
+
+    // Item 3: a live-hostile veto starts a cooldown; unread ticks during the cooldown do not spend the scan wait budget,
+    // and a clear read after the cooldown still orders the loot.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts ooc = TorchFacts();
+        CHECK(PromoteLootAheadDeath(r, ooc));
+        ooc.lootAheadRead = true;
+        Facts unread = ooc;
+        std::string order;
+        CHECK(LootAheadTick(r, unread, order, 1000) && order.empty() && r.lootAhead.scanWanted && r.lootAhead.scanWaitMs == 1000);
+        Facts hostileFacts = ooc;
+        hostileFacts.rescueRead = true;
+        hostileFacts.rescueReadX = bx;
+        hostileFacts.rescueReadY = by;
+        hostileFacts.rescueReadZ = bz;
+        StandPackReach hostile;
+        hostile.entry = 8901;
+        hostile.x = bx;
+        hostile.y = by + 8.0f;
+        hostile.z = bz;
+        hostile.reachYd = 10.0f;
+        hostileFacts.rescueReach = {hostile};
+        CHECK(!LootAheadTick(r, hostileFacts, order, 1000) && order.empty());
+        CHECK(r.lootAhead.pending && r.lootAhead.vetoed && !r.lootAhead.scanWanted);
+        CHECK(r.lootAhead.scanCooldownMs == kLootAheadScanCooldownMs && r.lootAhead.scanWaitMs == 0);
+        for (int i = 0; i < 4; ++i)
+        {
+            CHECK(!LootAheadTick(r, unread, order, 1000));
+            CHECK(r.lootAhead.pending && r.lootAhead.fromDeath && r.lootAhead.scanWaitMs == 0 && !r.lootAhead.scanWanted);
+        }
+        CHECK(r.lootAhead.scanCooldownMs == 1000);
+        CHECK(LootAheadTick(r, unread, order, 1000) && order.empty() && r.lootAhead.pending);
+        CHECK(r.lootAhead.scanWanted && r.lootAhead.scanCooldownMs == 0);
+        CHECK(r.lootAhead.scanWaitMs == 1000);
+        Facts clear = unread;
+        clear.rescueRead = true;
+        clear.rescueReadX = bx;
+        clear.rescueReadY = by;
+        clear.rescueReadZ = bz;
+        clear.rescueReach.clear();
+        CHECK(LootAheadTick(r, clear, order) && order == "loot " + GuidArg(0xb7) + " Gamag 11885");
+    }
+
+    // Item 4: an expired guid is freed when the unit is seen alive again, so its next death is recorded.
+    {
+        Run r = Start(&plan, 811);
+        Facts g = TorchFacts();
+        g.anyInCombat = true;
+        RecordLootAheadDeath(r, g, TorchBody(0xb7, bx, by, bz));
+        Facts late = TorchFacts();
+        late.anyInCombat = true;
+        late.lootAheadDeadRead = true;
+        late.lootAheadDead = {TorchBody(0xb7, bx, by, bz, 50)};
+        AgeLootAheadDeaths(r, late, kLootAheadDeathMaxAgeMs);
+        CHECK(r.lootAheadDeaths.empty() && r.lootAheadDeathExpired.count(0xb7));
+        Facts unread = TorchFacts();
+        RecordLootAheadDeath(r, unread, TorchBody(0xb7, bx, by, bz, 50));
+        CHECK(r.lootAheadDeaths.empty());
+        r.lootAheadDeathTried.insert(0xb7);
+        Facts alive = TorchFacts();
+        alive.anyInCombat = true;
+        alive.engagedRead = true;
+        alive.engagedUnits = {Unit(0xb7, 9956, 8.0f)};
+        Tick(r, alive);
+        CHECK(!r.lootAheadDeathExpired.count(0xb7) && !r.lootAheadDeathTried.count(0xb7));
+        RecordLootAheadDeath(r, unread, TorchBody(0xb7, bx, by, bz, 50));
+        CHECK(r.lootAheadDeaths.size() == 1 && r.lootAheadDeaths[0].guid == 0xb7);
+    }
+}
+
 static void TestLootAheadHandover()
 {
     auto dead = [](std::uint64_t guid, std::uint32_t entry, float x, float y, float z, std::int32_t remain = 30)
@@ -98671,6 +98847,7 @@ int main()
     TestLootAheadAndDecayedPause();
     TestLootAheadOnDeath();
     TestLootAheadOnDeathReviewRound1();
+    TestLootAheadOnDeathReviewRound2();
     TestLootAheadHandover();
     TestBrdLyceumTorchMigrationHandover();
     TestLootAheadAndHandoverRespectUntilStop();

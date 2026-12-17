@@ -88,6 +88,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -2857,6 +2858,8 @@ struct Facts
     std::string lootAheadHolder;        // ... the first such bot
     std::string lootAheadCarrier;       // the default bot for the loot-ahead order (the lead bot)
     std::string lootAheadTurn;          // the party bot whose round-robin turn the loot-ahead corpse is ("" none)
+    bool lootAheadLootersRead = false;  // the loot-ahead corpse read which party bots may loot the wanted item
+    std::vector<std::string> lootAheadLooters; // those party bot names
     int lootAheadReply = 0;             // its task answer since the loot-ahead order: 0 none, 1 ACK, 2 ERR
     std::string lootAheadText;
     bool lootAheadLost = false;         // true when the ordered carrier departed or its matching host task is gone
@@ -6692,6 +6695,12 @@ inline void RetireLootAheadOnDeathState(Run& r)
     if (r.lootAhead.fromDeath)
         ForgetLootAhead(r);
     ForgetLootAheadDeaths(r);
+}
+
+inline bool HasLootAheadOnDeathState(const Run& r)
+{
+    return r.lootAhead.fromDeath || !r.lootAheadDeaths.empty() || !r.lootAheadDeathTried.empty() ||
+        !r.lootAheadDeathExpired.empty() || r.lootAheadDeathFullNoted;
 }
 
 TB_RUN_FN void Pause(Run& r, const std::string& why)
@@ -35309,6 +35318,49 @@ inline void DropLootAheadDeathsOfItem(Run& r, std::uint32_t item)
         r.lootAheadDeaths.end());
 }
 
+// A positive alive read of a guid frees it from the death-record bookkeeping: a creature that respawns (same guid) is
+// a fresh death the next time it dies. Only the seen-alive guids are cleared.
+inline void ClearLootAheadRespawnedGuids(Run& r, const Facts& f)
+{
+    if (r.lootAheadDeathExpired.empty() && r.lootAheadDeathTried.empty())
+        return;
+    auto alive = [&](std::uint64_t guid)
+    {
+        if (!guid)
+            return;
+        r.lootAheadDeathExpired.erase(guid);
+        r.lootAheadDeathTried.erase(guid);
+    };
+    auto unit = [&](const UnitFact& u) { alive(u.guid); };
+    for (const UnitFact& u : f.engagedUnits)
+        unit(u);
+    for (const UnitFact& u : f.partyAttackers)
+        unit(u);
+    for (const UnitFact& u : f.units)
+        unit(u);
+    for (const UnitFact& u : f.packResidue)
+        unit(u);
+    for (const UnitFact& u : f.patrollers)
+        unit(u);
+    for (const UnitFact& u : f.standPatrols)
+        unit(u);
+    for (const UnitFact& u : f.nestUnits)
+        unit(u);
+    for (const UnitFact& u : f.ccHeld)
+        unit(u);
+    for (const UnitFact& u : f.hopUnits)
+        unit(u);
+    for (const MemberFact& m : f.members)
+        for (const UnitFact& u : m.engaged)
+            unit(u);
+    for (const OwnUnitFact& u : f.ownFightUnits)
+        if (u.state == OwnUnitState::Alive)
+            alive(u.guid);
+    for (const OwnUnitFact& u : f.stepFightUnits)
+        if (u.state == OwnUnitState::Alive)
+            alive(u.guid);
+}
+
 // A dead body of a wanted entry, read by the glue or by the fight's own unit read: recorded for the later row it serves.
 // A body already tried in this out-of-combat window is not looked at again (its notes are written once).
 inline void RecordLootAheadDeath(Run& r, const Facts& f, const LootAheadDeadFact& d)
@@ -35518,9 +35570,22 @@ inline std::string NextLootAheadBot(const Run& r, const Facts& f)
                 return true;
         return false;
     };
+    auto allowed = [&](const std::string& name)
+    {
+        if (f.lootAheadLootersRead)
+            return std::find(f.lootAheadLooters.begin(), f.lootAheadLooters.end(), name) != f.lootAheadLooters.end();
+        // Without the per-bot read: under the group methods the run accepts, an assigned turn holder is the only member
+        // the loot rules let loot the corpse; a released turn or free-for-all leaves it to any party bot.
+        if (f.lootAheadTurn.empty() || f.lootMethod == RemoteCommander::kLootFfa)
+            return true;
+        if (f.lootMethod == RemoteCommander::kLootRoundRobin || f.lootMethod == RemoteCommander::kLootGroup ||
+            f.lootMethod == RemoteCommander::kLootNeedBeforeGreed || f.lootMethod == RemoteCommander::kLootMaster)
+            return name == f.lootAheadTurn;
+        return true;
+    };
     auto ok = [&](const MemberFact& m)
     {
-        return !m.name.empty() && !human(m.name) && !m.frozen && m.yd < 1000.0f;
+        return !m.name.empty() && !human(m.name) && !m.frozen && m.yd < 1000.0f && allowed(m.name);
     };
     // A death mark's turn holder goes first only under round robin (the one looter the rules allow). The core also names a
     // turn holder for shared corpses under free-for-all, where any party bot may loot: the nearest one goes below.
@@ -35551,7 +35616,8 @@ inline std::string NextLootAheadBot(const Run& r, const Facts& f)
     for (const MemberFact& m : f.members)
         if (ok(m) && !tried(m.name))
             return m.name;
-    if (!f.lootAheadCarrier.empty() && !tried(f.lootAheadCarrier) && !human(f.lootAheadCarrier))
+    if (!f.lootAheadCarrier.empty() && !tried(f.lootAheadCarrier) && !human(f.lootAheadCarrier) &&
+        allowed(f.lootAheadCarrier))
         return f.lootAheadCarrier;
     return std::string();
 }
@@ -35574,6 +35640,7 @@ inline void LootAheadHandleWait(Run& r, const std::string& skip)
         r.lootAhead.vetoed = true;
         r.lootAhead.scanWanted = false;
         r.lootAhead.scanCooldownMs = kLootAheadScanCooldownMs;
+        r.lootAhead.scanWaitMs = 0;
         LootAheadWaitNote(r, skip);
         return;
     }
@@ -35601,6 +35668,10 @@ inline void LootAheadHandleWait(Run& r, const std::string& skip)
 inline bool LootAheadDeathScanHolds(Run& r, const std::string& skip, std::uint32_t dt)
 {
     if (!r.lootAhead.fromDeath || skip != "waiting for live hostile read")
+        return false;
+    // A cooldown after a live-hostile veto has no scan outstanding: keep the mark and its scan budget, but let the plan
+    // progress as it does on the veto tick itself.
+    if (!r.lootAhead.scanWanted)
         return false;
     r.lootAhead.scanWaitMs += dt;
     if (r.lootAhead.scanWaitMs < kRescueScanWaitMs)
@@ -46452,6 +46523,37 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // The reason a `bring` order goes out belongs to that order only (the revive bring's; the glue names it): every tick
     // starts without one, so a refused or superseded bring never labels another.
     r.bringWhy.clear();
+    std::optional<Facts> retiredView;
+    const Facts* facts = &raw;
+    if (!raw.lootAheadOnDeath)
+    {
+        if (r.lootAhead.fromDeath)
+        {
+            // The host read raw before this retirement for the death mark it retires now. A replacement mark captured from
+            // this tick's own dead units must not inherit that mark's bag, corpse, looter or pack observations.
+            retiredView.emplace(raw);
+            retiredView->lootAheadRead = false;
+            retiredView->lootAheadItemHeld = false;
+            retiredView->lootAheadHolder.clear();
+            retiredView->lootAheadCarrier.clear();
+            retiredView->lootAheadTurn.clear();
+            retiredView->lootAheadLootersRead = false;
+            retiredView->lootAheadLooters.clear();
+            retiredView->lootAheadReply = 0;
+            retiredView->lootAheadText.clear();
+            retiredView->lootAheadLost = false;
+            retiredView->lootAheadBodyState = LootAheadBodyState::Unknown;
+            retiredView->lootAheadBodyRemainSec = -1;
+            retiredView->lootAheadPackRowsRead = false;
+            retiredView->lootAheadPackRows.clear();
+            facts = &*retiredView;
+        }
+        if (HasLootAheadOnDeathState(r))
+            RetireLootAheadOnDeathState(r);
+    }
+    else
+        ClearLootAheadRespawnedGuids(r, raw);
+    const Facts& base = *facts;
     // The full wipe is latched on any tick that reads the whole party dead, whatever the run is doing (paused for its
     // regroups that did not hold, in a death loop, in a route return): the party the host revives a second later must
     // still owe the return when the regroup ends (live Shadowfang Keep: wipe, revive at +1 s, no decision, the walk back).
@@ -46459,13 +46561,13 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // return applies to owes it: a real player, a raid or the rescue off decides its own way back (WipeReturnRescue
     // refuses the return for them), so a party that stops being the return's (a player joined) drops what it owed,
     // and a pause of it names no return that was never theirs.
-    if (!WipeReturnApplies(raw))
+    if (!WipeReturnApplies(base))
     {
         r.wipeReturnOwed = false;
         r.wipeReturnDue = false;
         r.wipeReturnStandRow = false;
     }
-    else if (r.state != State::Done && (PartyAllDead(raw) || WipePartyCollapsed(raw)))
+    else if (r.state != State::Done && (PartyAllDead(base) || WipePartyCollapsed(base)))
     {
         r.wipeReturnOwed = true;
         // #1104: a full wipe's return is never the stand-row near wipe's. The survivors can die after its regroup
@@ -46475,14 +46577,14 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     }
     if (r.state != State::Done)
     {
-        CountFullWipe(r, raw);
+        CountFullWipe(r, base);
         if (r.state == State::Paused)
-            CountIncidentWipe(r, raw); // a running tick counts it in NoteWipes, after the window's own count
+            CountIncidentWipe(r, base); // a running tick counts it in NoteWipes, after the window's own count
         // The revive after a full wipe starts the fight's clocks over (#937): the party that comes back walks into the
         // fight the dead party left, and the ceiling must not judge it on the time the dead stood there.
-        if (PartyAllDead(raw) || WipePartyCollapsed(raw))
+        if (PartyAllDead(base) || WipePartyCollapsed(base))
             r.wipeClockResetDue = true;
-        else if (r.wipeClockResetDue && raw.total > 0 && raw.dead == 0 && raw.leadAlive)
+        else if (r.wipeClockResetDue && base.total > 0 && base.dead == 0 && base.leadAlive)
         {
             r.wipeClockResetDue = false;
             r.fightMs = 0;
@@ -46491,12 +46593,12 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     }
     // A bot outside the instance is no part of the party's fight (PlanMapFightView: Dire Maul West r38 slot B).
     Facts view;
-    bool const offMap = PlanMapFightView(raw, view);
-    const Facts& in = offMap ? view : raw;
+    bool const offMap = PlanMapFightView(base, view);
+    const Facts& in = offMap ? view : base;
     // The units a script holds at 1 hp (or 1 % or less) are watched first, on the party's own read: a unit held
     // long enough is no kill target (CannotDieNow), and a step that lets it go treats its fight as no fight.
     std::string const heldNote = CannotDieTick(r, in, dt);
-    HeldProbeTick(r, raw);
+    HeldProbeTick(r, base);
     // Combat with units the group cannot attack only, or that cannot die now, is no fight (UnattackableOnlyFight,
     // UnattackableOnlyFightOrHeld) once the same units have stood so for the grace (UnattackableGraceTick): the step
     // runs on a view with the combat flags cleared.
@@ -49733,8 +49835,6 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         if (PromoteLootAheadDeath(r, f))
             return order;
     }
-    else if (r.lootAhead.fromDeath || !r.lootAheadDeaths.empty() || !r.lootAheadDeathTried.empty())
-        RetireLootAheadOnDeathState(r);
     // A death mark does not act during a regroup or a walk back: the hold returns before the loot tick. An order already out
     // keeps its answer read (LootAheadTick), as before.
     bool const deathHeld = r.lootAhead.fromDeath && !r.lootAhead.ordered && (r.regroup || r.walkBack);

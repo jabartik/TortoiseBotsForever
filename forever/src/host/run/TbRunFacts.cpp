@@ -3323,14 +3323,33 @@ public:
         out.replyText = state.text;
         out.taskOrder = state.order;
         // The remembered corpse of a loot step, read only after a refusal (Commander.cpp:12815-12834): whose round-robin turn it is, and whether the item
-        // is still on it.
+        // is still on it. For the loot-ahead corpse each party bot is also asked whether the wanted item is its to loot.
         DungeonRun::Run const& run = _c.rec->run;
-        auto readCorpse = [&](std::uint64_t handle, std::uint32_t item, fx::CorpseObs& corpse)
+        auto canLootItem = [](Player* member, Creature* body, std::uint32_t item) -> bool
+        {
+            if (!member || !item || !member->IsAlive() || !member->isAllowedToLoot(body))
+                return false;
+            Loot* loot = body->GetLootForPlayer(member);
+            if (!loot || loot->isLooted())
+                return false;
+            for (LootItem const& lootItem : loot->items)
+            {
+                if (lootItem.itemid != item || lootItem.is_looted)
+                    continue;
+                auto const ui = lootItem.GetUiTypeForPlayer(member, *loot);
+                if (ui.has_value() && fx::LootAheadSlotEligible(*ui == LOOT_SLOT_TYPE_ALLOW_LOOT,
+                        *ui == LOOT_SLOT_TYPE_OWNER, *ui == LOOT_SLOT_TYPE_ROLL_ONGOING))
+                    return true;
+            }
+            return false;
+        };
+        auto readCorpse = [&](std::uint64_t handle, std::uint32_t item, fx::CorpseObs& corpse, bool looters)
         {
             ObjectGuid guid;
             if (!handle || !ResolveHandle(_c.rec->leader, handle, guid) || !_c.map)
                 return;
             if (Creature* body = _c.map->GetCreature(guid))
+            {
                 for (ObjectGuid memberGuid : members)
                 {
                     Player* member = memberGuid == lead->GetGUID() ? lead : ObjectAccessor::FindPlayer(memberGuid);
@@ -3349,6 +3368,19 @@ public:
                                 corpse.hasItem = corpse.hasItem || (lootItem.itemid == item && !lootItem.is_looted);
                     }
                 }
+                if (looters)
+                {
+                    corpse.lootersRead = true;
+                    for (ObjectGuid memberGuid : members)
+                    {
+                        Player* member = memberGuid == lead->GetGUID() ? lead : ObjectAccessor::FindPlayer(memberGuid);
+                        if (!member || !member->IsInWorld() || member->FindMap() != _c.map)
+                            continue;
+                        if (canLootItem(member, body, item))
+                            corpse.looters.push_back(member->GetName());
+                    }
+                }
+            }
         };
         if (step.kind == ai::PlanStepKind::Loot && step.item && !run.lootRefusal.empty())
         {
@@ -3357,10 +3389,10 @@ public:
                 : run.lootOrderCorpseGuid ? run.lootOrderCorpseGuid
                 : (run.lootStepCorpse.step == run.step && run.lootStepCorpse.entry == step.entry ? run.lootStepCorpse.guid : 0);
             if (targetGuid)
-                readCorpse(targetGuid, step.item, out.corpse);
+                readCorpse(targetGuid, step.item, out.corpse, false);
         }
         if ((run.lootAhead.pending || run.lootAhead.active) && run.lootAhead.item)
-            readCorpse(run.lootAhead.guid, run.lootAhead.item, out.lootAheadCorpse);
+            readCorpse(run.lootAhead.guid, run.lootAhead.item, out.lootAheadCorpse, true);
         return true;
     }
 
