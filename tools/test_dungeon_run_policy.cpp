@@ -94962,6 +94962,276 @@ static void TestBodyPullAdoptionRecordsOpenBaseline()
     CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 1);
 }
 
+// ---- Stand pull arrival adoption (TortoiseBots.Run.StandPullAdoptArrival) ----
+// Scholomance step 23 (r24a): the stand S (seq 22) and the row's pull (flags 16785408 = StandPull + NoWalk). The walkers reach S
+// before any pullback, so the first fight opens on arrival. The key decides whether that fight is the row's pull.
+static constexpr float kArrivalStandX = 261.0f;
+static constexpr float kArrivalStandY = 67.0f;
+static constexpr float kArrivalStandZ = 110.0f;
+
+struct AdoptTuningGuard
+{
+    RunTuning saved;
+    AdoptTuningGuard() : saved(Tuning()) {}
+    ~AdoptTuningGuard() { SetTuning(saved); }
+};
+
+static void SetStandPullAdoptArrival(bool on)
+{
+    RunTuning tuned = Tuning();
+    tuned.standPullAdoptArrival = on;
+    SetTuning(tuned);
+}
+
+static DungeonPlan ArrivalPlan()
+{
+    DungeonPlan plan;
+    plan.killFirst = {10489};
+    PlanStep stand = Step(PlanStepKind::Move, kArrivalStandX, kArrivalStandY, kArrivalStandZ);
+    stand.leg = 0;
+    PlanStep pull = PullStep(252.5f, {10489}, ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk);
+    pull.leg = 0;
+    pull.x = 252.5f;
+    pull.y = kArrivalStandY;
+    pull.z = kArrivalStandZ;
+    pull.radius = 4.0f;
+    plan.steps = {stand, pull, Step(PlanStepKind::Move, 260.0f, 60.0f, 125.0f)};
+    return plan;
+}
+
+static MemberFact ArrivalMemberAt(const std::string& name, float x, float y, float z)
+{
+    MemberFact m;
+    m.name = name;
+    m.x = x;
+    m.y = y;
+    m.z = z;
+    m.yd = std::sqrt((x - kArrivalStandX) * (x - kArrivalStandX) + (y - kArrivalStandY) * (y - kArrivalStandY) +
+        (z - kArrivalStandZ) * (z - kArrivalStandZ));
+    return m;
+}
+
+// The stand before any fight: the row's unit (guid 9, entry 10489) 15 yd from the lead bot, a hostile a pullback would pull.
+static Facts ArrivalCalm(float leadX = kArrivalStandX, float leadY = kArrivalStandY, float leadZ = kArrivalStandZ)
+{
+    Facts f = Party(0);
+    f.leadX = leadX;
+    f.leadY = leadY;
+    f.leadZ = leadZ;
+    f.leadIsTank = true;
+    f.seen = true;
+    f.pullStand = true;
+    f.leadShotYd = 30.0f;
+    f.standPullLeash = true;
+    UnitFact u = Unit(9, 10489, 15.0f);
+    u.hostile = true;
+    u.losLead = true;
+    u.z = kArrivalStandZ;
+    u.formation = 100;
+    u.patrols = true;
+    f.units = {u};
+    f.standPatrols = {u};
+    f.members = {ArrivalMemberAt("Tanky", leadX, leadY, leadZ)};
+    return f;
+}
+
+// The fight is open: the row's unit hits the party from 1.5 yd off the lead bot.
+static Facts ArrivalFight(float leadX = kArrivalStandX, float leadY = kArrivalStandY, float leadZ = kArrivalStandZ)
+{
+    Facts f = ArrivalCalm(leadX, leadY, leadZ);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.leadPullRead = true;
+    f.leadPullActive = false;
+    UnitFact u = f.units.front();
+    u.hostile = true;
+    u.attackable = true;
+    u.hitsParty = true;
+    u.maxHealth = 100;
+    u.health = 100;
+    u.distLead = 1.5f;
+    u.x = leadX + 1.5f;
+    u.y = leadY;
+    u.z = leadZ;
+    f.units = {u};
+    f.engagedUnits = {u};
+    f.members[0].inCombat = true;
+    return f;
+}
+
+// 1. r24a at step 23 (ADOPT): the walkers reach the stand and the first fight opens there with no pullback out. The key on makes
+// that fight the row's pull: the leash and the tank's hold arm from the stand, stand-pull-adopt is logged, no pull counter moves.
+static void TestStandPullAdoptArrivalArmsTheLeashAndTheHold()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    Facts fight = ArrivalFight();
+    Tick(r, fight);
+    CHECK(r.standLeashOn && r.standLeashStep == 1 && r.standLeashFought);
+    CHECK(r.standHoldStep == 1 && r.standHoldFought);
+    CHECK(r.standLeashX == kArrivalStandX && r.standLeashY == kArrivalStandY && r.standLeashZ == kArrivalStandZ);
+    CHECK(r.pulls == 0 && r.pullGuid == 0);
+    CHECK(CountEvents(r, "stand-pull-adopt") == 1 && CountEvents(r, "stand-pull-order") == 1 &&
+        CountEvents(r, "stand-pull-open") == 1);
+    bool textOk = false;
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "stand-pull-adopt")
+            textOk = e.why.find("the fight came to the stand before the pullback (10489 ") != std::string::npos &&
+                e.why.find("yd from the lead bot): the fight is the row's pull") != std::string::npos;
+    CHECK(textOk);
+}
+
+// 2. Key 0 (the default): the same arrival fight is no pull. Nothing is armed and nothing is logged.
+static void TestStandPullAdoptArrivalKeyOffIsNoOp()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(false);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    Tick(r, ArrivalFight());
+    CHECK(!r.standLeashOn && r.standHoldStep == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0 && CountEvents(r, "stand-pull-order") == 0);
+}
+
+// 3. ADOPT anchored off the stand: the tank fights 11.5 yd from it (270.72 73.16 110.0, past kHoldReturnYd): the leash is anchored
+// at the lead bot, as ArmStandLeash does for any pullback that goes out from there.
+static void TestStandPullAdoptArrivalAnchorsAtTheLeadOffTheStand()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    Tick(r, ArrivalFight(270.72f, 73.16f, kArrivalStandZ));
+    CHECK(r.standLeashOn && r.standHoldStep == 1);
+    CHECK(std::fabs(r.standLeashX - 270.72f) < 0.01f && std::fabs(r.standLeashY - 73.16f) < 0.01f);
+    CHECK(CountEvents(r, "stand-pull-adopt") == 1);
+}
+
+// 4. NO: the lead bot 24.8 yd from the stand (256.97 91.5 110.0), beyond ai::kStandPullTankRoamYd: the fight is not the stand's.
+static void TestStandPullAdoptArrivalNeedsTheLeadAtTheStand()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    StandPullArrivalAdopt(r, ArrivalFight(256.97f, 91.5f, kArrivalStandZ));
+    CHECK(!r.standLeashOn && r.standHoldStep == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0);
+}
+
+// 5. NO: only a unit outside the row is engaged (10476 at 247.2 101.1, the hall pack): nothing is adopted.
+static void TestStandPullAdoptArrivalIgnoresAForeignUnit()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    Facts fight = ArrivalCalm();
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact hall = Unit(77, 10476, 30.0f);
+    hall.hostile = true;
+    hall.attackable = true;
+    hall.hitsParty = true;
+    hall.x = 247.2f;
+    hall.y = 101.1f;
+    hall.z = kArrivalStandZ;
+    fight.engagedUnits = {hall};
+    StandPullArrivalAdopt(r, fight);
+    CHECK(!r.standLeashOn && r.standHoldStep == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0);
+}
+
+// 6. NO: a body row (the fight-back body flags with its fight point read): BodyPullWalkTick owns it, the adoption does nothing.
+static void TestStandPullAdoptArrivalSkipsBodyRows()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts fight = BodyPullFacts(16.0f);
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact u = fight.units.front();
+    u.hostile = true;
+    u.attackable = true;
+    u.distLead = 10.0f;
+    u.x = kBodyStandX + 10.0f;
+    u.y = kBodyStandY;
+    u.z = kBodyStandZ;
+    fight.engagedUnits = {u};
+    StandPullArrivalAdopt(r, fight);
+    CHECK(!r.standLeashOn && r.standHoldStep == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0);
+}
+
+// 7. Once per fight: a second tick of the same fight adds no second stand-pull-adopt, stand-pull-order or stand-pull-open.
+static void TestStandPullAdoptArrivalIsOncePerFight()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    Facts fight = ArrivalFight();
+    Tick(r, fight);
+    Tick(r, fight);
+    StandPullArrivalAdopt(r, fight);
+    CHECK(CountEvents(r, "stand-pull-adopt") == 1 && CountEvents(r, "stand-pull-order") == 1 &&
+        CountEvents(r, "stand-pull-open") == 1);
+}
+
+// 8. The fight ends with units left: the fight-end clears free the step, and the row's own pullback goes out and arms as usual.
+static void TestStandPullAdoptArrivalFightEndFreesThePullback()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    Tick(r, ArrivalFight());
+    CHECK(r.standLeashOn && r.standHoldStep == 1);
+    Facts over = ArrivalCalm();
+    std::string order;
+    for (std::uint32_t i = 0; i < 3 && order.empty(); ++i)
+        order = Tick(r, over);
+    CHECK(order == "pullback 9");
+    CHECK(CountEvents(r, "stand-pull-order") == 2 && CountEvents(r, "stand-pull-adopt") == 1);
+    CHECK(r.standLeashOn && r.standLeashStep == 1);
+}
+
+// 9. NO: the step is the stand's own Move row, not a pull row.
+static void TestStandPullAdoptArrivalNeedsAPullRow()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 0);
+    StandPullArrivalAdopt(r, ArrivalFight());
+    CHECK(!r.standLeashOn && r.standHoldStep == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0);
+}
+
+// 10. NO: in a raid, with a dead lead bot, or with a lead bot that is not the tank: nothing is adopted.
+static void TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    Facts raid = ArrivalFight();
+    raid.raid.on = true;
+    StandPullArrivalAdopt(r, raid);
+    Facts dead = ArrivalFight();
+    dead.leadAlive = false;
+    StandPullArrivalAdopt(r, dead);
+    Facts notTank = ArrivalFight();
+    notTank.leadIsTank = false;
+    StandPullArrivalAdopt(r, notTank);
+    CHECK(!r.standLeashOn && r.standHoldStep == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0);
+}
+
 int main()
 {
     TestSwimmersAreBroughtAtOnceWhenTheWalkIsRefused();
@@ -96547,6 +96817,16 @@ int main()
     TestStandPullWalkCancelAfterStepAdvance();
     TestStandPullTankWithinReturnYdIsNotWalked();
     TestStandPullTankWalkIsNotResentWhileTheTankMakesWay();
+    TestStandPullAdoptArrivalArmsTheLeashAndTheHold();
+    TestStandPullAdoptArrivalKeyOffIsNoOp();
+    TestStandPullAdoptArrivalAnchorsAtTheLeadOffTheStand();
+    TestStandPullAdoptArrivalNeedsTheLeadAtTheStand();
+    TestStandPullAdoptArrivalIgnoresAForeignUnit();
+    TestStandPullAdoptArrivalSkipsBodyRows();
+    TestStandPullAdoptArrivalIsOncePerFight();
+    TestStandPullAdoptArrivalFightEndFreesThePullback();
+    TestStandPullAdoptArrivalNeedsAPullRow();
+    TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid();
     TestStandHoldRecallDefersForAMageOffTheStand();
     TestStandHoldRecallReleasesWhenTheDeferralRunsOut();
     TestStandHoldRecallRestartsWhenTheMemberReturns();

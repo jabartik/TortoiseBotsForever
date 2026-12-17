@@ -1298,6 +1298,19 @@ TortoiseBots.Run.WadeDepthYd = 2.03128
 TortoiseBots.Run.StandHoldRecallSec = 0
 
 #
+#    TortoiseBots.Run.StandPullAdoptArrival
+#        Description: A stand-pull row whose fight opens at the stand before its pullback went out (the walkers reached the
+#                     stand first, so no pull armed the leash or the tank's hold) counts that fight as the row's pull: the
+#                     leash and the tank's hold arm as after a pullback, `stand-pull-adopt` is logged, and the row's own
+#                     pullback still goes out for the units left once that fight is over. Scholomance step 23: the lap guard
+#                     drew the walkers to the stand and a member stepped off it under attackers. 0 keeps the old behaviour
+#                     (no leash). Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullAdoptArrival = 0
+
+#
 #    TortoiseBots.Run.AmmoForeverCrafted
 #        Description: The hunter ammo refill also ranks the Forever crafted level-60 ammunition (Swiftfeather Arrow 274387,
 #                     Swiftstrike Shot 274388; ~24.6 DPS) for level-60 hunters. Off, the Thorium tier is the best ammo.

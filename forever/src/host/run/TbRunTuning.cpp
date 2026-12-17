@@ -139,6 +139,7 @@ void LoadConfig()
         sConfigMgr->GetFloatDefault("TortoiseBots.Run.WadeDepthYd", defaults.wadeDepthYd), 0.5f, 5.0f, defaults.wadeDepthYd,
         clamped);
     tuning.ammoForeverCrafted = sConfigMgr->GetBoolDefault("TortoiseBots.Run.AmmoForeverCrafted", defaults.ammoForeverCrafted);
+    tuning.standPullAdoptArrival = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival);
     tuning.ammoFreeSlotReserve = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.AmmoFreeSlotReserve",
         sConfigMgr->GetIntDefault("TortoiseBots.Run.AmmoFreeSlotReserve", std::int32_t(defaults.ammoFreeSlotReserve)), 0, 16,
         clamped));

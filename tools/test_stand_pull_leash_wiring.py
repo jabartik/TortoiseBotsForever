@@ -3,6 +3,7 @@ ReachTargetActions.cpp. The pure rules are in tools/test_dungeon_run_policy.cpp;
 nobody is walked mid-cast, a healer is not walked out of reach or sight of the tank, and a walk (or a hold of a defence unit) needs
 a point that sees the member's target."""
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -1327,6 +1328,64 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         held = body(POLICY, "inline bool StandPullReleaseChaseHeld(", "\n    }\n")
         self.assertIn("l.membersSuspended && l.suspendedByRelease", held)
         self.assertIn("melee && targetNearIdlePack", held)
+
+
+class StandPullAdoptWiringTest(unittest.TestCase):
+    """TortoiseBots.Run.StandPullAdoptArrival: the policy function, its one call in TickBody's combat branch, and the key's plumbing."""
+    TUNING_H = (ROOT / "runtime/DungeonRunTuning.h").read_text()
+    TUNING_LOADER = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
+    CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
+    CONFIG_DOC = (ROOT / "docs/server/configuration.md").read_text()
+    FN = "inline void StandPullArrivalAdopt(Run& r, const Facts& f)\n{"
+    TICK = "inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)\n{"
+    WALK = "BodyPullWalkTick(r, f, dt, order);"
+    CALL = "StandPullArrivalAdopt(r, f);"
+
+    def test_policy_function_is_defined_before_tick_body(self):
+        self.assertLess(RUN_POLICY.index(self.FN), RUN_POLICY.index(self.TICK))
+
+    def test_tick_body_calls_it_right_after_the_body_walk_in_the_combat_branch(self):
+        tick = body(RUN_POLICY, self.TICK, "\n}\n")
+        self.assertEqual(tick.count(self.CALL), 1)
+        combat = tick.index("if (f.anyInCombat && !objectDone && !ownFightOver)")
+        walk = tick.index(self.WALK, combat)
+        adopt = tick.index(self.CALL, combat)
+        between = tick[walk + len(self.WALK):adopt]
+        lines = [l.strip() for l in between.splitlines() if l.strip()]
+        self.assertTrue(all(l.startswith("//") for l in lines), lines)
+
+    def test_adoption_is_gated_by_the_key_and_the_row_rules(self):
+        fn = body(RUN_POLICY, self.FN, "\n}\n")
+        self.assertIn("Tuning().standPullAdoptArrival", fn)
+        for guard in ("r.state != State::Running", "f.raid.on", "!f.leadAlive", "!f.leadIsTank", "InEvent(r)",
+                      "EventHoldAhead(r)", "StandPullBody(r, *s)", "ai::kStandPullTankRoamYd"):
+            self.assertIn(guard, fn)
+
+    def test_adoption_arms_what_a_pullback_from_the_stand_arms_and_no_pull_bookkeeping(self):
+        fn = body(RUN_POLICY, self.FN, "\n}\n")
+        self.assertIn("ArmStandLeash(r, f, true);", fn)
+        self.assertIn("ArmStandTankHold(r, f, true);", fn)
+        self.assertIn('"stand-pull-adopt"', fn)
+        self.assertIn('"stand-pull-open"', fn)
+        self.assertNotRegex(fn, r"\b(pulls|pullTries|pullGuid|joiner\w*)\s*(\+\+|\+=|=[^=])")
+        self.assertNotRegex(fn, r"\bstatic\b")
+
+    def test_key_is_read_default_off_and_in_the_tuning_equality(self):
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival)', self.TUNING_LOADER)
+        self.assertIn("bool standPullAdoptArrival = false;", self.TUNING_H)
+        self.assertIn("a.standPullAdoptArrival == b.standPullAdoptArrival", self.TUNING_H)
+        self.assertIn("static_assert(RunTuning{}.standPullAdoptArrival == false", RUN_POLICY)
+
+    def test_template_ships_the_key_off_with_a_reload_block(self):
+        m = re.search(r"^TortoiseBots\.Run\.StandPullAdoptArrival = 0$", self.CONF, re.M)
+        self.assertIsNotNone(m, "TortoiseBots.Run.StandPullAdoptArrival is not shipped as 0")
+        block = self.CONF[:m.start()]
+        block = block[block.rindex("#    TortoiseBots.Run.StandPullAdoptArrival"):]
+        self.assertIn("Default:     0", block)
+        self.assertIn(".reload config", block)
+
+    def test_configuration_doc_lists_the_key(self):
+        self.assertRegex(self.CONFIG_DOC, r"\| `TortoiseBots\.Run\.StandPullAdoptArrival` \| `0` \|")
 
 
 if __name__ == "__main__":
