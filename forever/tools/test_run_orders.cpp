@@ -590,6 +590,35 @@ static void TestBodyWalkRoute()
     CHECK(!od::BodyWalkVertexInRoam(0.0f, bound, 1.0f, 0.0f, 0.0f, 0.0f, bound));
 }
 
+// bp-strat180-r2-1217: a body pull's step-off point is judged on the navmesh (StepOffOnMesh). The candidate is (10, 0, 5); the path ends at `end`.
+// The refusal's tail says where the way ended (BodyWalkUnreadTail).
+static void TestBodyPullStepOffMesh()
+{
+    float const arrive = DR::kStandPullStepOffArriveYd;
+    using Pick = od::StepOffMeshPick;
+    // A plain navmesh path that ends 0.4 yd from the point: accepted (the 3D tolerance is 1 yd less 0.25).
+    CHECK(od::StepOffOnMesh(0x1, 2, 10.4f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Accept);
+    // 0.8 yd: past the accept tolerance, but beside the point (2 yd flat): the point moves to the path's end.
+    CHECK(od::StepOffOnMesh(0x1, 2, 10.8f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Snap);
+    // 1.6 yd flat, 0.9 yd up: Snap (3D 1.84 is past the accept tolerance, flat 1.6 and up 0.9 inside the snap box).
+    CHECK(od::StepOffOnMesh(0x1, 2, 11.6f, 0.0f, 5.9f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Snap);
+    // 3.0 yd flat: the path stops well short of the point: skipped.
+    CHECK(od::StepOffOnMesh(0x1, 2, 13.0f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    // Not a plain navmesh path: incomplete (NORMAL|INCOMPLETE), shortcut, no path: skipped whatever the end.
+    CHECK(od::StepOffOnMesh(0x5, 2, 10.4f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    CHECK(od::StepOffOnMesh(0x2, 2, 10.4f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    CHECK(od::StepOffOnMesh(0x8, 2, 10.4f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    // One vertex is no route, even when its only vertex sits on the point.
+    CHECK(od::StepOffOnMesh(0x1, 1, 10.0f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    // The shape of the live refusal (assumed end, 2.1 yd off the point, 1.7 yd up): skipped, the search goes on.
+    CHECK(od::StepOffOnMesh(0x1, 2, 3596.0f, -3093.3f, 135.0f, 3596.1f, -3094.5f, 136.7f, arrive) == Pick::Skip);
+
+    // The refusal's tail: the way's end and its distance from the point (3D), one decimal; an empty way says so.
+    CHECK(od::BodyWalkUnreadTail(2, 3596.0f, -3093.3f, 135.0f, 3596.1f, -3094.5f, 136.7f) ==
+        " (the way ends 2.1 yd from it, at 3596.0 -3093.3 135.0).");
+    CHECK(od::BodyWalkUnreadTail(0, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f) == " (the way has no points).");
+}
+
 int main()
 {
     TestParse();
@@ -598,6 +627,7 @@ int main()
     TestCommanderP3();
     TestWadeGate();
     TestBodyWalkRoute();
+    TestBodyPullStepOffMesh();
     if (g_fail)
     {
         std::printf("RESULT: FAIL (%d of %d checks)\n", g_fail, g_checks);

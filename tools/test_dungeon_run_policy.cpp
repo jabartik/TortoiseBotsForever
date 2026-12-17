@@ -94312,6 +94312,48 @@ static void TestBodyPullFightDuringRescanIsAdopted()
     CHECK(!r.bodyJoinPending);
 }
 
+// A creature owned by another step's pack is never one of the body row's own, even when the residue margin puts it in the
+// residue list: it is neither recorded as the row's own guid nor exempt from the scan's idle-pack veto.
+static void TestBodyPullOtherStepsCreatureIsNoRowExemption()
+{
+    DungeonPlan plan = BodyPullPlan();
+    PlanStep later = PullStep(kBodyStandX + 100.0f, {14750});
+    later.y = kBodyStandY;
+    later.z = kBodyStandZ;
+    later.radius = 5.0f;
+    later.leg = 0;
+    plan.steps.push_back(later);
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f, false);
+    UnitFact other = PatrolUnit(77, 14750, 100.0f, 0, false);
+    other.patrols = false;
+    other.x = kBodyStandX + 100.0f;
+    other.y = kBodyStandY;
+    other.z = kBodyStandZ;
+    other.hasSpawn = true;
+    other.spawnX = other.x;
+    other.spawnY = other.y;
+    other.spawnZ = other.z;
+    f.packResidue = {other};
+    CHECK(BodyPullTick(r, f).empty());
+    CHECK(r.bodyScanGuid == 9);
+    CHECK(r.bodyRowGuids.count(9) == 1);
+    CHECK(r.bodyRowGuids.count(77) == 0);
+    HoldStayAt(f.members[1]);
+    StandPackReach idle;
+    idle.entry = 14750;
+    idle.guid = 77;
+    idle.x = kBodyStandX + 10.0f;
+    idle.y = kBodyStandY;
+    idle.z = kBodyStandZ;
+    idle.reachYd = 10.0f;
+    f.bodyPullReachFor = 9;
+    f.bodyPullReach = {idle};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("body pull: 14750 ") != std::string::npos);
+}
+
 // The policy keeps the row's own units, so the host's route check exempts exactly these.
 static void TestBodyPullKeepsTheRowsOwnGuidsForTheRouteCheck()
 {
@@ -97886,6 +97928,7 @@ int main()
     TestBodyPullRescansWhenStepOffMoves();
     TestBodyPullFightDuringRescanIsAdopted();
     TestBodyPullKeepsTheRowsOwnGuidsForTheRouteCheck();
+    TestBodyPullOtherStepsCreatureIsNoRowExemption();
     TestBodyPullParksFollowersBeforeWalk();
     TestBodyPullKnownRowGuidIsNotJoiner();
     TestBodyPullRefusalTracksOnlyTankWalk();

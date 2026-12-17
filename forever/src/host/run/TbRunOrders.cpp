@@ -978,7 +978,8 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         G3D::Vector3 const wayEnd = check.way.empty() ? G3D::Vector3(0.0f, 0.0f, 0.0f) : check.way.back();
         if (!od::BodyWalkRouteComplete(check.way.size(), wayEnd.x, wayEnd.y, wayEnd.z, check.point.x, check.point.y,
                 check.point.z, DungeonRun::kStandPullStepOffArriveYd))
-            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point is not read in full.");
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point is not read in full" +
+                od::BodyWalkUnreadTail(check.way.size(), wayEnd.x, wayEnd.y, wayEnd.z, check.point.x, check.point.y, check.point.z));
         std::vector<G3D::Vector3> const route = check.way;
         // Round 5 (review, finding 4): the tank's roam bound from the firing stand. A route with ANY vertex beyond it is a detour the
         // leash and the tank hold do not cover, even when its end is inside the bound: refused.
