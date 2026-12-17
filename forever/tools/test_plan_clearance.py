@@ -65,6 +65,25 @@ class PlanClearance(unittest.TestCase):
         errs = run(up, units)
         self.assertFalse(any('living 101 1 ' in e for e in errs), errs)
 
+    def test_plan_dz_override(self):
+        self.assertEqual(PC.plan_dz('scholomance'), 10.0)
+        self.assertEqual(PC.plan_dz('gnomeregan'), 22.0)
+        self.assertEqual(PC.plan_dz('ragefire_chasm'), 8.0)
+
+    def test_scholomance_lane_below_stand_is_flagged(self):
+        # Scholomance first room: the stand at 216.9 48.0 124.9 sits 9-10 yd above patrol lane 803008390 (z 115.7),
+        # so the patroller crossed the party on its floor; the default 8 yd band misses it, the plan's band flags it.
+        lane = {803008390: [(186.955, 29.591, 115.708), (216.189, 29.626, 115.709),
+                            (229.519, 30.126, 115.719), (238.317, 30.183, 115.717)]}
+        spawns = [dict(guid=1, entry=10470, x=230.0, y=50.0, z=124.9, move=0, path=0),
+                  dict(guid=3, entry=10471, x=238.317, y=30.183, z=115.717, move=2, path=803008390)]
+        steps = {(0, 0): row('move', 216.9, 48.0, z=124.9), (0, 1): row('pull', 230.0, 50.0, 8192)}
+        units = [unit(1, 0, 10470, 230.0, 50.0, z=124.9)]
+        kw = dict(spawn_data=(spawns, lane), unpulled_lanes=True)
+        self.assertFalse(any('lane 803008390' in e for e in PC.clearance_errors(steps, units, 289, **kw)), kw)
+        errs = PC.clearance_errors(steps, units, 289, dz=PC.plan_dz('scholomance'), **kw)
+        self.assertTrue(any('seq 0 stand' in e and 'lane 803008390' in e for e in errs), errs)
+
     def test_walk_into_plain_pull(self):
         # the party walks from (60, 0) straight to a plain pull of pack 2 at (100, 0); pack 1 is far, the lane 7 at x=50 is crossed
         steps = {(0, 0): row('move', 60.0, 0.0), (0, 1): row('pull', 100.0, 0.0)}
@@ -336,6 +355,7 @@ class ChangedRows(unittest.TestCase):
         run_cli = lambda *a: subprocess.run([sys.executable, cli, *a], capture_output=True, text=True).returncode
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:0-1'), 1)   # unwaived errors
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:2-3'), 0)   # warnings only / clean
+
 
 
 class Scope(unittest.TestCase):
