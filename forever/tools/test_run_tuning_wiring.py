@@ -27,6 +27,7 @@ DEFAULTS = {
     "PatrolWaitSec": "60",
     "PatrolLapSec": "90",
     "PatrolWaitCapSec": "1800",
+    "TwoLapRowTimeout": "0",
     "PullStallSec": "180",
     "IdleStallSec": "90",
     "WalkMovingCapSec": "120",
@@ -99,6 +100,12 @@ class RunTuningWiring(unittest.TestCase):
         self.assertIsNone(re.search(r"\bstatic\b[^\n;]*\bTuning\(\)", policy),
                           "DungeonRunPolicy.h caches Tuning() instead of reading it at the point of use")
         self.assertIn("Tuning().restCapMs", policy)
+
+    def test_two_lap_row_timeout_is_read_by_the_policy(self):
+        policy = POLICY.read_text()
+        self.assertIn("Tuning().twoLapRowTimeout", policy)
+        tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
+        self.assertIn("bool twoLapRowTimeout = false;", tuning)
 
     def test_status_all_reports_default_or_custom(self):
         body = function_body(COMMANDS.read_text(), r"if \(verb == \"status\" && Lower\(leaderName\) == \"all\"\)")

@@ -687,6 +687,7 @@ The run's own numbers are `TortoiseBots.Run.*` keys in `tortoisebots.conf`, read
 | `PatrolWaitSec` | `60` | 5-600 | How long a pull step waits for a patrol outside its radius (a shorter row `timeout_s` and `PatrolWaitCapSec` still cap it). |
 | `PatrolLapSec` | `90` | 10-600 | One patrol loop when the glue could not read the loop from the waypoint path. |
 | `PatrolWaitCapSec` | `1800` | 60-3600 | The hard ceiling of any patrol wait. |
+| `TwoLapRowTimeout` | `0` | 0/1 | With `1`, an unread patrol lap's stand-pull wait is capped by the row's own `timeout_s`, as a read lap is; `0` keeps the fixed loops. |
 | `PullStallSec` | `180` | 30-1800 | Out-of-combat time after a frozen pull cycle before the pull round is stalled. |
 | `IdleStallSec` | `90` | 30-1800 | Out-of-combat time after a fight-end cycle nobody fought before the step is stalled. |
 | `WalkMovingCapSec` | `120` | 30-1800 | How long a walk may make progress that is not toward its point. |

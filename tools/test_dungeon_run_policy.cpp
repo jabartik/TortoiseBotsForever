@@ -54911,6 +54911,18 @@ static void TestPatrolWaitsTwoLapsBeforeThePause()
     CHECK(lapWait(0, 2, 0) == kPatrolPullCycleMs);                   // no lap read: today's default
     CHECK(lapWait(248000, 2, 600000) == 600000);                     // the row's own timeout_s caps it
     CHECK(lapWait(1000000, 2, 0) == kPatrolLapMaxWaitMs);            // never past the hard ceiling
+    CHECK(lapWait(0, 2, 30000) == kPatrolPullCycleMs);               // key off: an unread lap keeps today's wait
+    {
+        RunTuning tuned = RunTuning{};
+        tuned.twoLapRowTimeout = true;
+        SetTuning(tuned);
+        CHECK(lapWait(0, 2, 30000) == 30000);                        // key on: the row's shorter timeout_s caps the unread lap
+        CHECK(lapWait(0, 1, 30000) == 30000);                        // ... one lap or two
+        CHECK(lapWait(0, 2, 0) == kPatrolPullCycleMs);               // no authored timeout: unchanged
+        CHECK(lapWait(0, 2, 600000) == kPatrolPullCycleMs);          // a longer timeout leaves the wait alone
+        CHECK(lapWait(248000, 2, 30000) == 30000);                   // a read lap still honours it
+        SetTuning(RunTuning{});
+    }
     auto facts = [](bool fallback)
     {
         Facts f = PatrolPullFacts(60.0f, false); // out of shot, out of sight
@@ -55108,6 +55120,41 @@ static void TestAwayWaitTwoLapsBeforeThePause()
         CHECK(ms >= 605000 && ms <= 605000 + 3 * kTickMs);
         CHECK(r.note == "stand pull: 11368 0x0000000000000044 cannot be shot from the stand (its formation "
             "0x0000000000000064 stayed out of sight of the stand for 605 s); .bot run resume waits another lap at the stand for it, or .bot run skip");
+    }
+    // (c2) An unread lap with a shorter row timeout: the key off keeps the two fixed loops, the key on pauses at the timeout.
+    {
+        DungeonPlan p = plan(30, false);
+        Facts f = facts(false);
+        f.packNearestLeft.cycleMs = 0;
+        Run r = Start(&p, 1);
+        std::uint32_t ms = 0;
+        while (r.state == State::Running && ms < 200000)
+        {
+            Tick(r, f);
+            ms += kTickMs;
+        }
+        CHECK(r.state == State::Paused && r.step == 1);
+        CHECK(ms >= 180000 && ms <= 180000 + 2 * kTickMs);
+        CHECK(r.note.find("never came into shot after 180 s") != std::string::npos);
+    }
+    {
+        RunTuning tuned = RunTuning{};
+        tuned.twoLapRowTimeout = true;
+        SetTuning(tuned);
+        DungeonPlan p = plan(30, false);
+        Facts f = facts(false);
+        f.packNearestLeft.cycleMs = 0;
+        Run r = Start(&p, 1);
+        std::uint32_t ms = 0;
+        while (r.state == State::Running && ms < 200000)
+        {
+            Tick(r, f);
+            ms += kTickMs;
+        }
+        CHECK(r.state == State::Paused && r.step == 1);
+        CHECK(ms >= 30000 && ms <= 30000 + 2 * kTickMs);
+        CHECK(r.note.find("never came into shot after 30 s") != std::string::npos);
+        SetTuning(RunTuning{});
     }
     // (d) The key on with a plain row keeps one lap (308 s) and pulls the known unit where it walks, as before.
     {

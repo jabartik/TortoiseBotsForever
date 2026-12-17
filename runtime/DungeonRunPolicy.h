@@ -29590,6 +29590,7 @@ inline bool StragglerTankAt(const Facts& f, const std::string& tank, float x, fl
 constexpr std::uint32_t kPatrolLapMarginMs = 10000;
 constexpr std::uint32_t kPatrolLapMaxWaitMs = 1800000;
 static_assert(RunTuning{}.patrolLapMaxWaitMs == kPatrolLapMaxWaitMs, "TortoiseBots.Run.PatrolWaitCapSec default is kPatrolLapMaxWaitMs");
+static_assert(RunTuning{}.twoLapRowTimeout == false, "TortoiseBots.Run.TwoLapRowTimeout default is off");
 inline std::uint32_t PatrolLapWaitMs(std::uint32_t lapMs)
 {
     std::uint32_t const capMs = Tuning().patrolLapMaxWaitMs;
@@ -29748,7 +29749,8 @@ inline StandPullDecision DecideStandPull(StandPullWaitFacts const& f)
     bool const pauses = f.noWalk || (!f.plainFallback && !f.walksNoPatrol);
     bool const blockerHolds = f.blocked && f.blockerBounded;
     bool const lapWait = f.kind != StandPullKind::Gate;
-    // The wait: a bounded blocker's hold, else the target's laps (the row's timeout_s caps them), else the gate's 600 s.
+    // The wait: a bounded blocker's hold, else the target's laps (the row's timeout_s caps them; an unread lap with
+    // TortoiseBots.Run.TwoLapRowTimeout on too), else the gate's 600 s.
     if (blockerHolds)
         d.waitMs = f.blockerWaitMs;
     else if (lapWait && f.lapMs)
@@ -29760,7 +29762,11 @@ inline StandPullDecision DecideStandPull(StandPullWaitFacts const& f)
         d.waitMs = std::min(w, hardCeilingMs);
     }
     else
+    {
         d.waitMs = lapWait ? f.unreadWaitMs : kStandPullWaitMs;
+        if (lapWait && Tuning().twoLapRowTimeout && f.rowTimeoutMs)
+            d.waitMs = std::min(d.waitMs, f.rowTimeoutMs);
+    }
     // The ceiling: raised by this wait while the step is unanswered (a lap wait past 600 s plus the time other patrols held
     // the row; a blocker's own deadline plus the gather time), and frozen once answered: a read after the resume that finds
     // a longer lap raises nothing, so the deadline the pause ran out stays the deadline. A target the tank has in shot while
