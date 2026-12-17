@@ -4256,8 +4256,8 @@ struct Run
     bool lootQuestOnly = false;         // the refusal was a chest of quest items only (#1008): the next bot is asked, done when none is left
     std::vector<std::string> lootQuestRefused; // the bots that answered quest-only (each confirmed, none assumed)
     // #1064: the bots that answered bags-full on a quest-only chest (no item): the bag has no room, so the bot cannot take the
-    // items either; the next bot is asked like a quest-only answer and the step is still done only on a quest-only answer.
-    // Cleared with lootQuestRefused (ResetStep).
+    // items either, and its need for the contents was never read; the next bot is asked and the step is never counted
+    // looted while one is here (the row pauses naming it). Cleared with lootQuestRefused (ResetStep).
     std::vector<std::string> lootBagsFull;
     // #1127: the bots on a quest-only row whose loot walk failed unreachable or timeout after a quest-only (or bags-full)
     // answer was in: the bot never got to the chest, so its need for the contents was never read. The bots still untried are
@@ -12433,41 +12433,26 @@ inline bool LootUnreachedRefusal(const Run& r, const PlanStep& s, const std::str
 }
 
 // A quest-only answer is one bot's. LootRefused asks the next living bot (NextLootBot, lootTried); the step is done, with a
-// note, only when every one of them has answered quest-only or bags-full (#1064: a full bag says nothing about the chest) and
-// at least one answered quest-only, and the step names no item (a step that needs an item pauses naming it as before, after
-// every bot was asked). A bot whose loot walk never reached the chest (#1127) leaves its need unread, so the step is never
-// done then: the other bots are still asked, and the end of the row pauses naming the bots it tried. Every bot bags-full is no
-// proof either: it pauses as a plain refusal.
+// note, only when every one of them answered quest-only and the step names no item (a step that needs an item pauses naming
+// it as before, after every bot was asked). A bot whose loot walk never reached the chest (#1127) or whose bags were full
+// (#1232) leaves its need unread, so the step is never done then: the other bots are still asked, and the end of the row
+// pauses naming the bots it tried (and the full-bag bot, whose eligibility is unknown).
 inline bool LootQuestOnlyAllAnswered(const Run& r, const PlanStep& s)
 {
     if (s.kind != PlanStepKind::Loot || s.item || !(s.flags & ai::kPlanFlagQuestOnlyOk) || !r.lootQuestOnly || r.lootTried.empty())
         return false;
-    if (!r.lootUnreached.empty()) // its need was never read: ask the rest, then pause instead of counting the chest as looted
+    if (!r.lootUnreached.empty() || !r.lootBagsFull.empty()) // its need was never read: ask the rest, then pause
         return false;
-    bool anyQuestOnly = false;
     for (const std::string& name : r.lootTried) // every bot asked gave a confirmed answer (none was cut by a fight)
-    {
-        bool const questOnly = std::find(r.lootQuestRefused.begin(), r.lootQuestRefused.end(), name) != r.lootQuestRefused.end();
-        bool const answered = questOnly || std::find(r.lootBagsFull.begin(), r.lootBagsFull.end(), name) != r.lootBagsFull.end() ||
-            std::find(r.lootUnreached.begin(), r.lootUnreached.end(), name) != r.lootUnreached.end();
-        if (!answered)
+        if (std::find(r.lootQuestRefused.begin(), r.lootQuestRefused.end(), name) == r.lootQuestRefused.end())
             return false;
-        anyQuestOnly = anyQuestOnly || questOnly;
-    }
-    return anyQuestOnly;
+    return true;
 }
 
 inline std::string LootQuestOnlyNote(const Run& r, const PlanStep& s)
 {
-    // The count is the bots with room: a full-bag bot's need for the contents was never read (the loot code checks the bag
-    // first), so it is named apart instead of being counted. No unreached bot is in here: that answer keeps the row from
-    // counting the chest as looted (LootQuestOnlyAllAnswered).
-    std::size_t const withRoom = r.lootTried.size() > r.lootBagsFull.size() ? r.lootTried.size() - r.lootBagsFull.size() : 0;
-    std::string note = "loot " + std::to_string(s.entry) + ": nothing in it for the party (the contents are quest-only and none of the " +
-        std::to_string(withRoom) + " bot(s) with room needs them): counted as looted";
-    for (const std::string& name : r.lootBagsFull)
-        note += "; " + name + "'s bags were full: not looted by it, and its need for them was not read";
-    return note;
+    return "loot " + std::to_string(s.entry) + ": nothing in it for the party (the contents are quest-only and none of the " +
+        std::to_string(r.lootTried.size()) + " bot(s) need them): counted as looted";
 }
 
 inline bool LootCutByFightText(const std::string& text)
@@ -34851,6 +34836,10 @@ inline void LootGivenUp(Run& r, const Facts& f, const PlanStep& s)
             text += " " + name;
         text += ")";
     }
+    for (const std::string& name : r.lootBagsFull)
+        text += "; " + name + "'s bags were full: not looted by it, and its need for them was not read";
+    if (!r.lootBagsFull.empty())
+        text += " (free bag space, then .bot run resume)";
     // A player took the item a later step needs on a bot: he hands it over.
     if (s.item && !f.itemPlayer.empty())
         text += "; " + f.itemPlayer + " carries item " + std::to_string(s.item) + ": trade it to " +

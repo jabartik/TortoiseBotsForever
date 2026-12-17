@@ -9274,9 +9274,9 @@ static void TestLootQuestOnlyChestIsDoneNotAPause()
         CHECK(r.state == State::Paused && r.step == 0 && !LootQuestOnlyAllAnswered(r, unflagged));
     }
 
-    // tbf-1064 decision 2: a bot whose bags are full cannot take the items either, so on a quest-only row it is skipped like a
-    // quest-only answer (the next bot is asked) and the step is still done only when one bot answered quest-only; the note names
-    // the full-bag bot.
+    // #1232: a bot whose bags are full was never asked whether it needs the contents, so its eligibility is unknown:
+    // the others are still asked, and once none is left the step pauses naming the full-bag bot instead of counting
+    // the chest as looted.
     char const* bagsFull = "failed: Nothing in it for this bot: its bags are full (refused: bags-full).";
     {
         Run r = Start(&plan);
@@ -9294,22 +9294,57 @@ static void TestLootQuestOnlyChestIsDoneNotAPause()
         f.taskReply = 2;
         f.taskText = quest;
         Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(!LootQuestOnlyAllAnswered(r, plan.steps[0]));
         f.taskReply = 0;
         Tick(r, f);
-        CHECK(r.state == State::Running && r.step == 1);
-        CHECK(r.note.find("counted as looted") != std::string::npos);
+        CHECK(r.state == State::Paused && r.step == 0);
         CHECK(r.note.find("Tanky's bags were full: not looted by it, and its need for them was not read") != std::string::npos);
+        CHECK(r.note.find("counted as looted") == std::string::npos);
+    }
+    // Quest-only answer from the bot with room first, bags-full from the second bot: still no proof for the full bag.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.carrier = "Healy";
+        f.members = {Mem("Healy", 5), Mem("Tanky", 0)};
+        CHECK(Tick(r, f).find(" Healy") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        f.taskReply = 0;
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = bagsFull;
+        Tick(r, f);
+        CHECK(!LootQuestOnlyAllAnswered(r, plan.steps[0]));
+        f.taskReply = 0;
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.note.find("Tanky's bags were full") != std::string::npos);
+        CHECK(r.note.find("counted as looted") == std::string::npos);
     }
     // The order itself refused bags-full (OrderRefused path) is handed to the next bot the same way.
     {
         Run r = Start(&plan);
-        Facts f = party();
+        Facts f = Party(0);
+        f.members = {Mem("Tanky", 0), Mem("Healy", 5)};
         std::string const first = Tick(r, f);
         CHECK(first.compare(0, 5, "loot ") == 0 && first.find(" Tanky") != std::string::npos);
         OrderRefused(r, first, bagsFull);
         CHECK(r.state == State::Running && r.step == 0);
         f.taskReply = 0;
-        CHECK(Tick(r, f).find(" Healy") != std::string::npos);
+        std::string const second = Tick(r, f);
+        CHECK(second.compare(0, 5, "loot ") == 0 && second.find(" Healy") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        CHECK(!LootQuestOnlyAllAnswered(r, plan.steps[0]));
+        f.taskReply = 0;
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.note.find("Tanky's bags were full") != std::string::npos);
+        CHECK(r.note.find("counted as looted") == std::string::npos);
     }
     // Every bot bags-full and none answered quest-only: the step pauses (no "nothing for us"), naming the full bags.
     {
@@ -9328,6 +9363,9 @@ static void TestLootQuestOnlyChestIsDoneNotAPause()
         CHECK(r.state == State::Paused && r.step == 0);
         CHECK(r.note.find("bags are full") != std::string::npos);
         CHECK(r.note.find("counted as looted") == std::string::npos);
+        CHECK(r.note.find("Tanky's bags were full") != std::string::npos &&
+              r.note.find("Healy's bags were full") != std::string::npos &&
+              r.note.find("Stabby's bags were full") != std::string::npos);
     }
     // A row WITHOUT the flag pauses on bags-full exactly as before (no bot is asked after it).
     {
