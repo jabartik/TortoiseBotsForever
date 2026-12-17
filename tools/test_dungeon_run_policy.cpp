@@ -95000,6 +95000,64 @@ static void TestBodyPullDriftedPatrolWalksToStoredPoint()
     CHECK(r.bodyWalkGuid == 9 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 1);
 }
 
+// The walk's approval reads the patrol gate's clearance for the TARGET's pull lane (the target to the lead bot), not only the
+// tank-to-step-off segment: a patrol 26 yd from the target's lane but 42 yd from the step-off point (2 yd off the stand) holds
+// the walk. Before the fix the step-off's own lane missed it and the walk was approved.
+static void TestBodyPullApprovalKeepsTargetPatrolClearance()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(2.0f, false);
+    CHECK(BodyPullTick(r, f).empty() && r.bodyScanGuid == 9);
+    HoldStayAt(f.members[1]);
+    UnitFact walker = PatrolUnit(20, 11368, 44.0f, 200);
+    walker.x = kBodyStandX + 44.0f;
+    walker.y = kBodyStandY;
+    walker.z = kBodyStandZ;
+    f.standPatrols = {walker};
+    f.bodyPullReachFor = 9;
+    std::string const order = Tick(r, f);
+    CHECK(order.compare(0, 5, "walk ") != 0);
+    CHECK(r.bodyWalkGuid == 0 && CountEvents(r, "body-pull-walk") == 0);
+    CHECK(r.note.find("waits: patrol 11368") != std::string::npos);
+}
+
+// The walk that restarts after the sight retired it (its order cleared, its unit kept) and the unit leaves the band again
+// passes the patrol clearance before the tank moves: a patrol that came into the clearance holds the restart.
+static void TestBodyPullRestartRechecksPatrolClearance()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f, false);
+    CHECK(BodyPullTick(r, f).empty());
+    HoldStayAt(f.members[1]);
+    f.bodyPullReachFor = 9;
+    CHECK(Tick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9 && CountEvents(r, "body-pull-walk") == 1);
+    UnitFact walker = PatrolUnit(20, 11368, 44.0f, 200);
+    walker.x = kBodyStandX + 44.0f;
+    walker.y = kBodyStandY;
+    walker.z = kBodyStandZ;
+    // The sight opens (the tank can shoot from the stand) while the patrol stands in the clearance: the walk's order is retired,
+    // its unit is kept.
+    Facts sight = f;
+    sight.standPatrols = {walker};
+    sight.units.front().losStand = true;
+    sight.units.front().losLead = true;
+    Tick(r, sight);
+    CHECK(r.bodyWalkGuid == 9 && r.bodyWalkOrder.empty());
+    // The unit leaves the band (out of the shot's band, still in the shot's reach and no sight): the walk restarts from
+    // the stored point, and the patrol's clearance is read again first.
+    Facts out = sight;
+    out.units.front().losStand = false;
+    out.units.front().losLead = false;
+    out.units.front().distLead = 25.0f;
+    std::string const order = Tick(r, out);
+    CHECK(order.compare(0, 5, "walk ") != 0);
+    CHECK(r.bodyWalkGuid == 9);
+    CHECK(r.note.find("waits: patrol 11368") != std::string::npos);
+}
+
 // The way to the step-off point is never read: the row pauses at 5 s, spends no try and sends the tank no order.
 static void TestBodyPullScanUnreadPausesAtFiveSeconds()
 {
@@ -97850,6 +97908,8 @@ int main()
     TestBodyPullAdoptionRecordsOpenBaseline();
     TestBodyPullCrossingPatrolWalksToStoredPoint();
     TestBodyPullDriftedPatrolWalksToStoredPoint();
+    TestBodyPullApprovalKeepsTargetPatrolClearance();
+    TestBodyPullRestartRechecksPatrolClearance();
     TestBodyPullScanUnreadPausesAtFiveSeconds();
     TestBodyPullWalkYieldsWhenSightReturns();
     TestBodyPullCompletedRescanSurvivesBandExit();
