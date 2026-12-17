@@ -356,6 +356,26 @@ class ChangedRows(unittest.TestCase):
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:0-1'), 1)   # unwaived errors
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:2-3'), 0)   # warnings only / clean
 
+    def test_cli_reports_an_unterminated_transaction(self):
+        import subprocess
+        import tempfile
+        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
+        with tempfile.TemporaryDirectory() as tmp:
+            wdir = os.path.join(tmp, 'sql', 'world')
+            os.makedirs(wdir)
+            with open(os.path.join(wdir, '2026_11_20_02_tortoisebots_plan_temp_open.sql'), 'w', encoding='utf-8') as f:
+                f.write(
+                    "INSERT INTO `ai_dungeon_plan` (`plan`, `map`, `cc_priority`, `cc_always`, `kill_first`, `source`, `comment`) VALUES\n"
+                    "('temp_open', 389, '', '', '', 'test', '');\n"
+                    "START TRANSACTION;\n"
+                    "INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`) VALUES\n"
+                    "('temp_open', 0, 0, 'move', 0, 0.0, 0.0, 0.0);\n"
+                )
+            env = dict(os.environ, TORTOISEBOTS_ROOT=tmp)
+            res = subprocess.run([sys.executable, cli, 'temp_open'], capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn('unterminated transaction', res.stdout + res.stderr)
+        self.assertNotIn('Traceback', res.stderr)
 
 
 class Scope(unittest.TestCase):

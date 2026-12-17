@@ -599,10 +599,15 @@ def main(argv=None):
     failed = False
     for name in argv:
         _path, mp = shipped[name]
-        steps, units = T.final_plan(name)
-        errs, warns = clearance(steps, units, mp, dz=plan_dz(name),
-                                waive=load_pins(opt['--pins']) if '--pins' in opt else None,
-                                scope=scope_rows(*ranges) if ranges else None)
+        try:
+            steps, units = T.final_plan(name)
+            errs, warns = clearance(steps, units, mp, dz=plan_dz(name),
+                                    waive=load_pins(opt['--pins']) if '--pins' in opt else None,
+                                    scope=scope_rows(*ranges) if ranges else None)
+        except ValueError as e:
+            print(f'ERROR {name}: {e}')
+            failed = True
+            continue
         print(f'{name}: {len(errs)} errors, {len(warns)} warnings')
         for e in errs:
             print('  ERROR', e)
