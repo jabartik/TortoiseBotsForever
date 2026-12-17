@@ -954,10 +954,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 407 bosses and 1463 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10.
-        self.assertEqual(len(doc["bosses"]), 407)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1463)
+        # 414 bosses and 1488 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, The Shaper's Terrace adds 7 bosses and 25.
+        self.assertEqual(len(doc["bosses"]), 414)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1488)
 
     def test_committed_anchored_timers(self):
         rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
@@ -1376,10 +1376,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names, extra_maps=TRASH_MAPS)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 407 bosses and 1463 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10.
-        self.assertEqual(len(doc["bosses"]), 407)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1463)
+        # 414 bosses and 1488 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, The Shaper's Terrace adds 7 bosses and 25.
+        self.assertEqual(len(doc["bosses"]), 414)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1488)
 
 
     def test_every_panel_name_is_present(self):
@@ -2433,6 +2433,30 @@ EXPECTED_SOURCE_PROBLEMS = {
     # the Turtle V2 fixture DB the check reads, so their rows cannot resolve.
     ("ability-missing", 1292602): "Forever custom Anvilmar's Curse, not in the Turtle V2 fixture DB",
     ("ability-missing", 1293228): "Forever custom Combust, not in the Turtle V2 fixture DB",
+    # The Shaper's Terrace's spells are ForeverCore custom entries (added by the
+    # core's own sql/custom/world and its client): the Turtle core's spell_template
+    # has no row for any of them.
+    ("ability-missing", 1287747): "Tor'Rel Berserk, a Forever core spell",
+    ("ability-missing", 1287756): "Tor'Rel Fiery Talons, a Forever core spell",
+    ("ability-missing", 1310365): "Venomridge Poison Bolt Volley, a Forever core spell",
+    ("ability-missing", 1287872): "Direhorn Matriarch Tail Lash, a Forever core spell",
+    ("ability-missing", 1287876): "Direhorn Matriarch Trihorn Charge, a Forever core spell",
+    ("ability-missing", 1287886): "Direhorn Matriarch Puncture, a Forever core spell",
+    ("ability-missing", 1290463): "Nanaya Powerful Slam, a Forever core spell",
+    ("ability-missing", 1290464): "Nanaya Sonic Screech, a Forever core spell",
+    ("ability-missing", 1290510): "Nanaya Energized Red, a Forever core spell",
+    ("ability-missing", 1290511): "Nanaya Energized Blue, a Forever core spell",
+    ("ability-missing", 1290512): "Nanaya Energized Green, a Forever core spell",
+    ("ability-missing", 1290513): "Nanaya Energized Yellow, a Forever core spell",
+    ("ability-missing", 1290732): "Nanaya Root Self, a Forever core spell",
+    ("ability-missing", 1291167): "Nanaya Blizzard, a Forever core spell",
+    ("ability-missing", 1291176): "Nanaya Blast Wave, a Forever core spell",
+    ("ability-missing", 1291380): "Nanaya Chain Lightning, a Forever core spell",
+    ("ability-missing", 1310513): "Thunderhoof Chain Lightning, a Forever core spell",
+    ("phase-aura-missing", 1290510): "Nanaya Energized Red phase aura, a Forever core spell",
+    ("phase-aura-missing", 1290511): "Nanaya Energized Blue phase aura, a Forever core spell",
+    ("phase-aura-missing", 1290512): "Nanaya Energized Green phase aura, a Forever core spell",
+    ("phase-aura-missing", 1290513): "Nanaya Energized Yellow phase aura, a Forever core spell",
 }
 
 

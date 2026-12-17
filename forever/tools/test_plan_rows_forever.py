@@ -64,6 +64,8 @@ EXPECTED_MAPS = {
     'kroldok_stronghold': 3039,
     # The Hall of Thanes, the second new-instance plan.
     'hall_of_thanes': 3065,
+    # The Shaper's Terrace, the Forever-only 5-man on map 3001.
+    'the_shapers_terrace': 3001,
     'city_of_dalaran': 2959,
     'blackmaw_hold': 2974,
 }
