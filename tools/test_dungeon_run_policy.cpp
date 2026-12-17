@@ -7555,6 +7555,65 @@ static void TestApproachSkipCancelsWhenThePointIsInSight()
     CHECK(!r.strandDue && !r.strandApproach && !r.walkBack && r.approachSkips == 0 && r.state == State::Running);
 }
 
+// TortoiseBots.Run.RefusedTeleportRetry: a refused lead-bot skip teleport that moved no member leaves the skip
+// unapproved on retry, so the point coming into sight (or the lead bot reaching it) drops the skip unspent. Off keeps
+// the old retry: the approval stays and the teleport is sent again.
+static void TestRefusedTeleportRetryLetsCancellationDropTheSkip()
+{
+    auto run = [](bool keyOn)
+    {
+        RunTuning const saved = Tuning();
+        RunTuning tuned = saved;
+        tuned.refusedTeleportRetry = keyOn;
+        SetTuning(tuned);
+        DungeonPlan plan;
+        plan.steps = {Step(PlanStepKind::Move, 1000, 0, 0), Step(PlanStepKind::Move, 2000, 0, 0)};
+        auto dragBack = [](Run& r, Facts& f)
+        {
+            for (int i = 0; i < 40 && !r.strandDue && r.state == State::Running; ++i)
+            {
+                f.approachX = 40;
+                Tick(r, f);
+                f.leadX = 40;
+                Tick(r, f);
+                f.leadX = 0;
+            }
+        };
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(0);
+        f.seen = false;
+        f.approachKnown = true;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        dragBack(r, f);
+        CHECK(r.strandDue && r.strandApproach && !r.skipApproved);
+        RescueReadClear(f, r);
+        std::string order;
+        CHECK(StrandedTeleportTick(r, f, 0, order));
+        CHECK(order.find("rescue from ") == 0 && r.skipApproved && r.approachSkips == 1 && r.strandOn);
+        OrderRefused(r, order, "unreachable");
+        CHECK(r.strandDue && r.state == State::Running && r.approachSkips == 0);
+        f.seen = true; // the point is in sight on the retry
+        order.clear();
+        if (keyOn)
+        {
+            CHECK(!r.skipApproved);
+            CHECK(!StrandedTeleportTick(r, f, 0, order) && order.empty());
+            CHECK(!r.strandDue && !r.strandApproach && r.approachSkips == 0 && r.state == State::Running);
+        }
+        else
+        {
+            CHECK(r.skipApproved);
+            CHECK(StrandedTeleportTick(r, f, 0, order) && order.find("rescue from ") == 0);
+            CHECK(r.skipApproved && r.approachSkips == 1 && r.strandOn);
+        }
+        SetTuning(saved);
+    };
+    run(true);
+    run(false);
+}
+
 // The approach skip's live hostiles are judged at its landing, where the teleport puts the lead bot (the floor plus
 // kSkipFloorAboveYd: 1.5 yd below the waypoint here), not at the plan point: a creature inside its reach at the landing, and
 // outside it at the waypoint, holds the skip; one outside both does not.
@@ -96805,6 +96864,7 @@ int main()
     TestApproachSkipRetryKeepsTheCap();
     TestApproachSkipLandingIsJudgedAtTheOrderedHeight();
     TestApproachSkipCancelsWhenThePointIsInSight();
+    TestRefusedTeleportRetryLetsCancellationDropTheSkip();
     TestApproachSkipLateFailureKeepsItsCount();
     TestApproachSkipIgnoresTheRawWaypointLiquid();
     TestApproachSkipQueueFullGivesItBack();

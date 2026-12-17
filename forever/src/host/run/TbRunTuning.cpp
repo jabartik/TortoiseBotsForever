@@ -141,6 +141,7 @@ void LoadConfig()
         clamped);
     tuning.ammoForeverCrafted = sConfigMgr->GetBoolDefault("TortoiseBots.Run.AmmoForeverCrafted", defaults.ammoForeverCrafted);
     tuning.standPullAdoptArrival = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival);
+    tuning.refusedTeleportRetry = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RefusedTeleportRetry", defaults.refusedTeleportRetry);
     tuning.ammoFreeSlotReserve = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.AmmoFreeSlotReserve",
         sConfigMgr->GetIntDefault("TortoiseBots.Run.AmmoFreeSlotReserve", std::int32_t(defaults.ammoFreeSlotReserve)), 0, 16,
         clamped));

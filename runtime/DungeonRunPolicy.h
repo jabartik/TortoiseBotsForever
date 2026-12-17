@@ -1424,6 +1424,7 @@ constexpr std::uint32_t kRegroupGatherMaxMs = 180000; // ... from the farthest w
 // RestLines is the tunable of DungeonRunTuning.h (TortoiseBots.Run.RestLines); its default lines are the ones below.
 static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines default is the run's own lines");
 static_assert(RunTuning{}.standPullAdoptArrival == false, "TortoiseBots.Run.StandPullAdoptArrival default is off");
+static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -14272,6 +14273,10 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         // it neither retries a rescue nor touches the current step.
         if (lateFailure && !r.strandOn && order.size() > 5 && order.compare(order.size() - 5, 5, " skip") == 0)
             return;
+        // TortoiseBots.Run.RefusedTeleportRetry: a refused skip teleport that moved no member leaves the skip unapproved
+        // again, so the retry may still cancel it (the lead bot reaching the point or coming into sight of it).
+        if (!lateFailure && Tuning().refusedTeleportRetry && r.strandApproach && !WipeSkip(r) && r.skipMembersSent == 0)
+            r.skipApproved = false;
         r.strandOn = false;
         r.strandMs = 0;
         r.strandLandFightHeld = false; // the refused teleport is over: its fight-held landing is judged no more

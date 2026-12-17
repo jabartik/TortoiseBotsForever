@@ -34,6 +34,7 @@ DEFAULTS = {
     "WadeDepthYd": "2.03128",
     "StandHoldRecallSec": "0",
     "StandPullAdoptArrival": "0",
+    "RefusedTeleportRetry": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
     "StandPullWanderWaitSec": "0",

@@ -105,6 +105,7 @@ struct RunTuning
     std::uint32_t ammoFreeSlotReserve = 0;               // TortoiseBots.Run.AmmoFreeSlotReserve (0-16)
     std::uint32_t standPullWanderWaitMs = 0;             // TortoiseBots.Run.StandPullWanderWaitSec (0: off)
     bool standPullAdoptArrival = false;                  // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
+    bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -117,7 +118,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.deepUnitYd == b.deepUnitYd && a.wadeDepthYd == b.wadeDepthYd &&
         a.standHoldRecallMs == b.standHoldRecallMs && a.ammoForeverCrafted == b.ammoForeverCrafted &&
         a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
-        a.standPullAdoptArrival == b.standPullAdoptArrival;
+        a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)
