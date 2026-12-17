@@ -34119,7 +34119,7 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     }
     if (PointInLiquid(&f, s.x, s.y, s.z))
     {
-        Pause(r, "wipe return: the firing stand of step " + std::to_string(r.step + 1) +
+        Pause(r, "fight-back move clear: the firing stand of step " + std::to_string(r.step + 1) +
             " lies in liquid (the party does not walk into it); '.bot run skip' leaves the row out");
         r.rescueScanWanted = false;
         return true;
@@ -34134,7 +34134,7 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
         r.rescueScanMs += dt;
         if (r.rescueScanMs >= kRescueScanWaitMs)
         {
-            Pause(r, "walk back: the firing stand of step " + std::to_string(r.step + 1) +
+            Pause(r, "fight-back move clear: the firing stand of step " + std::to_string(r.step + 1) +
                 " did not answer its live read (the party does not walk back into it)");
             r.rescueScanWanted = false;
             return true;
@@ -34148,11 +34148,22 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     r.rescueScanWanted = false;
     float returnPathYd = -1.0f;
     bool returnNearPath = false;
-    if (StandPointRefused(f, s) || PackOnTheWay(r, f, *read, f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) ||
-        StandPullReturnPatrol(r, f, s, StandPullClearYd(pull), returnPathYd, returnNearPath) != nullptr)
+    if (StandPointRefused(f, s))
     {
-        Pause(r, "wipe return refused: the firing stand of step " + std::to_string(r.step + 1) +
-            " is still held (the party does not walk back into it)");
+        Pause(r, "fight-back move clear: a unit still fights at the firing stand of step " + std::to_string(r.step + 1) +
+            " (the party does not walk back into it)");
+        return true;
+    }
+    if (PackOnTheWay(r, f, *read, f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z))
+    {
+        Pause(r, "fight-back move clear: a pack holds the way to the firing stand of step " + std::to_string(r.step + 1) +
+            " (the party does not walk back into it)");
+        return true;
+    }
+    if (StandPullReturnPatrol(r, f, s, StandPullClearYd(pull), returnPathYd, returnNearPath) != nullptr)
+    {
+        Pause(r, "fight-back move clear: a patrol holds the firing stand of step " + std::to_string(r.step + 1) +
+            " or its approach (the party does not walk back into it)");
         return true;
     }
     r.standFightBackStandStep = static_cast<std::size_t>(-1);

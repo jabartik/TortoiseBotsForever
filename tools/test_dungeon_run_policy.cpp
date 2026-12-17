@@ -63828,6 +63828,90 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
     CHECK(Tick(r, atT) == "pullback 9");
 }
 
+// The fight-back move clear gate names what blocks the walk onto the firing stand: a live unit still at the
+// stand, a pack along the way, or a patrol covering the stand or its approach.
+static void TestStandFightBackMoveClearGateNamesItsBlocker()
+{
+    DungeonPlan plan;
+    plan.killFirst = {20134821};
+    PlanStep entryMove = Step(PlanStepKind::Move, kDmnS2bX, kDmnS2bY + 30.0f, kDmnS2bZ);
+    entryMove.leg = 0;
+    PlanStep rest = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    rest.flags = ai::kPlanFlagRestFull;
+    rest.leg = 0;
+    PlanStep stand = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    stand.leg = 0;
+    PlanStep pull = PullStep(kDmnTX + 3.0f, {20134821},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.leg = 0;
+    pull.radius = 10.0f;
+    plan.steps = {entryMove, rest, stand, pull};
+
+    auto makeFacts = [&]()
+    {
+        Facts f = DmnEdgeFacts();
+        f.leadX = kDmnS2bX;
+        f.leadY = kDmnS2bY;
+        f.leadZ = kDmnS2bZ;
+        f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX - 1.0f, kDmnS2bY)};
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        f.rescueRead = true;
+        f.rescueReadX = kDmnTX;
+        f.rescueReadY = kDmnTY;
+        f.rescueReadZ = kDmnTZ;
+        f.rescueReach.clear();
+        f.standPatrols.clear();
+        return f;
+    };
+    auto noteFor = [&](const Facts& f)
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        CHECK(StandFightBackMoveClearGate(r, f, plan.steps[2], 0));
+        CHECK(r.state == State::Paused);
+        return r.note;
+    };
+
+    // A live unit still fights at the firing stand.
+    Facts heldStand = makeFacts();
+    StandPackReach unit;
+    unit.entry = 11368;
+    unit.guid = 20;
+    unit.x = kDmnTX;
+    unit.y = kDmnTY;
+    unit.z = kDmnTZ;
+    unit.reachYd = 18.0f;
+    heldStand.rescueReach = {unit};
+    CHECK(noteFor(heldStand) == "fight-back move clear: a unit still fights at the firing stand of step 3 "
+        "(the party does not walk back into it)");
+
+    // A pack holds the way to the firing stand; the stand itself is clear.
+    Facts heldWay = makeFacts();
+    heldWay.leadY = kDmnS2bY + 30.0f;
+    StandPackReach pack;
+    pack.entry = 11368;
+    pack.guid = 21;
+    pack.x = kDmnS2bX;
+    pack.y = kDmnS2bY + 17.0f;
+    pack.z = kDmnS2bZ;
+    pack.reachYd = 0.5f;
+    heldWay.rescueReach = {pack};
+    CHECK(noteFor(heldWay) == "fight-back move clear: a pack holds the way to the firing stand of step 3 "
+        "(the party does not walk back into it)");
+
+    // A patrol holds the firing stand or its approach; no unit of the live read holds either.
+    Facts heldByPatrol = makeFacts();
+    UnitFact patrol = Unit(31, 11368, 0.0f);
+    patrol.hostile = true;
+    patrol.x = kDmnTX;
+    patrol.y = kDmnTY;
+    patrol.z = kDmnTZ;
+    heldByPatrol.standPatrols = {patrol};
+    CHECK(noteFor(heldByPatrol) == "fight-back move clear: a patrol holds the firing stand of step 3 or its approach "
+        "(the party does not walk back into it)");
+}
+
 // A coordinate-bearing Rest fight point beyond 60 yd still receives navmesh approach and hop-hostile probing during
 // WalkBack so recovery approaches instead of treating missing approachRead as unwalkable, while forward Rest steps
 // probe nothing.
@@ -98079,6 +98163,7 @@ int main()
     TestStandPullFightBackQueuedRetreatExpiresAcrossPullEndAndRetry();
     TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
+    TestStandFightBackMoveClearGateNamesItsBlocker();
     TestStandPullFightBackDistantRestPointProbedForWalkBack();
     TestStandPullFightBackDefersToLeashAfterArrival();
     TestStandPullTankHoldReleases();
