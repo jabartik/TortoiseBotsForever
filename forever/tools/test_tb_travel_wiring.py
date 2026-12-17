@@ -127,6 +127,18 @@ class TbTravelWiringTests(unittest.TestCase):
         self.assertNotIn("static void ClearFlightPlan(", move_cpp)
         self.assertIn("ai::ClearFlightPlanForBot(ai);", move_cpp)
 
+    def test_travel_policy_refuses_instance_destinations(self) -> None:
+        policy = read("ai/playerbot/policy/travel/TbTravelPolicy.h")
+        brain = read("forever/src/host/TbEngineBrain.cpp")
+        self.assertIn("bool instanceDestination = false;", policy)
+        self.assertIn('"instance", "the destination is inside an instance"', policy)
+        start = function_body(
+            brain,
+            r"TbTravelOutcome StartPinnedTravel\(Player\* bot, uint32 mapId, float x, float y, float z\)\s*\{",
+        )
+        self.assertIn("in.instanceDestination = targetEntry != nullptr && targetEntry->Instanceable();", start)
+        self.assertLess(start.index("in.instanceDestination ="), start.index("ai::DecideTbTravelStart(in)"))
+
 
 if __name__ == "__main__":
     unittest.main()
