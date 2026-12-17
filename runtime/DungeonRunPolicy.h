@@ -1511,6 +1511,9 @@ struct UnitFact
     // How far it stands from its own spawn point (Creature::GetRespawnCoord): -1 not read, or a unit with no static
     // spawn of its own. With respawnSec it makes a respawn nest (InRespawnNest).
     float homeYd = -1.0f;
+    // Its default movement is random (RANDOM_MOTION_TYPE): the stand-pull wander wait (WanderHoldTick) only waits for such a
+    // unit to come back into shot on its own. Read with homeYd, only while TortoiseBots.Run.StandPullWanderWaitSec is on.
+    bool randomMoves = false;
     // It attacks a party bot or a party pet now (its victim is one): read for the engaged units. A nest unit that
     // does is a real fight whatever its respawn (NestLeavable).
     bool hitsParty = false;
@@ -3249,6 +3252,16 @@ struct WaitSight
 constexpr float kWaitSightYd = 10.0f;               // two waits on one entry within this of each other are one target
 constexpr std::uint32_t kGoneConfirmMs = 3000;      // a gone object must read not found, readably, this long without a break
 
+// The stand-pull wander wait's state (WanderHoldTick, TortoiseBots.Run.StandPullWanderWaitSec): the one state the wait keeps.
+// Nothing else reads or writes it, and it never touches the stand-pull clocks (standPullMs, standPullStatic, the stall clocks).
+struct WanderHold
+{
+    std::uint64_t guid = 0;                            // the unit the hold waits for (0: no hold this step)
+    std::size_t step = static_cast<std::size_t>(-1);   // the step the hold belongs to
+    std::uint32_t heldMs = 0;                          // how long it has held this step (the ceiling is the key's)
+    bool spent = false;                                // ended this step (the wait ran out, or it was cancelled): today's code judges the row
+};
+
 struct Run
 {
     const DungeonPlan* plan = nullptr;
@@ -3905,6 +3918,8 @@ struct Run
     // out of the tank's shot when first seen): never waited for nor picked by PatrolStandPullGate again this step, left
     // to the plain pull (ResetStep clears it).
     std::unordered_set<std::uint64_t> standPullStatic;
+    // The stand-pull wander wait (WanderHoldTick): a step change (ResetStep), EndRunEarly, a wipe return and a lead death clear it.
+    WanderHold wanderHold;
     // #945, a stand-pull pull row (StandPullPullRow): the members held at the stand. standHoldGatherMs: how long the
     // row's pull has waited for a member out of the stand (StandPullMembersOut, kStandPullGatherMs at most a step);
     // standHoldWalks: the runMs each member's walk back went out and its destination (one fresh walk per kRunWalkStallMs;
@@ -7166,6 +7181,10 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standApproachReached = false;
     r.ccOrderMs = 0;
     r.standPullStatic.clear();
+    // The wander wait is cumulative across the pauses and resumes of its step, as standPullMs is (Resume calls ResetStep on the
+    // same step): a spent wait stays spent, a holding one keeps its clock. A new step starts it over.
+    if (r.wanderHold.step != r.step)
+        r.wanderHold = WanderHold{};
     r.standHoldGatherMs = 0;
     r.standHoldWalks.clear();
     r.standLeashOn = false;
@@ -10490,6 +10509,7 @@ TB_RUN_FN void EndRunEarly(Run& r, const std::string& note)
 {
     if (Tuning().standHoldRecallMs > 0)
         ClearStandTankHold(r);
+    r.wanderHold = WanderHold{};
     RescueLifeDisarm(r);
     ForgetLootAhead(r);
     ForgetLootAheadDeaths(r);
@@ -11402,6 +11422,7 @@ inline std::string UnreachableMoveStopNote(const Run& r)
 }
 
 inline void StandPullResumeLap(Run& r); // defined with the stand-pull gate below (#1248)
+inline std::string WanderHoldSuffix(const Run& r); // the wander wait's words on the gate's pause (defined with WanderHoldTick)
 
 TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
 {
@@ -18864,6 +18885,7 @@ constexpr std::uint32_t kStandHoldMemberHitMs = 3000;    // a member other than 
 constexpr std::uint32_t kStandHoldMemberHurtPct = 50;    // ... or a member under this many percent hp
 constexpr float kStandHoldRecallDz = 4.0f;               // a member this much above or below the stand is off it for the recall
 static_assert(RunTuning{}.standHoldRecallMs == 0, "TortoiseBots.Run.StandHoldRecallSec default is 0 (off)");
+static_assert(RunTuning{}.standPullWanderWaitMs == 0, "TortoiseBots.Run.StandPullWanderWaitSec default is 0 (off)");
 constexpr std::uint32_t kStandFightBackTankWaitMs = 4000; // a fight-back tank waits this long for the party still on the firing stand's side, per pull
 
 // The pull row's pack has a member that attacks a party member (UnitFact::hitsParty of the engaged read, or on the party's attackers list).
@@ -26930,6 +26952,7 @@ inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
 inline void ResetStandPullHold(Run& r)
 {
     r.standPullMs = 0;
+    r.wanderHold = WanderHold{};
     r.standPullOtherMs = 0;
     r.standPullBlockerGuid = 0;
     r.standPullBlockerMs = 0;
@@ -31488,6 +31511,16 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         return text;
     };
     std::string staticList; // units first judged unable to come this tick (the one-tick note)
+    // The wander wait's release (WanderHoldTick: Released, a held row with a unit in shot now): the wanderers still out of shot are
+    // no static pause this tick, so the shot goes out (a second wanderer does not hold it back). They are judged again later.
+    bool wanderRelease = false;
+    if (r.wanderHold.guid != 0 && r.wanderHold.step == r.step && !r.wanderHold.spent)
+        for (const UnitFact& u : f.units)
+            if (inShotOf(u) && Pullable(r, f, u))
+            {
+                wanderRelease = true;
+                break;
+            }
     auto judge = [&](const UnitFact& u)
     {
         if (!Pullable(r, f, u) || r.standPullStatic.count(u.guid))
@@ -31500,6 +31533,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             bool const bodyStepOff = bodyRow && !u.losStand && u.losStandKnown && u.stepOffKnown &&
                 ai::PlanDistance(u.stepOffX, u.stepOffY, u.stepOffZ, st->x, st->y, st->z) <= stepOffBound &&
                 u.distLead <= f.leadShotYd - kShotMarginYd;
+            if (!bodyStepOff && wanderRelease)
+                return; // the release tick: the unit in shot is shot, this one is judged later
             if (!bodyStepOff)
             {
                 r.standPullStatic.insert(u.guid);
@@ -31532,7 +31567,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             // The gate is spent; a resume gives it back (StandPullResumeLap) and the row judges them again from the stand.
             MarkStandPullSpent(r);
             Pause(r, StandPullCannotShootLine(staticList, "they walk no patrol and stand out of the " + Num(inShot) +
-                " yd shot or out of sight", StandPullResumeAdvice::Static));
+                " yd shot or out of sight" + WanderHoldSuffix(r), StandPullResumeAdvice::Static));
             return nullptr;
         }
         r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
@@ -32852,6 +32887,165 @@ inline void BossSearchDown(Run& r, const Facts& f, const PlanStep& s, std::uint3
         " yd from his spot" + after);
 }
 
+// The stand-pull wander wait (TortoiseBots.Run.StandPullWanderWaitSec; the state is Run::wanderHold). A NoWalk stand-pull row
+// whose pullable units all stand off their own spawns, move at random and could still be in the tank's shot, waits at its
+// stand for them to wander back into shot: up to the key's ceiling, never a pull of its own. One owner (WanderHoldTick), one
+// call in FightStep before the stall recovery: while it holds, FightStep returns, so no other pull path can pull. A unit that
+// comes into shot is the gate's (Released: the gate shoots it). At the ceiling the wait ends (Expired) and the gate's own
+// judgement pauses the row that tick, with today's text plus the wait (WanderHoldSuffix); no stall recovery runs that tick.
+// With the key at 0 nothing here reads or writes anything. Scope: no-walk rows in sight, no patrollers, every unit a qualifying
+// wanderer; anything else is today's code.
+enum class WanderTick : std::uint8_t
+{
+    Off,     // the wait does not hold this tick (not eligible, cancelled or spent): the step goes on as today
+    Holding, // the row holds at its stand this tick: FightStep returns
+    Released, // a held wanderer is in shot: FightStep goes on to the gate, which shoots it (no stall recovery this tick)
+    Expired, // the ceiling was reached this tick: FightStep goes on to the gate (no stall recovery this tick)
+};
+
+enum class WanderEligibility : std::uint8_t
+{
+    No,     // the row or a unit is out of the wait's scope
+    InShot, // a pullable unit is in the gate's shot now (the gate shoots it)
+    Yes,    // every pullable unit is a qualifying wanderer
+};
+
+struct WanderRead
+{
+    WanderEligibility verdict = WanderEligibility::No;
+    const UnitFact* waited = nullptr; // the nearest qualifying wanderer (the one a fresh hold names)
+    const UnitFact* held = nullptr;   // the unit the hold waits for, when it is still a pullable unit of the read
+};
+
+// The row's scope and its pullable units, read from the gate's own sets (the units, the residue the row waits for, the patrollers
+// it waits for). Read only: no clock or set of the gate is touched.
+inline WanderRead ReadWanderHold(const Run& r, const Facts& f, const PlanStep& s, std::uint64_t holdGuid)
+{
+    WanderRead out;
+    const PlanStep* const st = StandPullStand(r, s);
+    if (!st || s.kind != PlanStepKind::Pull || !StandPullNoWalk(s) || !StandPullPullRow(r) || !ai::StepForTeam(s, f.team) ||
+        !f.seen || !f.leadAlive || f.anyInCombat || r.standPullNoWalkAsked || r.stragglerGuid || r.bodyPullGuid ||
+        BodyPullWalkActive(r) || r.standStepOffGuid || r.phase == Phase::AwaitPull || f.leadShotYd <= kShotMarginYd ||
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) > kHoldReturnYd)
+        return out;
+    // A fight-back row whose party stands off the firing side (at its fight point): the gate walks the party back first, so the
+    // wait starts once it is back there, never from the fight point.
+    if (const PlanStep* const fight = StandPullFightPoint(r, s))
+        if (ai::PlanDistance(st->x, st->y, st->z, fight->x, fight->y, fight->z) > 0.01f &&
+            !StandFightBackAtStand(f.leadX, f.leadY, f.leadZ, *st, *fight))
+            return out;
+    bool const bodyRow = StandPullBody(r, s);
+    float const inShot = f.leadShotYd - kStandPullMarginYd;
+    bool inShotNow = false;
+    std::size_t qualifying = 0;
+    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+        for (const UnitFact& u : *list)
+        {
+            if (list == &f.packResidue && !PackResidueOpenUnit(r, f, u))
+                continue;
+            if (list == &f.patrollers && !PatrollerToWaitFor(r, f, u))
+                continue;
+            if (!Pullable(r, f, u))
+                continue;
+            if (list == &f.patrollers)
+                return out; // a patroller the row waits for: no wait (mixed packs and patrols are out)
+            if (holdGuid && u.guid == holdGuid)
+                out.held = &u;
+            if (r.standPullStatic.count(u.guid))
+                return out;
+            if (u.losLead && u.distLead <= inShot)
+            {
+                inShotNow = true; // the gate shoots it
+                continue;
+            }
+            // A body row's unit the gate judges by its step-off point (the tank walks in at expiry, no static pause): not a wait.
+            if (bodyRow && !u.losStand && u.losStandKnown && u.stepOffKnown)
+                return out;
+            // The reach is the spawn's distance less the wander: the unit can stand no nearer the lead bot than that. Its
+            // distance from the lead bot less its own wander would undercount a spawn that lies beyond the shot.
+            if (u.patrols || !(u.homeYd > 0.0f) || !u.randomMoves || !u.hasSpawn ||
+                ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.spawnX, u.spawnY, u.spawnZ) - u.homeYd > inShot)
+                return out;
+            ++qualifying;
+            if (!out.waited || u.distLead < out.waited->distLead)
+                out.waited = &u;
+        }
+    if (inShotNow)
+        out.verdict = WanderEligibility::InShot;
+    else if (qualifying)
+        out.verdict = WanderEligibility::Yes;
+    return out;
+}
+
+// The one owner of the wander wait (see the comment above WanderTick). Writes only Run::wanderHold, the lead's stand-pull
+// shot authorization and the step's idle clock (the time the wait holds is the step's work), and the party's gather.
+inline WanderTick WanderHoldTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
+{
+    std::uint32_t const waitMs = Tuning().standPullWanderWaitMs;
+    if (waitMs == 0)
+        return WanderTick::Off;
+    WanderHold& h = r.wanderHold;
+    bool const ownStep = h.step == r.step;
+    if (ownStep && h.spent)
+        return WanderTick::Off; // this step's wait is over: the gate judges the row as today
+    bool const holding = ownStep && h.guid != 0;
+    WanderRead const read = ReadWanderHold(r, f, s, holding ? h.guid : 0);
+    if (read.verdict == WanderEligibility::InShot)
+        // Released: the hold's clock is kept, the gate shoots the unit in shot this tick, and the stall recovery stays out of
+        // this tick too (FightStep). A tick that never held is today's tick.
+        return holding ? WanderTick::Released : WanderTick::Off;
+    if (read.verdict != WanderEligibility::Yes || (holding && !read.held))
+    {
+        if (holding)
+            h.spent = true; // cancelled: no longer eligible (combat, the lead off the stand, a patroller, the unit gone)
+        return WanderTick::Off;
+    }
+    if (!holding)
+    {
+        h = WanderHold{};
+        h.guid = read.waited->guid;
+        h.step = r.step;
+    }
+    if (h.heldMs >= waitMs)
+    {
+        h.spent = true; // the ceiling: the gate's own judgement pauses the row this tick
+        return WanderTick::Expired;
+    }
+    h.heldMs += dt;
+    UnitFact const* const w = read.held ? read.held : read.waited;
+    r.standPullShotGuid = 0; // the pull never went out
+    r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
+    r.note = "stand pull: waiting up to " + std::to_string(waitMs / 1000) + " s (" + std::to_string(h.heldMs / 1000) +
+        " s so far) for " + std::to_string(w->entry) + " " + GuidArg(w->guid) + " (" + Num(w->distLead) + " yd, off its spawn " +
+        Num(w->homeYd) + " yd) to wander back into the " + Num(f.leadShotYd - kStandPullMarginYd) + " yd shot";
+    // The party waits gathered at the stand, as on the patrol wait (a member out of the stand is walked back first).
+    StandPullHoldMembersTick(r, f, order);
+    if (order.empty() && !PartyGathered(f) && !r.gatherWaived && r.phase != Phase::Gather && !StandPullBody(r, s))
+    {
+        EnterPhase(r, Phase::Gather);
+        SendGather(r, f, order);
+    }
+    return WanderTick::Holding;
+}
+
+// A fight cancels the wait (Holding -> Cancelled). A fight's ticks go to its own rules before FightStep, so Tick calls this on
+// every tick first. It only marks the hold spent: the step's fight and gate rules judge the row as today from then on.
+inline void WanderHoldCancelInFight(Run& r, const Facts& f)
+{
+    WanderHold& h = r.wanderHold;
+    if (f.anyInCombat && h.guid != 0 && h.step == r.step && !h.spent)
+        h.spent = true;
+}
+
+// The words the gate's static pause adds once the wait ran out this step (the suffix of its reason; empty otherwise).
+inline std::string WanderHoldSuffix(const Run& r)
+{
+    std::uint32_t const waitMs = Tuning().standPullWanderWaitMs;
+    if (waitMs == 0 || !r.wanderHold.spent || r.wanderHold.step != r.step || r.wanderHold.heldMs < waitMs)
+        return std::string();
+    return " after a " + std::to_string(waitMs / 1000) + " s wait for it to wander back";
+}
+
 // pull and boss steps: approach until seen, then pull in order until nothing
 // hostile of the step is left. `order` lists the entries in kill order (empty:
 // any entry, nearest first).
@@ -32883,12 +33077,18 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     // The pull/rest/fight-end loop ended the row's patience: the pack is left (FruitlessFightsTick).
     if (FruitlessFightsTick(r, f, s))
         return;
+    // The stand-pull wander wait (WanderHoldTick, before the stall recovery): while it holds, nothing below can pull.
+    WanderTick const wander = WanderHoldTick(r, f, s, dt, order);
+    if (wander == WanderTick::Holding)
+        return;
     // The stalled pull round (PullRoundStalled): out of combat with the counter frozen. The first stall re-pulls once
     // (StalledPullRoundTick returns false and the body-pull retry below sends it); the next one leaves the row: skipped
     // for a fought pack, a pause naming the step and unit for a row whose fights never engaged it (kIdleFightEnds).
+    // The wander wait's release and ceiling ticks are the gate's, never a re-pull: no stall recovery on them (only Off, a tick
+    // the wait does not hold, runs it).
     std::uint32_t const idleMs = r.stallIdleEnds ? static_cast<std::uint32_t>(r.runMs - r.stallIdleSinceMs) : 0;
-    if (PullRoundStalled(r.stallFightEnds, r.stallIdleEnds, idleMs, r.stallOutMs, f.anyInCombat,
-            FightEngagedOwnPack(r, f)) &&
+    if (wander == WanderTick::Off && PullRoundStalled(r.stallFightEnds, r.stallIdleEnds, idleMs, r.stallOutMs,
+            f.anyInCombat, FightEngagedOwnPack(r, f)) &&
         StalledPullRoundTick(r, f, s))
         return;
     // The refused ranged pullback's one body-pull retry (PullbackRefusedUnreachable): the
@@ -40871,7 +41071,10 @@ inline void NoteLeadDeath(Run& r, const Facts& f)
     if (!f.leadAlive && r.regroup)
         r.walkBackDue = true;
     if (!f.leadAlive)
+    {
+        r.wanderHold = WanderHold{}; // the wander wait starts over with the lead bot back at the stand
         SuspendRoute(r); // it comes back where it fell, or at the entrance
+    }
     if (f.leadAlive && r.routeCheck)
     {
         // Alive again after a death or a pause: still on the checkpoint's
@@ -46308,6 +46511,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     Facts releaseView;
     bool const releaseFiltered = !beforeRelease.anyInCombat && WaterReleaseView(r, beforeRelease, releaseView);
     const Facts& f = releaseFiltered ? releaseView : beforeRelease;
+    WanderHoldCancelInFight(r, f); // a fight ends the stand-pull wander wait (its ticks never reach FightStep)
     // A round boundary follows the fight the party really had, not the quiet view the step rules run on; a stale
     // combat flag older than the same grace the fight rules use is over.
     bool const combatForRounds = in.anyInCombat && !(in.staleCombat && r.staleMs > kStaleCombatGraceMs);

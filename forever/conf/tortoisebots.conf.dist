@@ -1332,6 +1332,18 @@ TortoiseBots.Run.AmmoForeverCrafted = 0
 TortoiseBots.Run.AmmoFreeSlotReserve = 0
 
 #
+#    TortoiseBots.Run.StandPullWanderWaitSec
+#        Description: On a NoWalk stand-pull row whose units all move at random and stand off their own spawns (each spawn
+#                     still within the tank's shot), how long (0-60 seconds) the party waits at the firing stand for them to
+#                     wander back into shot. A unit that comes into shot is shot; at the ceiling the row pauses with its usual
+#                     line plus the wait, never a pull of its own. 0 keeps the first-tick pause and reads no spawn or
+#                     random-movement fact. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullWanderWaitSec = 0
+
+#
 #    TortoiseBots.Run.EnterServerAreaTriggers
 #        Description: `.tb enter ... map <id>` for an instance whose way in is a server-side area trigger: an `areatrigger`
 #                     spawn whose action teleports the player to a `world_safe_locs` row on the instance map (Ruins of

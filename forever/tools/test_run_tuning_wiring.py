@@ -36,6 +36,7 @@ DEFAULTS = {
     "StandPullAdoptArrival": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
+    "StandPullWanderWaitSec": "0",
 }
 
 

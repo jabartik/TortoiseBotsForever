@@ -692,3 +692,4 @@ The run's own numbers are `TortoiseBots.Run.*` keys in `tortoisebots.conf`, read
 | `WalkMovingCapSec` | `120` | 30-1800 | How long a walk may make progress that is not toward its point. |
 | `DeepUnitYd` | `5.0` | 1-20 | How deep under the liquid surface a unit is too deep to fight. |
 | `WadeDepthYd` | `2.03128` | 0.5-5 | The deepest water a run-issued move may wade. |
+| `StandPullWanderWaitSec` | `0` | 0-60 | On a NoWalk stand-pull row whose units all move at random and stand off their own spawns (the spawn still in the tank's shot), how long the party waits at the firing stand for them to wander back into shot (up to 60 s); a unit that comes into shot is shot, and at the ceiling the row pauses. `0` keeps the first-tick pause. |

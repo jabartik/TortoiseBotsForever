@@ -270,6 +270,7 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     tuning.walkMovingCapMs = TuneU32(tune, "walkMovingCapMs", tuning.walkMovingCapMs);
     tuning.deepUnitYd = TuneFloat(tune, "deepUnitYd", tuning.deepUnitYd);
     tuning.wadeDepthYd = TuneFloat(tune, "wadeDepthYd", tuning.wadeDepthYd);
+    tuning.standPullWanderWaitMs = TuneU32(tune, "standPullWanderWaitMs", tuning.standPullWanderWaitMs);
     return tuning;
 }
 
