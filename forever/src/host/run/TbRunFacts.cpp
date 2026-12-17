@@ -3929,41 +3929,33 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 f.packNearestLeft.cycleMs = lapOf(f.packNearestLeft.guid);
         }
     }
-    // kPlanFlagStandPullBody: the body pull's way scan around the step-off point (Run::bodyScanGuid). Only the read's
-    // live hostiles that are neither inert nor evading can wake on the way; a read that gave up leaves bodyPullReachFor 0
-    // and the policy waits (its walk clock bounds the wait).
+    // kPlanFlagStandPullBody: the body pull's way scan around the stored step-off point (Run::bodyScanX/Y/Z, the point the
+    // claim read; the claim's unit may have left the band since). Only the read's live hostiles that are neither inert nor
+    // evading can wake on the way; a read that gave up leaves bodyPullReachFor 0 and the policy waits (its scan clock bounds
+    // the wait). The claim's own unit is skipped when its handle resolves; otherwise the scan skips nothing (the policy
+    // exempts the row's units by their guids).
     if (rec.run.bodyScanGuid && c.lead->IsAlive() && c.lead->IsInWorld())
     {
-        UnitFact const* scanUnit = nullptr;
-        for (std::vector<UnitFact> const* const list : {&f.units, &f.packResidue, &f.patrollers})
-            for (UnitFact const& u : *list)
-                if (u.guid == rec.run.bodyScanGuid && u.stepOffKnown)
-                {
-                    scanUnit = &u;
-                    break;
-                }
         ObjectGuid skip;
-        if (scanUnit && c.state && c.state->handles.Resolve(rec.run.bodyScanGuid, skip))
+        bool const haveSkip = c.state && c.state->handles.Resolve(rec.run.bodyScanGuid, skip);
+        std::vector<RunnerPackObs> packs;
+        if (ReadRunnerPacksImpl(c.lead, haveSkip ? skip : ObjectGuid(), rec.run.bodyScanX, rec.run.bodyScanY,
+                rec.run.bodyScanZ, DungeonRun::kBodyPullScanYd, packs))
         {
-            std::vector<RunnerPackObs> packs;
-            if (ReadRunnerPacksImpl(c.lead, skip, scanUnit->stepOffX, scanUnit->stepOffY, scanUnit->stepOffZ,
-                    DungeonRun::kBodyPullScanYd, packs))
+            for (RunnerPackObs const& p : packs)
             {
-                for (RunnerPackObs const& p : packs)
-                {
-                    if (p.inert || p.evading)
-                        continue;
-                    DungeonRun::StandPackReach reach;
-                    reach.guid = c.H(p.guid);
-                    reach.entry = p.entry;
-                    reach.x = p.x;
-                    reach.y = p.y;
-                    reach.z = p.z;
-                    reach.reachYd = p.reachYd;
-                    f.bodyPullReach.push_back(reach);
-                }
-                f.bodyPullReachFor = rec.run.bodyScanGuid;
+                if (p.inert || p.evading)
+                    continue;
+                DungeonRun::StandPackReach reach;
+                reach.guid = c.H(p.guid);
+                reach.entry = p.entry;
+                reach.x = p.x;
+                reach.y = p.y;
+                reach.z = p.z;
+                reach.reachYd = p.reachYd;
+                f.bodyPullReach.push_back(reach);
             }
+            f.bodyPullReachFor = rec.run.bodyScanGuid;
         }
     }
     // #1043 f3: a wait_clear's returning-walker pull opens from where the party waits with the same ranged `pullback`, so the

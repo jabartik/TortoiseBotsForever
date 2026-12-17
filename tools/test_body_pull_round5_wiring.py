@@ -45,8 +45,9 @@ class BodyPullRound5WiringTest(unittest.TestCase):
         self.assertIn("memberStay->second.mapId == bot->GetMapId()", facts)
         self.assertIn("m.stayKnown = true;", facts)
         # finding 2 (policy): the hold loop counts a member parked only by that stay, and issues a fresh one otherwise
-        hold = body(POLICY, "// (1b) HOLD: every follower actually confirmed staying", "// (2) SCAN:")
-        self.assertIn("StandFightBackStayAtFightPoint(m, *st, *fight)", hold)
+        # (the PLACE/HOLD block lives in BodyPullPartyHold since the scan's claim; the stand's no-sight check calls it)
+        hold = body(POLICY, "inline bool BodyPullPartyHold(", "\n}\n\n")
+        self.assertIn("StandFightBackStayAtFightPoint(m, st, fight)", hold)
         self.assertNotIn("if (m.staying)\n", hold)
         self.assertIn("bool StandFightBackStayAtFightPoint(", POLICY)
 
