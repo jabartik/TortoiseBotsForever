@@ -178,6 +178,8 @@ struct Config
     float followYd = 4.0f;                  // AiPlayerbot.RaidFollowDistance: the executor's stay deadband in a dungeon
     // TortoiseBots.Run.QuestSteps: the run's `quest` rows run (default 1). Off, a quest row pauses with its reason.
     bool questSteps = false;
+    // TortoiseBots.Run.LootAheadOnDeath (default 0): a wanted add that dies near the lead is looted before its corpse goes.
+    bool lootAheadOnDeath = false;
     std::uint32_t routeReturnFightCeilingSec = 120;
     bool walkBackAfterWonFight = false;
     bool retreatAt2Dead = false;
@@ -244,6 +246,7 @@ inline void ApplyConfig(Facts& f, Config const& c)
     f.moveReachYd = c.moveReachYd;
     f.followYd = c.followYd;
     f.questStepsOn = c.questSteps;
+    f.lootAheadOnDeath = c.lootAheadOnDeath;
     f.routeReturnFightCeilingMs = c.routeReturnFightCeilingSec * 1000u;
     f.walkBackAfterWonFight = c.walkBackAfterWonFight;
     f.retreatAt2Dead = c.retreatAt2Dead;
@@ -2656,6 +2659,10 @@ public:
     // own navmesh path (LootPathReaches) does not reach it (unreachableFor). Nearest-first, each corpse once. False = the world cannot read them (the plan check is
     // not loaded, the entry is no creature): the step's entry@point order stands.
     virtual bool LootCorpses(ai::PlanStep const& /*step*/, std::vector<DungeonRun::LootCandFact>& /*out*/) { return false; }
+    // Loot-ahead on death: the DEAD bodies of `entry` within `range` of the lead, each with the party's loot view of `item`
+    // (DungeonRun::LootAheadDeadFact). False = the world cannot read them (off the plan's map, no group).
+    virtual bool LootAheadBodies(std::uint32_t /*entry*/, std::uint32_t /*item*/, float /*range*/,
+        std::vector<DungeonRun::LootAheadDeadFact>& /*out*/) { return false; }
     // A spawned GAME OBJECT of the loot row's entry stands at its point (a chest sharing the entry number with a creature): the host's
     // by-entry search takes the object before any corpse, so the row's order stays the entry@point order and names no corpse.
     virtual bool LootObjectAtPoint(ai::PlanStep const& /*step*/) { return false; }
@@ -2855,6 +2862,27 @@ inline bool LootPathReaches(PathObs const& p, float x, float y, float z)
 inline bool LootMemberReaches(bool withinRange, PathObs const& toStand, float standX, float standY, float standZ)
 {
     return withinRange || LootPathReaches(toStand, standX, standY, standZ);
+}
+
+// Loot-ahead on death (the key on): the dead bodies of the run's wanted entries within kLootAheadDeathScanYd of the lead, read
+// while a fight, its grace or a death record needs them. lootAheadDeadRead only when every wanted entry answered AND every
+// record's entry was among them (a record whose entry was not scanned must not be read as gone).
+inline void ReadLootAheadDeadFacts(Facts& f, DungeonRun::Run const& run, StepWorld& w)
+{
+    if (!f.lootAheadOnDeath || !(f.anyInCombat || run.fighting || run.fightGraceOn || !run.lootAheadDeaths.empty()))
+        return;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> const wants = DungeonRun::LootAheadDeathWants(run);
+    bool all = true;
+    for (std::pair<std::uint32_t, std::uint32_t> const& want : wants)
+        all = w.LootAheadBodies(want.first, want.second, DungeonRun::kLootAheadDeathScanYd, f.lootAheadDead) && all;
+    for (DungeonRun::Run::LootAheadDeath const& rec : run.lootAheadDeaths)
+    {
+        bool scanned = false;
+        for (std::pair<std::uint32_t, std::uint32_t> const& want : wants)
+            scanned = scanned || want.first == rec.entry;
+        all = all && scanned;
+    }
+    f.lootAheadDeadRead = all;
 }
 
 inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& lead, DungeonRun::MoveProbeCache& probe, StepWorld& w)
@@ -3279,6 +3307,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
         if (w.TaskBags(run.plan->steps[run.lootAhead.step], view))
             ReadLootAheadFacts(f, run, lead.name, view);
     }
+    ReadLootAheadDeadFacts(f, run, w);
     // The evidence of an event unit's wait or pause (DungeonRun::HeldProbeTick asked): the hold's units wherever they stand
     // within 250 yd, the instance's event data and, on Scarlet Monastery (map 189), the chapel's doors (#959).
     if (run.heldProbeDue && lead.alive)
