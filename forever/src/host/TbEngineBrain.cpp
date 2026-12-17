@@ -507,6 +507,9 @@ TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, f
     if (bot->isMoving())
         pai->StopMoving();
 
+    // The old target's flight plan would stage the walk at its master and board
+    // its taxi: the pinned point is not that target.
+    ai::ClearFlightPlanForBot(pai);
     ai::TbTravelDestination* dest = new ai::TbTravelDestination(targetPos);
     target->SetTarget(dest, dest->getPosition());
     target->SetTbPinned(true);

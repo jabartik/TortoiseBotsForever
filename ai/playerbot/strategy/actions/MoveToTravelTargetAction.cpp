@@ -662,14 +662,6 @@ static bool ReadFlightPlan(PlayerbotAI* ai, uint32& fromNode, uint32& toNode)
     return true;
 }
 
-static void ClearFlightPlan(PlayerbotAI* ai)
-{
-    AiObjectContext* context = ai->GetAiObjectContext();
-    SET_AI_VALUE2(int32, "manual int", "flight from node", (int32)0);
-    SET_AI_VALUE2(int32, "manual int", "flight to node", (int32)0);
-    SET_AI_VALUE2(int32, "manual int", "flight board fail node", (int32)0);
-}
-
 // One live log line per plan when the staged boarding does not happen: the
 // ticket gate and the walk can both stand still without saying why.
 static void NoteFlightBoardFail(PlayerbotAI* ai, Player* bot, uint32 fromNode,
@@ -870,7 +862,7 @@ bool ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
     if (!ai)
         return false;
     AiObjectContext* context = ai->GetAiObjectContext();
-    ClearFlightPlan(ai);
+    ai::ClearFlightPlanForBot(ai);
     if (!bot || !target || !target->getPosition())
         return false;
     // An order trip farms where its order says, however low the zone: the
@@ -895,7 +887,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
         return false;
     if (ai->IsFreeBotLeadingBotParty())
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
     if (!bot->IsAlive() || bot->IsInCombat())
@@ -915,12 +907,12 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     TaxiNodesEntry const* toEntry = sTaxiNodesStore.LookupEntry(toNode);
     if (!fromEntry || !toEntry)
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
     if (!bot->m_taxi.IsTaximaskNodeKnown(toNode))
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
     // The plan names the destination; the core builds the complete route
@@ -928,14 +920,14 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     std::vector<uint32_t> const route = tbhost::taxi::NodeRoute(bot, fromNode, toNode);
     if (route.size() < 2 || !ai::BotTaxiRouteAllowed(route))
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
 
     WorldPosition const masterPos(fromEntry->ContinentID, fromEntry->Pos.X, fromEntry->Pos.Y, fromEntry->Pos.Z);
     if (masterPos.GetMapId() != botLocation.GetMapId())
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
 
@@ -983,7 +975,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     if (!tbhost::taxi::Fly(bot, flightMaster, toNode, &failCode))
     {
         NoteFlightBoardFail(ai, bot, fromNode, botLocation, true, failCode.c_str());
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
     ai::BotInstantFlightFinish(bot, route);
@@ -991,7 +983,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     sPlayerbotAIConfig.logEvent(ai, "TaxiFlight", fromEntry->Name[LOCALE_enUS], toEntry->Name[LOCALE_enUS]);
     bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
     tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::TFlight);
-    ClearFlightPlan(ai);
+    ai::ClearFlightPlanForBot(ai);
     return true;
 }
 
@@ -1374,7 +1366,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     bool hasFlightPlan = ReadFlightPlan(ai, planFrom, planTo);
     if (hasFlightPlan && ai->IsFreeBotLeadingBotParty())
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         hasFlightPlan = false;
     }
     if (hasFlightPlan)
@@ -1388,7 +1380,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             // Stale plan (cross-map master): drop it so the walk below resumes
             // toward the final destination. An unlearned boarding node is not
             // stale: the executor learns it at the flight master.
-            ClearFlightPlan(ai);
+            ai::ClearFlightPlanForBot(ai);
         }
         else
         {
