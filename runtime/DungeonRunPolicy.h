@@ -19589,7 +19589,7 @@ inline bool BodyPullStepOffMoved(const Run& r, const Facts& f, const UnitFact& u
 // The rescan of a moved step-off point: the body walk stays active (its fight adoption, its clock and the tank's walk keep
 // their owner) while the glue reads the way to the new point. True: hold this tick (reading, or the scan paused the row).
 // False: the way is clear and the caller walks the tank on to the new point.
-inline bool BodyPullWayHeldAt(Run& r, const Facts& f, const UnitFact* unit, std::uint64_t guid);
+inline bool BodyPullWayHeldAt(Run& r, const Facts& f, const UnitFact* unit, std::uint64_t guid, float px, float py, float pz);
 
 // The rescan's answer is read for the point the glue scanned, Run::bodyScanX/Y/Z (the glue scans the point the claim or the last
 // request stored, and the answer carries that unit's handle only). A scan already out for this unit is kept while the step-off point
@@ -19621,7 +19621,7 @@ inline bool BodyPullRescanHold(Run& r, const Facts& f, const UnitFact& u)
     }
     if (BodyPullScanVeto(r, f, r.bodyScanX, r.bodyScanY, r.bodyScanZ))
         return true;
-    if (BodyPullWayHeldAt(r, f, &u, u.guid))
+    if (BodyPullWayHeldAt(r, f, &u, u.guid, r.bodyScanX, r.bodyScanY, r.bodyScanZ))
         return true;
     r.bodyScanGuid = 0;
     r.bodyRescan = false;
@@ -22145,7 +22145,7 @@ inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         return true;
     if (PullManaGateHold(r, f, dt, order))
         return true;
-    if (BodyPullWayHeldAt(r, f, u, r.bodyScanGuid))
+    if (BodyPullWayHeldAt(r, f, u, r.bodyScanGuid, px, py, pz))
         return true;
     UnitFact probe;
     probe.guid = r.bodyScanGuid;
@@ -22464,6 +22464,10 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
             if (BodyPullRescanHold(r, f, probe))
                 return true;
         }
+        // A restarted walk (the sight retired its order, so no tank order is out) passes the patrol clearance again before the tank moves
+        // from the stored point: a patrol that came into the clearance holds the restart.
+        if (r.bodyWalkOrder.empty() && BodyPullWayHeldAt(r, f, u, r.bodyWalkGuid, r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ))
+            return true;
         if (!WalkTo(r, f, r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ, false, dt, order, kStandPullStepOffArriveYd, true) &&
             r.state == State::Running)
             r.note = "body pull: the tank walks alone to the step-off point " + StandHoldPoint(r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ) +
@@ -30971,23 +30975,27 @@ inline bool StandPullPlainHoldTick(Run& r, const Facts& f, const UnitFact& u, bo
     return StandPullWayHeld(r, f, u, std::to_string(u.entry) + " " + GuidArg(u.guid));
 }
 
-// kPlanFlagStandPullBody: the clearance of a body walk's stored point, read again before the walk goes there (a patrol that came into
-// the row's clearance while the scan or a rescan waited holds it). The point is Run::bodyScanX/Y/Z; the unit's own formation and
-// guid are not another patrol. The walk's go-ahead reads the gate's full clearance (lead bot included), as the gate does before
-// any pull. True: held (the note names the patrol).
-inline bool BodyPullWayHeldAt(Run& r, const Facts& f, const UnitFact* unit, std::uint64_t guid)
+// kPlanFlagStandPullBody: the clearance of a body walk's stored point (px/py/pz), read again before the walk goes there (a patrol that
+// came into the row's clearance while the scan or a rescan waited, or while a restarted walk waited, holds it). The unit's own formation
+// and guid are not another patrol. The pull's way is the target's own lane to the lead bot (the unit's position, as the gate reads
+// it before any pull); the point is the step-off the walk goes to. Only with no unit read is the point the lane's end. The walk's
+// go-ahead reads the gate's full clearance (lead bot included), as the gate does before any pull. True: held (the note names the patrol).
+inline bool BodyPullWayHeldAt(Run& r, const Facts& f, const UnitFact* unit, std::uint64_t guid, float px, float py, float pz)
 {
     UnitFact point;
     if (unit)
         point = *unit;
     point.guid = guid;
-    point.x = r.bodyScanX;
-    point.y = r.bodyScanY;
-    point.z = r.bodyScanZ;
+    if (!unit)
+    {
+        point.x = px;
+        point.y = py;
+        point.z = pz;
+    }
     point.stepOffKnown = true;
-    point.stepOffX = r.bodyScanX;
-    point.stepOffY = r.bodyScanY;
-    point.stepOffZ = r.bodyScanZ;
+    point.stepOffX = px;
+    point.stepOffY = py;
+    point.stepOffZ = pz;
     return StandPullWayHeld(r, f, point, "body pull " + std::to_string(point.entry) + " " + GuidArg(guid), true);
 }
 
