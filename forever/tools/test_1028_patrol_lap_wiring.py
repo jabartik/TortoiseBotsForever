@@ -70,7 +70,7 @@ class PatrolLapGlue(unittest.TestCase):
 
     def test_both_stand_pull_reads_carry_the_lap(self):
         # the row's own units, residue and patrollers (FillStandPullUnits' read) ...
-        units = block(self.glue, "fx::FillStandPullUnits(f, [&c, sightStand]", "if (wantLos)")
+        units = block(self.glue, "fx::FillStandPullUnits(f, [&c, sightStand, bodyRow]", "if (wantLos)")
         self.assertIn("o.cycleMs = PatrolLapMs(c.state, creature)", units)
         self.assertIn("o.ownWaypoint || o.followsWaypointLeader", units)
         # ... and the other patrols' scan (FillStandPatrols' read)

@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -635,6 +636,41 @@ inline bool BodyWalkPathUsable(std::uint32_t pathType)
 {
     constexpr std::uint32_t kNormal = 0x1, kShortcut = 0x2, kIncomplete = 0x4, kNoPath = 0x8, kNotUsingPath = 0x10;
     return (pathType & kNormal) != 0 && (pathType & (kShortcut | kIncomplete | kNoPath | kNotUsingPath)) == 0;
+}
+
+// A body pull's step-off point, judged on the navmesh (TbRunFacts.cpp ReadStepOffPoint, body rows only). The candidate has sight from the stand;
+// the stand's own path to it decides: Accept when the path ends on the point (3D, inside arriveYd less 0.25 yd); Snap when the path ends beside
+// it (2 yd flat, 1.5 yd up), so the point becomes where the path really ends; Skip otherwise, and the search goes on. A route of fewer than two
+// vertices, or one that is not a plain navmesh path (BodyWalkPathUsable), is always Skip.
+enum class StepOffMeshPick : std::uint8_t
+{
+    Accept,
+    Snap,
+    Skip,
+};
+inline StepOffMeshPick StepOffOnMesh(std::uint32_t pathType, std::size_t vertices, float endX, float endY, float endZ, float candX, float candY,
+    float candZ, float arriveYd)
+{
+    if (vertices < 2 || !BodyWalkPathUsable(pathType))
+        return StepOffMeshPick::Skip;
+    if (BodyWalkRouteComplete(vertices, endX, endY, endZ, candX, candY, candZ, arriveYd - 0.25f))
+        return StepOffMeshPick::Accept;
+    float const dx = endX - candX, dy = endY - candY;
+    if (std::sqrt(dx * dx + dy * dy) <= 2.0f && std::fabs(endZ - candZ) <= 1.5f)
+        return StepOffMeshPick::Snap;
+    return StepOffMeshPick::Skip;
+}
+
+// The tail of the refusal "is not read in full" (DoWalk, TbRunOrders.cpp): where the way ended, and how far that is from the step-off point (3D).
+// An empty way says so instead of printing the origin as its end.
+inline std::string BodyWalkUnreadTail(std::size_t vertices, float endX, float endY, float endZ, float pointX, float pointY, float pointZ)
+{
+    if (vertices == 0)
+        return " (the way has no points).";
+    float const dx = endX - pointX, dy = endY - pointY, dz = endZ - pointZ;
+    char buf[160];
+    std::snprintf(buf, sizeof buf, " (the way ends %.1f yd from it, at %.1f %.1f %.1f).", std::sqrt(dx * dx + dy * dy + dz * dz), endX, endY, endZ);
+    return buf;
 }
 
 // Round 5 (review): whether one route vertex lies inside the tank's roam bound of the firing stand (3D, the metric of ai::PlanDistance). A

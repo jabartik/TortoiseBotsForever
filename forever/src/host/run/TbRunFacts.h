@@ -105,7 +105,7 @@ FactsTotals const& Totals();
 bool IsTankMember(Player* bot);
 
 // One live creature around a runner (the flee chase's read): its guid key, entry, position and the aggro reach it holds
-// the runner within (Creature::GetAttackDistance).
+// the runner within (Creature::GetAttackDistance with the core's CanStartAttack reach: ai::AggroWakeRangeYd).
 struct RunnerPackFact
 {
     uint64 guid = 0;

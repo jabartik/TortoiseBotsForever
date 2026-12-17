@@ -11317,21 +11317,6 @@ inline bool BodyPullWalkActive(const Run& r)
 {
     return r.bodyWalkGuid != 0 && r.bodyWalkStep == r.step;
 }
-// Whether a guid is one of the step row's read units (the row itself, not another pack around it).
-inline bool StandPullRowHasGuid(const Facts& f, std::uint64_t guid, bool patrollers = true)
-{
-    if (!guid)
-        return false;
-    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue})
-        for (const UnitFact& u : *list)
-            if (u.guid == guid)
-                return true;
-    if (patrollers)
-        for (const UnitFact& u : f.patrollers)
-            if (u.guid == guid)
-                return true;
-    return false;
-}
 // The unit a stalled stand-pull row's pause names: the first hostile unit of its read not passed, else its first entry.
 inline std::string StandPullRowUnit(const Run& r, const Facts& f, const PlanStep& s)
 {
@@ -19529,15 +19514,45 @@ TB_RUN_FN bool IsStandReturnOrder(const Run& r, const std::string& order)
     return BodyPullWalkActive(r) && !r.bodyWalkOrder.empty() && order == r.bodyWalkOrder;
 }
 
+// Whether a unit read for the step row is a body row's own (never a creature of another step's pack: the residue read
+// excludes those the same way PackResidueOpenUnit does, and the route exemption and joiner tests judge them alike).
+inline bool BodyPullRowOwnUnit(const Run& r, const Facts& f, const UnitFact& u)
+{
+    if (!u.guid)
+        return false;
+    if (!r.plan || u.spawnOwned)
+        return true;
+    float const x = u.hasSpawn ? u.spawnX : u.x;
+    float const y = u.hasSpawn ? u.spawnY : u.y;
+    float const z = u.hasSpawn ? u.spawnZ : u.z;
+    return !ai::OwnedByOtherStep(*r.plan, r.step, u.entry, x, y, z, f.team);
+}
+
+// Whether a guid is one of the body row's own units: a recorded row handle, or a live list unit that passes the row's
+// ownership check (another step's pack around the row is never exempt).
+inline bool BodyPullRowOwnGuid(const Run& r, const Facts& f, std::uint64_t guid)
+{
+    if (!guid)
+        return false;
+    if (r.bodyRowGuids.count(guid))
+        return true;
+    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+        for (const UnitFact& u : *list)
+            if (u.guid == guid)
+                return BodyPullRowOwnUnit(r, f, u);
+    return false;
+}
+
 // kPlanFlagStandPullBody: the units of the step's own row (their handles), kept for the host's route check of the tank's walk
-// (TbRunOrders.cpp DoWalk exempts exactly these: a pack of another formation that shares an entry is still a live pack).
+// (TbRunOrders.cpp DoWalk exempts exactly these: a pack of another formation that shares an entry is still a live pack,
+// and never a creature of another step's pack).
 inline void BodyPullNoteRow(Run& r, const Facts& f, const UnitFact& u)
 {
-    if (u.guid)
+    if (BodyPullRowOwnUnit(r, f, u))
         r.bodyRowGuids.insert(u.guid);
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
         for (const UnitFact& x : *list)
-            if (x.guid)
+            if (BodyPullRowOwnUnit(r, f, x))
                 r.bodyRowGuids.insert(x.guid);
 }
 
@@ -19553,7 +19568,7 @@ inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float p
     ai::StandPullWalkPoint const to{ px, py, pz };
     for (const StandPackReach& e : f.bodyPullReach)
     {
-        if (e.guid && (StandPullRowHasGuid(f, e.guid, true) || r.bodyRowGuids.count(e.guid)))
+        if (e.guid && BodyPullRowOwnGuid(r, f, e.guid))
             continue;
         ai::StandPullWalkPoint const at{ e.x, e.y, e.z };
         float const segYd = ai::StandPullSegmentDistanceYd(from, to, at);
@@ -22255,7 +22270,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
     {
         for (const auto& add : r.joinerAdds)
         {
-            if (StandPullRowHasGuid(f, add.first, true) || r.bodyRowGuids.count(add.first))
+            if (BodyPullRowOwnGuid(r, f, add.first))
                 continue; // a unit of the row itself is no outsider joining the fight
             const UnitFact* const u = BodyPullFindUnit(f, add.first);
             UnitFact probe;
@@ -47604,7 +47619,7 @@ inline void JoinersTick(Run& r, const Facts& f, std::uint32_t dt)
     for (const UnitFact& u : f.engagedUnits)
         if (!r.joinerPack.count(u.guid) && !r.joinerAdds.count(u.guid) && !r.joinerBefore.count(u.guid))
         {
-            if (bodyRow && (StandPullRowHasGuid(f, u.guid, true) || r.bodyRowGuids.count(u.guid)))
+            if (bodyRow && BodyPullRowOwnGuid(r, f, u.guid))
                 continue; // another unit of the row itself engaging is no outsider
             auto const added = r.joinerAdds.emplace(u.guid, u.entry);
             if (added.second && bodyRow)

@@ -14,6 +14,7 @@
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFactsPure.h"
+#include "host/run/TbRunOrdersPure.h"
 #include "host/run/TbRunHurtLog.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunNavProbe.h"
@@ -493,7 +494,10 @@ bool ReadRunnerPacksImpl(Player* lead, ObjectGuid skip, float x, float y, float 
         pack.x = creature->GetPositionX();
         pack.y = creature->GetPositionY();
         pack.z = creature->GetPositionZ();
-        pack.reachYd = creature->GetAttackDistance(lead);
+        // The centre-to-centre waking range (AggroWakeRangeYd: attack distance, combat distance and both bodies'
+        // combat reaches), so a route guard measures the distance the core's CanStartAttack wakes at.
+        pack.reachYd = ai::AggroWakeRangeYd(creature->GetAttackDistance(lead), creature->m_CombatDistance,
+            creature->GetCombatReach(), lead ? lead->GetCombatReach() : 0.0f);
         // The pack-safe kill pick (#954) leaves these out: a unit that already fights or has a victim is a pulled unit,
         // a passive or unattackable one never aggros.
         pack.inert = creature->IsInCombat() || creature->GetVictim() || creature->GetReactState() == REACT_PASSIVE ||
@@ -3632,29 +3636,92 @@ bool IsTankMember(Player* bot)
 // within 10 yd of the stand's own height. The tank walks at the unit to open, so that line is where a step off the stand gains it; a step to
 // the side is not searched and reads as no point (the run pauses then rather than guess a spot by a patrol lane). One ray per point, the first
 // hit ends it, so a stand whose sight is only nicked costs one or two.
-bool ReadStepOffPoint(Map* map, ai::PlanStep const& stand, float ux, float uy, float uz, fx::StandPullUnitObs& o, uint32& losQueries)
+// A body row (bodyRow: its pull row carries kPlanFlagStandPullBody) judges each such point on the navmesh first (orders::StepOffOnMesh): the stand's
+// own path to it, one query per point with sight. The point is kept when the path ends on it, moved to the path's end when the path ends beside it
+// (and the end has sight too), and skipped otherwise, and the search goes on. Its search stops at kBodyPullStepOffYd, 3D from the stand. Plain rows
+// read exactly as before.
+bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float uy, float uz, bool bodyRow, fx::StandPullUnitObs& o,
+    uint32& losQueries, uint32& pathQueries)
 {
+    Map* const map = lead ? lead->GetMap() : nullptr;
+    if (!map)
+        return false;
     float const dx = ux - stand.x, dy = uy - stand.y;
     float const flat = std::hypot(dx, dy);
     if (flat < 1.0f)
         return false;
     o.stepOffRead = true;
     float const nx = dx / flat, ny = dy / flat;
-    for (float yd = 2.0f; yd <= DungeonRun::kStandPullStepOffSearchYd + 0.01f; yd += 2.0f)
+    float const limitYd = bodyRow ? DungeonRun::kBodyPullStepOffYd : DungeonRun::kStandPullStepOffSearchYd;
+    for (float yd = 2.0f; yd <= limitYd + 0.01f; yd += 2.0f)
     {
         float const px = stand.x + nx * yd, py = stand.y + ny * yd;
         float const ground = GetHeightCompat(map, px, py, stand.z + 5.0f);
         if (ground <= INVALID_HEIGHT || std::fabs(ground - stand.z) > 10.0f)
+            continue;
+        if (bodyRow && ai::PlanDistance(px, py, ground, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
             continue;
         if (liquid::PointRefusedOnMap(map, px, py, ground))
             continue; // never a step into lava or water
         ++losQueries;
         if (!IsInLineOfSightCompat(map, px, py, ground + 2.0f, ux, uy, uz + 2.0f))
             continue;
+        float x = px, y = py, z = ground;
+        if (bodyRow)
+        {
+            // The stand's own navmesh path to the point, asked as CheckLeadMove asks a body walk's (the tiles between them loaded first).
+            ai::WorldPosition const startPos(lead->GetMapId(), stand.x, stand.y, stand.z);
+            ai::WorldPosition const goalPos(lead->GetMapId(), px, py, ground);
+            {
+                perfguard::ScopedWork perfLoadTiles("pass", "run", "load-tiles");
+                startPos.loadMapAndVMaps(goalPos, lead->GetInstanceId());
+            }
+            ++pathQueries;
+            PathGenerator path(lead);
+            {
+                perfguard::ScopedWork perfStepOffPath("pass", "run", "stepoff-path");
+                PathCalculateCompat(path, G3D::Vector3(stand.x, stand.y, stand.z), G3D::Vector3(px, py, ground), false);
+            }
+            Movement::PointsArray const& way = PathPointsCompat(path);
+            G3D::Vector3 const end = way.empty() ? G3D::Vector3(px, py, ground) : way.back();
+            switch (orders::StepOffOnMesh(static_cast<uint32>(PathTypeCompat(path)), way.size(), end.x, end.y, end.z, px, py, ground,
+                DungeonRun::kStandPullStepOffArriveYd))
+            {
+            case orders::StepOffMeshPick::Skip:
+                continue;
+            case orders::StepOffMeshPick::Snap:
+                // The tank walks to the path's end, so that is where the point must see the unit (one more sight query), and the end must
+                // still lie inside the body bound (kBodyPullStepOffYd, 3D from the stand): the policy refuses a farther step off anyway.
+                if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
+                    continue;
+                ++losQueries;
+                if (!IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f))
+                    continue;
+                if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))
+                    continue;
+                x = end.x;
+                y = end.y;
+                z = end.z;
+                break;
+            case orders::StepOffMeshPick::Accept:
+            {
+                // The path may end up to the arrival tolerance away from the sampled point; the tank walks that path, so a
+                // displaced endpoint must see the unit too (one more sight query) or the search goes on to the next sample.
+                float const edx = end.x - px, edy = end.y - py, edz = end.z - ground;
+                if (edx * edx + edy * edy + edz * edz > 0.0001f)
+                {
+                    ++losQueries;
+                    if (!IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f))
+                        continue;
+                }
+                break;
+            }
+            }
+        }
         o.stepOffKnown = true;
-        o.stepOffX = px;
-        o.stepOffY = py;
-        o.stepOffZ = ground;
+        o.stepOffX = x;
+        o.stepOffY = y;
+        o.stepOffZ = z;
         return true;
     }
     return false;
@@ -3865,7 +3932,10 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         // #1016: the stand's own sight to the unit (a stand-pull PULL row: the plan's move row before it), asked from the stand's point at
         // eye height, not from where the tank stands: the line `stand <point> has no line of sight to <unit>` is about that point.
         ai::PlanStep const* const sightStand = DungeonRun::StandPullRowStand(rec.run);
-        fx::FillStandPullUnits(f, [&c, sightStand](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
+        // A body pull's row (kPlanFlagStandPullBody): its step-off point is judged on the navmesh (ReadStepOffPoint). Plain rows are unchanged.
+        ai::PlanStep const* const sightRow = DungeonRun::Current(rec.run);
+        bool const bodyRow = sightStand && sightRow && (sightRow->flags & ai::kPlanFlagStandPullBody) != 0;
+        fx::FillStandPullUnits(f, [&c, sightStand, bodyRow](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
         {
             ObjectGuid guid;
             if (!handle || !c.state || !c.state->handles.Resolve(handle, guid))
@@ -3893,8 +3963,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                         creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ() + 2.0f);
                     // The stand cannot see it: where the tank would step off it for the sight (the row allows a few steps only).
                     if (!o.losStand)
-                        ReadStepOffPoint(c.lead->GetMap(), *sightStand, creature->GetPositionX(), creature->GetPositionY(),
-                            creature->GetPositionZ(), o, c.R().losQueries);
+                        ReadStepOffPoint(c.lead, *sightStand, creature->GetPositionX(), creature->GetPositionY(),
+                            creature->GetPositionZ(), bodyRow, o, c.R().losQueries, c.R().pathQueries);
                 }
             }
         });
