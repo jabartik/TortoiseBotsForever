@@ -5758,6 +5758,67 @@ static void TestStalledReachFightIsLetGo()
     CHECK(bornMark.fightHp.at(7).reachOut && bornMark.fightHp.at(7).reachOutAt == bornMark.fightHpMs);
 }
 
+// #1265 perf follow-up: the release guard (WaterReleaseAllowed + EngagedPlanBossOrHold) is read once for a tick's read
+// and shared by every unit test in it, not walked again for each unit. Its fields still match the direct checks, and
+// every consumer (the release check, the whole-party drop, the step's records, the per-bot drops) keeps the same answer
+// with an engaged boss/hold unit or a living player in combat.
+static void TestWaterReleaseGuardOncePerUnit()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(40.0f, {4810}), BossStep(0, 9999)};
+    Facts f = DeepFightFacts(-29.9f);
+    UnitFact const fish = SwimmerFish();
+    f.engagedUnits = {fish};
+    Run r = WaterCeilingRun(&plan);
+    r.waterReleased[fish.guid] = WaterRecOf(fish);
+    WaterReleaseGuard const gate = WaterReleaseGuardOf(r, f);
+    CHECK(gate.allowed == WaterReleaseAllowed(r, f) && gate.bossOrHold == EngagedPlanBossOrHold(r, f));
+    CHECK(gate.allowed && !gate.bossOrHold && gate.open());
+    CHECK(WaterReleasedUnit(r, f, fish, gate) && WaterReleasedUnit(r, f, fish));
+    CHECK(WaterReleasedOutOfReach(r, f, fish, gate) && WaterReleasedOutOfReach(r, f, fish));
+    CHECK(WaterReleasedFight(r, f, gate) && WaterReleasedFight(r, f));
+    // A living player in combat closes the guard for every unit and every consumer.
+    Facts withPlayer = f;
+    PlayerFact fighter;
+    fighter.alive = true;
+    fighter.inCombat = true;
+    withPlayer.players = {fighter};
+    WaterReleaseGuard const playerGate = WaterReleaseGuardOf(r, withPlayer);
+    CHECK(!playerGate.allowed && !playerGate.bossOrHold && !playerGate.open());
+    CHECK(!WaterReleasedUnit(r, withPlayer, fish, playerGate) && !WaterReleasedUnit(r, withPlayer, fish));
+    CHECK(!WaterReleasedOutOfReach(r, withPlayer, fish, playerGate));
+    CHECK(!WaterReleasedFight(r, withPlayer, playerGate) && !WaterReleasedFight(r, withPlayer));
+    CHECK(!WaterReleasedUnitInFight(r, withPlayer, fish));
+    // A plan boss or hold unit engaged closes it too, even when the unit being checked is the released swimmer.
+    Facts withBoss = f;
+    UnitFact boss = DeepUnit(11, 9999, -36.0f);
+    boss.health = boss.maxHealth = 100;
+    withBoss.engagedUnits = {fish, boss};
+    WaterReleaseGuard const bossGate = WaterReleaseGuardOf(r, withBoss);
+    CHECK(bossGate.allowed && bossGate.bossOrHold && !bossGate.open());
+    CHECK(bossGate.bossOrHold == EngagedPlanBossOrHold(r, withBoss));
+    CHECK(!WaterReleasedUnit(r, withBoss, fish, bossGate) && !WaterReleasedUnit(r, withBoss, fish));
+    CHECK(!WaterReleasedOutOfReach(r, withBoss, fish, bossGate));
+    CHECK(!WaterReleasedFight(r, withBoss, bossGate) && !WaterReleasedFight(r, withBoss));
+    Run stepProbe = r;
+    stepProbe.stepReleased.insert(fish.guid);
+    stepProbe.stepReleasedStep = stepProbe.step;
+    WaterReleaseStepTick(stepProbe, withBoss);
+    CHECK(stepProbe.stepReleased.empty());
+    MemberFact bot;
+    bot.name = "Bot";
+    bot.inCombat = true;
+    bot.engagedRead = true;
+    bot.engaged = {fish};
+    Facts botFacts = f;
+    botFacts.members = {bot};
+    CHECK(HeldByNoKill(r, bot, botFacts) && HeldByUnattackable(bot, &botFacts, &r));
+    Facts botBoss = botFacts;
+    botBoss.engagedUnits = {fish, boss};
+    botBoss.members[0].engaged = {fish, boss};
+    CHECK(!HeldByNoKill(r, bot, botBoss) && !HeldByUnattackable(bot, &botBoss, &r));
+}
+
 // bfd-s18 step 339: the stalled release lets a fight on a swimmer at the pool's surface go, and on the let-go read the
 // host's lookup still finds that fish alive in the row's own fight record (Facts::stepFightUnits). It must be no
 // re-pull's target and hold no row while its release stands (WaterReleasedOutOfReach), as a joined fish under the shallow
@@ -97179,6 +97240,7 @@ int main()
     TestStalledReachFightIsLetGo();
     TestJoinedFishOutOfReachIsNoRepullTarget();
     TestJoinedFishHurtingHealerRevokesWaterRelease();
+    TestWaterReleaseGuardOncePerUnit();
     TestReleasedSurfaceSwimmerIsNoRepullTarget();
     TestRevokedReleaseKeepsTheInCombatRow();
     TestReleasedUnitInRowListIsNotRepulled();

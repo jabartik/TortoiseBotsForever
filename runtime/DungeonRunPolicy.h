@@ -43169,16 +43169,49 @@ inline const char* WaterReleaseRevoked(const Run::WaterRelease& rec, const Water
     return nullptr;
 }
 
-// A unit whose release holds on this read.
-inline bool WaterReleaseAllowed(const Run& r, const Facts& f);
-inline bool WaterReleasedUnit(const Run& r, const Facts& f, const UnitFact& u)
+// Where a water release may act: a step that lets a fight go (UnattackableLetGoStep), but not an escort event's own rows
+// (a swimmer hitting the escort NPC is no damage on the party, nothing would revoke it), and never while a living player
+// is in combat (a fight of his own: the run never walks out on him, as NestOnlyCombat).
+inline bool WaterReleaseAllowed(const Run& r, const Facts& f)
 {
-    // The one guard of every use of a release (the party's quiet view, the whole-party drop, a per-bot drop and the glue's
-    // re-check): a step that lets the fight go, no escort row, no living player in combat, no boss or hold unit engaged.
-    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
+    if (!UnattackableLetGoStep(r) || EscortEventOn(r))
+        return false;
+    for (const PlayerFact& p : f.players)
+        if (p.alive && p.inCombat)
+            return false;
+    return true;
+}
+
+// The one guard of every use of a release (the party's quiet view, the whole-party drop, a per-bot drop and the glue's
+// re-check): a step that lets the fight go, no escort row, no living player in combat, no boss or hold unit engaged.
+// Read once per tick's read and shared by every unit it tests, rather than walked again for each unit.
+struct WaterReleaseGuard
+{
+    bool allowed = false;
+    bool bossOrHold = false;
+    bool open() const { return allowed && !bossOrHold; }
+};
+
+inline WaterReleaseGuard WaterReleaseGuardOf(const Run& r, const Facts& f)
+{
+    WaterReleaseGuard g;
+    g.allowed = WaterReleaseAllowed(r, f);
+    g.bossOrHold = EngagedPlanBossOrHold(r, f);
+    return g;
+}
+
+inline bool WaterReleasedUnit(const Run& r, const Facts& f, const UnitFact& u, const WaterReleaseGuard& gate)
+{
+    if (!gate.open())
         return false;
     auto const it = r.waterReleased.find(u.guid);
     return it != r.waterReleased.end() && !WaterReleaseRevoked(it->second, WaterUnitNowOf(f, u, &r));
+}
+
+// A unit whose release holds on this read.
+inline bool WaterReleasedUnit(const Run& r, const Facts& f, const UnitFact& u)
+{
+    return WaterReleasedUnit(r, f, u, WaterReleaseGuardOf(r, f));
 }
 
 // A unit's current read stands out of the party's reach in one of the release's ways, whatever path its release took.
@@ -43214,23 +43247,28 @@ inline UnitFact WaterReleaseFactOf(const OwnUnitFact& u)
 
 // A unit whose release still stands, or a survivor the water release let go on this step and that stays out of the
 // party's reach after the combat drop ended the record. It holds no row as a survivor and is no re-pull's target.
-inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const UnitFact& u)
+inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const UnitFact& u, const WaterReleaseGuard& gate)
 {
     // A pull-list copy carries percentage hp and lacks the engaged read's flags: validate an active release against the
     // engaged read by guid first, wherever the unit came from.
     const UnitFact* const engaged = EngagedHostile(f, u.guid);
     const UnitFact& now = engaged ? *engaged : u;
-    if (WaterReleasedUnit(r, f, now))
+    if (WaterReleasedUnit(r, f, now, gate))
         return true;
     if (f.anyInCombat || !r.stepReleased.count(u.guid))
         return false;
     return WaterOutOfReachGeometry(r, f, now);
 }
 
-inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitFact& u)
+inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const UnitFact& u)
+{
+    return WaterReleasedOutOfReach(r, f, u, WaterReleaseGuardOf(r, f));
+}
+
+inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitFact& u, const WaterReleaseGuard& gate)
 {
     if (const UnitFact* const engaged = EngagedHostile(f, u.guid))
-        return WaterReleasedOutOfReach(r, f, *engaged);
+        return WaterReleasedOutOfReach(r, f, *engaged, gate);
     if (f.anyInCombat || !r.stepReleased.count(u.guid))
         return false;
     if (u.state == OwnUnitState::Dead)
@@ -43238,6 +43276,11 @@ inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitF
     if (u.state != OwnUnitState::Alive)
         return true; // unread: only a positive death, renewed engagement, a reachable read or a step change ends it
     return WaterOutOfReachGeometry(r, f, WaterReleaseFactOf(u));
+}
+
+inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitFact& u)
+{
+    return WaterReleasedOutOfReach(r, f, u, WaterReleaseGuardOf(r, f));
 }
 
 // Keeps the step's released survivors true to this tick's read: the step change clears them; a unit that re-engages
@@ -43252,13 +43295,14 @@ inline void WaterReleaseStepTick(Run& r, const Facts& f)
     }
     if (r.stepReleased.empty())
         return;
+    WaterReleaseGuard const gate = WaterReleaseGuardOf(r, f);
     for (auto it = r.stepReleased.begin(); it != r.stepReleased.end();)
     {
         std::uint64_t const guid = *it;
         bool const active = [&]()
         {
             if (const UnitFact* const engaged = EngagedHostile(f, guid))
-                return f.anyInCombat && WaterReleasedUnit(r, f, *engaged);
+                return f.anyInCombat && WaterReleasedUnit(r, f, *engaged, gate);
             return false;
         }();
         if (f.anyInCombat && EngagedHostile(f, guid))
@@ -43322,11 +43366,12 @@ inline bool WaterReleaseView(const Run& r, const Facts& f, Facts& out)
 {
     if (r.waterReleased.empty() && r.stepReleased.empty())
         return false;
+    WaterReleaseGuard const gate = WaterReleaseGuardOf(r, f);
     bool any = false;
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers, &f.hopUnits, &f.killFirst})
     {
         for (const UnitFact& u : *list)
-            if (WaterReleasedOutOfReach(r, f, u))
+            if (WaterReleasedOutOfReach(r, f, u, gate))
             {
                 any = true;
                 break;
@@ -43340,7 +43385,7 @@ inline bool WaterReleaseView(const Run& r, const Facts& f, Facts& out)
     auto const mark = [&](std::vector<UnitFact>& units)
     {
         for (UnitFact& u : units)
-            if (WaterReleasedOutOfReach(r, f, u))
+            if (WaterReleasedOutOfReach(r, f, u, gate))
                 u.attackable = false;
     };
     mark(out.units);
@@ -43398,41 +43443,38 @@ inline void WaterReleaseTick(Run& r, const Facts& f)
 // An engaged unit the fight rules do not count: the ones a step lets go as nobody's fight (held, deep under the water) and
 // the ones whose water release holds. A joined unit out of reach under the water is not here: the water release's own
 // decision (WaterReleaseWhyNot) must still see it.
-inline bool UnitLetGoOrReleased(const Run& r, const Facts& f, const UnitFact& u)
+inline bool UnitLetGoOrReleased(const Run& r, const Facts& f, const UnitFact& u, const WaterReleaseGuard& gate)
 {
-    return KeepsNoFightOn(r, u) || UnitDeepUnderWater(f, u) || WaterReleasedUnit(r, f, u);
+    return KeepsNoFightOn(r, u) || UnitDeepUnderWater(f, u) || WaterReleasedUnit(r, f, u, gate);
 }
 
-// Where a water release may act: a step that lets a fight go (UnattackableLetGoStep), but not an escort event's own rows
-// (a swimmer hitting the escort NPC is no damage on the party, nothing would revoke it), and never while a living player
-// is in combat (a fight of his own: the run never walks out on him, as NestOnlyCombat).
-inline bool WaterReleaseAllowed(const Run& r, const Facts& f)
+inline bool UnitLetGoOrReleased(const Run& r, const Facts& f, const UnitFact& u)
 {
-    if (!UnattackableLetGoStep(r) || EscortEventOn(r))
-        return false;
-    for (const PlayerFact& p : f.players)
-        if (p.alive && p.inCombat)
-            return false;
-    return true;
+    return UnitLetGoOrReleased(r, f, u, WaterReleaseGuardOf(r, f));
 }
 
 // The read's every engaged unit is let go or water-released, at least one of them by a release.
-inline bool WaterReleasedFight(const Run& r, const Facts& f)
+inline bool WaterReleasedFight(const Run& r, const Facts& f, const WaterReleaseGuard& gate)
 {
     // A water release only ever touches the trash fight ceiling: never a boss or event step, nor a boss or hold unit engaged
     // (the same guard as UnattackableFightLetGo), whatever release a step before carried in.
-    if (!WaterReleaseAllowed(r, f) || EngagedPlanBossOrHold(r, f))
+    if (!gate.open())
         return false;
     if (!f.anyInCombat || !f.engagedRead || f.engagedUnits.empty())
         return false;
     bool released = false;
     for (const UnitFact& u : f.engagedUnits)
     {
-        if (!UnitLetGoOrReleased(r, f, u))
+        if (!UnitLetGoOrReleased(r, f, u, gate))
             return false;
-        released = released || WaterReleasedUnit(r, f, u);
+        released = released || WaterReleasedUnit(r, f, u, gate);
     }
     return released;
+}
+
+inline bool WaterReleasedFight(const Run& r, const Facts& f)
+{
+    return WaterReleasedFight(r, f, WaterReleaseGuardOf(r, f));
 }
 
 // A member's engaged list can omit what the party-wide read holds (a PvE combat reference, a unit on a bot's threat list that
@@ -43440,7 +43482,8 @@ inline bool WaterReleasedFight(const Run& r, const Facts& f)
 // fight whole (WaterReleasedFight), so any other hostile engaged with the party keeps every bot in combat.
 inline bool WaterReleasedUnitInFight(const Run& r, const Facts& f, const UnitFact& u)
 {
-    return WaterReleasedUnit(r, f, u) && WaterReleasedFight(r, f);
+    WaterReleaseGuard const gate = WaterReleaseGuardOf(r, f);
+    return WaterReleasedUnit(r, f, u, gate) && WaterReleasedFight(r, f, gate);
 }
 
 // The way a unit passed the release decision: the record names it and the ceiling's note reads it.
@@ -43482,6 +43525,8 @@ inline const char* WaterReleaseWhyNot(const Run& r, const Facts& f, std::vector<
         return "engaged units not read";
     if (EngagedPlanBossOrHold(r, f))
         return "a plan boss or hold unit is engaged";
+    // Above both checks passed: every unit test in this decision shares the open guard.
+    WaterReleaseGuard const gate{true, false};
     if (FightCeilingMs(r) <= kFightCapMs)
         return "below the fight ceiling";
     if (r.fightHpMs < kFightProgressWindowMs)
@@ -43509,7 +43554,7 @@ inline const char* WaterReleaseWhyNot(const Run& r, const Facts& f, std::vector<
     bool any = false;
     for (const UnitFact& u : f.engagedUnits)
     {
-        if (UnitLetGoOrReleased(r, f, u))
+        if (UnitLetGoOrReleased(r, f, u, gate))
             continue;
         if (!u.maxHealth)
             return "a unit's hp is not read";
@@ -43701,8 +43746,13 @@ TB_RUN_FN std::vector<std::string> HeldCombatSweepNames(const Run& r, const Fact
 inline bool HeldCombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     r.heldCombatDue = false;
-    bool const letGo = r.state == State::Running && f.anyInCombat && UnattackableLetGoStep(r) &&
-        (UnattackableOnlyFightOrHeld(r, f) || WaterReleasedFight(r, f)) && !EngagedPlanBossOrHold(r, f);
+    WaterReleaseGuard gate;
+    bool letGo = false;
+    if (r.state == State::Running && f.anyInCombat && UnattackableLetGoStep(r))
+    {
+        gate = WaterReleaseGuardOf(r, f);
+        letGo = (UnattackableOnlyFightOrHeld(r, f) || WaterReleasedFight(r, f, gate)) && !gate.bossOrHold;
+    }
     // Every member's own read too: a bot is never stopped in a fight it can win (a unit the party-level read has not
     // in its list is still in the member's).
     bool allHeld = letGo;
@@ -43712,7 +43762,7 @@ inline bool HeldCombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
             if (!m.inCombat || !m.engagedRead)
                 continue;
             for (const UnitFact& u : m.engaged)
-                if (!UnitLetGoOrReleased(r, f, u))
+                if (!UnitLetGoOrReleased(r, f, u, gate))
                     allHeld = false;
         }
     if (!allHeld)
@@ -44216,9 +44266,23 @@ inline bool HeldByUnattackable(const MemberFact& m, const Facts* f = nullptr, co
 {
     if (!m.engagedRead || m.engaged.empty())
         return false;
+    WaterReleaseGuard gate;
+    bool releasedFight = false;
+    bool waterChecked = false;
+    auto const releasedInFight = [&](const UnitFact& u)
+    {
+        if (!f || !r)
+            return false;
+        if (!waterChecked)
+        {
+            gate = WaterReleaseGuardOf(*r, *f);
+            releasedFight = WaterReleasedFight(*r, *f, gate);
+            waterChecked = true;
+        }
+        return releasedFight && WaterReleasedUnit(*r, *f, u, gate);
+    };
     for (const UnitFact& u : m.engaged)
-        if (u.attackable && !HpHeldLow(u) && !(f && UnitDeepUnderWater(*f, u)) &&
-            !(f && r && WaterReleasedUnitInFight(*r, *f, u)))
+        if (u.attackable && !HpHeldLow(u) && !(f && UnitDeepUnderWater(*f, u)) && !releasedInFight(u))
             return false;
     return true;
 }
@@ -44229,8 +44293,21 @@ inline bool HeldByNoKill(const Run& r, const MemberFact& m, const Facts& f)
 {
     if (!m.engagedRead || m.engaged.empty())
         return false;
+    WaterReleaseGuard gate;
+    bool releasedFight = false;
+    bool waterChecked = false;
+    auto const releasedInFight = [&](const UnitFact& u)
+    {
+        if (!waterChecked)
+        {
+            gate = WaterReleaseGuardOf(r, f);
+            releasedFight = WaterReleasedFight(r, f, gate);
+            waterChecked = true;
+        }
+        return releasedFight && WaterReleasedUnit(r, f, u, gate);
+    };
     for (const UnitFact& u : m.engaged)
-        if (!KeepsNoFightOn(r, u) && !UnitDeepUnderWater(f, u) && !WaterReleasedUnitInFight(r, f, u))
+        if (!KeepsNoFightOn(r, u) && !UnitDeepUnderWater(f, u) && !releasedInFight(u))
             return false;
     return true;
 }
