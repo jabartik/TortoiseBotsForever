@@ -1,7 +1,9 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <utility>
 
 #include "StandPullLeashPolicy.h"
 
@@ -38,6 +40,10 @@ namespace ai
     constexpr std::uint32_t kFightTetherWalkBackMs = 2000; // one walk back per member this often (the run's tick is 1 s)
     constexpr float kGuardedWalkDestYd = 0.5f;            // the running point move is still the walk the leash or tether sent
     constexpr std::uint32_t kGuardedWalkRecheckMs = 500;  // how often a walk under way is checked again
+    constexpr float kFightTetherIdleSlackYd = 2.0f;       // a walk back's end point and route stay this far outside an idle pack's wake range
+    constexpr float kFightTetherRingMarginYd = 3.0f;      // the ring a refused walk looks for a point on sits this far inside the bound
+    constexpr float kFightTetherRingHealMarginYd = 2.0f;  // ... and a healer's ring this far inside its heal range
+    constexpr int kFightTetherRingPoints = 24;            // candidates on that ring, 15 degrees apart
 
     enum class FightTetherRole : std::uint8_t { Melee, Ranged, Healer };
 
@@ -50,6 +56,7 @@ namespace ai
         bool healerToAnchor = false;                    // a fight-back stand pull holds the healer to the anchor, not the tank
         bool tankAlive = false;                         // the living tank on this map: a healer's reach is measured to it
         float tx = 0.0f, ty = 0.0f, tz = 0.0f;          // ... its spot
+        bool idleGuard = false;                         // TortoiseBots.Run.TetherIdleGuard: a walk back that wakes an idle pack is refused or moved
     };
 
     struct FightTetherMember
@@ -441,5 +448,88 @@ namespace ai
         if (destOffYd > kGuardedWalkDestYd)
             return GuardedWalkRecheck::Forget;   // a re-pathed point is another walk
         return sinceCheckMs < kGuardedWalkRecheckMs ? GuardedWalkRecheck::Wait : GuardedWalkRecheck::Check;
+    }
+
+    // TortoiseBots.Run.TetherIdleGuard (Fix B, brd-r23-1217). A fight-tether walk back is refused when its end point or its navmesh route
+    // lies inside an idle unit's wake range plus kFightTetherIdleSlackYd; the walk then tries a ring of points about its reference. The
+    // guard is asked for nothing with the key off, the tether off, or a walk that wakes no idle pack: today's walk is made then.
+    inline bool FightTetherIdleGuardWanted(FightTether const& t, bool walkWakesIdle)
+    {
+        return t.idleGuard && t.on && t.limitYd > 0.0f && walkWakesIdle;
+    }
+
+    // The radius of the ring a refused walk looks for its point on: the bound less its margin; a healer's also inside its heal range
+    // less its margin. <= 0: no room, no ring.
+    inline float FightTetherRingRadiusYd(FightTether const& t, FightTetherMember const& m)
+    {
+        float radius = t.limitYd - kFightTetherRingMarginYd;
+        if (m.role == FightTetherRole::Healer)
+            radius = std::min(radius, m.healRangeYd - kFightTetherRingHealMarginYd);
+        return radius;
+    }
+
+    // Candidate i on the ring about (rx, ry): i * 360 / kFightTetherRingPoints degrees from +x, at `radius`.
+    inline void FightTetherRingPoint(float rx, float ry, float radius, int i, float& x, float& y)
+    {
+        constexpr float kTwoPi = 6.28318530718f;
+        float const angle = kTwoPi * static_cast<float>(i) / static_cast<float>(kFightTetherRingPoints);
+        x = rx + radius * std::cos(angle);
+        y = ry + radius * std::sin(angle);
+    }
+
+    // Whether a point lies inside an idle unit's wake range plus kFightTetherIdleSlackYd, measured in 3D as the core's reach is. A unit
+    // with no range (never awake by proximity) vetoes nothing.
+    inline bool FightTetherPointWakesIdle(float px, float py, float pz, StandPullIdlePack const* packs, std::size_t count)
+    {
+        for (std::size_t p = 0; p < count; ++p)
+        {
+            if (packs[p].radius <= 0.0f)
+                continue;
+            if (FightTetherDist(px, py, pz, packs[p].x, packs[p].y, packs[p].z) <= packs[p].radius + kFightTetherIdleSlackYd)
+                return true;
+        }
+        return false;
+    }
+
+    // The ring pick of a refused walk back: the ring points about the reference (rx, ry) at `radius`, nearest the member first, each asked
+    // once (at most kFightTetherRingPoints). A point is taken when it is inside the tether's bound for the member (FightTetherPointAllowed
+    // at height pz), clear of every idle wake range plus the slack, and accepted by `accept` (the glue's sight, keep-out, mine-ring,
+    // walkable, route and hazard reads, asked only of points the two checks above passed). False: no point fits, and no walk is made.
+    template <class Accept>
+    inline bool FightTetherIdleRingPick(FightTether const& t, FightTetherMember const& m, float rx, float ry, float pz, float radius,
+        StandPullIdlePack const* packs, std::size_t count, Accept const& accept, float& ox, float& oy)
+    {
+        if (radius <= 0.0f)
+            return false;
+        int order[kFightTetherRingPoints];
+        float nearness[kFightTetherRingPoints];
+        for (int i = 0; i < kFightTetherRingPoints; ++i)
+        {
+            float x = 0.0f, y = 0.0f;
+            FightTetherRingPoint(rx, ry, radius, i, x, y);
+            order[i] = i;
+            float const dx = x - m.x, dy = y - m.y;
+            nearness[i] = std::sqrt(dx * dx + dy * dy);
+        }
+        // Insertion sort on the 24 distances: nearest to the member first.
+        for (int i = 1; i < kFightTetherRingPoints; ++i)
+            for (int j = i; j > 0 && nearness[order[j - 1]] > nearness[order[j]]; --j)
+                std::swap(order[j - 1], order[j]);
+        for (int k = 0; k < kFightTetherRingPoints; ++k)
+        {
+            float x = 0.0f, y = 0.0f;
+            FightTetherRingPoint(rx, ry, radius, order[k], x, y);
+            if (!FightTetherPointAllowed(t, m, x, y, pz))
+                continue;
+            if (FightTetherPointWakesIdle(x, y, pz, packs, count))
+                continue;
+            if (accept(x, y))
+            {
+                ox = x;
+                oy = y;
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -1,5 +1,6 @@
 #include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -553,6 +554,161 @@ int main()
         CHECK(PlanGuardedWalkRecheck(true, true, GuardedWalkFlatOffYd(dx, dy, x, y), 500) == ai::GuardedWalkRecheck::Check);
         CHECK(GuardedWalkFlatOffYd(dx + 0.5f, dy, x, y) == kGuardedWalkDestYd);  // the tolerance still counts on the flat plane
         CHECK(GuardedWalkFlatOffYd(dx + 0.6f, dy, x, y) > kGuardedWalkDestYd);
+    }
+
+    // TetherIdleGuard (Fix B, brd-r23-1217): a fight-tether walk back never ends in, or runs through, an idle pack's wake range plus
+    // kFightTetherIdleSlackYd. Off by default: the guard is asked for nothing then, whatever the walk.
+    {
+        FightTether t = TankTether();
+        CHECK(!t.idleGuard);
+        CHECK(!FightTetherIdleGuardWanted(t, true));   // key off: today's walk, whatever it wakes
+        t.idleGuard = true;
+        CHECK(FightTetherIdleGuardWanted(t, true));
+        CHECK(!FightTetherIdleGuardWanted(t, false));  // a walk that wakes no idle pack is made as today
+        t.on = false;
+        CHECK(!FightTetherIdleGuardWanted(t, true));
+    }
+
+    // The ring radius: the bound less kFightTetherRingMarginYd; a healer's also stays inside its heal range less its margin.
+    {
+        FightTether t = TankTether();
+        CHECK(FightTetherRingRadiusYd(t, At(FightTetherRole::Ranged, 50.0f)) == 27.0f);   // 30 - 3
+        FightTetherMember healer = At(FightTetherRole::Healer, 46.0f);
+        healer.healRangeYd = 40.0f;
+        CHECK(FightTetherRingRadiusYd(t, healer) == 27.0f);   // min(27, 40 - 2)
+        healer.healRangeYd = 20.0f;
+        CHECK(FightTetherRingRadiusYd(t, healer) == 18.0f);   // min(27, 20 - 2)
+        t.limitYd = 3.0f;
+        CHECK(FightTetherRingRadiusYd(t, At(FightTetherRole::Ranged, 1.0f)) <= 0.0f);   // no room for a ring
+    }
+
+    // Ring points: candidate i sits i * 360 / 24 degrees from +x on the ring, at its radius.
+    {
+        float x = 0.0f, y = 0.0f;
+        FightTetherRingPoint(100.0f, 200.0f, 10.0f, 0, x, y);
+        CHECK(x == 110.0f && y == 200.0f);
+        FightTetherRingPoint(100.0f, 200.0f, 10.0f, kFightTetherRingPoints / 4, x, y);   // 90 degrees
+        CHECK(Dist(x, y, 0.0f, 100.0f, 210.0f, 0.0f) < 0.001f);
+    }
+
+    // The 849 shape (brd-r23-1217, Kdpri died on the walk back's point): tank 1368.7 -437.6, healer 1397.4 -473.5 (46 yd out), three idle
+    // Reservists at 12 yd wake range. The old walk point 1384.8 -454.3 lies inside their wake range plus the slack: refused. The ring
+    // pick is clear of all three, inside the healer's bound of the tank, and nearest the healer of every clear ring point.
+    {
+        float const z = -93.8f;
+        StandPullIdlePack const packs[3] = {
+            {1387.4f, -445.7f, 12.0f, z}, {1385.1f, -442.9f, 12.0f, z}, {1390.4f, -444.4f, 12.0f, z}};
+        CHECK(FightTetherPointWakesIdle(1384.8f, -454.3f, z, packs, 3));
+        CHECK(!FightTetherPointWakesIdle(1340.0f, -400.0f, z, packs, 3));   // a clear spot is no wake
+
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1368.7f, -437.6f, z);
+        FightTetherMember healer = At(FightTetherRole::Healer, 1397.4f, -473.5f, z);
+        healer.healRangeYd = 40.0f;
+        auto accept = [](float, float) { return true; };
+        float ox = 0.0f, oy = 0.0f;
+        CHECK(FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, FightTetherRingRadiusYd(t, healer), packs, 3, accept, ox, oy));
+        CHECK(!FightTetherPointWakesIdle(ox, oy, z, packs, 3));
+        CHECK(Dist(ox, oy, z, 1368.7f, -437.6f, z) <= 27.01f);
+        float best = 1.0e9f;
+        for (int i = 0; i < kFightTetherRingPoints; ++i)
+        {
+            float x = 0.0f, y = 0.0f;
+            FightTetherRingPoint(1368.7f, -437.6f, 27.0f, i, x, y);
+            if (!FightTetherPointWakesIdle(x, y, z, packs, 3))
+                best = std::min(best, Dist(x, y, z, 1397.4f, -473.5f, z));
+        }
+        CHECK(Dist(ox, oy, z, 1397.4f, -473.5f, z) <= best + 0.01f);
+    }
+
+    // The 866 shape: tank 1437.9 -464.2, mage at 1441 -495, idle Reservists 1432.4 -482.4 and 1435.1 -479.1 (10 yd wake range in this
+    // test). The walk point 1439.7 -488.9 is 9.8-10.9 yd from them: refused. A ranged member picks a clear ring point inside the bound.
+    {
+        float const z = -91.3f;
+        StandPullIdlePack const packs[2] = {{1432.4f, -482.4f, 10.0f, z}, {1435.1f, -479.1f, 10.0f, z}};
+        CHECK(FightTetherPointWakesIdle(1439.7f, -488.9f, z, packs, 2));
+
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1437.9f, -464.2f, z);
+        FightTetherMember mage = At(FightTetherRole::Ranged, 1441.0f, -495.0f, z);
+        auto accept = [](float, float) { return true; };
+        float ox = 0.0f, oy = 0.0f;
+        CHECK(FightTetherIdleRingPick(t, mage, 1437.9f, -464.2f, z, FightTetherRingRadiusYd(t, mage), packs, 2, accept, ox, oy));
+        CHECK(!FightTetherPointWakesIdle(ox, oy, z, packs, 2));
+        CHECK(Dist(ox, oy, z, 1437.9f, -464.2f, z) <= 30.0f);
+    }
+
+    // Control: no idle unit near the walk (one 60 yd off, one never awake by proximity: radius 0, it vetoes nothing): no wake.
+    {
+        float const z = -93.8f;
+        StandPullIdlePack const packs[2] = {{1384.8f + 60.0f, -454.3f, 10.0f, z}, {1385.0f, -454.0f, 0.0f, z}};
+        CHECK(!FightTetherPointWakesIdle(1384.8f, -454.3f, z, packs, 2));
+    }
+
+    // Every ring point covered: no pick, and the expensive reads (route, sight, keep-out) are never asked of one.
+    {
+        float const z = -93.8f;
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1368.7f, -437.6f, z);
+        FightTetherMember healer = At(FightTetherRole::Healer, 1397.4f, -473.5f, z);
+        StandPullIdlePack const ring[1] = {{1368.7f, -437.6f, 40.0f, z}};   // a 40 yd wake range over the whole 27 yd ring
+        int calls = 0;
+        auto accept = [&calls](float, float) { ++calls; return true; };
+        float ox = 0.0f, oy = 0.0f;
+        CHECK(!FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, FightTetherRingRadiusYd(t, healer), ring, 1, accept, ox, oy));
+        CHECK(calls == 0);
+    }
+
+    // Bounded: no idle pack, every candidate refused by the glue's checks: exactly one ask per ring point, then no walk.
+    // A ring of no room (radius 0) asks nothing.
+    {
+        float const z = -93.8f;
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1368.7f, -437.6f, z);
+        FightTetherMember healer = At(FightTetherRole::Healer, 1397.4f, -473.5f, z);
+        int calls = 0;
+        auto reject = [&calls](float, float) { ++calls; return false; };
+        float ox = 0.0f, oy = 0.0f;
+        CHECK(!FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, 27.0f, nullptr, 0, reject, ox, oy));
+        CHECK(calls == kFightTetherRingPoints);
+        calls = 0;
+        CHECK(!FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, 0.0f, nullptr, 0, reject, ox, oy));
+        CHECK(calls == 0);
+    }
+
+    // Nearest first: the first candidate the glue is asked about is the ring point nearest the member.
+    {
+        float const z = -93.8f;
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1368.7f, -437.6f, z);
+        FightTetherMember healer = At(FightTetherRole::Healer, 1397.4f, -473.5f, z);
+        float firstDist = -1.0f;
+        float nearest = 1.0e9f;
+        for (int i = 0; i < kFightTetherRingPoints; ++i)
+        {
+            float x = 0.0f, y = 0.0f;
+            FightTetherRingPoint(1368.7f, -437.6f, 27.0f, i, x, y);
+            nearest = std::min(nearest, Dist(x, y, z, healer.x, healer.y, z));
+        }
+        auto record = [&](float x, float y)
+        {
+            if (firstDist < 0.0f)
+                firstDist = Dist(x, y, z, healer.x, healer.y, z);
+            return false;
+        };
+        float ox = 0.0f, oy = 0.0f;
+        FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, 27.0f, nullptr, 0, record, ox, oy);
+        CHECK(firstDist >= 0.0f && firstDist <= nearest + 0.01f);
     }
 
     std::cout << "All fight tether tests passed.\n";

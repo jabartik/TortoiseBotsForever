@@ -1417,6 +1417,55 @@ bool ShortenOutOfHazards(PlayerbotAI* ai, Player* bot, ai::FightTether const& te
 }
 }
 
+// TetherIdleGuard (Fix B, brd-r23-1217): the idle packs of the member's read, with their entries. The read is the leash's own
+// (StandPullIdlePackRadius: hostile, aggressive, no victim, not in combat, not crowd-controlled), so the fight's own pack never blocks it.
+static void FightTetherIdleRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& packs, std::vector<uint32>& entries)
+{
+    if (!ai || !bot || !ai->GetAiObjectContext())
+        return;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
+    {
+        float const radius = StandPullIdlePackRadius(ai, bot, guid);
+        if (radius <= 0.0f)
+            continue;
+        Unit* const unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsInWorld())
+            continue;
+        packs.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()});
+        entries.push_back(unit->GetEntry());
+    }
+}
+
+// Whether a route passes an idle pack's wake range plus the slack (the leash's own segment read, every segment and every pack).
+static bool FightTetherRouteWakesIdle(std::vector<WorldPosition> const& route, std::vector<ai::StandPullIdlePack> const& packs)
+{
+    std::vector<ai::StandPullWalkPoint> points;
+    points.reserve(route.size());
+    for (WorldPosition const& point : route)
+        points.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+    for (ai::StandPullIdlePack const& pack : packs)
+        if (ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(),
+                ai::StandPullIdlePack{pack.x, pack.y, pack.radius + ai::kFightTetherIdleSlackYd, pack.z}))
+            return true;
+    return false;
+}
+
+// Whether a walk to (x, y, z) wakes an idle pack: its end point inside a wake range plus the slack, or its navmesh route passing one. A
+// route that cannot be stated wakes it (no route, no walk to test): with an idle pack in the read, the walk is not taken as it stands.
+static bool FightTetherWalkWakesIdle(Player* bot, float x, float y, float z, std::vector<ai::StandPullIdlePack> const& packs)
+{
+    if (packs.empty())
+        return false;
+    if (ai::FightTetherPointWakesIdle(x, y, z, packs.data(), packs.size()))
+        return true;
+    WorldPosition const from(bot);
+    WorldPosition const to(bot->GetMapId(), x, y, z);
+    std::vector<WorldPosition> const route = from.GetPathTo(to, bot);
+    if (route.size() < 2)
+        return true;
+    return FightTetherRouteWakesIdle(route, packs);
+}
+
 bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)
 {
     if (!ai || !bot || !bot->IsAlive() || !ai->CanMove())
@@ -1442,11 +1491,71 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
     // point the walk heads for shortens the walk below. The rejection is still counted, like a ring's: a point a hazard covers for
     // good (the bot's own spot in a damaging liquid, the escape action's to leave) must not freeze the walk-back on the same point.
     bool hazardAtMember = false;
-    bool const hazardNear = FightTetherHazardNear(ai, bot, wx, wy, wz, hazardAtMember);
+    bool hazardNear = FightTetherHazardNear(ai, bot, wx, wy, wz, hazardAtMember);
     // Headway is measured to the spot the walk heads for (a healer walks to the living tank, whatever the anchor: with the tank out
     // fetching a pack, a walk toward it takes the healer away from the stand and is still headway).
     if (!FightTetherNoteWalkHeadway(walked, FightTetherHeadwayDist(tether, m), now))
         return false; // no headway for a while: the member is left to its own movement
+    // TetherIdleGuard (Fix B, brd-r23-1217): a walk back whose end point or route wakes an idle pack is not made. The walk tries a ring of
+    // points about its reference instead, nearest the member first (ai::FightTetherIdleRingPick); none fits: no walk. The refusal counts as
+    // headway, like the keep-out veto below, so the direct walk and the backoff still engage. Key off: nothing here is read.
+    if (tether.idleGuard)
+    {
+        std::vector<ai::StandPullIdlePack> packs;
+        std::vector<uint32> entries;
+        FightTetherIdleRead(ai, bot, packs, entries);
+        if (ai::FightTetherIdleGuardWanted(tether, FightTetherWalkWakesIdle(bot, wx, wy, wz, packs)))
+        {
+            size_t nearest = 0;
+            for (size_t p = 1; p < packs.size(); ++p)
+                if (FightTetherDist(wx, wy, wz, packs[p].x, packs[p].y, packs[p].z) < FightTetherDist(wx, wy, wz, packs[nearest].x, packs[nearest].y, packs[nearest].z))
+                    nearest = p;
+            float const nearestYd = FightTetherDist(wx, wy, wz, packs[nearest].x, packs[nearest].y, packs[nearest].z);
+            float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+            FightTetherReference(tether, m, rx, ry, rz);
+            float pickZ = rz;
+            // A ring point is taken only where the walk may stand and go: its own floor (within the step-out drop of the reference's),
+            // sight of the reference, no keep-out or mine ring, no hazard, and a navmesh route that passes no idle pack.
+            auto accept = [&](float px, float py) -> bool
+            {
+                WorldPosition const point(bot->GetMapId(), px, py, rz);
+                if (!bot->GetMap() || !point.isValid() || !point.isMmapLoaded(bot->GetInstanceId()))
+                    return false;
+                float const groundZ = point.GetHeight();
+                if (groundZ <= INVALID_HEIGHT || std::fabs(groundZ - rz) > kStandLeashStepOutDropYd)
+                    return false;
+                float const h = 2.0f;   // eye height, the stand checks' own line
+                if (!IsInLineOfSightCompat(bot->GetMap(), px, py, groundZ + h, rx, ry, rz + h))
+                    return false;
+                if ((sPlayerbotAIConfig.avoidCreatureAuras && StandLeashEndKeepout(ai, px, py, groundZ)) ||
+                    StandPullWalkEntersMineRing(bot, px, py, groundZ))
+                    return false;
+                bool atMember = false;
+                if (FightTetherHazardNear(ai, bot, px, py, groundZ, atMember))
+                    return false;
+                WorldPosition const from(bot);
+                std::vector<WorldPosition> const route = from.GetPathTo(WorldPosition(bot->GetMapId(), px, py, groundZ), bot);
+                if (route.size() < 2 || FightTetherRouteWakesIdle(route, packs))
+                    return false;
+                pickZ = groundZ;
+                return true;
+            };
+            float ox = 0.0f, oy = 0.0f;
+            if (!ai::FightTetherIdleRingPick(tether, m, rx, ry, rz, FightTetherRingRadiusYd(tether, m), packs.data(), packs.size(), accept, ox, oy))
+            {
+                sLog.outString("TortoiseBots: the fight tether keeps %s off idle %u (%.1f yd): no clear point", bot->GetName().c_str(),
+                    entries[nearest], nearestYd);
+                return false;
+            }
+            wx = ox;
+            wy = oy;
+            wz = pickZ;
+            sLog.outString("TortoiseBots: the fight tether keeps %s off idle %u (%.1f yd): walk to %.1f %.1f %.1f", bot->GetName().c_str(),
+                entries[nearest], nearestYd, wx, wy, wz);
+            hazardAtMember = false;
+            hazardNear = FightTetherHazardNear(ai, bot, wx, wy, wz, hazardAtMember);
+        }
+    }
     if (hazardNear)
     {
         // Only the walk's end is covered: move it out to the edge of the hazard(s), on the member's side, as long as a point the

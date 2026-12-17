@@ -2,6 +2,10 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## Unreleased
+
+- Run: a fight-tether walk-back avoids idle packs behind `TortoiseBots.Run.TetherIdleGuard` (default off)
+
 ## v0.2.1-beta (2026-12-04)
 
 - Boss tactics: one movement owner per bot per tick (Karrz port step 1) [#727](https://github.com/TortoiseBots/TortoiseBotsForever/pull/727)
