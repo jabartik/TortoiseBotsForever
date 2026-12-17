@@ -459,15 +459,20 @@ TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, f
     in.alive = bot && bot->IsAlive();
     in.beingTeleported = bot && bot->IsBeingTeleported();
     in.inFlight = bot && bot->IsInFlight();
-    in.validCoords = sMapStore.LookupEntry(mapId) != nullptr &&
+    MapEntry const* targetEntry = sMapStore.LookupEntry(mapId);
+    in.validCoords = targetEntry != nullptr &&
         std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
         Trinity::IsValidMapCoord(x, y, z);
+    // Travel destinations are open-world places: an instance has no travel node
+    // route in, and the move action stands down in one.
+    in.instanceDestination = targetEntry != nullptr && targetEntry->Instanceable();
     in.sameMap = bot && bot->GetMapId() == mapId;
 
     ai::WorldPosition const botPos = bot ? ai::WorldPosition(bot) : ai::WorldPosition();
     ai::WorldPosition const targetPos(mapId, x, y, z);
 
-    if (in.isBot && in.hasEngine && in.alive && !in.beingTeleported && !in.inFlight && in.validCoords)
+    if (in.isBot && in.hasEngine && in.alive && !in.beingTeleported && !in.inFlight &&
+        in.validCoords && !in.instanceDestination)
     {
         if (!in.sameMap)
         {
@@ -507,6 +512,9 @@ TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, f
     if (bot->isMoving())
         pai->StopMoving();
 
+    // The old target's flight plan would stage the walk at its master and board
+    // its taxi: the pinned point is not that target.
+    ai::ClearFlightPlanForBot(pai);
     ai::TbTravelDestination* dest = new ai::TbTravelDestination(targetPos);
     target->SetTarget(dest, dest->getPosition());
     target->SetTbPinned(true);

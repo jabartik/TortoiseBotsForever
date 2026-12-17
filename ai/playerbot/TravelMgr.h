@@ -156,6 +156,9 @@ namespace ai
 	{
 	public:
 		TravelDestination() {}
+		// TravelTarget deletes a TemporaryTravelDestination (including .tb travel's
+		// TbTravelDestination) through this base pointer.
+		virtual ~TravelDestination() {}
 
 		//void AddPoint(WorldPosition* pos) { points.push_back(pos); }
 
@@ -697,6 +700,10 @@ namespace ai
 
 		std::unordered_map<std::pair<uint32, uint32>, std::vector<MapTransfer>, MapTransferKeyHash> mapTransfersMap;
 	};
+
+	// The flight plan ("flight from/to node" manual ints) belongs to one travel
+	// target; a pinned target installs its own point, so drop the previous plan.
+	void ClearFlightPlanForBot(PlayerbotAI* ai);
 }
 
 #define sTravelMgr MaNGOS::Singleton<TravelMgr>::Instance()

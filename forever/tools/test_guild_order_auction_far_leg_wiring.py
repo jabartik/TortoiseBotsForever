@@ -68,6 +68,14 @@ class TestGuildOrderAuctionFarLeg(unittest.TestCase):
         trip = function_body(orders, "bool TeleportToAuctioneer(")
         self.assertIn("TeleportTo(spawn.mapId, spawn.x, spawn.y, spawn.z, spawn.o)", trip)
 
+    def test_counter_trip_does_not_steal_a_pinned_travel_journey(self):
+        orders = read(ORDERS)
+        trip = function_body(orders, "bool TeleportToAuctioneer(")
+        guard = "HasPinnedTravelTarget(bot)"
+        self.assertIn(guard, trip)
+        self.assertLess(trip.index(guard), trip.index("DropTravelTarget(bot)"))
+        self.assertLess(trip.index(guard), trip.index("bot->TeleportTo("))
+
     def test_market_query_falls_back_to_the_bot_house(self):
         auction = read(AUCTION)
         query = function_body(auction, "std::vector<AhListingView> QueryMarketByItemId(")

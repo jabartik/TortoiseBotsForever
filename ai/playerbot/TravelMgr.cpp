@@ -15,6 +15,7 @@
 #include "playerbot/policy/rpg/WorkIdlePolicy.h"
 #include <numeric>
 #include <mutex>
+#include <type_traits>
 #include <iomanip>
 
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -1347,6 +1348,8 @@ TravelTarget::TravelTarget(PlayerbotAI* ai) : AiObject(ai)
 }
 
 void TravelTarget::SetTarget(TravelDestination* tDestination1, WorldPosition* wPosition1) {
+    static_assert(std::has_virtual_destructor<TravelDestination>::value,
+        "TravelDestination is deleted through the base pointer");
     // Release the old spot before a temporary destination is deleted: ReleaseGrindSpot reads
     // the destination, and reading it after the delete crashed the server (a second .tb travel).
     if (tDestination != tDestination1)
@@ -1391,6 +1394,16 @@ TravelTarget::~TravelTarget()
     sTravelMgr.ReleaseGrindSpot(tDestination);
 }
 
+void ai::ClearFlightPlanForBot(PlayerbotAI* playerBotAI)
+{
+    AiObjectContext* context = playerBotAI ? playerBotAI->GetAiObjectContext() : nullptr;
+    if (!context)
+        return;
+    context->GetValue<int32>("manual int", "flight from node")->Set(0);
+    context->GetValue<int32>("manual int", "flight to node")->Set(0);
+    context->GetValue<int32>("manual int", "flight board fail node")->Set(0);
+}
+
 void TravelTarget::FinishTbTravel(char const* status, char const* reason)
 {
     if (!tbPinned)
@@ -1405,6 +1418,7 @@ void TravelTarget::FinishTbTravel(char const* status, char const* reason)
 
     if (ai)
     {
+        ai::ClearFlightPlanForBot(ai);
         if (AiObjectContext* context = ai->GetAiObjectContext())
         {
             if (auto* lentVal = context->GetValue<bool>("manual bool", ai::kTbTravelLentStrategyKey))

@@ -29,6 +29,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostTown.h"
 #include "host/TbText.h"
+#include "host/TbEngineBrain.h"
 #include "host/travel/TbTravelCore.h"
 
 #include "AuctionHouseMgr.h"
@@ -1677,6 +1678,10 @@ bool MayFlyToAuctioneer(Player* bot)
 // when the bot may not move now (the leg then keeps its normal clocks).
 bool TeleportToAuctioneer(Player* bot)
 {
+    // A `.tb travel` pin owns the bot's journey: the order waits instead of
+    // cancelling the pin for a teleport the pinned trip was never part of.
+    if (TortoiseBots::engine::HasPinnedTravelTarget(bot))
+        return false;
     if (!MayFlyToAuctioneer(bot))
         return false;
     AuctionHouseObject* house = sAuctionMgr->GetAuctionsMap(bot->GetFaction());
