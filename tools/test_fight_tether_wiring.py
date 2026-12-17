@@ -232,7 +232,8 @@ class FightTetherWiringTest(unittest.TestCase):
     def test_walk_back_waits_for_hazard_avoidance(self):
         sup = body(REACH_CPP, "bool ai::FightTetherSupervise(")
         self.assertLess(sup.index("FightTetherWalkBack("), sup.index("FightTetherHazardNear(ai, bot, wx, wy, wz"))
-        self.assertLess(sup.index("bool const hazardNear = FightTetherHazardNear("), sup.index("FightTetherNoteWalkHeadway("))
+        # TetherIdleGuard (brd-r23-1217) made the flag non-const: the read still comes before the headway note, and the guard re-reads it.
+        self.assertLess(sup.index("bool hazardNear = FightTetherHazardNear("), sup.index("FightTetherNoteWalkHeadway("))
         helper = body(REACH_CPP, "bool FightTetherHazardNear(")
         self.assertIn('"hazards"', helper)
         self.assertIn("here.distance(hazard.first) <= hazard.second", helper)      # the member's own feet ...

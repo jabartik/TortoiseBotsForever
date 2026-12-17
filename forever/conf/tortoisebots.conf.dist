@@ -1376,6 +1376,19 @@ TortoiseBots.Run.QuestSteps = 1
 TortoiseBots.Run.LootAheadOnDeath = 0
 
 #
+#    TortoiseBots.Run.TetherIdleGuard
+#        Description: A fight-tether walk back (a dungeon run member past the bound of the tank, or of the stand, walked back inside it)
+#                     is not made when its end point lies inside an idle pack's wake range plus 2 yd, or its navmesh route passes one.
+#                     The walk tries a ring of points about the tank (for a healer, about the tank within its heal reach), nearest the
+#                     member first, and takes the first that is clear of every idle wake range, in sight of the tank, off every keep-out
+#                     and mine ring and free of hazards. None fits: no walk, and the member is backed off as it is today. Bots in a
+#                     running dungeon run only; the stand-pull leash's own walks are unchanged.
+#        Default:     0
+#
+
+TortoiseBots.Run.TetherIdleGuard = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Bg.Enable

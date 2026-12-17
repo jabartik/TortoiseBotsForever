@@ -4516,6 +4516,9 @@ bool FightTetherOfMember(Player* member, ai::FightTether& out)
             DungeonRun::StandLeashFightBack(rec->run), rec->run.standHoldReleased,
             sPlayerbotAIConfig.dungeonRunStandPullLeash && rec->run.standHoldStep == rec->run.standLeashStep,
             DungeonRun::StandLeashTankOnStandSide(rec->run, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()));
+        // TortoiseBots.Run.TetherIdleGuard (default 0): a walk back that wakes an idle pack is refused or moved (FightTetherSupervise). Read
+        // with the tether's own read (cached per member), so a conf reload counts on the next read.
+        out.idleGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TetherIdleGuard", false);
         return true;
     }
     return false;
