@@ -1587,9 +1587,10 @@ inline bool StandPatrolsWanted(const Facts& f, const DungeonRun::Run& r)
 inline float StandPatrolScanYd(const Facts& f, const DungeonRun::Run& r)
 {
     // ... plus the step off the stand a tank the stand cannot see its pack from takes (StandPullNoLosCheck): the clearance is read
-    // from that point too, so the list must reach it.
+    // from that point too, so the list must reach it. Round 5 (review): sized from the row's own allowance, so a body pull's
+    // step-off (kBodyPullStepOffYd, 10 yd farther than the plain one) is covered by the patrol list too.
     float range = std::max(DungeonRun::kStandPullClearMaxYd, f.leadShotYd + DungeonRun::kStandPullPathClearYd) +
-        DungeonRun::kStandPullStepOffYd;
+        DungeonRun::StandPullStepOffAllowanceYd(r);
     // And the plain pull's own targets: the gate's release pulls a unit out of shot where it stands, so the way to its
     // target runs from that unit all the way to the lead bot, and the patrol that stands on it (30 yd clear of it) can
     // stand that far out too (a 25 yd shot released a unit 58 yd off and pulled into a patrol 74 yd off the lead bot,
@@ -1614,6 +1615,19 @@ inline float StandPatrolScanYd(const Facts& f, const DungeonRun::Run& r)
     for (const DungeonRun::OwnUnitFact& u : f.stepFightUnits)
         if (DungeonRun::StepFightUnitHolds(r, u) && !DungeonRun::StepFightUnitOutOfReach(r, f, u))
             widen(u.x, u.y, u.z);
+    // Round 6 (review, finding 4): a body pull's step-off is measured from the firing STAND, while this scan is centred on the lead bot. The tank
+    // may stand off the stand (up to the roam bound), so a patrol that clears the step-off point can sit farther from the lead bot than the scan
+    // reaches. The chain lead -> stand -> step-off -> patrol bounds the patrol by lead-to-stand farther than the stand-centred reach: the scan
+    // grows by that displacement (body-pull rows only; every other row keeps its scan).
+    if (ai::PlanStep const* const cur = DungeonRun::Current(r))
+    {
+        bool const bodyRow = (cur->kind == ai::PlanStepKind::Pull) && (cur->flags & ai::kPlanFlagStandPull) &&
+            (cur->flags & ai::kPlanFlagStandPullNoWalk) && (cur->flags & ai::kPlanFlagStandPullFightBack) &&
+            (cur->flags & ai::kPlanFlagStandPullBody);
+        ai::PlanStep const* const stand = bodyRow ? DungeonRun::StandPullStand(r, *cur) : nullptr;
+        if (stand)
+            range += Dist3(f.leadX, f.leadY, f.leadZ, stand->x, stand->y, stand->z);
+    }
     return range;
 }
 
@@ -1810,7 +1824,19 @@ inline bool UnseenStandPullRead(const DungeonRun::Run& r, ai::PlanStep const* st
     if (!StandPullOwnWanted(r, step, leadAlive))
         return false;
     ai::PlanStep const* const st = DungeonRun::StandPullStand(r, *step);
-    return st && ai::PlanDistance(x, y, z, st->x, st->y, st->z) <= DungeonRun::kHoldReturnYd;
+    if (!st)
+        return false;
+    if (ai::PlanDistance(x, y, z, st->x, st->y, st->z) <= DungeonRun::kHoldReturnYd)
+        return true;
+    // ... and a body pull's walk to its step-off point, within the stand bound the policy allows it while the walk is
+    // under way: its target may only come into the read from there. Read the step flags and Run fields directly: this
+    // header is a split-mode caller and sees only the exported policy declarations.
+    bool const bodyRow = step->kind == ai::PlanStepKind::Pull && (step->flags & ai::kPlanFlagStandPull) &&
+        (step->flags & ai::kPlanFlagStandPullNoWalk) && (step->flags & ai::kPlanFlagStandPullFightBack) &&
+        (step->flags & ai::kPlanFlagStandPullBody);
+    return bodyRow && r.bodyWalkGuid != 0 && r.bodyWalkStep == r.step &&
+        ai::PlanDistance(x, y, z, st->x, st->y, st->z) <=
+            DungeonRun::kBodyPullStepOffYd + DungeonRun::kStandPullStepOffArriveYd;
 }
 
 // Facts::standPullOwnRead (every formation of the row's spawns, alive or dead) and Facts::standPullOwnAlive (those with

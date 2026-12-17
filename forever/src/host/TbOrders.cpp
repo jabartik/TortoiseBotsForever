@@ -1206,6 +1206,9 @@ void RememberRunHold(Player* bot, Order const& o)
     {
         hold.runId = runRec->runId;
         hold.step = runRec->run.step;
+        // Round 6 (review, finding 1): the replayed order carries the walk's token too (body-pull rows only), so a walk cancelled while the
+        // hold was lifted is dropped when it runs again, as the walk itself is (the executor checks StandReturnMoveLiveFor).
+        hold.spec.standReturnToken = run::LiftedHoldReplayToken(DungeonRun::StandReturnBodyRow(runRec->run), hold.standReturnToken);
     }
     if (hold.losSerial != 0 && hold.runId != 0)
         RunSightHolds()[hold.runId].insert(bot->GetGUID());
@@ -1252,8 +1255,15 @@ void SuperviseStandReturnHold(Player* bot, PlayerbotAI* ai)
         return;
     if (StandReturnMoveLiveFor(bot, found->second.standReturnToken))
         return;
+    // Round 5: the walk's claim is given up only once the stay replaces it (or no hold stands). A bot in combat keeps the claim, so
+    // the veto is read again on the next tick, after the fight (the core's combat flag may disagree with the policy's fight).
+    run::RunRec* const standRec = RunOf(bot);
+    bool const bodyRow = standRec && !standRec->stopped && DungeonRun::StandReturnBodyRow(standRec->run);
+    run::StandReturnHoldFate const fate = run::SuperviseStandReturnHold(false, bodyRow, ai->RunHoldActive(), bot->IsInCombat());
+    if (fate == run::StandReturnHoldFate::KeepForCombat)
+        return;
     found->second.standReturnToken = 0;
-    if (!ai->RunHoldActive())
+    if (fate != run::StandReturnHoldFate::ReplaceStay)
         return;
     ai->StopMoving();
     if (MotionMaster* mm = bot->GetMotionMaster())

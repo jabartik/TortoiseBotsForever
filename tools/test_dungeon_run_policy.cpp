@@ -88517,6 +88517,37 @@ static void TestLootAheadHandover()
             CHECK(!r.lootAhead.pending && r.lootStepCorpse.guid == 703);
         }
 
+        // 1b) An unanswered live hostile scan at the target loot row is bounded like ordinary corpse loot: the row pauses
+        // cleanly instead of looping until the corpse decays or the step ceiling.
+        {
+            Run r = Start(&handoverPlan);
+            Facts f = Party(1305.0f);
+            f.leadY = -426.0f; f.leadZ = -91.9f;
+            f.members = {MemberAt("Tanky", 1305.0f, -426.0f, -91.9f, 0.0f)};
+            CHECK(NoteLootAheadDeath(r, f, dead(705, 9956, 1305.0f, -426.0f, -91.9f, 40)));
+            r.step = 1;
+            ResetStep(r);
+            r.restDue = false;
+            f.lootAheadRead = true;
+            f.lootAheadCarrier = "Tanky";
+            for (std::uint32_t ms = 0; ms <= kRescueScanWaitMs && r.state == State::Running; ms += kTickMs)
+                CHECK(Tick(r, f).empty());
+            CHECK(r.state == State::Paused && !r.lootAhead.scanWanted && r.lootAhead.scanWaitMs == 0);
+            CHECK(r.pendingMissing == 11885);
+            CHECK(r.note.find("loot 9956: live hostile read did not answer") != std::string::npos);
+
+            // A 5 s hitch on the first unanswered tick requests the scan without immediately pausing.
+            Run hitch = Start(&handoverPlan);
+            CHECK(NoteLootAheadDeath(hitch, f, dead(705, 9956, 1305.0f, -426.0f, -91.9f, 40)));
+            hitch.step = 1;
+            ResetStep(hitch);
+            hitch.restDue = false;
+            CHECK(Tick(hitch, f, 5000).empty());
+            CHECK(hitch.state == State::Running && hitch.lootAhead.scanWanted && hitch.lootAhead.scanWaitMs == 0);
+            CHECK(Tick(hitch, f, kRescueScanWaitMs).empty());
+            CHECK(hitch.state == State::Paused && hitch.pendingMissing == 11885);
+        }
+
         // 2) Target corpse blocked by an unpulled pack (live hostile or pack unit) hands over to loot2 (step 3)
         // without transferring to lootStepCorpse or sending a loot order into the pack.
         {
@@ -93102,6 +93133,1278 @@ static void TestDisplacedBossCorpseScanUsesCorpseCoordsAndBoundsRetries()
     }
 }
 
+// kPlanFlagStandPullBody: a fight-back no-walk stand pull whose tank walks alone to the step-off point for the sight.
+static constexpr float kBodyStandX = -12250.0f, kBodyStandY = -1497.5f, kBodyStandZ = 132.8f;
+static constexpr float kBodyFightY = kBodyStandY - 26.0f;
+
+static MemberFact BodyMemberAt(const std::string& name, float x, float y, float z)
+{
+    MemberFact m = Mem(name, 0.0f);
+    m.x = x;
+    m.y = y;
+    m.z = z;
+    return m;
+}
+
+// Round 5: a member confirmed staying where it stands: its stay point (the position the host reads) is its own position.
+static void HoldStayAt(MemberFact& m)
+{
+    m.staying = true;
+    m.stayKnown = true;
+    m.stayX = m.x;
+    m.stayY = m.y;
+    m.stayZ = m.z;
+}
+
+static DungeonPlan BodyPullPlan(std::uint32_t extraFlags = 0, float fightX = kBodyStandX, float fightY = kBodyFightY,
+    float fightZ = kBodyStandZ)
+{
+    DungeonPlan plan;
+    plan.killFirst = {14750};
+    PlanStep fight = Step(PlanStepKind::Move, fightX, fightY, fightZ);
+    fight.leg = 0;
+    PlanStep stand = Step(PlanStepKind::Move, kBodyStandX, kBodyStandY, kBodyStandZ);
+    stand.leg = 0;
+    PlanStep pull = PullStep(-12259.0f, {11368, 14750}, ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk |
+        ai::kPlanFlagStandPullFightBack | ai::kPlanFlagStandPullBody | extraFlags);
+    pull.leg = 0;
+    pull.y = -1487.0f;
+    pull.z = 130.9f;
+    pull.radius = 4.0f;
+    plan.steps = {fight, stand, pull, Step(PlanStepKind::Move, 60)};
+    return plan;
+}
+
+static Facts BodyPullFacts(float offYd = 16.0f, bool scanAnswered = true)
+{
+    Facts f = Party(0);
+    f.leadX = kBodyStandX;
+    f.leadY = kBodyStandY;
+    f.leadZ = kBodyStandZ;
+    f.seen = true;
+    f.pullStand = true;
+    f.leadShotYd = 25.0f;
+    UnitFact u = PatrolUnit(9, 14750, 18.0f, 100, false);
+    u.patrols = false; // static: the body row's step-off exception is what keeps it out of static
+    u.losStandKnown = true;
+    u.losStand = false;
+    u.stepOffKnown = true;
+    u.stepOffX = kBodyStandX + offYd;
+    u.stepOffY = kBodyStandY;
+    u.stepOffZ = kBodyStandZ;
+    u.x = kBodyStandX + 18.0f;
+    u.y = kBodyStandY;
+    u.z = kBodyStandZ;
+    f.units = {u};
+    f.standPatrols.clear();
+    f.members = {BodyMemberAt("Tanky", kBodyStandX, kBodyStandY, kBodyStandZ),
+        BodyMemberAt("Prist", kBodyStandX, kBodyFightY, kBodyStandZ)};
+    if (scanAnswered)
+        f.bodyPullReachFor = 9;
+    return f;
+}
+
+// The body pull holds every follower on stay at the fight point before the tank's own walk goes out. Drive past that
+// first parking tick unless the test asserts it.
+static std::string BodyPullTick(Run& r, const Facts& f)
+{
+    Facts cur = f;
+    std::string order = Tick(r, cur);
+    while (order.compare(0, 5, "stay ") == 0)
+    {
+        std::string const name = order.substr(5);
+        for (MemberFact& m : cur.members)
+            if (m.name == name)
+                HoldStayAt(m);
+        order = Tick(r, cur);
+    }
+    return order;
+}
+
+static void TestStandPullBodyFlagCombos()
+{
+    CHECK(ai::kPlanFlagStandPullBody == 536870912u);
+    DungeonPlan plan = BodyPullPlan();
+    CHECK(ai::NormalizePlanStep(plan.steps[2]) == ai::PlanStepRefusal::None);
+    for (std::uint32_t missing : {ai::kPlanFlagStandPull, ai::kPlanFlagStandPullNoWalk, ai::kPlanFlagStandPullFightBack})
+    {
+        PlanStep s = plan.steps[2];
+        s.flags &= ~missing;
+        CHECK(ai::NormalizePlanStep(s) == ai::PlanStepRefusal::BadParam);
+    }
+    PlanStep move = Step(PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
+    move.flags = ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack |
+        ai::kPlanFlagStandPullBody;
+    CHECK(ai::NormalizePlanStep(move) == ai::PlanStepRefusal::BadParam);
+    PlanStep withPath = plan.steps[2];
+    withPath.flags |= ai::kPlanFlagStandPullPathParam;
+    withPath.param = 10;
+    CHECK(ai::NormalizePlanStep(withPath) == ai::PlanStepRefusal::None);
+}
+
+static void TestBodyPullStepOffWalksAndPlainNoWalkPauses()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    CHECK(r.bodyWalkStep == 2 && r.bodyWalkGuid == 9 && r.bodyScanGuid == 0);
+    CHECK(CountEvents(r, "body-pull-walk") == 1);
+
+    DungeonPlan plain = BodyPullPlan();
+    plain.steps[2].flags = ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack;
+    Run p = Start(&plain, 2);
+    Facts pf = BodyPullFacts(16.0f);
+    std::string const order = TickUntilOrderOrPause(p, pf);
+    CHECK(order.empty() && p.state == State::Paused);
+    CHECK(p.note.find("cannot be shot from the stand") != std::string::npos);
+    CHECK(p.bodyWalkStep == static_cast<std::size_t>(-1) && p.bodyWalkGuid == 0);
+}
+
+// Round 5 (review, finding 2): a follower inside the fight radius whose stay is the walk's stay on the firing stand is not parked. The
+// hold issues a fresh stay, the tank waits for it, and its walk goes out only once the stay sits at the fight point.
+static void TestBodyPullStaleStayIsNoParking()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.members[1].staying = true;
+    f.members[1].stayKnown = true;
+    f.members[1].stayX = kBodyStandX;
+    f.members[1].stayY = kBodyStandY;
+    f.members[1].stayZ = kBodyStandZ;
+    CHECK(Tick(r, f) == "stay Prist");
+    CHECK(r.bodyWalkGuid == 0);
+    std::string const waiting = Tick(r, f);
+    CHECK(waiting.compare(0, 5, "walk ") != 0 && r.bodyWalkGuid == 0);
+    HoldStayAt(f.members[1]);
+    CHECK(Tick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9);
+}
+
+// Round 5 (review, finding 5): a follower stands on the firing side of its fight point while everyone stays inside the gather radius (so
+// the party counts as gathered and the placement is skipped), and the tank is off its way back. The party is never gathered back for
+// the tank (that would recall the parked members): the run pauses for the tank.
+static void TestBodyPullOffAnchorLeavesPartyAlone()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    // The stand sees the unit: the no-sight placement (StandPullNoLosCheck) is not this pull, and the gate's own gather rule decides.
+    f.units.front().losStand = true;
+    f.members[1] = BodyMemberAt("Prist", kBodyStandX, kBodyStandY, kBodyStandZ);
+    r.anchorKnown = true;
+    r.anchorX = kBodyStandX + 200.0f;
+    r.anchorY = kBodyStandY;
+    r.anchorZ = kBodyStandZ;
+    f.anchorPathRead = true;
+    f.anchorReachable = false;
+    // The pull's own tick (PullUnit) is where the off-anchor gather was chosen; the walk's continuation does not re-read the anchor.
+    std::string order;
+    PullUnit(r, f, f.units.front(), order, nullptr, false, kTickMs);
+    CHECK(order.empty() || order.compare(0, 6, "gather") != 0);
+    CHECK(r.state == State::Paused);
+    CHECK(r.phase != Phase::Gather);
+}
+
+// Round 5 (review, finding 6): a body row's tank steps out kBodyPullStepOffYd, 10 yd farther than the plain step. The patrol scan is sized
+// from the row's own allowance (StandPullStepOffAllowanceYd): the body row's scan is the plain one plus exactly that extra 10 yd, and the
+// plain row keeps its 8 yd.
+static void TestBodyPullPatrolScanReachesStepOff()
+{
+    namespace fx = TortoiseBots::run::facts;
+    DungeonPlan body = BodyPullPlan();
+    Run br = Start(&body, 2);
+    Facts bf = BodyPullFacts(16.0f);
+    bf.leadShotYd = 25.0f;
+    DungeonPlan plain = BodyPullPlan();
+    plain.steps[2].flags = ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack;
+    Run pr = Start(&plain, 2);
+    Facts pf = bf;
+    float const bodyScan = fx::StandPatrolScanYd(bf, br);
+    float const plainScan = fx::StandPatrolScanYd(pf, pr);
+    CHECK(StandPullStepOffAllowanceYd(br) == kBodyPullStepOffYd);
+    CHECK(StandPullStepOffAllowanceYd(pr) == kStandPullStepOffYd);
+    CHECK(std::fabs((bodyScan - plainScan) - (kBodyPullStepOffYd - kStandPullStepOffYd)) < 0.01f);
+    // The boundary: a patrol 5 yd past the plain row's scan (inside the extra 10 yd) is inside the body row's scan.
+    CHECK(bodyScan >= plainScan + 5.0f);
+}
+
+static void TestBodyPullStepOffBeyondEighteenPauses()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(19.0f);
+    std::string order;
+    CHECK(StandPullNoLosCheck(r, f, f.units.front(), false, false, kTickMs, order));
+    CHECK(order.empty() && r.state == State::Paused);
+    CHECK(r.note.find("the tank's first point with a line of sight is 19.0 yd off the stand, more than 18.0 yd") !=
+        std::string::npos);
+}
+
+static void TestBodyPullPlacesPartyAtFightPoint()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.members = {BodyMemberAt("Tanky", kBodyStandX, kBodyStandY, kBodyStandZ),
+        BodyMemberAt("Prist", kBodyStandX, kBodyStandY, kBodyStandZ)};
+    std::string const order = Tick(r, f);
+    CHECK(order.compare(0, 11, "walk Prist ") == 0);
+    CHECK(order.find("-12250.0 -1523.5 132.8") != std::string::npos);
+    CHECK(r.bodyScanGuid == 0 && r.bodyWalkGuid == 0);
+    for (int i = 0; i < 21 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("body pull: Prist did not reach the fight point -12250.0 -1523.5 132.8 in 20 s; "
+        ".bot run resume tries again, or .bot run skip") != std::string::npos);
+}
+
+// A directly visible target on a body row: the party's walk to the fight point is bounded like the no-sight placement's, and
+// naming the member that never arrived.
+static void TestBodyPullPlacementWaitIsBoundedForVisibleTarget()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.units.front().losStand = true;
+    f.units.front().losLead = true;
+    f.members = {BodyMemberAt("Tanky", kBodyStandX, kBodyStandY, kBodyStandZ),
+        BodyMemberAt("Prist", kBodyStandX, kBodyStandY, kBodyStandZ)};
+    f.members[1].yd = 30.0f;
+    f.maxMemberYd = 30.0f;
+    for (int i = 0; i < 25 && r.state == State::Running; ++i)
+    {
+        std::string order;
+        PullUnit(r, f, f.units.front(), order);
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("body pull: Prist did not reach the fight point -12250.0 -1523.5 132.8 in 20 s; "
+        ".bot run resume tries again, or .bot run skip") != std::string::npos);
+}
+
+// The party's placement wait is no pull that killed nothing: the failed-pull count skips it (BodyPullPlacingParty), and only
+// while the party is not at the fight point or gathered.
+static void TestBodyPullPlacementWaitSpendsNoFruitlessPull()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.members = {BodyMemberAt("Tanky", kBodyStandX, kBodyStandY, kBodyStandZ),
+        BodyMemberAt("Prist", kBodyStandX, kBodyStandY, kBodyStandZ)};
+    f.members[1].yd = 30.0f;
+    f.maxMemberYd = 30.0f;
+    CHECK(BodyPullPlacingParty(r, f));
+    Facts atFight = f;
+    atFight.members = {BodyMemberAt("Tanky", kBodyStandX, kBodyStandY, kBodyStandZ),
+        BodyMemberAt("Prist", kBodyStandX, kBodyFightY, kBodyStandZ)};
+    atFight.members[1].yd = 30.0f;
+    CHECK(!BodyPullPlacingParty(r, atFight));
+    r.gatherWaived = true;
+    CHECK(!BodyPullPlacingParty(r, f));
+}
+
+// A step-off point closer than the executor's follow range: the tank's walk carries the stay range it needs, on the first send and
+// on the retries.
+static void TestBodyPullShortStepOffWalkCarriesItsStayRange()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(2.0f);
+    std::string const first = BodyPullTick(r, f);
+    CHECK(first == "walk Tanky -12248.0 -1497.5 132.8 range 1.00");
+    for (int i = 0; i < 40 && r.state == State::Running && r.bodyWalkGuid != 0; ++i)
+    {
+        std::string const again = Tick(r, f);
+        if (again.compare(0, 5, "walk ") == 0 && again.find("-12248.0") != std::string::npos)
+            CHECK(again.find(" range 1.00") != std::string::npos);
+    }
+}
+
+static void TestBodyPullScansWayForIdlePack()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run hold = Start(&plan, 2);
+    Facts unread = BodyPullFacts(16.0f, false);
+    CHECK(BodyPullTick(hold, unread).empty());
+    CHECK(hold.state == State::Running && hold.bodyScanGuid == 9 && hold.bodyWalkGuid == 0);
+
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f, false);
+    f.bodyPullReachFor = 9;
+    StandPackReach idle;
+    idle.entry = 200;
+    idle.guid = 0x14;
+    idle.x = kBodyStandX + 16.0f;
+    idle.y = kBodyStandY + 9.0f;
+    idle.z = kBodyStandZ;
+    idle.reachYd = 10.0f;
+    f.bodyPullReach = {idle};
+    CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+    CHECK(r.note.find("body pull: 200 0x0000000000000014 stands 9.0 yd from the way to the step-off point "
+        "-12234.0 -1497.5 132.8 (its reach 10.0): pull it yourself, then .bot run resume, or .bot run skip") !=
+        std::string::npos);
+
+    Run rows = Start(&plan, 2);
+    Facts g = BodyPullFacts(16.0f, false);
+    g.bodyPullReachFor = 9;
+    StandPackReach own = idle;
+    own.entry = 14750;
+    own.guid = 9;
+    g.bodyPullReach = {own};
+    CHECK(BodyPullTick(rows, g) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(rows.state == State::Running && rows.bodyWalkGuid == 9);
+}
+
+static void TestBodyPullWalkDoesNotWalkBackFromTwelveYards()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    CHECK(r.bodyWalkGuid == 9 && r.bodyWalkStep == 2);
+    f.leadX = kBodyStandX + 12.0f;
+    std::string const order = Tick(r, f);
+    CHECK(order.find("-12250") == std::string::npos);
+    CHECK(r.state == State::Running && r.bodyWalkGuid == 9 && r.standStepOffGuid == 0);
+}
+
+static void TestBodyPullAggroDuringWalkAdoptsFight()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    CHECK(r.bodyWalkGuid == 9);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact u = fight.units.front();
+    u.hostile = true;
+    u.attackable = true;
+    u.x = kBodyStandX + 10.0f;
+    u.y = kBodyStandY;
+    u.z = kBodyStandZ;
+    u.distLead = 10.0f;
+    fight.engagedUnits = {u};
+    Tick(r, fight);
+    CHECK(r.pullGuid == 9 && r.pullEntry == 14750 && r.pulls == 1);
+    CHECK(r.phase == Phase::AwaitPull && r.bodyWalkGuid == 0);
+    CHECK(r.standLeashOn && r.standLeashStep == 2);
+    CHECK(r.standHoldStep == 2 && r.standFightBackStep == 2);
+    CHECK(r.standLeashFought && r.standHoldFought);
+    CHECK(CountEvents(r, "body-pull-aggro") == 1);
+    Facts over = fight;
+    over.anyInCombat = false;
+    over.engagedUnits.clear();
+    over.engagedRead = false;
+    Tick(r, over);
+    CHECK(!r.standLeashOn && r.standHoldStep == static_cast<std::size_t>(-1));
+}
+
+static void TestBodyPullNoFightRecallsThenPauses()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    std::string recall;
+    for (int i = 0; i < 20 && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (o == "walk Tanky -12250.0 -1497.5 132.8")
+            recall = o;
+    }
+    CHECK(recall == "walk Tanky -12250.0 -1497.5 132.8");
+    CHECK(r.state == State::Running && r.bodyTries == 1 && r.bodyWalkGuid == 0);
+    CHECK(CountEvents(r, "body-pull-recall") == 1);
+    std::string walk;
+    for (int i = 0; i < 3 && walk.empty(); ++i)
+        walk = Tick(r, f);
+    CHECK(walk == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    for (int i = 0; i < 25 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Paused && r.bodyTries == 2);
+    CHECK(r.note.find("body pull: 14750 0x0000000000000009 drew no fight in 2 walks of 20 s; "
+        ".bot run resume tries again, or .bot run skip") != std::string::npos);
+}
+
+static void TestBodyPullShotWalkBoundUsesBodyBound()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    Facts atPoint = f;
+    atPoint.leadX = kBodyStandX + 16.0f;
+    atPoint.units.front().losLead = true;
+    CHECK(TickUntilOrderOrPause(r, atPoint) == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.bodyWalkGuid == 0);
+    Facts out = atPoint;
+    out.leadX = kBodyStandX + 15.0f;
+    CHECK(Tick(r, out).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 0);
+
+    DungeonPlan plain = PatrolPullPlan();
+    plain.steps[1].flags = 218112000;
+    Run p = Start(&plain, 1);
+    Facts pf = PatrolPullFacts(18.0f);
+    CHECK(Tick(p, pf) == "pullback 9");
+    Facts pout = pf;
+    pout.leadX = kBodyStandX + 11.0f;
+    CHECK(Tick(p, pout) == "move -12250.0 -1497.5 132.8");
+    CHECK(CountEvents(p, "stand-pull-shot-recall") == 1);
+    for (const Run::EventNote& e : p.runEvents)
+        if (e.name == "stand-pull-shot-recall")
+            CHECK(e.why.find("(bound 10)") != std::string::npos);
+}
+
+static void TestBodyPullJoinerPausesOnlyAfterCombat()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact row = fight.units.front();
+    row.hostile = true;
+    row.attackable = true;
+    row.x = kBodyStandX + 10.0f;
+    row.y = kBodyStandY;
+    row.z = kBodyStandZ;
+    row.distLead = 10.0f;
+    UnitFact other = PatrolUnit(20, 200, 10.0f, 300, true);
+    other.hostile = true;
+    other.attackable = true;
+    other.x = kBodyStandX;
+    other.y = kBodyFightY + 3.0f;
+    other.z = kBodyStandZ;
+    fight.engagedUnits = {row, other};
+    Tick(r, fight);
+    CHECK(r.bodyJoinPending && r.state == State::Running);
+    CHECK(CountEvents(r, "body-pull-join") == 1);
+    Tick(r, fight);
+    CHECK(r.state == State::Running);
+    Facts over = fight;
+    over.anyInCombat = false;
+    over.engagedUnits.clear();
+    over.engagedRead = false;
+    Tick(r, over);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("body pull: 200 0x0000000000000014 joined from outside the row (3.0 yd from the fight point); "
+        "the fight is over. .bot run resume goes on, or .bot run skip") != std::string::npos);
+}
+
+static void TestBodyPullLeashRoamUsesNearestOfAnchorAndStand()
+{
+    // The fight point stands 23 yd west of the stand; a tank 17 yd east of the stand is 40 yd from the anchor.
+    DungeonPlan plan = BodyPullPlan(0, kBodyStandX - 23.0f, kBodyStandY, kBodyStandZ);
+    Run r = Start(&plan, 2);
+    r.standLeashOn = true;
+    r.standLeashStep = r.step;
+    r.standLeashX = kBodyStandX - 23.0f;
+    r.standLeashY = kBodyStandY;
+    r.standLeashZ = kBodyStandZ;
+    Facts f = BodyPullFacts(16.0f);
+    f.anyInCombat = true;
+    f.leadX = kBodyStandX + 17.0f;
+    f.leadY = kBodyStandY;
+    f.leadZ = kBodyStandZ;
+    f.engagedUnits.clear();
+    for (int i = 0; i < 16; ++i)
+        StandLeashTick(r, f, 1000);
+    CHECK(r.standLeashOn && r.standLeashRoamMs == 0);
+    Run q = r;
+    for (int i = 0; i < 16; ++i)
+        StandLeashPausedTick(q, true, f.leadX, f.leadY, f.leadZ, true, 1000);
+    CHECK(q.standLeashOn && q.standLeashRoamMs == 0);
+}
+
+static void TestBodyPullGatesRespectFightPointSeparation()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    f.leadX = kBodyStandX + 16.0f;
+    f.units.front().losLead = true;
+    f.units.front().distLead = 2.0f;
+    f.members = {BodyMemberAt("Tanky", f.leadX, kBodyStandY, kBodyStandZ),
+        BodyMemberAt("Prist", kBodyStandX, kBodyFightY, kBodyStandZ)};
+    f.members[0].yd = 0.0f;
+    f.members[1].yd = 30.5f;
+    f.members[1].healer = true;
+    f.members[1].healerSight = false;
+    f.maxMemberYd = 30.5f;
+    f.healerPullGate = true;
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.state == State::Running && r.pullGuid == 9);
+}
+
+static void TestBodyPullPlacementNeedsFightPointArrival()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.members = {BodyMemberAt("Tanky", kBodyStandX, kBodyStandY, kBodyStandZ),
+        BodyMemberAt("Prist", kBodyStandX, kBodyStandY - 14.0f, kBodyStandZ)};
+    std::string const order = Tick(r, f);
+    CHECK(order.compare(0, 11, "walk Prist ") == 0);
+    CHECK(order.find("-12250.0 -1523.5 132.8") != std::string::npos);
+    CHECK(r.bodyWalkGuid == 0 && r.bodyScanGuid == 0);
+}
+
+static void TestBodyPullScansRouteFromTankPosition()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f, false);
+    f.leadY = kBodyStandY + 8.0f;
+    f.bodyPullReachFor = 9;
+    StandPackReach idle;
+    idle.entry = 200;
+    idle.guid = 0x14;
+    idle.x = kBodyStandX + 9.0f;
+    idle.y = kBodyStandY + 13.5f;
+    idle.z = kBodyStandZ;
+    idle.reachYd = 10.0f;
+    f.bodyPullReach = {idle};
+    CHECK(BodyPullTick(r, f).empty());
+    CHECK(r.state == State::Paused && r.note.find("stands") != std::string::npos);
+}
+
+static void TestBodyPullScanExemptsRowPatrollers()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f, false);
+    f.bodyPullReachFor = 9;
+    UnitFact companion = PatrolUnit(10, 14751, 20.0f, 100, false);
+    companion.x = kBodyStandX + 16.0f;
+    companion.y = kBodyStandY + 9.0f;
+    companion.z = kBodyStandZ;
+    f.patrollers = {companion};
+    StandPackReach own;
+    own.entry = 14751;
+    own.guid = 10;
+    own.x = companion.x;
+    own.y = companion.y;
+    own.z = companion.z;
+    own.reachYd = 10.0f;
+    f.bodyPullReach = {own};
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9);
+}
+
+static void TestBodyPullRescansWhenStepOffMoves()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    std::uint32_t const msBefore = r.bodyWalkMs;
+    f.units.front().stepOffX = kBodyStandX + 18.0f;
+    f.bodyPullReachFor = 0;
+    // The walk stays the body pull's while the way to the new point is read: its guid, its clock and its attempt budget are kept.
+    CHECK(Tick(r, f).empty());
+    CHECK(r.bodyWalkGuid == 9 && r.bodyWalkStep == 2 && r.bodyRescan && r.bodyScanGuid == 9 && r.bodyWalkMs >= msBefore &&
+        r.note.find("step-off point moved") != std::string::npos);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.bodyWalkGuid == 9 && r.bodyRescan && r.bodyScanGuid == 9);
+    f.bodyPullReachFor = 9;
+    CHECK(Tick(r, f) == "walk Tanky -12232.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9 && !r.bodyRescan && r.bodyScanGuid == 0);
+}
+
+// A fight that starts while the moved point is still being rescanned is adopted as the row's pull.
+static void TestBodyPullFightDuringRescanIsAdopted()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    f.units.front().stepOffX = kBodyStandX + 18.0f;
+    f.bodyPullReachFor = 0;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.bodyRescan && r.bodyWalkGuid == 9);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact u = fight.units.front();
+    u.hostile = true;
+    u.attackable = true;
+    u.x = kBodyStandX + 10.0f;
+    u.distLead = 10.0f;
+    fight.engagedUnits = {u};
+    Tick(r, fight);
+    CHECK(r.pullGuid == 9 && r.pulls == 1 && r.phase == Phase::AwaitPull);
+    CHECK(!r.bodyRescan && r.bodyWalkGuid == 0 && r.bodyScanGuid == 0);
+    CHECK(r.standLeashOn && r.standHoldStep == 2);
+    CHECK(CountEvents(r, "body-pull-aggro") == 1);
+    CHECK(!r.bodyJoinPending);
+}
+
+// The policy keeps the row's own units, so the host's route check exempts exactly these.
+static void TestBodyPullKeepsTheRowsOwnGuidsForTheRouteCheck()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f, false);
+    f.bodyPullReachFor = 9;
+    UnitFact companion = PatrolUnit(10, 14751, 20.0f, 100, false);
+    companion.x = kBodyStandX + 16.0f;
+    companion.y = kBodyStandY + 40.0f;
+    companion.z = kBodyStandZ;
+    f.patrollers = {companion};
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyRowGuids.count(9) == 1 && r.bodyRowGuids.count(10) == 1);
+    // Another formation's creature of the same entry (guid 77) is not the row's.
+    CHECK(r.bodyRowGuids.count(77) == 0);
+}
+
+// Every follower is actually held on stay at the fight point before the tank's own walk leaves the stand: a member
+// already inside the hold radius may still be on follow from the move to the firing stand.
+static void TestBodyPullParksFollowersBeforeWalk()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.members.push_back(BodyMemberAt("Healz", kBodyStandX, kBodyFightY, kBodyStandZ));
+    CHECK(Tick(r, f) == "stay Prist");
+    CHECK(r.bodyWalkGuid == 0 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 0);
+    CHECK(Tick(r, f) == "stay Healz");
+    CHECK(r.bodyWalkGuid == 0 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 0);
+    // While staying is not yet observed by the host, the tank waits and does not walk out.
+    CHECK(Tick(r, f).empty());
+    CHECK(r.bodyWalkGuid == 0 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 0);
+    HoldStayAt(f.members[1]);
+    HoldStayAt(f.members[2]);
+    CHECK(Tick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 1);
+
+    // If a parked follower leaves the fight point while scanning and is walked back by BodyPullPlaceTick, it is
+    // re-parked on stay once placed before the tank walks out.
+    Run q = Start(&plan, 2);
+    Facts g = BodyPullFacts(16.0f, false);
+    CHECK(Tick(q, g) == "stay Prist");
+    HoldStayAt(g.members[1]);
+    CHECK(Tick(q, g).empty() && q.bodyScanGuid == 9);
+    Facts away = g;
+    away.members[1].y = kBodyStandY;
+    away.members[1].staying = false;
+    CHECK(Tick(q, away).compare(0, 11, "walk Prist ") == 0);
+    g.bodyPullReachFor = 9;
+    g.members[1].staying = false;
+    CHECK(Tick(q, g) == "stay Prist");
+    HoldStayAt(g.members[1]);
+    CHECK(Tick(q, g) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+}
+
+// The row handles recorded before departure keep a second row member the row's own during adoption and after it, even
+// when the extended unseen-row read has ended and the live lists no longer carry it.
+static void TestBodyPullKnownRowGuidIsNotJoiner()
+{
+    DungeonPlan plan = BodyPullPlan();
+    UnitFact companion = PatrolUnit(10, 14751, 20.0f, 100, false);
+    companion.x = kBodyStandX + 12.0f;
+    companion.y = kBodyStandY;
+    companion.z = kBodyStandZ;
+    auto rowFight = [&](Facts const& base)
+    {
+        Facts fight = base;
+        fight.anyInCombat = true;
+        fight.engagedRead = true;
+        UnitFact row = fight.units.front();
+        row.hostile = true;
+        row.attackable = true;
+        row.x = kBodyStandX + 10.0f;
+        row.y = kBodyStandY;
+        row.distLead = 10.0f;
+        UnitFact second = companion;
+        second.hostile = true;
+        second.attackable = true;
+        second.distLead = 12.0f;
+        fight.engagedUnits = {row, second};
+        return fight;
+    };
+    // Adoption: the second member is in no live list, only in the recorded row handles.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        f.patrollers = {companion};
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        CHECK(r.bodyRowGuids.count(10) == 1);
+        f.patrollers.clear();
+        Tick(r, rowFight(f));
+        CHECK(r.pullGuid == 9 && r.pulls == 1 && !r.bodyJoinPending);
+        CHECK(CountEvents(r, "body-pull-join") == 0);
+    }
+    // After adoption: the second member engages later, still out of the live lists.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        f.patrollers = {companion};
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        f.patrollers.clear();
+        Facts fight = rowFight(f);
+        Facts adopt = fight;
+        adopt.engagedUnits = {fight.engagedUnits.front()};
+        Tick(r, adopt);
+        CHECK(r.pullGuid == 9 && r.joinerWindow && !r.bodyJoinPending);
+        Tick(r, fight);
+        CHECK(!r.bodyJoinPending && CountEvents(r, "body-pull-join") == 0);
+    }
+}
+
+// Only the tank's own walk is the body pull's order: a member's placement walk refused while the walk is active is no
+// body-pull failure and does not replace the recorded tank walk.
+static void TestBodyPullRefusalTracksOnlyTankWalk()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    std::string const tankWalk = r.bodyWalkOrder;
+    CHECK(tankWalk == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    std::string const memberWalk = "walk Prist -12250.0 -1523.5 132.8";
+    BodyPullOrderCommit(r, f, memberWalk);
+    CHECK(r.bodyWalkOrder == tankWalk);
+    OrderRefused(r, memberWalk, "unreachable: no path");
+    CHECK(r.state == State::Running && r.bodyWalkGuid == 9 && r.bodyWalkOrder == tankWalk);
+    CHECK(CountEvents(r, "body-pull-refused") == 0);
+    OrderRefused(r, tankWalk, "unreachable: no path");
+    CHECK(r.state == State::Paused && r.bodyWalkGuid == 0 && CountEvents(r, "body-pull-refused") == 1);
+}
+
+// A player-led run drops the run's walks: the automated body walk is off there, so the row behaves as a plain
+// fight-back no-walk row and spends no placement or walk attempts on orders never dispatched.
+static void TestBodyPullIsOffInPlayerLedRun()
+{
+    DungeonPlan body = BodyPullPlan();
+    DungeonPlan plain = BodyPullPlan();
+    plain.steps[2].flags &= ~ai::kPlanFlagStandPullBody;
+    Run rb = Start(&body, 2);
+    rb.playerLed = true;
+    Run rp = Start(&plain, 2);
+    rp.playerLed = true;
+    Facts fb = BodyPullFacts(16.0f);
+    Facts fp = BodyPullFacts(16.0f);
+    CHECK(!StandPullBody(rb, body.steps[2]));
+    std::string const ob = TickUntilOrderOrPause(rb, fb);
+    std::string const op = TickUntilOrderOrPause(rp, fp);
+    CHECK(ob == op && rb.state == rp.state && rb.note == rp.note);
+    CHECK(rb.bodyWalkStep == static_cast<std::size_t>(-1) && rb.bodyWalkGuid == 0 && rb.bodyScanGuid == 0 &&
+        rb.bodyTries == 0 && rb.bodyPlaceMs == 0);
+    CHECK(CountEvents(rb, "body-pull-walk") == 0);
+}
+
+// The tank-only return to the firing stand is registered as the stand return, so the host stamps its token and a patrol
+// that blocks the lane cancels it.
+static void TestBodyPullTankOnlyStandReturnKeepsItsToken()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack |
+        ai::kPlanFlagStandPullBody);
+    UnitFact blocker = Unit(20, 11368, 4.0f);
+    blocker.hostile = true;
+    blocker.patrols = true;
+    blocker.formation = 200;
+    blocker.cycleMs = 40000;
+    blocker.x = kDmnTX;
+    blocker.y = kDmnTY;
+    blocker.z = kDmnTZ;
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    f.leadX = kDmnS2bX;
+    f.leadY = kDmnS2bY;
+    f.leadZ = kDmnS2bZ;
+    f.units[0].patrols = true;
+    f.units[0].formation = 100;
+    f.units[0].losLead = false;
+    f.standPatrols = {f.units[0]};
+    f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX, kDmnS2bY)};
+    std::string const returnOrder = Tick(r, f);
+    CHECK(returnOrder.compare(0, 11, "walk Tanky ") == 0);
+    std::uint32_t const token = StandReturnMoveToken(r);
+    CHECK(token != 0 && StandReturnMoveLive(r, token) && IsStandReturnOrder(r, returnOrder));
+    Facts blocked = f;
+    blocked.leadY = kDmnS2bY - 1.0f;
+    blocked.members[0].y = blocked.leadY;
+    blocked.standPatrols = {blocked.units[0], blocker};
+    Tick(r, blocked);
+    CHECK(!StandReturnMoveLive(r, token) && !IsStandReturnOrder(r, returnOrder));
+}
+
+// The wipe recovery's walk-back pull of a body row keeps the plain gather: the stragglers are
+// gathered at the tank, never walked to the interrupted pull's fight point.
+static void TestBodyPullGateOverridesSkipWalkBackPulls()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.members = {BodyMemberAt("Tanky", kBodyStandX, kBodyStandY, kBodyStandZ),
+        BodyMemberAt("Prist", kBodyStandX + 30.0f, kBodyStandY, kBodyStandZ)};
+    f.members[1].yd = 30.0f;
+    f.maxMemberYd = 30.0f;
+    std::string order;
+    PullUnit(r, f, f.units[0], order, nullptr, true);
+    CHECK(order.compare(0, 11, "walk Prist ") != 0 || order.find("-12250.0 -1523.5") == std::string::npos);
+    CHECK(r.phase == Phase::Gather);
+}
+
+// After the recall the tank-only recovery goes on: the next tick with the tank still away from
+// the stand and the pack unseen sends no party-wide move.
+static void TestBodyPullRecallRecoveryStaysTankOnly()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    for (int i = 0; i < 20 && r.bodyTries == 0 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.bodyTries == 1 && r.bodyWalkGuid == 0);
+    Facts away = f;
+    away.seen = false;
+    away.leadX = kBodyStandX + 12.0f;
+    away.members[0].x = away.leadX;
+    for (int i = 0; i < 6 && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, away);
+        CHECK(o.compare(0, 5, "move ") != 0 && o.compare(0, 6, "gather") != 0 && o.compare(0, 6, "follow") != 0);
+    }
+}
+
+// The host refuses the tank's walk (its route passes a live pack, the way was not read): that is the body
+// pull's failure, a pause naming the refusal, never a straggler's catch-up note and a silently spent walk budget.
+static void TestBodyPullRefusedTankWalkPauses()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    std::string const walk = BodyPullTick(r, f);
+    CHECK(walk == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    OrderRefused(r, walk, "pack: Tanky's way to its body-pull step-off point passes a live, unpulled pack.");
+    CHECK(r.state == State::Paused && r.bodyWalkGuid == 0 && r.bodyScanGuid == 0 && r.bodyTries == 0);
+    CHECK(r.note.find("body pull: the tank's walk to the step-off point was refused (pack: ") != std::string::npos);
+    CHECK(r.note.find("to the lead was refused") == std::string::npos);
+    CHECK(CountEvents(r, "body-pull-refused") == 1);
+
+    // A recall the host refuses pauses the same way.
+    Run q = Start(&plan, 2);
+    Facts g = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(q, g) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    std::string recall;
+    for (int i = 0; i < 20 && recall.empty() && q.state == State::Running; ++i)
+    {
+        std::string const o = Tick(q, g);
+        if (o == "walk Tanky -12250.0 -1497.5 132.8")
+            recall = o;
+    }
+    CHECK(!recall.empty());
+    OrderRefused(q, recall, "unreachable: no path");
+    CHECK(q.state == State::Paused);
+    CHECK(q.note.find("body pull: the tank's walk back to the stand was refused (unreachable: no path)") != std::string::npos);
+}
+
+static void TestBodyPullJoinerRowMembersAndOutsideAttacker()
+{
+    // A second unit of the row engaging later is no outsider: no pause.
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        Facts fight = f;
+        fight.anyInCombat = true;
+        fight.engagedRead = true;
+        UnitFact row = fight.units.front();
+        row.hostile = true;
+        row.attackable = true;
+        row.x = kBodyStandX + 10.0f;
+        row.y = kBodyStandY;
+        row.distLead = 10.0f;
+        fight.engagedUnits = {row};
+        Tick(r, fight);
+        CHECK(r.pullGuid == 9 && !r.bodyJoinPending);
+        UnitFact second = PatrolUnit(10, 14750, 12.0f, 100, true);
+        second.hostile = true;
+        second.attackable = true;
+        second.x = kBodyStandX + 12.0f;
+        second.y = kBodyStandY;
+        second.distLead = 12.0f;
+        fight.units.push_back(second);
+        fight.engagedUnits.push_back(second);
+        Tick(r, fight);
+        CHECK(!r.bodyJoinPending && CountEvents(r, "body-pull-join") == 0);
+    }
+    // An outside attacker that initiates the fight (no row unit engaged) still latches the pause.
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        Facts fight = f;
+        fight.anyInCombat = true;
+        fight.engagedRead = true;
+        UnitFact other = PatrolUnit(20, 200, 10.0f, 300, true);
+        other.hostile = true;
+        other.attackable = true;
+        other.x = kBodyStandX + 8.0f;
+        other.y = kBodyStandY;
+        other.z = kBodyStandZ;
+        other.distLead = 8.0f;
+        fight.engagedUnits = {other};
+        Tick(r, fight);
+        CHECK(r.pullGuid == 20);
+        CHECK(r.bodyJoinPending);
+        CHECK(r.bodyJoinWhy.find("200 0x0000000000000014 joined from outside the row") != std::string::npos);
+        Facts over = fight;
+        over.anyInCombat = false;
+        over.engagedUnits.clear();
+        over.engagedRead = false;
+        Tick(r, over);
+        CHECK(r.state == State::Paused);
+    }
+}
+
+static void TestBodyPullEmergencyReleaseSplitsMembers()
+{
+    DungeonPlan plan = BodyPullPlan(0, kBodyStandX - 23.0f, kBodyStandY, kBodyStandZ);
+    Run r = Start(&plan, 2);
+    r.standLeashOn = true;
+    r.standLeashStep = r.step;
+    r.standLeashX = kBodyStandX - 23.0f;
+    r.standLeashY = kBodyStandY;
+    r.standLeashZ = kBodyStandZ;
+    r.standHoldStep = r.step;
+    r.standHoldReleased = true;
+    r.standHoldEmergency = true;
+    Facts f = BodyPullFacts(16.0f);
+    f.anyInCombat = true;
+    f.leadX = kBodyStandX + 17.0f;
+    f.leadY = kBodyStandY;
+    f.leadZ = kBodyStandZ;
+    f.engagedUnits.clear();
+    StandLeashTick(r, f, 1000);
+    CHECK(r.standLeashOn && r.standLeashRoamMs > 0);
+    ai::StandPullLeash const leash = StandLeashFor(r);
+    CHECK(leash.on && leash.fightBackSplit && leash.membersSuspended);
+}
+
+static void TestBodyPullNeverOrdersThePartyToMove()
+{
+    // The outbound walk, its stall retries, the speed leash's hold and the recall are
+    // the tank's own `walk` orders: not one party-wide `move` (the host queues `follow` for every follower on it).
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.members[1].yd = 30.5f;
+    f.maxMemberYd = 30.5f;
+    std::vector<std::string> orders;
+    for (int i = 0; i < 120 && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (o.compare(0, 5, "stay ") == 0)
+        {
+            std::string const name = o.substr(5);
+            for (MemberFact& m : f.members)
+                if (m.name == name)
+                    HoldStayAt(m);
+        }
+        if (!o.empty())
+            orders.push_back(o);
+    }
+    CHECK(!orders.empty());
+    bool walked = false, recalled = false;
+    for (std::string const& o : orders)
+    {
+        CHECK(o.compare(0, 5, "move ") != 0 && o.compare(0, 6, "gather") != 0 && o.compare(0, 6, "follow") != 0);
+        if (o == "walk Tanky -12234.0 -1497.5 132.8 range 1.00")
+            walked = true;
+        if (o == "walk Tanky -12250.0 -1497.5 132.8")
+            recalled = true;
+    }
+    CHECK(walked && recalled && CountEvents(r, "body-pull-recall") >= 1);
+}
+
+static void TestBodyPullLosPauseGateStillPausesBodyRow()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.standPullLosPause = true;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("the tank would walk off the stand to shoot it") != std::string::npos);
+}
+
+static void TestNonBodyFightBackRowBehaviourUnchanged()
+{
+    // stratud r22 banshee shape: a static unit out of the stand's sight on a non-body fight-back row keeps the old pause.
+    DungeonPlan plan = BodyPullPlan();
+    plan.steps[2].flags = ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack;
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    std::string const order = TickUntilOrderOrPause(r, f);
+    CHECK(order.empty() && r.state == State::Paused);
+    CHECK(r.note.find("cannot be shot from the stand (they walk no patrol and stand out of the 24.0 yd shot or out of sight)") !=
+        std::string::npos);
+    CHECK(r.bodyWalkStep == static_cast<std::size_t>(-1) && r.bodyScanGuid == 0 && r.bodyTries == 0 && !r.bodyJoinPending);
+    CHECK(CountEvents(r, "body-pull-walk") == 0 && CountEvents(r, "body-pull-aggro") == 0);
+
+    DungeonPlan dmn = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run d = Start(&dmn, 2);
+    Facts df = DmnEdgeFacts();
+    CHECK(Tick(d, df) == "pullback 9");
+    CHECK(CountEvents(d, "stand-pull-fight-back") == 1);
+    ai::StandPullLeash leash = StandLeashFor(d);
+    CHECK(leash.on && leash.x == kDmnS2bX && leash.y == kDmnS2bY && leash.z == kDmnS2bZ);
+    CHECK(d.bodyWalkStep == static_cast<std::size_t>(-1) && d.bodyScanGuid == 0);
+}
+
+static void TestBodyPullRescanVetoInvalidatesTankWalkToken()
+{
+    DungeonPlan plan = BodyPullPlan();
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        std::string const walk = BodyPullTick(r, f);
+        CHECK(walk == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        CHECK(IsStandReturnOrder(r, walk));
+        std::uint32_t const token = StandReturnMoveToken(r);
+        CHECK(token != 0 && StandReturnMoveLive(r, token));
+        f.units.front().stepOffX = kBodyStandX + 18.0f;
+        f.bodyPullReachFor = 0;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.bodyRescan && StandReturnMoveLive(r, token));
+        StandPackReach idle;
+        idle.entry = 200;
+        idle.guid = 0x14;
+        idle.x = kBodyStandX + 18.0f;
+        idle.y = kBodyStandY + 8.0f;
+        idle.z = kBodyStandZ;
+        idle.reachYd = 10.0f;
+        f.bodyPullReachFor = 9;
+        f.bodyPullReach = {idle};
+        CHECK(Tick(r, f).empty() && r.state == State::Paused);
+        CHECK(!StandReturnMoveLive(r, token) && !IsStandReturnOrder(r, walk));
+    }
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        std::string const walk1 = BodyPullTick(r, f);
+        std::uint32_t const token1 = StandReturnMoveToken(r);
+        CHECK(token1 != 0);
+        f.units.front().stepOffX = kBodyStandX + 18.0f;
+        f.bodyPullReachFor = 0;
+        CHECK(Tick(r, f).empty());
+        f.bodyPullReachFor = 9;
+        std::string const walk2 = Tick(r, f);
+        CHECK(walk2 == "walk Tanky -12232.0 -1497.5 132.8 range 1.00");
+        std::uint32_t const token2 = StandReturnMoveToken(r);
+        CHECK(!StandReturnMoveLive(r, token1));
+        CHECK(token2 != 0 && token2 != token1 && StandReturnMoveLive(r, token2) && IsStandReturnOrder(r, walk2));
+        OrderRefused(r, walk2, "unreachable: no path");
+        CHECK(r.state == State::Paused && !StandReturnMoveLive(r, token2));
+    }
+}
+
+static void TestBodyPullStayRefusalRetriesAndBoundedPause()
+{
+    DungeonPlan plan = BodyPullPlan();
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        CHECK(Tick(r, f) == "stay Prist");
+        OrderRefused(r, "stay Prist", "failed:busy");
+        CHECK(r.state == State::Running && r.bodyWalkGuid == 0);
+        CHECK(Tick(r, f) == "stay Prist");
+        OrderRefused(r, "stay Prist", "failed:busy");
+        CHECK(r.state == State::Running && r.bodyWalkGuid == 0);
+        CHECK(Tick(r, f) == "stay Prist");
+        OrderRefused(r, "stay Prist", "failed:busy");
+        CHECK(r.state == State::Paused && r.bodyWalkGuid == 0);
+        CHECK(r.note.find("refused to stay at the fight point") != std::string::npos);
+    }
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        CHECK(Tick(r, f) == "stay Prist");
+        for (int i = 0; i < 21 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.bodyWalkGuid == 0);
+        CHECK(r.note.find("did not stay at the fight point") != std::string::npos);
+    }
+}
+
+static void TestBodyPullChecksHealerManaBeforeWalk()
+{
+    DungeonPlan plan = BodyPullPlan();
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        f.members[1].healer = true;
+        f.members[1].manaPct = 55;
+        f.minHealerManaPct = 55;
+        f.pullHealerMana = 70;
+        f.pullHealerWaitMs = 10000;
+        f.pullHealerFloor = 25;
+        CHECK(BodyPullTick(r, f) == "rest");
+        HoldStayAt(f.members[1]);
+        CHECK(r.phase == Phase::Rest && r.restForPullMana && r.bodyWalkGuid == 0);
+        CHECK(Tick(r, f).empty() && r.bodyWalkGuid == 0);
+        f.members[1].manaPct = 75;
+        f.minHealerManaPct = 75;
+        CHECK(TickUntilOrderOrPause(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        CHECK(r.bodyWalkGuid == 9);
+    }
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        f.members[1].healer = true;
+        f.members[1].manaPct = 55;
+        f.minHealerManaPct = 55;
+        f.pullHealerMana = 75;
+        f.pullHealerWaitMs = 2000;
+        f.pullHealerFloor = 60;
+        CHECK(BodyPullTick(r, f) == "rest");
+        HoldStayAt(f.members[1]);
+        for (int i = 0; i < 5 && r.state == State::Running; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Paused && r.pullManaPaused && r.bodyWalkGuid == 0);
+    }
+}
+
+static void TestBodyPullOffAnchorDoesNotGatherParkedFollowers()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    r.anchorKnown = true;
+    r.anchorX = kBodyStandX;
+    r.anchorY = kBodyStandY;
+    r.anchorZ = kBodyStandZ;
+    Facts f = BodyPullFacts(16.0f);
+    f.leadX = kBodyStandX + 16.0f;
+    f.members[0].x = f.leadX;
+    f.members[1].yd = 30.5f;
+    f.maxMemberYd = 30.5f;
+    f.units.front().losLead = true;
+    f.anchorPathRead = true;
+    f.anchorReachable = false;
+    std::string order;
+    PullUnit(r, f, f.units.front(), order);
+    CHECK(order.compare(0, 5, "move ") != 0 && order.compare(0, 6, "follow") != 0 && order.compare(0, 6, "gather") != 0);
+    CHECK(r.state == State::Paused && r.phase != Phase::Gather);
+    CHECK(r.note.find("no safe way back") != std::string::npos);
+}
+
+static void TestBodyPullWalkBackHopJoinersDoNotPauseBodyRow()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    std::string order;
+    UnitFact hopTarget = PatrolUnit(50, 500, 12.0f, 0, true);
+    PullUnit(r, f, hopTarget, order, nullptr, true);
+    CHECK(!r.joinerBodyPull && r.pullGuid == 50);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact add = PatrolUnit(51, 501, 12.0f, 0, true);
+    add.hostile = true;
+    add.attackable = true;
+    fight.engagedUnits = {hopTarget, add};
+    JoinersTick(r, fight, kTickMs);
+    CHECK(!r.bodyJoinPending && CountEvents(r, "body-pull-join") == 0);
+    r.pullGuid = 0;
+    r.phase = Phase::Begin;
+    Facts after = f;
+    after.anyInCombat = false;
+    after.engagedUnits.clear();
+    CHECK(BodyPullTick(r, after) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.state == State::Running && !r.bodyJoinPending);
+}
+
+static void TestBodyPullRescanExemptsRecordedRowGuids()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    UnitFact companion = PatrolUnit(10, 14751, 20.0f, 100, false);
+    companion.x = kBodyStandX + 16.0f;
+    companion.y = kBodyStandY + 40.0f;
+    companion.z = kBodyStandZ;
+    f.patrollers = {companion};
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyRowGuids.count(10) == 1);
+    f.patrollers.clear();
+    f.units.front().stepOffX = kBodyStandX + 18.0f;
+    f.bodyPullReachFor = 0;
+    CHECK(Tick(r, f).empty() && r.bodyRescan);
+    StandPackReach ownMoved;
+    ownMoved.entry = 14751;
+    ownMoved.guid = 10;
+    ownMoved.x = kBodyStandX + 18.0f;
+    ownMoved.y = kBodyStandY + 4.0f;
+    ownMoved.z = kBodyStandZ;
+    ownMoved.reachYd = 10.0f;
+    f.bodyPullReachFor = 9;
+    f.bodyPullReach = {ownMoved};
+    CHECK(Tick(r, f) == "walk Tanky -12232.0 -1497.5 132.8 range 1.00");
+    CHECK(r.state == State::Running && r.bodyWalkGuid == 9);
+}
+
+static void TestBodyPullAdoptionRecordsOpenBaseline()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    UnitFact second = PatrolUnit(10, 11368, 18.0f, 100, false);
+    second.x = kBodyStandX + 18.0f;
+    second.y = kBodyStandY;
+    second.z = kBodyStandZ;
+    second.losStandKnown = true;
+    second.losStand = false;
+    f.units.push_back(second);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyOpenAtWalk == 2);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact u = fight.units.front();
+    u.hostile = true;
+    u.attackable = true;
+    u.x = kBodyStandX + 10.0f;
+    u.distLead = 10.0f;
+    fight.engagedUnits = {u};
+    Tick(r, fight);
+    CHECK(r.pulls == 1 && r.openAtLastPull == 2);
+    Facts afterKill = f;
+    afterKill.units = {second};
+    afterKill.leadX = kBodyStandX;
+    afterKill.members[0].x = kBodyStandX;
+    HoldStayAt(afterKill.members[1]);
+    afterKill.units.front().patrols = false;
+    afterKill.units.front().losStand = true;
+    afterKill.units.front().losLead = true;
+    EnterPhase(r, Phase::Begin);
+    std::string order;
+    FightStep(r, afterKill, plan.steps[2], {}, kTickMs, order);
+    CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 1);
+}
+
 int main()
 {
     TestSwimmersAreBroughtAtOnceWhenTheWalkIsRefused();
@@ -94617,6 +95920,50 @@ int main()
     TestStandPullFightBackTimeoutRetryArmsFreshHoldAndLeash();
     TestStandPullFightBackCoordinateFreeRestIsNoFightPoint();
     TestStandPullFightBackTankAtRingInterceptIsHome();
+    TestStandPullBodyFlagCombos();
+    TestBodyPullStepOffWalksAndPlainNoWalkPauses();
+    TestBodyPullStepOffBeyondEighteenPauses();
+    TestBodyPullStaleStayIsNoParking();
+    TestBodyPullOffAnchorLeavesPartyAlone();
+    TestBodyPullPatrolScanReachesStepOff();
+    TestBodyPullPlacesPartyAtFightPoint();
+    TestBodyPullScansWayForIdlePack();
+    TestBodyPullPlacementWaitIsBoundedForVisibleTarget();
+    TestBodyPullPlacementWaitSpendsNoFruitlessPull();
+    TestBodyPullShortStepOffWalkCarriesItsStayRange();
+    TestBodyPullWalkDoesNotWalkBackFromTwelveYards();
+    TestBodyPullAggroDuringWalkAdoptsFight();
+    TestBodyPullNoFightRecallsThenPauses();
+    TestBodyPullShotWalkBoundUsesBodyBound();
+    TestBodyPullJoinerPausesOnlyAfterCombat();
+    TestBodyPullLeashRoamUsesNearestOfAnchorAndStand();
+    TestBodyPullGatesRespectFightPointSeparation();
+    TestBodyPullPlacementNeedsFightPointArrival();
+    TestBodyPullScansRouteFromTankPosition();
+    TestBodyPullScanExemptsRowPatrollers();
+    TestBodyPullRescansWhenStepOffMoves();
+    TestBodyPullFightDuringRescanIsAdopted();
+    TestBodyPullKeepsTheRowsOwnGuidsForTheRouteCheck();
+    TestBodyPullParksFollowersBeforeWalk();
+    TestBodyPullKnownRowGuidIsNotJoiner();
+    TestBodyPullRefusalTracksOnlyTankWalk();
+    TestBodyPullIsOffInPlayerLedRun();
+    TestBodyPullTankOnlyStandReturnKeepsItsToken();
+    TestBodyPullGateOverridesSkipWalkBackPulls();
+    TestBodyPullRecallRecoveryStaysTankOnly();
+    TestBodyPullRefusedTankWalkPauses();
+    TestBodyPullJoinerRowMembersAndOutsideAttacker();
+    TestBodyPullEmergencyReleaseSplitsMembers();
+    TestBodyPullLosPauseGateStillPausesBodyRow();
+    TestBodyPullNeverOrdersThePartyToMove();
+    TestNonBodyFightBackRowBehaviourUnchanged();
+    TestBodyPullRescanVetoInvalidatesTankWalkToken();
+    TestBodyPullStayRefusalRetriesAndBoundedPause();
+    TestBodyPullChecksHealerManaBeforeWalk();
+    TestBodyPullOffAnchorDoesNotGatherParkedFollowers();
+    TestBodyPullWalkBackHopJoinersDoNotPauseBodyRow();
+    TestBodyPullRescanExemptsRecordedRowGuids();
+    TestBodyPullAdoptionRecordsOpenBaseline();
     TestStandPullFightBackHealerFollowsAfterReleasedReturn();
     TestStandPullFightBackEmergencyReleaseFreesMembersPastTheRoamEdge();
     TestStandPullFightBackEmergencyReleaseMovesRangedTetherToTank();

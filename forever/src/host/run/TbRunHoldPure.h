@@ -136,6 +136,39 @@ inline RetreatHoldFate SuperviseRetreatHold(bool hasHold, bool lifted, bool isRe
     return RunHoldRestoresDefault(runLive, inCombat) ? RetreatHoldFate::ReleaseNow : RetreatHoldFate::DeferToCombatEnd;
 }
 
+// Round 5 (review): the firing-stand return walk's supervisor. The walk's token is the bot's claim on the walk it was given; it is
+// given up only when the stay that replaces the walk is in place (or the hold itself is gone). A bot in combat keeps the claim:
+// the core's combat flag can say "fighting" while the policy's fight is over (a critter), so the veto is re-read every tick and
+// the stay is written as soon as the bot is out of combat. Combat movement itself is never stopped here (the combat AI moves the bot).
+enum class StandReturnHoldFate : std::uint8_t
+{
+    Ignore,       // the walk is still live (or there is no claim to give up)
+    Release,      // no run hold stands any more: give the claim up, nothing to replace
+    KeepForCombat, // the walk is vetoed but the bot fights: keep the claim, re-read next tick
+    ReplaceStay,  // the walk is vetoed and the bot is out of combat: give the claim up and put the stay in its place
+};
+
+// Only a body-pull row keeps the claim through a fight (bodyRow); every other row keeps the release it had before this round: released
+// in combat (no stay), and replaced by the stay out of combat.
+inline StandReturnHoldFate SuperviseStandReturnHold(bool moveLive, bool bodyRow, bool runHoldActive, bool inCombat)
+{
+    if (moveLive)
+        return StandReturnHoldFate::Ignore;
+    if (!bodyRow)
+        return runHoldActive && !inCombat ? StandReturnHoldFate::ReplaceStay : StandReturnHoldFate::Release;
+    if (!runHoldActive)
+        return StandReturnHoldFate::Release;
+    return inCombat ? StandReturnHoldFate::KeepForCombat : StandReturnHoldFate::ReplaceStay;
+}
+
+// Round 6 (review, finding 1): the firing-stand return token a lifted hold carries into its replayed order. Only a body-pull row's walk keeps it:
+// without it the re-issued `come` has no cancellation token, so a walk the run cancelled during the fight is replayed after it. Every other row
+// replays exactly as before (no token).
+inline std::uint32_t LiftedHoldReplayToken(bool bodyRow, std::uint32_t token)
+{
+    return bodyRow ? token : 0;
+}
+
 inline char const* HoldFateNote(HoldFate fate)
 {
     switch (fate)

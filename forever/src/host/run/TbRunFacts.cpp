@@ -1220,6 +1220,22 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             ReadMemberWayBack(c, bot, lead, m);
         m.inCombat = e.inCombat;
         m.pullHeld = memberAi && memberAi->HasPullWindow(); // #1016: still in the pull's join window
+        m.staying = memberAi && memberAi->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) &&
+            !memberAi->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT);
+        // Round 5 (review, finding 2): where the stay holds the member (its "stay" position on its own map). A stay on another map or
+        // with no point read is no parking (StandFightBackStayAtFightPoint).
+        if (m.staying && sameMap)
+        {
+            ai::PositionMap& memberPos = memberAi->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+            auto const memberStay = memberPos.find("stay");
+            if (memberStay != memberPos.end() && memberStay->second.isSet() && memberStay->second.mapId == bot->GetMapId())
+            {
+                m.stayKnown = true;
+                m.stayX = memberStay->second.x;
+                m.stayY = memberStay->second.y;
+                m.stayZ = memberStay->second.z;
+            }
+        }
         m.healthPct = e.healthPct;
         m.x = bot->GetPositionX();
         m.y = bot->GetPositionY();
@@ -3454,6 +3470,7 @@ bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, s
         fact.z = p.z;
         fact.reachYd = p.reachYd;
         fact.inert = p.inert;
+        fact.evading = p.evading;
         out.push_back(fact);
     }
     return true;
@@ -3862,6 +3879,43 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
             // The away formation's known unit (StandPullAwayWait waits for its lap, not the fixed two loops, #1028).
             if (f.packNearestLeft.guid && f.packNearestLeft.formation)
                 f.packNearestLeft.cycleMs = lapOf(f.packNearestLeft.guid);
+        }
+    }
+    // kPlanFlagStandPullBody: the body pull's way scan around the step-off point (Run::bodyScanGuid). Only the read's
+    // live hostiles that are neither inert nor evading can wake on the way; a read that gave up leaves bodyPullReachFor 0
+    // and the policy waits (its walk clock bounds the wait).
+    if (rec.run.bodyScanGuid && c.lead->IsAlive() && c.lead->IsInWorld())
+    {
+        UnitFact const* scanUnit = nullptr;
+        for (std::vector<UnitFact> const* const list : {&f.units, &f.packResidue, &f.patrollers})
+            for (UnitFact const& u : *list)
+                if (u.guid == rec.run.bodyScanGuid && u.stepOffKnown)
+                {
+                    scanUnit = &u;
+                    break;
+                }
+        ObjectGuid skip;
+        if (scanUnit && c.state && c.state->handles.Resolve(rec.run.bodyScanGuid, skip))
+        {
+            std::vector<RunnerPackObs> packs;
+            if (ReadRunnerPacksImpl(c.lead, skip, scanUnit->stepOffX, scanUnit->stepOffY, scanUnit->stepOffZ,
+                    DungeonRun::kBodyPullScanYd, packs))
+            {
+                for (RunnerPackObs const& p : packs)
+                {
+                    if (p.inert || p.evading)
+                        continue;
+                    DungeonRun::StandPackReach reach;
+                    reach.guid = c.H(p.guid);
+                    reach.entry = p.entry;
+                    reach.x = p.x;
+                    reach.y = p.y;
+                    reach.z = p.z;
+                    reach.reachYd = p.reachYd;
+                    f.bodyPullReach.push_back(reach);
+                }
+                f.bodyPullReachFor = rec.run.bodyScanGuid;
+            }
         }
     }
     // #1043 f3: a wait_clear's returning-walker pull opens from where the party waits with the same ranged `pullback`, so the

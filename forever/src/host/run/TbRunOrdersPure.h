@@ -13,6 +13,7 @@
 #include "runtime/RemoteCommanderPolicy.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -613,6 +614,35 @@ inline std::string FailureOf(std::string const& result)
     if (result == "fail:invalid-target")
         return RefusalText("invalid-target", "the order's unit is gone or no longer qualifies (" + result + ")");
     return RefusalText("failed", "the bot's engine could not carry the order out (" + result + ")");
+}
+
+// Round 5 (review): a body pull's outbound route (the navmesh way from the walker to its step-off point) is usable for the pack check only when it
+// is COMPLETE: at least two vertices, and its last vertex within the body-walk arrival tolerance of the point. An incomplete or empty way (a
+// prefix of the request, or no way at all) proves nothing about the walk and is refused before any pack is judged.
+inline bool BodyWalkRouteComplete(std::size_t vertices, float endX, float endY, float endZ, float pointX, float pointY,
+    float pointZ, float tolYd)
+{
+    if (vertices < 2)
+        return false;
+    float const dx = endX - pointX, dy = endY - pointY, dz = endZ - pointZ;
+    return dx * dx + dy * dy + dz * dz <= tolYd * tolYd;
+}
+
+// Round 6 (review, finding 2): the route the pack check judges must be a real navmesh path. A plain PATHFIND_NORMAL only: the core's shortcut
+// (a straight two-point line when mesh tiles are missing, NORMAL|NOT_USING_PATH), an incomplete path (a prefix that made progress), no path,
+// and the shortcut bit are refused. The type bits: NORMAL 1, SHORTCUT 2, INCOMPLETE 4, NOPATH 8, NOT_USING_PATH 0x10 (TbRunFacts.cpp).
+inline bool BodyWalkPathUsable(std::uint32_t pathType)
+{
+    constexpr std::uint32_t kNormal = 0x1, kShortcut = 0x2, kIncomplete = 0x4, kNoPath = 0x8, kNotUsingPath = 0x10;
+    return (pathType & kNormal) != 0 && (pathType & (kShortcut | kIncomplete | kNoPath | kNotUsingPath)) == 0;
+}
+
+// Round 5 (review): whether one route vertex lies inside the tank's roam bound of the firing stand (3D, the metric of ai::PlanDistance). A
+// route with ANY vertex beyond the bound is a detour the tank's leash and tank hold do not cover, and is refused.
+inline bool BodyWalkVertexInRoam(float x, float y, float z, float standX, float standY, float standZ, float boundYd)
+{
+    float const dx = x - standX, dy = y - standY, dz = z - standZ;
+    return dx * dx + dy * dy + dz * dz <= boundYd * boundYd;
 }
 
 // One look at a pending order. Returns true when it is settled (drop it); `failure` is then non-empty exactly when the order failed: no decisive bot

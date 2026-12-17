@@ -351,3 +351,5 @@ standPullLeash	2585	A	config	1	PlayerbotAIConfig DungeonRunStandPullLeash (defau
 leadPullRead	2560	A	filled	1	PullStrategy::Get(lead ai): the guard read asked the lead bot pull strategy (#1016; read in fights, with leadPullActive)
 leadPullActive	2561	A	filled	1	PullStrategy::HasPullStarted() || IsCommandActive() of the lead bot (TbRunFacts.cpp ReadGuard): the pullback is still running; the stand pull tank walk back waits for its end (DungeonRunPolicy.h StandHoldPartyJoined)
 standPullPlainFallback	2679	A	config	2	PlayerbotAIConfig (AiPlayerbot.DungeonRunStandPullPlainFallback, #1028), copied once per read
+bodyPullReach	3051	A	filled	2	the body pull's way scan around the step-off point (Run::bodyScanGuid): live hostiles neither inert nor evading (ReadRunnerPacksImpl in TbRunFacts.cpp ReadFacts), read only on a body-pull step; the policy's way scan reads each entry's place and reach
+bodyPullReachFor	3052	A	filled	2	the unit handle (Facts::bodyPullReach) the body-pull way scan answered for (Run::bodyScanGuid), 0 until read or when the read gave up
