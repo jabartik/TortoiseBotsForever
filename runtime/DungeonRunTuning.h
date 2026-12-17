@@ -101,6 +101,8 @@ struct RunTuning
     float deepUnitYd = 5.0f;                             // TortoiseBots.Run.DeepUnitYd
     float wadeDepthYd = 2.03128f;                        // TortoiseBots.Run.WadeDepthYd
     std::uint32_t standHoldRecallMs = 0;                 // TortoiseBots.Run.StandHoldRecallSec (0: off)
+    bool ammoForeverCrafted = false;                     // TortoiseBots.Run.AmmoForeverCrafted
+    std::uint32_t ammoFreeSlotReserve = 0;               // TortoiseBots.Run.AmmoFreeSlotReserve (0-16)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -111,7 +113,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.patrolLapMaxWaitMs == b.patrolLapMaxWaitMs && a.pullStallMs == b.pullStallMs &&
         a.idleStallMs == b.idleStallMs && a.walkMovingCapMs == b.walkMovingCapMs &&
         a.deepUnitYd == b.deepUnitYd && a.wadeDepthYd == b.wadeDepthYd &&
-        a.standHoldRecallMs == b.standHoldRecallMs;
+        a.standHoldRecallMs == b.standHoldRecallMs && a.ammoForeverCrafted == b.ammoForeverCrafted &&
+        a.ammoFreeSlotReserve == b.ammoFreeSlotReserve;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

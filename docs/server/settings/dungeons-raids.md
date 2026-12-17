@@ -28,6 +28,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.BotGossipNpcs`](#aiplayerbotbotgossipnpcs) | *(empty)* | Allowlist of NPCs a commanded bot may talk to for its gossip order. |
 | [`AiPlayerbot.CombatMonitor`](#aiplayerbotcombatmonitor) | `0` | Per-fight combat numbers of every bound group for the dashboard. |
 | [`AiPlayerbot.CombatTimeline`](#aiplayerbotcombattimeline) | `0` | The boss timeline in each fight record: health, target changes and watched auras. |
+| [`AiPlayerbot.DungeonRunAmmoRefill`](#aiplayerbotdungeonrunammorefill) | `1` | Hunters start and rest with a full matching ammo bag of the best vendor/crafted ammo for their level. |
 | [`AiPlayerbot.DungeonRunAuraGatedTargets`](#aiplayerbotdungeonrunauragatedtargets) | `0` | Bots without a row's aura leave the unit that needs it alone. |
 | [`AiPlayerbot.DungeonRunAutoCc`](#aiplayerbotdungeonrunautocc) | `0` | The run leader marks crowd control on a pack from the spells the party really has. |
 | [`AiPlayerbot.DungeonRunAutoCcAbove`](#aiplayerbotdungeonrunautoccabove) | `2` | Bodies a pull may bring before the automatic crowd control starts. |
@@ -205,6 +206,24 @@ Needs [`AiPlayerbot.CombatMonitor`](#aiplayerbotcombatmonitor). The fight record
 - `auras`: an apply or a remove of a watched aura on a bot of the group; at most 1000 rows.
 
 Past a cap the oldest row is dropped. The watched spells are the rows of the world table `ai_combat_aura_watch` (read once at startup), never spell ids in code. The Forever build ships no rows for that table, so on a stock database the timeline records no aura rows and the module logs one warning at startup; add rows to watch auras.
+
+</details>
+
+### `AiPlayerbot.DungeonRunAmmoRefill`
+Keeps a dungeon run's hunters supplied with the matching ammo bag full of the best ammunition for their level.
+
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+With this on, at run start and at an out-of-combat rest or step boundary (at most once per 60 s per bot), every hunter in the run with a bow, crossbow or gun equipped:
+
+- gets the matching quiver (bow or crossbow) or ammo pouch (gun) the bot's level can use, into a free bag slot; a normal bag is never destroyed or swapped out;
+- has every slot of that ammo bag filled with full stacks (200) of the best vendor- or craft-sourced arrow or bullet for its level and has it set as the bot's ammo;
+- when no bag slot is free, gets up to four full stacks of that ammo in its bags instead.
+
+Source items are fixed per level band (for example Rough Arrow at 1, Sharp Arrow at 10, Razor Arrow at 25, Jagged Arrow at 40, Ice Threaded Arrow at 51 and Thorium Headed Arrow at 52; crafted bullets and Iron/Thorium bags follow the same bands). Quest-only rewards and boss drops are not used. Non-hunters and thrown weapons are untouched, and nothing is done in combat. Each refill writes one server log line: `[run] ammo refill <bot>: <item> x<count> (bag <item>/<slots>)`.
 
 </details>
 

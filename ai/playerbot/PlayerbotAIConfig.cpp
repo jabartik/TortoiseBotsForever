@@ -275,6 +275,7 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     dungeonReviveHoldYd = std::max(0.0f, config.GetFloatDefault("AiPlayerbot.DungeonReviveHoldYd", 0.0f));
     dungeonRunFightForward = config.GetBoolDefault("AiPlayerbot.DungeonRunFightForward", true);
     dungeonRunLightRest = config.GetBoolDefault("AiPlayerbot.DungeonRunLightRest", true);
+    dungeonRunAmmoRefill = config.GetBoolDefault("AiPlayerbot.DungeonRunAmmoRefill", true);
     dungeonRunPullHoldHealer = config.GetBoolDefault("AiPlayerbot.DungeonRunPullHoldHealer", true);
     dungeonRunPullHealerMana = static_cast<uint32>(std::min(100, std::max(0,
         config.GetIntDefault("AiPlayerbot.DungeonRunPullHealerMana", 40))));

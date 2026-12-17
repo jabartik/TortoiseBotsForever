@@ -192,7 +192,6 @@ struct RunRec
     // The game time of the last refused loot-method restore log: one line per kLootRestoreRefusedLogMs while a
     // paused run retries the restore every observation.
     uint32 lootRestoreRefusedLogMs = 0;
-
     // ---- S9 (package C9): what the run keys and the step-end events read. Plain data from the last tick's facts: the facts the policy decided on. ----
     std::string carrier;                         // the bot a loot / open / use_item step goes to (empty on any other step)
     std::string itemKey;                         // the step's item and whether the carrier holds it ("5397:held" | "5397:missing"; empty: the step has no item)
