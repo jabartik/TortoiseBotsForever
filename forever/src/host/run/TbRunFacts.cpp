@@ -966,6 +966,27 @@ std::int32_t CorpseRemainSec(Creature const* body)
     return static_cast<std::int32_t>(std::min<long long>(remain, decay));
 }
 
+float ReadCreatureHomeYd(Unit const* unit)
+{
+    if (DungeonRun::Tuning().standPullWanderWaitMs == 0 || !unit || !unit->IsCreature())
+        return -1.0f;
+    Creature const* const creature = static_cast<Creature const*>(unit);
+    if (creature->IsPet() || !creature->GetOwnerGUID().IsEmpty() || !creature->GetCreatureData())
+        return -1.0f;
+    float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+    GetRespawnCoordCompat(creature, rx, ry, rz);
+    return fx::HomeYd2d(creature->GetPositionX(), creature->GetPositionY(), rx, ry);
+}
+
+// Whether a creature's default movement is random (RANDOM_MOTION_TYPE): the stand-pull wander wait only waits for such a unit
+// (UnitFact::randomMoves, read with homeYd and only while TortoiseBots.Run.StandPullWanderWaitSec is on).
+bool ReadCreatureRandomMoves(Unit const* unit)
+{
+    if (DungeonRun::Tuning().standPullWanderWaitMs == 0 || !unit || !unit->IsCreature())
+        return false;
+    return static_cast<Creature const*>(unit)->GetDefaultMovementType() == RANDOM_MOTION_TYPE;
+}
+
 fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
 {
     fx::CreatureObs o;
@@ -983,6 +1004,8 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
         o.spawnY = data->spawnPoint.GetPositionY();
         o.spawnZ = data->spawnPoint.GetPositionZ();
     }
+    o.homeYd = ReadCreatureHomeYd(creature);
+    o.randomMoves = ReadCreatureRandomMoves(creature);
     o.ownWaypoint = WalksWaypointPath(creature);
     if (CreatureGroup* group = creature->GetFormation())             // Creature.h:416, CreatureGroups.h GetLeader
         if (Creature* leader = group->GetLeader())
@@ -1504,6 +1527,8 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     e.polymorphed = RunCcHeld(other);
     e.ccRemainMs = e.polymorphed ? RunCcRemainingMs(other, c.autoCc) : 0;
     e.ccImmune = RunCcImmune(other, c.autoCc);
+    e.homeYd = ReadCreatureHomeYd(other);
+    e.randomMoves = ReadCreatureRandomMoves(other);
     out.push_back(e);
 }
 
@@ -1950,6 +1975,8 @@ void ReadGuard(Ctx& c, Facts& f)
             u.polymorphed = RunCcHeld(attacker);
             u.ccRemainMs = u.polymorphed ? RunCcRemainingMs(attacker, c.autoCc) : 0;
             u.ccImmune = RunCcImmune(attacker, c.autoCc);
+            u.homeYd = ReadCreatureHomeYd(attacker);
+            u.randomMoves = ReadCreatureRandomMoves(attacker);
             u.partyHits = partyVictims.count(attacker->GetGUID()) != 0;
             u.engaged = true;
             u.health = attacker->GetHealth(); // the unit's real hp (the stand-pull hold's give-up reads party damage from it, #949 L1)

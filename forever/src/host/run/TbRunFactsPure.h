@@ -604,6 +604,8 @@ struct CreatureObs
     float distLead = 0.0f;
     bool hasSpawn = false;          // a database spawn row (CreatureData)
     float spawnX = 0.0f, spawnY = 0.0f, spawnZ = 0.0f;
+    float homeYd = -1.0f;           // 2D distance from current position to home/respawn point (-1: off or no static spawn)
+    bool randomMoves = false;       // its default movement is RANDOM (ReadCreatureRandomMoves; the wander wait's gate)
     bool ownWaypoint = false;       // its default movement type is WAYPOINT
     bool followsWaypointLeader = false;
     // The formation it walks in (fx::FormationOf: its CreatureGroup's leader handle, or its own handle when it walks in
@@ -651,6 +653,11 @@ using GroundFn = std::function<bool(CreatureObs const&, float& groundZ)>;
 inline float Dist3(float ax, float ay, float az, float bx, float by, float bz)
 {
     return ai::PlanDistance(ax, ay, az, bx, by, bz);
+}
+
+inline float HomeYd2d(float x, float y, float homeX, float homeY)
+{
+    return std::hypot(x - homeX, y - homeY);
 }
 
 // ---- the fear families' room (UnitFact::fleeRoomYd) ----
@@ -833,6 +840,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.spawnX = c.spawnX;
         u.spawnY = c.spawnY;
         u.spawnZ = c.spawnZ;
+        u.homeYd = c.homeYd;
+        u.randomMoves = c.randomMoves;
         f.patrollers.push_back(u);
     };
     for (CreatureObs const& c : creatures)
@@ -913,6 +922,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
                         f.packNearestLeft.attackable = c.attackable;
                         f.packNearestLeft.evading = c.evading;
                         f.packNearestLeft.stealthed = c.stealthed;
+                        f.packNearestLeft.homeYd = c.homeYd;
+                        f.packNearestLeft.randomMoves = c.randomMoves;
                         f.packNearestLeftRead = read;
                     }
                     continue;
@@ -945,6 +956,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.spawnX = c.spawnX;
         u.spawnY = c.spawnY;
         u.spawnZ = c.spawnZ;
+        u.homeYd = c.homeYd;
+        u.randomMoves = c.randomMoves;
         u.hostile = c.hostile;
         u.stealthed = c.stealthed;
         u.evading = c.evading;
@@ -2031,6 +2044,8 @@ struct EngagedObs
     bool polymorphed = false;       // G8: see CreatureObs
     std::uint32_t ccRemainMs = 0;
     std::uint32_t ccImmune = 0;
+    float homeYd = -1.0f;           // 2D distance from current position to home/respawn point (-1: off, player, pet, or no static spawn)
+    bool randomMoves = false;       // its default movement is RANDOM (ReadCreatureRandomMoves; the wander wait's gate)
     std::uint32_t charmedByEntry = 0; // a party member under a damage-break charm: its charmer's entry
     std::string charmedAllyName;      // ... and the member's name (UnitFact::charmedAllyName)
 };
@@ -2070,6 +2085,8 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.polymorphed = e.polymorphed;
     u.ccRemainMs = e.ccRemainMs;
     u.ccImmune = e.ccImmune;
+    u.homeYd = e.homeYd;
+    u.randomMoves = e.randomMoves;
     u.charmedByEntry = e.charmedByEntry;
     u.charmedAllyName = e.charmedAllyName;
     return u;
@@ -2608,6 +2625,8 @@ inline void ReadHoldUnits(Facts& f, ai::PlanStep const& step, std::vector<Creatu
         u.ccImmune = c.ccImmune;
         u.attackable = c.attackable;
         u.engaged = c.engaged;
+        u.homeYd = c.homeYd;
+        u.randomMoves = c.randomMoves;
         u.victimLead = c.victimLead;
         u.victimHealer = c.victimHealer;
         u.victimNpc = f.eventNpcGuid != 0 && c.victim == f.eventNpcGuid;
@@ -2836,6 +2855,8 @@ inline void ReadEscortAttackers(Facts& f, StepWorld& w)
         u.ccImmune = c.ccImmune;
         u.attackable = c.attackable;
         u.engaged = c.engaged;
+        u.homeYd = c.homeYd;
+        u.randomMoves = c.randomMoves;
         u.victimLead = c.victimLead;
         u.victimHealer = c.victimHealer;
         u.victimNpc = true;

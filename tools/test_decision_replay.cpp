@@ -511,6 +511,19 @@ void TestTamperedOrderNamesItsTick()
             CHECK(tick.reproduced);
 }
 
+// The wander wait's key is part of each tick's tuning: the capture writes it and the replay reads it back, so a capture taken with
+// the wait on replays with it on. A record without the member keeps the shipped 0.
+void TestWanderWaitTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.standPullWanderWaitMs = 30000;
+    std::string const text = DecisionCapture::TuningJson(tuned);
+    MiniJson::Value const written = ParseText(text);
+    CHECK(DecodeTuning(written).standPullWanderWaitMs == 30000);
+    MiniJson::Value const older = ParseText("{}");
+    CHECK(DecodeTuning(older).standPullWanderWaitMs == 0);
+}
+
 void TestFixtureStatus()
 {
     Fixture fixture;
@@ -810,6 +823,7 @@ int main()
     gBaseFixture = gRoot / "base" / "synthetic-pull.json";
 
     TestRecordAndExtract();
+    TestWanderWaitTuningRoundTrips();
     TestSegmentFile();
     TestSegmentsLoadInHeaderOrder();
     TestSegmentsOfTwoCapturesRefused();

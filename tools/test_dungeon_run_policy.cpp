@@ -95803,8 +95803,494 @@ static void TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid()
     CHECK(CountEvents(r, "stand-pull-adopt") == 0);
 }
 
+// ---- The stand-pull wander wait (TortoiseBots.Run.StandPullWanderWaitSec; WanderHoldTick, Run::wanderHold) ----
+// A NoWalk stand-pull row (PatrolPullPlan's pull row with kPlanFlagStandPullNoWalk) and one wanderer: random-moving, not a
+// patroller, 2.0 yd off its own spawn, so the spawn is 26.6 yd from the lead bot (the tank's shot 28.5 yd: the in-shot line
+// 27.5 yd). At 28.6 yd it is out of shot and could walk back into it.
+static DungeonPlan WanderPlan(bool noWalk = true)
+{
+    DungeonPlan plan = PatrolPullPlan();
+    if (noWalk)
+        plan.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+    return plan;
+}
+
+static Facts WanderFacts(float dist, float homeYd = 2.0f)
+{
+    Facts f = PatrolPullFacts(dist, true);
+    f.pullStand = false;
+    f.standClearance = false;
+    f.standDiscipline = false;
+    f.stragglerPull = false;
+    f.leadShotYd = 28.5f;
+    f.standPatrols.clear();
+    UnitFact& u = f.units.front();
+    u.patrols = false;
+    u.formation = 0;
+    u.randomMoves = true;
+    u.homeYd = homeYd;
+    // Its database spawn lies homeYd beyond the unit on the lead bot's side: the unit wandered out from there.
+    u.hasSpawn = true;
+    u.spawnX = f.leadX + (dist - homeYd);
+    u.spawnY = f.leadY;
+    u.spawnZ = f.leadZ;
+    return f;
+}
+
+// Sets TortoiseBots.Run.StandPullWanderWaitSec for one test (a TuningGuard puts the shipped tuning back).
+static void SetWanderWait(std::uint32_t sec)
+{
+    RunTuning tuned = Tuning();
+    tuned.standPullWanderWaitMs = sec * 1000;
+    SetTuning(tuned);
+}
+
+struct WanderOutcome
+{
+    State state = State::Running;
+    std::string order;
+    std::string note;
+};
+
+// Ticks `r` `ticks` times with the same facts; the outcome is the last tick's order and the run's state and note after it.
+static WanderOutcome WanderTicks(Run& r, const Facts& f, int ticks)
+{
+    WanderOutcome out;
+    for (int i = 0; i < ticks; ++i)
+        out.order = Tick(r, f);
+    out.state = r.state;
+    out.note = r.note;
+    return out;
+}
+
+static bool WanderIdle(const Run& r)
+{
+    return r.wanderHold.guid == 0 && !r.wanderHold.spent && r.wanderHold.heldMs == 0;
+}
+
+// The same row, the same facts, the key at 0 and at 30 s: a control the wait does not apply to must come out the same.
+static void CheckWanderControl(const std::function<void(DungeonPlan&)>& prepare, const std::function<void(Facts&)>& facts,
+    const std::function<void(Run&)>& runSetup, int ticks)
+{
+    WanderOutcome out[2];
+    for (int k = 0; k < 2; ++k)
+    {
+        TuningGuard guard;
+        SetWanderWait(k == 0 ? 0 : 30);
+        DungeonPlan plan = WanderPlan();
+        prepare(plan);
+        Run r = Start(&plan, 1);
+        Facts f = WanderFacts(28.6f);
+        facts(f);
+        runSetup(r);
+        out[k] = WanderTicks(r, f, ticks);
+    }
+    CHECK(out[0].state == out[1].state);
+    CHECK(out[0].order == out[1].order);
+    CHECK(out[0].note == out[1].note);
+}
+
+static void NoPrepare(DungeonPlan&) {}
+static void NoFacts(Facts&) {}
+static void NoRunSetup(Run&) {}
+
+// 1. The key at 0 (the shipped default): the wanderer is judged static on the first tick, as today, and WanderHoldTick reads and
+// writes nothing.
+static void TestWanderWaitKeyZeroIsTodaysPause()
+{
+    TuningGuard guard;
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    Run copy = r;
+    std::string order;
+    CHECK(WanderHoldTick(copy, f, plan.steps[1], kTickMs, order) == WanderTick::Off);
+    CHECK(order.empty() && copy.note == r.note && copy.stepIdleMs == r.stepIdleMs && copy.standPullShotGuid == r.standPullShotGuid);
+    CHECK(WanderIdle(copy));
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("out of sight)") != std::string::npos);
+    CHECK(r.note.find("wander back") == std::string::npos);
+    CHECK(r.wanderHold.guid == 0);
+}
+
+// 2. The key at 30 s: the first tick holds the row at its stand (no pull, the stand-pull clocks untouched); the wanderer walks
+// into shot (27.4 yd) and the gate shoots it on that tick, the hold released.
+static void TestWanderWaitReleasesWhenTheUnitComesIntoShot()
+{
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.note.find("stand pull: waiting up to 30 s") == 0);
+    CHECK(r.wanderHold.guid == 9 && !r.wanderHold.spent);
+    CHECK(r.standPullMs == 0 && r.standPullStatic.empty());
+    f.units.front().distLead = 27.4f;
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.wanderHold.guid == 9 && !r.wanderHold.spent); // released, not spent: the hold's clock is kept
+}
+
+// 3. The ceiling: 30 held ticks, then the gate's own pause on the 31st, with today's text and the wait named; no pull order on
+// the way, and the stand-pull clocks untouched until the gate judges the unit.
+static void TestWanderWaitCeilingPausesWithTheWaitNamed()
+{
+    std::string todays;
+    {
+        TuningGuard guard;
+        DungeonPlan plan = WanderPlan();
+        Run r = Start(&plan, 1);
+        Facts f = WanderFacts(28.6f);
+        Tick(r, f);
+        CHECK(r.state == State::Paused);
+        todays = r.note;
+    }
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    for (int i = 0; i < 30; ++i)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running);
+        CHECK(r.standPullMs == 0 && r.standPullStatic.empty());
+    }
+    CHECK(r.wanderHold.heldMs == 30000 && !r.wanderHold.spent);
+    CHECK(Tick(r, f).empty()); // the ceiling tick
+    CHECK(r.state == State::Paused);
+    CHECK(r.wanderHold.spent);
+    std::string expect = todays;
+    std::size_t const at = expect.find("out of sight");
+    CHECK(at != std::string::npos);
+    expect.insert(at + std::string("out of sight").size(), " after a 30 s wait for it to wander back");
+    CHECK(r.note == expect);
+    // The resume gives the row back to the gate, which judges it again: no second wait, the same pause without the wait named.
+    CHECK(Resume(r));
+    std::string pulled;
+    for (int i = 0; i < 200 && r.state == State::Running; ++i)
+    {
+        std::string const order = Tick(r, f);
+        if (order.compare(0, 4, "pull") == 0)
+            pulled = order;
+    }
+    CHECK(pulled.empty()); // the resumed row walks back and regroups, then pauses as today: no pull, no second wait
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("cannot be shot from the stand") != std::string::npos); // the NoWalk pause again, never a second wait
+    CHECK(r.note.find("waiting up to") == std::string::npos); // no hold again: the wait the step had is spent
+    CHECK(r.note.find("after a 30 s wait for it to wander back") != std::string::npos); // and it still says so
+}
+
+// 4. A pending stall (one idle fight-end, 200 s ago): the wait holds over it (no body pull), and the ceiling pauses the row, the
+// stall recovery does not re-pull on that tick.
+static void TestWanderWaitHoldsOverTheStallRecovery()
+{
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    r.runMs += 200000;
+    r.stallStep = r.step; // the stall window of this step (else its first tick starts it over and clears the idle count)
+    r.stallPulls = r.pulls;
+    r.stallIdleEnds = 1;
+    r.stallIdleSinceMs = 0;
+    Facts f = WanderFacts(28.6f);
+    int ticks = 0;
+    while (r.state == State::Running && ticks < 40)
+    {
+        std::string const order = Tick(r, f);
+        ++ticks;
+        CHECK(order.find(" body") == std::string::npos && order.compare(0, 5, "pull ") != 0);
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(ticks == 31);
+    CHECK(r.note.find("wander back") != std::string::npos);
+}
+
+// 5. A body-pull row (a pending body pull or its retry): the wait does not apply; today's path, tick for tick.
+static void TestWanderWaitBodyPullRowIsTodaysPath()
+{
+    CheckWanderControl(NoPrepare, NoFacts, [](Run& r) { r.bodyPullGuid = 9; r.bodyPullStep = 1; }, 3);
+}
+
+// 6. A row whose point is out of sight of the stand (unseen): today's path.
+static void TestWanderWaitUnseenRowIsTodaysPath()
+{
+    CheckWanderControl(NoPrepare, [](Facts& f) { f.seen = false; }, NoRunSetup, 3);
+}
+
+// 7. A mixed pack (a patrolling unit beside the wanderer): today's path.
+static void TestWanderWaitMixedPackIsTodaysPath()
+{
+    CheckWanderControl(NoPrepare, [](Facts& f) { f.units.push_back(PatrolUnit(20, 11368, 33.0f, 200)); }, NoRunSetup, 3);
+}
+
+// 8. A wanderer beside a static unit that wanders nothing: today's first-tick pause, the same under the key.
+static void TestWanderWaitStaticNeighbourIsTodaysPause()
+{
+    CheckWanderControl(NoPrepare, [](Facts& f) { f.units.push_back(Unit(21, 11369, 33.0f)); }, NoRunSetup, 1);
+}
+
+// 9. A row without kPlanFlagStandPullNoWalk: the wait never applies (no plain-pull leg).
+static void TestWanderWaitPlainRowIsTodaysPath()
+{
+    CheckWanderControl([](DungeonPlan& p) { p.steps[1].flags &= ~ai::kPlanFlagStandPullNoWalk; }, NoFacts, NoRunSetup, 3);
+}
+
+// 10. Combat during the hold: the hold is cancelled (spent), the fight logic runs, and the step's wait does not come back.
+static void TestWanderWaitCombatCancelsTheHold()
+{
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(r.wanderHold.heldMs == 2000 && !r.wanderHold.spent);
+    f.anyInCombat = true;
+    Tick(r, f);
+    CHECK(r.wanderHold.spent);
+    CHECK(r.note.find("waiting up to") == std::string::npos);
+    f.anyInCombat = false;
+    Tick(r, f);
+    CHECK(r.note.find("waiting up to") == std::string::npos); // spent for this step: no second hold
+}
+
+// 11. The resets: ResetStep, EndRunEarly, the wipe's ResetStandPullHold and a lead death each leave a holding wait Idle.
+static void TestWanderWaitResetsClearTheHold()
+{
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    auto holding = [&]()
+    {
+        Tick(r, f);
+        CHECK(r.wanderHold.guid == 9 && !r.wanderHold.spent && r.wanderHold.heldMs > 0);
+    };
+    holding();
+    r.step += 1;
+    ResetStep(r); // a new step: Idle
+    CHECK(WanderIdle(r));
+    r.step -= 1;
+    holding();
+    ResetStandPullHold(r);
+    CHECK(WanderIdle(r));
+    holding();
+    Facts dead = f;
+    dead.leadAlive = false;
+    NoteLeadDeath(r, dead);
+    CHECK(WanderIdle(r));
+    // The wait is cumulative across the pauses and resumes of its step (ResetStep on the same step keeps it), so a resume
+    // never restarts it; a spent one stays spent, and a new step starts over.
+    holding();
+    std::uint32_t const held = r.wanderHold.heldMs;
+    ResetStep(r);
+    CHECK(r.wanderHold.guid == 9 && r.wanderHold.heldMs == held && !r.wanderHold.spent);
+    r.wanderHold.spent = true;
+    ResetStep(r);
+    CHECK(r.wanderHold.spent && r.wanderHold.guid == 9);
+    r.step += 1;
+    ResetStep(r);
+    CHECK(WanderIdle(r));
+    r.step -= 1;
+    // EndRunEarly ends the run's work: it clears the hold too (checked last, the run is over after it).
+    r.wanderHold.spent = false;
+    r.wanderHold.guid = 9;
+    EndRunEarly(r, "test");
+    CHECK(WanderIdle(r));
+}
+
+// 12. TortoiseBots.Run.PatrolWaitCapSec lowered mid-hold: the hold is unchanged (its clock and the row's clocks), no pause.
+static void TestWanderWaitCeilingCapDropIsIgnored()
+{
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    for (int i = 0; i < 5; ++i)
+        Tick(r, f);
+    CHECK(r.wanderHold.heldMs == 5000);
+    RunTuning tuned = Tuning();
+    tuned.patrolLapMaxWaitMs = 10000;
+    SetTuning(tuned);
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.wanderHold.heldMs == 6000 && !r.wanderHold.spent);
+    CHECK(r.standPullMs == 0 && r.standPullStatic.empty());
+}
+
+// 13. A member out of the stand while the wait holds: a gather order goes out (the party waits gathered at the stand).
+static void TestWanderWaitGathersAMemberOutOfTheStand()
+{
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    MemberFact out;
+    out.name = "Far";
+    out.yd = 30.0f;
+    out.x = f.leadX + 30.0f;
+    out.y = f.leadY;
+    out.z = f.leadZ;
+    f.members.push_back(out);
+    CHECK(!Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.wanderHold.guid == 9);
+}
+
+// 14. Controls outside the wait's scope: the lead 9 yd off the stand, the unit with no spawn (homeYd -1), the unit that does not
+// move at random, and a spawn out of the shot (40 yd off, the unit 28.6 yd from the lead bot): each comes out the same under the
+// key as with it at 0.
+static void TestWanderWaitControlsOutsideScope()
+{
+    CheckWanderControl(NoPrepare, [](Facts& f) { f.leadX += 9.0f; }, NoRunSetup, 2);
+    CheckWanderControl(NoPrepare, [](Facts& f) { f.units.front().homeYd = -1.0f; }, NoRunSetup, 1);
+    CheckWanderControl(NoPrepare, [](Facts& f) { f.units.front().randomMoves = false; }, NoRunSetup, 1);
+    CheckWanderControl(NoPrepare, [](Facts& f) { f.units.front().spawnX = f.leadX + 40.0f; }, NoRunSetup, 1);
+}
+
+// 15. The reach is the spawn's distance less the wander, not the unit's distance less it: 29 yd from the lead bot but 32 yd from
+// its spawn (3 yd back toward the bot) is out of the 27.5 yd shot even after the wander, so today's pause.
+static void TestWanderWaitSpawnBeyondTheShotIsTodaysPause()
+{
+    CheckWanderControl(NoPrepare, [](Facts& f)
+    {
+        UnitFact& u = f.units.front();
+        u.distLead = 29.0f;
+        u.homeYd = 3.0f;
+        u.spawnX = f.leadX + 32.0f;
+    }, NoRunSetup, 1);
+}
+
+// 16. The release tick with the stall recovery pending (one idle fight-end, 200 s ago): the wanderer walks into shot, the gate shoots
+// it that tick, and the stall recovery does not run on it: no body pull, no retry.
+static void TestWanderWaitReleaseTickSkipsStallRecovery()
+{
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    r.runMs += 200000;
+    r.stallStep = r.step;
+    r.stallPulls = r.pulls;
+    r.stallIdleEnds = 1;
+    r.stallIdleSinceMs = 0;
+    Facts f = WanderFacts(28.6f);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.wanderHold.guid == 9 && !r.wanderHold.spent);
+    f.units.front().distLead = 27.4f;
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.bodyPullGuid == 0);
+    CHECK(r.wanderHold.guid == 9 && !r.wanderHold.spent);
+}
+
+// 17. Two wanderers, one walks into shot: the gate shoots it on that tick. The other one, still out of shot, is no static pause
+// (the release shoots the unit in shot; a second wanderer does not stop it).
+static void TestWanderWaitReleaseShootsWithTwoWanderers()
+{
+    TuningGuard guard;
+    SetWanderWait(30);
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    UnitFact second = f.units.front();
+    second.guid = 10;
+    second.entry = 11369;
+    f.units.push_back(second);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.wanderHold.guid == 9 && !r.wanderHold.spent);
+    f.units.front().distLead = 27.4f;
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.state == State::Running);
+    CHECK(r.standPullStatic.count(10) == 0);
+}
+
+// A wander row with its fight point: the row before the firing stand, 6 yd off it (on the far side from the lead bot's stand). The
+// pull carries kPlanFlagStandPullFightBack; with `body`, also kPlanFlagStandPullBody.
+static DungeonPlan FightBackWanderPlan(bool body = false)
+{
+    DungeonPlan plan = WanderPlan();
+    plan.steps[1].flags |= ai::kPlanFlagStandPullFightBack;
+    if (body)
+        plan.steps[1].flags |= ai::kPlanFlagStandPullBody;
+    PlanStep fight = plan.steps[0];
+    fight.y -= 6.0f;
+    plan.steps.insert(plan.steps.begin(), fight);
+    return plan;
+}
+
+// 18. A fight-back row whose party stands at the fight point, off the firing stand: the gate walks the party back first, so the wait
+// does not start there. The controls: the same as with the key at 0, tick for tick.
+static void TestWanderWaitReturnsToTheFiringSideFirst()
+{
+    WanderOutcome out[2];
+    for (int k = 0; k < 2; ++k)
+    {
+        TuningGuard guard;
+        SetWanderWait(k == 0 ? 0 : 30);
+        DungeonPlan plan = FightBackWanderPlan();
+        Run r = Start(&plan, 2);
+        Facts f = WanderFacts(28.6f);
+        f.leadY = plan.steps[0].y; // at the fight point, 6 yd from the stand
+        out[k] = WanderTicks(r, f, 2);
+    }
+    CHECK(out[0].state == out[1].state);
+    CHECK(out[0].order == out[1].order);
+    CHECK(out[0].note == out[1].note);
+}
+
+// 19. A body row (kPlanFlagStandPullBody) whose wanderer has a step-off point out of its sight from the stand: at expiry the gate's
+// body step-off exception would walk the tank in, so the wait does not apply. The controls: the same as with the key at 0.
+static void TestWanderWaitBodyStepOffUnitIsTodaysPath()
+{
+    WanderOutcome out[2];
+    for (int k = 0; k < 2; ++k)
+    {
+        TuningGuard guard;
+        SetWanderWait(k == 0 ? 0 : 30);
+        DungeonPlan plan = FightBackWanderPlan(true);
+        Run r = Start(&plan, 2);
+        Facts f = WanderFacts(28.6f);
+        UnitFact& u = f.units.front();
+        u.losStandKnown = true;
+        u.losStand = false;
+        u.stepOffKnown = true;
+        u.stepOffX = plan.steps[1].x;
+        u.stepOffY = plan.steps[1].y;
+        u.stepOffZ = plan.steps[1].z;
+        out[k] = WanderTicks(r, f, 2);
+    }
+    CHECK(out[0].state == out[1].state);
+    CHECK(out[0].order == out[1].order);
+    CHECK(out[0].note == out[1].note);
+}
+
 int main()
 {
+    TestWanderWaitKeyZeroIsTodaysPause();
+    TestWanderWaitReleasesWhenTheUnitComesIntoShot();
+    TestWanderWaitCeilingPausesWithTheWaitNamed();
+    TestWanderWaitHoldsOverTheStallRecovery();
+    TestWanderWaitBodyPullRowIsTodaysPath();
+    TestWanderWaitSpawnBeyondTheShotIsTodaysPause();
+    TestWanderWaitReleaseTickSkipsStallRecovery();
+    TestWanderWaitReleaseShootsWithTwoWanderers();
+    TestWanderWaitReturnsToTheFiringSideFirst();
+    TestWanderWaitBodyStepOffUnitIsTodaysPath();
+    TestWanderWaitUnseenRowIsTodaysPath();
+    TestWanderWaitMixedPackIsTodaysPath();
+    TestWanderWaitStaticNeighbourIsTodaysPause();
+    TestWanderWaitPlainRowIsTodaysPath();
+    TestWanderWaitCombatCancelsTheHold();
+    TestWanderWaitResetsClearTheHold();
+    TestWanderWaitCeilingCapDropIsIgnored();
+    TestWanderWaitGathersAMemberOutOfTheStand();
+    TestWanderWaitControlsOutsideScope();
     TestSwimmersAreBroughtAtOnceWhenTheWalkIsRefused();
     TestSwimmerInCombatIsNotTeleported();
     TestDryMemberWalkRefusalKeepsTodaysBehaviour();
