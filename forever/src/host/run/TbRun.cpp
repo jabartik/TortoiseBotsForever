@@ -4550,8 +4550,8 @@ std::mutex& RunnerPackCacheMutex()
 }
 
 // Keyed by the runner's guid key, the instance copy it stands in (two copies of a dungeon share guids), and the asking
-// member's level and whether it is in a run: the read's aggro reach is the member's, and a run's own pack is left out.
-using RunnerPackKey = std::tuple<std::uint64_t, std::uint32_t, std::uint32_t>;
+// member's level, run membership and combat reach: the read's aggro reach is the member's, and a run's own pack is left out.
+using RunnerPackKey = std::tuple<std::uint64_t, std::uint32_t, std::uint32_t, float>;
 
 std::map<RunnerPackKey, RunnerPackCacheEntry>& RunnerPackCache()
 {
@@ -4584,7 +4584,7 @@ bool RunnerPacksOfMember(Player* member, Unit* runner, std::vector<ai::RunnerPac
     float const ry = runner->GetPositionY();
     float const rz = runner->GetPositionZ();
     RunnerPackKey const key{GuidKeyCompat(runner->GetGUID()), static_cast<std::uint32_t>(runner->GetInstanceId()),
-        static_cast<std::uint32_t>(member->GetLevel()) | (runRec ? 0x100u : 0u)};
+        static_cast<std::uint32_t>(member->GetLevel()) | (runRec ? 0x100u : 0u), member->GetCombatReach()};
     uint32 const now = GameTime::GetGameTimeMS();
     {
         // The cache lock covers the lookup and the store only: the grid scan below runs outside it, so the scans of

@@ -3726,6 +3726,11 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
                 // still lie inside the body bound (kBodyPullStepOffYd, 3D from the stand): the policy refuses a farther step off anyway.
                 if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
                     continue;
+                // A snapped end inside the tank's own arrival tolerance is no step it can take: StandPullNoLosCheck pauses
+                // there while it still lacks the sight, so keep searching for a point farther out.
+                if (ai::PlanDistance(end.x, end.y, end.z, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) <=
+                    DungeonRun::kStandPullStepOffArriveYd)
+                    continue;
                 ++losQueries;
                 if (!IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f))
                     continue;
@@ -3738,10 +3743,15 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
             case orders::StepOffMeshPick::Accept:
             {
                 // The path may end up to the arrival tolerance away from the sampled point; the tank walks that path, so a
-                // displaced endpoint must see the unit too (one more sight query) or the search goes on to the next sample.
+                // displaced endpoint must pass the same body bounds and dry-ground checks as Snap and see the unit too
+                // (or the search goes on to the next sample).
                 float const edx = end.x - px, edy = end.y - py, edz = end.z - ground;
                 if (edx * edx + edy * edy + edz * edz > 0.0001f)
                 {
+                    if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
+                        continue;
+                    if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))
+                        continue;
                     ++losQueries;
                     if (!IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f))
                         continue;
@@ -3965,8 +3975,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         // eye height, not from where the tank stands: the line `stand <point> has no line of sight to <unit>` is about that point.
         ai::PlanStep const* const sightStand = DungeonRun::StandPullRowStand(rec.run);
         // A body pull's row (kPlanFlagStandPullBody): its step-off point is judged on the navmesh (ReadStepOffPoint). Plain rows are unchanged.
-        ai::PlanStep const* const sightRow = DungeonRun::Current(rec.run);
-        bool const bodyRow = sightStand && sightRow && (sightRow->flags & ai::kPlanFlagStandPullBody) != 0;
+        // The policy's own predicate: a player-led run and a row with no fight point are plain rows here too.
+        bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);
         fx::FillStandPullUnits(f, [&c, sightStand, bodyRow](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
         {
             ObjectGuid guid;

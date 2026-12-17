@@ -94820,6 +94820,52 @@ static void TestBodyPullOtherStepsCreatureIsNoRowExemption()
     CHECK(r.note.find("body pull: 14750 ") != std::string::npos);
 }
 
+// MEDIUM review: a creature owned by another step's pack that is in the residue list and starts the fight during the
+// body walk is no unit of the row: the opening adoption latches the post-fight pause like the joiner window does.
+static void TestBodyPullOutsideResidueStarterLatchesAdoption()
+{
+    DungeonPlan plan = BodyPullPlan();
+    PlanStep later = PullStep(kBodyStandX + 100.0f, {14750});
+    later.y = kBodyStandY;
+    later.z = kBodyStandZ;
+    later.radius = 5.0f;
+    later.leg = 0;
+    plan.steps.push_back(later);
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    CHECK(r.bodyWalkGuid == 9);
+    UnitFact other = PatrolUnit(77, 14750, 100.0f, 0, false);
+    other.patrols = false;
+    other.hostile = true;
+    other.attackable = true;
+    other.x = kBodyStandX + 8.0f;
+    other.y = kBodyStandY;
+    other.z = kBodyStandZ;
+    other.hasSpawn = true;
+    other.spawnX = kBodyStandX + 100.0f;
+    other.spawnY = kBodyStandY;
+    other.spawnZ = kBodyStandZ;
+    other.distLead = 8.0f;
+    Facts fight = f;
+    fight.packResidue = {other};
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    fight.engagedUnits = {other};
+    Tick(r, fight);
+    CHECK(r.pullGuid == 77);
+    CHECK(r.bodyJoinPending);
+    CHECK(r.bodyJoinWhy.find("14750 0x000000000000004d joined from outside the row") != std::string::npos);
+    CHECK(CountEvents(r, "body-pull-join") == 1);
+    Facts over = fight;
+    over.anyInCombat = false;
+    over.engagedUnits.clear();
+    over.engagedRead = false;
+    Tick(r, over);
+    CHECK(r.state == State::Paused);
+}
+
 // The policy keeps the row's own units, so the host's route check exempts exactly these.
 static void TestBodyPullKeepsTheRowsOwnGuidsForTheRouteCheck()
 {
@@ -98678,6 +98724,7 @@ int main()
     TestBodyPullFightDuringRescanIsAdopted();
     TestBodyPullKeepsTheRowsOwnGuidsForTheRouteCheck();
     TestBodyPullOtherStepsCreatureIsNoRowExemption();
+    TestBodyPullOutsideResidueStarterLatchesAdoption();
     TestBodyPullParksFollowersBeforeWalk();
     TestBodyPullKnownRowGuidIsNotJoiner();
     TestBodyPullRefusalTracksOnlyTankWalk();

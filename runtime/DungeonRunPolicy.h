@@ -22315,7 +22315,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         std::uint64_t const walkUnit = r.bodyWalkGuid ? r.bodyWalkGuid : (r.bodyScanGuid ? r.bodyScanGuid : r.bodyPendingGuid);
         auto const noteForeign = [&](const UnitFact& u)
         {
-            if (!u.guid || foreignSeen.count(u.guid) || u.guid == walkUnit || StepOwnEngagedUnit(r, f, u))
+            if (!u.guid || foreignSeen.count(u.guid) || u.guid == walkUnit || BodyPullRowOwnGuid(r, f, u.guid))
                 return;
             foreignSeen.insert(u.guid);
             foreign.push_back(u);
@@ -22339,7 +22339,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         {
             if (!u.guid)
                 return;
-            if (rowOnly && !StepOwnEngagedUnit(r, f, u))
+            if (rowOnly && !BodyPullRowOwnGuid(r, f, u.guid))
                 return;
             float const d = distToLead(u);
             if (!target || d < best)
@@ -22363,7 +22363,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         if (!target)
             return false; // no engaged unit read: the walk holds for the next tick
         UnitFact const chosen = *target;
-        if (chosen.guid != walkUnit && !StepOwnEngagedUnit(r, f, chosen) && foreignSeen.insert(chosen.guid).second)
+        if (chosen.guid != walkUnit && !BodyPullRowOwnGuid(r, f, chosen.guid) && foreignSeen.insert(chosen.guid).second)
             foreign.push_back(chosen);
         r.pullGuid = chosen.guid;
         r.pullEntry = chosen.entry;

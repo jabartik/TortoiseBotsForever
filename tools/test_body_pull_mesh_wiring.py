@@ -39,9 +39,17 @@ class BodyPullStepOffMeshWiringTest(unittest.TestCase):
         self.assertLess(read.index("case orders::StepOffMeshPick::Snap:"),
                         read.index("if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))"))
         self.assertLess(read.index("if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))"), read.index("x = end.x;"))
+        # review MEDIUMs: a snapped end inside the tank's arrival tolerance is no step it can take, so keep searching;
+        # a displaced Accept endpoint must also pass the body bound and dry-ground checks.
+        snap = read[read.index("case orders::StepOffMeshPick::Snap:"):read.index("case orders::StepOffMeshPick::Accept:")]
+        self.assertIn("lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) <=", snap)
+        self.assertIn("DungeonRun::kStandPullStepOffArriveYd)", snap)
+        self.assertLess(snap.index("kStandPullStepOffArriveYd"), snap.index("x = end.x;"))
         accept = read[read.index("case orders::StepOffMeshPick::Accept:"):]
         self.assertIn("float const edx = end.x - px, edy = end.y - py, edz = end.z - ground;", accept)
         self.assertIn("if (edx * edx + edy * edy + edz * edz > 0.0001f)", accept)
+        self.assertIn("ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd", accept)
+        self.assertIn("liquid::PointRefusedOnMap(map, end.x, end.y, end.z)", accept)
         self.assertIn("IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f)", accept)
         self.assertIn("++losQueries;", accept)
         self.assertIn("x = end.x;", read)
@@ -51,8 +59,9 @@ class BodyPullStepOffMeshWiringTest(unittest.TestCase):
 
     def test_body_flag_comes_from_the_pull_row_and_reaches_the_read(self):
         self.assertIn('#include "host/run/TbRunOrdersPure.h"', FACTS)
-        self.assertIn("ai::PlanStep const* const sightRow = DungeonRun::Current(rec.run);", FACTS)
-        self.assertIn("bool const bodyRow = sightStand && sightRow && (sightRow->flags & ai::kPlanFlagStandPullBody) != 0;", FACTS)
+        # review MEDIUM: the policy's own predicate (player-led runs and rows with no fight point are plain rows here too)
+        self.assertIn("bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);", FACTS)
+        self.assertNotIn("sightRow->flags", FACTS)
         self.assertIn("[&c, sightStand, bodyRow](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)", FACTS)
         self.assertIn("ReadStepOffPoint(c.lead, *sightStand, creature->GetPositionX(), creature->GetPositionY(),\n"
                       "                            creature->GetPositionZ(), bodyRow, o, c.R().losQueries, c.R().pathQueries);", FACTS)
