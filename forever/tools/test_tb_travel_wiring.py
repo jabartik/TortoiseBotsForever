@@ -79,6 +79,12 @@ class TbTravelWiringTests(unittest.TestCase):
         self.assertIn(".tb travel", tb_docs)
         self.assertIn(".tb travel", adm_docs)
 
+    def test_travel_destination_deletes_safely_through_the_base(self) -> None:
+        tm_h = read("ai/playerbot/TravelMgr.h")
+        tm_cpp = read("ai/playerbot/TravelMgr.cpp")
+        self.assertIn("virtual ~TravelDestination()", tm_h)
+        self.assertIn("std::has_virtual_destructor<TravelDestination>::value", tm_cpp)
+
 
 if __name__ == "__main__":
     unittest.main()

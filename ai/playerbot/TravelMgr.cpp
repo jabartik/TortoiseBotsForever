@@ -15,6 +15,7 @@
 #include "playerbot/policy/rpg/WorkIdlePolicy.h"
 #include <numeric>
 #include <mutex>
+#include <type_traits>
 #include <iomanip>
 
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -1347,6 +1348,8 @@ TravelTarget::TravelTarget(PlayerbotAI* ai) : AiObject(ai)
 }
 
 void TravelTarget::SetTarget(TravelDestination* tDestination1, WorldPosition* wPosition1) {
+    static_assert(std::has_virtual_destructor<TravelDestination>::value,
+        "TravelDestination is deleted through the base pointer");
     // Release the old spot before a temporary destination is deleted: ReleaseGrindSpot reads
     // the destination, and reading it after the delete crashed the server (a second .tb travel).
     if (tDestination != tDestination1)

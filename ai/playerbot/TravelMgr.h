@@ -156,6 +156,9 @@ namespace ai
 	{
 	public:
 		TravelDestination() {}
+		// TravelTarget deletes a TemporaryTravelDestination (including .tb travel's
+		// TbTravelDestination) through this base pointer.
+		virtual ~TravelDestination() {}
 
 		//void AddPoint(WorldPosition* pos) { points.push_back(pos); }
 
