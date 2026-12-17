@@ -1305,6 +1305,9 @@ public:
     float dungeonReviveHoldYd;
     bool dungeonRunFightForward;
     bool dungeonRunLightRest;
+    // A dungeon run's hunters start and rest with a matching ammo bag full of the best vendor/crafted ammo for their level
+    // (runtime/RunAmmoPolicy.h, forever/src/host/run/TbRunAmmo.cpp); default on.
+    bool dungeonRunAmmoRefill;
     // A run's own pull keeps each healer where it stands (TbOrders.cpp HoldRunPullHealers: on "stay" under the pull window,
     // heals only) while the tank is within the pull healer's reach and in its sight; 0: the healer follows as before.
     bool dungeonRunPullHoldHealer;

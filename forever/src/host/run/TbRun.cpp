@@ -30,6 +30,7 @@
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunObservePure.h"
+#include "host/run/TbRunAmmo.h"
 #include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunPlan.h"
@@ -2801,6 +2802,10 @@ void TickRun(RunRec& rec, uint32 nowMs)
         // Everything the executor queued above is the run's own: the baseline of the outside-order check moves past it.
         BaselineOrders(rec);
     }
+    if (run.step != rec.seenStep ||
+        (run.phase != rec.seenPhase &&
+            (run.phase == Phase::Rest || rec.seenPhase == Phase::Rest)))
+        RefillRunAmmo(rec, nowMs);
     Observe(rec, nowMs, &facts);
     if (run.state == State::Done)
         Finish(rec, nowMs, false, run.note);
@@ -3749,6 +3754,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->seenPhase = rec->run.phase;
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", int32(fromStep), plan->name);
+    RefillRunAmmo(*rec, nowMs);
     LogRunTank(leader, tankRoleSet);
     if (rec->raid)
         LogRunRaid(leader, others);
@@ -3950,6 +3956,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     rec->seenPhase = rec->run.phase;
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", 0, plan->name + " (player-led: " + rec->commanderName + ")");
+    RefillRunAmmo(*rec, nowMs);
     LogRunTank(tank, tankRoleSet);
     CheckRunRecord(rec, "StartPlayerLedRun");
     out.rec = rec;

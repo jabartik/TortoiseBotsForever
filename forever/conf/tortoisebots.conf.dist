@@ -1298,6 +1298,27 @@ TortoiseBots.Run.WadeDepthYd = 2.03128
 TortoiseBots.Run.StandHoldRecallSec = 0
 
 #
+#    TortoiseBots.Run.AmmoForeverCrafted
+#        Description: The hunter ammo refill also ranks the Forever crafted level-60 ammunition (Swiftfeather Arrow 274387,
+#                     Swiftstrike Shot 274388; ~24.6 DPS) for level-60 hunters. Off, the Thorium tier is the best ammo.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.AmmoForeverCrafted = 0
+
+#
+#    TortoiseBots.Run.AmmoFreeSlotReserve
+#        Description: Free ordinary-bag slots (backpack and plain bags, not quivers or pouches) the no-ammo-bag ammo
+#                     fallback keeps open when it creates new stacks (0-16). Top-ups of existing stacks take no slot and
+#                     are never limited. 0 keeps the old four-stack behaviour; 4 leaves 2 starting slots, one loot item
+#                     and one spare. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.AmmoFreeSlotReserve = 0
+
+#
 #    TortoiseBots.Run.EnterServerAreaTriggers
 #        Description: `.tb enter ... map <id>` for an instance whose way in is a server-side area trigger: an `areatrigger`
 #                     spawn whose action teleports the player to a `world_safe_locs` row on the instance map (Ruins of
