@@ -96099,6 +96099,174 @@ static void TestBodyPullFlagOffMakesNoScanClaim()
     CHECK(CountEvents(p, "body-pull-walk") == 0 && CountEvents(p, "body-pull-recall") == 0);
 }
 
+// A sight that returns during the pending scan, before any walk, hands the pull out from the stand and keeps the party parked at
+// the fight point (not walked back to the firing stand by StandPullMembersOut).
+static void TestBodyPullScanSightKeepsParkedParty()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f, false);
+    CHECK(BodyPullTick(r, f).empty() && r.bodyScanGuid == 9 && r.bodyWalkGuid == 0);
+    HoldStayAt(f.members[1]);
+    Facts sight = f;
+    UnitFact& u = sight.units.front();
+    u.losLead = true;
+    u.losStand = false;
+    u.distLead = 18.0f;
+    std::string const order = Tick(r, sight);
+    CHECK(order == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.state == State::Running);
+    CHECK(r.bodyWalkStep == r.step && r.bodyScanGuid == 0);
+}
+
+// A sight that returns during the pending scan keeps the pending pull's fight adoption (a fight arriving on a following tick
+// is this body pull's, not an unowned one).
+static void TestBodyPullScanSightKeepsFightAdoption()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f, false);
+    CHECK(BodyPullTick(r, f).empty() && r.bodyScanGuid == 9);
+    HoldStayAt(f.members[1]);
+    Facts sight = f;
+    UnitFact& u = sight.units.front();
+    u.patrols = true;
+    u.losStand = true;
+    u.stepOffKnown = false;
+    u.stepOffX = u.stepOffY = u.stepOffZ = 0.0f;
+    u.losLead = false;
+    UnitFact blocker;
+    blocker.guid = 0x20;
+    blocker.entry = 300;
+    blocker.hostile = true;
+    blocker.x = kBodyStandX + 30.0f;
+    blocker.y = kBodyStandY;
+    blocker.z = kBodyStandZ;
+    blocker.distLead = 30.0f;
+    sight.standPatrols = {blocker};
+    std::string const held = Tick(r, sight);
+    CHECK(held.find("Prist") == std::string::npos);
+    CHECK(r.bodyScanGuid == 0 && r.bodyPendingGuid == 9 && r.bodyPendingStep == r.step);
+    Facts fight = sight;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact e = u;
+    e.hostile = true;
+    e.attackable = true;
+    e.x = kBodyStandX + 10.0f;
+    e.y = kBodyStandY;
+    e.z = kBodyStandZ;
+    e.distLead = 10.0f;
+    fight.engagedUnits = {e};
+    Tick(r, fight);
+    CHECK(r.pullGuid == 9 && r.pullEntry == 14750 && r.pulls == 1);
+    CHECK(CountEvents(r, "body-pull-aggro") == 1 && r.bodyPendingGuid == 0);
+}
+
+// Tank-only sight from an 18 yd step-off point is accepted through the walking tank's arrival bound (19 yd), for a unit inside
+// and outside the no-sight band: the shot goes out instead of walking to the arrived point and recalling. Past the bound it waits.
+static void TestBodyPullWalkSightHandoffUsesArrivalBound()
+{
+    DungeonPlan plan = BodyPullPlan();
+    auto runCase = [&](float leadOff, float dist, bool expectPull)
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(18.0f);
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12232.0 -1497.5 132.8 range 1.00");
+        HoldStayAt(f.members[1]);
+        Facts sight = f;
+        sight.leadX = kBodyStandX + leadOff;
+        sight.members[0].x = sight.leadX;
+        UnitFact& u = sight.units.front();
+        u.losLead = true;
+        u.losStand = false;
+        u.losStandKnown = true;
+        u.distLead = dist;
+        std::string const order = Tick(r, sight);
+        if (expectPull)
+        {
+            CHECK(order == "pullback 9");
+            CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.bodyWalkGuid == 0);
+            CHECK(r.state == State::Running);
+        }
+        else
+        {
+            CHECK(order.compare(0, 9, "pullback ") != 0);
+            CHECK(r.state == State::Running);
+        }
+    };
+    runCase(18.5f, 22.0f, true);
+    runCase(19.0f, 22.0f, true);
+    runCase(18.5f, 19.0f, true);
+    runCase(19.0f, 19.0f, true);
+    runCase(19.5f, 22.0f, false);
+}
+
+// A walk retired by sight keeps the open-unit baseline for its pending fight adoption: one unit leaving the row read before the
+// fight does not make the later kill read as fruitless.
+static void TestBodyPullPendingAdoptionKeepsOpenBaseline()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    UnitFact second = PatrolUnit(10, 11368, 18.0f, 100, false);
+    second.x = kBodyStandX + 18.0f;
+    second.y = kBodyStandY;
+    second.z = kBodyStandZ;
+    second.losStandKnown = true;
+    second.losStand = false;
+    f.units.push_back(second);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyOpenAtWalk == 2);
+    HoldStayAt(f.members[1]);
+    Facts sight = f;
+    sight.leadX = kBodyStandX + 5.0f;
+    sight.members[0].x = sight.leadX;
+    UnitFact& u = sight.units.front();
+    u.patrols = true;
+    u.losStand = true;
+    u.stepOffKnown = false;
+    u.stepOffX = u.stepOffY = u.stepOffZ = 0.0f;
+    u.losLead = false;
+    UnitFact blocker;
+    blocker.guid = 0x20;
+    blocker.entry = 300;
+    blocker.hostile = true;
+    blocker.x = kBodyStandX + 30.0f;
+    blocker.y = kBodyStandY;
+    blocker.z = kBodyStandZ;
+    blocker.distLead = 30.0f;
+    sight.standPatrols = {blocker};
+    CHECK(Tick(r, sight).compare(0, 5, "walk ") != 0);
+    CHECK(r.bodyWalkGuid == 0 && r.bodyPendingGuid == 9 && r.bodyOpenAtWalk == 2);
+    Facts fight = sight;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact e = u;
+    e.hostile = true;
+    e.attackable = true;
+    e.x = kBodyStandX + 10.0f;
+    e.y = kBodyStandY;
+    e.z = kBodyStandZ;
+    e.distLead = 10.0f;
+    fight.engagedUnits = {e};
+    fight.units = {e}; // the other open unit left the read before the fight
+    Tick(r, fight);
+    CHECK(r.pullGuid == 9 && r.pulls == 1 && r.openAtLastPull == 2);
+    Facts afterKill = f;
+    afterKill.units = {second};
+    afterKill.leadX = kBodyStandX;
+    afterKill.members[0].x = kBodyStandX;
+    HoldStayAt(afterKill.members[1]);
+    afterKill.units.front().patrols = false;
+    afterKill.units.front().losStand = true;
+    afterKill.units.front().losLead = true;
+    EnterPhase(r, Phase::Begin);
+    std::string order;
+    FightStep(r, afterKill, plan.steps[2], {}, kTickMs, order);
+    CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 1);
+}
+
 // ---- Stand pull arrival adoption (TortoiseBots.Run.StandPullAdoptArrival) ----
 // Scholomance step 23 (r24a): the stand S (seq 22) and the row's pull (flags 16785408 = StandPull + NoWalk). The walkers reach S
 // before any pullback, so the first fight opens on arrival. The key decides whether that fight is the row's pull.
@@ -98553,6 +98721,10 @@ int main()
     TestBodyPullWalkContinuesOutOfBandAndRecallsAtTwentySeconds();
     TestBodyPullVetoUsesTheStoredPointAfterTheUnitLeaves();
     TestBodyPullFlagOffMakesNoScanClaim();
+    TestBodyPullScanSightKeepsParkedParty();
+    TestBodyPullScanSightKeepsFightAdoption();
+    TestBodyPullWalkSightHandoffUsesArrivalBound();
+    TestBodyPullPendingAdoptionKeepsOpenBaseline();
     TestStandPullFightBackHealerFollowsAfterReleasedReturn();
     TestStandPullFightBackEmergencyReleaseFreesMembersPastTheRoamEdge();
     TestStandPullFightBackEmergencyReleaseMovesRangedTetherToTank();

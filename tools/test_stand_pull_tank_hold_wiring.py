@@ -62,7 +62,8 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("WalkTo(r, f, walkX, walkY, walkZ, false, dt, order, kStandPullStepOffArriveYd, bodyRow)", check)
         self.assertIn("if (r.standNoLosPaused.count(u.guid))", check)
         self.assertNotIn("standNoLosSeen.insert(u.guid).second)\n        return false", check)
-        self.assertIn("bool const sighted = u.losLead && fromStand <= stepOffBound;", check)
+        self.assertIn("float const sightBound = bodyWalkHere ? stepOffBound + kStandPullStepOffArriveYd : stepOffBound;", check)
+        self.assertIn("bool const sighted = u.losLead && fromStand <= sightBound;", check)
 
     def test_the_host_lift_keeps_the_stand_hold(self):
         lift = body(ORDERS, "void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)")

@@ -19695,15 +19695,16 @@ inline bool StandPullNoLosBand(const Facts& f, const UnitFact& u)
         u.distLead <= f.leadShotYd - kShotMarginYd;
 }
 
-// kPlanFlagStandPullBody: the sight the tank has now, from the stand or from where it stands within the row's steps. A body pull's
-// scan ends on it and a walk yields to the shot gate on it, whatever the band says.
+// kPlanFlagStandPullBody: the sight the tank has now, from the stand or from where it stands within the row's steps plus the
+// walking arrival bound (the shot gate's bound a walking tank is held to). A body pull's scan ends on it and a walk yields to
+// the shot gate on it, whatever the band says.
 inline bool BodyPullSightOpen(const Run& r, const Facts& f, const UnitFact& u)
 {
     const PlanStep* const st = StandPullRowStand(r);
     if (!st)
         return false;
     const PlanStep* const cur = Current(r);
-    float const stepOffBound = cur ? StandPullStepOffYdOf(r, *cur) : kStandPullStepOffYd;
+    float const stepOffBound = (cur ? StandPullStepOffYdOf(r, *cur) : kStandPullStepOffYd) + kStandPullStepOffArriveYd;
     float const fromStand = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
     return (u.losStandKnown && u.losStand) || (u.losLead && fromStand <= stepOffBound);
 }
@@ -19827,9 +19828,11 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
     bool const bodyWalkHere = bodyRow && BodyPullWalkActive(r) && r.bodyWalkGuid == u.guid;
     if (fromStand > (bodyWalkHere ? stepOffBound + kStandPullStepOffArriveYd : kHoldReturnYd))
         return false; // off the stand by more than a step: the walk back comes first
-    // The tank sees it from where it stands within the few steps the row allows (UnitFact::losLead): the shot can go out from there. The
-    // sight is the tick's own read, never an earlier attempt's: a unit that moved is judged where it stands now.
-    bool const sighted = u.losLead && fromStand <= stepOffBound;
+    // The tank sees it from where it stands within the few steps the row allows (UnitFact::losLead), plus the walking arrival bound
+    // while its body walk is under way: the shot can go out from there. The sight is the tick's own read, never an earlier
+    // attempt's: a unit that moved is judged where it stands now.
+    float const sightBound = bodyWalkHere ? stepOffBound + kStandPullStepOffArriveYd : stepOffBound;
+    bool const sighted = u.losLead && fromStand <= sightBound;
     float const stepOffYd = u.stepOffKnown ? ai::PlanDistance(u.stepOffX, u.stepOffY, u.stepOffZ, st->x, st->y, st->z) : -1.0f;
     bool const withinStepOff = u.stepOffKnown && stepOffYd <= stepOffBound;
     float const toPoint = u.stepOffKnown ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.stepOffX, u.stepOffY, u.stepOffZ) : -1.0f;
@@ -22121,6 +22124,13 @@ inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
     const UnitFact* const u = BodyPullFindUnit(f, r.bodyScanGuid);
     if (u && BodyPullSightOpen(r, f, *u))
     {
+        // The sight hands the pull to the shot gate from where the party is placed: the placement marks the step as the body
+        // pull's (the party stays at the fight point, never walked back to the stand), the unit stays pending for a fight that
+        // arrives before the pull goes out, and the open-unit baseline is kept until adoption.
+        r.bodyWalkStep = r.step;
+        r.bodyPendingGuid = u->guid;
+        r.bodyPendingStep = r.step;
+        r.bodyOpenAtWalk = std::max(r.bodyOpenAtWalk, OpenUnits(r, f));
         r.bodyScanGuid = 0;
         r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
         r.bodyScanMs = 0;
@@ -22442,10 +22452,10 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         if (inWalkBound && u->losLead && u->distLead <= f.leadShotYd - kStandPullMarginYd)
             return false;
         // No shot from here: the walk retires (its token, its logical walk), so the gate walks the tank back under its own
-        // return bound. The pending pull keeps the fight adoption for a fight that arrives meanwhile.
+        // return bound. The pending pull keeps the fight adoption for a fight that arrives meanwhile, and the open-unit
+        // baseline it started the walk with until the pending pull is adopted, replaced by a new walk, or dispatched.
         r.bodyPendingGuid = u->guid;
         r.bodyPendingStep = r.step;
-        r.bodyOpenAtWalk = 0;
         r.bodyWalkGuid = 0;
         r.bodyWalkMs = 0;
         r.bodyRescan = false;
