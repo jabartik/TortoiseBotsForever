@@ -65108,6 +65108,13 @@ static void SetStandHoldRecallSec(std::uint32_t sec)
     SetTuning(tuned);
 }
 
+static void SetStandHoldRangedHitKeep(bool on)
+{
+    RunTuning tuned = Tuning();
+    tuned.standHoldRangedHitKeep = on;
+    SetTuning(tuned);
+}
+
 static MemberFact ScholoMemberAt(const std::string& name, float x, float y, float z)
 {
     MemberFact m;
@@ -65484,6 +65491,147 @@ static void TestStandHoldRecallSkipsHumanParty()
         if (e.name == "stand-pull-tank-hold-lifted")
             textOk = e.why == "stand pull: the tank is let go of the stand: Gamag has had attackers for 3 s";
     CHECK(textOk);
+}
+
+// ---- Stand hold ranged attacker keep (TortoiseBots.Run.StandHoldRangedHitKeep) ----
+static UnitFact FarCasterOnMember(std::uint64_t guid, const std::string& victim, float x, float y, float z)
+{
+    UnitFact u;
+    u.guid = guid;
+    u.entry = 11448;
+    u.x = x;
+    u.y = y;
+    u.z = z;
+    u.hostile = true;
+    u.attackable = true;
+    u.hitsParty = true;
+    u.victimBot = victim;
+    u.hitting = true;
+    u.castingAtRange = true;
+    u.caster = true;
+    return u;
+}
+
+// 11. Key on: a caster at 30 yd from the stand hitting the healer is not counted toward the 3 s release, so the tank keeps
+// the hold; below 50% hp the healer still releases it; a melee add on the healer counts and releases at 3 s; key off (and
+// an unread member engaged list) keeps the old release.
+static void TestStandHoldRangedHitKeepHoldsOnFarCaster()
+{
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRangedHitKeep(true);
+        DungeonPlan plan = ScholoStandPlan();
+        Run r = Start(&plan, 1);
+        Facts calm = ScholoStandCalm();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = ScholoStandFight();
+        fight.members[1].attackers = 1;
+        fight.members[1].engagedRead = true;
+        fight.members[1].engaged = {FarCasterOnMember(0x901, "Gapra", kScholoStandX + 30.0f, kScholoStandY, kScholoStandZ)};
+        for (int i = 0; i < 6; ++i)
+            Tick(r, fight);
+        CHECK(!r.standHoldReleased && StandTankHoldKeeps(r));
+        CHECK(r.standHoldMemberHitMs == 0);
+        CHECK(CountEvents(r, "stand-pull-tank-hold-lifted") == 0);
+    }
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRangedHitKeep(false);
+        DungeonPlan plan = ScholoStandPlan();
+        Run r = Start(&plan, 1);
+        Facts calm = ScholoStandCalm();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = ScholoStandFight();
+        fight.members[1].attackers = 1;
+        fight.members[1].engagedRead = true;
+        fight.members[1].engaged = {FarCasterOnMember(0x901, "Gapra", kScholoStandX + 30.0f, kScholoStandY, kScholoStandZ)};
+        Tick(r, fight);
+        Tick(r, fight);
+        Tick(r, fight);
+        CHECK(r.standHoldReleased && !StandTankHoldKeeps(r));
+        bool textOk = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "stand-pull-tank-hold-lifted")
+                textOk = e.why == "stand pull: the tank is let go of the stand: Gapra has had attackers for 3 s";
+        CHECK(textOk);
+    }
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRangedHitKeep(true);
+        DungeonPlan plan = ScholoStandPlan();
+        Run r = Start(&plan, 1);
+        Facts calm = ScholoStandCalm();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = ScholoStandFight();
+        fight.members[1].attackers = 1;
+        fight.members[1].healthPct = 49;
+        fight.members[1].engagedRead = true;
+        fight.members[1].engaged = {FarCasterOnMember(0x901, "Gapra", kScholoStandX + 30.0f, kScholoStandY, kScholoStandZ)};
+        Tick(r, fight);
+        CHECK(r.standHoldReleased && !StandTankHoldKeeps(r));
+        bool textOk = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "stand-pull-tank-hold-lifted")
+                textOk = e.why == "stand pull: the tank is let go of the stand: Gapra is at 49% hp";
+        CHECK(textOk);
+    }
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRangedHitKeep(true);
+        DungeonPlan plan = ScholoStandPlan();
+        Run r = Start(&plan, 1);
+        Facts calm = ScholoStandCalm();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = ScholoStandFight();
+        UnitFact melee = FarCasterOnMember(0x902, "Gapra", kScholoStandX + 1.0f, kScholoStandY, kScholoStandZ);
+        melee.hitting = true;
+        melee.castingAtRange = false;
+        melee.caster = false;
+        fight.members[1].attackers = 2;
+        fight.members[1].engagedRead = true;
+        fight.members[1].engaged = {
+            FarCasterOnMember(0x901, "Gapra", kScholoStandX + 30.0f, kScholoStandY, kScholoStandZ), melee};
+        Tick(r, fight);
+        Tick(r, fight);
+        CHECK(!r.standHoldReleased && StandTankHoldKeeps(r));
+        Tick(r, fight);
+        CHECK(r.standHoldReleased && !StandTankHoldKeeps(r));
+        bool textOk = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "stand-pull-tank-hold-lifted")
+                textOk = e.why == "stand pull: the tank is let go of the stand: Gapra has had attackers for 3 s";
+        CHECK(textOk);
+    }
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRangedHitKeep(true);
+        DungeonPlan plan = ScholoStandPlan();
+        Run r = Start(&plan, 1);
+        Facts calm = ScholoStandCalm();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = ScholoStandFight();
+        fight.members[1].attackers = 1;
+        fight.members[1].engagedRead = true;
+        fight.members[1].engaged = {FarCasterOnMember(0x901, "Gapra", kScholoStandX + 5.0f, kScholoStandY, kScholoStandZ)};
+        Tick(r, fight);
+        Tick(r, fight);
+        Tick(r, fight);
+        CHECK(r.standHoldReleased && !StandTankHoldKeeps(r));
+    }
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRangedHitKeep(true);
+        DungeonPlan plan = ScholoStandPlan();
+        Run r = Start(&plan, 1);
+        Facts calm = ScholoStandCalm();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = ScholoStandFight();
+        fight.members[1].attackers = 1;
+        Tick(r, fight);
+        Tick(r, fight);
+        Tick(r, fight);
+        CHECK(r.standHoldReleased && !StandTankHoldKeeps(r));
+    }
 }
 
 // 10. The order slot is occupied every tick (another rule keeps sending its own order): no recall walk goes out, but the
@@ -100544,6 +100692,7 @@ int main()
     TestStandHoldRecallFieldsResetAndPauseResume();
     TestStandHoldRecallSkipsHumanParty();
     TestStandHoldRecallGivesUpWhenTheSlotStaysOccupied();
+    TestStandHoldRangedHitKeepHoldsOnFarCaster();
     TestStandPullNoLineOfSightChecksTheGatePicksToo();
     TestStandPullOnTheStandIsTheStandPoint();
     TestStandPullOwnGroupAwayHoldsOnForever();

@@ -34,6 +34,7 @@ DEFAULTS = {
     "DeepUnitYd": "5.0",
     "WadeDepthYd": "2.03128",
     "StandHoldRecallSec": "0",
+    "StandHoldRangedHitKeep": "0",
     "StandPullAdoptArrival": "0",
     "RefusedTeleportRetry": "0",
     "StealthPassedDeadClear": "0",

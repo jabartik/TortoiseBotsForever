@@ -1309,6 +1309,19 @@ TortoiseBots.Run.WadeDepthYd = 2.03128
 TortoiseBots.Run.StandHoldRecallSec = 0
 
 #
+#    TortoiseBots.Run.StandHoldRangedHitKeep
+#        Description: On a stand-pull row's engaged fight, a ranged attacker on a member other than the tank that stands
+#                     past the chase edge of the stand (10 yd) is not counted toward the 3 s release, so the tank keeps
+#                     holding the stand while the ranged damage dealers handle it. A member under 50% hp, a healer hit
+#                     out of the tank's heal reach and the tank under 50% hp still release at once. 0 keeps the old count:
+#                     any attacker on a member releases the tank after 3 s. Re-read by .reload config; a running run uses
+#                     the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandHoldRangedHitKeep = 0
+
+#
 #    TortoiseBots.Run.StandPullAdoptArrival
 #        Description: A stand-pull row whose fight opens at the stand before its pullback went out (the walkers reached the
 #                     stand first, so no pull armed the leash or the tank's hold) counts that fight as the row's pull: the

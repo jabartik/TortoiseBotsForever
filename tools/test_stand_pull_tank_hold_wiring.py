@@ -183,6 +183,20 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         tuning = (ROOT / "runtime/DungeonRunTuning.h").read_text()
         self.assertIn("std::uint32_t standHoldRecallMs = 0;", tuning)
 
+    def test_stand_hold_ranged_hit_key_ships_off_and_reads_live(self):
+        tb = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
+        self.assertRegex(tb, r"(?m)^TortoiseBots\.Run\.StandHoldRangedHitKeep = 0$")
+        block = tb[:tb.index("TortoiseBots.Run.StandHoldRangedHitKeep = 0")]
+        block = block[block.rindex("#    TortoiseBots.Run.StandHoldRangedHitKeep"):]
+        self.assertIn(".reload config", block)
+        self.assertIn("next tick", block)
+        loader = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldRangedHitKeep", defaults.standHoldRangedHitKeep)', loader)
+        tuning = (ROOT / "runtime/DungeonRunTuning.h").read_text()
+        self.assertIn("bool standHoldRangedHitKeep = false;", tuning)
+        self.assertIn("Tuning().standHoldRangedHitKeep", POLICY)
+        self.assertIn('static_assert(RunTuning{}.standHoldRangedHitKeep == false, "TortoiseBots.Run.StandHoldRangedHitKeep default is off")', POLICY)
+
     def test_the_recall_walks_a_bot_member_in_the_empty_order_slot(self):
         hold = body(POLICY, "inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)")
         self.assertIn("kStandHoldRecallDz", POLICY)
