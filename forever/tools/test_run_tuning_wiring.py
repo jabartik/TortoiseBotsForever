@@ -45,6 +45,7 @@ DEFAULTS = {
     "ReviveStandRead": "0",
     "HeldLeadJoinsOwnRow": "0",
     "PatrollerShotGate": "0",
+    "StallShortStepOff": "0",
 }
 
 

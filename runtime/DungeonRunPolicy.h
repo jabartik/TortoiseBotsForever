@@ -1429,6 +1429,7 @@ static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.Refus
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrollerShotGate == false, "TortoiseBots.Run.PatrollerShotGate default is off");
+static_assert(RunTuning{}.stallShortStepOff == false, "TortoiseBots.Run.StallShortStepOff default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -5202,6 +5203,7 @@ struct Run
     // the walk has been kept alive by movement alone (no new best distance to the point).
     float walkMoveX = 0.0f, walkMoveY = 0.0f, walkMoveZ = 0.0f;
     std::uint32_t walkMovingMs = 0;
+    float walkPlannedYd = 0.0f; // the walk goal's ground distance when the walk went out (the no-motion guard's scale)
     // The walk's stall guards (AiPlayerbot.DungeonRunStallGuards, off by default): a goal re-sent without motion, and a partial route
     // re-driven without closing in, are abandoned with a `stall:` pause note instead of being walked forever.
     ai::stall::NoMotionGuard noMotion;
@@ -5213,6 +5215,7 @@ struct Run
     std::uint32_t walkPartialSeenAtLastResend = 0;
     bool noMotionDue = false;       // the guard dropped this goal; the pause waits for the retry chain to run out
     std::string noMotionWhy;        // ... with its note
+    bool noMotionShortStepOff = false; // the TortoiseBots.Run.StallShortStepOff value the no-motion guard last ran with
     // The route checkpoint (run-wide: kept across steps, wipes and regroups):
     // the plan index of the move or direct step point the lead bot reached
     // last, its step done or a walk back's point (npos: none yet). The lead
@@ -15343,11 +15346,11 @@ inline std::uint64_t StallGoalKey(float x, float y, float z)
     return (q(x) << 42) | (q(y) << 21) | q(z);
 }
 
-inline std::string NoMotionPauseNote(float x, float y, float z, const Facts& f)
+inline std::string NoMotionPauseNote(const Run& r, float x, float y, float z, const Facts& f)
 {
     return "stall:no-motion: the lead bot was asked for " + Num(x) + " " + Num(y) + " " + Num(z) + " for " +
         std::to_string(ai::stall::kNoMotionMaxWindows * ai::stall::kNoMotionWindowMs / 1000) + " s in a row without moving " +
-        Num(ai::stall::kNoMotionMinMoveYd) + " yd (it stands at " + Num(f.leadX) + " " + Num(f.leadY) + " " + Num(f.leadZ) +
+        Num(r.noMotion.minMoveYd) + " yd (it stands at " + Num(f.leadX) + " " + Num(f.leadY) + " " + Num(f.leadZ) +
         "): the retries, the stand-in search and the rescues did not move it, the walk is abandoned";
 }
 
@@ -15364,9 +15367,23 @@ inline bool StallNoMotionAllowsRun(Run& r, const Facts& f, float x, float y, flo
 {
     if (!f.stallGuards)
         return true;
-    if (ai::stall::NoMotionAllows(r.noMotion, StallGoalKey(x, y, z), f.leadX, f.leadY, static_cast<std::uint32_t>(r.runMs)))
+    bool const shortStepOff = Tuning().stallShortStepOff;
+    if (shortStepOff != r.noMotionShortStepOff)
+    {
+        // The threshold is fixed at a goal's start: a live tuning change starts the goal over with the new scale.
+        r.noMotion = ai::stall::NoMotionGuard{};
+        r.noMotionShortStepOff = shortStepOff;
+        r.noMotionDue = false;
+        r.noMotionWhy.clear();
+    }
+    float const dx = x - f.leadX, dy = y - f.leadY;
+    bool const walkGoal = r.phase == Phase::Walk && r.walkX == x && r.walkY == y && r.walkPlannedYd > 0.0f;
+    float const plannedYd = walkGoal ? r.walkPlannedYd : std::sqrt(dx * dx + dy * dy);
+    float const minYd = ai::stall::NoMotionMinMoveYd(shortStepOff, plannedYd);
+    if (ai::stall::NoMotionAllows(r.noMotion, StallGoalKey(x, y, z), f.leadX, f.leadY,
+        static_cast<std::uint32_t>(r.runMs), minYd))
         return true;
-    why = NoMotionPauseNote(x, y, z, f);
+    why = NoMotionPauseNote(r, x, y, z, f);
     return false;
 }
 
@@ -16455,6 +16472,7 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
         r.anchorY = ay;
         r.anchorZ = az;
         r.walkPartialAnswerDue = false; // the walk is over: an answer for it is not counted against the next one
+        r.walkPlannedYd = 0.0f;
         r.noMotionDue = false;
         return true;
     };
@@ -16471,6 +16489,7 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
         r.walkTries = 1;
         r.walkStillMs = 0;
         r.walkBestYd = dist;
+        r.walkPlannedYd = std::sqrt((x - f.leadX) * (x - f.leadX) + (y - f.leadY) * (y - f.leadY));
         r.swimDirectTried = false;
         r.stallFallback = 0;
         r.stallStandInWanted = false;
@@ -16524,8 +16543,10 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
         return false;
     }
     r.walkStillMs += dt;
-    bool const moved = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.walkMoveX, r.walkMoveY, r.walkMoveZ) >= kWalkProgressYd;
-    if (dist < r.walkBestYd - kWalkProgressYd)
+    float const progressYd = std::min(kWalkProgressYd,
+        ai::stall::NoMotionMinMoveYd(Tuning().stallShortStepOff, r.walkPlannedYd));
+    bool const moved = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.walkMoveX, r.walkMoveY, r.walkMoveZ) >= progressYd;
+    if (dist < r.walkBestYd - progressYd)
     {
         r.walkBestYd = dist;
         r.walkStillMs = 0;

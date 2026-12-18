@@ -1442,6 +1442,16 @@ TortoiseBots.Run.StandPullWanderWaitSec = 0
 TortoiseBots.Run.PatrollerShotGate = 0
 
 #
+#    TortoiseBots.Run.StallShortStepOff
+#        Description: Only with AiPlayerbot.DungeonRunStallGuards on: a walk goal closer than 3.75 yd needs only 80% of
+#                     its distance in motion, not 3 yd, so a short step-off (line of sight) is not abandoned as a stall.
+#                     Read at config load; re-read by .reload config, so a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StallShortStepOff = 0
+
+#
 #    TortoiseBots.Run.ReviveStandRead
 #        Description: A walk back that owes the party's arrival at its stand (a wipe, revive or resume return) and has to
 #                     approach the stand's move point out of sight reads the stand for live hostiles before each approach
