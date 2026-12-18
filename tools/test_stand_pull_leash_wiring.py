@@ -1099,8 +1099,9 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         end = body(glue, "bool ai::StandLeashEndRinged(PlayerbotAI* ai, float x, float y, float z, std::vector<StandLeashRingUnit>* rings)")
         self.assertIn("PossibleTriggersValue::EndPointRinged(ai, x, y, z, nullptr, false)", end)
         self.assertIn("StandLeashInRing(x, y, units)", end)
-        # every leash ring check goes through it (the reach verdict, the destination's end point, the point substituted for it)
-        self.assertEqual(glue.count("ai::StandLeashEndRinged(ai,"), 3)
+        # every leash ring check goes through it (the reach verdict, the destination's end point, the point substituted for it,
+        # and the tether's ring candidate when a stand pull holds the member)
+        self.assertEqual(glue.count("ai::StandLeashEndRinged(ai,"), 4)
         step = body(glue, "bool ai::StandLeashRingStepOut(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)")
         self.assertIn("StandLeashFacts(ai, bot, ai::StandLeashSource::PointMove, leash, facts)", step)
         self.assertIn("StandLeashIdlePacksOf(ai, bot, idle)", step)
@@ -1123,6 +1124,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         tether = body(REACH, "bool ai::FightTetherSupervise(")
         self.assertIn("ai::StandLeashEndKeepout(ai, wx, wy, wz)", tether)
         self.assertNotIn("ai::StandLeashEndRinged(ai, wx, wy, wz)", tether)
+        self.assertIn("leashed ? ai::StandLeashEndRinged(ai, px, py, groundZ) : ai::StandLeashEndKeepout(ai, px, py, groundZ)", tether)
 
     def test_the_ring_step_out_point_needs_the_mesh_and_sight(self):
         # The step-out pushes answer a 2D point; the member walks to it, so every candidate the search would take must stand on the

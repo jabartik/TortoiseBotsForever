@@ -13,6 +13,7 @@
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "PathGenerator.h"
+#include "PointMovementGenerator.h"
 #include "host/run/TbRunPlan.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include <list>
@@ -1299,6 +1300,23 @@ std::unordered_map<uint64, ai::FightTetherWalkState>& FightTetherWalkStateTable(
     return table;
 }
 
+// The tether idle guard's running walk record: the guarded point generator's spline and the target hold its dispatch created,
+// committed only once the launched spline has passed the guard.
+struct FightTetherGuardRoute
+{
+    uint32 splineId = 0;
+    uint32 checkedMs = 0;
+    bool validated = false;     // the launched spline has been judged at least once
+    uint64 pendingHoldKey = 0;  // the target of the walk, held after the launch passes
+    uint32 pendingHoldMs = 0;
+};
+
+std::unordered_map<uint64, FightTetherGuardRoute>& FightTetherGuardRoutes()
+{
+    static thread_local std::unordered_map<uint64, FightTetherGuardRoute> routes;
+    return routes;
+}
+
 // Whether the member shoots (or hits) the unit from where it stands: in reach and in sight.
 bool ShootableFromHere(PlayerbotAI* ai, Player* bot, Unit* target, ai::FightTetherMember const& m, float reachYd)
 {
@@ -1351,6 +1369,7 @@ void ai::FightTetherNoteRefusedReach(PlayerbotAI*, Player* bot, Unit* target)
 
 // TortoiseBots.Run.TetherHoldAfterChecks: the host calls this once the walk checks (party walk, walk-back veto, remember) pass, so a
 // refused or unremembered walk holds no target. With the key off FightTetherSupervise already stamped the hold: nothing here.
+// A guarded walk under TetherIdleGuard waits for its launched spline to pass (FightTetherIdleGuardSupervise commits the hold).
 void ai::FightTetherHoldCurrentTarget(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !bot)
@@ -1362,11 +1381,22 @@ void ai::FightTetherHoldCurrentTarget(PlayerbotAI* ai, Player* bot)
     Unit* const current = ai->GetAiObjectContext() ? ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() : nullptr;
     if (!current)
         return;
+    uint64 const botKey = TortoiseBots::guid::Key(bot->GetGUID());
+    uint64 const targetKey = TortoiseBots::guid::Key(current->GetGUID());
+    uint32 const now = WorldTimer::getMSTime();
+    auto& routes = FightTetherGuardRoutes();
+    auto const guard = routes.find(botKey);
+    if (guard != routes.end() && !guard->second.validated)
+    {
+        guard->second.pendingHoldKey = targetKey;
+        guard->second.pendingHoldMs = now;
+        return;
+    }
     auto& table = FightTetherWalkStateTable();
     if (table.size() > 4096)
         table.clear();
-    FightTetherWalkState& walked = table[TortoiseBots::guid::Key(bot->GetGUID())];
-    FightTetherHoldTarget(walked, TortoiseBots::guid::Key(current->GetGUID()), WorldTimer::getMSTime());
+    FightTetherWalkState& walked = table[botKey];
+    FightTetherHoldTarget(walked, targetKey, now);
 }
 
 bool ai::FightTetherReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd)
@@ -1506,7 +1536,7 @@ static bool FightTetherWalkWakesIdle(Player* bot, float x, float y, float z, std
     WorldPosition const from(bot);
     WorldPosition const to(bot->GetMapId(), x, y, z);
     std::vector<WorldPosition> const route = from.GetPathTo(to, bot);
-    if (route.size() < 2)
+    if (route.size() < 2 || !to.IsPathTo(route))
         return true;
     return FightTetherRouteWakesIdle(route, packs);
 }
@@ -1544,68 +1574,94 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
     // TetherIdleGuard (Fix B, brd-r23-1217): a walk back whose end point or route wakes an idle pack is not made. The walk tries a ring of
     // points about its reference instead, nearest the member first (ai::FightTetherIdleRingPick); none fits: no walk. The refusal counts as
     // headway, like the keep-out veto below, so the direct walk and the backoff still engage. Key off: nothing here is read.
+    std::vector<ai::StandPullIdlePack> packs;
+    std::vector<uint32> entries;
+    // A ring pick for a walk that wakes an idle pack: nearest pack first, the reference's ring, and a candidate checked for its own
+    // floor (resolved before the policy's bound and idle-distance checks, within the step-out drop of the reference's), sight of the
+    // reference, the active stand leash's clearance (matching PartyWalkAllowed in TbOrders.cpp), no keep-out or mine ring, no hazard,
+    // and a navmesh route that reaches the point and passes no idle pack.
+    auto pickIdleRing = [&]() -> bool
+    {
+        if (packs.empty())
+            return false;
+        size_t nearest = 0;
+        for (size_t p = 1; p < packs.size(); ++p)
+            if (FightTetherDist(wx, wy, wz, packs[p].x, packs[p].y, packs[p].z) < FightTetherDist(wx, wy, wz, packs[nearest].x, packs[nearest].y, packs[nearest].z))
+                nearest = p;
+        float const nearestYd = FightTetherDist(wx, wy, wz, packs[nearest].x, packs[nearest].y, packs[nearest].z);
+        float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+        FightTetherReference(tether, m, rx, ry, rz);
+        bool const leashed = sPlayerbotAIConfig.avoidCreatureAuras && ai::StandLeashHoldsMember(ai, bot);
+        auto floorAt = [&](float px, float py, float& pz) -> bool
+        {
+            WorldPosition const point(bot->GetMapId(), px, py, rz);
+            if (!bot->GetMap() || !point.isValid() || !point.isMmapLoaded(bot->GetInstanceId()))
+                return false;
+            float const groundZ = GetHeightCompat(bot->GetMap(), px, py, rz);
+            if (groundZ <= INVALID_HEIGHT || std::fabs(groundZ - rz) > kStandLeashStepOutDropYd)
+                return false;
+            pz = groundZ;
+            return true;
+        };
+        auto accept = [&](float px, float py, float groundZ) -> bool
+        {
+            float const h = 2.0f;   // eye height, the stand checks' own line
+            if (!IsInLineOfSightCompat(bot->GetMap(), px, py, groundZ + h, rx, ry, rz + h))
+                return false;
+            if ((sPlayerbotAIConfig.avoidCreatureAuras &&
+                    (leashed ? ai::StandLeashEndRinged(ai, px, py, groundZ) : ai::StandLeashEndKeepout(ai, px, py, groundZ))) ||
+                StandPullWalkEntersMineRing(bot, px, py, groundZ))
+                return false;
+            bool atMember = false;
+            if (FightTetherHazardNear(ai, bot, px, py, groundZ, atMember))
+                return false;
+            WorldPosition const from(bot);
+            WorldPosition const to(bot->GetMapId(), px, py, groundZ);
+            std::vector<WorldPosition> const route = from.GetPathTo(to, bot);
+            if (route.size() < 2 || !to.IsPathTo(route) || FightTetherRouteWakesIdle(route, packs))
+                return false;
+            return true;
+        };
+        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+        if (!ai::FightTetherIdleRingPick(tether, m, rx, ry, rz, FightTetherRingRadiusYd(tether, m), packs.data(), packs.size(), floorAt, accept, ox, oy, oz))
+        {
+            sLog.outString("TortoiseBots: the fight tether keeps %s off idle %u (%.1f yd): no clear point", bot->GetName().c_str(),
+                entries[nearest], nearestYd);
+            return false;
+        }
+        wx = ox;
+        wy = oy;
+        wz = oz;
+        sLog.outString("TortoiseBots: the fight tether keeps %s off idle %u (%.1f yd): walk to %.1f %.1f %.1f", bot->GetName().c_str(),
+            entries[nearest], nearestYd, wx, wy, wz);
+        hazardAtMember = false;
+        hazardNear = FightTetherHazardNear(ai, bot, wx, wy, wz, hazardAtMember);
+        return true;
+    };
     if (tether.idleGuard)
     {
-        std::vector<ai::StandPullIdlePack> packs;
-        std::vector<uint32> entries;
         FightTetherIdleRead(ai, bot, packs, entries);
         if (ai::FightTetherIdleGuardWanted(tether, FightTetherWalkWakesIdle(bot, wx, wy, wz, packs)))
         {
-            size_t nearest = 0;
-            for (size_t p = 1; p < packs.size(); ++p)
-                if (FightTetherDist(wx, wy, wz, packs[p].x, packs[p].y, packs[p].z) < FightTetherDist(wx, wy, wz, packs[nearest].x, packs[nearest].y, packs[nearest].z))
-                    nearest = p;
-            float const nearestYd = FightTetherDist(wx, wy, wz, packs[nearest].x, packs[nearest].y, packs[nearest].z);
-            float rx = 0.0f, ry = 0.0f, rz = 0.0f;
-            FightTetherReference(tether, m, rx, ry, rz);
-            float pickZ = rz;
-            // A ring point is taken only where the walk may stand and go: its own floor (within the step-out drop of the reference's),
-            // sight of the reference, no keep-out or mine ring, no hazard, and a navmesh route that passes no idle pack.
-            auto accept = [&](float px, float py) -> bool
-            {
-                WorldPosition const point(bot->GetMapId(), px, py, rz);
-                if (!bot->GetMap() || !point.isValid() || !point.isMmapLoaded(bot->GetInstanceId()))
-                    return false;
-                float const groundZ = point.GetHeight();
-                if (groundZ <= INVALID_HEIGHT || std::fabs(groundZ - rz) > kStandLeashStepOutDropYd)
-                    return false;
-                float const h = 2.0f;   // eye height, the stand checks' own line
-                if (!IsInLineOfSightCompat(bot->GetMap(), px, py, groundZ + h, rx, ry, rz + h))
-                    return false;
-                if ((sPlayerbotAIConfig.avoidCreatureAuras && StandLeashEndKeepout(ai, px, py, groundZ)) ||
-                    StandPullWalkEntersMineRing(bot, px, py, groundZ))
-                    return false;
-                bool atMember = false;
-                if (FightTetherHazardNear(ai, bot, px, py, groundZ, atMember))
-                    return false;
-                WorldPosition const from(bot);
-                std::vector<WorldPosition> const route = from.GetPathTo(WorldPosition(bot->GetMapId(), px, py, groundZ), bot);
-                if (route.size() < 2 || FightTetherRouteWakesIdle(route, packs))
-                    return false;
-                pickZ = groundZ;
-                return true;
-            };
-            float ox = 0.0f, oy = 0.0f;
-            if (!ai::FightTetherIdleRingPick(tether, m, rx, ry, rz, FightTetherRingRadiusYd(tether, m), packs.data(), packs.size(), accept, ox, oy))
-            {
-                sLog.outString("TortoiseBots: the fight tether keeps %s off idle %u (%.1f yd): no clear point", bot->GetName().c_str(),
-                    entries[nearest], nearestYd);
+            if (!pickIdleRing())
                 return false;
-            }
-            wx = ox;
-            wy = oy;
-            wz = pickZ;
-            sLog.outString("TortoiseBots: the fight tether keeps %s off idle %u (%.1f yd): walk to %.1f %.1f %.1f", bot->GetName().c_str(),
-                entries[nearest], nearestYd, wx, wy, wz);
-            hazardAtMember = false;
-            hazardNear = FightTetherHazardNear(ai, bot, wx, wy, wz, hazardAtMember);
         }
     }
+    bool hazardShortened = false;
     if (hazardNear)
     {
         // Only the walk's end is covered: move it out to the edge of the hazard(s), on the member's side, as long as a point the
         // tether allows is left clear of every hazard. A hazard at the member's own feet is the escape action's; no point is no walk.
         if (hazardAtMember || !ShortenOutOfHazards(ai, bot, tether, m, wx, wy, wz))
+            return false;
+        hazardShortened = true;
+    }
+    // ShortenOutOfHazards moves the point on the straight member line, off the route the guard read: a shortened point or its new
+    // route can wake an idle pack, so the guard tries the same ring once more before refusing the walk.
+    if (tether.idleGuard && hazardShortened &&
+        ai::FightTetherIdleGuardWanted(tether, FightTetherWalkWakesIdle(bot, wx, wy, wz, packs)))
+    {
+        if (!pickIdleRing())
             return false;
     }
     // #1088 r3: a walk into a creature keep-out ring is never made (the host's PartyWalkAllowed refuses it too, the single check
@@ -1627,4 +1683,163 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
             FightTetherHoldTarget(walked, TortoiseBots::guid::Key(current->GetGUID()), now);
     }
     return true;
+}
+
+// The tether idle guard's running walk (TortoiseBots.Run.TetherIdleGuard follow-up): the guarded move is the point generator with
+// the guard's own id; its launched spline (a patrol moving onto it, or a route the core re-plans after a root or speed change) is
+// read from the remaining vertices and an unsafe one is stopped.
+namespace
+{
+// The guarded point move of the bot: its own generator id, never a destination match (an explicit order uses id 0). A point-typed
+// generic movement is not a PointMovementGenerator, so the downcast is checked.
+PointMovementGenerator const* FightTetherGuardGenerator(Player* bot)
+{
+    if (!bot || !bot->GetMotionMaster())
+        return nullptr;
+    MovementGenerator const* gen = bot->GetMotionMaster()->GetMovementGenerator([](MovementGenerator const* g)
+    {
+        PointMovementGenerator const* point = dynamic_cast<PointMovementGenerator const*>(g);
+        return point && point->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
+            ai::FightTetherGuardOwnsMove(true, point->GetId());
+    });
+    return dynamic_cast<PointMovementGenerator const*>(gen);
+}
+
+// The remaining vertices of the spline the core is walking, the member first.
+std::vector<WorldPosition> FightTetherRemainingRoute(Player* bot)
+{
+    std::vector<WorldPosition> route;
+    route.emplace_back(bot);
+    if (!bot->movespline)
+        return route;
+    auto const& spline = bot->movespline->_Spline();
+    for (int32 i = std::max(0, bot->movespline->_currentSplineIdx()) + 1; i <= spline.last() && i < spline.getPointCount(); ++i)
+    {
+        G3D::Vector3 const& p = spline.getPoint(i);
+        route.emplace_back(bot->GetMapId(), p.x, p.y, p.z);
+    }
+    return route;
+}
+
+// Whether the actual spline wakes an idle pack: an unstated route passes (no route to judge), its end point is checked like the
+// preview's (a route moving away from a pack the member already stands inside still ends in its wake range), and so are its segments.
+bool FightTetherLaunchedRouteWakesIdle(std::vector<WorldPosition> const& route, std::vector<ai::StandPullIdlePack> const& packs)
+{
+    if (route.size() < 2)
+        return true;
+    WorldPosition const& end = route.back();
+    return ai::FightTetherSplineWakesIdle(end.getX(), end.getY(), end.getZ(), FightTetherRouteWakesIdle(route, packs),
+        packs.data(), packs.size());
+}
+
+void FightTetherGuardStop(Player* bot, char const* reason)
+{
+    MotionMaster& mm = *bot->GetMotionMaster();
+    mm.Clear();
+    mm.Clear(MOTION_SLOT_DEFAULT);
+    mm.MoveIdle();
+    bot->StopMoving();
+    ai::StandLeashRouteForget(bot);
+    sLog.outString("TortoiseBots: the fight tether's guarded walk of %s is stopped: %s", bot->GetName().c_str(), reason);
+}
+}
+
+bool ai::FightTetherIdleGuardRemember(PlayerbotAI* ai, Player* bot, float wx, float wy, float wz)
+{
+    (void)wx;
+    (void)wy;
+    (void)wz;
+    if (!ai || !bot)
+        return false;
+    auto& routes = FightTetherGuardRoutes();
+    uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+    FightTether tether;
+    FightTetherMember m;
+    if (!ReadFightTether(ai, bot, tether, m) || !FightTetherIdleGuardActive(tether))
+    {
+        routes.erase(key); // key off or no tether now: today's walk, nothing tracked
+        return true;
+    }
+    if (routes.size() > 4096)
+        routes.clear();
+    if (!FightTetherGuardGenerator(bot))
+    {
+        routes.erase(key);
+        return true; // not the guard's own point move
+    }
+    // The generator launches its spline on its next update; the previous movement's spline is never judged as this walk's.
+    FightTetherGuardRoute& rec = routes[key];
+    rec.splineId = 0;
+    rec.checkedMs = WorldTimer::getMSTime();
+    rec.validated = false;
+    rec.pendingHoldKey = 0;
+    rec.pendingHoldMs = 0;
+    return true;
+}
+
+void ai::FightTetherIdleGuardSupervise(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot)
+        return;
+    auto& routes = FightTetherGuardRoutes();
+    auto const it = routes.find(TortoiseBots::guid::Key(bot->GetGUID()));
+    if (it == routes.end())
+        return;
+    FightTether tether;
+    FightTetherMember m;
+    if (!ReadFightTether(ai, bot, tether, m) || !FightTetherIdleGuardActive(tether))
+    {
+        routes.erase(it);
+        return;
+    }
+    FightTetherGuardRoute& rec = it->second;
+    MotionMaster& mm = *bot->GetMotionMaster();
+    PointMovementGenerator const* gen = FightTetherGuardGenerator(bot);
+    bool const owned = gen != nullptr;
+    bool const top = owned && mm.GetCurrentMovementGenerator() == gen;
+    bool const launchPending = owned && gen->HasFlag(MOVEMENTGENERATOR_FLAG_INITIALIZATION_PENDING |
+        MOVEMENTGENERATOR_FLAG_INTERRUPTED | MOVEMENTGENERATOR_FLAG_DEACTIVATED | MOVEMENTGENERATOR_FLAG_FINALIZED);
+    bool const splineReady = bot->movespline && !bot->movespline->Finalized();
+    uint32 const splineId = splineReady ? bot->movespline->GetId() : 0;
+    bool const newSpline = !rec.validated || (splineReady && splineId != rec.splineId);
+    uint32 const now = WorldTimer::getMSTime();
+    switch (ai::PlanFightTetherGuardRecheck(owned, top, launchPending, splineReady, newSpline, now - rec.checkedMs))
+    {
+        case ai::GuardedWalkRecheck::Forget:
+            routes.erase(it);
+            return;
+        case ai::GuardedWalkRecheck::Hold:
+            return;
+        case ai::GuardedWalkRecheck::Wait:
+            return;
+        case ai::GuardedWalkRecheck::Check:
+            break;
+    }
+    bool const launch = !rec.validated;
+    std::vector<ai::StandPullIdlePack> packs;
+    std::vector<uint32> entries;
+    FightTetherIdleRead(ai, bot, packs, entries);
+    if (!packs.empty())
+    {
+        std::vector<WorldPosition> const route = FightTetherRemainingRoute(bot);
+        if (FightTetherLaunchedRouteWakesIdle(route, packs))
+        {
+            routes.erase(it);
+            FightTetherGuardStop(bot, launch ? "the launched route wakes an idle pack" : "its remaining route now wakes an idle pack");
+            return;
+        }
+    }
+    if (!rec.validated && rec.pendingHoldKey)
+    {
+        auto& table = FightTetherWalkStateTable();
+        if (table.size() > 4096)
+            table.clear();
+        FightTetherWalkState& walked = table[TortoiseBots::guid::Key(bot->GetGUID())];
+        FightTetherHoldTarget(walked, rec.pendingHoldKey, rec.pendingHoldMs);
+    }
+    rec.pendingHoldKey = 0;
+    rec.pendingHoldMs = 0;
+    rec.splineId = splineId;
+    rec.checkedMs = now;
+    rec.validated = true;
 }

@@ -2,6 +2,7 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRun.h"
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 
@@ -4517,8 +4518,11 @@ bool FightTetherOfMember(Player* member, ai::FightTether& out)
             sPlayerbotAIConfig.dungeonRunStandPullLeash && rec->run.standHoldStep == rec->run.standLeashStep,
             DungeonRun::StandLeashTankOnStandSide(rec->run, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()));
         // TortoiseBots.Run.TetherIdleGuard (default 0): a walk back that wakes an idle pack is refused or moved (FightTetherSupervise). Read
-        // with the tether's own read (cached per member), so a conf reload counts on the next read.
-        out.idleGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TetherIdleGuard", false);
+        // with the tether's own read (cached per member), so a conf reload counts on the next read. Existing installations retain
+        // their live config without this new key: only the first read is non-quiet (one missing-key warning), all later reads are quiet.
+        static std::atomic<bool> idleGuardQuiet{false};
+        bool const quiet = idleGuardQuiet.exchange(true, std::memory_order_relaxed);
+        out.idleGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TetherIdleGuard", false, quiet);
         // TortoiseBots.Run.TetherHoldAfterChecks (default 0): the target hold is stamped only after the host's walk checks pass
         // (SuperviseFightTether, FightTetherHoldCurrentTarget). Read with the tether's own read, so a conf reload counts on the next read.
         out.holdAfterChecks = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TetherHoldAfterChecks", false);

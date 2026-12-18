@@ -1016,8 +1016,10 @@ void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)
         return;
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)) // Codex r15: the same idle-pack route guard
         return;
-    MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
+    MovePointCompat(*bot->GetMotionMaster(), ai::kFightTetherGuardMoveId, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
+        return;
+    if (!ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz))
         return;
     RecordGuardedPartyWalk(bot, wx, wy, wz);
     // TortoiseBots.Run.TetherHoldAfterChecks: every walk check and the remember passed: the member's target is held now. Off, the hold
@@ -2632,6 +2634,9 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // dmn-r10: the guarded support route is the spline the guard read; a spline that took its place (a generator's re-path, a later move) is
     // read by the same guard before it walks on, and a pet on a unit the leash holds it from is recalled.
     ai::StandLeashRouteSupervise(ai, bot);
+    // TortoiseBots.Run.TetherIdleGuard: the tether's guarded walk is read on the spline it runs now (a patrol that moved onto it, a
+    // core re-path after a root or speed change), before this tick's walk decisions.
+    ai::FightTetherIdleGuardSupervise(ai, bot);
     ai::StandLeashPetSupervise(ai, bot);
     // #945: a member past the stand-pull leash's edge is walked back inside it.
     bool const leashWalked = SuperviseStandLeash(bot, ai);

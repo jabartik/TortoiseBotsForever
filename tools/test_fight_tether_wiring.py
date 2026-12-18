@@ -66,6 +66,24 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("FightTetherSuperviseGate(", fn)
         self.assertNotIn("lastWalk", fn)
 
+    def test_target_hold_is_committed_only_after_the_walk_checks_pass(self):
+        tether = body(ORDERS, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
+        move = tether.index("MovePointCompat(")
+        for check in ("PartyWalkAllowed(ai, wx, wy, wz)", "ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)"):
+            self.assertLess(tether.index(check), move)
+        remember = tether.index("ai::StandLeashWalkBackRemember(ai, bot)")
+        guard = tether.index("ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz)")
+        hold = tether.index("ai::FightTetherHoldCurrentTarget(ai, bot);")
+        self.assertLess(move, remember)
+        self.assertLess(remember, guard)
+        self.assertLess(guard, hold)
+        self.assertLess(tether.index("RecordGuardedPartyWalk("), hold)
+        sup = body(REACH_CPP, "bool ai::FightTetherSupervise(")
+        gate = sup.index("if (!FightTetherHoldAwaitsWalk(tether))")
+        self.assertLess(gate, sup.index("FightTetherHoldTarget("))
+        note = body(REACH_CPP, "void ai::FightTetherHoldCurrentTarget(")
+        self.assertIn("FightTetherHoldTarget(", note)
+
     def test_reach_actions_ask_the_tether_after_the_leash(self):
         self.assertEqual(REACH_H.count("FightTetherReachHeld(ai, bot, GetTarget(),"), 2)
         for call in ("sPlayerbotAIConfig.meleeDistance))", "range))"):
@@ -195,9 +213,8 @@ class FightTetherWiringTest(unittest.TestCase):
         for fn in (verdict, walk):
             for word in ("backoff", "retryMs", "RingBackoff"):
                 self.assertNotIn(word, fn)
-        # The tether's ring veto comes after the point is known and the headway is counted, and before the target hold: a blocked
-        # point is a walk that makes no headway (the direct walk and the backoff still engage), but it must not hold a target for a
-        # move that never happens.
+        # The tether's ring veto comes after the point is known and the headway is counted, and before the gated (key-off)
+        # target hold; with TetherHoldAfterChecks the host commits it only after the walk checks and launch guard accept the walk.
         sup = body(REACH_CPP, "bool ai::FightTetherSupervise(")
         ring = sup.index("ai::StandLeashEndKeepout(ai, wx, wy, wz)")
         self.assertLess(sup.index("FightTetherNoteWalkHeadway("), ring)
@@ -241,7 +258,7 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("atMember = true;", helper)                                 # the two are told apart
         self.assertNotIn("sPlayerbotAIConfig", helper)                            # no key of its own: the tether's read gates it
         # A hazard-blocked point still counts in the headway (the direct walk and the backoff engage): the veto comes after the
-        # count, like the ring's, and before the target hold.
+        # count, like the ring's, and before the gated (key-off) target hold.
         self.assertLess(sup.index("FightTetherNoteWalkHeadway("), sup.index("if (hazardNear)"))
         self.assertLess(sup.index("if (hazardNear)"), sup.index("FightTetherHoldTarget("))
 
@@ -285,7 +302,7 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertLess(sup.index("if (!ReadFightTether(ai, bot, tether, m))"), sup.index("ShortenOutOfHazards("))
         self.assertIn("if (hazardAtMember || !ShortenOutOfHazards(ai, bot, tether, m, wx, wy, wz)", sup)
         shorten = sup.index("ShortenOutOfHazards(ai, bot, tether, m, wx, wy, wz")
-        # The ring and live-mine veto runs on the shortened point, and the target hold only after a walk is really made.
+        # The ring and live-mine veto runs on the shortened point, and the gated (key-off) target hold only after them.
         for later in ("ai::StandLeashEndKeepout(ai, wx, wy, wz)", "StandPullWalkEntersMineRing(bot, wx, wy, wz)",
                       "FightTetherHoldTarget("):
             self.assertLess(shorten, sup.index(later))
