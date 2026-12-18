@@ -16,6 +16,8 @@
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonRoster.h"
 #include "host/TbAddonRosterPure.h"
+#include "host/TbBackpackSlots.h"
+#include "host/TbBotGiftPure.h"
 #include "host/TbTactics.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"
@@ -24,12 +26,16 @@
 
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotDbStore.h"
+#include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "PlayerbotAIStorage.h"
 
+#include "Bag.h"
 #include "BattlenetAccountMgr.h"
 #include "CharacterCache.h"
 #include "Group.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "RBAC.h"
@@ -202,6 +208,67 @@ bool WriteBehavior(Player* bot, PlayerbotAI* ai, BehaviorToggle const& toggle, b
     return tactics::ApplyToggle(bot, verb, enable ? tactics::ToggleOp::On : tactics::ToggleOp::Off, state, code, detail);
 }
 
+// The best tradeable upgrade for the master in the bot's bags (stat weight of the master's spec), for the
+// panel instead of a chat line. Nothing for a masterless bot or a bot whose master is another bot.
+static TortoiseBots::gift::Offer BestGiftFor(Player* bot, Player* master)
+{
+    TortoiseBots::gift::Offer best;
+    if (!bot || !master || master == bot || !master->GetSession() || BotMgr::Instance().IsBot(master->GetGUID()))
+        return best;
+    uint8 const masterClass = master->GetClass();
+    uint32 specId = sRandomItemMgr.GetPlayerSpecId(master);
+    if (!specId)
+        specId = sRandomItemMgr.GetFallbackSpecId(masterClass);
+    if (!specId)
+        return best;
+
+    auto weightOf = [&](ItemTemplate const* tpl) -> uint32
+    {
+        ItemSpecType itSpec;
+        return sRandomItemMgr.CalculateStatWeight(masterClass, static_cast<uint8>(specId), tpl, itSpec);
+    };
+    auto consider = [&](uint32 bag, uint32 slot, Item* item)
+    {
+        if (!item)
+            return;
+        ItemTemplate const* tpl = item->GetTemplate();
+        if (!tpl || (tpl->GetClass() != ITEM_CLASS_WEAPON && tpl->GetClass() != ITEM_CLASS_ARMOR))
+            return;
+        switch (tpl->GetInventoryType())
+        {
+            case INVTYPE_NON_EQUIP: case INVTYPE_BODY: case INVTYPE_TABARD: case INVTYPE_BAG:
+            case INVTYPE_QUIVER: case INVTYPE_AMMO:
+                return;
+            default:
+                break;
+        }
+        if (!item->CanBeTraded(false, true) || item->IsBindedNotWith(master))
+            return;
+        if (master->CanUseItem(tpl) != EQUIP_ERR_OK)
+            return;
+        uint8 const equipSlot = master->FindEquipSlot(item, NULL_SLOT, true);
+        if (equipSlot == NULL_SLOT)
+            return;
+        uint32 worn = 0;
+        if (Item* wornItem = master->GetItemByPos(INVENTORY_SLOT_BAG_0, equipSlot))
+            if (ItemTemplate const* wornTpl = wornItem->GetTemplate())
+                worn = weightOf(wornTpl);
+        TortoiseBots::gift::Consider(best, item->GetEntry(), bag, slot, weightOf(tpl), worn);
+    };
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+        consider(INVENTORY_SLOT_BAG_0, slot, bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+        Bag* bag = bagItem ? bagItem->ToBag() : nullptr;
+        if (!bag)
+            continue;
+        for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+            consider(bagSlot, slot, bag->GetItemByPos(static_cast<uint8>(slot)));
+    }
+    return best;
+}
+
 std::string BuildBotStateFields(Player* bot, PlayerbotAI* ai)
 {
     std::string fields = "move=" + roster::MovementWord(bot, ai);
@@ -217,6 +284,8 @@ std::string BuildBotStateFields(Player* bot, PlayerbotAI* ai)
     }
     fields += std::string(",sap=") +
         (ai->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT) ? "off" : "on");
+    // Bag room and an upgrade for the master, ahead of the trimmable spec and focus tail.
+    fields += TortoiseBots::gift::FormatFields(bot->GetFreeInventorySlotCount(), BestGiftFor(bot, ai->GetMaster()));
 
     std::size_t specCount = 0;
     char const* const* specsList = SpecStrategies(specCount);
