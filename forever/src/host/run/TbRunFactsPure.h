@@ -648,6 +648,7 @@ struct CreatureObs
     std::uint32_t ccRemainMs = 0;
     std::uint32_t ccImmune = 0;
     float healthPct = -1.0f;        // -1: not read
+    bool protectionCleared = false; // only a positive attackability check on the event target
 };
 
 // The floor under a flier: found + z. Asked only when AirborneFloorAsked says (one height query).
@@ -1790,6 +1791,7 @@ struct StandPullOwnObs
     // The spawn's own body (the map holds it): alive, carrying a stealth or invisibility aura (IsStealthed), in combat. A
     // formation of stealthed bodies is unpullable (Pullable), so StandPullStealthedPass passes the row instead of waiting.
     bool bodyAlive = false;
+    float distPoint = -1.0f;
     bool stealthed = false;
     bool inCombat = false;
     // The whole formation, read by the host over every loaded member of the creature's group (not only the row's own
@@ -1881,6 +1883,7 @@ inline void FillStandPullOwn(Facts& f, std::vector<StandPullOwnObs> const& seen)
     bool anyUnread = false;
     for (StandPullOwnObs const& o : seen)
         anyUnread = anyUnread || o.unread;
+    f.standPullOwnUnread = f.standPullOwnUnread || anyUnread; // the stealth bait: no formation is dead on an unread own spawn
     for (StandPullOwnObs const& o : seen)
     {
         // The formation's own read (formationStealthed: every configured member accounted for, the living ones stealthed and out
@@ -1897,6 +1900,9 @@ inline void FillStandPullOwn(Facts& f, std::vector<StandPullOwnObs> const& seen)
     }
     for (StandPullOwnObs const& o : seen)
     {
+        if (o.alive && o.distPoint >= 0.0f &&
+            (f.standPullOwnNearestYd < 0.0f || o.distPoint < f.standPullOwnNearestYd))
+            f.standPullOwnNearestYd = o.distPoint;
         if (!o.formation)
             continue;
         if (std::find(f.standPullOwnRead.begin(), f.standPullOwnRead.end(), o.formation) == f.standPullOwnRead.end())
@@ -2764,6 +2770,7 @@ public:
     virtual std::string EntryName(std::uint32_t /*entry*/) { return std::string(); }
     virtual bool TaskBags(ai::PlanStep const& /*step*/, TaskView& /*out*/) { NotKnown("carrier"); return false; }
     // WC: a hold step done by instance data (the row's `entry` is the data id: CWC_TYPE_DISCIPLE and the like).
+    virtual bool BlackmawSpiritDone() { return false; }
     virtual bool InstanceData(std::uint32_t /*id*/, long long& /*out*/) { NotKnown("eventData"); return false; }
     // The task module's order for the retire (an order whose bot is gone): the world drops its task and its answer.
     virtual void RetireTask() {}
@@ -2976,6 +2983,22 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
     bool const wantsApproach = !f.seen && run.phase != Phase::Walk && !run.regroup && lead.mapId == run.plan->map;
     f.approachRead = f.seen || wantsApproach;
     bool const ownStep = run.step < run.plan->steps.size() && step == &run.plan->steps[run.step];
+    // The corpse can be gone. Only the instance can prove a previous kill.
+    if (run.plan->map == 2974 && lead.mapId == 2974 && step->entry == 247231 &&
+        (step->kind == ai::PlanStepKind::Boss ||
+         (step->kind == ai::PlanStepKind::Hold && step->flags == ai::kPlanFlagDoneAttackable)) &&
+        w.BlackmawSpiritDone())
+    {
+        if (step->kind == ai::PlanStepKind::Hold)
+        {
+            f.eventData = 3;
+            return;
+        }
+        // The Spirit's death proves the boss, not the rest of the row: its Profane Totems are independent spawns the encounter
+        // script does not despawn. The boss row's scan below still reads them, so FightStepEnd waits for any that stand.
+        f.bossOwnDead = true;
+        f.bossOwnDeadEntry = step->entry;
+    }
 
     auto approach = [&](float x, float y, float z, bool way, bool incomplete)
     {
@@ -3172,8 +3195,8 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             // An open's object is its door: the run counts the step done when it reads open already.
             if (step->kind == ai::PlanStepKind::Open && !step->openProof)
                 ReadWaitObject(f, w.ObjectAt(*step));
-            // An open_proof's success sign (the statue's light): read every tick, before the order and after the use's answer.
-            if (step->kind == ai::PlanStepKind::Open && step->openProof)
+            // Read the proof before sending the order and again after the use answers.
+            if (step->openProof)
                 ReadOpenProof(f, w.ProofAt(*step));
             // The corpses this row can loot (the entry's at the plan's point, the row's own unit wherever it fell), read while no order
             // is out and never over a corpse the run already remembers for the entry. Each lists the members whose own path does not reach it.
@@ -3298,6 +3321,17 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
                     f.eventData = value;
                 else
                     w.NotKnown("eventData");
+            }
+            if (step->flags & ai::kPlanFlagDoneAttackable)
+            {
+                // Separate from the wave list. An empty scan or a dead target is never success.
+                for (CreatureObs const& c : w.CreaturesOfEntry(step->entry, toPoint + step->radius + 1.0f))
+                    if (c.handle && c.entry == step->entry && c.alive && c.hostile && c.attackable && c.selectable &&
+                        !c.evading && c.protectionCleared && Dist3(c.x, c.y, c.z, step->x, step->y, step->z) <= step->radius)
+                    {
+                        f.eventData = 1;
+                        break;
+                    }
             }
             if (byObject)
                 ReadWaitObject(f, w.ObjectAt(*step));
