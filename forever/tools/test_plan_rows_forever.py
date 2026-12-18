@@ -148,19 +148,18 @@ SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
 SHAPERS_SLIME_STAND_KEY = (1, 17)
 SHAPERS_SLIME_PULL_KEY = (1, 18)
 SHAPERS_SLIME_SHOT_YD = 29.0  # a 30 yd ranged opener less the stand-pull margin (kStandPullMarginYd)
-# Ambient creatures (critters, factions 35/188/190) and DNT kill-credit triggers of map 3001: not hostile packs.
-SHAPERS_NEUTRAL = (1420, 2914, 4953, 13321, 261791, 261866, 261941, 261952, 261980, 263277, 263458, 263460,
-                   263461, 263462, 263714, 263715, 263716, 263717, 263878, 272457, 272458, 272459, 272460)
 SHAPERS_PINS = os.path.join(ROOT, 'data', 'plans', 'the-shapers-terrace-clearance-pins.tsv')
 SHAPERS_APPROACH_YD = 20.0
 SHAPERS_APPROACHES = {
     (0, 2): (-5837.515, -1043.370, 12.990),
     (1, 0): (-5670.428, -1092.918, 10.800),
     (2, 0): (-5868.880, -1254.800, -6.200),
-    (3, 0): (-6033.905, -1454.470, 5.100),
+    (3, 0): (-6005.333, -1440.000, 4.908),   # on 3001_43_34's floor, reachable and 28.7 yd from the first live pack
     (4, 0): (-5934.740, -1728.810, 9.260),
     (5, 0): (-5847.170, -1763.147, 20.500),
 }
+SHAPERS_SWIM_FLAG = 524288
+SHAPERS_BOSS_KEY = (0, 77)
 
 
 def shapers_exit_clearance(steps):
@@ -194,6 +193,24 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
             or int(landing['flags']) != 134217728 or float(landing['radius']) != 8.0
             or xyz(landing) != SHAPERS_LANDING):
         problems.append('the entrance drop is not the walkable ledge move then a landing-only portal checkpoint at the pool')
+    exit_move = steps.get((0, 2))
+    if not exit_move or exit_move['kind'] != 'move' or (int(exit_move['flags']) & SHAPERS_SWIM_FLAG) == 0:
+        problems.append('the move out of the landing pool does not carry kPlanFlagSwimOk (524288) for the deep water')
+    if any(int(u['entry']) == 262000 for u in units) or any(
+            r['kind'] == 'pull' and '262000' in [e.strip() for e in str(r['entries']).split(',')] for r in steps.values()):
+        problems.append('the airborne Pterrordax 262000 is still in the walking route')
+    for q, r in sorted(steps.items()):
+        if r['kind'] != 'pull':
+            continue
+        ents = {int(e) for e in str(r['entries']).split(',') if e.strip()}
+        rad = float(r['radius'])
+        covered = [(u, math.dist(xyz(r), xyz(u))) for u in units
+                   if (int(u['leg']), int(u['seq'])) > q and int(u['entry']) in ents and math.dist(xyz(r), xyz(u)) <= rad]
+        if covered:
+            u, d = min(covered, key=lambda t: t[1])
+            problems.append(f'pull row {q} ({r["entries"]}) radius {rad:g} covers the later unit {u["entry"]} at '
+                            f'({u["leg"]}, {u["seq"]}) {d:.1f} yd away')
+            break
     for key, want in sorted(SHAPERS_APPROACHES.items()):
         row = steps.get(key)
         if not row or row['kind'] != 'move' or xyz(row) != want:
@@ -234,18 +251,18 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
         if not gap > 6.0:
             problems.append(f'{key} {spot} has {gap:.3f} yd clearance from the exit trigger, need > 6')
             break
-    boss = steps.get((0, 78))
+    boss = steps.get(SHAPERS_BOSS_KEY)
     if (not boss or boss['kind'] != 'boss' or int(boss['entry']) != 261811
             or str(boss['entries']) != '253218,261898'):
         problems.append("Tor'Rel's boss row does not keep Izha'Rel first and group the two Ravasaur juveniles")
     else:
-        rows = [u for u in units if (int(u['leg']), int(u['seq'])) == (0, 78)]
+        rows = [u for u in units if (int(u['leg']), int(u['seq'])) == SHAPERS_BOSS_KEY]
         if sorted((int(u['entry']), str(u['role'])) for u in rows) != [
                 (253218, 'first'), (261811, 'boss'), (261898, 'pack'), (261898, 'pack')]:
             problems.append("Tor'Rel's boss row does not own both Ravasaur juveniles")
         bosses = [u for u in units if int(u['entry']) in (261811, 253218)]
         for u in units:
-            if (int(u['leg']), int(u['seq'])) == (0, 78):
+            if (int(u['leg']), int(u['seq'])) == SHAPERS_BOSS_KEY:
                 continue
             d = min(math.dist(xyz(u), xyz(b)) for b in bosses) if bosses else 999.0
             if d < 10.0:
@@ -266,8 +283,7 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
     else:
         pins = PC.load_pins(SHAPERS_PINS)
         used = set()
-        errors, _warnings = PC.clearance(steps, units, 3001, neutral=SHAPERS_NEUTRAL, waive=pins, used_pins=used,
-                                         pool_twins_only=True)
+        errors, _warnings = PC.clearance(steps, units, 3001, waive=pins, used_pins=used, **PC.MAP_OPTIONS[3001])
         problems.extend('plan_clearance: ' + e for e in errors)
         stale = sorted(set(pins) - used)
         if stale:
@@ -20682,6 +20698,94 @@ def test_the_shapers_terrace_review():
     return problems
 
 
+def test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool():
+    """TBF #1265: the Terrace corrections are PLAN_FIXES on the 0cecc2524 export, not hand edits a fresh export would lose."""
+    problems = []
+    if P.PLAN_FIXES.get('the_shapers_terrace') is not P.fix_the_shapers_terrace:
+        return ['plan_rows_forever.PLAN_FIXES has no the_shapers_terrace fix']
+    if P.PLAN_BOSS_FIXES.get('the_shapers_terrace') is not P.fix_the_shapers_terrace_boss:
+        problems.append('plan_rows_forever.PLAN_BOSS_FIXES has no the_shapers_terrace boss-row fix')
+
+    def st(leg, seq, kind, x=0.0, y=0.0, z=0.0, radius=0.0, flags=0, entries='', comment='', entry=0):
+        return dict(plan='the_shapers_terrace', leg=leg, seq=seq, kind=kind, entry=entry, x=x, y=y, z=z, radius=radius,
+                    item=0, param=0, flags=flags, timeout_s=0, entries=entries, comment=comment)
+
+    def un(leg, seq, idx, entry, x=0.0, y=0.0, z=0.0):
+        return dict(plan='the_shapers_terrace', leg=leg, seq=seq, idx=idx, entry=entry, x=x, y=y, z=z, role='pack', comment='')
+
+    steps = [
+        st(0, 0, 'move', -5914.010, -977.200, 63.380, comment='via'),
+        st(0, 1, 'move', -5894.650, -1006.330, 9.600, comment='via'),
+        st(0, 2, 'move', -5806.950, -1052.150, 12.993, comment='to'),
+        st(0, 3, 'pull', -5652.260, -916.570, 19.390, radius=19.7, entries='253215,261898', comment='pull group 41'),
+        st(0, 4, 'pull', -5479.860, -1012.780, 12.190, radius=20.8, entries='262696', comment='pull group 49'),
+        st(0, 5, 'pull', -5729.030, -493.420, 240.730, radius=10.0, entries='262000', comment='pull group 22'),
+        st(0, 6, 'pull', -5627.950, -1213.860, 34.810, radius=10.0, entries='261898', comment='pull group 60'),
+        st(0, 7, 'pull', -5627.340, -1232.540, 35.080, radius=10.0, entries='261898', comment='pull group 68'),
+        st(0, 8, 'boss', -5628.320, -1223.800, 33.836, entries='253218', comment='boss', entry=261811),
+        st(1, 0, 'move', -5700.230, -1100.840, 10.732, comment='to'),
+        st(1, 1, 'pull', -5802.310, -1279.340, -6.780, radius=18.4, entries='262684', comment='pull group 15'),
+        st(1, 2, 'pull', -5819.800, -1182.020, -3.180, radius=10.0, entries='261750', comment='pull group 16'),
+        st(1, 3, 'pull', -5813.410, -1201.070, -5.470, radius=15.0, entries='262027', comment='pull group 17'),
+        st(2, 0, 'move', -5843.570, -1264.710, -6.174, comment='to'),
+        st(3, 0, 'move', -6017.500, -1476.700, 5.376, comment='to'),
+        st(4, 0, 'move', -5914.740, -1706.810, 8.922, comment='to'),
+        st(5, 0, 'move', -5833.900, -1789.850, 23.405, comment='to'),
+        st(3, 1, 'pull', -6013.910, -1472.470, 5.120, radius=15.6, entries='262164', comment='pull group 0'),
+        st(3, 2, 'pull', -6000.890, -1476.300, 8.710, radius=10.0, entries='262164', comment='pull group 1'),
+    ]
+    units = [
+        un(0, 5, 0, 262000, -5729.030, -493.424, 240.734),
+        un(0, 6, 0, 261898, -5627.950, -1213.860, 34.809),
+        un(0, 7, 0, 261898, -5627.340, -1232.540, 35.081),
+        un(0, 8, 0, 261811, -5628.320, -1223.800, 33.836),
+        un(0, 8, 1, 253218, -5631.650, -1225.240, 33.516),
+        un(1, 1, 0, 262684, -5810.070, -1282.520, -7.084),
+        un(1, 2, 0, 261750, -5819.800, -1182.020, -3.184),
+        un(1, 3, 0, 262027, -5817.940, -1199.130, -4.994),
+    ]
+    log = []
+    P.fix_the_shapers_terrace(steps, units, log)
+    by = {(int(s['leg']), int(s['seq'])): s for s in steps}
+    if by.get((0, 1), {}).get('kind') != 'portal' or int(by.get((0, 1), {}).get('flags', 0)) != 134217728:
+        problems.append('the landing move is not fixed to the landing-only portal checkpoint')
+    if (float(by[(0, 2)]['x']), float(by[(0, 2)]['y']), float(by[(0, 2)]['z'])) != SHAPERS_APPROACHES[(0, 2)] \
+            or not int(by[(0, 2)]['flags']) & SHAPERS_SWIM_FLAG:
+        problems.append('the leg 0 exit move is not the checked approach with the swim flag')
+    if (float(by[(3, 0)]['x']), float(by[(3, 0)]['y']), float(by[(3, 0)]['z'])) != SHAPERS_APPROACHES[(3, 0)]:
+        problems.append('King Op opening approach is not the walkable mesh point')
+    if float(by[(0, 3)]['radius']) != 12.0 or float(by[(0, 4)]['radius']) != 12.0 or float(by[(3, 1)]['radius']) != 10.0:
+        problems.append('the overlapping pull radii were not tightened')
+    if any(str(s.get('entries')) == '262000' for s in steps) or any(int(u['entry']) == 262000 for u in units):
+        problems.append('the airborne 262000 is still in the plan')
+    l1 = sorted((s for s in steps if s['leg'] == 1), key=lambda s: s['seq'])
+    order = [(s['kind'], s['comment']) for s in l1]
+    if order != [('move', 'to'), ('pull', 'pull group 17'), ('move', 'stand for pull group 15'),
+                 ('pull', 'pull group 15; stand pull'), ('pull', 'pull group 16')]:
+        problems.append(f'leg 1 Seeping Slime order is {order}')
+    elif abs(float(l1[2]['x']) + 5812.250) > 0.001 or int(l1[3]['flags']) != 16785408:
+        problems.append('the Seeping Slime stand move or stand-pull flags are wrong')
+    boss = by.get((0, 5))
+    if not boss or str(boss['entries']) != '253218,261898':
+        problems.append(f"Tor'Rel's boss row entries are {boss and boss.get('entries')}")
+    elif sorted((int(u['entry']), int(u['idx'])) for u in units if (u['leg'], u['seq']) == (0, 5)) != \
+            [(253218, 1), (261811, 0), (261898, 2), (261898, 3)]:
+        problems.append("Tor'Rel's boss row does not own both 261898 juveniles after 253218")
+    # idempotence: a second pass changes nothing
+    before = [dict(s) for s in steps], [dict(u) for u in units]
+    P.fix_the_shapers_terrace(steps, units, [])
+    if ([dict(s) for s in steps], [dict(u) for u in units]) != before:
+        problems.append('the fix is not idempotent')
+    fake = {'ai_dungeon_boss': (['map', 'entry', 'name'], [{'map': 3001, 'entry': 261811, 'name': ''}])}
+    P.fix_the_shapers_terrace_boss(fake, [])
+    if {'map': 3001, 'entry': 253218, 'name': ''} not in fake['ai_dungeon_boss'][1]:
+        problems.append('the boss table fix did not add Izha' + "'" + 'Rel 253218')
+    P.fix_the_shapers_terrace_boss(fake, [])
+    if sum(1 for r in fake['ai_dungeon_boss'][1] if r['entry'] == 253218) != 1:
+        problems.append('the boss table fix is not idempotent')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -21160,6 +21264,11 @@ def main():
     bad += bool(problems)
     problems = test_the_shapers_terrace_review()
     print("the_shapers_terrace review round 1:", 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool()
+    print('the_shapers_terrace fixes in the re-anchoring tool:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

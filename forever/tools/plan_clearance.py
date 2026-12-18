@@ -29,7 +29,8 @@ Liveness (plan order, legs ascending, seq ascending):
     or a lane with no spawn row) is only ever a WARNING (`UNPULLED lane`, never hidden: dire_maul_north's corridor Brute was such a
     patrol and wiped a run); `unpulled_lanes=True` makes them errors. Pool alternates (guid >= 25000000) are left out;
   `pool_twins_only=True` drops only a high-guid spawn at the same point as a low-guid twin, keeping a custom map's own
-  high-guid spawns. `neutral`
+  high-guid spawns; `MAP_OPTIONS[map_id]` (the CLI applies it too) supplies the per-map neutral entries and this flag.
+  `neutral`
     entries are in no pull and ignored; a wanderer's `wander` (yd, optional 9th column of the spawns lists; the committed lists do not
     carry it yet: 0) is taken off the distance.
 
@@ -98,6 +99,16 @@ BOSS_OWN_YD = 15.0
 # A plan's zero boss radius loads as this (DungeonPlanPolicy.h kPlanDefaultBossRadius): the live boss step lists only creatures
 # within its radius (TbRunFactsPure.h:791), so an `entries` add outside it is not in the fight and stays alive.
 BOSS_DEFAULT_RADIUS_YD = 30.0
+# Per-map clearance settings shared by the CLI and the plan tests: custom maps whose live spawns all carry high guids
+# (`pool_twins_only=True` keeps them, dropping only a high-guid pool twin beside a low-guid spawn), and each map's
+# ambient creatures and DNT triggers that are not hostile packs (`neutral`).
+MAP_OPTIONS = {
+    3001: {
+        'neutral': (1420, 2914, 4953, 13321, 261791, 261866, 261941, 261952, 261980, 263277, 263458, 263460,
+                    263461, 263462, 263714, 263715, 263716, 263717, 263878, 272457, 272458, 272459, 272460),
+        'pool_twins_only': True,
+    },
+}
 
 Finding = collections.namedtuple('Finding', 'leg seq what kind ident yd level text')
 
@@ -598,7 +609,8 @@ def main(argv=None):
         steps, units = T.final_plan(name)
         errs, warns = clearance(steps, units, mp,
                                 waive=load_pins(opt['--pins']) if '--pins' in opt else None,
-                                scope=scope_rows(*ranges) if ranges else None)
+                                scope=scope_rows(*ranges) if ranges else None,
+                                **MAP_OPTIONS.get(mp, {}))
         print(f'{name}: {len(errs)} errors, {len(warns)} warnings')
         for e in errs:
             print('  ERROR', e)

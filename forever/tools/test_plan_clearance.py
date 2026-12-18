@@ -337,6 +337,19 @@ class ChangedRows(unittest.TestCase):
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:0-1'), 1)   # unwaived errors
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:2-3'), 0)   # warnings only / clean
 
+    def test_cli_applies_custom_map_spawn_policy(self):
+        # Map 3001's live spawns all carry high guids: the CLI must keep them and apply its neutral entries exactly as
+        # the plan test does, instead of dropping all 445 spawns and approving the route unchecked.
+        import subprocess
+        self.assertIn(3001, PC.MAP_OPTIONS)
+        self.assertTrue(PC.MAP_OPTIONS[3001].get('pool_twins_only'))
+        self.assertTrue(PC.MAP_OPTIONS[3001].get('neutral'))
+        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
+        res = subprocess.run([sys.executable, cli, 'the_shapers_terrace', '--scope', '3:0-1'],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertNotIn(': 0 errors, 0 warnings', res.stdout)
+
 
 class Scope(unittest.TestCase):
     def test_scope_rows(self):

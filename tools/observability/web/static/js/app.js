@@ -9249,7 +9249,8 @@
   // over an hp< threshold keeps the phase the group saw. Missing file or an older daemon: no panel and no map changes.
   const cmdBossPhase = {};
   // phaseKey -> {start: the live fight's start ms, times: {phase name: ms since it when entered},
-  // phase: the panel's last processed phase (separate from the map's cmdBossPhase latch), repeats: phases re-entered}
+  // phase: the panel's last processed phase (separate from the map's cmdBossPhase latch), repeats: phases re-entered,
+  // since: each repeated phase's current-cycle evidence bound (the last confirmed intervening phase's time)}
   const cmdBossPhaseAt = {};
   const cmdBossSeen = {}; // commander -> entry -> {name, seenAt}: a boss the fight had and the reports now leave out
   function cmdBossTable() {
@@ -9299,12 +9300,14 @@
       const phaseAt = fight ? null : sameFight ? kept.times || {} : {};
       const priorPhase = fight ? (cmdBossPhase[phaseKey] || null) : sameFight ? (kept.phase || null) : null;
       const phaseRepeats = fight ? null : sameFight ? kept.repeats || null : null;
+      const phaseSince = fight ? null : sameFight ? kept.since || null : null;
       const model = panel.model(table, Object.assign({}, m, { adds: adds, copies: copies }), events || [], startMs, nowMs,
-        { priorPhase: priorPhase, phaseAt: phaseAt, phaseRepeats: phaseRepeats });
+        { priorPhase: priorPhase, phaseAt: phaseAt, phaseRepeats: phaseRepeats, phaseSince: phaseSince });
       if (!model) return;
-      if (model.phase) cmdBossPhase[phaseKey] = model.phase;
-      if (!fight) cmdBossPhaseAt[phaseKey] = { start: startMs, times: model.phaseAt || {}, phase: model.phase || null,
-        repeats: model.phaseRepeats || null };
+      if (model.phase && !m.ghost) cmdBossPhase[phaseKey] = model.phase;
+      if (!fight) cmdBossPhaseAt[phaseKey] = { start: startMs, times: model.phaseAt || {},
+        phase: m.ghost && kept ? (kept.phase || null) : (model.phase || null),
+        repeats: model.phaseRepeats || null, since: model.phaseSince || null };
       out.push(model);
     });
     return out.sort((a, b) => (a.boss.order - b.boss.order) || (a.boss.entry - b.boss.entry));

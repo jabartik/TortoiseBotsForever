@@ -740,6 +740,11 @@ assert.strictEqual(noPhase.phaseAt, null);
 // A vanished boss row is a ghost: it still draws (as not visible) but never records a phase start of its own.
 const ghostSeen = B.model(ANCHOR_TABLE, { entry: 9001, au: [], uf: "v", ghost: true }, [], 0, 60000, { phaseAt: {} });
 assert.deepStrictEqual(ghostSeen.phaseAt, {}, "a ghost row adds no phase start");
+assert.strictEqual(ghostSeen.phase, null, "a ghost row with no prior phase says nothing about the phase");
+const ghostPrior = B.model(ANCHOR_TABLE, { entry: 9001, au: [], uf: "v", ghost: true }, [], 0, 60000,
+  { priorPhase: "fight", phaseAt: { fight: 50000 } });
+assert.strictEqual(ghostPrior.phase, "fight", "a ghost row keeps the last observed phase");
+assert.strictEqual(ghostPrior.phaseAt.fight, 50000, "a ghost row keeps the phase-start map");
 
 const durCast = [{ k: "cast", t: 8000, sid: 7, n: "Dur Boss" }];
 const durSeen = B.model(ANCHOR_TABLE, { entry: 9002, au: [] }, durCast, 0, 20000).abilities.find((a) => a.sid === 7);
@@ -807,6 +812,35 @@ lateFirst = B.model(REPEAT_TABLE, { entry: 9101, au: [{ id: 501 }] }, blueCast, 
   { priorPhase: lateFirst.phase, phaseAt: lateFirst.phaseAt, phaseRepeats: lateFirst.phaseRepeats });
 assert.deepStrictEqual([repeatRow(lateFirst).next.lo, repeatRow(lateFirst).next.hi], [37000, 37000],
   "a later report of the same first cycle keeps the observed cast");
+// ---- a re-entered phase keeps a cast that arrived before its first report (the last confirmed intervening phase) ----
+const CYCLE_TABLE = B.normalize({ bosses: [
+  { entry: 9103, name: "Cycle Boss", map: 309, order: 0,
+    abilities: [{ key: "52", a: 6000, b: 6000, c: 6000, d: "p=red;from=red" }],
+    phases: [{ key: "blue", a: "aura=501", b: 1 }, { key: "red", a: "aura=502", b: 2 }], adds: [], notes: [] },
+]});
+const cycleRow = (m) => m.abilities.find((a) => a.sid === 52);
+let cy = B.model(CYCLE_TABLE, { entry: 9103, au: [{ id: 502 }] }, [], 0, 80000,
+  { priorPhase: null, phaseAt: {} });
+assert.strictEqual(cy.phase, "red");
+cy = B.model(CYCLE_TABLE, { entry: 9103, au: [{ id: 501 }] }, [], 0, 103000,
+  { priorPhase: "red", phaseAt: cy.phaseAt, phaseRepeats: cy.phaseRepeats, phaseSince: cy.phaseSince });
+assert.strictEqual(cy.phase, "blue");
+const redBlast = [{ k: "cast", t: 110000, sid: 52 }];
+cy = B.model(CYCLE_TABLE, { entry: 9103, au: [{ id: 502 }] }, redBlast, 0, 112000,
+  { priorPhase: "blue", phaseAt: cy.phaseAt, phaseRepeats: cy.phaseRepeats, phaseSince: cy.phaseSince });
+assert.strictEqual(cy.phase, "red");
+assert.strictEqual(cy.phaseSince && cy.phaseSince.red, 103000, "the new red cycle is bounded by the last confirmed blue");
+assert.deepStrictEqual([cycleRow(cy).next.lo, cycleRow(cy).next.hi], [116000, 116000],
+  "a cast received before the first red report still anchors the new cycle");
+cy = B.model(CYCLE_TABLE, { entry: 9103, au: [{ id: 502 }] }, redBlast, 0, 114000,
+  { priorPhase: "red", phaseAt: cy.phaseAt, phaseRepeats: cy.phaseRepeats, phaseSince: cy.phaseSince });
+assert.deepStrictEqual([cycleRow(cy).next.lo, cycleRow(cy).next.hi], [116000, 116000],
+  "a later report of the same red cycle keeps the cast-based window");
+const staleRed = [{ k: "cast", t: 90000, sid: 52 }];
+cy = B.model(CYCLE_TABLE, { entry: 9103, au: [{ id: 502 }] }, staleRed, 0, 113000,
+  { priorPhase: "blue", phaseAt: { red: 80000, blue: 103000 }, phaseRepeats: { red: true }, phaseSince: { red: 103000 } });
+assert.deepStrictEqual([cycleRow(cy).next.lo, cycleRow(cy).next.hi], [119000, 119000],
+  "an old-cycle red cast before the last blue is shut out");
 const ONESHOT_TABLE = B.normalize({ bosses: [
   { entry: 9102, name: "One-shot Boss", map: 309, order: 0,
     abilities: [{ key: "12", a: 6000, b: 0, c: 0, d: "p=blue;from=blue" }],
