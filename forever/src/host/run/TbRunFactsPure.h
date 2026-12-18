@@ -2051,6 +2051,7 @@ struct EngagedObs
     bool randomMoves = false;       // its default movement is RANDOM (ReadCreatureRandomMoves; the wander wait's gate)
     std::uint32_t charmedByEntry = 0; // a party member under a damage-break charm: its charmer's entry
     std::string charmedAllyName;      // ... and the member's name (UnitFact::charmedAllyName)
+    std::uint64_t formation = 0;      // the formation it walks in (UnitFact::formation; 0: not read)
 };
 
 inline UnitFact EngagedFact(EngagedObs const& e)
@@ -2092,6 +2093,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.randomMoves = e.randomMoves;
     u.charmedByEntry = e.charmedByEntry;
     u.charmedAllyName = e.charmedAllyName;
+    u.formation = e.formation;
     return u;
 }
 

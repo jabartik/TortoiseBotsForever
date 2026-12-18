@@ -19595,13 +19595,19 @@ TB_RUN_FN bool IsStandReturnOrder(const Run& r, const std::string& order)
 }
 
 // Whether the current row owns a unit at (x,y,z) by its own spawn/group: its own spawn in the row's radius, a formation
-// the row keeps for the step, or the current step's own entry and radius at the point.
+// the row keeps for the step, or the current step's own entry and radius at the point. A formation read beside the row's
+// own packs is never admitted by its live position.
 inline bool BodyPullRowPlanOwns(const Run& r, const UnitFact& u, float x, float y, float z)
 {
     if (u.spawnOwned)
         return true;
-    if (u.formation && r.standPullOwnStep == r.step && r.standPullOwn.count(u.formation))
-        return true;
+    if (u.formation && r.standPullOwnStep == r.step)
+    {
+        if (r.standPullOwn.count(u.formation))
+            return true;
+        if (!r.standPullOwn.empty())
+            return false;
+    }
     const PlanStep* const s = Current(r);
     return s && (u.hasSpawn || u.x != 0.0f || u.y != 0.0f || u.z != 0.0f) &&
         ai::StepOwnsUnit(*s, u.entry, x, y, z);
@@ -19624,8 +19630,9 @@ inline bool BodyPullRowOwnUnit(const Run& r, const Facts& f, const UnitFact& u)
 }
 
 // Whether a unit fact handed in by a caller (an engaged or joiner fact, which may carry no spawn or formation) is the
-// row's own: a recorded row handle, an own spawn or formation, the current row's own point, or a read list unit whose
-// full facts decide (another step's pack and a formation ScopeStandPullFacts dropped stay foreign).
+// row's own: a recorded row handle, one of the row's matched spawns, an own spawn or formation, the current row's own
+// point, or a read list unit whose full facts decide (another step's pack and a formation ScopeStandPullFacts dropped
+// stay foreign).
 inline bool BodyPullRowOwnFact(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!u.guid)
@@ -19638,6 +19645,9 @@ inline bool BodyPullRowOwnFact(const Run& r, const Facts& f, const UnitFact& u)
         if (foreign != r.standPullForeign.end() && !r.standPullOwn.count(foreign->second))
             return false;
     }
+    for (const PackSpawnFact& spawn : f.stepPackSpawns)
+        if (spawn.guid && spawn.guid == u.guid)
+            return true;
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
         for (const UnitFact& listed : *list)
             if (listed.guid == u.guid)
@@ -19650,14 +19660,17 @@ inline bool BodyPullRowOwnFact(const Run& r, const Facts& f, const UnitFact& u)
     return false;
 }
 
-// Whether a guid is one of the body row's own units: a recorded row handle, or a live list unit that passes the row's
-// ownership check (another step's pack around the row is never exempt).
+// Whether a guid is one of the body row's own units: a recorded row handle, one of its matched spawns, or a live list
+// unit that passes the row's ownership check (another step's pack around the row is never exempt).
 inline bool BodyPullRowOwnGuid(const Run& r, const Facts& f, std::uint64_t guid)
 {
     if (!guid)
         return false;
     if (r.bodyRowGuids.count(guid))
         return true;
+    for (const PackSpawnFact& spawn : f.stepPackSpawns)
+        if (spawn.guid && spawn.guid == guid)
+            return true;
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
         for (const UnitFact& u : *list)
             if (u.guid == guid)

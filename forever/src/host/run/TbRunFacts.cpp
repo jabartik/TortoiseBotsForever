@@ -1535,6 +1535,8 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     e.ccImmune = RunCcImmune(other, c.autoCc);
     e.homeYd = ReadCreatureHomeYd(other);
     e.randomMoves = ReadCreatureRandomMoves(other);
+    if (other->IsCreature() && DungeonRun::StandPullPullRow(c.rec->run))
+        e.formation = FormationOf(c, static_cast<Creature*>(other));
     out.push_back(e);
 }
 
