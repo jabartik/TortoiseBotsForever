@@ -5255,6 +5255,9 @@ struct Run
     // per-bot teleports (members first, the lead bot last), but not counted against kMaxApproachSkips, never a summon, and a point
     // that cannot be taken before anybody moved falls back to the plain walk back (WipeReturnFallBack).
     bool strandWipe = false;
+    // With strandApproach: the skip came from an in-sight move row's partial-route stall (PartialStallMoveSkip), so visibility
+    // must neither suppress its landing scan nor drop the skip before dispatch.
+    bool strandPartial = false;
     std::size_t strandIdx = 0;
     float strandX = 0.0f, strandY = 0.0f, strandZ = 0.0f;
     // A pull step's skip goes to a stand beside the pack (TryPullSkip), not onto the pack's own point: the landing
@@ -7385,6 +7388,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.strandOffFloor = false;
     r.strandApproach = false; // a canceled pending rescue is no approach skip any more
     r.strandWipe = false;
+    r.strandPartial = false;
     r.strandStand = false; // ... and with it a pull skip's own landing (TryPullSkip)
     r.skipApproved = false;
     r.skipMembersSent = 0;
@@ -13752,6 +13756,7 @@ inline void StrandFailed(Run& r, const std::string& why)
     if (r.strandApproach && !WipeSkip(r) && r.approachSkips >= kMaxApproachSkips)
     {
         r.strandApproach = false;
+        r.strandPartial = false;
         r.strandDue = false;
         r.walkBack = false;
         Pause(r, "approach skips used up (" + std::to_string(kMaxApproachSkips) + ") at step " + std::to_string(r.step + 1));
@@ -13776,6 +13781,7 @@ inline void StrandFailed(Run& r, const std::string& why)
         // round of hops toward the same point (the walk back would clear and the cap would pause again).
         bool const wipe = WipeSkip(r);
         r.strandApproach = false;
+        r.strandPartial = false;
         r.strandDue = false;
         r.walkBack = false;
         Pause(r, std::string(wipe ? "the wipe return's teleport to the point of step " : "the teleport to the point of step ") +
@@ -14256,6 +14262,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             r.skipMemberOrder.clear();
             r.strandDue = false;
             r.strandApproach = false;
+            r.strandPartial = false;
             r.skipApproved = false;
             r.walkBack = false;
             r.rescueScanWanted = false;
@@ -14867,6 +14874,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
                 StrandCountsForStep(r);
                 r.strandDue = true;
                 r.strandApproach = false; // an older rescue, not an approach skip
+                r.strandPartial = false;
                 r.strandStand = false;     // ... nor a pull skip's own landing
                 r.strandBotOnly = false; // an older rescue: never a bot-only kind
                 r.strandFromOtherPart = false; // ... nor an other-part rescue
@@ -15208,7 +15216,9 @@ inline bool StallPartialAnswerAllowsRun(Run& r, const Facts& f, std::string& why
 // Whether this walk goal is the partial guard's goal (it has seen answers for it).
 inline bool StallPartialGoalSeen(const Run& r, float x, float y, float z)
 {
-    return r.partialStall.goalKey == StallGoalKey(x, y, z);
+    // The stored key comes from the order text, which carries coordinates at one decimal (Num): read the walk's goal the
+    // same way so a plan point with finer coordinates still matches its own order.
+    return r.partialStall.goalKey == StallGoalKey(OrderedCoord(x), OrderedCoord(y), OrderedCoord(z));
 }
 
 // Whether that goal's budget still has room for another partial (fewer than kPartialRouteMaxPartials driven without closing in).
@@ -15216,6 +15226,54 @@ inline bool StallPartialGoalSeen(const Run& r, float x, float y, float z)
 inline bool StallPartialBudgetLeft(const Run& r, float x, float y, float z)
 {
     return StallPartialGoalSeen(r, x, y, z) && r.partialStall.stalled < ai::stall::kPartialRouteMaxPartials;
+}
+
+inline float WalkGoalZ(const Facts& f, float x, float y, float z);
+inline void RescueDue(Run& r, const Facts& f, std::size_t target, bool offFloor = false);
+inline void NoteSkipRefused(Run& r, const std::string& guard, const std::string& numbers);
+inline std::string SkipRefusalNumbers(const Run& r, const Facts& f, const PlanStep& s);
+inline char const* MoveSkipRefusal(const Run& r, const Facts& f, const PlanStep& s);
+inline bool MoveSkipAllowed(const Run& r, const Facts& f, const PlanStep& s);
+inline bool MoveSkipTeleWanted(const Run& r, const Facts& f, const PlanStep& s);
+
+// A move step's own in-sight walk whose partial-route budget is spent (stall:partial): the same skip ApproachHop's hop cap
+// takes for an out-of-sight point (MoveSkipTeleWanted -> RescueDue, strandApproach). True: the skip is armed, no pause.
+inline bool PartialStallMoveSkip(Run& r, const Facts& f, float x, float y, float z, std::string& why)
+{
+    const PlanStep* s = Current(r);
+    bool const activeHop = r.hopWalk && r.walkX == r.hopX && r.walkY == r.hopY && r.walkZ == r.hopZ;
+    if (!s || s->kind != PlanStepKind::Move || IsExactPoint(r.plan, r.step) || r.walkBack || r.detour || activeHop ||
+        r.swimWalkStep == r.step)
+        return false;
+    if (r.phase != Phase::Walk || r.walkX != s->x || r.walkY != s->y || r.walkZ != s->z)
+        return false;
+    float const walkGoalZ = WalkGoalZ(f, s->x, s->y, s->z);
+    bool const exactGoal = x == s->x && y == s->y && z == walkGoalZ;
+    bool const roundedGoal = OrderedCoord(x) == OrderedCoord(s->x) && OrderedCoord(y) == OrderedCoord(s->y) &&
+        OrderedCoord(z) == OrderedCoord(walkGoalZ);
+    if (!exactGoal && !roundedGoal)
+        return false;
+    if (MoveSkipTeleWanted(r, f, *s))
+    {
+        RescueDue(r, f, r.step);
+        r.strandApproach = true;
+        r.strandPartial = true;
+        r.note = why + ": skipped by a teleport to its point";
+        return true;
+    }
+    std::string const numbers = SkipRefusalNumbers(r, f, *s);
+    if (r.approachSkips >= kMaxApproachSkips && MoveSkipAllowed(r, f, *s))
+    {
+        std::string const usedUp = "approach skips used up (" + std::to_string(kMaxApproachSkips) + ")";
+        why += " (" + usedUp + ")";
+        NoteSkipRefused(r, usedUp, numbers);
+    }
+    else if (char const* refused = MoveSkipRefusal(r, f, *s))
+    {
+        why += std::string(" (the skip is not taken: ") + refused + ")";
+        NoteSkipRefused(r, refused, numbers);
+    }
+    return false;
 }
 
 // A plain `cmd move` the run sent was acked: keep the path type its check saw
@@ -15678,7 +15736,7 @@ inline void SpendRescueAsk(Run& r, float x, float y, float z)
         r.rescueScanWanted = false;
 }
 
-inline void RescueDue(Run& r, const Facts& f, std::size_t target, bool offFloor = false)
+inline void RescueDue(Run& r, const Facts& f, std::size_t target, bool offFloor)
 {
     StrandCountsForStep(r);
     RescueLifeArm(r, offFloor); // the rescue's lifecycle opens here: its clock, its asks and its counters start fresh
@@ -15686,6 +15744,7 @@ inline void RescueDue(Run& r, const Facts& f, std::size_t target, bool offFloor 
     r.strandDue = true;
     r.strandApproach = false; // ApproachHop's skip sets it again after this
     r.strandWipe = false;     // WipeReturnRescue sets it again after this
+    r.strandPartial = false;  // PartialStallMoveSkip sets it again after this
     r.strandStand = false;    // ... and with it a pull skip's own landing (TryPullSkip)
     r.skipApproved = false;
     r.skipMembersSent = 0;
@@ -15974,6 +16033,7 @@ inline void OffFloorRescueOff(Run& r, const std::string& note)
     RescueLifeDisarm(r);
     ClearStrandSwimWait(r);
     r.strandDue = false;
+    r.strandPartial = false;
     r.walkBack = false;
     r.leadOffFloorMs = 0;
     r.note = note;
@@ -16281,9 +16341,11 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
         r.noMotionWhy = stallWhy;
     }
     // A partial route answer the run just took: seen here, once, moving or standing (the old 12 s-retry call could not see
-    // the nine answers the budget needs). Its budget spent: the walk pauses now.
+    // the nine answers the budget needs). Its budget spent: the walk pauses now (or takes a move skip).
     if (std::string stallWhy; !StallPartialAnswerAllowsRun(r, f, stallWhy))
     {
+        if (PartialStallMoveSkip(r, f, r.walkPartialX, r.walkPartialY, r.walkPartialZ, stallWhy))
+            return false;
         Pause(r, stallWhy);
         return false;
     }
@@ -16405,7 +16467,10 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
             if (f.stallGuards && r.walkPathPartial && StallPartialGoalSeen(r, x, y, goalZ) &&
                 r.partialStall.stalled >= ai::stall::kPartialRouteMaxPartials)
             {
-                Pause(r, PartialStallPauseNote(x, y, goalZ, dist));
+                std::string why = PartialStallPauseNote(x, y, goalZ, dist);
+                if (PartialStallMoveSkip(r, f, x, y, goalZ, why))
+                    return false;
+                Pause(r, why);
                 return false;
             }
             // The no-motion guard dropped this goal and nothing in the chain moved the lead bot: the pause names that cause.
@@ -23674,6 +23739,7 @@ inline void SkipWaitsForDead(Run& r, const std::string& when)
     std::string const label = WipeSkip(r) ? "wipe return" : "approach skip";
     r.strandDue = false;
     r.strandApproach = false;
+    r.strandPartial = false;
     r.skipApproved = false;
     r.walkBack = false;
     r.rescueScanWanted = false;
@@ -23818,6 +23884,7 @@ TB_RUN_FN void ApproachHop(Run& r, const Facts& f, const PlanStep& s, std::uint3
     // old way follow, and a swim started by the hop cap goes on through the walk phase below.
     if (r.swimSpentStep != r.step && SwimMoveWalkPoint(f, s, skipByTele))
     {
+        r.hopWalk = false;
         r.swimWalkStep = r.step;
         if (WalkTo(r, f, s.x, s.y, s.z, false, dt, order))
         {
@@ -23830,6 +23897,7 @@ TB_RUN_FN void ApproachHop(Run& r, const Facts& f, const PlanStep& s, std::uint3
     {
         if (WalkTo(r, f, r.walkX, r.walkY, r.walkZ, false, dt, order))
         {
+            r.hopWalk = false;
             if (r.swimWalkStep == r.step)
             {
                 r.swimWalkStep = static_cast<std::size_t>(-1);
@@ -24709,6 +24777,7 @@ inline bool ReplayWalkBack(Run& r, const Facts& f)
     r.strandFromOtherPart = false;
     r.strandDue = false; // a refused teleport's replay answers the same failure, not a second send
     r.strandApproach = false; // ... and it is no approach skip's teleport
+    r.strandPartial = false;
     r.walkBackDirect = false;
     r.shortcutWanted = r.shortcutFrom = static_cast<std::size_t>(-1);
     r.walkBack = false;
@@ -27304,6 +27373,7 @@ inline bool StandReturnWalksBack(Run& r, const Facts& f, const std::string& why,
     r.strandDue = false;
     r.strandApproach = false;
     r.strandWipe = false;
+    r.strandPartial = false;
     r.strandStand = false;
     r.skipApproved = false;
     r.skipMemberOrder.clear();
@@ -27338,6 +27408,7 @@ inline void WholePartyStops(Run& r, const Facts& f, const std::string& why)
     r.strandDue = false;
     r.strandApproach = false;
     r.strandWipe = false;
+    r.strandPartial = false;
     r.strandStand = false; // a pull skip's own landing goes with it
     r.skipApproved = false;
     r.rescueScanWanted = false;
@@ -27506,9 +27577,13 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         // under the same lifecycle (StrandFailed), so the guard and the clock hold for the retry.
         RescueLifeDisarm(r);
         bool const wipeReturn = WipeSkip(r); // every member stands beside the lead bot's landing: no summon after it
+        bool const partialSkip = r.strandPartial;
         r.strandStep = r.step;
         r.strandApproach = false; // the skip went through: nothing to pause for after it
         r.strandWipe = false;
+        r.strandPartial = false;
+        if (partialSkip)
+            r.partialStall = ai::stall::PartialRouteStall{};
         // The lead bot stands on that point (kArriveYd, or kHoldReturnYd when a fight held the settle): past every hole
         // before it. The checkpoint stays a route move point (a stand-row target may be a rest or hold row), so a
         // non-move landing takes the last one before it.
@@ -27761,6 +27836,24 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
     }
     if (!r.strandDue)
         return false;
+    // A partial-stall move skip can wait on its landing read or a fight while the lead bot walks on: a lead bot that
+    // reached the destination cancels the pending skip without spending one of the run's skips.
+    if (r.strandPartial && !r.skipApproved && r.skipMembersSent == 0 && !r.strandStand && r.strandIdx == r.step &&
+        p.kind == PlanStepKind::Move && !IsExactPoint(r.plan, r.strandIdx) &&
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, WalkGoalZ(f, p.x, p.y, p.z)) <= kArriveYd)
+    {
+        r.strandDue = false;
+        r.strandApproach = false;
+        r.strandPartial = false;
+        r.skipApproved = false;
+        r.walkBack = false;
+        r.rescueScanWanted = false;
+        r.rescueHoldMs = 0;
+        r.partialStall = ai::stall::PartialRouteStall{};
+        r.note = "the lead bot reached the point of step " + std::to_string(r.step + 1) +
+            ": the partial skip is dropped unspent";
+        return true;
+    }
     // The off-floor rescue sends only a lead bot still proven off its floor (OffFloorTeleportAuthorized: not in water, not
     // falling, not aboard a transport, standing still): any other state before the send calls it off. "Not off its floor"
     // is only a verdict when the floor was read: with no navmesh, or a height query that failed, leadOffFloor is false
@@ -27814,6 +27907,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         {
             r.strandDue = false;
             r.strandApproach = false;
+            r.strandPartial = false;
             r.skipApproved = false;
             r.walkBack = false;
             r.rescueScanWanted = false;
@@ -27837,6 +27931,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         {
             r.strandDue = false;
             r.strandApproach = false;
+            r.strandPartial = false;
             r.skipApproved = false;
             r.walkBack = false;
             r.rescueScanWanted = false;
@@ -27858,6 +27953,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
                 {
                     r.strandDue = false;
                     r.strandApproach = false;
+                    r.strandPartial = false;
                     r.skipApproved = false;
                     r.walkBack = false;
                     r.rescueScanWanted = false;
@@ -27877,6 +27973,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
             {
                 r.strandDue = false;
                 r.strandApproach = false;
+                r.strandPartial = false;
                 r.skipApproved = false;
                 r.walkBack = false;
                 r.rescueScanWanted = false;
@@ -27893,7 +27990,8 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
     }
     // An approach skip is for a point out of sight. While its read is pending the lead bot's walk is held back (RescueDue);
     // a point that comes into sight before anything is sent is walked to by the move step, so the skip is dropped unspent.
-    if (r.strandApproach && !r.skipApproved && f.seen && !WipeSkip(r))
+    // A partial-stall move skip starts from an in-sight walk that already failed, so visibility must keep it armed.
+    if (r.strandApproach && !r.skipApproved && f.seen && !WipeSkip(r) && !r.strandPartial)
     {
         r.strandDue = false;
         r.strandApproach = false;
@@ -27926,6 +28024,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         r.strandDue = false;
         ClearStrandSwimWait(r);
         r.strandApproach = false;
+        r.strandPartial = false;
         r.strandBotOnly = false;
         r.strandFromOtherPart = false;
         r.rescueScanWanted = false; // the rescue is dropped: no more reads of its point
@@ -27958,6 +28057,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
     {
         r.strandDue = false;
         r.strandApproach = false;
+        r.strandPartial = false;
         r.walkBack = false;
         r.rescueScanWanted = false;
         r.rescueHoldMs = 0;
@@ -28181,6 +28281,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
                 r.strandDue = false;
                 r.strandApproach = false;
                 r.strandWipe = false;
+                r.strandPartial = false;
                 r.strandStand = false;
                 r.skipApproved = false;
                 r.walkBack = false;
@@ -28338,6 +28439,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
             r.strandDue = false; // the return is over: a resume must not find it armed (and walk back past it)
             r.strandApproach = false;
             r.strandWipe = false;
+            r.strandPartial = false;
             r.skipApproved = false;
             r.rescueScanWanted = false;
             r.rescueHoldMs = 0;
@@ -34473,6 +34575,7 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
         ApproachHop(r, f, s, dt, order, "next point", true);
         return;
     }
+    r.hopWalk = false;
     // A direct step launched from an exact waypoint goes out only while the
     // proof of that waypoint stands: the lead bot proved on it (that step, or
     // this one after a resume or a fight) and still within kExactArriveYd.
