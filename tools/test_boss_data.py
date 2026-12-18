@@ -591,6 +591,53 @@ class BossDataTest(unittest.TestCase):
         self.assertFalse(boss_data._has_number([(1, "x = 1000 * 60 * 5;")], 3000))
         self.assertFalse(boss_data._has_number([(1, "a1000 * 10")], 10000))
 
+    def test_duration_literals_count_as_milliseconds(self):
+        self.assertTrue(boss_data._has_number([(1, "_events.ScheduleEvent(EV_SLAM, 12s);")], 12000))
+        self.assertTrue(boss_data._has_number([(1, "_events.Repeat(20s, 25s);")], 25000))
+        self.assertTrue(boss_data._has_number([(1, "return 250ms;")], 250))
+        self.assertFalse(boss_data._has_number([(1, "12s")], 1200))
+        self.assertFalse(boss_data._has_number([(1, "12seconds")], 12000))
+
+    def test_drowned_city_duration_citations(self):
+        names = {
+            "spells": dict(NAMES["spells"], **{"1283250": {"name": "Drench", "castMs": 0}}),
+            "creatures": dict(NAMES["creatures"]),
+        }
+        rows = [dict(r) for r in BASE_ROWS] + [
+            ability(key="1283250", a="8000", b="20000", c="25000", d="t=random",
+                    source="boss.cpp:9;boss.cpp:10-11")
+        ]
+        fx = self.make(rows, names=names)
+        core = fx.dir / "core" / "boss.cpp"
+        core.write_text("\n".join(CORE + [
+            "#define SPELL_TDC_DRENCH 1283250",
+            "void sched() { _events.ScheduleEvent(EV_DRENCH, 8s); }",
+            "void cast() { TdcCast(me, target, SPELL_TDC_DRENCH); }",
+            "void repeat() { _events.Repeat(20s, 25s); }",
+        ]) + "\n")
+        fx.rebuild()
+        errors, _ = fx.validate()
+        self.assertEqual(errors, [])
+        bad = [dict(r) for r in rows]
+        bad[-1]["source"] = "boss.cpp:9;boss.cpp:11"
+        fx.write(bad, names=names)
+        fx.rebuild()
+        errors, _ = fx.validate()
+        self.assertTrue(any("do not define spell 1283250" in e for e in errors), errors)
+
+    def test_drowned_city_marrow_standing_guards(self):
+        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
+        doc = boss_data.build_document(rows, boss_data.read_names(boss_data.DEFAULT_NAMES))
+        marrow = doc["bosses"]["260202"]
+        adds = {a["entry"]: a["role"] for a in marrow["adds"]}
+        self.assertEqual(adds[260205], "summon")
+        self.assertEqual(adds[260213], "summon")
+        self.assertEqual(adds[260214], "summon")
+        self.assertEqual(adds[268477], "linked")
+        self.assertEqual(adds[268478], "linked")
+        self.assertEqual(adds[268476], "linked")
+        self.assertTrue(any("268477" in note and "stand" in note for note in marrow["notes"]))
+
     def test_unknown_ok_reason_fails(self):
         rows = [ability(d="t=random;ok=banana"), add(),
                 phase("p1", "start", 1, source="boss.cpp:3")]
@@ -954,10 +1001,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 407 bosses and 1463 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10.
-        self.assertEqual(len(doc["bosses"]), 407)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1463)
+        # 412 bosses and 1479 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, The Drowned City adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 412)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1479)
 
     def test_committed_anchored_timers(self):
         rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
@@ -1376,10 +1423,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names, extra_maps=TRASH_MAPS)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 407 bosses and 1463 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10.
-        self.assertEqual(len(doc["bosses"]), 407)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1463)
+        # 412 bosses and 1479 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, The Drowned City adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 412)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1479)
 
 
     def test_every_panel_name_is_present(self):
@@ -2433,6 +2480,24 @@ EXPECTED_SOURCE_PROBLEMS = {
     # the Turtle V2 fixture DB the check reads, so their rows cannot resolve.
     ("ability-missing", 1292602): "Forever custom Anvilmar's Curse, not in the Turtle V2 fixture DB",
     ("ability-missing", 1293228): "Forever custom Combust, not in the Turtle V2 fixture DB",
+    # The Drowned City's spells are ForeverCore custom entries: no spell_template
+    # row in the Turtle V2 fixture DB the check reads.
+    ("ability-missing", 1282504): "Drowned City Zul'Alai Monstrous Slam, a Forever core spell",
+    ("ability-missing", 1282511): "Drowned City Zul'Alai Undying Oath, a Forever core spell",
+    ("ability-missing", 1282519): "Drowned City Zul'Alai Rotted Strike, a Forever core spell",
+    ("ability-missing", 1282615): "Drowned City Var'Taka Harpoon, a Forever core spell",
+    ("ability-missing", 1282842): "Drowned City Dreadrise Embrine, a Forever core spell",
+    ("ability-missing", 1282860): "Drowned City Dreadrise Waterbolt Volley, a Forever core spell",
+    ("ability-missing", 1283027): "Drowned City Marrow Poisoned Blood, a Forever core spell",
+    ("ability-missing", 1283033): "Drowned City Marrow Blood Rite, a Forever core spell",
+    ("ability-missing", 1283034): "Drowned City Marrow Bloodbolt, a Forever core spell",
+    ("ability-missing", 1283233): "Drowned City Min'loth Deluge, a Forever core spell",
+    ("ability-missing", 1283250): "Drowned City Min'loth Drench, a Forever core spell",
+    ("ability-missing", 1283295): "Drowned City Min'loth Transform, a Forever core spell",
+    ("ability-missing", 1283313): "Drowned City Min'loth Poison Bolt Volley, a Forever core spell",
+    ("ability-missing", 1283327): "Drowned City Min'loth Fatal Bite, a Forever core spell",
+    ("ability-missing", 1313471): "Drowned City Min'loth Fear, a Forever core spell",
+    ("phase-aura-missing", 1283295): "Drowned City Min'loth Transform phase aura, a Forever core spell",
 }
 
 

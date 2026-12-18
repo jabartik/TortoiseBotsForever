@@ -66,6 +66,8 @@ EXPECTED_MAPS = {
     'hall_of_thanes': 3065,
     'city_of_dalaran': 2959,
     'blackmaw_hold': 2974,
+    # The Drowned City plan round (2026-12-17): the Forever-only 5-man on map 2970.
+    'the_drowned_city': 2970,
 }
 
 # The Turtle-route plans: the data/sql export each was derived from, and the source text in its plan row.
@@ -286,6 +288,79 @@ def check_city_of_dalaran(steps, units, spawns, paths):
     return ['city_of_dalaran: ' + msg for msg in problems]
 
 
+def check_the_drowned_city(steps, units, spawns, paths):
+    """The interleaved route stays clear of each living pack, the optional Primeval Elemental and its
+    nearest Offerings, and every boss is approached after its own packs are pulled."""
+    problems = []
+    route = [steps[key] for key in sorted(steps)]
+    expected = [(0, 258905), (1, 258924), (2, 260042), (3, 260202), (4, 260243)]
+    got = [(r['leg'], r['entry']) for r in route if r['kind'] == 'boss']
+    if got != expected:
+        return [f'the_drowned_city: unexpected boss order {got}']
+    for leg, entry in expected:
+        leg_steps = [r for r in route if r['leg'] == leg]
+        if leg_steps[-1]['kind'] != 'boss' or leg_steps[-1]['entry'] != entry:
+            problems.append(f'leg {leg} does not end after all its pulls at boss {entry}')
+
+    def step_entries(row):
+        from_entries = [int(e) for e in re.findall(r'\d+', str(row.get('entries') or ''))]
+        return ([int(row['entry'])] if int(row.get('entry') or 0) else []) + from_entries
+
+    marrow = next(r for r in route if r['kind'] == 'boss' and r['entry'] == 260202)
+    mkey = (marrow['leg'], marrow['seq'])
+    guards = {268476, 268477, 268478}
+    if not guards <= set(step_entries(marrow)):
+        problems.append('Deathless Marrow boss entries miss her three standing guards')
+    own = sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == mkey)
+    if own != sorted([260202] + list(guards)):
+        problems.append(f'Deathless Marrow unit rows are {own}, not the boss and three guards')
+
+    var_taka = next(r for r in route if r['kind'] == 'boss' and r['entry'] == 258924)
+    vkey = (var_taka['leg'], var_taka['seq'])
+    own = sorted((float(u['x']), float(u['y']), float(u['z']))
+                 for u in units if (int(u['leg']), int(u['seq'])) == vkey and int(u['entry']) == 260096)
+    priestesses = sorted((s['x'], s['y'], s['z']) for s in spawns if s['entry'] == 260096)
+    if len(priestesses) != 2 or own != priestesses:
+        problems.append("Var'Taka must bind both Brinescale Priestess spawns")
+
+    primeval = next((s for s in spawns if s['entry'] == 263886), None)
+    if primeval is None:
+        problems.append('Primeval Elemental spawn is missing')
+    else:
+        p = (primeval['x'], primeval['y'], primeval['z'])
+        if any(263886 in step_entries(r) for r in route) or any(int(u['entry']) == 263886 for u in units):
+            problems.append('optional Primeval Elemental must have no plan row')
+        for row in route:
+            d = math.dist((float(row['x']), float(row['y']), float(row['z'])), p)
+            if d <= 15.0:
+                problems.append(f"{row['leg']}/{row['seq']} {row['kind']} is {d:.1f} yd from Primeval Elemental")
+        offerings = [s for s in spawns if s['entry'] == 263899]
+        near = {s['guid'] for s in offerings if math.dist((s['x'], s['y'], s['z']), p) <= 16.5}
+        changed = True
+        while changed:
+            changed = False
+            for s in offerings:
+                if s['guid'] in near:
+                    continue
+                if any(math.dist((s['x'], s['y'], s['z']), (t['x'], t['y'], t['z'])) <= 16.5
+                       for t in offerings if t['guid'] in near):
+                    near.add(s['guid'])
+                    changed = True
+        for s in offerings:
+            if s['guid'] in near and any(
+                    int(u['entry']) == 263899 and math.dist((float(u['x']), float(u['y']), float(u['z'])),
+                                                            (s['x'], s['y'], s['z'])) <= P.MATCH_YD
+                    for u in units):
+                problems.append('an Undying Offering that joins Primeval Elemental is pulled')
+    # The real map 2970 spawns start above plan_clearance's synthetic pool cutoff: remap GUIDs for geometry checks.
+    local = [dict(s, guid=n) for n, s in enumerate(spawns, 1)]
+    findings = PC.clearance_findings(steps, units, 2970, spawn_data=(local, paths),
+                                     neutral=(263055, 263061, 263064))
+    problems.extend(f.text for f in findings
+                    if f.level == 'error' or f.what in ('walk', 'rest', 'stand'))
+    return ['the_drowned_city: ' + msg for msg in problems]
+
+
 def check(path, map_id):
     errs = []
     T = read_plan(path)
@@ -392,6 +467,8 @@ def check(path, map_id):
         errs.extend(check_blackmaw(plan, steps, units, spawns, paths))
     if name == 'city_of_dalaran':
         errs.extend(check_city_of_dalaran(steps, units, spawns, paths))
+    if name == 'the_drowned_city':
+        errs.extend(check_the_drowned_city(steps, units, spawns, paths))
     if plan['plan'] == 'shadowfang_keep':
         # the courtyard gossip rows the script adds (the exporter refuses gossip): one per team, right before the door's
         # wait, each naming the door, so the party's own row talks and the other one is skipped
