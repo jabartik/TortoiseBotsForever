@@ -90,9 +90,13 @@ pathlib.Path("forever/conf/aiplayerbot.conf.dist").write_text(text)
 pathlib.Path("docs/server/config-keys.md").write_text(text)
 """,
     "forever/tools/test_run_knobs.py": """\
-import pathlib, sys
+import pathlib, sys, time
 if "--fix" in sys.argv:
     path = pathlib.Path("forever/data/run-knobs-139.tsv")
+    if pathlib.Path(".fail-knob-fix").exists():
+        pathlib.Path(".knob-fix-started").write_text("1")
+        time.sleep(0.5)
+        sys.exit(1)
     path.write_text(path.read_text() + "fixed\\n")
     sys.exit(0)
 if pathlib.Path(".fail-check").exists():
@@ -990,6 +994,47 @@ class MergeDriverTest(unittest.TestCase):
         self.assertNotEqual(merge.returncode, 0, merge.stdout)
         self.assertIn("UU docs/manifest.yaml", self.git("status", "--short"))
         self.assertIn("<<<<<<<", (self.root / "docs/manifest.yaml").read_text(encoding="utf-8"))
+
+    def test_failed_generator_does_not_roll_back_an_unwritten_output(self):
+        self.conflict_generated()
+        (self.root / ".fail-knob-fix").write_text("fail\n", encoding="utf-8")
+        proc = subprocess.Popen([str(self.root / "tools/regen-after-merge.sh")], cwd=self.root,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        deadline = time.time() + 15
+        while time.time() < deadline and not (self.root / ".knob-fix-started").exists():
+            time.sleep(0.05)
+        self.assertTrue((self.root / ".knob-fix-started").exists())
+        knobs = self.root / KNOBS
+        knobs.write_text(knobs.read_text(encoding="utf-8") + "Saved during fix.\n", encoding="utf-8")
+        proc.communicate(timeout=20)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Saved during fix.", knobs.read_text(encoding="utf-8"))
+
+    def test_raids_conflict_resolved_by_equal_copy(self):
+        self.git("checkout", "-q", "-b", "theirs")
+        (self.root / "data/boss/raids.csv").write_text("theirs raids\n", encoding="utf-8")
+        (self.root / "tools/observability/internal/bosstactics/raids.csv").write_text(
+            "theirs raids\n", encoding="utf-8")
+        self.git("commit", "-q", "-am", "theirs raids")
+        self.git("checkout", "-q", "main")
+        (self.root / "data/boss/raids.csv").write_text("ours raids\n", encoding="utf-8")
+        (self.root / "tools/observability/internal/bosstactics/raids.csv").write_text(
+            "ours raids\n", encoding="utf-8")
+        self.git("commit", "-q", "-am", "ours raids")
+        self.run_script("setup-git-merge.sh")
+        merge = self.merge("theirs")
+        self.assertNotEqual(merge.returncode, 0, merge.stdout)
+
+        (self.root / "data/boss/raids.csv").write_text("ours raids\n", encoding="utf-8")
+        self.git("add", "data/boss/raids.csv")
+        regen = self.run_script("regen-after-merge.sh", check=False)
+        self.assertEqual(regen.returncode, 0, regen.stdout)
+        self.assertFalse(self.pending_path(self.git_dir()).exists())
+        self.assertNotIn("UU tools/observability/internal/bosstactics/raids.csv",
+                         self.git("status", "--short"))
+        self.git("commit", "-q", "--no-edit")
+        self.assertEqual(self.git("show", "HEAD:tools/observability/internal/bosstactics/raids.csv"),
+                         "ours raids\n")
 
     def test_regen_keeps_pending_on_failure(self):
         # Make the first generator fail; regen must leave the conflict and the list in place.

@@ -6,8 +6,9 @@ import re
 import sys
 from pathlib import Path
 
-WANT_ROW = re.compile(r"^\| Run .+ with a bot party \| \[.+ guide\]\(play/dungeons/[^)]+\) \|$", re.I)
-PLAYER_ROW = re.compile(r"^\| \[.+ guide\]\(play/dungeons/[^)]+\) \| .+ \|$", re.I)
+WANT_ROW = re.compile(r"^\| [^|]+ \| \[[^|]+\]\(play/dungeons/[^)]+\) \|$", re.I)
+PLAYER_ROW = re.compile(r"^\| \[[^|]+\]\(play/dungeons/[^)]+\) \| [^|]+ \|$", re.I)
+GUIDE_LINK = re.compile(r"\]\(play/dungeons/[^)]+\)")
 
 DOC_BLOCKS = {
     "docs/manifest.yaml": [
@@ -31,6 +32,10 @@ def _row_hit(line):
 def authored_view(rel, text):
     lines = text.splitlines(keepends=True)
     if rel == "docs/README.md":
+        for line in lines:
+            if GUIDE_LINK.search(line) and not _row_hit(line):
+                raise ValueError("%s: guide link outside the generated rows: %s" % (
+                    rel, line.strip()[:120]))
         return "".join(line for line in lines if not _row_hit(line))
     pairs = DOC_BLOCKS.get(rel)
     if pairs is None:

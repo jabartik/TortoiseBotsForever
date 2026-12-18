@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from docs_blocks import PLAYER_ROW, WANT_ROW
+from docs_blocks import GUIDE_LINK, PLAYER_ROW, WANT_ROW
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_ROOT = HERE.parent
@@ -156,16 +156,22 @@ def load_plan_states(root, P, T):
     states = {}
     unscoped_steps = {}
     unscoped_meta = {}
+    folded = {}
+
+    def folded_text(path, text):
+        if path not in folded:
+            folded[path] = text.lower()
+        return folded[path]
 
     def step_relevant(path, text, plan):
-        if plan in text:
+        if plan.lower() in folded_text(path, text):
             return T._writes_plan_steps(text, plan)
         if path not in unscoped_steps:
             unscoped_steps[path] = T._writes_plan_steps(text, "\0")
         return unscoped_steps[path]
 
     def metadata_relevant(path, text, plan):
-        if plan in text:
+        if plan.lower() in folded_text(path, text):
             return True
         if path not in unscoped_meta:
             try:
@@ -288,23 +294,46 @@ def known_step_entries(rows):
     return known
 
 
+def _override_entries(text):
+    referenced = []
+    for group in re.findall(r"\(([^)]*)\)", str(text)):
+        referenced.extend(int(value) for value in re.findall(r"(?<![\d-])\d+(?![\d-])", group))
+    return referenced
+
+
+def _waived_entries(text):
+    waived = set()
+    for segment in re.split(r"[;\n]", str(text)):
+        if re.search(r"\bwaived\b", segment, re.I):
+            waived.update(_override_entries(segment))
+    return waived
+
+
 def validate_bosses(plan, override, rows):
     """An authored boss list must name the plan's `boss` steps in order; extra notes must name step entries."""
     boss_entries = [int(rows[key]["entry"]) for key in sorted(rows)
                     if rows[key].get("kind") == "boss"]
-    if not boss_entries:
-        return
     mentioned = [int(value) for value in re.findall(r"\(\s*(\d+)", str(override))]
+    referenced = _override_entries(override)
+    known = known_step_entries(rows) | set(boss_entries)
+    waived = _waived_entries(override)
+    if not boss_entries:
+        if not rows:
+            raise ValueError("%s: no steps found for the bosses override" % plan)
+        unknown = sorted({entry for entry in referenced if entry not in known and entry not in waived})
+        if unknown:
+            raise ValueError("%s: bosses override names entries not in the plan: %s" % (
+                plan, ", ".join(str(entry) for entry in unknown)))
+        has_hold = any(row.get("kind") == "hold" for row in rows.values())
+        if not has_hold and not waived:
+            raise ValueError("%s: no boss steps found for the bosses override" % plan)
+        return
     boss_set = set(boss_entries)
     listed = [entry for entry in mentioned if entry in boss_set]
     if listed != boss_entries:
         raise ValueError("%s: bosses override lists %s, the plan's boss steps are %s" % (
             plan, listed, boss_entries))
-    referenced = []
-    for group in re.findall(r"\(([^)]*)\)", str(override)):
-        referenced.extend(int(value) for value in re.findall(r"(?<![\d-])\d+(?![\d-])", group))
-    known = known_step_entries(rows) | boss_set
-    unknown = sorted({entry for entry in referenced if entry not in known})
+    unknown = sorted({entry for entry in referenced if entry not in known and entry not in waived})
     if unknown:
         raise ValueError("%s: bosses override names entries not in the plan: %s" % (
             plan, ", ".join(str(entry) for entry in unknown)))
@@ -436,6 +465,10 @@ def render_documents(root, originals=None):
                         "docs/README.md", "guide want")
     text = replace_rows(text, lambda line: bool(PLAYER_ROW.match(line)), "\n".join(player_rows),
                         "docs/README.md", "guide player")
+    for line in text.splitlines():
+        if GUIDE_LINK.search(line) and not (WANT_ROW.match(line) or PLAYER_ROW.match(line)):
+            raise ValueError("docs/README.md: guide link outside the generated rows: %s" % (
+                line.strip()[:120]))
     docs["docs/README.md"] = text
 
     manifest_path = root / "docs" / "manifest.yaml"

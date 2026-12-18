@@ -46,6 +46,7 @@ clean_paths=""
 mixed="docs/README.md docs/manifest.yaml docs/play/dungeons-and-raids.md docs/play/dungeon-reference.md"
 base_dir=""
 produced_hashes=""
+active_snapshot=""
 temp_core=""
 temp_core_repo=""
 
@@ -63,6 +64,18 @@ hash_of() {
 record_produced() {
     for path in "$@"; do
         printf '%s %s\n' "$path" "$(git hash-object -- "$path" 2>/dev/null || true)" >> "$produced_hashes"
+    done
+}
+
+record_changed_produced() {
+    outputs=$1
+    snap=$2
+    for path in $outputs; do
+        before=$(awk -v path="$path" '$1 == path {print $2; exit}' "$snap" 2>/dev/null || true)
+        after=$(git hash-object -- "$path" 2>/dev/null || true)
+        if [ "$after" != "$before" ]; then
+            printf '%s %s\n' "$path" "$after" >> "$produced_hashes"
+        fi
     done
 }
 
@@ -122,14 +135,19 @@ on_exit() {
     if [ -n "$produced_hashes" ]; then
         rm -f "$produced_hashes"
     fi
+    if [ -n "$active_snapshot" ]; then
+        rm -f "$active_snapshot"
+    fi
 }
 trap on_exit EXIT
 # A signal skips the EXIT trap unless it is trapped; route it through exit so the rollback runs.
 active_outputs=""
 on_signal() {
-    if [ -n "$active_outputs" ]; then
-        record_produced $active_outputs
+    if [ -n "$active_outputs" ] && [ -n "$active_snapshot" ]; then
+        record_changed_produced "$active_outputs" "$active_snapshot"
+        rm -f "$active_snapshot"
         active_outputs=""
+        active_snapshot=""
     fi
     exit "$1"
 }
@@ -281,20 +299,31 @@ run() {
 generate() {
     outputs=$1
     shift
+    gen_seq=$((gen_seq + 1))
+    snap="$base_dir/generator-$gen_seq.snap"
+    : > "$snap"
+    for path in $outputs; do
+        printf '%s %s\n' "$path" "$(git hash-object -- "$path" 2>/dev/null || true)" >> "$snap"
+    done
     active_outputs="$outputs"
+    active_snapshot="$snap"
     if run "$@"; then
-        record_produced $outputs
+        record_changed_produced "$outputs" "$snap"
+        rm -f "$snap"
+        active_outputs=""
+        active_snapshot=""
     else
         rc=$?
-        record_produced $outputs
+        rm -f "$snap"
         active_outputs=""
+        active_snapshot=""
         exit "$rc"
     fi
-    active_outputs=""
 }
 
 base_dir=$(mktemp -d "${TMPDIR:-/tmp}/tbf-regen-base-XXXXXX")
 produced_hashes=$(mktemp "${TMPDIR:-/tmp}/tbf-regen-produced-XXXXXX")
+gen_seq=0
 for path in $mixed; do
     snap="$base_dir/$(printf '%s' "$path" | tr '/' '_')"
     git cat-file blob ":$path" > "$snap"
@@ -328,7 +357,9 @@ run python3 tools/gen_docs_lists.py --check
 generate "tools/observability/web/data/boss_abilities.json tools/observability/web/data/trash_abilities.json" \
     python3 tools/boss_data.py build
 run python3 tools/boss_data.py check
-if ! cmp -s data/boss/raids.csv tools/observability/internal/bosstactics/raids.csv; then
+if cmp -s data/boss/raids.csv tools/observability/internal/bosstactics/raids.csv; then
+    record_produced tools/observability/internal/bosstactics/raids.csv
+else
     generate "tools/observability/internal/bosstactics/raids.csv" \
         cp data/boss/raids.csv tools/observability/internal/bosstactics/raids.csv
 fi
