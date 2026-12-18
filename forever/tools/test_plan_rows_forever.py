@@ -45,7 +45,7 @@ WIDTH = {('ai_dungeon_plan', 'plan'): 32, ('ai_dungeon_plan', 'source'): 64, ('a
          ('ai_dungeon_boss', 'name'): 64}
 ROLES = {'pack', 'boss', 'first', 'patrol'}
 KINDS = {'move', 'move_direct', 'move_hop_exact', 'pull', 'boss', 'loot', 'open', 'open_proof', 'use_item', 'use_item_at', 'portal', 'wait_object',
-         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on'}
+         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on', 'lua'}
 
 # Every plan the Forever install ships, and its map, from the generated docs/play/dungeon-reference.md tables.
 def _reference_maps():
@@ -2047,14 +2047,19 @@ def _parse_sql_literal(expr):
 # 2026_11_23_01_tortoisebots_step_door.sql): an INSERT may omit these columns and the server fills them, so the overlay must carry
 # them too or clearance reads a missing `flags`. None: the column has no default, so its INSERT must name it (the server rejects the
 # INSERT that leaves it out).
-STEP_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'kind': None, 'entry': 0, 'x': 0, 'y': 0, 'z': 0, 'radius': 0, 'item': 0,
-                'param': 0, 'door': 0, 'flags': 0, 'timeout_s': 0, 'entries': '', 'comment': ''}
-UNIT_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'idx': None, 'entry': None, 'x': None, 'y': None, 'z': None,
-                'role': 'pack', 'comment': ''}
+NO_DEFAULT = object()
+STEP_COLUMNS = {'plan': NO_DEFAULT, 'leg': NO_DEFAULT, 'seq': NO_DEFAULT, 'kind': NO_DEFAULT, 'entry': 0, 'x': 0, 'y': 0,
+                'z': 0, 'radius': 0, 'item': 0, 'param': 0, 'door': 0, 'flags': 0, 'timeout_s': 0, 'entries': '',
+                'comment': '', 'stand_leash_yd': None, 'step_off_yd': None, 'patrol_wait_s': None,
+                'patrol_clear_yd': None, 'pull_no_healer': None, 'rest_hp_pct': None, 'rest_mana_pct': None,
+                'hook': None}
+UNIT_COLUMNS = {'plan': NO_DEFAULT, 'leg': NO_DEFAULT, 'seq': NO_DEFAULT, 'idx': NO_DEFAULT, 'entry': NO_DEFAULT,
+                'x': NO_DEFAULT, 'y': NO_DEFAULT, 'z': NO_DEFAULT, 'role': 'pack', 'comment': ''}
 # The same schema's unsigned columns: MySQL evaluates `col - n` as a bigint unsigned, so a subtrahend above the row's value aborts
 # the statement with error 1690 (BIGINT UNSIGNED value is out of range) instead of matching no row.
 UNSIGNED_COLUMNS = {
-    'ai_dungeon_step': {'leg', 'seq', 'entry', 'item', 'param', 'flags', 'timeout_s'},
+    'ai_dungeon_step': {'leg', 'seq', 'entry', 'item', 'param', 'flags', 'timeout_s', 'patrol_wait_s', 'pull_no_healer',
+                        'rest_hp_pct', 'rest_mana_pct'},
     'ai_dungeon_step_unit': {'leg', 'seq', 'idx', 'entry'},
 }
 
@@ -2079,10 +2084,10 @@ def _canonical_row(row, columns, source, stmt):
 
 
 def _fill_schema_defaults(row, columns, source, stmt):
-    """Add every defaulted column the INSERT left out (a column whose default is None must be in the INSERT: the server needs it)."""
+    """Add every defaulted column the INSERT left out (a column whose default is NO_DEFAULT must be in the INSERT: the server needs it)."""
     for col, default in columns.items():
         if col not in row:
-            if default is None:
+            if default is NO_DEFAULT:
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             row[col] = default
 
@@ -2100,6 +2105,8 @@ def _apply_duplicate_update(row, values_row, text, source, stmt, columns):
             raise ValueError(f"{source}: cannot apply: {stmt[:120]}")   # a row changing plan: not modelled (TBF #1098)
         if (mv := re.fullmatch(r"VALUES\s*\(\s*`?(\w+)`?\s*\)", rhs, re.I)):
             row[col] = values_row[_canonical_col(mv.group(1), columns, source, stmt)]
+        elif rhs.upper() == 'NULL':
+            row[col] = None
         elif (lit := _parse_sql_literal(rhs)) is not None:
             row[col] = lit
         elif (mb := re.fullmatch(r"`?(\w+)`?\s*\|\s*(\d+)", rhs)) and _canonical_col(mb.group(1), columns, source, stmt) == col:
@@ -2352,7 +2359,9 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
                 col, rhs = _canonical_col(mc.group(1), cols, source, stmt), mc.group(2).strip()
                 lit = _parse_sql_literal(rhs)
-                if lit is not None:
+                if rhs.upper() == 'NULL':
+                    assigns.append((col, 'set', None))
+                elif lit is not None:
                     assigns.append((col, 'set', lit))
                 elif (mb := re.fullmatch(r"`?(\w+)`?\s*\|\s*(\d+)", rhs)) and _canonical_col(mb.group(1), cols, source, stmt) == col:
                     assigns.append((col, 'bitor', int(mb.group(2))))
@@ -27191,9 +27200,32 @@ def test_sunken_temple_group27_before_hakkar_wait_r14():
     return problems
 
 
+def test_pull_override_columns_parse():
+    """The overlay parser reads the nullable pull override columns (NULL and values) and writes NULL back."""
+    text = ("INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, "
+            "`param`, `flags`, `timeout_s`, `entries`, `comment`, `stand_leash_yd`, `hook`) VALUES\n"
+            "('probe', 0, 1, 'lua', 0, 0, 0, 0, 0, 0, 0, 0, 60, '', '', NULL, 'brazier');\n")
+    table = P.parse_sql(text)
+    row = table['ai_dungeon_step'][1][0]
+    problems = []
+    if row.get('stand_leash_yd') is not None:
+        problems.append(f"NULL stand_leash_yd parsed as {row.get('stand_leash_yd')!r}")
+    if row.get('hook') != 'brazier':
+        problems.append(f"hook parsed as {row.get('hook')!r}")
+    if P.sql_val(None) != 'NULL':
+        problems.append(f"sql_val(None) is {P.sql_val(None)!r}")
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
+    problems = test_pull_override_columns_parse()
+    print('pull override columns parse:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     if not PLAN_FILES:
         print('FAIL: no plan files found')
         return 1
