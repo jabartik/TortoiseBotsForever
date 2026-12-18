@@ -45,7 +45,7 @@ WIDTH = {('ai_dungeon_plan', 'plan'): 32, ('ai_dungeon_plan', 'source'): 64, ('a
          ('ai_dungeon_boss', 'name'): 64}
 ROLES = {'pack', 'boss', 'first', 'patrol'}
 KINDS = {'move', 'move_direct', 'move_hop_exact', 'pull', 'boss', 'loot', 'open', 'open_proof', 'use_item', 'wait_object',
-         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on', 'portal'}
+         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on'}
 
 # Every plan the Forever install ships, and its map (docs/play/dungeon-reference.md).
 EXPECTED_MAPS = {
@@ -169,10 +169,10 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
 
     ledge, landing = steps.get((0, 0)), steps.get((0, 1))
     if (not ledge or ledge['kind'] != 'move' or xyz(ledge) != (-5914.010, -977.200, 63.380)
-            or not landing or landing['kind'] != 'portal' or int(landing['entry']) != 0
-            or int(landing['flags']) != 134217728 or float(landing['radius']) != 8.0
-            or xyz(landing) != SHAPERS_LANDING):
-        problems.append('the entrance drop is not the walkable ledge move then a landing-only portal checkpoint at the pool')
+            or not landing or landing['kind'] != 'move' or int(landing['entry']) != 0
+            or int(landing['flags']) != 0 or float(landing['radius']) != 0.0
+            or str(landing['comment']) != 'via' or xyz(landing) != SHAPERS_LANDING):
+        problems.append('the entrance drop is not the walkable ledge move then the original via move at the pool')
     exit_move = steps.get((0, 2))
     if not exit_move or exit_move['kind'] != 'move' or (int(exit_move['flags']) & SHAPERS_SWIM_FLAG) == 0:
         problems.append('the move out of the landing pool does not carry kPlanFlagSwimOk (524288) for the deep water')
@@ -891,6 +891,40 @@ def check(path, map_id):
         if len(stray) != 1 or stray[0][0] != 1:
             errs.append(f'razorfen_kraul: the stray 4442 at 2036.8 1475.8 is not exactly one leg-1 pull row ({stray})')
     return name, len(units), errs
+
+
+def plan_policy_kinds():
+    """The step kind texts the checked-out tree's DungeonPlanPolicy.h loader accepts."""
+    path = os.path.join(REPO, 'ai', 'playerbot', 'DungeonPlanPolicy.h')
+    with open(path, encoding='utf-8') as f:
+        header = f.read()
+    m = re.search(r'kinds\[\]\s*=\s*\{(.*?)\};', header, re.S)
+    if not m:
+        return None
+    kinds = set(re.findall(r'\{"([^"]+)",', m.group(1)))
+    for name in ('kPlanKindMoveHopExact', 'kPlanKindOpenProof'):
+        cm = re.search(rf'\b{name}\s*=\s*"([^"]+)"', header)
+        if cm:
+            kinds.add(cm.group(1))
+    return kinds
+
+
+def test_plan_step_kinds_are_known_to_the_loader():
+    """Every kind in every committed plan row (all plan files, not only the newest) is one the loader accepts.
+
+    A plan ported onto a branch with older run code can name a kind that branch's DungeonPlanPolicy.h does not know:
+    the row is skipped at startup (UnknownKind) and a live plan reload refuses the whole file (TBF #1265, portal)."""
+    problems = []
+    kinds = plan_policy_kinds()
+    if not kinds:
+        return ['ai/playerbot/DungeonPlanPolicy.h has no kinds[] table']
+    for path in PLAN_FILES:
+        T = read_plan(path)
+        for s in T.get('ai_dungeon_step', (None, []))[1]:
+            if s['kind'] not in kinds:
+                problems.append(f"{os.path.basename(path)}: {s['plan']} leg {s['leg']} seq {s['seq']} "
+                                f"({s['kind']}) is not a kind in DungeonPlanPolicy.h")
+    return problems
 
 
 def test_reanchor_rules():
@@ -22863,8 +22897,10 @@ def test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool():
     log = []
     P.fix_the_shapers_terrace(steps, units, log)
     by = {(int(s['leg']), int(s['seq'])): s for s in steps}
-    if by.get((0, 1), {}).get('kind') != 'portal' or int(by.get((0, 1), {}).get('flags', 0)) != 134217728:
-        problems.append('the landing move is not fixed to the landing-only portal checkpoint')
+    landing = by.get((0, 1), {})
+    if (landing.get('kind') != 'move' or float(landing.get('radius', 0)) != 0.0
+            or int(landing.get('flags', 0)) != 0 or str(landing.get('comment')) != 'via'):
+        problems.append('the landing move is not kept as the original via move')
     if (float(by[(0, 2)]['x']), float(by[(0, 2)]['y']), float(by[(0, 2)]['z'])) != SHAPERS_APPROACHES[(0, 2)] \
             or not int(by[(0, 2)]['flags']) & SHAPERS_SWIM_FLAG:
         problems.append('the leg 0 exit move is not the checked approach with the swim flag')
@@ -22924,6 +22960,11 @@ def main():
     print('missing plans:', ', '.join(missing) or 'none')
     print('plans not on the reference:', ', '.join(extra) or 'none')
     bad += bool(missing)
+    problems = test_plan_step_kinds_are_known_to_the_loader()
+    print('plan step kinds:', 'PASS' if not problems else 'FAIL')
+    for problem in problems[:10]:
+        print('   ', problem)
+    bad += bool(problems)
     with tempfile.TemporaryDirectory() as work:
         problem = run_rows_loader(files, work)
         print('loader rows:', 'PASS' if not problem else 'FAIL')

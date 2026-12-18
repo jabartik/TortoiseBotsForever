@@ -30,7 +30,7 @@ INSERT INTO `ai_dungeon_leg` (`plan`, `leg`, `name`, `comment`) VALUES
 ('the_shapers_terrace', 5, 'nanaya', '');
 INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, `timeout_s`, `entries`, `comment`) VALUES
 ('the_shapers_terrace', 0, 0, 'move', 0, -5914.010, -977.200, 63.380, 0.000, 0, 0, 0, 0, '', 'via'),
-('the_shapers_terrace', 0, 1, 'portal', 0, -5894.650, -1006.330, 9.600, 8.000, 0, 0, 134217728, 0, '', 'landing checkpoint: wait for the party at the pool below the drop'),
+('the_shapers_terrace', 0, 1, 'move', 0, -5894.650, -1006.330, 9.600, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_shapers_terrace', 0, 2, 'move', 0, -5837.515, -1043.370, 12.990, 0.000, 0, 0, 524288, 0, '', 'to'),
 ('the_shapers_terrace', 0, 3, 'pull', 0, -5808.520, -1053.370, 13.030, 12.000, 0, 0, 0, 0, '253214,261786', 'pull group 0'),
 ('the_shapers_terrace', 0, 4, 'pull', 0, -5900.580, -1086.820, 12.510, 14.900, 0, 0, 0, 0, '261944,262696', 'pull group 1'),
