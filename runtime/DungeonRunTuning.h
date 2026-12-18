@@ -92,6 +92,9 @@ struct RunTuning
     RestLines lightRestLines{60, 35, 25, 75, 60, 45};    // TortoiseBots.Run.LightRestLines
     std::uint32_t walkFloorHealthPct = 50;               // TortoiseBots.Run.WalkFloorHealthPct
     std::uint32_t restCapMs = 60000;                     // TortoiseBots.Run.RestCapSec
+    std::uint32_t selfAdjustMode = 0;                    // TortoiseBots.Run.SelfAdjust (0 off, 1 on, 2 dry)
+    std::uint32_t selfAdjustMaxPerRun = 6;               // TortoiseBots.Run.SelfAdjustMaxPerRun (0-20)
+    std::uint32_t selfAdjustMaxKills = 3;                // TortoiseBots.Run.SelfAdjustMaxKills (0-10)
     std::uint32_t patrolWaitMs = 60000;                  // TortoiseBots.Run.PatrolWaitSec
     std::uint32_t patrolPullCycleMs = 90000;             // TortoiseBots.Run.PatrolLapSec
     std::uint32_t patrolLapMaxWaitMs = 1800000;          // TortoiseBots.Run.PatrolWaitCapSec
@@ -120,6 +123,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
 {
     return a.restLines == b.restLines && a.lightRestLines == b.lightRestLines &&
         a.walkFloorHealthPct == b.walkFloorHealthPct && a.restCapMs == b.restCapMs &&
+        a.selfAdjustMode == b.selfAdjustMode && a.selfAdjustMaxPerRun == b.selfAdjustMaxPerRun &&
+        a.selfAdjustMaxKills == b.selfAdjustMaxKills &&
         a.patrolWaitMs == b.patrolWaitMs && a.patrolPullCycleMs == b.patrolPullCycleMs &&
         a.patrolLapMaxWaitMs == b.patrolLapMaxWaitMs && a.twoLapRowTimeout == b.twoLapRowTimeout &&
         a.pullStallMs == b.pullStallMs &&
