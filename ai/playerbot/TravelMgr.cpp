@@ -2125,6 +2125,143 @@ void TravelMgr::LoadAreaLevelRows()
     sLog.outString(">> Loaded %u area levels.", uint32(areaLevels.size()));
 }
 
+void TravelMgr::RefreshQuestDestinations()
+{
+    if (destinationMap.empty())
+        return;
+
+    static TravelDestinationPurpose const questPurposes[] = {
+        TravelDestinationPurpose::QuestGiver,
+        TravelDestinationPurpose::QuestObjective1,
+        TravelDestinationPurpose::QuestObjective2,
+        TravelDestinationPurpose::QuestObjective3,
+        TravelDestinationPurpose::QuestObjective4,
+        TravelDestinationPurpose::QuestTaker,
+    };
+
+    std::unordered_set<TravelDestination*> retired;
+    for (TravelDestinationPurpose purpose : questPurposes)
+    {
+        auto it = destinationMap.find(purpose);
+        if (it == destinationMap.end())
+            continue;
+        for (auto& [id, dests] : it->second)
+            for (TravelDestination* dest : dests)
+                if (dest)
+                    retired.insert(dest);
+    }
+
+    // Retire in-flight targets while their destination pointers are still valid.
+    if (!retired.empty())
+    {
+        for (auto const& entry : ObjectAccessor::GetPlayers())
+        {
+            Player* player = entry.second;
+            if (!player)
+                continue;
+            PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(player);
+            AiObjectContext* context = ai ? ai->GetAiObjectContext() : nullptr;
+            if (!context)
+                continue;
+            Value<TravelTarget*>* holder = context->GetValue<TravelTarget*>("travel target");
+            TravelTarget* target = holder ? holder->Get() : nullptr;
+            if (target && retired.count(target->GetDestination()))
+                SetNullTravelTarget(target);
+        }
+    }
+
+    for (TravelDestinationPurpose purpose : questPurposes)
+    {
+        auto it = destinationMap.find(purpose);
+        if (it == destinationMap.end())
+            continue;
+        for (auto& [id, dests] : it->second)
+            for (TravelDestination* dest : dests)
+                delete dest;
+        destinationMap.erase(it);
+    }
+
+    // Reuse the spawn points the map already holds (every creature spawn was indexed at boot); a new relation whose
+    // game-object spawn was not a destination yet is added from the template's spawn rows.
+    std::unordered_map<int32, std::vector<WorldPosition*>> pointsByEntry;
+    for (auto& [key, point] : pointsMap)
+    {
+        bool const gameObject = point.IsGameObject();
+        int32 const entry = gameObject ? -int32(point.GetEntry()) : int32(point.GetEntry());
+        pointsByEntry[entry].push_back(static_cast<WorldPosition*>(&point));
+    }
+
+    EntryQuestRelationMap const& relations = tbhost::travel::QuestRelations();
+    std::unordered_set<int32> missingEntries;
+    for (auto const& [entry, relation] : relations)
+        if (!relation.empty() && pointsByEntry.find(entry) == pointsByEntry.end())
+            missingEntries.insert(entry);
+
+    auto addSpawn = [&](int32 entry, AsyncGuidPosition const& point)
+    {
+        TravelPointKey const key = MakeTravelPointKey(point.GetRawValue(1), point.GetRawValue(0));
+        auto [it, inserted] = pointsMap.emplace(key, point);
+        if (inserted)
+            pointsByEntry[entry].push_back(static_cast<WorldPosition*>(&it->second));
+    };
+    if (!missingEntries.empty())
+    {
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+        {
+            if (data.mapId > 1 || !missingEntries.count(int32(data.id)))
+                continue;
+            AsyncGuidPosition point(GuidPosition(ObjectGuid::Create<HighGuid::Creature>(data.mapId, data.id, spawnId),
+                WorldPosition(data.mapId, data.spawnPoint.GetPositionX(), data.spawnPoint.GetPositionY(),
+                    data.spawnPoint.GetPositionZ(), data.spawnPoint.GetOrientation())));
+            if (!point.isValid() || point.IsEventUnspawned())
+                continue;
+            point.FetchArea();
+            addSpawn(int32(data.id), point);
+        }
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllGameObjectData())
+        {
+            if (data.mapId > 1 || !missingEntries.count(-int32(data.id)))
+                continue;
+            AsyncGuidPosition point(GuidPosition(ObjectGuid::Create<HighGuid::GameObject>(data.mapId, data.id, spawnId),
+                WorldPosition(data.mapId, data.spawnPoint.GetPositionX(), data.spawnPoint.GetPositionY(),
+                    data.spawnPoint.GetPositionZ(), data.spawnPoint.GetOrientation())));
+            if (!point.isValid() || point.IsEventUnspawned())
+                continue;
+            point.FetchArea();
+            addSpawn(-int32(data.id), point);
+        }
+    }
+
+    uint32 rebuilt = 0;
+    for (auto const& [entry, relation] : relations)
+    {
+        auto pointsIt = pointsByEntry.find(entry);
+        if (pointsIt == pointsByEntry.end() || pointsIt->second.empty())
+            continue;
+        for (auto const& [questId, flag] : relation)
+        {
+            for (uint32 purposeFlagNr = 0; purposeFlagNr < 6; ++purposeFlagNr)
+            {
+                TravelDestinationPurpose const purposeFlag =
+                    static_cast<TravelDestinationPurpose>(1u << purposeFlagNr);
+                if (!(flag & uint32(purposeFlag)))
+                    continue;
+                QuestTravelDestination* loc = nullptr;
+                if (purposeFlag == TravelDestinationPurpose::QuestGiver ||
+                    purposeFlag == TravelDestinationPurpose::QuestTaker)
+                    loc = AddDestination<QuestRelationTravelDestination>(entry, purposeFlag, questId);
+                else
+                    loc = AddDestination<QuestObjectiveTravelDestination>(entry, purposeFlag, questId);
+                for (WorldPosition* point : pointsIt->second)
+                    loc->AddPoint(point);
+                ++rebuilt;
+            }
+        }
+    }
+
+    sLog.outString(">> refreshed %u quest travel destinations.", rebuilt);
+}
+
 void TravelMgr::LoadQuestTravelTable()
 {
     if (!sTravelMgr.destinationMap.empty())

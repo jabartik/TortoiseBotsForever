@@ -12,11 +12,13 @@
 // never cast at nothing; a refused use waits on one named cooldown (RefusedUseRetry) instead of repeating every trigger.
 //
 // Roles are the five `BotConsumableRole`s of the bot brain (ai/playerbot/strategy/actions/UseConsumableAction.h:18-25),
-// minus the core: melee, ranged, caster, healer, tank, in the CSV's words. Categories are the exclusivity groups of the
-// core's spell groups, never bypassed: a flask fills both elixir slots, so a held flask covers battle and guardian
-// (FlaskCoversBothElixirs); and an elixir in either slot fills the slot a flask would wipe, so no flask is due while one
-// is held. A free cast only ever takes a category that is due (DueFreeCastRow), so the two can never be applied over each
-// other.
+// minus the core: melee, ranged, caster, healer, tank, in the CSV's words. Categories are the CSV's slots, each due while
+// the bot carries no aura of it: on Forever a flask and the elixirs stack (FlaskStacksWithElixirs), so the flask, the battle
+// elixir and the guardian elixir are three independent slots, and one flask at a time is the core's own rule (spell group
+// 1400922). A free cast only ever takes a category that is due (DueFreeCastRow), so a held category is never applied again.
+// Whether a same-category elixir or scroll would add nothing is the stacking rules' own question
+// (ai/playerbot/policy/raid/ConsumableStackPolicy.h): both row selections take the caller's `usable` filter, so raid upkeep
+// skips a redundant elixir or scroll and gives the next row or category its turn.
 //
 // The weapon rows carry the main-hand weapon family their enchantment goes on (`edged`, `blunt`, `any`): a sharpening stone
 // on a blade, a weightstone on a blunt weapon, an oil on any weapon. The row only fits a main hand of that family
@@ -27,10 +29,11 @@
 // names a checked row's spell for a triggered cast (the host does the cast; the core's stacking rules decide).
 //
 // Tests: forever/tools/test_raid_consumable_policy.cpp (OffDoesNothing, BattlegroundNever, DungeonNeedsKey,
-// OwnedFreeNeedsOptIn, FlaskCoversBothElixirs, MinLevelRespected, WeaponDueWithoutEnchant, InvalidModeStaysOff,
-// FreeCastUsesTheIndex, FreeCastStaysOffInCombat, FreeCastNeverWipesHeldFlaskOrElixir, WeaponFamilyFits, HeldWeaponEnchant,
+// OwnedFreeNeedsOptIn, FlaskStacksWithElixirs, MinLevelRespected, WeaponDueWithoutEnchant, InvalidModeStaysOff,
+// FreeCastUsesTheIndex, FreeCastStaysOffInCombat, FreeCastNeverRepeatsAHeldCategory, WeaponFamilyFits, HeldWeaponEnchant,
 // WeaponRowTargetsTheMainHand, BagRowPicksTheHeldRowAndRefusesAnUnfitWeapon, RefusedUseDoesNotLoop, OpenWorldFoodRole,
-// NotCoveredPerRole, LevellingFoodHoldsWithoutTheBoost).
+// NotCoveredPerRole, LevellingFoodHoldsWithoutTheBoost, StatBuffWastedPerStat, ExclusiveGroupWasted,
+// ExclusiveHighestStrength, AuraWastedPerRule, OtherEffectKept, RedundantRowSkipped, FlaskSlotHeldByGroup).
 #pragma once
 
 #include <algorithm>
@@ -69,8 +72,9 @@ enum class Role : std::uint8_t
     Count = 5,
 };
 
-// The CSV's `category` column: the core's exclusivity groups. A category is satisfied by any of its rows' auras; `weapon`
-// by the main hand's temporary enchantment (its rows carry no aura: `aura` is 0).
+// The CSV's `category` column: one buff the bot keeps up, in the table's slots. A category is satisfied by any of its rows'
+// auras; `weapon` by the main hand's temporary enchantment (its rows carry no aura: `aura` is 0). A flask and the elixirs
+// are separate slots: on Forever they stack.
 enum class Category : std::uint8_t
 {
     Flask = 0,
@@ -206,13 +210,21 @@ struct RowView
     WeaponFamily weapon = WeaponFamily::Any;
 };
 
+// A row filter the caller adds to the table's own filters: false means Forever's stacking would make the row's buff add
+// nothing on this bot (ConsumableStackPolicy.h: AuraWasted), so the row is skipped and the next row or category gets its
+// turn. The default accepts every row.
+struct AnyRow
+{
+    bool operator()(RowView const&) const { return true; }
+};
+
 // Mode 1's row: the first row of the bot's own role and the category asked for, at or below its level, whose item the bags
 // hold (`held` answers the bag count), taken from the checked index. A weapon row must also fit the main hand
-// (WeaponRowFits): an unfit weapon refuses it, so the use always has the weapon it needs as its target. nullptr when no
-// row matches.
-template <class HoldsItem>
+// (WeaponRowFits): an unfit weapon refuses it, so the use always has the weapon it needs as its target; and a row the
+// caller's `usable` filter refuses is skipped for the next one. nullptr when no row matches.
+template <class HoldsItem, class RowUsable = AnyRow>
 inline RowView const* BagRow(Role role, Category category, std::uint32_t level, MainHand const& mainHand,
-    RowView const* rows, std::size_t count, HoldsItem&& held)
+    RowView const* rows, std::size_t count, HoldsItem&& held, RowUsable usable = RowUsable())
 {
     for (std::size_t i = 0; rows && i < count; ++i)
     {
@@ -220,6 +232,8 @@ inline RowView const* BagRow(Role role, Category category, std::uint32_t level, 
         if (row.role != role || row.category != category || level < row.minLevel || !held(row.item))
             continue;
         if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))
+            continue;
+        if (!usable(row))
             continue;
         return &row;
     }
@@ -348,14 +362,19 @@ struct NotCovered
 // The categories due on one bot, in the table's own order (flask, battle, guardian, food, weapon, scroll), as Category
 // values in a uint8 vector. A category is due when at least one of the bot's role's rows is at or below its level and no
 // aura of that category is on the bot; `weapon` is due while `tableWeaponEnchant` is false (the main hand carries none of the
-// table's own stone and oil enchantments: WeaponEnchantHeld). A held flask covers battle and guardian; a held battle or
-// guardian elixir keeps the flask away (it would wipe the elixir for nothing). `heldAuras` is every aura of the table the
-// bot carries (any role: a flask is a flask), so a caller scans its rows once.
+// table's own stone and oil enchantments: WeaponEnchantHeld). The categories stack as Forever lets them: a held flask leaves
+// the battle and guardian elixirs due and either elixir leaves the flask due, while one flask at a time is the core's own
+// rule (spell group 1400922). `heldAuras` is every aura of the table the bot carries (any role: a flask is a flask), so a
+// caller scans its rows once; `flaskSlotHeld` says a flask-group aura the table does not name (a Natural Flask) fills the
+// slot, so the flask category is held too.
 inline std::vector<std::uint8_t> DueCategories(Role role, std::vector<std::uint32_t> const& heldAuras,
-    bool tableWeaponEnchant, std::uint32_t level, RowView const* rows, std::size_t count)
+    bool tableWeaponEnchant, std::uint32_t level, RowView const* rows, std::size_t count, bool flaskSlotHeld = false)
 {
     bool held[kCategoryCount] = {};
     bool eligible[kCategoryCount] = {};
+
+    if (flaskSlotHeld)
+        held[static_cast<std::size_t>(Category::Flask)] = true;
 
     for (std::size_t i = 0; rows && i < count; ++i)
     {
@@ -373,18 +392,10 @@ inline std::vector<std::uint8_t> DueCategories(Role role, std::vector<std::uint3
     if (tableWeaponEnchant)
         held[static_cast<std::size_t>(Category::Weapon)] = true;
 
-    bool const flaskHeld = held[static_cast<std::size_t>(Category::Flask)];
-    bool const elixirHeld = held[static_cast<std::size_t>(Category::Battle)] || held[static_cast<std::size_t>(Category::Guardian)];
-
     std::vector<std::uint8_t> due;
     for (std::size_t i = 0; i < kCategoryCount; ++i)
     {
-        Category const category = static_cast<Category>(i);
         if (!eligible[i] || held[i])
-            continue;
-        if (flaskHeld && (category == Category::Battle || category == Category::Guardian))
-            continue;
-        if (elixirHeld && category == Category::Flask)
             continue;
         due.push_back(static_cast<std::uint8_t>(i));
     }
@@ -495,17 +506,20 @@ struct RefusedUseRetry
 
 // The row a free cast (mode 2) may use: the first row of the bot's own role and the category asked for, at or below its
 // level, taken from the checked index only — never the generated table, whose dropped rows are not in it. A category that is
-// not due is refused (DueCategories): a held flask keeps a battle elixir away and a held elixir keeps the flask away, so a
-// free cast can never wipe the other slot. `forceDue` skips that test for the open-world levelling food, which is due on the
-// core's XP boost rather than on a stat aura the bot already carries (#1074); the host checks the boost itself. A weapon row
-// must also go on the main hand's weapon family (WeaponRowFits); with no weapon there, or none of the family, there is no
-// row. nullptr when the index has no such row.
+// not due is refused (DueCategories): a held category is never applied again, while a flask and the elixirs stack, and
+// `flaskSlotHeld` (a flask-group aura the table does not name) keeps the flask category held. `forceDue` skips that test for
+// the open-world levelling food, which is due on the core's XP boost rather than on a stat aura the bot already carries
+// (#1074); the host checks the boost itself. A weapon row must also go on the main hand's weapon family (WeaponRowFits);
+// with no weapon there, or none of the family, there is no row. A row the caller's `usable` filter refuses is skipped for
+// the next one. nullptr when the index has no such row.
+template <class RowUsable = AnyRow>
 inline RowView const* DueFreeCastRow(Role role, Category category, std::uint32_t level,
     std::vector<std::uint32_t> const& heldAuras, bool tableWeaponEnchant, MainHand const& mainHand,
-    RowView const* rows, std::size_t count, bool forceDue = false)
+    RowView const* rows, std::size_t count, bool forceDue = false, RowUsable usable = RowUsable(),
+    bool flaskSlotHeld = false)
 {
     bool due = forceDue;
-    for (std::uint8_t id : DueCategories(role, heldAuras, tableWeaponEnchant, level, rows, count))
+    for (std::uint8_t id : DueCategories(role, heldAuras, tableWeaponEnchant, level, rows, count, flaskSlotHeld))
         if (id == static_cast<std::uint8_t>(category))
         {
             due = true;
@@ -523,6 +537,8 @@ inline RowView const* DueFreeCastRow(Role role, Category category, std::uint32_t
         if (row.aura != 0 && std::find(heldAuras.begin(), heldAuras.end(), row.aura) != heldAuras.end())
             continue;
         if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))
+            continue;
+        if (!usable(row))
             continue;
         return &row;
     }
