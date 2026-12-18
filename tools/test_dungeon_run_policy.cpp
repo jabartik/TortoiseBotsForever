@@ -95263,6 +95263,216 @@ static void TestBodyPullFightDuringRescanIsAdopted()
     CHECK(!r.bodyJoinPending);
 }
 
+// A row's own spawn and formation win over another step that also covers the spawn: the won body-pull fight does not
+// pause over the row's own pack when a later step's radius overlaps it.
+static void TestBodyPullOwnFormationAndSpawnWinOverAnotherStep()
+{
+    DungeonPlan plan = BodyPullPlan();
+    PlanStep sameSpawn = PullStep(-12259.0f, {14750});
+    sameSpawn.y = -1487.0f;
+    sameSpawn.z = 130.9f;
+    sameSpawn.radius = 5.0f;
+    sameSpawn.leg = 0;
+    PlanStep far = PullStep(-12200.0f, {14750});
+    far.y = -1487.0f;
+    far.z = 130.9f;
+    far.radius = 5.0f;
+    far.leg = 0;
+    plan.steps.push_back(sameSpawn);
+    plan.steps.push_back(far);
+    CHECK(!ai::OwnedByOtherStep(plan, 2, 14750, -12259.0f, -1487.0f, 130.9f));
+
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    UnitFact& own = f.units.front();
+    own.hasSpawn = true;
+    own.spawnX = -12259.0f;
+    own.spawnY = -1487.0f;
+    own.spawnZ = 130.9f;
+    own.spawnOwned = false;
+    own.formation = 100;
+    UnitFact formationMate = PatrolUnit(10, 14750, 20.0f, 100, false);
+    formationMate.patrols = false;
+    formationMate.x = -12200.0f;
+    formationMate.y = -1487.0f;
+    formationMate.z = 130.9f;
+    formationMate.hasSpawn = true;
+    formationMate.spawnX = -12200.0f;
+    formationMate.spawnY = -1487.0f;
+    formationMate.spawnZ = 130.9f;
+    formationMate.spawnOwned = false;
+    f.standPullOwnRead = {100};
+    ScopeStandPullFacts(r, f);
+    CHECK(r.standPullOwn.count(100) == 1);
+    CHECK(BodyPullRowOwnUnit(r, f, f.units[0]));
+    CHECK(BodyPullRowOwnUnit(r, f, formationMate));
+    // A caller's engaged fact with no spawn or formation is still the row's own at the row's own point.
+    UnitFact liveOwn = PatrolUnit(12, 14750, 10.0f, 0, false);
+    liveOwn.x = -12259.0f;
+    liveOwn.y = -1487.0f;
+    liveOwn.z = 130.9f;
+    CHECK(BodyPullRowOwnGuid(r, f, liveOwn));
+
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    BodyPullNoteRow(r, f, formationMate);
+    CHECK(r.bodyRowGuids.count(9) == 1 && r.bodyRowGuids.count(10) == 1);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact engaged = f.units[0];
+    engaged.hostile = true;
+    engaged.attackable = true;
+    engaged.x = kBodyStandX + 10.0f;
+    engaged.y = kBodyStandY;
+    engaged.z = kBodyStandZ;
+    engaged.distLead = 10.0f;
+    UnitFact mate = formationMate;
+    mate.hostile = true;
+    mate.attackable = true;
+    mate.x = kBodyStandX + 11.0f;
+    mate.y = kBodyStandY;
+    mate.z = kBodyStandZ;
+    mate.distLead = 11.0f;
+    fight.engagedUnits = {engaged, mate};
+    Tick(r, fight);
+    CHECK(!r.bodyJoinPending && CountEvents(r, "body-pull-join") == 0);
+}
+
+// A foreign formation of the row's entry that walks into the row's radius is no unit of the row: ScopeStandPullFacts
+// drops it from the read lists, and an engaged fact (live coordinates only) still latches the post-fight pause.
+static void TestBodyPullForeignFormationEngagedInsideRadiusIsNotOwn()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    UnitFact& own = f.units.front();
+    own.hasSpawn = true;
+    own.spawnX = -12259.0f;
+    own.spawnY = -1487.0f;
+    own.spawnZ = 130.9f;
+    own.spawnOwned = false;
+    own.formation = 100;
+    UnitFact foreign = PatrolUnit(77, 14750, 25.0f, 200, false);
+    foreign.patrols = false;
+    foreign.x = -12259.0f;
+    foreign.y = -1487.0f;
+    foreign.z = 130.9f;
+    foreign.hasSpawn = true;
+    foreign.spawnX = -12200.0f;
+    foreign.spawnY = -1487.0f;
+    foreign.spawnZ = 130.9f;
+    foreign.spawnOwned = false;
+    f.patrollers = {foreign};
+    f.standPullOwnRead = {100};
+    ScopeStandPullFacts(r, f);
+    CHECK(f.patrollers.empty());
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    CHECK(r.bodyWalkGuid == 9);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact ownEng = f.units[0];
+    ownEng.hostile = true;
+    ownEng.attackable = true;
+    ownEng.x = kBodyStandX + 10.0f;
+    ownEng.y = kBodyStandY;
+    ownEng.z = kBodyStandZ;
+    ownEng.distLead = 10.0f;
+    UnitFact foreignEng;
+    foreignEng.guid = 77;
+    foreignEng.entry = 14750;
+    foreignEng.hostile = true;
+    foreignEng.attackable = true;
+    foreignEng.x = -12259.0f;
+    foreignEng.y = -1487.0f;
+    foreignEng.z = 130.9f;
+    foreignEng.distLead = 5.0f;
+    fight.engagedUnits = {ownEng, foreignEng};
+    Tick(r, fight);
+    CHECK(r.pullGuid == 9);
+    CHECK(r.bodyJoinPending);
+    CHECK(CountEvents(r, "body-pull-join") == 1);
+    Facts over = fight;
+    over.anyInCombat = false;
+    over.engagedUnits.clear();
+    over.engagedRead = false;
+    Tick(r, over);
+    CHECK(r.state == State::Paused);
+}
+
+// The same foreign patrol engaging inside the row's radius during the pull's fight is a joiner, not another unit of the
+// row: JoinersTick latches the post-fight pause.
+static void TestBodyPullForeignFormationJoinerInsideRadiusLatches()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    UnitFact& own = f.units.front();
+    own.hasSpawn = true;
+    own.spawnX = -12259.0f;
+    own.spawnY = -1487.0f;
+    own.spawnZ = 130.9f;
+    own.spawnOwned = false;
+    own.formation = 100;
+    UnitFact foreign = PatrolUnit(77, 14750, 25.0f, 200, false);
+    foreign.patrols = false;
+    foreign.x = -12259.0f;
+    foreign.y = -1487.0f;
+    foreign.z = 130.9f;
+    foreign.hasSpawn = true;
+    foreign.spawnX = -12200.0f;
+    foreign.spawnY = -1487.0f;
+    foreign.spawnZ = 130.9f;
+    foreign.spawnOwned = false;
+    f.patrollers = {foreign};
+    f.standPullOwnRead = {100};
+    ScopeStandPullFacts(r, f);
+    CHECK(f.patrollers.empty());
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    CHECK(r.bodyWalkGuid == 9);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact ownEng = f.units[0];
+    ownEng.hostile = true;
+    ownEng.attackable = true;
+    ownEng.x = kBodyStandX + 10.0f;
+    ownEng.y = kBodyStandY;
+    ownEng.z = kBodyStandZ;
+    ownEng.distLead = 10.0f;
+    fight.engagedUnits = {ownEng};
+    Tick(r, fight);
+    CHECK(r.pullGuid == 9 && !r.bodyJoinPending && r.joinerBodyPull && r.joinerWindow);
+    Facts later = f;
+    later.patrollers = {foreign};
+    ScopeStandPullFacts(r, later);
+    CHECK(later.patrollers.empty());
+    later.anyInCombat = true;
+    later.engagedRead = true;
+    UnitFact foreignEng;
+    foreignEng.guid = 77;
+    foreignEng.entry = 14750;
+    foreignEng.hostile = true;
+    foreignEng.attackable = true;
+    foreignEng.x = -12259.0f;
+    foreignEng.y = -1487.0f;
+    foreignEng.z = 130.9f;
+    foreignEng.distLead = 5.0f;
+    later.engagedUnits = {ownEng, foreignEng};
+    Tick(r, later);
+    CHECK(r.joinerAdds.count(77) == 1);
+    CHECK(r.bodyJoinPending);
+    CHECK(CountEvents(r, "body-pull-join") == 1);
+    later.anyInCombat = false;
+    later.engagedUnits.clear();
+    later.engagedRead = false;
+    Tick(r, later);
+    CHECK(r.state == State::Paused);
+}
+
 // A creature owned by another step's pack is never one of the body row's own, even when the residue margin puts it in the
 // residue list: it is neither recorded as the row's own guid nor exempt from the scan's idle-pack veto.
 static void TestBodyPullOtherStepsCreatureIsNoRowExemption()
@@ -99706,6 +99916,9 @@ int main()
     TestBodyPullRescansWhenStepOffMoves();
     TestBodyPullFightDuringRescanIsAdopted();
     TestBodyPullKeepsTheRowsOwnGuidsForTheRouteCheck();
+    TestBodyPullOwnFormationAndSpawnWinOverAnotherStep();
+    TestBodyPullForeignFormationEngagedInsideRadiusIsNotOwn();
+    TestBodyPullForeignFormationJoinerInsideRadiusLatches();
     TestBodyPullOtherStepsCreatureIsNoRowExemption();
     TestBodyPullOutsideResidueStarterLatchesAdoption();
     TestBodyPullParksFollowersBeforeWalk();

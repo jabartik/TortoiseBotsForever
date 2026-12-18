@@ -496,6 +496,12 @@ static void TestOtherOwner()
     // The step itself is skipped.
     CHECK(!OwnedByOtherStep(plan, 0, 100, 0, 0, 0));
     CHECK(!OwnedByOtherStep(plan, 2, 101, 60, 0, 0));
+    // Own-row ownership wins over another step's: a point the current step itself owns is not owned by another step,
+    // even when a later step's radius covers it too.
+    plan.steps[0].radius = 70;
+    CHECK(!OwnedByOtherStep(plan, 0, 100, 62, 0, 0));
+    CHECK(!OwnedByOtherStep(plan, 2, 100, 62, 0, 0));
+    plan.steps[0].radius = 10;
     // A step for the other team owns nothing for this party (an unknown team sees every step).
     plan.steps[2].flags = kPlanFlagHorde;
     CHECK(OwnedByOtherStep(plan, 0, 100, 62, 0, 0));
