@@ -160,18 +160,18 @@ def load_plan_states(root, P, T):
 
     def folded_text(path, text):
         if path not in folded:
-            folded[path] = text.lower()
+            folded[path] = T._text_key(text)
         return folded[path]
 
     def step_relevant(path, text, plan):
-        if plan.lower() in folded_text(path, text):
+        if T._text_key(plan) in folded_text(path, text):
             return T._writes_plan_steps(text, plan)
         if path not in unscoped_steps:
             unscoped_steps[path] = T._writes_plan_steps(text, "\0")
         return unscoped_steps[path]
 
     def metadata_relevant(path, text, plan):
-        if plan.lower() in folded_text(path, text):
+        if T._text_key(plan) in folded_text(path, text):
             return True
         if path not in unscoped_meta:
             try:
@@ -294,6 +294,59 @@ def known_step_entries(rows):
     return known
 
 
+def _split_override_items(text):
+    items, buf, depth = [], [], 0
+    for ch in str(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")" and depth:
+            depth -= 1
+        if depth == 0 and ch in ";,\n":
+            item = "".join(buf).strip()
+            if item:
+                items.append(item)
+            buf = []
+        else:
+            buf.append(ch)
+    item = "".join(buf).strip()
+    if item:
+        items.append(item)
+    return items
+
+
+def _outside_parentheses(text):
+    out, depth = [], 0
+    for ch in str(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth:
+                depth -= 1
+        elif depth == 0:
+            out.append(ch)
+    return "".join(out)
+
+
+def _primary_boss_entries(text, boss_entries):
+    primary = []
+    boss_set = set(boss_entries)
+    for item in _split_override_items(text):
+        outside = _outside_parentheses(item)
+        whole_note = re.search(r"\bwaived\b", outside, re.I) or re.search(
+            r"\b(?:is|are|as)\b[^.;]*\b(?:hold|adds?)\b", outside, re.I)
+        for group in re.findall(r"\(([^)]*)\)", item):
+            match = re.match(r"\s*(\d+)(.*)$", group, re.S)
+            if not match:
+                continue
+            entry = int(match.group(1))
+            annotated = bool(whole_note) or bool(
+                re.search(r"\b(?:hold|waived|adds?)\b", match.group(2), re.I))
+            if annotated and entry not in boss_set:
+                continue
+            primary.append(entry)
+    return primary
+
+
 def _override_entries(text):
     referenced = []
     for group in re.findall(r"\(([^)]*)\)", str(text)):
@@ -313,7 +366,7 @@ def validate_bosses(plan, override, rows):
     """An authored boss list must name the plan's `boss` steps in order; extra notes must name step entries."""
     boss_entries = [int(rows[key]["entry"]) for key in sorted(rows)
                     if rows[key].get("kind") == "boss"]
-    mentioned = [int(value) for value in re.findall(r"\(\s*(\d+)", str(override))]
+    primary = _primary_boss_entries(override, boss_entries)
     referenced = _override_entries(override)
     known = known_step_entries(rows) | set(boss_entries)
     waived = _waived_entries(override)
@@ -328,11 +381,9 @@ def validate_bosses(plan, override, rows):
         if not has_hold and not waived:
             raise ValueError("%s: no boss steps found for the bosses override" % plan)
         return
-    boss_set = set(boss_entries)
-    listed = [entry for entry in mentioned if entry in boss_set]
-    if listed != boss_entries:
+    if primary != boss_entries:
         raise ValueError("%s: bosses override lists %s, the plan's boss steps are %s" % (
-            plan, listed, boss_entries))
+            plan, primary, boss_entries))
     unknown = sorted({entry for entry in referenced if entry not in known and entry not in waived})
     if unknown:
         raise ValueError("%s: bosses override names entries not in the plan: %s" % (

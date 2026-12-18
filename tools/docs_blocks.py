@@ -6,8 +6,8 @@ import re
 import sys
 from pathlib import Path
 
-WANT_ROW = re.compile(r"^\| [^|]+ \| \[[^|]+\]\(play/dungeons/[^)]+\) \|$", re.I)
-PLAYER_ROW = re.compile(r"^\| \[[^|]+\]\(play/dungeons/[^)]+\) \| [^|]+ \|$", re.I)
+WANT_ROW = re.compile(r"^\| Run [^|]+ with a bot party \| \[[^|]+\]\(play/dungeons/[^)#]+\.md\) \|$", re.I)
+PLAYER_ROW = re.compile(r"^\| \[[^|\]]+\]\(play/dungeons/[^)#]+\.md\) \| [^|]+ \|$", re.I)
 GUIDE_LINK = re.compile(r"\]\(play/dungeons/[^)]+\)")
 
 DOC_BLOCKS = {

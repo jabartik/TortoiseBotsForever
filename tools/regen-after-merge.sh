@@ -46,7 +46,8 @@ clean_paths=""
 mixed="docs/README.md docs/manifest.yaml docs/play/dungeons-and-raids.md docs/play/dungeon-reference.md"
 base_dir=""
 produced_hashes=""
-active_snapshot=""
+validated_outputs=""
+active_trace=""
 temp_core=""
 temp_core_repo=""
 
@@ -58,23 +59,23 @@ is_mixed() {
 }
 
 hash_of() {
-    awk -v path="$1" '$1 == path {print $2; exit}' "$2" 2>/dev/null || true
+    awk -v path="$1" '$1 == path {h = $2} END {if (h != "") print h}' "$2" 2>/dev/null || true
 }
 
-record_produced() {
+record_validated() {
     for path in "$@"; do
-        printf '%s %s\n' "$path" "$(git hash-object -- "$path" 2>/dev/null || true)" >> "$produced_hashes"
+        printf '%s %s\n' "$path" "$(git hash-object -- "$path" 2>/dev/null || true)" >> "$validated_outputs"
     done
 }
 
-record_changed_produced() {
+record_produced_from_trace() {
     outputs=$1
-    snap=$2
+    trace=$2
     for path in $outputs; do
-        before=$(awk -v path="$path" '$1 == path {print $2; exit}' "$snap" 2>/dev/null || true)
-        after=$(git hash-object -- "$path" 2>/dev/null || true)
-        if [ "$after" != "$before" ]; then
-            printf '%s %s\n' "$path" "$after" >> "$produced_hashes"
+        abs=$(realpath -- "$root/$path" 2>/dev/null || printf '%s' "$root/$path")
+        h=$(awk -F '	' -v p="$abs" '$1 == p {h = $2} END {if (h != "") print h}' "$trace" 2>/dev/null || true)
+        if [ -n "$h" ]; then
+            printf '%s %s\n' "$path" "$h" >> "$produced_hashes"
         fi
     done
 }
@@ -135,20 +136,23 @@ on_exit() {
     if [ -n "$produced_hashes" ]; then
         rm -f "$produced_hashes"
     fi
-    if [ -n "$active_snapshot" ]; then
-        rm -f "$active_snapshot"
+    if [ -n "$active_trace" ]; then
+        rm -f "$active_trace"
+    fi
+    if [ -n "${validated_outputs:-}" ]; then
+        rm -f "$validated_outputs"
     fi
 }
 trap on_exit EXIT
 # A signal skips the EXIT trap unless it is trapped; route it through exit so the rollback runs.
 active_outputs=""
 on_signal() {
-    if [ -n "$active_outputs" ] && [ -n "$active_snapshot" ]; then
-        record_changed_produced "$active_outputs" "$active_snapshot"
-        rm -f "$active_snapshot"
+    if [ -n "$active_outputs" ] && [ -n "$active_trace" ]; then
+        record_produced_from_trace "$active_outputs" "$active_trace"
         active_outputs=""
-        active_snapshot=""
+        active_trace=""
     fi
+    unset TBF_REGEN_WRITE_LOG 2>/dev/null || true
     exit "$1"
 }
 trap 'on_signal 130' INT
@@ -300,29 +304,116 @@ generate() {
     outputs=$1
     shift
     gen_seq=$((gen_seq + 1))
-    snap="$base_dir/generator-$gen_seq.snap"
-    : > "$snap"
-    for path in $outputs; do
-        printf '%s %s\n' "$path" "$(git hash-object -- "$path" 2>/dev/null || true)" >> "$snap"
-    done
+    trace="$base_dir/generator-$gen_seq.trace"
+    : > "$trace"
     active_outputs="$outputs"
-    active_snapshot="$snap"
+    active_trace="$trace"
+    TBF_REGEN_WRITE_LOG="$trace"
+    export TBF_REGEN_WRITE_LOG
     if run "$@"; then
-        record_changed_produced "$outputs" "$snap"
-        rm -f "$snap"
-        active_outputs=""
-        active_snapshot=""
+        rc=0
     else
         rc=$?
-        rm -f "$snap"
-        active_outputs=""
-        active_snapshot=""
+    fi
+    unset TBF_REGEN_WRITE_LOG
+    active_outputs=""
+    active_trace=""
+    if [ "$rc" -ne 0 ]; then
+        rm -f "$trace"
         exit "$rc"
     fi
+    record_produced_from_trace "$outputs" "$trace"
+    record_validated $outputs
+    rm -f "$trace"
 }
 
 base_dir=$(mktemp -d "${TMPDIR:-/tmp}/tbf-regen-base-XXXXXX")
 produced_hashes=$(mktemp "${TMPDIR:-/tmp}/tbf-regen-produced-XXXXXX")
+validated_outputs="$base_dir/validated"
+hook_dir="$base_dir/python-trace"
+mkdir -p "$hook_dir"
+cat > "$hook_dir/sitecustomize.py" <<'PY'
+import builtins
+import hashlib
+import io
+import os
+
+_log = os.environ.get("TBF_REGEN_WRITE_LOG")
+if _log:
+    _fd = os.open(_log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    _orig_open = builtins.open
+    _orig_io_open = io.open
+
+    def _record(path):
+        try:
+            with _orig_open(path, "rb") as handle:
+                data = handle.read()
+            digest = hashlib.sha1()
+            digest.update(b"blob %d\0" % len(data))
+            digest.update(data)
+            os.write(_fd, ("%s\t%s\n" % (path, digest.hexdigest())).encode("utf-8"))
+        except OSError:
+            pass
+
+    class _TraceFile:
+        def __init__(self, raw, path):
+            self._raw = raw
+            self._path = path
+            self._closed = False
+
+        def write(self, data):
+            return self._raw.write(data)
+
+        def writelines(self, lines):
+            return self._raw.writelines(lines)
+
+        def close(self):
+            if not self._closed:
+                self._closed = True
+                try:
+                    self._raw.close()
+                finally:
+                    _record(self._path)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            self.close()
+            return False
+
+        def __iter__(self):
+            return iter(self._raw)
+
+        def __next__(self):
+            return next(self._raw)
+
+        def __getattr__(self, name):
+            return getattr(self._raw, name)
+
+        def __del__(self):
+            try:
+                self.close()
+            except Exception:
+                pass
+
+    def _wrap_open(open_fn):
+        def traced_open(file, mode="r", *args, **kwargs):
+            raw = open_fn(file, mode, *args, **kwargs)
+            if any(ch in mode for ch in "wax+"):
+                try:
+                    path = os.path.realpath(os.path.abspath(os.fspath(file)))
+                except (TypeError, ValueError):
+                    return raw
+                return _TraceFile(raw, path)
+            return raw
+        return traced_open
+
+    builtins.open = _wrap_open(_orig_open)
+    io.open = _wrap_open(_orig_io_open)
+PY
+PYTHONPATH="$hook_dir${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
 gen_seq=0
 for path in $mixed; do
     snap="$base_dir/$(printf '%s' "$path" | tr '/' '_')"
@@ -358,10 +449,11 @@ generate "tools/observability/web/data/boss_abilities.json tools/observability/w
     python3 tools/boss_data.py build
 run python3 tools/boss_data.py check
 if cmp -s data/boss/raids.csv tools/observability/internal/bosstactics/raids.csv; then
-    record_produced tools/observability/internal/bosstactics/raids.csv
+    record_validated tools/observability/internal/bosstactics/raids.csv
 else
     generate "tools/observability/internal/bosstactics/raids.csv" \
-        cp data/boss/raids.csv tools/observability/internal/bosstactics/raids.csv
+        python3 -c 'import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])' \
+        data/boss/raids.csv tools/observability/internal/bosstactics/raids.csv
 fi
 run cmp -s data/boss/raids.csv tools/observability/internal/bosstactics/raids.csv
 # The instance tables come from the pinned core when a checkout at that pin is available.
@@ -475,7 +567,7 @@ if [ "$had_pending" = 1 ]; then
     # validated in this run (the instance tables without a core at the pin) are never staged.
     validated=$(mktemp)
     for path in $generated forever/data/run-knobs-139.tsv; do
-        want=$(hash_of "$path" "$produced_hashes")
+        want=$(hash_of "$path" "$validated_outputs")
         if [ -z "$want" ]; then
             if ! git diff --quiet -- "$path"; then
                 rm -f "$validated"

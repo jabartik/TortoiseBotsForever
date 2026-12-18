@@ -49,6 +49,11 @@ KINDS = {'move', 'move_direct', 'move_hop_exact', 'pull', 'boss', 'loot', 'open'
          'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on'}
 
 
+def _text_key(value):
+    value = unicodedata.normalize("NFKD", value)
+    return "".join(ch for ch in value if not unicodedata.combining(ch)).casefold()
+
+
 def _text_equal(left, right):
     """Compare strings with the plan tables' utf8mb4_unicode_ci semantics (case, accents and trailing spaces)."""
     if not isinstance(left, str) or not isinstance(right, str):
@@ -59,12 +64,7 @@ def _text_equal(left, right):
     right = right.rstrip(" ")
     if left == right:
         return True
-    if left.isascii() and right.isascii():
-        return left.casefold() == right.casefold()
-    def key(value):
-        value = unicodedata.normalize("NFKD", value)
-        return "".join(ch for ch in value if not unicodedata.combining(ch)).casefold()
-    return key(left) == key(right)
+    return _text_key(left) == _text_key(right)
 
 
 def _column_value_equal(column, left, right):
@@ -81,8 +81,6 @@ def _statement_names_plan(stmt, name):
     folded = name.rstrip(" ").casefold()
     if f"'{folded}'" in stmt.casefold():
         return True
-    if name.isascii() and name == name.rstrip(" "):
-        return False
     for match in re.finditer(r"'((?:[^']|'')*)'", stmt):
         if _text_equal(match.group(1).replace("''", "'"), name):
             return True
@@ -186,8 +184,8 @@ def shipped():
 
     def metadata_relevant(path, text, name):
         if path not in folded:
-            folded[path] = text.lower()
-        if name.lower() in folded[path]:
+            folded[path] = _text_key(text)
+        if _text_key(name) in folded[path]:
             return True
         if path not in unscoped:
             try:
@@ -215,9 +213,42 @@ def shipped():
     return dict(out)
 
 
+def _parse_insert_rows(stmt, source, message='cannot apply'):
+    """(table, columns, rows) for one INSERT/REPLACE ... VALUES, reading every tuple whatever the layout."""
+    m = re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?([A-Za-z0-9_]+)`?\s*\(([^)]*)\)\s*VALUES\b(.*)$",
+                 stmt, re.I | re.S)
+    if not m:
+        raise ValueError(f"{source}: {message}: {stmt[:120]}")
+    table = m.group(1)
+    cols = [c.strip(' `') for c in m.group(2).split(',')]
+    body = _split_outside(m.group(3), r"\s+ON\s+DUPLICATE\s+KEY\s+UPDATE\b")[0].strip()
+    if body.endswith(';'):
+        body = body[:-1].rstrip()
+    try:
+        tuples = _split_values_tuples(body, source, stmt)
+        norm = "INSERT INTO `%s` (%s) VALUES\n%s;\n" % (table, m.group(2), ",\n".join(tuples))
+        parsed = P.parse_sql(norm)
+        rows = parsed.get(table, (None, []))[1]
+        if not tuples or len(rows) != len(tuples):
+            raise ValueError
+    except Exception:
+        raise ValueError(f"{source}: {message}: {stmt[:120]}")
+    return table, cols, rows
+
+
 def read_plan(path):
     with open(path, encoding='utf-8') as f:
-        return P.parse_sql(f.read())
+        text = f.read()
+    out = {}
+    for stmt in _split_sql_statements(text):
+        if not re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\b", stmt, re.I):
+            continue
+        table, cols, rows = _parse_insert_rows(stmt, os.path.basename(path), 'cannot read plan SQL')
+        if table not in out:
+            out[table] = (cols, rows)
+        else:
+            out[table][1].extend(rows)
+    return out
 
 
 def header_counts(path, name):
@@ -2535,23 +2566,10 @@ def plan_definitions(text, source='<migration>'):
                           stmt, re.I)
         if not target or target.group(1).lower() != 'ai_dungeon_plan':
             continue
-        m_ins = re.match(r"^INSERT\s+INTO\s+`ai_dungeon_plan`\s*\(([^)]*)\)\s*VALUES[ \t]*\r?\n(.*)$",
-                         stmt, re.I | re.S)
-        if not m_ins:
+        if not re.match(r"^INSERT\s+INTO\s+`ai_dungeon_plan`\s*\([^)]*\)\s*VALUES[ \t]*\r?\n",
+                        stmt, re.I | re.S):
             raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
-        values = m_ins.group(2).strip()
-        if values.endswith(';'):
-            values = values[:-1].rstrip()
-        try:
-            tuples = _split_values_tuples(values, source, stmt)
-            norm = "INSERT INTO `ai_dungeon_plan` (%s) VALUES\n%s;\n" % (
-                m_ins.group(1), ",\n".join(tuples))
-            table = P.parse_sql(norm)
-            rows = table.get('ai_dungeon_plan', (None, []))[1]
-            if not tuples or len(rows) != len(tuples):
-                raise ValueError
-        except Exception:
-            raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
+        _table, _cols, rows = _parse_insert_rows(stmt, source, 'cannot read plan definition')
         if not rows:
             raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
         for row in rows:
@@ -2638,6 +2656,8 @@ def _apply_plan_metadata_statement(plan, values, stmt, source):
             if not match:
                 raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
             column = match.group(1).lower()
+            if column == 'plan':
+                raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
             if column in ('map', 'comment'):
                 assigns[column] = _plan_metadata_value(column, match.group(2), source, stmt)
             elif _parse_sql_literal(match.group(2).strip()) is None:

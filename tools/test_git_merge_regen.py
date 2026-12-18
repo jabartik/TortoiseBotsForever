@@ -117,7 +117,10 @@ if pathlib.Path(".slow-regen").exists():
     time.sleep(1)
 if "--check" in sys.argv:
     sys.exit(0)
-pathlib.Path("runtime/DecisionCaptureFields.gen.h").write_text("merged header\\n")
+if pathlib.Path(".regen-equals-ours").exists():
+    pathlib.Path("runtime/DecisionCaptureFields.gen.h").write_text("ours version\\n")
+else:
+    pathlib.Path("runtime/DecisionCaptureFields.gen.h").write_text("merged header\\n")
 """,
     "tools/verify_config_usage.py": """\
 import pathlib, sys
@@ -345,6 +348,32 @@ class MergeDriverTest(unittest.TestCase):
         changelog = self.git("show", "HEAD:CHANGELOG.md")
         self.assertIn("ours entry", changelog)
         self.assertIn("theirs entry", changelog)
+
+    def test_conflicted_output_matching_ours_is_staged(self):
+        self.conflict_generated()
+        (self.root / ".regen-equals-ours").write_text("same\n", encoding="utf-8")
+        regen = self.run_script("regen-after-merge.sh", check=False)
+        self.assertEqual(regen.returncode, 0, regen.stdout)
+        self.assertFalse(self.pending_path(self.git_dir()).exists())
+        self.assertNotIn(GENERATED, self.git("diff", "--name-only", "--diff-filter=U"))
+        self.git("commit", "-q", "--no-edit")
+        self.assertEqual(self.git("show", "HEAD:" + GENERATED), "ours version\n")
+
+    def test_interrupted_fix_preserves_an_unwritten_save(self):
+        self.conflict_generated()
+        (self.root / ".fail-knob-fix").write_text("fail\n", encoding="utf-8")
+        proc = subprocess.Popen([str(self.root / "tools/regen-after-merge.sh")], cwd=self.root,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        deadline = time.time() + 15
+        while time.time() < deadline and not (self.root / ".knob-fix-started").exists():
+            time.sleep(0.05)
+        self.assertTrue((self.root / ".knob-fix-started").exists())
+        knobs = self.root / KNOBS
+        knobs.write_text(knobs.read_text(encoding="utf-8") + "Saved while fix ran.\n", encoding="utf-8")
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=20)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Saved while fix ran.", knobs.read_text(encoding="utf-8"))
 
     def test_driver_exits_non_zero_when_a_step_fails(self):
         # set -eu: a caller that passes no path must stop the merge, not run with an unset argument.
