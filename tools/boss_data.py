@@ -75,7 +75,7 @@ is a boss of the boss table is an error, an entry that is a boss's add is not.
 Checks:
     1. Every ability row cites the line that defines its spell (id or constant)
        and every timer value (or the sum of its `+` derived timer lines); phase hp/aura/flag rules and add entries likewise.
-       A value of N is also accepted as N//1000 on a line using IN_MILLISECONDS.
+       A value of N is also accepted as N//1000 on a line using IN_MILLISECONDS, or as a C++ duration literal (12s = 12000).
     2. Ability spell ids, summon= entries and add entries are unique per boss;
        every summon= entry has an add row; every p= phase exists; every map slug
        has a raids.csv row and every raids.csv row has a boss.
@@ -676,6 +676,7 @@ def heading_slugs(text):
 def _has_number(lines, number):
     token = re.compile(rf"(?<!\d){number}(?!\d)")
     product = re.compile(r"(?<![\w.])\d+(?:\s*\*\s*\d+)+(?![\w.])")
+    duration = re.compile(r"(?<![\w.])(\d+)\s*(ms|s)(?![\w.])")
     for _, text in lines:
         if token.search(text):
             return True
@@ -686,6 +687,10 @@ def _has_number(lines, number):
             value = 1
             for factor in re.split(r"\s*\*\s*", match.group(0)):
                 value *= int(factor)
+            if value == number:
+                return True
+        for match in duration.finditer(text):
+            value = int(match.group(1)) * (1000 if match.group(2) == "s" else 1)
             if value == number:
                 return True
     return False

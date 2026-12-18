@@ -66,6 +66,8 @@ EXPECTED_MAPS = {
     'hall_of_thanes': 3065,
     'city_of_dalaran': 2959,
     'blackmaw_hold': 2974,
+    # The Drowned City plan round (2026-12-17): the Forever-only 5-man on map 2970.
+    'the_drowned_city': 2970,
 }
 
 # The Turtle-route plans: the data/sql export each was derived from, and the source text in its plan row.
@@ -286,6 +288,136 @@ def check_city_of_dalaran(steps, units, spawns, paths):
     return ['city_of_dalaran: ' + msg for msg in problems]
 
 
+def check_the_drowned_city(steps, units, spawns, paths):
+    """The interleaved route stays clear of each living pack, the optional Primeval Elemental and its
+    nearest Offerings, and every boss is approached after its own packs are pulled."""
+    problems = []
+    route = [steps[key] for key in sorted(steps)]
+    expected = [(0, 258905), (1, 258924), (2, 260042), (3, 260202), (4, 260243)]
+    got = [(r['leg'], r['entry']) for r in route if r['kind'] == 'boss']
+    if got != expected:
+        return [f'the_drowned_city: unexpected boss order {got}']
+    for leg, entry in expected:
+        leg_steps = [r for r in route if r['leg'] == leg]
+        if leg_steps[-1]['kind'] != 'boss' or leg_steps[-1]['entry'] != entry:
+            problems.append(f'leg {leg} does not end after all its pulls at boss {entry}')
+
+    # The party must stand outside the boss's (and its first adds') aggro reach before the boss row; the boss step
+    # starts the fight. 25 yd covers a level 40 boss's ~20 yd wake range plus the runner's 3 yd arrival tolerance.
+    for leg, entry in expected:
+        boss_row = next(r for r in route if r['leg'] == leg and r['kind'] == 'boss')
+        bkey = (int(boss_row['leg']), int(boss_row['seq']))
+        before = [r for r in route if r['leg'] == leg and int(r['seq']) < int(boss_row['seq'])]
+        if not before:
+            problems.append(f'leg {leg} boss row has no step before it')
+            continue
+        prev = before[-1]
+        for u in (u for u in units if (int(u['leg']), int(u['seq'])) == bkey):
+            d = math.dist((float(prev['x']), float(prev['y']), float(prev['z'])),
+                          (float(u['x']), float(u['y']), float(u['z'])))
+            if d < 25.0:
+                problems.append(f"leg {leg} seq {prev['seq']} {prev['kind']} stands {d:.1f} yd from boss-step unit "
+                                f"{u['entry']} at seq {boss_row['seq']} (want 25 or more: the boss step starts the fight)")
+
+    def step_entries(row):
+        from_entries = [int(e) for e in re.findall(r'\d+', str(row.get('entries') or ''))]
+        return ([int(row['entry'])] if int(row.get('entry') or 0) else []) + from_entries
+
+    marrow = next(r for r in route if r['kind'] == 'boss' and r['entry'] == 260202)
+    mkey = (marrow['leg'], marrow['seq'])
+    guards = {268476, 268477, 268478}
+    if not guards <= set(step_entries(marrow)):
+        problems.append('Deathless Marrow boss entries miss her three standing guards')
+    own = sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == mkey)
+    if own != sorted([260202] + list(guards)):
+        problems.append(f'Deathless Marrow unit rows are {own}, not the boss and three guards')
+
+    var_taka = next(r for r in route if r['kind'] == 'boss' and r['entry'] == 258924)
+    vkey = (var_taka['leg'], var_taka['seq'])
+    own = sorted((float(u['x']), float(u['y']), float(u['z']))
+                 for u in units if (int(u['leg']), int(u['seq'])) == vkey and int(u['entry']) == 260096)
+    priestesses = sorted((s['x'], s['y'], s['z']) for s in spawns if s['entry'] == 260096)
+    if len(priestesses) != 2 or own != priestesses:
+        problems.append("Var'Taka must bind both Brinescale Priestess spawns")
+
+    primeval = next((s for s in spawns if s['entry'] == 263886), None)
+    if primeval is None:
+        problems.append('Primeval Elemental spawn is missing')
+    else:
+        p = (primeval['x'], primeval['y'], primeval['z'])
+        if any(263886 in step_entries(r) for r in route) or any(int(u['entry']) == 263886 for u in units):
+            problems.append('optional Primeval Elemental must have no plan row')
+        for row in route:
+            d = math.dist((float(row['x']), float(row['y']), float(row['z'])), p)
+            if d <= 15.0:
+                problems.append(f"{row['leg']}/{row['seq']} {row['kind']} is {d:.1f} yd from Primeval Elemental")
+        offerings = [s for s in spawns if s['entry'] == 263899]
+        near = {s['guid'] for s in offerings if math.dist((s['x'], s['y'], s['z']), p) <= 16.5}
+        changed = True
+        while changed:
+            changed = False
+            for s in offerings:
+                if s['guid'] in near:
+                    continue
+                if any(math.dist((s['x'], s['y'], s['z']), (t['x'], t['y'], t['z'])) <= 16.5
+                       for t in offerings if t['guid'] in near):
+                    near.add(s['guid'])
+                    changed = True
+        for s in offerings:
+            if s['guid'] in near and any(
+                    int(u['entry']) == 263899 and math.dist((float(u['x']), float(u['y']), float(u['z'])),
+                                                            (s['x'], s['y'], s['z'])) <= P.MATCH_YD
+                    for u in units):
+                problems.append('an Undying Offering that joins Primeval Elemental is pulled')
+    # A pull row's runtime selection is its entries within its radius (ClassifyPullRead's first rule, before authored
+    # ownership): no pull may select a spawn another step owns or no unit row covers.
+    owner_map, _ = PC.owners_of(units, spawns, paths)
+    for key in sorted(steps):
+        row = steps[key]
+        if row['kind'] != 'pull':
+            continue
+        radius = float(row['radius']) if float(row['radius']) > 0 else 10.0
+        ents = set(step_entries(row))
+        for sp in spawns:
+            if sp['entry'] not in ents:
+                continue
+            d = math.dist((float(row['x']), float(row['y']), float(row['z'])), (sp['x'], sp['y'], sp['z']))
+            if d <= radius and owner_map.get(sp['guid']) != key:
+                problems.append(f"leg {key[0]} seq {key[1]} pull selects spawn {sp['guid']} ({sp['entry']}) "
+                                f"{d:.1f} yd away owned by {owner_map.get(sp['guid'])} (radius {radius:g})")
+
+    # The deep flooded-quarter pack (leg 1 seq 35): its three members (GUIDs 48100065/48100067/48100068) lie 32 yd above
+    # the local floor in the pinned world SQL; the pull's own point is flagged swim water and the default knob stays 0.
+    deep = {g for g in (48100065, 48100067, 48100068)}
+    deep_owners = {owner_map.get(g) for g in deep}
+    swim_flag = 524288
+    if None in deep_owners or len(deep_owners) != 1:
+        problems.append(f'deep flooded-quarter spawns are not one pulled pack: {sorted(deep_owners, key=str)}')
+    else:
+        swim_key = next(iter(deep_owners))
+        swim_row = steps.get(swim_key)
+        if swim_row is None or swim_row['kind'] not in ('move', 'pull', 'boss'):
+            problems.append(f'deep flooded-quarter row {swim_key} is not a move, pull or boss row')
+        elif not int(swim_row['flags']) & swim_flag:
+            problems.append(f'deep flooded-quarter row {swim_key[0]}/{swim_key[1]} has no swim flag 524288')
+        flagged = sorted((k, r['kind']) for k, r in steps.items() if int(r['flags']) & swim_flag)
+        if any(kind not in ('move', 'pull', 'boss') for _, kind in flagged):
+            problems.append('the swim flag is only valid on a move, pull or boss row')
+        if any(k != swim_key for k, _ in flagged):
+            problems.append(f'rows carry the swim flag without deep water: {flagged}')
+        conf = open(os.path.join(ROOT, 'conf', 'aiplayerbot.conf.dist'), encoding='utf-8').read()
+        if not re.search(r'^AiPlayerbot\.DungeonRunSwim\s*=\s*0\b', conf, re.M):
+            problems.append('the default AiPlayerbot.DungeonRunSwim is not 0: the plan flags must switch the swim mode on')
+
+    # The real map 2970 spawns start above plan_clearance's synthetic pool cutoff: remap GUIDs for geometry checks.
+    local = [dict(s, guid=n) for n, s in enumerate(spawns, 1)]
+    findings = PC.clearance_findings(steps, units, 2970, spawn_data=(local, paths),
+                                     neutral=(263055, 263061, 263064))
+    problems.extend(f.text for f in findings
+                    if f.level == 'error' or f.what in ('walk', 'rest', 'stand'))
+    return ['the_drowned_city: ' + msg for msg in problems]
+
+
 def check(path, map_id):
     errs = []
     T = read_plan(path)
@@ -392,6 +524,8 @@ def check(path, map_id):
         errs.extend(check_blackmaw(plan, steps, units, spawns, paths))
     if name == 'city_of_dalaran':
         errs.extend(check_city_of_dalaran(steps, units, spawns, paths))
+    if name == 'the_drowned_city':
+        errs.extend(check_the_drowned_city(steps, units, spawns, paths))
     if plan['plan'] == 'shadowfang_keep':
         # the courtyard gossip rows the script adds (the exporter refuses gossip): one per team, right before the door's
         # wait, each naming the door, so the party's own row talks and the other one is skipped
@@ -13448,6 +13582,29 @@ def test_shadowfang_keep_regenerates_from_applied_input():
     return []
 
 
+DROWNED_CITY_SOURCE = os.path.join(HERE, 'testdata', 'the_drowned_city-912f87fe9.sql')
+
+
+def test_the_drowned_city_regenerates():
+    """The shipped Drowned City plan is plan_rows_forever.py's output for the 912f87fe9 export fixture: the round-1 route
+    (interleaved packs, boss approaches, split packs and the flood-quarter swim flag) is the deterministic plan fix."""
+    import subprocess, tempfile
+    shipped_plan = shipped().get('the_drowned_city')
+    if shipped_plan is None:
+        return ['the_drowned_city: no shipped plan']
+    if not os.path.exists(DROWNED_CITY_SOURCE):
+        return [f'{os.path.basename(DROWNED_CITY_SOURCE)} is missing']
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, 'drowned.sql')
+        run = subprocess.run([sys.executable, os.path.join(HERE, 'plan_rows_forever.py'), '--sql', DROWNED_CITY_SOURCE,
+                              '--plan', 'the_drowned_city', '--out', out], capture_output=True, text=True)
+        if run.returncode:
+            return [f'plan_rows_forever.py failed: {run.stderr.strip()[-300:]}']
+        if open(out, encoding='utf-8').read() != open(shipped_plan[0], encoding='utf-8').read():
+            return [f'{os.path.basename(shipped_plan[0])} is not the current output of plan_rows_forever.py from the 912f87fe9 export']
+    return []
+
+
 def test_applied_input_is_limited_to_its_plan():
     """TBF #1078 (Codex medium): --applied-input re-anchors an applied migration and prunes its pulls without units, so it is
     only allowed for the plans in APPLIED_INPUT_PLANS. Stratholme Undead keeps its scripted wave pull (leg 4 step 32)."""
@@ -20831,6 +20988,11 @@ def main():
     bad += bool(applied_problems)
     problems = test_shadowfang_keep_regenerates_from_applied_input()
     print('shadowfang_keep regenerates from the applied input:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_drowned_city_regenerates()
+    print('the_drowned_city regenerates from the source export:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
