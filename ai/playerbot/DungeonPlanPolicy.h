@@ -1376,10 +1376,13 @@ namespace ai
     }
 
     // Whether a unit of `entry` standing at x,y,z belongs to any pull, boss or hold step of the plan other than step
-    // index `self`, earlier or later (the pack-cleared gate leaves a residue unit where another step fights it).
+    // index `self`, earlier or later (the pack-cleared gate leaves a residue unit where another step fights it). A
+    // point the current step itself owns is its own: own-row ownership wins over another step that covers it too.
     inline bool OwnedByOtherStep(const DungeonPlan& plan, std::size_t self, std::uint32_t entry,
         float x, float y, float z, std::uint32_t team = 0)
     {
+        if (self < plan.steps.size() && StepOwnsUnit(plan.steps[self], entry, x, y, z))
+            return false;
         for (std::size_t i = 0; i < plan.steps.size(); ++i)
         {
             if (i == self)
