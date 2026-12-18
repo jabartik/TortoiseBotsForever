@@ -275,6 +275,8 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
         tuning.stealthPassedDeadClear = found->b;
     if (const MiniJson::Value* found = tune.Find("patrollerShotGate"); found && found->kind == MiniJson::Value::Bool)
         tuning.patrollerShotGate = found->b;
+    if (const MiniJson::Value* found = tune.Find("stallShortStepOff"); found && found->kind == MiniJson::Value::Bool)
+        tuning.stallShortStepOff = found->b;
     return tuning;
 }
 

@@ -24,6 +24,9 @@ DEFAULTS = {
     "LightRestLines": "60 35 25 75 60 45",
     "WalkFloorHealthPct": "50",
     "RestCapSec": "60",
+    "SelfAdjust": "0",
+    "SelfAdjustMaxPerRun": "6",
+    "SelfAdjustMaxKills": "3",
     "PatrolWaitSec": "60",
     "PatrolLapSec": "90",
     "PatrolWaitCapSec": "1800",
@@ -45,6 +48,7 @@ DEFAULTS = {
     "ReviveStandRead": "0",
     "HeldLeadJoinsOwnRow": "0",
     "PatrollerShotGate": "0",
+    "StallShortStepOff": "0",
 }
 
 

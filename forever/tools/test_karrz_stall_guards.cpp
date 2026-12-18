@@ -71,6 +71,57 @@ static void TestNoMotionNewGoalAndSubYardJitter()
     CHECK(g.windows != 0 || g.sinceMs != 0);
 }
 
+static void TestNoMotionMinMoveYdScales()
+{
+    CHECK(st::NoMotionMinMoveYd(false, 2.1f) == 3.0f);
+    CHECK(std::fabs(st::NoMotionMinMoveYd(true, 2.1f) - 1.68f) < 1e-4f);
+    CHECK(st::NoMotionMinMoveYd(true, 10.0f) == 3.0f);
+    CHECK(st::NoMotionMinMoveYd(true, 0.0f) == 3.0f);
+    CHECK(st::NoMotionMinMoveYd(true, -1.0f) == 3.0f);
+}
+
+static void TestNoMotionShortMoveCountsAsMotion()
+{
+    // A 2.0 yd move every 8 s is motion under a 1.68 yd threshold: it never counts a window. The bot paces between
+    // 0 and 2.0 yd, so under the default 3 yd threshold 2 yd is still no motion and the 4th window drops the goal.
+    st::NoMotionGuard g;
+    CHECK(st::NoMotionAllows(g, 7, 0.0f, 0.0f, 1000, 1.68f));
+    for (int i = 0; i < 6; ++i)
+    {
+        float const y = (i % 2 == 0) ? 2.0f : 0.0f;
+        CHECK(st::NoMotionAllows(g, 7, 0.0f, y, 9000u + std::uint32_t(i) * 8000u, 1.68f));
+    }
+    CHECK(g.windows == 0);
+
+    st::NoMotionGuard d;
+    CHECK(st::NoMotionAllows(d, 7, 0.0f, 0.0f, 1000));
+    for (int i = 0; i < 4; ++i)
+    {
+        float const y = (i % 2 == 0) ? 2.0f : 0.0f;
+        bool const allowed = st::NoMotionAllows(d, 7, 0.0f, y, 9000u + std::uint32_t(i) * 8000u);
+        if (i < 3)
+            CHECK(allowed);
+        else
+            CHECK(!allowed);  // 4th window: 2 yd is not the default 3 yd
+    }
+}
+
+static void TestNoMotionThresholdFixedAtGoalStart()
+{
+    st::NoMotionGuard g;
+    CHECK(st::NoMotionAllows(g, 7, 0.0f, 0.0f, 1000, 1.68f));
+    CHECK(std::fabs(g.minMoveYd - 1.68f) < 1e-4f);
+    // the same goal called later with the default argument keeps the threshold it started with
+    CHECK(st::NoMotionAllows(g, 7, 0.0f, 0.0f, 9000, 3.0f));
+    CHECK(std::fabs(g.minMoveYd - 1.68f) < 1e-4f);
+    // a new goal takes the new threshold at its start
+    CHECK(st::NoMotionAllows(g, 8, 0.0f, 0.0f, 9000, 3.0f));
+    CHECK(std::fabs(g.minMoveYd - 3.0f) < 1e-4f);
+    // a motion reset keeps the goal's threshold too
+    CHECK(st::NoMotionAllows(g, 8, 0.0f, 4.0f, 17000, 1.68f));
+    CHECK(std::fabs(g.minMoveYd - 3.0f) < 1e-4f);
+}
+
 // ---- PartialRouteStall rules ----
 static void TestPartialBudget()
 {
@@ -464,6 +515,137 @@ static void TestNoMotionWiringKeyOffAndOn()
     }
     CHECK(dropped);
     CHECK(StartsWith(why, "stall:no-motion:"));
+}
+
+static void TestStallShortStepOffWiring()
+{
+    DR::RunTuning tuned;
+    tuned.stallShortStepOff = true;
+    std::string why;
+
+    // key off: the default 3 yd threshold does not see the 2.0 yd lead move, so the 2.1 yd goal is dropped and the
+    // pause names 3 yd.
+    DR::SetTuning(DR::RunTuning{});
+    {
+        DR::Run off;
+        DR::Facts f = StaticLeadFacts(true);
+        bool dropped = false;
+        for (int i = 0; i < 40 && !dropped; ++i)
+        {
+            off.runMs += 1000;
+            f.leadY = ((i / 8) % 2 == 0) ? 0.0f : 2.0f;
+            dropped = !DR::StallNoMotionAllowsRun(off, f, 0.0f, 2.1f, 0.0f, why);
+        }
+        CHECK(dropped);
+        CHECK(why.find(DR::Num(3.0f) + " yd") != std::string::npos);
+    }
+
+    // key on: the same 2.1 yd goal needs only 1.68 yd of motion, so the 2.0 yd lead move counts and it is never dropped.
+    DR::SetTuning(tuned);
+    {
+        DR::Run on;
+        DR::Facts f = StaticLeadFacts(true);
+        bool dropped = false;
+        for (int i = 0; i < 40 && !dropped; ++i)
+        {
+            on.runMs += 1000;
+            f.leadY = ((i / 8) % 2 == 0) ? 0.0f : 2.0f;
+            dropped = !DR::StallNoMotionAllowsRun(on, f, 0.0f, 2.1f, 0.0f, why);
+        }
+        CHECK(!dropped);
+        CHECK(std::fabs(on.noMotion.minMoveYd - 1.68f) < 1e-3f);
+    }
+    DR::SetTuning(DR::RunTuning{});
+}
+
+static void TestStallShortStepOffFarGoalUnchanged()
+{
+    DR::RunTuning tuned;
+    tuned.stallShortStepOff = true;
+    DR::SetTuning(tuned);
+    DR::Run r;
+    DR::Facts const f = StaticLeadFacts(true);
+    std::string why;
+    bool dropped = false;
+    for (int i = 0; i < 40 && !dropped; ++i)
+    {
+        r.runMs += 1000;
+        dropped = !DR::StallNoMotionAllowsRun(r, f, 50.0f, 0.0f, 0.0f, why);
+    }
+    CHECK(dropped);
+    CHECK(std::fabs(r.noMotion.minMoveYd - st::kNoMotionMinMoveYd) < 1e-4f);
+    CHECK(why.find(DR::Num(3.0f) + " yd") != std::string::npos);
+    DR::SetTuning(DR::RunTuning{});
+}
+
+static void TestWalkToShortStepOffScaledProgress()
+{
+    // A short step-off that moves more than 80% of its distance but less than the walk's fixed 2 yd progress keeps the
+    // walk alive while the key is on.
+    DR::RunTuning tuned;
+    tuned.stallShortStepOff = true;
+    DR::SetTuning(tuned);
+    DR::Run r;
+    DR::Facts f = StaticLeadFacts(true);
+    std::string order;
+    for (int i = 0; i < 40 && r.state == DR::State::Running; ++i)
+    {
+        r.runMs += 1000;
+        f.leadX = ((i / 8) % 2 == 0) ? 0.0f : 1.8f;
+        DR::WalkTo(r, f, 0.0f, 2.1f, 0.0f, false, 1000, order, 1.0f, false);
+    }
+    CHECK(r.state == DR::State::Running);
+    CHECK(std::fabs(r.noMotion.minMoveYd - 1.68f) < 1e-3f);
+    DR::SetTuning(DR::RunTuning{});
+}
+
+static void TestStallShortStepOffPlannedAtWalkIssue()
+{
+    DR::RunTuning tuned;
+    tuned.stallShortStepOff = true;
+    DR::SetTuning(tuned);
+    DR::Run r;
+    DR::Facts f = StaticLeadFacts(true);
+    std::string order;
+    r.runMs += 1000;
+    DR::WalkTo(r, f, 0.0f, 7.0f, 0.0f, false, 1000, order);
+    f.leadY = 3.5f; // half of the walk done before the guard's first evaluation
+    r.runMs += 1000;
+    DR::WalkTo(r, f, 0.0f, 7.0f, 0.0f, false, 1000, order);
+    CHECK(std::fabs(r.noMotion.minMoveYd - st::kNoMotionMinMoveYd) < 1e-4f);
+    DR::SetTuning(DR::RunTuning{});
+}
+
+static void TestStallShortStepOffLiveToggle()
+{
+    DR::RunTuning tuned;
+    tuned.stallShortStepOff = true;
+    DR::Run r;
+    DR::Facts const f = StaticLeadFacts(true);
+    std::string why;
+    DR::SetTuning(DR::RunTuning{});
+    CHECK(DR::StallNoMotionAllowsRun(r, f, 0.0f, 2.1f, 0.0f, why));
+    CHECK(std::fabs(r.noMotion.minMoveYd - st::kNoMotionMinMoveYd) < 1e-4f);
+    DR::SetTuning(tuned);
+    CHECK(DR::StallNoMotionAllowsRun(r, f, 0.0f, 2.1f, 0.0f, why));
+    CHECK(std::fabs(r.noMotion.minMoveYd - 1.68f) < 1e-4f);
+    DR::SetTuning(DR::RunTuning{});
+    CHECK(DR::StallNoMotionAllowsRun(r, f, 0.0f, 2.1f, 0.0f, why));
+    CHECK(std::fabs(r.noMotion.minMoveYd - st::kNoMotionMinMoveYd) < 1e-4f);
+    DR::SetTuning(DR::RunTuning{});
+}
+
+static void TestStallShortStepOffPlannedHorizontal()
+{
+    DR::RunTuning tuned;
+    tuned.stallShortStepOff = true;
+    DR::SetTuning(tuned);
+    DR::Run r;
+    DR::Facts const f = StaticLeadFacts(true);
+    std::string why;
+    CHECK(DR::StallNoMotionAllowsRun(r, f, 0.0f, 2.1f, 3.0f, why));
+    CHECK(std::fabs(r.noMotion.minMoveYd - 1.68f) < 1e-4f);
+    DR::SetTuning(DR::RunTuning{});
 }
 
 static void TestGoalKey()
@@ -936,6 +1118,9 @@ int main()
     TestNoMotionDropsAGoalWithoutMotion();
     TestNoMotionMovingResetsTheWindow();
     TestNoMotionNewGoalAndSubYardJitter();
+    TestNoMotionMinMoveYdScales();
+    TestNoMotionShortMoveCountsAsMotion();
+    TestNoMotionThresholdFixedAtGoalStart();
     TestPartialBudget();
     TestPartialGain();
     TestPartialTruncatedRoute();
@@ -952,6 +1137,12 @@ int main()
     TestPartialAnswerKeyOffAndOn();
     TestPartialBudgetAndGoal();
     TestNoMotionWiringKeyOffAndOn();
+    TestStallShortStepOffWiring();
+    TestStallShortStepOffFarGoalUnchanged();
+    TestWalkToShortStepOffScaledProgress();
+    TestStallShortStepOffPlannedAtWalkIssue();
+    TestStallShortStepOffLiveToggle();
+    TestStallShortStepOffPlannedHorizontal();
     TestGoalKey();
     TestPartialStallMoveSkipArmsTeleport();
     TestPartialStallMoveSkipInSightBoundedFailure();

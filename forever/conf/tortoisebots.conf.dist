@@ -1168,6 +1168,42 @@ TortoiseBots.Run.GmObserver = 1
 TortoiseBots.Run.SelfRecover = 1
 
 #
+#    TortoiseBots.Run.SelfAdjust
+#        Description: Lets the host answer three dungeon-run pauses itself without changing any plan row when the policy asks
+#                     for it: a rest row at its cap waits while paused for the party's lines (98 % health, 95 % healer
+#                     mana, all alive and out of combat), at most 180 s, then replans from the same step; a body-join pause
+#                     whose fight is over replans from the same step after 5 s out of combat with 0 dead; a pause naming
+#                     one unit of its own row that blocks the pull kills exactly that unit (no loot or XP) and replans
+#                     from the same step (one HELP; refused for a boss or encounter member, a dead or fighting or far
+#                     unit, a dead or fighting party, a player-led run and a raid). 0 off: every pause stands as before.
+#                     1 on. 2 dry: decides and logs only, nothing is counted or acted on. Re-read by .reload config; a
+#                     running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.SelfAdjust = 0
+
+#
+#    TortoiseBots.Run.SelfAdjustMaxPerRun
+#        Description: The most self-adjust remedies one run spends in its whole life (0-20): at most 2 per step and at most 1
+#                     of rest-retry and fight-over. A spent budget leaves the pause standing with `self-adjust budget
+#                     spent (k of n)`. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     6
+#
+
+TortoiseBots.Run.SelfAdjustMaxPerRun = 6
+
+#
+#    TortoiseBots.Run.SelfAdjustMaxKills
+#        Description: The most kill-help self-adjust remedies one run spends of its SelfAdjustMaxPerRun budget (0-10):
+#                     at most 2 kills per step. A spent budget leaves the pause standing with `self-adjust budget spent
+#                     (k of n)`. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     3
+#
+
+TortoiseBots.Run.SelfAdjustMaxKills = 3
+
+#
 #    TortoiseBots.Run.RestLines
 #        Description: The run's rest gate lines, as six percentages "<start health> <start healer mana> <start other mana>
 #                     <end health> <end healer mana> <end other mana>" (each 1-100, an end at least its start): the gate
@@ -1440,6 +1476,16 @@ TortoiseBots.Run.StandPullWanderWaitSec = 0
 #
 
 TortoiseBots.Run.PatrollerShotGate = 0
+
+#
+#    TortoiseBots.Run.StallShortStepOff
+#        Description: Only with AiPlayerbot.DungeonRunStallGuards on: a walk goal closer than 3.75 yd needs only 80% of
+#                     its distance in motion, not 3 yd, so a short step-off (line of sight) is not abandoned as a stall.
+#                     Read at config load; re-read by .reload config, so a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StallShortStepOff = 0
 
 #
 #    TortoiseBots.Run.ReviveStandRead
