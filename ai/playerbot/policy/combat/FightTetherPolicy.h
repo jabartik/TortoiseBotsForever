@@ -44,6 +44,7 @@ namespace ai
     constexpr float kFightTetherRingMarginYd = 3.0f;      // the ring a refused walk looks for a point on sits this far inside the bound
     constexpr float kFightTetherRingHealMarginYd = 2.0f;  // ... and a healer's ring this far inside its heal range
     constexpr int kFightTetherRingPoints = 24;            // candidates on that ring, 15 degrees apart
+    constexpr std::uint32_t kFightTetherGuardMoveId = 0x46544731u;  // the point move id of a guarded tether walk (explicit orders use 0)
 
     enum class FightTetherRole : std::uint8_t { Melee, Ranged, Healer };
 
@@ -458,21 +459,53 @@ namespace ai
         return sinceCheckMs < kGuardedWalkRecheckMs ? GuardedWalkRecheck::Wait : GuardedWalkRecheck::Check;
     }
 
+    // TetherIdleGuard follow-up (12-17): the guarded walk is the point generator with the guard's own id, never a destination match
+    // (a core re-path ends short of the requested point, and an explicit order to the same point is not the guarded walk).
+    inline bool FightTetherGuardOwnsMove(bool pointMove, std::uint32_t moveId)
+    {
+        return pointMove && moveId == kFightTetherGuardMoveId;
+    }
+
+    // The running tether guard's plan: Forget when the guarded generator is gone (finished, or an explicit move replaced it);
+    // Hold when it is queued behind another move, its launch is still pending, or its spline is paused/finished (an older spline
+    // is never judged); Check immediately on a new spline (launch or core re-path), else on the recheck interval.
+    inline GuardedWalkRecheck PlanFightTetherGuardRecheck(bool owned, bool top, bool launchPending, bool splineReady, bool newSpline,
+        std::uint32_t sinceCheckMs)
+    {
+        if (!owned)
+            return GuardedWalkRecheck::Forget;
+        if (!top || launchPending || !splineReady)
+            return GuardedWalkRecheck::Hold;
+        if (newSpline)
+            return GuardedWalkRecheck::Check;
+        return sinceCheckMs < kGuardedWalkRecheckMs ? GuardedWalkRecheck::Wait : GuardedWalkRecheck::Check;
+    }
+
     // TortoiseBots.Run.TetherIdleGuard (Fix B, brd-r23-1217). A fight-tether walk back is refused when its end point or its navmesh route
     // lies inside an idle unit's wake range plus kFightTetherIdleSlackYd; the walk then tries a ring of points about its reference. The
     // guard is asked for nothing with the key off, the tether off, or a walk that wakes no idle pack: today's walk is made then.
-    inline bool FightTetherIdleGuardWanted(FightTether const& t, bool walkWakesIdle)
+    inline bool FightTetherIdleGuardActive(FightTether const& t)
     {
-        return t.idleGuard && t.on && t.limitYd > 0.0f && walkWakesIdle;
+        return t.idleGuard && t.on && t.limitYd > 0.0f;
     }
 
-    // The radius of the ring a refused walk looks for its point on: the bound less its margin; a healer's also inside its heal range
-    // less its margin. <= 0: no room, no ring.
+    inline bool FightTetherIdleGuardWanted(FightTether const& t, bool walkWakesIdle)
+    {
+        return FightTetherIdleGuardActive(t) && walkWakesIdle;
+    }
+
+    // The radius of the ring a refused walk looks for its point on: the bound less its margin; a healer's also inside its heal reach
+    // (FightTetherHealYd) with horizontal room for the landing floor to differ from the reference by kStandLeashStepOutDropYd:
+    // the reach is 3D, so the horizontal leg is sqrt(reach^2 - drop^2). <= 0: no room, no ring.
     inline float FightTetherRingRadiusYd(FightTether const& t, FightTetherMember const& m)
     {
         float radius = t.limitYd - kFightTetherRingMarginYd;
         if (m.role == FightTetherRole::Healer)
-            radius = std::min(radius, m.healRangeYd - kFightTetherRingHealMarginYd);
+        {
+            float const reach = FightTetherHealYd(t, m);
+            float const vertical = std::min(reach, kStandLeashStepOutDropYd);
+            radius = std::min(radius, std::sqrt(std::max(0.0f, reach * reach - vertical * vertical)));
+        }
         return radius;
     }
 
@@ -499,13 +532,23 @@ namespace ai
         return false;
     }
 
+    // The launched spline's own wake verdict: its end point is checked like the preview's (a route moving away from a pack the member
+    // already stands inside can still end in its wake range while the segment read passes), and its remaining vertices too.
+    inline bool FightTetherSplineWakesIdle(float endX, float endY, float endZ, bool routeWakesIdle,
+        StandPullIdlePack const* packs, std::size_t count)
+    {
+        return FightTetherPointWakesIdle(endX, endY, endZ, packs, count) || routeWakesIdle;
+    }
+
     // The ring pick of a refused walk back: the ring points about the reference (rx, ry) at `radius`, nearest the member first, each asked
-    // once (at most kFightTetherRingPoints). A point is taken when it is inside the tether's bound for the member (FightTetherPointAllowed
-    // at height pz), clear of every idle wake range plus the slack, and accepted by `accept` (the glue's sight, keep-out, mine-ring,
-    // walkable, route and hazard reads, asked only of points the two checks above passed). False: no point fits, and no walk is made.
-    template <class Accept>
+    // once (at most kFightTetherRingPoints). `floorAt(x, y, z)` resolves the candidate's landing floor first (false: no usable floor);
+    // a point is taken when its landing height is inside the tether's bound for the member (FightTetherPointAllowed), clear of every idle
+    // wake range plus the slack, and accepted by `accept(x, y, landingZ)` (the glue's sight, keep-out, mine-ring, route and hazard reads,
+    // asked only of points the three checks above passed). False: no point fits, and no walk is made.
+    template <class Floor, class Accept>
     inline bool FightTetherIdleRingPick(FightTether const& t, FightTetherMember const& m, float rx, float ry, float pz, float radius,
-        StandPullIdlePack const* packs, std::size_t count, Accept const& accept, float& ox, float& oy)
+        StandPullIdlePack const* packs, std::size_t count, Floor const& floorAt, Accept const& accept,
+        float& ox, float& oy, float& oz)
     {
         if (radius <= 0.0f)
             return false;
@@ -527,14 +570,18 @@ namespace ai
         {
             float x = 0.0f, y = 0.0f;
             FightTetherRingPoint(rx, ry, radius, order[k], x, y);
-            if (!FightTetherPointAllowed(t, m, x, y, pz))
+            float landingZ = pz;
+            if (!floorAt(x, y, landingZ))
                 continue;
-            if (FightTetherPointWakesIdle(x, y, pz, packs, count))
+            if (!FightTetherPointAllowed(t, m, x, y, landingZ))
                 continue;
-            if (accept(x, y))
+            if (FightTetherPointWakesIdle(x, y, landingZ, packs, count))
+                continue;
+            if (accept(x, y, landingZ))
             {
                 ox = x;
                 oy = y;
+                oz = landingZ;
                 return true;
             }
         }

@@ -28,4 +28,10 @@ namespace ai
 
     // TortoiseBots.Run.TetherHoldAfterChecks: the target hold for a walk the host checks let through; nothing is held with the key off.
     void FightTetherHoldCurrentTarget(PlayerbotAI* ai, Player* bot);
+
+    // TortoiseBots.Run.TetherIdleGuard's running walk: remember the guarded point move; supervise its own generator and the spline it
+    // launches every engine tick (a patrol moving onto it or a re-path after a root or speed change is judged, and an unsafe walk is
+    // stopped; a pending launch is never judged on the previous movement's spline).
+    bool FightTetherIdleGuardRemember(PlayerbotAI* ai, Player* bot, float wx, float wy, float wz);
+    void FightTetherIdleGuardSupervise(PlayerbotAI* ai, Player* bot);
 }
