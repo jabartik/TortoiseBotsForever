@@ -885,6 +885,8 @@ SHAPERS_APPROACHES = {
     5: (-5847.170, -1763.147, 20.500),
 }
 SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
+SHAPERS_TAR_WAY = ((-5720.530, -1266.130, -0.070), (-5729.320, -1262.930, -5.400))  # dry hops over the ridge north of the tar pit
+SHAPERS_TAR_STAND = (-5734.000, -1284.000, -6.740)  # west shore: 18.8-25.6 yd from pull group 8, 22.7+ yd from pull group 12
 SHAPERS_SWIM_FLAG = 524288         # kPlanFlagSwimOk: the pool below the drop is deep water
 SHAPERS_STAND_FLAGS = 8192 | 16777216   # kPlanFlagStandPull | kPlanFlagStandPullNoWalk
 
@@ -897,7 +899,9 @@ def fix_the_shapers_terrace(steps, units, log):
     under it and leaves the walking plan. King Op's opening approach is a walkable mesh point on the boss floor. The pull
     radii of groups 41, 49 and leg 3's group 0 stop covering the next pack of the same entry. The Seeping Slime is a
     ranged no-walk stand pull from a stand clear of the exit trigger, after group 17 and before group 16; the two
-    Ravasaur juveniles beside Tor'Rel are the boss row's own units. Idempotent: a second run changes nothing."""
+    Ravasaur juveniles beside Tor'Rel are the boss row's own units. Pull group 8 is a stand pull from the west shore
+    of the venomridge tar pit, reached over the ridge; pull group 9 stands in the tar and leaves the plan. Idempotent:
+    a second run changes nothing."""
     def opening_move(leg):
         moves = [s for s in steps if s['leg'] == leg and s['kind'] == 'move' and str(s['comment']) == 'to']
         assert len(moves) == 1, (leg, [(s['seq'], s['comment']) for s in steps if s['leg'] == leg])
@@ -968,6 +972,28 @@ def fix_the_shapers_terrace(steps, units, log):
     ents = [e for e in str(boss['entries']).split(',') if e.strip()]
     if '261898' not in ents:
         boss['entries'] = ','.join(ents + ['261898'])
+    # 6. the venomridge tar pit (shaper-full1/full2 12-18): pull group 8 from the dry west shore, pull group 9 (in the tar) dropped
+    leg1 = sorted((s for s in steps if s['leg'] == 1), key=lambda s: s['seq'])
+    if not any(s['kind'] == 'move' and str(s['comment']) == 'stand for pull group 8' for s in leg1):
+        g8 = next(s for s in leg1 if s['kind'] == 'pull' and str(s['comment']) == 'pull group 8')
+        g9 = next(s for s in leg1 if s['kind'] == 'pull' and str(s['comment']) == 'pull group 9')
+        assert str(g8['entries']) == '262684' and str(g9['entries']) == '261779,261782', (g8['entries'], g9['entries'])
+        steps.remove(g9)
+        units[:] = [u for u in units if not (u['leg'] == 1 and int(u['seq']) == int(g9['seq']))]
+
+        def tar_move(point, comment):
+            return dict(kind='move', entry=0, x=point[0], y=point[1], z=point[2], radius=0.0, item=0, param=0,
+                        flags=0, timeout_s=0, entries='', comment=comment)
+        seq = int(g8['seq'])
+        for k, (point, comment) in enumerate(((SHAPERS_TAR_WAY[0], 'via: round the tar pit'),
+                                              (SHAPERS_TAR_WAY[1], 'via: round the tar pit'),
+                                              (SHAPERS_TAR_STAND, 'stand for pull group 8'))):
+            insert_step(steps, units, 1, seq + k, tar_move(point, comment))   # g8 (same dict) moves up each time
+        insert_step(steps, units, 1, int(g8['seq']) + 1, tar_move(SHAPERS_TAR_WAY[1], 'via: back round the tar pit'))
+        g8['flags'] = SHAPERS_STAND_FLAGS
+        g8['comment'] = 'pull group 8; stand pull'
+        log.append("  fix: leg 1: pull group 8 is a stand pull from the tar pit's west shore (two hops over the ridge, a hop "
+                   "back); pull group 9 (261779/261782 in the tar) dropped")
     for leg in (0, 1):
         renumber_leg(steps, units, leg)
 
