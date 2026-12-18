@@ -106,7 +106,7 @@ namespace
                     else
                         continue;
 
-                    if (entry && entry != -81030 && entry != -62609)
+                    if (entry && entry != -81030 && entry != -62609 && tbhost::quest::HasSpawnedEntry(entry))
                         out[entry][questId] |= 1u << (slot + 1);
                 }
             }

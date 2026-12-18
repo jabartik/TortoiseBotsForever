@@ -461,9 +461,11 @@ void ReadReadyAuras(Player* bot, State::Ready& entry)
             fact.auraType = uint32(effect.ApplyAuraName);
             fact.misc = effect.MiscValue;
             fact.family = proto->SpellFamilyName;
-            // The elixir mask (flask, elixir, well fed) is a Turtle SpellMgr table; ForeverCore has none, so a consumable is only recognised by its
-            // potion family (RC::ConsumableBits) and the ready row under-reports consumables rather than inventing them.
-            fact.elixirMask = 0;
+            // ForeverCore has no elixir-mask table; its own stacking groups say what an aura is: one flask (1400922) and
+            // Well Fed (1001). Every other elixir stays on the potion family (RC::ConsumableBits).
+            fact.elixirMask = RC::ElixirMaskOf(
+                sSpellMgr->IsSpellMemberOfSpellGroup(proto->Id, SpellGroup(RC::kForeverFlaskGroup)),
+                sSpellMgr->IsSpellMemberOfSpellGroup(proto->Id, SpellGroup(RC::kForeverWellFedGroup)));
             fact.positive = positive;
             fact.fromPlayer = fromPlayer;
             facts.push_back(fact);

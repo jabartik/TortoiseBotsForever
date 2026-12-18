@@ -523,6 +523,9 @@ namespace ai
 		TravelMgr() {};
         ~TravelMgr() { Clear(); };
 		void LoadQuestTravelTable();
+		// Rebuilds only the quest relation/objective destinations from the current quest relations, retiring any
+		// in-flight travel target that pointed at a destination being removed.
+		void RefreshQuestDestinations();
 
 		void GetPopulatedGrids();
 		void GetPopulatedGrids(uint32 mapId);

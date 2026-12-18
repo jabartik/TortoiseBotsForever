@@ -472,5 +472,17 @@ inline bool IsVanillaEligible(Quest const* quest)
     return ai::IsVanillaOrCustomQuest(questId, quest->GetExpansion(), hasGiver, hasEnder, quest->GetLogTitle());
 }
 
+// The same spawned-giver/spawned-ender gate for a travel objective row: a creature (positive entry) or game object
+// (negative entry) with no spawn point on this core is not a travel destination.
+inline bool HasSpawnedEntry(int32 entry)
+{
+    if (!entry)
+        return false;
+    EligibilitySets& sets = Eligibility();
+    if (!sets.built)
+        RebuildEligibility();
+    return entry > 0 ? sets.spawnedCreatures.count(uint32(entry)) != 0 : sets.spawnedGOs.count(uint32(-entry)) != 0;
+}
+
 }
 }
