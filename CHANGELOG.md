@@ -2,6 +2,10 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## Unreleased
+
+- Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
+
 ## v0.2.1-beta (2026-12-04)
 
 - Boss tactics: one movement owner per bot per tick (Karrz port step 1) [#727](https://github.com/TortoiseBots/TortoiseBotsForever/pull/727)
