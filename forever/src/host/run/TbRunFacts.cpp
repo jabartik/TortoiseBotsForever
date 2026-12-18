@@ -3958,8 +3958,10 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     // once its members are moving the skip goes on, and the lead bot's own send is judged on this read, so it is serviced then.
     // A full wipe's return (strandWipe) is read in sight too: the party revives where it fell, within kSeeYd of the point, and
     // its return is never approved first (#946, Maraudon run 13: every point went unread and the return paused).
+    // A partial-stall move skip (strandPartial) is read in sight too: its walk already stalled within kSeeYd of its point.
     // rec.run.rescueScanGate says the request is the resume gate's own: only that read leaves a lone unlisted non-elite unit out.
-    if (rec.run.rescueScanWanted && !(rec.run.strandApproach && !rec.run.strandWipe && !rec.run.skipApproved && f.seen) &&
+    if (rec.run.rescueScanWanted &&
+        (rec.run.strandPartial || !(rec.run.strandApproach && !rec.run.strandWipe && !rec.run.skipApproved && f.seen)) &&
         c.lead->IsAlive() &&
         c.lead->IsInWorld())
         ReadRescueFacts(c, rec.run.rescueScanX, rec.run.rescueScanY, rec.run.rescueScanZ, f, rec.run.rescueScanGate);

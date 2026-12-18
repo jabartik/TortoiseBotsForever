@@ -473,7 +473,9 @@ The run protects itself with these rules:
   recovery (the direct move, the search for a dry stand-in, its three tries, the walk-back rescue and the approach) runs first, and only when that chain is
   spent does the run pause with `stall:no-motion`. A move whose path came back partial is counted too: nine partial routes toward one goal without getting
   5 yards closer let the walk be re-sent past its own tries, and then pause with `stall:partial`, so a walk that keeps looping between two local minima
-  stops instead of running out the plan. Either pause is an ordinary pause: `.tb run resume` goes on and sends the walk again, and nothing is teleported.
+  stops instead of running out the plan. A move row's own in-sight walk takes the move skip (a teleport to its point, counted in the 3 approach skips,
+  when allowed) before the `stall:partial` pause. Either pause is an ordinary pause: `.tb run resume` goes on and sends the walk again (the pause itself
+  teleports nothing).
   Waiting for the party does not count. The guards judge the lead bot's own walk to the next point only; a member's walk back has its own no-progress pause,
   and a direct step or exact hop is not a partial route. With the key on, the run's tank also writes one `[tank_still]` line every 30 seconds it stands out
   of combat in the instance, naming what it is waiting for (with the key off that line is written only at debug log level).

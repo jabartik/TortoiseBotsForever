@@ -22,6 +22,12 @@ static bool StartsWith(std::string const& s, char const* prefix)
     return s.compare(0, std::char_traits<char>::length(prefix), prefix) == 0;
 }
 
+static bool EndsWith(std::string const& s, char const* suffix)
+{
+    std::size_t const len = std::char_traits<char>::length(suffix);
+    return s.size() >= len && s.compare(s.size() - len, len, suffix) == 0;
+}
+
 // ---- NoMotionGuard rules ----
 static void TestNoMotionDropsAGoalWithoutMotion()
 {
@@ -474,6 +480,457 @@ static void TestGoalKey()
     CHECK(!r.walkPathPartial);
 }
 
+static DR::Facts SkipAllowingFacts(bool guards)
+{
+    DR::Facts f = StaticLeadFacts(guards);
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    return f;
+}
+
+static ai::DungeonPlan SingleStepPlan(ai::PlanStepKind kind, float x, float y, float z)
+{
+    ai::DungeonPlan plan;
+    ai::PlanStep step;
+    step.kind = kind;
+    step.x = x;
+    step.y = y;
+    step.z = z;
+    if (kind == ai::PlanStepKind::Pull)
+        step.entries = {1};
+    ai::NormalizePlanStep(step);
+    plan.steps = {step};
+    return plan;
+}
+
+static DR::Facts InSightTickFacts(float lx = 0.0f, float ly = 0.0f, float lz = 0.0f)
+{
+    DR::Facts f = SkipAllowingFacts(true);
+    f.total = 1;
+    f.alive = 1;
+    f.carrier = "Tanky";
+    f.seen = true;
+    f.leadX = lx;
+    f.leadY = ly;
+    f.leadZ = lz;
+    return f;
+}
+
+static void DrivePartialWalk(DR::Run& r, DR::Facts const& f, float x, float y, float z, int ticks = 140)
+{
+    std::string order;
+    for (int i = 0; i < ticks && r.state == DR::State::Running && !r.strandDue; ++i)
+    {
+        r.runMs += 1000;
+        order.clear();
+        DR::WalkTo(r, f, x, y, z, false, 1000, order);
+        if (!order.empty() && order.compare(0, 5, "move ") == 0)
+            DR::NoteMovePathType(r, order, 0x04);
+    }
+}
+
+static void DrivePartialTicks(DR::Run& r, DR::Facts const& f, int ticks = 160)
+{
+    for (int i = 0; i < ticks && r.state == DR::State::Running && !r.strandDue; ++i)
+    {
+        std::string const order = DR::Tick(r, f, 1000);
+        if (!order.empty() && order.compare(0, 5, "move ") == 0)
+            DR::NoteMovePathType(r, order, 0x04);
+    }
+}
+
+static void TestPartialStallMoveSkipArmsTeleport()
+{
+    ai::DungeonPlan plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+    ai::PlanStep next;
+    next.kind = ai::PlanStepKind::Move;
+    next.x = 80.0f;
+    next.y = 0.0f;
+    next.z = 0.0f;
+    ai::NormalizePlanStep(next);
+    plan.steps.push_back(next);
+
+    DR::Run r = DR::Start(&plan);
+    DR::Facts f = InSightTickFacts();
+    DrivePartialTicks(r, f);
+    CHECK(r.state == DR::State::Running);
+    CHECK(r.strandDue);
+    CHECK(r.strandApproach);
+    CHECK(r.strandPartial);
+    CHECK(r.strandIdx == r.step);
+    CHECK(EndsWith(r.note, "skipped by a teleport to its point"));
+    CHECK(r.partialStall.stalled >= st::kPartialRouteMaxPartials);
+
+    // Next tick with f.seen = true and the host landing read: must not cancel on visibility, and must dispatch the skip.
+    f.rescueRead = true;
+    f.rescueReadX = 50.0f;
+    f.rescueReadY = 0.0f;
+    f.rescueReadZ = 0.0f;
+    std::string const rescueOrder = DR::Tick(r, f, 1000);
+    CHECK(rescueOrder == "rescue from 0.0 0.0 0.0 to 50.0 0.0 0.0 skip");
+    CHECK(r.approachSkips == 1);
+    CHECK(r.strandOn);
+    CHECK(!r.strandDue);
+
+    // Settle on the landing: clears strandPartial and partialStall, ends the walk back, and advances to step 1.
+    f.leadX = 50.0f;
+    for (int i = 0; i < 6 && r.step == 0; ++i)
+        (void)DR::Tick(r, f, 1000);
+    CHECK(r.state == DR::State::Running);
+    CHECK(r.strandStep == 0);
+    CHECK(!r.strandPartial);
+    CHECK(r.partialStall.stalled == 0 && r.partialStall.goalKey == 0);
+    CHECK(!r.walkBack);
+    CHECK(r.step == 1);
+
+    // Also cover the StallPartialAnswerAllowsRun pause site directly (a partial answer arriving past the budget).
+    DR::Run r2 = DR::Start(&plan);
+    DR::Facts const f2 = SkipAllowingFacts(true);
+    std::string order;
+    for (int i = 0; i < 140 && r2.partialStall.stalled < st::kPartialRouteMaxPartials; ++i)
+    {
+        r2.runMs += 1000;
+        order.clear();
+        DR::WalkTo(r2, f2, 50.0f, 0.0f, 0.0f, false, 1000, order);
+        if (!order.empty() && order.compare(0, 5, "move ") == 0)
+            DR::NoteMovePathType(r2, order, 0x04);
+    }
+    CHECK(r2.partialStall.stalled == st::kPartialRouteMaxPartials);
+    DR::NoteMovePathType(r2, "move 50.0 0.0 0.0", 0x04);
+    r2.runMs += 1000;
+    DR::WalkTo(r2, f2, 50.0f, 0.0f, 0.0f, false, 1000, order);
+    CHECK(r2.state == DR::State::Running);
+    CHECK(r2.strandDue);
+    CHECK(r2.strandApproach);
+    CHECK(r2.strandPartial);
+    CHECK(r2.strandIdx == r2.step);
+    CHECK(EndsWith(r2.note, "skipped by a teleport to its point"));
+}
+
+static void TestPartialStallMoveSkipInSightBoundedFailure()
+{
+    ai::DungeonPlan const plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+
+    // 1) Settle never reaches the point: counts each retry against approachSkips and pauses once spent.
+    {
+        DR::Run r = DR::Start(&plan);
+        DR::Facts f = InSightTickFacts();
+        DrivePartialTicks(r, f);
+        CHECK(r.strandDue && r.strandPartial);
+        f.rescueRead = true;
+        f.rescueReadX = 50.0f;
+        f.rescueReadY = 0.0f;
+        f.rescueReadZ = 0.0f;
+        int teleports = 0;
+        for (int i = 0; i < 40 && r.state == DR::State::Running; ++i)
+        {
+            std::string const o = DR::Tick(r, f, 1000);
+            if (o.compare(0, 12, "rescue from ") == 0)
+                ++teleports;
+        }
+        CHECK(r.state == DR::State::Paused);
+        CHECK(teleports == int(DR::kMaxApproachSkips));
+        CHECK(r.approachSkips == DR::kMaxApproachSkips);
+        CHECK(!r.strandDue);
+        CHECK(!r.strandPartial);
+    }
+
+    // 2) Executor refuses every dispatch: bounded by kStrandTries, and a resume cannot arm another skip on the step.
+    {
+        DR::Run r = DR::Start(&plan);
+        DR::Facts f = InSightTickFacts();
+        DrivePartialTicks(r, f);
+        CHECK(r.strandDue && r.strandPartial);
+        f.rescueRead = true;
+        f.rescueReadX = 50.0f;
+        f.rescueReadY = 0.0f;
+        f.rescueReadZ = 0.0f;
+        int refusals = 0;
+        for (int i = 0; i < 20 && r.state == DR::State::Running; ++i)
+        {
+            std::string const o = DR::Tick(r, f, 1000);
+            if (o.compare(0, 12, "rescue from ") == 0)
+            {
+                DR::OrderRefused(r, o, "unreachable");
+                ++refusals;
+            }
+        }
+        CHECK(r.state == DR::State::Paused);
+        CHECK(refusals == int(DR::kStrandTries));
+        CHECK(r.strandTries == DR::kStrandTries);
+        CHECK(!r.strandPartial);
+        CHECK(DR::Resume(r));
+        DrivePartialTicks(r, f);
+        CHECK(r.state == DR::State::Paused);
+        CHECK(!r.strandDue);
+        CHECK(StartsWith(r.note, "stall:partial:"));
+        CHECK(r.note.find("the step's teleport tries are spent") != std::string::npos);
+    }
+
+    // 3) Landing held by live hostiles: pauses without dispatching a teleport.
+    {
+        DR::Run r = DR::Start(&plan);
+        DR::Facts f = InSightTickFacts();
+        DrivePartialTicks(r, f);
+        CHECK(r.strandDue && r.strandPartial);
+        f.rescueRead = true;
+        f.rescueReadX = 50.0f;
+        f.rescueReadY = 0.0f;
+        f.rescueReadZ = 0.0f;
+        DR::StandPackReach hostile;
+        hostile.entry = 1001;
+        hostile.guid = 9001;
+        hostile.x = 50.0f;
+        hostile.y = 0.0f;
+        hostile.z = 0.0f;
+        hostile.reachYd = 10.0f;
+        f.rescueReach = {hostile};
+        std::string const o = DR::Tick(r, f, 1000);
+        CHECK(o.empty());
+        CHECK(r.state == DR::State::Paused);
+        CHECK(!r.strandDue);
+        CHECK(!r.strandPartial);
+        CHECK(r.approachSkips == 0);
+        CHECK(!r.skipRefusals.empty());
+    }
+}
+
+static void TestPartialStallApproachHopVsOwnWalk()
+{
+    ai::DungeonPlan const plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+
+    // Out-of-sight approach hop sets hopWalk; coming into sight switches MoveStep to the step's own walk and clears it.
+    {
+        DR::Run r = DR::Start(&plan);
+        DR::Facts f = InSightTickFacts(-30.0f, 0.0f, 0.0f);
+        f.seen = false;
+        f.approachRead = true;
+        f.approachKnown = true;
+        f.approachX = 20.0f;
+        f.approachY = 0.0f;
+        f.approachZ = 0.0f;
+        std::string const hopOrder = DR::Tick(r, f, 1000);
+        CHECK(hopOrder == "move 20.0 0.0 0.0");
+        CHECK(r.hopWalk);
+
+        f.seen = true;
+        f.leadX = 15.0f;
+        DrivePartialTicks(r, f);
+        CHECK(r.state == DR::State::Running);
+        CHECK(!r.hopWalk);
+        CHECK(r.strandDue && r.strandApproach && r.strandPartial);
+
+        f.rescueRead = true;
+        f.rescueReadX = 50.0f;
+        f.rescueReadY = 0.0f;
+        f.rescueReadZ = 0.0f;
+        CHECK(DR::Tick(r, f, 1000) == "rescue from 15.0 0.0 0.0 to 50.0 0.0 0.0 skip");
+    }
+
+    // Even if hopWalk stayed set from an earlier hop, WalkTo toward the step's own point does not match hopX/Y/Z.
+    {
+        DR::Run r = DR::Start(&plan);
+        DR::Facts const f = SkipAllowingFacts(true);
+        r.hopWalk = true;
+        r.hopX = 20.0f;
+        r.hopY = 0.0f;
+        r.hopZ = 0.0f;
+        DrivePartialWalk(r, f, 50.0f, 0.0f, 0.0f);
+        CHECK(r.state == DR::State::Running);
+        CHECK(r.strandDue && r.strandPartial);
+    }
+
+    // An actual active hop walk (walk matches hopX/Y/Z) must not take the move skip.
+    {
+        DR::Run r = DR::Start(&plan);
+        DR::Facts const f = SkipAllowingFacts(true);
+        r.hopWalk = true;
+        r.hopX = 50.0f;
+        r.hopY = 0.0f;
+        r.hopZ = 0.0f;
+        DrivePartialWalk(r, f, 50.0f, 0.0f, 0.0f);
+        CHECK(r.state == DR::State::Paused);
+        CHECK(!r.strandDue);
+        CHECK(StartsWith(r.note, "stall:partial:"));
+    }
+}
+
+static void TestPartialStallMatchesFullWalkGoal()
+{
+    // A detour on the same XY with a different Z must pause rather than teleporting to the step point.
+    {
+        ai::DungeonPlan const plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+        DR::Run r = DR::Start(&plan);
+        r.detour = true;
+        r.detourX = 50.0f;
+        r.detourY = 0.0f;
+        r.detourZ = 10.0f;
+        DR::Facts const f = InSightTickFacts();
+        DrivePartialTicks(r, f);
+        CHECK(r.state == DR::State::Paused);
+        CHECK(!r.strandDue);
+        CHECK(StartsWith(r.note, "stall:partial:"));
+    }
+
+    // Any walk on the same XY whose Z differs from the step's goal must not arm the skip.
+    {
+        ai::DungeonPlan const plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+        DR::Run r = DR::Start(&plan);
+        DR::Facts const f = SkipAllowingFacts(true);
+        DrivePartialWalk(r, f, 50.0f, 0.0f, 10.0f);
+        CHECK(r.state == DR::State::Paused);
+        CHECK(!r.strandDue);
+        CHECK(StartsWith(r.note, "stall:partial:"));
+    }
+
+    // Order-rounded coordinates (one decimal) still match the step's full XYZ goal.
+    {
+        ai::DungeonPlan const plan = SingleStepPlan(ai::PlanStepKind::Move, 50.04f, -12.36f, 3.14f);
+        DR::Run r = DR::Start(&plan);
+        DR::Facts const f = InSightTickFacts();
+        DrivePartialTicks(r, f);
+        CHECK(r.state == DR::State::Running);
+        CHECK(r.strandDue && r.strandApproach && r.strandPartial);
+    }
+
+    // Swim-adjusted height (WalkGoalZ) still matches the step's full walk goal.
+    {
+        ai::DungeonPlan const plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+        DR::Run r = DR::Start(&plan);
+        DR::Facts f = InSightTickFacts();
+        f.swim = true;
+        f.walkSwim = true;
+        f.walkSwimX = 50.0f;
+        f.walkSwimY = 0.0f;
+        f.walkSwimPointZ = 0.0f;
+        f.walkSwimZ = 6.24f;
+        f.pointLiquid = [](float, float, float) { return true; };
+        f.pointSwimWater = [](float, float, float) { return true; };
+        DrivePartialTicks(r, f);
+        CHECK(r.state == DR::State::Running);
+        CHECK(r.strandDue && r.strandApproach && r.strandPartial);
+    }
+}
+
+static void TestPartialStallMoveSkipSkipsUsedUp()
+{
+    ai::DungeonPlan const plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+    DR::Run r = DR::Start(&plan);
+    r.approachSkips = DR::kMaxApproachSkips;
+    DR::Facts const f = SkipAllowingFacts(true);
+    DrivePartialWalk(r, f, 50.0f, 0.0f, 0.0f);
+    CHECK(r.state == DR::State::Paused);
+    CHECK(!r.strandDue);
+    CHECK(StartsWith(r.note, "stall:partial:"));
+    CHECK(r.note.find("approach skips used up") != std::string::npos);
+    CHECK(!r.skipRefusals.empty());
+}
+
+static void TestPartialStallMoveSkipRefusedByPlayer()
+{
+    ai::DungeonPlan const plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+    DR::Run r = DR::Start(&plan);
+    DR::Facts f = SkipAllowingFacts(true);
+    DR::PlayerFact player;
+    player.name = "Human";
+    f.players.push_back(player);
+    DrivePartialWalk(r, f, 50.0f, 0.0f, 0.0f);
+    CHECK(r.state == DR::State::Paused);
+    CHECK(!r.strandDue);
+    CHECK(StartsWith(r.note, "stall:partial:"));
+    CHECK(r.note.find("the skip is not taken: a real player") != std::string::npos);
+    CHECK(!r.skipRefusals.empty());
+}
+
+static void TestPartialStallPullStepStillPauses()
+{
+    ai::DungeonPlan const plan = SingleStepPlan(ai::PlanStepKind::Pull, 50.0f, 0.0f, 0.0f);
+    DR::Run r = DR::Start(&plan);
+    DR::Facts const f = SkipAllowingFacts(true);
+    DrivePartialWalk(r, f, 50.0f, 0.0f, 0.0f);
+    CHECK(r.state == DR::State::Paused);
+    CHECK(!r.strandDue);
+    CHECK(StartsWith(r.note, "stall:partial:"));
+    CHECK(r.skipRefusals.empty());
+}
+
+static void TestPartialStallExactPointNoMoveSkip()
+{
+    ai::DungeonPlan plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+    plan.steps[0].flags |= ai::kPlanFlagExact;
+    DR::Run r = DR::Start(&plan);
+    DR::Facts const f = InSightTickFacts();
+    DrivePartialTicks(r, f);
+    CHECK(r.state == DR::State::Paused);
+    CHECK(!r.strandDue);
+    CHECK(!r.strandPartial);
+    CHECK(StartsWith(r.note, "stall:partial:"));
+}
+
+static void TestPartialStallReachedGoalCancelsSkip()
+{
+    ai::DungeonPlan plan = SingleStepPlan(ai::PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+    ai::PlanStep next;
+    next.kind = ai::PlanStepKind::Move;
+    next.x = 80.0f;
+    next.y = 0.0f;
+    next.z = 0.0f;
+    ai::NormalizePlanStep(next);
+    plan.steps.push_back(next);
+
+    // Clear landing read: the pending skip would dispatch and spend a skip unless the arrival cancels it.
+    {
+        DR::Run r = DR::Start(&plan);
+        DR::Facts f = InSightTickFacts();
+        DrivePartialTicks(r, f);
+        CHECK(r.strandDue && r.strandPartial);
+        f.leadX = 50.0f;
+        f.rescueRead = true;
+        f.rescueReadX = 50.0f;
+        f.rescueReadY = 0.0f;
+        f.rescueReadZ = 0.0f;
+        std::string const order = DR::Tick(r, f, 1000);
+        CHECK(order.empty());
+        CHECK(r.state == DR::State::Running);
+        CHECK(!r.strandDue && !r.strandPartial && !r.walkBack);
+        CHECK(!r.strandOn);
+        CHECK(r.approachSkips == 0);
+        for (int i = 0; i < 4 && r.step == 0; ++i)
+            (void)DR::Tick(r, f, 1000);
+        CHECK(r.step == 1);
+        CHECK(r.approachSkips == 0);
+    }
+
+    // Held landing read: the run must not pause on it after the lead bot reached the point.
+    {
+        DR::Run r = DR::Start(&plan);
+        DR::Facts f = InSightTickFacts();
+        DrivePartialTicks(r, f);
+        CHECK(r.strandDue && r.strandPartial);
+        f.leadX = 50.0f;
+        f.rescueRead = true;
+        f.rescueReadX = 50.0f;
+        f.rescueReadY = 0.0f;
+        f.rescueReadZ = 0.0f;
+        DR::StandPackReach hostile;
+        hostile.entry = 1001;
+        hostile.guid = 9001;
+        hostile.x = 50.0f;
+        hostile.y = 0.0f;
+        hostile.z = 0.0f;
+        hostile.reachYd = 10.0f;
+        f.rescueReach = {hostile};
+        std::string const order = DR::Tick(r, f, 1000);
+        CHECK(order.empty());
+        CHECK(r.state == DR::State::Running);
+        CHECK(!r.strandDue && !r.strandPartial);
+        CHECK(r.approachSkips == 0);
+        for (int i = 0; i < 4 && r.step == 0; ++i)
+            (void)DR::Tick(r, f, 1000);
+        CHECK(r.state == DR::State::Running);
+        CHECK(r.step == 1);
+    }
+}
+
 int main()
 {
     TestNoMotionDropsAGoalWithoutMotion();
@@ -496,6 +953,15 @@ int main()
     TestPartialBudgetAndGoal();
     TestNoMotionWiringKeyOffAndOn();
     TestGoalKey();
+    TestPartialStallMoveSkipArmsTeleport();
+    TestPartialStallMoveSkipInSightBoundedFailure();
+    TestPartialStallApproachHopVsOwnWalk();
+    TestPartialStallMatchesFullWalkGoal();
+    TestPartialStallMoveSkipSkipsUsedUp();
+    TestPartialStallMoveSkipRefusedByPlayer();
+    TestPartialStallPullStepStillPauses();
+    TestPartialStallExactPointNoMoveSkip();
+    TestPartialStallReachedGoalCancelsSkip();
     std::printf("test_karrz_stall_guards: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -23,7 +23,13 @@ class WipeReturnIsRead(unittest.TestCase):
 
     def test_the_policy_drops_only_a_non_wipe_skip_in_sight(self):
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
-        self.assertIn("if (r.strandApproach && !r.skipApproved && f.seen && !WipeSkip(r))", policy)
+        self.assertIn("if (r.strandApproach && !r.skipApproved && f.seen && !WipeSkip(r) && !r.strandPartial)", policy)
+
+    def test_the_partial_stall_skip_keeps_its_read_and_arming_in_sight(self):
+        facts = (ROOT / "forever" / "src" / "host" / "run" / "TbRunFacts.cpp").read_text()
+        at = facts.index("if (rec.run.rescueScanWanted &&")
+        gate = facts[at:facts.index("ReadRescueFacts(c,", at)]
+        self.assertIn("rec.run.strandPartial", gate)
 
 
 if __name__ == "__main__":
