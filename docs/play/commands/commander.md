@@ -13,7 +13,7 @@ relates_to:
 
 # Commander Commands
 
-On ForeverCore, the full commander machinery is a GameMaster command surface: `.tb` typed in chat by a GameMaster, or `tb` on the worldserver console. A player also commands its own characters through `.bot commander` (binding only, below), beside the single-bot chat orders (`.bot follow`, `.bot stay`, `.bot attack`, `.bot flee`) and the addon's party action buttons; `.tb master`, `.tb cmd` and `.tb run` stay the GameMaster's.
+On ForeverCore, the full commander machinery is a GameMaster command surface: `.tb` typed in chat by a GameMaster, or `tb` on the worldserver console. A player also commands its own characters through `.bot commander` (binding only, below), the single-bot chat orders (`.bot follow`, `.bot stay`, `.bot attack`, `.bot flee`), the player `.tb` subset (`.tb order`, `.tb role`, `.tb lfg` self, `.tb party` read-out, `.tb master` for their own bots and `.tb pet <bot> order`) and the addon's party action buttons; `.tb cmd` and `.tb run` stay the GameMaster's.
 
 The commander commands bind a group of bots to one commander. The commander usually stands outside the bot party and can give orders from anywhere on their map. The bots' own combat AI still fights; the orders say what to fight, where to stand, and where to walk.
 
@@ -65,7 +65,7 @@ The orders go to the party your binding commands; `.tb cmd` needs a player chara
 | `walk <bot> <x> <y> <z>` | One named bot walks to the point. |
 | `attack <guid> [bot]` | The party attacks the unit; naming a bot sends only that bot. Healers keep healing, and a tank on a mob it holds stays on it. |
 | `pull <guid> [seconds] [ranged\|body]` | The lead tank pulls. The rest hold at the lead until the pull lands, then join after the delay. |
-| `pullback <guid> [seconds] [ranged\|body]` | The tank opens from range and returns to the lead anchor; the rest join after it is back. `pullback <guid> stand` is run-internal (the walker shot); a player's own use is checked like the run's walker (within 30 yd, nothing else within 15 yd, not in combat), else it is refused as `invalid-target`. |
+| `pullback <guid> [seconds] [ranged\|body]` | The tank opens from range and returns to the lead anchor; the rest join after it is back. `pullback <guid> stand` is run-internal (the walker shot). A player's own use is checked against the run's walker rules, else it is refused as `invalid-target`: the target is a living hostile creature, out of combat, not fleeing or evading, on the bot's map and in line of sight; it stands within 30 yd of the tank, inside the tank's shot less 5 yd, and past the shot's dead zone plus 5 yd; it is within 8 yd of the tank's height; its grid is loaded; and no other living hostile creature is within 15 yd of it. |
 | `focus <guid>` | Sets Skull on the target and orders focused damage. |
 | `cc <mark> <guid> [bot\|family] [family]` | Gives a crowd-control mark to a capable bot. |
 | `cc clear [bot] [mark guid]` | Clears a bot's crowd-control mark; with a mark and a unit, clears that icon too. |
@@ -116,7 +116,7 @@ The leader is a tank bot that leads its party: a warrior tank, a bear druid or a
 
 One difference from `.tb cmd`: `.tb order party loot on|off|status` is the loot toggle, because `.tb cmd loot` is the object-loot task.
 
-A player with no GameMaster account has the four single-bot orders in chat: `.bot follow <bot> [member]`, `.bot stay <bot>`, `.bot attack <bot>`, `.bot flee <bot>`. See [Tactical Party Actions](party-actions.md).
+A player with no GameMaster account has the single-bot `.bot` orders in chat (`.bot follow`, `stay`, `attack`, `flee` and the rest of the `.bot` verbs), `.tb order` for the bots of their own party or bots they master or command, `.tb role` for those bots, `.tb party`/`.tb master` for their own parties and binding, and `.tb pet <bot> order` for a controlled bot's pet. Another player's bot or an unowned pool bot is refused with a clear code, and any other `.tb` word answers GameMaster-only. See [Tactical Party Actions](party-actions.md).
 
 ## Player Commander (`.bot`)
 
