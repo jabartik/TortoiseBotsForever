@@ -591,6 +591,53 @@ class BossDataTest(unittest.TestCase):
         self.assertFalse(boss_data._has_number([(1, "x = 1000 * 60 * 5;")], 3000))
         self.assertFalse(boss_data._has_number([(1, "a1000 * 10")], 10000))
 
+    def test_duration_literals_count_as_milliseconds(self):
+        self.assertTrue(boss_data._has_number([(1, "_events.ScheduleEvent(EV_SLAM, 12s);")], 12000))
+        self.assertTrue(boss_data._has_number([(1, "_events.Repeat(20s, 25s);")], 25000))
+        self.assertTrue(boss_data._has_number([(1, "return 250ms;")], 250))
+        self.assertFalse(boss_data._has_number([(1, "12s")], 1200))
+        self.assertFalse(boss_data._has_number([(1, "12seconds")], 12000))
+
+    def test_drowned_city_duration_citations(self):
+        names = {
+            "spells": dict(NAMES["spells"], **{"1283250": {"name": "Drench", "castMs": 0}}),
+            "creatures": dict(NAMES["creatures"]),
+        }
+        rows = [dict(r) for r in BASE_ROWS] + [
+            ability(key="1283250", a="8000", b="20000", c="25000", d="t=random",
+                    source="boss.cpp:9;boss.cpp:10-11")
+        ]
+        fx = self.make(rows, names=names)
+        core = fx.dir / "core" / "boss.cpp"
+        core.write_text("\n".join(CORE + [
+            "#define SPELL_TDC_DRENCH 1283250",
+            "void sched() { _events.ScheduleEvent(EV_DRENCH, 8s); }",
+            "void cast() { TdcCast(me, target, SPELL_TDC_DRENCH); }",
+            "void repeat() { _events.Repeat(20s, 25s); }",
+        ]) + "\n")
+        fx.rebuild()
+        errors, _ = fx.validate()
+        self.assertEqual(errors, [])
+        bad = [dict(r) for r in rows]
+        bad[-1]["source"] = "boss.cpp:9;boss.cpp:11"
+        fx.write(bad, names=names)
+        fx.rebuild()
+        errors, _ = fx.validate()
+        self.assertTrue(any("do not define spell 1283250" in e for e in errors), errors)
+
+    def test_drowned_city_marrow_standing_guards(self):
+        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
+        doc = boss_data.build_document(rows, boss_data.read_names(boss_data.DEFAULT_NAMES))
+        marrow = doc["bosses"]["260202"]
+        adds = {a["entry"]: a["role"] for a in marrow["adds"]}
+        self.assertEqual(adds[260205], "summon")
+        self.assertEqual(adds[260213], "summon")
+        self.assertEqual(adds[260214], "summon")
+        self.assertEqual(adds[268477], "linked")
+        self.assertEqual(adds[268478], "linked")
+        self.assertEqual(adds[268476], "linked")
+        self.assertTrue(any("268477" in note and "stand" in note for note in marrow["notes"]))
+
     def test_unknown_ok_reason_fails(self):
         rows = [ability(d="t=random;ok=banana"), add(),
                 phase("p1", "start", 1, source="boss.cpp:3")]

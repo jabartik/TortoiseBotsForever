@@ -43065,11 +43065,29 @@
           "name": "Deathless Sorcerer",
           "role": "summon",
           "priority": 0
+        },
+        {
+          "entry": 268477,
+          "name": "Deathless Watcher",
+          "role": "linked",
+          "priority": 0
+        },
+        {
+          "entry": 268478,
+          "name": "Deathless Guardian",
+          "role": "linked",
+          "priority": 0
+        },
+        {
+          "entry": 268476,
+          "name": "Deathless Sorcerer",
+          "role": "linked",
+          "priority": 0
         }
       ],
       "aliases": [],
       "notes": [
-        "Bloodbolt hits everyone, Poisoned Blood strikes a random player and Blood Rite raises a Deathless Watcher, Guardian and Sorcerer (up to nine in a fight; they despawn when she dies). Timers are INFERRED."
+        "Bloodbolt hits everyone, Poisoned Blood strikes a random player and Blood Rite raises Deathless Watchers, Guardians and Sorcerers (up to nine in a fight; they despawn when she dies). A Deathless Watcher, Guardian and Sorcerer (268477, 268478, 268476) also stand at her side from the start. Timers are INFERRED."
       ]
     },
     "260243": {
