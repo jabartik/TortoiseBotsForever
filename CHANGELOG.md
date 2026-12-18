@@ -2,6 +2,12 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## Unreleased
+
+- Group Finder fill: a real player's corpse in an instance no longer defers the over-cap bot release
+- Group Finder fill: the over-cap release deferred by a run stays deferred while that run's instance exists
+- Group Finder fill: the XP cap uses the dungeon's real mob levels from the core's creature data
+
 ## v0.2.1-beta (2026-12-04)
 
 - Boss tactics: one movement owner per bot per tick (Karrz port step 1) [#727](https://github.com/TortoiseBots/TortoiseBotsForever/pull/727)

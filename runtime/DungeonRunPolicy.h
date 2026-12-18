@@ -28922,9 +28922,10 @@ inline bool WaitForPatroller(Run& r, const Facts& f, const PlanStep& s, std::uin
     r.patrolWaitMs += dt;
     r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt; // the bounded wait is the step's work, not idling
     r.note = "waiting for the patroller " + what + (f.packClearMarginYd > 0.0f && p->spawnOwned
-        ? " (outside the " + Num(s.radius) + " yd radius, spawned " + Num(p->spawnYd) + " yd from the centre; up to " +
-            std::to_string(capMs / 1000) + " s)"
-        : " (outside the " + Num(s.radius) + " yd radius; up to " + std::to_string(capMs / 1000) + " s)");
+        ? " (outside the " + Num(s.radius) + " yd radius, spawned " + Num(p->spawnYd) + " yd from the centre; waited " +
+            std::to_string(r.patrolWaitMs / 1000) + " s of up to " + std::to_string(capMs / 1000) + " s)"
+        : " (outside the " + Num(s.radius) + " yd radius; waited " + std::to_string(r.patrolWaitMs / 1000) +
+            " s of up to " + std::to_string(capMs / 1000) + " s)");
     return true;
 }
 
