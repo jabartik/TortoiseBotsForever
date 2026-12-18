@@ -33205,12 +33205,20 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
             ++landed;
     }
     std::sort(members.begin(), members.end());
+    bool const landingOnly = (s.flags & ai::kPlanFlagLandingOnly) != 0;
     bool const botsOnly = (s.flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)) != 0;
     // Replays skip the host. Older snapshots may only have a complete live view.
     if (botsOnly)
     {
-        bool const legacy = f.checkpointRoster.empty() && !f.unreadMemberSlots && members.size() == f.total;
-        PinCheckpointRoster(r, legacy ? members : f.checkpointRoster);
+        std::vector<std::uint64_t> roster = members;
+        if (landingOnly)
+            for (PlayerFact const& p : f.players)
+                if (p.portalGuid)
+                    roster.push_back(p.portalGuid);
+        std::sort(roster.begin(), roster.end());
+        bool const legacy = f.checkpointRoster.empty() && !f.unreadMemberSlots && members.size() == f.total &&
+            (landingOnly || f.players.empty());
+        PinCheckpointRoster(r, legacy ? roster : f.checkpointRoster);
     }
     std::vector<std::uint64_t> players;
     bool playersLanded = true;
@@ -33226,7 +33234,7 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
             continue;
         }
         if (!player.portalGuid || !player.online || !player.onMap || !player.alive || player.ghost ||
-            (!player.portalAtSource && !player.portalLanded))
+            (!landingOnly && !player.portalAtSource && !player.portalLanded))
         {
             Pause(r, "portal: gather each live player at the portal or destination before resuming");
             return;
@@ -33235,15 +33243,27 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
         playersLanded = playersLanded && player.portalLanded;
     }
     std::sort(players.begin(), players.end());
-    bool const complete = (!botsOnly || (players.empty() && !r.portalMembers.empty())) && f.total && members.size() == f.total &&
-        !f.unreadMemberSlots && !f.dead && f.leadAlive &&
+    // A manual landing checkpoint pins every group slot (the binding player included); party bring is bots only.
+    std::vector<std::uint64_t> roster;
+    if (botsOnly)
+    {
+        roster = members;
+        if (landingOnly)
+            roster.insert(roster.end(), players.begin(), players.end());
+        std::sort(roster.begin(), roster.end());
+    }
+    bool const complete = (!botsOnly || ((landingOnly || players.empty()) && !r.portalMembers.empty())) &&
+        f.total && members.size() == f.total && !f.unreadMemberSlots && !f.dead && f.leadAlive &&
         members.front() && std::adjacent_find(members.begin(), members.end()) == members.end() &&
         std::adjacent_find(players.begin(), players.end()) == players.end() &&
         std::none_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
         {
             return m.yd >= 1000 || m.offPlanMap || m.otherCopy || std::binary_search(players.begin(), players.end(), m.portalGuid);
         });
-    if (!complete || (!r.portalMembers.empty() && (members != r.portalMembers || players != r.portalPlayers)))
+    bool const rosterOk = r.portalMembers.empty() || (botsOnly
+        ? (landingOnly ? roster == r.portalMembers : members == r.portalMembers && r.portalPlayers.empty())
+        : (members == r.portalMembers && players == r.portalPlayers));
+    if (!complete || !rosterOk)
     {
         Pause(r, "portal: restore the original live party before resuming");
         return;

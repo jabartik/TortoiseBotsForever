@@ -372,6 +372,19 @@ class Scope(unittest.TestCase):
         self.assertRaises(ValueError, PC.load_pins, f.name)
         os.unlink(f.name)
 
+    def test_real_high_guid_spawns_are_kept_and_pool_twins_are_left_out(self):
+        # A custom map's live spawns all carry high guids and have no low-guid twin: they must stay in the check.
+        steps = {(0, 0): row('move', -50.0, 5.0), (0, 1): row('move', 50.0, 5.0)}
+        real = [dict(guid=48141001, entry=101, x=0.0, y=0.0, z=0.0, move=0, path=0)]
+        errs, _ = PC.clearance(steps, [], 0, spawn_data=(real, {}), walk_yd=10.0, pool_twins_only=True)
+        self.assertTrue(any('living 101 48141001' in e for e in errs), errs)
+        # A high-guid pool alternate beside its low-guid twin at the same point is the only one left out.
+        twin = [dict(guid=1, entry=102, x=0.0, y=0.0, z=0.0, move=0, path=0),
+                dict(guid=25000001, entry=101, x=0.0, y=0.0, z=0.0, move=0, path=0)]
+        errs, _ = PC.clearance(steps, [], 0, spawn_data=(twin, {}), walk_yd=10.0, pool_twins_only=True)
+        self.assertTrue(any('living 102 1 ' in e for e in errs), errs)
+        self.assertFalse(any('25000001' in e for e in errs), errs)
+
     def test_joiner_pin(self):
         spawns = [dict(guid=1, entry=101, x=100.0, y=0.0, z=0.0, move=0, path=0), dict(guid=2, entry=102, x=100.0, y=14.0, z=0.0, move=0, path=0)]
         steps = {(0, 0): row('move', 60.0, 0.0), (0, 1): row('pull', 100.0, 0.0)}

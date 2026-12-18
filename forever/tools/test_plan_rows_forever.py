@@ -144,7 +144,14 @@ def blackmaw_exit_clearance(steps):
 SHAPERS_EXIT = (-5800.0, -1280.0, -6.7)
 SHAPERS_EXIT_RADIUS_YD = 4.0
 SHAPERS_LANDING = (-5894.650, -1006.330, 9.600)
-SHAPERS_SLIME_STAND = (-5800.000, -1247.000, -6.300)
+SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
+SHAPERS_SLIME_STAND_KEY = (1, 17)
+SHAPERS_SLIME_PULL_KEY = (1, 18)
+SHAPERS_SLIME_SHOT_YD = 29.0  # a 30 yd ranged opener less the stand-pull margin (kStandPullMarginYd)
+# Ambient creatures (critters, factions 35/188/190) and DNT kill-credit triggers of map 3001: not hostile packs.
+SHAPERS_NEUTRAL = (1420, 2914, 4953, 13321, 261791, 261866, 261941, 261952, 261980, 263277, 263458, 263460,
+                   263461, 263462, 263714, 263715, 263716, 263717, 263878, 272457, 272458, 272459, 272460)
+SHAPERS_PINS = os.path.join(ROOT, 'data', 'plans', 'the-shapers-terrace-clearance-pins.tsv')
 SHAPERS_APPROACH_YD = 20.0
 SHAPERS_APPROACHES = {
     (0, 2): (-5837.515, -1043.370, 12.990),
@@ -174,7 +181,7 @@ def shapers_exit_clearance(steps):
                     yield math.dist(spot, SHAPERS_EXIT) - edge, key, f'facing {facing}, slot {slot}/{count}'
 
 
-def check_the_shapers_terrace(plan, steps, units, spawns, paths):
+def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
     """Check the entrance crossing, the exit clearance, the stand pull, opening approaches and boss grouping."""
     problems = []
 
@@ -201,20 +208,25 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths):
             near = min(math.dist(xyz(row), xyz(u)) for u in living)
             if near < SHAPERS_APPROACH_YD:
                 problems.append(f'opening approach {key} stands {near:.1f} yd from a live unit (want {SHAPERS_APPROACH_YD:.0f}+)')
-    stand, pull = steps.get((1, 16)), steps.get((1, 17))
+    stand, pull = steps.get(SHAPERS_SLIME_STAND_KEY), steps.get(SHAPERS_SLIME_PULL_KEY)
     if not stand or stand['kind'] != 'move' or xyz(stand) != SHAPERS_SLIME_STAND:
-        problems.append('the Seeping Slime pull has no safe stand move at leg 1 seq 16')
+        problems.append(f'the Seeping Slime pull has no safe stand move at leg 1 seq {SHAPERS_SLIME_STAND_KEY[1]}')
     if not pull or pull['kind'] != 'pull' or int(pull['flags']) != (8192 | 16777216) or str(pull['entries']) != '262684':
         problems.append('the Seeping Slime pull is not a ranged no-walk stand pull (flags 16785408)')
     elif stand:
-        own = [u for u in units if (int(u['leg']), int(u['seq'])) == (1, 17)]
+        own = [u for u in units if (int(u['leg']), int(u['seq'])) == SHAPERS_SLIME_PULL_KEY]
         if not own:
             problems.append('the Seeping Slime pull has no own unit rows')
         else:
-            near = min(math.dist(xyz(stand), xyz(u)) for u in own)
-            if not 22.0 <= near <= 30.0:
-                problems.append(f'the Seeping Slime stand is {near:.1f} yd from its nearest slime (want 22-30)')
-        others = [u for u in units if (int(u['leg']), int(u['seq'])) > (1, 17)
+            dists = [math.dist(xyz(stand), xyz(u)) for u in own]
+            near, far = min(dists), max(dists)
+            if far > SHAPERS_SLIME_SHOT_YD:
+                problems.append(f'the Seeping Slime stand is {far:.1f} yd from its farthest slime '
+                                f'(want <= {SHAPERS_SLIME_SHOT_YD:.1f}: a 30 yd shot)')
+            if near < 22.0:
+                problems.append(f'the Seeping Slime stand is {near:.1f} yd from its nearest slime '
+                                f'(want >= 22: outside aggro)')
+        others = [u for u in units if (int(u['leg']), int(u['seq'])) > SHAPERS_SLIME_PULL_KEY
                   and abs(float(u['z']) - SHAPERS_SLIME_STAND[2]) <= 8.0]
         if others and min(math.dist(xyz(stand), xyz(u)) for u in others) < 25.0:
             problems.append('the Seeping Slime stand is within 25 yd of a pack not cleared yet')
@@ -246,8 +258,20 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths):
                 for x, y in ((-5627.950, -1213.860), (-5627.340, -1232.540))):
             problems.append("a separate pull row still pulls a Ravasaur juvenile beside Tor'Rel")
             break
-    errors, _warnings = PC.clearance(steps, units, 3001)
-    problems.extend('plan_clearance: ' + e for e in errors)
+    boss_entries = {int(r['entry']) for r in boss_rows if int(r['map']) == 3001}
+    if not {253218, 261811, 261813, 261812, 261993, 262127, 261809} <= boss_entries:
+        problems.append("ai_dungeon_boss for map 3001 does not register Izha'Rel 253218 with the six bosses")
+    if not os.path.exists(SHAPERS_PINS):
+        problems.append(f'{os.path.basename(SHAPERS_PINS)} is missing')
+    else:
+        pins = PC.load_pins(SHAPERS_PINS)
+        used = set()
+        errors, _warnings = PC.clearance(steps, units, 3001, neutral=SHAPERS_NEUTRAL, waive=pins, used_pins=used,
+                                         pool_twins_only=True)
+        problems.extend('plan_clearance: ' + e for e in errors)
+        stale = sorted(set(pins) - used)
+        if stale:
+            problems.append(f'the Shapers Terrace clearance pins are stale: {stale[:3]}')
     return ['the_shapers_terrace: ' + p for p in problems]
 
 
@@ -505,7 +529,7 @@ def check(path, map_id):
     if name == 'city_of_dalaran':
         errs.extend(check_city_of_dalaran(steps, units, spawns, paths))
     if name == 'the_shapers_terrace':
-        errs.extend(check_the_shapers_terrace(plan, steps, units, spawns, paths))
+        errs.extend(check_the_shapers_terrace(plan, steps, units, spawns, paths, T.get('ai_dungeon_boss', (None, []))[1]))
     if plan['plan'] == 'shadowfang_keep':
         # the courtyard gossip rows the script adds (the exporter refuses gossip): one per team, right before the door's
         # wait, each naming the door, so the party's own row talks and the other one is skipped
@@ -20633,17 +20657,28 @@ def test_sunken_temple_group27_before_hakkar_wait_r14():
 
 
 def test_the_shapers_terrace_review():
-    """The Shaper's Terrace review round 1: landing checkpoint, exit clearance, clear approaches and boss grouping."""
+    """The Shaper's Terrace review: landing checkpoint, exit clearance, shot stand, approaches, boss grouping and clearance."""
     path, map_id = shipped()['the_shapers_terrace']
     _name, _n, errs = check(path, map_id)
     problems = list(errs)
-    steps = {(int(s['leg']), int(s['seq'])): dict(s) for s in read_plan(path)['ai_dungeon_step'][1]}
-    plain = dict(steps[(1, 17)])
+    tables = read_plan(path)
+    steps = {(int(s['leg']), int(s['seq'])): dict(s) for s in tables['ai_dungeon_step'][1]}
+    units = [dict(u) for u in tables['ai_dungeon_step_unit'][1]]
+    spawns, paths = P.read_spawns(map_id)
+    boss_rows = tables.get('ai_dungeon_boss', (None, []))[1]
+    plain = dict(steps[SHAPERS_SLIME_PULL_KEY])
     plain['flags'] = 0
     probe = dict(steps)
-    probe[(1, 17)] = plain
+    probe[SHAPERS_SLIME_PULL_KEY] = plain
     if not any(gap <= 6.0 for gap, _key, _spot in shapers_exit_clearance(probe)):
         problems.append('the exit clearance check does not catch a plain Seeping Slime pull')
+    old_stand = dict(steps[SHAPERS_SLIME_STAND_KEY])
+    old_stand['x'], old_stand['y'], old_stand['z'] = (-5800.000, -1247.000, -6.300)
+    probe = dict(steps)
+    probe[SHAPERS_SLIME_STAND_KEY] = old_stand
+    old_found = check_the_shapers_terrace(tables['ai_dungeon_plan'][1][0], probe, units, spawns, paths, boss_rows)
+    if not any('farthest slime' in p for p in old_found):
+        problems.append('the stand shot check does not catch the old stand whose farthest slime is out of shot')
     return problems
 
 

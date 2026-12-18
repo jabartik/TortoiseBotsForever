@@ -791,6 +791,31 @@ assert.strictEqual(rp.phase, "blue");
 assert.strictEqual(rp.phaseAt.blue, 87000, "a revisited phase records the new entry");
 assert.deepStrictEqual([repeatRow(rp).next.lo, repeatRow(rp).next.hi], [93000, 93000],
   "the old cast is not the anchor after the phase is re-entered");
+assert.strictEqual(rp.phaseRepeats && rp.phaseRepeats.blue, true, "the re-entry marks the phase repeated");
+rp = B.model(REPEAT_TABLE, { entry: 9101, au: [{ id: 501 }] }, blueCast, 0, 88000,
+  { priorPhase: rp.phase, phaseAt: rp.phaseAt, phaseRepeats: rp.phaseRepeats });
+assert.deepStrictEqual([repeatRow(rp).next.lo, repeatRow(rp).next.hi], [93000, 93000],
+  "the old cycle's cast stays stale after the re-entry report");
+
+// ---- the first report of a phase can arrive after a cast of that cycle: the cast still anchors the repeat -----------
+let lateFirst = B.model(REPEAT_TABLE, { entry: 9101, au: [{ id: 501 }] }, blueCast, 0, 30000,
+  { priorPhase: null, phaseAt: {} });
+assert.strictEqual(lateFirst.phaseAt.blue, 30000);
+assert.deepStrictEqual([repeatRow(lateFirst).next.lo, repeatRow(lateFirst).next.hi], [37000, 37000],
+  "a cast observed before the first phase time belongs to this cycle");
+lateFirst = B.model(REPEAT_TABLE, { entry: 9101, au: [{ id: 501 }] }, blueCast, 0, 31000,
+  { priorPhase: lateFirst.phase, phaseAt: lateFirst.phaseAt, phaseRepeats: lateFirst.phaseRepeats });
+assert.deepStrictEqual([repeatRow(lateFirst).next.lo, repeatRow(lateFirst).next.hi], [37000, 37000],
+  "a later report of the same first cycle keeps the observed cast");
+const ONESHOT_TABLE = B.normalize({ bosses: [
+  { entry: 9102, name: "One-shot Boss", map: 309, order: 0,
+    abilities: [{ key: "12", a: 6000, b: 0, c: 0, d: "p=blue;from=blue" }],
+    phases: [{ key: "blue", a: "aura=501", b: 1 }], adds: [], notes: [] },
+]});
+const oneshot = B.model(ONESHOT_TABLE, { entry: 9102, au: [{ id: 501 }] },
+  [{ k: "cast", t: 25000, sid: 12 }], 0, 30000, { priorPhase: null, phaseAt: {} }).abilities.find((a) => a.sid === 12);
+assert.strictEqual(oneshot.seen, true);
+assert.strictEqual(oneshot.next, null, "a from= one-shot already fired before the first phase report gets no new first window");
 
 const jsonFlags = B.normalize({ bosses: [{ entry: 9004, abilities: [
   { key: "7", a: 0, b: 0, c: 0, d: "", dur: 15000, from: "fight" }], phases: [] }] });

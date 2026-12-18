@@ -363,13 +363,23 @@
       return e.e === null || e.e === b.entry || !slots.some((s) => s.boss.entry === e.e);
     };
     // The fight-relative moment each phase was entered: the first report that shows a phase records it, and a phase
-    // re-entered after another (priorPhase differs) records the new entry, so a from= timer starts over on a repeat
-    // cycle. A ghost row (a boss the reports no longer carry) says nothing about the phase and records no start.
+    // re-entered after another (priorPhase differs) records the new entry and marks the phase repeated, so a from= timer
+    // starts over on a repeat cycle. That is the exception to the first-entry behavior: the first observation's time is
+    // only when the dashboard saw the phase, not its true entry, so casts or sightings already recorded before it stay in
+    // that first cycle. A ghost row (a boss the reports no longer carry) says nothing about the phase and records no start.
     let phaseTimes = opts && opts.phaseAt && typeof opts.phaseAt === "object" ? opts.phaseAt : null;
-    if (phaseTimes && !mob.ghost && ph.phase &&
-        (!Object.prototype.hasOwnProperty.call(phaseTimes, ph.phase) || (priorPhase != null && priorPhase !== ph.phase))) {
-      phaseTimes = Object.assign({}, phaseTimes);
-      phaseTimes[ph.phase] = elapsed;
+    let phaseRepeats = opts && opts.phaseRepeats && typeof opts.phaseRepeats === "object" ? opts.phaseRepeats : null;
+    if (phaseTimes && !mob.ghost && ph.phase) {
+      const hadPhase = Object.prototype.hasOwnProperty.call(phaseTimes, ph.phase);
+      const reentered = priorPhase != null && priorPhase !== ph.phase;
+      if (!hadPhase || reentered) {
+        phaseTimes = Object.assign({}, phaseTimes);
+        phaseTimes[ph.phase] = elapsed;
+        if (hadPhase && reentered) {
+          phaseRepeats = Object.assign({}, phaseRepeats || {});
+          phaseRepeats[ph.phase] = true;
+        }
+      }
     }
     const seenAt = {}, castAt = {};
     evs.forEach((e) => {
@@ -398,15 +408,17 @@
       if (!flags.hpBelow) {
         const fromStart = flags.from && phaseTimes && Object.prototype.hasOwnProperty.call(phaseTimes, flags.from)
           ? phaseTimes[flags.from] : null;
-        // A sighting before the current entry into a from= phase belongs to the previous cycle: the core resets that
-        // ability's first timer on every entry into the phase.
-        const seenInPhase = seen && (fromStart === null || at >= fromStart);
+        // Only a repeated phase has a previous cycle to shut out: the core resets that ability's first timer on every
+        // entry into the phase, while a first observation records the observation time and any already-observed cast
+        // or sighting before it belongs to the current cycle.
+        const cycleStart = flags.from && phaseRepeats && phaseRepeats[flags.from] ? fromStart : null;
+        const seenInPhase = seen && (cycleStart === null || at >= cycleStart);
         if (seenInPhase) {
           if (a.repeatMax > 0) {
             // A dur= row's aura ends with the cast, so the window counts from the latest cast; a later ab/da/dr
             // sighting is a fade or refresh, not a new cast. Without any cast event the sighting is the best anchor.
             const dur = flags.dur || 0;
-            const cast = dur && a.sid in castAt && (fromStart === null || castAt[a.sid] >= fromStart) ? castAt[a.sid] : null;
+            const cast = dur && a.sid in castAt && (cycleStart === null || castAt[a.sid] >= cycleStart) ? castAt[a.sid] : null;
             const anchor = cast !== null ? cast : at;
             next = { lo: anchor + dur + a.repeatMin, hi: anchor + dur + a.repeatMax, at: elapsed };
           }
@@ -448,6 +460,7 @@
       phase: ph.phase,
       phaseLatched: !!ph.latched,
       phaseAt: phaseTimes,
+      phaseRepeats: phaseRepeats,
       auras: auraList(mob),
       flags: str(mob.uf),
       flagWords: flagText(mob.uf),

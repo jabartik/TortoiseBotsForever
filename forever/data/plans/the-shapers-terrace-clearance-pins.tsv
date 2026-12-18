@@ -1,0 +1,77 @@
+# the_shapers_terrace clearance pins (forever/tools/plan_clearance.py load_pins): the findings of the real map 3001
+# spawns (445 live-capture GUIDs) no plan row resolves; a pin holds only while the distance stays at floor_yd or more, and a
+# pin no finding needs fails the plan test. Classes: adjacent = a later live pack lies inside the 16.5 yd joiner rule of this
+# pull's own pack; route = the draft export's straight walk passes inside 10 yd of a later pack. Plan is draft (not live-checked).
+leg	seq	kind	id	floor_yd	class	reason
+0	7	join	48141051	16.0	adjacent	live 253214 48141051 is 16.1 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 8, an adjacent pack in the live layout, kept as a separate draft pull
+0	30	join	48141120	14.2	adjacent	live 261774 48141120 is 14.2 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 31, an adjacent pack in the live layout, kept as a separate draft pull
+0	30	join	48141231	14.9	adjacent	live 261968 48141231 is 15.0 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 35, an adjacent pack in the live layout, kept as a separate draft pull
+0	30	pack	48141118	5.0	route	the draft straight walk passes 5.1 yd from later 261774 48141118 (pulled at leg 0 seq 31); export route not live-checked
+0	30	pack	48141120	3.0	route	the draft straight walk passes 3.1 yd from later 261774 48141120 (pulled at leg 0 seq 31); export route not live-checked
+0	31	join	48141115	12.3	adjacent	live 261774 48141115 is 12.4 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 32, an adjacent pack in the live layout, kept as a separate draft pull
+0	33	pack	48141095	9.3	route	the draft straight walk passes 9.4 yd from later 261770 48141095 (pulled at leg 0 seq 36); export route not live-checked
+0	34	join	48141116	15.6	adjacent	live 261774 48141116 is 15.7 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 39, an adjacent pack in the live layout, kept as a separate draft pull
+0	37	join	48141114	13.0	adjacent	live 261774 48141114 is 13.1 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 38, an adjacent pack in the live layout, kept as a separate draft pull
+0	38	join	48141117	14.0	adjacent	live 261774 48141117 is 14.1 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 40, an adjacent pack in the live layout, kept as a separate draft pull
+0	39	join	48141117	12.0	adjacent	live 261774 48141117 is 12.1 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 40, an adjacent pack in the live layout, kept as a separate draft pull
+0	39	pack	48141117	7.9	route	the draft straight walk passes 7.9 yd from later 261774 48141117 (pulled at leg 0 seq 40); export route not live-checked
+0	43	join	48141205	14.9	adjacent	live 261898 48141205 is 14.9 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 44, an adjacent pack in the live layout, kept as a separate draft pull
+0	43	join	48141208	12.3	adjacent	live 261898 48141208 is 12.3 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 44, an adjacent pack in the live layout, kept as a separate draft pull
+0	44	join	48141204	13.0	adjacent	live 261898 48141204 is 13.0 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 45, an adjacent pack in the live layout, kept as a separate draft pull
+0	46	pack	48141079	7.0	route	the draft straight walk passes 7.0 yd from later 253215 48141079 (pulled at leg 0 seq 48); export route not live-checked
+0	52	join	48141391	16.1	adjacent	live 262696 48141391 is 16.2 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 53, an adjacent pack in the live layout, kept as a separate draft pull
+0	54	join	48141062	12.5	adjacent	live 253214 48141062 is 12.5 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 55, an adjacent pack in the live layout, kept as a separate draft pull
+0	59	pack	48141393	5.5	route	the draft straight walk passes 5.6 yd from later 262697 48141393 (pulled at leg 0 seq 60); export route not live-checked
+0	63	join	48141212	13.4	adjacent	live 261898 48141212 is 13.5 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 78, an adjacent pack in the live layout, kept as a separate draft pull
+0	64	join	48141082	12.3	adjacent	live 253218 48141082 is 12.4 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 78, an adjacent pack in the live layout, kept as a separate draft pull
+0	64	join	48141187	15.8	adjacent	live 261811 48141187 is 15.8 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 78, an adjacent pack in the live layout, kept as a separate draft pull
+0	64	join	48141213	13.3	adjacent	live 261898 48141213 is 13.4 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 78, an adjacent pack in the live layout, kept as a separate draft pull
+0	64	pack	48141082	5.4	route	the draft straight walk passes 5.5 yd from later 253218 48141082 (pulled at leg 0 seq 78); export route not live-checked
+0	64	pack	48141187	7.9	route	the draft straight walk passes 8.0 yd from later 261811 48141187 (pulled at leg 0 seq 78); export route not live-checked
+0	64	pack	48141212	4.4	route	the draft straight walk passes 4.5 yd from later 261898 48141212 (pulled at leg 0 seq 78); export route not live-checked
+0	70	join	48141217	16.4	adjacent	live 261898 48141217 is 16.5 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 71, an adjacent pack in the live layout, kept as a separate draft pull
+0	70	pack	48141348	9.2	route	the draft straight walk passes 9.3 yd from later 262689 48141348 (pulled at leg 0 seq 73); export route not live-checked
+0	70	pack	48141353	0.9	route	the draft straight walk passes 1.0 yd from later 262689 48141353 (pulled at leg 0 seq 76); export route not live-checked
+0	72	pack	48141352	8.1	route	the draft straight walk passes 8.2 yd from later 262689 48141352 (pulled at leg 0 seq 75); export route not live-checked
+0	73	join	48141346	14.3	adjacent	live 262689 48141346 is 14.4 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 74, an adjacent pack in the live layout, kept as a separate draft pull
+0	74	join	48141347	14.7	adjacent	live 262689 48141347 is 14.7 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 75, an adjacent pack in the live layout, kept as a separate draft pull
+0	74	join	48141350	13.4	adjacent	live 262689 48141350 is 13.4 yd from this pull's own pack (want 16.5+); it is pulled at leg 0 seq 75, an adjacent pack in the live layout, kept as a separate draft pull
+1	5	pack	48141140	2.6	route	the draft straight walk passes 2.7 yd from later 261781 48141140 (pulled at leg 1 seq 6); export route not live-checked
+1	5	pack	48141148	2.2	route	the draft straight walk passes 2.3 yd from later 261782 48141148 (pulled at leg 1 seq 8); export route not live-checked
+1	6	join	48141141	14.2	adjacent	live 261781 48141141 is 14.3 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 7, an adjacent pack in the live layout, kept as a separate draft pull
+1	6	join	48141148	14.5	adjacent	live 261782 48141148 is 14.5 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 8, an adjacent pack in the live layout, kept as a separate draft pull
+1	6	pack	48141148	0.7	route	the draft straight walk passes 0.7 yd from later 261782 48141148 (pulled at leg 1 seq 8); export route not live-checked
+1	7	join	48141148	16.0	adjacent	live 261782 48141148 is 16.0 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 8, an adjacent pack in the live layout, kept as a separate draft pull
+1	8	join	48141333	13.9	adjacent	live 262684 48141333 is 14.0 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 9, an adjacent pack in the live layout, kept as a separate draft pull
+1	11	pack	48141328	7.0	route	the draft straight walk passes 7.0 yd from later 262684 48141328 (pulled at leg 1 seq 13); export route not live-checked
+1	11	pack	48141329	7.3	route	the draft straight walk passes 7.4 yd from later 262684 48141329 (pulled at leg 1 seq 13); export route not live-checked
+1	11	pack	48141330	0.2	route	the draft straight walk passes 0.2 yd from later 262684 48141330 (pulled at leg 1 seq 13); export route not live-checked
+1	12	join	48141328	15.7	adjacent	live 262684 48141328 is 15.8 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 13, an adjacent pack in the live layout, kept as a separate draft pull
+1	12	join	48141329	16.2	adjacent	live 262684 48141329 is 16.2 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 13, an adjacent pack in the live layout, kept as a separate draft pull
+1	15	join	48141246	15.6	adjacent	live 262027 48141246 is 15.7 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 16, an adjacent pack in the live layout, kept as a separate draft pull
+1	16	join	48141244	16.4	adjacent	live 262027 48141244 is 16.5 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 21, an adjacent pack in the live layout, kept as a separate draft pull
+1	20	join	48141137	14.7	adjacent	live 261781 48141137 is 14.7 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 22, an adjacent pack in the live layout, kept as a separate draft pull
+1	20	join	48141244	13.4	adjacent	live 262027 48141244 is 13.4 yd from this pull's own pack (want 16.5+); it is pulled at leg 1 seq 21, an adjacent pack in the live layout, kept as a separate draft pull
+1	20	pack	48141244	5.6	route	the draft straight walk passes 5.7 yd from later 262027 48141244 (pulled at leg 1 seq 21); export route not live-checked
+2	0	pack	48141441	9.2	route	the draft straight walk passes 9.2 yd from later 279811 48141441 (pulled at leg 2 seq 5); export route not live-checked
+2	2	join	48141298	15.1	adjacent	live 262197 48141298 is 15.1 yd from this pull's own pack (want 16.5+); it is pulled at leg 2 seq 3, an adjacent pack in the live layout, kept as a separate draft pull
+2	2	join	48141433	13.5	adjacent	live 279811 48141433 is 13.5 yd from this pull's own pack (want 16.5+); it is pulled at leg 2 seq 3, an adjacent pack in the live layout, kept as a separate draft pull
+2	11	pack	48141440	5.8	route	the draft straight walk passes 5.8 yd from later 279811 48141440 (pulled at leg 2 seq 16); export route not live-checked
+2	11	pack	48141442	9.5	route	the draft straight walk passes 9.6 yd from later 279811 48141442 (pulled at leg 2 seq 16); export route not live-checked
+2	11	pack	48141443	2.6	route	the draft straight walk passes 2.7 yd from later 279811 48141443 (pulled at leg 2 seq 16); export route not live-checked
+2	12	pack	48141276	9.9	route	the draft straight walk passes 9.9 yd from later 262164 48141276 (pulled at leg 2 seq 14); export route not live-checked
+2	12	pack	48141277	8.7	route	the draft straight walk passes 8.8 yd from later 262164 48141277 (pulled at leg 2 seq 14); export route not live-checked
+2	13	join	48141281	14.0	adjacent	live 262166 48141281 is 14.0 yd from this pull's own pack (want 16.5+); it is pulled at leg 2 seq 15, an adjacent pack in the live layout, kept as a separate draft pull
+3	1	join	48141266	12.9	adjacent	live 262164 48141266 is 13.0 yd from this pull's own pack (want 16.5+); it is pulled at leg 3 seq 2, an adjacent pack in the live layout, kept as a separate draft pull
+3	1	join	48141278	14.7	adjacent	live 262166 48141278 is 14.7 yd from this pull's own pack (want 16.5+); it is pulled at leg 3 seq 4, an adjacent pack in the live layout, kept as a separate draft pull
+3	7	join	48141264	15.1	adjacent	live 262164 48141264 is 15.2 yd from this pull's own pack (want 16.5+); it is pulled at leg 3 seq 8, an adjacent pack in the live layout, kept as a separate draft pull
+3	7	pack	48141416	0.7	route	the draft straight walk passes 0.7 yd from later 272320 48141416 (pulled at leg 3 seq 9); export route not live-checked
+3	7	pack	48141417	8.0	route	the draft straight walk passes 8.0 yd from later 272320 48141417 (pulled at leg 3 seq 10); export route not live-checked
+3	11	join	48141271	16.1	adjacent	live 262164 48141271 is 16.1 yd from this pull's own pack (want 16.5+); it is pulled at leg 3 seq 12, an adjacent pack in the live layout, kept as a separate draft pull
+3	16	join	48141103	14.1	adjacent	live 261774 48141103 is 14.2 yd from this pull's own pack (want 16.5+); it is pulled at leg 3 seq 17, an adjacent pack in the live layout, kept as a separate draft pull
+3	16	pack	48141103	6.0	route	the draft straight walk passes 6.0 yd from later 261774 48141103 (pulled at leg 3 seq 17); export route not live-checked
+4	3	pack	48141261	5.0	route	the draft straight walk passes 5.1 yd from later 262127 48141261 (pulled at leg 4 seq 4); export route not live-checked
+5	1	join	48141257	14.6	adjacent	live 262117 48141257 is 14.7 yd from this pull's own pack (want 16.5+); it is pulled at leg 5 seq 2, an adjacent pack in the live layout, kept as a separate draft pull
+5	4	join	48141295	14.2	adjacent	live 262190 48141295 is 14.2 yd from this pull's own pack (want 16.5+); it is pulled at leg 5 seq 5, an adjacent pack in the live layout, kept as a separate draft pull
+5	9	pack	48141342	1.8	route	the draft straight walk passes 1.9 yd from later 262689 48141342 (pulled at leg 5 seq 11); export route not live-checked
+5	9	pack	48141343	8.7	route	the draft straight walk passes 8.7 yd from later 262689 48141343 (pulled at leg 5 seq 11); export route not live-checked

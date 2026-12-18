@@ -9248,7 +9248,8 @@
   // The committed boss table is one file for every raid; its phase latch is remembered per fight, so a boss that healed back
   // over an hp< threshold keeps the phase the group saw. Missing file or an older daemon: no panel and no map changes.
   const cmdBossPhase = {};
-  // phaseKey -> {start: the live fight's start ms, times: {phase name: ms since it when entered}}
+  // phaseKey -> {start: the live fight's start ms, times: {phase name: ms since it when entered},
+  // phase: the panel's last processed phase (separate from the map's cmdBossPhase latch), repeats: phases re-entered}
   const cmdBossPhaseAt = {};
   const cmdBossSeen = {}; // commander -> entry -> {name, seenAt}: a boss the fight had and the reports now leave out
   function cmdBossTable() {
@@ -9292,13 +9293,18 @@
         || b.adds.some(a => a.entry === x.entry))) : [];
       const phaseKey = bind.commander + '|' + (fight ? fight.id : 'live') + '|' + b.entry;
       const kept = fight ? null : cmdBossPhaseAt[phaseKey];
-      // A kept phase-start map belongs to the fight that recorded it: a new pull starts more than 5 s from it.
-      const phaseAt = fight ? null : kept && Math.abs(kept.start - startMs) > 5000 ? {} : (kept && kept.times) || {};
+      // A kept phase-start map and the panel's prior phase belong to the fight that recorded them: a new pull starts
+      // more than 5 s from them. The map's cmdBossPhase latch may already hold the current phase when the map drew first.
+      const sameFight = !fight && kept && Math.abs(kept.start - startMs) <= 5000;
+      const phaseAt = fight ? null : sameFight ? kept.times || {} : {};
+      const priorPhase = fight ? (cmdBossPhase[phaseKey] || null) : sameFight ? (kept.phase || null) : null;
+      const phaseRepeats = fight ? null : sameFight ? kept.repeats || null : null;
       const model = panel.model(table, Object.assign({}, m, { adds: adds, copies: copies }), events || [], startMs, nowMs,
-        { priorPhase: cmdBossPhase[phaseKey] || null, phaseAt: phaseAt });
+        { priorPhase: priorPhase, phaseAt: phaseAt, phaseRepeats: phaseRepeats });
       if (!model) return;
       if (model.phase) cmdBossPhase[phaseKey] = model.phase;
-      if (!fight) cmdBossPhaseAt[phaseKey] = { start: startMs, times: model.phaseAt || {} };
+      if (!fight) cmdBossPhaseAt[phaseKey] = { start: startMs, times: model.phaseAt || {}, phase: model.phase || null,
+        repeats: model.phaseRepeats || null };
       out.push(model);
     });
     return out.sort((a, b) => (a.boss.order - b.boss.order) || (a.boss.entry - b.boss.entry));
@@ -9357,7 +9363,7 @@
     const byId = {};
     (bind.bots || []).forEach(b => { if (b && (b.id != null || b.guid != null)) byId[String(b.id != null ? b.id : b.guid)] = b.name; });
     const named = mobs.map(m => (m && m.ctg && byId[String(m.ctg)] ? Object.assign({}, m, { ctargetName: byId[String(m.ctg)] }) : m));
-    const start = bind.combat.fight_ms > 0 ? now - bind.combat.fight_ms * 1000 : now;
+    const start = bind.combat.fight_ms > 0 ? now - bind.combat.fight_ms : now;
     const evs = ((typeof cmdLiveEvents !== 'undefined' && cmdLiveEvents[bind.commander]) || []).map(x => x.ev).filter(Boolean);
     return cmdBossPanels(bind, null, named.concat(vanished), evs, start, now);
   }
