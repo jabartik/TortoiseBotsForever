@@ -21338,6 +21338,66 @@ static void TestFellDeepUnreadClockCountsOnlyInconclusiveReads()
     CHECK(r.note.find("no read answered for") != std::string::npos);
 }
 
+// #1265: the window of inconclusive reads is observation like the depth watch, never elapsed run time. A tick whose
+// dispatch was held (the teleport's own gate shut, or the member in a fight, held or frozen) judged no way back, so the
+// window restarts there instead of carrying a stale start into the first tick the member is reachable again and pausing
+// the run on it.
+static void TestFellUnreadClockRestartsWhileDispatchHeld()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(100.0f, {1})};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.reviveRouteReturn = true;
+    MemberFact rogue = Mem("Rogue", 66.0f, -65.0f);
+    rogue.x = 0.0f;
+    rogue.y = 66.0f;
+    rogue.pathLeadKind = NavWay::ProbeFailed; // no read answered: the unread window's own start
+    f.members = {Mem("Tanky", 0.0f), rogue};
+    f.maxMemberYd = 66.0f;
+    r.farBringDue.insert("Rogue");
+    r.farBringFell.insert("Rogue");
+    std::string order;
+
+    auto tick = [&]()
+    {
+        r.runMs += kTickMs;
+        bool const fired = FarBringTick(r, f, kTickMs, order);
+        CHECK(order.empty());
+        return fired;
+    };
+    auto heldPastGrace = [&]()
+    {
+        for (std::uint32_t t = 0; t < kFellWayGraceMs + 5000; t += kTickMs)
+            CHECK(!tick());
+        CHECK(r.state == State::Running);
+    };
+    auto windowRestartsWhile = [&](auto hold, auto release)
+    {
+        // One judged tick opens the window, with this tick's runMs as its start.
+        CHECK(!tick());
+        CHECK(r.farBringUnreadMs.count("Rogue") == 1);
+        hold();
+        heldPastGrace();
+        // A start carried through the hold would be past its grace now; the window is gone instead.
+        CHECK(r.farBringUnreadMs.count("Rogue") == 0);
+        release();
+        CHECK(!tick());
+        CHECK(r.state == State::Running);
+        CHECK(r.farBringUnreadMs.count("Rogue") == 1 && r.farBringUnreadMs["Rogue"] == r.runMs);
+    };
+
+    // The dispatch gate shut: a lead bot in a fight, and an unread member slot.
+    windowRestartsWhile([&] { f.leadInCombat = true; }, [&] { f.leadInCombat = false; });
+    windowRestartsWhile([&] { f.unreadMemberSlots = 1; }, [&] { f.unreadMemberSlots = 0; });
+    // The member itself held: in a fight (or with attackers), held, frozen.
+    windowRestartsWhile([&] { f.members[1].inCombat = true; }, [&] { f.members[1].inCombat = false; });
+    windowRestartsWhile([&] { f.members[1].attackers = 1; }, [&] { f.members[1].attackers = 0; });
+    windowRestartsWhile([&] { f.members[1].held = true; }, [&] { f.members[1].held = false; });
+    windowRestartsWhile([&] { f.members[1].frozen = true; }, [&] { f.members[1].frozen = false; });
+    CHECK(r.state == State::Running);
+}
+
 // Issue #1248 r7, MEDIUM: a summon walk that spent its budget outside a regroup with the member deep below the lead bot
 // used to be erased whatever its way-back read said. When the navigation had not answered at that moment, no far-bring
 // entry existed to receive the next conclusive read, and the gather paused on a bot whose next refresh could have proved
@@ -97793,6 +97853,7 @@ int main()
     TestFellDeepBelowWindowCountsOnlyObservation();
     TestFellDeepBelowNeverBringsAFallingMember();
     TestFellDeepUnreadClockCountsOnlyInconclusiveReads();
+    TestFellUnreadClockRestartsWhileDispatchHeld();
     TestNearWipeSurvivorWithAttackersIsBroughtAtOnce();
     TestStandPullWipeReturnsToTheStand_1104();
     TestPlainPullWipeReturnsToTheStand_1248();

@@ -4716,7 +4716,9 @@ struct Run
     // to the lead bot's floor, and FarBringPending does not wait for one. Pruned with farBringDue.
     std::unordered_set<std::string> farBringFell;
     // The first time (runMs) a queued floor-fall bring stood held for a way back that showed no proof of a fall, reset
-    // by a proof: past kFellWayGraceMs the run pauses naming the member (FarBringTick). Pruned with farBringDue.
+    // by a proof or by a tick whose dispatch was held (the gate shut, the member in a fight, held, frozen or off the
+    // lead bot's map or copy): past kFellWayGraceMs of inconclusive reads the run pauses naming the member (FarBringTick).
+    // Pruned with farBringDue.
     std::unordered_map<std::string, std::uint64_t> farBringUnreadMs;
     // A queued floor-fall bring's observation window (FarBringTick): the milliseconds of ticks that saw the member below
     // the lead bot's floor on the depth rescue's evidence (FellDeepBelow) with every gate of that tick open. Any other tick
@@ -42498,6 +42500,9 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
     }
     if (!dispatchOpen)
     {
+        // A tick that could not dispatch judged no way back: the window of inconclusive reads restarts when the gates
+        // open again, so the seconds spent shut never count against the one query that then fails.
+        r.farBringUnreadMs.clear();
         if (dispatchBase && leadInDamagingLiquid && LiquidExitExhausted(r, f))
         {
             for (const MemberFact& m : f.members)
@@ -42526,9 +42531,13 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
         if (m.name.empty() || !r.farBringDue.count(m.name) || r.reviveBring.count(m.name) ||
             r.routeReturn.count(m.name) || r.routeReturnResumeFromSummon.count(m.name) || UnreachableBringHeld(r, f, m.name))
             continue;
-        // A fight, a freeze, a hold, another map or copy holds the rest.
+        // A fight, a freeze, a hold, another map or copy holds the rest, and holds the unread window with it: it restarts
+        // when the member is back in reach, never firing on a window spent there.
         if (m.offPlanMap || m.otherCopy || m.frozen || m.held || m.inCombat || m.attackers > 0)
+        {
+            r.farBringUnreadMs.erase(m.name);
             continue;
+        }
         if (r.farBringSwim.count(m.name) && ActivePlannedSwimLeg(r, f))
             continue;
         // A floor-fall entry is dispatched only on evidence: this tick's fresh, confirmed off-the-mesh read (`FellProven`,
