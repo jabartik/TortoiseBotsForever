@@ -95473,6 +95473,98 @@ static void TestBodyPullForeignFormationJoinerInsideRadiusLatches()
     CHECK(r.state == State::Paused);
 }
 
+// A linked unit far from the fight and met only in engagedUnits is the row's own when its spawn is one of the row's
+// matched unit-row spawns (its live guid is in stepPackSpawns): the won body-pull fight does not pause on it. A foreign
+// unit far away and only in engagedUnits still latches the post-fight pause.
+static void TestBodyPullLinkedOwnSpawnFarEngagedIsNoJoiner()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.stepPackSpawns = {Spawn(57, 11444)};
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    CHECK(r.bodyWalkGuid == 9);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact ownEng = f.units[0];
+    ownEng.hostile = true;
+    ownEng.attackable = true;
+    ownEng.x = kBodyStandX + 10.0f;
+    ownEng.y = kBodyStandY;
+    ownEng.z = kBodyStandZ;
+    ownEng.distLead = 10.0f;
+    fight.engagedUnits = {ownEng};
+    Tick(r, fight);
+    CHECK(r.pullGuid == 9 && !r.bodyJoinPending && r.joinerBodyPull && r.joinerWindow);
+    Facts later = f;
+    later.anyInCombat = true;
+    later.engagedRead = true;
+    UnitFact linked;
+    linked.guid = 57;
+    linked.entry = 11444;
+    linked.hostile = true;
+    linked.attackable = true;
+    linked.x = kBodyStandX + 131.6f;
+    linked.y = kBodyStandY;
+    linked.z = kBodyStandZ;
+    linked.distLead = 131.6f;
+    later.engagedUnits = {ownEng, linked};
+    Tick(r, later);
+    CHECK(r.joinerAdds.count(57) == 0);
+    CHECK(!r.bodyJoinPending);
+    CHECK(CountEvents(r, "body-pull-join") == 0);
+    Facts over = later;
+    over.anyInCombat = false;
+    over.engagedUnits.clear();
+    over.engagedRead = false;
+    Tick(r, over);
+    CHECK(r.state == State::Running);
+
+    Run f2Run = Start(&plan, 2);
+    Facts f2 = BodyPullFacts(16.0f);
+    f2.stepPackSpawns = {Spawn(57, 11444)};
+    CHECK(BodyPullTick(f2Run, f2) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f2.members[1]);
+    Facts fight2 = f2;
+    fight2.anyInCombat = true;
+    fight2.engagedRead = true;
+    UnitFact ownEng2 = f2.units[0];
+    ownEng2.hostile = true;
+    ownEng2.attackable = true;
+    ownEng2.x = kBodyStandX + 10.0f;
+    ownEng2.y = kBodyStandY;
+    ownEng2.z = kBodyStandZ;
+    ownEng2.distLead = 10.0f;
+    fight2.engagedUnits = {ownEng2};
+    Tick(f2Run, fight2);
+    CHECK(f2Run.pullGuid == 9 && !f2Run.bodyJoinPending && f2Run.joinerBodyPull && f2Run.joinerWindow);
+    Facts later2 = f2;
+    later2.anyInCombat = true;
+    later2.engagedRead = true;
+    UnitFact foreign;
+    foreign.guid = 77;
+    foreign.entry = 14750;
+    foreign.hostile = true;
+    foreign.attackable = true;
+    foreign.x = kBodyStandX + 131.6f;
+    foreign.y = kBodyStandY;
+    foreign.z = kBodyStandZ;
+    foreign.distLead = 131.6f;
+    later2.engagedUnits = {ownEng2, foreign};
+    Tick(f2Run, later2);
+    CHECK(f2Run.joinerAdds.count(77) == 1);
+    CHECK(f2Run.bodyJoinPending);
+    CHECK(CountEvents(f2Run, "body-pull-join") == 1);
+    Facts over2 = later2;
+    over2.anyInCombat = false;
+    over2.engagedUnits.clear();
+    over2.engagedRead = false;
+    Tick(f2Run, over2);
+    CHECK(f2Run.state == State::Paused);
+}
+
 // A creature owned by another step's pack is never one of the body row's own, even when the residue margin puts it in the
 // residue list: it is neither recorded as the row's own guid nor exempt from the scan's idle-pack veto.
 static void TestBodyPullOtherStepsCreatureIsNoRowExemption()
@@ -99919,6 +100011,7 @@ int main()
     TestBodyPullOwnFormationAndSpawnWinOverAnotherStep();
     TestBodyPullForeignFormationEngagedInsideRadiusIsNotOwn();
     TestBodyPullForeignFormationJoinerInsideRadiusLatches();
+    TestBodyPullLinkedOwnSpawnFarEngagedIsNoJoiner();
     TestBodyPullOtherStepsCreatureIsNoRowExemption();
     TestBodyPullOutsideResidueStarterLatchesAdoption();
     TestBodyPullParksFollowersBeforeWalk();
