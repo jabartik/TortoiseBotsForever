@@ -1379,6 +1379,20 @@ TortoiseBots.Run.AmmoFreeSlotReserve = 0
 TortoiseBots.Run.StandPullWanderWaitSec = 0
 
 #
+#    TortoiseBots.Run.PatrollerShotGate
+#        Description: A stand pull's shot on a walking patroller waits for the patroller to walk into the row's radius
+#                     (as WaitForPatroller holds a plain pull's patroller) instead of shooting it on the first tick it is
+#                     in the lead bot's shot, and the stand shot is measured from the stand point instead of the lead bot
+#                     (which may stand up to 8 yd off it). A unit the step's fight already engaged is pulled where it
+#                     stands, and a patroller that walks no patrol is judged by the gate as before. 0 keeps the old
+#                     first-tick shot from the lead. Re-read by .reload config; a running run uses the new value on its
+#                     next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PatrollerShotGate = 0
+
+#
 #    TortoiseBots.Run.ReviveStandRead
 #        Description: A walk back that owes the party's arrival at its stand (a wipe, revive or resume return) and has to
 #                     approach the stand's move point out of sight reads the stand for live hostiles before each approach

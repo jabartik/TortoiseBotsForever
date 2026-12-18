@@ -43,6 +43,7 @@ DEFAULTS = {
     "RestFightIdleMates": "0",
     "ReviveStandRead": "0",
     "HeldLeadJoinsOwnRow": "0",
+    "PatrollerShotGate": "0",
 }
 
 

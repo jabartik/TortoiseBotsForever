@@ -845,6 +845,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.spawnZ = c.spawnZ;
         u.homeYd = c.homeYd;
         u.randomMoves = c.randomMoves;
+        if (standPull && Tuning().patrollerShotGate)
+            u.patrols = c.ownWaypoint || c.followsWaypointLeader;
         f.patrollers.push_back(u);
     };
     for (CreatureObs const& c : creatures)
@@ -985,6 +987,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         {
             u.formation = c.formation;
             u.spawnOwned = SpawnOwned(read, step.radius);
+            if (Tuning().patrollerShotGate)
+                u.patrols = c.ownWaypoint || c.followsWaypointLeader;
         }
         if (residue)
         {
@@ -1508,7 +1512,8 @@ using StandPullUnitReadFn = std::function<void(std::uint64_t handle, bool wantLo
 // full lap and a margin (PatrolCycleWaitMs). A lap the glue could not read stays 0: kPatrolPullCycleMs, as before.
 // Nothing is read while the party fights (Facts::anyInCombat: both gates return at once then), and a unit listed twice
 // (in two lists) is read once a tick, its first answer reused.
-inline std::size_t FillStandPullUnits(Facts& f, StandPullUnitReadFn const& read)
+inline std::size_t FillStandPullUnits(Facts& f, StandPullUnitReadFn const& read,
+    ai::PlanStep const* standPoint = nullptr)
 {
     std::size_t asked = 0;
     if (f.leadShotYd <= DungeonRun::kShotMarginYd || f.anyInCombat || !read)
@@ -1529,7 +1534,10 @@ inline std::size_t FillStandPullUnits(Facts& f, StandPullUnitReadFn const& read)
         UnitFact& u = *unit;
         bool const left = nearestLeft && &u == nearestLeft;
         float const yd = left ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z) : u.distLead;
-        bool const wantLos = yd <= f.leadShotYd;
+        bool const inStandShot = standPoint && DungeonRun::Tuning().patrollerShotGate
+            ? ai::PlanDistance(standPoint->x, standPoint->y, standPoint->z, u.x, u.y, u.z) <= f.leadShotYd
+            : false;
+        bool const wantLos = yd <= f.leadShotYd || inStandShot;
         StandPullUnitObs o;
         auto const it = std::find_if(seen.begin(), seen.end(),
             [&u](const std::pair<std::uint64_t, StandPullUnitObs>& e) { return e.first == u.guid; });

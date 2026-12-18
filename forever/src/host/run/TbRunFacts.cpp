@@ -3999,6 +3999,10 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         // #1016: the stand's own sight to the unit (a stand-pull PULL row: the plan's move row before it), asked from the stand's point at
         // eye height, not from where the tank stands: the line `stand <point> has no line of sight to <unit>` is about that point.
         ai::PlanStep const* const sightStand = DungeonRun::StandPullRowStand(rec.run);
+        ai::PlanStep const* const row = DungeonRun::Current(rec.run);
+        // TortoiseBots.Run.PatrollerShotGate: the stand's shot range is measured from the stand point on a pull or boss
+        // stand-pull row (the lead bot may stand up to kHoldReturnYd off it), so the host asks sight for those too.
+        ai::PlanStep const* const shotStand = row ? DungeonRun::StandPullStand(rec.run, *row) : nullptr;
         // A body pull's row (kPlanFlagStandPullBody): its step-off point is judged on the navmesh (ReadStepOffPoint). Plain rows are unchanged.
         // The policy's own predicate: a player-led run and a row with no fight point are plain rows here too.
         bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);
@@ -4034,12 +4038,11 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                             creature->GetPositionZ(), bodyRow, o, c.R().losQueries, c.R().pathQueries);
                 }
             }
-        });
+        }, shotStand);
         // ... and, on a stand-pull PULL row with a shot out of combat (fx::StandPatrolsWanted), the other patrols the gate's
         // clearance waits for (Facts::standPatrols, #943): one grid scan of unfriendly units around the lead bot (the hop
         // and wait_clear search) out to fx::StandPatrolScanYd, the same WAYPOINT reads as above; no sight query, no
         // database query. fx::FillStandPatrols keeps the patrols on the row's floor, not the row's own, the nearest 16.
-        ai::PlanStep const* const row = DungeonRun::Current(rec.run);
         if (row && fx::StandPatrolsWanted(f, rec.run))
         {
             float const range = fx::StandPatrolScanYd(f, rec.run);
