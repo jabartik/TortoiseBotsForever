@@ -215,6 +215,13 @@ struct QuestRelationResult
     std::vector<uint32> vals;
     Iterator begin() const { return vals.begin(); }
     Iterator end() const { return vals.end(); }
+    bool HasQuest(uint32 questId) const
+    {
+        for (uint32 val : vals)
+            if (val == questId)
+                return true;
+        return false;
+    }
 };
 struct CreatureData { uint32 id = 0; };
 struct GameObjectData { uint32 id = 0; };
