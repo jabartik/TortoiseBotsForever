@@ -27,6 +27,10 @@ struct Brain;
 // True when this build contains the engine (TORTOISEBOTS_SLICE1).
 bool Built();
 
+// Reads TortoiseBots.Run.CastPushbackBound (0 = off, or "<count>,<seconds>"); called at startup and on every config
+// reload so `.reload config` applies the bound to casts already running.
+void LoadConfig();
+
 // The per-tick bot-update budget the host applies to the pool, in the engine's
 // own keys so the operator keeps TB's names and file: AiPlayerbot.PoolTickBudgetUs,
 // CombatTickBudgetUs, TargetWorldTickMs and PoolBudgetWhenTickOverMs. The values
