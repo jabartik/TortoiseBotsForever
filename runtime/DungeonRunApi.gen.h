@@ -31,6 +31,8 @@ void ForgetLootAhead(Run& r);
 
 void Pause(Run& r, const std::string& why);
 
+bool StealthBaitRow(const PlanStep* s);
+
 void ResetStep(Run& r);
 
 std::string WipeCounts(const Run& r);
@@ -63,6 +65,8 @@ void ClearApproachStand(Run& r);
 void EndRunEarly(Run& r, const std::string& note);
 
 void NextStep(Run& r, const std::string& note);
+
+PlanStep const& StartDistanceStep(DungeonPlan const& plan, std::size_t index, float x, float y, float z);
 
 Run Start(const DungeonPlan* plan, std::size_t fromStep = 0);
 
@@ -199,6 +203,10 @@ std::uint32_t StandHoldWalkToken(const Run& r);
 
 bool StandHoldWalkLive(const Run& r, std::uint32_t token);
 
+std::uint32_t StandHoldRecallToken(const Run& r);
+
+bool StandHoldRecallLive(const Run& r, std::uint32_t token);
+
 bool StandFightBackRetreatKeepsHold(const Run& r, float x, float y, float z);
 
 bool StandFightBackRetreatWalk(const Run& r, float x, float y, float z);
@@ -328,6 +336,12 @@ CarrierVerdict OutstandingCarrierVerdict(bool orderSent, std::uint64_t carrierRa
 void RetireOrder(Run& r);
 
 std::string LootRestoreOrder(const Run& r);
+
+bool CaveBringGate(const Run& r, const PlanStep& s);
+
+bool AtBehemothRoom(float x, float y, float z);
+
+void PinCheckpointRoster(Run& r, const std::vector<std::uint64_t>& slots);
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> LootAheadDeathWants(const Run& r);
 
