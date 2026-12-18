@@ -499,6 +499,59 @@ static void TestReloadSeesOpenProof()
     CHECK(SamePlanStep(a, b));
 }
 
+// A per-row pull override change is a changed step; a reload where only one changed says "rows changed".
+static void TestReloadSeesOverrides()
+{
+    PlanStep pull;
+    pull.leg = 0;
+    pull.seq = 0;
+    pull.kind = PlanStepKind::Pull;
+    pull.entries = {1};
+    pull.flags = kPlanFlagStandPull;
+    PlanStep changed = pull;
+    changed.standLeashYd = 6.0f;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.stepOffYd = 10.0f;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.patrolWaitS = 30;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.patrolClearYd = 20.0f;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.pullNoHealer = 1;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.restHpPct = 80;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.restManaPct = 60;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.hook = "brazier";
+    CHECK(!SamePlanStep(pull, changed));
+
+    auto make = [&](std::optional<float> leash)
+    {
+        auto table = std::make_shared<DungeonPlanTable>();
+        CHECK(table->AddPlan("bfd", 48));
+        PlanStep step = pull;
+        step.standLeashYd = leash;
+        CHECK(table->AddStep("bfd", step) == PlanStepRefusal::None);
+        table->Seal();
+        return table;
+    };
+    ReloadableTable<DungeonPlanTable> plans;
+    ReloadableTable<BossTacticTable> tactics;
+    plans.Install(make(6.0f));
+    tactics.Install(Tactics(2));
+    PlanReloadOutcome const out = CommitPlanReload(plans, make(7.0f), PlanLoadCounts(), tactics, Tactics(2), 0, {}, {});
+    CHECK(out.swapped);
+    CHECK(out.changes.size() == 1 && out.changes[0] == "bfd 1 steps, rows changed");
+}
+
 // Spec item-leg-skip B3/F14: SamePlan compares needs, and a refused need row refuses the reload.
 static void TestReloadSeesNeedPick()
 {
@@ -705,6 +758,7 @@ int main()
 {
     TestReloadSeesOpenProof();
     TestTacticTargetChangeMarksThePlanChanged();
+    TestReloadSeesOverrides();
     TestReloadSeesNeedPick();
     TestReloadSeesCcNever();
     TestBeforeInstallSeesTheNewTactics();

@@ -198,7 +198,10 @@ namespace ai
         return a.leg == b.leg && a.seq == b.seq && a.kind == b.kind && a.entry == b.entry && a.x == b.x && a.y == b.y &&
             a.z == b.z && a.radius == b.radius && a.item == b.item && a.param == b.param && a.door == b.door &&
             a.flags == b.flags && a.timeoutS == b.timeoutS && a.entries == b.entries && a.exactLaunch == b.exactLaunch &&
-            a.openProof == b.openProof && a.tacticEntries == b.tacticEntries; // a boss step's joined ai_boss_tactic subjects (JoinBossTactics)
+            a.openProof == b.openProof && a.tacticEntries == b.tacticEntries && // a boss step's joined ai_boss_tactic subjects (JoinBossTactics)
+            a.standLeashYd == b.standLeashYd && a.stepOffYd == b.stepOffYd && a.patrolWaitS == b.patrolWaitS &&
+            a.patrolClearYd == b.patrolClearYd && a.pullNoHealer == b.pullNoHealer && a.restHpPct == b.restHpPct &&
+            a.restManaPct == b.restManaPct && a.hook == b.hook;
     }
 
     inline bool SamePlanNeed(const PlanLegNeed& a, const PlanLegNeed& b)

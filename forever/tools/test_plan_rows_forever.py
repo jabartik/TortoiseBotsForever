@@ -45,7 +45,7 @@ WIDTH = {('ai_dungeon_plan', 'plan'): 32, ('ai_dungeon_plan', 'source'): 64, ('a
          ('ai_dungeon_boss', 'name'): 64}
 ROLES = {'pack', 'boss', 'first', 'patrol'}
 KINDS = {'move', 'move_direct', 'move_hop_exact', 'pull', 'boss', 'loot', 'open', 'open_proof', 'use_item', 'wait_object',
-         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on'}
+         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on', 'lua'}
 
 # Every plan the Forever install ships, and its map (docs/play/dungeon-reference.md).
 EXPECTED_MAPS = {
@@ -760,6 +760,9 @@ def test_reanchor_rules():
 
 def write_tsv(files, path, with_legs):
     """The rows of every plan in one TSV, for test_dungeon_plan_rows.cpp / test_plan_start.cpp."""
+    def opt(s, col):
+        v = s.get(col)
+        return '' if v is None else str(v)
     with open(path, 'w') as out:
         for name, (plan_path, _map) in sorted(files.items()):
             T = read_plan(plan_path)
@@ -775,7 +778,11 @@ def write_tsv(files, path, with_legs):
                 out.write('\t'.join(['S', name, str(s['leg']), str(s['seq']), s['kind'], str(s['entry']),
                                      f"{float(s['x']):.3f}", f"{float(s['y']):.3f}", f"{float(s['z']):.3f}",
                                      f"{float(s['radius']):.3f}", str(s['item']), str(s['param']), str(s['flags']),
-                                     str(s['timeout_s']), str(s['entries'])]) + '\n')
+                                     str(s['timeout_s']), str(s['entries']), str(s.get('door', 0)),
+                                     str(s.get('vendor', 0)), str(s.get('vendor_item', 0)), str(s.get('vendor_count', 0)),
+                                     str(s.get('object_state', 0)), opt(s, 'stand_leash_yd'), opt(s, 'step_off_yd'),
+                                     opt(s, 'patrol_wait_s'), opt(s, 'patrol_clear_yd'), opt(s, 'pull_no_healer'),
+                                     opt(s, 'rest_hp_pct'), opt(s, 'rest_mana_pct'), opt(s, 'hook')]) + '\n')
 
 
 def run_rows_loader(files, work):
@@ -1832,14 +1839,19 @@ def _parse_sql_literal(expr):
 # 2026_11_23_01_tortoisebots_step_door.sql): an INSERT may omit these columns and the server fills them, so the overlay must carry
 # them too or clearance reads a missing `flags`. None: the column has no default, so its INSERT must name it (the server rejects the
 # INSERT that leaves it out).
-STEP_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'kind': None, 'entry': 0, 'x': 0, 'y': 0, 'z': 0, 'radius': 0, 'item': 0,
-                'param': 0, 'door': 0, 'flags': 0, 'timeout_s': 0, 'entries': '', 'comment': ''}
-UNIT_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'idx': None, 'entry': None, 'x': None, 'y': None, 'z': None,
-                'role': 'pack', 'comment': ''}
+NO_DEFAULT = object()
+STEP_COLUMNS = {'plan': NO_DEFAULT, 'leg': NO_DEFAULT, 'seq': NO_DEFAULT, 'kind': NO_DEFAULT, 'entry': 0, 'x': 0, 'y': 0,
+                'z': 0, 'radius': 0, 'item': 0, 'param': 0, 'door': 0, 'flags': 0, 'timeout_s': 0, 'entries': '',
+                'comment': '', 'stand_leash_yd': None, 'step_off_yd': None, 'patrol_wait_s': None,
+                'patrol_clear_yd': None, 'pull_no_healer': None, 'rest_hp_pct': None, 'rest_mana_pct': None,
+                'hook': None}
+UNIT_COLUMNS = {'plan': NO_DEFAULT, 'leg': NO_DEFAULT, 'seq': NO_DEFAULT, 'idx': NO_DEFAULT, 'entry': NO_DEFAULT,
+                'x': NO_DEFAULT, 'y': NO_DEFAULT, 'z': NO_DEFAULT, 'role': 'pack', 'comment': ''}
 # The same schema's unsigned columns: MySQL evaluates `col - n` as a bigint unsigned, so a subtrahend above the row's value aborts
 # the statement with error 1690 (BIGINT UNSIGNED value is out of range) instead of matching no row.
 UNSIGNED_COLUMNS = {
-    'ai_dungeon_step': {'leg', 'seq', 'entry', 'item', 'param', 'flags', 'timeout_s'},
+    'ai_dungeon_step': {'leg', 'seq', 'entry', 'item', 'param', 'flags', 'timeout_s', 'patrol_wait_s', 'pull_no_healer',
+                        'rest_hp_pct', 'rest_mana_pct'},
     'ai_dungeon_step_unit': {'leg', 'seq', 'idx', 'entry'},
 }
 
@@ -1864,10 +1876,10 @@ def _canonical_row(row, columns, source, stmt):
 
 
 def _fill_schema_defaults(row, columns, source, stmt):
-    """Add every defaulted column the INSERT left out (a column whose default is None must be in the INSERT: the server needs it)."""
+    """Add every defaulted column the INSERT left out (a column whose default is NO_DEFAULT must be in the INSERT: the server needs it)."""
     for col, default in columns.items():
         if col not in row:
-            if default is None:
+            if default is NO_DEFAULT:
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             row[col] = default
 
@@ -1885,6 +1897,8 @@ def _apply_duplicate_update(row, values_row, text, source, stmt, columns):
             raise ValueError(f"{source}: cannot apply: {stmt[:120]}")   # a row changing plan: not modelled (TBF #1098)
         if (mv := re.fullmatch(r"VALUES\s*\(\s*`?(\w+)`?\s*\)", rhs, re.I)):
             row[col] = values_row[_canonical_col(mv.group(1), columns, source, stmt)]
+        elif rhs.upper() == 'NULL':
+            row[col] = None
         elif (lit := _parse_sql_literal(rhs)) is not None:
             row[col] = lit
         elif (mb := re.fullmatch(r"`?(\w+)`?\s*\|\s*(\d+)", rhs)) and _canonical_col(mb.group(1), columns, source, stmt) == col:
@@ -2137,7 +2151,9 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
                 col, rhs = _canonical_col(mc.group(1), cols, source, stmt), mc.group(2).strip()
                 lit = _parse_sql_literal(rhs)
-                if lit is not None:
+                if rhs.upper() == 'NULL':
+                    assigns.append((col, 'set', None))
+                elif lit is not None:
                     assigns.append((col, 'set', lit))
                 elif (mb := re.fullmatch(r"`?(\w+)`?\s*\|\s*(\d+)", rhs)) and _canonical_col(mb.group(1), cols, source, stmt) == col:
                     assigns.append((col, 'bitor', int(mb.group(2))))
@@ -22634,9 +22650,90 @@ def test_hall_of_thanes_north_room_r3():
     return problems
 
 
+def test_generated_step_nullables():
+    """insert_step initializes nullable columns to None (SQL NULL), never numeric zero."""
+    steps = [{'plan': 'probe', 'leg': 0, 'seq': 0, 'kind': 'move', 'entry': 0, 'x': 0, 'y': 0, 'z': 0, 'radius': 0,
+              'item': 0, 'param': 0, 'flags': 0, 'timeout_s': 60, 'entries': '', 'comment': '',
+              'stand_leash_yd': None, 'step_off_yd': None, 'patrol_wait_s': None, 'patrol_clear_yd': None,
+              'pull_no_healer': None, 'rest_hp_pct': None, 'rest_mana_pct': None, 'hook': None}]
+    P.insert_step(steps, [], 0, 1, dict(kind='move', x=1.0, y=0.0, z=0.0, comment='approach'))
+    added = steps[-1]
+    bad = [c for c in P.NULLABLE_STEP_COLUMNS if added.get(c) is not None]
+    return [f"generated step carries {c}={added.get(c)!r} instead of NULL" for c in bad]
+
+
+def test_tsv_carries_nullables(work):
+    """write_tsv preserves the door/override/lua columns through both loader paths; bad overrides are refused."""
+    sql = os.path.join(work, 'probe_overrides.sql')
+    with open(sql, 'w') as f:
+        f.write(
+            "INSERT INTO `ai_dungeon_plan` (`plan`, `map`) VALUES\n('probe', 1);\n"
+            "INSERT INTO `ai_dungeon_leg` (`plan`, `leg`, `name`) VALUES\n('probe', 0, 'main');\n"
+            "INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, "
+            "`param`, `flags`, `timeout_s`, `entries`, `comment`, `door`, `vendor`, `vendor_item`, `vendor_count`, "
+            "`object_state`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`, `patrol_clear_yd`, `pull_no_healer`, "
+            "`rest_hp_pct`, `rest_mana_pct`, `hook`) VALUES\n"
+            "('probe', 0, 0, 'lua', 0, 0, 0, 0, 0, 0, 0, 0, 60, '', '', 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'brazier'),\n"
+            "('probe', 0, 1, 'pull', 1, 10.0, 0.0, 0.0, 5.0, 0, 0, 8192, 60, '1', '', 0, 0, 0, 0, 0, 10.0, 6.0, 20, 12.0, 1, 80, 60, NULL);\n")
+    tsv = os.path.join(work, 'probe_overrides.tsv')
+    write_tsv({'probe': (sql, 1)}, tsv, with_legs=True)
+    rows = [l.rstrip('\n').split('\t') for l in open(tsv) if l.startswith('S\t')]
+    problems = []
+    if len(rows) != 2 or any(len(r) != 28 for r in rows):
+        return [f"TSV rows do not carry 28 fields: {[len(r) for r in rows]}"]
+    lua, pull = rows
+    if lua[27] != 'brazier' or lua[20:27] != [''] * 7:
+        problems.append(f"lua row lost its hook or NULL overrides: {lua[20:]}")
+    want = ['10.0', '6.0', '20', '12.0', '1', '80', '60']
+    if pull[20:27] != want or pull[27] != '':
+        problems.append(f"pull overrides changed in TSV: {pull[20:]}")
+    start_bin = os.path.join(work, 'test_plan_start')
+    if not os.path.exists(start_bin):
+        problems.append('test_plan_start binary missing')
+    else:
+        run = subprocess.run([start_bin, tsv], capture_output=True, text=True)
+        if run.returncode or 'plan start: PASS' not in run.stdout:
+            problems.append(f"test_plan_start did not load overrides: {(run.stdout + run.stderr).strip()[:400]}")
+    load_bin = os.path.join(work, 'test_dungeon_plan_rows')
+    if os.path.exists(load_bin):
+        bad_tsv = os.path.join(work, 'probe_bad.tsv')
+        with open(bad_tsv, 'w') as f:
+            f.write("P\tprobe\t1\n")
+            f.write('\t'.join(['S', 'probe', '0', '1', 'pull', '1', '10.0', '0.0', '0.0', '5.0', '0', '0', '8192',
+                               '60', '1', '0', '0', '0', '0', '0', '', '', '', '', '', '101', '', '']) + '\n')
+        with open(bad_tsv) as stdin:
+            run = subprocess.run([load_bin], stdin=stdin, capture_output=True, text=True)
+        if run.returncode == 0 or 'BadOverride' not in run.stdout:
+            problems.append(f"invalid rest_hp_pct was not refused through TSV: {run.stdout.strip()[:300]}")
+    return problems
+
+
+def test_pull_override_columns_parse():
+    """The overlay parser reads the nullable pull override columns (NULL and values) and writes NULL back."""
+    text = ("INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, "
+            "`param`, `flags`, `timeout_s`, `entries`, `comment`, `stand_leash_yd`, `hook`) VALUES\n"
+            "('probe', 0, 1, 'lua', 0, 0, 0, 0, 0, 0, 0, 0, 60, '', '', NULL, 'brazier');\n")
+    table = P.parse_sql(text)
+    row = table['ai_dungeon_step'][1][0]
+    problems = []
+    if row.get('stand_leash_yd') is not None:
+        problems.append(f"NULL stand_leash_yd parsed as {row.get('stand_leash_yd')!r}")
+    if row.get('hook') != 'brazier':
+        problems.append(f"hook parsed as {row.get('hook')!r}")
+    if P.sql_val(None) != 'NULL':
+        problems.append(f"sql_val(None) is {P.sql_val(None)!r}")
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
+    problems = test_pull_override_columns_parse() + test_generated_step_nullables()
+    print('pull override columns parse:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     if not PLAN_FILES:
         print('FAIL: no plan files found')
         return 1
@@ -22667,6 +22764,11 @@ def main():
         if problem:
             print('   ', problem)
             bad += 1
+        problems = test_tsv_carries_nullables(work)
+        print('TSV carries overrides:', 'PASS' if not problems else 'FAIL')
+        for problem in problems:
+            print('   ', problem)
+        bad += bool(problems)
         problems = test_unfightable_boss(files, work)
         print('unfightable boss:', 'PASS' if not problems else 'FAIL')
         for problem in problems:

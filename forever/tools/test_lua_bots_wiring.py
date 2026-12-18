@@ -117,9 +117,12 @@ def check_provider(cpp_src):
         raise AssertionError("the provider is never unregistered")
     for token in ("std::atomic<bool> g_available", "bool available() override",
                   "g_available.store(false", "compare_exchange_strong",
-                  "fl::registerBotProvider(&Provider())"):
+                  "fl::registerBotProvider(&Provider(), fl::kBotApiVersion)",
+                  "fl::registerBotProvider(&Provider());"):
         if token not in cpp_src:
             raise AssertionError(f"provider lost {token}")
+    if "#ifdef FL_BOT_API_RUN_HOOK" not in cpp_src:
+        raise AssertionError("the provider must keep the legacy path when the engine has no run-hook callback")
     # TBF-B1 third review finding 8: availability follows TortoiseBots.Enable, set from the world thread; Register no longer forces it on.
     if "void SetEnabled(bool enabled)" not in cpp_src or "g_available.store(enabled" not in cpp_src:
         raise AssertionError("available() must follow TortoiseBots.Enable (SetEnabled)")
@@ -167,8 +170,8 @@ def check_provider(cpp_src):
             "if (!KeepFlushed(available(), g_shutdown.load(std::memory_order_relaxed)))" not in cpp_src or \
             "        PushRecord(rec);" not in cpp_src:
         raise AssertionError("the flush listener must keep a removed record's unread rows only while the stream may")
-    if "RunEventStream _stream;" not in cpp_src or "kMaxPendingFlush" in cpp_src or re.search(r"\b_pending\b", cpp_src):
-        raise AssertionError("the provider must hold one bounded RunEventStream, not an unbounded pending list")
+    if "RunEventStream _stream;" not in cpp_src or "RunEventStream _hookStream;" not in cpp_src or "kMaxPendingFlush" in cpp_src or re.search(r"\b_pending\b", cpp_src):
+        raise AssertionError("the provider must hold bounded run-event and run-hook streams, not an unbounded pending list")
     # Final check of TBF-B1 (PR 264): the level/talent hooks can fire on a map worker (MapUpdate.Threads > 1), so Invalidate only
     # queues the guid under a mutex and the world thread's snapshot applies the queue; it never touches g_specRole itself.
     if "std::mutex g_invalidMutex;" not in cpp_src or "g_invalid.insert(halves(bot));" not in cpp_src or \
@@ -210,8 +213,19 @@ def check_provider(cpp_src):
 
 def check_run_stream(pure_src, cpp_src):
     """Issue #317: the bounded run stream, its take mode and the shutdown's final take."""
-    if "static_assert(fl::kBotApiVersion == 2" not in cpp_src:
-        raise AssertionError("the provider must assert the engine's bot interface version 2")
+    if "static_assert(fl::kBotApiMajor == 2" not in cpp_src or "fl::botApiMinorOf(fl::kBotApiVersion) >= fl::kBotApiMinorRunHooks" not in cpp_src:
+        raise AssertionError("the provider must assert the engine's bot interface major 2 and run-hook minor")
+    if "fl::kBotApiVersion == 2" not in cpp_src:
+        raise AssertionError("the provider must keep the legacy version-2 assertion")
+    if "void takeRunHooks(std::vector<fl::RunHookInfo>& out) override" not in cpp_src:
+        raise AssertionError("the provider must implement the 2.1 takeRunHooks callback")
+    if "fl::RunEventKind::Hook" in cpp_src:
+        raise AssertionError("run hooks use takeRunHooks, not RunEventKind::Hook")
+    events_only = body_of(cpp_src, "void toEngine(RunEventRow const& in, fl::RunEventInfo& out)")
+    if "out.name" in events_only or "RunEventKind::Hook" in events_only:
+        raise AssertionError("RunEventInfo has no hook kind or name field")
+    if "RunHooksUsable(registered" not in cpp_src or "noteEnginePump();" not in cpp_src:
+        raise AssertionError("run-hook availability must require a fresh engine pump and successful registration")
     if "RunKindLost == static_cast<int>(fl::RunEventKind::Lost)" not in cpp_src:
         raise AssertionError("RunKindLost must be asserted against the engine's Lost kind")
     for token in ("enum class RunTake", "constexpr size_t kMaxPendingRunEvents = 4096;",
@@ -229,6 +243,8 @@ def check_run_stream(pure_src, cpp_src):
         raise AssertionError("takeRunEvents must prune the cursor table once per take")
     if "for (RunEventRow const& row : rows)\n            toEngine(row, out.emplace_back());" not in take:
         raise AssertionError("takeRunEvents must map every taken row, the Lost row included")
+    if "for (RunEventRow const& row : rows)\n            if (row.kind == RunKindHook)\n                toEngine(row, out.emplace_back());" not in cpp_src:
+        raise AssertionError("takeRunHooks must map the hook stream into RunHookInfo")
     if "_pending" in take:
         raise AssertionError("takeRunEvents must not keep a pending list")
     shutdown = cpp_src[cpp_src.index("void Shutdown()"):]
@@ -700,6 +716,8 @@ if __name__ == "__main__":
             ("lost-row-dropped", lambda: check_run_stream(PURE, CPP.replace(
                 "for (RunEventRow const& row : rows)\n            toEngine(row, out.emplace_back());",
                 "for (RunEventRow const& row : rows)\n            if (row.kind != RunKindLost)\n                toEngine(row, out.emplace_back());"))),
+            ("hook-event-field", lambda: check_run_stream(PURE, CPP.replace("takeRunHooks(std::vector<fl::RunHookInfo>& out)", "takeRunHooks(std::vector<fl::RunEventInfo>& out)"))),
+            ("no-engine-pump", lambda: check_run_stream(PURE, CPP.replace("noteEnginePump();", ""))),
         ]
         failed = False
         for name, mutate in mutations:

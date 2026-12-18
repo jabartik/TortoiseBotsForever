@@ -19,5 +19,13 @@ void SetEnabled(bool enabled);
 void Shutdown();
 // A level or talent change: the bot's cached role/spec words are recomputed on the next snapshot (host/TbLuaBots.cpp).
 void Invalidate(ObjectGuid const& bot);
+// Whether a plan `lua` row can raise its named hook now: the provider registered with a hook-capable engine, the module
+// is enabled, the engine is pumping the provider and the last pump is fresh. False when the module or engine is not
+// built in (TbRun.cpp asks each tick).
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
+bool RunHooksAvailable();
+#else
+inline bool RunHooksAvailable() { return false; }
+#endif
 }  // namespace luabots
 }  // namespace TortoiseBots

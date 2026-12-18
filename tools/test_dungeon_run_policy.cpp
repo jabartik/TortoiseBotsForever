@@ -19148,6 +19148,41 @@ static void TestDeathFreeResumeFightIsNeverAnEntranceFight_1248()
     }
 }
 
+// A row's step-off radius governs the return decision, landing and arrival checks alike.
+static void TestStandReturnUsesRowStepOffRadius()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0.0f), Step(PlanStepKind::Move, 20.0f), Step(PlanStepKind::Rest, 60.0f),
+        PullStep(100.0f, {1})};
+    plan.steps[3].radius = 5.0f;
+    plan.steps[3].stepOffYd = 4.0f;
+    Run r = Start(&plan, 3);
+    r.startStep = 0;
+    r.checkpoint = 1;
+    r.routeKnown = true;
+    r.wipeReturnDue = true;
+    r.standArrivalOwed = true;
+    Facts f = StandRow1104Up(54.0f); // 6 yd from the stand
+    f.seen = false;
+    f.rescueRead = true;
+    f.rescueReadX = 60.0f;
+    f.rescueReadY = 0.0f;
+    f.rescueReadZ = 0.0f;
+    f.rescueReach.clear();
+    CHECK(PullWipeOffStand(r, f, false));
+    CHECK(StandArrivalPending(r, f));
+    WipeReturnCheck const c = WipeReturnWhy(r, f);
+    CHECK(c.target == 2 && !c.landed);
+    std::string order;
+    CHECK(StandArrivalGate(r, f, kTickMs, order));
+    CHECK(order == "move 60.0 0.0 0.0");
+    Facts at = f;
+    at.leadX = 56.0f; // exactly the 4 yd bound
+    std::string order2;
+    CHECK(!StandArrivalGate(r, at, kTickMs, order2));
+    CHECK(!r.standArrivalOwed);
+}
+
 // #1248 (Codex r9, named row): a return to a coordinate-bearing REST stand lands only inside the stand-arrival radius
 // (kHoldReturnYd), not the wider landed radius: 9 yd off the stand is not at it, so the return still sends the party.
 static void TestReturnLandsOnlyInsideTheStandRadius_1248()
@@ -53582,6 +53617,14 @@ static void TestStandPullWalksBackToTheStand()
     f.leadY = -3807.0f;
     f.leadZ = 200.7f;
     CHECK(Tick(r, f) == "move -5842.0 -3807.0 200.7");
+
+    // A tight row step-off bound uses a matching arrival tolerance: 2.5 yd off a 2 yd stand still walks back.
+    DungeonPlan tight = StandPullPlan(false);
+    tight.steps[1].stepOffYd = 2.0f;
+    Run t = Start(&tight, 1);
+    Facts tf = StandPullFacts(50.0f);
+    tf.leadX = -5839.5f;
+    CHECK(Tick(t, tf) == "move -5842.0 -3807.0 200.7");
 }
 
 // 600 s out of shot: with the skip flag the step is not cleared and the run goes on; without it the run pauses.
@@ -54223,6 +54266,28 @@ static void TestPatrolStandPullWalksBackToTheStand()
     for (int i = 0; i < kWalkRetryMs / kTickMs - 1; ++i)
         CHECK(Tick(r, f).empty());
     CHECK(Tick(r, f) == "move -12250.0 -1497.5 132.8");
+}
+
+// A tight row step-off bound keeps a matching walk arrival and unseen-row return tolerance.
+static void TestPatrolStandPullTightStepOffReturn()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].stepOffYd = 2.0f;
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.leadX = -12247.5f;
+    CHECK(Tick(r, f) == "move -12250.0 -1497.5 132.8");
+
+    DungeonPlan unseen = PatrolPullPlan();
+    unseen.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+    unseen.steps[1].stepOffYd = 2.0f;
+    Run u = Start(&unseen, 1);
+    Facts uf = PatrolPullFacts(22.0f);
+    uf.units.clear();
+    uf.standPatrols.clear();
+    uf.seen = false;
+    uf.leadX = -12247.5f;
+    CHECK(Tick(u, uf) == "move -12250.0 -1497.5 132.8");
 }
 
 // The party not formed up while it waits: one gather order at the stand, then the wait goes on without another.
@@ -61346,6 +61411,25 @@ static void TestStandPullStepOffTwoYardsWalksBeforeItPauses()
     seenFacts.leadX = -12248.0f;
     seenFacts.units.front().losLead = true;
     CHECK(TickUntilOrderOrPause(seen, seenFacts) == "pullback 9" && seen.standStepOffGuid == 0);
+}
+
+static void TestStandPullStepOffCapFollowsRowStepOff()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].stepOffYd = 4.0f;
+    Run far = Start(&plan, 1);
+    Facts farFacts = StepOffStandFacts(false, 6.0f);
+    CHECK(TickUntilOrderOrPause(far, farFacts).empty() && far.state == State::Paused);
+    CHECK(Has(far.note, "the tank's first point with a line of sight is 6.0 yd off the stand, more than 4.0 yd"));
+
+    Run near = Start(&plan, 1);
+    Facts nearFacts = StepOffStandFacts(false, 4.0f);
+    CHECK(TickUntilOrderOrPause(near, nearFacts) == "move -12246.0 -1497.5 132.8" && near.state == State::Running);
+    Facts arrived = nearFacts;
+    arrived.leadX = -12246.0f;
+    arrived.units.front().losLead = true;
+    CHECK(TickUntilOrderOrPause(near, arrived) == "pullback 9" && near.state == State::Running);
+    CHECK(near.standStepOffGuid == 0);
 }
 
 // #1057 r2: the step off is judged on the sight read of the attempt that goes out, never by an earlier attempt's. The tank stands six
@@ -91500,6 +91584,269 @@ static void TestRunTuningRestStartHealth()
     CHECK(IsDefault(Tuning()));
 }
 
+// Lua hook rows (PlanStepKind::Lua): one `hook` run event with the hook name in `why`, then the settle wait; no order
+// is sent. Without Tortulua the row pauses, or skips with kPlanFlagSkipUnreachable, raising no event.
+static void TestLuaHookRow()
+{
+    // One hook event, then done on the next tick (param 0); no bot order and no movement.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "wake_brazier";
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.runEvents.size() == 1);
+        std::vector<Run::EventNote> const events = TakeRunEvents(r);
+        CHECK(events.size() == 1 && events[0].name == "hook" && events[0].why == "wake_brazier");
+        CHECK(r.note.find("lua hook wake_brazier") != std::string::npos);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.runEvents.empty());
+    }
+    // The settle wait (`param` seconds) is honoured: the row stays current until it has elapsed.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "settle_hook";
+        lua.param = 2;
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.runEvents.size() == 1);
+        CHECK(TakeRunEvents(r).size() == 1);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.runEvents.empty());
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.runEvents.empty());
+    }
+    // The party gathers before the hook fires: no event while a member is outside the gather distance.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "gather_hook";
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        f.members = {Mem("Tanky", 0.0f), Mem("Straggler", kGatherYd + 1.0f)};
+        f.maxMemberYd = kGatherYd + 1.0f;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.runEvents.empty());
+        CHECK(Has(r.note, "lua hook gather_hook: waiting for the party to gather"));
+        Facts gathered = f;
+        gathered.maxMemberYd = 0.0f;
+        CHECK(Tick(r, gathered).empty());
+        CHECK(r.step == 0 && r.runEvents.size() == 1);
+        CHECK(TakeRunEvents(r).size() == 1);
+    }
+    // A pause during the settle keeps the fired hook and the remaining wait: a resume does not fire it again.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "resume_hook";
+        lua.param = 2;
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(TakeRunEvents(r).size() == 1);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.luaSettleMs == 1000 && r.runEvents.empty());
+        Pause(r, "test pause during settle");
+        CHECK(r.state == State::Paused && r.luaHookStep == 0 && r.luaSettleMs == 1000);
+        CHECK(Resume(r));
+        CHECK(r.luaHookStep == 0 && r.orderSent && r.luaSettleMs == 1000);
+        bool reemitted = false;
+        for (int i = 0; i < 8 && r.step == 0 && r.state == State::Running; ++i)
+        {
+            Tick(r, f);
+            if (!r.runEvents.empty())
+            {
+                reemitted = true;
+                TakeRunEvents(r);
+            }
+        }
+        CHECK(!reemitted);
+        CHECK(r.step == 1 && r.state == State::Running);
+    }
+    // An intentional event restart clears the fired marker: the Lua row's hook fires again after resume.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "restart_hook";
+        lua.param = 1;
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(TakeRunEvents(r).size() == 1);
+        EventFailedAt(r, 0, "event reset");
+        CHECK(r.state == State::Paused && r.step == 0 && r.luaHookStep == static_cast<std::size_t>(-1));
+        CHECK(Resume(r));
+        bool reemitted = false;
+        for (int i = 0; i < 8 && r.step == 0 && r.state == State::Running; ++i)
+        {
+            Tick(r, f);
+            if (!r.runEvents.empty())
+            {
+                reemitted = true;
+                TakeRunEvents(r);
+            }
+        }
+        CHECK(reemitted);
+    }
+    // Without Tortulua the row pauses with its reason and raises no event ...
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "wake_brazier";
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = false;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.step == 0 && r.runEvents.empty());
+        CHECK(Has(r.note, "lua hook wake_brazier: Tortulua is not running (or has no run hooks)"));
+    }
+    // ... or skips with kPlanFlagSkipUnreachable.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "wake_brazier";
+        lua.flags = ai::kPlanFlagSkipUnreachable;
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = false;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1 && r.runEvents.empty());
+        CHECK(Has(r.note, "lua hook wake_brazier: Tortulua is not running (or has no run hooks)"));
+    }
+}
+
+static void TestLuaRowThroughMoveLookahead()
+{
+    for (PlanStepKind const following : {PlanStepKind::Pull, PlanStepKind::Boss, PlanStepKind::Hold, PlanStepKind::MoveDirect})
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "wake_brazier";
+        plan.steps = {Step(PlanStepKind::Move, 40), lua, Step(following, 60)};
+        Run r = Start(&plan, 0);
+        CHECK(NeverSkipMove(r));
+    }
+}
+
+// Per-row pull overrides (ai_dungeon_step nullable columns): null keeps today's value, and each set value changes its
+// rule; one live scenario proves rest, patrol wait, pull_no_healer and the stand leash treat the row differently.
+static void TestRowPullOverrides()
+{
+    PlanStep pull = PullStep(0, {1}, ai::kPlanFlagStandPull);
+    CHECK(RowStandLeashYd(pull) == ai::kStandPullHoldYd);
+    pull.standLeashYd = 11.0f;
+    CHECK(RowStandLeashYd(pull) == 11.0f);
+    CHECK(RowStepOffYd(pull) == kHoldReturnYd);
+    pull.stepOffYd = 15.0f;
+    CHECK(RowStepOffYd(pull) == 15.0f);
+    CHECK(RowPatrolWaitMs(pull) == Tuning().patrolWaitMs);
+    pull.patrolWaitS = 20;
+    CHECK(RowPatrolWaitMs(pull) == 20000);
+    pull.param = 25;
+    CHECK(RowPatrolClearYd(pull) == 25.0f);
+    pull.patrolClearYd = 15.0f;
+    CHECK(RowPatrolClearYd(pull) == 15.0f);
+    CHECK(RowHealerGateOn(pull, true));
+    pull.pullNoHealer = 1;
+    CHECK(!RowHealerGateOn(pull, true));
+    pull.pullNoHealer = 0;
+    CHECK(RowHealerGateOn(pull, false));
+
+    RestLines const base{};
+    pull.restHpPct = 95;
+    pull.restManaPct = 70;
+    RestLines const rest = RowRestLines(pull, base);
+    CHECK(rest.startHealth == 95 && rest.endHealth == 95);
+    CHECK(rest.startHealerMana == 70 && rest.startMana == 70);
+    CHECK(rest.endHealerMana == 80 && rest.endMana == 70);
+
+    // rest_hp_pct: 84 % health rests before the pull at 90 %, not at the shipped 80 % start line.
+    {
+        DungeonPlan plan;
+        plan.steps = {PullStep(40, {4851}), Step(PlanStepKind::Move, 90)};
+        Facts f = Party(0);
+        f.seen = false; // before the pull is read: a rest-before-pull tick, not an already cleared step
+        f.lightRest = false;
+        f.minHealthPct = 84;
+        f.minHealerManaPct = 85;
+        f.minManaPct = 85;
+        Run plain = Start(&plan);
+        CHECK(Tick(plain, f) != "rest" && plain.phase != Phase::Rest);
+        plan.steps[0].restHpPct = 90;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f) == "rest" && r.phase == Phase::Rest);
+    }
+
+    // patrol_wait_s: a 10 s wait instead of the shipped 60 s on a pull row with no authored timeout.
+    {
+        DungeonPlan plan = StewardPlan(0);
+        plan.steps[0].patrolWaitS = 10;
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.patrollers = {Patroller(0x6b51, 4860, 34.0f, 22.0f)};
+        for (int i = 0; i < 10; ++i)
+        {
+            Tick(r, f);
+            CHECK(r.step == 0);
+        }
+        Tick(r, f);
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(Has(r.note, "10 s"));
+    }
+
+    // pull_no_healer: one holds for an out-of-sight healer, the other pulls without waiting.
+    {
+        DungeonPlan plan;
+        plan.steps = {PullStep(100, {5761})};
+        Run held = Start(&plan);
+        held.restDue = false;
+        Facts f = ManaParty(50, false);
+        CHECK(Tick(held, f) != "pullback 7");
+        CHECK(Has(held.note, "pull held: the healer"));
+        plan.steps[0].pullNoHealer = 1;
+        Run r = Start(&plan);
+        r.restDue = false;
+        CHECK(Tick(r, f) == "pullback 7");
+        // The override stays local to the planned pull: a hop or walk-back pull keeps the healer gate.
+        for (bool hop : {true, false})
+        {
+            Run side = Start(&plan);
+            side.restDue = false;
+            std::string order;
+            PullUnit(side, f, f.units.front(), order, nullptr, !hop, kTickMs, hop);
+            CHECK(order.rfind("pullback 7", 0) != 0);
+            CHECK(Has(side.note, "pull held: the healer"));
+        }
+    }
+
+    // stand_leash_yd: the armed leash carries the row's radius (14 yd, not 6).
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[1].standLeashYd = 14.0f;
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.members = {StandMember("Tanky", 0.0f), StandMember("Magey", -3.0f)};
+        CHECK(Tick(r, f) == "pullback 9");
+        ai::StandPullLeash const leash = StandLeashFor(r);
+        CHECK(leash.on && leash.holdYd == 14.0f && ai::StandPullLeashLimitYd(leash, false) == 14.0f);
+    }
+}
+
 // A float key that names no number (nan, inf) is no value to clamp (a clamp passes nan through, and `level - depth >
 // nan` is never true, so a nan water depth would make every depth wadeable): the shipped default stands.
 static void TestRunTuningNonFiniteFloats()
@@ -94726,6 +95073,22 @@ static std::string BodyPullTick(Run& r, const Facts& f)
         order = Tick(r, cur);
     }
     return order;
+}
+
+static void TestBodyPullRowLeashPlacement()
+{
+    DungeonPlan plan = BodyPullPlan();
+    plan.steps[2].standLeashYd = 12.0f;
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.members[1] = BodyMemberAt("Prist", kBodyStandX, kBodyFightY - 8.0f, kBodyStandZ);
+    HoldStayAt(f.members[1]);
+    CHECK(BodyPullPartyAtFight(r, f));
+    std::string order;
+    CHECK(!BodyPullPartyHold(r, f, plan.steps[1], plan.steps[0], kTickMs, order));
+    CHECK(order.empty());
+    CHECK(BodyPullTick(r, f).compare(0, 11, "walk Tanky ") == 0);
+    CHECK(r.bodyWalkGuid == 9);
 }
 
 static void TestStandPullBodyFlagCombos()
@@ -98195,7 +98558,9 @@ int main()
     TestRunTuningDefaults();
     TestRunTuningReviveStandRead();
     TestRunTuningRestStartHealth();
-
+    TestRowPullOverrides();
+    TestLuaHookRow();
+    TestLuaRowThroughMoveLookahead();
     TestRunTuningNonFiniteFloats();
     TestRunTuningPatrolWait();
     TestRunTuningPatrolWaitCeiling();
@@ -98827,6 +99192,7 @@ int main()
     TestStandArrivalPrecedesTheRecoveryRest_1248();
     TestDeathFreeResumeFightIsNeverAnEntranceFight_1248();
     TestReturnLandsOnlyInsideTheStandRadius_1248();
+    TestStandReturnUsesRowStepOffRadius();
     TestReturnSettlesOnlyInsideTheStandRadius_1248();
     TestBigPackRestWaitsForTheStandArrival_1248();
     TestStandArrivalIsOwedWithoutTheTeleportReturn_1248();
@@ -99486,6 +99852,7 @@ int main()
     TestStandPullPreCcBossRowMarksComeFirst();
     TestStandPullWaitsWhileOutOfSight();
     TestStandPullWalksBackToTheStand();
+    TestPatrolStandPullTightStepOffReturn();
     TestStandPullCeilingSkipsWithTheSkipFlag();
     TestStandPullCeilingAccumulatesAcrossPauseAndResume();
     TestStandPullGateReadsShotWithTheKeyOff();
@@ -99638,6 +100005,7 @@ int main()
     TestStandLeashInterceptWhileTheMembersStillWait();
     TestStandPullStepOffBeyondEightYardsPausesWhateverTheKey();
     TestStandPullStepOffTwoYardsWalksBeforeItPauses();
+    TestStandPullStepOffCapFollowsRowStepOff();
     TestStandPullNoLosIsReadAgainAfterADeferredPull();
     TestPatrolStandPullWaitsForAPatrolNearTheStepOffPoint();
     TestPatrolStandPullWalksToTheStepOffForAHiddenPatrol();
@@ -99682,6 +100050,7 @@ int main()
     TestStandPullFightBackCoordinateFreeRestIsNoFightPoint();
     TestStandPullFightBackTankAtRingInterceptIsHome();
     TestStandPullBodyFlagCombos();
+    TestBodyPullRowLeashPlacement();
     TestBodyPullStepOffWalksAndPlainNoWalkPauses();
     TestBodyPullStepOffBeyondEighteenPauses();
     TestBodyPullStaleStayIsNoParking();

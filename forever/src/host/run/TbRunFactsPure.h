@@ -1836,8 +1836,8 @@ inline bool StandPullOwnWanted(const DungeonRun::Run& r, ai::PlanStep const* ste
 }
 
 // Whether the glue reads a stand-pull PULL row's creatures while its point is out of sight (#942 r10): the row is the
-// run's own (StandPullOwnWanted) and the lead bot stands within kHoldReturnYd of its stand, where the policy's unseen-at-
-// stand hold pulls a unit of the pack in shot (and StandPullAwayWait pulls the nearest one it knows).
+// run's own (StandPullOwnWanted) and the lead bot stands within the row's step-off radius of its stand, where the
+// policy's unseen-at-stand hold pulls a unit of the pack in shot (and StandPullAwayWait pulls the nearest one it knows).
 inline bool UnseenStandPullRead(const DungeonRun::Run& r, ai::PlanStep const* step, bool leadAlive, float x, float y, float z)
 {
     if (!StandPullOwnWanted(r, step, leadAlive))
@@ -1845,7 +1845,7 @@ inline bool UnseenStandPullRead(const DungeonRun::Run& r, ai::PlanStep const* st
     ai::PlanStep const* const st = DungeonRun::StandPullStand(r, *step);
     if (!st)
         return false;
-    if (ai::PlanDistance(x, y, z, st->x, st->y, st->z) <= DungeonRun::kHoldReturnYd)
+    if (ai::PlanDistance(x, y, z, st->x, st->y, st->z) <= DungeonRun::RowStepOffYd(*step))
         return true;
     // ... and a body pull's walk to its step-off point, within the stand bound the policy allows it while the walk is
     // under way: its target may only come into the read from there. Read the step flags and Run fields directly: this

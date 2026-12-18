@@ -2621,6 +2621,33 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             at.units.front().formation == 0x3e && at.packNearestLeft.guid == 68 && at.packNearestLeft.formation == 0x50 &&
             at.standPullOwnAlive == std::vector<std::uint64_t>{0x3e};
         bool const offNone = !off.seen && off.units.empty() && off.packNearestLeft.guid == 0;
+        // A row's own step_off_yd widens the unseen read: 12 yd from the stand is inside a 15 yd row radius.
+        ai::PlanStep widePull = pull;
+        widePull.stepOffYd = 15.0f;
+        if (ai::NormalizePlanStep(widePull) != ai::PlanStepRefusal::None)
+            failures.push_back("#942 r10: a stand-pull row with a 15 yd step-off override did not normalize");
+        ai::DungeonPlan widePlan = farPlan;
+        widePlan.steps = {farStand, widePull, after};
+        Run wideRun = Start(&widePlan, 1);
+        ScriptWorld wideWorld;
+        wideWorld.Prepare(wideRun);
+        auto readWideAt = [&](float leadX)
+        {
+            wideWorld.mobs = {rider, lone};
+            wideWorld.x = leadX; wideWorld.y = farStand.y; wideWorld.z = farStand.z;
+            fx::LeadView lead;
+            lead.x = leadX; lead.y = farStand.y; lead.z = farStand.z; lead.alive = true;
+            lead.mapId = widePlan.map;
+            DungeonRun::MoveProbeCache probe;
+            Facts f;
+            fx::ReadStepFacts(f, wideRun, lead, probe, wideWorld);
+            return f;
+        };
+        Facts const wideAt = readWideAt(farStand.x + 12.0f);
+        Facts const wideOff = readWideAt(farStand.x + 16.0f);
+        bool const wideRead = !wideAt.seen && wideAt.units.size() == 1 && wideAt.units.front().guid == 9 &&
+            wideAt.packNearestLeft.guid == 68;
+        bool const wideNone = !wideOff.seen && wideOff.units.empty() && wideOff.packNearestLeft.guid == 0;
         // A body pull's walk to a step-off point within its permitted bound keeps the row readable although the lead bot
         // is past kHoldReturnYd off the stand (and the far row point is still out of sight).
         ai::PlanStep bodyPull = pull;
@@ -2655,12 +2682,16 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         std::string const bodyOrder = Tick(bodyRun, bodyFacts, kTickMs);
         bool const bodyPolicyRuns = bodyRun.state == State::Running && bodyRun.step == 2 &&
             bodyFacts.units.size() == beforeTick;
-        if (!unseenRead || !offNone || !bodyRead || !bodyPolicyRuns)
+        if (!unseenRead || !offNone || !wideRead || !wideNone || !bodyRead || !bodyPolicyRuns)
             failures.push_back("#942 r10: a stand-pull row unseen from its stand must read its creatures at the stand (units, "
                                "packNearestLeft), none off it, and a body pull's walk within its bound must keep reading them; "
                                "got seen " + std::to_string(at.seen) + " units " + std::to_string(at.units.size()) + " left " +
                                std::to_string(at.packNearestLeft.guid) + ", off the stand units " +
                                std::to_string(off.units.size()) + " left " + std::to_string(off.packNearestLeft.guid) +
+                               ", row-radius seen " + std::to_string(wideAt.seen) + " units " +
+                               std::to_string(wideAt.units.size()) + " left " + std::to_string(wideAt.packNearestLeft.guid) +
+                               " / off " + std::to_string(wideOff.units.size()) + " left " +
+                               std::to_string(wideOff.packNearestLeft.guid) +
                                ", body seen " + std::to_string(bodyFacts.seen) + " units " +
                                std::to_string(bodyFacts.units.size()) + " policy " + std::to_string(bodyPolicyRuns) +
                                " state " + std::to_string(static_cast<int>(bodyRun.state)) + " step " +

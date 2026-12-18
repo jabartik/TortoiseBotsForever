@@ -46,6 +46,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <mutex>
 #include <set>
@@ -60,7 +61,13 @@ namespace
 {
 // Static assert: the engine's interface the module was written against (BotProvider.h says the provider checks the
 // version once at register time; both come from one tree, so a mismatch is a build mistake).
+#ifdef FL_BOT_API_RUN_HOOK
+static_assert(fl::kBotApiMajor == 2, "ForeverLua bot API major changed: TbLuaBots.cpp must be updated");
+static_assert(fl::botApiMinorOf(fl::kBotApiVersion) >= fl::kBotApiMinorRunHooks,
+    "ForeverLua run hooks need interface minor 2.1");
+#else
 static_assert(fl::kBotApiVersion == 2, "ForeverLua bot API version changed: TbLuaBots.cpp must be updated");
+#endif
 static_assert(static_cast<uint8_t>(OrderWord::None) == static_cast<uint8_t>(fl::OrderState::None) &&
                   static_cast<uint8_t>(OrderWord::Pending) == static_cast<uint8_t>(fl::OrderState::Pending) &&
                   static_cast<uint8_t>(OrderWord::Done) == static_cast<uint8_t>(fl::OrderState::Done) &&
@@ -74,7 +81,15 @@ static_assert(RunKindStep == static_cast<int>(fl::RunEventKind::Step) &&
 
 std::atomic<bool> g_available{false};
 std::atomic<bool> g_shutdown{false};   // finding 8: a shutdown is final, later config loads cannot re-enable the provider
+std::atomic<bool> g_registerOnce{false};
 std::atomic<bool> g_registered{false};
+std::atomic<bool> g_enginePumpSeen{false};
+std::atomic<std::uint32_t> g_enginePumpMs{0};
+void noteEnginePump()
+{
+    g_enginePumpMs.store(getMSTime(), std::memory_order_relaxed);
+    g_enginePumpSeen.store(true, std::memory_order_release);
+}
 // The spec and role words per bot (finding 1: recomputing them scans the talents, so the snapshot reads them here).
 // World thread only (readSnapshot); the player script's level/talent hooks reach it through the guarded g_invalid queue below.
 SpecRoleCache g_specRole;
@@ -179,6 +194,16 @@ void toEngine(RunEventRow const& in, fl::RunEventInfo& out)
     out.why = in.why;
     out.lost = in.lost;
 }
+#ifdef FL_BOT_API_RUN_HOOK
+void toEngine(RunEventRow const& in, fl::RunHookInfo& out)
+{
+    out.leader = toHandle(in.leader, fl::ObjKind::Player);
+    out.plan = in.plan;
+    out.step = in.step;
+    out.leg = in.leg;
+    out.name = in.why;
+}
+#endif
 
 void toEngine(GroupRow const& in, fl::GroupInfo& out)
 {
@@ -697,11 +722,13 @@ public:
 
     void takeRunEvents(std::vector<fl::RunEventInfo>& out) override
     {
+        noteEnginePump();
         // A config-disabled provider keeps nothing; a shut-down one walks once more, because the engine asks for what it
         // still holds after available() turned false (the world is exiting and no tick follows).
         if (TakeMode(available(), g_shutdown.load(std::memory_order_relaxed)) == RunTake::Discard)
         {
             _stream.Clear();
+            _hookStream.Clear();
             return;
         }
         // The run table's ring is the user's (`.tb run events`), so it is read, not drained: the cursor holds the newest seq
@@ -727,6 +754,24 @@ public:
         for (RunEventRow const& row : rows)
             toEngine(row, out.emplace_back());
     }
+
+#ifdef FL_BOT_API_RUN_HOOK
+    void takeRunHooks(std::vector<fl::RunHookInfo>& out) override
+    {
+        noteEnginePump();
+        if (TakeMode(available(), g_shutdown.load(std::memory_order_relaxed)) == RunTake::Discard)
+        {
+            _hookStream.Clear();
+            return;
+        }
+        std::vector<RunEventRow> rows;
+        _hookStream.Take(rows);
+        out.reserve(out.size() + rows.size());
+        for (RunEventRow const& row : rows)
+            if (row.kind == RunKindHook)
+                toEngine(row, out.emplace_back());
+    }
+#endif
 
     // B2: one verdict per request, in call order (the engine matches them by ticket). The routes live above; the verdict of a
     // synchronous verb is the answer (seq 0), of a queued one the queue's sequence number, and a refusal its pre-flight code.
@@ -771,6 +816,18 @@ private:
             int const kind = RunKind(event.kind);
             if (kind == RunKindSkip)
                 continue;
+            if (kind == RunKindHook)
+            {
+#ifdef FL_BOT_API_RUN_HOOK
+                if (!haveLeader)
+                {
+                    leaderAt = playerAt(rec.leader);
+                    haveLeader = true;
+                }
+                _hookStream.Push(kind, leaderAt, rec.planName, event.step, event.leg, event.why);
+#endif
+                continue;
+            }
             if (!haveLeader)
             {
                 leaderAt = playerAt(rec.leader);
@@ -791,11 +848,12 @@ public:
         PushRecord(rec);
     }
 
-    size_t Pending() const { return _stream.Pending(); }   // the rows still waiting for a take (the shutdown log line)
+    size_t Pending() const { return _stream.Pending() + _hookStream.Pending(); }   // the rows still waiting for a take (the shutdown log line)
 
 private:
     RunCursor _cursor;
-    RunEventStream _stream;   // the rows the engine has not taken yet (world thread only)
+    RunEventStream _stream;      // the rows the engine has not taken yet (world thread only)
+    RunEventStream _hookStream;  // the run hooks the engine has not taken yet (world thread only)
 };
 
 // The one provider (static lifetime, like the engine's registration: never unregistered, so it must outlive the world).
@@ -815,12 +873,18 @@ void FlushRun(run::RunRec const& rec)
 void Register()
 {
     bool expected = false;
-    if (g_registered.compare_exchange_strong(expected, true, std::memory_order_acq_rel))
+    if (g_registerOnce.compare_exchange_strong(expected, true, std::memory_order_acq_rel))
     {
         // Static lifetime, never unregistered (BotProvider.h / docs/BOT-API-NOTES.md): a server shutdown only makes
         // available() false, and the engine empties its snapshot on the next tick. available() itself follows
         // TortoiseBots.Enable, set on the world thread at config load (SetEnabled): a disabled module has no bot API.
+#ifdef FL_BOT_API_RUN_HOOK
+        bool const registered = fl::registerBotProvider(&Provider(), fl::kBotApiVersion);
+#else
         fl::registerBotProvider(&Provider());
+        bool const registered = true;
+#endif
+        g_registered.store(registered, std::memory_order_release);
         run::SetFlushListener(&FlushRun);
     }
 }
@@ -847,6 +911,19 @@ void Invalidate(ObjectGuid const& bot)
         return;   // nothing reads the cache while the API is off
     std::lock_guard<std::mutex> lock(g_invalidMutex);
     g_invalid.insert(halves(bot));
+}
+
+bool RunHooksAvailable()
+{
+#ifdef FL_BOT_API_RUN_HOOK
+    bool const registered = g_registered.load(std::memory_order_relaxed) && fl::botProvider() == &Provider() &&
+        fl::botProviderVersion() >= fl::botApiVersion(fl::kBotApiMajor, fl::kBotApiMinorRunHooks);
+    return RunHooksUsable(registered, g_available.load(std::memory_order_relaxed),
+        g_shutdown.load(std::memory_order_relaxed), g_enginePumpSeen.load(std::memory_order_relaxed),
+        getMSTime(), g_enginePumpMs.load(std::memory_order_relaxed));
+#else
+    return false;
+#endif
 }
 }  // namespace luabots
 }  // namespace TortoiseBots

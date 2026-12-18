@@ -299,6 +299,21 @@ static void TestRunKinds()
     CHECK(lb::RunKind("start") == lb::RunKindSkip);
     CHECK(lb::RunKind("pause") == lb::RunKindSkip);
     CHECK(lb::RunKind("") == lb::RunKindSkip);
+    CHECK(lb::RunKindHook == 4);
+    CHECK(lb::RunKind("hook") == lb::RunKindHook);   // independent of engine-header include order
+}
+
+static void TestRunHookAvailability()
+{
+    CHECK(lb::kEnginePumpStaleMs == 5000);
+    CHECK(lb::RunHooksUsable(true, true, false, true, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(false, true, false, true, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(true, false, false, true, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(true, true, true, true, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(true, true, false, false, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(true, true, false, true, 10000, 4999));   // stale pump
+    CHECK(lb::RunHooksUsable(true, true, false, true, 10000, 5000));     // exactly the freshness bound
+    CHECK(lb::RunHooksUsable(true, true, false, true, 0x00000010u, 0xFFFFFFF0u));   // tick wrap
 }
 
 static void TestRunCursor()
@@ -490,6 +505,7 @@ int main()
     TestDeadGroupMember();
     TestMasterIsNotCommander();
     TestRunKinds();
+    TestRunHookAvailability();
     TestRunCursor();
     TestShutdownWithEventsQueued();
     TestRunEventStreamOverflow();

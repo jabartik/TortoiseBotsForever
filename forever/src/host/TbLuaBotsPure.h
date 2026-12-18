@@ -389,6 +389,7 @@ enum : int
     RunKindDone = 1,   // RUN_STOPPED with `done`
     RunKindStop = 2,   // RUN_STOPPED with `stopped`
     RunKindLost = 3,   // RUN_LOST: rows were dropped before this one (never a ring kind)
+    RunKindHook = 4,   // RUN_HOOK (the provider gates it on the engine's hook support)
     RunKindSkip = -1
 };
 
@@ -400,7 +401,21 @@ inline int RunKind(std::string const& kind)
         return RunKindDone;
     if (kind == "stop")
         return RunKindStop;
+    if (kind == "hook")
+        return RunKindHook;
     return RunKindSkip;
+}
+
+// Whether the engine may receive run hooks now: the provider registered successfully, the module is enabled, the run
+// did not shut down, the engine has pumped the provider and the last pump is recent. A disabled ForeverLua module never
+// pumps its world script, so a stale heartbeat is the runtime evidence that nothing would take a hook row's event.
+constexpr std::uint32_t kEnginePumpStaleMs = 5000;
+inline bool RunHooksUsable(bool registered, bool available, bool shutdown, bool enginePumpSeen,
+    std::uint32_t nowMs, std::uint32_t lastPumpMs)
+{
+    if (!registered || !available || shutdown || !enginePumpSeen)
+        return false;
+    return static_cast<std::uint32_t>(nowMs - lastPumpMs) <= kEnginePumpStaleMs;
 }
 
 // One event the provider hands the engine. `seq` is the stream's own number (1, 2, 3 ... in delivery order), so a consumer
