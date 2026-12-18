@@ -887,9 +887,7 @@ SHAPERS_APPROACHES = {
     4: (-5934.740, -1728.810, 9.260),
     5: (-5847.170, -1763.147, 20.500),
 }
-SHAPERS_LANDING = (-5894.650, -1006.330, 9.600)
 SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
-SHAPERS_LANDING_FLAG = 134217728   # kPlanFlagLandingOnly
 SHAPERS_SWIM_FLAG = 524288         # kPlanFlagSwimOk: the pool below the drop is deep water
 SHAPERS_STAND_FLAGS = 8192 | 16777216   # kPlanFlagStandPull | kPlanFlagStandPullNoWalk
 
@@ -897,30 +895,18 @@ SHAPERS_STAND_FLAGS = 8192 | 16777216   # kPlanFlagStandPull | kPlanFlagStandPul
 def fix_the_shapers_terrace(steps, units, log):
     """The Shaper's Terrace review fixes (TBF #1265), applied to the 0cecc2524 export.
 
-    The pool below the drop is deep water: the landing row is a landing-only checkpoint and the move after it carries
-    the swim flag, so map 3001 enters the swim mode without the key. The airborne Pterrordax 262000 has no floor under
-    it and leaves the walking plan. King Op's opening approach is a walkable mesh point on the boss floor. The pull
+    The pool below the drop is deep water: the landing row stays the export's original move, and the move after it
+    carries the swim flag, so map 3001 enters the swim mode without the key. The airborne Pterrordax 262000 has no floor
+    under it and leaves the walking plan. King Op's opening approach is a walkable mesh point on the boss floor. The pull
     radii of groups 41, 49 and leg 3's group 0 stop covering the next pack of the same entry. The Seeping Slime is a
     ranged no-walk stand pull from a stand clear of the exit trigger, after group 17 and before group 16; the two
     Ravasaur juveniles beside Tor'Rel are the boss row's own units. Idempotent: a second run changes nothing."""
-    def at(row, point, tol=0.01):
-        return (abs(float(row['x']) - point[0]) <= tol and abs(float(row['y']) - point[1]) <= tol
-                and abs(float(row['z']) - point[2]) <= tol)
-
     def opening_move(leg):
         moves = [s for s in steps if s['leg'] == leg and s['kind'] == 'move' and str(s['comment']) == 'to']
         assert len(moves) == 1, (leg, [(s['seq'], s['comment']) for s in steps if s['leg'] == leg])
         return moves[0]
 
-    # 1. the landing checkpoint and its swim-flagged exit move
-    landing = next((s for s in steps if s['leg'] == 0 and s['kind'] == 'move' and at(s, SHAPERS_LANDING)), None)
-    if landing is not None:
-        landing['kind'] = 'portal'
-        landing['radius'] = 8.0
-        landing['flags'] = SHAPERS_LANDING_FLAG
-        landing['comment'] = 'landing checkpoint: wait for the party at the pool below the drop'
-        log.append("  fix: leg 0 seq 1: the pool via move is the landing-only portal checkpoint at the drop's foot")
-    # 2. every leg opens on the checked approach point; leg 0's move also lets the map swim out of the pool
+    # 1. every leg opens on the checked approach point; leg 0's move also lets the map swim out of the pool
     for leg, point in sorted(SHAPERS_APPROACHES.items()):
         row = opening_move(leg)
         old = (row['x'], row['y'], row['z'])
@@ -930,13 +916,13 @@ def fix_the_shapers_terrace(steps, units, log):
         if old != point:
             log.append(f"  fix: leg {leg} opening move: {old[0]:.3f} {old[1]:.3f} {old[2]:.3f} -> "
                        f"{point[0]:.3f} {point[1]:.3f} {point[2]:.3f}")
-    # 3. the three radii that covered the next pull of the same entry
+    # 2. the three radii that covered the next pull of the same entry
     for leg, comment, radius in ((0, 'pull group 41', 12.0), (0, 'pull group 49', 12.0), (3, 'pull group 0', 10.0)):
         row = next(s for s in steps if s['leg'] == leg and s['kind'] == 'pull' and str(s['comment']) == comment)
         if float(row['radius']) != radius:
             log.append(f"  fix: leg {leg} {comment}: radius {float(row['radius']):.1f} -> {radius:.1f} (keeps the next pack out)")
             row['radius'] = radius
-    # 4. the Seeping Slime stand pull: group 17, the stand move, the stand-flagged group 15, then group 16
+    # 3. the Seeping Slime stand pull: group 17, the stand move, the stand-flagged group 15, then group 16
     leg1 = sorted((s for s in steps if s['leg'] == 1), key=lambda s: s['seq'])
     stand_comment = 'stand for pull group 15'
     if not any(s['kind'] == 'move' and str(s['comment']) == stand_comment for s in leg1):
@@ -960,13 +946,13 @@ def fix_the_shapers_terrace(steps, units, log):
             if u['leg'] == 1:
                 u['seq'] = seq_map[int(u['seq'])]
         log.append("  fix: leg 1: pull group 17, the Seeping Slime stand move, the stand pull (group 15), then group 16")
-    # 5. the airborne Pterrordax 262000 (no walkable floor under it)
+    # 4. the airborne Pterrordax 262000 (no walkable floor under it)
     for row in [s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and str(s['entries']) == '262000']:
         seq = row['seq']
         steps.remove(row)
         units[:] = [u for u in units if not (u['leg'] == 0 and int(u['seq']) == int(seq))]
         log.append(f"  fix: leg 0 {row['comment']}: dropped the airborne 262000 (no floor beneath it)")
-    # 6. the two Ravasaur juveniles beside Tor'Rel belong to his boss row
+    # 5. the two Ravasaur juveniles beside Tor'Rel belong to his boss row
     boss = next(s for s in steps if s['leg'] == 0 and s['kind'] == 'boss' and int(s['entry']) == 261811)
     for comment in ('pull group 60', 'pull group 68'):
         pull = next((s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and str(s['comment']) == comment), None)
