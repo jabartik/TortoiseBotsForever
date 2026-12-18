@@ -48,6 +48,7 @@
 
 #include "playerbot/BotActionLog.h"
 #include "playerbot/BotDiagnostics.h"
+#include "playerbot/CastCancelLog.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
 #include "playerbot/PlayerbotAI.h"
@@ -86,12 +87,16 @@ struct Brain
     uint32 castSeenId = 0;       // the "last spell cast" as of the last step (id, target, whole-second time): a change means a new cast started
     ObjectGuid castSeenTarget;
     time_t castSeenTime = 0;
+    sd::PushbackTracker pushback;    // pushbacks counted against the live preparing generic cast (by its core cast id)
+    uint32 pushbackStartMs = 0;      // world time the tracked cast was first seen
+    ObjectGuid suppressedFailureCastId;  // the cast the bound cancelled: its own failure packet must not clear a retry
     uint32 pendingMs = 0;        // R4: world time the engine has not been given yet (Tick hands it over in steps of kMinEngineStepMs)
 };
 
 namespace
 {
 bool g_configReady = false;
+sd::PushbackBound g_pushbackBound;
 
 bool Usable(Brain const* brain)
 {
@@ -107,48 +112,143 @@ BotSession* BotSessionOf(Player* bot)
     return session && session->IsBot() ? dynamic_cast<BotSession*>(session) : nullptr;
 }
 
+Spell* LivePreparingGenericCast(Player* bot)
+{
+    if (!bot)
+        return nullptr;
+    Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    return cast && cast->m_spellInfo && cast->getState() == SPELL_STATE_PREPARING ? cast : nullptr;
+}
+
+sd::PushbackCastKey CastKey(ObjectGuid const& id)
+{
+    return sd::PushbackCastKey{ id.GetRawValue(0), id.GetRawValue(1) };
+}
+
+void SyncPushbackToLiveCast(Brain* brain)
+{
+    if (Spell* live = LivePreparingGenericCast(brain->bot))
+    {
+        if (brain->pushback.SyncCast(CastKey(live->m_castId)))
+        {
+            uint32 const now = WorldTimer::getMSTime();
+            brain->castStartMs = now;
+            brain->pushbackStartMs = now;
+        }
+        return;
+    }
+    brain->pushback.SyncCast(sd::PushbackCastKey{});
+}
+
 // S2: the engine's "last spell cast" carries a whole-second clock (time(0)), so it cannot say how long ago a cast started. After each engine step the
 // host looks at it: a new (id, target, time) means a cast began during this step, and the world time (milliseconds) is kept beside it.
 void NoteCastStart(Brain* brain)
 {
+    uint32 const now = WorldTimer::getMSTime();
     ai::LastSpellCast const& last = brain->ai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();
-    if (last.id == brain->castSeenId && last.target == brain->castSeenTarget && last.time == brain->castSeenTime)
-        return;
-    brain->castSeenId = last.id;
-    brain->castSeenTarget = last.target;
-    brain->castSeenTime = last.time;
-    brain->castStartMs = WorldTimer::getMSTime();
+    bool const castChanged = last.id != brain->castSeenId || last.target != brain->castSeenTarget || last.time != brain->castSeenTime;
+    if (castChanged)
+    {
+        brain->castSeenId = last.id;
+        brain->castSeenTarget = last.target;
+        brain->castSeenTime = last.time;
+        brain->castStartMs = now;
+    }
+    if (Spell* live = LivePreparingGenericCast(brain->bot))
+    {
+        if (brain->pushback.SyncCast(CastKey(live->m_castId)))
+            brain->pushbackStartMs = castChanged ? brain->castStartMs : now;
+    }
+    else
+        brain->pushback.SyncCast(sd::PushbackCastKey{});
 }
 
 // S2: a cast of the bot's own ended without the spell (SMSG_SPELL_FAILURE or the async SMSG_CAST_FAILED). The legacy SpellInterrupted does the
 // work when the failure comes in a later wall second than the cast start; when it left the cast in place (the same second: its clock is time(0),
 // PlayerbotAI.cpp:3184, left unchanged for Turtle) the host clears it and cuts the engine's wait on a millisecond clock, so a failed heal does not
 // keep the bot waiting out the whole bar.
-void RearmAfterCastFailure(Brain* brain, uint32 spellId)
+void RearmAfterCastFailure(Brain* brain, uint32 spellId, uint32 fallbackStartMs = 0)
 {
     PlayerbotAI* pai = brain->ai;
-    pai->SpellInterrupted(spellId);
     ai::LastSpellCast& last = pai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();
+    bool const knownCast = spellId && last.id == spellId;
+    pai->SpellInterrupted(spellId);
     if (!spellId || last.id != spellId)
+    {
+        if (knownCast)
+            return;
+        if (spellId && fallbackStartMs)
+        {
+            uint32 const wait = TortoiseBots::sd::FailureWaitMs(fallbackStartMs, WorldTimer::getMSTime(), pai->CalculateGlobalCooldown(spellId), sPlayerbotAIConfig.reactDelay);
+            pai->NoteCastFailureWait(wait);
+            ai::botdiag::BotActionLog::Write(pai, "CAST_FAILURE_REARM", "spell=%u wait=%u", spellId, wait);
+        }
         return;
+    }
     uint32 const wait = TortoiseBots::sd::FailureWaitMs(brain->castStartMs, WorldTimer::getMSTime(), pai->CalculateGlobalCooldown(spellId), sPlayerbotAIConfig.reactDelay);
     pai->NoteCastFailureWait(wait);
     last.id = 0;
     ai::botdiag::BotActionLog::Write(pai, "CAST_FAILURE_REARM", "spell=%u wait=%u", spellId, wait);
 }
 
-// One cast result, handed to the engine the way the Turtle packet handlers do (PlayerbotAIPackets.cpp:187-199, :202-217 and :554-591).
-void DeliverCastResult(Brain* brain, CastResult const& result)
+// The bound reached: drop the live preparing generic cast so the next engine tick can act (melee, a defensive
+// cooldown, a potion) instead of waiting out a bar the pushbacks have stretched.
+void CancelPushbackCast(Brain* brain, uint32 spellId, ObjectGuid castId)
 {
     PlayerbotAI* pai = brain->ai;
+    ai::botdiag::BotActionLog::Write(pai, "CAST_PUSHBACK_CANCEL", "spell=%u count=%u extra=%llu",
+        spellId, brain->pushback.count, static_cast<unsigned long long>(brain->pushback.extraMs));
+    brain->suppressedFailureCastId = castId;
+    ai::LogCastCancel(pai, "pushback_bound", CURRENT_GENERIC_SPELL);
+    if (brain->bot && spellId)
+        brain->bot->InterruptNonMeleeSpells(false, spellId);
+    RearmAfterCastFailure(brain, spellId, brain->pushbackStartMs);
+    brain->pushback.Reset();
+    brain->pushbackStartMs = 0;
+}
+
+// One cast result, handed to the engine the way the Turtle packet handlers do (PlayerbotAIPackets.cpp:187-199, :202-217 and :554-591).
+// True when the bound cancelled the live bar and the rest of this batch's delays belong to that dropped cast.
+bool DeliverCastResult(Brain* brain, CastResult const& result)
+{
+    PlayerbotAI* pai = brain->ai;
+    if ((result.kind == CastResult::Kind::SpellFailure || result.kind == CastResult::Kind::CastFailed) &&
+        !result.injected &&
+        sd::IsCancelledCastFailure(result.castId.GetRawValue(0), result.castId.GetRawValue(1),
+            brain->suppressedFailureCastId.GetRawValue(0), brain->suppressedFailureCastId.GetRawValue(1)))
+    {
+        brain->suppressedFailureCastId.Clear();
+        return false;
+    }
     if (result.kind == CastResult::Kind::SpellDelayed)
     {
         // SMSG_SPELL_DELAYED of the bot's own cast -> the engine's wait grows by the pushback (PlayerbotAIPackets.cpp:202-217): the cast bar
         // keeps the length the core reports, so the next action cannot start before it ends. The legacy case ignored a delay above 1000 ms.
         uint32 const extra = TortoiseBots::sd::PushbackExtraMs(int64(result.delayMs));
         ai::botdiag::BotActionLog::Write(pai, "SPELL_DELAYED", "delay=%u extra=%u%s", result.delayMs, extra, result.injected ? " injected=1" : "");
+        Spell* live = LivePreparingGenericCast(brain->bot);
+        if (!live)
+        {
+            pai->NoteSpellDelayed(extra);
+            return false;
+        }
+        uint32 const liveSpellId = live->m_spellInfo->Id;
+        ObjectGuid const liveCastId = live->m_castId;
+        // A queued delay carries no cast id: count it only while the live bar is the cast the last step saw, so a
+        // replacement cast cannot inherit the old bar's hits. A failure result in this batch re-syncs a replacement first.
+        if (!brain->pushback.Tracks(CastKey(liveCastId)))
+        {
+            pai->NoteSpellDelayed(extra);
+            return false;
+        }
+        if (extra && brain->pushback.NoteDelay(extra) && g_pushbackBound.on &&
+            sd::PushbackBoundReached(g_pushbackBound, brain->pushback.count, brain->pushback.extraMs))
+        {
+            CancelPushbackCast(brain, liveSpellId, liveCastId);
+            return true;
+        }
         pai->NoteSpellDelayed(extra);
-        return;
+        return false;
     }
     if (result.kind == CastResult::Kind::SpellFailure)
     {
@@ -156,7 +256,8 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
         // clears "last spell cast" and shortens its wait to the remaining global cooldown (PlayerbotAI.cpp:3172-3194).
         ai::botdiag::BotActionLog::Write(pai, "SPELL_FAILURE", "spell=%u reason=%u%s", result.spellId, result.reason, result.injected ? " injected=1" : "");
         RearmAfterCastFailure(brain, result.spellId);
-        return;
+        SyncPushbackToLiveCast(brain);
+        return false;
     }
 
     // SMSG_CAST_FAILED that the engine did not get as the return value of its own call: the cast bar ended badly (out of range,
@@ -180,6 +281,8 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
     // "last spell cast" (PlayerbotAI.cpp:3172-3194), which is exactly this case: the wait is cut to the rest of the global cooldown (or the
     // react delay) and the next tick may plan at once. No "cast failed" trigger is fed and nothing is whispered, as on Turtle's own handler.
     RearmAfterCastFailure(brain, result.spellId);
+    SyncPushbackToLiveCast(brain);
+    return false;
 }
 
 bool HandleMageTeleportWhisper(Brain* brain, Player* sender, chatin::Envelope const& line)
@@ -271,10 +374,25 @@ void DeliverCastResults(Brain* brain)
     if (!brain->session)
         return;
     std::vector<CastResult> results;
+    bool const hadSuppressedFailure = !brain->suppressedFailureCastId.IsEmpty();
     if (brain->session->DrainCastResults(results) == 0)
+    {
+        if (hadSuppressedFailure)
+            brain->suppressedFailureCastId.Clear();
         return;
+    }
+    bool cancelledPushback = false;
     for (CastResult const& result : results)
-        DeliverCastResult(brain, result);
+    {
+        if (cancelledPushback && result.kind == CastResult::Kind::SpellDelayed)
+            continue;
+        if (DeliverCastResult(brain, result))
+            cancelledPushback = true;
+    }
+    // The cancelled cast's own failure is queued during the drain that cancelled it: any suppression still left in
+    // the next drain had no failure to match and must not outlive it.
+    if (hadSuppressedFailure && !cancelledPushback && !brain->suppressedFailureCastId.IsEmpty())
+        brain->suppressedFailureCastId.Clear();
 }
 
 void Dispose(Brain* brain)
@@ -306,6 +424,18 @@ void Dispose(Brain* brain)
 bool Built()
 {
     return true;
+}
+
+void LoadConfig()
+{
+    sd::ParsedPushbackBound parsed = sd::ParsePushbackBound(
+        sConfigMgr->GetStringDefault("TortoiseBots.Run.CastPushbackBound", "0"));
+    if (!parsed.ok)
+    {
+        sLog.outError("TortoiseBots: TortoiseBots.Run.CastPushbackBound is neither 0 nor \"<count>,<seconds>\"; the pushback bound stays off");
+        parsed.bound = sd::PushbackBound{};
+    }
+    g_pushbackBound = parsed.bound;
 }
 
 TickBudgetConfig ReadTickBudgetConfig()
@@ -1293,6 +1423,7 @@ namespace TortoiseBots
 namespace engine
 {
 bool Built() { return false; }
+void LoadConfig() {}
 TickBudgetConfig ReadTickBudgetConfig() { return TickBudgetConfig(); }
 std::string EnsureConfig() { return "the engine is not built in (TORTOISEBOTS_SLICE1 is off)"; }
 Brain* Create(Player*, Player*, std::string& error, bool /*free*/)

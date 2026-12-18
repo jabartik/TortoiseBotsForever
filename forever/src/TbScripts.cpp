@@ -312,6 +312,7 @@ public:
         TortoiseBots::DashRuns::LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::run::tuning::LoadConfig();   // the run's live tuning (TortoiseBots.Run.*), re-read at every config load
+        TortoiseBots::engine::LoadConfig();        // TortoiseBots.Run.CastPushbackBound, re-read at every config load
 #endif
         TortoiseBots::pool::LoadConfig();      // W0: the pool key, its rate and the registry rows (re-read on a reload)
         TortoiseBots::pool::PoolScheduler::LoadConfig();   // W0-B: the scheduler's target, window, session and offline times
@@ -424,6 +425,7 @@ public:
         TortoiseBots::DashRuns::LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::run::tuning::LoadConfig();   // the run's live tuning (TortoiseBots.Run.*), re-read at every config load
+        TortoiseBots::engine::LoadConfig();        // TortoiseBots.Run.CastPushbackBound, re-read at every config load
 #endif
         TortoiseBots::pool::LoadConfig();      // W0
         TortoiseBots::pool::PoolScheduler::LoadConfig();   // W0-B

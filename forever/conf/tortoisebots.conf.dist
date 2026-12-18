@@ -1520,6 +1520,20 @@ TortoiseBots.Run.RestFightIdleMates = 0
 TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 
 #
+#    TortoiseBots.Run.CastPushbackBound
+#        Description: Bounds how long the AI waits through cast pushbacks (each hit that pushed a cast bar back was
+#                     added to the engine's wait, so a long pull shot under many attackers could leave the bot unable
+#                     to melee, use a defensive cooldown or drink a potion). 0 keeps today's behaviour exactly. On, write
+#                     "<count>,<seconds>" with two positive numbers (a comma or spaces between them): when a cast has been
+#                     pushed back more than count times or by more than seconds beyond its base cast time, the bot cancels
+#                     it and the engine re-arms so the next tick can act normally. Re-read by .reload config; a running
+#                     cast uses the new value on its next pushback. An unreadable value keeps the bound off.
+#        Default:     0
+#
+
+TortoiseBots.Run.CastPushbackBound = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Bg.Enable
