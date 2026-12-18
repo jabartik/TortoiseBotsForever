@@ -2,7 +2,7 @@
 """Tests of the dungeon plans the module ships in forever/sql/world (forever/sql/world/*_tortoisebots_plan_*.sql).
 
 For every plan (its newest file, when an older one is superseded):
-  * its plan row names a map of `EXPECTED_MAPS` (the dungeon-reference page's list), and the header line's leg, step,
+  * its plan row names a map of `reference_maps()` (the dungeon-reference page's list), and the header line's leg, step,
     pull and unit counts are the rows actually in the file (the counts round-trip);
   * its legs are numbered 0.., have a non-empty unique name, its steps are 0.. inside every leg and start at leg 0
     seq 0, and every unit row sits on a step of its plan;
@@ -29,6 +29,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -47,26 +48,84 @@ ROLES = {'pack', 'boss', 'first', 'patrol'}
 KINDS = {'move', 'move_direct', 'move_hop_exact', 'pull', 'boss', 'loot', 'open', 'open_proof', 'use_item', 'use_item_at', 'portal', 'wait_object',
          'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on'}
 
-# Every plan the Forever install ships, and its map (docs/play/dungeon-reference.md).
-EXPECTED_MAPS = {
-    'ragefire_chasm': 389, 'wailing_caverns': 43, 'deadmines': 36, 'blackfathom_deeps': 48, 'blackrock_depths': 230,
-    'dire_maul_east': 429, 'dire_maul_north': 429, 'gnomeregan': 90, 'lower_blackrock_spire': 229,
-    'maraudon_orange': 349, 'maraudon_purple': 349, 'razorfen_downs': 129, 'razorfen_kraul': 47,
-    'scarlet_armory': 189, 'scarlet_graveyard': 189, 'scarlet_library': 189, 'scholomance': 289,
-    'stormwind_stockade': 34, 'stratholme_live': 329, 'shadowfang_keep': 33,
-    # TBF #546: the remaining classic dungeons and the raids.
-    'uldaman': 70, 'sunken_temple': 109, 'dire_maul_west': 429, 'stratholme_undead': 329, 'scarlet_cathedral': 189,
-    'zulfarrak': 209, 'molten_core': 409, 'blackwing_lair': 469, 'onyxias_lair': 249, 'naxxramas': 533,
-    'ruins_of_ahnqiraj': 509, 'temple_of_ahnqiraj': 531, 'zul_gurub': 309,
-    # TBF #279: the first plan for a new WoW Forever instance.
-    'ruins_of_lordaeron': 2999,
-    # Krol'dok plan round (2026-12-13): the Forever-only 5-man on map 3039.
-    'kroldok_stronghold': 3039,
-    # The Hall of Thanes, the second new-instance plan.
-    'hall_of_thanes': 3065,
-    'city_of_dalaran': 2959,
-    'blackmaw_hold': 2974,
-}
+
+def _text_equal(left, right):
+    """Compare strings with the plan tables' utf8mb4_unicode_ci semantics (case, accents and trailing spaces)."""
+    if not isinstance(left, str) or not isinstance(right, str):
+        return left == right
+    if left == right:
+        return True
+    left = left.rstrip(" ")
+    right = right.rstrip(" ")
+    if left == right:
+        return True
+    if left.isascii() and right.isascii():
+        return left.casefold() == right.casefold()
+    def key(value):
+        value = unicodedata.normalize("NFKD", value)
+        return "".join(ch for ch in value if not unicodedata.combining(ch)).casefold()
+    return key(left) == key(right)
+
+
+def _column_value_equal(column, left, right):
+    if column == "comment":
+        return _text_equal(left, right)
+    return left == right
+
+
+def _statement_names_plan(stmt, name):
+    if not isinstance(name, str):
+        return False
+    if f"'{name}'" in stmt:
+        return True
+    folded = name.rstrip(" ").casefold()
+    if f"'{folded}'" in stmt.casefold():
+        return True
+    if name.isascii() and name == name.rstrip(" "):
+        return False
+    for match in re.finditer(r"'((?:[^']|'')*)'", stmt):
+        if _text_equal(match.group(1).replace("''", "'"), name):
+            return True
+    return False
+
+
+def _mentions_plan_table(stmt):
+    return bool(re.search(r"(?<![A-Za-z0-9_])ai_dungeon_plan(?![A-Za-z0-9_])", stmt, re.I))
+
+
+def _rows_for_plan(T, table, name):
+    return [r for r in T.get(table, (None, []))[1]
+            if not isinstance(r.get("plan"), str) or _text_equal(r["plan"], name)]
+
+# Every plan the Forever install ships, and its map, from the generated docs/play/dungeon-reference.md tables.
+def _reference_maps():
+    maps = {}
+    path = os.path.join(REPO, 'docs', 'play', 'dungeon-reference.md')
+    with open(path, encoding='utf-8') as handle:
+        for line in handle:
+            if not line.startswith('| ') or '`' not in line:
+                continue
+            cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
+            if len(cells) < 5:
+                continue
+            plan_m = re.fullmatch(r'`([a-z0-9_]+)`', cells[2])
+            if plan_m and cells[1].isdigit():
+                maps[plan_m.group(1)] = int(cells[1])
+    return maps
+
+
+_REFERENCE_MAPS = None
+
+
+def reference_maps():
+    """The plan -> map table from the generated reference page, loaded on first use.
+
+    plan_clearance.py imports this module for migration helpers from a root that can be an isolated plan
+    directory (TORTOISEBOTS_ROOT) with no docs tree, so importing must not read the docs."""
+    global _REFERENCE_MAPS
+    if _REFERENCE_MAPS is None:
+        _REFERENCE_MAPS = _reference_maps()
+    return _REFERENCE_MAPS
 
 # The Turtle-route plans: the data/sql export each was derived from, and the source text in its plan row.
 FROM_STEPS = {
@@ -86,21 +145,74 @@ FROM_STEPS = {
 }
 
 
-def shipped():
-    """{plan: (path, map)}: the newest file of every plan (an older file is superseded by name order).
-    A later migration that only updates a plan's rows (no ai_dungeon_plan row of its own) is not a plan."""
-    out = {}
-    for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*_tortoisebots_plan_*.sql'))):
-        with open(path, encoding='utf-8') as f:
-            text = f.read()
-        table = P.parse_sql(text)
-        if 'ai_dungeon_plan' not in table:
+_SHIPPED_CACHE = None
+
+
+def _shipped_key():
+    sql_dir = os.path.join(ROOT, 'sql', 'world')
+    entries = []
+    for path in sorted(glob.glob(os.path.join(sql_dir, '*.sql'))):
+        try:
+            stat = os.stat(path)
+        except OSError:
             continue
-        row = table['ai_dungeon_plan'][1][0]
-        name = row['plan']
-        if name not in out or path > out[name][0]:
-            out[name] = (path, int(row['map']))
-    return out
+        entries.append((path, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino))
+    return os.path.abspath(ROOT), tuple(entries)
+
+
+def shipped():
+    """{plan: (path, map)}: the newest file of every plan (an older file is superseded by name order), with the map
+    after replaying the plan metadata migrations. A later migration that only updates a plan's rows (no
+    ai_dungeon_plan row of its own) is not a plan."""
+    global _SHIPPED_CACHE
+    key = _shipped_key()
+    if _SHIPPED_CACHE is not None and _SHIPPED_CACHE[0] == key:
+        return dict(_SHIPPED_CACHE[1])
+    sql_dir = os.path.join(ROOT, 'sql', 'world')
+    texts = {}
+    defs_by_plan = {}
+    for path in sorted(glob.glob(os.path.join(sql_dir, '*.sql'))):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+        if 'ai_dungeon_plan' not in text:
+            continue
+        texts[path] = text
+        for stmt_index, name, map_id, comment in plan_definitions(text, os.path.basename(path)):
+            if name not in defs_by_plan or path >= defs_by_plan[name][0]:
+                defs_by_plan[name] = (path, stmt_index, map_id, comment)
+    order = sorted(texts)
+    unscoped = {}
+    folded = {}
+
+    def metadata_relevant(path, text, name):
+        if path not in folded:
+            folded[path] = text.lower()
+        if name.lower() in folded[path]:
+            return True
+        if path not in unscoped:
+            try:
+                apply_plan_metadata(0, '', text, '\0', source=os.path.basename(path))
+            except ValueError:
+                unscoped[path] = True
+            else:
+                unscoped[path] = False
+        return unscoped[path]
+
+    out = {}
+    for name, (base_path, stmt_index, map_id, comment) in defs_by_plan.items():
+        map_id, comment = apply_plan_metadata(map_id, comment, texts[base_path], name,
+                                              source=os.path.basename(base_path), define_stmt=stmt_index)
+        base_name = os.path.basename(base_path)
+        for path in order:
+            bname = os.path.basename(path)
+            if bname <= base_name:
+                continue
+            text = texts[path]
+            if metadata_relevant(path, text, name):
+                map_id, comment = apply_plan_metadata(map_id, comment, text, name, source=bname)
+        out[name] = (base_path, map_id)
+    _SHIPPED_CACHE = (key, dict(out))
+    return dict(out)
 
 
 def read_plan(path):
@@ -286,31 +398,49 @@ def check_city_of_dalaran(steps, units, spawns, paths):
     return ['city_of_dalaran: ' + msg for msg in problems]
 
 
-def check(path, map_id):
+def check(path, map_id, name=None):
     errs = []
     T = read_plan(path)
-    plan = T['ai_dungeon_plan'][1][0]
-    name = plan['plan']
-    steps = {(int(s['leg']), int(s['seq'])): s for s in T['ai_dungeon_step'][1]}
-    units = T.get('ai_dungeon_step_unit', (None, []))[1]
+    plan_rows = T.get('ai_dungeon_plan', (None, []))[1]
+    if name is None:
+        if len(plan_rows) == 1:
+            plan = plan_rows[0]
+        else:
+            matches = [r for r in plan_rows
+                       if isinstance(r.get('plan'), str) and r.get('map') is not None
+                       and int(r['map']) == int(map_id)]
+            if len(matches) != 1:
+                raise ValueError(f"{os.path.basename(path)}: multiple plans; pass the plan name")
+            plan = matches[0]
+    else:
+        matches = [r for r in plan_rows
+                   if isinstance(r.get('plan'), str) and _text_equal(r['plan'], name)]
+        if len(matches) != 1:
+            raise ValueError(f"{os.path.basename(path)}: plan {name} not found")
+        plan = matches[0]
+    name = str(plan['plan'])
+    steps = {(int(s['leg']), int(s['seq'])): s for s in _rows_for_plan(T, 'ai_dungeon_step', name)}
+    units = _rows_for_plan(T, 'ai_dungeon_step_unit', name)
     if name == 'blackmaw_hold':
         steps, units = final_plan(name)
-    legs = sorted(int(l['leg']) for l in T['ai_dungeon_leg'][1])
+    leg_rows = _rows_for_plan(T, 'ai_dungeon_leg', name)
+    legs = sorted(int(l['leg']) for l in leg_rows)
 
     for (t, c), w in WIDTH.items():
-        for r in T.get(t, (None, []))[1]:
+        for r in _rows_for_plan(T, t, name):
             if c in r and isinstance(r[c], str) and len(r[c]) > w:
                 errs.append(f'{t}.{c} is {len(r[c])} characters (column {w}): {r[c][:40]}...')
-    if plan['plan'] not in EXPECTED_MAPS:
+    reference = reference_maps()
+    if plan['plan'] not in reference:
         errs.append(f"plan {name}: not in the dungeon-reference list")
-    elif map_id != EXPECTED_MAPS[name]:
-        errs.append(f"plan {name}: map {map_id}, the reference lists {EXPECTED_MAPS[name]}")
+    elif map_id != reference[name]:
+        errs.append(f"plan {name}: map {map_id}, the reference lists {reference[name]}")
     for s in steps.values():
         if s['kind'] not in KINDS:
             errs.append(f"unknown step kind {s['kind']} at leg {s['leg']} seq {s['seq']}")
     if not legs or legs != list(range(len(legs))):
         errs.append(f'legs are not numbered 0..{len(legs) - 1}: {legs}')
-    names = [l['name'] for l in T['ai_dungeon_leg'][1]]
+    names = [l['name'] for l in leg_rows]
     if len(set(names)) != len(names) or any(not n for n in names):
         errs.append('leg names are not unique and non-empty')
     if not steps:
@@ -636,7 +766,7 @@ def check(path, map_id):
                 errs.append(f'kroldok_stronghold: leg {leg} pull group {n} approach stands within 25 yd of a pack '
                             f'not cleared yet')
             errs.extend(f'kroldok_stronghold: clearance: {e}' for e in PC.clearance_errors(
-                steps, units, int(plan['map']), scope=PC.scope_rows((leg, pull['seq'] - 1, pull['seq']))))
+                steps, units, int(map_id), scope=PC.scope_rows((leg, pull['seq'] - 1, pull['seq']))))
     if plan['plan'] == 'razorfen_kraul':
         # live runs 2026-12-03 (#829): the leg 4 ledge moves at z 77.8 -> 73.1 have no floor in this world (the mesh floor under
         # them is z 108 -> 90) and the pack's pocket has no link from there; the hop loop paused at the cap three times
@@ -845,7 +975,7 @@ def check(path, map_id):
                 errs.append('kroldok_stronghold: the pull group 4 approach stands within 25 yd of a pack not '
                             'cleared yet')
             errs.extend('kroldok_stronghold: clearance: %s' % e for e in PC.clearance_errors(
-                steps, units, int(plan['map']), scope=PC.scope_rows((0, pull['seq'] - 1, pull['seq']))))
+                steps, units, int(map_id), scope=PC.scope_rows((0, pull['seq'] - 1, pull['seq']))))
     if plan['plan'] == 'razorfen_kraul':
         # The z 80 platform pack (pull group 10) is pulled from the plan's own platform stand: the 'pull group 20
         # approach' move at 2110.0 1600.0 82.1, 6.2 yd from the row's point and 1.4 yd above the pack's floor, which
@@ -934,18 +1064,25 @@ def test_reanchor_rules():
 def write_tsv(files, path, with_legs):
     """The rows of every plan in one TSV, for test_dungeon_plan_rows.cpp / test_plan_start.cpp."""
     with open(path, 'w') as out:
-        for name, (plan_path, _map) in sorted(files.items()):
+        for name, (plan_path, plan_map) in sorted(files.items()):
             T = read_plan(plan_path)
-            plan = T['ai_dungeon_plan'][1][0]
+            plan_rows = [r for r in T.get('ai_dungeon_plan', (None, []))[1]
+                         if isinstance(r.get('plan'), str) and _text_equal(r['plan'], name)]
+            if len(plan_rows) != 1:
+                raise ValueError(f"{plan_path}: plan {name} not found in its definition file")
+            plan = plan_rows[0]
+            legs = _rows_for_plan(T, 'ai_dungeon_leg', name)
+            steps = _rows_for_plan(T, 'ai_dungeon_step', name)
             if with_legs:
-                out.write('\t'.join(['P', name, str(plan['map']), str(plan.get('cc_priority', '')), str(plan.get('cc_always', '')),
+                out.write('\t'.join(['P', name, str(plan_map), str(plan.get('cc_priority', '')), str(plan.get('cc_always', '')),
                                      str(plan.get('kill_first', '')), str(plan.get('cc_never', ''))]) + '\n')
-                for l in sorted(T['ai_dungeon_leg'][1], key=lambda l: int(l['leg'])):
+                for l in sorted(legs, key=lambda l: int(l['leg'])):
                     out.write('\t'.join(['L', name, str(l['leg']), l['name']]) + '\n')
             else:
-                out.write('\t'.join(['P', name, str(plan['map'])]) + '\n')
+                out.write('\t'.join(['P', name, str(plan_map)]) + '\n')
             # Feed the loader and start resolver the same Blackmaw rows checked for clearance.
-            steps = final_plan(name)[0].values() if name == 'blackmaw_hold' else T['ai_dungeon_step'][1]
+            if name == 'blackmaw_hold':
+                steps = final_plan(name)[0].values()
             for s in sorted(steps, key=lambda s: (int(s['leg']), int(s['seq']))):
                 out.write('\t'.join(['S', name, str(s['leg']), str(s['seq']), s['kind'], str(s['entry']),
                                      f"{float(s['x']):.3f}", f"{float(s['y']):.3f}", f"{float(s['z']):.3f}",
@@ -2176,7 +2313,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             if plan_val is None:
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
-            if plan_val != name:
+            if not _text_equal(plan_val, name):
                 continue
 
             def _match_del(rl, rq):
@@ -2231,7 +2368,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                 _fill_schema_defaults(r, cols, source, stmt)   # the columns this INSERT leaves out load with the schema's default
             if tbl == 'ai_dungeon_step':
                 for s in inserted:
-                    if s.get('plan') != name:
+                    if not _text_equal(s.get('plan'), name):
                         continue
                     key = (int(s['leg']), int(s['seq']))
                     if key in rows:
@@ -2250,7 +2387,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
             else:
                 by_key = {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in units}
                 for u in inserted:
-                    if u.get('plan') != name:
+                    if not _text_equal(u.get('plan'), name):
                         continue
                     key = (int(u['leg']), int(u['seq']), int(u['idx']))
                     if key in by_key:
@@ -2324,7 +2461,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
             if any(col == 'plan' for col, _op, _val in assigns):
                 # a row leaving its plan: the destination plan's replay never sees it, so the overlay refuses both (TBF #1098)
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
-            if plan_val != name:
+            if not _text_equal(plan_val, name):
                 continue
 
             def _apply_to(row):
@@ -2390,6 +2527,181 @@ def apply_migration(rows, units, text, name, source='<migration>'):
     return rows, units
 
 
+def plan_definitions(text, source='<migration>'):
+    """[(statement index, plan, map, comment)] for every exporter INSERT of ai_dungeon_plan in `text`."""
+    out = []
+    for index, stmt in enumerate(_split_sql_statements(text)):
+        target = re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?([A-Za-z0-9_]+)`?(?=\s|\(|$)",
+                          stmt, re.I)
+        if not target or target.group(1).lower() != 'ai_dungeon_plan':
+            continue
+        m_ins = re.match(r"^INSERT\s+INTO\s+`ai_dungeon_plan`\s*\(([^)]*)\)\s*VALUES[ \t]*\r?\n(.*)$",
+                         stmt, re.I | re.S)
+        if not m_ins:
+            raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
+        values = m_ins.group(2).strip()
+        if values.endswith(';'):
+            values = values[:-1].rstrip()
+        try:
+            tuples = _split_values_tuples(values, source, stmt)
+            norm = "INSERT INTO `ai_dungeon_plan` (%s) VALUES\n%s;\n" % (
+                m_ins.group(1), ",\n".join(tuples))
+            table = P.parse_sql(norm)
+            rows = table.get('ai_dungeon_plan', (None, []))[1]
+            if not tuples or len(rows) != len(tuples):
+                raise ValueError
+        except Exception:
+            raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
+        if not rows:
+            raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
+        for row in rows:
+            name = row.get('plan')
+            map_id = row.get('map')
+            comment = row.get('comment', '')
+            if not isinstance(name, str) or not name:
+                raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
+            if isinstance(map_id, str) and re.fullmatch(r'[0-9]+', map_id):
+                map_id = int(map_id)
+            if isinstance(map_id, bool) or not isinstance(map_id, int):
+                raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
+            if not isinstance(comment, str):
+                raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
+            out.append((index, name, map_id, comment))
+    return out
+
+
+def _plan_metadata_value(column, expr, source, stmt):
+    value = _parse_sql_literal(expr)
+    if value is None:
+        raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+    if column == 'map':
+        if isinstance(value, bool):
+            raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+        if isinstance(value, str) and re.fullmatch(r'[0-9]+', value):
+            value = int(value)
+        if not isinstance(value, int) or value < 0:
+            raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+        return value
+    if column == 'comment':
+        if not isinstance(value, str):
+            raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+        return value
+    return value
+
+
+def _plan_metadata_where(plan, where_clause, source, stmt):
+    plan_value = None
+    guards = []
+    for clause in _split_outside(where_clause, r"\s+AND\s+"):
+        match = re.fullmatch(r"`?plan`?\s*=\s*'([^']*)'", clause, re.I)
+        if match:
+            if plan_value is not None and not _text_equal(plan_value, match.group(1)):
+                raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+            plan_value = match.group(1)
+            continue
+        guards.append(clause)
+    if plan_value is None:
+        raise ValueError(f"{source}: cannot apply plan metadata statement without a plan predicate: {stmt[:120]}")
+    if not _text_equal(plan_value, plan):
+        return plan_value, None
+    parsed = []
+    for clause in guards:
+        match = re.fullmatch(r"`?(\w+)`?\s*=\s*('[^']*'|-?\d+(?:\.\d+)?)", clause, re.I)
+        if not match:
+            raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+        column = match.group(1).lower()
+        if column not in ('map', 'comment'):
+            raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+        parsed.append((column, _plan_metadata_value(column, match.group(2), source, stmt)))
+    return plan_value, parsed
+
+
+def _apply_plan_metadata_statement(plan, values, stmt, source):
+    if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
+        return
+    if not _mentions_plan_table(stmt):
+        return
+    if re.match(r"^(?:SELECT|SHOW|EXPLAIN|DESCRIBE|DESC)\b", stmt, re.I):
+        return
+    m_upd = re.match(r"^UPDATE\s+`?ai_dungeon_plan`?\s+SET\s+", stmt, re.I | re.S)
+    if m_upd:
+        parts = _split_outside(stmt[m_upd.end():], r"\s+WHERE\s+")
+        if len(parts) < 2:
+            raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+        set_part, where_part = parts[0], " WHERE ".join(parts[1:])
+        plan_value, guards = _plan_metadata_where(plan, where_part, source, stmt)
+        if not _text_equal(plan_value, plan):
+            return
+        assigns = {}
+        for item in _split_outside(set_part, r"\s*,\s*"):
+            match = re.match(r"^`?(\w+)`?\s*=\s*(.+)$", item, re.S)
+            if not match:
+                raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+            column = match.group(1).lower()
+            if column in ('map', 'comment'):
+                assigns[column] = _plan_metadata_value(column, match.group(2), source, stmt)
+            elif _parse_sql_literal(match.group(2).strip()) is None:
+                raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+        if any(not _column_value_equal(column, values[column], value) for column, value in guards):
+            return
+        if 'map' in assigns:
+            values['map'] = assigns['map']
+        if 'comment' in assigns:
+            values['comment'] = assigns['comment']
+        return
+    m_del = re.match(r"^DELETE\s+FROM\s+`?ai_dungeon_plan`?\s+WHERE\s+(.+)$", stmt, re.I | re.S)
+    if m_del:
+        plan_value, guards = _plan_metadata_where(plan, m_del.group(1), source, stmt)
+        if not _text_equal(plan_value, plan):
+            return
+        if any(not _column_value_equal(column, values[column], value) for column, value in guards):
+            return
+        raise ValueError(f"{source}: cannot apply plan row deletion: {stmt[:120]}")
+    if re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?ai_dungeon_plan`?(?=\s|\(|$)",
+                stmt, re.I):
+        if _statement_names_plan(stmt, plan):
+            raise ValueError(f"{source}: cannot apply plan row insert: {stmt[:120]}")
+        return
+    raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
+
+
+def apply_plan_metadata(map_id, comment, text, plan, source='<migration>', define_stmt=None):
+    """The (map, comment) after `text`'s ai_dungeon_plan metadata writes for `plan`.
+
+    Transactions restore the row as the client does; `define_stmt` is the statement index of the plan's
+    defining INSERT in its own export file, from which metadata writes are replayed."""
+    if define_stmt is None and not re.search(r"ai_dungeon_plan", text, re.I):
+        return int(map_id), str(comment)
+    values = {'map': int(map_id), 'comment': str(comment)}
+    defined = define_stmt is None
+    snapshot = None
+    for index, stmt in enumerate(_split_sql_statements(text)):
+        if re.match(r"^(?:START\s+TRANSACTION|BEGIN)\b", stmt, re.I):
+            snapshot = (defined, values['map'], values['comment'])
+            continue
+        if re.match(r"^COMMIT\b", stmt, re.I):
+            snapshot = None
+            continue
+        if re.match(r"^ROLLBACK\b", stmt, re.I):
+            if re.match(r"^ROLLBACK\s+(?:TO|AND)\b", stmt, re.I):
+                raise ValueError(f"{source}: cannot apply plan metadata: {stmt[:120]}")
+            if snapshot is not None:
+                defined, values['map'], values['comment'] = snapshot
+                snapshot = None
+            continue
+        if index < (define_stmt or 0):
+            continue
+        if define_stmt is not None and index == define_stmt:
+            defined = True
+            continue
+        _apply_plan_metadata_statement(plan, values, stmt, source)
+    if snapshot is not None:
+        raise ValueError(f"{source}: cannot apply plan metadata: unterminated transaction")
+    if not defined:
+        raise ValueError(f"{source}: cannot apply plan metadata: plan {plan} row is rolled back")
+    return values['map'], values['comment']
+
+
 def _statement_plan(stmt):
     """The plan a DELETE or UPDATE of a step table writes, or None when its plan predicate cannot be read (quoted or bare)."""
     m_upd = re.match(r"^UPDATE\s+`?\w+`?\s+SET\s+", stmt, re.I | re.S)
@@ -2435,10 +2747,11 @@ def _writes_plan_steps(text, name):
             if not re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\s*\([^)]*\)\s*VALUES\b",
                             stmt, re.I | re.S):
                 return True   # INSERT ... SELECT or another form the parser cannot read: apply_migration raises
-            if f"'{name}'" in stmt:
+            if _statement_names_plan(stmt, name):
                 return True
         elif re.match(r"^(?:DELETE\s+FROM|UPDATE)\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\b", stmt, re.I):
-            if _statement_plan(stmt) in (None, name) or _statement_sets_plan(stmt):
+            written_plan = _statement_plan(stmt)
+            if written_plan is None or _text_equal(written_plan, name) or _statement_sets_plan(stmt):
                 return True
         elif re.match(r"^(?:START\s+TRANSACTION|BEGIN|COMMIT|ROLLBACK|ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
             continue   # schema and session statements: apply_migration skips them too
@@ -24312,7 +24625,7 @@ def test_kroldok_leg2_upper_route():
 
     # 4. The changed rows add no clearance error over the plan before the migration.
     last = max(k[1] for k in final_steps if k[0] == 2)
-    new_errors = PC.clearance_errors(final_steps, final_units, EXPECTED_MAPS['kroldok_stronghold'],
+    new_errors = PC.clearance_errors(final_steps, final_units, reference_maps()['kroldok_stronghold'],
                                      scope=PC.scope_rows((2, 5, last)))
     errors.extend(f'kroldok_stronghold: clearance: {e}' for e in new_errors)
 
@@ -24468,9 +24781,9 @@ def test_kroldok_leg4_upper_route():
         errors.append('kroldok_stronghold: a leg 4/5 unit row changed beyond its leg and seq')
 
     # 4. The changed rows add no clearance error over the plan before the migration.
-    new_errors = PC.clearance_errors(final_steps, final_units, EXPECTED_MAPS['kroldok_stronghold'],
+    new_errors = PC.clearance_errors(final_steps, final_units, reference_maps()['kroldok_stronghold'],
                                      scope=PC.scope_rows(4, 5))
-    old_errors = PC.clearance_errors(base_steps, base_units, EXPECTED_MAPS['kroldok_stronghold'],
+    old_errors = PC.clearance_errors(base_steps, base_units, reference_maps()['kroldok_stronghold'],
                                      scope=PC.scope_rows(4, 5))
     errors.extend(f'kroldok_stronghold: clearance: {e}' for e in new_errors if e not in old_errors)
 
@@ -26993,11 +27306,12 @@ def main():
         print('FAIL: g++ is needed for the loader and start checks')
         return 1
     files = shipped()
-    missing = sorted(set(EXPECTED_MAPS) - set(files))
-    extra = sorted(set(files) - set(EXPECTED_MAPS))
+    reference = reference_maps()
+    missing = sorted(set(reference) - set(files))
+    extra = sorted(set(files) - set(reference))
     bad = 0
     for name, (path, map_id) in sorted(files.items()):
-        got, n, errs = check(path, map_id)
+        got, n, errs = check(path, map_id, name)
         print(f"{got}: {n} unit rows, map {map_id}, {'PASS' if not errs else 'FAIL'}")
         for e in errs[:10]:
             print('   ', e)
