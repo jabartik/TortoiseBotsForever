@@ -177,6 +177,17 @@ int main()
         CHECK(lfg::EffectiveXpFloor(40, 18, 26) == 0);
         CHECK(lfg::EffectiveXpFloor(60, 0, 0) == 0);              // mobs unknown: no cap
 
+        // #1257: Ragefire Chasm's real mobs are 13-16 (not the client's recommended 13-18): a level-29 player has
+        // outgrown every mob there (13 above the top), so the fill drops its cap and may take a level 30 bot.
+        CHECK(lfg::EffectiveXpFloor(29, { { 13, 18 } }) == 13);   // the old recommended band still capped a level 29 player
+        CHECK(lfg::EffectiveXpFloor(29, { { 13, 16 } }) == 0);
+        std::vector<lfg::CandidateFacts> rfc(1, EligibleBot());
+        rfc[0].level = 30;
+        CHECK(lfg::PickCandidate(rfc, lfg::RoleTank, 29, 469, false,
+                  lfg::EffectiveXpFloor(29, { { 13, 16 } })).index == 0);
+        CHECK(lfg::PickCandidate(rfc, lfg::RoleTank, 29, 469, false,
+                  lfg::EffectiveXpFloor(29, { { 13, 18 } })).index == -1);
+
         // #1079: the cap holds the whole party's kill XP, so the lowest real member judges it: a leader past the mobs
         // does not switch it off for a friend below them, while a solo player past the highest mobs still has none.
         CHECK(lfg::LowestLevel(40, { 20 }) == 20);                // the friend lowers the leader's level
@@ -207,6 +218,119 @@ int main()
         CHECK(!lfg::ClaimAboveCap(29, true, false, cap));    // the player's own bot is never touched
         CHECK(!lfg::ClaimAboveCap(29, false, true, cap));    // already in the instance: the run finishes
         CHECK(!lfg::ClaimAboveCap(60, false, false, 0));     // no cap to keep: nobody goes
+        // A claim over the cap is pending while its bot is still inside the instance: the run has to be remembered so
+        // the release waits for it to end instead of firing when the party steps out to repair or revive outside.
+        CHECK(lfg::ClaimOverCap(29, false, cap));
+        CHECK(!lfg::ClaimOverCap(25, false, cap));           // 12 above: still inside the block
+        CHECK(!lfg::ClaimOverCap(29, true, cap));            // the player's own bot is never touched
+        CHECK(!lfg::ClaimOverCap(60, false, 0));             // no cap to keep: nothing pending
+        CHECK(lfg::ClaimAboveCap(29, false, false, cap) == lfg::ClaimOverCap(29, false, cap));
+    }
+
+    // ---- a dungeon's mob band: only XP-awarding creatures, spawn classic levels before template levels (#1265) ----
+    {
+        // The core's own exclusions (Creature::InitEntry): civilians, triggers, critters and NO_XP creatures give no kill XP.
+        CHECK(lfg::MobGivesKillXp(false, false, false, false, false));
+        CHECK(!lfg::MobGivesKillXp(true, false, false, false, false));   // civilian
+        CHECK(!lfg::MobGivesKillXp(false, true, false, false, false));   // trigger
+        CHECK(!lfg::MobGivesKillXp(false, false, true, false, false));   // critter (level-1 snakes, Frail Skeletons)
+        CHECK(!lfg::MobGivesKillXp(false, false, false, true, false));   // CREATURE_FLAG_EXTRA_NO_XP
+        // A zero experience modifier (ModExperience, Formulas.h XP::Gain) awards no kill XP: Sunken Temple's Oozeling
+        // 8257 (level 40) must not lower the dungeon's band.
+        CHECK(!lfg::MobGivesKillXp(false, false, false, false, true));
+
+        // A spawn-specific classic level wins over the template's (Creature::ApplyLevelScaling): RFD's Skeletal Servants.
+        lfg::XpBand const spawnWins = lfg::MobLevelBand(true, 33, 34, true, 57, 58);
+        CHECK(spawnWins.floor == 33 && spawnWins.ceiling == 34);
+        lfg::XpBand const entryFallback = lfg::MobLevelBand(false, 0, 0, true, 57, 58);
+        CHECK(entryFallback.floor == 57 && entryFallback.ceiling == 58);
+        lfg::XpBand const none = lfg::MobLevelBand(false, 0, 0, false, 0, 0);
+        CHECK(none.floor == 0 && none.ceiling == 0);
+        lfg::XpBand const emptySpawn = lfg::MobLevelBand(true, 0, 0, true, 18, 26);
+        CHECK(emptySpawn.floor == 18 && emptySpawn.ceiling == 26);   // an empty spawn band falls back
+
+        // A dungeon's band accumulates every covering creature band; an encounter-only boss raises its ceiling.
+        lfg::XpBand merged;
+        lfg::MergeXpBand(merged, lfg::MobLevelBand(false, 0, 0, false, 0, 0));
+        CHECK(merged.floor == 0 && merged.ceiling == 0);
+        lfg::MergeXpBand(merged, lfg::MobLevelBand(false, 0, 0, true, 18, 21));
+        CHECK(merged.floor == 18 && merged.ceiling == 21);
+        lfg::MergeXpBand(merged, lfg::MobLevelBand(false, 0, 0, true, 22, 22));
+        CHECK(merged.floor == 18 && merged.ceiling == 22);   // Mutanus (22) raises Wailing Caverns' static 18-21
+        lfg::MergeXpBand(merged, lfg::MobLevelBand(false, 0, 0, true, 17, 20));
+        CHECK(merged.floor == 17 && merged.ceiling == 22);
+        CHECK(lfg::EffectiveXpFloor(34, 18, 21) == 0);       // static ceiling alone drops the cap at 34
+        CHECK(lfg::EffectiveXpFloor(34, merged.floor, 22) == 17);   // with Mutanus it waits until 35
+
+        // Encounter-script bosses with no static spawn carry their map and entry, so the band scan can join their
+        // classic level: Wailing Caverns' Mutanus 3654 is above the static mobs' 21.
+        bool mutanus = false;
+        for (lfg::EncounterMob const& mob : lfg::kEncounterOnlyMobs)
+        {
+            CHECK(mob.mapId != 0 && mob.entry != 0);
+            if (mob.mapId == 43 && mob.entry == 3654)
+                mutanus = true;
+        }
+        CHECK(mutanus);
+        CHECK(lfg::IsEncounterOnlyMob(43, 3654));
+        CHECK(!lfg::IsEncounterOnlyMob(43, 3669));
+        // Zul'Farrak's pyramid event summons these with no static spawn: lower-level enemies that lower the floor.
+        CHECK(lfg::IsEncounterOnlyMob(209, 8138));   // Sul'lithuz Broodling, level 39
+        CHECK(lfg::IsEncounterOnlyMob(209, 8876));   // Sandfury Acolyte, levels 42-44
+    }
+
+    // ---- the over-cap release deferral: a real player's corpse alone never holds the fill's bots ----
+    {
+        // Inside, on its way in, or off the map: any member defers the release.
+        CHECK(lfg::MemberDefersCapRelease(false, true, false, false, false, false));
+        CHECK(lfg::MemberDefersCapRelease(false, false, false, false, true, false));
+        CHECK(lfg::MemberDefersCapRelease(false, false, false, false, false, true));
+        // A bot dead or a bot's corpse in an instance: a wipe's run is not over.
+        CHECK(lfg::MemberDefersCapRelease(true, false, true, false, false, false));
+        CHECK(lfg::MemberDefersCapRelease(true, false, false, true, false, false));
+        // A real player dead or a real player's corpse in an instance, outside and on a readable map: no deferral.
+        CHECK(!lfg::MemberDefersCapRelease(false, false, true, false, false, false));
+        CHECK(!lfg::MemberDefersCapRelease(false, false, false, true, false, false));
+        // A living member outside an instance defers nothing.
+        CHECK(!lfg::MemberDefersCapRelease(true, false, false, false, false, false));
+        CHECK(!lfg::MemberDefersCapRelease(false, false, false, false, false, false));
+    }
+
+    // ---- a deferred run stays deferred while its instance is loaded or the party still resolves to it (#1265) ----
+    {
+        CHECK(lfg::StoredInstanceStillRunning(true, true, false));     // the map is still loaded
+        CHECK(lfg::StoredInstanceStillRunning(true, false, true));     // unloaded, but the party still resolves to it
+        CHECK(!lfg::StoredInstanceStillRunning(true, false, false));   // reset or replaced: release
+        CHECK(!lfg::StoredInstanceStillRunning(false, true, true));    // no stored run: nothing to defer
+        CHECK(!lfg::StoredInstanceStillRunning(false, false, false));
+    }
+
+    // ---- a stored instance follows only a pending over-cap release and is forgotten once nothing is pending (#1265) ----
+    {
+        // No over-cap claim (none, cap 0, all within cap): nothing is remembered and an old instance is cleared.
+        lfg::CapReleasePlan const quiet = lfg::PlanCapRelease(false, true, true, false, true);
+        CHECK(quiet.clear && !quiet.remember);
+        lfg::CapReleasePlan const empty = lfg::PlanCapRelease(false, false, false, false, false);
+        CHECK(!empty.clear && !empty.remember && !empty.defer);
+        // A pending release deferred by the party standing inside its instance remembers that run.
+        lfg::CapReleasePlan const inside = lfg::PlanCapRelease(true, true, false, false, false);
+        CHECK(inside.remember && inside.defer && !inside.clear);
+        lfg::CapReleasePlan const insideOld = lfg::PlanCapRelease(true, true, true, false, false);
+        CHECK(insideOld.remember && insideOld.defer && !insideOld.clear);
+        // Outside again: the stored run keeps the release deferred while it is loaded or still the party's instance.
+        lfg::CapReleasePlan const outRunning = lfg::PlanCapRelease(true, false, true, true, false);
+        CHECK(outRunning.defer && !outRunning.clear && !outRunning.remember);
+        // Its instance reset or was replaced: forget it and let the release run.
+        lfg::CapReleasePlan const outGone = lfg::PlanCapRelease(true, false, true, false, false);
+        CHECK(!outGone.defer && outGone.clear && !outGone.remember);
+        // A member still in transit holds the pass without judging the stored run.
+        lfg::CapReleasePlan const transit = lfg::PlanCapRelease(true, false, true, false, true);
+        CHECK(transit.defer && !transit.clear && !transit.remember);
+        // No stored run and nobody inside: a pending claim is released unless a member defers it.
+        lfg::CapReleasePlan const out = lfg::PlanCapRelease(true, false, false, false, false);
+        CHECK(!out.defer && !out.clear && !out.remember);
+        lfg::CapReleasePlan const memberDefer = lfg::PlanCapRelease(true, false, false, false, true);
+        CHECK(memberDefer.defer && !memberDefer.clear && !memberDefer.remember);
     }
 
     // ---- release and completion ----
