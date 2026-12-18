@@ -1435,6 +1435,19 @@ TortoiseBots.Run.QuestSteps = 1
 TortoiseBots.Run.LootAheadOnDeath = 0
 
 #
+#    TortoiseBots.Run.HunterLoneWolf
+#        Description: A hunter bot that knows Lone Wolf (415370) dismisses its pet out of combat and does not call,
+#                     revive or initialize one, nor receive an automatic starter pet on login or level-up, so the
+#                     talent's +20% damage bonus is not zeroed by an active pet. A dead pet already out is revived once
+#                     and then dismissed; dismissal waits while the pet is fighting a hostile creature. An explicit
+#                     player pet order wins: an ordered pet or a `pet call` request is kept until a follow or dismiss
+#                     order. Read on every tick; `.reload config` applies the new value on the bot's next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HunterLoneWolf = 0
+
+#
 #    TortoiseBots.Run.CorpseLootPathCache
 #        Description: Cache each party member's navmesh path read to a loot row's candidate corpse for 5 seconds. When a
 #                     member or corpse has not moved, the member is on the same map and copy, and the read is under 5 s

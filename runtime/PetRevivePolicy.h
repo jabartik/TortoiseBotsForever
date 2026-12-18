@@ -15,6 +15,7 @@ struct PetReviveGateInputs
     bool petDead = false;
     uint8_t attackerCount = 0;
     bool mounted = false;
+    bool loneWolfKeepsPetAway = false;
 };
 
 inline bool CanRevivePetNow(PetReviveGateInputs const& inputs)
@@ -23,7 +24,28 @@ inline bool CanRevivePetNow(PetReviveGateInputs const& inputs)
         return false;
     if (inputs.attackerCount > 0)
         return false;
+    if (inputs.loneWolfKeepsPetAway)
+        return false;
     return !inputs.mounted;
+}
+
+// Lone Wolf (hunter talent 415370) pays its damage bonus only while no pet is
+// active. The key that turns this behavior on is off by default; outside it,
+// the pet stays with the hunter as before.
+inline constexpr uint32_t kHunterLoneWolfSpellId = 415370;
+
+inline bool HunterLoneWolfKeepsPetAway(bool optionOn, bool knowsTalent, bool playerOrdered = false)
+{
+    return optionOn && knowsTalent && !playerOrdered;
+}
+
+// Dismiss an active pet only out of combat and while it is not fighting a
+// hostile creature: the core refuses Dismiss Pet in combat, and a pet holding
+// a fight after Feign Death rejoins it instead. A dead pet is not dismissible;
+// the revive gate may bring it out first so a later tick can dismiss it.
+inline bool ShouldDismissPetForLoneWolf(bool keepsPetAway, bool petOutAlive, bool inCombat, bool petFighting = false)
+{
+    return keepsPetAway && petOutAlive && !inCombat && !petFighting;
 }
 
 // A pet the game loads fills the owner's pet slot before the pet object is
@@ -64,6 +86,7 @@ struct HunterPetCallInputs
     bool slotNamesMinion = false; // ...or another summoned minion (a hawk)
     bool mounted = false;
     uint32_t slotAgeMs = 0;       // how long the slot has named a pet that is not out
+    bool loneWolfKeepsPetAway = false;
 };
 
 // Call Pet is the row for a pet that is neither out nor dead. A dead pet is
@@ -74,6 +97,8 @@ struct HunterPetCallInputs
 // behind, and the resummon machinery only runs on an empty slot.
 inline bool ShouldCallPet(HunterPetCallInputs const& inputs)
 {
+    if (inputs.loneWolfKeepsPetAway)
+        return false;
     if (inputs.mounted || inputs.petOut || inputs.petDead)
         return false;
     if (inputs.slotNamesMinion)

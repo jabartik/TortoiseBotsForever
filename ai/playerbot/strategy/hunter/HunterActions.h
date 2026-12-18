@@ -655,7 +655,7 @@ private:
     public:
         CastDismissPetAction(PlayerbotAI* ai) : CastSpellAction(ai, "dismiss pet") {}
 
-        std::string GetTargetName() override { return "self target"; }
+        std::string GetTargetName() override { return "pet target"; }
 
         bool isUseful() override
         {
