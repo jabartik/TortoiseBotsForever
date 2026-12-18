@@ -11,6 +11,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: on a rest-row fight, a plan pack counts as engaged only when 2 or more of its units fight, behind `TortoiseBots.Run.RestFightIdleMates` (default off)
 - Run: a revive return reads the stand before an approach hop behind `TortoiseBots.Run.ReviveStandRead` (default off)
 - Run: a held lead joins when its own pull or boss row's pack aggroes a member near the lead behind `TortoiseBots.Run.HeldLeadJoinsOwnRow` (default off)
+- Group Finder fill: a real player's corpse in an instance no longer defers the over-cap bot release
+- Group Finder fill: the over-cap release deferred by a run stays deferred while that run's instance exists
+- Group Finder fill: the XP cap uses the dungeon's real mob levels from the core's creature data
 
 ## v0.2.1-beta (2026-12-04)
 

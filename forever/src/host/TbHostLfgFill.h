@@ -43,6 +43,11 @@ void RegisterScripts();
 // server that turns it off gets no 12-level cap on its fills: 0 is passed as the mob level there (#1079).
 bool CarryXpBlockOn();
 
+// The real mob level band of a five-player dungeon map, read from the XP-awarding core creature spawns and their
+// classic levels (a spawn-specific level before the template's, ObjectMgr::GetCreatureClassicSpawnLevel): floor 0 when
+// the map is not a five-player dungeon or has no readable hostile mobs (#1257).
+lfgfill::XpBand DungeonMobBand(std::uint32_t mapId);
+
 // A Group Finder listing a player posted: arm the fill timer for that player's group. `activity` is the client's plain
 // activity id (the table lives in host/TbGroupFinderPure.h); `role` is the player's own role. `xpBands` holds every
 // five-player dungeon the listing names with its lowest and highest mob level: the fill keeps its bots within 12 levels

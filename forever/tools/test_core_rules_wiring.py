@@ -83,17 +83,70 @@ class Wiring(unittest.TestCase):
         judge_body = fill[judge:fill.index("\n}\n", judge)]
         self.assertIn("GetMemberSlots", judge_body)
         self.assertIn("IsBot(slot.guid)", judge_body, "a bot member never lowers the cap")
-        self.assertIn("FindPlayer(slot.guid)", judge_body)
+        self.assertIn("FindConnectedPlayer(slot.guid)", judge_body,
+                      "a real member in a far teleport is still connected: its level must keep the party's cap")
+        self.assertNotIn("FindPlayer(slot.guid)", judge_body,
+                         "FindPlayer drops a member mid-teleport: the cap would vanish and clear the deferred run")
         self.assertIn("inline std::uint32_t LowestLevel", read(PURE_LFG))
+        self.assertIn("DungeonMobBand(mapId)", body,
+                      "a manual fill reads the dungeon's real mob band from the core's creature data")
         self.assertIn("LowestDungeonFloor", body)
         self.assertIn("HighestDungeonCeiling", body,
-                      "a manual fill drops its cap only past the map's highest mobs, not its lowest")
+                      "the recommended activity band stays as the fallback when the core has no creature levels")
         self.assertIn("CarryXpBlockOn", body)
         self.assertIn('GetBoolDefault("Classic.DungeonCarryXpBlock"', fill)
         self.assertIn("inline std::uint32_t EffectiveXpFloor", read(PURE_LFG))
         self.assertIn("inline std::uint32_t HighestDungeonCeiling", read(GF_PURE))
+        self.assertIn("inline bool MapHasSeparateDungeonBands", read(GF_PURE))
+        band = fill[fill.index("std::map<std::uint32_t, lfgfill::XpBand> BuildDungeonMobBands()"):]
+        band = band[:band.index("\n}\n")]
+        self.assertEqual(band.count("GetAllCreatureData()"), 1,
+                         "one spawn-store pass builds every dungeon's band, not a full scan per requested map")
+        self.assertIn("MapEntry const* mapEntry = sMapStore.LookupEntry(activity.mapId);", band,
+                      "a mob band is read only for a five-player dungeon map")
+        self.assertIn("!mapEntry || !mapEntry->IsNonRaidDungeon() || !groupfinder::LowestDungeon(activity.mapId)", band,
+                      "raids and maps with no five-player activity keep no cap: manual joins must not acquire one")
+        self.assertIn("bands.emplace(activity.mapId, lfgfill::XpBand{});", band,
+                      "every five-player dungeon is seeded, so an empty band is cached too")
+        self.assertIn("auto itr = bands.find(data.mapId);", band,
+                      "only the dungeon maps aggregate the spawn scan")
+        self.assertIn("lfgfill::MobGivesKillXp(CreatureIsCivilianCompat(tmpl), CreatureNeverAggrosCompat(tmpl),", band,
+                      "critters and CREATURE_FLAG_EXTRA_NO_XP creatures award no kill XP, as Creature::InitEntry")
+        self.assertIn("tmpl->type == CREATURE_TYPE_CRITTER, (tmpl->flags_extra & CREATURE_FLAG_EXTRA_NO_XP) != 0,", band,
+                      "the template's critter type and NO_XP flag are excluded before the band is accumulated")
+        self.assertEqual(band.count("tmpl->ModExperience <= 0.0f)"), 2,
+                         "zero-experience templates (ModExperience) are excluded in both aggregation paths")
+        self.assertIn("sObjectMgr->GetCreatureClassicSpawnLevel(spawnId)", band,
+                      "a spawn-specific classic level is read before the template's, as Creature::ApplyLevelScaling")
+        self.assertLess(band.index("GetCreatureClassicSpawnLevel(spawnId)"), band.index("GetCreatureClassicLevel(data.id)"),
+                        "the spawn override must win over the entry level")
+        self.assertIn("lfgfill::MobLevelBand(", band,
+                      "the spawn-first level choice lives in the pure policy")
+        self.assertIn("lfgfill::MergeXpBand(itr->second, mob);", band,
+                      "every spawn's band merges into its map's band")
+        self.assertIn("for (lfgfill::EncounterMob const& mob : lfgfill::kEncounterOnlyMobs)", band,
+                      "encounter-script bosses with no static spawn join the map's band")
+        self.assertIn("sObjectMgr->GetCreatureClassicLevel(mob.entry)", band,
+                      "an encounter-only boss reads its template's classic level")
+        self.assertIn("lfgfill::MergeXpBand(itr->second,", band)
+        dossier = fill[fill.index("lfgfill::XpBand DungeonMobBand(std::uint32_t mapId)"):]
+        dossier = dossier[:dossier.index("\n}\n")]
+        self.assertIn("static std::map<std::uint32_t, lfgfill::XpBand> const bands = BuildDungeonMobBands();", dossier,
+                      "the whole map cache is built once")
+        manual = body[body.index("LFGDungeonsEntry const* dungeon ="):]
+        self.assertIn("if (!groupfinder::MapHasSeparateDungeonBands(mapId))", manual,
+                      "a map whose wings have distinct bands keeps the recommended band in the manual fill too")
+        self.assertLess(manual.index("MapHasSeparateDungeonBands(mapId)"), manual.index("DungeonMobBand(mapId)"),
+                        "the map-wide band is consulted only when it can represent the manual dungeon")
         hook_body = hooks[hooks.index("OnGroupFinderListing"):hooks.index("OnGroupFinderSearch")]
         self.assertIn("FindListedActivity(id)", hook_body)
+        self.assertIn("groupfinder::MapHasSeparateDungeonBands(other->mapId)", hook_body,
+                      "a map whose wings have distinct bands keeps the advertised activity's own band")
+        self.assertIn("lfg::DungeonMobBand(other->mapId)", hook_body,
+                      "a listing's band comes from the dungeon's real mob levels (the recommended band is the fallback)")
+        self.assertLess(hook_body.index("MapHasSeparateDungeonBands(other->mapId)"),
+                        hook_body.index("lfg::DungeonMobBand(other->mapId)"),
+                        "the map-wide band is consulted only when it can represent the advertised wing")
         self.assertIn("lfgfill::XpBand{ std::uint32_t(other->minLevel), std::uint32_t(other->maxLevel) }", hook_body,
                       "the fill needs every advertised floor and highest mob, not one: a level-up drops only the dungeons outgrown")
         self.assertIn("activity->size, xpBands", hook_body)
@@ -107,35 +160,62 @@ class Wiring(unittest.TestCase):
         release = release[:release.index("\n}\n")]
         self.assertIn("bot->GetGroup() != playerGroup", release,
                       "a solo re-post drops a stale claim without ungrouping a bot from the party it stayed with")
-        self.assertIn("bool const defer = PartyInInstance(playerGroup)", release,
+        self.assertIn("PartyInstance const partyInst = PartyInInstance(playerGroup)", release,
                       "a re-post must not take a member out of a party already inside an instance")
-        self.assertLess(release.index("bool const defer = PartyInInstance(playerGroup)"),
+        pending = release[:release.index("bool const hasStored")]
+        self.assertIn("lfgfill::ClaimOverCap(bot->GetLevel(), claim.owned, cap)", pending,
+                      "an over-cap claim is pending regardless of whether its bot is still inside the instance")
+        self.assertNotIn("ClaimAboveCap(", pending,
+                         "the pending check must not depend on the bot already being outside the instance")
+        self.assertIn("lfgfill::ClaimAboveCap(bot->GetLevel(), itr->owned, inInstance, cap)", release,
+                      "the release still leaves a bot already inside its instance for the run to finish")
+        self.assertIn("lfgfill::CapReleasePlan const plan = lfgfill::PlanCapRelease(pending, partyInside, hasStored, "
+                     "storedRunning,", release,
+                      "the stored-instance and deferral decisions live in the pure policy")
+        self.assertIn("bool const defer = plan.defer;", release,
+                      "the per-member deferral and the stored run come from the plan")
+        self.assertIn("if (plan.remember)\n    {\n        entry.deferredMapId = partyInst.mapId;\n"
+                      "        entry.deferredInstanceId = partyInst.instanceId;\n    }", release,
+                      "the run's instance is stored only while an over-cap release is pending")
+        self.assertIn("else if (plan.clear)\n    {\n        entry.deferredMapId = 0;\n"
+                      "        entry.deferredInstanceId = 0;\n    }", release,
+                      "the stored instance is cleared once nothing is pending or the run is gone")
+        self.assertIn("if (pending && hasStored && !partyInside && !partyInst.defer && player)", release,
+                      "the stored run is judged only while a release is pending and the party is outside")
+        self.assertIn("sMapMgr->FindMap(entry.deferredMapId, std::uint32_t(entry.deferredInstanceId))", release,
+                      "a loaded map keeps the deferred run alive")
+        self.assertIn("GetRecentInstanceId(entry.deferredMapId)", release,
+                      "an unloaded map still named by the party's recent instance is not a reset instance")
+        self.assertNotIn("FindInstanceIdForPlayer", release,
+                         "a temporary routing lock outlives a successful reset: it cannot prove a saved run exists")
+        self.assertIn("lfgfill::StoredInstanceStillRunning(true, loaded, resolves)", release,
+                      "the stored-instance rule lives in the pure policy and sees both the loaded map and the party's instance")
+        self.assertLess(release.index("PartyInstance const partyInst = PartyInInstance(playerGroup)"),
                         release.index("for (auto itr = entry.claims.begin();"),
                         "the party is judged before any claim is released: a member inside defers the whole pass")
-        party = fill[fill.index("bool PartyInInstance(Group* group)"):]
+        party = fill[fill.index("PartyInstance PartyInInstance(Group* group)"):]
         party = party[:party.index("\n}\n")]
         self.assertIn("ObjectAccessor::FindConnectedPlayer(slot.guid)", party,
                       "a member in a far teleport is off its old map and FindPlayer misses it: the guard must see it")
-        self.assertIn("member->IsBeingTeleported()", party,
-                      "a member on its way into an instance must defer the release like one already inside")
-        self.assertIn("        if (!member->IsAlive())\n            return true;", party,
-                      "a wipe leaves every member a ghost on the continent: a dead member must still defer the release")
-        self.assertIn("        if (member->HasCorpse())\n"
+        self.assertIn("BotMgr::Instance().IsBot(slot.guid)", party,
+                      "a dead member or a corpse in the instance defers only for a bot, never for a real player's corpse")
+        self.assertIn("        if (isBot && member->HasCorpse())\n"
                       "            if (MapEntry const* corpseMap = sMapStore.LookupEntry(member->GetCorpseLocation()"
                       ".GetMapId()))\n"
                       "                if (corpseMap->Instanceable())\n"
-                      "                    return true;", party,
-                      "a corpse left in the instance shows the run is not over even when its owner is outside")
-        teleport_at = party.index("member->IsBeingTeleported()")
-        dead_at = party.index("!member->IsAlive()")
-        corpse_at = party.index("member->HasCorpse()")
+                      "                    corpseInInstance = true;", party,
+                      "a bot's corpse left in the instance shows the run is not over even when its owner is outside")
+        self.assertIn("lfgfill::MemberDefersCapRelease(isBot, teleporting, dead, corpseInInstance, "
+                      "map && map->Instanceable(), !map)", party,
+                      "the per-member deferral rule lives in the pure policy (a real player's corpse alone defers nothing)")
+        self.assertIn("if (map && map->IsDungeon() && !out.mapId)", party,
+                      "the remembered run is a dungeon, never a battleground or arena another member entered")
+        self.assertIn("out.mapId = member->GetMapId();", party,
+                      "the instance id of the run is read from a member standing inside it")
+        self.assertIn("out.instanceId = member->GetInstanceId();", party)
         map_at = party.index("Map* const map = member->FindMap();")
         loop_at = party.index("for (Group::MemberSlot const& slot : group->GetMemberSlots())")
-        self.assertLess(loop_at, teleport_at,
-                        "the four checks sit inside the member loop: only a member that is found is judged")
-        self.assertLess(teleport_at, dead_at, "a far teleport is checked before a death: it needs no member map")
-        self.assertLess(dead_at, corpse_at, "a dead member defers before its corpse location is read")
-        self.assertLess(corpse_at, map_at, "both deferrals precede the member map read")
+        self.assertLess(loop_at, map_at, "the member checks sit inside the member loop: only a member that is found is judged")
         self.assertIn("if (defer || bot->IsBeingTeleported())\n            break;", release,
                       "the instance check must stop the release, not just be computed")
         self.assertIn("member->FindMap()", party,
@@ -143,8 +223,10 @@ class Wiring(unittest.TestCase):
                       "FindConnectedPlayer may have none, so its map is read through FindMap()")
         self.assertNotIn("member->GetMap()", party,
                          "a party member found by FindConnectedPlayer may be off-map: GetMap() must never be asked")
-        self.assertIn("Map* const map = member->FindMap();\n        if (!map)\n            return true;\n        if (map->Instanceable())",
-                      party,
+        self.assertIn("Map* const map = member->FindMap();", party,
+                      "WorldObject::GetMap() asserts on a member with no map (login, between maps): read it through "
+                      "FindMap()")
+        self.assertIn("map && map->Instanceable(), !map)", party,
                       "a member with no readable map may still be inside the run: defer the release like a teleport "
                       "and retry on the next pass, never read through the null")
         self.assertIn("bot->FindMap()", release,

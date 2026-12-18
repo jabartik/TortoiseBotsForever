@@ -7,6 +7,7 @@
 // the `.tb role` commit). Nothing here reads or writes sLFGMgr: the listing board is the core's, the fill and its timer
 // are the module's.
 #include "host/TbHostLfgFill.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbGroupFinderPure.h"
 #include "host/TbH3.h"
 #include "host/TbHostBotLfg.h"
@@ -21,9 +22,11 @@
 #include "TbBotMgr.h"
 
 #include "Config.h"
+#include "CreatureData.h"
 #include "DB2Stores.h"
 #include "Group.h"
 #include "LFG.h"
+#include "MapManager.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -67,6 +70,10 @@ struct Entry
     std::uint8_t size = 5;
     bool listing = false;            // the entry came from a Group Finder listing
     bool complete = false;
+    // The run's instance this cap release is deferring for (#1257): kept across a trip outside so the release waits
+    // for the run's instance to be gone, not only for the party to stand physically inside it.
+    std::uint32_t deferredMapId = 0;
+    std::int32_t deferredInstanceId = 0;
     groupfinder::FillTimer timer;
     std::vector<Claim> claims;
     std::set<std::uint8_t> reported;   // roles whose "no candidate" or refusal was already logged, so the pass is not noisy
@@ -109,6 +116,70 @@ bool FillHoldsBot(ObjectGuid const& guid)
 bool CarryXpBlockOn()
 {
     return S().carryXpBlock;
+}
+
+namespace
+{
+// Builds every five-player dungeon's mob band in one spawn-store pass, joining the encounter-script creatures that have
+// no static spawn. Every map is seeded first, so an empty band is cached too and a cold lookup never rescans the world.
+std::map<std::uint32_t, lfgfill::XpBand> BuildDungeonMobBands()
+{
+    std::map<std::uint32_t, lfgfill::XpBand> bands;
+    for (groupfinder::Activity const& activity : groupfinder::kActivities)
+    {
+        if (activity.kind != groupfinder::ActivityKind::Dungeon || activity.size != 5 || !activity.mapId)
+            continue;
+        MapEntry const* mapEntry = sMapStore.LookupEntry(activity.mapId);
+        if (!mapEntry || !mapEntry->IsNonRaidDungeon() || !groupfinder::LowestDungeon(activity.mapId))
+            continue;
+        bands.emplace(activity.mapId, lfgfill::XpBand{});
+    }
+    for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+    {
+        auto itr = bands.find(data.mapId);
+        if (itr == bands.end())
+            continue;
+        CreatureTemplate const* tmpl = sObjectMgr->GetCreatureTemplate(data.id);
+        if (!tmpl)
+            continue;
+        if (!lfgfill::MobGivesKillXp(CreatureIsCivilianCompat(tmpl), CreatureNeverAggrosCompat(tmpl),
+                tmpl->type == CREATURE_TYPE_CRITTER, (tmpl->flags_extra & CREATURE_FLAG_EXTRA_NO_XP) != 0,
+                tmpl->ModExperience <= 0.0f))
+            continue;
+        lfgfill::XpBand mob;
+        if (auto const* spawnClassic = sObjectMgr->GetCreatureClassicSpawnLevel(spawnId))
+            mob = lfgfill::MobLevelBand(true, spawnClassic->first, spawnClassic->second, false, 0, 0);
+        else if (auto const* entryClassic = sObjectMgr->GetCreatureClassicLevel(data.id))
+            mob = lfgfill::MobLevelBand(false, 0, 0, true, entryClassic->first, entryClassic->second);
+        lfgfill::MergeXpBand(itr->second, mob);
+    }
+    for (lfgfill::EncounterMob const& mob : lfgfill::kEncounterOnlyMobs)
+    {
+        auto itr = bands.find(mob.mapId);
+        if (itr == bands.end())
+            continue;
+        CreatureTemplate const* tmpl = sObjectMgr->GetCreatureTemplate(mob.entry);
+        if (!tmpl)
+            continue;
+        if (!lfgfill::MobGivesKillXp(CreatureIsCivilianCompat(tmpl), CreatureNeverAggrosCompat(tmpl),
+                tmpl->type == CREATURE_TYPE_CRITTER, (tmpl->flags_extra & CREATURE_FLAG_EXTRA_NO_XP) != 0,
+                tmpl->ModExperience <= 0.0f))
+            continue;
+        if (auto const* entryClassic = sObjectMgr->GetCreatureClassicLevel(mob.entry))
+            lfgfill::MergeXpBand(itr->second,
+                lfgfill::MobLevelBand(false, 0, 0, true, entryClassic->first, entryClassic->second));
+    }
+    return bands;
+}
+} // namespace
+
+lfgfill::XpBand DungeonMobBand(std::uint32_t mapId)
+{
+    if (!mapId)
+        return lfgfill::XpBand{};
+    static std::map<std::uint32_t, lfgfill::XpBand> const bands = BuildDungeonMobBands();
+    auto const itr = bands.find(mapId);
+    return itr == bands.end() ? lfgfill::XpBand{} : itr->second;
 }
 
 namespace
@@ -316,30 +387,43 @@ void ReleaseClaims(Entry& entry, char const* why)
 // teleport counts. A wipe leaves every member a ghost on the continent while the corpses lie in the instance: the run is
 // not over, so a dead member and a corpse in an instance count too. A connected member between maps has no map to read
 // (GetMap() would assert): its location is not known yet, so that defers as well.
-bool PartyInInstance(Group* group)
+struct PartyInstance
 {
+    bool defer = false;
+    std::uint32_t mapId = 0;
+    std::int32_t instanceId = 0;
+};
+
+PartyInstance PartyInInstance(Group* group)
+{
+    PartyInstance out;
     if (!group)
-        return false;
+        return out;
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
     {
         Player* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
         if (!member)
             continue;
-        if (member->IsBeingTeleported())
-            return true;
-        if (!member->IsAlive())
-            return true;
-        if (member->HasCorpse())
+        bool const isBot = BotMgr::Instance().IsBot(slot.guid);
+        bool const teleporting = member->IsBeingTeleported();
+        bool const dead = !member->IsAlive();
+        bool corpseInInstance = false;
+        if (isBot && member->HasCorpse())
             if (MapEntry const* corpseMap = sMapStore.LookupEntry(member->GetCorpseLocation().GetMapId()))
                 if (corpseMap->Instanceable())
-                    return true;
+                    corpseInInstance = true;
         Map* const map = member->FindMap();
-        if (!map)
-            return true;
-        if (map->Instanceable())
-            return true;
+        if (lfgfill::MemberDefersCapRelease(isBot, teleporting, dead, corpseInInstance, map && map->Instanceable(), !map))
+            out.defer = true;
+        // A battleground or arena shares Instanceable() but has no run lifetime to protect: remember only a dungeon, and
+        // keep the first one rather than letting a later slot overwrite the run.
+        if (map && map->IsDungeon() && !out.mapId)
+        {
+            out.mapId = member->GetMapId();
+            out.instanceId = member->GetInstanceId();
+        }
     }
-    return false;
+    return out;
 }
 
 // A re-post for a lower dungeon drops the cap under bots this fill already added: they go so the new listing keeps its
@@ -351,7 +435,55 @@ bool PartyInInstance(Group* group)
 void ReleaseClaimsAboveCap(Entry& entry, Player* player, std::uint32_t cap)
 {
     Group* playerGroup = player ? player->GetGroup() : nullptr;
-    bool const defer = PartyInInstance(playerGroup);
+    PartyInstance const partyInst = PartyInInstance(playerGroup);
+    // Any live fill-owned claim above the cap is a pending release, inside the instance or not: a re-post made while the
+    // party is inside must remember that run so the release waits for it to end; with none, a loaded instance must not
+    // suppress a later lower listing's release.
+    bool pending = false;
+    if (playerGroup)
+    {
+        for (Claim const& claim : entry.claims)
+        {
+            Player* bot = ObjectAccessor::FindConnectedPlayer(claim.bot);
+            bool const away = !bot || (!bot->IsBeingTeleported() && !bot->IsInWorld());
+            if (away || bot->GetGroup() != playerGroup)
+                continue;
+            if (lfgfill::ClaimOverCap(bot->GetLevel(), claim.owned, cap))
+            {
+                pending = true;
+                break;
+            }
+        }
+    }
+    bool const hasStored = entry.deferredMapId && entry.deferredInstanceId;
+    bool const partyInside = partyInst.mapId && partyInst.instanceId;
+    bool storedRunning = false;
+    if (pending && hasStored && !partyInside && !partyInst.defer && player)
+    {
+        bool const loaded = sMapMgr->FindMap(entry.deferredMapId, std::uint32_t(entry.deferredInstanceId)) != nullptr;
+        // A saved instance missing from the map registry still runs for the party; only a reset or a replaced instance
+        // ends the deferral. FindInstanceIdForPlayer can return a temporary pre-boss lock that survives a reset, so use
+        // the party's recent instance, which Group::ResetInstances forgets.
+        Group* const group = player->GetGroup();
+        std::uint32_t const recent = group ? group->GetRecentInstanceId(entry.deferredMapId)
+            : player->GetRecentInstanceId(entry.deferredMapId);
+        bool const resolves = recent == std::uint32_t(entry.deferredInstanceId);
+        storedRunning = lfgfill::StoredInstanceStillRunning(true, loaded, resolves);
+    }
+    lfgfill::CapReleasePlan const plan = lfgfill::PlanCapRelease(pending, partyInside, hasStored, storedRunning,
+        partyInst.defer);
+    // Remember the run's instance: a spirit-healer revive outside or a repair trip is still this run.
+    if (plan.remember)
+    {
+        entry.deferredMapId = partyInst.mapId;
+        entry.deferredInstanceId = partyInst.instanceId;
+    }
+    else if (plan.clear)
+    {
+        entry.deferredMapId = 0;
+        entry.deferredInstanceId = 0;
+    }
+    bool const defer = plan.defer;
     for (auto itr = entry.claims.begin(); itr != entry.claims.end();)
     {
         Player* bot = ObjectAccessor::FindConnectedPlayer(itr->bot);
@@ -457,7 +589,9 @@ std::uint32_t XpJudgeLevel(Player* player)
         memberLevels.reserve(group->GetMembersCount());
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (!BotMgr::Instance().IsBot(slot.guid))
-                if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                // A member in a far teleport is off its old map but still connected: FindPlayer would drop it and
+                // temporarily clear the cap, releasing the deferred run.
+                if (Player* member = ObjectAccessor::FindConnectedPlayer(slot.guid))
                     memberLevels.push_back(member->GetLevel());
     }
     return lfgfill::LowestLevel(player->GetLevel(), memberLevels);
@@ -480,8 +614,17 @@ std::uint32_t XpMobLevel(Entry const& entry, Player* player)
     if (entry.listing)
         return lfgfill::EffectiveXpFloor(partyLevel, entry.xpBands);
     if (LFGDungeonsEntry const* dungeon = sLFGDungeonsStore.LookupEntry(entry.dungeon))
-        return lfgfill::EffectiveXpFloor(partyLevel, groupfinder::LowestDungeonFloor(std::uint32_t(dungeon->MapID)),
-            groupfinder::HighestDungeonCeiling(std::uint32_t(dungeon->MapID)));
+    {
+        std::uint32_t const mapId = std::uint32_t(dungeon->MapID);
+        if (!groupfinder::MapHasSeparateDungeonBands(mapId))
+        {
+            lfgfill::XpBand const band = DungeonMobBand(mapId);
+            if (band.floor)
+                return lfgfill::EffectiveXpFloor(partyLevel, band.floor, band.ceiling);
+        }
+        return lfgfill::EffectiveXpFloor(partyLevel, groupfinder::LowestDungeonFloor(mapId),
+            groupfinder::HighestDungeonCeiling(mapId));
+    }
     return partyLevel;
 }
 
