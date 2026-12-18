@@ -762,6 +762,36 @@ const plainSeen = B.model(ANCHOR_TABLE, { entry: 9003, au: [] }, [{ k: "cast", t
   .abilities.find((a) => a.sid === 8);
 assert.deepStrictEqual([plainSeen.next.lo, plainSeen.next.hi], [26000, 29000], "no flag: the repeat window is unchanged");
 
+// ---- a repeated phase resets its from= timer on each new entry (Nanaya's crystal cycle) ---------------------------
+const REPEAT_TABLE = B.normalize({ bosses: [
+  { entry: 9101, name: "Repeat Boss", map: 309, order: 0,
+    abilities: [{ key: "51", a: 6000, b: 12000, c: 12000, d: "p=blue;from=blue;t=random" }],
+    phases: [{ key: "blue", a: "aura=501", b: 1 }, { key: "red", a: "aura=502", b: 2 }], adds: [], notes: [] },
+]});
+const repeatRow = (m) => m.abilities.find((a) => a.sid === 51);
+let rp = B.model(REPEAT_TABLE, { entry: 9101, au: [{ id: 501 }] }, [], 0, 19000,
+  { priorPhase: null, phaseAt: {} });
+assert.strictEqual(rp.phase, "blue");
+assert.strictEqual(rp.phaseAt.blue, 19000, "the first blue entry is recorded");
+assert.deepStrictEqual([repeatRow(rp).next.lo, repeatRow(rp).next.hi], [25000, 25000],
+  "the first blue cast is six seconds after the entry");
+const blueCast = [{ k: "cast", t: 25000, sid: 51 }];
+rp = B.model(REPEAT_TABLE, { entry: 9101, au: [{ id: 501 }] }, blueCast, 0, 30000,
+  { priorPhase: "blue", phaseAt: rp.phaseAt });
+assert.strictEqual(rp.phaseAt.blue, 19000, "the same phase on the next report keeps its entry");
+assert.deepStrictEqual([repeatRow(rp).next.lo, repeatRow(rp).next.hi], [37000, 37000],
+  "after the cast the repeat window counts from the cast");
+rp = B.model(REPEAT_TABLE, { entry: 9101, au: [{ id: 502 }] }, blueCast, 0, 35000,
+  { priorPhase: "blue", phaseAt: rp.phaseAt });
+assert.strictEqual(rp.phase, "red");
+assert.strictEqual(rp.phaseAt.red, 35000, "the red entry is recorded");
+rp = B.model(REPEAT_TABLE, { entry: 9101, au: [{ id: 501 }] }, blueCast, 0, 87000,
+  { priorPhase: "red", phaseAt: rp.phaseAt });
+assert.strictEqual(rp.phase, "blue");
+assert.strictEqual(rp.phaseAt.blue, 87000, "a revisited phase records the new entry");
+assert.deepStrictEqual([repeatRow(rp).next.lo, repeatRow(rp).next.hi], [93000, 93000],
+  "the old cast is not the anchor after the phase is re-entered");
+
 const jsonFlags = B.normalize({ bosses: [{ entry: 9004, abilities: [
   { key: "7", a: 0, b: 0, c: 0, d: "", dur: 15000, from: "fight" }], phases: [] }] });
 assert.deepStrictEqual(B.bossFor(jsonFlags, 9004).abilities[0].flags, { dur: 15000, from: "fight" },

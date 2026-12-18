@@ -591,6 +591,14 @@ class BossDataTest(unittest.TestCase):
         self.assertFalse(boss_data._has_number([(1, "x = 1000 * 60 * 5;")], 3000))
         self.assertFalse(boss_data._has_number([(1, "a1000 * 10")], 10000))
 
+    def test_has_number_reads_cpp_duration_literals(self):
+        lines = [(1, "{ SPELL_X, CstTarget::Tank, 3600ms, 6s, 10s }"), (2, "_events.Repeat(17s);")]
+        self.assertTrue(boss_data._has_number(lines, 6000))
+        self.assertTrue(boss_data._has_number(lines, 10000))
+        self.assertTrue(boss_data._has_number(lines, 17000))
+        self.assertFalse(boss_data._has_number(lines, 7000))
+        self.assertFalse(boss_data._has_number([(1, "// 6 s later")], 6000))
+
     def test_unknown_ok_reason_fails(self):
         rows = [ability(d="t=random;ok=banana"), add(),
                 phase("p1", "start", 1, source="boss.cpp:3")]
@@ -958,6 +966,35 @@ class BossDataTest(unittest.TestCase):
         # The Hall of Thanes adds 4 bosses and 10, The Shaper's Terrace adds 7 bosses and 25.
         self.assertEqual(len(doc["bosses"]), 414)
         self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1488)
+
+    def test_shapers_rows_cite_the_pinned_core(self):
+        script = "src/server/scripts/Custom/Classic/instances/shapers_terrace/classic_instance_shapers_terrace.cpp"
+        pin = (ROOT / "forever" / "PINNED_CORE").read_text(encoding="utf-8").strip()
+        candidates = []
+        if os.environ.get("FOREVER_CORE"):
+            candidates.append(Path(os.environ["FOREVER_CORE"]))
+        candidates += [Path.home() / "ForeverCore", Path.home() / ("ForeverCore-" + pin[:9])]
+        text = None
+        for core in candidates:
+            if not (core / ".git").exists() and not (core / "src").exists():
+                continue
+            run = subprocess.run(["git", "-C", str(core), "show", f"{pin}:{script}"], capture_output=True, text=True)
+            if run.returncode == 0:
+                text = run.stdout
+                break
+        if text is None:
+            self.skipTest("no ForeverCore checkout at %s" % pin)
+        rows = [row for row in boss_data.read_rows(boss_data.DEFAULT_CSV)
+                if row["map"] == "the_shapers_terrace" and row["source"]]
+        with tempfile.TemporaryDirectory() as work:
+            target = Path(work) / script
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            cache = {}
+            for row in rows:
+                messages = list(boss_data.check_citations(
+                    row, boss_data.parse_source(row), Path(work), Path(work) / "kb", cache))
+                self.assertEqual(messages, [], row["key"])
 
     def test_committed_anchored_timers(self):
         rows = boss_data.read_rows(boss_data.DEFAULT_CSV)

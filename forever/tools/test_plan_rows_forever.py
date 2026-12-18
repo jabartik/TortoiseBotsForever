@@ -141,6 +141,116 @@ def blackmaw_exit_clearance(steps):
                     yield math.dist(spot, center) - edge, key, f'facing {facing}, slot {slot}/{count}'
 
 
+SHAPERS_EXIT = (-5800.0, -1280.0, -6.7)
+SHAPERS_EXIT_RADIUS_YD = 4.0
+SHAPERS_LANDING = (-5894.650, -1006.330, 9.600)
+SHAPERS_SLIME_STAND = (-5800.000, -1247.000, -6.300)
+SHAPERS_APPROACH_YD = 20.0
+SHAPERS_APPROACHES = {
+    (0, 2): (-5837.515, -1043.370, 12.990),
+    (1, 0): (-5670.428, -1092.918, 10.800),
+    (2, 0): (-5868.880, -1254.800, -6.200),
+    (3, 0): (-6033.905, -1454.470, 5.100),
+    (4, 0): (-5934.740, -1728.810, 9.260),
+    (5, 0): (-5847.170, -1763.147, 20.500),
+}
+
+
+def shapers_exit_clearance(steps):
+    """Check every party position and follower slot against map 3001's exit trigger."""
+    edge = SHAPERS_EXIT_RADIUS_YD + 1.5  # sphere 329 plus DEFAULT_PLAYER_COMBAT_REACH
+    distance = SHAPERS_EXIT_RADIUS_YD + 0.389  # RaidFollowDistance plus DEFAULT_PLAYER_BOUNDING_RADIUS
+    for key, row in sorted(steps.items()):
+        if row['kind'] == 'pull' and int(row['flags']) & 8192:
+            continue  # the party holds the stand row before it, checked as a move
+        x, y, z = float(row['x']), float(row['y']), float(row['z'])
+        yield math.dist((x, y, z), SHAPERS_EXIT) - edge, key, 'stand'
+        for facing in (0.0, 4.788):
+            for count in range(1, 5):
+                for slot in range(count):
+                    t = slot / (count - 1) - 0.5 if count > 1 else 0.0
+                    angle = facing + math.pi + math.radians(150) * t
+                    spot = x + distance * math.cos(angle), y + distance * math.sin(angle), z
+                    yield math.dist(spot, SHAPERS_EXIT) - edge, key, f'facing {facing}, slot {slot}/{count}'
+
+
+def check_the_shapers_terrace(plan, steps, units, spawns, paths):
+    """Check the entrance crossing, the exit clearance, the stand pull, opening approaches and boss grouping."""
+    problems = []
+
+    def xyz(r):
+        return float(r['x']), float(r['y']), float(r['z'])
+
+    ledge, landing = steps.get((0, 0)), steps.get((0, 1))
+    if (not ledge or ledge['kind'] != 'move' or xyz(ledge) != (-5914.010, -977.200, 63.380)
+            or not landing or landing['kind'] != 'portal' or int(landing['entry']) != 0
+            or int(landing['flags']) != 134217728 or float(landing['radius']) != 8.0
+            or xyz(landing) != SHAPERS_LANDING):
+        problems.append('the entrance drop is not the walkable ledge move then a landing-only portal checkpoint at the pool')
+    for key, want in sorted(SHAPERS_APPROACHES.items()):
+        row = steps.get(key)
+        if not row or row['kind'] != 'move' or xyz(row) != want:
+            problems.append(f'opening approach {key} is not the clear move {want}')
+            continue
+        nxt = steps.get((key[0], key[1] + 1))
+        if not nxt or nxt['kind'] != 'pull':
+            problems.append(f'opening approach {key} does not lead to a pull')
+            continue
+        living = [u for u in units if (int(u['leg']), int(u['seq'])) >= (key[0], key[1] + 1)]
+        if living:
+            near = min(math.dist(xyz(row), xyz(u)) for u in living)
+            if near < SHAPERS_APPROACH_YD:
+                problems.append(f'opening approach {key} stands {near:.1f} yd from a live unit (want {SHAPERS_APPROACH_YD:.0f}+)')
+    stand, pull = steps.get((1, 16)), steps.get((1, 17))
+    if not stand or stand['kind'] != 'move' or xyz(stand) != SHAPERS_SLIME_STAND:
+        problems.append('the Seeping Slime pull has no safe stand move at leg 1 seq 16')
+    if not pull or pull['kind'] != 'pull' or int(pull['flags']) != (8192 | 16777216) or str(pull['entries']) != '262684':
+        problems.append('the Seeping Slime pull is not a ranged no-walk stand pull (flags 16785408)')
+    elif stand:
+        own = [u for u in units if (int(u['leg']), int(u['seq'])) == (1, 17)]
+        if not own:
+            problems.append('the Seeping Slime pull has no own unit rows')
+        else:
+            near = min(math.dist(xyz(stand), xyz(u)) for u in own)
+            if not 22.0 <= near <= 30.0:
+                problems.append(f'the Seeping Slime stand is {near:.1f} yd from its nearest slime (want 22-30)')
+        others = [u for u in units if (int(u['leg']), int(u['seq'])) > (1, 17)
+                  and abs(float(u['z']) - SHAPERS_SLIME_STAND[2]) <= 8.0]
+        if others and min(math.dist(xyz(stand), xyz(u)) for u in others) < 25.0:
+            problems.append('the Seeping Slime stand is within 25 yd of a pack not cleared yet')
+    for gap, key, spot in shapers_exit_clearance(steps):
+        if not gap > 6.0:
+            problems.append(f'{key} {spot} has {gap:.3f} yd clearance from the exit trigger, need > 6')
+            break
+    boss = steps.get((0, 78))
+    if (not boss or boss['kind'] != 'boss' or int(boss['entry']) != 261811
+            or str(boss['entries']) != '253218,261898'):
+        problems.append("Tor'Rel's boss row does not keep Izha'Rel first and group the two Ravasaur juveniles")
+    else:
+        rows = [u for u in units if (int(u['leg']), int(u['seq'])) == (0, 78)]
+        if sorted((int(u['entry']), str(u['role'])) for u in rows) != [
+                (253218, 'first'), (261811, 'boss'), (261898, 'pack'), (261898, 'pack')]:
+            problems.append("Tor'Rel's boss row does not own both Ravasaur juveniles")
+        bosses = [u for u in units if int(u['entry']) in (261811, 253218)]
+        for u in units:
+            if (int(u['leg']), int(u['seq'])) == (0, 78):
+                continue
+            d = min(math.dist(xyz(u), xyz(b)) for b in bosses) if bosses else 999.0
+            if d < 10.0:
+                problems.append(f"unit row leg {u['leg']} seq {u['seq']} {u['entry']} stands {d:.1f} yd from a Ravasaur boss "
+                                f"(10 yd family assistance)")
+                break
+    for r in steps.values():
+        if r['kind'] == 'pull' and str(r['entries']) == '261898' and any(
+                math.hypot(float(r['x']) - x, float(r['y']) - y) < 1.0
+                for x, y in ((-5627.950, -1213.860), (-5627.340, -1232.540))):
+            problems.append("a separate pull row still pulls a Ravasaur juvenile beside Tor'Rel")
+            break
+    errors, _warnings = PC.clearance(steps, units, 3001)
+    problems.extend('plan_clearance: ' + e for e in errors)
+    return ['the_shapers_terrace: ' + p for p in problems]
+
+
 def check_blackmaw(plan, steps, units, spawns, paths):
     """Match the encounter gates and both independent walking surfaces on map 2974."""
     route = [steps[key] for key in sorted(steps)]
@@ -394,6 +504,8 @@ def check(path, map_id):
         errs.extend(check_blackmaw(plan, steps, units, spawns, paths))
     if name == 'city_of_dalaran':
         errs.extend(check_city_of_dalaran(steps, units, spawns, paths))
+    if name == 'the_shapers_terrace':
+        errs.extend(check_the_shapers_terrace(plan, steps, units, spawns, paths))
     if plan['plan'] == 'shadowfang_keep':
         # the courtyard gossip rows the script adds (the exporter refuses gossip): one per team, right before the door's
         # wait, each naming the door, so the party's own row talks and the other one is skipped
@@ -20520,6 +20632,21 @@ def test_sunken_temple_group27_before_hakkar_wait_r14():
     return problems
 
 
+def test_the_shapers_terrace_review():
+    """The Shaper's Terrace review round 1: landing checkpoint, exit clearance, clear approaches and boss grouping."""
+    path, map_id = shipped()['the_shapers_terrace']
+    _name, _n, errs = check(path, map_id)
+    problems = list(errs)
+    steps = {(int(s['leg']), int(s['seq'])): dict(s) for s in read_plan(path)['ai_dungeon_step'][1]}
+    plain = dict(steps[(1, 17)])
+    plain['flags'] = 0
+    probe = dict(steps)
+    probe[(1, 17)] = plain
+    if not any(gap <= 6.0 for gap, _key, _spot in shapers_exit_clearance(probe)):
+        problems.append('the exit clearance check does not catch a plain Seeping Slime pull')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -20993,6 +21120,11 @@ def main():
     bad += bool(problems)
     problems = test_dire_maul_east_group46_stand_lasher_reach()
     print('dire_maul_east group 46 stand, lasher reach:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_shapers_terrace_review()
+    print("the_shapers_terrace review round 1:", 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

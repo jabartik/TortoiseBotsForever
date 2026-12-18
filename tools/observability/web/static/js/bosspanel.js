@@ -362,11 +362,12 @@
       if (!slots || slots.length <= 1) return true;
       return e.e === null || e.e === b.entry || !slots.some((s) => s.boss.entry === e.e);
     };
-    // The first fight-relative moment each phase was seen. A caller that keeps the map across reports gets the phase's
-    // start; the first report that showed the phase records it, so a from= window starts up to one report late. A ghost
-    // row (a boss the reports no longer carry) says nothing about the phase and records no start.
+    // The fight-relative moment each phase was entered: the first report that shows a phase records it, and a phase
+    // re-entered after another (priorPhase differs) records the new entry, so a from= timer starts over on a repeat
+    // cycle. A ghost row (a boss the reports no longer carry) says nothing about the phase and records no start.
     let phaseTimes = opts && opts.phaseAt && typeof opts.phaseAt === "object" ? opts.phaseAt : null;
-    if (phaseTimes && !mob.ghost && ph.phase && !Object.prototype.hasOwnProperty.call(phaseTimes, ph.phase)) {
+    if (phaseTimes && !mob.ghost && ph.phase &&
+        (!Object.prototype.hasOwnProperty.call(phaseTimes, ph.phase) || (priorPhase != null && priorPhase !== ph.phase))) {
       phaseTimes = Object.assign({}, phaseTimes);
       phaseTimes[ph.phase] = elapsed;
     }
@@ -395,17 +396,23 @@
       const lastMs = seen ? Math.max(0, now - (start + at)) : null;
       let next = null;
       if (!flags.hpBelow) {
-        if (seen) {
+        const fromStart = flags.from && phaseTimes && Object.prototype.hasOwnProperty.call(phaseTimes, flags.from)
+          ? phaseTimes[flags.from] : null;
+        // A sighting before the current entry into a from= phase belongs to the previous cycle: the core resets that
+        // ability's first timer on every entry into the phase.
+        const seenInPhase = seen && (fromStart === null || at >= fromStart);
+        if (seenInPhase) {
           if (a.repeatMax > 0) {
             // A dur= row's aura ends with the cast, so the window counts from the latest cast; a later ab/da/dr
             // sighting is a fade or refresh, not a new cast. Without any cast event the sighting is the best anchor.
             const dur = flags.dur || 0;
-            const anchor = dur && a.sid in castAt ? castAt[a.sid] : at;
+            const cast = dur && a.sid in castAt && (fromStart === null || castAt[a.sid] >= fromStart) ? castAt[a.sid] : null;
+            const anchor = cast !== null ? cast : at;
             next = { lo: anchor + dur + a.repeatMin, hi: anchor + dur + a.repeatMax, at: elapsed };
           }
         } else if (flags.from) {
-          next = phaseTimes && Object.prototype.hasOwnProperty.call(phaseTimes, flags.from) && a.first > 0
-            ? { lo: phaseTimes[flags.from] + a.first, hi: phaseTimes[flags.from] + a.first, at: elapsed }
+          next = fromStart !== null && a.first > 0
+            ? { lo: fromStart + a.first, hi: fromStart + a.first, at: elapsed }
             : null;
         } else if (a.first > 0) next = { lo: a.first, hi: a.first, at: elapsed };
       }

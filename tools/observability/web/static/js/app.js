@@ -9248,7 +9248,7 @@
   // The committed boss table is one file for every raid; its phase latch is remembered per fight, so a boss that healed back
   // over an hp< threshold keeps the phase the group saw. Missing file or an older daemon: no panel and no map changes.
   const cmdBossPhase = {};
-  // phaseKey -> {start: the live fight's start ms, times: {phase name: ms since it when first seen}}
+  // phaseKey -> {start: the live fight's start ms, times: {phase name: ms since it when entered}}
   const cmdBossPhaseAt = {};
   const cmdBossSeen = {}; // commander -> entry -> {name, seenAt}: a boss the fight had and the reports now leave out
   function cmdBossTable() {
