@@ -60407,6 +60407,41 @@ static void TestStandLeashGuardedRouteObject()
     CHECK(!ai::StandPullSupportWalkPassesIdlePack(fromWaypoint, 2, unit));   // the member is already inside the radius at that height: it may step away
 }
 
+// TortoiseBots.Run.LeashLivePath: a point spline running while the leash holds the member but with no guarded-route record
+// (launched before the leash took hold) is read before it walks on; the key off keeps today's no-record return.
+static void TestStandLeashLivePointPathRead()
+{
+    using ai::StandLeashLivePointPathRead;
+    using ai::StandLeashPhase;
+    // Key off: no live point path is read under either phase (today's behaviour).
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Window, false, true, false));
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Fight, false, true, false));
+    // Key on, leash holding, a live point spline with a remaining route: read it.
+    CHECK(StandLeashLivePointPathRead(StandLeashPhase::Window, true, true, false));
+    CHECK(StandLeashLivePointPathRead(StandLeashPhase::Fight, true, true, false));
+    // No leash holds the member, no point generator owns the move, or its spline is paused/finished: nothing to read now.
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Off, true, true, false));
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Fight, true, false, false));
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Fight, true, true, true));
+    // A spell charge (Charge, Intercept) also installs a point generator: it is the spell's movement, never a live walk to judge.
+    for (StandLeashPhase phase : { StandLeashPhase::Window, StandLeashPhase::Fight })
+        CHECK(!StandLeashLivePointPathRead(phase, true, true, false, true));
+}
+
+// TortoiseBots.Run.LeashLivePath: an exempt movement is followed through the point generator that owns it (initialization and
+// re-paths launch new splines under the same generator) or, for a raw spline with no generator, while that spline stands; a
+// different generator or another spline retires the exemption.
+static void TestStandLeashExemptMoveStillOwns()
+{
+    using ai::StandLeashExemptMoveStillOwns;
+    CHECK(StandLeashExemptMoveStillOwns(true, true, true, false, true)); // the same generator, after it launched its own spline
+    CHECK(!StandLeashExemptMoveStillOwns(true, false, true, true, true)); // another generator replaced it
+    CHECK(StandLeashExemptMoveStillOwns(false, false, true, true, false)); // a raw spline with no point generator
+    CHECK(!StandLeashExemptMoveStillOwns(false, false, true, false, false)); // another spline replaced the raw one
+    CHECK(!StandLeashExemptMoveStillOwns(false, false, true, true, true)); // a point generator replaced the raw spline
+    CHECK(!StandLeashExemptMoveStillOwns(false, false, false, false, false)); // nothing recorded
+}
+
 // fu-pet-stays-at-stand-1215: a party pet is kept at the stand during a stand pull's leash (key AiPlayerbot.DungeonRunStandPullPetStay).
 // The stand is the origin-shifted point (-486.0, -62.0, -90.73); the pet and its victim are given by their distance to the stand. Sunken
 // Temple st-full7-1502 step 2930: the pet went 18.8 yd out to a skeleton while the tank's give-up released the leash's members.
@@ -99917,6 +99952,8 @@ int main()
     TestStandLeashRingedDestinationIsClampedToTheRingEdge();
     TestStandLeashProjectedEdgePointKeepsOutOfRings();
     TestStandLeashGuardedRouteObject();
+    TestStandLeashLivePointPathRead();
+    TestStandLeashExemptMoveStillOwns();
     TestStandLeashPetStayR1215();
     TestStandLeashPetSavedStanceR1215();
     TestStandLeashWindowEndsWhenThePackArrives();

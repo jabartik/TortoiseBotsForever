@@ -1480,6 +1480,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
                 ai::StandLeashRouteForget(bot);
             else if (supportWalkRouteGuard)
                 ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);
+            if ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard)
+                ai::StandLeashRouteExempt(bot);
             return true;
         }
         if (!WalkChecked(movePosition, moveMode == FORCED_MOVEMENT_WALK))
@@ -1491,6 +1493,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             ai::StandLeashRouteForget(bot);
         else if (supportWalkRouteGuard)
             ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);
+        if ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard)
+            ai::StandLeashRouteExempt(bot);
         return true;
     }
 
@@ -1819,6 +1823,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);
     if (ai::StandPullPlayerOrdered(ai, leashOrderedTarget))
         ai::StandLeashRouteForget(bot);
+    if ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard)
+        ai::StandLeashRouteExempt(bot);
     // The spline keeps walking server-side; wake the next turn a margin
     // BEFORE this leg ends so the travel action can chain the next leg in
     // the same Execute instead of standing still until a fresh turn.
@@ -2407,6 +2413,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
     if (supportWalkRouteGuard)
         ai::StandLeashRouteRemember(bot, leashSource); // the guarded hand-off's spline is its checked route (a core re-path with an idle pack in the read was refused above)
+    if (leashSource == ai::StandLeashSource::Hazard)
+        ai::StandLeashRouteExempt(bot);
     lastMove.setPath(TravelPath()); // not reused: the next try asks again
     lastMove.movePathType = f.coreType;
     lastMove.moveFailReason = MOVE_FAIL_NONE;
@@ -5636,6 +5644,8 @@ bool MovementAction::StepDownOffLedge(Unit* target)
         ai::StandLeashRouteForget(bot);
     else if (ai::StandLeashRouteGuardOn(ai, bot, leashSource))
         ai::StandLeashRouteRemember(bot, leashSource);
+    if (leashSource == ai::StandLeashSource::Hazard)
+        ai::StandLeashRouteExempt(bot);
 
     WaitForReach(std::sqrt(ex * ex + ey * ey) + std::sqrt(lx * lx + ly * ly + lz * lz));
 

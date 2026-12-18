@@ -95,6 +95,9 @@ namespace ai
     // any other spline that replaces it with the same guard and stops one that fails it.
     void StandLeashRouteRemember(Player* bot, StandLeashSource source);
     void StandLeashRouteForget(Player* bot);
+    // A point spline launched outside the guard (a player-ordered walk, a hazard step-out): the live-path read skips it until
+    // another spline takes its place.
+    void StandLeashRouteExempt(Player* bot);
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
     // The host's walk-backs (TbOrders.cpp): refused when the route to the point passes an idle pack; the move they start is recorded.
     bool StandLeashWalkBackVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z);

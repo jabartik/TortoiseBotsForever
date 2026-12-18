@@ -705,6 +705,28 @@ namespace ai
         return sameSpline ? StandLeashRouteCheck::Keep : StandLeashRouteCheck::Judge;
     }
 
+    // TortoiseBots.Run.LeashLivePath: a point spline running while the leash holds the member but with no guarded-route record
+    // (a move launched before the leash took hold) is read from its live spline before it walks on. The supervisor reads its
+    // remaining route and destination, records it only after both pass the same guard, and stops one that fails.
+    inline bool StandLeashLivePointPathRead(StandLeashPhase phase, bool keyOn, bool pointMoveAlive, bool splineFinalized,
+        bool spellCharge = false)
+    {
+        return keyOn && phase != StandLeashPhase::Off && pointMoveAlive && !splineFinalized && !spellCharge;
+    }
+
+    // TortoiseBots.Run.LeashLivePath: an exempt movement is followed through the point generator that owns it (its
+    // initialization and re-paths launch new splines under the same generator) or, for a raw spline with no generator, while that
+    // spline stands. A different generator, or a point generator taking over a raw spline, is a replacement: retire the exemption.
+    inline bool StandLeashExemptMoveStillOwns(bool recordedGenerator, bool sameGenerator, bool recordedSpline, bool sameSpline,
+        bool pointGeneratorAlive)
+    {
+        if (recordedGenerator)
+            return sameGenerator;
+        if (pointGeneratorAlive)
+            return false;
+        return recordedSpline && sameSpline;
+    }
+
     // The swim hand-off's route: the core replaces the spline's first vertex with the swimmer's actual position, so the route the guard
     // reads starts at that position, whatever the height of the first waypoint (a first waypoint within one yard on the ground plane
     // used to be dropped, and the first leg was read from the wrong height). True when the first waypoint is that vertex.

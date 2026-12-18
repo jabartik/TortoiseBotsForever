@@ -1510,6 +1510,19 @@ TortoiseBots.Run.TetherHoldAfterChecks = 0
 TortoiseBots.Run.BlinkIdleGuard = 0
 
 #
+#    TortoiseBots.Run.LeashLivePath
+#        Description: When a stand-pull leash holds a dungeon run member whose point move is already running (launched before the
+#                     leash took hold, so it has no guarded-route record), the supervision reads that move's live spline before it
+#                     walks on: the remaining route must not pass an idle pack's waking range and the destination must pass the
+#                     leash's stand and keep-out checks. A move that passes is recorded for the usual recheck; one that fails is
+#                     stopped on the spot. Player-ordered moves and hazard step-outs are skipped. Bots in a running dungeon run only.
+#                     Off by default: a point move with no record is left alone as before. Read every tick, so `.reload config` applies it.
+#        Default:     0
+#
+
+TortoiseBots.Run.LeashLivePath = 0
+
+#
 #    TortoiseBots.Run.RestFightIdleMates
 #        Description: On a rest, wait_clear or wait_object row, a pull or boss row of the plan counts as engaged (so a caster hitting
 #                     from its camp is taken rather than left alone) only when 2 or more of its units fight the party. A single

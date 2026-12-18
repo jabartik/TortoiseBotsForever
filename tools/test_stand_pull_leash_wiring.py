@@ -1052,7 +1052,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
     def test_paused_point_move_keeps_its_guard_record(self):
         # Codex r15 high 2: a rooted / casting member's point generator resumes with a new spline: the record outlives the finalized one.
         sup = body(REACH, "void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)")
-        self.assertIn("GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE;", sup)
+        self.assertIn("currentGenerator->GetMovementGeneratorType() == POINT_MOTION_TYPE;", sup)
         self.assertIn("bot->movespline->Finalized() || WorldTimer::getMSTime() - it->second.checkedMs < kStandLeashRouteRecheckMs", sup)
         self.assertIn("return moveAlive ? StandLeashRouteCheck::Keep : StandLeashRouteCheck::Forget;", POLICY)
 
