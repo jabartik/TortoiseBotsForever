@@ -29,8 +29,9 @@ reference tables by hand: `python3 tools/gen_docs_lists.py --check` fails when a
 generated one, and `tools/regen-after-merge.sh` runs the generator after a merge. Each guide front matter and each
 reference JSON carries the plan's `map`, which the generator validates against the effective plan SQL map: it replays
 plan metadata updates from the plan's defining INSERT onward in its own file and later migrations in filename order,
-honors transaction boundaries, and compares guards with the column types. It reads every plan row in exporter-format
-INSERTs and fails on unreadable plan definitions or unsupported migration shapes instead of leaving a stale row.
+honors transaction boundaries, compares plan predicates and comment guards with the tables' case-insensitive
+`utf8mb4_unicode_ci` collation, and fails closed on every unsupported write to `ai_dungeon_plan`. It reads every plan
+row in exporter-format INSERTs and fails on unreadable plan definitions instead of leaving a stale row.
 
 `forever/data/run-knobs-139.tsv` is **not** fully generated: its rows carry authored notes, so it merges
 normally. Only its `file:line` citations move with the code, and `tools/regen-after-merge.sh` refreshes
@@ -92,9 +93,11 @@ generator deliberately leaves out (`docs/server/config-keys.md` lists them).
 Only when all of them pass does it stage every output it validated (every generated file and the refreshed
 run-knob table, which the generators read) and clear the pending list; an instance table whose core
 checkout was missing is never staged automatically. A failure keeps the list and the
-conflict and restores only the outputs the run actually wrote while they still hold the bytes the
-generator wrote, so a concurrent save is never discarded and you can fix the source and run it again from
-the same state; once the outputs are staged, a later failure leaves them staged for review instead.
+conflict and restores only outputs that completed generators changed (and outputs an interrupted generator
+changed during its run) while they still hold the bytes the generator wrote; an unwritten output or a
+concurrent save is never discarded, and a failed generator's own partial writes are left for review. Fix the
+source and run it again from the same state; once the outputs are staged, a later failure leaves them
+staged for review instead.
 
 It stages a conflicted generated file only when the pending record's ours/theirs blobs still match the
 unmerged index stages. That rejects an entry left by an aborted merge, and a modify/delete conflict on
