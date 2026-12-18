@@ -537,8 +537,8 @@ public:
     // Whether `victim` is the party's pet: a real pet (UNIT_MASK_PET, never a guardian) owned by the bot, its master,
     // or a group member (PetHoldPolicy.h IsFriendlyPet).
     static bool IsFriendlyPetHold(Player* bot, Unit* victim);
-    // Both taunt checks share the same per-pet recovery state and stand-down rules (PetHoldPolicy.h).
-    static bool PetHoldsMobForTank(Player* bot, Unit* mob);
+    // Update the pet's recovery state and return whether the tank should leave this mob to the pet.
+    static bool UpdatePetHoldForTank(Player* bot, Unit* mob);
     static bool HasExplicitNonTankRole(Player* player);
     static bool IsHeal(Player* player, bool inGroup = true);
     // This bot's white-damage stop on a boss whose `threat_successor` row carries `strict`
@@ -1181,7 +1181,13 @@ public:
     // a leftover delay (teleport grace, failed cast, blocked tick) stall the
     // command's next step. The pull commands need it - they force one tick
     // inline, but the pull itself continues on the bot's own ticks.
-    void ClearActionClock() { ResetAIInternalUpdateDelay(); }
+    void ClearActionClock() { ResetAIInternalUpdateDelay(); mealSleepSinceMs = 0; }
+    // A meal (food/drink item or cheat meal) just put the AI to sleep for
+    // durationMs: UpdateAI ends that sleep early when the bot is not seated on
+    // a meal aura after the grace (policy/combat/MealSleepPolicy.h).
+    void NoteMealSleep(uint32 durationMs);
+    uint32 mealSleepSinceMs = 0;
+    uint32 mealSleepUntilMs = 0;
     // Seated on a drink (true) or a food (false) aura.
     bool HasSeatedMeal(bool drink) const;
 
@@ -1447,6 +1453,8 @@ protected:
     ObjectGuid standLeashPetGuid_;
     // The pet of the player's last explicit pet order (NotePlayerPetOrder); empty after a follow order.
     ObjectGuid playerPetOrderGuid_;
+    // The player's explicit pet call request (SetPetAction "call"); cleared by any later pet order.
+    bool playerPetCallOrdered_ = false;
     // After a change to "wait for attack" in the engines of `type` by anyone
     // but the window itself: those copies are no longer the pull's, and the
     // hold is over once the combat engine has none left.
@@ -1475,8 +1483,17 @@ public:
     bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance; }
     // The pet the player last gave an explicit order (attack, stay or a stance); a follow order clears it (ObjectGuid()). The stand leash
     // yields that pet to the player, so neither its supervise nor the legacy recall replaces the order with FOLLOW.
-    void NotePlayerPetOrder(ObjectGuid const& petGuid) { playerPetOrderGuid_ = petGuid; }
-    bool PlayerPetOrdered(ObjectGuid const& petGuid) const { return !petGuid.IsEmpty() && playerPetOrderGuid_ == petGuid; }
+    void NotePlayerPetOrder(ObjectGuid const& petGuid)
+    {
+        playerPetOrderGuid_ = petGuid;
+        playerPetCallOrdered_ = false;
+    }
+    void NotePlayerPetCallOrder() { playerPetCallOrdered_ = true; }
+    bool PlayerPetOrdered(ObjectGuid const& petGuid) const
+    {
+        return !petGuid.IsEmpty() && (playerPetOrderGuid_ == petGuid || playerPetCallOrdered_);
+    }
+    bool PlayerPetCallOrdered() const { return playerPetCallOrdered_; }
     // Stand every pet and guardian of this bot down while a creature is charming a member of its group, and clear
     // the combat it may already have against that member; restore the stances once no such member is up. Runs every
     // update, before the engines: the core's PetAI target pick is not ours to refuse (see CharmedAllyParksPet).

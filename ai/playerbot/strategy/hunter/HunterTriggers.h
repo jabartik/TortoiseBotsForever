@@ -752,7 +752,14 @@ private:
         bool m_hadPet = false;
         uint32 m_slotSinceMs = 0;
     public:
-        HunterNoPet(PlayerbotAI* ai) : Trigger(ai, "no pet", 1) {}
+        HunterNoPet(PlayerbotAI* ai) : Trigger(ai, "hunter no pet", 1) {}
+        virtual bool IsActive() override;
+    };
+
+    class HunterLoneWolfPetOutTrigger : public Trigger
+    {
+    public:
+        HunterLoneWolfPetOutTrigger(PlayerbotAI* ai) : Trigger(ai, "lone wolf pet out", 1) {}
         virtual bool IsActive() override;
     };
 

@@ -1,6 +1,7 @@
 
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
+#include "Config.h"
 #include "host/TbSpellHelpers.h"
 #include "GenericActions.h"
 #include "AttackAction.h"
@@ -13,6 +14,7 @@
 #include <unordered_map>
 #include "../../../runtime/policy/pet/PetUpkeepPolicy.h"
 #include "../../../runtime/HunterPetPolicy.h"
+#include "../../../runtime/PetRevivePolicy.h"
 #include "../../../runtime/policy/pet/PetSpellRankPolicy.h"
 #include "../../../runtime/policy/pet/WarlockPetPolicy.h"
 #include "../../../runtime/policy/pet/PetTauntPolicy.h"
@@ -206,6 +208,16 @@ bool InitializePetAction::Execute(Event& event)
 
 bool InitializePetAction::isUseful()
 {
+    if (bot->GetClass() == CLASS_HUNTER)
+    {
+        bool const playerOrdered = ai->PlayerPetCallOrdered() ||
+            (bot->GetPet() && ai->PlayerPetOrdered(bot->GetPet()->GetGUID()));
+        if (TortoiseBots::HunterLoneWolfKeepsPetAway(
+                sConfigMgr->GetBoolDefault("TortoiseBots.Run.HunterLoneWolf", false, true),
+                bot->HasSpell(TortoiseBots::kHunterLoneWolfSpellId), playerOrdered))
+            return false;
+    }
+
     // A hunter has no pet before the Tame Beast trainer tier (spell 1515,
     // baseLevel 10 in tw_world.spell_template). Gate before the character_pet
     // lookup below so a level-1 hunter neither creates a pet nor re-queries
@@ -460,6 +472,7 @@ bool SetPetAction::Execute(Event& event)
             {
                 if (ai->DoSpecificAction("dismiss pet", event, true))
                 {
+                    ai->NotePlayerPetOrder(ObjectGuid());
                     ai->ChangeStrategy("-pet", BotState::BOT_STATE_COMBAT);
                     ai->ChangeStrategy("-pet", BotState::BOT_STATE_NON_COMBAT);
                     ai->TellPlayer(requester, "Dismissing pet");
@@ -479,6 +492,7 @@ bool SetPetAction::Execute(Event& event)
                 if (!gone)
                     return false;
 
+                ai->NotePlayerPetOrder(ObjectGuid());
                 ai->ChangeStrategy("+pet", BotState::BOT_STATE_COMBAT);
                 ai->ChangeStrategy("+pet", BotState::BOT_STATE_NON_COMBAT);
                 ai->ChangeStrategy("-pet", BotState::BOT_STATE_COMBAT);
@@ -517,6 +531,7 @@ bool SetPetAction::Execute(Event& event)
     {
         if (bot->GetClass() == CLASS_HUNTER || bot->GetClass() == CLASS_WARLOCK)
         {
+            ai->NotePlayerPetCallOrder();
             ai->ChangeStrategy("+pet", BotState::BOT_STATE_COMBAT);
             ai->ChangeStrategy("+pet", BotState::BOT_STATE_NON_COMBAT);
             ai->TellPlayer(requester, "Calling my pet");
@@ -784,6 +799,11 @@ void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)
     pet->AttackStop();
     uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
     tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
+}
+
+Unit* PetAttackAction::GetTarget()
+{
+    return PetAttackTarget(ai);
 }
 
 bool PetAttackAction::isUseful()

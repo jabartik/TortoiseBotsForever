@@ -20,6 +20,7 @@ enum class Verdict : uint8_t
     SkipNotHunter,
     SkipLevelTooLow,
     SkipNotInWorld,
+    SkipLoneWolf,
     SkipHasLivePet,
     SkipHasStablePet,
 };
@@ -35,6 +36,7 @@ struct Input
     bool hasLivePet = false;
     bool hasActivePet = false;
     bool hasStabledPet = false;
+    bool loneWolfKeepsPetAway = false;
 };
 
 inline Verdict Decide(Input const& in)
@@ -49,6 +51,8 @@ inline Verdict Decide(Input const& in)
         return Verdict::SkipLevelTooLow;
     if (!in.inWorld || in.teleportingFar)
         return Verdict::SkipNotInWorld;
+    if (in.loneWolfKeepsPetAway)
+        return Verdict::SkipLoneWolf;
     if (in.hasLivePet)
         return Verdict::SkipHasLivePet;
     if (in.hasActivePet || in.hasStabledPet)
@@ -66,6 +70,7 @@ inline char const* VerdictName(Verdict verdict)
         case Verdict::SkipNotHunter:    return "skip-not-hunter";
         case Verdict::SkipLevelTooLow:  return "skip-level-too-low";
         case Verdict::SkipNotInWorld:   return "skip-not-in-world";
+        case Verdict::SkipLoneWolf:     return "skip-lone-wolf";
         case Verdict::SkipHasLivePet:   return "skip-has-live-pet";
         case Verdict::SkipHasStablePet: return "skip-has-stable-pet";
     }

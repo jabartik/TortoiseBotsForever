@@ -399,7 +399,7 @@ public:
     // A stand-pull pull row's own spawns, the way CoreStepWorld::StandPullOwn fills them: each pack spawn's formation, alive
     // while any member of it is (CreatureGroup::HasAliveMembers); a spawn whose body is gone is not listed. The spawn ids are
     // its pack spawns' (the row's own creatures), the formation ids their formations' leaders'.
-    bool StandPullOwn(ai::PlanStep const&, std::vector<fx::StandPullOwnObs>& out,
+    bool StandPullOwn(ai::PlanStep const& step, std::vector<fx::StandPullOwnObs>& out,
         std::vector<std::uint32_t>& spawnIds, std::vector<std::uint32_t>& formationSpawnIds) override
     {
         for (Mob const& m : mobs)
@@ -440,6 +440,22 @@ public:
                     fx::StandPullOwnObs o;
                     o.formation = m.formation ? m.formation : m.handle;
                     o.alive = o.bodyAlive = o.stealthed = o.formationStealthed = true;
+                    for (Mob const& other : mobs)
+                        if (&other != &m && other.spawnLoaded && other.alive &&
+                            (other.formation ? other.formation : other.handle) == o.formation)
+                        {
+                            float const d = fx::Dist3(other.x, other.y, other.z, step.x, step.y, step.z);
+                            if (o.distPoint < 0.0f || d < o.distPoint)
+                                o.distPoint = d;
+                        }
+                    out.push_back(o);
+                }
+                else
+                {
+                    // Every configured member dead: the host reads the formation dead (positive death evidence for an
+                    // own spawn with no body left to observe).
+                    fx::StandPullOwnObs o;
+                    o.formation = m.formation ? m.formation : m.handle;
                     out.push_back(o);
                 }
                 continue;
@@ -453,17 +469,22 @@ public:
             fx::StandPullOwnObs o;
             o.formation = m.formation ? m.formation : m.handle;
             o.bodyAlive = m.alive;
+            if (m.alive)
+                o.distPoint = fx::Dist3(m.x, m.y, m.z, step.x, step.y, step.z);
             o.stealthed = m.stealthed;
             o.inCombat = m.inCombat;
-            // The whole formation, escorts the row does not list included (the host's FormationAllStealthed).
-            bool anyAlive = false, allStealth = true;
+            // The whole formation, escorts the row does not list included (the host's ReadFormationStealth): a loaded
+            // member is alive only while it is loaded, and a member with no body and no respawn pending is unresolved.
+            bool anyAlive = false, allStealth = true, unresolved = false;
             for (Mob const& other : mobs)
             {
                 if ((other.formation ? other.formation : other.handle) != o.formation)
                     continue;
                 if (!other.spawnLoaded)
                 {
-                    allStealth = allStealth && other.respawnPending; // no body, no respawn pending: unknown, not stealthed
+                    if (!other.respawnPending)
+                        unresolved = true; // no body, no respawn pending: unknown, not stealthed
+                    allStealth = allStealth && other.respawnPending;
                     continue;
                 }
                 if (!other.alive)
@@ -471,9 +492,10 @@ public:
                 anyAlive = true;
                 allStealth = allStealth && other.stealthed && !other.inCombat;
             }
+            o.alive = anyAlive;
             o.formationStealthed = anyAlive && allStealth;
-            for (Mob const& other : mobs)
-                o.alive = o.alive || (other.alive && (other.formation ? other.formation : other.handle) == o.formation);
+            if (!o.alive && unresolved)
+                o.unread = true;
             out.push_back(o);
         }
         return !out.empty();
@@ -2443,6 +2465,24 @@ void StandPullFillChecks(std::vector<std::string>& failures)
                 w7.x = stand.x; w7.y = stand.y; w7.z = stand.z;
                 fx::ReadStepFacts(survivorFacts[despawned], run, lead, probe, w7);
             }
+            // Both corpse states with an unloaded configured escort: the loaded corpse and the despawned one
+            // (respawn pending) each leave the formation unresolved, so the unseen stand-pull completion holds.
+            Facts unloadedEscortFacts[2];
+            for (int despawned = 0; despawned < 2; ++despawned)
+            {
+                Run run = Start(&pullPlan, 1);
+                ScriptWorld w8;
+                w8.Prepare(run);
+                Mob corpse = rider, escort = rider;
+                corpse.handle = 101; corpse.formation = 0x89; corpse.formationSpawn = 7006; corpse.packSpawn = true;
+                corpse.alive = false;
+                corpse.spawnLoaded = despawned == 0; corpse.respawnPending = despawned == 1;
+                escort.handle = 102; escort.formation = 0x89; escort.packSpawn = false;
+                escort.spawnLoaded = false; escort.respawnPending = false;
+                w8.mobs = {corpse, escort};
+                w8.x = stand.x; w8.y = stand.y; w8.z = stand.z;
+                fx::ReadStepFacts(unloadedEscortFacts[despawned], run, lead, probe, w8);
+            }
             // The member snapshot is bounded: a fresh one stands, one past kFormationIndexMaxAgeMs or over spawn data of another size
             // (a visible escort added by a GM after it was built) is rebuilt, and never-built is stale.
             bool const indexBounded = fx::FormationIndexStale(false, 0, 0, 10, 10) &&
@@ -2481,10 +2521,33 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             DungeonRun::ScopeStandPullFacts(someR, h);
             Tick(someR, h, kTickMs);
             bool const waits = someR.step == 1 && someR.state == State::Running;
-            if (!listed || !passed || !waits)
+            bool const deadRead = std::find(deadFacts.standPullOwnRead.begin(), deadFacts.standPullOwnRead.end(), 0x77) !=
+                deadFacts.standPullOwnRead.end();
+            bool const unreadFlag = deadRead && corpseFacts[0].standPullOwnUnread && !corpseFacts[1].standPullOwnUnread &&
+                unreadFacts.standPullOwnUnread && !deadFacts.standPullOwnUnread &&
+                !unloadedFacts.standPullOwnUnread && !deadEscortFacts.standPullOwnUnread &&
+                !survivorFacts[0].standPullOwnUnread && !survivorFacts[1].standPullOwnUnread &&
+                unloadedEscortFacts[0].standPullOwnUnread && unloadedEscortFacts[1].standPullOwnUnread &&
+                unloadedEscortFacts[0].standPullOwnAlive.empty() && unloadedEscortFacts[1].standPullOwnAlive.empty() &&
+                unloadedEscortFacts[0].standPullOwnStealthed.empty() && unloadedEscortFacts[1].standPullOwnStealthed.empty();
+            if (!listed || !unreadFlag || !passed || !waits)
                 failures.push_back("a stealthed own formation must be read (all bodies stealthed, none in combat) and passed, a "
                                    "half-stealthed one waited for; got listed " + std::to_string(listed) + " passed " +
-                                   std::to_string(passed) + " (" + allR.note + ") waits " + std::to_string(waits));
+                                   std::to_string(passed) + " (" + allR.note + ") waits " + std::to_string(waits) +
+                                   " unread " + std::to_string(corpseFacts[0].standPullOwnUnread) + "/" +
+                                   std::to_string(corpseFacts[1].standPullOwnUnread) + "/" +
+                                   std::to_string(unloadedFacts.standPullOwnUnread) + "/" +
+                                   std::to_string(deadFacts.standPullOwnUnread) + "/" +
+                                   std::to_string(survivorFacts[0].standPullOwnUnread) + "/" +
+                                   std::to_string(survivorFacts[1].standPullOwnUnread) + "/" +
+                                   std::to_string(unloadedEscortFacts[0].standPullOwnUnread) + "/" +
+                                   std::to_string(unloadedEscortFacts[1].standPullOwnUnread));
+            // Nearest alive own body distance from the row's point: the rider stands at the point, the bat 60 yd off; filled even when stealthed, -1 when none alive.
+            float const expectedNearest = fx::Dist3(rider.x, rider.y, rider.z, pull.x, pull.y, pull.z);
+            Facts deadOwn;
+            fx::FillStandPullOwn(deadOwn, {});
+            if (std::fabs(all.standPullOwnNearestYd - expectedNearest) > 0.05f || deadOwn.standPullOwnNearestYd >= 0.0f)
+                failures.push_back("standPullOwnNearestYd must read the nearest alive own body distance from the row point, and -1 when none alive");
         }
         // (c) The other patrols.
         Facts pf = pullFacts(22.0f, true);

@@ -389,6 +389,17 @@ TortoiseBots.Dashboard.Ui3D = 1
 TortoiseBots.Dashboard.Runs = 1
 
 #
+#    TortoiseBots.Dashboard.LiveHits
+#        Description: Send aggregated damage and healing hit events on the live fight stream (COMBAT_EVENTS). Hits from the
+#                     group's members and from hostile units hitting a member are merged per source, target and heal flag
+#                     over each 100 ms drain window (at most 48 per group per drain, biggest amounts kept); they are
+#                     live-only and never written into the finished COMBAT_FIGHT record. Engine build only. 0 turns them off.
+#        Default:     1
+#
+
+TortoiseBots.Dashboard.LiveHits = 1
+
+#
 #    TortoiseBots.Dashboard.RunSummaryDir
 #        Description: The folder where a finished run writes its `<run>.summary.json` for the dashboard's Dungeon runs tab. Point the dashboard's
 #                     -trace-dir (TBDASH_TRACE_DIR) at the same folder; created when missing. Empty = no summary files.
@@ -457,10 +468,10 @@ TortoiseBots.World.Professions = 1
 #                     restart: the node list and every node's area are read at start (about 2.5 s for the two
 #                     continents); turning it off stops the trips on reload. Each decision is logged as a
 #                     "[W7] gather-need" line.
-#        Default:     0
+#        Default:     1
 #
 
-TortoiseBots.World.GatherTrips = 0
+TortoiseBots.World.GatherTrips = 1
 
 #
 #    TortoiseBots.World.Fishing
@@ -640,6 +651,18 @@ TortoiseBots.World.PoolShareMobs.GiveUpSeconds = 600
 #
 
 TortoiseBots.World.CapitalErrands = 1
+
+#
+#    TortoiseBots.World.DuelPercent
+#        Description: Percentage of free bots that take part in bot-vs-bot duels anywhere dueling is allowed (both the
+#                     challenger and the target must be selected; each bot keeps one roll for its session). Global to
+#                     the world, independent of TortoiseBots.World.CapitalErrands. 0 disables bot-vs-bot duels, 100
+#                     lets every eligible bot duel. A real player may still challenge any bot. Clamped to 0-100; a
+#                     config reload takes effect at once.
+#        Default:     25
+#
+
+TortoiseBots.World.DuelPercent = 25
 
 #
 #    TortoiseBots.World.IsolatedMapPortalExit
@@ -897,12 +920,11 @@ TortoiseBots.Pool.CensusComposition = 1
 
 #
 #    TortoiseBots.Pool.ClientPairs
-#        Description: Create new pool characters only with a race/class pair the game client's character creation offers
-#                     (WoW Forever 1.60.1: the vanilla pairs plus human hunter, orc mage, dwarf shaman, undead paladin,
-#                     gnome priest, troll warlock and both Skyborne races). A rolled pair the client does not offer keeps
-#                     its race and takes a class the client gives it; a lineage alt keeps its class and takes a race the
-#                     client gives it. 0 allows every pair ForeverCore can create, including some no player can make
-#                     (a tauren paladin). Read by `.tb pool create`, the pool's refill and lineage alts.
+#        Description: Kept for older configurations. The pool now always creates only race/class pairs the Forever
+#                     client's character creation offers (forever/data/forever-race-class-pairs.csv: the vanilla pairs
+#                     plus human hunter, orc mage, dwarf shaman, undead paladin, gnome priest, troll warlock and both
+#                     Skyborne races), so this key no longer admits any other pair. Read by `.tb pool create`, the
+#                     pool's refill and lineage alts.
 #        Default:     0
 #
 
@@ -932,6 +954,20 @@ TortoiseBots.Pool.CensusSpec = 1
 #
 
 TortoiseBots.Pool.GearOnCreate = 1
+
+#
+#    TortoiseBots.Pool.ScatterMinLevel
+#        Description: Minimum level of a fresh pool bot moved once on its first login to a level-fitting zone
+#                     (never a capital, a custom start island, the enemy faction's home or a guarded hostile town).
+#                     Lower levels keep their race's start position, custom island starts included. The same floor gates
+#                     the later misplaced-zone repair (a bot standing in a zone ten or more levels below its own), so an
+#                     island start below it is not moved either. Clamped to 1-60.
+#                     AiPlayerbot.EnableRandomTeleports = 0 turns both moves off. Read on use, so `.reload config`
+#                     applies a new value to logins after it.
+#        Default:     10
+#
+
+TortoiseBots.Pool.ScatterMinLevel = 10
 
 #
 #    TortoiseBots.Names.Surnames
@@ -1132,6 +1168,42 @@ TortoiseBots.Run.GmObserver = 1
 TortoiseBots.Run.SelfRecover = 1
 
 #
+#    TortoiseBots.Run.SelfAdjust
+#        Description: Lets the host answer three dungeon-run pauses itself without changing any plan row when the policy asks
+#                     for it: a rest row at its cap waits while paused for the party's lines (98 % health, 95 % healer
+#                     mana, all alive and out of combat), at most 180 s, then replans from the same step; a body-join pause
+#                     whose fight is over replans from the same step after 5 s out of combat with 0 dead; a pause naming
+#                     one unit of its own row that blocks the pull kills exactly that unit (no loot or XP) and replans
+#                     from the same step (one HELP; refused for a boss or encounter member, a dead or fighting or far
+#                     unit, a dead or fighting party, a player-led run and a raid). 0 off: every pause stands as before.
+#                     1 on. 2 dry: decides and logs only, nothing is counted or acted on. Re-read by .reload config; a
+#                     running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.SelfAdjust = 0
+
+#
+#    TortoiseBots.Run.SelfAdjustMaxPerRun
+#        Description: The most self-adjust remedies one run spends in its whole life (0-20): at most 2 per step and at most 1
+#                     of rest-retry and fight-over. A spent budget leaves the pause standing with `self-adjust budget
+#                     spent (k of n)`. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     6
+#
+
+TortoiseBots.Run.SelfAdjustMaxPerRun = 6
+
+#
+#    TortoiseBots.Run.SelfAdjustMaxKills
+#        Description: The most kill-help self-adjust remedies one run spends of its SelfAdjustMaxPerRun budget (0-10):
+#                     at most 2 kills per step. A spent budget leaves the pause standing with `self-adjust budget spent
+#                     (k of n)`. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     3
+#
+
+TortoiseBots.Run.SelfAdjustMaxKills = 3
+
+#
 #    TortoiseBots.Run.RestLines
 #        Description: The run's rest gate lines, as six percentages "<start health> <start healer mana> <start other mana>
 #                     <end health> <end healer mana> <end other mana>" (each 1-100, an end at least its start): the gate
@@ -1309,6 +1381,19 @@ TortoiseBots.Run.WadeDepthYd = 2.03128
 TortoiseBots.Run.StandHoldRecallSec = 0
 
 #
+#    TortoiseBots.Run.StandHoldRangedHitKeep
+#        Description: On a stand-pull row's engaged fight, a ranged attacker on a member other than the tank that stands
+#                     past the chase edge of the stand (10 yd) is not counted toward the 3 s release, so the tank keeps
+#                     holding the stand while the ranged damage dealers handle it. A member under 50% hp, a healer hit
+#                     out of the tank's heal reach and the tank under 50% hp still release at once. 0 keeps the old count:
+#                     any attacker on a member releases the tank after 3 s. Re-read by .reload config; a running run uses
+#                     the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandHoldRangedHitKeep = 0
+
+#
 #    TortoiseBots.Run.StandPullAdoptArrival
 #        Description: A stand-pull row whose fight opens at the stand before its pullback went out (the walkers reached the
 #                     stand first, so no pull armed the leash or the tank's hold) counts that fight as the row's pull: the
@@ -1379,6 +1464,30 @@ TortoiseBots.Run.AmmoFreeSlotReserve = 0
 TortoiseBots.Run.StandPullWanderWaitSec = 0
 
 #
+#    TortoiseBots.Run.PatrollerShotGate
+#        Description: A stand pull's shot on a walking patroller waits for the patroller to walk into the row's radius
+#                     (as WaitForPatroller holds a plain pull's patroller) instead of shooting it on the first tick it is
+#                     in the lead bot's shot, and the stand shot is measured from the stand point instead of the lead bot
+#                     (which may stand up to 8 yd off it). A unit the step's fight already engaged is pulled where it
+#                     stands, and a patroller that walks no patrol is judged by the gate as before. 0 keeps the old
+#                     first-tick shot from the lead. Re-read by .reload config; a running run uses the new value on its
+#                     next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PatrollerShotGate = 0
+
+#
+#    TortoiseBots.Run.StallShortStepOff
+#        Description: Only with AiPlayerbot.DungeonRunStallGuards on: a walk goal closer than 3.75 yd needs only 80% of
+#                     its distance in motion, not 3 yd, so a short step-off (line of sight) is not abandoned as a stall.
+#                     Read at config load; re-read by .reload config, so a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StallShortStepOff = 0
+
+#
 #    TortoiseBots.Run.ReviveStandRead
 #        Description: A walk back that owes the party's arrival at its stand (a wipe, revive or resume return) and has to
 #                     approach the stand's move point out of sight reads the stand for live hostiles before each approach
@@ -1433,6 +1542,19 @@ TortoiseBots.Run.QuestSteps = 1
 #
 
 TortoiseBots.Run.LootAheadOnDeath = 0
+
+#
+#    TortoiseBots.Run.HunterLoneWolf
+#        Description: A hunter bot that knows Lone Wolf (415370) dismisses its pet out of combat and does not call,
+#                     revive or initialize one, nor receive an automatic starter pet on login or level-up, so the
+#                     talent's +20% damage bonus is not zeroed by an active pet. A dead pet already out is revived once
+#                     and then dismissed; dismissal waits while the pet is fighting a hostile creature. An explicit
+#                     player pet order wins: an ordered pet or a `pet call` request is kept until a follow or dismiss
+#                     order. Read on every tick; `.reload config` applies the new value on the bot's next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HunterLoneWolf = 0
 
 #
 #    TortoiseBots.Run.CorpseLootPathCache
@@ -1495,6 +1617,19 @@ TortoiseBots.Run.TetherHoldAfterChecks = 0
 #
 
 TortoiseBots.Run.BlinkIdleGuard = 0
+
+#
+#    TortoiseBots.Run.LeashLivePath
+#        Description: When a stand-pull leash holds a dungeon run member whose point move is already running (launched before the
+#                     leash took hold, so it has no guarded-route record), the supervision reads that move's live spline before it
+#                     walks on: the remaining route must not pass an idle pack's waking range and the destination must pass the
+#                     leash's stand and keep-out checks. A move that passes is recorded for the usual recheck; one that fails is
+#                     stopped on the spot. Player-ordered moves and hazard step-outs are skipped. Bots in a running dungeon run only.
+#                     Off by default: a point move with no record is left alone as before. Read every tick, so `.reload config` applies it.
+#        Default:     0
+#
+
+TortoiseBots.Run.LeashLivePath = 0
 
 #
 #    TortoiseBots.Run.RestFightIdleMates

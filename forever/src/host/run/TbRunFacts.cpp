@@ -255,11 +255,6 @@ FormationStealth ReadFormationStealth(Map const* map, std::uint32_t leaderSpawnI
     return any ? FormationStealth::AllStealthed : FormationStealth::NoneAlive;
 }
 
-bool FormationAllStealthed(Map const* map, std::uint32_t leaderSpawnId)
-{
-    return ReadFormationStealth(map, leaderSpawnId) == FormationStealth::AllStealthed;
-}
-
 bool MemberInCombat(Player* bot)
 {
     Pet* const pet = bot->GetPet();
@@ -1100,6 +1095,16 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
                 names.push_back(slot.name);
             }
     ai::DungeonPlan const* plan = c.rec->run.plan;
+    auto const* step = DungeonRun::Current(c.rec->run);
+    auto const* crossing = step && step->kind == ai::PlanStepKind::Portal ? step : nullptr;
+    if (crossing && (crossing->flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)))
+    {
+        for (ObjectGuid guid : order)
+            f.checkpointRoster.push_back(GuidKeyCompat(guid));
+        DungeonRun::PinCheckpointRoster(c.rec->run, f.checkpointRoster);
+    }
+    auto const* stand = crossing && c.rec->run.step ? &plan->steps[c.rec->run.step - 1] : nullptr;
+    GameObject* portal = crossing && crossing->entry ? lead->FindNearestGameObject(crossing->entry, 15.0f) : nullptr;
     // The direct-step test (#718): read only while the policy asks for it (a direct step is current, or the walk back's next point is one), as TortoiseBots
     // reads it before such a step. The lead bot reads it for every living member, so a follower that may not take the lead bot's line never passes the gate.
     float joinX = 0.0f, joinY = 0.0f, joinZ = 0.0f, joinGround = 0.0f;
@@ -1156,6 +1161,19 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             p.online = bot->IsInWorld();
             p.inCombat = bot->IsInCombat();
             p.yd = InWorldPlayer(bot) && bot->GetMap() == lead->GetMap() ? bot->GetDistance(lead) : 1000.0f;
+            if (crossing && p.onMap && bot->FindMap() == lead->FindMap() && !bot->IsBeingTeleported())
+            {
+                p.portalGuid = GuidKeyCompat(bot->GetGUID());
+                p.portalAtSource = stand && DistanceTo(bot, stand->x, stand->y, stand->z) <= 8.0f;
+                p.portalLanded = DistanceTo(bot, crossing->x, crossing->y, crossing->z) <= crossing->radius;
+            }
+            // A same-copy portal transfer in progress (the client's near-teleport ack is pending): not on the map yet, but still his slot.
+            if (crossing && !p.onMap && bot->IsInWorld() && bot->IsBeingTeleported() && bot->FindMap() &&
+                bot->FindMap() == lead->FindMap() && plan && bot->GetMapId() == plan->map)
+            {
+                p.portalGuid = GuidKeyCompat(bot->GetGUID());
+                p.transferring = true;
+            }
             p.healthPct = bot->GetMaxHealth() ? uint32(uint64(bot->GetHealth()) * 100 / bot->GetMaxHealth()) : 100;
             f.players.push_back(p);
             continue;
@@ -1240,6 +1258,9 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
 
         MemberFact& m = e.fact;
         m.name = e.name;
+        m.portalGuid = GuidKeyCompat(bot->GetGUID());
+        m.portalReady = portal && sameMap && portal->isSpawned() && !bot->IsBeingTeleported() &&
+            bot->GetGameObjectIfCanInteractWith(portal->GetGUID()) == portal;
         // A meal or drink holds it seated too: the revive bring waits for it to stand up before the teleport (#898).
         m.resting = e.eating || bot->GetStandState() != UNIT_STAND_STATE_STAND;
         m.yd = bot == lead ? 0.0f : sameMap ? bot->GetDistance(lead) : 1000.0f;
@@ -1493,6 +1514,7 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     e.cannotReach = other->IsCreature() && static_cast<Creature*>(other)->CanNotReachTarget();
     e.fleeing = IsFleeingMob(other);
     e.summon = other->IsSummon();
+    e.spawnId = other->IsCreature() ? static_cast<Creature*>(other)->GetSpawnId() : 0;
     e.health = other->GetHealth();
     e.maxHealth = other->GetMaxHealth();
     if (auto const hit = victims.find(other->GetGUID()); hit != victims.end())
@@ -1516,8 +1538,15 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     bool castsAtParty = false;
     for (CurrentSpellTypes const type : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL})
         if (Spell const* cast = other->GetCurrentSpell(type))
+        {
             if (c.partyGuids.count(SpellUnitTargetGuidCompat(cast)))
                 castsAtParty = true;
+            // Best Served Cold is a self-cast. Clawbert at 1 HP alone cannot
+            // prove the Behemoth was alive and close enough to start eating.
+            if (e.entry == 247207 && other->GetMapId() == 2974 && type == CURRENT_GENERIC_SPELL &&
+                cast->GetSpellInfo() && cast->GetSpellInfo()->Id == 1245095)
+                c.rec->clawbertEatCast = true;
+        }
     // Or it hurt the party in the last kHurtPartyWindowMs: the instant casts (a creature's Shoot or Throw) never show as a current spell.
     bool const hurtRecently = run::hurtlog::Within(c.lead->GetInstanceId(), GuidKeyCompat(other->GetGUID()), GameTime::GetGameTimeMS());
     e.reachesTarget = fx::UnitReachesTarget(inMeleeReach, castsAtParty, hurtRecently);
@@ -1977,6 +2006,7 @@ void ReadGuard(Ctx& c, Facts& f)
                 u.distSpot = fx::Dist3(u.x, u.y, u.z, hold->x, hold->y, hold->z);
             u.evading = attacker->IsCreature() && static_cast<Creature*>(attacker)->IsInEvadeMode();
             u.creatureType = attacker->GetCreatureType();
+            u.spawnId = attacker->IsCreature() ? static_cast<Creature*>(attacker)->GetSpawnId() : 0;
             u.normalRank = attacker->IsCreature() && CreatureRankCompat(static_cast<Creature*>(attacker)) == 0;
             u.caster = attacker->GetMaxPower(POWER_MANA) > 0;
             u.level = attacker->GetLevel();
@@ -2530,10 +2560,21 @@ public:
         };
         // The whole-formation stealth read is for a stand-pull pull row alone (the only row the pass is for), once per formation.
         bool const standPullRow = DungeonRun::StandPullPullRow(_c.rec->run);
-        std::map<std::uint32_t, bool> stealthOfFormation;
+        std::map<std::uint32_t, FormationStealth> stealthOfFormation;
         // One observation of a body: its formation, whether it lives, and (a stand-pull pull row only) whether the WHOLE formation is
         // stealthed, read over the configured members (ReadFormationStealth), once per formation. A dead body (a corpse still
         // loaded) takes the same read, so a surviving stealthed escort counts whether the corpse is loaded or gone.
+        // The distance to the row's point is the stealth bait's note alone (Facts::standPullOwnNearestYd): read on a bait row only,
+        // and a formation's members are listed once per read (FormationMembers scans the spawn data).
+        bool const baitRow = DungeonRun::StealthBaitRow(&step);
+        std::map<std::uint32_t, std::vector<std::uint32_t>> membersOf;
+        auto formationMembers = [&membersOf](std::uint32_t leader) -> std::vector<std::uint32_t> const&
+        {
+            auto it = membersOf.find(leader);
+            if (it == membersOf.end())
+                it = membersOf.emplace(leader, FormationMembers(leader)).first;
+            return it->second;
+        };
         auto observe = [&](Creature* creature)
         {
             fx::StandPullOwnObs o;
@@ -2541,6 +2582,19 @@ public:
             CreatureGroup* const group = creature->GetFormation();
             o.alive = group ? group->HasAliveMembers() : creature->IsAlive();
             o.bodyAlive = creature->IsAlive();
+            if (baitRow && o.bodyAlive)
+                o.distPoint = ai::PlanDistance(creature->GetPositionX(), creature->GetPositionY(),
+                    creature->GetPositionZ(), step.x, step.y, step.z);
+            else if (baitRow && o.alive && group)
+                for (std::uint32_t member : formationMembers(std::uint32_t(group->GetLeaderSpawnId())))
+                    if (Creature* alive = _c.map->GetCreatureBySpawnId(member))
+                        if (alive->IsAlive())
+                        {
+                            float const d = ai::PlanDistance(alive->GetPositionX(), alive->GetPositionY(),
+                                alive->GetPositionZ(), step.x, step.y, step.z);
+                            if (o.distPoint < 0.0f || d < o.distPoint)
+                                o.distPoint = d;
+                        }
             o.stealthed = IsStealthed(creature);
             o.inCombat = creature->IsInCombat();
             if (standPullRow)
@@ -2552,8 +2606,12 @@ public:
                     std::uint32_t const leader = std::uint32_t(group->GetLeaderSpawnId());
                     auto verdict = stealthOfFormation.find(leader);
                     if (verdict == stealthOfFormation.end())
-                        verdict = stealthOfFormation.emplace(leader, FormationAllStealthed(_c.map, leader)).first;
-                    o.formationStealthed = verdict->second;
+                        verdict = stealthOfFormation.emplace(leader, ReadFormationStealth(_c.map, leader)).first;
+                    o.formationStealthed = verdict->second == FormationStealth::AllStealthed;
+                    // A dead loaded body whose formation cannot be accounted for (a living member visible or not loaded) is
+                    // unresolved, as the despawned branch marks VisibleOrUnknown.
+                    if (!o.alive && verdict->second == FormationStealth::VisibleOrUnknown)
+                        o.unread = true;
                 }
             }
             if (group)
@@ -2573,25 +2631,44 @@ public:
                 // the row's spawns) is an unread observation, so no formation is listed stealthed; one whose living members are all
                 // stealthed is observed through one of them (the pass needs the formation's evidence whether or not the corpse stands).
                 FormationInfo const* const formation = sFormationMgr->GetFormationInfo(spawnId);
-                if (standPullRow && formation)
+                if (standPullRow)
                 {
-                    std::uint32_t const leader = std::uint32_t(formation->LeaderSpawnId);
-                    FormationStealth const state = ReadFormationStealth(_c.map, leader);
-                    if (state == FormationStealth::VisibleOrUnknown)
+                    if (formation)
                     {
-                        fx::StandPullOwnObs o;
-                        o.unread = true;
-                        out.push_back(o);
+                        std::uint32_t const leader = std::uint32_t(formation->LeaderSpawnId);
+                        FormationStealth const state = ReadFormationStealth(_c.map, leader);
+                        if (state == FormationStealth::VisibleOrUnknown)
+                        {
+                            fx::StandPullOwnObs o;
+                            o.unread = true;
+                            out.push_back(o);
+                        }
+                        else if (state == FormationStealth::AllStealthed)
+                        {
+                            for (std::uint32_t member : FormationMembers(leader))
+                                if (Creature* alive = _c.map->GetCreatureBySpawnId(member))
+                                    if (alive->IsAlive())
+                                    {
+                                        observe(alive);
+                                        break;
+                                    }
+                        }
+                        else
+                        {
+                            // Every configured member is dead (no alive formation): the read is positive death evidence
+                            // for the row's own spawn, even when no living body is left to observe.
+                            fx::StandPullOwnObs o;
+                            o.formation = kFormationSpawnTag | std::uint64_t(leader);
+                            out.push_back(o);
+                        }
                     }
-                    else if (state == FormationStealth::AllStealthed)
+                    else
                     {
-                        for (std::uint32_t member : FormationMembers(leader))
-                            if (Creature* alive = _c.map->GetCreatureBySpawnId(member))
-                                if (alive->IsAlive())
-                                {
-                                    observe(alive);
-                                    break;
-                                }
+                        // A dead own spawn in no configured formation: its own formation read is dead, recorded under
+                        // the spawn tag so the completion has positive evidence without a living body.
+                        fx::StandPullOwnObs o;
+                        o.formation = kFormationSpawnTag | std::uint64_t(spawnId);
+                        out.push_back(o);
                     }
                 }
             }
@@ -2686,6 +2763,10 @@ public:
             }
             ++_c.R().creaturesSeen;
             fx::CreatureObs o = ObserveCreature(_c, creature);
+            if (auto const* step = DungeonRun::Current(_c.rec->run); step && (step->flags & ai::kPlanFlagDoneAttackable) &&
+                step->entry == o.entry)
+                o.protectionCleared = _c.lead->IsValidAttackTarget(creature) &&
+                    !creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) && (!step->param || !creature->HasAura(step->param));
             auto const authored = _authored.find(o.entry);
             if (authored != _authored.end())
             {
@@ -3129,6 +3210,11 @@ public:
             return p;
         std::uint32_t const entry = step.entries.front();
         ai::DungeonPlan const* plan = _c.rec->run.plan;
+        if (step.kind == ai::PlanStepKind::UseItem)
+        {
+            ItemPointProof const proof = ReadItemPointProof(_c.lead, *_c.rec);
+            return { proof.read, proof.up };
+        }
         // A reloaded Sunken Temple instance restores the Secret Circle's DONE state but spawns no small light: the done circle proves the statue row.
         long long circle = 0;
         bool const known = InstanceData(fx::kSecretCircleData, circle);
@@ -3226,6 +3312,16 @@ public:
             o.door = best->GetGoType() == GAMEOBJECT_TYPE_DOOR;
         }
         return o;
+    }
+
+    bool BlackmawSpiritDone() override
+    {
+        if (!_c.map || _c.map->GetId() != 2974 || _c.map != _c.lead->FindMap() ||
+            !_c.rec->instanceId || _c.map->GetInstanceId() != _c.rec->instanceId)
+            return false;
+        InstanceMap* instance = _c.map->ToInstanceMap();
+        InstanceScript* script = instance ? instance->GetInstanceScript() : nullptr;
+        return script && script->GetBossState(6) == DONE; // CBMH_ENC_SPIRIT
     }
 
     // WC: the instance's own data by id (a hold step done by data: the Disciple of Naralex's state, Mutanus's). A map without an instance
@@ -3499,6 +3595,8 @@ void ReadStep(Ctx& c, Facts& f)
                         fact.evading = unit->IsCreature() && static_cast<Creature*>(unit)->IsInEvadeMode();
                         fact.fleeing = IsFleeingMob(unit);
                         fact.summon = unit->IsSummon();
+                        if (unit->IsCreature())
+                            fact.spawnId = static_cast<Creature*>(unit)->GetSpawnId();
                     }
                 }
             }
@@ -3507,6 +3605,24 @@ void ReadStep(Ctx& c, Facts& f)
     }
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
+    // classic_instance_city_of_dalaran: the script removes the doors as
+    // soon as the square clears, usually long before we see this wait row.
+    auto const* step = DungeonRun::FactStep(run);
+    if (step && run.plan && run.plan->map == 2959 && lead.mapId == 2959 && c.map && c.lead->FindMap() == c.map)
+        if (InstanceMap* instance = c.map->ToInstanceMap())
+            if (InstanceScript* script = instance->GetInstanceScript())
+            {
+                if (step->kind == ai::PlanStepKind::WaitObject && step->entry == 555247 &&
+                    script->GetBossState(2) == DONE && script->GetBossState(3) == DONE && script->GetBossState(4) == DONE)
+                    f.eventData = DONE;
+                // A fast kill may leave no corpse for the following boss row.
+                if (step->kind == ai::PlanStepKind::Boss && step->entry == 247032 && script->GetBossState(1) == DONE)
+                {
+                    f.bossOwnDead = true;
+                    f.bossOwnDeadEntry = step->entry;
+                }
+            }
+
     if ((run.lootAhead.pending || run.lootAhead.active) && run.plan && c.map && c.map->GetId() == run.plan->map)
     {
         FillLootAheadPackRows(c, run.lootAhead.x, run.lootAhead.y, run.lootAhead.z, f);
@@ -3549,6 +3665,52 @@ LeadFloorNow ReadLeadFloorNow(Player* lead)
     out.offFloor = read.offFloor;
     out.floorUnread = read.floorUnread;
     return out;
+}
+
+// The task can tick before the next policy read. Use the same current-row
+// observation at both boundaries, never the previous tick's cached result.
+ItemPointProof ReadItemPointProof(Player* lead, RunRec const& rec)
+{
+    ai::PlanStep const* step = DungeonRun::Current(rec.run);
+    if (!step || !step->openProof || step->kind != ai::PlanStepKind::UseItem || step->entries.size() != 1 ||
+        !lead || !lead->IsInWorld() || !lead->IsAlive() || lead->IsBeingTeleported() || !lead->FindMap() ||
+        !rec.run.plan || lead->GetMapId() != rec.run.plan->map)
+        return {};
+    Map* map = lead->FindMap();
+    uint32 const entry = step->entries.front();
+    float const distance = lead->GetExactDist(step->x, step->y, step->z);
+    bool const readable = RemoteCommander::EntryPointInReach(distance, sPlayerbotAIConfig.reactDistance) &&
+        map->IsGridLoaded(step->x, step->y);
+    auto matches = [&](Creature* creature)
+    {
+        return creature && creature->GetEntry() == entry && LivingItemSummon(map->GetId(), entry,
+            creature->GetEntry(), creature->IsAlive(), DistanceTo(creature, step->x, step->y, step->z), step->radius);
+    };
+    if (UniqueItemSummon(map->GetId(), entry))
+    {
+        // The script's tracked summon GUID is private. Include live summons
+        // anywhere in this instance, even when kited out of the circle.
+        for (auto const& pair : map->GetObjectsStore().Data.FindContainer<Creature>())
+            if (matches(pair.second))
+                return { true, true };
+        InstanceMap* instance = map->ToInstanceMap();
+        InstanceScript* script = instance ? instance->GetInstanceScript() : nullptr;
+        // A completed encounter cannot be summoned again. An absent or
+        // unresolved instance script cannot authorize spending the item.
+        if (script && script->GetBossState(1) == DONE)
+            return { true, true };
+        if (!script || script->GetBossState(1) != NOT_STARTED)
+            return {};
+    }
+    else if (readable)
+    {
+        std::list<Creature*> found;
+        lead->GetCreatureListWithEntryInGrid(found, entry, distance + step->radius + 1.0f);
+        for (Creature* creature : found)
+            if (matches(creature))
+                return { true, true };
+    }
+    return { readable, false };
 }
 
 // The flee read the stand-pull leash's tank hold takes (ReachTargetActions.cpp, #949): the same as UnitFact::fleeing.
@@ -3999,6 +4161,10 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         // #1016: the stand's own sight to the unit (a stand-pull PULL row: the plan's move row before it), asked from the stand's point at
         // eye height, not from where the tank stands: the line `stand <point> has no line of sight to <unit>` is about that point.
         ai::PlanStep const* const sightStand = DungeonRun::StandPullRowStand(rec.run);
+        ai::PlanStep const* const row = DungeonRun::Current(rec.run);
+        // TortoiseBots.Run.PatrollerShotGate: the stand's shot range is measured from the stand point on a pull or boss
+        // stand-pull row (the lead bot may stand up to kHoldReturnYd off it), so the host asks sight for those too.
+        ai::PlanStep const* const shotStand = row ? DungeonRun::StandPullStand(rec.run, *row) : nullptr;
         // A body pull's row (kPlanFlagStandPullBody): its step-off point is judged on the navmesh (ReadStepOffPoint). Plain rows are unchanged.
         // The policy's own predicate: a player-led run and a row with no fight point are plain rows here too.
         bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);
@@ -4034,12 +4200,11 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                             creature->GetPositionZ(), bodyRow, o, c.R().losQueries, c.R().pathQueries);
                 }
             }
-        });
+        }, shotStand);
         // ... and, on a stand-pull PULL row with a shot out of combat (fx::StandPatrolsWanted), the other patrols the gate's
         // clearance waits for (Facts::standPatrols, #943): one grid scan of unfriendly units around the lead bot (the hop
         // and wait_clear search) out to fx::StandPatrolScanYd, the same WAYPOINT reads as above; no sight query, no
         // database query. fx::FillStandPatrols keeps the patrols on the row's floor, not the row's own, the nearest 16.
-        ai::PlanStep const* const row = DungeonRun::Current(rec.run);
         if (row && fx::StandPatrolsWanted(f, rec.run))
         {
             float const range = fx::StandPatrolScanYd(f, rec.run);

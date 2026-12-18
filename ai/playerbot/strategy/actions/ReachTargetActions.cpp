@@ -16,6 +16,8 @@
 #include "PointMovementGenerator.h"
 #include "host/run/TbRunPlan.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
+#include "Config.h"
+#include <atomic>
 #include <list>
 #include <unordered_map>
 #include <vector>
@@ -682,6 +684,21 @@ std::unordered_map<uint64, StandLeashRouteRecord>& StandLeashRoutes()
     static thread_local std::unordered_map<uint64, StandLeashRouteRecord> routes;
     return routes;
 }
+
+// Point moves launched outside the guard (a player's ordered walk, a hazard step-out): the live-path read skips them even with
+// no route record. A point move's generator owns it through initialization and re-paths (each launches a new spline); a raw
+// spline with no point generator is owned only while that spline stands.
+struct StandLeashExemptMove
+{
+    uint32 splineId = 0;
+    MovementGenerator const* generator = nullptr;
+};
+
+std::unordered_map<uint64, StandLeashExemptMove>& StandLeashExemptMoves()
+{
+    static thread_local std::unordered_map<uint64, StandLeashExemptMove> exempt;
+    return exempt;
+}
 }
 
 bool ai::StandLeashHoldsMember(PlayerbotAI* ai, Player* bot)
@@ -1073,10 +1090,12 @@ void ai::StandLeashRouteRemember(Player* bot, StandLeashSource source)
 {
     if (!bot)
         return;
+    uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+    StandLeashExemptMoves().erase(key); // a guarded record replaces any exempt movement it follows
     auto& routes = StandLeashRoutes();
     if (routes.size() > 4096)
         routes.clear(); // the leash tables' own rule: a table grown by bots that left is dropped whole
-    StandLeashRouteRecord& record = routes[TortoiseBots::guid::Key(bot->GetGUID())];
+    StandLeashRouteRecord& record = routes[key];
     record.splineId = bot->movespline->GetId();
     record.source = source;
     // Codex r18: remembering a launch is not inspecting it. The exact-route callers (MovementActions: dispatched unchanged after their own
@@ -1085,10 +1104,37 @@ void ai::StandLeashRouteRemember(Player* bot, StandLeashSource source)
     record.checkedMs = WorldTimer::getMSTime() - kStandLeashRouteRecheckMs;
 }
 
+void ai::StandLeashRouteExempt(Player* bot)
+{
+    if (!bot)
+        return;
+    uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+    // Exempting a movement (a player's order, a hazard step-out) supersedes the guarded record of the movement it replaces, so the
+    // record branch cannot judge the escape as an ordinary replacement.
+    StandLeashRoutes().erase(key);
+    auto& exempt = StandLeashExemptMoves();
+    if (exempt.size() > 4096)
+        exempt.clear();
+    StandLeashExemptMove move;
+    if (MovementGenerator* const generator = bot->GetMotionMaster() ? bot->GetMotionMaster()->GetCurrentMovementGenerator() : nullptr)
+    {
+        if (generator->GetMovementGeneratorType() == POINT_MOTION_TYPE && !bot->HasUnitState(UNIT_STATE_CHARGING))
+            move.generator = generator;
+    }
+    if (bot->movespline && !bot->movespline->Finalized())
+        move.splineId = bot->movespline->GetId();
+    if (move.generator || move.splineId)
+        exempt[key] = move;
+    else
+        exempt.erase(key);
+}
+
 void ai::StandLeashRouteForget(Player* bot)
 {
-    if (bot)
-        StandLeashRoutes().erase(TortoiseBots::guid::Key(bot->GetGUID()));
+    if (!bot)
+        return;
+    StandLeashRoutes().erase(TortoiseBots::guid::Key(bot->GetGUID()));
+    StandLeashRouteExempt(bot);
 }
 
 // Called every engine tick for every member (TbOrders.cpp). A different spline under a guarded one (the point generator's re-path after a
@@ -1174,21 +1220,92 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
         }
     }
     auto& routes = StandLeashRoutes();
-    auto const it = routes.find(TortoiseBots::guid::Key(bot->GetGUID()));
+    uint64 const botKey = TortoiseBots::guid::Key(bot->GetGUID());
+    auto const it = routes.find(botKey);
+    uint32 const current = bot->movespline->GetId();
+    MovementGenerator* const currentGenerator = bot->GetMotionMaster()->GetCurrentMovementGenerator();
+    bool const moveAlive = currentGenerator && currentGenerator->GetMovementGeneratorType() == POINT_MOTION_TYPE;
+    bool const charging = bot->HasUnitState(UNIT_STATE_CHARGING);
     if (it == routes.end())
+    {
+        // Retire an exemption the moment its movement is gone or replaced (also so a reused generator address cannot inherit it).
+        auto& exempt = StandLeashExemptMoves();
+        auto const ignored = exempt.find(botKey);
+        bool const sameGenerator = ignored != exempt.end() && ignored->second.generator &&
+            ignored->second.generator == currentGenerator;
+        bool const sameSpline = ignored != exempt.end() && ignored->second.splineId == current;
+        bool const exemptOwns = ignored != exempt.end() &&
+            StandLeashExemptMoveStillOwns(ignored->second.generator != nullptr, sameGenerator, ignored->second.splineId != 0,
+                sameSpline, moveAlive);
+        if (!exemptOwns && ignored != exempt.end())
+            exempt.erase(ignored);
+        // TortoiseBots.Run.LeashLivePath: a point move launched before the leash held the member has no route record. Read its live
+        // spline before it walks on, record it only when its remaining route and destination pass the same guard, and stop one that fails.
+        if (!moveAlive || bot->movespline->Finalized())
+            return;
+        static std::atomic<bool> livePathQuiet{false};
+        bool const quiet = livePathQuiet.exchange(true, std::memory_order_relaxed);
+        bool const livePath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LeashLivePath", false, quiet);
+        if (!livePath)
+            return;
+        if (exemptOwns)
+        {
+            ignored->second.splineId = current; // the same generator's new spline (initialization, re-path) stays exempt
+            return;
+        }
+        StandPullLeash liveLeash;
+        bool liveTankFighting = false, liveIsLead = false;
+        StandLeashPhase livePhase = StandLeashPhase::Off;
+        if (StandLeashRead(ai, bot, liveLeash, liveTankFighting, liveIsLead) && !liveIsLead)
+            livePhase = StandLeashPhaseOf(liveLeash, liveTankFighting);
+        if (!StandLeashLivePointPathRead(livePhase, livePath, moveAlive, bot->movespline->Finalized(), charging))
+            return;
+        std::vector<WorldPosition> liveRoute;
+        liveRoute.emplace_back(bot);
+        auto const& liveSpline = bot->movespline->_Spline();
+        for (int32 i = std::max(0, bot->movespline->_currentSplineIdx()) + 1; i <= liveSpline.last() && i < liveSpline.getPointCount(); ++i)
+        {
+            G3D::Vector3 const& p = liveSpline.getPoint(i);
+            liveRoute.emplace_back(bot->GetMapId(), p.x, p.y, p.z);
+        }
+        float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
+        bool const hasEnd = StandLeashSplineEnd(bot, endX, endY, endZ);
+        bool const destHeld = hasEnd &&
+            StandLeashJudgeDestination(ai, bot, StandLeashSource::PointMove, endX, endY, endZ).move != StandLeashMove::Allow;
+        if (!destHeld && (liveRoute.size() < 2 || !StandLeashRouteVetoed(ai, bot, StandLeashSource::PointMove, liveRoute)))
+        {
+            StandLeashRouteRecord record;
+            record.splineId = current;
+            record.source = StandLeashSource::PointMove;
+            record.checkedMs = WorldTimer::getMSTime();
+            routes[botKey] = record;
+            return;
+        }
+        MotionMaster& mm = *bot->GetMotionMaster();
+        mm.Clear();
+        mm.Clear(MOTION_SLOT_DEFAULT);
+        mm.MoveIdle();
+        bot->StopMoving();
+        sLog.outString("TortoiseBots: a point walk of %s already under way crosses an idle pack or stands past the leash during the stand pull: the walk is stopped",
+            bot->GetName().c_str());
         return;
+    }
     StandPullLeash leash;
     bool tankFighting = false, isLead = false;
     StandLeashPhase phase = StandLeashPhase::Off;
     if (StandLeashRead(ai, bot, leash, tankFighting, isLead) && !isLead)
         phase = StandLeashPhaseOf(leash, tankFighting);
-    uint32 const current = bot->movespline->GetId();
-    bool const moveAlive = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE;
     switch (StandLeashRouteRecheck(phase, bot->movespline->Finalized(), current == it->second.splineId, it->second.source, moveAlive))
     {
         case StandLeashRouteCheck::Forget:
+        {
+            bool const exemptHazard = it->second.source == StandLeashSource::Hazard && current == it->second.splineId &&
+                !bot->movespline->Finalized();
             routes.erase(it);
+            if (exemptHazard)
+                StandLeashRouteExempt(bot);
             return;
+        }
         case StandLeashRouteCheck::Keep:
             // dmn-r11 (Codex r11 high 2): the same spline is read again against the live idle packs on a bounded cadence: a patrol that
             // walks into a later segment after the launch is no route the launch approved.

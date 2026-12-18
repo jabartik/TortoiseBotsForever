@@ -64,6 +64,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - **Lifecycle:** Hunters obtain their pet at level 10; pool hunters logging in below level 10 give up any previously seeded pet, while player-owned or adopted hunters keep theirs.
 - A newly summoned pet that appears more than 30 yards away, more than 5 yards above or below the hunter, or out of the hunter's sight is moved beside the hunter once. A normal summon is left alone, and a replacement pet is checked again.
 - Automatically summons, feeds, and revives pets out of combat.
+- With `TortoiseBots.Run.HunterLoneWolf` on (default `0`), a hunter that knows Lone Wolf dismisses its pet out of combat and does not call, revive or initialize one, nor receive an automatic starter pet on login or level-up, so the talent's +20% damage bonus is not zeroed by an active pet. A dead pet already out is revived once so it can be dismissed; dismissal waits while the pet is fighting a hostile creature, and combat itself is unchanged. An explicit player pet order wins: an ordered pet or a `pet call` request is kept until a follow or dismiss order. The key is read on every tick, so `.reload config` applies it without a restart.
 - A revive that ends with the pet still dead (the pet was only in its stable slot) waits five minutes before the next try instead of repeating every mana cycle; a revive that works clears the wait at once, so resting and travel keep their turns in between.
 - A pet slot that names a pet which is not out — a summon that never reached the world, or a pet the core left behind on a teleport — is not treated as having a pet: once no load can still be in flight, the hunter calls the pet back instead of standing petless.
 - When the pet is already fighting a hostile creature while the hunter is out of combat — for example after *Feign Death* dropped the hunter's combat and threat — the hunter attacks the pet's target again and rejoins the fight.
@@ -89,8 +90,8 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 - **Enrage Dispel:** Dispels enrage with *Tranquilizing Shot* via the dispel-enrage trigger.
 - **Crowd Control:**
-  - Deploys *Freezing Trap* on assigned crowd control marks; without a mark it traps a loose extra attacker on its own — a mob nobody in the group is fighting yet, not dotted and not already held by another crowd control — and walks into reach to lay the trap.
-  - Casts *Scare Beast* on hostile beasts.
+  - Deploys *Freezing Trap* on assigned crowd control marks; with `auto cc` on (the default for a real player's party) it also traps a loose extra attacker on its own — a non-tank attacker the tank is not on, above 80% health, not dotted and not already held by another crowd control — and walks into reach to lay the trap. The damage dealers leave a frozen mob for the tank's target or the next valid one. The trap freezes only a mob that walks over it.
+  - Casts *Scare Beast* on assigned CC marks only; it sends the beast running, so the automatic pick does not use it.
 - **Combat Traps:**
   - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* via *Feign Death*, avoiding melee suicide walks.
 - **Snares:** Uses *Concussive Shot* and *Wing Clip* to slow fleeing or pursuing enemies.

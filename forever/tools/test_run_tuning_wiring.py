@@ -24,6 +24,9 @@ DEFAULTS = {
     "LightRestLines": "60 35 25 75 60 45",
     "WalkFloorHealthPct": "50",
     "RestCapSec": "60",
+    "SelfAdjust": "0",
+    "SelfAdjustMaxPerRun": "6",
+    "SelfAdjustMaxKills": "3",
     "PatrolWaitSec": "60",
     "PatrolLapSec": "90",
     "PatrolWaitCapSec": "1800",
@@ -34,6 +37,7 @@ DEFAULTS = {
     "DeepUnitYd": "5.0",
     "WadeDepthYd": "2.03128",
     "StandHoldRecallSec": "0",
+    "StandHoldRangedHitKeep": "0",
     "StandPullAdoptArrival": "0",
     "RefusedTeleportRetry": "0",
     "StealthPassedDeadClear": "0",
@@ -43,6 +47,8 @@ DEFAULTS = {
     "RestFightIdleMates": "0",
     "ReviveStandRead": "0",
     "HeldLeadJoinsOwnRow": "0",
+    "PatrollerShotGate": "0",
+    "StallShortStepOff": "0",
 }
 
 
@@ -112,6 +118,15 @@ class RunTuningWiring(unittest.TestCase):
         self.assertIn("Tuning().twoLapRowTimeout", policy)
         tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
         self.assertIn("bool twoLapRowTimeout = false;", tuning)
+
+    def test_patroller_shot_gate_host_glue(self):
+        facts = (ROOT / "forever" / "src" / "host" / "run" / "TbRunFacts.cpp").read_text()
+        self.assertIn("ai::PlanStep const* const row = DungeonRun::Current(rec.run);", facts)
+        self.assertIn("ai::PlanStep const* const shotStand = row ? DungeonRun::StandPullStand(rec.run, *row) : nullptr;", facts)
+        self.assertIn("}, shotStand);", facts)
+        pure = (ROOT / "forever" / "src" / "host" / "run" / "TbRunFactsPure.h").read_text()
+        read = function_body(pure, r"inline void ReadStepCreatures\(")
+        self.assertIn("            if (Tuning().patrollerShotGate)\n                u.patrols = c.ownWaypoint || c.followsWaypointLeader;", read)
 
     def test_status_all_reports_default_or_custom(self):
         body = function_body(COMMANDS.read_text(), r"if \(verb == \"status\" && Lower\(leaderName\) == \"all\"\)")

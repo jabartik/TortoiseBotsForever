@@ -11,6 +11,8 @@
 #include "playerbot/CharmYieldPolicy.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/ReactionCastGuardPolicy.h"
+#include "playerbot/policy/combat/AutoCcPolicy.h"
+#include "playerbot/policy/combat/MealSleepPolicy.h"
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
@@ -455,6 +457,13 @@ static bool HasSeatedAura(Player* bot)
 
 // Drink restores mana, food health; read from the spell's own effects, since
 // the by-name aura lookup misses some meal auras.
+void PlayerbotAI::NoteMealSleep(uint32 durationMs)
+{
+    uint32 const nowMs = WorldTimer::getMSTime();
+    mealSleepSinceMs = nowMs ? nowMs : 1;
+    mealSleepUntilMs = mealSleepSinceMs + durationMs;
+}
+
 bool PlayerbotAI::HasSeatedMeal(bool drink) const
 {
     for (auto const& applied : bot->GetAppliedAuras())
@@ -699,6 +708,19 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
             ResetAIInternalUpdateDelay();
+        }
+
+        if (mealSleepSinceMs != 0)
+        {
+            uint32 const nowMs = WorldTimer::getMSTime();
+            if (aiInternalUpdateDelay == 0 || ai::MealSleepOver(mealSleepSinceMs, mealSleepUntilMs, nowMs))
+                mealSleepSinceMs = 0;
+            else if (!isWaiting && ai::MealSleepBroken(mealSleepSinceMs, mealSleepUntilMs, nowMs,
+                         bot->IsSitState() && HasSeatedAura(bot)))
+            {
+                mealSleepSinceMs = 0;
+                ResetAIInternalUpdateDelay();
+            }
         }
 
         // A meal's sleep is only a guess at the time to full: stand once
@@ -2629,6 +2651,29 @@ void PlayerbotAI::OnDeath()
         }
         deathHandled_ = true;
 
+        // A death inside a dungeon or raid gets the open-world [W1] line's facts plus the killer and the tank's
+        // health: the server log is the only death record inside an instance (#1288).
+        Map* const deadMap = bot->GetMap();
+        if (deadMap && (deadMap->IsDungeon() || deadMap->IsRaid()) && !bot->InBattleground())
+        {
+            std::string killer = lastKiller_.isEnvironment ? "Environment" : lastKiller_.name;
+            if (killer.empty()) killer = "none";
+            uint32 const killerEntry = lastKiller_.isEnvironment ? 0 : lastKiller_.entry;
+            Player* tank = nullptr;
+            if (Group* group = bot->GetGroup())
+                for (Player* member : LiveGroupMembers(group))
+                {
+                    if (!member || member == bot || !member->IsAlive() || member->GetMap() != deadMap) continue;
+                    if (IsTank(member)) { tank = member; break; }
+                }
+            if (tank)
+                sLog.outString("[W1] death bot=%s level=%u map=%u killer=%s killer_entry=%u tank_hp=%.0f%%",
+                    bot->GetName().c_str(), bot->GetLevel(), deadMap->GetId(), killer.c_str(), killerEntry, tank->GetHealthPct());
+            else
+                sLog.outString("[W1] death bot=%s level=%u map=%u killer=%s killer_entry=%u tank_hp=none",
+                    bot->GetName().c_str(), bot->GetLevel(), deadMap->GetId(), killer.c_str(), killerEntry);
+        }
+
         // Counted here because lastKiller_ is still set: it is cleared at the end of this block.
         {
             bool const counted = !HasActivePlayerMaster() && !bot->InBattleground();
@@ -3761,6 +3806,16 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
                filtered.c_str());
         ChatCommandHolder cmd(filtered, &fromPlayer, type);
         chatCommands.push(cmd);
+
+        // The queue is read on the bot's next AI step, which a meal or another downtime may hold back for half a
+        // minute: a real player's command acts now instead.
+        if (&fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() && !isWaiting)
+        {
+            std::string const verb = filtered.substr(0, filtered.find(' '));
+            if (ai::OrderStandsBot(verb) && bot->IsSitState() && !bot->IsInCombat())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+            ClearActionClock();
+        }
     }
 }
 
@@ -4435,7 +4490,8 @@ void PlayerbotAI::UpdatePortalFollow(Player* master, Group* group)
         {
             m_portalFollowMoveMs = nowMs;
             MovementAction::LaunchLandWalk(bot, WorldPosition(portal->GetMapId(),
-                portal->GetPositionX(), portal->GetPositionY(), portal->GetPositionZ()));
+                portal->GetPositionX(), portal->GetPositionY(), portal->GetPositionZ()),
+                false, nullptr, "portal follow");
         }
         return;
     }
@@ -4653,7 +4709,8 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
                         m_partyFlightMoveMs = nowMs;
                         // The flight-master walk, checked like the portal walk
                         // above: no navmesh path means hold, not a shortcut.
-                        MovementAction::LaunchLandWalk(bot, WorldPosition(fromMapId, destX, destY, destZ));
+                        MovementAction::LaunchLandWalk(bot, WorldPosition(fromMapId, destX, destY, destZ),
+                            false, nullptr, "party flight");
                     }
                     return;
                 }
@@ -4681,18 +4738,27 @@ void PlayerbotAI::ReInitCurrentEngine()
 
 void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
 {
+    std::string normalized;
+    std::string const* editPtr = &names;
+    if (names.find("auto cc") != std::string::npos)
+    {
+        normalized = ai::autocc::NormalizeAutoCcStrategyEdit(names,
+            HasStrategy("auto cc", BotState::BOT_STATE_COMBAT));
+        editPtr = &normalized;
+    }
+    std::string const& edit = *editPtr;
     // The wait window is the hold's own guard, so it must not outlive it:
     // whichever path drops "wait for attack" - a bot's own release, a party
     // release, or a player's ".bot co -wait for attack" - frees the anchor hold
     // with it. One rule here beats repeating the release at every caller; a
     // hold left without its guard would keep the bot on stay for good.
-    if (names.find("-wait for attack") != std::string::npos)
+    if (edit.find("-wait for attack") != std::string::npos)
         ReleasePullHold();
 
     // A movement mode set through a strategy command (`co +stay`, `nc +follow`, the chat form and the `.tb order` one
     // alike) is the player's own hold, or its release: the run ceases to own the bot's stay, so a fight never lifts it as
     // the run's (#846).
-    bool const namesMovementMode = ai::StrategyListNamesMovementMode(names);
+    bool const namesMovementMode = ai::StrategyListNamesMovementMode(edit);
     if (namesMovementMode)
     {
         runHoldActive_ = false;
@@ -4722,7 +4788,7 @@ void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
             Engine* engine = engines[i];
             if (engine)
             {
-                engine->ChangeStrategy(names);
+                engine->ChangeStrategy(edit);
             }
         }
     }
@@ -4731,13 +4797,13 @@ void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
         Engine* engine = engines[(uint8)type];
         if (engine)
         {
-            engine->ChangeStrategy(names);
+            engine->ChangeStrategy(edit);
         }
     }
 
 
     // "+", "-" and the "~" toggle alike: read back what the engines hold now.
-    if (names.find("wait for attack") != std::string::npos)
+    if (edit.find("wait for attack") != std::string::npos)
         SyncPullWindow(type);
 }
 
@@ -5287,7 +5353,7 @@ bool PlayerbotAI::IsFriendlyPetHold(Player* bot, Unit* victim)
     return IsFriendlyPet(in);
 }
 
-bool PlayerbotAI::PetHoldsMobForTank(Player* bot, Unit* mob)
+bool PlayerbotAI::UpdatePetHoldForTank(Player* bot, Unit* mob)
 {
     if (!bot || !mob)
         return false;

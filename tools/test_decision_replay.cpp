@@ -524,6 +524,32 @@ void TestWanderWaitTuningRoundTrips()
     CHECK(DecodeTuning(older).standPullWanderWaitMs == 0);
 }
 
+// The patrol shot gate's key is part of each tick's tuning: the capture writes it and the replay reads it back, so a
+// capture taken with the gate on replays with it on. A record without the member keeps the shipped off.
+void TestPatrollerShotGateTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.patrollerShotGate = true;
+    std::string const text = DecisionCapture::TuningJson(tuned);
+    MiniJson::Value const written = ParseText(text);
+    CHECK(DecodeTuning(written).patrollerShotGate == true);
+    MiniJson::Value const older = ParseText("{}");
+    CHECK(DecodeTuning(older).patrollerShotGate == false);
+}
+
+// The short step-off key is part of each tick's tuning: the capture writes it and the replay reads it back, so a
+// capture taken with the key on replays with it on. A record without the member keeps the shipped off.
+void TestStallShortStepOffTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.stallShortStepOff = true;
+    std::string const text = DecisionCapture::TuningJson(tuned);
+    MiniJson::Value const written = ParseText(text);
+    CHECK(DecodeTuning(written).stallShortStepOff == true);
+    MiniJson::Value const older = ParseText("{}");
+    CHECK(DecodeTuning(older).stallShortStepOff == false);
+}
+
 void TestFixtureStatus()
 {
     Fixture fixture;
@@ -824,6 +850,8 @@ int main()
 
     TestRecordAndExtract();
     TestWanderWaitTuningRoundTrips();
+    TestPatrollerShotGateTuningRoundTrips();
+    TestStallShortStepOffTuningRoundTrips();
     TestSegmentFile();
     TestSegmentsLoadInHeaderOrder();
     TestSegmentsOfTwoCapturesRefused();
