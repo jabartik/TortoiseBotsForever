@@ -42235,7 +42235,8 @@ static void TestPatrollerOutsideTheRadiusIsWaitedForThenPulled()
     {
         CHECK(Tick(r, f).empty());
         CHECK(r.step == 0 && r.state == State::Running);
-        CHECK(r.note == "waiting for the patroller 4860 0x0000000000006b51 (outside the 10.0 yd radius; up to 60 s)");
+        CHECK(r.note == "waiting for the patroller 4860 0x0000000000006b51 (outside the 10.0 yd radius; waited " +
+                std::to_string(i + 1) + " s of up to 60 s)");
     }
     // Close and in sight, still outside the radius: no pull out there, the step waits on.
     f.patrollers[0].distLead = 12.0f;
@@ -47654,7 +47655,7 @@ static void TestPullStepWaitsForItsOwnPatrolAtTheFarEnd()
     f.patrollers = {u};
     CHECK(Tick(r, f).empty());
     CHECK(r.step == 0 && r.state == State::Running);
-    CHECK(r.note == "waiting for the patroller 14750 0x000000000000c025 (outside the 20.5 yd radius, spawned 15.1 yd from the centre; up to 60 s)");
+    CHECK(r.note == "waiting for the patroller 14750 0x000000000000c025 (outside the 20.5 yd radius, spawned 15.1 yd from the centre; waited 1 s of up to 60 s)");
     // It walks into the radius: one of the step's units now, pulled by the usual pick.
     f.patrollers.clear();
     f.units = {Unit(0xc025, 14750, 15.0f)};
@@ -48214,7 +48215,7 @@ static void TestSpawnOwnedPatrollerGateOffUsesTheOldRule()
         Facts f = ZgParty();
         f.patrollers = {u};
         CHECK(Tick(r, f).empty());
-        CHECK(r.step == 0 && r.note == "waiting for the patroller 14750 0x000000000000c025 (outside the 20.5 yd radius, spawned 15.1 yd from the centre; up to 60 s)");
+        CHECK(r.step == 0 && r.note == "waiting for the patroller 14750 0x000000000000c025 (outside the 20.5 yd radius, spawned 15.1 yd from the centre; waited 1 s of up to 60 s)");
     }
     {
         Run r = Start(&plan);
