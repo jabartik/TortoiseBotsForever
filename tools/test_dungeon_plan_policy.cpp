@@ -85,7 +85,7 @@ static void TestDoorRowsAndTeamFlags()
 static void TestKinds()
 {
     const char* names[] = {"move", "move_direct", "pull", "boss", "loot", "open", "use_item", "wait_object",
-                           "wait_clear", "rest", "ritual", "hold", "gossip", "use_on", "quest"};
+                           "wait_clear", "rest", "ritual", "hold", "gossip", "use_on", "quest", "portal"};
     for (const char* name : names)
     {
         PlanStepKind kind = ParsePlanStepKind(name);
@@ -246,7 +246,7 @@ static void TestNormalize()
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::None && (talk.flags & kPlanFlagSkipUnreachable));
     talk.flags = kPlanFlagDeadNpcIsDone | kPlanFlagGoneIsDone;
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::BadParam);
-    talk.flags = 128; // reserved
+    talk.flags = kPlanFlagStandPullPathParam; // a pull-only flag is refused on gossip
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::BadParam);
     talk.flags = 0;
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::None && talk.timeoutS == kPlanDefaultTimeoutS);
@@ -816,7 +816,7 @@ static void TestOpenProofNormalize()
     badFlag.flags = 256;
     CHECK(NormalizePlanStep(badFlag) == PlanStepRefusal::BadParam);
     PlanStep reserved = StatueProofStep();
-    reserved.flags = 128;
+    reserved.flags = kPlanFlagStandPullPathParam;
     CHECK(NormalizePlanStep(reserved) == PlanStepRefusal::BadParam);
     PlanStep itself = StatueProofStep();
     itself.entries = {148830};
@@ -876,6 +876,45 @@ static void TestStandPullFlagOnBossAndPull()
     CHECK(NormalizePlanStep(boss) == PlanStepRefusal::None);
     PlanStep move = Step(0, 32, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
     move.flags = kPlanFlagStandPull;
+    CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
+}
+
+// kPlanFlagStealthBait (2147483648): only a pull row that is also a stand pull (8192) with timeout_s in 60..600.
+static void TestStealthBaitFlag()
+{
+    CHECK(kPlanFlagStealthBait == 2147483648);
+    CHECK((kPlanFlagStealthBait & (kPlanFlagStandPull | kPlanFlagStandPullNoWalk | kPlanFlagStandPullFightBack |
+                                   kPlanFlagStandPullPathParam | kPlanFlagCrewGuard)) == 0);
+    for (std::uint32_t timeout : {60u, 300u, 600u})
+    {
+        PlanStep pull = Step(0, 73, PlanStepKind::Pull, -70.5f, 463.0f, -4.4f);
+        pull.entries = {11473};
+        pull.flags = kPlanFlagStandPull | kPlanFlagStealthBait;
+        pull.timeoutS = timeout;
+        CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+        CHECK(!pull.timeoutDefaulted && (pull.flags & kPlanFlagStealthBait));
+    }
+    for (std::uint32_t badTimeout : {0u, 59u, 601u, 900u})
+    {
+        PlanStep bad = Step(0, 73, PlanStepKind::Pull, -70.5f, 463.0f, -4.4f);
+        bad.entries = {11473};
+        bad.flags = kPlanFlagStandPull | kPlanFlagStealthBait;
+        bad.timeoutS = badTimeout;
+        CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadParam);
+    }
+    PlanStep noStand = Step(0, 73, PlanStepKind::Pull, -70.5f, 463.0f, -4.4f);
+    noStand.entries = {11473};
+    noStand.flags = kPlanFlagStealthBait;
+    noStand.timeoutS = 300;
+    CHECK(NormalizePlanStep(noStand) == PlanStepRefusal::BadParam);
+    PlanStep boss = Step(0, 74, PlanStepKind::Boss, -70.5f, 463.0f, -4.4f);
+    boss.entry = 11473;
+    boss.flags = kPlanFlagStandPull | kPlanFlagStealthBait;
+    boss.timeoutS = 300;
+    CHECK(NormalizePlanStep(boss) == PlanStepRefusal::BadParam);
+    PlanStep move = Step(0, 72, PlanStepKind::Move, -50.0f, 470.0f, -3.0f);
+    move.flags = kPlanFlagStandPull | kPlanFlagStealthBait;
+    move.timeoutS = 300;
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
 }
 
@@ -1415,8 +1454,30 @@ static void TestQuestRow()
     CHECK(NormalizePlanStep(other) == PlanStepRefusal::BadParam);
 }
 
+static void TestPlanFlagsAreDistinctSingleBits()
+{
+    std::uint32_t const flags[] = {
+        kPlanFlagAmbush, kPlanFlagAlliance, kPlanFlagHorde, kPlanFlagDoneData, kPlanFlagDoneObject,
+        kPlanFlagEncounter, kPlanFlagExact, kPlanFlagStandPullPathParam, kPlanFlagGoneIsDone,
+        kPlanFlagDeadNpcIsDone, kPlanFlagNoDefer, kPlanFlagProofCreature, kPlanFlagSkipUnreachable,
+        kPlanFlagStandPull, kPlanFlagResetToGossip, kPlanFlagDeadGossipOk, kPlanFlagEscortNpc,
+        kPlanFlagWadeOk, kPlanFlagNoSkip, kPlanFlagSwimOk, kPlanFlagRestFull, kPlanFlagDoneDataAtLeast,
+        kPlanFlagWaitForNpc, kPlanFlagQuestOnlyOk, kPlanFlagStandPullNoWalk, kPlanFlagCrewGuard,
+        kPlanFlagStandPullFightBack, kPlanFlagLandingOnly, kPlanFlagPartyBring, kPlanFlagStandPullBody,
+        kPlanFlagDoneAttackable, kPlanFlagStealthBait,
+    };
+    CHECK(sizeof(flags) / sizeof(flags[0]) == 32);
+    for (std::size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); ++i)
+    {
+        CHECK(flags[i] != 0 && (flags[i] & (flags[i] - 1)) == 0);
+        for (std::size_t j = i + 1; j < sizeof(flags) / sizeof(flags[0]); ++j)
+            CHECK((flags[i] & flags[j]) == 0);
+    }
+}
+
 int main()
 {
+    TestPlanFlagsAreDistinctSingleBits();
     TestPullRowItemIsTheBodiesCeiling();
     TestQuestOnlyOkFlag();
     TestWaitForNpcFlag();
@@ -1430,6 +1491,7 @@ int main()
     TestPlainOpenUnchanged();
     TestStandPullFlagOnBossAndPull();
     TestStandPullFightBackFlag();
+    TestStealthBaitFlag();
     TestNoSkipFlagOnBossRowsOnly();
     TestGatedBossesAreNeverWaivedByDefault();
     TestRequiredBossEntryIsNeverWaived();

@@ -537,8 +537,8 @@ public:
     // Whether `victim` is the party's pet: a real pet (UNIT_MASK_PET, never a guardian) owned by the bot, its master,
     // or a group member (PetHoldPolicy.h IsFriendlyPet).
     static bool IsFriendlyPetHold(Player* bot, Unit* victim);
-    // Both taunt checks share the same per-pet recovery state and stand-down rules (PetHoldPolicy.h).
-    static bool PetHoldsMobForTank(Player* bot, Unit* mob);
+    // Update the pet's recovery state and return whether the tank should leave this mob to the pet.
+    static bool UpdatePetHoldForTank(Player* bot, Unit* mob);
     static bool HasExplicitNonTankRole(Player* player);
     static bool IsHeal(Player* player, bool inGroup = true);
     // This bot's white-damage stop on a boss whose `threat_successor` row carries `strict`
@@ -1181,7 +1181,13 @@ public:
     // a leftover delay (teleport grace, failed cast, blocked tick) stall the
     // command's next step. The pull commands need it - they force one tick
     // inline, but the pull itself continues on the bot's own ticks.
-    void ClearActionClock() { ResetAIInternalUpdateDelay(); }
+    void ClearActionClock() { ResetAIInternalUpdateDelay(); mealSleepSinceMs = 0; }
+    // A meal (food/drink item or cheat meal) just put the AI to sleep for
+    // durationMs: UpdateAI ends that sleep early when the bot is not seated on
+    // a meal aura after the grace (policy/combat/MealSleepPolicy.h).
+    void NoteMealSleep(uint32 durationMs);
+    uint32 mealSleepSinceMs = 0;
+    uint32 mealSleepUntilMs = 0;
     // Seated on a drink (true) or a food (false) aura.
     bool HasSeatedMeal(bool drink) const;
 

@@ -20,6 +20,7 @@
 #include "host/TbHostGroupFinder.h"  // #1029: a live bot-led listing holds its members' role (ListingHoldsBot)
 #include "host/TbHostBotLfg.h"       // #1029: the server-formed crews hold their members' role (IsCrewMember)
 #include "playerbot/MovementModePolicy.h"   // kMovementModeStrategies: the movement mode a sight pull's straggler hold replaces
+#include "playerbot/policy/combat/MealSleepPolicy.h"
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "host/TbOnyxiaGround.h"
 #include "MiscPackets.h"
@@ -143,6 +144,7 @@ struct Order
     float launchX = 0, launchY = 0, launchZ = 0;
     uint32 queuedAt = 0;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
+    bool precisePoint = false;
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
     uint32 losSerial = 0;       // the line-of-sight pull's move number: the hold this order places carries it (LosPullHoldIs)
     bool disengage = false;     // come: the fall back (stop the attack/cast/pet and hold passive on the way)
@@ -153,6 +155,7 @@ struct Order
     uint32 retreatGen = 0;
     uint32 passiveToken = 0;    // come: the row's passive owner a walk back carries; 0 = the fall back's own come
     uint32 standHoldToken = 0;  // come: the run's stand-pull tank walk back (DungeonRun::StandHoldWalkToken); 0 = any other come
+    uint32 recallToken = 0;     // come: the run's member recall walk (DungeonRun::StandHoldRecallToken); 0 = any other come
     uint32 standReturnToken = 0; // come/follow: the firing-stand return move token (DungeonRun::StandReturnMoveToken); 0 = none
     float stayRangeYd = 0.0f;   // come: a tighter stay range than the follow range for this order's point (the fight-back stand return and retreat); 0 = none
 };
@@ -1205,6 +1208,7 @@ void RememberRunHold(Player* bot, Order const& o)
     hold.spec.retreatRunId = o.retreatRunId;
     hold.spec.retreatStep = o.retreatStep;
     hold.spec.retreatGen = o.retreatGen;
+    hold.spec.recallToken = o.recallToken;
     hold.losSerial = o.losSerial;
     hold.standReturnToken = o.standReturnToken;
     if (run::RunRec* runRec = RunOf(bot))
@@ -1361,8 +1365,12 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
                 DungeonRun::StandFightBackRetreatLive(runRec->run, runHold->second.spec.retreatStep,
                     runHold->second.spec.retreatGen))) &&
         DungeonRun::StandFightBackRetreatKeepsHold(runRec->run, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    // The member recall walk (DungeonRun::StandHoldRecallLive) calls a hit member off the stand back while the fight goes on: its hold keeps
+    // the stay that executes that walk for as long as the recall is live. The lead's own hold is the tank's (StandTankHoldKeeps above).
+    bool const recallKept = runHold != RunHolds().end() && runHold->second.spec.recallToken != 0 && runRec &&
+        runRec->leader != bot->GetGUID() && DungeonRun::StandHoldRecallLive(runRec->run, runHold->second.spec.recallToken);
     if (!run::RunHoldLiftedInFightForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember,
-            (isRunLead && DungeonRun::StandTankHoldKeeps(runRec->run)) || retreatKept))
+            (isRunLead && DungeonRun::StandTankHoldKeeps(runRec->run)) || retreatKept || recallKept))
         return;
     if (isRunLead && runRec->run.state == DungeonRun::State::Running && DungeonRun::LosPullKeepsHold(runRec->run))
         return;
@@ -1859,6 +1867,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
         bool const staying = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
         if (staying)
             NoteRunHold(bot, ai, o);
+        // A normal stay walk may finish four yards short. Keep the hold,
+        // but path to the point itself, including from inside that deadband.
+        if (staying && o.fromRun && o.precisePoint && !bot->IsInCombat() && bot->GetMapId() == o.map)
+            MovePointCompat(*bot->GetMotionMaster(), 0, o.x, o.y, o.z, MOVE_PATHFINDING);
         return staying ? "ok" : "fail:strategy-not-registered:stay";
     }
     if (o.verb == "attack" || o.verb == "assist")
@@ -2409,6 +2421,14 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         RunHolds().erase(bot->GetGUID());
     }
     std::string const result = RunVerb(bot, ai, o);
+    // A player's order always wins: the AI may sleep on downtime (a meal, a failed cast's back-off), the order acts now.
+    // Standing ends a meal; the calm orders let it go on.
+    if (ai::OrderWakesBot(o.verb) && (result == "ok" || result.compare(0, 7, "pending") == 0))
+    {
+        if (ai::OrderStandsBot(o.verb) && bot->IsSitState() && !bot->IsInCombat())
+            bot->SetStandState(UNIT_STAND_STATE_STAND);
+        ai->ClearActionClock();
+    }
     // A hold order installed its own hold (or refreshed this one): the record is its own now, never a stale sight claim. Any other order that took
     // the movement (its stay is gone, a mode the hold had taken came back, or the flag changed hands) ends the hold here, before a later pull end
     // could give the hold's follow back over the order. An unrelated order leaves both the stay and the record with the pull.
@@ -3218,6 +3238,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.launchZ = spec.launchZ;
     order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
+    order.precisePoint = spec.precisePoint;
     order.disengage = spec.disengage;
     order.placed = spec.placed;
     order.keepCombatStay = spec.keepCombatStay;
@@ -3226,15 +3247,16 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.retreatGen = spec.retreatGen;
     order.passiveToken = spec.passiveToken;
     order.standHoldToken = spec.standHoldToken;
+    order.recallToken = spec.recallToken;
     order.standReturnToken = spec.standReturnToken;
     order.stayRangeYd = spec.stayRangeYd;
     order.losSerial = spec.losSerial;
     Player* commander = CommanderOf(bot);
     order.owner = (commander && !spec.fromRun) ? commander->GetGUID() : bot->GetGUID();
     bool const queued = Enqueue(bot, std::move(order), code, detail, seq);
-    // #14: an explicit movement order ends the bot's hold (a `use` hold or the fill's); a held bot's engine is idle, so the
-    // order would otherwise never run. Released after the order is queued, so a refused order never frees the bot.
-    if (queued && (spec.verb == "follow" || spec.verb == "stay" || spec.verb == "attack"))
+    // Any accepted player order ends the bot's ritual-fill or `use` hold; a held bot's engine is paused, so the
+    // order would otherwise sit in the queue. Released after queueing so a refused order never frees the bot.
+    if (queued && !spec.fromRun && !spec.placeMaintenance && ai::OrderWakesBot(spec.verb))
         tbhost::ritualfill::ReleaseForOrder(bot);
     // The same goes for a downtime errand window: its engine is paused, so no accepted order (an attack
     // included) would run until the errand ends. Any owner order ends the window and runs at once. The order
@@ -4002,6 +4024,8 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             refuse(code, detail);
             continue;
         }
+        if (ai::OrderWakesBot(verb))
+            tbhost::ritualfill::ReleaseForOrder(bot);
         AfterOrderQueued(bot, verb, queuedUnit);
         ++queued;
         outcomes.push_back({ bot, std::string() });

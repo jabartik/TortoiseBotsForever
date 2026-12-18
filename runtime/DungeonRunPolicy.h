@@ -2011,6 +2011,8 @@ struct MemberFact
     // teleporting or flying when the portal went: PlayerConvenience::SummonCancels). A rise is a failed summon
     // (UpdateSummonOutcomes), whoever queued it. Unread: 0.
     std::uint32_t summonCancels = 0;
+    bool portalReady = false; // the core permits interaction with the shared portal this tick
+    std::uint64_t portalGuid = 0; // stable player identity, independent of slot and display name
 };
 
 // An instance door: where an area trigger into the plan's map puts a player
@@ -2042,6 +2044,12 @@ struct PlayerFact
     bool gm = false;             // a GameMaster account (IsBotAdministrator): the core keeps his hp at 1, he does not die
     float yd = 0.0f;             // from the lead bot (1000 off its map)
     std::uint32_t healthPct = 100;
+    std::uint64_t portalGuid = 0;
+    bool portalAtSource = false;
+    bool portalLanded = false;
+    // A same-copy portal transfer in progress (the player is being teleported, so he is in no map read yet): he keeps his
+    // slot and portalGuid, and the landing is read within the portal's window instead of pausing the run on the spot.
+    bool transferring = false;
 };
 
 // A hostile's place, as the glue saw it this tick.
@@ -2676,6 +2684,12 @@ struct Facts
     // ... and those of the alive ones whose every alive body of the row's own spawns is stealthed or invisible and none in
     // combat (fx::FillStandPullOwn): unpullable; StandPullStealthedPass passes the row.
     std::vector<std::uint64_t> standPullOwnStealthed;
+    // ... and the distance (yd) from the row's point to the nearest alive own body (a body alive, or the nearest alive member of
+    // a dead body's formation); -1 when none is alive or read. The stealth bait (kPlanFlagStealthBait) reads it for its note.
+    float standPullOwnNearestYd = -1.0f;
+    // ... and whether an own spawn was not read at all (its grid not loaded, no body and no respawn pending): then no formation
+    // is known dead or stealthed this tick, and the stealth bait waits on (fx::FillStandPullOwn).
+    bool standPullOwnUnread = false;
 
     // The pack-cleared gate (AiPlayerbot.DungeonRunPackClearMarginYd; 0: off, every list below empty).
     std::vector<UnitFact> packResidue; // living units of a pull step's entries outside its radius, 2D within
@@ -3076,6 +3090,8 @@ struct Facts
     // The glue's liquid surface read at a point (the core's liquid level at the point's x, y: LiquidProbe::level): the surface z where the point
     // is in or under liquid, NaN on dry ground and when unread. UnitDeepUnderWater measures a creature's depth from it.
     std::function<float(float, float, float)> pointLiquidSurfaceZ;
+    // Unlike members (live bots), these are the group slots before filtering dead or offline members.
+    std::vector<std::uint64_t> checkpointRoster;
     // Group member slots with no in-world player object (a human loading or offline, a bot gone): the skip is never taken
     // while one of them keeps its place in the party (it would be left behind by a teleport of the lead bot).
     std::uint32_t unreadMemberSlots = 0;
@@ -3370,6 +3386,15 @@ struct Run
     bool leadWalkReset = false;
     bool stepRested = false; // a `rest` step has had its gate
     bool orderSent = false;  // task steps: the order went out
+    // A click can complete during a pause. ResetStep must keep its original
+    // roster and clock until the landing is resolved or the row changes.
+    std::vector<std::uint64_t> portalMembers;
+    std::vector<std::uint64_t> portalPlayers; // manual crossings only
+    bool caveBringPending = false; // the crossing roster survives a refused order, the dispatch does not
+    std::uint32_t portalGatherMs = 0;
+    std::size_t portalRow = static_cast<std::size_t>(-1);
+    std::uint32_t portalWaitMs = 0;
+    std::size_t itemProofStep = static_cast<std::size_t>(-1); // positive point-use proof survives combat and resume
     std::uint32_t taskResends = 0; // task steps: orders sent again after an interrupted cast or an in-combat answer
     std::uint32_t proofWaitMs = 0; // open_proof: waited for the proof after the task answered (kOpenProofWaitMs)
     std::set<std::size_t> useOnRang; // use_on steps whose order was ACKed (or went unanswered) this run: never sent again; ResetStep keeps it
@@ -4087,6 +4112,15 @@ struct Run
     // chase only: before the fight the tank must walk its ordered pull out to a unit the run's records do not name yet.
     // Cleared with the step (ResetStep); the end of the fight does not clear it, the veto outliving the leash that armed it.
     std::size_t standChaseFightStep = static_cast<std::size_t>(-1);
+    // The stealth bait (kPlanFlagStealthBait, StealthBaitTick): the row it runs on (-1: none), the runMs the party stood on the
+    // row's point (0: still walking), the time held there out of the own formation's fight (a joiner's fight counts), the time
+    // banked by earlier visits of this step (a bait left because the formation turned visible), and the formation(s) named in the
+    // notes. ResetStep, a regroup and a wipe clear them.
+    std::size_t baitStep = static_cast<std::size_t>(-1);
+    std::uint64_t baitArrivedMs = 0;
+    std::uint64_t baitWaitMs = 0;
+    std::uint64_t baitBankedMs = 0;
+    std::string baitNamed;
     // StandPullAwayWait (#942): the wait after the stand-pull gate was spent for the row's own formation with no unit of
     // it in the read (its nearest Left unit another formation's, an unread one's, or none; bounded as the gate's own
     // wait: two loops, 180 s, with straggler pull off and no plan boss, else 600 s; then the row's clear rules as
@@ -6908,6 +6942,27 @@ inline void ClearHeldProbe(Run& r)
     r.heldProbeEmitMs = 0;
 }
 
+// The stealth bait's state (Run::baitStep ...) of this step is over: a step change, a resume, a skip, a regroup or a wipe.
+inline void StealthBaitClear(Run& r)
+{
+    r.baitStep = static_cast<std::size_t>(-1);
+    r.baitArrivedMs = 0;
+    r.baitWaitMs = 0;
+    r.baitBankedMs = 0;
+    r.baitNamed.clear();
+}
+
+// A pull row that carries the stealth bait flag (a stand-pull pull row, as the loader demands) and the bait running on this step.
+TB_RUN_FN bool StealthBaitRow(const PlanStep* s)
+{
+    return s && s->kind == PlanStepKind::Pull && (s->flags & ai::kPlanFlagStealthBait) && (s->flags & ai::kPlanFlagStandPull);
+}
+
+inline bool StealthBaitActive(const Run& r)
+{
+    return r.baitStep != static_cast<std::size_t>(-1) && r.baitStep == r.step;
+}
+
 // Exclusive stop index imposed by `untilStep`: `r.plan->steps.size()` when unset, or `min(r.untilStep, size)`.
 inline std::size_t UntilStopBound(const Run& r)
 {
@@ -6926,6 +6981,12 @@ inline bool LootRowEligible(const Run& r, std::size_t i);
 
 TB_RUN_FN void ResetStep(Run& r)
 {
+    // The stealth bait is the step's own: a fresh step, a resume or a skip starts its walk and clock over (StealthBaitClear).
+    r.baitStep = static_cast<std::size_t>(-1);
+    r.baitArrivedMs = 0;
+    r.baitWaitMs = 0;
+    r.baitBankedMs = 0;
+    r.baitNamed.clear();
     ++r.stepPass;
     if (r.lootAhead.pending || r.lootAhead.active)
     {
@@ -10228,12 +10289,12 @@ TB_RUN_FN const PlanStep* FactStep(const Run& r)
 }
 
 // The proof's own step (DungeonRun::OpenProofStep): the actual current step,
-// and only when it is an open_proof. Never FactStep's walk-back replayed
+// and only when it requires proof. Never FactStep's walk-back replayed
 // point: a stale proof left up in the world must not finish the current step.
 inline const PlanStep* ProofStep(const Run& r)
 {
     const PlanStep* s = Current(r);
-    return s && s->kind == PlanStepKind::Open && s->openProof ? s : nullptr;
+    return s && s->openProof ? s : nullptr;
 }
 
 // OwnedByLaterStep's `from` for the hop pulls: the current step; during a walk
@@ -10281,6 +10342,7 @@ inline void DropHopWaiver(Run& r)
 inline void BeginRegroup(Run& r)
 {
     DropHopWaiver(r);
+    StealthBaitClear(r); // a wipe or a death regroup re-enters the bait from the stand with a fresh clock
     r.neverCame.clear(); // a resume or a wipe recovery judges the hop units afresh
     r.patrolGaveUp.clear(); // ... and the patrollers
     r.anchorKnown = false; // the party comes back to life elsewhere
@@ -10605,6 +10667,12 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     // A run holding in escort mode past its plan has no step to move to: a late caller must not end the wait as `done`.
     if (r.untilHit || r.escortWait)
         return;
+    r.portalMembers.clear();
+    r.portalPlayers.clear();
+    r.caveBringPending = false;
+    r.portalGatherMs = 0;
+    r.portalWaitMs = 0;
+    r.itemProofStep = static_cast<std::size_t>(-1);
     // A jump leaves the wipe's step: a return that step's wipe still owed is no return for the step the run goes to
     // (a skip out of a wipe loop, an optional leg skipped before the regroup ran). Kept, it would claim the next
     // regroup — the resume's or the next partial wipe's — as a full wipe's and skip its resurrection hold. Cleared
@@ -10688,6 +10756,31 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
             r.note = DoneNote(r);
         }
     }
+}
+
+inline bool CaveBringAt(const DungeonPlan& plan, std::size_t index, const PlanStep& s)
+{
+    if (plan.name != "blackmaw_hold" || plan.map != 2974 || !index ||
+        index >= plan.steps.size() || s.flags != ai::kPlanFlagPartyBring ||
+        s.kind != PlanStepKind::Portal || s.entry || s.radius != 8)
+        return false;
+    auto const& from = plan.steps[index - 1];
+    return from.kind == PlanStepKind::Boss && from.entry == 247207 &&
+        ai::PlanDistance(s.x, s.y, s.z, 3508, 3030, -60.687f) < 0.01f;
+}
+
+// A portal row describes the destination. A placed start downstairs
+// should measure the walk to its authored departure instead.
+TB_RUN_FN PlanStep const& StartDistanceStep(DungeonPlan const& plan, std::size_t index, float x, float y, float z)
+{
+    PlanStep const& step = plan.steps[index];
+    if (index && step.kind == PlanStepKind::Portal && ai::PlanDistance(x, y, z, step.x, step.y, step.z) > step.radius)
+    {
+        PlanStep const& from = plan.steps[index - 1];
+        if (from.kind == PlanStepKind::Move || from.kind == PlanStepKind::Rest || CaveBringAt(plan, index, step))
+            return from;
+    }
+    return step;
 }
 
 TB_RUN_FN Run Start(const DungeonPlan* plan, std::size_t fromStep = 0)
@@ -11247,6 +11340,41 @@ TB_RUN_FN UntilResult ResolveUntilStep(const DungeonPlan& plan, UntilKind kind, 
     }
     // UntilKind::None: no clause (the glue never asks): the stop is the start step, refused below.
     stop = EventStartStep(plan, i);
+    // city_of_dalaran: the Tome's burn (a use_item row whose proof is the boss row right after it) is the summon. The boss row alone
+    // would let the run burn the Tome first, so the stop goes before the burn, as the Bramblesnap rule below keeps its own stop.
+    if (kind == UntilKind::Boss && i && plan.steps[i].kind == PlanStepKind::Boss)
+    {
+        PlanStep const& burn = plan.steps[i - 1];
+        if (burn.kind == PlanStepKind::UseItem && burn.openProof && burn.entries.size() == 1 && burn.entries.front() == plan.steps[i].entry)
+            stop = i - 1;
+    }
+    // Bramblesnap starts Purify by proximity, before the hold. Keep the last
+    // stop outside the 15 yd trigger plus 10 yd for combat reach and followers.
+    // Some callers have only the boss row, without the encounter lookup.
+    if (kind == UntilKind::Boss && plan.map == 2974 && plan.name == "blackmaw_hold" &&
+        plan.steps[i].entry == 247231)
+    {
+        std::size_t h = i;
+        if (plan.steps[h].kind == PlanStepKind::Boss && h)
+        {
+            --h;
+            while (h && plan.steps[h].kind == PlanStepKind::Move)
+                --h;
+        }
+        auto const& hold = plan.steps[h];
+        if (hold.kind == PlanStepKind::Hold && hold.entry == 247231 && hold.flags == ai::kPlanFlagDoneAttackable)
+        {
+            stop = h;
+            while (stop)
+            {
+                auto const& move = plan.steps[stop - 1];
+                if (move.kind != PlanStepKind::Move ||
+                    ai::PlanDistance(move.x, move.y, move.z, hold.x, hold.y, hold.z) > 25.0f)
+                    break;
+                --stop;
+            }
+        }
+    }
     if (stop <= startStep)
         return UntilResult::AtStart;
     return UntilResult::Ok;
@@ -13382,8 +13510,14 @@ inline void UpdateObjectSighting(Run& r, const PlanStep& s, const Facts& f, std:
 
 inline bool WaitObjectGoneIsDone(const Run& r, const PlanStep& s, const Facts& f)
 {
-    return s.kind == PlanStepKind::WaitObject && (s.flags & ai::kPlanFlagGoneIsDone) && f.objectState < 0 &&
-        f.objectReadable && r.goneMissStep == r.step && r.goneMissMs >= kGoneConfirmMs && WaitSightSeen(r, s);
+    if (s.kind != PlanStepKind::WaitObject || !(s.flags & ai::kPlanFlagGoneIsDone) || f.objectState >= 0 ||
+        !f.objectReadable || r.goneMissStep != r.step || r.goneMissMs < kGoneConfirmMs)
+        return false;
+    // The square bosses remove the Prismatic Doors before the first wait.
+    // Require their combined DONE proof plus the normal continuous readable miss.
+    if (r.plan && r.plan->map == 2959 && s.entry == 555247)
+        return f.eventData == 3;
+    return WaitSightSeen(r, s);
 }
 
 inline void GoneStepDone(Run& r, const PlanStep& s)
@@ -14079,6 +14213,26 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         r.lootAhead.scanWanted = false;
         r.note = "loot-ahead: item " + std::to_string(r.lootAhead.item) + " refused (" + FirstSentence(answer) +
             "): the run goes on";
+        return;
+    }
+    // A portal refusal means no click was sent. A partially dispatched
+    // order is accepted and keeps waiting for the original party instead.
+    if (order == "portal-gather")
+    {
+        Pause(r, "portal gather: " + answer);
+        return;
+    }
+    if (order == "portal" && r.portalRow == r.step)
+    {
+        if (r.caveBringPending)
+            r.caveBringPending = false; // retry only with the original identities
+        else
+        {
+            r.portalMembers.clear();
+            r.portalPlayers.clear();
+        }
+        r.portalWaitMs = 0;
+        Pause(r, "portal: " + answer);
         return;
     }
     // The walk out of a damaging liquid (LiquidExitTick) the host refused: it rests before the next try, and the sends it spent stay
@@ -14820,6 +14974,15 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         return;
     }
 
+    // The stealth bait's walk to its point refused for want of a path: the row is passed with a note, never a pause.
+    if (s && r.state == State::Running && StealthBaitRow(s) && StealthBaitActive(r) && IsPathRefusal(answer) &&
+        (order == MoveOrder(s->x, s->y, s->z, false) ||
+            (r.phase == Phase::Walk && order == MoveOrder(r.walkX, r.walkY, r.walkGoalZ, false))))
+    {
+        r.stealthPassed.insert(r.step);
+        NextStep(r, "stealth bait: point not reachable");
+        return;
+    }
     // The step's own pull refused for the tank's firing position: the approach's way out, not the pause below.
     if (PullbackRefusedUnreachable(r, order, answer))
         return;
@@ -19048,6 +19211,18 @@ TB_RUN_FN bool StandHoldWalkLive(const Run& r, std::uint32_t token)
     return token != 0 && StandTankHoldKeeps(r) && token == StandHoldWalkToken(r);
 }
 
+// Token of the member recall walk the hold sent last (StandHoldRecallCommit). Live while that recall is still on: the member is still
+// hit off the stand and the tank still holds. The host keeps the member's hold through the fight while it is live (LiftRunHoldInFight).
+TB_RUN_FN std::uint32_t StandHoldRecallToken(const Run& r)
+{
+    return (r.standHoldGen << 4) | std::min<std::uint32_t>(r.standHoldRecallCount, 15u);
+}
+
+TB_RUN_FN bool StandHoldRecallLive(const Run& r, std::uint32_t token)
+{
+    return token != 0 && !r.standHoldRecallName.empty() && StandTankHoldKeeps(r) && token == StandHoldRecallToken(r);
+}
+
 inline std::string StandHoldPoint(float x, float y, float z)
 {
     return Num(x) + " " + Num(y) + " " + Num(z);
@@ -19273,12 +19448,14 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
         {
             if (r.standHoldRecallName.empty())
             {
+                // The first deferral starts the clock at zero: this tick's dt is not yet time off the stand.
                 r.standHoldRecallName = hitMember->name;
                 r.standHoldRecallMs = 0;
                 r.standHoldRecallWalkMs = 0;
                 r.standHoldRecallAwayYd = 0.0f;
             }
-            r.standHoldRecallMs += dt;
+            else
+                r.standHoldRecallMs += dt;
             bool const recallExpired = r.standHoldRecallMs >= Tuning().standHoldRecallMs;
             bool const recallsSpent = r.standHoldRecallCount >= kStandHoldWalkMax;
             if (recallExpired || recallsSpent)
@@ -24995,8 +25172,12 @@ inline std::size_t LastReachedBefore(const Run& r, std::size_t idx)
     }
     std::size_t last = static_cast<std::size_t>(-1);
     for (std::size_t i = r.startStep; i < end && i < r.plan->steps.size(); ++i)
-        if (idx == r.step ? IsWalkBackPoint(r, i) : IsRunMovePoint(r, i))
+    {
+        if (r.plan->steps[i].kind == PlanStepKind::Portal && !InSkippedLegAt(r, i))
+            last = static_cast<std::size_t>(-1);
+        else if (idx == r.step ? IsWalkBackPoint(r, i) : IsRunMovePoint(r, i))
             last = i;
+    }
     return last;
 }
 
@@ -25012,6 +25193,8 @@ inline std::size_t LastReachedStandBefore(const Run& r, std::size_t idx)
     while (i > r.startStep)
     {
         --i;
+        if (r.plan->steps[i].kind == PlanStepKind::Portal && !InSkippedLegAt(r, i))
+            break;
         if (IsStandPointStep(r.plan->steps[i]) && !InSkippedLegAt(r, i))
             return i;
     }
@@ -26218,8 +26401,12 @@ inline std::size_t WalkBackPoint(const Run& r)
         return last;
     std::size_t const end = WalkBackEnd(r);
     for (std::size_t i = r.startStep; i < end && i < r.plan->steps.size(); ++i) // never a point before the run's start step
-        if (IsWalkBackPoint(r, i))
+    {
+        if (r.plan->steps[i].kind == PlanStepKind::Portal && !InSkippedLegAt(r, i))
+            last = r.step; // a move on the departure side is no return point on this floor
+        else if (IsWalkBackPoint(r, i))
             last = i;
+    }
     if (!r.noPathSkips.empty() && r.step == r.noPathSkips.front())
     {
         std::size_t const reached = LastReachedBefore(r, r.step);
@@ -33440,12 +33627,225 @@ inline std::string WanderHoldSuffix(const Run& r)
     return " after a " + std::to_string(waitMs / 1000) + " s wait for it to wander back";
 }
 
+inline void FinishBossRow(Run& r, const Facts& f, const PlanStep& s)
+{
+    // Remember where he fell: a later `loot` step for this entry goes to the
+    // corpse by its guid (TaskStep), not to the plan's spawn point.
+    if (f.bossCorpseGuid)
+        r.corpses[s.entry] = CorpseMark{f.bossCorpseGuid, f.bossCorpseX, f.bossCorpseY, f.bossCorpseZ};
+    // The step's own spawn died in an entry a script changed it to: the note names it, so the pause line and the
+    // walk's report say what the fight's last frames showed.
+    std::string const diedAs = f.bossOwnDead && f.bossOwnDeadEntry && f.bossOwnDeadEntry != s.entry
+        ? ": he died as " + std::to_string(f.bossOwnDeadEntry) : std::string();
+    bool const fought = r.pulls > 0;
+    ClearDeathRoundAreaWon(r);
+    r.stealthPassed.erase(r.step);
+    NextStep(r, "boss down" + diedAs);
+    r.fightForwardDue = fought; // FightForwardTick
+}
+
 // pull and boss steps: approach until seen, then pull in order until nothing
 // hostile of the step is left. `order` lists the entries in kill order (empty:
 // any entry, nearest first).
+// The stealth bait (kPlanFlagStealthBait; Dire Maul West's hall-ring Eldreth Spectres, invisible out of combat: Pullable refuses
+// them, so the stand pull passes the row). On a stand-pull pull row that carries the flag, where StandPullStealthedDecision would
+// pass the row (every own formation alive is stealthed, nothing in combat, the lead bot at the stand), the party walks to the row's
+// own point (a plain navmesh walk, WalkTo) and holds there out of combat, sending no pull or attack order, for the row's timeout_s
+// counted from its arrival: the patroller walks into the party and de-stealths, and the normal fight takes it.
+//  - its own formation in combat: the fight is the normal fight (TickBody's fight block); the wait clock stands while it lasts
+//    (the note names the time it took to come in), another unit's fight (a joiner) keeps the clock running;
+//  - its own formation dead out of combat: the row is done ("came in after N s and died", no stealth pass);
+//  - an own formation visible out of combat (no longer in Facts::standPullOwnStealthed): the bait is left, the time held is banked
+//    (Run::baitBankedMs, so a formation that flickers cannot hold the row past timeout_s) and the normal stand-pull path goes on;
+//  - timeout_s without the formation: the row is passed as StandPullStealthedPass does (Run::stealthPassed) with a note, no pause;
+//  - the point not reachable (the walk's ceiling, a refused path, no path to a far point): the row is passed with a note, no pause.
+// Never an order at a stealthed or non-party unit: the only order is the walk's move.
+inline bool StealthBaitIn(const std::vector<std::uint64_t>& list, std::uint64_t guid)
+{
+    return std::find(list.begin(), list.end(), guid) != list.end();
+}
+
+// The formation of the unit `guid` as the pull lists read it (the host reads a formation on the list the unit was placed in, and the
+// engagement on the engaged and party-attacker lists, so one unit can carry only one of the two); 0: not read.
+inline std::uint64_t StealthBaitFormationOf(const Facts& f, std::uint64_t guid)
+{
+    if (!guid)
+        return 0;
+    for (const std::vector<UnitFact>* list : {&f.units, &f.patrollers, &f.standPatrols, &f.packResidue})
+        for (const UnitFact& u : *list)
+            if (u.guid == guid && u.formation)
+                return u.formation;
+    return 0;
+}
+
+// A unit of one of the row's own formations is in combat with the party (it walked in and de-stealthed). The formation is the
+// unit's own, or the one the unit list reads for the same guid.
+inline bool StealthBaitOwnEngaged(const Facts& f)
+{
+    if (f.standPullOwnAlive.empty())
+        return false;
+    for (const std::vector<UnitFact>* list : {&f.units, &f.engagedUnits, &f.partyAttackers})
+        for (const UnitFact& u : *list)
+        {
+            if (!(u.engaged || u.hitsParty))
+                continue;
+            std::uint64_t const formation = u.formation ? u.formation : StealthBaitFormationOf(f, u.guid);
+            if (formation && StealthBaitIn(f.standPullOwnAlive, formation))
+                return true;
+        }
+    return false;
+}
+
+// The wait clock, once a running tick (TickBody, after the run's own clock): held out of the own formation's fight, running through
+// any other fight. A wipe (the lead bot or the whole party dead) ends the bait: the row is entered again from the stand.
+inline void StealthBaitClockTick(Run& r, const Facts& f, std::uint32_t dt)
+{
+    if (r.baitStep == static_cast<std::size_t>(-1))
+        return;
+    if (r.baitStep != r.step || !f.leadAlive || PartyAllDead(f))
+    {
+        StealthBaitClear(r);
+        return;
+    }
+    if (r.baitArrivedMs == 0 || StealthBaitOwnEngaged(f))
+        return;
+    // The tick the own formation is read dead ends the bait in FightStep: the wait is the time up to the death, not past it.
+    // An own spawn not read this tick (standPullOwnUnread) is no death: the clock runs on.
+    if (!f.standPullOwnRead.empty() && f.standPullOwnAlive.empty() && !f.standPullOwnUnread)
+        return;
+    r.baitWaitMs += dt;
+}
+
+// The bait is over for the row and the row is passed with `note`, no pause (the stealth pass: the later lift's unpulled-row read
+// still counts the pack).
+inline void StealthBaitPass(Run& r, const std::string& note)
+{
+    r.stealthPassed.insert(r.step);
+    NextStep(r, note);
+}
+
+// The top of FightStep. True: the tick is the bait's (`order` may hold its walk); false: the row goes on as an ordinary stand pull.
+inline bool StealthBaitTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
+{
+    if (!StealthBaitRow(&s))
+        return false;
+    std::uint64_t const timeoutMs = static_cast<std::uint64_t>(s.timeoutS) * 1000;
+    if (!StealthBaitActive(r))
+    {
+        std::string named;
+        if (!StandPullStealthedDecision(r, f, &named))
+            return false;
+        // The time earlier visits held is spent: the row is passed as an unflagged row is (StandPullStealthedPass).
+        if (r.baitBankedMs >= timeoutMs)
+            return false;
+        r.baitStep = r.step;
+        r.baitArrivedMs = 0;
+        r.baitWaitMs = 0;
+        r.baitNamed = named;
+    }
+    bool const arrived = r.baitArrivedMs != 0;
+    if (arrived && (f.anyInCombat || f.leadInCombat))
+        return true; // a fight the fight block did not take: the hold stays, no order
+    // The own formations as the glue read them (Facts::standPullOwnRead; empty: not read this tick, nothing is judged on it).
+    if (!f.standPullOwnRead.empty())
+    {
+        bool anyAlive = false;
+        bool allStealthed = true;
+        for (std::uint64_t formation : f.standPullOwnAlive)
+        {
+            if (!formation)
+                continue;
+            anyAlive = true;
+            allStealthed = allStealthed && StealthBaitIn(f.standPullOwnStealthed, formation);
+        }
+        // No formation alive is a death only on a complete read: an unread own spawn may hold the living formation.
+        if (!anyAlive && !f.standPullOwnUnread)
+        {
+            std::string const named = r.baitNamed;
+            std::uint64_t const waitedS = r.baitWaitMs / 1000;
+            NextStep(r, "stealth bait: " + (named.empty() ? std::string("the pack's formation") : named) + " came in after " +
+                std::to_string(waitedS) + " s and died");
+            return true;
+        }
+        if (!allStealthed)
+        {
+            // Visible out of combat: it is pullable now. The bait is left; the time held stays banked.
+            std::uint64_t const banked = r.baitBankedMs + r.baitWaitMs;
+            StealthBaitClear(r);
+            r.baitBankedMs = banked;
+            return false;
+        }
+    }
+    if (arrived && r.baitBankedMs + r.baitWaitMs >= timeoutMs)
+    {
+        std::string const named = r.baitNamed;
+        std::string const where = f.standPullOwnNearestYd >= 0.0f
+            ? " (nearest own body " + Num(f.standPullOwnNearestYd) + " yd from the point)" : std::string();
+        StealthBaitPass(r, "stealth bait: " + (named.empty() ? std::string("the pack's formation") : named) +
+            " did not come within " + std::to_string(s.timeoutS) + " s" + where);
+        return true;
+    }
+    // A far point with no way to it (the glue read the navmesh and found none): passed, never a pause.
+    if (!arrived && !f.seen && f.approachRead && !f.approachKnown)
+    {
+        StealthBaitPass(r, "stealth bait: point not reachable");
+        return true;
+    }
+    // The walk to the point (and back to it after a joiner's fight moved the party off it): WalkTo's own rescues stand; its
+    // ceiling pauses are turned into the bait's pass, so the walk runs on a copy of the run and a pause is dropped with it.
+    if (!arrived || ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) > kHoldReturnYd)
+    {
+        Run walk = r;
+        std::string const noteBefore = r.note;
+        std::string walkOrder;
+        bool const there = WalkTo(walk, f, s.x, s.y, s.z, false, dt, walkOrder);
+        if (walk.state == State::Paused)
+        {
+            StealthBaitPass(r, "stealth bait: point not reachable");
+            return true;
+        }
+        r = walk;
+        order = walkOrder;
+        if (!there)
+        {
+            if (r.note == noteBefore)
+                r.note = "stealth bait: walking to the point";
+            return true;
+        }
+        EnterPhase(r, Phase::Begin);
+        if (!arrived)
+        {
+            r.baitArrivedMs = r.runMs ? r.runMs : 1; // the policy's own clock (the one r.diedAtMs reads)
+            r.baitWaitMs = 0;
+        }
+    }
+    // The hold at the point: the wait is the step's work, not idling (the stall and idle guards stand off it).
+    r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
+    r.note = "stealth bait: holding at the point for " + (r.baitNamed.empty() ? std::string("the pack's formation") : r.baitNamed) +
+        " (" + std::to_string((r.baitBankedMs + r.baitWaitMs) / 1000) + " of " + std::to_string(s.timeoutS) + " s)";
+    return true;
+}
+
 inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vector<std::uint32_t>& killOrder,
     std::uint32_t dt, std::string& order)
 {
+    // The stealth bait of a flagged row, for the row's own team only (another team's row is skipped below, as any other pack is):
+    // its walk and hold, or its pass. A bait left this tick (its formation read visible) ran the player gate with its exemption:
+    // a player far from the lead bot holds the pull here, and the gate runs again next tick without the exemption.
+    if (StealthBaitRow(&s) && ai::StepForTeam(s, f.team))
+    {
+        bool const wasBait = StealthBaitActive(r);
+        if (StealthBaitTick(r, f, s, dt, order))
+            return;
+        if (wasBait)
+            for (const PlayerFact& p : f.players)
+                if (p.yd > kPlayerPullYd)
+                {
+                    r.note = "holding the pull: " + p.name + " is " + Num(p.yd) + " yd from the lead bot (the pull goes out within " +
+                        Num(kPlayerPullYd) + " yd)";
+                    return;
+                }
+    }
     // kPlanFlagStandPullFightBack: once this row's pull has gone out from its stand, the party walks to the row before the
     // stand (one member per tick); a flagged row without one says so once and acts as without the flag.
     StandPullFightBackNote(r, s);
@@ -34024,21 +34424,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         r.fightForwardDue = fought; // FightForwardTick
     }
     else if (end == FightEnd::BossDown)
-    {
-        // Remember where he fell: a later `loot` step for this entry goes to the
-        // corpse by its guid (TaskStep), not to the plan's spawn point.
-        if (f.bossCorpseGuid)
-            r.corpses[s.entry] = CorpseMark{f.bossCorpseGuid, f.bossCorpseX, f.bossCorpseY, f.bossCorpseZ};
-        // The step's own spawn died in an entry a script changed it to: the note names it, so the pause line and the
-        // walk's report say what the fight's last frames showed.
-        std::string const diedAs = f.bossOwnDead && f.bossOwnDeadEntry && f.bossOwnDeadEntry != s.entry
-            ? ": he died as " + std::to_string(f.bossOwnDeadEntry) : std::string();
-        bool const fought = r.pulls > 0;
-        ClearDeathRoundAreaWon(r);
-        r.stealthPassed.erase(r.step);
-        NextStep(r, "boss down" + diedAs);
-        r.fightForwardDue = fought; // FightForwardTick
-    }
+        FinishBossRow(r, f, s);
     else
     {
         // Alive in sight by his spot, but passed: the pulls drew no fight with him (AwaitPull, kPullTriesPerUnit).
@@ -35519,6 +35905,228 @@ inline std::size_t LootAheadRowFor(const Run& r, std::uint32_t entry)
     return static_cast<std::size_t>(-1);
 }
 
+inline bool OnPortalLanding(const MemberFact& m, const PlanStep& s)
+{
+    return m.yd < 1000 && !m.offPlanMap && !m.otherCopy && ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= s.radius;
+}
+
+inline void PortalAnchor(Run& r, const Facts& f)
+{
+    r.anchorKnown = true;
+    r.anchorX = f.leadX;
+    r.anchorY = f.leadY;
+    r.anchorZ = f.leadZ;
+    r.routeKnown = false;
+    r.routeCheck = false;
+    r.checkpoint = static_cast<std::size_t>(-1);
+    r.anchorPathWanted = false;
+    r.gatherOrder.clear();
+    r.walkBackDue = false;
+    r.walkBack = false;
+    r.walkBackDirect = false;
+}
+
+// Only the disconnected room after Behemoth. Never turn arbitrary plan coordinates into a bring.
+TB_RUN_FN bool CaveBringGate(const Run& r, const PlanStep& s)
+{
+    return r.plan && CaveBringAt(*r.plan, r.step, s);
+}
+
+TB_RUN_FN bool AtBehemothRoom(float x, float y, float z)
+{
+    return ai::PlanDistance(x, y, z, 3479.572f, 2961.972f, 136.644f) <= 60.0f;
+}
+
+// The host may pause after reading party slots but before Tick. Keep the first
+// valid roster on this row across those pauses and all subsequent rebindings.
+TB_RUN_FN void PinCheckpointRoster(Run& r, const std::vector<std::uint64_t>& slots)
+{
+    if (slots.empty() || (r.portalRow == r.step && !r.portalMembers.empty()))
+        return;
+    auto const* step = Current(r);
+    if (!step || step->kind != ai::PlanStepKind::Portal ||
+        !(step->flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)))
+        return;
+    auto ids = slots;
+    std::sort(ids.begin(), ids.end());
+    if (!ids.front() || std::adjacent_find(ids.begin(), ids.end()) != ids.end())
+        return;
+    r.portalRow = r.step;
+    r.portalMembers = std::move(ids);
+    r.portalPlayers.clear();
+    r.caveBringPending = false;
+    r.portalWaitMs = 0;
+}
+
+// A portal script may decline the click without reporting a failure. Only
+// positions on the destination floor prove passage, including on resume.
+inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& order, std::uint32_t dt)
+{
+    std::vector<std::uint64_t> members;
+    std::size_t landed = 0;
+    for (MemberFact const& m : f.members)
+    {
+        members.push_back(m.portalGuid);
+        if (OnPortalLanding(m, s))
+            ++landed;
+    }
+    std::sort(members.begin(), members.end());
+    bool const botsOnly = (s.flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)) != 0;
+    // Replays skip the host. Older snapshots may only have a complete live view.
+    if (botsOnly)
+    {
+        bool const legacy = f.checkpointRoster.empty() && !f.unreadMemberSlots && members.size() == f.total;
+        PinCheckpointRoster(r, legacy ? members : f.checkpointRoster);
+    }
+    std::vector<std::uint64_t> players;
+    bool playersLanded = true;
+    bool transferring = false;
+    for (PlayerFact const& player : f.players)
+    {
+        if (player.transferring && player.portalGuid && player.online && player.alive && !player.ghost)
+        {
+            // Mid-transfer: his identity stays in the roster and the landing is not yet proof (the window below decides).
+            players.push_back(player.portalGuid);
+            playersLanded = false;
+            transferring = true;
+            continue;
+        }
+        if (!player.portalGuid || !player.online || !player.onMap || !player.alive || player.ghost ||
+            (!player.portalAtSource && !player.portalLanded))
+        {
+            Pause(r, "portal: gather each live player at the portal or destination before resuming");
+            return;
+        }
+        players.push_back(player.portalGuid);
+        playersLanded = playersLanded && player.portalLanded;
+    }
+    std::sort(players.begin(), players.end());
+    bool const complete = (!botsOnly || (players.empty() && !r.portalMembers.empty())) && f.total && members.size() == f.total &&
+        !f.unreadMemberSlots && !f.dead && f.leadAlive &&
+        members.front() && std::adjacent_find(members.begin(), members.end()) == members.end() &&
+        std::adjacent_find(players.begin(), players.end()) == players.end() &&
+        std::none_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
+        {
+            return m.yd >= 1000 || m.offPlanMap || m.otherCopy || std::binary_search(players.begin(), players.end(), m.portalGuid);
+        });
+    if (!complete || (!r.portalMembers.empty() && (members != r.portalMembers || players != r.portalPlayers)))
+    {
+        Pause(r, "portal: restore the original live party before resuming");
+        return;
+    }
+    if (transferring && !(s.flags & ai::kPlanFlagPartyBring))
+    {
+        // A player's transfer is in flight: the party waits for its landing proof, and the window (5 s) decides.
+        r.portalWaitMs += dt;
+        if (r.portalWaitMs >= 5000)
+            Pause(r, "portal: a transferring player did not land. Check the gate and gather before resuming");
+        return;
+    }
+    bool const bring = (s.flags & ai::kPlanFlagPartyBring) != 0;
+    if (bring && (!CaveBringGate(r, s) || !f.leadAlive || f.alive != f.total ||
+        std::any_of(f.members.begin(), f.members.end(), [](MemberFact const& m)
+        { return m.offPlanMap || m.otherCopy || !(m.yd < 1000); })))
+    {
+        Pause(r, "cave bring: verify the route and live bot party in this copy");
+        return;
+    }
+    if (landed == members.size() && playersLanded && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= s.radius)
+    {
+        PortalAnchor(r, f);
+        r.regroup = false;
+        NextStep(r, "portal: the whole party reached the landing");
+        return;
+    }
+    if (bring)
+    {
+        if (r.caveBringPending)
+        {
+            // No second dispatch, even if nobody is inside the landing radius yet.
+            r.portalWaitMs += dt;
+            if (r.portalWaitMs >= 5000)
+                Pause(r, "cave bring: restore the original party at the landing before resuming");
+            return;
+        }
+        if (landed || f.anyInCombat || f.leadInCombat || !AtBehemothRoom(f.leadX, f.leadY, f.leadZ) ||
+            std::any_of(f.members.begin(), f.members.end(), [](MemberFact const& m)
+            { return m.inCombat || !AtBehemothRoom(m.x, m.y, m.z); }))
+        {
+            Pause(r, "cave bring: gather the living party out of combat in Behemoth's room");
+            return;
+        }
+    }
+    if (s.flags & ai::kPlanFlagLandingOnly)
+    {
+        Pause(r, "portal: no automatic crossing. Gather the original party at " + Num(s.x) + " " + Num(s.y) +
+            " " + Num(s.z) + " before resuming");
+        return;
+    }
+    if (landed && r.portalMembers.empty())
+    {
+        r.portalMembers = members;
+        r.portalPlayers = players;
+        r.portalRow = r.step;
+    }
+    if (!bring && !r.portalMembers.empty())
+    {
+        // Outside the landing radius is not proof of being downstairs.
+        // After timeout and resume, retry only if every original member
+        // is back at the authored departure stand, including the lead.
+        if (r.portalWaitMs >= 5000 && !landed && r.step)
+        {
+            PlanStep const& from = r.plan->steps[r.step - 1];
+            if ((from.kind == PlanStepKind::Move || from.kind == PlanStepKind::Rest) &&
+                ai::PlanDistance(f.leadX, f.leadY, f.leadZ, from.x, from.y, from.z) <= 5 &&
+                std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
+                {
+                    return m.yd < 1000 && !m.offPlanMap && !m.otherCopy &&
+                        ai::PlanDistance(m.x, m.y, m.z, from.x, from.y, from.z) <= 5;
+                }))
+            {
+                r.portalMembers.clear();
+                r.portalPlayers.clear();
+                r.portalWaitMs = 0;
+                return;
+            }
+        }
+        r.portalWaitMs += dt;
+        if (r.portalWaitMs >= 5000)
+            Pause(r, "portal: not everyone reached the landing. Check the gate and gather before resuming");
+        return;
+    }
+    if (f.anyInCombat || f.leadInCombat)
+        return;
+    EnterPhase(r, Phase::Wait);
+    if (!bring && !std::all_of(f.members.begin(), f.members.end(), [](MemberFact const& m) { return m.portalReady; }))
+    {
+        // Ordinary follow range can be wider than the object's click box.
+        // Reissue precise walks at a bounded cadence, never a speculative click.
+        if (!r.portalGatherMs || r.portalGatherMs / 3000 != (r.portalGatherMs + dt) / 3000)
+            order = "portal-gather";
+        r.portalGatherMs += dt;
+        r.portalPlayers = players;
+        r.note = "portal: gathering bots in click range";
+        if (r.portalGatherMs >= 30000)
+        {
+            order.clear();
+            r.portalGatherMs = 0;
+            Pause(r, "portal: gather the bots in interaction range before resuming");
+        }
+        return;
+    }
+    r.portalGatherMs = 0;
+    r.caveBringPending = bring;
+    if (!bring)
+    {
+        r.portalMembers = members;
+        r.portalPlayers = players;
+        r.portalRow = r.step;
+    }
+    r.portalWaitMs = 0;
+    r.note = "portal: waiting for the party to land";
+    order = "portal";
+}
+
 inline bool LootAheadWanted(Run& r, const Facts& f, const OwnUnitFact& u, std::size_t& step)
 {
     if (!r.plan || r.untilHit || !Current(r) || u.state != OwnUnitState::Dead || !u.guid || !u.entry)
@@ -36353,7 +36961,6 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
     return true;
 }
 
-
 inline std::string OpenProofName(const PlanStep& s)  // "object 148883 within 10 yd"
 {
     std::uint32_t const proof = s.entries.empty() ? 0 : s.entries.front();
@@ -36372,13 +36979,13 @@ inline std::string OpenProofAnswer(const Facts& f)
 // proof goes the plain open's way (sent again, kTaskResends). False: not handled, TaskStep goes on as for an open.
 inline bool OpenProofStep(Run& r, const Facts& f, const PlanStep& s)
 {
-    bool const up = f.proofRead && f.proofUp;
+    bool const up = (f.proofRead && f.proofUp) || (s.kind == PlanStepKind::UseItem && r.itemProofStep == r.step);
     bool const answered = f.taskReply != 0 || !f.carrierBusy;
     if (!answered)
         return false;
     if (f.taskReply == 2 && !up && TaskResendable(f.taskText) && r.taskResends < kTaskResends)
         return false;
-    std::string const what = "open " + std::to_string(s.entry);
+    std::string const what = std::string(s.kind == PlanStepKind::UseItem ? "use_item_at " : "open ") + std::to_string(s.entry);
     if (up)
     {
         NextStep(r, what + " done: " + OpenProofName(s) + " is up");
@@ -36603,11 +37210,11 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             }
             r.taskBot = next;
         }
-        if (s.kind == PlanStepKind::Open && s.openProof && f.proofRead && f.proofUp)
+        if (s.openProof && ((f.proofRead && f.proofUp) || (s.kind == PlanStepKind::UseItem && r.itemProofStep == r.step)))
         {
             // A resumed run, or a use whose answer was lost: the script's own success sign is up. Not used again
             // (a second use of a used statue is refused "already used").
-            NextStep(r, "open " + std::to_string(s.entry) + ": " + OpenProofName(s) + " is up already: done before the use (not used again)");
+            NextStep(r, kind + " " + std::to_string(s.entry) + ": " + OpenProofName(s) + " is up already: done before the use (not used again)");
             return;
         }
         if ((s.kind == PlanStepKind::Open || s.kind == PlanStepKind::UseItem) && !f.itemsSplit.empty())
@@ -36635,9 +37242,14 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             Pause(r, openAsk);
             return;
         }
+        if (s.kind == PlanStepKind::UseItem && s.openProof && !f.proofRead)
+        {
+            Pause(r, "use_item_at: move the group close enough to see the summon point before using the item");
+            return;
+        }
         if (s.kind == PlanStepKind::UseItem && !f.carrierHasEntryItem)
         {
-            if (r.missing.count(s.entry))
+            if (!s.openProof && r.missing.count(s.entry))
             {
                 if (s.item)
                     r.missing.insert(s.item);
@@ -36778,7 +37390,7 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         return;
     }
     bool const consequence = s.kind == PlanStepKind::UseItem && s.item && !r.missing.empty();
-    if (s.kind == PlanStepKind::Open && s.openProof && OpenProofStep(r, f, s)) return;
+    if (s.openProof && OpenProofStep(r, f, s)) return;
     if (f.taskReply == 2)
     {
         if (consequence)
@@ -37556,7 +38168,7 @@ inline void CountEvent(Run& r, const Facts& f, const PlanStep& s)
     // on the same tick, HoldStep (the only place that marked it) never saw him
     // awake, and the hold waited 300 s twice with the crew dead ("3 of 3
     // down"). A data or object hold keeps its own start rule (HoldStep).
-    if (up && !(s.flags & (ai::kPlanFlagDoneData | ai::kPlanFlagDoneObject)))
+    if (up && !(s.flags & (ai::kPlanFlagDoneData | ai::kPlanFlagDoneObject | ai::kPlanFlagDoneAttackable)))
     {
         r.eventStarted = true;
         if (s.flags & ai::kPlanFlagResetToGossip)
@@ -37572,7 +38184,7 @@ inline void CountEvent(Run& r, const Facts& f, const PlanStep& s)
 // counts or the end.
 inline void LatchEventStart(Run& r, const Facts& f, const PlanStep& s)
 {
-    if (s.flags & (ai::kPlanFlagDoneData | ai::kPlanFlagDoneObject))
+    if (s.flags & (ai::kPlanFlagDoneData | ai::kPlanFlagDoneObject | ai::kPlanFlagDoneAttackable))
         return;
     for (const UnitFact& u : f.units)
         if (u.hostile)
@@ -37910,7 +38522,7 @@ inline bool RearmEventOnWipe(Run& r, const Facts& f)
     // reset it (every unit friendly again with the first entry's unit alive:
     // UnitsHoldResetSeen, which only a hold with kPlanFlagResetToGossip reads),
     // the same way, without waiting kUnitsHoldResetMs.
-    bool const unitsHold = !(s->flags & (ai::kPlanFlagDoneData | ai::kPlanFlagDoneObject));
+    bool const unitsHold = !(s->flags & (ai::kPlanFlagDoneData | ai::kPlanFlagDoneObject | ai::kPlanFlagDoneAttackable));
     if (!dataHold && !unitsHold)
         return false;
     if (dataHold)
@@ -37984,6 +38596,10 @@ inline std::string HoldDoneNote(const PlanStep& s, const Facts& f)
 {
     if (s.kind != PlanStepKind::Hold)
         return std::string();
+    if ((s.flags & ai::kPlanFlagDoneAttackable) && f.eventData == 3)
+        return "event done: encounter already completed for " + std::to_string(s.entry);
+    if ((s.flags & ai::kPlanFlagDoneAttackable) && f.eventData == 1)
+        return "event done: creature " + std::to_string(s.entry) + " is attackable";
     if (s.flags & ai::kPlanFlagDoneData)
     {
         if (f.eventData >= 0 && HoldDataReached(s, f.eventData))
@@ -38279,6 +38895,15 @@ inline void HoldStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
         if (f.objectState == static_cast<int>(s.param))
         {
             NextStep(r, "event done: object " + std::to_string(s.entry) + " is in state " + std::to_string(s.param) + tail);
+            return;
+        }
+    }
+    else if (s.flags & ai::kPlanFlagDoneAttackable)
+    {
+        // Gaps between waves never complete this event. Keep the ordinary hold combat and timeout.
+        if (f.eventData == 1 || f.eventData == 3)
+        {
+            NextStep(r, HoldDoneNote(s, f));
             return;
         }
     }
@@ -43179,7 +43804,8 @@ inline bool DriftStill(const Run& r)
         default:
             break;
     }
-    return r.wipeFullRestDue || r.patrolWaitMs > 0 || r.escortWait || r.escortTracked || r.eventOn || InEvent(r);
+    return r.wipeFullRestDue || r.patrolWaitMs > 0 || r.escortWait || r.escortTracked || r.eventOn || InEvent(r) ||
+        (r.baitStep == r.step && r.baitArrivedMs != 0); // the stealth bait's hold at its point
 }
 
 inline void DriftUpdate(Run& r, const Facts& f)
@@ -43258,7 +43884,9 @@ inline std::uint32_t StepIdleCapMs(const PlanStep& s)
         s.kind == PlanStepKind::Hold;
     // A boss's wait for him at his point (BossAwayWaitMs) counts as a wait too: the plan's wait_s may exceed the
     // 300 s idle ceiling (Wailing Caverns' Kresh, 300 s), and the idle pause must not end the step before it.
-    std::uint32_t const own = wait ? s.timeoutS * 1000 + 60000
+    // A stealth bait row (kPlanFlagStealthBait) waits for its timeout_s at its point: the same minute to get there.
+    bool const bait = s.kind == PlanStepKind::Pull && (s.flags & ai::kPlanFlagStealthBait);
+    std::uint32_t const own = (wait || bait) ? s.timeoutS * 1000 + 60000
         : s.kind == PlanStepKind::Boss ? BossAwayWaitMs(s) + 60000 : 0;
     return own > kStepIdleCapMs ? own : kStepIdleCapMs;
 }
@@ -46533,8 +47161,10 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
     for (const PlayerFact& p : f.players)
         if (!p.onMap)
             return "holding the pull: " + p.name + " is not in the instance";
+    // A stealth bait row's walk and hold send no pull (StealthBaitTick): a player far from the lead bot is gathered like on a move row.
+    bool const bait = StealthBaitRow(&s) && ai::StepForTeam(s, f.team) && (StealthBaitActive(r) || StandPullStealthedDecision(r, f));
     for (const PlayerFact& p : f.players)
-        if (p.yd > kPlayerPullYd)
+        if (p.yd > kPlayerPullYd && !bait)
             return "holding the pull: " + p.name + " is " + Num(p.yd) + " yd from the lead bot (the pull goes out within " +
                 Num(kPlayerPullYd) + " yd)";
     return std::string();
@@ -47169,6 +47799,12 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     else
         ClearLootAheadRespawnedGuids(r, raw);
     const Facts& base = *facts;
+    // A summoned creature can appear and die entirely during combat.
+    // Capture proof before any combat, task-busy or regroup early return.
+    PlanStep const* pointUse = Current(r);
+    if (raw.proofRead && raw.proofUp && pointUse && pointUse == FactStep(r) &&
+        pointUse->kind == PlanStepKind::UseItem && pointUse->openProof)
+        r.itemProofStep = r.step;
     // The full wipe is latched on any tick that reads the whole party dead, whatever the run is doing (paused for its
     // regroups that did not hold, in a death loop, in a route return): the party the host revives a second later must
     // still owe the return when the regroup ends (live Shadowfang Keep: wipe, revive at +1 s, no decision, the walk back).
@@ -48450,6 +49086,34 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     }
     r.runMs += dt;
     r.phaseMs += dt;
+    StealthBaitClockTick(r, f, dt);
+    if (r.portalRow != r.step)
+    {
+        r.portalMembers.clear();
+        r.caveBringPending = false;
+    }
+    // Resolve an outstanding crossing before regroup or walk-back can send
+    // anyone across disconnected floors. This also handles a manual crossing.
+    if (s->kind == PlanStepKind::Portal && ((s->flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)) || !r.portalMembers.empty() ||
+        std::any_of(f.members.begin(), f.members.end(), [&](const MemberFact& m) { return OnPortalLanding(m, *s); })))
+    {
+        PortalStep(r, f, *s, order, dt);
+        return order;
+    }
+    if (r.step && r.plan->steps[r.step - 1].kind == PlanStepKind::Portal &&
+        (r.regroup || r.walkBackDue || r.walkBack) && f.leadAlive && !f.dead && !f.anyInCombat)
+    {
+        PlanStep const& landing = r.plan->steps[r.step - 1];
+        // A wipe can leave the party at the entrance. Require a manual
+        // recrossing instead of replaying the moves on the other floor.
+        if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, landing.x, landing.y, landing.z) > landing.radius ||
+            std::any_of(f.members.begin(), f.members.end(), [&](const MemberFact& m) { return !OnPortalLanding(m, landing); }))
+        {
+            Pause(r, "portal: return the party to the destination landing before resuming");
+            return order;
+        }
+        PortalAnchor(r, f);
+    }
     StandLeashTick(r, f, dt); // #945
     StandTankHoldTick(r, f, dt); // #1016: the tank walks back to the stand once the pack is engaged (the walk goes out in Tick)
     // An escort's NPC read dead or gone stops the run on this tick, wherever the event's steps stand: its holds, its
@@ -48622,6 +49286,20 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.fighting = false;
         RearmRescueAfterDeath(r);
         Pause(r, NearWipeStopNote(r, f, partyDead));
+        return order;
+    }
+
+    // A fallen bot can otherwise put the last boss into regroup before FightStep
+    // ever sees the corpse. There is no next pull to gather for. Use the normal
+    // boss verdict, including sight, remaining enemies and the ambush gate.
+    if (s->kind == PlanStepKind::Boss && r.step + 1 == r.plan->steps.size() && FactStep(r) == s &&
+        f.dead > f.absentNames.size() && f.alive && !f.anyInCombat && !f.leadInCombat && !combatForRounds &&
+        !wipeNow && !WipeReturnInFlight(r) && !r.escortWait && !EscortWaitDue(r) &&
+        FightStepEnd(r, f, *s) == FightEnd::BossDown)
+    {
+        r.regroup = false;
+        r.fighting = false;
+        FinishBossRow(r, f, *s);
         return order;
     }
 
@@ -49001,6 +49679,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             r.walkBackDue = false;
             r.note = "regrouped beside the deferred pack: its retry goes on";
         }
+        // Proof prevents a second cast. Only physical arrival can excuse
+        // the walk, and a wipe still owns its normal return decision.
+        if (r.walkBackDue && !WipeReturnDecided(r) && s->kind == PlanStepKind::UseItem && s->openProof &&
+            ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s->x, s->y, s->z) <= s->radius)
+            r.walkBackDue = false;
         if (r.walkBackDue && ApproachResumeInPlace(r, f))
         {
             r.walkBackDue = false;
@@ -51047,6 +51730,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             FightStep(r, f, *s, killOrder, dt, order);
             break;
         }
+        case PlanStepKind::Portal:
+            PortalStep(r, f, *s, order, dt);
+            break;
         case PlanStepKind::Loot:
         case PlanStepKind::Open:
         case PlanStepKind::UseItem:
