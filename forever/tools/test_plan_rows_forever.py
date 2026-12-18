@@ -334,8 +334,10 @@ SHAPERS_EXIT = (-5800.0, -1280.0, -6.7)
 SHAPERS_EXIT_RADIUS_YD = 4.0
 SHAPERS_LANDING = (-5894.650, -1006.330, 9.600)
 SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
-SHAPERS_SLIME_STAND_KEY = (1, 17)
-SHAPERS_SLIME_PULL_KEY = (1, 18)
+SHAPERS_SLIME_STAND_KEY = (1, 20)
+SHAPERS_SLIME_PULL_KEY = (1, 21)
+SHAPERS_TAR_WAY = ((-5720.530, -1266.130, -0.070), (-5729.320, -1262.930, -5.400))
+SHAPERS_TAR_STAND = (-5734.000, -1284.000, -6.740)
 SHAPERS_SLIME_SHOT_YD = 29.0  # a 30 yd ranged opener less the stand-pull margin (kStandPullMarginYd)
 SHAPERS_PINS = os.path.join(ROOT, 'data', 'plans', 'the-shapers-terrace-clearance-pins.tsv')
 SHAPERS_APPROACH_YD = 20.0
@@ -464,6 +466,44 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
                 for x, y in ((-5627.950, -1213.860), (-5627.340, -1232.540))):
             problems.append("a separate pull row still pulls a Ravasaur juvenile beside Tor'Rel")
             break
+    tar_rows = {
+        (1, 9): ('move', SHAPERS_TAR_WAY[0], 0.0, 0, '', 'via: round the tar pit'),
+        (1, 10): ('move', SHAPERS_TAR_WAY[1], 0.0, 0, '', 'via: round the tar pit'),
+        (1, 11): ('move', SHAPERS_TAR_STAND, 0.0, 0, '', 'stand for pull group 8'),
+        (1, 12): ('pull', (-5739.510, -1305.540, -7.370), 14.1, 16785408, '262684', 'pull group 8; stand pull'),
+        (1, 13): ('move', SHAPERS_TAR_WAY[1], 0.0, 0, '', 'via: back round the tar pit'),
+    }
+    for key, (kind, point, radius, flags, entries, comment) in sorted(tar_rows.items()):
+        row = steps.get(key)
+        if (not row or row['kind'] != kind or xyz(row) != point or float(row['radius']) != radius
+                or int(row['flags']) != flags or str(row['entries']) != entries or str(row['comment']) != comment):
+            problems.append(f'leg 1 seq {key[1]} is not the tar pit row {kind} {entries or comment}')
+    if any(s['leg'] == 1 and str(s['comment']) == 'pull group 9' for s in steps.values()):
+        problems.append('leg 1 still has a pull group 9 row')
+    if any(int(u['entry']) in (261779, 261782)
+           and math.hypot(float(u['x']) + 5739.3, float(u['y']) + 1348.4) <= 25.0 for u in units):
+        problems.append('261779/261782 unit rows still stand within 25 yd of the tar pit at -5739.3 -1348.4')
+    tar_stand = steps.get((1, 11))
+    g8_units = [u for u in units if (int(u['leg']), int(u['seq'])) == (1, 12)]
+    if len(g8_units) != 3:
+        problems.append(f'pull group 8 has {len(g8_units)} unit rows at leg 1 seq 12, not 3')
+    elif tar_stand and any(math.dist(xyz(tar_stand), xyz(u)) > 28.0 for u in g8_units):
+        problems.append('the tar pit stand is more than 28 yd from a pull group 8 unit')
+    g12 = next((s for s in steps.values() if s['leg'] == 1 and s['kind'] == 'pull'
+                and str(s['comment']) == 'pull group 12'), None)
+    if g12 is None:
+        problems.append('leg 1 has no pull group 12 row')
+    else:
+        g12_units = [u for u in units if (int(u['leg']), int(u['seq'])) == (int(g12['leg']), int(g12['seq']))]
+        if not g12_units:
+            problems.append('pull group 12 has no unit rows')
+        else:
+            for label, point in (('stand', SHAPERS_TAR_STAND), ('first hop', SHAPERS_TAR_WAY[0]),
+                                 ('second hop', SHAPERS_TAR_WAY[1])):
+                if min(math.dist(point, xyz(u)) for u in g12_units) < 22.0:
+                    problems.append(f'the tar pit {label} is within 22 yd of a pull group 12 unit')
+    if len(steps) != 193 or len(units) != 346:
+        problems.append(f'the plan has {len(steps)} steps and {len(units)} unit rows, want 193 and 346')
     boss_entries = {int(r['entry']) for r in boss_rows if int(r['map']) == 3001}
     if not {253218, 261811, 261813, 261812, 261993, 262127, 261809} <= boss_entries:
         problems.append("ai_dungeon_boss for map 3001 does not register Izha'Rel 253218 with the six bosses")
@@ -30802,9 +30842,11 @@ def test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool():
         st(0, 7, 'pull', -5627.340, -1232.540, 35.080, radius=10.0, entries='261898', comment='pull group 68'),
         st(0, 8, 'boss', -5628.320, -1223.800, 33.836, entries='253218', comment='boss', entry=261811),
         st(1, 0, 'move', -5700.230, -1100.840, 10.732, comment='to'),
-        st(1, 1, 'pull', -5802.310, -1279.340, -6.780, radius=18.4, entries='262684', comment='pull group 15'),
-        st(1, 2, 'pull', -5819.800, -1182.020, -3.180, radius=10.0, entries='261750', comment='pull group 16'),
-        st(1, 3, 'pull', -5813.410, -1201.070, -5.470, radius=15.0, entries='262027', comment='pull group 17'),
+        st(1, 1, 'pull', -5739.510, -1305.540, -7.370, radius=14.1, entries='262684', comment='pull group 8'),
+        st(1, 2, 'pull', -5739.310, -1348.440, -7.050, radius=19.5, entries='261779,261782', comment='pull group 9'),
+        st(1, 3, 'pull', -5802.310, -1279.340, -6.780, radius=18.4, entries='262684', comment='pull group 15'),
+        st(1, 4, 'pull', -5819.800, -1182.020, -3.180, radius=10.0, entries='261750', comment='pull group 16'),
+        st(1, 5, 'pull', -5813.410, -1201.070, -5.470, radius=15.0, entries='262027', comment='pull group 17'),
         st(2, 0, 'move', -5843.570, -1264.710, -6.174, comment='to'),
         st(3, 0, 'move', -6017.500, -1476.700, 5.376, comment='to'),
         st(4, 0, 'move', -5914.740, -1706.810, 8.922, comment='to'),
@@ -30818,9 +30860,15 @@ def test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool():
         un(0, 7, 0, 261898, -5627.340, -1232.540, 35.081),
         un(0, 8, 0, 261811, -5628.320, -1223.800, 33.836),
         un(0, 8, 1, 253218, -5631.650, -1225.240, 33.516),
-        un(1, 1, 0, 262684, -5810.070, -1282.520, -7.084),
-        un(1, 2, 0, 261750, -5819.800, -1182.020, -3.184),
-        un(1, 3, 0, 262027, -5817.940, -1199.130, -4.994),
+        un(1, 1, 0, 262684, -5741.000, -1308.650, -7.398),
+        un(1, 1, 1, 262684, -5740.540, -1301.640, -7.288),
+        un(1, 1, 2, 262684, -5737.000, -1306.340, -7.438),
+        un(1, 2, 0, 261779, -5745.140, -1354.430, -7.258),
+        un(1, 2, 1, 261782, -5739.620, -1349.680, -7.348),
+        un(1, 2, 2, 261782, -5733.170, -1341.210, -6.559),
+        un(1, 3, 0, 262684, -5810.070, -1282.520, -7.084),
+        un(1, 4, 0, 261750, -5819.800, -1182.020, -3.184),
+        un(1, 5, 0, 262027, -5817.940, -1199.130, -4.994),
     ]
     log = []
     P.fix_the_shapers_terrace(steps, units, log)
@@ -30840,11 +30888,15 @@ def test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool():
         problems.append('the airborne 262000 is still in the plan')
     l1 = sorted((s for s in steps if s['leg'] == 1), key=lambda s: s['seq'])
     order = [(s['kind'], s['comment']) for s in l1]
-    if order != [('move', 'to'), ('pull', 'pull group 17'), ('move', 'stand for pull group 15'),
-                 ('pull', 'pull group 15; stand pull'), ('pull', 'pull group 16')]:
-        problems.append(f'leg 1 Seeping Slime order is {order}')
-    elif abs(float(l1[2]['x']) + 5812.250) > 0.001 or int(l1[3]['flags']) != 16785408:
-        problems.append('the Seeping Slime stand move or stand-pull flags are wrong')
+    if order != [('move', 'to'), ('move', 'via: round the tar pit'), ('move', 'via: round the tar pit'),
+                 ('move', 'stand for pull group 8'), ('pull', 'pull group 8; stand pull'),
+                 ('move', 'via: back round the tar pit'), ('pull', 'pull group 17'),
+                 ('move', 'stand for pull group 15'), ('pull', 'pull group 15; stand pull'),
+                 ('pull', 'pull group 16')]:
+        problems.append(f'leg 1 tar pit and Seeping Slime order is {order}')
+    elif (abs(float(l1[3]['x']) + 5734.0) > 0.001 or int(l1[4]['flags']) != 16785408
+            or abs(float(l1[7]['x']) + 5812.25) > 0.001 or int(l1[8]['flags']) != 16785408):
+        problems.append('the tar pit or Seeping Slime stand move or stand-pull flags are wrong')
     boss = by.get((0, 5))
     if not boss or str(boss['entries']) != '253218,261898':
         problems.append(f"Tor'Rel's boss row entries are {boss and boss.get('entries')}")
