@@ -2303,6 +2303,8 @@ struct CorpseObs
     bool checked = false;           // the corpse (by handle) is in the map
     bool hasItem = false;           // ... and still holds the step's item, not looted
     std::string turn;               // the party bot whose round-robin turn it is ("" none)
+    bool lootersRead = false;       // the per-member read of who may loot the item ran on this corpse
+    std::vector<std::string> looters; // the party bots that may loot the item
 };
 
 struct TaskView
@@ -2402,6 +2404,15 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
     return false;
 }
 
+// Whether a loot-ahead corpse slot lets a party bot be asked for the order: it can take the item now (allowLoot / owner)
+// or the core reports a roll ongoing (rollOngoing). Under group loot and need-before-greed the core reports ROLL_ONGOING
+// for a blocked item to every allowed looter before the corpse is opened, and opening it starts the roll, so
+// rollOngoing is permission to initiate the roll, not to take the item yet.
+inline bool LootAheadSlotEligible(bool allowLoot, bool owner, bool rollOngoing)
+{
+    return allowLoot || owner || rollOngoing;
+}
+
 // The loot-ahead read (Run::LootAhead): the later loot row's item in the party's bags, the bot the order goes to,
 // whose round-robin turn the corpse is, and the task answer of the loot-ahead order once it is out. Kept apart from
 // the current step's task fields.
@@ -2411,6 +2422,8 @@ inline void ReadLootAheadFacts(Facts& f, DungeonRun::Run const& run, std::string
     std::string const carrierName = run.lootAhead.bot.empty() ? leadName : run.lootAhead.bot;
     f.lootAheadCarrier = carrierName;
     f.lootAheadTurn = v.lootAheadCorpse.turn;
+    f.lootAheadLootersRead = v.lootAheadCorpse.lootersRead;
+    f.lootAheadLooters = v.lootAheadCorpse.looters;
     for (BagObs const& b : v.bags)
         if (b.hasStepItem && !f.lootAheadItemHeld)
         {

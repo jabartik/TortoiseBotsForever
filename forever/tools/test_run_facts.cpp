@@ -3033,12 +3033,18 @@ int main(int argc, char** argv)
         v.reply = 2;
         v.replyText = "invalid-target: The object is gone.";
         v.lootAheadCorpse.turn = "Healy";
+        v.lootAheadCorpse.lootersRead = true;
+        v.lootAheadCorpse.looters = {"Healy"};
         v.taskOrder = "loot 0x1 Tanky 11885";
         fx::ReadLootAheadFacts(f, run, "Tanky", v);
         if (!f.lootAheadRead || !f.lootAheadItemHeld || f.lootAheadHolder != "Tanky" ||
-            f.lootAheadCarrier != "Tanky" || f.lootAheadTurn != "Healy" || f.lootAheadReply != 2 ||
+            f.lootAheadCarrier != "Tanky" || f.lootAheadTurn != "Healy" || !f.lootAheadLootersRead ||
+            f.lootAheadLooters.size() != 1 || f.lootAheadLooters[0] != "Healy" || f.lootAheadReply != 2 ||
             f.lootAheadText.find("gone") == std::string::npos)
-            fail("the loot-ahead read did not copy the bags, carrier, turn holder and task answer");
+            fail("the loot-ahead read did not copy the bags, carrier, turn holder, looters and task answer");
+        else if (!fx::LootAheadSlotEligible(true, false, false) || !fx::LootAheadSlotEligible(false, true, false) ||
+            !fx::LootAheadSlotEligible(false, false, true) || fx::LootAheadSlotEligible(false, false, false))
+            fail("the loot-ahead looter rule does not allow roll initiation");
         else
             std::printf("loot-ahead read copies the bags, carrier, turn holder and task answer: ok\n");
         // The answer of another task order is not the loot-ahead's.

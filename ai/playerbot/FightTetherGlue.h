@@ -25,4 +25,7 @@ namespace ai
     // The per-tick supervision: true with the point (wx, wy, wz) inside the bound when the member stands past it (the caller walks it
     // there, once per kFightTetherWalkBackMs a member).
     bool FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz);
+
+    // TortoiseBots.Run.TetherHoldAfterChecks: the target hold for a walk the host checks let through; nothing is held with the key off.
+    void FightTetherHoldCurrentTarget(PlayerbotAI* ai, Player* bot);
 }

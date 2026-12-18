@@ -57,6 +57,7 @@ namespace ai
         bool tankAlive = false;                         // the living tank on this map: a healer's reach is measured to it
         float tx = 0.0f, ty = 0.0f, tz = 0.0f;          // ... its spot
         bool idleGuard = false;                         // TortoiseBots.Run.TetherIdleGuard: a walk back that wakes an idle pack is refused or moved
+        bool holdAfterChecks = false;                   // TortoiseBots.Run.TetherHoldAfterChecks: the target hold waits for the host's walk checks
     };
 
     struct FightTetherMember
@@ -413,6 +414,13 @@ namespace ai
         if (!f.hasGroup || !f.allBots || !f.leadOnMap)
             return false;
         return f.memberInCombat || (f.leadAlive && f.leadInCombat);
+    }
+
+    // TortoiseBots.Run.TetherHoldAfterChecks (default off): the target hold is stamped by the host once its walk checks (the party
+    // walk guard, the walk-back veto and the walk being remembered) pass, not when the policy only chose the walk.
+    inline bool FightTetherHoldAwaitsWalk(FightTether const& t)
+    {
+        return t.holdAfterChecks;
     }
 
     // The anchor of a stand pull: the stand while the leash holds the stand's fight, not once the tank's hold on it was released (no

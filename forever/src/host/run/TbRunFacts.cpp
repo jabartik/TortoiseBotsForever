@@ -3323,14 +3323,33 @@ public:
         out.replyText = state.text;
         out.taskOrder = state.order;
         // The remembered corpse of a loot step, read only after a refusal (Commander.cpp:12815-12834): whose round-robin turn it is, and whether the item
-        // is still on it.
+        // is still on it. For the loot-ahead corpse each party bot is also asked whether the wanted item is its to loot.
         DungeonRun::Run const& run = _c.rec->run;
-        auto readCorpse = [&](std::uint64_t handle, std::uint32_t item, fx::CorpseObs& corpse)
+        auto canLootItem = [](Player* member, Creature* body, std::uint32_t item) -> bool
+        {
+            if (!member || !item || !member->IsAlive() || !member->isAllowedToLoot(body))
+                return false;
+            Loot* loot = body->GetLootForPlayer(member);
+            if (!loot || loot->isLooted())
+                return false;
+            for (LootItem const& lootItem : loot->items)
+            {
+                if (lootItem.itemid != item || lootItem.is_looted)
+                    continue;
+                auto const ui = lootItem.GetUiTypeForPlayer(member, *loot);
+                if (ui.has_value() && fx::LootAheadSlotEligible(*ui == LOOT_SLOT_TYPE_ALLOW_LOOT,
+                        *ui == LOOT_SLOT_TYPE_OWNER, *ui == LOOT_SLOT_TYPE_ROLL_ONGOING))
+                    return true;
+            }
+            return false;
+        };
+        auto readCorpse = [&](std::uint64_t handle, std::uint32_t item, fx::CorpseObs& corpse, bool looters)
         {
             ObjectGuid guid;
             if (!handle || !ResolveHandle(_c.rec->leader, handle, guid) || !_c.map)
                 return;
             if (Creature* body = _c.map->GetCreature(guid))
+            {
                 for (ObjectGuid memberGuid : members)
                 {
                     Player* member = memberGuid == lead->GetGUID() ? lead : ObjectAccessor::FindPlayer(memberGuid);
@@ -3349,6 +3368,19 @@ public:
                                 corpse.hasItem = corpse.hasItem || (lootItem.itemid == item && !lootItem.is_looted);
                     }
                 }
+                if (looters)
+                {
+                    corpse.lootersRead = true;
+                    for (ObjectGuid memberGuid : members)
+                    {
+                        Player* member = memberGuid == lead->GetGUID() ? lead : ObjectAccessor::FindPlayer(memberGuid);
+                        if (!member || !member->IsInWorld() || member->FindMap() != _c.map)
+                            continue;
+                        if (canLootItem(member, body, item))
+                            corpse.looters.push_back(member->GetName());
+                    }
+                }
+            }
         };
         if (step.kind == ai::PlanStepKind::Loot && step.item && !run.lootRefusal.empty())
         {
@@ -3357,10 +3389,10 @@ public:
                 : run.lootOrderCorpseGuid ? run.lootOrderCorpseGuid
                 : (run.lootStepCorpse.step == run.step && run.lootStepCorpse.entry == step.entry ? run.lootStepCorpse.guid : 0);
             if (targetGuid)
-                readCorpse(targetGuid, step.item, out.corpse);
+                readCorpse(targetGuid, step.item, out.corpse, false);
         }
         if ((run.lootAhead.pending || run.lootAhead.active) && run.lootAhead.item)
-            readCorpse(run.lootAhead.guid, run.lootAhead.item, out.lootAheadCorpse);
+            readCorpse(run.lootAhead.guid, run.lootAhead.item, out.lootAheadCorpse, true);
         return true;
     }
 
@@ -3694,6 +3726,11 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
                 // still lie inside the body bound (kBodyPullStepOffYd, 3D from the stand): the policy refuses a farther step off anyway.
                 if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
                     continue;
+                // A snapped end inside the tank's own arrival tolerance is no step it can take: StandPullNoLosCheck pauses
+                // there while it still lacks the sight, so keep searching for a point farther out.
+                if (ai::PlanDistance(end.x, end.y, end.z, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) <=
+                    DungeonRun::kStandPullStepOffArriveYd)
+                    continue;
                 ++losQueries;
                 if (!IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f))
                     continue;
@@ -3706,10 +3743,15 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
             case orders::StepOffMeshPick::Accept:
             {
                 // The path may end up to the arrival tolerance away from the sampled point; the tank walks that path, so a
-                // displaced endpoint must see the unit too (one more sight query) or the search goes on to the next sample.
+                // displaced endpoint must pass the same body bounds and dry-ground checks as Snap and see the unit too
+                // (or the search goes on to the next sample).
                 float const edx = end.x - px, edy = end.y - py, edz = end.z - ground;
                 if (edx * edx + edy * edy + edz * edz > 0.0001f)
                 {
+                    if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
+                        continue;
+                    if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))
+                        continue;
                     ++losQueries;
                     if (!IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f))
                         continue;
@@ -3933,8 +3975,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         // eye height, not from where the tank stands: the line `stand <point> has no line of sight to <unit>` is about that point.
         ai::PlanStep const* const sightStand = DungeonRun::StandPullRowStand(rec.run);
         // A body pull's row (kPlanFlagStandPullBody): its step-off point is judged on the navmesh (ReadStepOffPoint). Plain rows are unchanged.
-        ai::PlanStep const* const sightRow = DungeonRun::Current(rec.run);
-        bool const bodyRow = sightStand && sightRow && (sightRow->flags & ai::kPlanFlagStandPullBody) != 0;
+        // The policy's own predicate: a player-led run and a row with no fight point are plain rows here too.
+        bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);
         fx::FillStandPullUnits(f, [&c, sightStand, bodyRow](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
         {
             ObjectGuid guid;

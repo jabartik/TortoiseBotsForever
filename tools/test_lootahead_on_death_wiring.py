@@ -104,6 +104,12 @@ class PureReaderWiring(unittest.TestCase):
         self.assertIn("virtual bool LootAheadBodies(", self.pure)
         self.assertRegex(self.pure, r"LootAheadBodies\([^)]*\)\s*\{\s*return false;\s*\}")
 
+    def test_looter_read_allows_roll_initiation(self):
+        self.assertIn("inline bool LootAheadSlotEligible(bool allowLoot, bool owner, bool rollOngoing)", self.pure)
+        glue = text("forever/src/host/run/TbRunFacts.cpp")
+        self.assertIn("fx::LootAheadSlotEligible", glue)
+        self.assertIn("LOOT_SLOT_TYPE_ROLL_ONGOING", glue)
+
 
 class PolicyWiring(unittest.TestCase):
     def setUp(self):
@@ -123,8 +129,10 @@ class PolicyWiring(unittest.TestCase):
         self.assertIn("if (PromoteLootAheadDeath(r, f))\n            return order;", self.tick)
 
     def test_key_off_retires_the_death_state(self):
-        self.assertIn("RetireLootAheadOnDeathState(r);", self.tick)
-        self.assertIn("else if (r.lootAhead.fromDeath || !r.lootAheadDeaths.empty()", self.tick)
+        tick = function_body(self.policy, r"TB_RUN_FN std::string Tick\(Run& r, const Facts& raw,")
+        self.assertIn("RetireLootAheadOnDeathState(r);", tick)
+        self.assertIn("HasLootAheadOnDeathState(r)", tick)
+        self.assertLess(tick.index("RetireLootAheadOnDeathState(r);"), tick.index("TickBody(r,"))
 
     def test_death_mark_is_held_by_a_regroup_before_the_loot_tick(self):
         self.assertIn("bool const deathHeld = r.lootAhead.fromDeath && !r.lootAhead.ordered && (r.regroup || r.walkBack);",

@@ -36,6 +36,11 @@ class BodyPullReview1WiringTest(unittest.TestCase):
         self.assertIn("if (e.guid && BodyPullRowOwnGuid(r, f, e.guid))", veto)
         self.assertNotIn("StandPullRowHasGuid", POLICY)
 
+    def test_runner_pack_cache_key_includes_member_combat_reach(self):
+        run = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+        self.assertIn("using RunnerPackKey = std::tuple<std::uint64_t, std::uint32_t, std::uint32_t, float>;", run)
+        self.assertIn("static_cast<std::uint32_t>(member->GetLevel()) | (runRec ? 0x100u : 0u), member->GetCombatReach()};", run)
+
 
 if __name__ == "__main__":
     unittest.main()

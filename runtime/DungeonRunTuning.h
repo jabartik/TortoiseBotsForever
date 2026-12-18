@@ -95,6 +95,7 @@ struct RunTuning
     std::uint32_t patrolWaitMs = 60000;                  // TortoiseBots.Run.PatrolWaitSec
     std::uint32_t patrolPullCycleMs = 90000;             // TortoiseBots.Run.PatrolLapSec
     std::uint32_t patrolLapMaxWaitMs = 1800000;          // TortoiseBots.Run.PatrolWaitCapSec
+    bool twoLapRowTimeout = false;                       // TortoiseBots.Run.TwoLapRowTimeout (off: an unread lap wait is not capped by the row's timeout_s)
     std::uint32_t pullStallMs = 180000;                  // TortoiseBots.Run.PullStallSec
     std::uint32_t idleStallMs = 90000;                   // TortoiseBots.Run.IdleStallSec
     std::uint32_t walkMovingCapMs = 120000;              // TortoiseBots.Run.WalkMovingCapSec
@@ -105,6 +106,7 @@ struct RunTuning
     std::uint32_t ammoFreeSlotReserve = 0;               // TortoiseBots.Run.AmmoFreeSlotReserve (0-16)
     std::uint32_t standPullWanderWaitMs = 0;             // TortoiseBots.Run.StandPullWanderWaitSec (0: off)
     bool standPullAdoptArrival = false;                  // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
+    bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -112,12 +114,13 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
     return a.restLines == b.restLines && a.lightRestLines == b.lightRestLines &&
         a.walkFloorHealthPct == b.walkFloorHealthPct && a.restCapMs == b.restCapMs &&
         a.patrolWaitMs == b.patrolWaitMs && a.patrolPullCycleMs == b.patrolPullCycleMs &&
-        a.patrolLapMaxWaitMs == b.patrolLapMaxWaitMs && a.pullStallMs == b.pullStallMs &&
+        a.patrolLapMaxWaitMs == b.patrolLapMaxWaitMs && a.twoLapRowTimeout == b.twoLapRowTimeout &&
+        a.pullStallMs == b.pullStallMs &&
         a.idleStallMs == b.idleStallMs && a.walkMovingCapMs == b.walkMovingCapMs &&
         a.deepUnitYd == b.deepUnitYd && a.wadeDepthYd == b.wadeDepthYd &&
         a.standHoldRecallMs == b.standHoldRecallMs && a.ammoForeverCrafted == b.ammoForeverCrafted &&
         a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
-        a.standPullAdoptArrival == b.standPullAdoptArrival;
+        a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

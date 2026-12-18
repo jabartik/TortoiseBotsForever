@@ -1020,6 +1020,9 @@ void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return;
     RecordGuardedPartyWalk(bot, wx, wy, wz);
+    // TortoiseBots.Run.TetherHoldAfterChecks: every walk check and the remember passed: the member's target is held now. Off, the hold
+    // was already stamped in FightTetherSupervise (no hold here).
+    ai::FightTetherHoldCurrentTarget(ai, bot);
     sLog.outString("TortoiseBots: the fight tether walks %s back inside the bound (%.1f %.1f %.1f)", bot->GetName().c_str(), wx, wy, wz);
 }
 

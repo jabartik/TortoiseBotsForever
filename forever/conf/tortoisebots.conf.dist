@@ -1233,6 +1233,17 @@ TortoiseBots.Run.PatrolLapSec = 90
 TortoiseBots.Run.PatrolWaitCapSec = 1800
 
 #
+#    TortoiseBots.Run.TwoLapRowTimeout
+#        Description: With 1, a stand-pull wait for a patrol whose lap the glue could not read from its waypoint path is
+#                     capped by the row's authored timeout_s, as a read lap already is: a shorter row timeout ends the wait
+#                     when it runs out instead of the fixed one or two patrol loops. With 0 an unread lap keeps the fixed
+#                     loops (today's behaviour). Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.TwoLapRowTimeout = 0
+
+#
 #    TortoiseBots.Run.PullStallSec
 #        Description: Out-of-combat seconds (30-1800) after one fight-end cycle with the pull counter frozen before the
 #                     pull round is declared stalled; two fight-end cycles past the fruitless count stall it at once.
@@ -1309,6 +1320,18 @@ TortoiseBots.Run.StandHoldRecallSec = 0
 #
 
 TortoiseBots.Run.StandPullAdoptArrival = 0
+
+#
+#    TortoiseBots.Run.RefusedTeleportRetry
+#        Description: When a lead bot's skip teleport order is refused before the lead bot moves and no party member was
+#                     moved, the retry is no longer treated as an approved skip: the lead bot reaching its point (or
+#                     coming into sight of it) cancels the pending skip instead of sending the teleport again. Off keeps
+#                     today's behaviour (the retry stays approved and sends again). Re-read by .reload config; a running
+#                     run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RefusedTeleportRetry = 0
 
 #
 #    TortoiseBots.Run.AmmoForeverCrafted
@@ -1399,6 +1422,16 @@ TortoiseBots.Run.LootAheadOnDeath = 0
 #
 
 TortoiseBots.Run.TetherIdleGuard = 0
+
+#
+#    TortoiseBots.Run.TetherHoldAfterChecks
+#        Description: The fight tether's target hold (the unit the member was walked back from is neither picked nor reached toward for
+#                     8 s) is stamped only once the walk is actually made: after the party-walk guard, the walk-back veto and the
+#                     walk being remembered all pass. Off, the hold is stamped when the walk is chosen, as before.
+#        Default:     0
+#
+
+TortoiseBots.Run.TetherHoldAfterChecks = 0
 
 #
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
