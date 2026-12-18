@@ -384,7 +384,9 @@ The run protects itself with these rules:
   pack still counts as unpulled, and so does the current pull or boss row's own camp before its pull; with
   `TortoiseBots.Run.StealthPassedDeadClear` on, a walked-through row stops counting as unpulled once the pack dies in a
   later fight: a dead unit of its entries in its camp with no live unit of its entries in the fight, a complete combat
-  read while the party fights, and no other pull or boss row listing that entry at that place); with no such target the
+  read while the party fights, and no other pull or boss row listing that entry at that place). With
+  `TortoiseBots.Run.HeldLeadJoinsOwnRow` on (default `0`), the current pull or boss row's pack is no longer refused when it
+  aggroes a party member standing within 15 yd of the lead: the lead joins that pack's attacker. With no such target the
   lead keeps its hold and the party fights the mob where it stands. A
   stopped or finished run's former
   lead is not sent at a mob, a fight the run lets go sends no retry, and an out-of-fight lead keeps its hold during the retreat at two
