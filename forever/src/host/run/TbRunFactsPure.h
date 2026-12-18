@@ -1798,7 +1798,8 @@ struct StandPullOwnObs
     // spawns): at least one alive, every alive one stealthed or invisible, none in combat. False is "not so, or not known":
     // an escort the row does not list that stands visible keeps the formation out of Facts::standPullOwnStealthed.
     bool formationStealthed = false;
-    // An own spawn with no body on the map and no respawn pending (its grid is not loaded): not read. No formation of the
+    // An own spawn with no body on the map and no respawn pending (its grid is not loaded), or a loaded dead body whose
+    // configured formation is VisibleOrUnknown (a living member visible or not loaded): not read. No formation of the
     // row is listed stealthed while one is, since its members may be visible (FillStandPullOwn).
     bool unread = false;
 };
@@ -1872,7 +1873,8 @@ inline bool UnseenStandPullRead(const DungeonRun::Run& r, ai::PlanStep const* st
 }
 
 // Facts::standPullOwnRead (every formation of the row's spawns, alive or dead) and Facts::standPullOwnAlive (those with
-// a member alive), each once; 0 (not read) is skipped. ScopeStandPullFacts keeps the pack's formations by the first, and
+// a member alive), each once; 0 (not read) is skipped. Facts::standPullOwnUnread: one own observation was unresolved (a spawn body unloaded or a loaded dead body's formation VisibleOrUnknown; an unloaded spawn too)
+// (StandPullOwnObs::unread). ScopeStandPullFacts keeps the pack's formations by the first, and
 // StandPullAwayWait holds the row (never "pack cleared") while one of the second is alive out of the read. Facts::
 // standPullOwnStealthed: the alive formations whose every alive body of the row's own spawns carries a stealth or
 // invisibility aura and none is in combat, and so does every other alive member of its group (StandPullOwnObs::
@@ -2046,6 +2048,7 @@ struct EngagedObs
     bool cannotReach = false;       // Creature::CanNotReachTarget() (UnitFact::cannotReach)
     bool fleeing = false;           // UNIT_STATE_FLEEING or a flee / seek-assistance motion (UnitFact::fleeing)
     bool summon = false;            // a summoned creature (UnitFact::summon)
+    std::uint32_t spawnId = 0;      // its DB spawn id (UnitFact::spawnId; 0: player or no static spawn)
     std::uint32_t health = 0, maxHealth = 0;
     bool partyHits = false;         // a party bot or pet has it as its victim
     std::vector<std::uint64_t> partyHitters; // ... which ones (handles; UnitFact::partyHitters)
@@ -2088,6 +2091,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.cannotReach = e.cannotReach;
     u.fleeing = e.fleeing;
     u.summon = e.summon;
+    u.spawnId = e.spawnId;
     u.health = e.health;
     u.maxHealth = e.maxHealth;
     u.partyHits = e.partyHits;
