@@ -18612,6 +18612,7 @@ constexpr std::uint32_t kStandHoldMemberHitMs = 3000;    // a member other than 
 constexpr std::uint32_t kStandHoldMemberHurtPct = 50;    // ... or a member under this many percent hp
 constexpr float kStandHoldRecallDz = 4.0f;               // a member this much above or below the stand is off it for the recall
 static_assert(RunTuning{}.standHoldRecallMs == 0, "TortoiseBots.Run.StandHoldRecallSec default is 0 (off)");
+static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 constexpr std::uint32_t kStandFightBackTankWaitMs = 4000; // a fight-back tank waits this long for the party still on the firing stand's side, per pull
 
 // The pull row's pack has a member that attacks a party member (UnitFact::hitsParty of the engaged read, or on the party's attackers list).
@@ -36761,9 +36762,10 @@ inline float PlanRowReachYd(const PlanStep& s)
 // already fighting the party is engaged, not unpulled). rejectMember also refuses a unit the row owns by its entry.
 // leadStandingRowExempt skips a row the lead itself stands in (the rest guard's camp read); the lift path never exempts it.
 // currentRowCounts also reads the current step when it is a pull or boss row: its own camp refuses whether or not its pack
-// has engaged (the lift must not send the lead into the camp it is about to pull).
+// has engaged (the lift must not send the lead into the camp it is about to pull). joinCurrentRow exempts the candidate
+// current row's own pack unit when TortoiseBots.Run.HeldLeadJoinsOwnRow finds it on a near party member.
 inline bool UnpulledPlanGroupRefuses(const Run& r, const Facts& f, const UnitFact& u, bool rejectMember,
-    bool leadStandingRowExempt, bool currentRowCounts)
+    bool leadStandingRowExempt, bool currentRowCounts, bool joinCurrentRow)
 {
     if (!r.plan)
         return false;
@@ -36773,7 +36775,14 @@ inline bool UnpulledPlanGroupRefuses(const Run& r, const Facts& f, const UnitFac
         if (s.kind != PlanStepKind::Pull && s.kind != PlanStepKind::Boss)
             continue;
         bool const current = i == r.step;
-        if (current ? !currentRowCounts : !PlanRowUnpulled(r, i))
+        if (current)
+        {
+            if (!currentRowCounts)
+                continue;
+            if (joinCurrentRow && PackRowHasEntry(s, u.entry))
+                continue;
+        }
+        else if (!PlanRowUnpulled(r, i))
             continue;
         float const reach = PlanRowReachYd(s);
         // A row the tank itself stands in is no camp it would walk into (the rest spot overlaps an unrelated row's point).
@@ -36792,7 +36801,7 @@ inline bool RestGuardLeavesAlone(const Run& r, const Facts& f, const UnitFact& u
         return true;
     if (!u.castingAtRange || !r.plan)
         return false;
-    return UnpulledPlanGroupRefuses(r, f, u, false, true, false);
+    return UnpulledPlanGroupRefuses(r, f, u, false, true, false, false);
 }
 // #1265: the out-of-fight run lead's lift engages only a target within the run's pull radius (kPullSkipOwnYd, 15 yd) of
 // the lead, or in melee reach of a party member close to the lead (step-111: the healer behind the tank), and never a
@@ -36807,12 +36816,32 @@ inline bool LeadEngageMeleeOnNearMember(const Facts& f, const UnitFact& u)
     const MemberFact* const victim = MemberNamed(f, u.victimBot);
     return victim && victim->yd <= kLeadEngageMeleeMemberYd;
 }
+// The candidate u is a current pull or boss row pack unit inside its camp reach that attacks a party member standing
+// within the lift's reach of the lead, and is one of the fight's read party attackers (Facts::partyAttackers names the
+// member as victimBot). Other units of the row still refuse the lift.
+inline bool OwnRowPackAggroesNearMember(const Run& r, const Facts& f, const UnitFact& u)
+{
+    const PlanStep* const s = Current(r);
+    if (!s || (s->kind != PlanStepKind::Pull && s->kind != PlanStepKind::Boss))
+        return false;
+    if (!u.hostile || !PackRowHasEntry(*s, u.entry) ||
+        ai::PlanDistance(u.x, u.y, u.z, s->x, s->y, s->z) > PlanRowReachYd(*s))
+        return false;
+    const MemberFact* const victim = MemberNamed(f, u.victimBot);
+    if (!victim || victim->yd > kLeadEngageReachYd)
+        return false;
+    for (const UnitFact& a : f.partyAttackers)
+        if (a.guid == u.guid && a.entry == u.entry)
+            return true;
+    return false;
+}
 TB_RUN_FN bool LeadEngageTargetAllowed(const Run& r, const Facts& f, const UnitFact& u)
 {
     bool const nearLead = u.distLead <= kLeadEngageReachYd;
     if (!nearLead && !LeadEngageMeleeOnNearMember(f, u))
         return false;
-    return !UnpulledPlanGroupRefuses(r, f, u, true, false, true);
+    bool const joinOwnRow = Tuning().heldLeadJoinsOwnRow && OwnRowPackAggroesNearMember(r, f, u);
+    return !UnpulledPlanGroupRefuses(r, f, u, true, false, true, joinOwnRow);
 }
 
 // A raid's trash fight: the guard hands a loose mob to an off-tank instead of
