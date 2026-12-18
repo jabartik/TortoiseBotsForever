@@ -1350,6 +1350,18 @@ TortoiseBots.Run.EnterServerAreaTriggers = 0
 TortoiseBots.Run.QuestSteps = 1
 
 #
+#    TortoiseBots.Run.HeldLeadJoinsOwnRow
+#        Description: The held run lead out of the fight joins its own current pull or boss row's pack when that pack aggroes a party
+#                     member standing within the lift's reach (15 yd) of the lead: its attacker on that member may be taken even while
+#                     the unit stands in or beside the current row's camp. Other unpulled pull and boss rows still refuse the lift, and
+#                     targets outside the lead's reach still do not lift it. Off keeps today's refusal of every unit in the current
+#                     row's reach. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Bg.Enable
