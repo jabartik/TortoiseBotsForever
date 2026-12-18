@@ -36,9 +36,13 @@ DEFAULTS = {
     "StandHoldRecallSec": "0",
     "StandPullAdoptArrival": "0",
     "RefusedTeleportRetry": "0",
+    "StealthPassedDeadClear": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
     "StandPullWanderWaitSec": "0",
+    "RestFightIdleMates": "0",
+    "ReviveStandRead": "0",
+    "HeldLeadJoinsOwnRow": "0",
 }
 
 
@@ -100,6 +104,8 @@ class RunTuningWiring(unittest.TestCase):
         self.assertIsNone(re.search(r"\bstatic\b[^\n;]*\bTuning\(\)", policy),
                           "DungeonRunPolicy.h caches Tuning() instead of reading it at the point of use")
         self.assertIn("Tuning().restCapMs", policy)
+        self.assertIn("Tuning().restFightIdleMates", policy)
+        self.assertIn("static_assert(RunTuning{}.restFightIdleMates == false", policy)
 
     def test_two_lap_row_timeout_is_read_by_the_policy(self):
         policy = POLICY.read_text()

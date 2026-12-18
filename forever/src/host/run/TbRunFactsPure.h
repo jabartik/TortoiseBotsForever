@@ -180,6 +180,8 @@ struct Config
     bool questSteps = false;
     // TortoiseBots.Run.LootAheadOnDeath (default 0): a wanted add that dies near the lead is looted before its corpse goes.
     bool lootAheadOnDeath = false;
+    // TortoiseBots.Run.WipeReturnOwnStand (default 0): after a wipe, a pull's own firing stand is no refusal for its own pack.
+    bool wipeReturnOwnStand = false;
     std::uint32_t routeReturnFightCeilingSec = 120;
     bool walkBackAfterWonFight = false;
     bool retreatAt2Dead = false;
@@ -247,6 +249,7 @@ inline void ApplyConfig(Facts& f, Config const& c)
     f.followYd = c.followYd;
     f.questStepsOn = c.questSteps;
     f.lootAheadOnDeath = c.lootAheadOnDeath;
+    f.wipeReturnOwnStand = c.wipeReturnOwnStand;
     f.routeReturnFightCeilingMs = c.routeReturnFightCeilingSec * 1000u;
     f.walkBackAfterWonFight = c.walkBackAfterWonFight;
     f.retreatAt2Dead = c.retreatAt2Dead;

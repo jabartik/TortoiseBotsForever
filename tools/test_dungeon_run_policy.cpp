@@ -63676,7 +63676,10 @@ static void TestStandPullFightBackRecoveryReplayStopsAtFightPoint()
     // Revived at the entrance move step: StartWalkBack targets step 2 (the rest fight point), never the firing stand.
     Facts up = makeFacts(kDmnS2bX, kDmnS2bY + 30.0f, kDmnS2bZ);
     CHECK(Tick(r, up).empty());
-    CHECK(r.walkBack && r.walkBackIdx == 1 && r.standArrivalOwed && r.standFightBackStandStep == 3);
+    CHECK(r.walkBack);
+    CHECK(r.walkBackIdx == 1);
+    CHECK(r.standArrivalOwed);
+    CHECK(r.standFightBackStandStep == 3);
     // The tick that starts the walk back only starts it ("regrouped"); the stand read (StandReplayReadGate) is asked on the next.
     CHECK(Tick(r, up).empty());
     CHECK(r.rescueScanWanted && r.rescueScanX == kDmnS2bX);
@@ -83228,6 +83231,208 @@ static void TestRestRowFightTankTakesTheMobOnTheParty()
     }
 }
 
+// TortoiseBots.Run.RestFightIdleMates: on a rest row a plan pack counts as fighting only when 2+ of its units fight. One
+// fighting unit (even listed on several reads) does not open its idle camp to the tank; default off keeps today's rule.
+static void TestRestRowFightPackCountsTwoFightingUnits()
+{
+    DungeonPlan plan = RestFullPlan();
+    plan.steps.push_back(PullStep(12, {12220}));
+    PlanStep const row = plan.steps.back();
+    float const reach = PlanRowReachYd(row);
+    UnitFact caster = Hitter(8, 12220, 16.0f, true);
+    caster.castingAtRange = true;
+    caster.x = 10.0f;
+    UnitFact other = Hitter(9, 12220, 13.0f, false);
+    other.x = 11.0f;
+    struct Restore
+    {
+        RunTuning saved;
+        Restore() : saved(Tuning()) {}
+        ~Restore() { SetTuning(saved); }
+    } restore;
+    // Default off: one fighting unit of the row engages its pack, as before.
+    {
+        SetTuning(RunTuning{});
+        Run r = Start(&plan);
+        Facts f = RestFightParty();
+        CHECK(Tick(r, f) == "rest");
+        f.anyInCombat = true;
+        f.partyAttackers = {caster};
+        CHECK(PackRowEngaged(row, reach, f));
+        CHECK(GuardTarget(r, f) == &f.partyAttackers[0]);
+    }
+    // Key on: one unit fighting does not count the row as fighting, so its caster at the camp is left alone.
+    {
+        RunTuning tuned = Tuning();
+        tuned.restFightIdleMates = true;
+        SetTuning(tuned);
+        Run r = Start(&plan);
+        Facts f = RestFightParty();
+        CHECK(Tick(r, f) == "rest");
+        f.anyInCombat = true;
+        f.partyAttackers = {caster};
+        CHECK(!PackRowEngaged(row, reach, f));
+        CHECK(GuardTarget(r, f) == nullptr);
+        // The same unit on another read (or the lead's own) is still one unit.
+        f.engagedUnits = {Engaged(caster)};
+        f.leadHasAttacker = true;
+        f.leadAttacker = caster;
+        CHECK(!PackRowEngaged(row, reach, f));
+        CHECK(GuardTarget(r, f) == nullptr);
+        // A second unit of the row fighting engages the pack; its caster at the camp is taken.
+        f.partyAttackers.push_back(other);
+        CHECK(PackRowEngaged(row, reach, f));
+        CHECK(GuardTarget(r, f) != nullptr);
+        // A second unit beyond the row's reach does not fight for the row.
+        f.partyAttackers = {caster};
+        f.engagedUnits.clear();
+        f.leadHasAttacker = false;
+        UnitFact far = other;
+        far.x = row.x + reach + 1.0f;
+        f.partyAttackers.push_back(far);
+        CHECK(!PackRowEngaged(row, reach, f));
+    }
+}
+
+// #1265 follow-up: a walked-past stealthed row stays a live unpulled pack for the lift's target bounds (Run::stealthPassed)
+// until the pack dies in a later fight. TortoiseBots.Run.StealthPassedDeadClear clears the row once a dead unit of its
+// entries and camp is read with no live unit of its entries in the fight; off, the row stays as before.
+static void TestStealthPassedDeadRowClearedOnDeath()
+{
+    struct Guard
+    {
+        RunTuning saved;
+        Guard() : saved(Tuning()) {}
+        ~Guard() { SetTuning(saved); }
+    } guard;
+    auto setKey = [](bool on)
+    {
+        RunTuning tuned = Tuning();
+        tuned.stealthPassedDeadClear = on;
+        SetTuning(tuned);
+    };
+    DungeonPlan plan;
+    plan.steps = {PullStep(20, {11473}), PullStep(100, {9999})};
+    plan.steps[0].radius = 5.5f;
+    plan.steps[1].radius = 5.5f;
+    auto walkedRun = [&plan]()
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts w = Party(20);
+        w.leadAlive = true;
+        w.seen = true;
+        UnitFact hidden = Unit(201, 11473, 0.0f);
+        hidden.x = 20.0f;
+        hidden.stealthed = true;
+        w.units = {hidden};
+        CHECK(Tick(r, w).empty());
+        CHECK(r.state == State::Running && r.step == 1 && r.stealthPassed.count(0) && !r.notCleared.count(0));
+        return r;
+    };
+    auto deadFact = [](std::uint64_t guid, std::uint32_t entry, float x, OwnUnitState state)
+    {
+        OwnUnitFact u = Held(guid, entry);
+        u.state = state;
+        u.x = x;
+        u.y = 0.0f;
+        u.z = 0.0f;
+        return u;
+    };
+    auto deathFacts = [](std::vector<OwnUnitFact> units)
+    {
+        Facts f = Party(0);
+        f.seen = false;
+        f.leadAlive = true;
+        f.ownFightRead = true;
+        f.ownFightUnits = std::move(units);
+        return f;
+    };
+    auto liftFacts = []()
+    {
+        Facts g = Party(0);
+        g.leadAlive = true;
+        g.leadX = 0.0f;
+        g.leadY = 0.0f;
+        g.leadZ = 0.0f;
+        UnitFact target = Hitter(101, 11475, 10.0f, true);
+        target.x = 10.0f;
+        target.y = 0.0f;
+        target.z = 0.0f;
+        target.distLead = 10.0f;
+        target.castingAtRange = false;
+        g.anyInCombat = true;
+        g.partyAttackers = {target};
+        return g;
+    };
+    // Key off: the dead unit changes nothing; the row still refuses the lift beside its camp.
+    {
+        setKey(false);
+        Run r = walkedRun();
+        Facts d = deathFacts({deadFact(201, 11473, 20.0f, OwnUnitState::Dead)});
+        Tick(r, d);
+        CHECK(r.stealthPassed.count(0));
+        Facts g = liftFacts();
+        CHECK(!LeadEngageTargetAllowed(r, g, g.partyAttackers[0]));
+    }
+    // Key on: a dead unit of the row's entries in its camp, no live unit of the row's entries, clears the row; the same
+    // target near the camp is then allowed (the current row stands far away).
+    {
+        setKey(true);
+        Run r = walkedRun();
+        Facts d = deathFacts({deadFact(201, 11473, 20.0f, OwnUnitState::Dead)});
+        Tick(r, d);
+        CHECK(r.stealthPassed.empty());
+        Facts g = liftFacts();
+        CHECK(LeadEngageTargetAllowed(r, g, g.partyAttackers[0]));
+    }
+    // A live mate of the row's entries in the fight (own fight read or engaged list) keeps the row.
+    {
+        setKey(true);
+        for (bool inOwn : {true, false})
+        {
+            Run r = walkedRun();
+            Facts d = deathFacts({deadFact(201, 11473, 20.0f, OwnUnitState::Dead),
+                deadFact(202, 11473, 21.0f, OwnUnitState::Alive)});
+            if (!inOwn)
+            {
+                d.ownFightUnits.resize(1);
+                d.engagedUnits = {Hitter(202, 11473, 21.0f, true)};
+                d.engagedUnits[0].hostile = true;
+            }
+            Tick(r, d);
+            CHECK(r.stealthPassed.count(0));
+        }
+    }
+    // Only a proven Dead unit counts: Gone and a dead unit outside the row's camp (or another entry) keep the row.
+    {
+        setKey(true);
+        Run r = walkedRun();
+        Facts d = deathFacts({deadFact(201, 11473, 20.0f, OwnUnitState::Gone)});
+        Tick(r, d);
+        CHECK(r.stealthPassed.count(0));
+        d.ownFightUnits = {deadFact(201, 11473, 200.0f, OwnUnitState::Dead)};
+        Tick(r, d);
+        CHECK(r.stealthPassed.count(0));
+        d.ownFightUnits = {deadFact(201, 9999, 20.0f, OwnUnitState::Dead)};
+        Tick(r, d);
+        CHECK(r.stealthPassed.count(0));
+        d.ownFightUnits = {deadFact(201, 11473, 20.0f, OwnUnitState::Dead)};
+        Tick(r, d);
+        CHECK(r.stealthPassed.empty());
+    }
+    // The step's own fight record proves the death too (stepFightRead).
+    {
+        setKey(true);
+        Run r = walkedRun();
+        Facts d = deathFacts({});
+        d.stepFightRead = true;
+        d.stepFightUnits = {deadFact(201, 11473, 20.0f, OwnUnitState::Dead)};
+        Tick(r, d);
+        CHECK(r.stealthPassed.empty());
+    }
+}
+
 // #1265: held lead dmw step 228. The lift's target must be near the lead (kLeadEngageReachYd = kPullSkipOwnYd, 15 yd) or
 // be a melee attacker on a party member within kLeadEngageMeleeMemberYd of the lead, and must not be a unit of or beside an
 // unpulled plan pull/boss pack (the camp/rest guard's unpulled row read, asked for melee targets too), including the
@@ -83477,6 +83682,112 @@ static void TestHeldLeadLiftRefusesTheCurrentPullCamp()
         g.partyAttackers = {hit};
         CHECK(LeadEngageTargetAllowed(s, g, g.partyAttackers[0]));
     }
+}
+
+// #1265: TortoiseBots.Run.HeldLeadJoinsOwnRow. A held lead joins its own current pull or boss row's pack when that pack
+// aggroes a member standing within the lift's reach of the lead; off keeps the refusal. Other unpulled rows still refuse.
+static void TestHeldLeadJoinsOwnRowPack()
+{
+    struct KeyGuard
+    {
+        RunTuning saved;
+        KeyGuard() : saved(Tuning()) {}
+        ~KeyGuard() { SetTuning(saved); }
+    } guard;
+    auto setKey = [](bool on)
+    {
+        RunTuning tuned = Tuning();
+        tuned.heldLeadJoinsOwnRow = on;
+        SetTuning(tuned);
+    };
+    DungeonPlan dmw;
+    dmw.steps = {PullStep(95.615f, {11473}, ai::kPlanFlagStandPull),
+        Step(PlanStepKind::Move, 67.0f, 522.933f, -3.429f), PullStep(66.79f, {11472, 11471, 11475})};
+    dmw.steps[0].y = 532.214f;
+    dmw.steps[0].radius = 5.5f;
+    dmw.steps[2].y = 549.67f;
+    dmw.steps[2].z = -4.39f;
+    dmw.steps[2].radius = 18.2f;
+    Run r = Start(&dmw);
+    r.step = 2;
+    r.stealthPassed.insert(0);
+    Facts f = Party(0);
+    f.leadAlive = true;
+    f.leadX = 67.0f;
+    f.leadY = 522.933f;
+    f.leadZ = -3.429f;
+    f.members = {Mem("Gamag", 3.5f)};
+    UnitFact phantasm = Hitter(101, 11475, 15.48f, true);
+    phantasm.x = 66.916f;
+    phantasm.y = 538.415f;
+    phantasm.z = -4.0f;
+    phantasm.victimBot = "Gamag";
+    f.anyInCombat = true;
+    f.partyAttackers = {phantasm};
+    setKey(false);
+    CHECK(!LeadEngageTargetAllowed(r, f, f.partyAttackers[0]));
+    setKey(true);
+    for (bool melee : {true, false})
+        for (float distLead : {15.48f, 14.9f})
+        {
+            f.partyAttackers[0].hitting = true;
+            f.partyAttackers[0].castingAtRange = !melee;
+            f.partyAttackers[0].distLead = distLead;
+            // The outer reach gate still applies: a caster outside the lead's reach is refused.
+            bool const outOfReach = !melee && distLead > kLeadEngageReachYd;
+            CHECK(LeadEngageTargetAllowed(r, f, f.partyAttackers[0]) == !outOfReach);
+        }
+    // The aggroed member stands outside the lift's reach: the current camp still refuses.
+    f.members = {Mem("Gamag", kLeadEngageReachYd + 1.0f)};
+    f.partyAttackers[0].hitting = true;
+    f.partyAttackers[0].castingAtRange = false;
+    f.partyAttackers[0].distLead = 10.0f;
+    CHECK(!LeadEngageTargetAllowed(r, f, f.partyAttackers[0]));
+    // The current row's pack has not aggroed a member (only an unrelated unit fights): its camp still refuses.
+    f.members = {Mem("Gamag", 3.5f)};
+    UnitFact stray = Hitter(102, 999, 5.0f, false);
+    stray.x = 5.0f;
+    stray.y = 0.0f;
+    stray.castingAtRange = false;
+    stray.victimBot = "Gamag";
+    UnitFact rowUnit = Hitter(103, 11475, 10.0f, false);
+    rowUnit.x = 66.916f;
+    rowUnit.y = 538.415f;
+    rowUnit.z = -4.0f;
+    rowUnit.castingAtRange = false;
+    rowUnit.victimBot = "Gamag";
+    f.partyAttackers = {stray};
+    CHECK(!LeadEngageTargetAllowed(r, f, rowUnit));
+    // Another unpulled row's camp still refuses when the current row's pack is engaged.
+    {
+        DungeonPlan rows;
+        rows.steps = {PullStep(0.0f, {11472}), PullStep(20.0f, {11473})};
+        rows.steps[0].radius = 5.0f;
+        rows.steps[1].radius = 5.0f;
+        Run run = Start(&rows);
+        Facts g = Party(0);
+        g.leadAlive = true;
+        g.members = {Mem("Gamag", 3.0f)};
+        UnitFact current = Hitter(201, 11472, 2.0f, false);
+        current.x = 2.0f;
+        current.y = 0.0f;
+        current.castingAtRange = false;
+        current.victimBot = "Gamag";
+        UnitFact later = Hitter(202, 11473, 20.0f, false);
+        later.x = 20.0f;
+        later.y = 0.0f;
+        later.castingAtRange = false;
+        later.victimBot = "Gamag";
+        g.anyInCombat = true;
+        g.partyAttackers = {current, later};
+        CHECK(LeadEngageTargetAllowed(run, g, g.partyAttackers[0]));
+        CHECK(!LeadEngageTargetAllowed(run, g, g.partyAttackers[1]));
+    }
+    // Off restores today's refusal.
+    setKey(false);
+    f.partyAttackers = {phantasm};
+    f.members = {Mem("Gamag", 3.5f)};
+    CHECK(!LeadEngageTargetAllowed(r, f, f.partyAttackers[0]));
 }
 
 // A pull row the party walked through while its pack was stealthed stays a live unpulled pack for the lift, but the
@@ -91074,7 +91385,9 @@ static void TestRunTuningDefaults()
     CHECK(tuning.idleStallMs == kIdleStallMs);
     CHECK(tuning.walkMovingCapMs == kWalkMovingCapMs);
     CHECK(tuning.deepUnitYd == kDeepUnitYd);
+    CHECK(tuning.restFightIdleMates == false);
     CHECK(tuning.wadeDepthYd == 2.03128f); // run::liquid::kSwimDepthYd: the liquid header is not a part of this test
+    CHECK(!tuning.reviveStandRead);
     // Any one field makes the tuning custom, and the store hands the changed value to every reader.
     TuningGuard guard;
     RunTuning custom = tuning;
@@ -91084,6 +91397,73 @@ static void TestRunTuningDefaults()
     CHECK(!IsDefault(Tuning()));
     CHECK(Tuning().restCapMs == kRestCapMs + 1000);
     SetTuning(RunTuning());
+    CHECK(IsDefault(Tuning()));
+}
+
+// TortoiseBots.Run.ReviveStandRead: a walk back that owes the stand's arrival reads the stand before an approach hop
+// toward it goes out, not only before the walk onto its point; off, the hop goes out unread as today.
+static void TestRunTuningReviveStandRead()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 50.0f), PullStep(80.0f, {1})};
+    auto setup = [&](Run& r)
+    {
+        r = Start(&plan, 2);
+        r.wipeReturnStandRow = true; // the return goes to the stand of step 2, the move row itself
+        Facts f = StandRow1104Up(10.0f);
+        f.walkBackRescue = false; // no teleport: the walk back replays the points
+        f.resumeLiveGate = false; // and no resume live gate reads the replay
+        StartWalkBack(r, f);
+        CHECK(r.walkBack && r.walkBackIdx == 1 && r.standArrivalOwed);
+    };
+    auto unseen = [&]()
+    {
+        Facts f = StandRow1104Up(10.0f);
+        f.walkBackRescue = false;
+        f.resumeLiveGate = false;
+        f.seen = false; // the stand's point (x 50) is out of sight: the walk back approaches in hops
+        f.approachKnown = true;
+        f.approachX = 40.0f;
+        f.approachY = 0.0f;
+        f.approachZ = 0.0f;
+        return f;
+    };
+    {
+        // Key off (default): the approach hop goes out unread, as today.
+        Run r;
+        setup(r);
+        Facts f = unseen();
+        CHECK(Tick(r, f) == "move 40.0 0.0 0.0");
+        CHECK(!r.rescueScanWanted && r.approachHops == 1 && !r.standRefused);
+    }
+    {
+        TuningGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.reviveStandRead = true;
+        SetTuning(tuned);
+        Run r;
+        setup(r);
+        Facts f = unseen();
+        // Key on: the stand's live read first, no hop goes out unread.
+        CHECK(Tick(r, f).empty());
+        CHECK(r.rescueScanWanted && r.rescueScanX == 50.0f && r.approachHops == 0 && !r.standRefused);
+        // A held read refuses the approach: no hop goes out.
+        Run held = r;
+        CHECK(Tick(held, ReadHeldAt(f, 50.0f)).empty());
+        CHECK(held.standRefused && held.approachHops == 0);
+        CHECK(Tick(held, ReadHeldAt(f, 50.0f)).empty());
+        CHECK(held.state == State::Paused);
+        CHECK(held.note.find("wipe return refused: the stand of step 2 is still held") == 0);
+        // A clear read lets the approach hop go out.
+        Facts clear = f;
+        clear.rescueRead = true;
+        clear.rescueReadX = 50.0f;
+        clear.rescueReadY = 0.0f;
+        clear.rescueReadZ = 0.0f;
+        clear.rescueReach.clear();
+        CHECK(Tick(r, clear) == "move 40.0 0.0 0.0");
+        CHECK(r.approachHops == 1);
+    }
     CHECK(IsDefault(Tuning()));
 }
 
@@ -92458,6 +92838,50 @@ static void TestStrandedSwimmerShortLandingAndWaitBound()
         (void)StrandedTeleportTick(bounded, farF, kTickMs, order);
     CHECK(bounded.state == State::Paused);
     CHECK(bounded.note.find("Bfmag did not arrive") != std::string::npos);
+}
+
+// LootPathCache (TortoiseBots.Run.CorpseLootPathCache): the host keeps each member's reach read of a candidate corpse
+// while neither moved, the map and copy did not change, and the read is under kLootPathCacheMs old.
+static void TestLootPathCache()
+{
+    LootPathCache c;
+    bool reaches = true;
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1000, reaches));
+    StoreLootPathCache(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1000, false);
+    reaches = true;
+    CHECK(LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1000, reaches));
+    CHECK(!reaches);
+    reaches = true;
+    CHECK(LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1000 + kLootPathCacheMs - 1, reaches));
+    CHECK(!reaches);
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1000 + kLootPathCacheMs, reaches));
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 999, reaches)); // clock before it
+    CHECK(!LootPathCacheHit(c, 2, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1001, reaches)); // another member
+    CHECK(!LootPathCacheHit(c, 1, 11, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1001, reaches)); // another corpse
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.5f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1001, reaches)); // member moved x
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.5f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1001, reaches)); // (y)
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.5f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1001, reaches)); // (z)
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.5f, 5.0f, 6.0f, 7u, 8u, 1001, reaches)); // corpse moved x
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.5f, 6.0f, 7u, 8u, 1001, reaches)); // (y)
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.5f, 7u, 8u, 1001, reaches)); // (z)
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 9u, 8u, 1001, reaches)); // another map
+    CHECK(!LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 9u, 1001, reaches)); // another copy
+    // A newer read of the same member and corpse replaces the old one (no second entry).
+    StoreLootPathCache(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1100, true);
+    CHECK(c.reads.size() == 1);
+    reaches = false;
+    CHECK(LootPathCacheHit(c, 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1100, reaches));
+    CHECK(reaches);
+    // Bounded: the oldest reads are dropped and the newest kept.
+    LootPathCache big;
+    for (std::uint64_t i = 0; i < kLootPathCacheMax + 2; ++i)
+        StoreLootPathCache(big, i, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1000 + i, i % 2 == 0);
+    CHECK(big.reads.size() == kLootPathCacheMax);
+    CHECK(!LootPathCacheHit(big, 0, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u, 1000 + kLootPathCacheMax + 1, reaches));
+    bool last = false;
+    CHECK(LootPathCacheHit(big, kLootPathCacheMax + 1, 10, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7u, 8u,
+        1000 + kLootPathCacheMax + 1, last));
+    CHECK(last == ((kLootPathCacheMax + 1) % 2 == 0));
 }
 
 // TortoiseBots.Run.* (TbRunTuning.cpp) must reach the decision that owns each key: every key the loader accepts is read
@@ -97219,8 +97643,503 @@ static void TestWanderWaitUnusableStepOffStillWaits()
     check(20.0f, 25.0f);
 }
 
+// TortoiseBots.Run.WipeReturnOwnStand: a wipe on a stand-pull row, survived and returned to an earlier point, walks back to
+// that pull's firing stand when only the pull's own pack (OwnPullUnit) holds it and no member fights.
+static DungeonPlan WipeOwnStandPlan()
+{
+    DungeonPlan plan;
+    plan.killFirst = {20134821};
+    PlanStep entryMove = Step(PlanStepKind::Move, kDmnS2bX, kDmnS2bY + 30.0f, kDmnS2bZ);
+    entryMove.leg = 0;
+    PlanStep rest = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    rest.flags = ai::kPlanFlagRestFull;
+    rest.leg = 0;
+    PlanStep stand = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    stand.leg = 0;
+    PlanStep pull = PullStep(kDmnTX + 3.0f, {20134821},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.leg = 0;
+    pull.radius = 10.0f;
+    plan.steps = {entryMove, rest, stand, pull};
+    return plan;
+}
+
+static void WipeOwnStandPullAtStand(DungeonPlan& plan)
+{
+    plan.steps[3].y = kDmnTY;
+    plan.steps[3].z = kDmnTZ;
+}
+
+static Facts WipeOwnStandFacts(float lx, float ly, float lz, bool key)
+{
+    Facts f = DmnEdgeFacts();
+    f.leadX = lx;
+    f.leadY = ly;
+    f.leadZ = lz;
+    f.walkBackRescue = true;
+    f.resumeLiveGate = true;
+    f.wipeReturnOwnStand = key;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.members = {DmnMember("Tanky", lx, ly), DmnMember("Prist", lx - 1.0f, ly)};
+    f.members[0].z = lz;
+    f.members[1].z = lz;
+    return f;
+}
+
+static Facts WipeOwnStandToTheStandRead(Run& r, bool key)
+{
+    r.checkpoint = 2;
+    r.routeKnown = true;
+    Facts fight = WipeOwnStandFacts(kDmnTX, kDmnTY, kDmnTZ, key);
+    fight.anyInCombat = true;
+    Tick(r, fight);
+    Facts dead = WipeOwnStandFacts(kDmnTX, kDmnTY, kDmnTZ, key);
+    dead.dead = 3;
+    dead.alive = 2;
+    dead.deadNames = {"Prist", "Mage", "Rogue"};
+    dead.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Hunter", kDmnTX - 1.0f, kDmnTY)};
+    CHECK(Tick(r, dead).empty());
+    CHECK(Tick(r, dead) == "revive party");
+    CHECK(r.wipedPullStep == (key ? std::size_t(3) : static_cast<std::size_t>(-1)));
+    Facts up = WipeOwnStandFacts(kDmnS2bX, kDmnS2bY + 30.0f, kDmnS2bZ, key);
+    up.rescueRead = true;
+    up.rescueReadX = kDmnS2bX;
+    up.rescueReadY = kDmnS2bY;
+    up.rescueReadZ = kDmnS2bZ;
+    up.rescueReach.clear();
+    CHECK(Tick(r, up).empty());
+    CHECK(r.walkBack && r.strandDue && r.strandIdx == 1);
+    std::string const memberRescue = Tick(r, up);
+    CHECK(memberRescue.rfind("rescue Prist ", 0) == 0);
+    up.members[1].x = kDmnS2bX;
+    up.members[1].y = kDmnS2bY;
+    up.members[1].z = kDmnS2bZ;
+    std::string const leadRescue = Tick(r, up);
+    CHECK(leadRescue.rfind("rescue from ", 0) == 0);
+    Facts atS2b = WipeOwnStandFacts(kDmnS2bX, kDmnS2bY, kDmnS2bZ, key);
+    CHECK(Tick(r, atS2b).empty());
+    CHECK(Tick(r, atS2b).empty());
+    CHECK(!r.walkBack && r.step == 1 && r.standFightBackStandStep == 3);
+    Facts resting = atS2b;
+    resting.minHealerManaPct = 50;
+    CHECK(Tick(r, resting) == "rest");
+    CHECK(Tick(r, atS2b).empty());
+    CHECK(r.step == 2 && r.standFightBackStandStep == 3);
+    Facts staleS2bRead = atS2b;
+    staleS2bRead.rescueRead = true;
+    staleS2bRead.rescueReadX = kDmnS2bX;
+    staleS2bRead.rescueReadY = kDmnS2bY;
+    staleS2bRead.rescueReadZ = kDmnS2bZ;
+    CHECK(Tick(r, staleS2bRead).empty());
+    CHECK(r.state == State::Running && r.rescueScanWanted && r.rescueScanX == kDmnTX);
+    return atS2b;
+}
+
+static Facts StandHoldFacts(Facts f, std::uint64_t guid, std::uint32_t entry, float x, float y, float reachYd)
+{
+    f.rescueRead = true;
+    f.rescueReadX = kDmnTX;
+    f.rescueReadY = kDmnTY;
+    f.rescueReadZ = kDmnTZ;
+    StandPackReach u;
+    u.guid = guid;
+    u.entry = entry;
+    u.x = x;
+    u.y = y;
+    u.z = kDmnTZ;
+    u.reachYd = reachYd;
+    f.rescueReach = {u};
+    f.units.clear();
+    f.patrollers.clear();
+    return f;
+}
+
+static Facts OwnPackHoldsTheStand(Facts f, const PlanStep& pull, bool memberFights)
+{
+    f = StandHoldFacts(f, 9, pull.entries.empty() ? 0 : pull.entries[0], pull.x + 8.0f, pull.y, 18.0f);
+    if (memberFights)
+        f.anyInCombat = true;
+    return f;
+}
+
+static Facts SiteBPullReadFacts(Facts f, bool own)
+{
+    f.rescueRead = true;
+    f.rescueReadX = kDmnTX;
+    f.rescueReadY = kDmnTY;
+    f.rescueReadZ = kDmnTZ;
+    StandPackReach u;
+    u.guid = own ? 9 : 11;
+    u.entry = own ? 20134821 : 4242;
+    u.x = kDmnTX;
+    u.y = kDmnTY;
+    u.z = kDmnTZ;
+    u.reachYd = 18.0f;
+    f.rescueReach = {u};
+    f.units.clear();
+    f.patrollers.clear();
+    UnitFact packUnit = Unit(own ? 9 : 20, 20134821, 18.0f);
+    packUnit.hostile = true;
+    packUnit.attackable = true;
+    packUnit.x = kDmnTX;
+    packUnit.y = kDmnTY;
+    packUnit.z = kDmnTZ;
+    f.units = {packUnit};
+    return f;
+}
+
+// 1. Key 0, Scholomance shape: all dead on W, revive, return to an earlier point, walk to the Move row W-1 while the own
+// pack (W's entry, 8 yd from W's point) holds the stand: today's refusal text, marker npos, Run equal to base.
+static void TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, false);
+    WipeOwnStandPullAtStand(plan);
+    CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
+    Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[3], false);
+    Run base = r;
+    CHECK(Tick(r, held).empty());
+    CHECK(Tick(base, held).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
+    CHECK(r.state == base.state && r.step == base.step && r.note == base.note && r.phase == base.phase &&
+        r.wipedPullStep == base.wipedPullStep && r.standFightBackStandStep == base.standFightBackStandStep &&
+        r.wipeReturnOwed == base.wipeReturnOwed && r.wipeReturnDue == base.wipeReturnDue);
+    CHECK(Resume(r));
+    for (int i = 0; i < 8 && r.state == State::Running && !r.rescueScanWanted; ++i)
+        Tick(r, atS2b);
+    CHECK(Tick(r, held).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
+}
+
+// 2. Key 1, the same shape: no pause, the gate releases, and the next tick sends the move to the stand. The note names the entries.
+static void TestWipeReturnOwnStandKeyOnWalksToTheStandOnce()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, true);
+    WipeOwnStandPullAtStand(plan);
+    CHECK(r.wipedPullStep == 3);
+    Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[3], false);
+    std::string const order = Tick(r, held);
+    CHECK(order.rfind("move 393.3 320.0 9.9", 0) == 0);
+    CHECK(r.state == State::Running);
+    CHECK(!Has(r.note, "still held"));
+    CHECK(r.note.rfind("wipe return: the firing stand of step 3 is held only by its own pack (entries 20134821): "
+                       "the party walks back to it", 0) == 0);
+    Facts atT = WipeOwnStandFacts(kDmnTX, kDmnTY, kDmnTZ, true);
+    Tick(r, atT);
+    CHECK(r.step == 3);
+    CHECK(r.state == State::Running);
+    CHECK(r.wipedPullStep == 3);
+}
+
+// 3. Key 1 with three resumes in a row: one pass, no loop (the DMN shape).
+static void TestWipeReturnOwnStandThreeResumesOnePass()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, true);
+    WipeOwnStandPullAtStand(plan);
+    Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[3], false);
+    CHECK(Tick(r, held).rfind("move 393.3 320.0 9.9", 0) == 0);
+    CHECK(r.state == State::Running);
+    for (int resume = 0; resume < 3; ++resume)
+    {
+        Pause(r, "test resume");
+        CHECK(Resume(r));
+        CHECK(r.state == State::Running);
+        Tick(r, atS2b);
+        CHECK(r.state == State::Running);
+        CHECK(!Has(r.note, "still held"));
+        CHECK(r.wipedPullStep == 3);
+    }
+}
+
+// 4. Key 1 and a member in combat: refused.
+static void TestWipeReturnOwnStandMemberInCombatRefused()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, true);
+    WipeOwnStandPullAtStand(plan);
+    Facts fighting = OwnPackHoldsTheStand(atS2b, plan.steps[3], true);
+    CHECK(!WipeOwnStandExempt(r, fighting, 3));
+    CHECK(StandFightBackMoveClearGate(r, fighting, plan.steps[2], kTickMs));
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+}
+
+// 5. Key 1, own pack plus a unit of another entry on the stand: refused.
+static void TestWipeReturnOwnStandForeignEntryOnStandRefused()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, true);
+    WipeOwnStandPullAtStand(plan);
+    Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[3], false);
+    StandPackReach foreign;
+    foreign.guid = 11;
+    foreign.entry = 4242;
+    foreign.x = kDmnTX;
+    foreign.y = kDmnTY;
+    foreign.z = kDmnTZ;
+    foreign.reachYd = 18.0f;
+    held.rescueReach.push_back(foreign);
+    CHECK(Tick(r, held).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+}
+
+// 6. Key 1, same entry but 20 yd from W's point: refused.
+static void TestWipeReturnOwnStandSameEntryFarFromPullRefused()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, true);
+    WipeOwnStandPullAtStand(plan);
+    Facts held = StandHoldFacts(atS2b, 9, 20134821, plan.steps[3].x + 20.0f, plan.steps[3].y, 30.0f);
+    CHECK(Tick(r, held).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+}
+
+// 7. Key 1 and no wipe (Resume arms standFightBackStandStep, marker npos): refused.
+static void TestWipeReturnOwnStandNoWipeResumeRefused()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Pause(r, "test pause");
+    CHECK(Resume(r));
+    CHECK(r.standFightBackStandStep == 3);
+    CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
+    Facts f = SiteBPullReadFacts(WipeOwnStandFacts(kDmnS2bX, kDmnS2bY, kDmnS2bZ, true), true);
+    f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX, kDmnS2bY)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("wipe return refused: the firing stand of step 3 is still held", 0) == 0);
+}
+
+// 8. Key 1, wipe on V with the gate for W: refused.
+static void TestWipeReturnOwnStandWipeOnAnotherPullRefused()
+{
+    DungeonPlan plan;
+    plan.killFirst = {20134821};
+    std::uint32_t const flags = ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack;
+    PlanStep restV = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    restV.flags = ai::kPlanFlagRestFull;
+    restV.leg = 0;
+    PlanStep standV = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    standV.leg = 0;
+    PlanStep pullV = PullStep(kDmnTX + 3.0f, {20134821}, flags);
+    pullV.leg = 0;
+    pullV.y = kDmnTY;
+    pullV.z = kDmnTZ;
+    pullV.radius = 10.0f;
+    PlanStep restW = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    restW.flags = ai::kPlanFlagRestFull;
+    restW.leg = 0;
+    PlanStep standW = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    standW.leg = 0;
+    PlanStep pullW = PullStep(kDmnTX + 3.0f, {20134821}, flags);
+    pullW.leg = 0;
+    pullW.y = kDmnTY;
+    pullW.z = kDmnTZ;
+    pullW.radius = 10.0f;
+    plan.steps = {restV, standV, pullV, restW, standW, pullW};
+    Run r = Start(&plan, 4);
+    r.standFightBackStandStep = 5;
+    r.wipedPullStep = 2;
+    Facts atS2b = WipeOwnStandFacts(kDmnS2bX, kDmnS2bY, kDmnS2bZ, true);
+    Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[5], false);
+    CHECK(Tick(r, held).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 5 (the party does not walk back into it)", 0) == 0);
+}
+
+// 9. Key 1, stand in liquid: today's liquid pause.
+static void TestWipeReturnOwnStandLiquidStandPausesToday()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, true);
+    WipeOwnStandPullAtStand(plan);
+    Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[3], false);
+    held.pointLiquid = [](float x, float y, float) { return std::fabs(x - kDmnTX) < 0.5f && std::fabs(y - kDmnTY) < 0.5f; };
+    CHECK(Tick(r, held).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 lies in liquid (the party does not walk into it); '.bot run skip' leaves the row out", 0) == 0);
+}
+
+// 10. Key 1 and a foreign patrol from StandPullReturnPatrol: refused.
+static void TestWipeReturnOwnStandForeignPatrolRefused()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, true);
+    WipeOwnStandPullAtStand(plan);
+    Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[3], false);
+    UnitFact patrol;
+    patrol.guid = 55;
+    patrol.entry = 4242;
+    patrol.hostile = true;
+    patrol.attackable = true;
+    patrol.x = kDmnTX;
+    patrol.y = kDmnTY;
+    patrol.z = kDmnTZ;
+    held.standPatrols = {patrol};
+    CHECK(Tick(r, held).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: a patrol holds the firing stand of step 3 or its approach (the party does not walk back into it)", 0) == 0);
+}
+
+// 11. Key 1, own pack on the stand and a foreign pack on the line: refused, because PackOnTheWay uses the filtered read.
+static void TestWipeReturnOwnStandForeignPackOnLineRefused()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, true);
+    WipeOwnStandPullAtStand(plan);
+    atS2b.leadY = kDmnS2bY + 20.0f;
+    atS2b.members[0].y = atS2b.leadY;
+    atS2b.members[1].y = atS2b.leadY;
+    Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[3], false);
+    StandPackReach foreign;
+    foreign.guid = 66;
+    foreign.entry = 4242;
+    foreign.x = kDmnTX;
+    foreign.y = kDmnS2bY + 12.0f;
+    foreign.z = kDmnS2bZ;
+    foreign.reachYd = 1.0f;
+    held.rescueReach.push_back(foreign);
+    CHECK(Tick(r, held).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: a pack holds the way to the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+}
+
+// 12. Site B: the pull row is current. Own guid in f.units: walks. Foreign unit: refused.
+static void TestWipeReturnOwnStandSiteB()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    {
+        Run r = Start(&plan, 3);
+        r.standFightBackStandStep = 3;
+        r.wipedPullStep = 3;
+        Facts f = SiteBPullReadFacts(WipeOwnStandFacts(kDmnS2bX, kDmnS2bY, kDmnS2bZ, true), true);
+        f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX, kDmnS2bY)};
+        std::string const order = Tick(r, f);
+        CHECK(order.rfind("move 393.3 320.0 9.9", 0) == 0);
+        CHECK(r.state == State::Running);
+        CHECK(r.standFightBackStandStep == static_cast<std::size_t>(-1));
+    }
+    {
+        Run r = Start(&plan, 3);
+        r.standFightBackStandStep = 3;
+        r.wipedPullStep = 3;
+        Facts f = SiteBPullReadFacts(WipeOwnStandFacts(kDmnS2bX, kDmnS2bY, kDmnS2bZ, true), false);
+        f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX, kDmnS2bY)};
+        CHECK(WipeOwnStandExempt(r, f, 3));
+        CHECK(!OwnPullUnit(f, plan.steps[3], f.rescueReach[0]));
+        CHECK(OwnStandStillHeld(f, plan.steps[3], plan.steps[2], f.rescueReach));
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.rfind("wipe return refused: the firing stand of step 3 is still held", 0) == 0);
+    }
+}
+
+// 13. Lifetime: NextStep past W clears the marker, EndRunEarly clears it, and Resume, ResetStep and BeginRegroup keep it.
+static void TestWipeReturnOwnStandMarkerLifetime()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    plan.steps.push_back(Step(PlanStepKind::Move, kDmnTX, kDmnTY - 10.0f, kDmnTZ));
+    Run r = Start(&plan, 3);
+    r.wipedPullStep = 3;
+    ResetStep(r);
+    CHECK(r.wipedPullStep == 3);
+    BeginRegroup(r);
+    CHECK(r.wipedPullStep == 3);
+    Pause(r, "test pause");
+    CHECK(Resume(r));
+    CHECK(r.wipedPullStep == 3);
+    Run next = Start(&plan, 3);
+    next.wipedPullStep = 3;
+    NextStep(next, "skipped");
+    CHECK(next.step == 4);
+    CHECK(next.wipedPullStep == static_cast<std::size_t>(-1));
+    Run ended = Start(&plan, 3);
+    ended.wipedPullStep = 3;
+    EndRunEarly(ended, "stop");
+    CHECK(ended.wipedPullStep == static_cast<std::size_t>(-1));
+}
+
+// 14. Reload: key 0 refuses, the key flips to 1 on the same Run, and the resume walks.
+static void TestWipeReturnOwnStandReloadFlipsOnSameRun()
+{
+    DungeonPlan plan = WipeOwnStandPlan();
+    Run r = Start(&plan, 3);
+    Facts atS2b = WipeOwnStandToTheStandRead(r, true);
+    WipeOwnStandPullAtStand(plan);
+    Facts heldOff = OwnPackHoldsTheStand(atS2b, plan.steps[3], false);
+    heldOff.wipeReturnOwnStand = false;
+    CHECK(Tick(r, heldOff).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(Resume(r));
+    for (int i = 0; i < 8 && r.state == State::Running && !r.rescueScanWanted; ++i)
+        Tick(r, atS2b);
+    Facts heldOn = OwnPackHoldsTheStand(atS2b, plan.steps[3], false);
+    heldOn.wipeReturnOwnStand = true;
+    CHECK(Tick(r, heldOn).rfind("move 393.3 320.0 9.9", 0) == 0);
+    CHECK(r.state == State::Running);
+    CHECK(!Has(r.note, "still held"));
+}
+
+// 15. Ordinary stand pull, key 0 and key 1, no wipe: orders equal tick by tick. ScopeStandPullFacts gets no new inputs.
+static void TestWipeReturnOwnStandOrdinaryPullUnchanged()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run base = Start(&plan, 2);
+    Run keyed = Start(&plan, 2);
+    for (int t = 0; t < 6; ++t)
+    {
+        Facts f0 = DmnEdgeFacts();
+        f0.wipeReturnOwnStand = false;
+        Facts f1 = DmnEdgeFacts();
+        f1.wipeReturnOwnStand = true;
+        std::string const o0 = Tick(base, f0);
+        std::string const o1 = Tick(keyed, f1);
+        CHECK(o0 == o1);
+        CHECK(base.state == keyed.state);
+        CHECK(base.step == keyed.step);
+        CHECK(base.note == keyed.note);
+        CHECK(base.standPullOwnStep == keyed.standPullOwnStep);
+        CHECK(base.wipedPullStep == static_cast<std::size_t>(-1));
+        CHECK(keyed.wipedPullStep == static_cast<std::size_t>(-1));
+    }
+}
+
 int main()
 {
+    TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume();
+    TestWipeReturnOwnStandKeyOnWalksToTheStandOnce();
+    TestWipeReturnOwnStandThreeResumesOnePass();
+    TestWipeReturnOwnStandMemberInCombatRefused();
+    TestWipeReturnOwnStandForeignEntryOnStandRefused();
+    TestWipeReturnOwnStandSameEntryFarFromPullRefused();
+    TestWipeReturnOwnStandNoWipeResumeRefused();
+    TestWipeReturnOwnStandWipeOnAnotherPullRefused();
+    TestWipeReturnOwnStandLiquidStandPausesToday();
+    TestWipeReturnOwnStandForeignPatrolRefused();
+    TestWipeReturnOwnStandForeignPackOnLineRefused();
+    TestWipeReturnOwnStandSiteB();
+    TestWipeReturnOwnStandMarkerLifetime();
+    TestWipeReturnOwnStandReloadFlipsOnSameRun();
+    TestWipeReturnOwnStandOrdinaryPullUnchanged();
     TestWanderWaitKeyZeroIsTodaysPause();
     TestWanderWaitReleasesWhenTheUnitComesIntoShot();
     TestWanderWaitCeilingPausesWithTheWaitNamed();
@@ -97274,7 +98193,9 @@ int main()
     TestDepartedSwimmerLeavesTheFarBringQueue();
     TestReviveBringPrunesSwimmerTags();
     TestRunTuningDefaults();
+    TestRunTuningReviveStandRead();
     TestRunTuningRestStartHealth();
+
     TestRunTuningNonFiniteFloats();
     TestRunTuningPatrolWait();
     TestRunTuningPatrolWaitCeiling();
@@ -99261,6 +100182,7 @@ int main()
     TestFleeLeashStaysAtTheStepPoint();
     TestFleeTowardAnUnpulledPackIsNoChase();
     TestRestRowFightTankTakesTheMobOnTheParty();
+    TestRestRowFightPackCountsTwoFightingUnits();
     TestRestPhaseOnAPullOrBossRowDoesNotDrawTheTank();
     TestRestRowLeashIsOnlyTheRestWatch();
     TestRestRowDeadLeadRaidPickKeepsTheLeash();
@@ -99269,7 +100191,9 @@ int main()
     TestRestRowFightNoChaseOfARunnerIntoItsPack();
     TestHeldLeadLiftTargetStaysNearThePointAndOffUnpulledPacks();
     TestHeldLeadLiftRefusesTheCurrentPullCamp();
+    TestHeldLeadJoinsOwnRowPack();
     TestStealthedPassDoesNotBlockSightPullPath();
+    TestStealthPassedDeadRowClearedOnDeath();
     TestFleeReadThatNeverAnswersFallsThrough();
     TestAChasedRunnerDespawnedAliveCountsTheRound();
     TestGuardGoesBeforeAFleeingTarget();
@@ -99290,6 +100214,7 @@ int main()
     TestSummonWalkBudgetsAndKeepsComing();
     TestSummonTooFarFallsBackToRouteWalk();
     TestLootTargetDecisionTable();
+    TestLootPathCache();
     TestRunTuningReachesDecisions();
     TestRunTuningCeilingOnListedFormation();
     TestRunTuningPullStallStartsAtFightEnd();

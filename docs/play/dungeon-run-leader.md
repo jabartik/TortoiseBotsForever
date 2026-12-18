@@ -336,7 +336,7 @@ The run protects itself with these rules:
 
 - It gathers the party before a pull and pulls only what is near.
 - It guards from the stand, attacking mobs that hit the party.
-- On a `rest`, `wait_clear` or `wait_object` row a fight that comes to the party sends the tank at the nearest mob that hits a party member within 25 yd of the tank. A caster hitting from where it stands is taken too, unless it stands within 15 yd (or the row's radius) of a pull or boss row of the plan that has not been cleared (a later row, an earlier one skipped, or one before the run's start step that it never visited) and no unit of that pack is in combat with the party: the tank is not walked into an idle camp. Once a unit of the pack attacks (the rooted vines at their own row do), its attackers are taken at their camp too. The 25 yd reach and the pack rule belong to this watch alone: with the tank on stay the guard keeps its usual 40 yd reach. A unit that does not hit the party is left alone.
+- On a `rest`, `wait_clear` or `wait_object` row a fight that comes to the party sends the tank at the nearest mob that hits a party member within 25 yd of the tank. A caster hitting from where it stands is taken too, unless it stands within 15 yd (or the row's radius) of a pull or boss row of the plan that has not been cleared (a later row, an earlier one skipped, or one before the run's start step that it never visited) and no unit of that pack is in combat with the party: the tank is not walked into an idle camp. Once a unit of the pack attacks (the rooted vines at their own row do), its attackers are taken at their camp too; with `TortoiseBots.Run.RestFightIdleMates` on, a row counts as fighting only when 2 or more of its units fight, so one fighting unit does not open its idle mates' camp to the tank. The 25 yd reach and the pack rule belong to this watch alone: with the tank on stay the guard keeps its usual 40 yd reach. A unit that does not hit the party is left alone.
 - Respawn-nest handling is **Not on ForeverCore yet** (`AiPlayerbot.DungeonRunRespawnNest` is not read): a unit that comes back in its nest is an ordinary unit for the run.
 - The nest-aware gather spot is off with the respawn-nest handling.
 - It never pulls what a later step owns.
@@ -373,7 +373,11 @@ The run protects itself with these rules:
   fights (including after the step advances), even while the run is paused. The target must stand within the run's pull radius
   (`kPullSkipOwnYd`, 15 yd) of the lead, or be an attacker in melee range of a party member within
   25 yd of the lead, and must not be a unit of or beside an unpulled plan pull or boss pack (a row walked through as a stealthed
-  pack still counts as unpulled, and so does the current pull or boss row's own camp before its pull); with no such target the
+  pack still counts as unpulled, and so does the current pull or boss row's own camp before its pull; with
+  `TortoiseBots.Run.StealthPassedDeadClear` on, a walked-through row stops counting as unpulled once the pack dies in a
+  later fight: a dead unit of its entries in its camp with no live unit of its entries in the fight). With
+  `TortoiseBots.Run.HeldLeadJoinsOwnRow` on (default `0`), the current pull or boss row's pack is no longer refused when it
+  aggroes a party member standing within 15 yd of the lead: the lead joins that pack's attacker. With no such target the
   lead keeps its hold and the party fights the mob where it stands. A
   stopped or finished run's former
   lead is not sent at a mob, a fight the run lets go sends no retry, and an out-of-fight lead keeps its hold during the retreat at two
@@ -694,3 +698,4 @@ The run's own numbers are `TortoiseBots.Run.*` keys in `tortoisebots.conf`, read
 | `DeepUnitYd` | `5.0` | 1-20 | How deep under the liquid surface a unit is too deep to fight. |
 | `WadeDepthYd` | `2.03128` | 0.5-5 | The deepest water a run-issued move may wade. |
 | `StandPullWanderWaitSec` | `0` | 0-60 | On a NoWalk stand-pull row whose units all move at random and stand off their own spawns (the spawn still in the tank's shot), how long the party waits at the firing stand for them to wander back into shot (up to 60 s); a unit that comes into shot is shot, and at the ceiling the row pauses. `0` keeps the first-tick pause. |
+| `ReviveStandRead` | `0` | 0-1 | A walk back that owes the stand's arrival reads the stand for live hostiles before each approach hop toward it, not only before the walk onto its point; a held stand refuses the approach. `0` keeps the old order. |

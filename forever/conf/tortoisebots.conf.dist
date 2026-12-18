@@ -1334,6 +1334,18 @@ TortoiseBots.Run.StandPullAdoptArrival = 0
 TortoiseBots.Run.RefusedTeleportRetry = 0
 
 #
+#    TortoiseBots.Run.StealthPassedDeadClear
+#        Description: A pull or boss row the run walked past while its pack was stealthed stays a live unpulled pack
+#                     (the held lead's target bounds refuse its camp) until the pack dies in a later fight. On, the row
+#                     leaves that set once the glue proves the pack dead: a unit of the row's entries in its camp read
+#                     dead, with no live unit of its entries in the fight. Off, the row stays counted as unpulled.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StealthPassedDeadClear = 0
+
+#
 #    TortoiseBots.Run.AmmoForeverCrafted
 #        Description: The hunter ammo refill also ranks the Forever crafted level-60 ammunition (Swiftfeather Arrow 274387,
 #                     Swiftstrike Shot 274388; ~24.6 DPS) for level-60 hunters. Off, the Thorium tier is the best ammo.
@@ -1365,6 +1377,18 @@ TortoiseBots.Run.AmmoFreeSlotReserve = 0
 #
 
 TortoiseBots.Run.StandPullWanderWaitSec = 0
+
+#
+#    TortoiseBots.Run.ReviveStandRead
+#        Description: A walk back that owes the party's arrival at its stand (a wipe, revive or resume return) and has to
+#                     approach the stand's move point out of sight reads the stand for live hostiles before each approach
+#                     hop goes out, not only before the walk onto the point. A held stand refuses the approach and pauses
+#                     (or settles on an earlier point) as the walk onto it does. 0 keeps the old order (the hop goes out
+#                     unread). Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.ReviveStandRead = 0
 
 #
 #    TortoiseBots.Run.EnterServerAreaTriggers
@@ -1411,6 +1435,30 @@ TortoiseBots.Run.QuestSteps = 1
 TortoiseBots.Run.LootAheadOnDeath = 0
 
 #
+#    TortoiseBots.Run.CorpseLootPathCache
+#        Description: Cache each party member's navmesh path read to a loot row's candidate corpse for 5 seconds. When a
+#                     member or corpse has not moved, the member is on the same map and copy, and the read is under 5 s
+#                     old, the same reachability answer is reused instead of running a path query per member per corpse
+#                     every tick (a raid can read 40 members x every candidate corpse). With 0 the host queries every path
+#                     on every tick as before. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.CorpseLootPathCache = 0
+
+#
+#    TortoiseBots.Run.WipeReturnOwnStand
+#        Description: After a wipe on a stand-pull row, the firing stand of that pull is no refusal for the wipe return
+#                     when the only live units holding it are the pull's own pack (the units it would take from the stand)
+#                     and no member is in combat. Without it, the return refuses the stand while its own pack stands on it
+#                     ("the firing stand of step N is still held"), and every resume refuses it again. A unit a member still
+#                     fights keeps the stand refused, as does any other live pack that holds it.
+#        Default:     0
+#
+
+TortoiseBots.Run.WipeReturnOwnStand = 0
+
+#
 #    TortoiseBots.Run.TetherIdleGuard
 #        Description: A fight-tether walk back (a dungeon run member past the bound of the tank, or of the stand, walked back inside it)
 #                     is not made when its end point lies inside an idle pack's wake range plus 2 yd, or its navmesh route passes one.
@@ -1432,6 +1480,40 @@ TortoiseBots.Run.TetherIdleGuard = 0
 #
 
 TortoiseBots.Run.TetherHoldAfterChecks = 0
+
+#
+#    TortoiseBots.Run.BlinkIdleGuard
+#        Description: A mage's Blink in a dungeon run is cast only where its landing point (current position plus 20 yd along the
+#                     facing, at ground height) is at least each idle pack's pull-aggro waking range away (a living aggressive
+#                     hostile creature not in combat with the party and not crowd-controlled). Otherwise the mage does not Blink
+#                     and may still walk. Outside dungeon runs nothing changes.
+#        Default:     0
+#
+
+TortoiseBots.Run.BlinkIdleGuard = 0
+
+#
+#    TortoiseBots.Run.RestFightIdleMates
+#        Description: On a rest, wait_clear or wait_object row, a pull or boss row of the plan counts as engaged (so a caster hitting
+#                     from its camp is taken rather than left alone) only when 2 or more of its units fight the party. A single
+#                     fighting unit leaves the row unpulled and its idle camp refused. Off keeps today's rule: one fighting unit
+#                     engages the whole row. Read at load and on `.reload config`; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RestFightIdleMates = 0
+
+#
+#    TortoiseBots.Run.HeldLeadJoinsOwnRow
+#        Description: The held run lead out of the fight joins its own current pull or boss row's pack when that pack aggroes a party
+#                     member standing within the lift's reach (15 yd) of the lead: its attacker on that member may be taken even while
+#                     the unit stands in or beside the current row's camp. Other unpulled pull and boss rows still refuse the lift, and
+#                     targets outside the lead's reach still do not lift it. Off keeps today's refusal of every unit in the current
+#                     row's reach. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 
 #
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
