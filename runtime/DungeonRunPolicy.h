@@ -1585,6 +1585,9 @@ struct UnitFact
     // the spawn, not where the fight left the unit (PackResidueOpenUnit, PassedResidueNote).
     bool hasSpawn = false;
     float spawnX = 0.0f, spawnY = 0.0f, spawnZ = 0.0f;
+    // Its static DB spawn id (Creature::GetSpawnId; 0: none): the fight record keeps it so a unit that died and
+    // despawned between ticks can be reconciled with its exact spawn's dead fact.
+    std::uint32_t spawnId = 0;
     // Residue only by the flier rule (PullReadIn::airborne over the centre's floor, above kPackResidueZYd): a flier the
     // re-pulls did not bring down is left for the step at the re-pull cap, not paused for (PackResidueTick).
     bool aloft = false;
@@ -2197,6 +2200,7 @@ struct OwnUnitFact
     // Filled for Facts::stepFightUnits by the same object lookup: what the hold needs to name the unit (entry, place,
     // health) and to skip one it can no longer pull (friendly, unattackable). A unit the lookup did not find has none.
     std::uint32_t entry = 0;
+    std::uint32_t spawnId = 0;   // its DB spawn id when the lookup or the engaged read had it (UnitFact::spawnId)
     float x = 0.0f, y = 0.0f, z = 0.0f;
     std::uint32_t health = 0;    // its health, in percentage points, like a step unit's (UnitFact::health)
     bool hostile = false;
@@ -2685,14 +2689,16 @@ struct Facts
     // the read's range, and after the member in the radius died).
     std::vector<std::uint64_t> standPullOwnRead;
     std::vector<std::uint64_t> standPullOwnAlive; // ... those of them with that creature alive
+
     // ... and those of the alive ones whose every alive body of the row's own spawns is stealthed or invisible and none in
     // combat (fx::FillStandPullOwn): unpullable; StandPullStealthedPass passes the row.
     std::vector<std::uint64_t> standPullOwnStealthed;
     // ... and the distance (yd) from the row's point to the nearest alive own body (a body alive, or the nearest alive member of
     // a dead body's formation); -1 when none is alive or read. The stealth bait (kPlanFlagStealthBait) reads it for its note.
     float standPullOwnNearestYd = -1.0f;
-    // ... and whether an own spawn was not read at all (its grid not loaded, no body and no respawn pending): then no formation
-    // is known dead or stealthed this tick, and the stealth bait waits on (fx::FillStandPullOwn).
+    // ... and whether an own spawn was not read or accounted for (its grid not loaded, no body and no respawn pending, or a
+    // loaded dead body whose formation has a visible or unloaded member: fx::StandPullOwnObs::unread): then no formation is
+    // known dead or stealthed this tick, and the unseen stand-pull completion holds and the stealth bait waits on.
     bool standPullOwnUnread = false;
 
     // The pack-cleared gate (AiPlayerbot.DungeonRunPackClearMarginYd; 0: off, every list below empty).
@@ -3511,6 +3517,15 @@ struct Run
     // lookup does not find (Gone, Unknown) and that ran keeps holding the row on this last read (StepFightUnreadHolds).
     // A step change starts both over.
     std::unordered_map<std::uint64_t, OwnUnitFact> stepFightLast;
+    // The record units whose lookup found them Gone with no recorded death: TickBody drops such a guid from
+    // stepOwnFought so the host stops looking it up, and this keeps it unaccounted for the unseen stand-pull
+    // completion (StandPullOwnSpawnsDead's fight-record fallback) until a death proof for the step marks it Dead.
+    // A step change starts it over with StepFightLast.
+    std::unordered_set<std::uint64_t> stepFightUnresolved;
+    // The record units first admitted during a route replay (WalkBack, r.walkBackIdx < r.step): a pull on the way
+    // back from an earlier pack is not the destination row's own, so its death is no unseen stand-pull proof.
+    // A step change starts it over with StepFightLast.
+    std::unordered_set<std::uint64_t> stepFightRouteReplay;
     std::unordered_set<std::uint64_t> stepFightFled; // seen fleeing at kFleeFinishHealthPct or under
     // How long each fled survivor READ ALIVE beyond the leash has stood there without a break (kFledHoldWaitMs): one
     // clock per unit, dropped when it comes back into reach, dies or stops holding.
@@ -22844,6 +22859,16 @@ inline void StandPullArrivalAdopt(Run& r, const Facts& f)
     }
 }
 
+// The body pull's joiner pause: the outside unit's fight is over, so the row warns the
+// player before any clear (the walk's rules and the unseen all-dead completion).
+inline bool BodyPullJoinPauseTick(Run& r, const Facts& f)
+{
+    if (!r.bodyJoinPending || f.anyInCombat)
+        return false;
+    Pause(r, "body pull: " + r.bodyJoinWhy + "; the fight is over. .bot run resume goes on, or .bot run skip");
+    return true;
+}
+
 // kPlanFlagStandPullBody: a fight-back stand pull whose tank walks alone to the step-off point for the sight of a unit
 // the stand cannot see. The walk's clock: a fight during it (before the pull went out) is adopted as this row's pull;
 // with no fight 20 s recalls the tank, and the second walk with no fight pauses. A joiner outside the row pauses once the
@@ -22872,11 +22897,8 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
                 break;
         }
     }
-    if (r.bodyJoinPending && !f.anyInCombat)
-    {
-        Pause(r, "body pull: " + r.bodyJoinWhy + "; the fight is over. .bot run resume goes on, or .bot run skip");
+    if (BodyPullJoinPauseTick(r, f))
         return true;
-    }
     bool const scanning = r.bodyScanGuid != 0;
     bool const walking = r.bodyWalkStep == r.step && r.bodyWalkGuid != 0;
     // A pending pull (the sight retired its walk) is only read for a fight that arrives: it adopts the fight, nothing else.
@@ -33033,7 +33055,8 @@ inline bool StepFightLetGo(Run const& r, Facts const& f, OwnUnitFact const& u)
         StepFightLeashYd(r, f, u.x, u.y, u.z) > kFleeFinishLeashYd;
 }
 
-// The record unit's last alive read (Run::stepFightLast), null when none was kept.
+// The record unit's last read (Run::stepFightLast), null when none was kept: the last alive read, or the death proof
+// kept for the step (state Dead).
 inline OwnUnitFact const* StepFightLastRead(Run const& r, std::uint64_t guid)
 {
     auto const it = r.stepFightLast.find(guid);
@@ -33088,6 +33111,7 @@ inline bool StepFightUnreadHolds(Run const& r, OwnUnitFact const& u)
 inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const UnitFact& u);
 inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitFact& u);
 
+inline bool StepFightRecordForeign(const Run& r, std::uint64_t guid); // defined below (the stand-pull foreign formations)
 // Whether a record unit holds the row: read alive and still the row's, or out of the lookup after it ran. A unit whose
 // water release still stands holds nothing while the release does (the active record in combat, or a survivor let go
 // this step through a combat drop and rest); a joined fish under the shallow margin also holds nothing out of combat.
@@ -33095,6 +33119,8 @@ inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitF
 // still being fought.
 inline bool StepFightRecordHolds(Run const& r, Facts const& f, OwnUnitFact const& u)
 {
+    if (StepFightRecordForeign(r, u.guid))
+        return false;
     if (StepFightUnitHolds(r, u))
     {
         if (WaterReleasedOutOfReach(r, f, u))
@@ -33204,12 +33230,194 @@ inline bool StepFightHolds(Run const& r, Facts const& f)
     return StepFightUnitsHold(r, f) || (!r.spawnHoldSpent && StepPackSpawnsOpen(r, f) > 0);
 }
 
+// A guid ScopeStandPullFacts recorded as another formation's (Run::standPullForeign) and not
+// one of the row's own formations is never the step's own, even when its entry matches the row.
+inline bool StepFightRecordForeign(const Run& r, std::uint64_t guid)
+{
+    if (!guid || r.standPullOwnStep != r.step)
+        return false;
+    auto const foreign = r.standPullForeign.find(guid);
+    return foreign != r.standPullForeign.end() && !r.standPullOwn.count(foreign->second);
+}
+
+// A record unit the host knows as a summon (its current fact or its last alive read): one
+// that leaves the map is never held (StepFightUnreadHolds) and never an unresolved survivor.
+inline bool StepFightKnownSummon(const Run& r, const OwnUnitFact& u)
+{
+    if (u.summon)
+        return true;
+    OwnUnitFact const* const last = StepFightLastRead(r, u.guid);
+    return last && last->summon;
+}
+
+// Whether a record unit's last read names an exact DB spawn whose spawn fact this tick reads dead: a creature that
+// died and despawned between ticks is Gone with no death read, while its pending respawn timer still proves that same
+// spawn dead.
+inline bool StepFightRecordSpawnDead(const Facts& f, const OwnUnitFact& last)
+{
+    if (!last.spawnId)
+        return false;
+    for (const PackSpawnFact& p : f.stepPackSpawns)
+        if (p.spawnId == last.spawnId && !p.alive && !p.unread)
+            return true;
+    return false;
+}
+
+// Whether the step's fight record proves a record unit dead: the death watch kept it Dead, or its last read's exact
+// spawn is read dead this tick.
+inline bool StepFightDeathProven(const Run& r, const Facts& f, std::uint64_t guid)
+{
+    OwnUnitFact const* const last = StepFightLastRead(r, guid);
+    if (!last)
+        return false;
+    return last->state == OwnUnitState::Dead || StepFightRecordSpawnDead(f, *last);
+}
+
+// Whether the step's fight record confirms a death of a unit the row lists: a dead read this tick (by its entry, else
+// its last read's) or a death retained for the step in Run::stepFightLast (which keeps a record unit's last read and
+// its confirmed death). The entry must be one the row targets: an unrelated attacker the fight recorded near its
+// anchor is no proof the row's pack died; nor is a unit known to belong to another formation.
+inline bool StepFightRowDeath(const Run& r, const Facts& f, const PlanStep& s)
+{
+    for (const OwnUnitFact& u : f.stepFightUnits)
+    {
+        if (u.state != OwnUnitState::Dead || StepFightRecordForeign(r, u.guid) ||
+            r.stepFightRouteReplay.count(u.guid))
+            continue;
+        std::uint32_t entry = u.entry;
+        if (!entry)
+            if (OwnUnitFact const* const last = StepFightLastRead(r, u.guid))
+                entry = last->entry;
+        if (IsStepTarget(s, entry))
+            return true;
+    }
+    for (auto const& kept : r.stepFightLast)
+        if (kept.second.state == OwnUnitState::Dead && !StepFightRecordForeign(r, kept.first) &&
+            !r.stepFightRouteReplay.count(kept.first) && IsStepTarget(s, kept.second.entry))
+            return true;
+    return false;
+}
+
+// Whether every unit a stand-pull pull row owns by spawn is recorded dead: its own
+// spawns (Facts::stepPackSpawns, exact-matched to its unit rows) are all read dead,
+// every owned spawn id (the step's retained Run::standChaseOwnSpawns, else this tick's
+// read) has a dead spawn fact, its own fight record (Facts::stepFightUnits) holds no
+// living or unread unit and every record entry has positive death proof, no own
+// formation is alive or unresolved, and nothing of the pack is open in this tick's
+// read. A row whose point is out of sight is complete on this evidence alone; a row
+// with an owned unit alive keeps its usual wait and no-walk pause. With no spawn read
+// resolved, a confirmed death of a unit the row lists is the evidence; any other
+// fight-record kill is no proof the row's pack died.
+inline bool StandPullOwnSpawnsDead(const Run& r, const Facts& f, const PlanStep& s)
+{
+    if (!StandPullPullRow(r) || f.anyInCombat)
+        return false;
+    if (OpenUnits(r, f) > 0 || PackResidueOpen(r, f, s) > 0)
+        return false;
+    for (const UnitFact& u : f.patrollers)
+        if (PatrollerToWaitFor(r, f, u))
+            return false;
+    if (!f.standPullOwnAlive.empty() || f.standPullOwnUnread)
+        return false;
+    for (const OwnUnitFact& u : f.stepFightUnits)
+    {
+        if (StepFightRecordForeign(r, u.guid))
+            continue;
+        if (StepFightRecordHolds(r, f, u) || u.state == OwnUnitState::Alive || u.state == OwnUnitState::Unknown)
+            return false;
+        // A lookup that finds no body (Gone) is no death proof unless the fight's death watch recorded it dead or
+        // its own spawn is read dead; a known summon leaving the map is never held.
+        if (u.state == OwnUnitState::Gone && !StepFightKnownSummon(r, u) && !StepFightDeathProven(r, f, u.guid))
+            return false;
+    }
+    // A Gone record unit the host stopped looking up (Run::stepFightUnresolved) stays unaccounted across ticks
+    // unless a death proof for the step accounted for it; a known summon is never retained.
+    for (std::uint64_t guid : r.stepFightUnresolved)
+    {
+        if (StepFightRecordForeign(r, guid))
+            continue;
+        OwnUnitFact const* const last = StepFightLastRead(r, guid);
+        if (last && last->summon)
+            continue;
+        if (!StepFightDeathProven(r, f, guid))
+            return false;
+    }
+    for (const PackSpawnFact& p : f.stepPackSpawns)
+        if (p.alive || p.unread)
+            return false;
+    // The glue moves Facts::standPullOwnSpawns into Run::standChaseOwnSpawns before the policy runs.
+    std::vector<std::uint32_t> const& owned =
+        r.standChaseOwnStep == r.step ? r.standChaseOwnSpawns : f.standPullOwnSpawns;
+    bool unmatchedOwned = false;
+    for (std::uint32_t id : owned)
+    {
+        const PackSpawnFact* fact = nullptr;
+        for (const PackSpawnFact& p : f.stepPackSpawns)
+            if (p.spawnId == id)
+            {
+                fact = &p;
+                break;
+            }
+        if (fact)
+        {
+            if (fact->alive || fact->unread)
+                return false;
+            continue;
+        }
+        // A radius-owned spawn (StandPullOwnSpawnIds) has no exact-matched PackSpawns row:
+        // its death is the host's own formation read (no alive formation, nothing unread,
+        // checked above), and the read must have produced evidence.
+        unmatchedOwned = true;
+    }
+    if (unmatchedOwned && f.standPullOwnRead.empty())
+        return false;
+    // A stand-pull read and the fight-record fallback read only what the unseen-at-stand creature scan read
+    // (TbRunFactsPure UnseenStandPullRead): off the stand (and off a body pull's walk allowance) the scan did not
+    // run, so its empty lists prove nothing and the walk back to the stand comes first.
+    const PlanStep* const cur = Current(r);
+    const PlanStep* const st = cur ? StandPullStand(r, *cur) : nullptr;
+    bool scanOk = false;
+    if (st && f.leadAlive)
+    {
+        float const fromStand = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
+        if (fromStand <= kHoldReturnYd)
+            scanOk = true;
+        else
+        {
+            bool const bodyRow = cur->kind == PlanStepKind::Pull && (cur->flags & ai::kPlanFlagStandPull) &&
+                (cur->flags & ai::kPlanFlagStandPullNoWalk) && (cur->flags & ai::kPlanFlagStandPullFightBack) &&
+                (cur->flags & ai::kPlanFlagStandPullBody);
+            scanOk = bodyRow && BodyPullWalkActive(r) && fromStand <= kBodyPullStepOffYd + kStandPullStepOffArriveYd;
+        }
+    }
+    // ScopeStandPullFacts remembers own formations from a unit's spawnOwned flag, which StandPullOwnSpawnIds can
+    // exclude (an authored Near match whose spawn lies inside the radius). A remembered formation this tick's own
+    // read does not cover may still be alive, so the row waits for the stand's creature scan unless it covered it.
+    bool coverageIncomplete = false;
+    for (std::uint64_t formation : r.standPullOwn)
+        if (formation &&
+            std::find(f.standPullOwnRead.begin(), f.standPullOwnRead.end(), formation) == f.standPullOwnRead.end())
+        {
+            coverageIncomplete = true;
+            break;
+        }
+    if (coverageIncomplete && !scanOk)
+        return false;
+    if (!f.stepPackSpawns.empty() || !owned.empty())
+        return true;
+    if (!StepFightRowDeath(r, f, s))
+        return false;
+    return scanOk;
+}
+
 // `spawnHold` false: the end rule without the unfought-spawn hold. The own-fight exit reads it that way: an unrelated
 // enemy that keeps the party in combat must not keep the row's fight open on a body the party never engaged (the spawn
 // bound would then never run), and out of combat the pull path holds the row for its spawn as usual.
 inline FightEnd FightStepEnd(const Run& r, const Facts& f, const PlanStep& s, bool spawnHold)
 {
-    if (!f.seen || OpenUnits(r, f) > 0)
+    if (OpenUnits(r, f) > 0)
+        return FightEnd::NotYet;
+    if (!f.seen && !StandPullOwnSpawnsDead(r, f, s))
         return FightEnd::NotYet;
     if ((s.flags & ai::kPlanFlagAmbush) && !r.walkedThrough)
         return FightEnd::NotYet;
@@ -33294,6 +33502,8 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
         // with its last alive read: the 12-06 clear left no word of the 6212 the map had lost.
         if ((u.state == OwnUnitState::Gone || u.state == OwnUnitState::Unknown) && !StepFightUnreadHolds(r, u))
         {
+            if (StepFightKnownSummon(r, u))
+                continue;
             OwnUnitFact const* const last = StepFightLastRead(r, u.guid);
             if (last && list.size() < 200)
             {
@@ -33387,6 +33597,25 @@ inline std::string SpawnHoldExpiredNote(Run const& r, Facts const& f)
         return std::string();
     return "; " + std::to_string(n) + " own spawn" + std::string(n == 1 ? "" : "s") + " its fight never engaged, " +
         std::to_string(kSpawnHoldMs / 1000) + " s (" + list + ")";
+}
+
+// The end of a cleared pull row: the clear note's positive evidence, the fight-forward
+// mark and the next step. The stand-pull completion out of sight uses the same end
+// as the ordinary cleared pack.
+inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, const std::string& timedOut = std::string())
+{
+    bool const fought = r.pulls > 0;
+    if (fought || r.deathRoundCleanFight)
+        ClearDeathRoundAreaWon(r);
+    // Read before NextStep: its ResetStep clears the step's passes, zeroes its pulls and puts the spawn bound back.
+    std::string const passedNote = PassedResidueNote(r, f, s);
+    std::string const nearestNote = NearestLeftNote(r, f, s);
+    std::string const spawnNote = SpawnHoldExpiredNote(r, f);
+    std::string const recordNote = FightRecordNote(r, f);
+    r.stealthPassed.erase(r.step);
+    NextStep(r, "pack cleared" + timedOut + passedNote + nearestNote + spawnNote + recordNote +
+        WaitSpawnDropNotes(r, f.stepPackSpawns));
+    r.fightForwardDue = fought; // FightForwardTick
 }
 
 // What holds the current step this tick, as a stable text for the run's `hold` events (no health, no distance: the
@@ -34173,6 +34402,17 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     // kPlanFlagStandPullFightBack: once this row's pull has gone out from its stand, the party walks to the row before the
     // stand (one member per tick); a flagged row without one says so once and acts as without the flag.
     StandPullFightBackNote(r, s);
+    // A stand-pull row whose own spawns are all recorded dead is done without seeing its
+    // point: the unseen hold and the no-walk stall pause below are not its end while a
+    // unit it owns is alive.
+    if (!f.seen && StandPullPullRow(r) && FightStepEnd(r, f, s) == FightEnd::Cleared)
+    {
+        // A pending body-pull joiner pause owns the tick before the unseen clear.
+        if (BodyPullJoinPauseTick(r, f))
+            return;
+        CompletePullRowClear(r, f, s);
+        return;
+    }
     if (StandPullShotWalkBound(r, f, s, dt, order))
         return;
     if (BodyPullWalkTick(r, f, dt, order))
@@ -34772,18 +35012,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         // naming it.
         if (StepFightHoldTick(r, f, dt, order))
             return;
-        bool const fought = r.pulls > 0;
-        if (fought || r.deathRoundCleanFight)
-            ClearDeathRoundAreaWon(r);
-        // Read before NextStep: its ResetStep clears the step's passes, zeroes its pulls and puts the spawn bound back.
-        std::string const passedNote = PassedResidueNote(r, f, s);
-        std::string const nearestNote = NearestLeftNote(r, f, s);
-        std::string const spawnNote = SpawnHoldExpiredNote(r, f);
-        std::string const recordNote = FightRecordNote(r, f);
-        r.stealthPassed.erase(r.step);
-        NextStep(r, "pack cleared" + timedOut + passedNote + nearestNote + spawnNote + recordNote +
-            WaitSpawnDropNotes(r, f.stepPackSpawns));
-        r.fightForwardDue = fought; // FightForwardTick
+        CompletePullRowClear(r, f, s, timedOut);
     }
     else if (end == FightEnd::BossDown)
         FinishBossRow(r, f, s);
@@ -46613,6 +46842,22 @@ inline bool LaterStepOwnsEngagedUnit(const Run& r, const Facts& f, const UnitFac
     return ai::OwnedByLaterStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team);
 }
 
+// Whether the current run is replaying the route (WalkBack, its point before the destination step): a pull on the
+// way back from an earlier pack is no unit of the destination row.
+inline bool StepFightRouteReplayActive(const Run& r)
+{
+    return r.walkBack && r.plan && r.walkBackIdx < r.step && r.step < r.plan->steps.size();
+}
+
+// Adds a guid to the step's own fight record; one first admitted during a route replay is remembered so its death
+// cannot clear the destination stand-pull row (StepFightRowDeath).
+inline void StepFightRecordOwn(Run& r, std::uint64_t guid)
+{
+    bool const known = r.stepFightLast.count(guid) != 0;
+    if (r.stepOwnFought.insert(guid).second && !known && StepFightRouteReplayActive(r))
+        r.stepFightRouteReplay.insert(guid);
+}
+
 // Whether a hostile attackable unit this step's fight engaged goes into the step's OWN fight record (Run::stepOwnFought,
 // resolved every tick by one object lookup into Facts::stepFightUnits, so it stays alive for the row after it leashed
 // out of every scan). A unit the row's own lists or the pack its pull took name (StepOwnEngagedUnit) is always the
@@ -46625,6 +46870,8 @@ inline bool LaterStepOwnsEngagedUnit(const Run& r, const Facts& f, const UnitFac
 // step's own pull took.
 inline bool StepFightRecordsOwn(Run& r, const Facts& f, const UnitFact& u)
 {
+    if (StepFightRecordForeign(r, u.guid))
+        return false;
     if (StepOwnEngagedUnit(r, f, u))
         return true;
     const PlanStep* const s = Current(r);
@@ -49393,6 +49640,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.stepFightJudged.clear();
         r.stepFightForeign.clear();
         r.stepFightLast.clear();
+        r.stepFightUnresolved.clear();
+        r.stepFightRouteReplay.clear();
         r.stepFightFled.clear();
         r.fledPaused.clear();
         r.fledLetGo.clear();
@@ -50265,6 +50514,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             r.fightGraceGuids.erase(pg);
             r.stepFoughtGuids.erase(pg);
             r.stepOwnFought.erase(pg);
+            r.stepFightRouteReplay.erase(pg);
         }
         r.fightShape.units.erase(
             std::remove_if(r.fightShape.units.begin(), r.fightShape.units.end(),
@@ -50423,11 +50673,37 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 // unit that comes back inside the leash is fought as any survivor.
                 r.stepOwnFought.erase(u.guid);
                 if (u.state == OwnUnitState::Dead)
-                    r.stepFightLast.erase(u.guid); // a Gone one keeps it for this tick's clear note
+                {
+                    r.stepFightUnresolved.erase(u.guid);
+                    OwnUnitFact& dead = r.stepFightLast[u.guid];
+                    if (!dead.guid)
+                        dead = u;
+                    dead.guid = u.guid;
+                    dead.state = OwnUnitState::Dead;
+                    if (!dead.entry)
+                        dead.entry = u.entry;
+                    if (!dead.spawnId && u.spawnId)
+                        dead.spawnId = u.spawnId;
+                }
+                else if (u.state == OwnUnitState::Gone)
+                {
+                    // Gone without a recorded death is no death proof: the unseen stand-pull completion must not
+                    // clear on another record unit's death after this guid has left the host's lookup. A known
+                    // summon leaving the map is never held.
+                    OwnUnitFact const* const last = StepFightLastRead(r, u.guid);
+                    if (StepFightKnownSummon(r, u) || (last && last->state == OwnUnitState::Dead))
+                        r.stepFightUnresolved.erase(u.guid);
+                    else
+                        r.stepFightUnresolved.insert(u.guid);
+                }
             }
             else if (u.state == OwnUnitState::Alive && r.stepOwnFought.count(u.guid))
             {
+                r.stepFightUnresolved.erase(u.guid);
+                std::uint32_t const spawnId = r.stepFightLast[u.guid].spawnId;
                 r.stepFightLast[u.guid] = u;
+                if (!r.stepFightLast[u.guid].spawnId)
+                    r.stepFightLast[u.guid].spawnId = spawnId;
                 if (u.fleeing && StepFightLowHealth(u.health))
                     r.stepFightFled.insert(u.guid);
             }
@@ -50451,7 +50727,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             r.stepFoughtGuids.insert(u.guid);
             if (!StepFightRecordsOwn(r, f, u))
                 return;
-            r.stepOwnFought.insert(u.guid);
+            StepFightRecordOwn(r, u.guid);
             // Its last alive read (an engaged read lists only living units): entry, place, health % where the read
             // carried hit points, and whether it runs.
             OwnUnitFact& last = r.stepFightLast[u.guid];
@@ -50469,6 +50745,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             last.attackable = true;
             last.fleeing = u.fleeing;
             last.summon = last.summon || u.summon;
+            if (u.spawnId)
+                last.spawnId = u.spawnId;
             if (u.fleeing && StepFightLowHealth(last.health))
                 r.stepFightFled.insert(u.guid);
         };
@@ -50506,7 +50784,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 {
                     r.ownFightStep = r.step;
                     r.stepFoughtGuids.insert(u.guid);
-                    r.stepOwnFought.insert(u.guid);
+                    StepFightRecordOwn(r, u.guid);
                 }
                 r.ownFightGuids.insert(u.guid);
             }

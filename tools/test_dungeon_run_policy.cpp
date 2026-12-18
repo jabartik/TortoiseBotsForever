@@ -66664,6 +66664,515 @@ static void TestStandPullUnseenPointHoldsAtTheStand()
     }
 }
 
+// #1265 (Dire Maul North step 112, dmn-r16a/r19-b): a stand-pull row whose own spawn is recorded dead is done even
+// though its point is 71.8 yd from the stand and out of sight: the no-walk flag forbids the read walk at its point, so
+// the unseen hold and the no-walk stall pause held it 180 s and paused. A row whose owned unit is alive keeps that wait
+// and pause.
+static void TestStandPullOwnSpawnRecordedDeadEndsRowOutOfSight()
+{
+    auto plan = []()
+    {
+        DungeonPlan p = PatrolPullPlan();
+        p.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+        return p;
+    };
+    auto facts = [](bool alive, bool fightRecord)
+    {
+        Facts f = PatrolPullFacts(22.0f);
+        f.seen = false;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        if (!fightRecord)
+        {
+            f.stepPackSpawns = {Spawn(0x3, 14750, alive)};
+            f.stepPackSpawns[0].spawnId = 20201619;
+            f.standPullOwnSpawns = {20201619};
+        }
+        else
+        {
+            f.stepFightRead = true;
+            f.stepFightUnits = {Held(0x3, 14750, alive ? 50 : 0, alive ? OwnUnitState::Alive : OwnUnitState::Dead)};
+        }
+        return f;
+    };
+    auto seedStall = [](Run& r)
+    {
+        r.restDue = false;
+        r.stallStep = r.step;
+        r.stallPulls = r.pulls;
+        r.stallFightEnds = 1;
+        r.stallOutMs = 0;
+    };
+    // Own spawn recorded dead: the row ends at once, never waiting out the no-walk stall pause.
+    // The facts are transferred as the host does (KeepChaseOwnSpawns moves them to the run) before the tick.
+    for (int record = 0; record < 2; ++record)
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts f = facts(false, record != 0);
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(r.note == "pack cleared");
+    }
+    // An owned unit alive: the wait runs and the no-walk stall pause stays.
+    for (int record = 0; record < 2; ++record)
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts f = facts(true, record != 0);
+        KeepChaseOwnSpawns(r, f);
+        for (int i = 0; i < 200 && r.state == State::Running && r.step == 1; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 1);
+        CHECK(Has(r.note, "the pull round stalled"));
+    }
+    // One owned spawn has no dead spawn fact (the map did not resolve it) while another is confirmed dead:
+    // the row does not clear on the confirmed one alone.
+    for (int record = 0; record < 2; ++record)
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts f = facts(false, record != 0);
+        f.stepPackSpawns = {Spawn(0x3, 11441, false)};
+        f.stepPackSpawns[0].spawnId = 20201619;
+        f.standPullOwnSpawns = {20201619, 20201620};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    // A fight record unit the map no longer finds (Gone) is no death proof on its own: the row holds.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts f = facts(true, true);
+        f.stepFightUnits = {Held(0x3, 11441, 0, OwnUnitState::Gone)};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    // ... unless the fight's death watch kept positive death proof for that guid: a despawn on death still ends the row.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.stepFoughtStep = r.step;
+        r.stepFightLast[0x3] = Held(0x3, 14750, 50, OwnUnitState::Dead);
+        Facts f = facts(true, true);
+        f.stepFightUnits = {Held(0x3, 14750, 0, OwnUnitState::Gone)};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(Has(r.note, "pack cleared"));
+    }
+    // A fight-record kill of an entry the row does not list (an unrelated attacker near the fight anchor) is no
+    // proof the row's pack died: the unseen row holds, this tick and after the kill is kept for the step.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts foreign = facts(false, true);
+        foreign.stepFightUnits = {Held(0x3, 11441, 0, OwnUnitState::Dead)};
+        KeepChaseOwnSpawns(r, foreign);
+        CHECK(Tick(r, foreign).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        Facts after = PatrolPullFacts(22.0f);
+        after.seen = false;
+        after.units.clear();
+        after.standPatrols.clear();
+        after.packResidue.clear();
+        after.patrollers.clear();
+        KeepChaseOwnSpawns(r, after);
+        CHECK(Tick(r, after).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    // An unresolved own formation (a dead spawn whose formation has a visible or unloaded member) is not "all
+    // dead": the unseen row holds even with a dead own spawn or a dead row fight-record unit.
+    for (int record = 0; record < 2; ++record)
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts f = facts(false, record != 0);
+        f.standPullOwnUnread = true;
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    // A death the fight read on a tick that rests before the next pull, then the next pull tick with no record unit
+    // left (the host stops looking the dead guid up): the confirmed row death is kept for the step, so the unseen row
+    // clears once the rest is over instead of stalling.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts death = facts(false, true);
+        death.minHealthPct = 40; // under the light rest start line
+        r.restDue = true;
+        KeepChaseOwnSpawns(r, death);
+        CHECK(Tick(r, death) == "rest");
+        CHECK(r.phase == Phase::Rest && r.state == State::Running && r.step == 1);
+        CHECK(r.stepFightLast.count(0x3) && r.stepFightLast[0x3].state == OwnUnitState::Dead);
+        Facts healed = PatrolPullFacts(22.0f);
+        healed.seen = false;
+        healed.units.clear();
+        healed.standPatrols.clear();
+        healed.packResidue.clear();
+        healed.patrollers.clear();
+        healed.minHealthPct = 100;
+        KeepChaseOwnSpawns(r, healed);
+        for (int i = 0; i < 6 && r.step == 1 && r.state == State::Running; ++i)
+            Tick(r, healed);
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(Has(r.note, "pack cleared"));
+    }
+    // A fight-record death and a missing (Gone) record unit: the first tick's hold must survive the tick that drops
+    // the missing guid from Run::stepOwnFought, so the row never clears on the death alone.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        auto base = []()
+        {
+            Facts f = PatrolPullFacts(22.0f);
+            f.seen = false;
+            f.units.clear();
+            f.standPatrols.clear();
+            f.packResidue.clear();
+            f.patrollers.clear();
+            f.stepFightRead = true;
+            return f;
+        };
+        Facts first = base();
+        first.stepFightUnits = {Held(0x3, 14750, 0, OwnUnitState::Dead),
+                                Held(0x4, 14750, 20, OwnUnitState::Gone)};
+        KeepChaseOwnSpawns(r, first);
+        CHECK(Tick(r, first).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(!r.stepOwnFought.count(0x4));
+        CHECK(r.stepFightLast.count(0x3) && r.stepFightLast[0x3].state == OwnUnitState::Dead);
+        // The next tick's lookup no longer lists either guid (the host resolves only stepOwnFought): the retained
+        // death alone would clear the row, the missing record must keep holding it.
+        Facts second = base();
+        second.stepFightUnits.clear();
+        KeepChaseOwnSpawns(r, second);
+        CHECK(Tick(r, second).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        // Positive death proof for the missing guid accounts for it: the row clears.
+        r.stepFightLast[0x4] = Held(0x4, 14750, 20, OwnUnitState::Dead);
+        CHECK(Tick(r, second).empty());
+        CHECK(r.state == State::Running && r.step == 2 && r.note == "pack cleared");
+    }
+    // The fight-record fallback reads only what the unseen creature scan read: while its lead stands off the stand
+    // (past kHoldReturnYd) and the point is unseen, the glue skipped the creature scan, so a retained death of one
+    // listed entry is no proof the row's pack died; the walk back to the stand comes first. At the stand the same
+    // facts clear it.
+    for (int atStand = 1; atStand >= 0; --atStand)
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.stepFoughtStep = r.step;
+        r.stepFightLast[0x3] = Held(0x3, 14750, 50, OwnUnitState::Dead);
+        Facts f = PatrolPullFacts(22.0f);
+        f.seen = false;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        if (!atStand)
+            f.leadX += kHoldReturnYd + 4.0f;
+        KeepChaseOwnSpawns(r, f);
+        Tick(r, f);
+        if (atStand)
+            CHECK(r.state == State::Running && r.step == 2 && r.note == "pack cleared");
+        else
+            CHECK(r.state == State::Running && r.step == 1);
+    }
+    // #1265 review P2: a radius-owned spawn (StandPullOwnSpawnIds, no exact PackSpawns
+    // row) has no stepPackSpawns fact; the host's own formation read is its death
+    // evidence. One exact-matched spawn dead and a radius-owned spawn read dead (a
+    // formation in standPullOwnRead, none alive, none unread) clears the row.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts f = facts(false, false);
+        f.stepPackSpawns = {Spawn(0x3, 14750, false)};
+        f.stepPackSpawns[0].spawnId = 20201619;
+        f.standPullOwnSpawns = {20201619, 20201620};
+        f.standPullOwnRead = {0x500};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2 && r.note == "pack cleared");
+    }
+    // Without any host formation read evidence, an owned id with no dead spawn fact still holds.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts f = facts(false, false);
+        f.stepPackSpawns = {Spawn(0x3, 14750, false)};
+        f.stepPackSpawns[0].spawnId = 20201619;
+        f.standPullOwnSpawns = {20201619, 20201620};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    // #1265 review P2: a kill of a unit ScopeStandPullFacts recorded in standPullForeign
+    // (another formation sharing the row's entry) is no death proof for the row, by
+    // either death check (the current record read and the retained death proof).
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.standPullOwnStep = r.step;
+        r.standPullForeign[0x3] = 0x99;
+        Facts f = facts(false, true);
+        f.stepFightUnits = {Held(0x3, 14750, 0, OwnUnitState::Dead)};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.standPullOwnStep = r.step;
+        r.standPullForeign[0x3] = 0x99;
+        r.stepFoughtStep = r.step;
+        r.stepFightLast[0x3] = Held(0x3, 14750, 50, OwnUnitState::Dead);
+        Facts f = PatrolPullFacts(22.0f);
+        f.seen = false;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        r.standPullOwnStep = r.step;
+        r.standPullForeign[0x9] = 0x99;
+        Facts f = PatrolPullFacts(22.0f);
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        UnitFact u = Unit(0x9, 14750, 5.0f);
+        u.hostile = true;
+        u.attackable = true;
+        CHECK(!StepFightRecordsOwn(r, f, u));
+    }
+    // #1265 review P2: a recorded summon that expires without a corpse is never held
+    // and never enters Run::stepFightUnresolved; its disappearance is no positive kill
+    // evidence either.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.stepFoughtStep = r.step;
+        r.stepFightLast[0x7] = Held(0x7, 14750, 50, OwnUnitState::Alive);
+        r.stepFightLast[0x7].summon = true;
+        r.stepOwnFought.insert(0x7);
+        Facts f = facts(false, false);
+        f.minHealthPct = 40;
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x7, 14750, 0, OwnUnitState::Gone)};
+        r.restDue = true;
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f) == "rest");
+        CHECK(!r.stepFightUnresolved.count(0x7));
+        Facts next = facts(false, false);
+        KeepChaseOwnSpawns(r, next);
+        for (int i = 0; i < 6 && r.step == 1 && r.state == State::Running; ++i)
+            Tick(r, next);
+        CHECK(r.state == State::Running && r.step == 2 && r.note == "pack cleared");
+    }
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.stepFoughtStep = r.step;
+        r.stepFightLast[0x7] = Held(0x7, 14750, 50, OwnUnitState::Alive);
+        r.stepFightLast[0x7].summon = true;
+        r.stepOwnFought.insert(0x7);
+        Facts f = facts(false, false);
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x7, 14750, 0, OwnUnitState::Gone)};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2 && r.note == "pack cleared");
+    }
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.stepFoughtStep = r.step;
+        r.stepFightLast[0x7] = Held(0x7, 14750, 50, OwnUnitState::Alive);
+        r.stepFightLast[0x7].summon = true;
+        r.stepOwnFought.insert(0x7);
+        Facts f = PatrolPullFacts(22.0f);
+        f.seen = false;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x7, 14750, 0, OwnUnitState::Gone)};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+}
+
+// #1265 review round 2 (P1/P1/P2/P2) on the unseen stand-pull completion:
+// - a walk-back pull's kill is no proof of the destination row's pack (route replay);
+// - a remembered own formation the stand read did not cover holds the row off the stand until the scan runs;
+// - a unit ScopeStandPullFacts later records foreign does not hold the final fight hold alive;
+// - a record unit gone between ticks is reconciled with its exact spawn's dead fact (the pending respawn).
+static void TestStandPullCompletionReviewRound2()
+{
+    auto plan = []()
+    {
+        DungeonPlan p = PatrolPullPlan();
+        p.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+        return p;
+    };
+    auto seedStall = [](Run& r)
+    {
+        r.restDue = false;
+        r.stallStep = r.step;
+        r.stallPulls = r.pulls;
+        r.stallFightEnds = 1;
+        r.stallOutMs = 0;
+    };
+    auto cleared = [](float leadX = 0.0f)
+    {
+        Facts f = PatrolPullFacts(22.0f);
+        f.seen = false;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        if (leadX != 0.0f)
+            f.leadX = leadX;
+        return f;
+    };
+    // P1: a creature pulled and killed on the walk back to the destination stand-pull row is an earlier
+    // pack's (same entry); its death must not clear the destination whose point is unseen and has no
+    // resolved spawn IDs.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.walkBack = true;
+        r.walkBackIdx = 0;
+        r.joinerPack.insert(0x4);
+        Facts fight = cleared();
+        fight.anyInCombat = true;
+        fight.engagedRead = true;
+        UnitFact pulled = Unit(0x4, 14750, 20.0f);
+        pulled.hostile = true;
+        pulled.attackable = true;
+        fight.engagedUnits = {pulled};
+        Tick(r, fight);
+        CHECK(r.stepFightLast.count(0x4) && r.stepFightLast[0x4].state == OwnUnitState::Alive);
+        CHECK(r.stepFightRouteReplay.count(0x4));
+        r.walkBack = false;
+        r.walkBackIdx = 0;
+        r.joinerPack.clear();
+        Facts f = cleared();
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x4, 14750, 0, OwnUnitState::Dead)};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    // P1: a remembered own formation (ScopeStandPullFacts from spawnOwned, excluded from
+    // StandPullOwnSpawnIds) not covered by this tick's own read holds the row while the lead is off the
+    // stand (the unseen creature scan did not run); at the stand the scan is available and a dead exact
+    // match clears it.
+    for (int atStand = 1; atStand >= 0; --atStand)
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        Facts known = cleared();
+        UnitFact u = PatrolUnit(0x77, 14750, 5.0f, 0x77);
+        u.spawnOwned = true;
+        known.units = {u};
+        ScopeStandPullFacts(r, known);
+        CHECK(r.standPullOwn.count(0x77));
+        Facts f = cleared();
+        if (!atStand)
+            f.leadX += kHoldReturnYd + 4.0f;
+        f.stepPackSpawns = {Spawn(0x3, 14750, false)};
+        f.stepPackSpawns[0].spawnId = 20201619;
+        f.standPullOwnSpawns = {20201619};
+        ScopeStandPullFacts(r, f);
+        KeepChaseOwnSpawns(r, f);
+        Tick(r, f);
+        if (atStand)
+            CHECK(r.state == State::Running && r.step == 2);
+        else
+            CHECK(r.state == State::Running && r.step == 1);
+    }
+    // P2: a living unit recorded before ScopeStandPullFacts classified its formation foreign does not
+    // hold the final fight hold (the dead exact spawn clears the unseen row).
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.standPullOwnStep = r.step;
+        r.standPullForeign[0x4] = 0x99;
+        Facts f = cleared();
+        f.stepPackSpawns = {Spawn(0x3, 14750, false)};
+        f.stepPackSpawns[0].spawnId = 20201619;
+        f.standPullOwnSpawns = {20201619};
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x4, 14750, 50, OwnUnitState::Alive)};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2);
+    }
+    // P2: a record unit gone between ticks (died and despawned with both GUID lookups gone) is reconciled
+    // with its exact spawn's dead fact through the retained guid-to-spawn id.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.stepFoughtStep = r.step;
+        r.stepOwnFought.insert(0x4);
+        OwnUnitFact last = Held(0x4, 14750, 50, OwnUnitState::Alive);
+        last.spawnId = 20201619;
+        r.stepFightLast[0x4] = last;
+        Facts f = cleared();
+        PackSpawnFact deadSpawn;
+        deadSpawn.spawnId = 20201619;
+        deadSpawn.entry = 14750;
+        deadSpawn.alive = false;
+        deadSpawn.hostile = true;
+        deadSpawn.attackable = true;
+        f.stepPackSpawns = {deadSpawn};
+        f.standPullOwnSpawns = {20201619};
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x4, 14750, 0, OwnUnitState::Gone)};
+        KeepChaseOwnSpawns(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2 && Has(r.note, "pack cleared"));
+    }
+}
+
 // #942 r9: after the gate is spent, a nearest Left unit of ANOTHER formation does not clear a row whose own formation is
 // alive out of sight: it waits once more on the same bound (two loops, 180 s, straggler pull off and no plan boss), then
 // the clear rules decide as before (no new pause). A member listed but passed is no sign its formation is here.
@@ -97516,6 +98025,28 @@ static void TestBodyPullJoinerPausesOnlyAfterCombat()
     over.anyInCombat = false;
     over.engagedUnits.clear();
     over.engagedRead = false;
+    // The pending joiner pause comes before an unseen all-dead clear too: the row has
+    // every owned spawn recorded dead while its point stays unseen, and still waits
+    // for the player's resume or skip.
+    {
+        Run pending = r;
+        Facts allDead = f;
+        allDead.seen = false;
+        allDead.anyInCombat = false;
+        allDead.units.clear();
+        allDead.standPatrols.clear();
+        allDead.packResidue.clear();
+        allDead.patrollers.clear();
+        allDead.engagedUnits.clear();
+        allDead.engagedRead = false;
+        allDead.stepPackSpawns = {Spawn(0x9, 14750, false)};
+        allDead.standPullOwnSpawns = {9};
+        KeepChaseOwnSpawns(pending, allDead);
+        Tick(pending, allDead);
+        CHECK(pending.bodyJoinPending);
+        CHECK(pending.state == State::Paused && pending.step == 2);
+        CHECK(pending.note.find("the fight is over. .bot run resume goes on, or .bot run skip") != std::string::npos);
+    }
     Tick(r, over);
     CHECK(r.state == State::Paused);
     CHECK(r.note.find("body pull: 200 0x0000000000000014 joined from outside the row (3.0 yd from the fight point); "
@@ -102747,6 +103278,8 @@ int main()
     TestStandPullOwnGroupAwayHoldsOnForever();
     TestStandPullOwnFormationAliveFarNeverClears();
     TestStandPullUnseenPointHoldsAtTheStand();
+    TestStandPullOwnSpawnRecordedDeadEndsRowOutOfSight();
+    TestStandPullCompletionReviewRound2();
     TestStandPullAwayWaitOwnFormationDecides();
     TestStandPullAwayRegroupWalksLeadBackToStand();
     TestStandPullAwayRegroupLeavesTheKnownUnitsGatherAlone();
