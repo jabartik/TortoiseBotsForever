@@ -1428,6 +1428,7 @@ static_assert(RunTuning{}.standPullAdoptArrival == false, "TortoiseBots.Run.Stan
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
+static_assert(RunTuning{}.patrollerShotGate == false, "TortoiseBots.Run.PatrollerShotGate default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -19828,12 +19829,48 @@ inline bool BodyPullPlaceTick(Run& r, const Facts& f, const PlanStep& stand, con
 inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order, std::string* outNote = nullptr);
 inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order);
 
+// TortoiseBots.Run.PatrollerShotGate: a stand-pull shot is measured from the stand point, not the lead bot (which may
+// stand up to kHoldReturnYd off it). Off: the lead bot's own distance, as before.
+inline float StandPullShotYd(const PlanStep* stand, const UnitFact& u)
+{
+    return Tuning().patrollerShotGate && stand
+        ? ai::PlanDistance(stand->x, stand->y, stand->z, u.x, u.y, u.z)
+        : u.distLead;
+}
+
+// TortoiseBots.Run.PatrollerShotGate: a walking patroller (UnitFact::patrols) outside the row's radius waits to walk
+// into it (as WaitForPatroller holds a plain pull's patroller) instead of being shot from the stand before it comes in.
+// A unit the step's own fight already engaged is the row's survivor wherever it stands, not a patroller to wait for.
+inline bool StandPullPatrollerWaits(const Run& r, const PlanStep* s, const UnitFact& u)
+{
+    if (!Tuning().patrollerShotGate || !s || !u.patrols)
+        return false;
+    if (r.stepFoughtStep == r.step && r.stepFoughtGuids.count(u.guid))
+        return false;
+    return ai::PlanDistance(s->x, s->y, s->z, u.x, u.y, u.z) > s->radius;
+}
+
+// TortoiseBots.Run.PatrollerShotGate: the lead bot's own shot reaches the unit from where it stands. The stand shot is
+// judged from the stand point, but the pullback goes out from the lead (its stand rule is skipped for the gate's
+// authorization): a tank off the stand walks to the stand before a shot its own position cannot reach.
+inline bool StandPullLeadShotReaches(const Facts& f, const UnitFact& u)
+{
+    return u.losLead && u.distLead <= f.leadShotYd - kStandPullMarginYd;
+}
+
+// The stand-pull gate is still waiting on the row: not spent or released to the plain pull.
+inline bool StandPullGateWaiting(const Run& r, const Facts& f)
+{
+    const PlanStep* const s = Current(r);
+    return s && s->kind == PlanStepKind::Pull && !f.anyInCombat && !r.standPullPlainArmed && !r.standPullNoWalkAsked;
+}
+
 // The band of a stand-pull row's no-sight pull: the unit is within the tank's shot, the stand cannot see it, and the glue read that.
 // StandPullNoLosCheck claims the scan from here; a claim's walk goes on while the unit is out of it (BodyPullWalkTick).
-inline bool StandPullNoLosBand(const Facts& f, const UnitFact& u)
+inline bool StandPullNoLosBand(const Facts& f, const PlanStep* stand, const UnitFact& u)
 {
     return f.leadAlive && f.leadShotYd > kShotMarginYd && u.losStandKnown && !u.losStand &&
-        u.distLead <= f.leadShotYd - kShotMarginYd;
+        StandPullShotYd(stand, u) <= f.leadShotYd - kShotMarginYd;
 }
 
 // kPlanFlagStandPullBody: the sight the tank has now, from the stand or from where it stands within the row's steps plus the
@@ -19953,7 +19990,9 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
     const PlanStep* const st = StandPullRowStand(r);
     if (!st || hop || body)
         return false;
-    if (!StandPullNoLosBand(f, u))
+    if (StandPullGateWaiting(r, f) && StandPullPatrollerWaits(r, Current(r), u))
+        return false;
+    if (!StandPullNoLosBand(f, st, u))
         return false;
     const PlanStep* const cur = Current(r);
     bool const bodyRow = cur && StandPullBody(r, *cur);
@@ -19978,7 +20017,7 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
     bool const withinStepOff = u.stepOffKnown && stepOffYd <= stepOffBound;
     float const toPoint = u.stepOffKnown ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.stepOffX, u.stepOffY, u.stepOffZ) : -1.0f;
     std::string const line = "stand " + StandHoldPoint(st->x, st->y, st->z) + " has no line of sight to " +
-        std::to_string(u.entry) + " " + GuidArg(u.guid) + " (" + Num(u.distLead) + " yd)";
+        std::to_string(u.entry) + " " + GuidArg(u.guid) + " (" + Num(StandPullShotYd(st, u)) + " yd)";
     if (r.standNoLosSeen.insert(u.guid).second)
     {
         Run::EventNote event;
@@ -22263,6 +22302,21 @@ inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         return false;
     }
     const UnitFact* const u = BodyPullFindUnit(f, r.bodyScanGuid);
+    // TortoiseBots.Run.PatrollerShotGate: a walking patroller that left the row's radius while the scan was out owns
+    // the tick again: retire the scan to the stand gate instead of completing it (no walk, no pause on an obsolete scan),
+    // keeping the pending pull's fight adoption.
+    if (u && StandPullPatrollerWaits(r, cur, *u))
+    {
+        r.bodyWalkStep = r.step;
+        r.bodyPendingGuid = u->guid;
+        r.bodyPendingStep = r.step;
+        r.bodyOpenAtWalk = std::max(r.bodyOpenAtWalk, OpenUnits(r, f));
+        r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
+        r.bodyRescan = false;
+        return false;
+    }
     if (u && BodyPullSightOpen(r, f, *u))
     {
         // The sight hands the pull to the shot gate from where the party is placed: the placement marks the step as the body
@@ -22576,6 +22630,24 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
     if (scanning && !walking)
         return BodyPullScanTick(r, f, dt, order); // a scan's wait is no walk: no clock, no try, no recall
     const UnitFact* const u = BodyPullFindUnit(f, r.bodyWalkGuid);
+    // A walking patroller that left the row's radius is the stand gate's wait now (PatrollerShotGate); retire the
+    // body walk so the gate walks the tank back under its own stand bound instead of keeping the step-off walk.
+    if (u && StandPullPatrollerWaits(r, s, *u))
+    {
+        if (BodyPullWalkActive(r) && r.phase == Phase::Walk)
+            EnterPhase(r, Phase::Begin);
+        r.bodyPendingGuid = u->guid;
+        r.bodyPendingStep = r.step;
+        r.bodyWalkGuid = 0;
+        r.bodyWalkMs = 0;
+        r.bodyRescan = false;
+        r.bodyWalkOrder.clear();
+        r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
+        r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
+        return false;
+    }
     if (u && BodyPullSightOpen(r, f, *u))
     {
         // The shot gate owns the tick now, and the walk's clock stops (a deferred shot spends no recall). The cached outbound
@@ -22592,7 +22664,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         const PlanStep* const st = StandPullRowStand(r);
         float const walkBound = s ? StandPullStepOffYdOf(r, *s) + kStandPullStepOffArriveYd : 0.0f;
         bool const inWalkBound = st && s && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) <= walkBound;
-        if (inWalkBound && u->losLead && u->distLead <= f.leadShotYd - kStandPullMarginYd)
+        if (inWalkBound && u->losLead && StandPullShotYd(st, *u) <= f.leadShotYd - kStandPullMarginYd)
             return false;
         // No shot from here: the walk retires (its token, its logical walk), so the gate walks the tank back under its own
         // return bound. The pending pull keeps the fight adoption for a fight that arrives meanwhile, and the open-unit
@@ -22614,7 +22686,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         // The walk goes on while its unit is out of the band (it crossed out after the scan began): the tank walks to the stored
         // step-off point. In the band the check drives the walk (StandPullNoLosCheck), and a rescan of the point holds the walk here
         // until its way is read (the 20 s clock still bounds it).
-        if (u && StandPullNoLosBand(f, *u))
+        if (u && !StandPullPatrollerWaits(r, s, *u) && StandPullNoLosBand(f, StandPullRowStand(r), *u))
             return false; // in the band the check drives the walk
         if (r.bodyScanGuid != 0 && r.bodyScanGuid == r.bodyWalkGuid)
         {
@@ -31322,7 +31394,7 @@ inline bool BodyPullStepOffEligible(const Run& r, const Facts& f, const PlanStep
 {
     const PlanStep* const st = StandPullStand(r, s);
     if (!st || !StandPullBody(r, s) || u.losStand || !u.losStandKnown || !u.stepOffKnown ||
-        u.distLead > f.leadShotYd - kShotMarginYd)
+        StandPullPatrollerWaits(r, &s, u) || StandPullShotYd(st, u) > f.leadShotYd - kShotMarginYd)
         return false;
     return ai::PlanDistance(u.stepOffX, u.stepOffY, u.stepOffZ, st->x, st->y, st->z) <= StandPullStepOffYdOf(r, s);
 }
@@ -31371,6 +31443,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     }
     const PlanStep* const st = StandPullStand(r, s);
     bool const bodyRow = StandPullBody(r, s);
+    auto const patrolGated = [&](const UnitFact& u) { return StandPullPatrollerWaits(r, &s, u); };
+    auto const shotYdOf = [&](const UnitFact& u) { return StandPullShotYd(st, u); };
     // A kPlanFlagStandPullNoWalk row with no stand (no move row right before it in its leg: the flag would act as off) has
     // nothing to shoot from: it pauses once, before any other rule can send a plain pull (#1028).
     if (StandPullNoWalk(s) && !r.standPullNoWalkAsked && f.leadAlive && !st)
@@ -31397,8 +31471,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             {
                 if (u.guid != r.standStepOffGuid)
                     continue;
-                if (!Pullable(r, f, u) || !u.losStandKnown || u.losStand || !u.stepOffKnown ||
-                    u.distLead > f.leadShotYd - kStandPullMarginYd || r.standNoLosPaused.count(u.guid))
+                if (!Pullable(r, f, u) || patrolGated(u) || !u.losStandKnown || u.losStand || !u.stepOffKnown ||
+                    shotYdOf(u) > f.leadShotYd - kStandPullMarginYd || r.standNoLosPaused.count(u.guid))
                     return false;
                 float const pointYd = ai::PlanDistance(u.stepOffX, u.stepOffY, u.stepOffZ, st->x, st->y, st->z);
                 if (pointYd <= 0.0f || pointYd > StandPullStepOffYdOf(r, s))
@@ -31630,7 +31704,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 for (const UnitFact& u : *list)
                     if (Pullable(r, f, u))
                     {
-                        bool const inShotU = f.leadShotYd > kShotMarginYd && u.losLead && u.distLead <= f.leadShotYd - kStandPullMarginYd;
+                        bool const inShotU = !patrolGated(u) && f.leadShotYd > kShotMarginYd && u.losLead &&
+                            shotYdOf(u) <= f.leadShotYd - kStandPullMarginYd;
                         if (!best || (inShotU && !bestInShot))
                         {
                             best = &u;
@@ -31654,12 +31729,18 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             std::string const unit = std::to_string(best->entry) + " " + GuidArg(best->guid);
             std::string const capS = std::to_string(StandPullCapMs(r) / 1000);
             std::string const heldReason = StandPullHeldReason(r, best->guid);
+            bool const gatedBest = patrolGated(*best);
             Pause(r, StandPullNoWalk(s)
                 ? StandPullCannotShootLine(unit, heldReason.empty()
-                    ? "the gate's wait of " + capS + " s ended with it not shot" : heldReason)
+                    ? (gatedBest ? "it did not walk into the " + Num(s.radius) + " yd radius in " + capS + " s"
+                                 : "the gate's wait of " + capS + " s ended with it not shot")
+                    : heldReason)
                 : heldReason.empty()
-                ? "stand pull: patroller " + unit + " was not shot from the stand in " + capS +
-                    " s: the row's wait ended; .bot run resume pulls it as a plain pull, or .bot run skip"
+                ? (gatedBest
+                    ? "stand pull: patroller " + unit + " did not walk into the " + Num(s.radius) + " yd radius in " +
+                          capS + " s: the row's wait ended; .bot run resume pulls it as a plain pull, or .bot run skip"
+                    : "stand pull: patroller " + unit + " was not shot from the stand in " + capS +
+                          " s: the row's wait ended; .bot run resume pulls it as a plain pull, or .bot run skip")
                 : "stand pull: patroller " + unit + " was " + heldReason +
                     ": the stand's shot never cleared; .bot run resume pulls it as a plain pull, or .bot run skip");
             return nullptr;
@@ -31729,10 +31810,22 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) > kArriveYd)
         return nullptr;
     float const inShot = f.leadShotYd - kStandPullMarginYd;
-    auto inShotOf = [&](const UnitFact& u) { return u.losLead && u.distLead <= inShot; };
+    auto inShotOf = [&](const UnitFact& u) { return !patrolGated(u) && u.losLead && shotYdOf(u) <= inShot; };
     // The party's spot against the stand: a unit is judged unable to come only from the stand (off it, the walk back
     // brings the party there first and the unit is judged there), and the clearance is read at the stand.
     float const fromStand = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
+    // TortoiseBots.Run.PatrollerShotGate: the stand judged the unit in shot, but the pullback goes out from the lead:
+    // when its own shot cannot reach, walk it back to the stand first (never a nonstationary pullback out of range).
+    auto moveToStandForShot = [&](const UnitFact& u) -> bool
+    {
+        if (StandPullLeadShotReaches(f, u) || fromStand <= kArriveYd)
+            return false;
+        r.standPullShotGuid = 0;
+        if (!WalkTo(r, f, st->x, st->y, st->z, false, dt, order, kArriveYd, bodyRow) && r.state == State::Running)
+            r.note = "back to the stand for the shot of " + std::to_string(u.entry) + " " + GuidArg(u.guid) +
+                " (" + Num(u.distLead) + " yd from the lead, the shot " + Num(f.leadShotYd) + " yd)";
+        return true;
+    };
     float const clearYd = StandPullClearYd(s);
     float const pathClearYd = StandPullPathClearYdOf(s);
     float const stepOffBound = StandPullStepOffYdOf(r, s);
@@ -31760,7 +31853,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 pick = &u;
             return;
         }
-        if (u.distLead < pick->distLead)
+        if (shotYdOf(u) < shotYdOf(*pick))
             pick = &u;
     };
 
@@ -31797,7 +31890,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 r.standPullStatic.insert(u.guid);
                 if (!staticList.empty())
                     staticList += ", ";
-                staticList += std::to_string(u.entry) + " " + GuidArg(u.guid) + " " + Num(u.distLead) + " yd";
+                staticList += std::to_string(u.entry) + " " + GuidArg(u.guid) + " " + Num(shotYdOf(u)) + " yd";
                 return;
             }
         }
@@ -32054,6 +32147,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         clear.resumed = r.standPullNoWalkAsked;
         if (DecideStandPull(clear).verdict == StandPullVerdict::Pull)
         {
+            if (moveToStandForShot(*pick))
+                return nullptr;
             held = false;
             r.standPullShotGuid = pick->guid;
             r.standPullPlainArmed = false; // the shot goes out: no plain pull of this release
@@ -32065,7 +32160,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     // stand open it instead, the plain pull's own rule walk and all (StandPullNoLosCheck, read again every attempt); only a point
     // the row allows starts it, and nothing may stand by that point. The shot goes out once the tank's own sight holds there.
     float const stepOffYd = pick->stepOffKnown ? ai::PlanDistance(pick->stepOffX, pick->stepOffY, pick->stepOffZ, st->x, st->y, st->z) : -1.0f;
-    if (!other && !inShotOf(*pick) && !pick->losLead && pick->distLead <= f.leadShotYd - kShotMarginYd && stepOffYd > 0.0f &&
+    if (!other && !patrolGated(*pick) && !inShotOf(*pick) && !pick->losLead &&
+        shotYdOf(*pick) <= f.leadShotYd - kShotMarginYd && stepOffYd > 0.0f &&
         stepOffYd <= stepOffBound && (!f.standPullLosPause || bodyRow) && !r.standNoLosPaused.count(pick->guid))
     {
         r.standPullPathMs = 0; // the way is clear: the lane clock starts over with the next obstruction
@@ -32174,6 +32270,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                     GuidArg(other->guid) + " never left in " + std::to_string(waitMs / 1000) + " s: pulled anyway" + waitTail;
                 return nullptr;
             }
+            if (moveToStandForShot(*pick))
+                return nullptr;
             held = false;
             r.standPullShotGuid = pick->guid;
             r.standPullPlainArmed = false; // the shot goes out: no plain pull of this release
@@ -32188,6 +32286,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             if (blockerHolds)
                 r.note = "patrol pull: " + what + " is out of shot; patrol " + std::to_string(other->entry) + " " +
                     GuidArg(other->guid) + " never left in " + std::to_string(waitMs / 1000) + " s: plain pull" + waitTail;
+            else if (patrolGated(*pick))
+                r.note = "patrol pull: patroller " + what + " did not walk into the " + Num(s.radius) + " yd radius in " +
+                    std::to_string(waitMs / 1000) + " s: plain pull" + waitTail;
             else
                 r.note = "patrol pull: " + what + " never came into shot (" + Num(inShot) + " yd) in " +
                     std::to_string(waitMs / 1000) + " s: plain pull" + waitTail;
@@ -32200,9 +32301,12 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             // (#1248: a kPlanFlagStandPullNoWalk row never leaves its stand, so no straggler interception goes out either.)
             if (canPull && !StandPullNoWalk(s) && decision.why == StandPullWhy::OwnWait)
             {
-                std::string const base = "patrol pull: " + what + " did not come within " + Num(inShot) +
-                    " yd of the stand with no other patrol within " + Num(clearYd) + " yd in " + std::to_string(waitMs / 1000) + " s" +
-                    waitTail;
+                std::string const base = patrolGated(*pick)
+                    ? "patrol pull: patroller " + what + " did not walk into the " + Num(s.radius) + " yd radius in " +
+                          std::to_string(waitMs / 1000) + " s" + waitTail
+                    : "patrol pull: " + what + " did not come within " + Num(inShot) +
+                          " yd of the stand with no other patrol within " + Num(clearYd) + " yd in " +
+                          std::to_string(waitMs / 1000) + " s" + waitTail;
                 std::string const advice = ": pull it, then .bot run resume (the step then pulls as a plain pull), or .bot run skip";
                 r.stragglerPause = base;
                 r.stragglerAdvice = advice;
@@ -32246,7 +32350,17 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             {
                 // The row's ceiling ended the wait before the picked patrol's own clock or the blocker's hold (another
                 // patrol's time counts in it): the pause is this tick's, never a later read's, and a resume pulls it plain.
-                if (StandPullNoWalk(s))
+                if (patrolGated(*pick) && heldReason.empty())
+                {
+                    if (StandPullNoWalk(s))
+                        Pause(r, StandPullCannotShootLine(what, "it did not walk into the " + Num(s.radius) +
+                            " yd radius in " + capS + " s"));
+                    else
+                        Pause(r, "stand pull: patroller " + what + " did not walk into the " + Num(s.radius) +
+                            " yd radius in " + capS +
+                            " s: the row's wait ended; .bot run resume pulls it as a plain pull, or .bot run skip");
+                }
+                else if (StandPullNoWalk(s))
                     Pause(r, StandPullCannotShootLine(what, heldReason.empty()
                         ? "the gate's wait of " + capS + " s ended with it not shot" : heldReason));
                 else if (!heldReason.empty())
@@ -32263,18 +32377,29 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 else
                     // The same rule as for a patroller that never came into shot (the key off): pulling plain while another
                     // patrol stands in the way is no safer.
-                    Pause(r, "stand pull: patroller " + what + " never came into shot after " + std::to_string(waitMs / 1000) +
-                        " s: patrol " + std::to_string(other->entry) + " " + GuidArg(other->guid) + " never left" + waitTail +
-                        "; .bot run resume pulls it as a plain pull, or .bot run skip");
+                    Pause(r, patrolGated(*pick)
+                        ? "stand pull: patroller " + what + " did not walk into the " + Num(s.radius) + " yd radius after " +
+                              std::to_string(waitMs / 1000) + " s: patrol " + std::to_string(other->entry) + " " +
+                              GuidArg(other->guid) + " never left" + waitTail +
+                              "; .bot run resume pulls it as a plain pull, or .bot run skip"
+                        : "stand pull: patroller " + what + " never came into shot after " + std::to_string(waitMs / 1000) +
+                              " s: patrol " + std::to_string(other->entry) + " " + GuidArg(other->guid) + " never left" +
+                              waitTail + "; .bot run resume pulls it as a plain pull, or .bot run skip");
             }
             else if (sf.kind == StandPullKind::Lap && decision.why == StandPullWhy::OwnWait)
             {
                 if (StandPullNoWalk(s))
                     Pause(r, StandPullCannotShootLine(what, heldReason.empty()
-                        ? "it never came into shot (" + Num(inShot) + " yd) or sight in " + std::to_string(waitMs / 1000) + " s" + waitTail
+                        ? (patrolGated(*pick)
+                            ? "it did not walk into the " + Num(s.radius) + " yd radius in " + std::to_string(waitMs / 1000) + " s" + waitTail
+                            : "it never came into shot (" + Num(inShot) + " yd) or sight in " + std::to_string(waitMs / 1000) + " s" + waitTail)
                         : heldReason));
                 else if (!heldReason.empty())
                     Pause(r, "stand pull: patroller " + what + " was " + heldReason + heldPause);
+                else if (patrolGated(*pick))
+                    Pause(r, "stand pull: patroller " + what + " did not walk into the " + Num(s.radius) +
+                        " yd radius after " + std::to_string(waitMs / 1000) + " s" + waitTail +
+                        "; .bot run resume pulls it as a plain pull, or .bot run skip");
                 else
                     Pause(r, "stand pull: patroller " + what + " never came into shot (" + Num(inShot) + " yd) after " +
                         std::to_string(waitMs / 1000) + " s" + waitTail + "; .bot run resume pulls it as a plain pull, or .bot run skip");
@@ -32283,8 +32408,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             {
                 // The lap ran out with the straggler pull on (it would have walked the tank off the stand): the gate is spent
                 // and a resume gives another lap (StandPullResumeLap).
-                Pause(r, StandPullCannotShootLine(what, "it did not come within " + Num(inShot) + " yd of the stand in " +
-                    std::to_string(waitMs / 1000) + " s" + waitTail));
+                Pause(r, StandPullCannotShootLine(what, patrolGated(*pick)
+                    ? "it did not walk into the " + Num(s.radius) + " yd radius in " + std::to_string(waitMs / 1000) + " s" + waitTail
+                    : "it did not come within " + Num(inShot) + " yd of the stand in " + std::to_string(waitMs / 1000) + " s" + waitTail));
             }
             else
             {
@@ -32292,6 +32418,10 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                     Pause(r, "patrol pull: " + what + " was " + heldReason +
                         ": the stand's shot never cleared; pull it, then .bot run resume (the step then pulls as a plain pull), "
                         "or .bot run skip");
+                else if (patrolGated(*pick))
+                    Pause(r, "patrol pull: patroller " + what + " did not walk into the " + Num(s.radius) +
+                        " yd radius in " + std::to_string(waitMs / 1000) + " s" + waitTail +
+                        ": pull it, then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
                 else
                     Pause(r, "patrol pull: " + what + " did not come within " + Num(inShot) +
                         " yd of the stand with no other patrol within " + Num(clearYd) + " yd in " + std::to_string(waitMs / 1000) +
@@ -32311,10 +32441,14 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     // A blocker standing on the pull's way pauses the row the moment its (path-bounded) hold ends, so no tick of the wait
     // is left with the path owed and the hold spent: the notes below are the blocker's hold or the pick's own wait.
     if (!inShotOf(*pick))
-        r.note = "patrol pull: waiting at the stand for " + what + " to come within " + Num(inShot) + " yd (now " +
-            Num(pick->distLead) + " yd" + (pick->losLead ? std::string() : ", out of sight") + ")" + waitTail;
+        r.note = patrolGated(*pick)
+            ? "patrol pull: waiting at the stand for patroller " + what + " to walk into the " + Num(s.radius) +
+                  " yd radius (now " + Num(shotYdOf(*pick)) + " yd from the stand" +
+                  (pick->losLead ? std::string() : ", out of sight") + ")" + waitTail
+            : "patrol pull: waiting at the stand for " + what + " to come within " + Num(inShot) + " yd (now " +
+                  Num(shotYdOf(*pick)) + " yd" + (pick->losLead ? std::string() : ", out of sight") + ")" + waitTail;
     else
-        r.note = "patrol pull: " + what + " is in shot (" + Num(pick->distLead) + " yd), waiting for " +
+        r.note = "patrol pull: " + what + " is in shot (" + Num(shotYdOf(*pick)) + " yd), waiting for " +
             std::to_string(other->entry) + " " + GuidArg(other->guid) + " of another patrol, " +
             otherWhere(*other, *pick, otherPathYd) +
             ", to walk off (clear at " + Num(clearYd) + " yd, " + Num(pathClearYd) + " yd from the way)" + waitTail;
@@ -33192,6 +33326,7 @@ inline WanderRead ReadWanderHold(const Run& r, const Facts& f, const PlanStep& s
             !StandFightBackAtStand(f.leadX, f.leadY, f.leadZ, *st, *fight))
             return out;
     float const inShot = f.leadShotYd - kStandPullMarginYd;
+    auto const shotYdOf = [&](const UnitFact& u) { return StandPullShotYd(st, u); };
     bool inShotNow = false;
     std::size_t qualifying = 0;
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
@@ -33209,7 +33344,7 @@ inline WanderRead ReadWanderHold(const Run& r, const Facts& f, const PlanStep& s
                 out.held = &u;
             if (r.standPullStatic.count(u.guid))
                 return out;
-            if (u.losLead && u.distLead <= inShot)
+            if (!StandPullPatrollerWaits(r, &s, u) && u.losLead && shotYdOf(u) <= inShot)
             {
                 inShotNow = true; // the gate shoots it
                 continue;
@@ -33219,11 +33354,13 @@ inline WanderRead ReadWanderHold(const Run& r, const Facts& f, const PlanStep& s
                 return out;
             // The spawn itself must lie within the shot: the unit only moves around it, so a spawn farther out could never
             // come into shot.
-            if (u.patrols || !(u.homeYd > 0.0f) || !u.randomMoves || !u.hasSpawn ||
-                ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.spawnX, u.spawnY, u.spawnZ) > inShot)
+            float const spawnYd = Tuning().patrollerShotGate
+                ? ai::PlanDistance(st->x, st->y, st->z, u.spawnX, u.spawnY, u.spawnZ)
+                : ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.spawnX, u.spawnY, u.spawnZ);
+            if (u.patrols || !(u.homeYd > 0.0f) || !u.randomMoves || !u.hasSpawn || spawnYd > inShot)
                 return out;
             ++qualifying;
-            if (!out.waited || u.distLead < out.waited->distLead)
+            if (!out.waited || shotYdOf(u) < shotYdOf(*out.waited))
                 out.waited = &u;
         }
     if (inShotNow)
@@ -33271,8 +33408,9 @@ inline WanderTick WanderHoldTick(Run& r, const Facts& f, const PlanStep& s, std:
     UnitFact const* const w = read.held ? read.held : read.waited;
     r.standPullShotGuid = 0; // the pull never went out
     r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
+    float const wYd = StandPullShotYd(StandPullRowStand(r), *w);
     r.note = "stand pull: waiting up to " + std::to_string(waitMs / 1000) + " s (" + std::to_string(h.heldMs / 1000) +
-        " s so far) for " + std::to_string(w->entry) + " " + GuidArg(w->guid) + " (" + Num(w->distLead) + " yd, off its spawn " +
+        " s so far) for " + std::to_string(w->entry) + " " + GuidArg(w->guid) + " (" + Num(wYd) + " yd, off its spawn " +
         Num(w->homeYd) + " yd) to wander back into the " + Num(f.leadShotYd - kStandPullMarginYd) + " yd shot";
     // The party waits gathered at the stand, as on the patrol wait (a member out of the stand is walked back first).
     StandPullHoldMembersTick(r, f, order);
@@ -33448,7 +33586,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
                     noWalkCeilingDue = noWalkCeilingDue || Pullable(r, f, u);
                 else if (Pullable(r, f, u) && !r.standPullStatic.count(u.guid) &&
                     (list != &f.patrollers || PatrollerToWaitFor(r, f, u)) && (u.patrols ||
-                        (f.leadShotYd > kShotMarginYd && u.losLead && u.distLead <= f.leadShotYd - kStandPullMarginYd)))
+                        (f.leadShotYd > kShotMarginYd && u.losLead &&
+                            StandPullShotYd(StandPullStand(r, s), u) <= f.leadShotYd - kStandPullMarginYd)))
                     gateCeilingDue = true;
             }
     if (!f.seen && s.kind == PlanStepKind::Pull && StandPullPullRow(r) && !f.anyInCombat)
@@ -33610,7 +33749,20 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
                     return;
                 }
                 float const inShot = f.leadShotYd - kStandPullMarginYd;
-                if (pick->losLead && pick->distLead <= inShot)
+                float const shotYd = StandPullShotYd(st, *pick);
+                bool const standShotOk = !StandPullPatrollerWaits(r, &s, *pick) && shotYd <= inShot;
+                bool const leadShotOk = StandPullLeadShotReaches(f, *pick);
+                if (fromStand > kArriveYd && standShotOk && pick->losLead && !leadShotOk)
+                {
+                    if (!WalkTo(r, f, st->x, st->y, st->z, false, dt, order))
+                    {
+                        if (r.state == State::Running)
+                            r.note = "back to the stand for boss " + std::to_string(s.entry);
+                        r.standPullShotGuid = 0; // the pull never went out (walking back to the stand first)
+                        return;
+                    }
+                }
+                if (pick->losLead && standShotOk && (leadShotOk || fromStand <= kArriveYd))
                     r.standPullShotGuid = pick->guid;
                 else
                 {
@@ -33623,7 +33775,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
                     }
                     r.standPullShotGuid = 0; // the pull never went out: a later pull of another unit pulls as before
                     r.note = "boss " + std::to_string(s.entry) + " patrols: waiting at the stand for him to come within " +
-                        Num(inShot) + " yd (now " + Num(pick->distLead) + " yd" + (pick->losLead ? std::string() : ", out of sight") + ")";
+                        Num(inShot) + " yd (now " + Num(shotYd) + " yd" + (pick->losLead ? std::string() : ", out of sight") + ")";
                     r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
                     return;
                 }

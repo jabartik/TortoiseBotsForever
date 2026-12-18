@@ -54177,6 +54177,213 @@ static void TestPatrolStandPullShootsAPatrollerInShot()
     CHECK(Tick(r, f) == "pullback 9");
 }
 
+// TortoiseBots.Run.PatrollerShotGate: off, today's first-tick shot on a walking patroller in the lead's shot; on, the
+// walking patroller waits to walk into the row's radius (as WaitForPatroller holds a plain pull's patroller) and the
+// shot is measured from the stand point.
+struct PatrollerGateTuningGuard
+{
+    RunTuning saved;
+    PatrollerGateTuningGuard() : saved(Tuning()) {}
+    ~PatrollerGateTuningGuard() { SetTuning(saved); }
+};
+
+static void SetPatrollerShotGate(bool on)
+{
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = on;
+    SetTuning(tuned);
+}
+
+// A walking patroller 12 yd from the pull centre (-12259, -1487) and 11.1 yd from the lead at the stand, in its 24 yd shot.
+static Facts WalkingPatrollerFactsAt(float x, float y)
+{
+    Facts f = PatrolPullFacts(11.08f);
+    f.units.clear();
+    f.standPatrols.clear();
+    UnitFact p = PatrolUnit(9, 14750, 11.08f, 100);
+    p.x = x;
+    p.y = y;
+    p.z = kPatrolPullFloorZ;
+    p.distSpot = 12.0f;
+    f.patrollers = {p};
+    return f;
+}
+
+static void TestPatrollerShotGateWaitsForTheRadius()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    {
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(false);
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, WalkingPatrollerFactsAt(-12247.0f, -1487.0f)) == "pullback 9");
+    }
+    {
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(true);
+        Run r = Start(&plan, 1);
+        Facts f = WalkingPatrollerFactsAt(-12247.0f, -1487.0f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: waiting at the stand for patroller 14750 0x0000000000000009 to walk into the 4.0 yd "
+            "radius (now 11.1 yd from the stand)");
+        CHECK(r.standPullMs == kTickMs && r.standPullShotGuid == 0);
+        // It walks into the radius: the host reads it as a unit of the row and the stand gate shoots it from the stand.
+        Facts in = WalkingPatrollerFactsAt(-12258.0f, -1486.5f);
+        UnitFact u = in.patrollers.front();
+        u.distLead = 13.7f;
+        in.patrollers.clear();
+        in.units = {u};
+        CHECK(Tick(r, in) == "pullback 9");
+    }
+    // A survivor the step already fought is pulled where it stands even outside the radius.
+    {
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(true);
+        Run r = Start(&plan, 1);
+        r.stepFoughtStep = r.step;
+        r.stepFoughtGuids.insert(9);
+        CHECK(Tick(r, WalkingPatrollerFactsAt(-12247.0f, -1487.0f)) == "pullback 9");
+    }
+    // A patroller that walks no patrol is judged by the gate as before.
+    {
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(true);
+        Run r = Start(&plan, 1);
+        Facts f = WalkingPatrollerFactsAt(-12247.0f, -1487.0f);
+        f.patrollers.front().patrols = false;
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+    // A walking patroller in the residue band waits for the radius too.
+    {
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(true);
+        Run r = Start(&plan, 1);
+        Facts f = WalkingPatrollerFactsAt(-12247.0f, -1487.0f);
+        f.packClearMarginYd = 10.0f;
+        f.packResidue = f.patrollers;
+        f.patrollers.clear();
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: waiting at the stand for patroller 14750 0x0000000000000009 to walk into the 4.0 yd "
+            "radius (now 11.1 yd from the stand)");
+        CHECK(r.standPullMs == kTickMs);
+    }
+    // A NoWalk row whose point is out of sight still pauses once at the ceiling instead of spending the gate.
+    {
+        DungeonPlan noWalk = PatrolPullPlan();
+        noWalk.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(true);
+        Run r = Start(&noWalk, 1);
+        Facts f = WalkingPatrollerFactsAt(-12247.0f, -1487.0f);
+        f.seen = false;
+        r.standPullMs = kStandPullWaitMs;
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 1);
+        CHECK(r.note == "stand pull: 14750 0x0000000000000009 cannot be shot from the stand (it did not walk into the "
+            "4.0 yd radius in 600 s); .bot run resume waits another lap at the stand for it, or .bot run skip");
+    }
+}
+
+// A stand pull whose pack sits 30 yd from its stand: the lead stands 7 yd toward it (23 yd away) and the shot is 30 yd
+// (in shot: 29 yd). Off, the lead's 23 yd is in shot; on, the stand's 30 yd is out of shot and 28 yd is in.
+static DungeonPlan PatrollerShotFarStandPlan()
+{
+    DungeonPlan plan;
+    plan.killFirst = {14750};
+    PlanStep stand = Step(PlanStepKind::Move, -12250.0f, -1497.5f, 132.8f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(-12220.0f, {11368, 14750}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.y = -1497.5f;
+    pull.z = 132.8f;
+    pull.radius = 4.0f;
+    plan.steps = {stand, pull, Step(PlanStepKind::Move, 60)};
+    return plan;
+}
+
+static void TestPatrollerShotGateMeasuresFromTheStand()
+{
+    DungeonPlan plan = PatrollerShotFarStandPlan();
+    auto facts = [](float standDist)
+    {
+        Facts f = Party(0);
+        f.leadX = -12243.0f; // 7 yd toward the unit from the stand at -12250
+        f.leadY = -1497.5f;
+        f.leadZ = 132.8f;
+        f.seen = true;
+        f.pullStand = true;
+        f.leadShotYd = 30.0f;
+        UnitFact u = PatrolUnit(9, 14750, standDist - 7.0f, 100);
+        u.z = 132.8f;
+        u.x = -12250.0f + standDist;
+        u.y = -1497.5f;
+        f.units = {u};
+        return f;
+    };
+    {
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(false);
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, facts(30.0f)) == "pullback 9");
+    }
+    {
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(true);
+        Run r = Start(&plan, 1);
+        Facts f = facts(30.0f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: waiting at the stand for 14750 0x0000000000000009 to come within 29.0 yd (now 30.0 yd)");
+        CHECK(Tick(r, facts(28.0f)) == "pullback 9");
+    }
+}
+
+// The host sight read asks for a unit within the stand's shot even when it stands beyond the lead bot's own shot.
+static void TestPatrollerShotGateAsksStandRangeSight()
+{
+    namespace fx = TortoiseBots::run::facts;
+    PlanStep stand = Step(PlanStepKind::Move, -12250.0f, -1497.5f, 132.8f);
+    auto facts = []()
+    {
+        Facts f = Party(0);
+        f.leadX = -12257.0f; // 7 yd behind the stand from a unit 30 yd east of it: 37 yd from the lead
+        f.leadY = -1497.5f;
+        f.leadZ = 132.8f;
+        f.leadShotYd = 30.0f;
+        UnitFact u;
+        u.guid = 9;
+        u.entry = 14750;
+        u.hostile = true;
+        u.x = -12220.0f;
+        u.y = -1497.5f;
+        u.z = 132.8f;
+        u.distLead = 37.0f;
+        f.units = {u};
+        return f;
+    };
+    auto read = [](std::uint64_t, bool wantLos, fx::StandPullUnitObs& o)
+    {
+        o.read = true;
+        o.los = wantLos;
+    };
+    {
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(false);
+        Facts f = facts();
+        fx::FillStandPullUnits(f, read, &stand);
+        CHECK(!f.units.front().losLead);
+    }
+    {
+        PatrollerGateTuningGuard guard;
+        SetPatrollerShotGate(true);
+        Facts f = facts();
+        fx::FillStandPullUnits(f, read, &stand);
+        CHECK(f.units.front().losLead);
+    }
+}
+
 // The same formation (the rider's own bats) near the lead bot does not hold the pull: they come with it anyway.
 static void TestPatrolStandPullSameFormationDoesNotBlock()
 {
@@ -60405,6 +60612,41 @@ static void TestStandLeashGuardedRouteObject()
     ai::StandPullWalkPoint const fromWaypoint[] = {firstWaypoint, next};
     CHECK(ai::StandPullSupportWalkPassesIdlePack(fromActual, 2, unit));      // 6 yd above, inside the radius or not: it descends onto the unit
     CHECK(!ai::StandPullSupportWalkPassesIdlePack(fromWaypoint, 2, unit));   // the member is already inside the radius at that height: it may step away
+}
+
+// TortoiseBots.Run.LeashLivePath: a point spline running while the leash holds the member but with no guarded-route record
+// (launched before the leash took hold) is read before it walks on; the key off keeps today's no-record return.
+static void TestStandLeashLivePointPathRead()
+{
+    using ai::StandLeashLivePointPathRead;
+    using ai::StandLeashPhase;
+    // Key off: no live point path is read under either phase (today's behaviour).
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Window, false, true, false));
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Fight, false, true, false));
+    // Key on, leash holding, a live point spline with a remaining route: read it.
+    CHECK(StandLeashLivePointPathRead(StandLeashPhase::Window, true, true, false));
+    CHECK(StandLeashLivePointPathRead(StandLeashPhase::Fight, true, true, false));
+    // No leash holds the member, no point generator owns the move, or its spline is paused/finished: nothing to read now.
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Off, true, true, false));
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Fight, true, false, false));
+    CHECK(!StandLeashLivePointPathRead(StandLeashPhase::Fight, true, true, true));
+    // A spell charge (Charge, Intercept) also installs a point generator: it is the spell's movement, never a live walk to judge.
+    for (StandLeashPhase phase : { StandLeashPhase::Window, StandLeashPhase::Fight })
+        CHECK(!StandLeashLivePointPathRead(phase, true, true, false, true));
+}
+
+// TortoiseBots.Run.LeashLivePath: an exempt movement is followed through the point generator that owns it (initialization and
+// re-paths launch new splines under the same generator) or, for a raw spline with no generator, while that spline stands; a
+// different generator or another spline retires the exemption.
+static void TestStandLeashExemptMoveStillOwns()
+{
+    using ai::StandLeashExemptMoveStillOwns;
+    CHECK(StandLeashExemptMoveStillOwns(true, true, true, false, true)); // the same generator, after it launched its own spline
+    CHECK(!StandLeashExemptMoveStillOwns(true, false, true, true, true)); // another generator replaced it
+    CHECK(StandLeashExemptMoveStillOwns(false, false, true, true, false)); // a raw spline with no point generator
+    CHECK(!StandLeashExemptMoveStillOwns(false, false, true, false, false)); // another spline replaced the raw one
+    CHECK(!StandLeashExemptMoveStillOwns(false, false, true, true, true)); // a point generator replaced the raw spline
+    CHECK(!StandLeashExemptMoveStillOwns(false, false, false, false, false)); // nothing recorded
 }
 
 // fu-pet-stays-at-stand-1215: a party pet is kept at the stand during a stand pull's leash (key AiPlayerbot.DungeonRunStandPullPetStay).
@@ -97100,6 +97342,191 @@ static void TestBodyPullPendingAdoptionKeepsOpenBaseline()
     CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 1);
 }
 
+// TortoiseBots.Run.PatrollerShotGate: a stand shot judged from the stand point still needs the lead bot's own shot to
+// reach the unit: a tank 7 yd behind the stand cannot shoot a unit 28 yd from the stand with its 30 yd shot until it
+// walks to the stand. The boss authorization has the same rule.
+static void TestPatrollerShotGateRepositionsTankForTheShot()
+{
+    PatrollerGateTuningGuard guard;
+    SetPatrollerShotGate(true);
+
+    DungeonPlan plan = PatrollerShotFarStandPlan();
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = -12257.0f; // 7 yd behind the stand at -12250
+    f.leadY = -1497.5f;
+    f.leadZ = 132.8f;
+    f.seen = true;
+    f.pullStand = true;
+    f.leadShotYd = 30.0f;
+    UnitFact u = PatrolUnit(9, 14750, 35.0f, 100);
+    u.x = -12222.0f; // 28 yd from the stand, 35 yd from the lead
+    u.y = -1497.5f;
+    u.z = 132.8f;
+    f.units = {u};
+    std::string const order = Tick(r, f);
+    CHECK(order.compare(0, 5, "move ") == 0);
+    CHECK(r.state == State::Running && r.standPullShotGuid == 0);
+    f.leadX = -12250.0f;
+    f.units.front().distLead = 28.0f;
+    CHECK(Tick(r, f) == "pullback 9");
+
+    DungeonPlan bossPlan = StandPullPlan(false);
+    Run br = Start(&bossPlan, 1);
+    Facts bf = Party(0);
+    bf.leadX = -5849.0f; // 7 yd behind the stand at -5842
+    bf.leadY = -3807.0f;
+    bf.leadZ = 200.7f;
+    bf.seen = true;
+    bf.pullStand = true;
+    bf.leadShotYd = 30.0f;
+    UnitFact boss = Unit(9, 3976, 35.0f);
+    boss.losLead = true;
+    boss.x = -5814.0f; // 28 yd from the stand, 35 yd from the lead
+    boss.y = -3807.0f;
+    boss.z = 200.7f;
+    bf.units = {boss};
+    CHECK(Tick(br, bf).compare(0, 5, "move ") == 0);
+    CHECK(br.state == State::Running && br.standPullShotGuid == 0);
+    bf.leadX = -5842.0f;
+    bf.units.front().distLead = 28.0f;
+    CHECK(Tick(br, bf) == "pullback 9");
+}
+
+// A body-pull walking patroller inside the row's radius for the scan, then outside it before the scan completes.
+static Facts BodyPullPatrollerInsideRadiusFacts(bool scanAnswered)
+{
+    Facts f = BodyPullFacts(16.0f, scanAnswered);
+    UnitFact& u = f.units.front();
+    u.patrols = true;
+    u.x = -12259.0f; // the pull centre: inside the 4 yd radius
+    u.y = -1487.0f;
+    u.distLead = 13.8f;
+    return f;
+}
+
+// TortoiseBots.Run.PatrollerShotGate: the body scan rechecks the patroller's radius before completing: a unit that left
+// the radius while the scan was out retires the scan to the stand gate instead of starting a walk toward it or pausing
+// on the obsolete scan.
+static void TestBodyPullPatrollerGateRetiresScan()
+{
+    PatrollerGateTuningGuard guard;
+    SetPatrollerShotGate(true);
+    DungeonPlan plan = BodyPullPlan();
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullPatrollerInsideRadiusFacts(false);
+        CHECK(BodyPullTick(r, f).empty() && r.bodyScanGuid == 9);
+        HoldStayAt(f.members[1]);
+        Facts out = f;
+        out.units.front().x = -12240.0f;
+        out.units.front().y = -1497.5f;
+        out.bodyPullReachFor = 9; // the scan answer is in
+        std::string const order = BodyPullTick(r, out);
+        CHECK(order.compare(0, 5, "walk ") != 0);
+        CHECK(r.bodyScanGuid == 0 && r.bodyWalkGuid == 0);
+        CHECK(CountEvents(r, "body-pull-walk") == 0);
+    }
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullPatrollerInsideRadiusFacts(false);
+        CHECK(BodyPullTick(r, f).empty() && r.bodyScanGuid == 9);
+        HoldStayAt(f.members[1]);
+        Facts out = f;
+        out.units.front().x = -12240.0f;
+        out.units.front().y = -1497.5f;
+        for (int i = 0; i < 8 && r.state == State::Running; ++i)
+            Tick(r, out);
+        CHECK(r.state == State::Running);
+        CHECK(r.bodyScanGuid == 0 && r.bodyWalkGuid == 0);
+    }
+}
+
+// TortoiseBots.Run.PatrollerShotGate: retiring a patroller's body walk resets Phase::Walk so a re-entry into the radius
+// with the same step-off point sends a fresh walk order at once (not held by the retired walk's cached destination).
+static void TestBodyPullPatrollerGateResetsWalkPhase()
+{
+    PatrollerGateTuningGuard guard;
+    SetPatrollerShotGate(true);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullPatrollerInsideRadiusFacts(true);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9 && r.phase == Phase::Walk);
+    HoldStayAt(f.members[1]);
+    Facts out = f;
+    out.units.front().x = -12240.0f;
+    out.units.front().y = -1497.5f;
+    CHECK(Tick(r, out).compare(0, 5, "walk ") != 0);
+    CHECK(r.bodyWalkGuid == 0);
+    CHECK(r.phase == Phase::Begin);
+    Facts back = out;
+    back.units.front().x = -12259.0f;
+    back.units.front().y = -1487.0f;
+    back.units.front().distLead = 13.8f;
+    back.bodyPullReachFor = 9;
+    CHECK(BodyPullTick(r, back) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9);
+}
+
+// TortoiseBots.Run.PatrollerShotGate: after the stand gate releases to a plain pull, no-sight checks still apply to a
+// walking patroller outside the radius: the no-sight pause with DungeonRunStandPullLosPause, else the bounded step-off
+// walk, never the radius wait's early return.
+static void TestPatrollerShotGatePlainReleaseKeepsNoLosChecks()
+{
+    PatrollerGateTuningGuard guard;
+    SetPatrollerShotGate(true);
+    DungeonPlan plan = PatrolPullPlan();
+    auto residue = []()
+    {
+        Facts f = PatrolPullFacts(11.08f);
+        f.units.clear();
+        f.standPatrols.clear();
+        UnitFact p = PatrolUnit(9, 14750, 11.08f, 100);
+        p.x = -12247.0f;
+        p.y = -1487.0f;
+        p.z = kPatrolPullFloorZ;
+        p.distLead = 11.08f;
+        p.patrols = true;
+        p.losLead = false;
+        p.losStandKnown = true;
+        p.losStand = false;
+        f.packResidue = {p};
+        f.packClearRepulls = 3;
+        f.pullStand = false;
+        f.standClearance = false;
+        f.standDiscipline = false;
+        return f;
+    };
+    {
+        Run r = Start(&plan, 1);
+        r.standPullPlainArmed = true;
+        MarkStandPullSpent(r);
+        Facts f = residue();
+        f.standPullLosPause = true;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("has no line of sight to 14750") != std::string::npos);
+        CHECK(r.note.find("would walk off the stand to shoot it") != std::string::npos);
+        CHECK(r.pulls == 0);
+    }
+    {
+        Run r = Start(&plan, 1);
+        r.standPullPlainArmed = true;
+        MarkStandPullSpent(r);
+        Facts f = residue();
+        f.standPullLosPause = false;
+        f.packResidue.front().stepOffKnown = true;
+        f.packResidue.front().stepOffX = -12247.0f;
+        f.packResidue.front().stepOffY = -1492.5f;
+        f.packResidue.front().stepOffZ = 132.8f;
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "move ") == 0);
+        CHECK(r.state == State::Running && r.pulls == 0);
+        CHECK(r.standStepOffGuid == 9);
+    }
+}
+
 // ---- Stand pull arrival adoption (TortoiseBots.Run.StandPullAdoptArrival) ----
 // Scholomance step 23 (r24a): the stand S (seq 22) and the row's pull (flags 16785408 = StandPull + NoWalk). The walkers reach S
 // before any pullback, so the first fight opens on arrival. The key decides whether that fight is the row's pull.
@@ -99806,6 +100233,13 @@ int main()
     TestPatrolStandPullFloorFollowsTheLeadBot();
     TestPatrolStandPullHoldsForAResidueUnit();
     TestPatrolStandPullShootsAPatrollerInShot();
+    TestPatrollerShotGateWaitsForTheRadius();
+    TestPatrollerShotGateMeasuresFromTheStand();
+    TestPatrollerShotGateAsksStandRangeSight();
+    TestPatrollerShotGateRepositionsTankForTheShot();
+    TestBodyPullPatrollerGateRetiresScan();
+    TestBodyPullPatrollerGateResetsWalkPhase();
+    TestPatrollerShotGatePlainReleaseKeepsNoLosChecks();
     TestPatrolStandPullSameFormationDoesNotBlock();
     TestPatrolStandPullWaitsOutOfShot();
     TestPatrolStandPullPrefersAUnitInShot();
@@ -99917,6 +100351,8 @@ int main()
     TestStandLeashRingedDestinationIsClampedToTheRingEdge();
     TestStandLeashProjectedEdgePointKeepsOutOfRings();
     TestStandLeashGuardedRouteObject();
+    TestStandLeashLivePointPathRead();
+    TestStandLeashExemptMoveStillOwns();
     TestStandLeashPetStayR1215();
     TestStandLeashPetSavedStanceR1215();
     TestStandLeashWindowEndsWhenThePackArrives();

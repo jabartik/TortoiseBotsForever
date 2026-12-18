@@ -1379,6 +1379,20 @@ TortoiseBots.Run.AmmoFreeSlotReserve = 0
 TortoiseBots.Run.StandPullWanderWaitSec = 0
 
 #
+#    TortoiseBots.Run.PatrollerShotGate
+#        Description: A stand pull's shot on a walking patroller waits for the patroller to walk into the row's radius
+#                     (as WaitForPatroller holds a plain pull's patroller) instead of shooting it on the first tick it is
+#                     in the lead bot's shot, and the stand shot is measured from the stand point instead of the lead bot
+#                     (which may stand up to 8 yd off it). A unit the step's fight already engaged is pulled where it
+#                     stands, and a patroller that walks no patrol is judged by the gate as before. 0 keeps the old
+#                     first-tick shot from the lead. Re-read by .reload config; a running run uses the new value on its
+#                     next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PatrollerShotGate = 0
+
+#
 #    TortoiseBots.Run.ReviveStandRead
 #        Description: A walk back that owes the party's arrival at its stand (a wipe, revive or resume return) and has to
 #                     approach the stand's move point out of sight reads the stand for live hostiles before each approach
@@ -1508,6 +1522,19 @@ TortoiseBots.Run.TetherHoldAfterChecks = 0
 #
 
 TortoiseBots.Run.BlinkIdleGuard = 0
+
+#
+#    TortoiseBots.Run.LeashLivePath
+#        Description: When a stand-pull leash holds a dungeon run member whose point move is already running (launched before the
+#                     leash took hold, so it has no guarded-route record), the supervision reads that move's live spline before it
+#                     walks on: the remaining route must not pass an idle pack's waking range and the destination must pass the
+#                     leash's stand and keep-out checks. A move that passes is recorded for the usual recheck; one that fails is
+#                     stopped on the spot. Player-ordered moves and hazard step-outs are skipped. Bots in a running dungeon run only.
+#                     Off by default: a point move with no record is left alone as before. Read every tick, so `.reload config` applies it.
+#        Default:     0
+#
+
+TortoiseBots.Run.LeashLivePath = 0
 
 #
 #    TortoiseBots.Run.RestFightIdleMates
