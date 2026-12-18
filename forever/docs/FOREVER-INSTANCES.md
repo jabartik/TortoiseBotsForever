@@ -39,7 +39,7 @@ python3 forever/tools/forever_instances.py --core <core checkout> --bosses forev
 | Alcaz Prison | 2994 | yes | classic_instance_alcaz_prison | 5 | 255391=2;255997=1;257016=2;256236=2;255702=2 | server-at | yes | 2994.mmap | 0 | 0/5 cpp | alcaz_prison | untested | 6 | INFERRED, No sniff |
 | Excavation Site: Wetlands | 2998 | yes | classic_instance_excavation_site_wetlands | 4 | 260322=1;260325=1;260808=1;260326=1 | server-at | yes | 2998.mmap | 0 | 0/4 cpp,smart | - | no | - | INFERRED |
 | Ruins of Lordaeron | 2999 | yes | classic_instance_ruins_of_lordaeron | 6 | 250483=1;250657=1;250660=1;250631=0;256097=1;256035=0 | server-at | yes | 2999.mmap | 3 | 5/6 smart | ruins_of_lordaeron | untested | 33 | - |
-| The Shaper's Terrace | 3001 | yes | classic_instance_shapers_terrace | 12 | 253201=1;261811=1;253218=1;261812=1;261813=1;262127=1;261974=0;261993=1;262297=0;262081=0;272561=0;261809=1 | server-at | yes | 3001.mmap | 4 | 0/12 cpp | - | no | 1 | INFERRED, No sniff |
+| The Shaper's Terrace | 3001 | yes | classic_instance_shapers_terrace | 12 | 253201=1;261811=1;253218=1;261812=1;261813=1;262127=1;261974=0;261993=1;262297=0;262081=0;272561=0;261809=1 | server-at | yes | 3001.mmap | 4 | 7/12 cpp | the_shapers_terrace | untested | 1 | INFERRED, No sniff |
 | Krol'dok Stronghold | 3039 | yes | classic_instance_kroldok_stronghold | 5 | 258966=1;258972=1;259281=1;258964=1;258968=1 | server-at | yes | 3039.mmap | 0 | 5/5 cpp | kroldok_stronghold | untested | - | INFERRED, No sniff |
 | The Hall of Thanes | 3065 | yes | classic_instance_hall_of_thanes | 4 | 261306=1;261316=1;261311=1;261319=1 | server-at | yes | 3065.mmap | 0 | 4/4 smart | hall_of_thanes | untested | 29 | - |
 | Barrow Deeps | - | no | - | - | - | - | no | - | - | - | - | no | - | not in the core (a Legacy raid: no map, script or instance_template) |
@@ -119,17 +119,17 @@ python3 forever/tools/forever_instances.py --core <core checkout> --bosses forev
 | boss | entry | spawns on the map | pull | ability rows | AI |
 | --- | --- | --- | --- | --- | --- |
 | Titanosaur | 253201 | 1 | spawn | no | cpp |
-| Torrel | 261811 | 1 | spawn | no | cpp |
-| Izharel | 253218 | 1 | spawn | no | cpp |
-| Thunderhoof | 261812 | 1 | spawn | no | cpp |
-| Venomridge | 261813 | 1 | spawn | no | cpp |
-| Direhorn Matriarch | 262127 | 1 | spawn | no | cpp |
+| Torrel | 261811 | 1 | spawn | yes | cpp |
+| Izharel | 253218 | 1 | spawn | yes | cpp |
+| Thunderhoof | 261812 | 1 | spawn | yes | cpp |
+| Venomridge | 261813 | 1 | spawn | yes | cpp |
+| Direhorn Matriarch | 262127 | 1 | spawn | yes | cpp |
 | Cinder | 261974 | 0 | event | no | cpp |
-| King Op | 261993 | 1 | spawn | no | cpp |
+| King Op | 261993 | 1 | spawn | yes | cpp |
 | Snowtalon | 262297 | 0 | event | no | cpp |
 | Bolt | 262081 | 0 | event | no | cpp |
 | Vitrix | 272561 | 0 | event | no | cpp |
-| Nanaya | 261809 | 1 | spawn | no | cpp |
+| Nanaya | 261809 | 1 | spawn | yes | cpp |
 
 ### Krol'dok Stronghold (map 3039)
 

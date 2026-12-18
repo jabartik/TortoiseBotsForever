@@ -676,6 +676,7 @@ def heading_slugs(text):
 def _has_number(lines, number):
     token = re.compile(rf"(?<!\d){number}(?!\d)")
     product = re.compile(r"(?<![\w.])\d+(?:\s*\*\s*\d+)+(?![\w.])")
+    duration = re.compile(r"(?<![\w.])(\d+)(ms|s)(?![\w.])")
     for _, text in lines:
         if token.search(text):
             return True
@@ -686,6 +687,10 @@ def _has_number(lines, number):
             value = 1
             for factor in re.split(r"\s*\*\s*", match.group(0)):
                 value *= int(factor)
+            if value == number:
+                return True
+        for match in duration.finditer(text):
+            value = int(match.group(1)) * (1000 if match.group(2) == "s" else 1)
             if value == number:
                 return True
     return False
