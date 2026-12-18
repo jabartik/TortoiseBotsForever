@@ -30416,6 +30416,123 @@ def test_sunken_temple_group27_before_hakkar_wait_r14():
     return problems
 
 
+# ---------------------------------------------------------------------------------------------------- Alcaz Prison: Ca'zass
+ALCAZ_CAZASS = '2026_12_19_00_tortoisebots_plan_alcaz_prison_cazass.sql'
+ALCAZ_CAZASS_SPAWN = '2026_12_19_01_tortoisebots_alcaz_prison_cazass_spawn.sql'
+ALCAZ_CAZASS_ENTRY = 255997
+ALCAZ_CAZASS_GUID = 48186004
+ALCAZ_CAZASS_SPAWN_POS = (-8797.0, 2965.6, 18.7)
+ALCAZ_CAZASS_SEQ = 11
+
+
+def test_alcaz_prison_cazass_boss_step():
+    """The Alcaz Prison plan's Tidemistress Ca'zass boss step (255997) after core 0.1.43 restored her spawn.
+
+    The base plan has no boss step or ai_dungeon_boss row for her, so a full run ends with her alive. The new migration
+    adds the boss row (2994, 255997, '') and one boss step at her spawn (-8797.0 2965.6 18.7), inserted at leg 0 seq 11
+    right after leg 0 seq 10 (the nearest route point, 10.27 yd; seq 8 is 10.76 yd and seq 12 is 11.53 yd), shifting old
+    leg 0 seq 11-23 to 12-24. The spawn migration carries the creature row the step stands on. It is idempotent and
+    leaves every other row unchanged."""
+    problems = []
+    path = os.path.join(ROOT, 'sql', 'world', ALCAZ_CAZASS)
+    if not os.path.exists(path):
+        return [f'{ALCAZ_CAZASS} is missing: Alcaz Prison still has no boss step for 255997']
+    text = open(path, encoding='utf-8').read()
+    rows, units = final_plan('alcaz_prison')
+    was_rows, was_units = final_plan('alcaz_prison', skip='cazass')
+
+    def pos(r):
+        return (float(r['x']), float(r['y']), float(r['z']))
+
+    if len(was_rows) != 76 or len(rows) != 77:
+        problems.append(f'steps {len(was_rows)} -> {len(rows)}, want 76 -> 77')
+    leg0 = sorted(k[1] for k in rows if k[0] == 0)
+    if leg0 != list(range(len(leg0))):
+        problems.append(f'leg 0 seqs are not 0..{len(leg0) - 1}: {leg0}')
+
+    near = sorted((math.dist(pos(r), ALCAZ_CAZASS_SPAWN_POS), k) for k, r in was_rows.items())[:3]
+    if [k for _, k in near] != [(0, 10), (0, 8), (0, 12)]:
+        problems.append(f'the three nearest base steps are {[(k, round(d, 2)) for d, k in near]}, '
+                        'not (0, 10), (0, 8), (0, 12)')
+    elif near[0][1] != (0, ALCAZ_CAZASS_SEQ - 1) or abs(near[0][0] - 10.27) > 0.01:
+        problems.append(f'the nearest base step is {near[0][1]} at {near[0][0]:.2f} yd, not (0, 10) at 10.27 yd')
+    if (0, 10) not in rows or rows[(0, 10)] != was_rows[(0, 10)]:
+        problems.append('leg 0 seq 10 changed: the boss step is not inserted right after it')
+
+    boss_step = rows.get((0, ALCAZ_CAZASS_SEQ))
+    if boss_step is None:
+        problems.append(f'leg 0 seq {ALCAZ_CAZASS_SEQ} is missing')
+    else:
+        if boss_step['kind'] != 'boss' or int(boss_step['entry']) != ALCAZ_CAZASS_ENTRY:
+            problems.append(f"leg 0 seq {ALCAZ_CAZASS_SEQ} is {boss_step['kind']} {boss_step['entry']}, "
+                            f'not boss {ALCAZ_CAZASS_ENTRY}')
+        if pos(boss_step) != ALCAZ_CAZASS_SPAWN_POS:
+            problems.append(f'leg 0 seq {ALCAZ_CAZASS_SEQ} stands at {pos(boss_step)}, not at her spawn {ALCAZ_CAZASS_SPAWN_POS}')
+        if float(boss_step['radius']) != 20.0 or str(boss_step['entries']) != '':
+            problems.append(f"leg 0 seq {ALCAZ_CAZASS_SEQ} has radius {boss_step['radius']} entries {boss_step['entries']!r}")
+    boss_units = [u for u in units if (int(u['leg']), int(u['seq'])) == (0, ALCAZ_CAZASS_SEQ)]
+    if len(boss_units) != 1 or int(boss_units[0]['entry']) != ALCAZ_CAZASS_ENTRY or boss_units[0]['role'] != 'boss' \
+            or pos(boss_units[0]) != ALCAZ_CAZASS_SPAWN_POS:
+        problems.append(f'leg 0 seq {ALCAZ_CAZASS_SEQ} unit rows are {boss_units}, not one boss unit row at her spawn')
+    if len(rows) != 77 or len(units) != 81:
+        problems.append(f'the final plan has {len(rows)} steps and {len(units)} unit rows, want 77 and 81')
+
+    # Old leg 0 seq 11+ shift by one unchanged; every other step is unchanged.
+    changed = []
+    for key, old in was_rows.items():
+        if key[0] == 0 and key[1] >= 11:
+            new_key = (0, key[1] + 1)
+            new = rows.get(new_key)
+            if new is None or {k: v for k, v in new.items() if k != 'seq'} != {k: v for k, v in old.items() if k != 'seq'}:
+                changed.append(f'{key} -> {new_key}')
+        elif rows.get(key) != old:
+            changed.append(f'{key} changed')
+    if changed:
+        problems.append(f'steps not shifted or changed as expected: {changed[:5]}')
+
+    def unit_key(u):
+        return (int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), float(u['x']), float(u['y']),
+                float(u['z']), str(u['role']), str(u['comment']))
+
+    expected_units = []
+    for u in was_units:
+        v = dict(u)
+        if int(v['leg']) == 0 and int(v['seq']) >= 11:
+            v['seq'] = int(v['seq']) + 1
+        expected_units.append(v)
+    expected_units.append(dict(plan='alcaz_prison', leg=0, seq=ALCAZ_CAZASS_SEQ, idx=0, entry=ALCAZ_CAZASS_ENTRY,
+                               x=ALCAZ_CAZASS_SPAWN_POS[0], y=ALCAZ_CAZASS_SPAWN_POS[1], z=ALCAZ_CAZASS_SPAWN_POS[2],
+                               role='boss', comment=''))
+    if sorted(map(unit_key, expected_units)) != sorted(map(unit_key, units)):
+        problems.append('the unit rows are not the old rows shifted with one boss unit row at seq 11')
+
+    parsed = P.parse_sql(text)
+    bosses = [(int(b['map']), int(b['entry']), b['name']) for b in parsed.get('ai_dungeon_boss', (None, []))[1]]
+    if (2994, ALCAZ_CAZASS_ENTRY, '') not in bosses:
+        problems.append(f'ai_dungeon_boss has no (2994, {ALCAZ_CAZASS_ENTRY}, \'\') row: {bosses}')
+    if not re.search(r"INSERT INTO `ai_dungeon_boss`.*?ON DUPLICATE KEY UPDATE", text, re.S):
+        problems.append('the boss row is not an idempotent upsert')
+
+    counts = header_counts(path, 'alcaz_prison')
+    want_counts = (4, len(rows), sum(1 for r in rows.values() if r['kind'] == 'pull'), len(units))
+    if counts != want_counts:
+        problems.append(f'the migration header counts {counts}, the plan it produces has {want_counts}')
+    if want_counts != (4, 77, 33, 81):
+        problems.append(f'the plan it produces is {want_counts}, not (4, 77, 33, 81)')
+
+    once_rows, once_units = apply_migration(was_rows, list(was_units), text, 'alcaz_prison', source=ALCAZ_CAZASS)
+    if once_rows != rows or sorted(map(unit_key, once_units)) != sorted(map(unit_key, units)):
+        problems.append('applying the migration to the plan without it does not give the final plan')
+    twice_rows, twice_units = apply_migration(once_rows, once_units, text, 'alcaz_prison', source=ALCAZ_CAZASS)
+    if twice_rows != once_rows or sorted(map(unit_key, twice_units)) != sorted(map(unit_key, once_units)):
+        problems.append('the migration is not idempotent')
+
+    clear = PC.clearance_errors(rows, units, 2994, scope=PC.scope_rows(0, (0, 10, 24)))
+    if clear:
+        problems.extend(f'alcaz_prison clearance: {e}' for e in clear[:5])
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -31316,6 +31433,11 @@ def main():
     bad += bool(problems)
     problems = test_hall_of_thanes_north_room_r3()
     print('hall_of_thanes north room r3:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_alcaz_prison_cazass_boss_step()
+    print('alcaz_prison Ca\'zass boss step:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
