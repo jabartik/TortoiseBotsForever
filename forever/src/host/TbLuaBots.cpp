@@ -71,6 +71,10 @@ static_assert(RunKindStep == static_cast<int>(fl::RunEventKind::Step) &&
                   RunKindStop == static_cast<int>(fl::RunEventKind::Stop) &&
                   RunKindLost == static_cast<int>(fl::RunEventKind::Lost),
               "RunKind and fl::RunEventKind must name the same kinds in the same order");
+#ifdef FL_BOT_API_RUN_HOOK
+static_assert(RunKindHook == static_cast<int>(fl::RunEventKind::Hook),
+              "RunKindHook and fl::RunEventKind::Hook must name the same kind");
+#endif
 
 std::atomic<bool> g_available{false};
 std::atomic<bool> g_shutdown{false};   // finding 8: a shutdown is final, later config loads cannot re-enable the provider
@@ -178,6 +182,14 @@ void toEngine(RunEventRow const& in, fl::RunEventInfo& out)
     out.leg = in.leg;
     out.why = in.why;
     out.lost = in.lost;
+#ifdef FL_BOT_API_RUN_HOOK
+    if (in.kind == RunKindHook)
+    {
+        out.kind = fl::RunEventKind::Hook;
+        out.name = in.why;
+        out.why.clear();
+    }
+#endif
 }
 
 void toEngine(GroupRow const& in, fl::GroupInfo& out)
@@ -847,6 +859,16 @@ void Invalidate(ObjectGuid const& bot)
         return;   // nothing reads the cache while the API is off
     std::lock_guard<std::mutex> lock(g_invalidMutex);
     g_invalid.insert(halves(bot));
+}
+
+bool RunHooksAvailable()
+{
+#ifdef FL_BOT_API_RUN_HOOK
+    return g_registered.load(std::memory_order_relaxed) && g_available.load(std::memory_order_relaxed) &&
+        !g_shutdown.load(std::memory_order_relaxed);
+#else
+    return false;
+#endif
 }
 }  // namespace luabots
 }  // namespace TortoiseBots
