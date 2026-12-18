@@ -36,8 +36,8 @@ class ReactionMetricsWiringTest(unittest.TestCase):
         spells = read("ai/playerbot/PlayerbotAISpells.cpp")
         self.assertEqual(spells.count("NoteReactionMetricCast(pSpellInfo,"), 3)
         for anchor, check in (
-            ("SpellCastResult spellSuccess = spell->prepare(targets);", "if (spellSuccess != SPELL_CAST_OK)"),
-            ("SpellCastResult spellSuccess = spell->prepare(targets);", "if (spellSuccess != SPELL_CAST_OK)"),
+            ("SpellCastResult spellSuccess = spell->prepare(targets);", "if (spellSuccess != SPELL_CAST_OK"),
+            ("SpellCastResult spellSuccess = spell->prepare(targets);", "if (spellSuccess != SPELL_CAST_OK"),
             ("SpellCastResult coordPrep = spell->prepare(targets);", "if (coordPrep != SPELL_CAST_OK)"),
         ):
             idx = spells.index(anchor)
