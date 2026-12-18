@@ -79013,6 +79013,891 @@ static void TestAutoCcRefusedOrderIsNoHold()
     }
 }
 
+// A stand-pull row's ranged gate does not pull the unit it is about to crowd-control while another unit can be
+// pulled: the ranked humanoid 12 is nearer than 11, so a gate that took the nearest would shoot 12 and lose the mark.
+static void TestRangedStandPullSkipsItsCrowdControlTarget()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {1, 100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+    f.units = {Typed(11, 1, 20, kCreatureHumanoid), Typed(12, 100, 10, kCreatureHumanoid)};
+    for (UnitFact& u : f.units)
+        u.losLead = true;
+    CHECK(Tick(r, f) == "cc moon 12 Magey");
+    CHECK(Tick(r, f) == "pullback 11");
+}
+
+// A stand-pull row that left a non-CC unit to the plain pull (Run::standPullStatic) must not fall back to its
+// crowd-control target while that unit is pullable: the plain pull selects the deferred unit from either secondary list.
+static void TestRangedStandPullFallsBackToDeferredPlainUnit()
+{
+    for (bool residue : {false, true})
+    {
+        DungeonPlan plan;
+        PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+        stand.leg = 0;
+        PlanStep pull = PullStep(0.0f, {1, 100}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 5.0f;
+        plan.steps = {stand, pull};
+        plan.ccPriority = {100};
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.packClearMarginYd = 10.0f;
+        f.packClearRepulls = 3;
+        f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+        UnitFact cc = Typed(12, 100, 10, kCreatureHumanoid);
+        cc.losLead = true;
+        UnitFact deferred = Typed(22, 1, 40, kCreatureHumanoid);
+        deferred.losLead = true;
+        f.units = {cc, deferred};
+        CHECK(Tick(r, f).empty()); // 22 is out of shot: the stand gate leaves it to the plain pull
+        CHECK(r.standPullStatic.count(22) == 1 && !r.standPullStatic.count(12));
+        Facts g = f;
+        g.units = {cc};
+        UnitFact visible = Typed(22, 1, 20, kCreatureHumanoid);
+        visible.losLead = true;
+        if (residue)
+            g.packResidue = {visible};
+        else
+        {
+            visible.patrols = true;
+            g.patrollers = {visible};
+        }
+        CHECK(Tick(r, g) == "cc moon 12 Magey");
+        CHECK(Tick(r, g) == "pullback 22");
+    }
+}
+
+// A stand-pull row whose last pullable unit is its crowd-control target, left to the plain pull (Run::standPullStatic):
+// the plain pull still goes out past the same patrol clearance, so another patrol near the lead holds it.
+static void TestRangedStandPullReservedStaticKeepsPatrolClearance()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+    UnitFact cc = Typed(12, 100, 40, kCreatureHumanoid);
+    cc.losLead = true;
+    cc.patrols = false;
+    f.units = {cc};
+    UnitFact patrol = PatrolUnit(20, 11368, 30.0f, 200);
+    patrol.z = f.leadZ;
+    f.standPatrols = {patrol};
+    CHECK(Tick(r, f).empty()); // the one-tick note: left to the plain pull
+    CHECK(r.standPullStatic.count(12) == 1);
+    CHECK(Tick(r, f).empty()); // the plain pull is held by the patrol
+    CHECK(r.state == State::Running && r.standPullShotGuid == 0);
+    CHECK(r.note.find("waiting for 11368 0x0000000000000014 of another patrol") != std::string::npos);
+    Facts clear = f;
+    clear.standPatrols.clear();
+    Tick(r, clear); // the plain pull goes out to its firing stand (HoldForShot), no patrol hold
+    CHECK(r.state == State::Running && r.shotStandFor == 12 && r.note.find("patrol pull") == std::string::npos);
+}
+
+// A static residue unit left to the plain pull by the stand gate stays on the bounded residue re-pull path
+// (PackResidueTick): its re-pull count and guid are recorded for the step, not the ordinary body pull's.
+static void TestRangedStandPullStaticResidueStaysOnTheRepullPath()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull, Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.pullStand = false; // no HoldForShot: the residue pull's own dispatch is what is tested
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    UnitFact res = Typed(22, 100, 40, kCreatureHumanoid);
+    res.losLead = true;
+    res.patrols = false;
+    res.spawnOwned = true;
+    f.packResidue = {res};
+    CHECK(Tick(r, f).empty()); // the one-tick note
+    CHECK(r.standPullStatic.count(22) == 1);
+    CHECK(Tick(r, f) == "pullback 22");
+    CHECK(r.residuePullGuid == 22 && r.residuePullEntry == 100 && r.packRepulls == 1);
+}
+
+// Automatic crowd control at the shipped default threshold does not mark a two-body pack: the stand gate must not
+// reserve the shootable caster for a mark that will never go out, waiting for an out-of-shot patroller instead.
+// A hold already sent stays protected, and an order the budget or the threshold allows still reserves.
+static void TestRangedStandPullAutoCcReservesOnlyAnEligibleMark()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {110, 120}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    Facts f = StandParty();
+    f.autoCc = true; // autoCcAbove default 2: two bodies is no mark
+    f.members = {Mem("Tanky", 0), AutoCcMem("Magey", CcFamily::Polymorph)};
+    UnitFact caster = AutoHumanoid(10, 10.0f, true);
+    caster.losLead = true;
+    UnitFact far = AutoHumanoid(20, 40.0f);
+    far.losLead = true;
+    far.patrols = true;
+    f.units = {caster, far};
+    {
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, f) == "pullback 10");
+    }
+    {
+        Run r = Start(&plan, 1);
+        r.ccSent.insert(10); // an existing assignment is protected
+        CHECK(Tick(r, f).empty());
+        CHECK(r.note.find("waiting at the stand for 120 0x0000000000000014") != std::string::npos);
+    }
+    {
+        Run r = Start(&plan, 1);
+        Facts over = f;
+        over.autoCcAbove = 0; // the mark goes out: the caster is reserved
+        CHECK(Tick(r, over).empty());
+        CHECK(r.note.find("waiting at the stand for 120 0x0000000000000014") != std::string::npos);
+    }
+    {
+        Run r = Start(&plan, 1);
+        r.ccAutoOrders = kRunCcAutoOrdersPerStep; // the order budget is spent: no mark, no reservation
+        Facts over = f;
+        over.autoCcAbove = 0;
+        CHECK(Tick(r, over) == "pullback 10");
+    }
+}
+
+// Two ranked humanoids and two free mages in shot: the first tick marks the nearer one; next tick the gate must
+// sacrifice the prospective mark (pull the other humanoid unmarked) before pulling the unit already held.
+static void TestRangedStandPullSacrificesTheProspectiveMarkBeforeAHold()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph), CcMem("Magetwo", CcFamily::Polymorph)};
+    f.units = {Typed(12, 100, 10, kCreatureHumanoid), Typed(11, 100, 20, kCreatureHumanoid)};
+    for (UnitFact& u : f.units)
+        u.losLead = true;
+    CHECK(Tick(r, f) == "cc moon 12 Magey");
+    CHECK(Tick(r, f) == "pullback 11");
+}
+
+// A stand pull whose gate reserves its only eligible automatic cc candidate and the host refuses that mark each tick
+// must bound the refusals (as a manual pick does) and pull instead of repeating the mark to the idle ceiling.
+static void TestRangedStandPullAutoCcRefusalsAreBounded()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100, 1}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.autoCc = true;
+    f.autoCcAbove = 0;
+    f.members = {Mem("Tanky", 0), AutoCcMem("Magey", CcFamily::Polymorph)};
+    UnitFact cc = AutoHumanoid(12, 10.0f, true);
+    cc.entry = 100;
+    cc.losLead = true;
+    UnitFact other = AutoHumanoid(11, 20.0f);
+    other.entry = 1;
+    other.normalRank = true; // pullable, but not an automatic cc candidate
+    other.losLead = true;
+    f.units = {cc, other};
+    std::string const first = Tick(r, f);
+    CHECK(first == "cc moon 12 Magey polymorph");
+    CcOrderTaken(r, first, false);
+    std::string const second = Tick(r, f);
+    CHECK(second == first);
+    CcOrderTaken(r, second, false);
+    CHECK(Tick(r, f) == "pullback 12");
+}
+
+// Mixed crowd control and a deferred static residue unit: pulling the residue fallback must still count the residue
+// re-pull and mark its guid, so an unreachable refusal leaves it for the step instead of scheduling a body-pull retry.
+static void TestRangedStandPullStaticResidueMixedWithCcKeepsAccounting()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull, Step(PlanStepKind::Move, 60.0f)};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.pullStand = false;
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+    UnitFact cc = Typed(12, 100, 10.0f, kCreatureHumanoid);
+    cc.losLead = true;
+    cc.patrols = false;
+    UnitFact res = Typed(22, 100, 40.0f, kCreatureHumanoid);
+    res.losLead = true;
+    res.patrols = false;
+    res.spawnOwned = true;
+    f.units = {cc};
+    f.packResidue = {res};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.standPullStatic.count(22) == 1);
+    CHECK(Tick(r, f) == "cc moon 12 Magey");
+    std::string const order = Tick(r, f);
+    CHECK(order == "pullback 22");
+    CHECK(r.residuePullGuid == 22 && r.residuePullEntry == 100 && r.packRepulls == 1);
+    OrderRefused(r, order, "unreachable: The tank could not start moving to a firing position for the pull");
+    CHECK(r.residueOutOfReach.count(22) == 1 && r.packRepulls == 0);
+    CHECK(r.bodyPullStep != r.step);
+}
+
+// The plain-pull fallback (PickPackPull) reserves a prospective mark only when the gate's eligibility decision allows
+// it: budget spent, under the automatic threshold, or a caster off the stand are not reserved, so the primary unit
+// goes before a deferred secondary one.
+static void TestRangedStandPullFallbackUsesEligibleCcReservation()
+{
+    auto run = [](bool autoCc, std::uint32_t above, bool budgetSpent, bool mageOffStand)
+    {
+        DungeonPlan plan;
+        PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+        stand.leg = 0;
+        PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 5.0f;
+        plan.steps = {stand, pull};
+        if (!autoCc)
+            plan.ccPriority = {100};
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.pullStand = false; // the out-of-shot units are pulled plainly, not held for a firing stand
+        f.autoCc = autoCc;
+        if (autoCc)
+            f.autoCcAbove = above;
+        f.packClearMarginYd = 10.0f;
+        f.packClearRepulls = 3;
+        MemberFact mage = autoCc ? AutoCcMem("Magey", CcFamily::Polymorph) : CcMem("Magey", CcFamily::Polymorph);
+        if (mageOffStand)
+        {
+            mage.x = 100.0f;
+            mage.held = true; // off the stand, but no stand hold walk for the test's single tick
+        }
+        f.members = {Mem("Tanky", 0), mage};
+        UnitFact primary = Typed(12, 100, 40.0f, kCreatureHumanoid);
+        primary.losLead = true;
+        primary.patrols = false;
+        UnitFact secondary = Typed(22, 1, 40.0f, kCreatureHumanoid);
+        secondary.losLead = true;
+        secondary.patrols = false;
+        secondary.spawnOwned = true;
+        f.units = {primary};
+        f.packResidue = {secondary};
+        if (budgetSpent)
+            r.ccAutoOrders = kRunCcAutoOrdersPerStep;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.standPullStatic.count(12) == 1 && r.standPullStatic.count(22) == 1);
+        CHECK(Tick(r, f) == "pullback 12");
+    };
+    run(true, 0, true, false);   // the step's order budget is spent
+    run(true, 2, false, false);  // one body, under the automatic threshold
+    run(false, 0, false, true);  // the plan's caster is off the stand
+}
+
+// Automatic crowd control evaluates its threshold against the pull the gate will really send (shot availability,
+// kill rank, distance), not the first other pullable unit in the facts iteration: with joinersRead estimates, the
+// estimate of that actual alternative decides whether the caster is reserved.
+static void TestRangedStandPullAutoCcEvaluatesTheActualAlternative()
+{
+    auto run = [](std::uint32_t firstBodies, std::uint32_t secondBodies, const std::string& expected)
+    {
+        DungeonPlan plan;
+        PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+        stand.leg = 0;
+        PlanStep pull = PullStep(0.0f, {110, 120, 130}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 5.0f;
+        plan.steps = {stand, pull};
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.autoCc = true;
+        f.autoCcAbove = 2;
+        f.members = {Mem("Tanky", 0), AutoCcMem("Magey", CcFamily::Polymorph)};
+        UnitFact first = AutoHumanoid(30, 25.0f);
+        first.losLead = true;
+        first.patrols = false;
+        first.normalRank = true;
+        first.joinersRead = true;
+        first.estBodiesElite = firstBodies;
+        UnitFact second = AutoHumanoid(20, 20.0f);
+        second.losLead = true;
+        second.patrols = false;
+        second.normalRank = true;
+        second.joinersRead = true;
+        second.estBodiesElite = secondBodies;
+        UnitFact caster = AutoHumanoid(10, 10.0f, true);
+        caster.losLead = true;
+        caster.patrols = false;
+        f.units = {first, second, caster};
+        CHECK(Tick(r, f) == expected);
+    };
+    // The first other unit's low estimate must not hide the actual alternative's over-threshold pack: the caster is
+    // reserved and marked before the alternative pull.
+    run(1, 8, "cc moon 10 Magey polymorph");
+    // The first other unit's high estimate must not reserve the caster for a mark the actual alternative suppresses:
+    // the non-cc first/second units are skipped by the automatic pick, so the pull goes out on the caster itself.
+    run(8, 1, "pullback 10");
+}
+
+// At its wait ceiling a stand-pull row ignores an ineligible secondary target (a residue unit out of reach, a patroller
+// given up on) and pulls its in-shot reserved fallback instead of pausing on the out-of-shot unit.
+static void TestRangedStandPullCeilingFiltersIneligibleSecondary()
+{
+    for (bool patroller : {false, true})
+    {
+        DungeonPlan plan;
+        PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+        stand.leg = 0;
+        PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 5.0f;
+        plan.steps = {stand, pull};
+        plan.ccPriority = {100};
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+        UnitFact cc = Typed(12, 100, 10, kCreatureHumanoid);
+        cc.losLead = true;
+        f.units = {cc};
+        UnitFact other = Typed(22, 100, 40, kCreatureHumanoid);
+        other.losLead = true;
+        other.patrols = patroller;
+        if (patroller)
+        {
+            f.patrollers = {other};
+            r.patrolGaveUp.insert(22);
+        }
+        else
+        {
+            f.packResidue = {other};
+            f.packClearMarginYd = 10.0f;
+            r.residueOutOfReach[22] = "out of reach";
+        }
+        r.standPullMs = StandPullCapMs(r);
+        CHECK(Tick(r, f) == "pullback 12");
+    }
+}
+
+// A refused manual (plan) cc order assigned nothing: its hold, watch, mark and icon go, the order is retried, and
+// after the retry cap the target is left so the pull can go out (on another unit, or on it when none is left).
+static void TestManualCcRefusalDropsHoldAndStopsAfterTheCap()
+{
+    DungeonPlan plan = CcPlan({100});
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.members = {CcMem("Magey", CcFamily::Polymorph)};
+    f.units = {Typed(1, 1, 10, kCreatureHumanoid), Typed(2, 100, 20, kCreatureHumanoid)};
+    std::string const first = Tick(r, f);
+    CHECK(first == "cc moon 2 Magey");
+    CHECK(r.ccSent.count(2) && r.ccHolds.count(2) && !r.ccWatch.empty() && r.ccIcons.count(4) == 1);
+    CcOrderTaken(r, first, false);
+    CHECK(r.ccSent.empty() && r.ccHolds.empty() && r.ccWatch.empty() && r.ccIcons.empty());
+    std::string const second = Tick(r, f);
+    CHECK(second == first);
+    CcOrderTaken(r, second, false);
+    CHECK(Tick(r, f) == "pullback 1");
+    Run q = Start(&plan);
+    Facts g = f;
+    for (int i = 0; i < 2; ++i)
+    {
+        std::string const o = Tick(q, g);
+        CHECK(o == "cc moon 2 Magey");
+        CcOrderTaken(q, o, false);
+    }
+    g.units = {Typed(2, 100, 20, kCreatureHumanoid)};
+    CHECK(Tick(q, g) == "pullback 2");
+}
+
+// A refused re-send of an accepted manual hold leaves the hold, its watch and its icon record alone.
+static void TestManualCcRefusedResendKeepsTheAcceptedHold()
+{
+    DungeonPlan plan = CcPlan({100});
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.members = {CcMem("Magey", CcFamily::Polymorph)};
+    f.units = {Typed(1, 1, 10, kCreatureHumanoid), Typed(2, 100, 20, kCreatureHumanoid)};
+    std::string const first = Tick(r, f);
+    CHECK(first == "cc moon 2 Magey");
+    CcOrderTaken(r, first, true);
+    CHECK(r.ccHolds.count(2) && r.ccSent.count(2) && !r.ccWatch.empty() && r.ccIcons.count(4) == 1);
+    CHECK(Tick(r, f) == "pullback 1");
+    f.anyInCombat = true;
+    f.members[0].inCombat = true;
+    std::string resend;
+    for (std::uint32_t i = 0; i <= kCcLandMs / kTickMs + 2 && resend.empty(); ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (o == "cc moon 2 Magey")
+            resend = o;
+    }
+    CHECK(resend == "cc moon 2 Magey");
+    CcOrderTaken(r, resend, false);
+    CHECK(r.ccHolds.count(2) && r.ccSent.count(2) && !r.ccWatch.empty() && r.ccIcons.count(4) == 1);
+}
+
+// A prospective mark deferred as static (out of shot) stays ahead of an existing hold: once the first humanoid is
+// marked, the gate does not spend the second mage's mark on the deferred one nor pull the already held first one.
+static void TestRangedStandPullDeferredProspectiveMarkBeatsAnExistingHold()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.pullStand = false; // the deferred plain pull goes out directly
+    f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph), CcMem("Magetwo", CcFamily::Polymorph)};
+    UnitFact first = Typed(11, 100, 10, kCreatureHumanoid);
+    first.losLead = true;
+    UnitFact deferred = Typed(12, 100, 40, kCreatureHumanoid);
+    deferred.losLead = true;
+    deferred.patrols = false;
+    f.units = {first, deferred};
+    CHECK(Tick(r, f).empty()); // 12 deferred as static (one-tick note)
+    CHECK(r.standPullStatic.count(12) == 1);
+    CHECK(Tick(r, f) == "cc moon 11 Magey");
+    CHECK(Tick(r, f) == "pullback 12");
+}
+
+// A mixed pack's deferred static residue pulls are progress: OpenUnits alone stays on the reserved primary unit,
+// so three residue kills must still reset the fruitless-pull streak and never skip the surviving unit.
+static void TestRangedStandPullStaticResiduePullsCountProgress()
+{
+    for (bool inShot : {false, true})
+    {
+        DungeonPlan plan;
+        PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+        stand.leg = 0;
+        PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 5.0f;
+        plan.steps = {stand, pull, Step(PlanStepKind::Move, 60.0f)};
+        plan.ccPriority = {100};
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.pullStand = false;
+        f.packClearMarginYd = 10.0f;
+        f.packClearRepulls = 3;
+        f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+        UnitFact cc = Typed(12, 100, 10.0f, kCreatureHumanoid);
+        cc.losLead = true;
+        cc.patrols = false;
+        auto residue = [inShot](std::uint64_t guid)
+        {
+            UnitFact res = Typed(guid, 100, inShot ? 20.0f : 40.0f, kCreatureHumanoid);
+            res.losLead = true;
+            res.patrols = false;
+            res.spawnOwned = true;
+            return res;
+        };
+        UnitFact res22 = residue(22), res23 = residue(23), res24 = residue(24);
+        f.units = {cc};
+        f.packResidue = {res22, res23, res24};
+        if (!inShot)
+        {
+            CHECK(Tick(r, f).empty()); // the deferred residue units judged static
+            CHECK(r.standPullStatic.count(22) == 1);
+        }
+        CHECK(Tick(r, f) == "cc moon 12 Magey");
+        CHECK(Tick(r, f) == "pullback 22");
+        r.phase = Phase::Begin; // 22 died: the next pull is a new attempt, not a fight wait
+        f.packResidue = {res23, res24};
+        CHECK(Tick(r, f) == "pullback 23");
+        r.phase = Phase::Begin;
+        f.packResidue = {res24};
+        CHECK(Tick(r, f) == "pullback 24");
+        r.phase = Phase::Begin;
+        f.packResidue.clear();
+        CHECK(Tick(r, f) == "pullback 12");
+        CHECK(!r.unreachable.count(12) && !r.notCleared.count(r.step));
+    }
+}
+
+// A player-sapped target (UnitFact::polymorphed) is a held candidate like the run's own cc: the plain fallback
+// pulls the free farther unit first and the stand gate never redirects the pull onto the controlled one.
+static void TestRangedStandPullKeepsPlayerControlledTargetHeld()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    plan.ccPriority = {100};
+    auto facts = [](bool standPull)
+    {
+        Facts f = standPull ? StandParty() : Party(0);
+        f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+        UnitFact caster = Typed(12, 100, 10, kCreatureHumanoid);
+        caster.losLead = true;
+        UnitFact sapped = Typed(11, 1, 15, kCreatureHumanoid);
+        sapped.losLead = true;
+        sapped.polymorphed = true;
+        UnitFact free = Typed(13, 1, 20, kCreatureHumanoid);
+        free.losLead = true;
+        f.units = {caster, sapped, free};
+        return f;
+    };
+    {
+        Run r = Start(&plan, 1);
+        Facts f = facts(true);
+        CHECK(Tick(r, f) == "cc moon 12 Magey");
+        CHECK(Tick(r, f) == "pullback 13");
+    }
+    {
+        DungeonPlan plain = CcPlan({100});
+        Run r = Start(&plain);
+        Facts f = facts(false);
+        CHECK(PickPackPull(r, f) == &f.units[2]);
+    }
+}
+
+// The residue re-pull cap binds even with the residue margin key off: a deferred static residue pull past the
+// configured budget goes through PackResidueTick (and pauses) instead of being dispatched again.
+static void TestRangedStandPullStaticResidueCapWithMarginOff()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull, Step(PlanStepKind::Move, 60.0f)};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.pullStand = false;
+    f.packClearMarginYd = 0.0f;
+    f.packClearRepulls = 1;
+    f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+    UnitFact cc = Typed(12, 100, 10.0f, kCreatureHumanoid);
+    cc.losLead = true;
+    cc.patrols = false;
+    UnitFact res = Typed(22, 100, 40.0f, kCreatureHumanoid);
+    res.losLead = true;
+    res.patrols = false;
+    res.spawnOwned = true;
+    f.units = {cc};
+    f.packResidue = {res};
+    CHECK(Tick(r, f).empty()); // the residue unit judged static
+    CHECK(Tick(r, f) == "cc moon 12 Magey");
+    CHECK(Tick(r, f) == "pullback 22");
+    r.phase = Phase::Begin;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("pack left alive") != std::string::npos);
+}
+
+// At its wait ceiling with the plain fallback on, the gate's plain release arms the dispatch-time patrol
+// clearance: the out-of-shot patroller is not pulled through the lane another patrol stands in.
+static void TestRangedStandPullCeilingPlainReleaseArmsPatrolClearance()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.standPullPlainFallback = true;
+    f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+    UnitFact marked = Typed(11, 100, 10, kCreatureHumanoid);
+    marked.losLead = true;
+    UnitFact patroller = Typed(22, 1, 40, kCreatureHumanoid);
+    patroller.losLead = true;
+    patroller.x = 40.0f;
+    patroller.patrols = true;
+    f.units = {marked, patroller};
+    r.ccSent.insert(11);
+    UnitFact blocker = PatrolUnit(20, 11368, 30.0f, 200);
+    blocker.x = 20.0f;
+    blocker.z = f.leadZ;
+    f.standPatrols = {blocker};
+    r.standPullMs = StandPullCapMs(r);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.note.find("11368") != std::string::npos && r.note.find("of another patrol") != std::string::npos);
+}
+
+// A refused manual cc order restores the icon mapping the run owned before it (a step reset keeps ccIcons), rather
+// than erasing every icon of the unit; a mapping it overwrote for another unit comes back too.
+static void TestManualCcRefusalKeepsTheRunsExistingIcon()
+{
+    DungeonPlan plan = CcPlan({100});
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.members = {CcMem("Magey", CcFamily::Polymorph)};
+        f.units = {Typed(1, 1, 10, kCreatureHumanoid), Typed(2, 100, 20, kCreatureHumanoid)};
+        r.ccIcons[4] = 2; // the run owns moon on unit 2 from an earlier step
+        f.raidIcons[4] = 2;
+        std::string const order = Tick(r, f);
+        CHECK(order == "cc moon 2 Magey");
+        CcOrderTaken(r, order, false);
+        CHECK(r.ccIcons.count(4) == 1 && r.ccIcons.at(4) == 2);
+        CHECK(r.ccSent.empty() && r.ccHolds.empty() && r.ccWatch.empty());
+    }
+    {
+        Run q = Start(&plan);
+        q.ccIcons[4] = 77;
+        Facts g = Party(0);
+        g.members = {CcMem("Magey", CcFamily::Polymorph)};
+        g.units = {Typed(1, 1, 10, kCreatureHumanoid), Typed(2, 100, 20, kCreatureHumanoid)};
+        std::string const order = Tick(q, g);
+        CHECK(order == "cc moon 2 Magey");
+        CcOrderTaken(q, order, false);
+        CHECK(q.ccIcons.count(4) == 1 && q.ccIcons.at(4) == 77);
+    }
+}
+
+// A stand-gate plain release keeps the free secondary target it waited for: a patrolling residue unit that was never
+// inserted into Run::standPullStatic still goes before the held primary, with its residue re-pull accounting.
+static void TestRangedStandPullPlainReleaseKeepsFreeResidueTarget()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.pullStand = false;
+    f.standPullPlainFallback = true;
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+    UnitFact held = Typed(12, 100, 10.0f, kCreatureHumanoid);
+    held.losLead = true;
+    held.patrols = false;
+    UnitFact free = Typed(22, 1, 40.0f, kCreatureHumanoid);
+    free.losLead = true;
+    free.patrols = true;
+    free.spawnOwned = true;
+    f.units = {held};
+    f.packResidue = {free};
+    r.ccSent.insert(12);
+    r.standPullMs = StandPullCapMs(r);
+    CHECK(Tick(r, f) == "pullback 22");
+    CHECK(r.residuePullGuid == 22 && r.residuePullEntry == 1 && r.packRepulls == 1);
+}
+
+// Abandoned cc assignments (CheckCc inserts ccGaveUp and leaves ccSent) do not reserve a unit: without a live control
+// aura the stand gate, its ceiling and PickPackPull treat it as free. A real aura keeps the unit reserved.
+static void TestAbandonedCcAssignmentIsNotReserved()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {300, 1}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    auto make = [&plan](bool ceiling)
+    {
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.pullStand = false;
+        f.members = {Mem("Tanky", 0)};
+        UnitFact abandoned = Typed(12, 300, 10.0f, kCreatureDemon);
+        abandoned.losLead = true;
+        UnitFact patroller = Typed(22, 1, 40.0f, kCreatureHumanoid);
+        patroller.losLead = true;
+        patroller.patrols = true;
+        f.units = {abandoned};
+        f.patrollers = {patroller};
+        r.ccSent.insert(12);
+        r.ccGaveUp.insert(12);
+        if (ceiling)
+            r.standPullMs = StandPullCapMs(r);
+        return std::make_pair(r, f);
+    };
+    {
+        auto [r, f] = make(false);
+        CHECK(Tick(r, f) == "pullback 12");
+    }
+    {
+        auto [r, f] = make(true);
+        CHECK(Tick(r, f) == "pullback 12");
+    }
+    {
+        Run p = Start(&plan, 1);
+        Facts g = StandParty();
+        g.pullStand = false;
+        UnitFact abandoned = Typed(12, 300, 10.0f, kCreatureDemon);
+        abandoned.losLead = true;
+        UnitFact free = Typed(11, 1, 20.0f, kCreatureHumanoid);
+        free.losLead = true;
+        g.units = {abandoned, free};
+        p.ccSent.insert(12);
+        p.ccGaveUp.insert(12);
+        CHECK(PickPackPull(p, g) == &g.units[0]);
+    }
+    {
+        Run p = Start(&plan, 1);
+        Facts g = StandParty();
+        g.pullStand = false;
+        UnitFact controlled = Typed(12, 300, 10.0f, kCreatureDemon);
+        controlled.losLead = true;
+        controlled.polymorphed = true;
+        UnitFact free = Typed(11, 1, 20.0f, kCreatureHumanoid);
+        free.losLead = true;
+        g.units = {controlled, free};
+        p.ccSent.insert(12);
+        p.ccGaveUp.insert(12);
+        CHECK(PickPackPull(p, g) == &g.units[1]);
+    }
+}
+
+// A pending pre-pull Sap keeps ticking during a stand patrol wait: the gate holds for an out-of-shot patroller and
+// FightStep returns before PullUnit, so the wait is serviced there and the rogue is cleared on time.
+static void TestPendingSapTicksDuringPatrolWait()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100, 1}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.members = {Mem("Tanky", 0), CcMem("Roguey", CcFamily::Sap)};
+    UnitFact target = Typed(12, 100, 10.0f, kCreatureHumanoid);
+    target.losLead = true;
+    UnitFact second = Typed(22, 1, 20.0f, kCreatureHumanoid);
+    second.losLead = true;
+    second.patrols = true;
+    f.units = {target, second};
+    CHECK(Tick(r, f) == "cc moon 12 Roguey");
+    f.units[1].distLead = 60.0f; // it patrolled out of range
+    f.units[1].losLead = false;
+    std::string order;
+    for (std::uint32_t i = 0; i <= kSapWaitMs / kTickMs + 2 && order.empty(); ++i)
+        order = Tick(r, f);
+    CHECK(order == "cc clear Roguey moon 12");
+}
+
+// A plan cc picker never targets a unit already under a control aura (a player's Sap), as the automatic picker does.
+static void TestPlanCcPickSkipsPlayerControlledTarget()
+{
+    DungeonPlan plan = CcPlan({100, 101});
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.members = {CcMem("Magey", CcFamily::Polymorph)};
+    UnitFact sapped = Typed(12, 100, 10, kCreatureHumanoid);
+    sapped.polymorphed = true;
+    UnitFact free = Typed(11, 101, 20, kCreatureHumanoid);
+    f.units = {sapped, free};
+    const UnitFact* const pick = PickCc(r, f, 0);
+    CHECK(pick == &f.units[1]);
+    CHECK(Tick(r, f) == "pullback 11");
+    CHECK(r.ccSent.empty());
+}
+
+// Patroller facts carry the control aura and attack/stealth state, so the stand gate does not treat a player-sapped
+// patroller as a free pull target. The facts are built through the host read, not a hand-built UnitFact.
+static void TestHostReadPatrollerCcAndStealthFacts()
+{
+    namespace fx = TortoiseBots::run::facts;
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100, 1}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    plan.ccPriority = {100};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+    fx::CreatureObs unit;
+    unit.handle = 12;
+    unit.entry = 100;
+    unit.x = 4.0f;
+    unit.distLead = 4.0f;
+    unit.healthPct = 100.0f;
+    unit.hostile = true;
+    unit.attackable = true;
+    fx::CreatureObs sapped;
+    sapped.handle = 22;
+    sapped.entry = 1;
+    sapped.x = 20.0f;
+    sapped.distLead = 20.0f;
+    sapped.healthPct = 100.0f;
+    sapped.hostile = true;
+    sapped.attackable = true;
+    sapped.ownWaypoint = true;
+    sapped.polymorphed = true;
+    fx::CreatureObs stealthed;
+    stealthed.handle = 23;
+    stealthed.entry = 1;
+    stealthed.x = 22.0f;
+    stealthed.distLead = 22.0f;
+    stealthed.healthPct = 100.0f;
+    stealthed.hostile = true;
+    stealthed.attackable = false;
+    stealthed.stealthed = true;
+    stealthed.ownWaypoint = true;
+    fx::OwnBossObs own;
+    fx::ReadStepCreatures(f, r, *Current(r), 0.0f, {unit, sapped, stealthed}, own, fx::GroundFn());
+    CHECK(f.units.size() == 1 && f.patrollers.size() == 2);
+    CHECK(f.patrollers[0].polymorphed && f.patrollers[0].attackable && !f.patrollers[0].stealthed);
+    CHECK(!f.patrollers[1].polymorphed && !f.patrollers[1].attackable && f.patrollers[1].stealthed);
+    fx::FillStandPullUnits(f, [](std::uint64_t, bool wantLos, fx::StandPullUnitObs& out)
+    {
+        out.read = true;
+        out.los = wantLos;
+        out.ownWaypoint = true;
+    });
+    CHECK(f.units[0].losLead && f.patrollers[0].losLead && f.patrollers[1].losLead);
+    CHECK(Tick(r, f) == "pullback 12");
+}
+
 static void TestAutoCcLevelGap()
 {
     DungeonPlan plan = CcPlan({});
@@ -79023,12 +79908,14 @@ static void TestAutoCcLevelGap()
     f.units = {held, AutoHumanoid(2, 20, false, 64)};
     {
         Run r = Start(&plan);
-        CHECK(Tick(r, f) == "pullback 1"); // +4 levels: another bot's
+        CHECK(PickCc(r, f, 0) == nullptr); // +4 levels: another bot's
+        CHECK(Tick(r, f) == "pullback 2"); // the held unit 1 is not broken
     }
     f.units[1].level = 63;
     {
         Run r = Start(&plan);
-        CHECK(Tick(r, f) == "cc moon 2 Magey polymorph"); // +3 is the core's hit chance's edge
+        CHECK(PickCc(r, f, 0) && PickCc(r, f, 0)->guid == 2); // +3 is the core's hit chance's edge
+        CHECK(Tick(r, f) == "pullback 2"); // the only free unit is the mark itself: never marked on its own pull
     }
 }
 
@@ -99140,6 +100027,30 @@ int main()
     TestAutoCcFearOnlyWithRoomAndKey();
     TestAutoCcSeductionOrderNamesItsFamily();
     TestAutoCcRefusedOrderIsNoHold();
+    TestRangedStandPullSkipsItsCrowdControlTarget();
+    TestRangedStandPullFallsBackToDeferredPlainUnit();
+    TestRangedStandPullReservedStaticKeepsPatrolClearance();
+    TestRangedStandPullStaticResidueStaysOnTheRepullPath();
+    TestRangedStandPullSacrificesTheProspectiveMarkBeforeAHold();
+    TestRangedStandPullAutoCcRefusalsAreBounded();
+    TestRangedStandPullStaticResidueMixedWithCcKeepsAccounting();
+    TestRangedStandPullFallbackUsesEligibleCcReservation();
+    TestRangedStandPullAutoCcEvaluatesTheActualAlternative();
+    TestRangedStandPullAutoCcReservesOnlyAnEligibleMark();
+    TestRangedStandPullCeilingFiltersIneligibleSecondary();
+    TestManualCcRefusalDropsHoldAndStopsAfterTheCap();
+    TestManualCcRefusedResendKeepsTheAcceptedHold();
+    TestRangedStandPullDeferredProspectiveMarkBeatsAnExistingHold();
+    TestRangedStandPullStaticResiduePullsCountProgress();
+    TestRangedStandPullKeepsPlayerControlledTargetHeld();
+    TestRangedStandPullStaticResidueCapWithMarginOff();
+    TestRangedStandPullCeilingPlainReleaseArmsPatrolClearance();
+    TestManualCcRefusalKeepsTheRunsExistingIcon();
+    TestRangedStandPullPlainReleaseKeepsFreeResidueTarget();
+    TestAbandonedCcAssignmentIsNotReserved();
+    TestPendingSapTicksDuringPatrolWait();
+    TestPlanCcPickSkipsPlayerControlledTarget();
+    TestHostReadPatrollerCcAndStealthFacts();
     TestAutoCcLevelGap();
     TestAutoCcJoinerInTheFight();
     TestPrePullMarksCastWhenThePackOpens();

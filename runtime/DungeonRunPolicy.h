@@ -1851,6 +1851,9 @@ constexpr std::uint32_t kSapWaitMs = 15000;
 // and casts 1.5 s; Polymorphs landed 7-8 s into its fight), else once more,
 // then noted.
 constexpr std::uint32_t kCcLandMs = 8000;
+// A plan or automatic pre-pull cc order refused this many times for one unit a step: the target is left alone and the
+// pull goes on.
+constexpr std::uint32_t kCcRefusalLimit = 2;
 // The aggro estimate's rest waits (Facts::joinerCeiling) a step: after that a pull goes out without one.
 constexpr std::uint32_t kMaxJoinerRests = 3;
 
@@ -4828,6 +4831,9 @@ struct Run
     // ... and the marks given up on (the aura did not show after the order and its one re-send): no body will be
     // held by them, so they count in no threshold.
     std::unordered_set<std::uint64_t> ccGaveUp;
+    // Plan cc orders and automatic pre-pull/joiner orders the host refused on a unit this step (kCcRefusalLimit): the
+    // order is tried again while under the limit, then the unit is left alone so the pull can go out.
+    std::unordered_map<std::uint64_t, std::uint32_t> ccRefusals;
     // Who holds which unit (issue #1159): one unit per bot and per mark while
     // that unit lives among the step's units; a unit is never given a second bot.
     struct CcHold
@@ -4906,6 +4912,9 @@ struct Run
     // whole run, not the step): the run reuses only these and clears them at
     // its end (CcIconsToClear), and never moves an icon it did not set.
     std::unordered_map<int, std::uint64_t> ccIcons;
+    // The mapping each cc assignment replaced (RegisterCcOrder), restored when that order is refused
+    // (CcOrderTaken): icon slot -> the unit it held before (0 = none).
+    std::unordered_map<int, std::uint64_t> ccIconPrev;
     std::uint64_t focusGuid = 0;              // the kill-first unit focused in this fight
     std::uint64_t focusSentMs = 0;            // runMs of the focus order last sent for it (kTotemRefocusMs)
     // Kill-first units whose focus was refused (kFocusRefusedIgnoreMs): unit ->
@@ -7341,6 +7350,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.memberYd.clear();
     r.ccSent.clear();
     r.ccGaveUp.clear();
+    r.ccRefusals.clear();
     r.joinerHeld.clear();
     r.joinerRest = false;
     r.restForJoiners = false;
@@ -16929,6 +16939,29 @@ inline void SyncCcWatch(Run& r)
     r.ccWaitMs = r.ccWatch.empty() ? 0 : r.ccWatch.front().waitMs;
 }
 
+// Roll back the icon a refused cc assignment replaced, keeping any icon the run already owned for the unit.
+inline void RollbackCcIcon(Run& r, std::string const& order, std::uint64_t guid)
+{
+    std::size_t const markEnd = order.find(' ', 3);
+    int const icon = markEnd == std::string::npos ? -1 : CcMarkIcon(order.substr(3, markEnd - 3));
+    auto const prev = icon >= 0 ? r.ccIconPrev.find(icon) : r.ccIconPrev.end();
+    if (prev != r.ccIconPrev.end())
+    {
+        auto cur = r.ccIcons.find(icon);
+        if (cur == r.ccIcons.end() || cur->second == guid)
+        {
+            if (prev->second)
+                r.ccIcons[icon] = prev->second;
+            else if (cur != r.ccIcons.end())
+                r.ccIcons.erase(cur);
+        }
+        r.ccIconPrev.erase(prev);
+        return;
+    }
+    for (auto it = r.ccIcons.begin(); it != r.ccIcons.end();)
+        it = it->second == guid ? r.ccIcons.erase(it) : std::next(it);
+}
+
 // The glue's answer to the automatic cc order it sent this tick
 // (Commander, right after IssueRunOrder). Accepted: the registered hold
 // stands. Refused: nothing was assigned, so the unit, its bot, its mark, the
@@ -16938,7 +16971,43 @@ inline void SyncCcWatch(Run& r)
 TB_RUN_FN void CcOrderTaken(Run& r, std::string const& order, bool accepted)
 {
     if (r.ccAutoPending.order.empty() || r.ccAutoPending.order != order)
+    {
+        // A refused manual (plan) order assigned nothing either: drop the hold, watch, sent mark and icon it
+        // registered so the next tick may place it again (or leave it after the retry cap) and the pull can go out.
+        if (accepted || order.compare(0, 3, "cc ") != 0 || order.compare(0, 9, "cc clear ") == 0)
+            return;
+        std::size_t const s1 = order.find(' ', 3);
+        if (s1 == std::string::npos)
+            return;
+        std::size_t const s2 = order.find(' ', s1 + 1);
+        if (s2 == std::string::npos || s1 + 1 >= s2)
+            return;
+        std::uint64_t guid = 0;
+        for (std::size_t i = s1 + 1; i < s2; ++i)
+        {
+            if (order[i] < '0' || order[i] > '9')
+                return;
+            guid = guid * 10 + static_cast<std::uint64_t>(order[i] - '0');
+        }
+        std::size_t const s3 = order.find(' ', s2 + 1);
+        std::string const bot = order.substr(s2 + 1, s3 == std::string::npos ? std::string::npos : s3 - s2 - 1);
+        auto const hold = r.ccHolds.find(guid);
+        if (hold == r.ccHolds.end() || hold->second.bot != bot || hold->second.autoOrder)
+            return;
+        // CheckCc's re-send of an accepted hold: the host keeps the old assignment, so the hold and its watch stay
+        // (the watch ends as not landed if the aura still does not show).
+        for (auto const& w : r.ccWatch)
+            if (w.guid == guid && w.resent)
+                return;
+        r.ccSent.erase(guid);
+        r.ccHolds.erase(hold);
+        for (auto it = r.ccWatch.begin(); it != r.ccWatch.end();)
+            it = it->guid == guid ? r.ccWatch.erase(it) : it + 1;
+        SyncCcWatch(r);
+        RollbackCcIcon(r, order, guid);
+        ++r.ccRefusals[guid];
         return;
+    }
     Run::CcAutoOrder const pending = r.ccAutoPending;
     r.ccAutoPending = Run::CcAutoOrder();
     if (accepted || pending.resend)
@@ -16953,14 +17022,10 @@ TB_RUN_FN void CcOrderTaken(Run& r, std::string const& order, bool accepted)
         for (auto it = r.ccWatch.begin(); it != r.ccWatch.end();)
             it = it->guid == pending.guid ? r.ccWatch.erase(it) : it + 1;
         SyncCcWatch(r);
-        for (auto it = r.ccIcons.begin(); it != r.ccIcons.end();)
-        {
-            if (it->second == pending.guid)
-                it = r.ccIcons.erase(it);
-            else
-                ++it;
-        }
+        RollbackCcIcon(r, order, pending.guid);
     }
+    if (!pending.reapplied)
+        ++r.ccRefusals[pending.guid];
     if (pending.budget && r.ccAutoOrders)
         --r.ccAutoOrders;
     if (pending.reapplied)
@@ -17566,7 +17631,10 @@ inline void RegisterCcOrder(Run& r, const CcPick& pick, std::uint64_t guid)
     Run::CcHold hold{pick.bot, pick.mark, pick.family, pick.autoOrder, ++r.ccAssignSeq};
     r.ccHolds[guid] = hold;
     r.ccLatestAssign[pick.bot] = hold.assignSeq;
-    r.ccIcons[CcMarkIcon(pick.mark)] = guid;
+    int const icon = CcMarkIcon(pick.mark);
+    auto const prior = r.ccIcons.find(icon);
+    r.ccIconPrev[icon] = prior == r.ccIcons.end() ? 0 : prior->second;
+    r.ccIcons[icon] = guid;
     // One watch a unit: a re-send while the first watch is still pending starts that watch over, so CheckCc cannot
     // re-send the same hold twice by itself.
     for (Run::CcWatch& w : r.ccWatch)
@@ -17669,8 +17737,11 @@ inline CcPick PickCcOrderPlan(const Run& r, const Facts& f, std::uint64_t pullGu
     std::size_t bestSpell = 0;
     for (const UnitFact& u : f.units)
     {
-        if (u.guid == pullGuid || !Pullable(r, f, u) || r.ccSent.count(u.guid) || BossStepUnit(step, u.entry, u.formOf) ||
-            r.plan->KillFirstRank(u.entry) >= 0)
+        if (u.guid == pullGuid || !Pullable(r, f, u) || r.ccSent.count(u.guid) || u.polymorphed ||
+            BossStepUnit(step, u.entry, u.formOf) || r.plan->KillFirstRank(u.entry) >= 0)
+            continue;
+        auto const refused = r.ccRefusals.find(u.guid);
+        if (refused != r.ccRefusals.end() && refused->second >= kCcRefusalLimit)
             continue;
         int const rank = r.plan->CcRank(u.entry);
         if (rank < 0)
@@ -17746,9 +17817,11 @@ inline CcPick RunAutoCcPickOrder(const Run& r, const Facts& f, std::uint64_t pul
     for (const UnitFact& u : f.units)
     {
         auto const reapplied = r.ccReapplied.find(u.guid);
+        auto const refused = r.ccRefusals.find(u.guid);
         if (u.guid == pullGuid || !Pullable(r, f, u) || r.ccSent.count(u.guid) || BossStepUnit(step, u.entry, u.formOf) ||
             PlanBossEntry(r, u.entry) || r.plan->KillFirstRank(u.entry) >= 0 || FightKillFirst(f, u.guid) ||
             f.bossTacticNoCc.count(u.entry) || u.polymorphed || u.partyHits || RunCcSkipsUnit(r, u) ||
+            (refused != r.ccRefusals.end() && refused->second >= kCcRefusalLimit) ||
             u.victimTank || u.guid == f.leadTargetGuid || (r.focusGuid && u.guid == r.focusGuid) ||
             r.healerGuardAssigned.count(u.guid) || RespawnsQuickly(u.respawnSec) ||
             (reapplied != r.ccReapplied.end() && reapplied->second >= kRunCcReapplies))
@@ -17963,7 +18036,9 @@ inline bool RunAutoCcFightTick(Run& r, const Facts& f, const PlanStep& s, std::u
         for (const UnitFact& u : *list)
         {
             auto const reapplied = r.ccReapplied.find(u.guid);
+            auto const refused = r.ccRefusals.find(u.guid);
             if (!u.guid || !u.hostile || !u.attackable || u.evading || u.polymorphed || RunCcSkipsUnit(r, u) ||
+                (refused != r.ccRefusals.end() && refused->second >= kCcRefusalLimit) ||
                 r.ccSent.count(u.guid) || ReleasedRunnerBeyondLeash(r, u.guid, u.x, u.y, u.z) ||
                 u.partyHits || u.victimTank ||
                 u.guid == f.leadTargetGuid ||
@@ -20395,46 +20470,126 @@ inline bool ShootableFromLead(const Facts& f, const UnitFact& u)
     return u.losLead && u.distLead <= f.leadShotYd - kShotMarginYd;
 }
 
+inline bool PackResidueOpenUnit(const Run& r, const Facts& f, const UnitFact& u);
+inline bool PatrollerToWaitFor(const Run& r, const Facts& f, const UnitFact& u);
+
+// Whether the run treats a unit as under crowd control: a live control aura, or a step order sent that was not given up
+// on. Run::ccSent is only the step's once-per-step send record: CheckCc can give a failed or broken hold up
+// (Run::ccGaveUp) while that record stays.
+inline bool CcReservedUnit(const Run& r, const UnitFact& u)
+{
+    return u.polymorphed || (r.ccSent.count(u.guid) != 0 && !r.ccGaveUp.count(u.guid));
+}
+
+// Whether the crowd-control order picked for a pull will actually go out: its caster can cast from a stand-pull row's
+// stand (StandPullCcFromStand), and under automatic crowd control the pull is over the row's threshold or the plan
+// lists the unit, with the step's order budget left. `alternative` is the unit the pull would go out on if the pick
+// reserves it (null: the pick itself is the only pullable unit).
+inline bool PullCcReserved(const Run& r, const Facts& f, const PlanStep* s, const CcPick& pick,
+    const UnitFact* alternative)
+{
+    if (!pick.unit)
+        return false;
+    if (!StandPullCcFromStand(r, f, pick.bot))
+        return false;
+    if (f.autoCc)
+    {
+        bool const listed = r.plan && r.plan->CcRank(pick.unit->entry) >= 0;
+        std::uint32_t const threshold = s ? RunAutoCcThreshold(*s, f) : f.autoCcAbove;
+        bool const over = CcBodiesOpen(r, f, RunAutoCcBodies(r, f, alternative ? *alternative : *pick.unit)) > threshold;
+        if (r.ccAutoOrders >= kRunCcAutoOrdersPerStep || (!over && !listed))
+            return false;
+    }
+    return true;
+}
+
 // A pack's pull target (a pull step): a kill_first unit first (best rank,
 // then nearest), else the nearest; never the unit the crowd control is for,
-// or a crowd-controlled one, while another can be pulled. Null for none.
+// or a crowd-controlled one, while another can be pulled. A unit the stand
+// gate left to the plain pull is still pullable in the residue band or among
+// the patrollers and goes before that fallback. Null for none.
 // With the pull stand on, among units of the same rank one the tank can shoot
 // from where it stands goes before a nearer one it cannot.
 inline const UnitFact* PickPackPull(const Run& r, const Facts& f)
 {
-    const UnitFact* cc = PickCc(r, f, 0);
-    const UnitFact* best = nullptr;
-    const UnitFact* held = nullptr;
-    int bestRank = -1;
-    bool const stand = PullStandOn(r, f);
-    for (const UnitFact& u : f.units)
+    CcPick const ccPick = PickCcOrder(r, f, 0);
+    const UnitFact* const cc = ccPick.unit;
+    auto choose = [&](bool reserveCc) -> const UnitFact*
     {
-        if (!Pullable(r, f, u))
-            continue;
-        if ((cc && u.guid == cc->guid) || r.ccSent.count(u.guid))
+        const UnitFact* best = nullptr;
+        const UnitFact* held = nullptr;
+        const UnitFact* prospective = nullptr;
+        int bestRank = -1;
+        bool const stand = PullStandOn(r, f);
+        auto isCc = [&](const UnitFact& u)
         {
-            if (!held || u.distLead < held->distLead)
-                held = &u;
-            continue;
+            return (reserveCc && cc && u.guid == cc->guid) || CcReservedUnit(r, u);
+        };
+        auto reserveSlot = [&](const UnitFact& u) -> const UnitFact*&
+        {
+            if (reserveCc && cc && u.guid == cc->guid && !CcReservedUnit(r, u))
+                return prospective;
+            return held;
+        };
+        auto take = [&](const UnitFact& u)
+        {
+            int const rank = r.plan ? r.plan->KillFirstRank(u.entry) : -1;
+            bool better = !best;
+            if (best)
+            {
+                if (rank >= 0 && (bestRank < 0 || rank < bestRank))
+                    better = true;
+                else if (rank == bestRank && stand && ShootableFromLead(f, u) != ShootableFromLead(f, *best))
+                    better = ShootableFromLead(f, u);
+                else if (rank == bestRank && u.distLead < best->distLead)
+                    better = true;
+            }
+            if (better)
+            {
+                best = &u;
+                bestRank = rank;
+            }
+        };
+        for (const UnitFact& u : f.units)
+        {
+            if (!Pullable(r, f, u))
+                continue;
+            if (isCc(u))
+            {
+                const UnitFact*& slot = reserveSlot(u);
+                if (!slot || u.distLead < slot->distLead)
+                    slot = &u;
+                continue;
+            }
+            take(u);
         }
-        int const rank = r.plan ? r.plan->KillFirstRank(u.entry) : -1;
-        bool better = !best;
+        if (!best && (held || prospective))
+        {
+            for (const std::vector<UnitFact>* list : {&f.packResidue, &f.patrollers})
+            {
+                for (const UnitFact& u : *list)
+                {
+                    if ((!r.standPullStatic.count(u.guid) && !r.standPullPlainArmed) || !Pullable(r, f, u) ||
+                        isCc(u))
+                        continue;
+                    if (list == &f.packResidue && !PackResidueOpenUnit(r, f, u))
+                        continue;
+                    if (list == &f.patrollers && !PatrollerToWaitFor(r, f, u))
+                        continue;
+                    take(u);
+                }
+            }
+        }
         if (best)
-        {
-            if (rank >= 0 && (bestRank < 0 || rank < bestRank))
-                better = true;
-            else if (rank == bestRank && stand && ShootableFromLead(f, u) != ShootableFromLead(f, *best))
-                better = ShootableFromLead(f, u);
-            else if (rank == bestRank && u.distLead < best->distLead)
-                better = true;
-        }
-        if (better)
-        {
-            best = &u;
-            bestRank = rank;
-        }
-    }
-    return best ? best : held;
+            return best;
+        if (prospective)
+            return prospective;
+        return held;
+    };
+    const UnitFact* const alternative = cc ? choose(true) : nullptr;
+    bool const reserveCc = cc && PullCcReserved(r, f, Current(r), ccPick,
+        alternative && alternative->guid != cc->guid ? alternative : nullptr);
+    return choose(reserveCc);
 }
 
 // Whether the kill_first focus is bounded by distance: on a pull or move
@@ -31475,6 +31630,64 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     bool const bodyRow = StandPullBody(r, s);
     auto const patrolGated = [&](const UnitFact& u) { return StandPullPatrollerWaits(r, &s, u); };
     auto const shotYdOf = [&](const UnitFact& u) { return StandPullShotYd(st, u); };
+    float const inShot = f.leadShotYd - kStandPullMarginYd;
+    auto inShotOf = [&](const UnitFact& u) { return !patrolGated(u) && u.losLead && shotYdOf(u) <= inShot; };
+    // The party's spot against the stand: a unit is judged unable to come only from the stand (off it, the walk back
+    // brings the party there first and the unit is judged there), and the clearance is read at the stand.
+    float const fromStand = st ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) : 0.0f;
+    float const clearYd = StandPullClearYd(s);
+    float const pathClearYd = StandPullPathClearYdOf(s);
+    float const stepOffBound = StandPullStepOffYdOf(r, s);
+    auto betterPull = [&](const UnitFact& u, const UnitFact& cur)
+    {
+        if (inShotOf(u) != inShotOf(cur))
+            return inShotOf(u);
+        int const rank = r.plan ? r.plan->KillFirstRank(u.entry) : -1;
+        int const curRank = r.plan ? r.plan->KillFirstRank(cur.entry) : -1;
+        if (rank != curRank)
+            return rank >= 0 && (curRank < 0 || rank < curRank);
+        return shotYdOf(u) < shotYdOf(cur);
+    };
+    // The best pull target other than `ccGuid` when its mark reserves it: the same judgement and ordering the gate's
+    // own pick below uses (static units excluded; shot availability, kill rank, then shot distance).
+    auto bestAlternative = [&](std::uint64_t ccGuid) -> const UnitFact*
+    {
+        const UnitFact* best = nullptr;
+        auto considerAlt = [&](const UnitFact& u)
+        {
+            if (!Pullable(r, f, u) || u.guid == ccGuid || CcReservedUnit(r, u))
+                return;
+            if (!best || betterPull(u, *best))
+                best = &u;
+        };
+        for (const UnitFact& u : f.units)
+        {
+            if (!Pullable(r, f, u) || r.standPullStatic.count(u.guid))
+                continue;
+            if (fromStand <= kHoldReturnYd && !u.patrols && !inShotOf(u) && !BodyPullStepOffEligible(r, f, s, u))
+                continue;
+            considerAlt(u);
+        }
+        for (const UnitFact& u : f.packResidue)
+            if (PackResidueOpenUnit(r, f, u) && !r.standPullStatic.count(u.guid))
+                considerAlt(u);
+        for (const UnitFact& u : f.patrollers)
+            if (PatrollerToWaitFor(r, f, u) && !r.standPullStatic.count(u.guid))
+                considerAlt(u);
+        return best;
+    };
+    // The unit the run is about to crowd-control (or already sent an order to) is not the gate's pull target while
+    // another unit can be pulled; it stays the fallback when no other pullable unit is left. A prospective mark that
+    // will not go out (over the automatic threshold or listed, with the order budget left, and the bot on the stand)
+    // reserves nothing.
+    CcPick const gatePick = PickCcOrder(r, f, 0);
+    const UnitFact* gateCc = gatePick.unit;
+    if (gateCc && !PullCcReserved(r, f, &s, gatePick, bestAlternative(gateCc->guid)))
+        gateCc = nullptr;
+    auto reservedUnit = [&](const UnitFact& u)
+    {
+        return (gateCc && u.guid == gateCc->guid) || CcReservedUnit(r, u);
+    };
     // A kPlanFlagStandPullNoWalk row with no stand (no move row right before it in its leg: the flag would act as off) has
     // nothing to shoot from: it pauses once, before any other rule can send a plain pull (#1028).
     if (StandPullNoWalk(s) && !r.standPullNoWalkAsked && f.leadAlive && !st)
@@ -31728,20 +31941,57 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         // through the gate below instead of pausing or going plain; with nothing to pull the row goes on as before; and an
         // unanswered row whose wait ends in a pause pauses once before anything walks off the stand.
         const UnitFact* best = nullptr;
+        const UnitFact* prospectiveBest = nullptr;
+        const UnitFact* heldBest = nullptr;
         bool bestInShot = false;
+        bool prospectiveInShot = false;
+        bool heldInShot = false;
         if (StandPullPullRow(r) && f.leadAlive)
             for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
                 for (const UnitFact& u : *list)
-                    if (Pullable(r, f, u))
+                    if (Pullable(r, f, u) &&
+                        (list != &f.packResidue || PackResidueOpenUnit(r, f, u)) &&
+                        (list != &f.patrollers || PatrollerToWaitFor(r, f, u)))
                     {
                         bool const inShotU = !patrolGated(u) && f.leadShotYd > kShotMarginYd && u.losLead &&
                             shotYdOf(u) <= f.leadShotYd - kStandPullMarginYd;
+                        if (gateCc && u.guid == gateCc->guid)
+                        {
+                            if (!prospectiveBest || (inShotU && !prospectiveInShot))
+                            {
+                                prospectiveBest = &u;
+                                prospectiveInShot = inShotU;
+                            }
+                            continue;
+                        }
+                        if (CcReservedUnit(r, u))
+                        {
+                            if (!heldBest || (inShotU && !heldInShot))
+                            {
+                                heldBest = &u;
+                                heldInShot = inShotU;
+                            }
+                            continue;
+                        }
                         if (!best || (inShotU && !bestInShot))
                         {
                             best = &u;
                             bestInShot = inShotU;
                         }
                     }
+        if (!best)
+        {
+            if (prospectiveBest)
+            {
+                best = prospectiveBest;
+                bestInShot = prospectiveInShot;
+            }
+            else
+            {
+                best = heldBest;
+                bestInShot = heldInShot;
+            }
+        }
         StandPullWaitFacts spent;
         spent.sight = !best ? StandPullSight::Nothing : bestInShot ? StandPullSight::InShot
             : best->losLead ? StandPullSight::InSight : StandPullSight::Located;
@@ -31782,7 +32032,10 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         // formation: the gate is spent and the row goes on to its plain pull or approach.
         if (verdict.verdict == StandPullVerdict::PlainPull && !r.standPullNoWalkAsked &&
             !StandPullHasAwayFormation(r, f))
+        {
             MarkStandPullSpent(r);
+            r.standPullPlainArmed = true;
+        }
         if (verdict.verdict != StandPullVerdict::Pull || r.standPullNoWalkAsked)
             return nullptr;
     }
@@ -31839,11 +32092,6 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     if (f.standPullPreCc &&
         ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) > kArriveYd)
         return nullptr;
-    float const inShot = f.leadShotYd - kStandPullMarginYd;
-    auto inShotOf = [&](const UnitFact& u) { return !patrolGated(u) && u.losLead && shotYdOf(u) <= inShot; };
-    // The party's spot against the stand: a unit is judged unable to come only from the stand (off it, the walk back
-    // brings the party there first and the unit is judged there), and the clearance is read at the stand.
-    float const fromStand = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
     // TortoiseBots.Run.PatrollerShotGate: the stand judged the unit in shot, but the pullback goes out from the lead:
     // when its own shot cannot reach, walk it back to the stand first (never a nonstationary pullback out of range).
     auto moveToStandForShot = [&](const UnitFact& u) -> bool
@@ -31856,35 +32104,17 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 " (" + Num(u.distLead) + " yd from the lead, the shot " + Num(f.leadShotYd) + " yd)";
         return true;
     };
-    float const clearYd = StandPullClearYd(s);
-    float const pathClearYd = StandPullPathClearYdOf(s);
-    float const stepOffBound = StandPullStepOffYdOf(r, s);
     const UnitFact* pick = nullptr;
+    const UnitFact* prospectivePick = nullptr;
+    const UnitFact* heldPick = nullptr;
     auto consider = [&](const UnitFact& u)
     {
         if (!Pullable(r, f, u))
             return;
-        if (!pick)
-        {
-            pick = &u;
-            return;
-        }
-        if (inShotOf(u) != inShotOf(*pick))
-        {
-            if (inShotOf(u))
-                pick = &u;
-            return;
-        }
-        int const rank = r.plan ? r.plan->KillFirstRank(u.entry) : -1;
-        int const pickRank = r.plan ? r.plan->KillFirstRank(pick->entry) : -1;
-        if (rank != pickRank)
-        {
-            if (rank >= 0 && (pickRank < 0 || rank < pickRank))
-                pick = &u;
-            return;
-        }
-        if (shotYdOf(u) < shotYdOf(*pick))
-            pick = &u;
+        const UnitFact*& best = gateCc && u.guid == gateCc->guid ? prospectivePick
+            : CcReservedUnit(r, u) ? heldPick : pick;
+        if (!best || betterPull(u, *best))
+            best = &u;
     };
 
     // Where another patrol stands off the pull (`what` of the wait notes): its distance from the lead bot, from the pull's
@@ -31955,6 +32185,45 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             " yd shot (" + staticList + "): the step pulls them as a plain pull";
         return nullptr;
     }
+    // A unit left to the plain pull (Run::standPullStatic) is still pullable through PickPackPull: never let the
+    // crowd-control fallback reserve it for a gate shot while such a non-CC unit stands deferred.
+    auto staticPullable = [&](const UnitFact& u, const std::vector<UnitFact>* list)
+    {
+        if (!r.standPullStatic.count(u.guid) || !Pullable(r, f, u))
+            return false;
+        if (list == &f.packResidue && !PackResidueOpenUnit(r, f, u))
+            return false;
+        if (list == &f.patrollers && !PatrollerToWaitFor(r, f, u))
+            return false;
+        return true;
+    };
+    auto deferredPlainPullable = [&]()
+    {
+        for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+            for (const UnitFact& u : *list)
+                if (staticPullable(u, list) && !reservedUnit(u))
+                    return true;
+        return false;
+    };
+    // A deferred static unit that is the gate's prospective mark stays a prospective candidate ahead of an existing
+    // hold: the plain pull goes out on it before the held unit, never heldPick first.
+    auto deferredProspectivePullable = [&]()
+    {
+        if (!gateCc)
+            return false;
+        for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+            for (const UnitFact& u : *list)
+                if (u.guid == gateCc->guid && staticPullable(u, list))
+                    return true;
+        return false;
+    };
+    if (!pick && !deferredPlainPullable() && !deferredProspectivePullable())
+    {
+        if (prospectivePick)
+            pick = prospectivePick;
+        else if (heldPick)
+            pick = heldPick;
+    }
     if (!pick)
     {
         // The units the row left to the plain pull (Run::standPullStatic): the plain pull still goes out past the same
@@ -31972,12 +32241,16 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         const UnitFact* other = nullptr;
         const UnitFact* blocked = nullptr; // the static unit whose pull the patrol stands in the way of
         OtherPatrolHold hold;
+        bool const reservedFallback = !deferredPlainPullable();
         if (fromStand <= kHoldReturnYd)
             for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
             {
                 for (const UnitFact& u : *list)
                 {
-                    if (!r.standPullStatic.count(u.guid) || !Pullable(r, f, u))
+                    if (!r.standPullStatic.count(u.guid) || !Pullable(r, f, u) ||
+                        (reservedUnit(u) && !reservedFallback))
+                        continue;
+                    if (list == &f.packResidue && !PackResidueOpenUnit(r, f, u))
                         continue;
                     if (list == &f.patrollers && !PatrollerToWaitFor(r, f, u))
                         continue;
@@ -33723,6 +33996,12 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     const UnitFact* pick = PatrolStandPullGate(r, f, s, dt, order, patrolHeld, wander == WanderTick::Released);
     if (patrolHeld)
     {
+        if (SapWait(r, f, dt, order))
+        {
+            r.standPullShotGuid = 0; // the pull never went out (a sap order, clear or wait)
+            if (!order.empty())
+                return;
+        }
         StandPullHoldMembersTick(r, f, order); // #945: the party waits on the stand, nobody ahead in the room
         return;
     }
@@ -33734,6 +34013,24 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     for (std::uint32_t entry : killOrder)
         if (!pick)
             pick = PickPull(r, f, f.units, entry);
+    // A static residue unit the plain pull's fallback selects (a mixed pack whose only other unit is reserved for crowd
+    // control) stays on PackResidueTick's terms: the re-pull cap pauses it here, and an actual pull below records it.
+    auto const residuePick = [&](const UnitFact& u)
+    {
+        if (!r.standPullStatic.count(u.guid) && !r.standPullPlainArmed)
+            return false;
+        for (const UnitFact& res : f.packResidue)
+            if (res.guid == u.guid)
+                return true;
+        return false;
+    };
+    bool const pickResidue = pick && residuePick(*pick);
+    if (pickResidue && r.packRepulls >= f.packClearRepulls)
+    {
+        if (PackResidueTick(r, f, s, dt, order))
+            return;
+        pick = nullptr;
+    }
     if (unseenAtStand && !pick)
     {
         // Nothing of the pack to pull from the stand, its point out of sight: hold (never 'pack cleared' unseen).
@@ -33868,7 +34165,14 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
             return;
         // Pulls that kill nothing, three in a row: the rest of the pack is
         // out of reach (a pit, a ledge). It is left, not counted cleared.
-        std::size_t const open = OpenUnits(r, f);
+        // A secondary target the ranged gate or the plain fallback can pull counts too, so killing it resets the streak.
+        std::size_t open = OpenUnits(r, f);
+        for (const UnitFact& u : f.packResidue)
+            if (Pullable(r, f, u) && PackResidueOpenUnit(r, f, u))
+                ++open;
+        for (const UnitFact& u : f.patrollers)
+            if (Pullable(r, f, u) && PatrollerToWaitFor(r, f, u))
+                ++open;
         // A tick the pull stand held (HoldForShot) is the same pull, not another one.
         if (r.phase != Phase::Gather && !r.shotStandPrep)
         {
@@ -33946,7 +34250,14 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
             }
         }
         std::size_t const sentBefore = r.ccSent.size();
+        auto const pullsBefore = r.pulls;
         PullUnit(r, f, *pick, order, ccPick.unit, false, dt);
+        if (pickResidue && r.pulls > pullsBefore)
+        {
+            r.residuePullGuid = pick->guid;
+            r.residuePullEntry = pick->entry;
+            ++r.packRepulls;
+        }
         if (f.autoCc && r.ccSent.size() > sentBefore)
             ++r.ccAutoOrders;
         if (ccPick.noMarkEntry && order.compare(0, 9, "pullback ") == 0)

@@ -834,8 +834,11 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.y = c.y;
         u.z = c.z;
         u.hostile = c.hostile;
+        u.stealthed = c.stealthed;
         u.evading = c.evading;
         u.fleeing = c.fleeing;
+        u.polymorphed = c.polymorphed;
+        u.attackable = c.attackable;
         u.spawnOwned = spawnOwned || (standPull && SpawnOwned(read, step.radius));
         u.formation = standPull ? c.formation : 0;
         u.spawnYd = read.spawnYd;
