@@ -18951,6 +18951,7 @@ constexpr std::uint32_t kStandHoldMemberHitMs = 3000;    // a member other than 
 constexpr std::uint32_t kStandHoldMemberHurtPct = 50;    // ... or a member under this many percent hp
 constexpr float kStandHoldRecallDz = 4.0f;               // a member this much above or below the stand is off it for the recall
 static_assert(RunTuning{}.standHoldRecallMs == 0, "TortoiseBots.Run.StandHoldRecallSec default is 0 (off)");
+static_assert(RunTuning{}.standHoldRangedHitKeep == false, "TortoiseBots.Run.StandHoldRangedHitKeep default is off");
 static_assert(RunTuning{}.standPullWanderWaitMs == 0, "TortoiseBots.Run.StandPullWanderWaitSec default is 0 (off)");
 constexpr std::uint32_t kStandFightBackTankWaitMs = 4000; // a fight-back tank waits this long for the party still on the firing stand's side, per pull
 
@@ -18966,6 +18967,32 @@ inline bool StandHoldPackEngaged(const Run& r, const Facts& f)
         if (u.guid && u.hostile && inPack(u))
             return true;
     return false;
+}
+
+// TortoiseBots.Run.StandHoldRangedHitKeep: a member whose every attacker is a ranged attacker standing past the chase
+// edge of the stand (it hits from where it stands, not in melee reach of the member) does not count toward the 3 s release.
+// A cut or unread member engaged list, or an attacker the list does not account for, keeps the old count: added only
+// when the member's attackers are all accounted for as far ranged attackers.
+inline bool StandHoldMemberCountsAsHit(const MemberFact& m, const PlanStep& stand)
+{
+    if (m.attackers == 0)
+        return false;
+    if (!m.engagedRead || m.engaged.empty())
+        return true;
+    std::uint32_t matched = 0;
+    for (const UnitFact& u : m.engaged)
+    {
+        if (!u.hitsParty)
+            continue;
+        if (u.victimBot != m.name && !(u.victimPet && u.victimBot.empty()))
+            continue;
+        ++matched;
+        bool const farRanged = u.castingAtRange &&
+            ai::PlanDistance(u.x, u.y, u.z, stand.x, stand.y, stand.z) > ai::kStandPullChaseYd;
+        if (!farRanged)
+            return true;
+    }
+    return matched != m.attackers;
 }
 
 // The tank's pullback is over and the party has joined the fight: the lead bot's pull strategy has ended (Facts::leadPullRead and not
@@ -19217,14 +19244,17 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
             }
     // The party is not holding: a member other than the tank has had attackers for kStandHoldMemberHitMs in a row (a dps or a healer hit
     // anywhere), or is under kStandHoldMemberHurtPct hp. The tank is the one thing that is held, and it is the one that must pick them up.
+    // With TortoiseBots.Run.StandHoldRangedHitKeep, a ranged attacker past the chase edge of the stand does not count toward the 3 s.
     bool memberHit = false;
     const MemberFact* hitMember = nullptr;
     std::string hitName;
+    bool const rangedHitKeep = Tuning().standHoldRangedHitKeep;
     for (const MemberFact& m : f.members)
     {
         if (m.name.empty() || m.name == f.carrier)
             continue;
-        if (m.attackers > 0 && !memberHit)
+        bool const hitNow = rangedHitKeep ? StandHoldMemberCountsAsHit(m, *st) : m.attackers > 0;
+        if (hitNow && !memberHit)
         {
             memberHit = true;
             hitMember = &m;
