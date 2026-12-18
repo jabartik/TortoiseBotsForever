@@ -3,6 +3,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"
+#include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"   // #1088 r3: the keep-out ring read of a leash point
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/AvoidAoePolicy.h"
@@ -13,6 +14,7 @@
 #include "MoveSpline.h"
 #include "PathGenerator.h"
 #include "host/run/TbRunPlan.h"
+#include "../../../../runtime/CommandedGroupQuery.h"
 #include <list>
 #include <unordered_map>
 #include <vector>
@@ -1039,6 +1041,29 @@ bool ai::StandLeashBlinkHeld(PlayerbotAI* ai, Player* bot, float heading, float 
     f.dy = f.by + std::sin(heading) * jumpYd;
     f.dz = f.bz;
     return StandLeashJudgeMove(leash, f).move == StandLeashMove::Hold;
+}
+
+// The mage's Blink in a dungeon run: not cast where its ground-height landing lies inside an idle pack's waking range. The key is
+// read on use so a conf reload counts, and only a bot in a run is checked at all.
+bool ai::BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap())
+        return false;
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkIdleGuard", false))
+        return false;
+    if (!TortoiseBots::BotCommands::IsInRunningDungeonRun(bot))
+        return false;
+    std::vector<ai::StandPullIdlePack> packs;
+    if (!StandLeashIdlePacksOf(ai, bot, packs))
+        return false;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    ai::BlinkIdleLandingPoint(bot->GetPositionX(), bot->GetPositionY(), heading, jumpYd, bot->GetPositionZ(), x, y, z);
+    WorldPosition const landing(bot->GetMapId(), x, y, bot->GetPositionZ());
+    float const groundZ = landing.isValid() ? landing.GetHeight() : INVALID_HEIGHT;
+    if (groundZ <= INVALID_HEIGHT)
+        return true; // no floor to judge the landing by: stay on the ground
+    z = groundZ;
+    return !ai::BlinkIdleLandingClear(x, y, z, packs.empty() ? nullptr : packs.data(), packs.size());
 }
 
 // The guarded route object: the spline a guarded move launched is the route that was checked, and it is dispatched unchanged. Its id is

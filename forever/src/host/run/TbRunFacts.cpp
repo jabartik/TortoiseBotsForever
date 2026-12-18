@@ -119,6 +119,7 @@ struct RunState
 {
     fx::HandleTable<ObjectGuid> handles;
     DungeonRun::MoveProbeCache moveProbe;
+    DungeonRun::LootPathCache lootPath; // TortoiseBots.Run.CorpseLootPathCache: member/corpse reach reads kept 5 s
     std::map<ObjectGuid, DungeonRun::ParticipationClock> participation;
     std::map<ObjectGuid, CcKnownRead> ccKnown;  // the run cc families a bot's class knows, at most once per 5 s a bot
     std::map<ObjectGuid, MemberWayRead> memberWay; // a deep-below member's path to the lead bot, at most once per 5 s
@@ -633,6 +634,7 @@ fx::Config ReadConfig()
     c.followYd = sPlayerbotAIConfig.raidFollowDistance;
     c.questSteps = sConfigMgr->GetBoolDefault("TortoiseBots.Run.QuestSteps", true);
     c.lootAheadOnDeath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LootAheadOnDeath", false);
+    c.wipeReturnOwnStand = sConfigMgr->GetBoolDefault("TortoiseBots.Run.WipeReturnOwnStand", false);
     c.routeReturnFightCeilingSec = sPlayerbotAIConfig.dungeonRunRouteReturnFightCeilingSec;
     c.walkBackAfterWonFight = sPlayerbotAIConfig.dungeonRunWalkBackAfterWonFight;
     c.retreatAt2Dead = sPlayerbotAIConfig.dungeonRunRetreatAt2Dead;
@@ -2824,6 +2826,9 @@ public:
         Group* group = _c.lead->GetGroup();
         if (!group)
             return false;
+        bool const pathCache = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorpseLootPathCache", false);
+        if (!pathCache)
+            _c.state->lootPath.reads.clear();
         std::vector<Player*> members{ _c.lead };
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (slot.guid != _c.lead->GetGUID() && members.size() < fx::kMaxMembers)
@@ -2860,17 +2865,33 @@ public:
                 bool const withinRange = member->GetDistance(body) <= tasks::kCorpseRangeYd;
                 float sx = c.x, sy = c.y, sz = c.z;
                 fx::PathObs path;
-                if (!withinRange)
+                bool reaches = false;
+                bool cached = false;
+                if (!withinRange && pathCache)
+                    cached = DungeonRun::LootPathCacheHit(_c.state->lootPath, GuidKeyCompat(member->GetGUID()),
+                        GuidKeyCompat(body->GetGUID()), member->GetPositionX(), member->GetPositionY(),
+                        member->GetPositionZ(), c.x, c.y, c.z, member->GetMapId(), member->GetInstanceId(), _c.nowMs,
+                        reaches);
+                if (!cached)
                 {
-                    RemoteCommander::Point3 const stand = RemoteCommander::StandingPoint(
-                        member->GetPositionX(), member->GetPositionY(), c.x, c.y, c.z);
-                    sx = stand.x;
-                    sy = stand.y;
-                    float const ground = GetHeightCompat(_c.map, sx, sy, std::max(c.z, member->GetPositionZ()) + 1.0f, true, 12.0f);
-                    sz = ground > INVALID_HEIGHT ? ground : member->GetPositionZ();
-                    path = QueryPath(_c, member, sx, sy, sz);
+                    if (!withinRange)
+                    {
+                        RemoteCommander::Point3 const stand = RemoteCommander::StandingPoint(
+                            member->GetPositionX(), member->GetPositionY(), c.x, c.y, c.z);
+                        sx = stand.x;
+                        sy = stand.y;
+                        float const ground = GetHeightCompat(_c.map, sx, sy, std::max(c.z, member->GetPositionZ()) + 1.0f, true, 12.0f);
+                        sz = ground > INVALID_HEIGHT ? ground : member->GetPositionZ();
+                        path = QueryPath(_c, member, sx, sy, sz);
+                    }
+                    reaches = fx::LootMemberReaches(withinRange, path, sx, sy, sz);
+                    if (!withinRange && pathCache)
+                        DungeonRun::StoreLootPathCache(_c.state->lootPath, GuidKeyCompat(member->GetGUID()),
+                            GuidKeyCompat(body->GetGUID()), member->GetPositionX(), member->GetPositionY(),
+                            member->GetPositionZ(), c.x, c.y, c.z, member->GetMapId(), member->GetInstanceId(), _c.nowMs,
+                            reaches);
                 }
-                if (!fx::LootMemberReaches(withinRange, path, sx, sy, sz))
+                if (!reaches)
                     c.unreachableFor.push_back(std::string(member->GetName()));
             }
             out.push_back(c);

@@ -107,6 +107,10 @@ struct RunTuning
     std::uint32_t standPullWanderWaitMs = 0;             // TortoiseBots.Run.StandPullWanderWaitSec (0: off)
     bool standPullAdoptArrival = false;                  // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
     bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
+    bool restFightIdleMates = false;                     // TortoiseBots.Run.RestFightIdleMates (off: one fighting unit engages its plan row)
+    bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
+    bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
+    bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -120,7 +124,9 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.deepUnitYd == b.deepUnitYd && a.wadeDepthYd == b.wadeDepthYd &&
         a.standHoldRecallMs == b.standHoldRecallMs && a.ammoForeverCrafted == b.ammoForeverCrafted &&
         a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
-        a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry;
+        a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
+        a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
+        a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

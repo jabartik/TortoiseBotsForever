@@ -190,6 +190,7 @@ lootAheadPackRows	2804	yes	filled	1	serializable plan unit rows near the active 
 lootAheadOnDeath	2867	A	config	6	TortoiseBots.Run.LootAheadOnDeath (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig); the key that turns loot-ahead on death on
 lootAheadDeadRead	2868	yes	filled	3	the dead bodies of the wanted entries within 80 yd of the lead read (StepWorld::LootAheadBodies, TbRunFacts.cpp CoreStepWorld) while a fight, its grace or a death record needs them (ReadLootAheadDeadFacts)
 lootAheadDead	2869	yes	filled	3	the dead bodies listed by that read, each with its entry, place, corpse time left and the party's loot view of the wanted item (dead bodies only)
+wipeReturnOwnStand	2584	A	config	2	TortoiseBots.Run.WipeReturnOwnStand (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that lets a wipe's return pass its own pull's firing stand (WipeOwnStandExempt)
 bossPatrolCycleMs	1960	yes	filled	1	the boss step own spawn waypoint path (sWaypointMgr, creature_addon or creature_template_addon PathId): one full round at the path speed, its node delays and a script's waypoint pause included
 bossGateStacks	1878	A	forced	2	no pull gate: ai_boss_tactic has no row for map 389 and boss tactics are not ported (stacks -1, rest 0/empty)
 bossGateSpell	1879	yes	forced	1	no pull gate: ai_boss_tactic has no row for map 389 and boss tactics are not ported (stacks -1, rest 0/empty)

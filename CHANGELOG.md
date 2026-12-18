@@ -7,6 +7,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a fight-tether walk-back avoids idle packs behind `TortoiseBots.Run.TetherIdleGuard` (default off)
 - Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
 - Run: the fight-tether target hold waits for the walk checks behind `TortoiseBots.Run.TetherHoldAfterChecks` (default off)
+- Mage: a Blink in a dungeon run does not land in an idle pack behind `TortoiseBots.Run.BlinkIdleGuard` (default off)
+- Run: on a rest-row fight, a plan pack counts as engaged only when 2 or more of its units fight, behind `TortoiseBots.Run.RestFightIdleMates` (default off)
+- Run: a revive return reads the stand before an approach hop behind `TortoiseBots.Run.ReviveStandRead` (default off)
+- Run: a held lead joins when its own pull or boss row's pack aggroes a member near the lead behind `TortoiseBots.Run.HeldLeadJoinsOwnRow` (default off)
 
 ## v0.2.1-beta (2026-12-04)
 

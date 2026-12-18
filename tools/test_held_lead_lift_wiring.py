@@ -290,9 +290,11 @@ class HeldLeadLiftWiringTest(unittest.TestCase):
         self.assertIn("constexpr float kLeadEngageReachYd = kPullSkipOwnYd;", POLICY)
         self.assertIn("constexpr float kLeadEngageMeleeMemberYd = 25.0f;", POLICY)
         self.assertIn("LeadEngageMeleeOnNearMember(f, u)", POLICY)
-        self.assertIn("UnpulledPlanGroupRefuses(r, f, u, false, true, false)", POLICY)
+        self.assertIn("UnpulledPlanGroupRefuses(r, f, u, false, true, false, false)", POLICY)
         self.assertIn("!nearLead && !LeadEngageMeleeOnNearMember(f, u)", POLICY)
-        self.assertIn("return !UnpulledPlanGroupRefuses(r, f, u, true, false, true);", POLICY)
+        self.assertIn("Tuning().heldLeadJoinsOwnRow && OwnRowPackAggroesNearMember(r, f)", POLICY)
+        self.assertIn("bool const joinOwnRow = Tuning().heldLeadJoinsOwnRow && OwnRowPackAggroesNearMember(r, f);", POLICY)
+        self.assertIn("return !UnpulledPlanGroupRefuses(r, f, u, true, false, true, joinOwnRow);", POLICY)
         self.assertNotIn("nearPoint", POLICY)
 
 
