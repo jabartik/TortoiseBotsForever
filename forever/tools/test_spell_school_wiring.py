@@ -58,6 +58,7 @@ def sources():
         "class_mage": (ROOT / "docs" / "classes" / "mage.md").read_text(),
         "engine": (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text(),
         "queue": (ROOT / "ai/playerbot/strategy/Queue.cpp").read_text(),
+        "queue_merge": (ROOT / "ai/playerbot/strategy/QueueMerge.h").read_text(),
     }
     for path in FILLER_ROWS:
         out["kit:" + path] = (ROOT / "ai/playerbot/strategy" / path).read_text()
@@ -337,8 +338,11 @@ def check_filler_keeps_its_turn(s):
     assert "std::string_view const entry = QueueEntry(name, switchOn);" in body, "Push compares queue entries, not row names"
     assert "if (entry != QueueEntry(queued->getAction()->getName(), switchOn))" in body, \
         "one basket per spell while the switch is off: \"shadow bolt filler\" merges into the queued \"shadow bolt\""
-    merge = function_body(s["queue"], "static void MergeIntoEntry(")
-    assert "basket->setAction(action->getAction());" in merge, \
+    merge = function_body(s["queue_merge"], "inline void MergeIntoEntry(")
+    assert ("if (name != basket->getAction()->getName())\n"
+            "        {\n"
+            "            delete basket->getAction();\n"
+            "            basket->setAction(action->getAction());") in merge, \
         "when the higher-relevance request is the plain row, its action is the one the entry runs"
     assert "TORTOISEBOTS_CORE_FOREVER" not in body, \
         "the queue asks the seam: the key at 0 and the Turtle build keep dev's one-entry queue"
@@ -371,7 +375,7 @@ def check_one_basket_after_a_switch_reload(s):
     assert "iter = actions.erase(iter);" in body, "a second basket for the entry is removed by the fold"
     # The fold goes through the push's own merge (MergeIntoEntry), which consumes the folded basket: it frees the basket,
     # and frees its node only when the entry did not take that node over (never leaked, never freed twice).
-    merge = function_body(s["queue"], "static void MergeIntoEntry(")
+    merge = function_body(s["queue_merge"], "inline void MergeIntoEntry(")
     assert "MergeIntoEntry(basket, queued);" in body, "the fold merges the later basket with the push's own rule"
     assert "delete action;" in merge, "the folded basket is freed (never leaked)"
     assert "if (basket->getAction() != action->getAction())" in merge and "delete actionNode;" in merge, \
@@ -477,7 +481,9 @@ MUTATIONS = {
     # The filler row's own queue entry: two baskets let it retry a plain row's failed cast after every other row.
     "queue_merge_off": ("queue", "if (entry != QueueEntry(queued->getAction()->getName(), switchOn))",
                         "if (entry != queued->getAction()->getName())"),
-    "queue_node_kept": ("queue", "basket->setAction(action->getAction());", ""),
+    "queue_node_kept": ("queue_merge",
+                        "            delete basket->getAction();\n            basket->setAction(action->getAction());",
+                        "            delete basket->getAction();"),
     "queue_entry_key": ("policy", "inline std::string_view QueueEntry(std::string_view name, bool switchOn)",
                         "inline std::string_view QueueEntryX(std::string_view name, bool switchOn)"),
     "queue_switch_ignored": ("queue", "std::string_view const entry = QueueEntry(name, switchOn);",
