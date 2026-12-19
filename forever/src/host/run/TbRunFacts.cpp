@@ -59,6 +59,7 @@
 #include "World.h"
 
 #include "TbBotMgr.h"
+#include "TbBotSession.h"
 #include "host/TbH3.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbUnitHelpers.h"
@@ -126,6 +127,10 @@ struct RunState
     std::map<ObjectGuid, DungeonRun::ParticipationClock> participation;
     std::map<ObjectGuid, CcKnownRead> ccKnown;  // the run cc families a bot's class knows, at most once per 5 s a bot
     std::map<ObjectGuid, MemberWayRead> memberWay; // a deep-below member's path to the lead bot, at most once per 5 s
+    // The lead bot's cast-failure serial at the last facts read outside a pull, so only a line-of-sight failure of the
+    // pull cast in flight (TortoiseBots.Run.StandPullShotLosAhead) ends the pull at once in AwaitPull.
+    std::uint64_t castFailureSerial = 0;
+    bool castFailureRead = false;
     // A patrolling walker's lap by its spawn id (0: no path read), read once per spawn per run (PatrolLapMs, #1028): the
     // stand pull reads it every tick while it waits, and the path, its delays and its script pauses do not change.
     std::map<uint64, uint32> patrolLaps; // (spawn id << 32 | path id) -> lap ms: a path change is a new key
@@ -2178,6 +2183,25 @@ void ReadLead(Ctx& c, Facts& f)
         }
         lo.iconsRead = true;
     }
+    // TortoiseBots.Run.StandPullShotLosAhead: read the lead's failed pull cast from its session. Outside a pull the
+    // baseline is the newest failure, so only a failure while the pull is in flight (and newer than that baseline) is
+    // read, and SPELL_FAILED_LINE_OF_SIGHT ends the pull at once in AwaitPull.
+    if (DungeonRun::Tuning().standPullShotLosAhead && c.state)
+        if (auto* session = dynamic_cast<BotSession*>(lead->GetSession()))
+        {
+            bool const inPull = c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull && c.rec->run.pullGuid != 0;
+            if (inPull && c.state->castFailureRead)
+            {
+                CastResult failure;
+                while (session->TakeSpellFailureReason(uint32(SPELL_FAILED_LINE_OF_SIGHT), c.state->castFailureSerial, failure))
+                    f.pullCastLosFailed = true;
+            }
+            else
+            {
+                c.state->castFailureSerial = session->CastFailureSerial();
+                c.state->castFailureRead = true;
+            }
+        }
     // Terrain read: any point in or under liquid is refused; a map or terrain that cannot be found refuses the point too (do less).
     uint32 const mapId = lead->GetMapId();
     uint32 const instanceId = lead->GetInstanceId();
@@ -2431,6 +2455,70 @@ bool PathCycleMs(std::uint32_t spawnId, std::uint32_t entry, Creature* creature,
     cycleMs = DungeonRun::WaypointCycleMs(nodes,
         path->Flags.HasFlag(WaypointPathFlags::FollowPathBackwardsFromEndToStart), speed);
     return cycleMs != 0;
+}
+
+// TortoiseBots.Run.StandPullShotLosAhead: where a walking creature will stand after about 2 s at its walk speed: toward
+// its running movespline's destination, else toward the next node of the waypoint path it walks, clamped to 2 s x
+// MOVE_WALK and never past the point itself.
+void AheadPointOf(Creature* creature, float& x, float& y, float& z)
+{
+    if (!creature)
+        return;
+    x = creature->GetPositionX();
+    y = creature->GetPositionY();
+    z = creature->GetPositionZ();
+    float tx = x, ty = y, tz = z;
+    bool haveTarget = false;
+    if (creature->movespline && !creature->movespline->Finalized())
+    {
+        G3D::Vector3 const dest = creature->movespline->FinalDestination();
+        if (std::isfinite(dest.x) && std::isfinite(dest.y) && std::isfinite(dest.z))
+        {
+            tx = dest.x;
+            ty = dest.y;
+            tz = dest.z;
+            haveTarget = true;
+        }
+    }
+    if (!haveTarget && WalksWaypointPath(creature))
+    {
+        std::uint32_t const pathId = WalkedPathId(creature->GetSpawnId(), creature->GetEntry(), creature);
+        WaypointPath const* path = pathId ? sWaypointMgr->GetPath(pathId) : nullptr;
+        if (path && !path->Nodes.empty())
+        {
+            std::pair<std::uint32_t, std::uint32_t> const info = creature->GetCurrentWaypointInfo();
+            std::size_t next = 0;
+            auto const it = info.first && info.second == pathId
+                ? std::find_if(path->Nodes.begin(), path->Nodes.end(),
+                    [&info](WaypointNode const& node) { return node.Id == info.first; })
+                : path->Nodes.end();
+            if (it != path->Nodes.end())
+            {
+                std::size_t const idx = static_cast<std::size_t>(it - path->Nodes.begin());
+                next = path->Flags.HasFlag(WaypointPathFlags::FollowPathBackwardsFromEndToStart)
+                    ? (idx == 0 ? 1 : idx - 1)
+                    : (idx + 1) % path->Nodes.size();
+                if (next >= path->Nodes.size())
+                    next = 0;
+            }
+            tx = path->Nodes[next].X;
+            ty = path->Nodes[next].Y;
+            tz = path->Nodes[next].Z;
+            haveTarget = true;
+        }
+    }
+    if (!haveTarget)
+        return;
+    float const dx = tx - x, dy = ty - y, dz = tz - z;
+    float const dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+    float const walkSpeed = creature->GetSpeed(MOVE_WALK);
+    float const maxYd = 2.0f * (std::isfinite(walkSpeed) && walkSpeed > 0.0f ? walkSpeed : 0.0f);
+    if (!(dist > 0.0f) || !(maxYd > 0.0f))
+        return;
+    float const t = std::min(dist, maxYd) / dist;
+    x += dx * t;
+    y += dy * t;
+    z += dz * t;
 }
 
 // Whether a creature's waypoint path actually walks: a spawn path whose nodes all stand on one point (VMaNGOS paths with
@@ -4507,6 +4595,20 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                     o.losStandRead = true;
                     o.losStand = IsInLineOfSightCompat(c.lead->GetMap(), sightStand->x, sightStand->y, sightStand->z + 2.0f,
                         creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ() + 2.0f);
+                    if (DungeonRun::Tuning().standPullShotLosAhead)
+                    {
+                        float aheadX = 0.0f, aheadY = 0.0f, aheadZ = 0.0f;
+                        AheadPointOf(creature, aheadX, aheadY, aheadZ);
+                        if (aheadX == creature->GetPositionX() && aheadY == creature->GetPositionY() &&
+                            aheadZ == creature->GetPositionZ())
+                            o.losStandAhead = o.losStand;
+                        else
+                        {
+                            ++c.R().losQueries;
+                            o.losStandAhead = IsInLineOfSightCompat(c.lead->GetMap(), sightStand->x, sightStand->y,
+                                sightStand->z + 2.0f, aheadX, aheadY, aheadZ + 2.0f);
+                        }
+                    }
                     // The stand cannot see it: where the tank would step off it for the sight (the row allows a few steps only).
                     if (!o.losStand)
                         ReadStepOffPoint(c.lead, *sightStand, creature->GetPositionX(), creature->GetPositionY(),
