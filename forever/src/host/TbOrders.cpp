@@ -688,6 +688,7 @@ struct PartyAttacker
 DungeonRun::UnitFact LeadEngageUnitFact(Player* bot, Player* victim, Unit* unit)
 {
     DungeonRun::UnitFact u;
+    u.guid = TortoiseBots::guid::Key(unit->GetGUID());
     u.entry = unit->GetEntry();
     u.x = unit->GetPositionX();
     u.y = unit->GetPositionY();

@@ -82345,6 +82345,132 @@ static void TestHeldLeadLiftRefusesTheCurrentPullCamp()
     }
 }
 
+// TortoiseBots.Run.HeldLeadJoinsOwnRow. A held lead joins its own current pull or boss row's pack when that pack
+// aggroes a member standing within the lift's reach of the lead; off keeps the refusal. Other unpulled rows still refuse.
+static void TestHeldLeadJoinsOwnRowPack()
+{
+    struct KeyGuard
+    {
+        RunTuning saved;
+        KeyGuard() : saved(Tuning()) {}
+        ~KeyGuard() { SetTuning(saved); }
+    } guard;
+    auto setKey = [](bool on)
+    {
+        RunTuning tuned = Tuning();
+        tuned.heldLeadJoinsOwnRow = on;
+        SetTuning(tuned);
+    };
+    DungeonPlan dmw;
+    dmw.steps = {PullStep(95.615f, {11473}, ai::kPlanFlagStandPull),
+        Step(PlanStepKind::Move, 67.0f, 522.933f, -3.429f), PullStep(66.79f, {11472, 11471, 11475})};
+    dmw.steps[0].y = 532.214f;
+    dmw.steps[0].radius = 5.5f;
+    dmw.steps[2].y = 549.67f;
+    dmw.steps[2].z = -4.39f;
+    dmw.steps[2].radius = 18.2f;
+    Run r = Start(&dmw);
+    r.step = 2;
+    r.stealthPassed.insert(0);
+    Facts f = Party(0);
+    f.leadAlive = true;
+    f.leadX = 67.0f;
+    f.leadY = 522.933f;
+    f.leadZ = -3.429f;
+    f.members = {Mem("Gamag", 3.5f)};
+    UnitFact phantasm = Hitter(101, 11475, 15.48f, true);
+    phantasm.x = 66.916f;
+    phantasm.y = 538.415f;
+    phantasm.z = -4.0f;
+    phantasm.victimBot = "Gamag";
+    f.anyInCombat = true;
+    f.partyAttackers = {phantasm};
+    setKey(false);
+    CHECK(!LeadEngageTargetAllowed(r, f, f.partyAttackers[0]));
+    setKey(true);
+    for (bool melee : {true, false})
+        for (float distLead : {15.48f, 14.9f})
+        {
+            f.partyAttackers[0].hitting = true;
+            f.partyAttackers[0].castingAtRange = !melee;
+            f.partyAttackers[0].distLead = distLead;
+            // The outer reach gate still applies: a caster outside the lead's reach is refused.
+            bool const outOfReach = !melee && distLead > kLeadEngageReachYd;
+            CHECK(LeadEngageTargetAllowed(r, f, f.partyAttackers[0]) == !outOfReach);
+        }
+    // The aggroed member stands outside the lift's reach: the current camp still refuses.
+    f.members = {Mem("Gamag", kLeadEngageReachYd + 1.0f)};
+    f.partyAttackers[0].hitting = true;
+    f.partyAttackers[0].castingAtRange = false;
+    f.partyAttackers[0].distLead = 10.0f;
+    CHECK(!LeadEngageTargetAllowed(r, f, f.partyAttackers[0]));
+    // The current row's pack has not aggroed a member (only an unrelated unit fights): its camp still refuses.
+    f.members = {Mem("Gamag", 3.5f)};
+    UnitFact stray = Hitter(102, 999, 5.0f, false);
+    stray.x = 5.0f;
+    stray.y = 0.0f;
+    stray.castingAtRange = false;
+    stray.victimBot = "Gamag";
+    UnitFact rowUnit = Hitter(103, 11475, 10.0f, false);
+    rowUnit.x = 66.916f;
+    rowUnit.y = 538.415f;
+    rowUnit.z = -4.0f;
+    rowUnit.castingAtRange = false;
+    rowUnit.victimBot = "Gamag";
+    f.partyAttackers = {stray};
+    CHECK(!LeadEngageTargetAllowed(r, f, rowUnit));
+    // A row unit on a member outside the lift's reach stays refused even when another row unit hits a near member:
+    // only the near member's attacker is exempt.
+    {
+        f.members = {Mem("Gamag", 3.5f), Mem("Healy", 22.0f)};
+        UnitFact nearHit = Hitter(301, 11475, 15.48f, false);
+        nearHit.x = 66.916f;
+        nearHit.y = 538.415f;
+        nearHit.z = -4.0f;
+        nearHit.castingAtRange = false;
+        nearHit.victimBot = "Gamag";
+        UnitFact farHit = Hitter(302, 11475, 12.0f, true);
+        farHit.x = 66.916f;
+        farHit.y = 538.415f;
+        farHit.z = -4.0f;
+        farHit.castingAtRange = false;
+        farHit.victimBot = "Healy";
+        f.partyAttackers = {nearHit, farHit};
+        CHECK(LeadEngageTargetAllowed(r, f, f.partyAttackers[0]));
+        CHECK(!LeadEngageTargetAllowed(r, f, f.partyAttackers[1]));
+    }
+    // Another unpulled row's camp still refuses when the current row's pack is engaged.
+    {
+        DungeonPlan rows;
+        rows.steps = {PullStep(0.0f, {11472}), PullStep(20.0f, {11473})};
+        rows.steps[0].radius = 5.0f;
+        rows.steps[1].radius = 5.0f;
+        Run run = Start(&rows);
+        Facts g = Party(0);
+        g.leadAlive = true;
+        g.members = {Mem("Gamag", 3.0f)};
+        UnitFact current = Hitter(201, 11472, 2.0f, false);
+        current.x = 2.0f;
+        current.y = 0.0f;
+        current.castingAtRange = false;
+        current.victimBot = "Gamag";
+        UnitFact later = Hitter(202, 11473, 20.0f, false);
+        later.x = 20.0f;
+        later.y = 0.0f;
+        later.castingAtRange = false;
+        later.victimBot = "Gamag";
+        g.anyInCombat = true;
+        g.partyAttackers = {current, later};
+        CHECK(LeadEngageTargetAllowed(run, g, g.partyAttackers[0]));
+        CHECK(!LeadEngageTargetAllowed(run, g, g.partyAttackers[1]));
+    }
+    // Off restores today's refusal.
+    setKey(false);
+    f.partyAttackers = {phantasm};
+    f.members = {Mem("Gamag", 3.5f)};
+    CHECK(!LeadEngageTargetAllowed(r, f, f.partyAttackers[0]));
+}
+
 // A pull row the party walked through while its pack was stealthed stays a live unpulled pack for the lift, but the
 // path checks do not see it as uncleared: a sight-pull path through the corridor is not rejected, nor is an approach
 // stand, and the wipe replay floor stays past it.
@@ -95077,6 +95203,7 @@ int main()
     TestRestRowFightNoChaseOfARunnerIntoItsPack();
     TestHeldLeadLiftTargetStaysNearThePointAndOffUnpulledPacks();
     TestHeldLeadLiftRefusesTheCurrentPullCamp();
+    TestHeldLeadJoinsOwnRowPack();
     TestStealthedPassDoesNotBlockSightPullPath();
     TestStealthPassedDeadRowClearedOnDeath();
     TestFleeReadThatNeverAnswersFallsThrough();
