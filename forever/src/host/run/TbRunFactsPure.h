@@ -1525,6 +1525,7 @@ struct StandPullUnitObs
     bool los = false;
     bool losStandRead = false; // the sight from the stand's point was asked (a stand-pull row's unit within the shot)
     bool losStand = false;
+    bool losStandAhead = false; // ... and to the spot the creature reaches after about 2 s of walking (StandPullShotLosAhead)
     // The stand cannot see it: the first point on the way from the stand to the unit that sees it (stepOffRead: looked for;
     // stepOffKnown: found), on the ground and dry, within DungeonRun::kStandPullStepOffSearchYd of the stand.
     bool stepOffRead = false;
@@ -1591,6 +1592,7 @@ inline std::size_t FillStandPullUnits(Facts& f, StandPullUnitReadFn const& read,
             u.losLead = wantLos && o.los;
         u.losStandKnown = wantLos && o.losStandRead; // #1016: the sight from the stand's point, asked only with the tank's own
         u.losStand = u.losStandKnown && o.losStand;
+        u.losStandAhead = u.losStandKnown && o.losStandAhead;
         u.stepOffKnown = u.losStandKnown && !u.losStand && o.stepOffRead && o.stepOffKnown;
         u.stepOffX = u.stepOffKnown ? o.stepOffX : 0.0f;
         u.stepOffY = u.stepOffKnown ? o.stepOffY : 0.0f;

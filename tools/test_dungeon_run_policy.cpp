@@ -42907,12 +42907,13 @@ static void TestStepUnitsNeverEnterTheRunWideSet()
         DungeonPlan plan;
         plan.steps = {PullStep(10, {4851})};
         Run r = Start(&plan);
+        Facts f = Party(0);
         r.pullGuid = 5;
         r.pullTries[5] = 1;
         r.pullHop = false;
         EnterPhase(r, Phase::AwaitPull);
         r.phaseMs = kPullNoFightMs;
-        AwaitPull(r);
+        AwaitPull(r, f);
         CHECK(r.phase == Phase::Begin && r.neverCame.empty());
     }
 }
@@ -63564,6 +63565,190 @@ static void TestStandPullShotAbortResetStep()
     CHECK(r.standShotAborts == 1);
     NextStep(r, "step done");
     CHECK(r.step == 2 && r.standShotAborts == 0);
+}
+
+// TortoiseBots.Run.StandPullShotLosAhead: a walker the stand sees now but loses within the cast is not in shot yet.
+struct StandPullShotLosAheadGuard
+{
+    RunTuning saved;
+    StandPullShotLosAheadGuard() : saved(Tuning()) {}
+    ~StandPullShotLosAheadGuard() { SetTuning(saved); }
+};
+
+static void SetStandPullShotLosAhead(bool on)
+{
+    RunTuning tuned = Tuning();
+    tuned.standPullShotLosAhead = on;
+    SetTuning(tuned);
+}
+
+static void TestStandPullShotLosAheadHoldsTheGateShot()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(false);
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.units.front().losStandKnown = true;
+        f.units.front().losStand = true;
+        f.units.front().losStandAhead = false;
+        CHECK(Tick(r, f) == "pullback 9"); // key off: today's shot at the edge of sight
+    }
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(true);
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.units.front().losStandKnown = true;
+        f.units.front().losStand = true;
+        f.units.front().losStandAhead = false;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1 && r.phase != Phase::AwaitPull && r.standPullShotGuid == 0);
+        // It walks on and the stand still sees where it will stand when the cast ends: the shot goes out.
+        f.units.front().losStandAhead = true;
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+}
+
+static void TestStandPullShotLosAheadDoesNotTakeANoSightStepOff()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Facts f = PatrolPullFacts(18.0f, false);
+    f.units.front().losStandKnown = true;
+    f.units.front().losStand = false;
+    f.units.front().losStandAhead = false;
+    f.units.front().stepOffKnown = true;
+    f.units.front().stepOffX = -12244.0f; // 6 yd east of the stand
+    f.units.front().stepOffY = -1497.5f;
+    f.units.front().stepOffZ = kPatrolPullFloorZ;
+    f.standPatrols.clear();
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(CountEvents(r, "stand-pull-no-los") == 0 && r.standStepOffGuid == 0 && r.standPullShotGuid == 0);
+    // Its sight holds ahead: the no-sight band is the step-off it was (the walk to the point).
+    f.units.front().losStandAhead = true;
+    CHECK(Tick(r, f) == "move -12244.0 -1497.5 130.9");
+    CHECK(CountEvents(r, "stand-pull-no-los") == 1);
+}
+
+static void TestStandPullShotLosAheadKeepsWaitingForThePatroller()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    SetTuning(tuned);
+    Run r = Start(&plan, 1);
+    Facts f = WalkingPatrollerFacts(22.0f);
+    f.patrollers.front().losStandKnown = true;
+    f.patrollers.front().losStand = false;
+    f.patrollers.front().losStandAhead = false;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1 && r.patrolWaitMs == kTickMs);
+    CHECK(Has(r.note, "waiting for the patroller"));
+    // It crosses the radius with sight holding through the cast: the stand shot goes out.
+    f.patrollers.clear();
+    UnitFact inRadius = PatrolUnit(9, 14750, 13.8f, 100);
+    inRadius.x = -12259.0f;
+    inRadius.y = -1487.0f;
+    inRadius.z = kPatrolPullFloorZ;
+    inRadius.losStandKnown = true;
+    inRadius.losStand = true;
+    inRadius.losStandAhead = true;
+    f.units = {inRadius};
+    CHECK(Tick(r, f) == "pullback 9");
+}
+
+static void TestStandPullShotLosAheadEndsAPullWhoseCastFailed()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    {
+        // Key off: the failed cast sits in AwaitPull as today.
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(false);
+        Run r;
+        r.pullGuid = 5;
+        r.pulls = 1;
+        r.pullTries[5] = 1;
+        EnterPhase(r, Phase::AwaitPull);
+        Facts f = Party(0);
+        f.pullCastLosFailed = true;
+        AwaitPull(r, f);
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 5 && r.pulls == 1 && r.pullTries[5] == 1);
+    }
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(true);
+        // A fight started: the failed cast read ends nothing.
+        Run fight;
+        fight.pullGuid = 5;
+        fight.pulls = 1;
+        fight.pullTries[5] = 1;
+        EnterPhase(fight, Phase::AwaitPull);
+        Facts ff = Party(0);
+        ff.pullCastLosFailed = true;
+        ff.anyInCombat = true;
+        AwaitPull(fight, ff);
+        CHECK(fight.phase == Phase::AwaitPull && fight.pullGuid == 5);
+        // No fight: the pull ends at once, counts back, and the walker crossing the radius can shoot again.
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        CHECK(Tick(r, f) == "pullback 9");
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pulls == 1 && r.pullTries[9] == 1);
+        Facts failed = f;
+        failed.pullCastLosFailed = true;
+        failed.units.front().losLead = false; // the walker went behind cover during the cast
+        failed.units.front().losStandKnown = true;
+        failed.units.front().losStand = false;
+        failed.units.front().losStandAhead = false;
+        CHECK(Tick(r, failed).empty());
+        CHECK(r.state == State::Running && r.phase != Phase::AwaitPull && r.pullGuid == 0);
+        CHECK(r.pulls == 0 && (!r.pullTries.count(9) || r.pullTries[9] == 0));
+        CHECK(!r.passed.count(9) && !r.neverCame.count(9) && !r.patrolGaveUp.count(9));
+        Facts seen = PatrolPullFacts(22.0f);
+        seen.units.front().losStandKnown = true;
+        seen.units.front().losStand = true;
+        seen.units.front().losStandAhead = true;
+        CHECK(Tick(r, seen) == "pullback 9");
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+    }
+}
+
+static void TestStandPullShotLosAheadFillsTheUnitFact()
+{
+    namespace fx = TortoiseBots::run::facts;
+    PlanStep stand = Step(PlanStepKind::Move, -12250.0f, -1497.5f, 132.8f);
+    Facts f = Party(0);
+    f.leadX = -12250.0f;
+    f.leadY = -1497.5f;
+    f.leadZ = 132.8f;
+    f.leadShotYd = 30.0f;
+    UnitFact u;
+    u.guid = 9;
+    u.entry = 14750;
+    u.hostile = true;
+    u.distLead = 20.0f;
+    u.x = -12250.0f + 20.0f;
+    u.y = -1497.5f;
+    u.z = 132.8f;
+    f.units = {u};
+    auto read = [](std::uint64_t, bool wantLos, fx::StandPullUnitObs& o)
+    {
+        o.read = true;
+        if (wantLos)
+        {
+            o.losStandRead = true;
+            o.losStand = false;
+            o.losStandAhead = true;
+        }
+    };
+    fx::FillStandPullUnits(f, read, &stand);
+    CHECK(f.units.front().losStandKnown && !f.units.front().losStand && f.units.front().losStandAhead);
 }
 
 // fu: kPlanFlagStandPullFightBack (dmn-hw1-1153 step 94, dmn-r14a-1018 step 93). Dire Maul North's ledge edge: T is the only
@@ -105550,6 +105735,11 @@ int main()
     TestStandPullShotAbortNoWalkUnchanged();
     TestStandPullShotAbortBodyUnchanged();
     TestStandPullShotAbortResetStep();
+    TestStandPullShotLosAheadHoldsTheGateShot();
+    TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();
+    TestStandPullShotLosAheadKeepsWaitingForThePatroller();
+    TestStandPullShotLosAheadEndsAPullWhoseCastFailed();
+    TestStandPullShotLosAheadFillsTheUnitFact();
     TestStandPullFightBackFightsAtTheRowBeforeTheStand();
     TestStandPullFightBackOffKeepsTheStand();
     TestStandPullFightBackWithoutItsRowNotesAndHoldsAtTheStand();
