@@ -1669,7 +1669,9 @@ struct UnitFact
     float losStandAheadBlockX = 0.0f, losStandAheadBlockY = 0.0f, losStandAheadBlockZ = 0.0f;
     float losStandAheadLastX = 0.0f, losStandAheadLastY = 0.0f, losStandAheadLastZ = 0.0f;
     // ... and where the tank would step off the stand for that sight: the first point on the straight way from the stand to the unit, on dry
-    // ground, that sees it, asked kStandPullStepOffSearchYd out (stepOffKnown: one found). Only a unit the stand cannot see is asked; the
+    // ground, that sees it, asked kStandPullStepOffSearchYd out (stepOffKnown: one found). A unit the stand cannot see is asked, and on a
+    // body pull with StandPullBodyAfterLap and StandPullShotLosAhead on a walker the stand sees now but not at its stand-side ahead sample
+    // (the point then sees both the walker now and the blocked sample); the
     // row allows the step up to kStandPullStepOffYd and holds off a patrol that stands by that point, so it needs both.
     bool stepOffKnown = false;
     float stepOffX = 0.0f, stepOffY = 0.0f, stepOffZ = 0.0f;
@@ -33875,9 +33877,14 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     // the row allows starts it, and nothing may stand by that point. The shot goes out once the tank's own sight holds there.
     float const stepOffYd = pick->stepOffKnown ? ai::PlanDistance(pick->stepOffX, pick->stepOffY, pick->stepOffZ, st->x, st->y, st->z) : -1.0f;
     // TortoiseBots.Run.StandPullBodyAfterLap: a body row's no-sight read caches the step-off point and starts one lap of the
-    // patrol's wait, so the body pull arms even when the unit is outside the no-LOS band and the row radius.
-    if (Tuning().bodyPullAfterLap && StandPullBody(r, s) && pick && pick->losStandKnown && !pick->losStand &&
-        pick->stepOffKnown && !r.bodyScanGuid && !BodyPullWalkActive(r) &&
+    // patrol's wait, so the body pull arms even when the unit is outside the no-LOS band and the row radius. With
+    // StandPullShotLosAhead on, a walker the stand sees now but not at its stand-side ahead sample (blocked ahead) is the same:
+    // its qualified step-off point (seeing the walker now and the blocked sample) is cached and starts the same lap clock.
+    bool const pickAheadBlocked = pick && pick->losStandKnown && pick->losStand && Tuning().standPullShotLosAhead &&
+        !pick->losStandAhead && pick->losStandAheadBlockMs > 0 && !pick->losStandAheadBlockLead;
+    if (Tuning().bodyPullAfterLap && StandPullBody(r, s) && pick && pick->stepOffKnown &&
+        ((pick->losStandKnown && !pick->losStand) || pickAheadBlocked) &&
+        !r.bodyScanGuid && !BodyPullWalkActive(r) &&
         stepOffYd > 0.0f && stepOffYd <= stepOffBound)
     {
         if (r.bodyLapStep != r.step || r.bodyLapGuid != pick->guid)

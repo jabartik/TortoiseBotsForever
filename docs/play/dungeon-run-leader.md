@@ -614,7 +614,7 @@ Every member near a fighting party member enters the fight on its own, also one 
 
 A stand-pull row's fight that opens at the stand before its pullback went out is not that row's pull, unless `TortoiseBots.Run.StandPullAdoptArrival` is on (default `0`). On, the fight is the row's pull: the leash and the tank's hold arm as after a pullback, it counts as one pull round (so the stalled-pull guard does not fire on it), and the run logs `stand-pull-adopt` (the unit that drew the fight and its distance from the lead bot). The row's own pullback still goes out for the units left once that fight is over.
 
-A stand-pull row's body pull arms after one lap of the no-sight wait has passed, with the step-off point cached from the last out-of-sight read, when `TortoiseBots.Run.StandPullBodyAfterLap` is on (default `0`); `0` keeps today's rule that it arms only while the unit is in the no-LOS band and outside the row radius.
+A stand-pull row's body pull arms after one lap of the no-sight wait has passed, with the step-off point cached from the last out-of-sight read, when `TortoiseBots.Run.StandPullBodyAfterLap` is on (default `0`); with `TortoiseBots.Run.StandPullShotLosAhead` also on, a walking unit the stand sees now but not at its stand-side ahead sample (the step-off point must see both the unit now and the blocked sample) caches the same way and starts the same lap; `0` keeps today's rule that it arms only while the unit is in the no-LOS band and outside the row radius.
 
 ### Totem focus
 
