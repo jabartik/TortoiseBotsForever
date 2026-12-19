@@ -612,9 +612,24 @@ bool StandLeashRead(PlayerbotAI* ai, Player* bot, ai::StandPullLeash& leash, boo
         return false;
     uint64_t tankTarget = 0;
     tankFighting = false;
+    bool const awayLead = TortoiseBots::run::StandPullAwayPullLead(bot);
     if (!TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget))
-        return false;
-    isLead = TortoiseBots::run::StandLeashLeadOfMember(bot);
+    {
+        if (!awayLead)
+            return false;
+        leash = ai::StandPullLeash();
+        leash.awayPull = true;
+        tankFighting = true;
+        isLead = true;
+        return true;
+    }
+    if (awayLead)
+    {
+        leash.awayPull = true;
+        isLead = true;
+    }
+    else
+        isLead = TortoiseBots::run::StandLeashLeadOfMember(bot);
     return true;
 }
 
@@ -625,11 +640,13 @@ bool StandLeashFacts(PlayerbotAI* ai, Player* bot, ai::StandLeashSource source, 
     bool tankFighting = false, isLead = false;
     if (!StandLeashRead(ai, bot, leash, tankFighting, isLead))
         return false;
-    if (isLead || ai::StandLeashPhaseOf(leash, tankFighting) == ai::StandLeashPhase::Off)
+    bool const offLapPull = isLead && leash.awayPull;
+    if ((isLead && !offLapPull) || (!offLapPull && ai::StandLeashPhaseOf(leash, tankFighting) == ai::StandLeashPhase::Off))
         return false;
     f = ai::StandLeashMoveFacts();
     f.source = source;
     f.isLead = isLead;
+    f.offLapPull = offLapPull;
     f.playerOrdered = !servedTarget.IsEmpty() && ai::StandPullPlayerOrdered(ai, servedTarget);
     f.tankFighting = tankFighting;
     f.melee = !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot, true);
@@ -642,7 +659,7 @@ bool StandLeashFacts(PlayerbotAI* ai, Player* bot, ai::StandLeashSource source, 
 // One scan of the idle units in the member's read: whether any stands there at all, and whether the route passes one's aggro radius.
 // Every unit is asked, never a fixed first few (the creature standing on the route need not come first in the read).
 void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const* route, bool& anyIdle, bool& crosses,
-    float slackYd = 0.0f)
+    float slackYd = 0.0f, bool offLapPull = false)
 {
     anyIdle = false;
     crosses = false;
@@ -658,6 +675,14 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
         float const radius = StandPullIdlePackRadius(ai, bot, guid);
         if (radius <= 0.0f)
             continue;
+        // The off-lap pull's own formation is not an idle pack to its lead: the target is idle and out of combat by
+        // definition, and the way to it ends inside its own waking radius (the host's AwayRoute leaves it out too).
+        if (offLapPull)
+        {
+            Unit* const own = ai->GetUnit(guid);
+            if (!own || TortoiseBots::run::StandPullAwayOwnUnit(bot, own))
+                continue;
+        }
         anyIdle = true;
         if (points.size() < 2)
             continue;
@@ -847,7 +872,7 @@ bool ai::StandLeashCoreChaseHeld(PlayerbotAI* ai, Player* bot, float endX, float
     if (!StandLeashFacts(ai, bot, StandLeashSource::HostileReach, leash, f))
         return false;
     bool crosses = false;
-    StandLeashScanIdlePacks(ai, bot, nullptr, f.idlePackInRead, crosses); // one cheap read: no idle unit, no path to compute
+    StandLeashScanIdlePacks(ai, bot, nullptr, f.idlePackInRead, crosses, 0.0f, f.offLapPull); // one cheap read: no idle unit, no path to compute
     if (!f.idlePackInRead)
         return false;
     WorldPosition const from(bot);
@@ -859,7 +884,7 @@ bool ai::StandLeashCoreChaseHeld(PlayerbotAI* ai, Player* bot, float endX, float
         route.push_back(from);
         route.push_back(to);
     }
-    StandLeashScanIdlePacks(ai, bot, &route, f.idlePackInRead, f.routeCrossesIdlePack, kStandLeashChaseSlackYd);
+    StandLeashScanIdlePacks(ai, bot, &route, f.idlePackInRead, f.routeCrossesIdlePack, kStandLeashChaseSlackYd, f.offLapPull);
     f.routeStated = true;
     return StandLeashRouteHeld(leash, f);
 }
@@ -988,7 +1013,7 @@ bool ai::StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource 
     if (!StandLeashFacts(ai, bot, source, leash, f))
         return false;
     bool crosses = false;
-    StandLeashScanIdlePacks(ai, bot, nullptr, f.idlePackInRead, crosses);
+    StandLeashScanIdlePacks(ai, bot, nullptr, f.idlePackInRead, crosses, 0.0f, f.offLapPull);
     f.routeStated = false;
     return StandLeashRouteHeld(leash, f);
 }
@@ -1003,7 +1028,7 @@ bool ai::StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource so
     if (!StandLeashFacts(ai, bot, source, leash, f, servedTarget))
         return false;
     f.routeStated = route.size() >= 2;
-    StandLeashScanIdlePacks(ai, bot, &route, f.idlePackInRead, f.routeCrossesIdlePack);
+    StandLeashScanIdlePacks(ai, bot, &route, f.idlePackInRead, f.routeCrossesIdlePack, 0.0f, f.offLapPull);
     return StandLeashRouteHeld(leash, f);
 }
 
@@ -1256,8 +1281,13 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
         StandPullLeash liveLeash;
         bool liveTankFighting = false, liveIsLead = false;
         StandLeashPhase livePhase = StandLeashPhase::Off;
-        if (StandLeashRead(ai, bot, liveLeash, liveTankFighting, liveIsLead) && !liveIsLead)
-            livePhase = StandLeashPhaseOf(liveLeash, liveTankFighting);
+        if (StandLeashRead(ai, bot, liveLeash, liveTankFighting, liveIsLead))
+        {
+            if (liveIsLead && liveLeash.awayPull)
+                livePhase = StandLeashPhase::Window;
+            else if (!liveIsLead)
+                livePhase = StandLeashPhaseOf(liveLeash, liveTankFighting);
+        }
         if (!StandLeashLivePointPathRead(livePhase, livePath, moveAlive, bot->movespline->Finalized(), charging))
             return;
         std::vector<WorldPosition> liveRoute;
@@ -1293,8 +1323,13 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
     StandPullLeash leash;
     bool tankFighting = false, isLead = false;
     StandLeashPhase phase = StandLeashPhase::Off;
-    if (StandLeashRead(ai, bot, leash, tankFighting, isLead) && !isLead)
-        phase = StandLeashPhaseOf(leash, tankFighting);
+    if (StandLeashRead(ai, bot, leash, tankFighting, isLead))
+    {
+        if (isLead && leash.awayPull)
+            phase = StandLeashPhase::Window;
+        else if (!isLead)
+            phase = StandLeashPhaseOf(leash, tankFighting);
+    }
     switch (StandLeashRouteRecheck(phase, bot->movespline->Finalized(), current == it->second.splineId, it->second.source, moveAlive))
     {
         case StandLeashRouteCheck::Forget:

@@ -518,13 +518,16 @@ void TestWanderWaitTuningRoundTrips()
     DungeonRun::RunTuning tuned;
     tuned.standPullWanderWaitMs = 30000;
     tuned.ignoreUnattackable = true;
+    tuned.standPullAwayLocate = true;
     std::string const text = DecisionCapture::TuningJson(tuned);
     MiniJson::Value const written = ParseText(text);
     CHECK(DecodeTuning(written).standPullWanderWaitMs == 30000);
     CHECK(DecodeTuning(written).ignoreUnattackable);
+    CHECK(DecodeTuning(written).standPullAwayLocate);
     MiniJson::Value const older = ParseText("{}");
     CHECK(DecodeTuning(older).standPullWanderWaitMs == 0);
     CHECK(!DecodeTuning(older).ignoreUnattackable);
+    CHECK(!DecodeTuning(older).standPullAwayLocate);
     MiniJson::Value const off = ParseText("{\"ignoreUnattackable\":false}");
     CHECK(!DecodeTuning(off).ignoreUnattackable);
 }

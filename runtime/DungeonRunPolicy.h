@@ -406,6 +406,21 @@ struct RezBodyRead
     std::vector<StandPackReach> packs;   // the live hostiles the glue read around it
 };
 
+// A living body of a stand-pull pull row's own formation (Facts::standPullOwnBodies), read with the row's own creatures
+// and the off-lap locate: the body's position, entry and pull eligibility when no unit of the formation is in the read.
+struct StandPullOwnBody
+{
+    std::uint64_t formation = 0;
+    std::uint64_t guid = 0;              // run handle (UnitFact::guid)
+    std::uint32_t entry = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool attackable = false;
+    bool evading = false;
+    bool stealthed = false;
+    std::uint32_t health = 0;            // its health and max health, so the pull's runner leash reads it as the read does
+    std::uint32_t maxHealth = 0;
+};
+
 // Point-to-segment distance in 3D: a stand beside a loop's leg is as close to the patrol as one beside a waypoint.
 inline float StandClearSegmentYd(float ax, float ay, float az, float bx, float by, float bz, float px, float py,
     float pz)
@@ -1013,6 +1028,12 @@ constexpr float kSpawnPatrolSeeYd = 60.0f;        // ... and a spawn-owned patro
 // formation's loop reaches farther than 30 yd from the turn its row sits on (a row said "pack cleared" with its
 // nearest bat 44.1 yd from a 4 yd radius, and the formation walked into the next stand).
 constexpr float kStandPullSeeYd = kSpawnPatrolSeeYd;
+// TortoiseBots.Run.StandPullAwayLocate: the off-lap body's distance from the row's point (a formation alive out of the
+// 72 yd read band and within the 120 yd pull leg) and the pack clearance of its way (reach + kLiveHostileMarginYd).
+constexpr float kAwayLocateMinYd = 72.0f;
+constexpr float kAwayLocateMaxYd = 120.0f;
+// The off-lap pull in flight re-reads its way (actual walked route and target body) on this cadence.
+constexpr std::uint32_t kAwayPullRecheckMs = 500;
 constexpr float kPackClearMarginMaxYd = kPatrolSeeYd; // the margin's ceiling (the key clamps to it)
 // A big pack's firing stand walk (BigPackWalkGate; Uldaman r10-19z29 step 79):
 // the lead walked to the stand of a 9-joiner scorpid pack with the healer and
@@ -1432,6 +1453,7 @@ static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLe
 static_assert(RunTuning{}.patrollerShotGate == false, "TortoiseBots.Run.PatrollerShotGate default is off");
 static_assert(RunTuning{}.stallShortStepOff == false, "TortoiseBots.Run.StallShortStepOff default is off");
 static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreUnattackable default is off");
+static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -2699,6 +2721,19 @@ struct Facts
     // ... and those of the alive ones whose every alive body of the row's own spawns is stealthed or invisible and none in
     // combat (fx::FillStandPullOwn): unpullable; StandPullStealthedPass passes the row.
     std::vector<std::uint64_t> standPullOwnStealthed;
+    // A living body of each own formation, read by the glue with the row's own creatures (fx::FillStandPullOwn): the
+    // off-lap locate pulls it where it stands.
+    std::vector<StandPullOwnBody> standPullOwnBodies;
+    // TortoiseBots.Run.StandPullAwayLocate: the host's answer to Run::standPullAwayLocateWanted, the path from the lead
+    // bot to that formation's body (complete, no other live pack within its reach + kLiveHostileMarginYd of the way).
+    bool standPullAwayLocateRead = false;
+    std::uint64_t standPullAwayLocateFor = 0;
+    bool standPullAwayLocatePathOk = false;
+    bool standPullAwayLocateBlocked = false;
+    std::uint32_t standPullAwayLocateBlockEntry = 0;
+    std::uint64_t standPullAwayLocateBlockGuid = 0;
+    float standPullAwayLocateBlockYd = 0.0f;
+    float standPullAwayLocateBlockReachYd = 0.0f;
     // ... and the distance (yd) from the row's point to the nearest alive own body (a body alive, or the nearest alive member of
     // a dead body's formation); -1 when none is alive or read. The stealth bait (kPlanFlagStealthBait) reads it for its note.
     float standPullOwnNearestYd = -1.0f;
@@ -4187,6 +4222,16 @@ struct Run
     // before, no new pause), and what decided the row's last check (one line for the decision capture: listed /
     // formation read / known; empty: not checked).
     std::uint32_t standPullAwayExtraMs = 0;
+    // TortoiseBots.Run.StandPullAwayLocate: the own formation whose off-lap body's way from the lead bot the glue reads
+    // next tick (0: none; consumed every tick, re-armed when a fresh dispatch check needs it).
+    std::uint64_t standPullAwayLocateWanted = 0;
+    // ... the unit of the off-lap locate pull in flight (0: none): its no-walk approach is not recalled by the stand
+    // shot walk bound (StandPullShotWalkBound). Cleared when the pull ends, the step ends or the hold resets.
+    std::uint64_t standPullAwayPullGuid = 0;
+    // ... the formation of that pull, its route re-read clock and whether a re-read is awaited from the host.
+    std::uint64_t standPullAwayPullFor = 0;
+    std::uint32_t standPullAwayCheckMs = 0;
+    bool standPullAwayCheckPending = false;
     std::string standPullAwayWhy;
     bool standPullAwayRegroupEvent = false; // this step's stand-pull-away-regroup event went out (ResetStep clears it)
     std::uint32_t patrolWaitMs = 0; // a pull step: time spent waiting for a patroller outside the radius (WaitForPatroller)
@@ -7309,6 +7354,11 @@ TB_RUN_FN void ResetStep(Run& r)
         r.standPullPlainArmed = false;
         r.standPullAwayExtraMs = 0;
     }
+    r.standPullAwayLocateWanted = 0;
+    r.standPullAwayPullGuid = 0;
+    r.standPullAwayPullFor = 0;
+    r.standPullAwayCheckMs = 0;
+    r.standPullAwayCheckPending = false;
     r.standPullAwayWhy.clear();
     r.standPullAwayRegroupEvent = false;
     r.standPullShotGuid = 0;
@@ -20592,6 +20642,10 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
 TB_RUN_FN ai::StandPullLeash StandLeashFor(const Run& r)
 {
     ai::StandPullLeash l;
+    // TortoiseBots.Run.StandPullAwayLocate: the lead bot's walk to an off-lap body is route-guarded as well, even after the
+    // stand leash dropped for its roam (the actual route it walks must pass no idle pack).
+    l.awayPull = r.state == State::Running && Tuning().standPullAwayLocate &&
+        r.standPullAwayPullGuid != 0 && r.pullGuid == r.standPullAwayPullGuid;
     // A paused run keeps the stand fight's leash: the run's own walks stop, the party's fight does not, so the guards that keep it off
     // the idle packs stay until that fight ends (the run's own tick drops the leash) or the run leaves the step. The pause the tank's
     // stalled hold asks for is exactly one of these: it must not free the party it paused.
@@ -20749,6 +20803,17 @@ TB_RUN_FN bool StandChaseVetoedUnit(const ai::StandChaseVeto& v, const Run& r, s
     std::uint32_t formationSpawnId, bool rowSurvivor, float tx, float ty, float tz)
 {
     return !StandChaseVetoOwnUnit(r, spawnId, formationSpawnId, rowSurvivor) && StandChaseVetoed(v, tx, ty, tz);
+}
+
+// TortoiseBots.Run.StandPullAwayLocate: whether `spawnId` (or a member of `formationSpawnId`, its formation's leader
+// spawn id) is one of the off-lap pull's own creatures while that pull is in flight. The lead's route guard leaves them
+// out of its idle-pack scan: the pull target is idle and out of combat by definition, so the way to it ends inside its
+// own waking radius and would hold every off-lap pull (the host's AwayRoute leaves out the same own formation).
+TB_RUN_FN bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId)
+{
+    if (!r.standPullAwayPullGuid || r.pullGuid != r.standPullAwayPullGuid || !Tuning().standPullAwayLocate)
+        return false;
+    return StandChaseVetoOwnUnit(r, spawnId, formationSpawnId, false);
 }
 
 // The plan's own stand for a pull or boss row: the move row right before it in the same leg (the approach row the
@@ -22623,6 +22688,7 @@ inline void AwaitPull(Run& r)
     ClearStandTankHold(r);
     ClearStandLeash(r);
     r.pullGuid = 0;
+    r.standPullAwayPullGuid = 0;
     r.pullEntry = 0;
     r.pullHop = false;
     r.bodyPullOrder.clear(); // a body-pull retry whose pull ended is no order refused later
@@ -22679,6 +22745,10 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
         r.standShotRecallUnit.clear();
         return false;
     }
+    if (r.standPullAwayPullGuid && r.pullGuid != r.standPullAwayPullGuid)
+        r.standPullAwayPullGuid = 0;
+    if (r.pullGuid != 0 && r.pullGuid == r.standPullAwayPullGuid)
+        return false; // an authorized off-lap pull's walk to its distant body
     if (!StandPullBody(r, s) && f.standPullShotAbortYd > 0.0f)
     {
         if (r.phase != Phase::AwaitPull || r.standHoldStep != r.step || r.pullGuid == 0 ||
@@ -27891,6 +27961,11 @@ inline void ResetStandPullHold(Run& r)
     r.standPullPlainArmed = false;
     r.standPullShotGuid = 0;
     r.standPullAwayExtraMs = 0;
+    r.standPullAwayLocateWanted = 0;
+    r.standPullAwayPullGuid = 0;
+    r.standPullAwayPullFor = 0;
+    r.standPullAwayCheckMs = 0;
+    r.standPullAwayCheckPending = false;
 }
 
 // The wipe's return has nothing left to do: the party already stood on the point (kWipeReturnLandedYd) or the whole
@@ -31553,6 +31628,139 @@ inline const char* StandPullFormationListedIn(const Run& r, const Facts& f, std:
     return nullptr;
 }
 
+// The own formation's living body for the off-lap locate: the first pullable one, else the first read.
+TB_RUN_FN const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t formation)
+{
+    const StandPullOwnBody* best = nullptr;
+    for (const StandPullOwnBody& b : f.standPullOwnBodies)
+    {
+        if (b.formation != formation || !b.guid)
+            continue;
+        bool const pullable = b.attackable && !b.evading && !b.stealthed;
+        bool const bestPullable = best && best->attackable && !best->evading && !best->stealthed;
+        if (!best || (pullable && !bestPullable))
+            best = &b;
+    }
+    return best;
+}
+
+// Whether an off-lap body may be pulled now: its own read (attackable, not evading, not stealthed) and the run's
+// eligibility (the pulled/out-of-reach/step-local exclusions, the per-target pull cap and the runner leash).
+TB_RUN_FN bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b)
+{
+    if (!b.guid || !b.attackable || b.evading || b.stealthed)
+        return false;
+    if (r.passed.count(b.guid) || r.unreachable.count(b.guid) || r.residueOutOfReach.count(b.guid) ||
+        r.spawnPatrolGaveUp.count(b.guid) || r.patrolGaveUp.count(b.guid) || r.neverCame.count(b.guid))
+        return false;
+    auto const tried = r.pullTries.find(b.guid);
+    if (tried != r.pullTries.end() && tried->second >= kMaxPullsPerTarget)
+        return false;
+    UnitFact u;
+    u.guid = b.guid;
+    u.entry = b.entry;
+    u.x = b.x;
+    u.y = b.y;
+    u.z = b.z;
+    u.hostile = true;
+    u.attackable = true;
+    u.patrols = true;
+    u.formation = b.formation;
+    u.health = b.health;
+    u.maxHealth = b.maxHealth;
+    return Pullable(r, f, u);
+}
+
+// TortoiseBots.Run.StandPullAwayLocate: the off-lap pull in flight re-reads its way while the tank walks. The route the
+// pull actually walks (a firing position or a moving target's way, and its re-paths: the host's live spline scan and the
+// lead's route guard) must still be clear; a blocked or unreadable way, or a body no longer eligible, passes the row.
+// The host read is asked on kAwayPullRecheckMs and answered the next tick (Facts::standPullAwayLocateRead/For).
+inline bool StandPullAwayPullTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    bool const inFlight = r.phase == Phase::AwaitPull && r.pullGuid != 0 && r.pullGuid == r.standPullAwayPullGuid &&
+        Tuning().standPullAwayLocate && !f.anyInCombat;
+    if (!inFlight)
+    {
+        if (r.standPullAwayPullGuid && (f.anyInCombat || r.pullGuid == 0 || r.pullGuid != r.standPullAwayPullGuid))
+        {
+            r.standPullAwayPullGuid = 0;
+            r.standPullAwayPullFor = 0;
+            r.standPullAwayCheckMs = 0;
+            r.standPullAwayCheckPending = false;
+        }
+        return false;
+    }
+    bool const pending = r.standPullAwayCheckPending;
+    if (pending && (!f.standPullAwayLocateRead || f.standPullAwayLocateFor != r.standPullAwayPullFor))
+    {
+        // The answer is read on the tick after the ask; a tick that returns before the fight step (the walk back, a
+        // summon, the healer or player hold) never sees it. Ask again rather than keeping the check pending for good
+        // and walking the rest of the pull unguarded. The try's own timeout still runs.
+        r.standPullAwayLocateWanted = r.standPullAwayPullFor;
+        return false;
+    }
+    auto const abort = [&](const std::string& whyPass)
+    {
+        std::uint64_t const formation = r.standPullAwayPullFor;
+        const PlanStep* const s = Current(r);
+        float const rowX = s ? s->x : f.leadX;
+        float const rowY = s ? s->y : f.leadY;
+        float const rowZ = s ? s->z : f.leadZ;
+        const StandPullOwnBody* const b = formation ? StandPullAwayOwnBody(f, formation) : nullptr;
+        float const yd = b ? ai::PlanDistance(rowX, rowY, rowZ, b->x, b->y, b->z) : -1.0f;
+        ClearStandTankHold(r);
+        ClearStandLeash(r);
+        r.pullGuid = 0;
+        r.pullEntry = 0;
+        r.pullHop = false;
+        r.bodyPullOrder.clear();
+        r.standPullShotGuid = 0;
+        r.standStepOffGuid = 0;
+        r.standPullAwayLocateWanted = 0;
+        r.standPullAwayPullGuid = 0;
+        r.standPullAwayPullFor = 0;
+        r.standPullAwayCheckMs = 0;
+        r.standPullAwayCheckPending = false;
+        r.notCleared.insert(r.step);
+        r.standPullAwayWhy = "off-lap pull: passed (" + whyPass + ")";
+        NextStep(r, "patrol pull: formation " + GuidArg(formation) + " away " +
+            (b ? Num(yd) + " yd" : std::string("unknown")) + ": passed");
+        order = "stay";
+        return true;
+    };
+    if (pending)
+    {
+        r.standPullAwayLocateWanted = 0;
+        r.standPullAwayCheckPending = false;
+        r.standPullAwayCheckMs = 0;
+        const StandPullOwnBody* const body = StandPullAwayOwnBody(f, r.standPullAwayPullFor);
+        const PlanStep* const s = Current(r);
+        float const rowX = s ? s->x : f.leadX;
+        float const rowY = s ? s->y : f.leadY;
+        float const rowZ = s ? s->z : f.leadZ;
+        float const yd = body ? ai::PlanDistance(rowX, rowY, rowZ, body->x, body->y, body->z) : -1.0f;
+        if (!body || body->guid != r.standPullAwayPullGuid)
+            return abort("its body is no longer read");
+        if (!StandPullAwayBodyEligible(r, f, *body))
+            return abort("its body is not eligible");
+        if (yd < kAwayLocateMinYd || yd > kAwayLocateMaxYd)
+            return abort("its body is " + Num(yd) + " yd away");
+        if (!f.standPullAwayLocatePathOk)
+            return abort("no complete path to it now");
+        if (f.standPullAwayLocateBlocked)
+            return abort("a live pack holds the way now");
+        return false;
+    }
+    r.standPullAwayCheckMs += dt;
+    if (r.standPullAwayCheckMs >= kAwayPullRecheckMs && r.standPullAwayPullFor)
+    {
+        r.standPullAwayCheckMs = 0;
+        r.standPullAwayCheckPending = true;
+        r.standPullAwayLocateWanted = r.standPullAwayPullFor;
+    }
+    return false;
+}
+
 // Whether an own formation is alive out of the read (an away formation StandPullAwayWait has something to wait for).
 inline bool StandPullHasAwayFormation(const Run& r, const Facts& f)
 {
@@ -31590,7 +31798,12 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
 {
     r.standPullAwayWhy.clear(); // what decided this tick only (a fight or another row leaves none)
     if (!StandPullPullRow(r) || f.anyInCombat)
+    {
+        r.standPullAwayLocateWanted = 0;
         return StandPullAwayOutcome::None;
+    }
+    if (!Tuning().standPullAwayLocate)
+        r.standPullAwayLocateWanted = 0;
     // A member listed but passed (a pull that drew no fight, #942) is no sign its formation is here: it does not count as
     // listed. Every other member in the read counts, closed or not (out of reach, given up on as residue, not hostile or
     // not attackable): it stands in the read, so its formation is no away formation to wait for.
@@ -31612,11 +31825,15 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
     }
     if (!away)
     {
+        r.standPullAwayLocateWanted = 0;
         r.standPullAwayWhy = why + ": no formation away";
         return StandPullAwayOutcome::None;
     }
     why += "; " + GuidArg(away) + " away";
     const PlanStep* const s = Current(r);
+    float const rowX = s ? s->x : f.leadX;
+    float const rowY = s ? s->y : f.leadY;
+    float const rowZ = s ? s->z : f.leadZ;
     const UnitFact* const known =
         f.packNearestLeft.guid && f.packNearestLeft.formation == away ? &f.packNearestLeft : nullptr;
     // The read's nearest Left unit is another formation's (formation read, not one of the pack's): it says nothing about
@@ -31708,10 +31925,115 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
         r.note = "patrol pull: the pack's formation " + GuidArg(away) + " is alive out of sight: waiting at the stand for it to come round";
         return StandPullAwayOutcome::Wait;
     }
-    if (!pullOut)
+    // The row-relative band: a formation is off-lap when nothing of it is read within 72 yd of the row's point, whether
+    // no unit of it was read at all or its nearest Left unit stands farther out.
+    bool const offLap = !known ||
+        ai::PlanDistance(rowX, rowY, rowZ, known->x, known->y, known->z) > kAwayLocateMinYd;
+    bool const locateAway = offLap && Tuning().standPullAwayLocate && order;
+    if (!pullOut || locateAway)
     {
+        // TortoiseBots.Run.StandPullAwayLocate: an own formation alive out of the read is located by its body and
+        // pulled where it stands when the way is safe; otherwise the row is passed (skipped, not cleared), never
+        // paused. A no-walk row follows the key like any other. The clearance runs before the automatic plain pull and
+        // the pause answer alike.
+        if (locateAway)
+        {
+            const StandPullOwnBody* const body = StandPullAwayOwnBody(f, away);
+            float const yd = body ? ai::PlanDistance(rowX, rowY, rowZ, body->x, body->y, body->z) : -1.0f;
+            auto const pass = [&](const std::string& whyPass)
+            {
+                r.standPullAwayLocateWanted = 0;
+                r.standPullAwayPullGuid = 0;
+                r.standPullAwayPullFor = 0;
+                r.standPullAwayCheckMs = 0;
+                r.standPullAwayCheckPending = false;
+                r.notCleared.insert(r.step);
+                r.standPullAwayWhy = why + ": passed (" + whyPass + ")";
+                NextStep(r, "patrol pull: formation " + GuidArg(away) + " away " +
+                    (body ? Num(yd) + " yd" : std::string("unknown")) + ": passed");
+                return StandPullAwayOutcome::Other;
+            };
+            bool const answered = f.standPullAwayLocateRead && f.standPullAwayLocateFor == away;
+            if (!body)
+            {
+                // The row's own body may have died while its formation lives: ask the host for the formation's
+                // living member once, then pass when none was read.
+                if (!answered)
+                {
+                    r.standPullAwayLocateWanted = away;
+                    r.standPullAwayWhy = why + ": reading the way to the body";
+                    r.note = "patrol pull: the pack's formation " + GuidArg(away) +
+                        " is alive out of sight: reading the way to it";
+                    return StandPullAwayOutcome::Wait;
+                }
+                return pass("no body of it read");
+            }
+            if (!body->attackable || body->evading || body->stealthed)
+                return pass("its body is not pullable");
+            if (yd < kAwayLocateMinYd || yd > kAwayLocateMaxYd)
+                return pass("its body is " + Num(yd) + " yd away");
+            if (!StandPullAwayBodyEligible(r, f, *body))
+                return pass("its body is not eligible");
+            if (!answered)
+            {
+                r.standPullAwayLocateWanted = away;
+                r.standPullAwayWhy = why + ": reading the way to the body";
+                r.note = "patrol pull: the pack's formation " + GuidArg(away) +
+                    " is alive out of sight: reading the way to it";
+                return StandPullAwayOutcome::Wait;
+            }
+            if (!f.standPullAwayLocatePathOk)
+                return pass("no complete path to it");
+            if (f.standPullAwayLocateBlocked)
+                return pass("a live pack holds the way");
+            UnitFact u;
+            u.guid = body->guid;
+            u.entry = body->entry;
+            u.x = body->x;
+            u.y = body->y;
+            u.z = body->z;
+            u.distLead = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z);
+            u.hostile = true;
+            u.attackable = true;
+            u.patrols = true;
+            u.formation = away;
+            u.health = body->health;
+            u.maxHealth = body->maxHealth;
+            auto const before = r.pulls;
+            PullUnit(r, f, u, *order, nullptr, false, dt);
+            if (r.state != State::Running)
+            {
+                r.standPullAwayLocateWanted = 0;
+                return StandPullAwayOutcome::Other;
+            }
+            if (r.pulls != before)
+            {
+                r.standPullAwayLocateWanted = 0;
+                r.standPullAwayPullGuid = u.guid;
+                r.standPullAwayPullFor = away;
+                r.standPullAwayCheckMs = 0;
+                r.standPullAwayCheckPending = false;
+                std::string const what = std::to_string(u.entry) + " " + GuidArg(u.guid);
+                r.standPullAwayWhy = why + ": pulling the body";
+                r.note = "patrol pull: the pack's formation " + GuidArg(away) +
+                    " did not come within sight of the stand in " + std::to_string(r.standPullMs / 1000) +
+                    " s: pulling " + what + " where it is (" + Num(u.distLead) + " yd)";
+                return StandPullAwayOutcome::Other;
+            }
+            // A preparation order (gather, walk, mark) or a firing-stand read dispatched no pull: re-arm the route
+            // request so the next read answers the route and the preparation together.
+            r.standPullAwayLocateWanted = away;
+            if (!order->empty())
+            {
+                r.standPullAwayWhy = why + ": preparing the pull";
+                return StandPullAwayOutcome::Other;
+            }
+            r.standPullAwayWhy = why + ": waiting";
+            return StandPullAwayOutcome::Wait;
+        }
         if (d.verdict == StandPullVerdict::Pause)
         {
+            r.standPullAwayLocateWanted = 0;
             r.standPullAwayWhy = why + ": waiting";
             MarkStandPullSpent(r);
             if (s && StandPullNoWalk(*s))
@@ -34720,6 +35042,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         CompletePullRowClear(r, f, s);
         return;
     }
+    if (StandPullAwayPullTick(r, f, dt, order))
+        return;
     if (StandPullShotWalkBound(r, f, s, dt, order))
         return;
     if (BodyPullWalkTick(r, f, dt, order))
@@ -49022,6 +49346,9 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // The reason a `bring` order goes out belongs to that order only (the revive bring's; the glue names it): every tick
     // starts without one, so a refused or superseded bring never labels another.
     r.bringWhy.clear();
+    // The off-lap locate's route request lasts one tick: the host answers it before the next decision, and a tick that
+    // bypasses the wait never leaves it set for another host read.
+    r.standPullAwayLocateWanted = 0;
     StealthPassedDeadTick(r, raw);
     std::optional<Facts> retiredView;
     const Facts* facts = &raw;

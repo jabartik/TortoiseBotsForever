@@ -65,6 +65,7 @@ namespace ai
         bool tankReleased = false; // no unit came to the stand for kStandPullTankGiveUpMs (DungeonRun::StandLeashTick): the tank goes to it
         bool packArrived = false;  // dmn-r10: a unit of the pulled pack stands within kStandPullChaseYd of the stand (DungeonRun::StandLeashAwayTick), latched for the fight
         std::uint32_t giveUpMs = 0; // the give-up's clock (Run::standLeashAwayMs, DungeonRun::StandLeashAwayTick): how long no engaged unit lost hp (running at the stand too, for the stall read), capped at kStandPullTankGiveUpMs
+        bool awayPull = false;     // TortoiseBots.Run.StandPullAwayLocate: the lead bot's off-lap pull is in flight; its actual walk is route-guarded
     };
 
     // One walk the member's reach would make toward a hostile.
@@ -477,6 +478,7 @@ namespace ai
     {
         StandLeashSource source = StandLeashSource::PointMove;
         bool isLead = false;                  // the run's lead bot (the leash's tank): never leashed
+        bool offLapPull = false;              // the lead bot's own off-lap pull in flight: only its route is guarded
         bool playerOrdered = false;           // the move serves the player-issued attack target: player control first
         bool tankFighting = true;             // StandPullTankHolds
         bool melee = false;                   // a melee member: the limit widens to kStandPullChaseYd after kStandPullComeMs
@@ -512,8 +514,11 @@ namespace ai
     // while an idle pack is in the read is no walk (it could be anywhere). Asked alone by the dispatch on the route it launches.
     inline bool StandLeashRouteHeld(StandPullLeash const& l, StandLeashMoveFacts const& f)
     {
-        if (StandLeashPhaseOf(l, f.tankFighting) == StandLeashPhase::Off || f.isLead || f.playerOrdered ||
-            f.source == StandLeashSource::Hazard || !StandLeashSourceWalksRoute(f.source))
+        bool const offLap = f.offLapPull && !f.playerOrdered && f.source != StandLeashSource::Hazard &&
+            StandLeashSourceWalksRoute(f.source);
+        if (!offLap && (StandLeashPhaseOf(l, f.tankFighting) == StandLeashPhase::Off || f.isLead))
+            return false;
+        if (f.playerOrdered || f.source == StandLeashSource::Hazard || !StandLeashSourceWalksRoute(f.source))
             return false;
         return f.routeCrossesIdlePack || (f.idlePackInRead && !f.routeStated);
     }

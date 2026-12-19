@@ -36,6 +36,7 @@ namespace facts
 using DungeonRun::Facts;
 using DungeonRun::MemberFact;
 using DungeonRun::PackSpawnFact;
+using DungeonRun::StandPullOwnBody;
 using DungeonRun::UnitFact;
 
 // ---- the bounded work of one read (the per-bot budget of the spec, section 5.3) ----
@@ -1168,6 +1169,32 @@ struct PathObs
     float lengthYd = 0.0f;
 };
 
+// The off-lap body's way from the lead bot (TortoiseBots.Run.StandPullAwayLocate): complete, and no other live pack's
+// reach plus kLiveHostileMarginYd lies along it.
+struct AwayRouteObs
+{
+    bool pathOk = false;
+    bool blocked = false;
+    std::uint32_t blockEntry = 0;
+    std::uint64_t blockGuid = 0;
+    float blockYd = 0.0f;
+    float blockReachYd = 0.0f;
+};
+
+// The off-lap body's way from the lead bot is a complete navmesh path. NavPathReaches accepts an incomplete path ending
+// within 10 yd of the point; the locate pull walks the whole way, so an incomplete path is refused.
+inline bool AwayRoutePathOk(PathObs const& p, float x, float y, float z)
+{
+    if (!(p.valid && p.calculated && !p.incomplete && p.points.size() >= 2) ||
+        !DungeonRun::NavPathReaches(p.noPath, p.incomplete, p.shortcut, p.notUsingPath, p.endX, p.endY, p.endZ, x, y, z))
+        return false;
+    // A path finder may return a shortened prefix with DT_SUCCESS when its point budget ran out: require the last route
+    // vertex to arrive at the requested body within the walk's own tolerance (kArriveYd), as the body-walk check does.
+    auto const& end = p.points.back();
+    float const dx = end.x - x, dy = end.y - y, dz = end.z - z;
+    return dx * dx + dy * dy + dz * dz <= DungeonRun::kArriveYd * DungeonRun::kArriveYd;
+}
+
 // The island reading and the good-path reading of a path toward (x,y,z) (Commander.cpp NoteLeadWay). No path read: both false (P then hops or pauses,
 // and never walks straight).
 inline void NoteLeadWay(Facts& f, PathObs const& p, float leadX, float leadY, float leadZ, float x, float y, float z)
@@ -1806,7 +1833,35 @@ struct StandPullOwnObs
     // configured formation is VisibleOrUnknown (a living member visible or not loaded): not read. No formation of the
     // row is listed stealthed while one is, since its members may be visible (FillStandPullOwn).
     bool unread = false;
+    // A living body of the formation for the off-lap locate: its run handle, entry, position and pull eligibility. The
+    // row's own living creature when it stands, else a living group member when the request asks for the formation.
+    std::uint64_t bodyGuid = 0;
+    std::uint32_t entry = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool attackable = false;
+    bool bodyStealthed = false;
+    bool evading = false;
+    std::uint32_t health = 0;
+    std::uint32_t maxHealth = 0;
 };
+
+// The StandPullOwnObs -> StandPullOwnBody view used by FillStandPullOwn and the host's escort fallback.
+inline DungeonRun::StandPullOwnBody StandPullOwnBodyOf(StandPullOwnObs const& o)
+{
+    DungeonRun::StandPullOwnBody b;
+    b.formation = o.formation;
+    b.guid = o.bodyGuid;
+    b.entry = o.entry;
+    b.x = o.x;
+    b.y = o.y;
+    b.z = o.z;
+    b.attackable = o.attackable;
+    b.evading = o.evading;
+    b.stealthed = o.bodyStealthed;
+    b.health = o.health;
+    b.maxHealth = o.maxHealth;
+    return b;
+}
 
 // One indexed spawn near a stand-pull pull row (SpawnsAroundOnMap): its id, entry and spawn point.
 struct StandPullSpawnNear
@@ -1884,7 +1939,8 @@ inline bool UnseenStandPullRead(const DungeonRun::Run& r, ai::PlanStep const* st
 // invisibility aura and none is in combat, and so does every other alive member of its group (StandPullOwnObs::
 // formationStealthed; a member the row does not list counts: unknown is not stealthed; nor does an own spawn with no body read, StandPullOwnObs::unread) (Dire Maul West's gallery Spectres, Greater Invisibility 16380): the row cannot
 // pull them, and StandPullStealthedPass passes it. A formation with no alive body read is never in it.
-inline void FillStandPullOwn(Facts& f, std::vector<StandPullOwnObs> const& seen)
+inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<StandPullOwnObs> const& seen,
+    float rowX = 0.0f, float rowY = 0.0f, float rowZ = 0.0f)
 {
     bool anyUnread = false;
     for (StandPullOwnObs const& o : seen)
@@ -1916,6 +1972,60 @@ inline void FillStandPullOwn(Facts& f, std::vector<StandPullOwnObs> const& seen)
         if (o.alive &&
             std::find(f.standPullOwnAlive.begin(), f.standPullOwnAlive.end(), o.formation) == f.standPullOwnAlive.end())
             f.standPullOwnAlive.push_back(o.formation);
+    }
+    for (StandPullOwnObs const& first : seen)
+    {
+        if (!first.formation || !first.bodyGuid)
+            continue;
+        bool have = false;
+        for (StandPullOwnBody const& b : f.standPullOwnBodies)
+            if (b.formation == first.formation)
+            {
+                have = true;
+                break;
+            }
+        if (have)
+            continue;
+        auto const rank = [&](StandPullOwnObs const& o)
+        {
+            bool const pullable = o.attackable && !o.evading && !o.bodyStealthed;
+            bool const eligible = DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o));
+            float const yd = ai::PlanDistance(rowX, rowY, rowZ, o.x, o.y, o.z);
+            bool const inWindow = yd >= DungeonRun::kAwayLocateMinYd && yd <= DungeonRun::kAwayLocateMaxYd;
+            if (eligible && inWindow)
+                return 4;
+            if (eligible)
+                return 3;
+            return pullable && inWindow ? 2 : pullable ? 1 : 0;
+        };
+        const StandPullOwnObs* pick = nullptr;
+        int best = -1;
+        for (StandPullOwnObs const& o : seen)
+        {
+            if (o.formation != first.formation || !o.bodyGuid)
+                continue;
+            int const r = rank(o);
+            if (!pick || r > best)
+            {
+                pick = &o;
+                best = r;
+            }
+        }
+        if (!pick)
+            continue;
+        StandPullOwnBody body;
+        body.formation = pick->formation;
+        body.guid = pick->bodyGuid;
+        body.entry = pick->entry;
+        body.x = pick->x;
+        body.y = pick->y;
+        body.z = pick->z;
+        body.attackable = pick->attackable;
+        body.evading = pick->evading;
+        body.stealthed = pick->bodyStealthed;
+        body.health = pick->health;
+        body.maxHealth = pick->maxHealth;
+        f.standPullOwnBodies.push_back(body);
     }
 }
 
@@ -2739,6 +2849,10 @@ public:
     // those formations is the row's too). False = not read; the out lists then hold nothing.
     virtual bool StandPullOwn(ai::PlanStep const& /*step*/, std::vector<StandPullOwnObs>& /*out*/,
         std::vector<std::uint32_t>& /*spawnIds*/, std::vector<std::uint32_t>& /*formationSpawnIds*/) { return false; }
+    // TortoiseBots.Run.StandPullAwayLocate: the way from the lead bot to an away own formation's body (Run::
+    // standPullAwayLocateWanted): complete, and no other live pack's reach + kLiveHostileMarginYd along it.
+    virtual bool AwayRoute(std::uint64_t /*formation*/, std::uint64_t /*bodyGuid*/, float /*x*/, float /*y*/, float /*z*/,
+        AwayRouteObs& /*out*/) { return false; }
     // Hostile creatures within `range` of the lead that may be hop-pulled around (cx,cy,cz): the world applies the budget (line of sight, at most
     // kMaxHopPaths path queries) and leaves `pathRead` false on the rest.
     virtual void HopCandidates(float range, float cx, float cy, float cz, std::vector<HopObs>& out) = 0;
@@ -3042,7 +3156,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
                 f.standPullOwnSpawns = std::move(ownSpawns);
                 f.standPullOwnFormations = std::move(ownFormations);
                 if (read && StandPullOwnWanted(run, step, lead.alive))
-                    FillStandPullOwn(f, own);
+                    FillStandPullOwn(f, run, own, step->x, step->y, step->z);
             }
             if (boss && ownStep && !run.bossPatrolRead && !run.bossSearchWanted)
             {
@@ -3474,6 +3588,27 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
         f.shortcutRead = true;
         f.shortcutFor = run.shortcutWanted;
         f.shortcutOk = DirectNav(w.PathFromLead(p.x, p.y, p.z), lead.x, lead.y, lead.z, p.x, p.y, p.z);
+    }
+    // TortoiseBots.Run.StandPullAwayLocate: the host's read of the away formation's body and the way to it, answered on
+    // the tick the policy asked (Run::standPullAwayLocateWanted). The body's facts are the row's own read (FillStandPullOwn).
+    if (run.standPullAwayLocateWanted && DungeonRun::Tuning().standPullAwayLocate && !f.anyInCombat)
+    {
+        f.standPullAwayLocateRead = true;
+        f.standPullAwayLocateFor = run.standPullAwayLocateWanted;
+        const DungeonRun::StandPullOwnBody* body = DungeonRun::StandPullAwayOwnBody(f, run.standPullAwayLocateWanted);
+        if (body && lead.alive)
+        {
+            AwayRouteObs route;
+            if (w.AwayRoute(run.standPullAwayLocateWanted, body->guid, body->x, body->y, body->z, route))
+            {
+                f.standPullAwayLocatePathOk = route.pathOk;
+                f.standPullAwayLocateBlocked = route.blocked;
+                f.standPullAwayLocateBlockEntry = route.blockEntry;
+                f.standPullAwayLocateBlockGuid = route.blockGuid;
+                f.standPullAwayLocateBlockYd = route.blockYd;
+                f.standPullAwayLocateBlockReachYd = route.blockReachYd;
+            }
+        }
     }
     // The fight's fear room: the creatures near the lead bot (the fight's attackers stand within kGuardYd of it) that the
     // fight does not already hold. One scan, only with both crowd-control keys on.
