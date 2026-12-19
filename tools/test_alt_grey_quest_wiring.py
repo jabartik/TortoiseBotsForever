@@ -18,7 +18,15 @@ class AltGreyQuestWiringTest(unittest.TestCase):
         gate = ACCEPT[ACCEPT.rindex("if (sPlayerbotAIConfig.botQuestLogUpkeep", start, gate_end):gate_end]
         self.assertIn("sRandomBotFacade.IsRandomBot(bot)", gate)
         self.assertIn("AltBotService::Instance().IsAutonomous(bot->GetGUID())", gate)
-        self.assertIn("CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF", gate)
+        self.assertIn("::tbhost::core0143::IsQuestTrivial(bot, quest, LegacyQuestTrivialAtAccept)", gate)
+        self.assertNotIn("bot->IsQuestTrivial", gate)
+
+    def test_compat_fallback_keeps_the_old_accept_rule(self):
+        self.assertIn('#include "host/TbCore0143Compat.h"', ACCEPT)
+        legacy = ACCEPT[ACCEPT.index("bool LegacyQuestTrivialAtAccept"):]
+        legacy = legacy[:legacy.index("\n}")]
+        self.assertIn("CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF", legacy)
+        self.assertIn("+ 1", legacy)
 
 
 if __name__ == "__main__":

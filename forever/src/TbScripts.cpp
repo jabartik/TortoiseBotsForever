@@ -468,7 +468,7 @@ public:
         TortoiseBots::Dashboard::WriteItemsFile();
         // After the tables: the dashboard reads them when it comes up.
         TortoiseBots::dashboard_launch::Start();
-        // The spell store is loaded too (World.cpp:1514). The chain table reads it, so it is built here, once: a rank
+        // The spell store is loaded too (World.cpp:1553). The chain table reads it, so it is built here, once: a rank
         // question asked from an earlier hook would otherwise build the table from a half-loaded store.
         TortoiseBots::spells::MarkStoreReady();
         TortoiseBots::spells::Init();
@@ -930,7 +930,7 @@ public:
             TortoiseBots::poolspawn::ApplyStartLevel(player);
             tbhost::prof::ClearBotErrands(player->GetGUID());
 #endif
-            // P11 (G8): a bot has no client to choose its ammo, so the core's pick prefers a stack that is drawn with a model (Player.h:1528).
+            // P11 (G8): a bot has no client to choose its ammo, so the core's pick prefers a stack that is drawn with a model (Player.h:1531).
             player->SetPreferDrawableAmmo(true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
@@ -2117,7 +2117,7 @@ public:
         return true;
     }
 
-    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1627, through
+    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1630, through
     // host/TbTestKitItems.h). The id is looked up with `.tb item <id>` first: no id is known from memory. The answer is
     // GetItemCount(entry, false): the bot's worn pieces and everything in its bags, never bank storage, the same number `.tb itemscan`
     // reads back as inv=; it also names the instances the grant created (created=<guid low part;...>, empty when the store merged into a
@@ -2184,9 +2184,9 @@ public:
         return true;
     }
 
-    // .tb use <bot> <item id> [self]: the bot uses an item from its bags through the core's own item cast (Player::CastItemUseSpell, Player.h:2712:
-    // the call a client's use-item packet ends in, Player.cpp:9937), spike U1. Item id 0 only reports. Prints the item's facts first (legacy
-    // flag, effects, on-use spell: a legacy item's effect is ignored by the core, Player.cpp:9948-9953), then mana, current cast and auras.
+    // .tb use <bot> <item id> [self]: the bot uses an item from its bags through the core's own item cast (Player::CastItemUseSpell, Player.h:2722:
+    // the call a client's use-item packet ends in, Player.cpp:9996), spike U1. Item id 0 only reports. Prints the item's facts first (legacy
+    // flag, effects, on-use spell: a legacy item's effect is ignored by the core, Player.cpp:10007-10012), then mana, current cast and auras.
     // With the word `self` the cast carries the bot as its unit target; without, an empty target list (what a client sends for a self spell).
     static bool HandleUse(ChatHandler* handler, std::string name, uint32 entry, Optional<std::string> mode)
     {

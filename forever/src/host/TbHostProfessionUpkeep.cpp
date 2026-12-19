@@ -5,8 +5,8 @@
 // its skill) and applies a better permanent enchant to the gear it wears.
 // Both halves cast through the core's own opcode path, CMSG_CAST_SPELL with
 // the item as target (Spell::SpellCastTargets reads TARGET_FLAG_ITEM,
-// Spell.cpp:411), so the core's fit, reagent, totem and skill checks decide
-// and the cast's skill-up lands (SpellEffects.cpp:2543,3636).
+// Spell.cpp:412), so the core's fit, reagent, totem and skill checks decide
+// and the cast's skill-up lands (SpellEffects.cpp:2559,3636).
 //
 // The decisions are in ai/playerbot/policy/profession/EnchantUpkeepPolicy.h;
 // the disenchant loot window is taken with the mail service's own helper
@@ -56,7 +56,7 @@ namespace
 using TortoiseBots::GuildOrders::EnchantEntry;
 
 // The client's Disenchant, the same spell the mail service casts (the core
-// validates the effect and the item at Spell.cpp:8220).
+// validates the effect and the item at Spell.cpp:8259).
 constexpr uint32_t kSpellDisenchant = 13262;
 // The strongest rod: the enchanting totem requirement accepts its category,
 // so one rod covers every enchant the catalogue holds.

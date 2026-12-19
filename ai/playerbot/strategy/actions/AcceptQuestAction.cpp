@@ -8,6 +8,7 @@
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "host/TbAltBotHelpers.h"
+#include "host/TbCore0143Compat.h"
 #include "host/TbQuestHelpers.h"
 #include "host/text/TbBotTexts.h"
 #include "host/text/TbBotTextsPure.h"
@@ -37,6 +38,14 @@ static bool IsFixedRewardUpgrade(AiObjectContext* context, Quest const* quest)
             return true;
     }
     return false;
+}
+
+// The pre-0.1.43 grey-quest test (core 0.1.43's Player::IsQuestTrivial replaced it): quest level plus the
+// low-level-hide-diff plus one.
+static bool LegacyQuestTrivialAtAccept(Player const* bot, Quest const* quest)
+{
+    return bot->GetLevel() > tbhost::quest::LevelForPlayer(bot, quest) +
+        (uint32)int32(sWorld->getIntConfig(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF)) + 1;
 }
 
 //The quest-log policy this action applies before it takes a quest. Exposed so
@@ -113,7 +122,9 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
 
     // Quest-log upkeep for masterless random bots (donor IsQuestWorthDoing
     // idea, own code): skip grey quests unless the reward is worth it. Grey
-    // here is quest level + low-level-hide-diff < bot level; the need-reward
+    // here is the core's own Player::IsQuestTrivial rule on 0.1.43 (with the
+    // older quest level + low-level-hide-diff + 1 formula as the pin
+    // fallback); the need-reward
     // check below is the same "need quest reward" value the travel layer
     // consults before fetching grey givers (QuestValues.cpp, TravelMgr.cpp),
     // extended to fixed RewItemId upgrades as well as choice rewards.
@@ -123,7 +134,7 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
             TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID())) &&
         !(quest ? (quest)->GetAllowableClasses() : 0u) &&
         (quest)->GetClassicQuestLevel() > 0 &&
-        bot->GetLevel() > tbhost::quest::LevelForPlayer(bot, quest) + (uint32)int32(sWorld->getIntConfig(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF)) + 1)
+        ::tbhost::core0143::IsQuestTrivial(bot, quest, LegacyQuestTrivialAtAccept))
     {
         if (!AI_VALUE2(bool, "need quest reward", (int32)quest->GetQuestId()) && !IsFixedRewardUpgrade(context, quest))
             return false;

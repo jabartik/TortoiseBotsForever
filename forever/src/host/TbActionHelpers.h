@@ -52,7 +52,7 @@ inline float MeleeReachCompat(Unit const* unit)
 //    for the whole airborne stretch, jump or drop alike, so JUMPING reads true for a drop too.
 // ---------------------------------------------------------------------------------------------------------------
 
-// Does the unit carry the movement flag. T Unit's HasMovementFlag(flag) reads m_movementInfo; F Unit.h:1793 HasUnitMovementFlag
+// Does the unit carry the movement flag. T Unit's HasMovementFlag(flag) reads m_movementInfo; F Unit.h:1798 HasUnitMovementFlag
 // (the name HasMovementFlag is MovementInfo's member on F, so no macro).
 inline bool HasMovementFlagCompat(Unit const* unit, uint64 flag)
 {
@@ -164,7 +164,7 @@ inline Creature* SummonCreatureCompat(WorldObject* owner, uint32 entry, float x,
     return owner->SummonCreature(entry, x, y, z, o, type, Milliseconds(despawnMs));
 }
 
-// Teleport a player to a point. T Player.h:2057 (options a uint32, 0 = none), F Player.h:1267 (TeleportToOptions). The bot passes 0
+// Teleport a player to a point. T Player.h:2057 (options a uint32, 0 = none), F Player.h:1270 (TeleportToOptions). The bot passes 0
 // in every call (grep), the one value both cores mean "no option" by; no other option number is translated.
 inline bool TeleportToCompat(Player* player, uint32 mapId, float x, float y, float z, float o, uint32 options)
 {
@@ -173,7 +173,7 @@ inline bool TeleportToCompat(Player* player, uint32 mapId, float x, float y, flo
 }
 
 // A server float setting the bot reads: how far a yell carries. T `sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_YELL)`
-// (World.h:517), F `getFloatConfig(CONFIG_LISTEN_RANGE_YELL)` (World.h:235, :737). The two cores' own configured values.
+// (World.h:523), F `getFloatConfig(CONFIG_LISTEN_RANGE_YELL)` (World.h:239, :737). The two cores' own configured values.
 inline float ListenRangeYellCompat() { return sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_YELL); }
 
 // Stop the unit's emote loop. T Unit.h:643 HandleEmoteState(id) (0 = none); F Unit.h:892 SetEmoteState.
@@ -183,7 +183,7 @@ inline void HandleEmoteStateCompat(Unit* unit, uint32 emote)
 }
 
 // A point near an object, free of obstacles. T Object.cpp:2399 GetNearPoint(searcher, x, y, z, searcherBoundingRadius,
-// distance2d, absAngle): the point is distance2d + both bounding radii away. F Object.cpp:2801 GetNearPoint(searcher, x, y, z,
+// distance2d, absAngle): the point is distance2d + both bounding radii away. F Object.cpp:2847 GetNearPoint(searcher, x, y, z,
 // distance2d, absAngle) takes no radius and adds both COMBAT reaches itself (GetNearPoint2D, :2748-2754), so the searcher's
 // radius argument is dropped. DIFFERENT ANSWER: the distance differs by (combat reach - bounding radius) of the two units.
 inline void GetNearPointCompat(WorldObject const* target, WorldObject const* searcher, float& x, float& y, float& z,
@@ -202,10 +202,10 @@ inline bool LineHitsCollisionModelCompat(Map const* map, float x1, float y1, flo
 // T Map::IsBattleGround, F Map.h:386 IsBattleground.
 inline bool MapIsBattlegroundCompat(Map const* map) { return map->IsBattleground(); }
 
-// The unit the player's client is moving. T Player::GetMover; F Unit.h:1294 GetUnitBeingMoved (the unit under direct client control).
+// The unit the player's client is moving. T Player::GetMover; F Unit.h:1299 GetUnitBeingMoved (the unit under direct client control).
 inline Unit* PlayerMoverCompat(Player* player) { return player->GetUnitBeingMoved(); }
 
-// Recompute one speed. T Unit::UpdateSpeed(type, forced) (forced = send the change at once); F Unit.h:1764 UpdateSpeed(type) always
+// Recompute one speed. T Unit::UpdateSpeed(type, forced) (forced = send the change at once); F Unit.h:1769 UpdateSpeed(type) always
 // sends it.
 inline void UpdateSpeedCompat(Unit* unit, UnitMoveType type, bool /*forced*/) { unit->UpdateSpeed(type); }
 
