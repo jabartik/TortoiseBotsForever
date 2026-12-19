@@ -3307,6 +3307,16 @@ struct WanderHold
     bool spent = false;                                // ended this step (the wait ran out, or it was cancelled): today's code judges the row
 };
 
+// TortoiseBots.Run.SelfAdjust: what the pause owes itself (AdjustAsk, AskAdjust after Pause; every Pause clears it).
+enum class AdjustKind : std::uint8_t { None, RestRetry, FightOver, KillHelp };
+struct AdjustAsk
+{
+    AdjustKind kind = AdjustKind::None;
+    std::uint64_t guid = 0;
+    std::uint32_t entry = 0;
+    std::size_t step = 0;
+};
+
 struct Run
 {
     const DungeonPlan* plan = nullptr;
@@ -3322,6 +3332,7 @@ struct Run
     State state = State::Running;
     Phase phase = Phase::Begin;
     std::string note;        // what it does now, or why it paused
+    AdjustAsk adjustAsk;     // the pause's own remedy (AskAdjust sets it after Pause; Pause clears it first)
     // The last health bracket of the linked_death note (the highest living member's hp in 5 % steps; -1 none read):
     // the note is repeated only when it moves (LinkedDeathNote).
     int linkedNotePct = -1;
@@ -4132,6 +4143,8 @@ struct Run
     float bodyWalkZ = 0.0f;
     bool bodyJoinPending = false;
     std::string bodyJoinWhy;
+    std::uint64_t bodyJoinGuid = 0;
+    std::uint32_t bodyJoinEntry = 0;
     // The body pull's step-off point moved during its walk: the walk (and its clock) stays active while the way to the new
     // point is read (bodyScanGuid), the row's own units (their handles, so the host's route check exempts exactly these and
     // never another pack of the same entry) and the tank walk order sent last (a refusal of it is the body pull's failure).
@@ -6809,8 +6822,14 @@ inline bool HasLootAheadOnDeathState(const Run& r)
         !r.lootAheadDeathExpired.empty() || r.lootAheadDeathFullNoted;
 }
 
+inline void AskAdjust(Run& r, AdjustKind kind, std::uint64_t guid = 0, std::uint32_t entry = 0)
+{
+    r.adjustAsk = AdjustAsk{kind, guid, entry, r.step};
+}
+
 TB_RUN_FN void Pause(Run& r, const std::string& why)
 {
+    r.adjustAsk = AdjustAsk{};
     RescueLifeDisarm(r); // a paused run owes no rescue read: a resume arms its own
     ClearStrandSwimWait(r);
     DropFocus(r); // a pause leaves nobody's target skull-marked: a resume picks a focus again as usual
@@ -7311,6 +7330,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
     r.bodyJoinPending = false;
     r.bodyJoinWhy.clear();
+    r.bodyJoinGuid = 0;
+    r.bodyJoinEntry = 0;
     r.bodyRescan = false;
     r.bodyRowGuids.clear();
     r.bodyParked.clear();
@@ -20496,6 +20517,7 @@ inline bool StandPullNoLosCheck(Run& r, const Facts& f, const UnitFact& u, bool 
         r.standPullShotGuid = 0; // the pull never went out
         Pause(r, line + ": " + why + ". Pull it from the stand, then .bot run resume (the pull then goes out as before), or "
             ".bot run skip");
+        AskAdjust(r, AdjustKind::KillHelp, u.guid, u.entry);
         return true;
     };
     if (f.standPullLosPause)
@@ -22844,6 +22866,8 @@ inline void BodyPullJoinLatch(Run& r, const Facts& f, const UnitFact& u)
     r.bodyJoinPending = true;
     r.bodyJoinWhy = std::to_string(u.entry) + " " + GuidArg(u.guid) + " joined from outside the row (" + Num(d) +
         " yd from the fight point)";
+    r.bodyJoinGuid = u.guid;
+    r.bodyJoinEntry = u.entry;
     Run::EventNote event;
     event.name = "body-pull-join";
     event.why = r.bodyJoinWhy;
@@ -23062,6 +23086,7 @@ inline bool BodyPullJoinPauseTick(Run& r, const Facts& f)
     if (!r.bodyJoinPending || f.anyInCombat)
         return false;
     Pause(r, "body pull: " + r.bodyJoinWhy + "; the fight is over. .bot run resume goes on, or .bot run skip");
+    AskAdjust(r, AdjustKind::FightOver, r.bodyJoinGuid, r.bodyJoinEntry);
     return true;
 }
 
@@ -32553,6 +32578,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                     " s: the row's wait ended; .bot run resume pulls it as a plain pull, or .bot run skip"
                 : "stand pull: patroller " + unit + " was " + heldReason +
                     ": the stand's shot never cleared; .bot run resume pulls it as a plain pull, or .bot run skip");
+            AskAdjust(r, AdjustKind::KillHelp, best->guid, best->entry);
             return nullptr;
         }
         // A Pull falls through to the gate below (an unanswered row's unit in shot is shot, never paused); a plain pull or
@@ -32587,6 +32613,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                         Pause(r, StandPullCannotShootLine(std::to_string(u.entry) + " " + GuidArg(u.guid),
                             "the tank has no ranged opener: its shot is " + Num(f.leadShotYd) + " yd",
                             StandPullResumeAdvice::Opener));
+                        AskAdjust(r, AdjustKind::KillHelp, u.guid, u.entry);
                     }
                 }
             }
@@ -32614,6 +32641,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                     MarkStandPullSpent(r); // the gate is spent: a resume pulls as a plain pull
                     Pause(r, r.stragglerPause + (r.stragglerFail.empty() ? std::string() : "; " + r.stragglerFail) +
                         r.stragglerAdvice);
+                    AskAdjust(r, AdjustKind::KillHelp, dragging->guid, dragging->entry);
                     return nullptr;
                 case StragglerVerdict::NotThis:
                     break;
@@ -33152,6 +33180,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                         held = true;
                         MarkStandPullSpent(r); // the gate is spent: a resume pulls as a plain pull
                         Pause(r, base + (r.stragglerFail.empty() ? std::string() : "; " + r.stragglerFail) + advice);
+                        AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
                         return nullptr;
                     case StragglerVerdict::NotThis:
                         break;
@@ -33191,6 +33220,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 else
                     Pause(r, "stand pull: patroller " + what + " was not shot from the stand in " + capS +
                         " s: the row's wait ended; .bot run resume pulls it as a plain pull, or .bot run skip");
+                AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
             }
             else if (blockerHolds)
             {
@@ -33215,6 +33245,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 else
                     Pause(r, "stand pull: patroller " + what + " never came into shot (" + Num(inShot) + " yd) after " +
                         std::to_string(waitMs / 1000) + " s" + waitTail + "; .bot run resume pulls it as a plain pull, or .bot run skip");
+                AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
             }
             else if (StandPullNoWalk(s))
             {
@@ -33222,6 +33253,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 // and a resume gives another lap (StandPullResumeLap).
                 Pause(r, StandPullCannotShootLine(what, "it did not come within " + Num(inShot) + " yd of the stand in " +
                     std::to_string(waitMs / 1000) + " s" + waitTail));
+                AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
             }
             else
             {
@@ -33233,6 +33265,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                     Pause(r, "patrol pull: " + what + " did not come within " + Num(inShot) +
                         " yd of the stand with no other patrol within " + Num(clearYd) + " yd in " + std::to_string(waitMs / 1000) +
                         " s" + waitTail + ": pull it, then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
+                AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
             }
             return nullptr;
         }
@@ -53314,6 +53347,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 Pause(r, "rest cap, the party still short (" + partyReadings() + "): the full rest ended at " +
                          std::to_string(r.restRowMs / 1000) + " s under the ordinary rest lines (90 % health, 80 % healer mana, 60 % mana" +
                          RestCapWhyNote(r) + "); let the party recover, then .bot run resume (rests again), or .bot run skip");
+                AskAdjust(r, AdjustKind::RestRetry);
             }
             else
             {

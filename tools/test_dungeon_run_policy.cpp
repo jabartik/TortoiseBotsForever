@@ -103132,9 +103132,124 @@ static void TestMidBindArmedReplayWalksPlanPoints()
     CHECK(order.find("direct") == std::string::npos);
 }
 
+// SelfAdjust W1 policy tags: each v1 pause site sets its AdjustAsk right after Pause, Pause clears a stale ask, and the
+// blocker variant of the patrol gate sets none.
+static void TestSelfAdjustW1PolicyTags()
+{
+    // Rest cap: the rest retry, no unit.
+    {
+        DungeonPlan plan;
+        PlanStep rest;
+        rest.kind = PlanStepKind::Rest;
+        rest.flags = ai::kPlanFlagRestFull;
+        plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.minHealthPct = 50;
+        f.minHealerManaPct = 40;
+        f.minManaPct = 30;
+        CHECK(Tick(r, f) == "rest");
+        Tick(r, f, kRestCapMs);
+        CHECK(r.state == State::Paused);
+        CHECK(r.adjustAsk.kind == AdjustKind::RestRetry);
+        CHECK(r.adjustAsk.guid == 0 && r.adjustAsk.entry == 0 && r.adjustAsk.step == 0);
+        Pause(r, "again");
+        CHECK(r.adjustAsk.kind == AdjustKind::None && r.adjustAsk.guid == 0 && r.adjustAsk.entry == 0);
+    }
+    // Body-pull joiner: the fight-over continue, naming the joined unit.
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        HoldStayAt(f.members[1]);
+        Facts fight = f;
+        fight.anyInCombat = true;
+        fight.engagedRead = true;
+        UnitFact row = fight.units.front();
+        row.hostile = true;
+        row.attackable = true;
+        row.x = kBodyStandX + 10.0f;
+        row.y = kBodyStandY;
+        row.z = kBodyStandZ;
+        row.distLead = 10.0f;
+        UnitFact other = PatrolUnit(20, 200, 10.0f, 300, true);
+        other.hostile = true;
+        other.attackable = true;
+        other.x = kBodyStandX;
+        other.y = kBodyFightY + 3.0f;
+        other.z = kBodyStandZ;
+        fight.engagedUnits = {row, other};
+        Tick(r, fight);
+        CHECK(r.bodyJoinPending && r.state == State::Running);
+        Tick(r, fight);
+        CHECK(r.state == State::Running);
+        Facts over = fight;
+        over.anyInCombat = false;
+        over.engagedUnits.clear();
+        over.engagedRead = false;
+        Tick(r, over);
+        CHECK(r.state == State::Paused);
+        CHECK(r.adjustAsk.kind == AdjustKind::FightOver);
+        CHECK(r.adjustAsk.guid == 0x0000000000000014ull && r.adjustAsk.entry == 200);
+        CHECK(r.adjustAsk.step == r.step);
+    }
+    // No line of sight from the stand: one kill-help naming the row's unit.
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = NoLosStandFacts(true);
+        std::string const order = TickUntilOrderOrPause(r, f);
+        CHECK(order.empty() && r.state == State::Paused);
+        CHECK(r.adjustAsk.kind == AdjustKind::KillHelp);
+        CHECK(r.adjustAsk.guid == 9 && r.adjustAsk.entry == 14750 && r.adjustAsk.step == 1);
+    }
+    // The patrol gate's own-pick pause: one kill-help naming the picked patroller.
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(60.0f, false);
+        f.pullStand = false;
+        f.standClearance = false;
+        f.standDiscipline = false;
+        f.stragglerPull = false;
+        f.leadShotYd = 30.0f;
+        f.standPullPlainFallback = false;
+        f.standPatrols.clear();
+        f.units.front().formation = 0;
+        for (std::uint32_t i = 0; i < 180 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(r.adjustAsk.kind == AdjustKind::KillHelp);
+        CHECK(r.adjustAsk.guid == 9 && r.adjustAsk.entry == 14750 && r.adjustAsk.step == 1);
+    }
+    // The patrol gate's blocker variant ("patrol <other> never left"): no ask.
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(60.0f, false);
+        f.pullStand = false;
+        f.standClearance = true;
+        f.standDiscipline = false;
+        f.stragglerPull = false;
+        f.leadShotYd = 30.0f;
+        f.standPullPlainFallback = true;
+        f.standPatrols.clear();
+        f.units.front().formation = 0;
+        f.standPatrols.push_back(PatrolUnit(20, 11368, 30.0f, 200));
+        for (std::uint32_t i = 0; i < 180 && r.state == State::Running; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("never left") != std::string::npos);
+        CHECK(r.adjustAsk.kind == AdjustKind::None && r.adjustAsk.guid == 0 && r.adjustAsk.entry == 0);
+    }
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
+    TestSelfAdjustW1PolicyTags();
     TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume();
     TestWipeReturnOwnStandKeyOnWalksToTheStandOnce();
     TestWipeReturnOwnStandThreeResumesOnePass();
