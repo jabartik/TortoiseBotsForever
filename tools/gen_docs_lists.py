@@ -355,10 +355,14 @@ def _override_entries(text):
 
 
 def _waived_entries(text):
+    """The encounter entry of each waived item; its adds are not waived with it."""
     waived = set()
-    for segment in re.split(r"[;\n]", str(text)):
-        if re.search(r"\bwaived\b", segment, re.I):
-            waived.update(_override_entries(segment))
+    for item in _split_override_items(text):
+        if not re.search(r"\bwaived\b", item, re.I):
+            continue
+        match = re.search(r"\(\s*(\d+)", item)
+        if match:
+            waived.add(int(match.group(1)))
     return waived
 
 

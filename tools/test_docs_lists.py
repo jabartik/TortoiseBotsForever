@@ -308,6 +308,8 @@ class DocsListsTest(unittest.TestCase):
             ('"Test Boss (100), Final Boss (101); both in order"', True),
             ('"Test Boss (100), Final Boss (101, 102 second add)"', True),
             ('"Test Boss (100, 999), Final Boss (101)"', False),
+            ('"Test Boss (100, 999), Final Boss (101) waived"', False),
+            ('"Test Boss (100), Final Boss (101, 999 add) waived"', False),
         ):
             with self.subTest(override=override), tempfile.TemporaryDirectory(prefix="tbf-docs-lists-") as name:
                 root = Path(name)
