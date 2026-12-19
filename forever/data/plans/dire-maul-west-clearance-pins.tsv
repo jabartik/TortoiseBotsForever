@@ -25,6 +25,15 @@ leg	seq	kind	id	floor_yd	class	reason
 0	128	lane	800843220	7.3	lane	patrol lane 800843220 of 11473 crosses the walk or stand; it dies at leg 2 seq 61
 0	129	lane	800843110	7.4	lane	patrol lane 800843110 of 11473 crosses the walk or stand; it dies at leg 3 seq 1
 0	129	lane	800843220	7.3	lane	patrol lane 800843220 of 11473 crosses the walk or stand; it dies at leg 2 seq 61
+# Leg 1 hall-ring sweep (2026_12_13_15, dmw-r2s2-1306): the six ring stand pulls share the ring lanes and the camp walks
+# pass the later packs 20300058 (leg 2 seq 46) and 20300082 (leg 3 seq 17); accepted by the DMW full run (!1283).
+1	22	join	20300058	19.3	deferred	11471 pack unit owned by leg 2 seq 46; 19.4 yd from the ring pull's own units at the DMW full run (!1283)
+1	22	join	803002130	0.0	lane	ring patrol lane 803002130 passes 0.1 yd from the seq 22 pull's own units; its patroller dies at leg 1 seq 25, DMW full run (!1283)
+1	22	join	803002180	0.2	lane	ring patrol lane 803002180 passes 0.3 yd from the seq 22 pull's own units; its patroller dies at leg 1 seq 27, DMW full run (!1283)
+1	24	pack	20300082	14.3	deferred	11472 pack unit owned by leg 3 seq 17, 14.4 yd from the seq 24 walk at the DMW full run (!1283)
+1	24	lane	803002130	0.0	lane	ring patrol lane 803002130 lies on the seq 24 camp walk; its patroller dies at leg 1 seq 25, DMW full run (!1283)
+1	24	lane	803002180	0.0	lane	ring patrol lane 803002180 lies on the seq 24 camp walk and 22.3 yd from the stand; its patroller dies at leg 1 seq 27, DMW full run (!1283)
+1	25	pack	20300082	14.3	deferred	11472 pack unit owned by leg 3 seq 17, 14.4 yd from the seq 25 pull walk at the DMW full run (!1283)
 2	0	pack	20300071	8.4	deferred	11472 pack unit: owned by leg 2 seq 8, later in the plan (route not changed in round 4)
 3	2	pack	20300134	14.6	deferred	11477 pack unit: owned by leg 3 seq 23, later in the plan (route not changed in round 4)
 4	29	lane	803000000	11.8	lane	patrol lane 803000000 of 14399 crosses the walk or stand; it dies at leg 4 seq 34
