@@ -31,6 +31,7 @@ DEFAULTS = {
     "PatrolLapSec": "90",
     "PatrolWaitCapSec": "1800",
     "TwoLapRowTimeout": "0",
+    "FightBackRangedFollow": "0",
     "PullStallSec": "180",
     "IdleStallSec": "90",
     "WalkMovingCapSec": "120",
@@ -131,6 +132,12 @@ class RunTuningWiring(unittest.TestCase):
         pure = (ROOT / "forever" / "src" / "host" / "run" / "TbRunFactsPure.h").read_text()
         read = function_body(pure, r"inline void ReadStepCreatures\(")
         self.assertIn("            if (Tuning().patrollerShotGate)\n                u.patrols = c.ownWaypoint || c.followsWaypointLeader;", read)
+
+    def test_fight_back_ranged_follow_is_read_by_the_policy(self):
+        policy = POLICY.read_text()
+        self.assertIn("Tuning().fightBackRangedFollow", policy)
+        tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
+        self.assertIn("bool fightBackRangedFollow = false;", tuning)
 
     def test_status_all_reports_default_or_custom(self):
         body = function_body(COMMANDS.read_text(), r"if \(verb == \"status\" && Lower\(leaderName\) == \"all\"\)")

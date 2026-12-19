@@ -286,6 +286,8 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     tuning.ignoreUnattackable = TuneBool(tune, "ignoreUnattackable", tuning.ignoreUnattackable);
     if (const MiniJson::Value* found = tune.Find("standPullAwayLocate"); found && found->kind == MiniJson::Value::Bool)
         tuning.standPullAwayLocate = found->b;
+    if (const MiniJson::Value* found = tune.Find("fightBackRangedFollow"); found && found->kind == MiniJson::Value::Bool)
+        tuning.fightBackRangedFollow = found->b;
     return tuning;
 }
 

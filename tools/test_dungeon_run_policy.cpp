@@ -63923,6 +63923,358 @@ static void TestStandPullFightBackFightsAtTheRowBeforeTheStand()
     CHECK(StandTankHoldKeeps(hold));
 }
 
+// TortoiseBots.Run.FightBackRangedFollow: after a stand-pull fight-back row's tank hold is released, the member retreat
+// ends and nothing walks a ranged member still on the firing stand to the fight point. With the key on, a ranged member
+// on the stand's side or farther than 15 yd from the point is walked there once, with the retreat's range.
+static void TestFightBackRangedFollowWalksRangedAfterRelease()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    plan.steps[0].y = kDmnTY + 20.0f; // the fight point 20 yd from the stand
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    r.standHoldReleased = true;
+    r.standHoldEmergency = true;
+    Facts fight = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+    fight.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y), DmnMember("Roguey", kDmnTX, kDmnTY),
+        DmnMember("Magee", kDmnTX, kDmnTY)};
+    fight.members[1].inCombat = true;
+    fight.members[2].ranged = true;
+    fight.members[2].inCombat = true;
+    // Key off: today's behaviour, no ranged follow after the release.
+    std::string const off = Tick(r, fight);
+    CHECK(off.find("walk Magee") == std::string::npos);
+    CHECK(off.find("walk Roguey") == std::string::npos);
+    RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    SetTuning(tuned);
+    CHECK(Tick(r, fight) == "walk Magee 393.3 340.0 8.2" + FightRange(plan));
+    CHECK(r.note.find("Magee (ranged) walks to the fight point") != std::string::npos);
+    // The walk is throttled: an immediate second tick does not re-send it, and the melee member is never walked.
+    std::string const again = Tick(r, fight);
+    CHECK(again.find("walk Magee") == std::string::npos);
+    CHECK(again.find("walk Roguey") == std::string::npos);
+    SetTuning(RunTuning{});
+}
+
+// TortoiseBots.Run.FightBackRangedFollow: a ranged member within 15 yd on the fight side, a held member, a tank still on
+// the stand's side and a row without kPlanFlagStandPullFightBack are left alone; with the retreat still active the
+// existing member retreat's order is unchanged.
+static void TestFightBackRangedFollowLeavesNearAndHeldMembers()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    plan.steps[0].y = kDmnTY + 20.0f; // the fight point 20 yd from the stand
+    Facts f = DmnEdgeFacts();
+    RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    SetTuning(tuned);
+    // A ranged member 5 yd from the fight point on its side: inside the 15 yd follow range.
+    {
+        Run r = Start(&plan, 2);
+        CHECK(Tick(r, f) == "pullback 9");
+        r.standHoldReleased = true;
+        r.standHoldEmergency = true;
+        Facts fight = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+        fight.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y),
+            DmnMember("Magee", kDmnS2bX, kDmnTY + 15.0f)};
+        fight.members[1].ranged = true;
+        fight.members[1].inCombat = true;
+        CHECK(Tick(r, fight).find("walk Magee") == std::string::npos);
+    }
+    // A held ranged member is skipped by StandHoldSkips.
+    {
+        Run r = Start(&plan, 2);
+        CHECK(Tick(r, f) == "pullback 9");
+        r.standHoldReleased = true;
+        r.standHoldEmergency = true;
+        Facts fight = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+        fight.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y), DmnMember("Magee", kDmnTX, kDmnTY)};
+        fight.members[1].ranged = true;
+        fight.members[1].inCombat = true;
+        fight.members[1].held = true;
+        CHECK(Tick(r, fight).find("walk Magee") == std::string::npos);
+    }
+    // The tank still stands on the stand's side: no follow before it starts back.
+    {
+        Run r = Start(&plan, 2);
+        CHECK(Tick(r, f) == "pullback 9");
+        r.standHoldReleased = true;
+        r.standHoldEmergency = true;
+        Facts fight = DmnEdgeFightFacts(kDmnTX, kDmnTY);
+        fight.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Magee", kDmnTX, kDmnTY)};
+        fight.members[1].ranged = true;
+        fight.members[1].inCombat = true;
+        CHECK(Tick(r, fight).find("walk Magee") == std::string::npos);
+    }
+    // A row without the fight-back flag has no fight point to walk to.
+    {
+        DungeonPlan plain = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk);
+        Run r = Start(&plain, 2);
+        CHECK(Tick(r, f) == "pullback 9");
+        r.standHoldReleased = true;
+        r.standHoldEmergency = true;
+        Facts fight = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+        fight.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y), DmnMember("Magee", kDmnTX, kDmnTY)};
+        fight.members[1].ranged = true;
+        fight.members[1].inCombat = true;
+        CHECK(Tick(r, fight).find("walk Magee") == std::string::npos);
+    }
+    // The retreat still active (no release): the existing member retreat's order, unchanged.
+    {
+        Run r = Start(&plan, 2);
+        CHECK(Tick(r, f) == "pullback 9");
+        Facts fight = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+        fight.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y), DmnMember("Magee", kDmnTX, kDmnTY)};
+        fight.members[1].ranged = true;
+        fight.members[1].inCombat = true;
+        CHECK(Tick(r, fight) == "walk Magee 393.3 340.0 8.2" + FightRange(plan));
+    }
+    SetTuning(RunTuning{});
+}
+
+// TortoiseBots.Run.FightBackRangedFollow: the post-release follow walk is a combat-safe placement order, with the
+// follow's own live generation token and combat-stay hold, so an engaged member keeps its target and stay trigger while
+// it walks to the fight point; the hold expires with the anchor or the fight.
+static void TestFightBackRangedFollowWalkIsCombatSafeAfterRelease()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    r.standHoldReleased = true;
+    r.standHoldEmergency = true;
+    // Key off: the release ends the retreat and nothing claims the follow walk.
+    {
+        Run off = r;
+        Facts fight = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+        fight.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y), DmnMember("Magee", kDmnTX, kDmnTY)};
+        fight.members[1].ranged = true;
+        fight.members[1].inCombat = true;
+        std::string order;
+        CHECK(!StandFightBackRangedFollowTick(off, fight, order) && order.empty());
+        CHECK(StandFightBackRetreatToken(off) == 0);
+        CHECK(!StandFightBackRetreatLive(off, off.step, r.standHoldGen));
+    }
+    RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    SetTuning(tuned);
+    // After the release with the key on, the tick adopts the fight anchor and DoWalk classifies the walk to the point as
+    // the follow (placed, combat stay kept).
+    Facts fight = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+    fight.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y), DmnMember("Magee", kDmnTX, kDmnTY)};
+    fight.members[1].ranged = true;
+    fight.members[1].inCombat = true;
+    std::string const walk = Tick(r, fight);
+    CHECK(walk.find("walk Magee") != std::string::npos);
+    CHECK(StandFightBackRetreatWalk(r, plan.steps[0].x, plan.steps[0].y, plan.steps[0].z));
+    std::uint32_t const token = StandFightBackRetreatToken(r);
+    CHECK(token != 0 && token != r.standHoldGen);
+    CHECK(StandFightBackRetreatLive(r, r.step, token));
+    CHECK(!StandFightBackRetreatLive(r, r.step, r.standHoldGen));
+    CHECK(!StandFightBackRetreatLive(r, r.step + 1, token));
+    CHECK(!StandFightBackRetreatLive(r, r.step, token + 1));
+    // The stay trigger keeps combat stay while a ranged member still owes the point, and lets go once it is there.
+    CHECK(StandFightBackRetreatKeepsHold(r, kDmnTX, kDmnTY, kDmnTZ));
+    CHECK(StandFightBackRetreatKeepsHold(r, kDmnS2bX, kDmnS2bY + 10.0f, kDmnS2bZ));
+    CHECK(!StandFightBackRetreatKeepsHold(r, kDmnS2bX, kDmnS2bY, kDmnS2bZ));
+    CHECK(TortoiseBots::run::SuperviseRetreatHold(true, false, true, StandFightBackRetreatLive(r, r.step, token), true, true, true) ==
+        TortoiseBots::run::RetreatHoldFate::Ignore);
+    // A paused run no longer directs the walk.
+    Run paused = r;
+    PausePlayer(paused, "the player paused the run");
+    CHECK(!StandFightBackRetreatLive(paused, paused.step, token));
+    SetTuning(RunTuning{});
+}
+
+// TortoiseBots.Run.FightBackRangedFollow: post-release follow walks own their own generation, so a pre-release retreat
+// order or hold (melee included) expires when the tank hold is released, and only eligible ranged members get the new
+// follow walk.
+static void TestFightBackRangedFollowOwnsOnlyTheFollowWalk()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    std::uint32_t const retreat = StandFightBackRetreatToken(r);
+    CHECK(retreat != 0 && StandFightBackRetreatLive(r, r.step, retreat));
+    RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    SetTuning(tuned);
+    r.standHoldReleased = true;
+    r.standHoldEmergency = true;
+    Facts fight = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+    fight.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y), DmnMember("Roguey", kDmnTX, kDmnTY)};
+    Tick(r, fight); // only a melee member stands out: no follow walk
+    CHECK(!StandFightBackRetreatActive(r));
+    CHECK(!StandFightBackRetreatLive(r, r.step, retreat));
+    CHECK(TortoiseBots::run::SuperviseRetreatHold(true, false, true, StandFightBackRetreatLive(r, r.step, retreat), true, true, false) ==
+        TortoiseBots::run::RetreatHoldFate::ReleaseNow);
+    std::uint32_t const follow = StandFightBackRetreatToken(r);
+    CHECK(follow != 0 && follow != retreat);
+    CHECK(StandFightBackRetreatLive(r, r.step, follow));
+    // A ranged member's follow walk is owned by the follow generation, never by the expired pull generation.
+    Facts ranged = fight;
+    ranged.members[1].name = "Magee";
+    ranged.members[1].ranged = true;
+    ranged.members[1].inCombat = true;
+    std::string const walk = Tick(r, ranged);
+    CHECK(walk.find("walk Magee") != std::string::npos);
+    CHECK(StandFightBackRetreatToken(r) == follow);
+    SetTuning(RunTuning{});
+}
+
+// TortoiseBots.Run.FightBackRangedFollow: a released tank past the fight point's roam reach or back on the firing
+// stand's side is no anchor: active follow walks and their stays end at once (inside the leash grace), and the old
+// follow generation never comes back live when the tank returns.
+static void TestFightBackRangedFollowAnchorLossCancelsTheWalk()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    plan.steps[0].y = kDmnTY + 20.0f; // fight point 20 yd from the stand
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    SetTuning(tuned);
+    r.standHoldReleased = true;
+    r.standHoldEmergency = true;
+    Facts home = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+    home.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y), DmnMember("Magee", kDmnTX, kDmnTY)};
+    home.members[1].ranged = true;
+    home.members[1].inCombat = true;
+    CHECK(Tick(r, home).find("walk Magee") != std::string::npos);
+    std::uint32_t const token = StandFightBackRetreatToken(r);
+    CHECK(token != 0);
+    // Routine release: the tank crosses the 20 yd roam edge; the leash's 15 s grace has not ended.
+    r.standHoldEmergency = false;
+    Facts past = home;
+    past.leadY = plan.steps[0].y + 25.0f;
+    past.members[0] = DmnMember("Tanky", past.leadX, past.leadY);
+    Tick(r, past);
+    CHECK(StandLeashFor(r).on);
+    CHECK(!StandFightBackRangedFollowActive(r));
+    CHECK(!StandFightBackRetreatLive(r, r.step, token));
+    CHECK(StandFightBackRetreatToken(r) == 0);
+    CHECK(TortoiseBots::run::SuperviseRetreatHold(true, false, true, StandFightBackRetreatLive(r, r.step, token), true, true, false) ==
+        TortoiseBots::run::RetreatHoldFate::ReleaseNow);
+    // The tank returns to the point: a fresh generation, never the expired one.
+    Tick(r, home);
+    std::uint32_t const fresh = StandFightBackRetreatToken(r);
+    CHECK(fresh != 0 && fresh != token);
+    CHECK(!StandFightBackRetreatLive(r, r.step, token));
+    CHECK(StandFightBackRetreatLive(r, r.step, fresh));
+    // Back on the firing stand's side, inside the roam reach: cancelled as well.
+    r.standHoldEmergency = true;
+    Facts side = home;
+    side.leadY = kDmnTY + 8.0f; // 8 yd from the stand, 12 yd from the fight point
+    side.members[0] = DmnMember("Tanky", side.leadX, side.leadY);
+    CHECK(StandFightBackAtStand(side.leadX, side.leadY, side.leadZ, plan.steps[1], plan.steps[0]));
+    Tick(r, side);
+    CHECK(!StandFightBackRangedFollowActive(r));
+    CHECK(!StandFightBackRetreatLive(r, r.step, fresh));
+    CHECK(StandFightBackRetreatToken(r) == 0);
+    SetTuning(RunTuning{});
+}
+
+// TortoiseBots.Run.FightBackRangedFollow: a released tank's fight tether is tank-relative again, so a healer follows the
+// fight point only when the point keeps it in its heal reach and in its line of sight of the tank; a point around the
+// corner from the tank leaves the healer with its tank.
+static void TestFightBackRangedFollowHealerKeepsTheTankTether()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    plan.steps[0].y = kDmnTY + 20.0f; // the fight point 20 yd from the stand
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    SetTuning(tuned);
+    r.standHoldReleased = true;
+    r.standHoldEmergency = true;
+    // The released tank 16 yd past the fight point, the healer beside it (16 yd from the point, so the surface rule
+    // would walk it): from the point the tank is out of sight around the corner, so the healer stays with the tank.
+    Facts tank = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y + 16.0f);
+    tank.members = {DmnMember("Tanky", tank.leadX, tank.leadY), DmnMember("Prist", tank.leadX - 2.0f, tank.leadY)};
+    tank.members[1].healer = true;
+    tank.members[1].inCombat = true;
+    tank.members[1].healPointSight = false;
+    CHECK(Tick(r, tank).find("walk Prist") == std::string::npos);
+    CHECK(r.note.find("Prist (ranged)") == std::string::npos);
+    // The destination in the healer's sight of the tank (and inside the roam reach, hence its heal reach): it follows.
+    Facts seen = tank;
+    seen.members[1].healPointSight = true;
+    CHECK(Tick(r, seen) == "walk Prist 393.3 340.0 8.2" + FightRange(plan));
+    SetTuning(RunTuning{});
+}
+
+// TortoiseBots.Run.FightBackRangedFollow: the follow walk waits for this row's own hold release, not merely for the
+// retreat to be inactive (an arrival adoption arms the hold with no pull, and a dropped leash is no release).
+static void TestFightBackRangedFollowNeedsTheHoldRelease()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    plan.steps[0].y = kDmnTY + 20.0f; // the fight point 20 yd from the stand
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    SetTuning(tuned);
+    // An adopted arrival: standFightBackStep armed, no pull, tank hold still live (not released).
+    r.pullGuid = 0;
+    CHECK(!StandFightBackRetreatActive(r));
+    CHECK(r.standHoldStep == r.step && !r.standHoldReleased);
+    Facts fight = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+    fight.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y), DmnMember("Magee", kDmnTX, kDmnTY)};
+    fight.members[1].ranged = true;
+    fight.members[1].inCombat = true;
+    std::string order;
+    CHECK(!StandFightBackRangedFollowTick(r, fight, order) && order.empty());
+    // A dropped leash is no release either.
+    r.standLeashOn = false;
+    CHECK(!StandFightBackRangedFollowTick(r, fight, order) && order.empty());
+    // The row's own release frees the follow walk.
+    r.standLeashOn = true;
+    r.standLeashStep = r.step;
+    r.standHoldReleased = true;
+    r.standHoldEmergency = true;
+    CHECK(StandFightBackRangedFollowTick(r, fight, order) && order == "walk Magee 393.3 340.0 8.2" + FightRange(plan));
+    SetTuning(RunTuning{});
+}
+
+// TortoiseBots.Run.FightBackRangedFollow: once the released tank carries the fight past the fight point's roam edge
+// (the fight-back emergency split), the ranged tether follows the tank: no follow walk pulls a member back to the
+// abandoned point.
+static void TestFightBackRangedFollowStopsWhenTheFightLeavesTheAnchor()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    r.standHoldReleased = true;
+    r.standHoldEmergency = true;
+    RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    SetTuning(tuned);
+    // The tank 50 yd past the fight point on its side, a healer alongside it: the fight has left the anchor.
+    Facts split = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y + 50.0f);
+    split.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y + 50.0f),
+        DmnMember("Prist", plan.steps[0].x - 2.0f, plan.steps[0].y + 50.0f)};
+    split.members[1].healer = true;
+    split.members[1].inCombat = true;
+    CHECK(!StandFightBackAtStand(split.leadX, split.leadY, split.leadZ, plan.steps[1], plan.steps[0]));
+    std::string order;
+    CHECK(!StandFightBackRangedFollowTick(r, split, order) && order.empty());
+    // The tank back inside the roam edge: the point is the anchor again and the healer follows.
+    Facts back = DmnEdgeFightFacts(plan.steps[0].x, plan.steps[0].y);
+    back.members = {DmnMember("Tanky", plan.steps[0].x, plan.steps[0].y),
+        DmnMember("Prist", kDmnTX - 2.0f, kDmnTY)};
+    back.members[1].healer = true;
+    back.members[1].inCombat = true;
+    back.members[1].healPointSight = true;
+    CHECK(StandFightBackRangedFollowTick(r, back, order) && order.find("walk Prist") != std::string::npos);
+    SetTuning(RunTuning{});
+}
+
 static void TestStandPullFightBackOffKeepsTheStand()
 {
     // The same plan without the new bit: every existing rule unchanged, the T anchored hold, no fight-back event.
@@ -105879,6 +106231,14 @@ int main()
     TestStandPullShotLosAheadEndsAPullWhoseCastFailed();
     TestStandPullShotLosAheadFillsTheUnitFact();
     TestStandPullFightBackFightsAtTheRowBeforeTheStand();
+    TestFightBackRangedFollowWalksRangedAfterRelease();
+    TestFightBackRangedFollowLeavesNearAndHeldMembers();
+    TestFightBackRangedFollowWalkIsCombatSafeAfterRelease();
+    TestFightBackRangedFollowNeedsTheHoldRelease();
+    TestFightBackRangedFollowStopsWhenTheFightLeavesTheAnchor();
+    TestFightBackRangedFollowOwnsOnlyTheFollowWalk();
+    TestFightBackRangedFollowAnchorLossCancelsTheWalk();
+    TestFightBackRangedFollowHealerKeepsTheTankTether();
     TestStandPullFightBackOffKeepsTheStand();
     TestStandPullFightBackWithoutItsRowNotesAndHoldsAtTheStand();
     TestStandPullFightBackRetreatEndsWithThePull();

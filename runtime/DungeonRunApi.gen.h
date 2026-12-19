@@ -192,6 +192,8 @@ std::vector<std::pair<int, std::uint64_t>> CcIconsToClear(const Run& r);
 
 const PlanStep* StandPullStand(const Run& r, const PlanStep& s);
 
+const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s);
+
 const PlanStep* StandPullRowStand(const Run& r);
 
 bool StandPullPullRow(const Run& r);

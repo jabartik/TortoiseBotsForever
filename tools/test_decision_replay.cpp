@@ -558,6 +558,19 @@ void TestStallShortStepOffTuningRoundTrips()
     CHECK(DecodeTuning(older).stallShortStepOff == false);
 }
 
+// The fight-back ranged follow key is part of each tick's tuning: the capture writes it and the replay reads it back, so
+// a capture taken with the option on replays with it on. A record without the member keeps the shipped off.
+void TestFightBackRangedFollowTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    std::string const text = DecisionCapture::TuningJson(tuned);
+    MiniJson::Value const written = ParseText(text);
+    CHECK(DecodeTuning(written).fightBackRangedFollow == true);
+    MiniJson::Value const older = ParseText("{}");
+    CHECK(DecodeTuning(older).fightBackRangedFollow == false);
+}
+
 void TestFixtureStatus()
 {
     Fixture fixture;
@@ -993,6 +1006,7 @@ int main()
     TestWanderWaitTuningRoundTrips();
     TestPatrollerShotGateTuningRoundTrips();
     TestStallShortStepOffTuningRoundTrips();
+    TestFightBackRangedFollowTuningRoundTrips();
     TestSegmentFile();
     TestSegmentsLoadInHeaderOrder();
     TestSegmentsOfTwoCapturesRefused();

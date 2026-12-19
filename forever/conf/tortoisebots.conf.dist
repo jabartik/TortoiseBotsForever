@@ -1316,6 +1316,21 @@ TortoiseBots.Run.PatrolWaitCapSec = 1800
 TortoiseBots.Run.TwoLapRowTimeout = 0
 
 #
+#    TortoiseBots.Run.FightBackRangedFollow
+#        Description: With 1, after a stand-pull fight-back row's pull has gone out and its tank hold is released, ranged
+#                     members and healers on the firing stand's side of the fight-back point (even within 15 yd of it) or
+#                     farther than 15 yd from it are walked to it (one per tick, farthest first) while the fight is on and
+#                     the tank is within its roam reach of the point on the fight-point side; a healer only when the point
+#                     stays in its heal reach and sight of the tank (the released tank's fight tether is tank-relative); a
+#                     tank that leaves that anchor cancels outstanding follow walks and holds. With 0 nothing walks them
+#                     after the release (today's behaviour). Re-read by .reload config; a running run uses the new value
+#                     on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.FightBackRangedFollow = 0
+
+#
 #    TortoiseBots.Run.PullStallSec
 #        Description: Out-of-combat seconds (30-1800) after one fight-end cycle with the pull counter frozen before the
 #                     pull round is declared stalled; two fight-end cycles past the fruitless count stall it at once.

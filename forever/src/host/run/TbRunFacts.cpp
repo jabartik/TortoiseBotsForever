@@ -1114,6 +1114,16 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     }
     auto const* stand = crossing && c.rec->run.step ? &plan->steps[c.rec->run.step - 1] : nullptr;
     GameObject* portal = crossing && crossing->entry ? lead->FindNearestGameObject(crossing->entry, 15.0f) : nullptr;
+    // kPlanFlagStandPullFightBack, TortoiseBots.Run.FightBackRangedFollow: the fight point's line of sight to the lead bot for
+    // a healer's post-release follow (the destination must keep the healer's heal reach and sight of the tank). Read only while
+    // the key is on and the current row has a fight point (one LOS query a healer).
+    ai::PlanStep const* healPoint = nullptr;
+    if (DungeonRun::Tuning().fightBackRangedFollow)
+    {
+        ai::PlanStep const* const row = c.rec->run.plan ? DungeonRun::Current(c.rec->run) : nullptr;
+        if (row && row->kind == ai::PlanStepKind::Pull)
+            healPoint = DungeonRun::StandPullFightPoint(c.rec->run, *row);
+    }
     // The direct-step test (#718): read only while the policy asks for it (a direct step is current, or the walk back's next point is one), as TortoiseBots
     // reads it before such a step. The lead bot reads it for every living member, so a follower that may not take the lead bot's line never passes the gate.
     float joinX = 0.0f, joinY = 0.0f, joinZ = 0.0f, joinGround = 0.0f;
@@ -1303,6 +1313,11 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         m.inWater = sameMap && (bot->IsInWater() || IsUnderwaterCompat(bot)); // the party is no dry-ground party: the water release's shallow margin holds only while nobody is in the water
         m.healer = e.healer;
         m.tank = e.tank;
+        // MemberFact::ranged is a ranged bot or a healer (HoldStands, the fight-back ranged follow): the bot's own role read.
+        m.ranged = e.healer || (memberAi && memberAi->IsRanged(bot));
+        if (e.healer && sameMap && healPoint)
+            m.healPointSight = IsInLineOfSightCompat(lead->GetMap(), healPoint->x, healPoint->y, healPoint->z + 2.0f,
+                lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ() + 2.0f);
         m.manaPct = e.manaPct;
         // The pull's healer gate (DungeonRun::HealerOutOfReach): a healer's sight line to the lead bot, read fresh each tick (one LOS query a healer).
         // A raid run reads none: HealerOutOfReach returns early on raid.on, so the gate's one query a healer would answer nothing.
