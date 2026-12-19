@@ -110,6 +110,7 @@ struct RunTuning
     std::uint32_t ammoFreeSlotReserve = 0;               // TortoiseBots.Run.AmmoFreeSlotReserve (0-16)
     std::uint32_t standPullWanderWaitMs = 0;             // TortoiseBots.Run.StandPullWanderWaitSec (0: off)
     bool standPullAdoptArrival = false;                  // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
+    bool standPullAwayLocate = false;                    // TortoiseBots.Run.StandPullAwayLocate (off: an unlocated off-lap formation pauses at the wait's end)
     bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
     bool restFightIdleMates = false;                     // TortoiseBots.Run.RestFightIdleMates (off: one fighting unit engages its plan row)
     bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
@@ -137,8 +138,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
         a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
-        a.patrollerShotGate == b.patrollerShotGate && a.stallShortStepOff == b.stallShortStepOff &&
-        a.ignoreUnattackable == b.ignoreUnattackable;
+        a.patrollerShotGate == b.patrollerShotGate && a.standPullAwayLocate == b.standPullAwayLocate &&
+        a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

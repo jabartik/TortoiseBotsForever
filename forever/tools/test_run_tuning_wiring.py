@@ -50,6 +50,7 @@ DEFAULTS = {
     "PatrollerShotGate": "0",
     "StallShortStepOff": "0",
     "IgnoreUnattackable": "0",
+    "StandPullAwayLocate": "0",
 }
 
 

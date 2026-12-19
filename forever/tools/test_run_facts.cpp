@@ -2347,8 +2347,8 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         std::vector<fx::StandPullOwnObs> own(1);
         own[0].formation = 0x3e;
         own[0].alive = true;
-        fx::FillStandPullOwn(away, own);
-        fx::FillStandPullOwn(away, own); // each formation once
+        fx::FillStandPullOwn(away, held, own);
+        fx::FillStandPullOwn(away, held, own); // each formation once
         DungeonRun::ScopeStandPullFacts(held, away);
         std::string const order = Tick(held, away, kTickMs);
         bool const holds = order.empty() && held.step == 1 && held.state == State::Running && away.standPullOwnRead.size() == 1 &&
@@ -2545,7 +2545,7 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             // Nearest alive own body distance from the row's point: the rider stands at the point, the bat 60 yd off; filled even when stealthed, -1 when none alive.
             float const expectedNearest = fx::Dist3(rider.x, rider.y, rider.z, pull.x, pull.y, pull.z);
             Facts deadOwn;
-            fx::FillStandPullOwn(deadOwn, {});
+            fx::FillStandPullOwn(deadOwn, allR, {});
             if (std::fabs(all.standPullOwnNearestYd - expectedNearest) > 0.05f || deadOwn.standPullOwnNearestYd >= 0.0f)
                 failures.push_back("standPullOwnNearestYd must read the nearest alive own body distance from the row point, and -1 when none alive");
         }
@@ -2630,7 +2630,7 @@ void StandPullFillChecks(std::vector<std::string>& failures)
                 o.alive = id != 201 || ownAlive;
                 own.push_back(o);
             }
-            fx::FillStandPullOwn(f, own);
+            fx::FillStandPullOwn(f, r, own);
             DungeonRun::ScopeStandPullFacts(r, f);
             return Tick(r, f, kTickMs);
         };
@@ -2947,6 +2947,91 @@ void LootCorpseChecks(std::vector<std::string>& failures)
     if (failures.size() == before)
         std::printf("loot row candidate corpses: list copied with the members that have no path, unread world, order out and remembered corpse read nothing, path rule: ok\n");
 }
+
+// The off-lap locate's route and body selection: an incomplete path ending near the target is refused, and a formation's
+// in-window pullable body is preferred over an earlier out-of-window one.
+void StandPullAwayLocateChecks(std::vector<std::string>& failures)
+{
+    std::size_t const before = failures.size();
+    fx::PathObs partial;
+    partial.valid = true;
+    partial.calculated = true;
+    partial.incomplete = true;
+    partial.endX = 95.0f; partial.endY = 0.0f; partial.endZ = 0.0f;
+    partial.points = { DungeonRun::PathPoint{ 0.0f, 0.0f, 0.0f }, DungeonRun::PathPoint{ 95.0f, 0.0f, 0.0f } };
+    fx::PathObs full = partial;
+    full.incomplete = false;
+    full.endX = 100.0f;
+    full.points = { DungeonRun::PathPoint{ 0.0f, 0.0f, 0.0f }, DungeonRun::PathPoint{ 100.0f, 0.0f, 0.0f } };
+    fx::PathObs onePoint = full;
+    onePoint.points.resize(1);
+    fx::PathObs shortComplete = full;
+    shortComplete.endX = 90.0f;
+    shortComplete.points = { DungeonRun::PathPoint{ 0.0f, 0.0f, 0.0f }, DungeonRun::PathPoint{ 90.0f, 0.0f, 0.0f } };
+    fx::PathObs withinTol = full;
+    withinTol.endX = 102.0f;
+    withinTol.points = { DungeonRun::PathPoint{ 0.0f, 0.0f, 0.0f }, DungeonRun::PathPoint{ 102.0f, 0.0f, 0.0f } };
+    if (fx::AwayRoutePathOk(partial, 100.0f, 0.0f, 0.0f) || !fx::AwayRoutePathOk(full, 100.0f, 0.0f, 0.0f) ||
+        fx::AwayRoutePathOk(onePoint, 100.0f, 0.0f, 0.0f) || fx::AwayRoutePathOk(shortComplete, 100.0f, 0.0f, 0.0f) ||
+        !fx::AwayRoutePathOk(withinTol, 100.0f, 0.0f, 0.0f))
+        failures.push_back("the off-lap route must refuse a partial or shortened path not ending at the target and accept a "
+                           "complete path within the arrival tolerance");
+    {
+        Facts f;
+        Run run;
+        fx::StandPullOwnObs far;
+        far.formation = 7001;
+        far.alive = true;
+        far.bodyAlive = true;
+        far.bodyGuid = 1;
+        far.entry = 11368;
+        far.x = 222.0f; far.y = 0.0f; far.z = 0.0f; // 122 yd from the row point (100, 0, 0)
+        far.attackable = true;
+        fx::StandPullOwnObs near = far;
+        near.bodyGuid = 2;
+        near.x = 217.0f; // 117 yd: in the 72-120 yd window
+        near.health = 40;
+        near.maxHealth = 100;
+        fx::StandPullOwnObs stealthed = near;
+        stealthed.bodyGuid = 3;
+        stealthed.x = 215.0f; // closer, but stealthed: not pullable
+        stealthed.bodyStealthed = true;
+        std::vector<fx::StandPullOwnObs> own = { stealthed, far, near };
+        fx::FillStandPullOwn(f, run, own, 100.0f, 0.0f, 0.0f);
+        if (f.standPullOwnBodies.size() != 1 || f.standPullOwnBodies[0].guid != 2 || f.standPullOwnBodies[0].x != 217.0f ||
+            f.standPullOwnBodies[0].health != 40 || f.standPullOwnBodies[0].maxHealth != 100)
+            failures.push_back("FillStandPullOwn must prefer an in-window pullable body over an earlier out-of-window one and "
+                               "carry its health");
+    }
+    // Alternative bodies: the selection uses the run's full eligibility, not only the raw read ranking.
+    {
+        Facts f;
+        Run run;
+        fx::StandPullOwnObs first;
+        first.formation = 7002;
+        first.alive = true;
+        first.bodyAlive = true;
+        first.bodyGuid = 11;
+        first.entry = 11368;
+        first.x = 217.0f; first.y = 0.0f; first.z = 0.0f;
+        first.attackable = true;
+        fx::StandPullOwnObs second = first;
+        second.bodyGuid = 12;
+        second.x = 218.0f;
+        run.passed.insert(11);
+        fx::FillStandPullOwn(f, run, { first, second }, 100.0f, 0.0f, 0.0f);
+        if (f.standPullOwnBodies.size() != 1 || f.standPullOwnBodies[0].guid != 12)
+            failures.push_back("FillStandPullOwn must skip a passed body for an eligible alternative of the same formation");
+        Facts g;
+        Run exhausted;
+        exhausted.pullTries[11] = kMaxPullsPerTarget;
+        fx::FillStandPullOwn(g, exhausted, { first, second }, 100.0f, 0.0f, 0.0f);
+        if (g.standPullOwnBodies.size() != 1 || g.standPullOwnBodies[0].guid != 12)
+            failures.push_back("FillStandPullOwn must skip a retry-exhausted body for an eligible alternative of the same formation");
+    }
+    if (failures.size() == before)
+        std::printf("off-lap locate: complete route only, in-window eligible body preferred: ok\n");
+}
 }   // namespace
 
 int main(int argc, char** argv)
@@ -2988,6 +3073,7 @@ int main(int argc, char** argv)
         LeadPullChecks(bad);
         StandShotChecks(bad);
         StandPullFillChecks(bad);
+        StandPullAwayLocateChecks(bad);
         ChaseRowOwnChecks(bad);
         LootCorpseChecks(bad);
         for (std::string const& b : bad)

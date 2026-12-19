@@ -363,3 +363,12 @@ standPullPlainFallback	2679	A	config	2	PlayerbotAIConfig (AiPlayerbot.DungeonRun
 standPullShotAbortYd	3111	A	config	2	TortoiseBots.Run.StandPullShotAbortYd (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that bounds a no-walk stand-pull row's shot walk before the abort
 bodyPullReach	3051	A	filled	2	the body pull's way scan around the step-off point (Run::bodyScanX/Y/Z, claimed by Run::bodyScanGuid): live hostiles neither inert nor evading (ReadRunnerPacksImpl in TbRunFacts.cpp ReadFacts), read only on a body-pull step; the policy's way scan reads each entry's place and reach
 bodyPullReachFor	3052	A	filled	2	the unit handle (Facts::bodyPullReach) the body-pull way scan answered for (Run::bodyScanGuid), 0 until read or when the read gave up
+standPullOwnBodies	2698	no	filled	1	a living body of each own formation (StandPullOwnObs bodyGuid/entry/x/y/z/attackable/bodyStealthed/evading/health/maxHealth, the row's own read in TbRunFacts.cpp StandPullOwn), filled by FillStandPullOwn (forever/src/host/run/TbRunFactsPure.h); the off-lap locate pulls it where it stands
+standPullAwayLocateRead	2701	no	filled	1	Run::standPullAwayLocateWanted (TortoiseBots.Run.StandPullAwayLocate): CoreStepWorld::AwayRoute (TbRunFacts.cpp) resolves the body by guid, QueryPath from the lead bot, ReadRunnerPacksImpl along the route (reach + kLiveHostileMarginYd), read once per request
+standPullAwayLocateFor	2702	no	filled	1	the own formation the off-lap locate answer is for (Run::standPullAwayLocateWanted)
+standPullAwayLocatePathOk	2703	no	filled	1	the off-lap body's route from the lead bot is complete (QueryPath, NavPathReaches)
+standPullAwayLocateBlocked	2704	no	filled	1	another live pack's reach plus kLiveHostileMarginYd lies along the off-lap body's route (ReadRunnerPacksImpl along the route)
+standPullAwayLocateBlockEntry	2705	no	filled	1	the blocking pack unit's entry
+standPullAwayLocateBlockGuid	2706	no	filled	1	the blocking pack unit's guid key
+standPullAwayLocateBlockYd	2707	no	filled	1	the blocking pack unit's distance from the route
+standPullAwayLocateBlockReachYd	2708	no	filled	1	the blocking pack unit's aggro reach

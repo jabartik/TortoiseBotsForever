@@ -63,6 +63,15 @@ bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFig
 // tank, whatever its role): the pull window's safe-distance walk is its to make. False: no such run, or no leash. Same lock-free
 // read as StandLeashOfMember.
 bool StandLeashLeadOfMember(Player* member);
+
+// TortoiseBots.Run.StandPullAwayLocate: whether `member` is the lead bot of a running run whose off-lap locate pull is in
+// flight (Run::standPullAwayPullGuid): the lead's own walk is route-guarded then, even when the stand leash is off. Same
+// lock-free read as StandLeashOfMember.
+bool StandPullAwayPullLead(Player* member);
+// TortoiseBots.Run.StandPullAwayLocate: whether `unit` is one of the off-lap pull's own creatures (its spawn or the
+// formation it walks in is the row's own; the pull target included) while that pull is in flight. Read by the lead's
+// idle-pack route guard so the pull does not hold itself. Same lock-free read as StandPullAwayPullLead.
+bool StandPullAwayOwnUnit(Player* member, Unit* unit);
 // gnome-full-1517: the stand chase veto of the running run this player LEADS (the tank): the row's stand and the next pull/boss rows of its leg
 // (DungeonRun::StandChaseVetoFor), the outer bound on the tank's reach for the whole step (StandChaseVetoedUnit), for one target. False: no
 // running run, the player is not its lead bot (the veto is the tank's own), the row's pullback did not go out from the stand this step,

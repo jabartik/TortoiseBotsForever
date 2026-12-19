@@ -234,6 +234,8 @@ ai::StandChaseVeto StandChaseVetoFor(const Run& r);
 bool StandChaseVetoedUnit(const ai::StandChaseVeto& v, const Run& r, std::uint32_t spawnId,
     std::uint32_t formationSpawnId, bool rowSurvivor, float tx, float ty, float tz);
 
+bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId);
+
 bool AuthoredStandStep(const Run& r);
 
 PullHoldSpot PullHoldHealer(bool keyOn, float ydToTank, bool sightToTank, float healerX, float healerY, float healerZ);
@@ -318,6 +320,10 @@ void KeepChaseOwnSpawns(Run& r, Facts& f);
 void KeepChaseFightStarted(Run& r, const Facts& f);
 
 void ScopeStandPullFacts(Run& r, Facts& f);
+
+const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t formation);
+
+bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);
 
 bool StepFightUnitHolds(Run const& r, OwnUnitFact const& u);
 

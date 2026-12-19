@@ -94535,6 +94535,7 @@ static void TestRunTuningDefaults()
     CHECK(!tuning.reviveStandRead);
     CHECK(tuning.patrollerShotGate == false);
     // Any one field makes the tuning custom, and the store hands the changed value to every reader.
+    CHECK(tuning.standPullAwayLocate == false);
     TuningGuard guard;
     RunTuning custom = tuning;
     custom.restCapMs += 1000;
@@ -94976,6 +94977,652 @@ static void TestWalkCoverRequiresSentMovementAndKeepsLiquidExit()
         CHECK(stale.walkCover == Run::WalkCover::None && stale.combatDrops.empty());
     }
     CHECK(IsDefault(Tuning()));
+}
+
+// TortoiseBots.Run.StandPullAwayLocate: an own formation alive out of sight at its wait's end is located by its body
+// and pulled where it is when the way is safe; otherwise the row is passed (skipped, not cleared), never paused. Key off
+// keeps today's pause, and a NoWalk row follows the key.
+static void TestStandPullAwayLocate()
+{
+    auto makeFacts = [](float bodyYd)
+    {
+        Facts f = PatrolPullFacts(22.0f);
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        f.standPullOwnRead = {100};
+        f.standPullOwnAlive = {100};
+        f.standPullAwayLocateRead = true;
+        f.standPullAwayLocateFor = 100;
+        f.standPullAwayLocatePathOk = true;
+        StandPullOwnBody b;
+        b.formation = 100;
+        b.guid = 999;
+        b.entry = 11368;
+        b.x = -12259.0f + bodyYd; // from the row's point (-12259 -1487 130.9)
+        b.y = -1487.0f;
+        b.z = kPatrolPullFloorZ;
+        b.attackable = true;
+        f.standPullOwnBodies = {b};
+        return f;
+    };
+    auto enableKey = []()
+    {
+        RunTuning tuned = Tuning();
+        tuned.standPullAwayLocate = true;
+        SetTuning(tuned);
+    };
+    // 1. Key off (default): today's pause at the end of the wait.
+    {
+        TuningGuard guard;
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        std::uint32_t ms = 0;
+        while (r.state == State::Running && r.step == 1 && ms < kStandPullWaitMs + 2 * kTickMs)
+        {
+            CHECK(Tick(r, f).empty());
+            ms += kTickMs;
+        }
+        CHECK(r.state == State::Paused && r.step == 1);
+        CHECK(r.standPullAwayLocateWanted == 0);
+        CHECK(r.note.find("is alive but did not come within sight of the stand in 600 s") != std::string::npos);
+    }
+    // 2. Key on, the body 90 yd away and reachable: pulled where it is.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        std::string order;
+        std::uint32_t ms = 0;
+        for (; order.empty() && r.state == State::Running && r.step == 1 && ms < kStandPullWaitMs + 10 * kTickMs;
+             ms += kTickMs)
+        {
+            if (r.shotStandFor)
+                f.shotStandGuid = r.shotStandFor; // the host answers a firing-stand request as none found
+            order = Tick(r, f);
+        }
+        CHECK(order == "pullback 999");
+        CHECK(r.state == State::Running && r.step == 1 && r.pulls == 1);
+        CHECK(r.standPullAwayLocateWanted == 0);
+        CHECK(r.note.find("pulling 11368 ") != std::string::npos && r.note.find("where it is (") != std::string::npos);
+    }
+    // 3. Key on, the way blocked: passed (skipped, not cleared), never paused.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        f.standPullAwayLocateBlocked = true;
+        f.standPullAwayLocateBlockEntry = 4477;
+        f.standPullAwayLocateBlockGuid = 55;
+        f.standPullAwayLocateBlockYd = 4.0f;
+        f.standPullAwayLocateBlockReachYd = 20.0f;
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 6 * kTickMs && r.state == State::Running && r.step == 1 &&
+                 order.empty(); ms += kTickMs)
+            order = Tick(r, f);
+        CHECK(order.empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(r.notCleared.count(1) == 1);
+        CHECK(r.note == "patrol pull: formation 0x0000000000000064 away 90.0 yd: passed");
+    }
+    // 4. Key on, no complete path: passed, never paused.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        f.standPullAwayLocatePathOk = false;
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 6 * kTickMs && r.state == State::Running && r.step == 1 &&
+                 order.empty(); ms += kTickMs)
+            order = Tick(r, f);
+        CHECK(order.empty() && r.state == State::Running && r.step == 2 && r.notCleared.count(1) == 1);
+        CHECK(r.note == "patrol pull: formation 0x0000000000000064 away 90.0 yd: passed");
+    }
+    // 5. Key on, body outside the 72-120 yd window: passed.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(130.0f);
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 6 * kTickMs && r.state == State::Running && r.step == 1 &&
+                 order.empty(); ms += kTickMs)
+            order = Tick(r, f);
+        CHECK(order.empty() && r.state == State::Running && r.step == 2);
+        CHECK(r.note == "patrol pull: formation 0x0000000000000064 away 130.0 yd: passed");
+    }
+    // 6. A NoWalk row follows the key (passed, never the old pause).
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        f.standPullAwayLocateBlocked = true;
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 6 * kTickMs && r.state == State::Running && r.step == 1 &&
+                 order.empty(); ms += kTickMs)
+            order = Tick(r, f);
+        CHECK(order.empty() && r.state == State::Running && r.step == 2 && r.notCleared.count(1) == 1);
+        CHECK(r.note == "patrol pull: formation 0x0000000000000064 away 90.0 yd: passed");
+    }
+}
+
+// TortoiseBots.Run.StandPullAwayLocate follow-ups: the request is retired when the wait is interrupted or the target is
+// ineligible, the locate pull ignores a passed/unreachable target, its no-walk approach is not recalled by the stand
+// shot walk bound, and a preparation order is not mistaken for a dispatched pull.
+static void TestStandPullAwayLocateFixes()
+{
+    auto makeFacts = [](float bodyYd)
+    {
+        Facts f = PatrolPullFacts(22.0f);
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        f.standPullOwnRead = {100};
+        f.standPullOwnAlive = {100};
+        f.standPullAwayLocateRead = true;
+        f.standPullAwayLocateFor = 100;
+        f.standPullAwayLocatePathOk = true;
+        StandPullOwnBody b;
+        b.formation = 100;
+        b.guid = 999;
+        b.entry = 11368;
+        b.x = -12259.0f + bodyYd;
+        b.y = -1487.0f;
+        b.z = kPatrolPullFloorZ;
+        b.attackable = true;
+        f.standPullOwnBodies = {b};
+        return f;
+    };
+    auto enableKey = []()
+    {
+        RunTuning tuned = Tuning();
+        tuned.standPullAwayLocate = true;
+        SetTuning(tuned);
+    };
+    auto answer = [&](Facts const& base)
+    {
+        Facts f = base;
+        f.standPullAwayLocateRead = true;
+        f.standPullAwayLocateFor = 100;
+        f.standPullAwayLocatePathOk = true;
+        return f;
+    };
+    auto toRequest = [&](DungeonPlan const& plan, Run& r, Facts& f)
+    {
+        f.standPullAwayLocateRead = false;
+        f.standPullAwayLocatePathOk = false;
+        r = Start(&plan, 1);
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 10 * kTickMs && r.state == State::Running && r.step == 1 &&
+                 r.standPullAwayLocateWanted != 100; ms += kTickMs)
+        {
+            if (r.shotStandFor)
+                f.shotStandGuid = r.shotStandFor;
+            Tick(r, f);
+        }
+    };
+    // 1. Combat starts after the request is issued: the request is retired.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r;
+        Facts base = makeFacts(90.0f);
+        toRequest(plan, r, base);
+        CHECK(r.standPullAwayLocateWanted == 100);
+        Facts fight = base;
+        fight.anyInCombat = true;
+        fight.leadInCombat = true;
+        Tick(r, fight);
+        CHECK(r.standPullAwayLocateWanted == 0);
+    }
+    // 2. The formation returns to the ordinary read: the request is retired.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r;
+        Facts base = makeFacts(90.0f);
+        toRequest(plan, r, base);
+        CHECK(r.standPullAwayLocateWanted == 100);
+        Facts listed = base;
+        listed.units = {PatrolUnit(9, 14750, 22.0f, 100)};
+        listed.standPatrols = listed.units;
+        Tick(r, listed);
+        CHECK(r.standPullAwayLocateWanted == 0);
+    }
+    // 3. The key is turned off after the request is issued: the request is retired.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r;
+        Facts base = makeFacts(90.0f);
+        toRequest(plan, r, base);
+        CHECK(r.standPullAwayLocateWanted == 100);
+        SetTuning(RunTuning());
+        Tick(r, base);
+        CHECK(r.standPullAwayLocateWanted == 0);
+    }
+    // 4. An out-of-window body is passed without asking for a route read.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(130.0f);
+        f.standPullAwayLocateRead = false;
+        f.standPullAwayLocatePathOk = false;
+        bool everWanted = false;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 10 * kTickMs && r.state == State::Running && r.step == 1;
+             ms += kTickMs)
+        {
+            if (r.shotStandFor)
+                f.shotStandGuid = r.shotStandFor;
+            Tick(r, f);
+            everWanted = everWanted || r.standPullAwayLocateWanted != 0;
+        }
+        CHECK(!everWanted);
+        CHECK(r.state == State::Running && r.step == 2 && r.notCleared.count(1) == 1);
+    }
+    // 5. A passed, unreachable, retry-exhausted or step-excluded body is not selected again: the row passes.
+    for (int kind = 0; kind < 5; ++kind)
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r;
+        Facts base = makeFacts(90.0f);
+        toRequest(plan, r, base);
+        CHECK(r.standPullAwayLocateWanted == 100);
+        Facts f = answer(base);
+        if (kind == 0)
+            r.passed.insert(999);
+        else if (kind == 1)
+            r.unreachable.insert(999);
+        else if (kind == 2)
+            r.pullTries[999] = kMaxPullsPerTarget;
+        else if (kind == 3)
+            r.residueOutOfReach[999] = "flying, 3 re-pulls did not bring it down";
+        else
+            r.spawnPatrolGaveUp.insert(999);
+        std::string const order = Tick(r, f);
+        CHECK(order.empty());
+        CHECK(r.step == 2 && r.notCleared.count(1) == 1 && r.pulls == 0);
+    }
+    // 6. A no-walk row's authorized off-lap pull is not recalled by the stand shot walk bound.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 10 * kTickMs && order.empty() && r.state == State::Running &&
+                 r.step == 1; ms += kTickMs)
+        {
+            if (r.shotStandFor)
+                f.shotStandGuid = r.shotStandFor;
+            order = Tick(r, f);
+        }
+        CHECK(order == "pullback 999");
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 999 && r.pulls == 1);
+        Facts out = f;
+        out.leadX = -12250.0f + 20.0f; // 20 yd off the stand, walking to the body 90 yd away
+        CHECK(Tick(r, out).empty());
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 999 && r.standShotRecalls == 0);
+    }
+    // 7. A preparation order (the gather) is not a dispatched pull: its state and note are kept.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r;
+        Facts base = makeFacts(90.0f);
+        toRequest(plan, r, base);
+        CHECK(r.standPullAwayLocateWanted == 100);
+        Facts f = answer(base);
+        f.maxMemberYd = kGatherYd + 1.0f;
+        std::string const order = Tick(r, f);
+        CHECK(!order.empty());
+        CHECK(r.pulls == 0 && r.phase == Phase::Gather);
+        CHECK(r.note == "gathering before a pull");
+        CHECK(r.note.find("where it is") == std::string::npos);
+    }
+    // 8. A firing-stand read defers the pull: the locate request is re-armed so the next read answers both, and the pull
+    // goes out instead of ping-ponging until the step's idle pause.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts base = makeFacts(90.0f);
+        std::string order;
+        bool rearmed = false;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 20 * kTickMs && order.empty() &&
+                 r.state == State::Running && r.step == 1; ms += kTickMs)
+        {
+            Facts f = base;
+            f.standPullAwayLocateRead = false;
+            f.standPullAwayLocatePathOk = false;
+            if (r.standPullAwayLocateWanted == 100)
+            {
+                f.standPullAwayLocateRead = true;
+                f.standPullAwayLocateFor = 100;
+                f.standPullAwayLocatePathOk = true;
+            }
+            if (r.shotStandFor)
+                f.shotStandGuid = r.shotStandFor;
+            order = Tick(r, f);
+            if (r.shotStandFor && r.pulls == 0 && r.step == 1)
+                rearmed = rearmed || r.standPullAwayLocateWanted == 100;
+        }
+        CHECK(order == "pullback 999");
+        CHECK(r.state == State::Running && r.step == 1 && r.pulls == 1);
+        CHECK(rearmed);
+    }
+    // 9. A patrol on the way to the off-lap body does not enter the plain hold before the route is read: the dedicated
+    // route read answers it (blocked) and the row is passed, never paused.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        f.standPullAwayLocateBlocked = true;
+        UnitFact blocker = PatrolUnit(55, 4477, 70.0f, 200);
+        blocker.x = -12180.0f;
+        blocker.y = -1488.6f;
+        f.standPatrols.push_back(blocker);
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 20 * kTickMs && r.state == State::Running && r.step == 1 &&
+                 order.empty(); ms += kTickMs)
+        {
+            if (r.shotStandFor)
+                f.shotStandGuid = r.shotStandFor;
+            order = Tick(r, f);
+        }
+        CHECK(order.empty() && r.state == State::Running && r.step == 2 && r.notCleared.count(1) == 1);
+        CHECK(r.note == "patrol pull: formation 0x0000000000000064 away 90.0 yd: passed");
+    }
+    // 10. A matching Left unit beyond the row's 72 yd band is off-lap too: the key locates the body instead of pausing on
+    // the far Left unit under the default fallback.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        f.pullStand = false;
+        f.packNearestLeft = PatrolUnit(68, 11368, 90.0f, 100);
+        f.packNearestLeft.x = -12169.0f; // 90 yd from the row point (-12259 -1487)
+        f.packNearestLeft.y = -1487.0f;
+        f.packNearestLeft.z = kPatrolPullFloorZ;
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 20 * kTickMs && order.empty() &&
+                 r.state == State::Running && r.step == 1; ms += kTickMs)
+            order = Tick(r, f);
+        CHECK(order == "pullback 999");
+        CHECK(r.state == State::Running && r.step == 1 && r.pulls == 1);
+        CHECK(r.note.find("pulling 11368 ") != std::string::npos && r.note.find("where it is (") != std::string::npos);
+    }
+    // 11. A located body carries its health: a low-health survivor of this step's fight beyond the 30 yd runner leash is
+    // not pulled again (the row passes), while a whole-health body is pulled as before.
+    for (int variant = 0; variant < 2; ++variant)
+    {
+        bool const low = variant == 1;
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        f.pullStand = false;
+        f.standPullOwnBodies[0].health = low ? 10 : 100;
+        f.standPullOwnBodies[0].maxHealth = 100;
+        r.stepFoughtStep = r.step;
+        r.stepFightFled.insert(999);
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 20 * kTickMs && order.empty() &&
+                 r.state == State::Running && r.step == 1; ms += kTickMs)
+            order = Tick(r, f);
+        if (low)
+        {
+            CHECK(order.empty() && r.state == State::Running && r.step == 2 && r.notCleared.count(1) == 1);
+            CHECK(r.note == "patrol pull: formation 0x0000000000000064 away 90.0 yd: passed");
+        }
+        else
+            CHECK(order == "pullback 999" && r.state == State::Running && r.step == 1 && r.pulls == 1);
+    }
+}
+
+// TortoiseBots.Run.StandPullAwayLocate review round: the off-lap clearance runs before the automatic plain pull, the
+// pull in flight re-reads its way and passes on a blocked one, and the lead's own off-lap walk is route-guarded.
+static void TestStandPullAwayLocateReview()
+{
+    auto makeFacts = [](float bodyYd)
+    {
+        Facts f = PatrolPullFacts(22.0f);
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        f.standPullOwnRead = {100};
+        f.standPullOwnAlive = {100};
+        f.standPullAwayLocateRead = true;
+        f.standPullAwayLocateFor = 100;
+        f.standPullAwayLocatePathOk = true;
+        StandPullOwnBody b;
+        b.formation = 100;
+        b.guid = 999;
+        b.entry = 11368;
+        b.x = -12259.0f + bodyYd;
+        b.y = -1487.0f;
+        b.z = kPatrolPullFloorZ;
+        b.attackable = true;
+        f.standPullOwnBodies = {b};
+        return f;
+    };
+    auto enableKey = []()
+    {
+        RunTuning tuned = Tuning();
+        tuned.standPullAwayLocate = true;
+        SetTuning(tuned);
+    };
+    // 1. With the plain-pull fallback on too, an off-lap Left unit takes the locate clearance before the plain pull:
+    // blocked passes (never pulls the far Left unit), clear pulls the located body.
+    for (int blocked = 0; blocked < 2; ++blocked)
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        f.pullStand = false;
+        f.standPullPlainFallback = true;
+        f.packNearestLeft = PatrolUnit(68, 11368, 90.0f, 100);
+        f.packNearestLeft.x = -12169.0f;
+        f.packNearestLeft.y = -1487.0f;
+        f.packNearestLeft.z = kPatrolPullFloorZ;
+        f.standPullAwayLocateBlocked = blocked != 0;
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 40 * kTickMs && order.empty() &&
+                 r.state == State::Running && r.step == 1; ms += kTickMs)
+            order = Tick(r, f);
+        if (blocked)
+        {
+            CHECK(order.empty() && r.state == State::Running && r.step == 2 && r.notCleared.count(1) == 1);
+            CHECK(r.note == "patrol pull: formation 0x0000000000000064 away 90.0 yd: passed");
+        }
+        else
+            CHECK(order == "pullback 999" && r.step == 1 && r.pulls == 1);
+    }
+    // 2. In-flight route revalidation: the pull is re-read on its cadence, and a blocked way passes the row with a stay.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        f.pullStand = false;
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 40 * kTickMs && order.empty() &&
+                 r.state == State::Running && r.step == 1; ms += kTickMs)
+        {
+            if (r.shotStandFor)
+                f.shotStandGuid = r.shotStandFor;
+            order = Tick(r, f);
+        }
+        CHECK(order == "pullback 999");
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 999 && r.standPullAwayPullGuid == 999);
+        CHECK(StandLeashFor(r).awayPull);
+        Facts g = f;
+        g.standPullAwayLocateRead = false;
+        g.standPullAwayLocatePathOk = false;
+        g.standPullAwayLocateBlocked = false;
+        std::string abortOrder;
+        for (int i = 0; i < 80 && abortOrder.empty() && r.step == 1; ++i)
+        {
+            if (r.shotStandFor)
+                g.shotStandGuid = r.shotStandFor;
+            abortOrder = Tick(r, g);
+            if (r.standPullAwayLocateWanted == 100)
+            {
+                g.standPullAwayLocateRead = true;
+                g.standPullAwayLocateFor = 100;
+                g.standPullAwayLocatePathOk = true;
+                g.standPullAwayLocateBlocked = true;
+            }
+        }
+        CHECK(abortOrder == "stay");
+        CHECK(r.state == State::Running && r.step == 2 && r.notCleared.count(1) == 1 && r.pullGuid == 0);
+        CHECK(r.note == "patrol pull: formation 0x0000000000000064 away 90.0 yd: passed");
+        CHECK(!StandLeashFor(r).awayPull);
+    }
+    // 2b. A re-check answer that lands on a tick which returns before the fight step (the healer's hold) must be asked
+    // again, not left pending (and the guard lost) for the rest of the pull.
+    {
+        TuningGuard guard;
+        enableKey();
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = makeFacts(90.0f);
+        f.pullStand = false;
+        std::string order;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs + 40 * kTickMs && order.empty() &&
+                 r.state == State::Running && r.step == 1; ms += kTickMs)
+        {
+            if (r.shotStandFor)
+                f.shotStandGuid = r.shotStandFor;
+            order = Tick(r, f);
+        }
+        CHECK(order == "pullback 999");
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 999 && r.standPullAwayPullGuid == 999);
+        Facts g = f;
+        g.standPullAwayLocateRead = false;
+        g.standPullAwayLocatePathOk = false;
+        g.standPullAwayLocateBlocked = false;
+        bool asked = false;
+        for (int i = 0; i < 80 && !asked && r.step == 1; ++i)
+        {
+            if (r.shotStandFor)
+                g.shotStandGuid = r.shotStandFor;
+            Tick(r, g);
+            asked = r.standPullAwayLocateWanted == 100;
+        }
+        CHECK(asked);
+        // The answer tick is spent by the healer's hold, before the fight step sees it.
+        Facts hold = g;
+        hold.standPullAwayLocateRead = true;
+        hold.standPullAwayLocateFor = 100;
+        hold.standPullAwayLocatePathOk = true;
+        hold.standPullAwayLocateBlocked = true;
+        hold.pullHealerMana = 50;
+        hold.minHealerManaPct = 10;
+        MemberFact healer = Mem("Healy", 60);
+        healer.healer = true;
+        healer.manaPct = 5;
+        hold.members = {healer};
+        r.healerLeashHold = true;
+        CHECK(Tick(r, hold) == "walk Healy -12250.0 -1497.5 132.8");
+        CHECK(r.step == 1 && r.pullGuid == 999);
+        CHECK(r.standPullAwayLocateWanted == 0);
+        // The next read has no answer: the pending check asks again, and the blocked answer passes the row.
+        std::string abortOrder;
+        for (int i = 0; i < 20 && abortOrder.empty() && r.step == 1; ++i)
+        {
+            Facts noAnswer = g;
+            if (r.standPullAwayLocateWanted == 100)
+            {
+                noAnswer.standPullAwayLocateRead = true;
+                noAnswer.standPullAwayLocateFor = 100;
+                noAnswer.standPullAwayLocatePathOk = true;
+                noAnswer.standPullAwayLocateBlocked = true;
+            }
+            if (r.shotStandFor)
+                noAnswer.shotStandGuid = r.shotStandFor;
+            abortOrder = Tick(r, noAnswer);
+        }
+        CHECK(abortOrder == "stay");
+        CHECK(r.state == State::Running && r.step == 2 && r.notCleared.count(1) == 1 && r.pullGuid == 0);
+        CHECK(r.note == "patrol pull: formation 0x0000000000000064 away 90.0 yd: passed");
+    }
+    // 3. The lead's off-lap pull route is judged by the leash policy (the lead is otherwise exempt from the route guard).
+    {
+        ai::StandPullLeash l;
+        l.on = true;
+        ai::StandLeashMoveFacts m;
+        m.source = ai::StandLeashSource::PointMove;
+        m.isLead = true;
+        m.offLapPull = true;
+        m.routeStated = true;
+        m.idlePackInRead = true;
+        m.routeCrossesIdlePack = true;
+        CHECK(ai::StandLeashRouteHeld(l, m));
+        m.routeCrossesIdlePack = false;
+        CHECK(!ai::StandLeashRouteHeld(l, m));
+        m.offLapPull = false;
+        m.routeCrossesIdlePack = true;
+        CHECK(!ai::StandLeashRouteHeld(l, m));
+    }
+    // 4. The off-lap pull's own spawns and formations are left out of the lead's idle-pack scan only while its pull is
+    // in flight and the key is on.
+    {
+        TuningGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.standPullAwayLocate = true;
+        SetTuning(tuned);
+        Run r;
+        r.step = 1;
+        r.standChaseOwnStep = 1;
+        r.standChaseOwnSpawns = {4477};
+        r.standChaseOwnFormations = {7001};
+        r.pullGuid = 999;
+        r.standPullAwayPullGuid = 999;
+        CHECK(StandPullAwayOwnUnitFor(r, 4477, 0));
+        CHECK(StandPullAwayOwnUnitFor(r, 5000, 7001));
+        CHECK(!StandPullAwayOwnUnitFor(r, 5000, 7002));
+        r.standPullAwayPullGuid = 0;
+        CHECK(!StandPullAwayOwnUnitFor(r, 4477, 0)); // no off-lap pull in flight
+        r.standPullAwayPullGuid = 999;
+        r.step = 2;
+        CHECK(!StandPullAwayOwnUnitFor(r, 4477, 0)); // the kept own list belongs to another step
+        r.step = 1;
+        SetTuning(RunTuning());
+        CHECK(!StandPullAwayOwnUnitFor(r, 4477, 0)); // key off
+    }
 }
 
 // The rest lines: a start health raised past 84 % rests a party the shipped 80 % line walks on from.
@@ -103132,9 +103779,124 @@ static void TestMidBindArmedReplayWalksPlanPoints()
     CHECK(order.find("direct") == std::string::npos);
 }
 
+// SelfAdjust W1 policy tags: each v1 pause site sets its AdjustAsk right after Pause, Pause clears a stale ask, and the
+// blocker variant of the patrol gate sets none.
+static void TestSelfAdjustW1PolicyTags()
+{
+    // Rest cap: the rest retry, no unit.
+    {
+        DungeonPlan plan;
+        PlanStep rest;
+        rest.kind = PlanStepKind::Rest;
+        rest.flags = ai::kPlanFlagRestFull;
+        plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.minHealthPct = 50;
+        f.minHealerManaPct = 40;
+        f.minManaPct = 30;
+        CHECK(Tick(r, f) == "rest");
+        Tick(r, f, kRestCapMs);
+        CHECK(r.state == State::Paused);
+        CHECK(r.adjustAsk.kind == AdjustKind::RestRetry);
+        CHECK(r.adjustAsk.guid == 0 && r.adjustAsk.entry == 0 && r.adjustAsk.step == 0);
+        Pause(r, "again");
+        CHECK(r.adjustAsk.kind == AdjustKind::None && r.adjustAsk.guid == 0 && r.adjustAsk.entry == 0);
+    }
+    // Body-pull joiner: the fight-over continue, naming the joined unit.
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullFacts(16.0f);
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        HoldStayAt(f.members[1]);
+        Facts fight = f;
+        fight.anyInCombat = true;
+        fight.engagedRead = true;
+        UnitFact row = fight.units.front();
+        row.hostile = true;
+        row.attackable = true;
+        row.x = kBodyStandX + 10.0f;
+        row.y = kBodyStandY;
+        row.z = kBodyStandZ;
+        row.distLead = 10.0f;
+        UnitFact other = PatrolUnit(20, 200, 10.0f, 300, true);
+        other.hostile = true;
+        other.attackable = true;
+        other.x = kBodyStandX;
+        other.y = kBodyFightY + 3.0f;
+        other.z = kBodyStandZ;
+        fight.engagedUnits = {row, other};
+        Tick(r, fight);
+        CHECK(r.bodyJoinPending && r.state == State::Running);
+        Tick(r, fight);
+        CHECK(r.state == State::Running);
+        Facts over = fight;
+        over.anyInCombat = false;
+        over.engagedUnits.clear();
+        over.engagedRead = false;
+        Tick(r, over);
+        CHECK(r.state == State::Paused);
+        CHECK(r.adjustAsk.kind == AdjustKind::FightOver);
+        CHECK(r.adjustAsk.guid == 0x0000000000000014ull && r.adjustAsk.entry == 200);
+        CHECK(r.adjustAsk.step == r.step);
+    }
+    // No line of sight from the stand: one kill-help naming the row's unit.
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = NoLosStandFacts(true);
+        std::string const order = TickUntilOrderOrPause(r, f);
+        CHECK(order.empty() && r.state == State::Paused);
+        CHECK(r.adjustAsk.kind == AdjustKind::KillHelp);
+        CHECK(r.adjustAsk.guid == 9 && r.adjustAsk.entry == 14750 && r.adjustAsk.step == 1);
+    }
+    // The patrol gate's own-pick pause: one kill-help naming the picked patroller.
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(60.0f, false);
+        f.pullStand = false;
+        f.standClearance = false;
+        f.standDiscipline = false;
+        f.stragglerPull = false;
+        f.leadShotYd = 30.0f;
+        f.standPullPlainFallback = false;
+        f.standPatrols.clear();
+        f.units.front().formation = 0;
+        for (std::uint32_t i = 0; i < 180 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(r.adjustAsk.kind == AdjustKind::KillHelp);
+        CHECK(r.adjustAsk.guid == 9 && r.adjustAsk.entry == 14750 && r.adjustAsk.step == 1);
+    }
+    // The patrol gate's blocker variant ("patrol <other> never left"): no ask.
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(60.0f, false);
+        f.pullStand = false;
+        f.standClearance = true;
+        f.standDiscipline = false;
+        f.stragglerPull = false;
+        f.leadShotYd = 30.0f;
+        f.standPullPlainFallback = true;
+        f.standPatrols.clear();
+        f.units.front().formation = 0;
+        f.standPatrols.push_back(PatrolUnit(20, 11368, 30.0f, 200));
+        for (std::uint32_t i = 0; i < 180 && r.state == State::Running; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("never left") != std::string::npos);
+        CHECK(r.adjustAsk.kind == AdjustKind::None && r.adjustAsk.guid == 0 && r.adjustAsk.entry == 0);
+    }
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
+    TestSelfAdjustW1PolicyTags();
     TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume();
     TestWipeReturnOwnStandKeyOnWalksToTheStandOnce();
     TestWipeReturnOwnStandThreeResumesOnePass();
@@ -103205,6 +103967,9 @@ int main()
     TestReviveBringPrunesSwimmerTags();
     TestRunTuningDefaults();
     TestRunTuningReviveStandRead();
+    TestStandPullAwayLocate();
+    TestStandPullAwayLocateFixes();
+    TestStandPullAwayLocateReview();
     TestRunTuningRestStartHealth();
 
     TestRunTuningNonFiniteFloats();

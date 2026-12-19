@@ -196,6 +196,7 @@ inline std::string TuningJson(const DungeonRun::RunTuning& tuning)
     out += ",\"stallShortStepOff\":" + std::string(tuning.stallShortStepOff ? "true" : "false");
     out += ",\"ignoreUnattackable\":";
     out += tuning.ignoreUnattackable ? "true" : "false";
+    out += ",\"standPullAwayLocate\":" + std::string(tuning.standPullAwayLocate ? "true" : "false");
     out += "}";
     return out;
 }

@@ -832,7 +832,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertLess(fn.index("CHASE_MOTION_TYPE"), fn.index("MoveTo(obj->GetMapId()"))                        # a running chase ends first
         self.assertIn("mm.MoveIdle();", fn)
         gate = body(REACH, "bool ai::StandLeashCoreChaseHeld(PlayerbotAI* ai, Player* bot, float endX, float endY, float endZ)", "\n}\n")
-        self.assertIn("StandLeashScanIdlePacks(ai, bot, &route, f.idlePackInRead, f.routeCrossesIdlePack, kStandLeashChaseSlackYd)", gate)
+        self.assertIn("StandLeashScanIdlePacks(ai, bot, &route, f.idlePackInRead, f.routeCrossesIdlePack, kStandLeashChaseSlackYd, f.offLapPull)", gate)
         # Codex r19: the route ends at the move's own end point, never at the target's position
         self.assertIn("WorldPosition const to(bot->GetMapId(), endX, endY, endZ);", gate)
         self.assertIn("from.GetPathTo(to, bot)", gate)

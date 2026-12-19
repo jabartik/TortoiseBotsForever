@@ -1707,6 +1707,20 @@ TortoiseBots.Run.IgnoreUnattackable = 0
 TortoiseBots.Run.CastPushbackBound = 0
 
 #
+#    TortoiseBots.Run.StandPullAwayLocate
+#        Description: When a stand-pull row's own formation is alive out of sight at the end of its wait (nothing of it read
+#                     within 72 yd of the row's point), the run locates a living body of it (an eligible escort when the
+#                     named body is not one) and pulls it where it stands when the actual route from the lead bot is
+#                     complete and no other live pack's reach plus 8 yd lies along it; the route is re-read while the pull
+#                     is in flight. Otherwise the row is passed (skipped, not cleared) with a named note, never paused. A
+#                     NoWalk row follows this key too. Off keeps today's pause at the end of the wait. Re-read on .reload config;
+#                     a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullAwayLocate = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Bg.Enable
