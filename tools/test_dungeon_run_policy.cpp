@@ -94771,6 +94771,10 @@ static void TestRunTuningDefaults()
     // Any one field makes the tuning custom, and the store hands the changed value to every reader.
     CHECK(tuning.standPullAwayLocate == false);
     TuningGuard guard;
+    RunTuning floorFilter = tuning;
+    floorFilter.bodyPullFloorFilter = true;
+    CHECK(floorFilter != tuning);
+    CHECK(!IsDefault(floorFilter));
     RunTuning custom = tuning;
     custom.restCapMs += 1000;
     CHECK(!IsDefault(custom));
@@ -100049,6 +100053,68 @@ static void TestBodyPullScansWayForIdlePack()
     g.bodyPullReach = {own};
     CHECK(BodyPullTick(rows, g) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
     CHECK(rows.state == State::Running && rows.bodyWalkGuid == 9);
+}
+
+// TortoiseBots.Run.BodyPullFloorFilter: on a body-pull row's way scan, a unit more than 6 yd off the scanned
+// step-off point's height with no direct path or reachable read is on another floor and does not veto the way;
+// off, every scanned unit vetoes as before. A 14 yd drop is Scholomance step 48's ghoul under the hall.
+static void TestBodyPullScanFloorFilter()
+{
+    struct Guard
+    {
+        RunTuning saved;
+        Guard() : saved(Tuning()) {}
+        ~Guard() { SetTuning(saved); }
+    } guard;
+    auto setKey = [](bool on)
+    {
+        RunTuning tuned = RunTuning{};
+        tuned.bodyPullFloorFilter = on;
+        SetTuning(tuned);
+    };
+    DungeonPlan plan = BodyPullPlan();
+    auto factsWith = [](float dz, bool reachable)
+    {
+        Facts f = BodyPullFacts(16.0f, false);
+        f.bodyPullReachFor = 9;
+        StandPackReach idle;
+        idle.entry = 200;
+        idle.guid = 0x14;
+        idle.x = kBodyStandX + 16.0f;
+        idle.y = kBodyStandY + 9.0f;
+        idle.z = kBodyStandZ + dz;
+        idle.reachYd = 20.0f;
+        idle.reachable = reachable;
+        f.bodyPullReach = {idle};
+        return f;
+    };
+    // Default off: the unit 14 yd below vetoes as today, whether or not a path reaches it.
+    SetTuning(RunTuning{});
+    {
+        Run r = Start(&plan, 2);
+        Facts f = factsWith(-14.0f, false);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+    }
+    // On: 14 yd below with no direct path/reach read is another floor, not counted: the walk goes out.
+    setKey(true);
+    {
+        Run r = Start(&plan, 2);
+        Facts f = factsWith(-14.0f, false);
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        CHECK(r.state == State::Running && r.bodyWalkGuid == 9);
+    }
+    // On: a unit 14 yd below that a direct line or route reaches still vetoes.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = factsWith(-14.0f, true);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+    }
+    // On: within 6 yd of the scanned height still vetoes even with no path read (the vertical filter only).
+    {
+        Run r = Start(&plan, 2);
+        Facts f = factsWith(-6.0f, false);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+    }
 }
 
 static void TestBodyPullWalkDoesNotWalkBackFromTwelveYards()
@@ -105773,6 +105839,7 @@ int main()
     TestBodyPullPatrolScanReachesStepOff();
     TestBodyPullPlacesPartyAtFightPoint();
     TestBodyPullScansWayForIdlePack();
+    TestBodyPullScanFloorFilter();
     TestBodyPullPlacementWaitIsBoundedForVisibleTarget();
     TestBodyPullPlacementWaitSpendsNoFruitlessPull();
     TestBodyPullShortStepOffWalkCarriesItsStayRange();

@@ -52,6 +52,7 @@ DEFAULTS = {
     "StallShortStepOff": "0",
     "IgnoreUnattackable": "0",
     "StandPullAwayLocate": "0",
+    "BodyPullFloorFilter": "0",
 }
 
 

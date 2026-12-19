@@ -120,6 +120,7 @@ struct RunTuning
     bool standPullShotLosAhead = false;                  // TortoiseBots.Run.StandPullShotLosAhead (off: shoot on the tick the walker is in shot and sight)
     bool stallShortStepOff = false;                      // TortoiseBots.Run.StallShortStepOff (off: a goal needs 3 yd of motion)
     bool ignoreUnattackable = false;                     // TortoiseBots.Run.IgnoreUnattackable (off: none of a run walk's unattackable-only combat is let go)
+    bool bodyPullFloorFilter = false;                    // TortoiseBots.Run.BodyPullFloorFilter (off: every scanned unit vetoes; on: another floor's unreached unit is not counted)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -141,7 +142,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
         a.patrollerShotGate == b.patrollerShotGate && a.standPullShotLosAhead == b.standPullShotLosAhead &&
         a.standPullAwayLocate == b.standPullAwayLocate &&
-        a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable;
+        a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
+        a.bodyPullFloorFilter == b.bodyPullFloorFilter;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

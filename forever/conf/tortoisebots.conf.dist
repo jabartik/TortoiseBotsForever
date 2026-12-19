@@ -1735,6 +1735,18 @@ TortoiseBots.Run.CastPushbackBound = 0
 TortoiseBots.Run.StandPullAwayLocate = 0
 
 #
+#    TortoiseBots.Run.BodyPullFloorFilter
+#        Description: On a body-pull row's way scan and the tank's outbound walk route check, an idle unit more than 6 yd
+#                     above or below the scanned step-off point that neither a direct sight line nor a navmesh route
+#                     from the tank reaches (another floor) is not counted: it cannot wake on the way. Off keeps today's
+#                     rule: every hostile in the scan or beside the route vetoes the way. Re-read by .reload config; a
+#                     running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.BodyPullFloorFilter = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Bg.Enable

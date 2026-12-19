@@ -594,6 +594,49 @@ static void TestBodyWalkRoute()
     CHECK(!od::BodyWalkVertexInRoam(0.0f, bound, 1.0f, 0.0f, 0.0f, 0.0f, bound));
 }
 
+// TortoiseBots.Run.BodyPullFloorFilter and the executor's outbound body-walk route check (DoWalk, TbRunOrders.cpp):
+// a pack within its reach plus the idle margin of a leg vetoes the order unless the floor filter drops it as another
+// floor's unreached unit (DungeonRun::BodyPullScanOtherFloor). A pack a sight line or route reaches still vetoes.
+static void TestBodyWalkRoutePackVeto()
+{
+    std::vector<ai::StandPullWalkPoint> route = {{0.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}};
+    float const margin = DR::kBodyPullIdleMarginYd;
+    od::BodyWalkPack near;
+    near.x = 5.0f;
+    near.y = 5.0f;
+    near.z = 0.0f;
+    near.reachYd = 4.0f; // 5 yd from the leg, reach plus margin 7 yd
+    CHECK(od::BodyWalkRoutePackVeto(route, {near}, margin));
+    // Another floor's unreached unit (the policy's own floor filter) is not counted: the order is accepted.
+    near.otherFloor = true;
+    CHECK(!od::BodyWalkRoutePackVeto(route, {near}, margin));
+    // A unit 14 yd below the scanned point (Scholomance step 48's ghoul) that no sight line or route reaches.
+    CHECK(DR::BodyPullScanOtherFloor(-14.0f, 0.0f, false));
+    CHECK(!DR::BodyPullScanOtherFloor(-14.0f, 0.0f, true)); // reachable: counted
+    CHECK(!DR::BodyPullScanOtherFloor(-6.0f, 0.0f, false)); // inside the 6 yd vertical band: counted
+    near.z = -14.0f;
+    near.reachYd = 20.0f; // the ghoul's reach: 14.9 yd from the leg is inside reach plus margin (23 yd)
+    near.otherFloor = DR::BodyPullScanOtherFloor(near.z, 0.0f, false);
+    CHECK(!od::BodyWalkRoutePackVeto(route, {near}, margin));
+    near.otherFloor = false; // floor filter off: the same unreached unit vetoes as today
+    CHECK(od::BodyWalkRoutePackVeto(route, {near}, margin));
+    // Off the line by more than the reach plus margin is no refusal.
+    near.z = 0.0f;
+    near.reachYd = 4.0f;
+    near.y = 8.0f;
+    CHECK(!od::BodyWalkRoutePackVeto(route, {near}, margin));
+    // Every leg is tested, not only its ends: a pack beside the middle of a long leg (100 yd) still vetoes.
+    std::vector<ai::StandPullWalkPoint> longLeg = {{0.0f, 0.0f, 0.0f}, {100.0f, 0.0f, 0.0f}};
+    od::BodyWalkPack middle;
+    middle.x = 50.0f;
+    middle.y = 5.0f;
+    middle.z = 0.0f;
+    middle.reachYd = 4.0f;
+    CHECK(od::BodyWalkRoutePackVeto(longLeg, {middle}, margin));
+    middle.otherFloor = true;
+    CHECK(!od::BodyWalkRoutePackVeto(longLeg, {middle}, margin));
+}
+
 // bp-strat180-r2-1217: a body pull's step-off point is judged on the navmesh (StepOffOnMesh). The candidate is (10, 0, 5); the path ends at `end`.
 // The refusal's tail says where the way ended (BodyWalkUnreadTail).
 static void TestBodyPullStepOffMesh()
@@ -632,6 +675,8 @@ int main()
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();
+    TestBodyWalkRoutePackVeto();
+
     if (g_fail)
     {
         std::printf("RESULT: FAIL (%d of %d checks)\n", g_fail, g_checks);

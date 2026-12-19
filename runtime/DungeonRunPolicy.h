@@ -395,6 +395,7 @@ struct StandPackReach
     bool patrols = false;                // it walks a patrol: its spot may move off the stand
     float x = 0.0f, y = 0.0f, z = 0.0f; // where it stands now
     float reachYd = 0.0f;                // its aggro reach (the aggro estimate's rule, the party's level)
+    bool reachable = true;               // a direct sight line or navmesh route reaches it from the tank (TortoiseBots.Run.BodyPullFloorFilter's floor read)
 };
 
 // A dead member's body and the live units the glue read around it (Facts::rezBodies): no revive and no resurrection
@@ -947,6 +948,10 @@ constexpr std::uint32_t kBodyPullScanWaitMs = 5000;
 constexpr std::uint32_t kBodyPullParkTriesMax = 3;
 constexpr float kBodyPullScanYd = 40.0f;
 constexpr float kBodyPullIdleMarginYd = 3.0f;
+// TortoiseBots.Run.BodyPullFloorFilter: a body-pull scan unit more than this far above or below the scanned step-off
+// point with no direct path or reachable read is on another floor and cannot wake on the way (not counted).
+constexpr float kBodyPullFloorDz = 6.0f;
+static_assert(RunTuning{}.bodyPullFloorFilter == false, "TortoiseBots.Run.BodyPullFloorFilter default is off");
 constexpr float kBodyPullStepOffMoveYd = 1.0f;
 // ... and the glue looks for that point this far along the way from the stand to the unit (UnitFact::stepOff*): the first point there
 // that sees it lets the row tell how far the tank's own step would be, not only that the stand cannot see the unit.
@@ -20199,6 +20204,14 @@ inline void BodyPullNoteRow(Run& r, const Facts& f, const UnitFact& u)
                 r.bodyRowGuids.insert(x.guid);
 }
 
+// TortoiseBots.Run.BodyPullFloorFilter: a scanned unit more than kBodyPullFloorDz above or below the scanned point
+// whose reachable read is false (no direct sight line or navmesh route from the tank) is on another floor and cannot
+// wake on the way: the scan does not count it.
+TB_RUN_FN bool BodyPullScanOtherFloor(float unitZ, float scanZ, bool reachable)
+{
+    return std::fabs(unitZ - scanZ) > kBodyPullFloorDz && !reachable;
+}
+
 // The way scan's veto (kPlanFlagStandPullBody): an idle unit outside the row within its reach of the way to the step-off point
 // pauses the row. True: the row paused.
 // The point is the step-off point the walk goes to (the claim's stored point, Run::bodyScanX/Y/Z).
@@ -20212,6 +20225,8 @@ inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float p
     for (const StandPackReach& e : f.bodyPullReach)
     {
         if (e.guid && BodyPullRowOwnGuid(r, f, e.guid))
+            continue;
+        if (Tuning().bodyPullFloorFilter && BodyPullScanOtherFloor(e.z, pz, e.reachable))
             continue;
         ai::StandPullWalkPoint const at{ e.x, e.y, e.z };
         float const segYd = ai::StandPullSegmentDistanceYd(from, to, at);

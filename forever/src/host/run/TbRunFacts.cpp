@@ -4173,6 +4173,26 @@ bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, s
     return true;
 }
 
+// TortoiseBots.Run.BodyPullFloorFilter: a direct line of sight from the scanned step-off point, or a navmesh route from
+// the lead bot to the unit. No map or no lead in the world: not reached (the filter never drops a unit unread).
+bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z)
+{
+    if (!InWorldPlayer(lead))
+        return false;
+    Map* const map = lead->GetMap();
+    if (!map)
+        return false;
+    if (IsInLineOfSightCompat(map, scanX, scanY, scanZ + 2.0f, x, y, z + 2.0f))
+        return true;
+    PathGenerator path(lead);
+    if (!PathCalculateCompat(path, x, y, z, false))
+        return false;
+    uint32 const type = PathTypeCompat(path);
+    G3D::Vector3 const end = PathActualEndCompat(path);
+    return DungeonRun::NavPathReaches((type & PATHFIND_NOPATH) != 0, (type & PATHFIND_INCOMPLETE) != 0,
+        (type & PATHFIND_SHORTCUT) != 0, (type & PATHFIND_NOT_USING_PATH) != 0, end.x, end.y, end.z, x, y, z);
+}
+
 bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFact& out, bool* read, ai::DungeonPlan const* plan,
     bool loneTrashGate)
 {
@@ -4697,6 +4717,13 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 reach.y = p.y;
                 reach.z = p.z;
                 reach.reachYd = p.reachYd;
+                // TortoiseBots.Run.BodyPullFloorFilter: a unit more than kBodyPullFloorDz off the scanned point's height
+                // is counted only while a direct sight line or a navmesh route from the tank reaches it (another floor
+                // below or above the way cannot wake on it).
+                if (DungeonRun::Tuning().bodyPullFloorFilter &&
+                    std::fabs(p.z - rec.run.bodyScanZ) > DungeonRun::kBodyPullFloorDz)
+                    reach.reachable = BodyPullPackReachable(c.lead, rec.run.bodyScanX, rec.run.bodyScanY,
+                        rec.run.bodyScanZ, p.x, p.y, p.z);
                 f.bodyPullReach.push_back(reach);
             }
             f.bodyPullReachFor = rec.run.bodyScanGuid;
