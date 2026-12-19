@@ -11,6 +11,7 @@ REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read
 REACH_H = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/combat/FightTetherPolicy.h").read_text()
 RUN = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+RUN_FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
 DPS = (ROOT / "ai/playerbot/strategy/values/DpsTargetValue.cpp").read_text()
 HUNTER = (ROOT / "ai/playerbot/strategy/hunter/HunterActions.cpp").read_text()
 MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
@@ -23,6 +24,26 @@ def body(text, start, end="\n}\n"):
 
 
 class FightTetherWiringTest(unittest.TestCase):
+    def test_live_member_ranged_fact_is_the_bot_role(self):
+        # MemberFact::ranged is the bot's own ranged role or a healer (HoldStands and the fight-back ranged follow filter).
+        self.assertIn("m.ranged = e.healer || (memberAi && memberAi->IsRanged(bot));", RUN_FACTS)
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+        self.assertIn("if (!(m.ranged || m.healer) || m.tank)", policy)
+        # kPlanFlagStandPullFightBack: the healer follow needs the fight point in sight of the tank, read by the glue.
+        self.assertIn("m.healPointSight = IsInLineOfSightCompat(lead->GetMap(), healPoint->x, healPoint->y, healPoint->z + 2.0f,", RUN_FACTS)
+        self.assertIn("!m.healPointSight", policy)
+        self.assertIn("StandFightBackRangedFollowSync(r, f);", policy)
+
+    def test_fight_point_is_exported_to_the_host_facts_read(self):
+        # TbRunFacts.cpp reads the fight point in the split build (slice1-ON): the policy body function the glue calls
+        # must be TB_RUN_FN and declared in the generated API header.
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+        self.assertIn("TB_RUN_FN const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s)", policy)
+        self.assertNotIn("inline const PlanStep* StandPullFightPoint(", policy)
+        api = (ROOT / "runtime/DungeonRunApi.gen.h").read_text()
+        self.assertIn("const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s);", api)
+        self.assertIn("DungeonRun::StandPullFightPoint(c.rec->run, *row)", RUN_FACTS)
+
     def test_key_is_read_and_defaults_to_30(self):
         self.assertIn('config.GetFloatDefault("AiPlayerbot.DungeonRunFightTetherYd", 30.0f)', CONFIG)
 

@@ -607,6 +607,11 @@ constexpr std::uint32_t kHealerLeashCapMs = 120000;
 // and the dead lead's corpse walk share the rule: the walk is re-sent once it has made no way for this long, and a
 // walk the host refused rests before its next try.
 constexpr std::uint32_t kRunWalkStallMs = 5000;
+constexpr float kFightBackRangedFollowYd = 15.0f; // a ranged member farther than this from the fight-back point is walked to it
+// kPlanFlagStandPullFightBack, TortoiseBots.Run.FightBackRangedFollow: a post-release follow walk's token bit. The
+// pre-release member retreats carry the hold generation alone and expire on the tank hold's release; the follow walks
+// carry this bit and their own anchor generation, so leaving the anchor can never revive one.
+constexpr std::uint32_t kFightBackFollowTokenBit = 0x80000000u;
 constexpr std::uint32_t kHealerLeashRefusedMs = 10000;
 // The dead lead's recovery (issue #904, cause C: Wailing Caverns, step 104, the lead bot died and lay 75 s while the
 // party fought on; the healer, its resurrector, chased heal targets 63-69 yd away and came back out of mana). With the
@@ -2049,6 +2054,10 @@ struct MemberFact
     // A healer's line of sight to the lead bot, read fresh each tick by a host that asks for Facts::healerPullGate (the pull's
     // healer gate, HealerOutOfReach). Unread: false.
     bool healerSight = false;
+    // kPlanFlagStandPullFightBack, TortoiseBots.Run.FightBackRangedFollow: a healer's line of sight from the row's fight point
+    // to the lead bot, read when the key is on on a fight-back row (the post-release follow keeps the healer's tank-relative
+    // tether: the destination must preserve heal reach and sight). Unread: false.
+    bool healPointSight = false;
     // Its mana percent (the pull's healer mana gate, HealerManaShort): the lowest living healer names itself in the hold's note.
     std::uint32_t manaPct = 100;
     // How many of its summons the summon portal dropped since the server started (the bot was in combat, dead,
@@ -4144,6 +4153,12 @@ struct Run
     // The hold's generation: one more with every armed hold (never reset). With the walk's own count it is the token the host's queued walk carries
     // (StandHoldWalkToken), so a walk still queued when the hold was released, the step moved on or a newer walk went out is dropped at execution.
     std::uint32_t standHoldGen = 0;
+    // kPlanFlagStandPullFightBack, TortoiseBots.Run.FightBackRangedFollow: the post-release follow's own ownership and anchor
+    // state. The pre-release member retreats keep standHoldGen and expire on release; follow walks and their holds carry
+    // standFightBackFollowGen | kFightBackFollowTokenBit, and the generation changes whenever the tank leaves the fight
+    // point's anchor and later returns, so a walk from an abandoned anchor never comes back live.
+    std::uint32_t standFightBackFollowGen = 0;
+    bool standFightBackFollowOn = false;
     // #1016: the stand-pull row's pull units the run told the party about (no line of sight from the stand), per step: the event
     // line once a unit (standNoLosSeen), the units whose pause fired once (standNoLosPaused: only those keep the pause off after
     // the player's resume, so a unit the pull deferred after an allowed read is judged on the read that goes out).
@@ -6928,6 +6943,7 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
         r.wipeReturnStandRow = false;
     r.exactProved = static_cast<std::size_t>(-1); // ... so an exact point is proved again after a resume
     r.state = State::Paused;
+    r.standFightBackFollowOn = false;
     // A paused run keeps its loot-ahead mark, but an in-flight loot order loses its task answer across the pause:
     // dropping it lets the resumed tick ask again (or give up) instead of waiting on a reply that can never come.
     if (r.lootAhead.ordered)
@@ -7464,6 +7480,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standFightBackNoPointStep = static_cast<std::size_t>(-1);
     r.standFightBackArrived.clear();
     r.standFightBackStandStep = static_cast<std::size_t>(-1);
+    r.standFightBackFollowOn = false;
     r.standReturnActive = false;
     r.standReturnOrder.clear();
     // A held unit that still fights the party keeps its watch across a step change (a pull that cleared with it
@@ -8380,7 +8397,7 @@ inline bool IsRunMovePoint(const Run& r, std::size_t i)
 }
 
 inline bool InSkippedLegAt(const Run& r, std::size_t i);
-inline const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s);
+const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s);
 
 // kPlanFlagStandPullFightBack: recovery replay stops at the fight point (r.step - 2) instead of walking through the
 // firing stand (r.step - 1), and includes that fight point even when it is a coordinate-bearing rest row.
@@ -18664,7 +18681,7 @@ TB_RUN_FN const PlanStep* StandPullStand(const Run& r, const PlanStep& s)
 // The fight point of a stand-pull pull row with kPlanFlagStandPullFightBack: the row right before its stand (the same leg,
 // a move or rest), where the party fights once the pull has gone out. Null: no such flag, no stand, or no move or rest
 // row there (the flag then acts as off).
-inline const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s)
+TB_RUN_FN const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s)
 {
     if (!(s.flags & ai::kPlanFlagStandPull) || !(s.flags & ai::kPlanFlagStandPullFightBack) || r.step < 2 || !r.plan)
         return nullptr;
@@ -19496,6 +19513,7 @@ inline void ClearStandTankHold(Run& r)
 {
     r.standHoldStep = static_cast<std::size_t>(-1);
     r.standFightBackStep = static_cast<std::size_t>(-1); // the pull's fight is over: no party walk to its fight point
+    r.standFightBackFollowOn = false;
     r.standFightBackArrived.clear();
     r.standHoldPartyAway = false;
     r.standHoldPartyAwayMs = 0;
@@ -19569,8 +19587,8 @@ inline void ArmStandTankHold(Run& r, const Facts& f, bool fromStand)
         return; // a re-pull of the same fight
     ClearStandTankHold(r);
     r.standHoldStep = r.step;
-    if (++r.standHoldGen == 0)
-        ++r.standHoldGen;
+    if (++r.standHoldGen == 0 || (r.standHoldGen & kFightBackFollowTokenBit) != 0)
+        r.standHoldGen = 1;
     Run::EventNote event;
     event.name = "stand-pull-order";
     event.why = "stand pull: the pullback goes out with the tank at " + StandHoldPoint(f.leadX, f.leadY, f.leadZ) + ", " +
@@ -20030,11 +20048,110 @@ inline bool StandPullFightBackMembersTick(Run& r, const Facts& f, std::string& o
     return true;
 }
 
-// Whether the fight-back member retreat is still owing its fight point: the pull's retreat is live on this row and the
-// member has not reached the fight point yet. The run's hold keeps combat `stay` through ordinary run-hold lifting until then.
+// kPlanFlagStandPullFightBack, TortoiseBots.Run.FightBackRangedFollow: the row's tank hold is really released, the fight
+// still sits at the row's fight point, and the tank stands within ai::kStandPullTankRoamYd of it on the fight-point side.
+// The release must be this row's own (an arrival adoption or a dropped leash is no release); a tank back on the firing
+// stand's side or past the roam edge has abandoned the point, so no follow walk or hold stays live for it.
+inline bool StandFightBackRangedFollowEligible(const Run& r, const Facts& f)
+{
+    if (!Tuning().fightBackRangedFollow || r.state != State::Running || !f.leadAlive)
+        return false;
+    const PlanStep* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull || r.standFightBackStep != r.step || r.standHoldStep != r.step ||
+        !r.standHoldReleased || !r.standLeashOn || r.standLeashStep != r.step || LosPullKeepsHold(r))
+        return false;
+    const PlanStep* const fight = StandPullFightPoint(r, *s);
+    const PlanStep* const stand = StandPullRowStand(r);
+    if (!fight || !stand)
+        return false;
+    if (StandFightBackAtStand(f.leadX, f.leadY, f.leadZ, *stand, *fight))
+        return false;
+    return ai::PlanDistance(f.leadX, f.leadY, f.leadZ, fight->x, fight->y, fight->z) <= ai::kStandPullTankRoamYd;
+}
+
+// Whether a post-release follow walk or hold is live: the stored anchor eligibility of the tick it was decided on. The
+// sync after every tick bumps standFightBackFollowGen when the anchor becomes eligible again, so a walk or combat stay
+// from an abandoned anchor never comes back live.
+inline bool StandFightBackRangedFollowActive(const Run& r)
+{
+    if (!r.standFightBackFollowOn || r.standFightBackFollowGen == 0 || !Tuning().fightBackRangedFollow ||
+        r.state != State::Running)
+        return false;
+    const PlanStep* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull || r.standFightBackStep != r.step || r.standHoldStep != r.step ||
+        !r.standHoldReleased || !r.standLeashOn || r.standLeashStep != r.step || LosPullKeepsHold(r))
+        return false;
+    return StandPullFightPoint(r, *s) != nullptr && StandPullRowStand(r) != nullptr;
+}
+
+// Records this tick's anchor eligibility (StandFightBackRangedFollowEligible) and gives each new anchor period its own
+// follow generation; the host's order execution and hold supervision read the same state (StandFightBackRangedFollowActive).
+inline void StandFightBackRangedFollowSync(Run& r, const Facts& f)
+{
+    bool const eligible = StandFightBackRangedFollowEligible(r, f);
+    if (eligible && !r.standFightBackFollowOn)
+    {
+        if (++r.standFightBackFollowGen == 0 || (r.standFightBackFollowGen & kFightBackFollowTokenBit) != 0)
+            r.standFightBackFollowGen = 1;
+    }
+    r.standFightBackFollowOn = eligible;
+}
+
+// kPlanFlagStandPullFightBack after its retreat ended (the tank hold released). StandPullFightBackMembersTick stops here:
+// a ranged member or healer on the firing stand's side or farther than kFightBackRangedFollowYd from the fight point keeps
+// casting from there while the fight sits at the point. Walk one such member per tick to the fight point, farthest first,
+// with the retreat's own walk throttle and range. A healer is walked only where the point keeps it in its heal reach and
+// sight of the living tank (the release restores the tank-relative fight tether; the fight point is where it would stand
+// only when that still heals the tank).
+inline bool StandFightBackRangedFollowTick(Run& r, const Facts& f, std::string& order)
+{
+    if (!order.empty() || !f.anyInCombat || !StandFightBackRangedFollowEligible(r, f) || !r.standHoldWalkOrder.empty())
+        return false;
+    const PlanStep* const s = Current(r);
+    const PlanStep* const fight = s ? StandPullFightPoint(r, *s) : nullptr;
+    const PlanStep* const stand = s ? StandPullRowStand(r) : nullptr;
+    if (!fight || !stand || ai::PlanDistance(stand->x, stand->y, stand->z, fight->x, fight->y, fight->z) <= 0.01f)
+        return false;
+    const MemberFact* pick = nullptr;
+    float pickYd = 0.0f;
+    for (const MemberFact& m : f.members)
+    {
+        if (StandHoldSkips(r, f, m, true))
+            continue;
+        if (!(m.ranged || m.healer) || m.tank)
+            continue;
+        if (m.healer &&
+            (ai::PlanDistance(fight->x, fight->y, fight->z, f.leadX, f.leadY, f.leadZ) > kPullHealerMaxYd ||
+                !m.healPointSight))
+            continue;
+        float const yd = ai::PlanDistance(m.x, m.y, m.z, fight->x, fight->y, fight->z);
+        if (!StandFightBackAtStand(m.x, m.y, m.z, *stand, *fight) && yd <= kFightBackRangedFollowYd)
+            continue;
+        auto const sent = r.standHoldWalks.find(m.name);
+        if (sent != r.standHoldWalks.end() && r.runMs - sent->second.ms < kRunWalkStallMs &&
+            ai::PlanDistance(sent->second.x, sent->second.y, sent->second.z, fight->x, fight->y, fight->z) <= 0.1f)
+            continue;
+        if (!pick || yd > pickYd)
+        {
+            pick = &m;
+            pickYd = yd;
+        }
+    }
+    if (!pick)
+        return false;
+    r.standHoldWalks[pick->name] = Run::StandHoldWalkSent{r.runMs, fight->x, fight->y, fight->z};
+    order = WithStayRange(WalkOrder(pick->name, fight->x, fight->y, fight->z), StandFightBackArriveYd(*stand, *fight));
+    std::string const who = pick->name + " (ranged) walks to the fight point (" + Num(pickYd) + " yd from it)";
+    r.note = r.note.empty() ? who : r.note + "; " + who;
+    return true;
+}
+
+// Whether the fight-back member retreat (or the post-release ranged follow walk) is still owing its fight point: the pull's
+// retreat or follow is live on this row and the member has not reached the fight point yet. The run's hold keeps combat
+// `stay` through ordinary run-hold lifting until then.
 TB_RUN_FN bool StandFightBackRetreatKeepsHold(const Run& r, float x, float y, float z)
 {
-    if (!StandFightBackRetreatActive(r))
+    if (!StandFightBackRetreatActive(r) && !StandFightBackRangedFollowActive(r))
         return false;
     const PlanStep* const s = Current(r);
     const PlanStep* const fight = StandPullFightPoint(r, *s);
@@ -20045,11 +20162,11 @@ TB_RUN_FN bool StandFightBackRetreatKeepsHold(const Run& r, float x, float y, fl
         ai::PlanDistance(x, y, z, fight->x, fight->y, fight->z) > ai::kStandPullHoldYd;
 }
 
-// Whether a walk order is the fight-back retreat of a member still on the firing stand's side of the fight point.
+// Whether a walk order is the fight-back retreat (or post-release ranged follow) of a member to the fight point.
 // The host runs such a walk with the placement's combat-time behaviour so a member keeps its target in the fight.
 TB_RUN_FN bool StandFightBackRetreatWalk(const Run& r, float x, float y, float z)
 {
-    if (!StandFightBackRetreatActive(r))
+    if (!StandFightBackRetreatActive(r) && !StandFightBackRangedFollowActive(r))
         return false;
     const PlanStep* const s = Current(r);
     const PlanStep* const fight = StandPullFightPoint(r, *s);
@@ -20058,17 +20175,28 @@ TB_RUN_FN bool StandFightBackRetreatWalk(const Run& r, float x, float y, float z
     return ai::PlanDistance(x, y, z, fight->x, fight->y, fight->z) <= 0.5f;
 }
 
-// The pull generation token carried by a fight-back member retreat (TbRunOrders.cpp DoWalk / TbOrders.cpp):
-// identifies the armed pull attempt on this step (0 when no retreat is active).
+// The pull generation token carried by a fight-back member retreat or post-release follow walk (TbRunOrders.cpp DoWalk /
+// TbOrders.cpp): a pre-release retreat carries the hold generation and expires when the tank hold is released; a
+// post-release follow walk carries the follow bit and its own anchor generation (0 when neither is active).
 TB_RUN_FN std::uint32_t StandFightBackRetreatToken(const Run& r)
 {
-    return StandFightBackRetreatActive(r) ? r.standHoldGen : 0;
+    if (StandFightBackRetreatActive(r))
+        return r.standHoldGen;
+    if (StandFightBackRangedFollowActive(r))
+        return kFightBackFollowTokenBit | r.standFightBackFollowGen;
+    return 0;
 }
 
-// Whether a queued fight-back member retreat carrying `token` is still live for the run's active pull on `step`.
+// Whether a queued fight-back member retreat or follow walk carrying `token` is still live for the run on `step`: a
+// pre-release retreat only while the member retreat is active, a follow walk only while the follow anchor is live and
+// its generation still current.
 TB_RUN_FN bool StandFightBackRetreatLive(const Run& r, std::size_t step, std::uint32_t token)
 {
-    return token != 0 && r.step == step && StandFightBackRetreatActive(r) && r.standHoldGen == token;
+    if (token == 0 || r.step != step)
+        return false;
+    if ((token & kFightBackFollowTokenBit) != 0)
+        return StandFightBackRangedFollowActive(r) && token == StandFightBackRetreatToken(r);
+    return StandFightBackRetreatActive(r) && r.standHoldGen == token;
 }
 
 // Ownership token for an in-flight firing-stand return move (PatrolStandPullGate -> TbRunOrders.cpp DoMove -> TbOrders.cpp)
@@ -30705,6 +30833,7 @@ constexpr std::uint32_t kPatrolLapMarginMs = 10000;
 constexpr std::uint32_t kPatrolLapMaxWaitMs = 1800000;
 static_assert(RunTuning{}.patrolLapMaxWaitMs == kPatrolLapMaxWaitMs, "TortoiseBots.Run.PatrolWaitCapSec default is kPatrolLapMaxWaitMs");
 static_assert(RunTuning{}.twoLapRowTimeout == false, "TortoiseBots.Run.TwoLapRowTimeout default is off");
+static_assert(RunTuning{}.fightBackRangedFollow == false, "TortoiseBots.Run.FightBackRangedFollow default is off");
 inline std::uint32_t PatrolLapWaitMs(std::uint32_t lapMs)
 {
     std::uint32_t const capMs = Tuning().patrolLapMaxWaitMs;
@@ -35115,6 +35244,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     if (BodyPullWalkTick(r, f, dt, order))
         return;
     if (StandPullFightBackMembersTick(r, f, order))
+        return;
+    if (StandFightBackRangedFollowTick(r, f, order))
         return;
     if (r.phase == Phase::AwaitPull)
     {
@@ -49643,6 +49774,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     }
     if (!held)
         order = TickBody(r, f, dt, lines, combatForRounds);
+    StandFightBackRangedFollowSync(r, f); // #1265: the post-release follow anchor state for the host's order and hold checks
     StandHoldWalkCommit(r, order); // #1016: the stand hold's walk back, when nothing else of the tick sent an order
     StandHoldRecallCommit(r, order); // the hit member's walk back to the stand, when the tank's walk did not take the slot
     BodyPullOrderCommit(r, f, order);
@@ -52531,6 +52663,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // kPlanFlagStandPullFightBack: the member retreat runs through the fight as well (FightStep is bypassed here):
         // a member still on the firing stand is walked to the fight point when no other order of the tick took the slot.
         if (order.empty() && StandPullFightBackMembersTick(r, f, order))
+            return order;
+        if (order.empty() && StandFightBackRangedFollowTick(r, f, order))
             return order;
         return order;
     }

@@ -150,6 +150,7 @@ void LoadConfig()
     tuning.patrolPullCycleMs = SecondsOf("TortoiseBots.Run.PatrolLapSec", defaults.patrolPullCycleMs, 10, 600, clamped);
     tuning.patrolLapMaxWaitMs = SecondsOf("TortoiseBots.Run.PatrolWaitCapSec", defaults.patrolLapMaxWaitMs, 60, 3600, clamped);
     tuning.twoLapRowTimeout = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TwoLapRowTimeout", defaults.twoLapRowTimeout);
+    tuning.fightBackRangedFollow = sConfigMgr->GetBoolDefault("TortoiseBots.Run.FightBackRangedFollow", defaults.fightBackRangedFollow);
     tuning.pullStallMs = SecondsOf("TortoiseBots.Run.PullStallSec", defaults.pullStallMs, 30, 1800, clamped);
     tuning.idleStallMs = SecondsOf("TortoiseBots.Run.IdleStallSec", defaults.idleStallMs, 30, 1800, clamped);
     tuning.walkMovingCapMs = SecondsOf("TortoiseBots.Run.WalkMovingCapSec", defaults.walkMovingCapMs, 30, 1800, clamped);
