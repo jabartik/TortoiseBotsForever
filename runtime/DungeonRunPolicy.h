@@ -5223,6 +5223,9 @@ struct Run
     // stand beside it): a re-read that would step back to an earlier point would move the lead bot alone. Set by a
     // retry (StrandTryDue, a refused "wait"), cleared by the send (SendRescue), a new arming (RescueDue) and ResetStep.
     bool strandRetryLanding = false;
+    // A wipe return's first settle tick read the lead bot beyond kGatherYd of the spot the teleport was sent from
+    // (StrandedTeleportTick): leftOrigin's proof that a long teleport moved it. Set once on that tick, never later.
+    bool strandSeenMoved = false;
     // The latch re-arms a lead bot moved away again (RearmStrandIfLeadMovedAway) at most kStrandRearmsPerStep times a
     // step (strandRearmStep: the step they count for, as strandCountStep; ResetStep leaves them).
     std::size_t strandRearmStep = static_cast<std::size_t>(-1);
@@ -7262,6 +7265,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.strandLandFightHeld = false; // the step's rescue ends with it
     r.strandSentInGraveyardFight = false;
     r.strandRetryLanding = false;
+    r.strandSeenMoved = false;
     r.strandSummon = false;
     r.strandParty = false;
     RescueLifeDisarm(r); // the step's rescue ends with it: the ask, the counters, the clock and the off-floor flag
@@ -14153,6 +14157,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             r.strandMs = 0;
             r.strandLandFightHeld = false;
             r.strandSentInGraveyardFight = false;
+            r.strandSeenMoved = false;
             EnterPhase(r, Phase::Begin);
             Pause(r, "the teleport of " + name + " was refused (" + answer + "): " +
                 (first ? std::string(wipe ? "no wipe return, nobody was moved" : "no skip, nobody was moved")
@@ -14176,6 +14181,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         r.strandMs = 0;
         r.strandLandFightHeld = false; // the refused teleport is over: its fight-held landing is judged no more
         r.strandSentInGraveyardFight = false;
+        r.strandSeenMoved = false;
         EnterPhase(r, Phase::Begin);
         // The executor re-read the lead bot and does not find it off its floor (on it, in water, falling, aboard a
         // transport): the off-floor rescue is called off, never retried as a teleport (the same refusal the fall rescue gives).
@@ -15550,6 +15556,7 @@ inline void RescueDue(Run& r, const Facts& f, std::size_t target, bool offFloor 
     r.strandLandFightHeld = false; // a new arming: the last teleport's fight-held landing is judged or gone
     r.strandSentInGraveyardFight = false;
     r.strandRetryLanding = false;
+    r.strandSeenMoved = false;
     r.strandX = f.leadX;
     r.strandY = f.leadY;
     r.strandZ = f.leadZ;
@@ -22252,6 +22259,7 @@ inline void SendRescue(Run& r, const Facts& f, float tx, float ty, float tz, con
     r.strandOn = true;
     r.strandMs = 0;
     r.strandRetryLanding = false; // the retry's landing went out: the send used it
+    r.strandSeenMoved = false;
     // The lead bot leaves the island: its readings there say nothing any more.
     r.noSpotKnown = false;
     r.islandSuspect = false;
@@ -26055,6 +26063,12 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         if (PartyInFight(f) &&
             !(WipeSkip(r) && !r.strandParty && r.strandSentInGraveyardFight && WipeGraveyardFight(r, f)))
             return true;
+        // The first settle tick that reads the lead's facts (strandMs still 0: the fight-held ticks return above before
+        // the clock runs) records whether the teleport moved it: leftOrigin requires that proof, so a lead bot that
+        // walked from the spot to the point by itself is no landing.
+        if (WipeSkip(r) && !r.strandParty && r.strandMs == 0)
+            r.strandSeenMoved =
+                ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.strandX, r.strandY, r.strandZ) > kGatherYd;
         r.strandMs += dt;
         if (r.strandMs < kStrandSettleMs)
             return true;
@@ -26078,7 +26092,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         // row starts its rest in place, so only those need the lead bot inside the radius.
         bool const settleOnStand = settleStand != static_cast<std::size_t>(-1) && settleStand < r.plan->steps.size() &&
             !IsMovePoint(r.plan->steps[settleStand]) && r.strandIdx == settleStand;
-        bool const leftOrigin = WipeSkip(r) && !r.strandParty && away > kArriveYd && away <= kGatherYd &&
+        bool const leftOrigin = WipeSkip(r) && !r.strandParty && r.strandSeenMoved && away > kArriveYd && away <= kGatherYd &&
             (!settleOnStand || away <= kHoldReturnYd) &&
             std::fabs(f.leadZ - destZ) <= kStragglerDzYd && // the point's own floor, not 12 yd above or below it
             ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.strandX, r.strandY, r.strandZ) > kGatherYd &&
@@ -26996,6 +27010,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
     // (StrandedTeleportTick's guard, TickBody's record). A fight that starts at the destination after a quiet send holds
     // the settle like any other.
     r.strandSentInGraveyardFight = WipeSkip(r) && !r.strandParty && WipeGraveyardFight(r, f);
+    r.strandSeenMoved = false;
     // The approach skip's point passed its read and guards: the skip is approved, and the members' teleports go first (SkipApprovedStep).
     if (r.strandApproach)
     {

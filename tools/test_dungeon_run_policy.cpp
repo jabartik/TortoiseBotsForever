@@ -16225,6 +16225,30 @@ static void TestWipeReturnLandingFoughtOffThePointIsLanded()
     Facts stuck = armed(stayed);
     settle(stayed, stuck);
     CHECK(!stayed.strandOn && stayed.strandStep != stayed.step && stayed.strandTries == 1);
+    // #1248: the lead bot stood at the spot on the first settle tick (no teleport landed) and walked the 22 yd to the
+    // point by the settle's end: no landing, a failed try.
+    Run walked = Start(&plan, 3);
+    Facts walkedBase = armed(walked, 64.0f);
+    Facts walkedFirst = walkedBase;
+    walkedFirst.leadX = 64.0f;
+    Facts walkedEnd = walkedFirst;
+    walkedEnd.leadX = 86.0f; // 22 yd from the spot, 4 yd off the point
+    Tick(walked, walkedFirst);
+    CHECK(walked.strandOn);
+    Tick(walked, walkedEnd);
+    CHECK(!walked.strandOn && walked.strandStep != walked.step && walked.strandTries == 1);
+    // #1248 positive twin: the lead bot was seen beyond kGatherYd from the spot on the first settle tick (the teleport
+    // moved it), then drifted to 12.2 yd off the point by the settle's end: landed, as #1037.
+    Run movedThen = Start(&plan, 3);
+    Facts movedBase = armed(movedThen);
+    Facts movedFirst = movedBase;
+    movedFirst.leadX = 70.0f; // 70 yd from the spot on the first settle tick
+    Facts movedEnd = movedFirst;
+    movedEnd.leadX = 90.0f - 12.2f;
+    Tick(movedThen, movedFirst);
+    CHECK(movedThen.strandOn);
+    Tick(movedThen, movedEnd);
+    CHECK(!movedThen.strandOn && movedThen.strandStep == movedThen.step && movedThen.strandTries == 0);
 }
 
 // A full wipe at the run's pull row, the party revived, gathered at `startX`, and the wipe return's teleports sent
