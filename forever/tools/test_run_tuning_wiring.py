@@ -34,6 +34,7 @@ DEFAULTS = {
     "WadeDepthYd": "2.03128",
     "StandHoldRecallSec": "0",
     "StealthPassedDeadClear": "0",
+    "HeldLeadJoinsOwnRow": "0",
 }
 
 

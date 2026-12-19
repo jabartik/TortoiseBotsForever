@@ -59,6 +59,7 @@ For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon 
 | Scarlet Monastery (Cathedral) | 189 | `scarlet_cathedral` | High Inquisitor Fairbanks (4542) cannot be attacked in this world (his spawn flags hold him) and is waived; Mograine and Whitemane are the plan's event hold; the nave's packs that leg 0's route passes are pulled on the way in, one pack at a time | Draft (not live-checked) |
 | Zul'Farrak | 209 | `zulfarrak` | Antu'sul (8127), Theka the Martyr (7272), Hydromancer Velratha (7795), Gahz'rilla (7273), Witch Doctor Zum'rah (7271), Sandfury Executioner (7274), Shadowpriest Sezz'ziz (7275), Chief Ukorz Sandscalp (7267) | Proven: full run, level 48, 2026-12-10 (Gahz'rilla waived) |
 | Ruins of Lordaeron | 2999 | `ruins_of_lordaeron` | Witherfang (250483), The Baron (250660), Rath'mael (250657), The Abandoned (250631, event hold), Bjork (256097) | Draft (not live-checked) |
+| Alcaz Prison | 2994 | `alcaz_prison` | Tidemistress Ca'zass (255997), The Questioner (256236), Overseer Wrex (255391), Katerina the Cleaner (257016), Blazeroar (255702) | Draft (not live-checked) |
 <!-- END generated: shipped-plans -->
 
 A plan also carries its own walk points, pull groups, doors, loot, object use and waits. The [dungeon run leader](dungeon-run-leader.md) explains which steps the run can perform.

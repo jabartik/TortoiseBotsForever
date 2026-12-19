@@ -31,6 +31,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -48,6 +49,53 @@ WIDTH = {('ai_dungeon_plan', 'plan'): 32, ('ai_dungeon_plan', 'source'): 64, ('a
 ROLES = {'pack', 'boss', 'first', 'patrol'}
 KINDS = {'move', 'move_direct', 'move_hop_exact', 'pull', 'boss', 'loot', 'open', 'open_proof', 'use_item', 'use_item_at', 'portal', 'wait_object',
          'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on', 'lua'}
+
+
+def _text_key(value):
+    value = unicodedata.normalize("NFKD", value)
+    return "".join(ch for ch in value if not unicodedata.combining(ch)).casefold()
+
+
+def _text_equal(left, right):
+    """Compare strings with the plan tables' utf8mb4_unicode_ci semantics (case, accents and trailing spaces)."""
+    if not isinstance(left, str) or not isinstance(right, str):
+        return left == right
+    if left == right:
+        return True
+    left = left.rstrip(" ")
+    right = right.rstrip(" ")
+    if left == right:
+        return True
+    return _text_key(left) == _text_key(right)
+
+
+def _column_value_equal(column, left, right):
+    if column == "comment":
+        return _text_equal(left, right)
+    return left == right
+
+
+def _statement_names_plan(stmt, name):
+    if not isinstance(name, str):
+        return False
+    if f"'{name}'" in stmt:
+        return True
+    folded = name.rstrip(" ").casefold()
+    if f"'{folded}'" in stmt.casefold():
+        return True
+    for match in re.finditer(r"'((?:[^']|'')*)'", stmt):
+        if _text_equal(match.group(1).replace("''", "'"), name):
+            return True
+    return False
+
+
+def _mentions_plan_table(stmt):
+    return bool(re.search(r"(?<![A-Za-z0-9_])ai_dungeon_plan(?![A-Za-z0-9_])", stmt, re.I))
+
+
+def _rows_for_plan(T, table, name):
+    return [r for r in T.get(table, (None, []))[1]
+            if not isinstance(r.get("plan"), str) or _text_equal(r["plan"], name)]
 
 # Every plan the Forever install ships, and its map, from the generated docs/play/dungeon-reference.md tables.
 def _reference_maps():
@@ -180,9 +228,12 @@ def shipped():
                 defs_by_plan[name] = (path, stmt_index, map_id, comment)
     order = sorted(texts)
     unscoped = {}
+    folded = {}
 
     def metadata_relevant(path, text, name):
-        if name in text:
+        if path not in folded:
+            folded[path] = _text_key(text)
+        if _text_key(name) in folded[path]:
             return True
         if path not in unscoped:
             try:
@@ -210,9 +261,42 @@ def shipped():
     return dict(out)
 
 
+def _parse_insert_rows(stmt, source, message='cannot apply'):
+    """(table, columns, rows) for one INSERT/REPLACE ... VALUES, reading every tuple whatever the layout."""
+    m = re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?([A-Za-z0-9_]+)`?\s*\(([^)]*)\)\s*VALUES\b(.*)$",
+                 stmt, re.I | re.S)
+    if not m:
+        raise ValueError(f"{source}: {message}: {stmt[:120]}")
+    table = m.group(1)
+    cols = [c.strip(' `') for c in m.group(2).split(',')]
+    body = _split_outside(m.group(3), r"\s+ON\s+DUPLICATE\s+KEY\s+UPDATE\b")[0].strip()
+    if body.endswith(';'):
+        body = body[:-1].rstrip()
+    try:
+        tuples = _split_values_tuples(body, source, stmt)
+        norm = "INSERT INTO `%s` (%s) VALUES\n%s;\n" % (table, m.group(2), ",\n".join(tuples))
+        parsed = P.parse_sql(norm)
+        rows = parsed.get(table, (None, []))[1]
+        if not tuples or len(rows) != len(tuples):
+            raise ValueError
+    except Exception:
+        raise ValueError(f"{source}: {message}: {stmt[:120]}")
+    return table, cols, rows
+
+
 def read_plan(path):
     with open(path, encoding='utf-8') as f:
-        return P.parse_sql(f.read())
+        text = f.read()
+    out = {}
+    for stmt in _split_sql_statements(text):
+        if not re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\b", stmt, re.I):
+            continue
+        table, cols, rows = _parse_insert_rows(stmt, os.path.basename(path), 'cannot read plan SQL')
+        if table not in out:
+            out[table] = (cols, rows)
+        else:
+            out[table][1].extend(rows)
+    return out
 
 
 def header_counts(path, name):
@@ -393,19 +477,36 @@ def check_city_of_dalaran(steps, units, spawns, paths):
     return ['city_of_dalaran: ' + msg for msg in problems]
 
 
-def check(path, map_id):
+def check(path, map_id, name=None):
     errs = []
     T = read_plan(path)
-    plan = T['ai_dungeon_plan'][1][0]
-    name = plan['plan']
-    steps = {(int(s['leg']), int(s['seq'])): s for s in T['ai_dungeon_step'][1]}
-    units = T.get('ai_dungeon_step_unit', (None, []))[1]
+    plan_rows = T.get('ai_dungeon_plan', (None, []))[1]
+    if name is None:
+        if len(plan_rows) == 1:
+            plan = plan_rows[0]
+        else:
+            matches = [r for r in plan_rows
+                       if isinstance(r.get('plan'), str) and r.get('map') is not None
+                       and int(r['map']) == int(map_id)]
+            if len(matches) != 1:
+                raise ValueError(f"{os.path.basename(path)}: multiple plans; pass the plan name")
+            plan = matches[0]
+    else:
+        matches = [r for r in plan_rows
+                   if isinstance(r.get('plan'), str) and _text_equal(r['plan'], name)]
+        if len(matches) != 1:
+            raise ValueError(f"{os.path.basename(path)}: plan {name} not found")
+        plan = matches[0]
+    name = str(plan['plan'])
+    steps = {(int(s['leg']), int(s['seq'])): s for s in _rows_for_plan(T, 'ai_dungeon_step', name)}
+    units = _rows_for_plan(T, 'ai_dungeon_step_unit', name)
     if name == 'blackmaw_hold':
         steps, units = final_plan(name)
-    legs = sorted(int(l['leg']) for l in T['ai_dungeon_leg'][1])
+    leg_rows = _rows_for_plan(T, 'ai_dungeon_leg', name)
+    legs = sorted(int(l['leg']) for l in leg_rows)
 
     for (t, c), w in WIDTH.items():
-        for r in T.get(t, (None, []))[1]:
+        for r in _rows_for_plan(T, t, name):
             if c in r and isinstance(r[c], str) and len(r[c]) > w:
                 errs.append(f'{t}.{c} is {len(r[c])} characters (column {w}): {r[c][:40]}...')
     reference = reference_maps()
@@ -418,7 +519,7 @@ def check(path, map_id):
             errs.append(f"unknown step kind {s['kind']} at leg {s['leg']} seq {s['seq']}")
     if not legs or legs != list(range(len(legs))):
         errs.append(f'legs are not numbered 0..{len(legs) - 1}: {legs}')
-    names = [l['name'] for l in T['ai_dungeon_leg'][1]]
+    names = [l['name'] for l in leg_rows]
     if len(set(names)) != len(names) or any(not n for n in names):
         errs.append('leg names are not unique and non-empty')
     if not steps:
@@ -744,7 +845,7 @@ def check(path, map_id):
                 errs.append(f'kroldok_stronghold: leg {leg} pull group {n} approach stands within 25 yd of a pack '
                             f'not cleared yet')
             errs.extend(f'kroldok_stronghold: clearance: {e}' for e in PC.clearance_errors(
-                steps, units, int(plan['map']), scope=PC.scope_rows((leg, pull['seq'] - 1, pull['seq']))))
+                steps, units, int(map_id), scope=PC.scope_rows((leg, pull['seq'] - 1, pull['seq']))))
     if plan['plan'] == 'razorfen_kraul':
         # live runs 2026-12-03 (#829): the leg 4 ledge moves at z 77.8 -> 73.1 have no floor in this world (the mesh floor under
         # them is z 108 -> 90) and the pack's pocket has no link from there; the hop loop paused at the cap three times
@@ -953,7 +1054,7 @@ def check(path, map_id):
                 errs.append('kroldok_stronghold: the pull group 4 approach stands within 25 yd of a pack not '
                             'cleared yet')
             errs.extend('kroldok_stronghold: clearance: %s' % e for e in PC.clearance_errors(
-                steps, units, int(plan['map']), scope=PC.scope_rows((0, pull['seq'] - 1, pull['seq']))))
+                steps, units, int(map_id), scope=PC.scope_rows((0, pull['seq'] - 1, pull['seq']))))
     if plan['plan'] == 'razorfen_kraul':
         # The z 80 platform pack (pull group 10) is pulled from the plan's own platform stand: the 'pull group 20
         # approach' move at 2110.0 1600.0 82.1, 6.2 yd from the row's point and 1.4 yd above the pack's floor, which
@@ -1053,18 +1154,25 @@ def write_tsv(files, path, with_legs):
     optional = ('stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer', 'rest_hp_pct',
                 'rest_mana_pct', 'hook')
     with open(path, 'w') as out:
-        for name, (plan_path, _map) in sorted(files.items()):
+        for name, (plan_path, plan_map) in sorted(files.items()):
             T = read_plan(plan_path)
-            plan = T['ai_dungeon_plan'][1][0]
+            plan_rows = [r for r in T.get('ai_dungeon_plan', (None, []))[1]
+                         if isinstance(r.get('plan'), str) and _text_equal(r['plan'], name)]
+            if len(plan_rows) != 1:
+                raise ValueError(f"{plan_path}: plan {name} not found in its definition file")
+            plan = plan_rows[0]
+            legs = _rows_for_plan(T, 'ai_dungeon_leg', name)
+            steps = _rows_for_plan(T, 'ai_dungeon_step', name)
             if with_legs:
-                out.write('\t'.join(['P', name, str(plan['map']), str(plan.get('cc_priority', '')), str(plan.get('cc_always', '')),
+                out.write('\t'.join(['P', name, str(plan_map), str(plan.get('cc_priority', '')), str(plan.get('cc_always', '')),
                                      str(plan.get('kill_first', '')), str(plan.get('cc_never', ''))]) + '\n')
-                for l in sorted(T['ai_dungeon_leg'][1], key=lambda l: int(l['leg'])):
+                for l in sorted(legs, key=lambda l: int(l['leg'])):
                     out.write('\t'.join(['L', name, str(l['leg']), l['name']]) + '\n')
             else:
-                out.write('\t'.join(['P', name, str(plan['map'])]) + '\n')
+                out.write('\t'.join(['P', name, str(plan_map)]) + '\n')
             # Feed the loader and start resolver the same Blackmaw rows checked for clearance.
-            steps = final_plan(name)[0].values() if name == 'blackmaw_hold' else T['ai_dungeon_step'][1]
+            if name == 'blackmaw_hold':
+                steps = final_plan(name)[0].values()
             for s in sorted(steps, key=lambda s: (int(s['leg']), int(s['seq']))):
                 fields = ['S', name, str(s['leg']), str(s['seq']), s['kind'], str(s['entry']),
                           f"{float(s['x']):.3f}", f"{float(s['y']):.3f}", f"{float(s['z']):.3f}",
@@ -2370,7 +2478,7 @@ def _apply_migration_statements(rows, units, statements, name, source):
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             if plan_val is None:
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
-            if plan_val != name:
+            if not _text_equal(plan_val, name):
                 continue
 
             def _match_del(rl, rq):
@@ -2430,7 +2538,7 @@ def _apply_migration_statements(rows, units, statements, name, source):
                 _reject_required_nulls(r, tbl, source, stmt)
             if tbl == 'ai_dungeon_step':
                 for s in inserted:
-                    if s.get('plan') != name:
+                    if not _text_equal(s.get('plan'), name):
                         continue
                     key = (int(s['leg']), int(s['seq']))
                     if key in rows:
@@ -2449,7 +2557,7 @@ def _apply_migration_statements(rows, units, statements, name, source):
             else:
                 by_key = {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in units}
                 for u in inserted:
-                    if u.get('plan') != name:
+                    if not _text_equal(u.get('plan'), name):
                         continue
                     key = (int(u['leg']), int(u['seq']), int(u['idx']))
                     if key in by_key:
@@ -2535,7 +2643,7 @@ def _apply_migration_statements(rows, units, statements, name, source):
             if any(col == 'plan' for col, _op, _val in assigns):
                 # a row leaving its plan: the destination plan's replay never sees it, so the overlay refuses both (TBF #1098)
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
-            if plan_val != name:
+            if not _text_equal(plan_val, name):
                 continue
 
             def _apply_to(row):
@@ -2605,10 +2713,6 @@ def _apply_migration_statements(rows, units, statements, name, source):
     return rows, units
 
 
-_PLAN_METADATA_TARGET = re.compile(
-    r"^(?:UPDATE|DELETE\s+FROM|INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO)\s+`?([A-Za-z0-9_]+)`?", re.I)
-
-
 def plan_definitions(text, source='<migration>'):
     """[(statement index, plan, map, comment)] for every exporter INSERT of ai_dungeon_plan in `text`."""
     out = []
@@ -2617,13 +2721,10 @@ def plan_definitions(text, source='<migration>'):
                           stmt, re.I)
         if not target or target.group(1).lower() != 'ai_dungeon_plan':
             continue
-        if not re.match(r"^INSERT\s+INTO\s+`ai_dungeon_plan`\s*\(", stmt, re.I):
+        if not re.match(r"^INSERT\s+INTO\s+`ai_dungeon_plan`\s*\([^)]*\)\s*VALUES[ \t]*\r?\n",
+                        stmt, re.I | re.S):
             raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
-        try:
-            table = P.parse_sql(stmt + ";\n")
-            rows = table.get('ai_dungeon_plan', (None, []))[1]
-        except Exception:
-            raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
+        _table, _cols, rows = _parse_insert_rows(stmt, source, 'cannot read plan definition')
         if not rows:
             raise ValueError(f"{source}: cannot read plan definition: {stmt[:120]}")
         for row in rows:
@@ -2667,14 +2768,14 @@ def _plan_metadata_where(plan, where_clause, source, stmt):
     for clause in _split_outside(where_clause, r"\s+AND\s+"):
         match = re.fullmatch(r"`?plan`?\s*=\s*'([^']*)'", clause, re.I)
         if match:
-            if plan_value is not None and plan_value != match.group(1):
+            if plan_value is not None and not _text_equal(plan_value, match.group(1)):
                 raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
             plan_value = match.group(1)
             continue
         guards.append(clause)
     if plan_value is None:
         raise ValueError(f"{source}: cannot apply plan metadata statement without a plan predicate: {stmt[:120]}")
-    if plan_value != plan:
+    if not _text_equal(plan_value, plan):
         return plan_value, None
     parsed = []
     for clause in guards:
@@ -2691,8 +2792,9 @@ def _plan_metadata_where(plan, where_clause, source, stmt):
 def _apply_plan_metadata_statement(plan, values, stmt, source):
     if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
         return
-    target = _PLAN_METADATA_TARGET.match(stmt)
-    if not target or target.group(1).lower() != 'ai_dungeon_plan':
+    if not _mentions_plan_table(stmt):
+        return
+    if re.match(r"^(?:SELECT|SHOW|EXPLAIN|DESCRIBE|DESC)\b", stmt, re.I):
         return
     m_upd = re.match(r"^UPDATE\s+`?ai_dungeon_plan`?\s+SET\s+", stmt, re.I | re.S)
     if m_upd:
@@ -2701,7 +2803,7 @@ def _apply_plan_metadata_statement(plan, values, stmt, source):
             raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
         set_part, where_part = parts[0], " WHERE ".join(parts[1:])
         plan_value, guards = _plan_metadata_where(plan, where_part, source, stmt)
-        if plan_value != plan:
+        if not _text_equal(plan_value, plan):
             return
         assigns = {}
         for item in _split_outside(set_part, r"\s*,\s*"):
@@ -2709,11 +2811,13 @@ def _apply_plan_metadata_statement(plan, values, stmt, source):
             if not match:
                 raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
             column = match.group(1).lower()
+            if column == 'plan':
+                raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
             if column in ('map', 'comment'):
                 assigns[column] = _plan_metadata_value(column, match.group(2), source, stmt)
             elif _parse_sql_literal(match.group(2).strip()) is None:
                 raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
-        if any(values[column] != value for column, value in guards):
+        if any(not _column_value_equal(column, values[column], value) for column, value in guards):
             return
         if 'map' in assigns:
             values['map'] = assigns['map']
@@ -2723,14 +2827,14 @@ def _apply_plan_metadata_statement(plan, values, stmt, source):
     m_del = re.match(r"^DELETE\s+FROM\s+`?ai_dungeon_plan`?\s+WHERE\s+(.+)$", stmt, re.I | re.S)
     if m_del:
         plan_value, guards = _plan_metadata_where(plan, m_del.group(1), source, stmt)
-        if plan_value != plan:
+        if not _text_equal(plan_value, plan):
             return
-        if any(values[column] != value for column, value in guards):
+        if any(not _column_value_equal(column, values[column], value) for column, value in guards):
             return
         raise ValueError(f"{source}: cannot apply plan row deletion: {stmt[:120]}")
     if re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?ai_dungeon_plan`?(?=\s|\(|$)",
                 stmt, re.I):
-        if f"'{plan}'" in stmt:
+        if _statement_names_plan(stmt, plan):
             raise ValueError(f"{source}: cannot apply plan row insert: {stmt[:120]}")
         return
     raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
@@ -2741,7 +2845,7 @@ def apply_plan_metadata(map_id, comment, text, plan, source='<migration>', defin
 
     Transactions restore the row as the client does; `define_stmt` is the statement index of the plan's
     defining INSERT in its own export file, from which metadata writes are replayed."""
-    if 'ai_dungeon_plan' not in text and define_stmt is None:
+    if define_stmt is None and not re.search(r"ai_dungeon_plan", text, re.I):
         return int(map_id), str(comment)
     values = {'map': int(map_id), 'comment': str(comment)}
     defined = define_stmt is None
@@ -2810,10 +2914,11 @@ def _statements_write_plan_steps(statements, name):
             if not re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\s*\([^)]*\)\s*VALUES\b",
                             stmt, re.I | re.S):
                 return True   # INSERT ... SELECT or another form the parser cannot read: apply_migration raises
-            if f"'{name}'" in stmt:
+            if _statement_names_plan(stmt, name):
                 return True
         elif re.match(r"^(?:DELETE\s+FROM|UPDATE)\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\b", stmt, re.I):
-            if _statement_plan(stmt) in (None, name) or _statement_sets_plan(stmt):
+            written_plan = _statement_plan(stmt)
+            if written_plan is None or _text_equal(written_plan, name) or _statement_sets_plan(stmt):
                 return True
         elif re.match(r"^(?:START\s+TRANSACTION|BEGIN|COMMIT|ROLLBACK|ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
             continue   # schema and session statements: apply_migration skips them too
@@ -30459,6 +30564,136 @@ def test_sunken_temple_group27_before_hakkar_wait_r14():
     return problems
 
 
+# ---------------------------------------------------------------------------------------------------- Alcaz Prison: Ca'zass
+ALCAZ_CAZASS = '2026_12_19_00_tortoisebots_plan_alcaz_prison_cazass.sql'
+ALCAZ_CAZASS_SPAWN = '2026_12_19_01_tortoisebots_alcaz_prison_cazass_spawn.sql'
+ALCAZ_CAZASS_ENTRY = 255997
+ALCAZ_CAZASS_GUID = 48186004
+ALCAZ_CAZASS_SPAWN_POS = (-8797.0, 2965.6, 18.7)
+ALCAZ_CAZASS_SEQ = 11
+
+
+def test_alcaz_prison_cazass_boss_step():
+    """The Alcaz Prison plan's Tidemistress Ca'zass boss step (255997) after core 0.1.43 restored her spawn.
+
+    The base plan has no boss step or ai_dungeon_boss row for her, so a full run ends with her alive. The new migration
+    adds the boss row (2994, 255997, '') and one boss step at her spawn (-8797.0 2965.6 18.7), inserted at leg 0 seq 11
+    right after leg 0 seq 10 (the nearest route point, 10.27 yd; seq 8 is 10.76 yd and seq 12 is 11.53 yd), shifting old
+    leg 0 seq 11-23 to 12-24. The spawn migration carries the creature row the step stands on. It is idempotent and
+    leaves every other row unchanged."""
+    problems = []
+    path = os.path.join(ROOT, 'sql', 'world', ALCAZ_CAZASS)
+    if not os.path.exists(path):
+        return [f'{ALCAZ_CAZASS} is missing: Alcaz Prison still has no boss step for 255997']
+    text = open(path, encoding='utf-8').read()
+    rows, units = final_plan('alcaz_prison')
+    was_rows, was_units = final_plan('alcaz_prison', skip='cazass')
+
+    def pos(r):
+        return (float(r['x']), float(r['y']), float(r['z']))
+
+    if len(was_rows) != 76 or len(rows) != 77:
+        problems.append(f'steps {len(was_rows)} -> {len(rows)}, want 76 -> 77')
+    leg0 = sorted(k[1] for k in rows if k[0] == 0)
+    if leg0 != list(range(len(leg0))):
+        problems.append(f'leg 0 seqs are not 0..{len(leg0) - 1}: {leg0}')
+
+    near = sorted((math.dist(pos(r), ALCAZ_CAZASS_SPAWN_POS), k) for k, r in was_rows.items())[:3]
+    if [k for _, k in near] != [(0, 10), (0, 8), (0, 12)]:
+        problems.append(f'the three nearest base steps are {[(k, round(d, 2)) for d, k in near]}, '
+                        'not (0, 10), (0, 8), (0, 12)')
+    elif near[0][1] != (0, ALCAZ_CAZASS_SEQ - 1) or abs(near[0][0] - 10.27) > 0.01:
+        problems.append(f'the nearest base step is {near[0][1]} at {near[0][0]:.2f} yd, not (0, 10) at 10.27 yd')
+    if (0, 10) not in rows or rows[(0, 10)] != was_rows[(0, 10)]:
+        problems.append('leg 0 seq 10 changed: the boss step is not inserted right after it')
+
+    boss_step = rows.get((0, ALCAZ_CAZASS_SEQ))
+    if boss_step is None:
+        problems.append(f'leg 0 seq {ALCAZ_CAZASS_SEQ} is missing')
+    else:
+        if boss_step['kind'] != 'boss' or int(boss_step['entry']) != ALCAZ_CAZASS_ENTRY:
+            problems.append(f"leg 0 seq {ALCAZ_CAZASS_SEQ} is {boss_step['kind']} {boss_step['entry']}, "
+                            f'not boss {ALCAZ_CAZASS_ENTRY}')
+        if pos(boss_step) != ALCAZ_CAZASS_SPAWN_POS:
+            problems.append(f'leg 0 seq {ALCAZ_CAZASS_SEQ} stands at {pos(boss_step)}, not at her spawn {ALCAZ_CAZASS_SPAWN_POS}')
+        if float(boss_step['radius']) != 20.0 or str(boss_step['entries']) != '':
+            problems.append(f"leg 0 seq {ALCAZ_CAZASS_SEQ} has radius {boss_step['radius']} entries {boss_step['entries']!r}")
+    boss_units = [u for u in units if (int(u['leg']), int(u['seq'])) == (0, ALCAZ_CAZASS_SEQ)]
+    if len(boss_units) != 1 or int(boss_units[0]['entry']) != ALCAZ_CAZASS_ENTRY or boss_units[0]['role'] != 'boss' \
+            or pos(boss_units[0]) != ALCAZ_CAZASS_SPAWN_POS:
+        problems.append(f'leg 0 seq {ALCAZ_CAZASS_SEQ} unit rows are {boss_units}, not one boss unit row at her spawn')
+    if len(rows) != 77 or len(units) != 81:
+        problems.append(f'the final plan has {len(rows)} steps and {len(units)} unit rows, want 77 and 81')
+
+    # Old leg 0 seq 11+ shift by one unchanged; every other step is unchanged.
+    changed = []
+    for key, old in was_rows.items():
+        if key[0] == 0 and key[1] >= 11:
+            new_key = (0, key[1] + 1)
+            new = rows.get(new_key)
+            if new is None or {k: v for k, v in new.items() if k != 'seq'} != {k: v for k, v in old.items() if k != 'seq'}:
+                changed.append(f'{key} -> {new_key}')
+        elif rows.get(key) != old:
+            changed.append(f'{key} changed')
+    if changed:
+        problems.append(f'steps not shifted or changed as expected: {changed[:5]}')
+
+    def unit_key(u):
+        return (int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), float(u['x']), float(u['y']),
+                float(u['z']), str(u['role']), str(u['comment']))
+
+    expected_units = []
+    for u in was_units:
+        v = dict(u)
+        if int(v['leg']) == 0 and int(v['seq']) >= 11:
+            v['seq'] = int(v['seq']) + 1
+        expected_units.append(v)
+    expected_units.append(dict(plan='alcaz_prison', leg=0, seq=ALCAZ_CAZASS_SEQ, idx=0, entry=ALCAZ_CAZASS_ENTRY,
+                               x=ALCAZ_CAZASS_SPAWN_POS[0], y=ALCAZ_CAZASS_SPAWN_POS[1], z=ALCAZ_CAZASS_SPAWN_POS[2],
+                               role='boss', comment=''))
+    if sorted(map(unit_key, expected_units)) != sorted(map(unit_key, units)):
+        problems.append('the unit rows are not the old rows shifted with one boss unit row at seq 11')
+
+    parsed = P.parse_sql(text)
+    bosses = [(int(b['map']), int(b['entry']), b['name']) for b in parsed.get('ai_dungeon_boss', (None, []))[1]]
+    if (2994, ALCAZ_CAZASS_ENTRY, '') not in bosses:
+        problems.append(f'ai_dungeon_boss has no (2994, {ALCAZ_CAZASS_ENTRY}, \'\') row: {bosses}')
+    if not re.search(r"INSERT INTO `ai_dungeon_boss`.*?ON DUPLICATE KEY UPDATE", text, re.S):
+        problems.append('the boss row is not an idempotent upsert')
+
+    spawn_path = os.path.join(ROOT, 'sql', 'world', ALCAZ_CAZASS_SPAWN)
+    if not os.path.exists(spawn_path):
+        problems.append(f'{ALCAZ_CAZASS_SPAWN} is missing: the plan stands on Ca\'zass\'s spawn row')
+    else:
+        spawn_text = open(spawn_path, encoding='utf-8').read()
+        spawn_lines = [line.strip() for line in spawn_text.splitlines() if line.strip().startswith(f'({ALCAZ_CAZASS_GUID},')]
+        want_line = ("(48186004, 255997, 2994, 16620, 16620, '1,201', 0, 0, 0, -1, 0, 0, -8797.0, 2965.6, 18.7, "
+                     "4.712, 86400, 0, 0, NULL, 0, NULL, NULL, NULL, NULL, '', NULL, 0);")
+        if not re.search(r"INSERT IGNORE INTO `creature` \(`guid`, `id`, `map`,", spawn_text):
+            problems.append(f'{ALCAZ_CAZASS_SPAWN} does not carry an INSERT IGNORE INTO `creature` row')
+        if spawn_lines != [want_line]:
+            problems.append(f'{ALCAZ_CAZASS_SPAWN} creature row is {spawn_lines}, not {want_line}')
+
+    counts = header_counts(path, 'alcaz_prison')
+    want_counts = (4, len(rows), sum(1 for r in rows.values() if r['kind'] == 'pull'), len(units))
+    if counts != want_counts:
+        problems.append(f'the migration header counts {counts}, the plan it produces has {want_counts}')
+    if want_counts != (4, 77, 33, 81):
+        problems.append(f'the plan it produces is {want_counts}, not (4, 77, 33, 81)')
+
+    once_rows, once_units = apply_migration(was_rows, list(was_units), text, 'alcaz_prison', source=ALCAZ_CAZASS)
+    if once_rows != rows or sorted(map(unit_key, once_units)) != sorted(map(unit_key, units)):
+        problems.append('applying the migration to the plan without it does not give the final plan')
+    twice_rows, twice_units = apply_migration(once_rows, once_units, text, 'alcaz_prison', source=ALCAZ_CAZASS)
+    if twice_rows != once_rows or sorted(map(unit_key, twice_units)) != sorted(map(unit_key, once_units)):
+        problems.append('the migration is not idempotent')
+
+    clear = PC.clearance_errors(rows, units, 2994, scope=PC.scope_rows(0, (0, 10, 24)))
+    if clear:
+        problems.extend(f'alcaz_prison clearance: {e}' for e in clear[:5])
+    return problems
+
+
 def test_pull_override_columns_parse():
     """The overlay parser reads the nullable pull override columns (NULL and values) and writes NULL back."""
     text = ("INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, "
@@ -30654,7 +30889,7 @@ def main():
     extra = sorted(set(files) - set(reference))
     bad = 0
     for name, (path, map_id) in sorted(files.items()):
-        got, n, errs = check(path, map_id)
+        got, n, errs = check(path, map_id, name)
         print(f"{got}: {n} unit rows, map {map_id}, {'PASS' if not errs else 'FAIL'}")
         for e in errs[:10]:
             print('   ', e)
@@ -31539,6 +31774,11 @@ def main():
     bad += bool(problems)
     problems = test_hall_of_thanes_north_room_r3()
     print('hall_of_thanes north room r3:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_alcaz_prison_cazass_boss_step()
+    print('alcaz_prison Ca\'zass boss step:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

@@ -131,6 +131,7 @@ void LoadConfig()
     tuning.wadeDepthYd = BoundedFloat("TortoiseBots.Run.WadeDepthYd",
         sConfigMgr->GetFloatDefault("TortoiseBots.Run.WadeDepthYd", defaults.wadeDepthYd), 0.5f, 5.0f, defaults.wadeDepthYd,
         clamped);
+    tuning.heldLeadJoinsOwnRow = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HeldLeadJoinsOwnRow", defaults.heldLeadJoinsOwnRow);
     ReadRestLines("TortoiseBots.Run.RestLines", defaults.restLines, tuning.restLines, clamped);
     ReadRestLines("TortoiseBots.Run.LightRestLines", defaults.lightRestLines, tuning.lightRestLines, clamped);
 

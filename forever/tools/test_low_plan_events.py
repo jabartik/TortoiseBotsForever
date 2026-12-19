@@ -45,7 +45,7 @@ class LowEvents(unittest.TestCase):
         generic.test_reanchor_rules()
         for name, (filename, map_id) in generic.shipped().items():
             with self.subTest(plan=name):
-                self.assertEqual(generic.check(filename, map_id)[2], [])
+                self.assertEqual(generic.check(filename, map_id, name)[2], [])
         self.assertEqual(generic.test_zulfarrak_trigger_is_armed_by_the_shipped_migrations(), '')
 
     def test_untouched_from_steps_exports_still_reproduce(self):
