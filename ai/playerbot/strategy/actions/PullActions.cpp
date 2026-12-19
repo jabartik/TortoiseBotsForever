@@ -330,6 +330,11 @@ bool PullRequestAction::Execute(Event& event)
     }
     posMap["pull"] = pullPosition;
 
+    // The order's provenance: a player's own chat or command pull is the player's, while the run's own and automatic pulls are
+    // automation; the holds exempt the player's while it is the active pull.
+    bool const playerOrdered = event.getSource() == "pull" || event.getSource() == "pullback" ||
+        event.getSource() == "pull rti" || event.getSource() == "pull back" || event.getSource() == "tb order";
+    strategy->NotePullPlayerOrdered(playerOrdered);
     strategy->RequestPull(target);
 
     // Keep the pulled mob as the explicit attack target for the whole approach:

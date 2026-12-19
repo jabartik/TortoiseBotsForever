@@ -3,6 +3,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"
+#include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"   // #1088 r3: the keep-out ring read of a leash point
 #include "playerbot/FightTetherGlue.h"
@@ -224,8 +225,16 @@ bool ai::StandPullPlayerOrdered(PlayerbotAI* ai, ObjectGuid const& target)
         return false;
     ObjectGuid const explicitTarget = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
     ObjectGuid const automatedTarget = ai->GetAiObjectContext()->GetValue<ObjectGuid>("automated attack target")->Get();
-    return ai::StandPullPlayerOrder(TortoiseBots::guid::Key(explicitTarget), TortoiseBots::guid::Key(automatedTarget),
-        TortoiseBots::guid::Key(target));
+    if (ai::StandPullPlayerOrder(TortoiseBots::guid::Key(explicitTarget), TortoiseBots::guid::Key(automatedTarget),
+            TortoiseBots::guid::Key(target)))
+        return true;
+    // A player's own pull request (not the run's or an automatic pull) is no automation's to hold while it is the active pull.
+    PullStrategy const* const pull = PullStrategy::Get(ai);
+    if (!pull || !pull->IsPullPlayerOrdered())
+        return false;
+    Unit* const pullTarget = pull->GetTarget();
+    return ai::StandPullPlayerPullOrder(TortoiseBots::guid::Key(pullTarget ? pullTarget->GetGUID() : ObjectGuid()),
+        pull->IsPullPlayerOrdered(), TortoiseBots::guid::Key(target));
 }
 
 // #1080: whether the walk the leash is about to send a member on goes into the ring of a live hostile proximity mine (Gnomeregan's
@@ -1575,6 +1584,64 @@ bool ai::FightTetherAllowsPoint(PlayerbotAI* ai, Player* bot, float x, float y, 
     // A kite or a flee is a ranged member's: a melee member's own landing is the chase's.
     m.targetFleeing = false;
     return FightTetherPointAllowed(tether, m, x, y, z);
+}
+
+// The runner-liquid safety move is due: the target runs and the bot itself stands in a damaging liquid with the
+// chase vetoed (RunnerLiquidPolicy.h DecideRunnerChase WalkOut; RunnerChaseNow is that decision without its exit search).
+static bool RunnerLiquidWalkOutDue(Player* bot, Unit* target)
+{
+    return bot && target && AttackersValue::IsRunningMob(target) &&
+        ai::RunnerChaseNow(bot, target) == ai::RunnerChase::WalkOut;
+}
+
+// #1265: the ledge hold v2 (LedgeHoldPolicy.h): only the chase of a hostile unit beyond the current row's ledge
+// line is refused/ended. Targets stay, attacks from where the member stands stay, and nothing else moves differently.
+bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!ai || !bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
+        sServerFacade.IsFriendlyTo(bot, target))
+        return false;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldOfMember(bot, hold))
+        return false;
+    // Player control first: an explicit player's or GM's attack order is not the run's automation (the same distinction
+    // the stand-pull leash makes; the run's own orders carry its automated mark).
+    if (StandPullPlayerOrdered(ai, target))
+        return false;
+    return ai::LedgeHoldBeyond(hold, target->GetPositionX(), target->GetPositionY());
+}
+
+bool ai::LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!LedgeHoldBeyondFor(ai, bot, target))
+        return false;
+    return ai::LedgeHoldChaseBlocked(true, RunnerLiquidWalkOutDue(bot, target));
+}
+
+bool ai::LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!LedgeHoldReachBlocked(ai, bot, target))
+        return false;
+    MotionMaster& mm = *bot->GetMotionMaster();
+    if (mm.GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == target)
+    {
+        mm.Clear();
+        mm.Clear(MOTION_SLOT_DEFAULT);
+        mm.MoveIdle();
+        bot->StopMoving();
+    }
+    return true;
+}
+
+void ai::LedgeHoldSupervise(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld())
+        return;
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
+        return;
+    Unit* const chaseTarget = sServerFacade.GetChaseTarget(bot);
+    if (chaseTarget)
+        LedgeHoldReachHeld(ai, bot, chaseTarget);
 }
 
 namespace

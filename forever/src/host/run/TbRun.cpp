@@ -4514,6 +4514,52 @@ bool HoldLeashOfTank(Player* tank, ai::HoldTankLeash& out)
     return false;
 }
 
+bool LedgeHoldOfMember(Player* member, ai::LedgeHold& out)
+{
+    out = ai::LedgeHold();
+    if (!tuning::LedgeHoldOn() || !member || !member->IsInWorld())
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec) || rec->run.state != State::Running)
+            continue;
+        if (rec->leader != guid && !rec->bound.count(guid))
+            continue;
+        if (!rec->run.plan || !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+            continue;
+        ai::PlanStep const* step = DungeonRun::Current(rec->run);
+        if ((!step || step->ledge.empty()) && rec->run.standLeashOn &&
+            rec->run.standLeashStep < rec->run.plan->steps.size())
+            step = &rec->run.plan->steps[rec->run.standLeashStep];
+        if (!step || step->ledge.empty())
+            continue;
+        bool allBots = false;
+        if (Group* const group = member->GetGroup())
+        {
+            allBots = true;
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (!BotMgr::Instance().IsBot(slot.guid))
+                {
+                    allBots = false;
+                    break;
+                }
+        }
+        Player* const lead = ObjectAccessor::GetPlayer(*member, rec->leader);
+        bool const leadInCombat = lead && lead->IsAlive() && lead->IsInCombat();
+        bool const memberInCombat = member->IsInCombat();
+        if (!ai::LedgeHoldArmed(rec->run.state == State::Running, IsPlayerLed(*rec), allBots, leadInCombat, memberInCombat))
+            continue;
+        ai::LedgeHold hold;
+        if (!ai::LedgeHoldFromText(step->ledge, hold))
+            continue;
+        out = hold;
+        return true;
+    }
+    return false;
+}
+
 bool FightTetherOfMember(Player* member, ai::FightTether& out)
 {
     float const limit = sPlayerbotAIConfig.dungeonRunFightTetherYd;

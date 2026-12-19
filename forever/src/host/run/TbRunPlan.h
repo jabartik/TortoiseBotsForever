@@ -17,6 +17,7 @@
 #include "ai/playerbot/FollowTrailPolicy.h"
 #include "ai/playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "ai/playerbot/policy/combat/FightTetherPolicy.h"
+#include "ai/playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "ai/playerbot/policy/combat/StandPullLeashPolicy.h"
 
 class Player;
@@ -91,6 +92,12 @@ bool HoldLeashOfTank(Player* tank, ai::HoldTankLeash& out);
 // the anchor (the tank, or the stand during a stand pull) and the tank's spot, read live. False: no running bot-only run, the player is its tank, the
 // key is 0, the lead bot is not on the player's map, or no fight (neither the player nor the lead bot is in combat). Same lock-free read as above.
 bool FightTetherOfMember(Player* member, ai::FightTether& tether);
+// #1265: the active ledge hold of the running bot-only dungeon run this player leads or is bound to: its current
+// row's (or the armed stand-pull leash row's) `ledge` line (ai_dungeon_step.ledge, LedgeHoldPolicy.h) while that
+// row's fight runs. False: key TortoiseBots.Run.LedgeHold off (read at configuration load), no such row, not a
+// running run, a player-led run or a party with a real player, or neither the lead bot nor the member is in combat
+// now. Same lock-free read as above.
+bool LedgeHoldOfMember(Player* member, ai::LedgeHold& hold);
 // How the player's way moves a bot (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner): None (no run), BotLed (a member of a live bot-led
 // run or its lead: the run's own orders and summons move it), PlayerLedLead (the lead bot of a live player-led run: it walks the run's pulls)
 // or PlayerLedMember (a follower of the player of a player-led run). A run that has ended counts as none. Called from a bot's AI update on a map thread: it only reads the run table, which the world thread writes outside the map-update phase (as PlanOfMember does).

@@ -1039,18 +1039,38 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
             }
         }
         // The whole line of every leg against every idle pack, not sample points along it: a pack between two samples
-        // of a long leg is still inside its aggro reach of the line.
-        for (std::size_t i = 1; i < route.size(); ++i)
+        // of a long leg is still inside its aggro reach of the line. TortoiseBots.Run.BodyPullFloorFilter drops a pack
+        // more than kBodyPullFloorDz off the scanned step-off point that neither a direct sight line nor a navmesh route
+        // from the tank reaches (another floor, the policy's own floor filter), never a reachable pack on a detour.
+        bool const floorFilter = DungeonRun::Tuning().bodyPullFloorFilter;
+        std::map<uint64, bool> floorReach;
+        std::vector<od::BodyWalkPack> packs;
+        packs.reserve(active.size());
+        for (RunnerPackFact const& pack : active)
         {
-            ai::StandPullWalkPoint const a{ route[i - 1].x, route[i - 1].y, route[i - 1].z };
-            ai::StandPullWalkPoint const b{ route[i].x, route[i].y, route[i].z };
-            for (RunnerPackFact const& pack : active)
+            od::BodyWalkPack p;
+            p.x = pack.x;
+            p.y = pack.y;
+            p.z = pack.z;
+            p.reachYd = pack.reachYd;
+            if (floorFilter && DungeonRun::BodyPullScanOtherFloor(pack.z, walkRun->bodyWalkZ, false))
             {
-                ai::StandPullWalkPoint const at{ pack.x, pack.y, pack.z };
-                if (ai::StandPullSegmentDistanceYd(a, b, at) <= pack.reachYd + DungeonRun::kBodyPullIdleMarginYd)
-                    return Refuse("pack", NameOf(bot) + "'s way to its body-pull step-off point passes a live, unpulled pack.");
+                auto const seen = pack.guid ? floorReach.find(pack.guid) : floorReach.end();
+                if (seen != floorReach.end())
+                    p.otherFloor = seen->second;
+                else
+                {
+                    bool const reachable = BodyPullPackReachable(bot, walkRun->bodyWalkX, walkRun->bodyWalkY,
+                        walkRun->bodyWalkZ, pack.x, pack.y, pack.z);
+                    p.otherFloor = DungeonRun::BodyPullScanOtherFloor(pack.z, walkRun->bodyWalkZ, reachable);
+                    if (pack.guid)
+                        floorReach.emplace(pack.guid, p.otherFloor);
+                }
             }
+            packs.push_back(p);
         }
+        if (od::BodyWalkRoutePackVeto(route, packs, DungeonRun::kBodyPullIdleMarginYd))
+            return Refuse("pack", NameOf(bot) + "'s way to its body-pull step-off point passes a live, unpulled pack.");
     }
     if (corpseWalk)
     {

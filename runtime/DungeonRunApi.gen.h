@@ -223,6 +223,8 @@ bool StandReturnMoveLive(const Run& r, std::uint32_t token);
 
 bool IsStandReturnOrder(const Run& r, const std::string& order);
 
+bool BodyPullScanOtherFloor(float unitZ, float scanZ, bool reachable);
+
 ai::StandPullLeash StandLeashFor(const Run& r);
 
 bool StandLeashFightBack(const Run& r);

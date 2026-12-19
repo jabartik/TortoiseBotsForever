@@ -9,6 +9,7 @@
 
 #include "TbRunTasksPure.h"
 #include "ai/playerbot/PullOpeningPolicy.h"
+#include "ai/playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "runtime/CcOrderFamily.h"
 #include "runtime/RemoteCommanderPolicy.h"
 
@@ -687,6 +688,37 @@ inline bool BodyWalkVertexInRoam(float x, float y, float z, float standX, float 
 {
     float const dx = x - standX, dy = y - standY, dz = z - standZ;
     return dx * dx + dy * dy + dz * dz <= boundYd * boundYd;
+}
+
+// One idle pack beside a body-pull outbound route leg (TbRunOrders.cpp DoWalk). `otherFloor` marks a pack more than
+// kBodyPullFloorDz off the step-off point's height that neither a direct sight line nor a navmesh route from the tank
+// reaches: TortoiseBots.Run.BodyPullFloorFilter drops it from the veto (DungeonRun::BodyPullScanOtherFloor).
+struct BodyWalkPack
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float reachYd = 0.0f;
+    bool otherFloor = false;
+};
+
+// The executor's pack veto for the body pull's outbound walk: any leg whose line passes within a pack's aggro reach plus
+// the idle margin refuses the order, unless the floor filter has put that pack on another floor (not counted).
+template <class Point>
+inline bool BodyWalkRoutePackVeto(std::vector<Point> const& route, std::vector<BodyWalkPack> const& packs, float idleMarginYd)
+{
+    for (std::size_t i = 1; i < route.size(); ++i)
+    {
+        ai::StandPullWalkPoint const a{route[i - 1].x, route[i - 1].y, route[i - 1].z};
+        ai::StandPullWalkPoint const b{route[i].x, route[i].y, route[i].z};
+        for (BodyWalkPack const& pack : packs)
+        {
+            if (pack.otherFloor)
+                continue;
+            ai::StandPullWalkPoint const at{pack.x, pack.y, pack.z};
+            if (ai::StandPullSegmentDistanceYd(a, b, at) <= pack.reachYd + idleMarginYd)
+                return true;
+        }
+    }
+    return false;
 }
 
 // One look at a pending order. Returns true when it is settled (drop it); `failure` is then non-empty exactly when the order failed: no decisive bot

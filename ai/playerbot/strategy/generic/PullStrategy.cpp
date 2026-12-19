@@ -77,6 +77,7 @@ PullStrategy::PullStrategy(PlayerbotAI* ai, std::string pullAction, std::string 
 , pullActionCastMs(0)
 , commandPullback(false)
 , commandActive(false)
+, pullPlayerOrdered(false)
 , commandRangedOrder(false)
 , commandBodyOrder(false)
 , commandStationary(false)
@@ -340,6 +341,7 @@ void PullStrategy::CancelStationaryPull()
                 bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
             }
     SetTarget(nullptr);
+    pullPlayerOrdered = false;
 }
 
 bool PullStrategy::StationaryShotBlocked(Unit* target) const
@@ -550,6 +552,7 @@ void PullStrategy::OnPullEnded()
     commandJoinDelay = 0;
     returnStartTime = 0;
     SetTarget(nullptr);
+    pullPlayerOrdered = false;
 }
 
 void PullStrategy::BeginCommand(bool pullback, bool hadPullBackStrategy, uint32 joinDelaySeconds, bool rangedOrder,

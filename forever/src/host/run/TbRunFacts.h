@@ -129,6 +129,11 @@ bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 
 bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, std::vector<RunnerPackFact>& out);
 
+// TortoiseBots.Run.BodyPullFloorFilter: whether a live unit at (x,y,z) is reached from a body pull's scanned step-off
+// point (scanX/Y/Z): a direct sight line from the point, or a navmesh route from the lead bot to it. The facts read and
+// the executor's outbound route check (TbRunOrders.cpp DoWalk) ask this one rule.
+bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z);
+
 // The nearest living, not evading, hostile creature within DungeonRun::kRescueScanYd of a point and able to hold it
 // (the hold's storey rule: another floor's unit only while it is inside its 2D reach), with the aggro reach it holds
 // the point within: one line of the wipe-return refusal note (TbRun.cpp). False when there is none, or when the point

@@ -25,6 +25,7 @@
 #include "host/bg/TbBgObjective.h"
 #include "playerbot/policy/combat/EvadeChasePolicy.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/AttackersValue.h"
@@ -178,6 +179,10 @@ namespace ai
                 float chaseDist = range;
                 const bool inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                 const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
+                // #1265: a chase of a hostile unit beyond the current row's ledge line is not taken, before any
+                // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
+                if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
+                    return false;
                 // dmn-r10: the moves below are a support walk (a friendly target) or a hostile reach, whatever they call: the stand-leash
                 // policy's row for them. A hostile reach's destination is StandPullLeashReach's; its route is the policy's.
                 LeashSourceScope const leashScope(*this, isFriend ? StandLeashSource::SupportWalk : StandLeashSource::HostileReach);
@@ -542,6 +547,8 @@ namespace ai
             // not asked: the envelope is the hostile pick's, and reaching the patient outranks it, as in the path walk's own check.
             if (!sServerFacade.IsFriendlyTo(bot, target))
             {
+                if (LedgeHoldReachHeld(ai, bot, target))
+                    return false;
                 if (FightTetherReachHeld(ai, bot, target, range))
                     return false;
                 // A far or out-of-sight unit is handed to a walk to its own spot inside ChaseTo, so that spot is the walk's end: one
@@ -1331,6 +1338,9 @@ namespace ai
 
 		virtual bool isUseful() override
 		{
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget()))
+                return false;
+
             // Do not move if stay strategy is set
             if (ai->HasStrategy("stay", ai->GetState()))
                 return false;
@@ -1368,6 +1378,9 @@ namespace ai
         {
             if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
                 return false;
+            // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
+            if (LedgeHoldReachHeld(ai, bot, GetTarget()))
+                return false;
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
             switch (StandPullLeashVerdict(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, wx, wy, wz))
             {
@@ -1400,6 +1413,8 @@ namespace ai
             Unit* target = GetTarget();
             if (BossOwnerHoldsMeleeReach(ai, bot, target))
                 return false;
+            if (LedgeHoldReachBlocked(ai, bot, target))
+                return false;
             if (target && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
@@ -1418,12 +1433,17 @@ namespace ai
         {
             if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
                 return false;
+            if (LedgeHoldReachBlocked(ai, bot, GetTarget()))
+                return false;
             return ReachTargetAction::isUseful();
         }
 
         bool Execute(Event& event) override
         {
             if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
+                return false;
+            // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
+            if (LedgeHoldReachHeld(ai, bot, GetTarget()))
                 return false;
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
             switch (StandPullLeashVerdict(ai, bot, GetTarget(), range, wx, wy, wz))

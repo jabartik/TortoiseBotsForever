@@ -5,6 +5,7 @@
 #include "../ai/playerbot/BossTacticsPolicy.h"
 #include "../ai/playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: an idle pack's waking range (the route guards)
 #include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
+#include "../ai/playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"   // #1088 r3: the ring the leash gives way to
 #include "../forever/src/host/run/TbRunFactsPure.h"
 #include "../forever/src/host/run/TbRunTasksPure.h"
@@ -60367,6 +60368,11 @@ static void TestStandPullPlayerOrderBeatsTheLeash()
     CHECK(!ai::StandPullPlayerOrder(target, 0, other));      // not this unit
     CHECK(!ai::StandPullPlayerOrder(0, 0, target));          // no explicit order
     CHECK(!ai::StandPullPlayerOrder(0, target, 0));          // no unit
+    CHECK(ai::StandPullPlayerPullOrder(target, true, target));    // a player's own pull on this unit
+    CHECK(!ai::StandPullPlayerPullOrder(target, false, target));  // the run's or an automatic pull keeps the leash
+    CHECK(!ai::StandPullPlayerPullOrder(target, true, other));    // another unit
+    CHECK(!ai::StandPullPlayerPullOrder(0, true, target));        // no active pull target
+    CHECK(!ai::StandPullPlayerPullOrder(target, true, 0));        // no target
 }
 
 // #945: the member's reach under the leash (StandPullLeashReach), the stand at the origin, the room east (+x).
@@ -94771,6 +94777,10 @@ static void TestRunTuningDefaults()
     // Any one field makes the tuning custom, and the store hands the changed value to every reader.
     CHECK(tuning.standPullAwayLocate == false);
     TuningGuard guard;
+    RunTuning floorFilter = tuning;
+    floorFilter.bodyPullFloorFilter = true;
+    CHECK(floorFilter != tuning);
+    CHECK(!IsDefault(floorFilter));
     RunTuning custom = tuning;
     custom.restCapMs += 1000;
     CHECK(!IsDefault(custom));
@@ -100051,6 +100061,68 @@ static void TestBodyPullScansWayForIdlePack()
     CHECK(rows.state == State::Running && rows.bodyWalkGuid == 9);
 }
 
+// TortoiseBots.Run.BodyPullFloorFilter: on a body-pull row's way scan, a unit more than 6 yd off the scanned
+// step-off point's height with no direct path or reachable read is on another floor and does not veto the way;
+// off, every scanned unit vetoes as before. A 14 yd drop is Scholomance step 48's ghoul under the hall.
+static void TestBodyPullScanFloorFilter()
+{
+    struct Guard
+    {
+        RunTuning saved;
+        Guard() : saved(Tuning()) {}
+        ~Guard() { SetTuning(saved); }
+    } guard;
+    auto setKey = [](bool on)
+    {
+        RunTuning tuned = RunTuning{};
+        tuned.bodyPullFloorFilter = on;
+        SetTuning(tuned);
+    };
+    DungeonPlan plan = BodyPullPlan();
+    auto factsWith = [](float dz, bool reachable)
+    {
+        Facts f = BodyPullFacts(16.0f, false);
+        f.bodyPullReachFor = 9;
+        StandPackReach idle;
+        idle.entry = 200;
+        idle.guid = 0x14;
+        idle.x = kBodyStandX + 16.0f;
+        idle.y = kBodyStandY + 9.0f;
+        idle.z = kBodyStandZ + dz;
+        idle.reachYd = 20.0f;
+        idle.reachable = reachable;
+        f.bodyPullReach = {idle};
+        return f;
+    };
+    // Default off: the unit 14 yd below vetoes as today, whether or not a path reaches it.
+    SetTuning(RunTuning{});
+    {
+        Run r = Start(&plan, 2);
+        Facts f = factsWith(-14.0f, false);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+    }
+    // On: 14 yd below with no direct path/reach read is another floor, not counted: the walk goes out.
+    setKey(true);
+    {
+        Run r = Start(&plan, 2);
+        Facts f = factsWith(-14.0f, false);
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        CHECK(r.state == State::Running && r.bodyWalkGuid == 9);
+    }
+    // On: a unit 14 yd below that a direct line or route reaches still vetoes.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = factsWith(-14.0f, true);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+    }
+    // On: within 6 yd of the scanned height still vetoes even with no path read (the vertical filter only).
+    {
+        Run r = Start(&plan, 2);
+        Facts f = factsWith(-6.0f, false);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+    }
+}
+
 static void TestBodyPullWalkDoesNotWalkBackFromTwelveYards()
 {
     DungeonPlan plan = BodyPullPlan();
@@ -104127,6 +104199,72 @@ static void TestSelfAdjustW1PolicyTags()
     }
 }
 
+// TortoiseBots.Run.LedgeHold (#1265): a plan row's ledge line stops chases past it while that row's fight runs.
+static void TestLedgeHoldBeyondFarSide()
+{
+    ai::LedgeHold line;
+    CHECK(!line.on);
+    CHECK(!ai::LedgeHoldBeyond(line, 0.0f, 0.0f));
+    CHECK(ai::LedgeHoldFromText("0 0 0 -10", line));
+    CHECK(line.on);
+    CHECK(ai::LedgeHoldSignedYd(line, 5.0f, 5.0f) > 0.0f);    // near (left) side
+    CHECK(ai::LedgeHoldSignedYd(line, -5.0f, 5.0f) < 0.0f);   // past the line
+    // Beyond: past the line, or within 2 yd of it on the near side.
+    CHECK(ai::LedgeHoldBeyond(line, -5.0f, 5.0f));
+    CHECK(!ai::LedgeHoldBeyond(line, 5.0f, 5.0f));
+    CHECK(ai::LedgeHoldBeyond(line, 1.5f, 5.0f));
+    CHECK(!ai::LedgeHoldBeyond(line, 2.5f, 5.0f));
+}
+
+static void TestLedgeHoldOffWithoutLine()
+{
+    ai::LedgeHold hold;
+    CHECK(!ai::LedgeHoldFromText("", hold) && !hold.on && !ai::LedgeHoldBeyond(hold, -5.0f, 5.0f));
+    CHECK(!ai::LedgeHoldFromText("1 2 3", hold) && !hold.on && !ai::LedgeHoldBeyond(hold, -5.0f, 5.0f));
+    CHECK(!ai::LedgeHoldFromText("0 0 0.1 0", hold) && !hold.on && !ai::LedgeHoldBeyond(hold, -5.0f, 5.0f));
+}
+
+static void TestLedgeHoldArmedRules()
+{
+    CHECK(ai::LedgeHoldArmed(true, false, true, true, false));
+    CHECK(ai::LedgeHoldArmed(true, false, true, false, true));
+    CHECK(!ai::LedgeHoldArmed(false, false, true, true, true));
+    CHECK(!ai::LedgeHoldArmed(true, true, true, true, true));
+    CHECK(!ai::LedgeHoldArmed(true, false, false, true, true));
+    CHECK(!ai::LedgeHoldArmed(true, false, true, false, false));
+}
+
+static void TestLedgeHoldChaseBlockedByLiquidEscape()
+{
+    CHECK(!ai::LedgeHoldChaseBlocked(false, false));
+    CHECK(!ai::LedgeHoldChaseBlocked(false, true));
+    CHECK(ai::LedgeHoldChaseBlocked(true, false));
+    CHECK(!ai::LedgeHoldChaseBlocked(true, true));   // the bot in a damaging liquid keeps the runner to walk out
+}
+
+static void TestParsePlanLedgeCommaAndSpace()
+{
+    float ax1 = 0.0f, ay1 = 0.0f, bx1 = 0.0f, by1 = 0.0f;
+    float ax2 = 0.0f, ay2 = 0.0f, bx2 = 0.0f, by2 = 0.0f;
+    CHECK(ai::ParsePlanLedgeText("1,2,3,4", ax1, ay1, bx1, by1));
+    CHECK(ai::ParsePlanLedgeText("1 2 3 4", ax2, ay2, bx2, by2));
+    CHECK(ax1 == ax2 && ay1 == ay2 && bx1 == bx2 && by1 == by2);
+    CHECK(!ai::ParsePlanLedgeText("1 2 3 4 5", ax1, ay1, bx1, by1));
+    // A glued decimal point is two numbers, not one token: each of the four must be a complete number of its own.
+    CHECK(!ai::ParsePlanLedgeText("1.2.3 4 5", ax1, ay1, bx1, by1));
+    CHECK(!ai::ParsePlanLedgeText("1 2.3.4 5", ax1, ay1, bx1, by1));
+    PlanStep row;
+    row.kind = PlanStepKind::Pull;
+    row.entries = {9097};
+    row.x = 0.85f; row.y = -583.16f; row.z = 29.37f; row.radius = 5.0f;
+    row.ledge = "13 -576 13 -589";
+    CHECK(ai::NormalizePlanStep(row) == ai::PlanStepRefusal::None);
+    row.ledge = "13 -576 13";
+    CHECK(ai::NormalizePlanStep(row) == ai::PlanStepRefusal::BadParam);
+    row.ledge = "1.2.3 4 5";
+    CHECK(ai::NormalizePlanStep(row) == ai::PlanStepRefusal::BadParam);
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -105773,6 +105911,7 @@ int main()
     TestBodyPullPatrolScanReachesStepOff();
     TestBodyPullPlacesPartyAtFightPoint();
     TestBodyPullScansWayForIdlePack();
+    TestBodyPullScanFloorFilter();
     TestBodyPullPlacementWaitIsBoundedForVisibleTarget();
     TestBodyPullPlacementWaitSpendsNoFruitlessPull();
     TestBodyPullShortStepOffWalkCarriesItsStayRange();
@@ -106340,6 +106479,11 @@ int main()
     TestQuestDoorNeverOpensPauses();
     TestQuestDoorWaitResetsPreExistingWaitTimer();
     TestQuestNoMoneyPausesWithText();
+    TestLedgeHoldBeyondFarSide();
+    TestLedgeHoldOffWithoutLine();
+    TestLedgeHoldArmedRules();
+    TestLedgeHoldChaseBlockedByLiquidEscape();
+    TestParsePlanLedgeCommaAndSpace();
     TestStealthBaitWalksAndKillsOwnFormation();
     TestStealthBaitTimeoutPassesWithoutPauseOrStallGuard();
     TestStealthBaitJoinerFightKeepsClockRunning();

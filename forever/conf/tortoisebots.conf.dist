@@ -1735,7 +1735,39 @@ TortoiseBots.Run.CastPushbackBound = 0
 TortoiseBots.Run.StandPullAwayLocate = 0
 
 #
+#    TortoiseBots.Run.BodyPullFloorFilter
+#        Description: On a body-pull row's way scan and the tank's outbound walk route check, an idle unit more than 6 yd
+#                     above or below the scanned step-off point that neither a direct sight line nor a navmesh route
+#                     from the tank reaches (another floor) is not counted: it cannot wake on the way. Off keeps today's
+#                     rule: every hostile in the scan or beside the route vetoes the way. Re-read by .reload config; a
+#                     running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.BodyPullFloorFilter = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
+#
+#    TortoiseBots.Run.LedgeHold
+#        Description: With this on, in a RUNNING, BOT-ONLY dungeon run (not player-led, no real player in the group),
+#                     while the run's current row (or the row of the armed stand-pull leash) has a `ledge` line
+#                     (`ai_dungeon_step.ledge`, "ax ay bx by", near side = LEFT of the directed line a -> b; NULL/empty =
+#                     off) and the run's lead bot or the member itself is in combat now, a hostile unit beyond the ledge
+#                     (signed distance < +2 yd: past the line or within 2 yd of it on the near side) is never chased by
+#                     any member including the tank: reach melee / reach spell / MoveIntoRange do not walk toward it, a
+#                     core chase of it under way is ended every engine tick, and Charge, Intercept, Feral Charge and the
+#                     warrior gap closer are not cast at it. Members keep it as their target and still attack it from
+#                     where they stand when in reach (casts, taunts, melee in range). Target picks, follows, point moves,
+#                     boss-tactic moves, flees, Blink, raw splines and player orders are not changed by the hold. Paused
+#                     runs, player-led runs and parties with a real player have no hold. Off (default): rows with a
+#                     ledge line behave as before. Read at configuration load (.reload config applies it); with the key
+#                     off the run table is not scanned.
+#        Default:     0
+#
+
+TortoiseBots.Run.LedgeHold = 0
+
 #
 #    TortoiseBots.Bg.Enable
 #        Description: The battleground round: fill a human's WSG/AB queue with pool bots, accept the bots' invitations, take them
