@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Run: the stand-pull patrol gate holds a patrol that turns back toward the stand behind `TortoiseBots.Run.PatrolGateDirection` (default off)
 - Run: a stand pull of a walker shoots only when the stand's sight holds at the walker's position about 2 s ahead, and a pull cast that fails on line of sight ends at once, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
 - Run: a mid-dungeon lead bind starts at the first live step behind `TortoiseBots.Run.MidBindResume` (default off) (Fixes #1297)
 - Run: a fight-tether walk-back avoids idle packs behind `TortoiseBots.Run.TetherIdleGuard` (default off)

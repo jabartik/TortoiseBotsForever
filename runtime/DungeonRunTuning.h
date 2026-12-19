@@ -117,6 +117,7 @@ struct RunTuning
     bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
     bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
+    bool patrolGateDirection = false;                    // TortoiseBots.Run.PatrolGateDirection (off: a patrol past the clearance is clear whatever way it walks)
     bool patrollerShotGate = false;                      // TortoiseBots.Run.PatrollerShotGate (off: a stand pull shoots a walking patroller in the lead's shot at once)
     bool standPullShotLosAhead = false;                  // TortoiseBots.Run.StandPullShotLosAhead (off: shoot on the tick the walker is in shot and sight)
     bool stallShortStepOff = false;                      // TortoiseBots.Run.StallShortStepOff (off: a goal needs 3 yd of motion)
@@ -141,8 +142,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
         a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
-        a.patrollerShotGate == b.patrollerShotGate && a.standPullShotLosAhead == b.standPullShotLosAhead &&
-        a.standPullAwayLocate == b.standPullAwayLocate &&
+        a.patrolGateDirection == b.patrolGateDirection && a.patrollerShotGate == b.patrollerShotGate &&
+        a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter;
 }

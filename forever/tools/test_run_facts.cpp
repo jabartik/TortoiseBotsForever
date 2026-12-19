@@ -2285,6 +2285,45 @@ void StandPullFillChecks(std::vector<std::string>& failures)
                     order + "' after " + std::to_string(ms) + " ms (" + r.note + ")");
         }
     }
+    // #1265 FillStandPatrols carries the next point (the walk's end) when the glue read one, and leaves it unread otherwise.
+    {
+        world = {{9, Seen{true, true}}};
+        auto nextObs = [&](std::uint64_t handle, bool known)
+        {
+            fx::StandPatrolObs o;
+            o.handle = handle;
+            o.entry = 10471;
+            o.x = stand.x;
+            o.y = stand.y - 18.0f;
+            o.z = stand.z;
+            o.distLead = 18.0f;
+            o.hostile = true;
+            o.alive = true;
+            o.ownWaypoint = true;
+            o.nextKnown = known;
+            if (known)
+            {
+                o.nextX = 11.0f;
+                o.nextY = 22.0f;
+                o.nextZ = 33.0f;
+            }
+            return o;
+        };
+        Run r = Start(&pullPlan, 1);
+        Facts f = pullFacts(22.0f, true);
+        fx::FillStandPatrols(f, r, pull.z, {nextObs(40, true), nextObs(41, false)});
+        bool sawKnown = false, sawUnread = false;
+        for (UnitFact const& u : f.standPatrols)
+        {
+            if (u.guid == 40)
+                sawKnown = u.nextKnown && u.nextX == 11.0f && u.nextY == 22.0f && u.nextZ == 33.0f;
+            if (u.guid == 41)
+                sawUnread = !u.nextKnown && u.nextX == 0.0f && u.nextY == 0.0f && u.nextZ == 0.0f;
+        }
+        if (f.standPatrols.size() != 2 || !sawKnown || !sawUnread)
+            failures.push_back("#1265: FillStandPatrols must carry the next point onto the kept UnitFact, and leave it unread "
+                               "when the obs has none");
+    }
     // #942 r7: the row's own formations on Forever. (a) The read: a stand-pull row's units carry their formation, the pack
     // spawns' formations fill Facts::standPullOwnRead / standPullOwnAlive, the scope drops another formation walking
     // through the radius; a plain row's units carry none and nothing is read. (b) The DME seq 22 shape through the policy:

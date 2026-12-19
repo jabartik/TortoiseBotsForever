@@ -54374,6 +54374,109 @@ static void TestPatrolStandPullWaitsForTheOtherPatrol()
     CHECK(Tick(r, f) == "pullback 9");
 }
 
+static UnitFact OtherPatrolAt(Facts const& f, float dist)
+{
+    UnitFact u = PatrolUnit(20, 11368, dist, 200);
+    u.x = f.leadX;
+    u.y = f.leadY + dist;
+    u.z = f.leadZ;
+    return u;
+}
+
+// TortoiseBots.Run.PatrolGateDirection (#1265): a patrol past the clearance yet within 20 yd beyond it, on the lead
+// bot's floor, holds the pull unless its walk is seen going away (Scholomance step 48, Blackrock Depths step 480).
+// Walking back toward the stand (its next point nearer the lead bot) holds; once its next point is past it, the pull
+// goes out.
+static void TestPatrolGateDirectionHoldsATurningPatrol()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.patrolGateDirection = true;
+    SetTuning(tuned);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        UnitFact other = OtherPatrolAt(f, 45.0f);
+        other.nextKnown = true;
+        other.nextX = f.leadX;
+        other.nextY = f.leadY + 35.0f;
+        other.nextZ = f.leadZ;
+        f.standPatrols.push_back(other);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.note.find("waiting for 11368") != std::string::npos);
+        CHECK(r.note.find(", walking back toward the stand") != std::string::npos);
+        f.standPatrols.back().nextY = f.leadY + 55.0f;
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+    SetTuning(saved);
+}
+
+// The key off: the clearance is by distance only, whatever way the patrol walks (today's behaviour).
+static void TestPatrolGateDirectionOffKeepsDistanceOnly()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    UnitFact other = OtherPatrolAt(f, 45.0f);
+    other.nextKnown = true;
+    other.nextX = f.leadX;
+    other.nextY = f.leadY + 35.0f;
+    other.nextZ = f.leadZ;
+    f.standPatrols.push_back(other);
+    CHECK(Tick(r, f) == "pullback 9");
+}
+
+// The key on, a walk not read (standing at a node): the patrol holds within 20 yd beyond the clearance, and no
+// longer holds past it.
+static void TestPatrolGateDirectionUnreadWalkHolds()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.patrolGateDirection = true;
+    SetTuning(tuned);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.standPatrols.push_back(OtherPatrolAt(f, 45.0f));
+        CHECK(Tick(r, f).empty());
+        f.standPatrols.back() = OtherPatrolAt(f, 61.0f);
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+    SetTuning(saved);
+}
+
+// PatrolWalksAway: the walk's end farther from the lead bot and, when both spots lie on the pull's way's floor, not
+// nearer that way; unread is false.
+static void TestPatrolWalksAwayReadsTheWay()
+{
+    Facts f;
+    UnitFact pull;
+    pull.x = 30.0f;
+    pull.y = 0.0f;
+    pull.z = 0.0f;
+    UnitFact u;
+    u.x = 40.0f;
+    u.y = 20.0f;
+    u.z = 0.0f;
+    u.nextKnown = true;
+    u.nextX = 45.0f;
+    u.nextY = 10.0f;
+    u.nextZ = 0.0f;
+    CHECK(!PatrolWalksAway(f, pull, u));
+    u.nextX = 50.0f;
+    u.nextY = 30.0f;
+    CHECK(PatrolWalksAway(f, pull, u));
+    u.nextX = 35.0f;
+    u.nextY = 15.0f;
+    CHECK(!PatrolWalksAway(f, pull, u));
+    u.nextX = 50.0f;
+    u.nextY = 30.0f;
+    u.nextKnown = false;
+    CHECK(!PatrolWalksAway(f, pull, u));
+}
+
 // Another formation 41.9 yd from the lead bot (past the 40 yd clearance) but 21.9 yd from the pulled unit holds the
 // pull: it would come with it. 46 yd from the pull's way, the pull goes out.
 static void TestPatrolStandPullWaitsForAPatrolNearThePullsWay()
@@ -106030,6 +106133,10 @@ int main()
     TestStandPullAuthAnchorReadThenOtherUnitHolds();
     TestStandPullAuthJoinerRestThenOtherUnitHolds();
     TestPatrolStandPullWaitsForTheOtherPatrol();
+    TestPatrolGateDirectionHoldsATurningPatrol();
+    TestPatrolGateDirectionOffKeepsDistanceOnly();
+    TestPatrolGateDirectionUnreadWalkHolds();
+    TestPatrolWalksAwayReadsTheWay();
     TestPatrolStandPullWaitsForAPatrolNearThePullsWay();
     TestPatrolStandPullIgnoresAnotherFloor();
     TestPatrolStandPullFloorFollowsTheLeadBot();

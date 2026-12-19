@@ -1634,6 +1634,9 @@ struct StandPatrolObs
     bool followsWaypointLeader = false; // ... or it follows a living WAYPOINT formation leader (ObserveCreature's two reads)
     bool attackable = true;             // the party may attack it (PlayerbotAI's IsValidAttackTarget, as ReadStep reads it)
     std::uint64_t formation = 0;        // the formation it walks in (CreatureObs::formation; 0: not read)
+    // #1265: the gate's direction test (TortoiseBots.Run.PatrolGateDirection): where its walk ends now.
+    bool nextKnown = false;
+    float nextX = 0.0f, nextY = 0.0f, nextZ = 0.0f;
 };
 
 // One full lap of a patrol's waypoint path by its handle (0: not read), asked by FillStandPatrols for the patrols it keeps.
@@ -1808,6 +1811,10 @@ inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float ro
         u.patrols = true;
         u.formation = o->formation;
         u.cycleMs = lapOf ? lapOf(o->handle) : 0; // asked of the kept patrols only: the read is not free (#1028)
+        u.nextKnown = o->nextKnown;
+        u.nextX = o->nextX;
+        u.nextY = o->nextY;
+        u.nextZ = o->nextZ;
         f.standPatrols.push_back(u);
     }
     return f.standPatrols.size();

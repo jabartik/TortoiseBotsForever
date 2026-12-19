@@ -4692,6 +4692,15 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 o.distLead = c.lead->GetDistance(creature);
                 o.attackable = true; // the judge's IsValidAttackTarget above
                 o.formation = FormationOf(c, creature); // its pick's escort is the row's own (fx::FillStandPatrols)
+                // #1265: the gate's direction test (TortoiseBots.Run.PatrolGateDirection): where its walk ends now.
+                if (DungeonRun::Tuning().patrolGateDirection && creature->movespline && !creature->movespline->Finalized())
+                {
+                    G3D::Vector3 const end = creature->movespline->FinalDestination();
+                    o.nextKnown = true;
+                    o.nextX = end.x;
+                    o.nextY = end.y;
+                    o.nextZ = end.z;
+                }
                 seen.push_back(o);
             }
             // The other patrol's lap (the hold on it is two laps, #1028) is read for the patrols FillStandPatrols keeps only.
