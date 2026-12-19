@@ -45,7 +45,8 @@ MARKER = "<!-- {kind} {name} -->"
 YAML_MARKER = "{indent}# {kind} {name}"
 
 GUIDE_FIELDS = ("id", "title", "category", "summary", "plan", "map", "dungeon", "order",
-                "reference_order", "level", "proof", "proof_date", "players_blurb", "guide_blurb")
+                "reference_order", "level", "players_blurb", "guide_blurb")
+PROOF_FIELDS = ("proof", "proof_date")
 
 
 def parse_frontmatter(path):
@@ -67,6 +68,8 @@ def load_guides(root):
     for path in sorted(directory.glob("*.md")):
         fm = parse_frontmatter(path)
         missing = [field for field in GUIDE_FIELDS if field not in fm]
+        if not fm.get("status"):
+            missing += [field for field in PROOF_FIELDS if field not in fm]
         if missing:
             raise ValueError("%s: guide front matter is missing %s" % (path.relative_to(root),
                                                                        ", ".join(missing)))
@@ -84,7 +87,7 @@ def load_guides(root):
         fm["map"] = str(fm["map"])
         fm["level"] = int(fm["level"])
         fm["group"] = "dungeon"
-        fm["status"] = proven_status(fm)
+        fm["status"] = str(fm["status"]) if fm.get("status") else proven_status(fm)
         if fm.get("reference_bosses"):
             fm["bosses"] = str(fm["reference_bosses"])
         guides[plan] = fm

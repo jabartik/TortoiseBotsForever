@@ -170,6 +170,23 @@ class DocsListsTest(unittest.TestCase):
             self.assertIn("new_plan", mismatch.stdout)
             self.assertIn("map", mismatch.stdout)
 
+    def test_guide_status_override_needs_no_proof(self):
+        with tempfile.TemporaryDirectory(prefix="tbf-docs-lists-") as name:
+            root = Path(name)
+            self.make_fixture(root)
+            guide = root / "docs/play/dungeons/new.md"
+            text = guide.read_text(encoding="utf-8")
+            text = text.replace("proof: full run\n", "")
+            text = text.replace("proof_date: 2026-01-02\n", "")
+            text = text.replace("guide_blurb:", "status: Draft (not live-checked)\nguide_blurb:")
+            guide.write_text(text, encoding="utf-8")
+            result = run_tool(root)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            reference = (root / "docs/play/dungeon-reference.md").read_text(encoding="utf-8")
+            self.assertIn("| New Instance | 999 | `new_plan` | Test Boss (100), Final Boss (101) | Draft (not live-checked) |",
+                          reference)
+            self.assertNotIn("Proven:", reference)
+
     def test_concurrent_save_during_render_is_not_overwritten(self):
         sys.path.insert(0, str(REPO / "tools"))
         import gen_docs_lists
