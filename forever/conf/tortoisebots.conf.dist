@@ -1815,6 +1815,20 @@ TortoiseBots.Run.StandPullAwayLocate = 0
 TortoiseBots.Run.BodyPullFloorFilter = 0
 
 #
+#    TortoiseBots.Run.StandPullBodyAfterLap
+#        Description: On a body-pull row whose stand cannot see the unit, the tank's body pull (party placement,
+#                     way scan and step-off walk) arms once one lap of the no-sight wait has passed, with the
+#                     step-off point cached from the last out-of-sight read, instead of only while the unit is in
+#                     the no-LOS band and outside the row radius; the party placement then ticks every tick to
+#                     its 20 s pause or completion, and the scan and walk are not retired by the patroller wait.
+#                     Off keeps today's rule. Re-read by .reload config; a running run uses the new value on
+#                     its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullBodyAfterLap = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Run.LedgeHold

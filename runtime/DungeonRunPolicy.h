@@ -958,6 +958,7 @@ constexpr float kBodyPullIdleMarginYd = 3.0f;
 // point with no direct path or reachable read is on another floor and cannot wake on the way (not counted).
 constexpr float kBodyPullFloorDz = 6.0f;
 static_assert(RunTuning{}.bodyPullFloorFilter == false, "TortoiseBots.Run.BodyPullFloorFilter default is off");
+static_assert(RunTuning{}.bodyPullAfterLap == false, "TortoiseBots.Run.StandPullBodyAfterLap default is off");
 constexpr float kBodyPullStepOffMoveYd = 1.0f;
 // ... and the glue looks for that point this far along the way from the stand to the unit (UnitFact::stepOff*): the first point there
 // that sees it lets the row tell how far the tank's own step would be, not only that the stand cannot see the unit.
@@ -4233,6 +4234,13 @@ struct Run
     float bodyScanY = 0.0f;
     float bodyScanZ = 0.0f;
     std::uint32_t bodyScanMs = 0;
+    // TortoiseBots.Run.StandPullBodyAfterLap: the body row's cached no-LOS step-off point and one-lap arm clock.
+    std::size_t bodyLapStep = static_cast<std::size_t>(-1);
+    std::uint64_t bodyLapGuid = 0;
+    float bodyLapX = 0.0f, bodyLapY = 0.0f, bodyLapZ = 0.0f;
+    std::uint32_t bodyLapMs = 0;      // the unit's lap (UnitFact::cycleMs; patrolPullCycleMs when unread)
+    std::uint64_t bodyLapSeenMs = 0;  // Run::runMs of the first out-of-sight read this step
+    bool bodyLapArmed = false;        // this step's claim was armed by the lap clock
     // The approved point the body walk goes to (kPlanFlagStandPullBody): promoted from bodyScanX/Y/Z only after the scan's
     // veto and the way's patrol clearance passed for the walk's own unit (bodyWalkGuid). A pending scan for another target
     // never changes it.
@@ -7470,6 +7478,12 @@ TB_RUN_FN void ResetStep(Run& r)
     r.bodyScanGuid = 0;
     r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
     r.bodyScanMs = 0;
+    r.bodyLapStep = static_cast<std::size_t>(-1);
+    r.bodyLapGuid = 0;
+    r.bodyLapX = r.bodyLapY = r.bodyLapZ = 0.0f;
+    r.bodyLapMs = 0;
+    r.bodyLapSeenMs = 0;
+    r.bodyLapArmed = false;
     r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
     r.bodyJoinPending = false;
     r.bodyJoinWhy.clear();
@@ -23457,7 +23471,8 @@ inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
     // TortoiseBots.Run.PatrollerShotGate: a walking patroller that left the row's radius while the scan was out owns
     // the tick again: retire the scan to the stand gate instead of completing it (no walk, no pause on an obsolete scan),
     // keeping the pending pull's fight adoption.
-    if (u && StandPullPatrollerWaits(r, cur, *u))
+    if (u && StandPullPatrollerWaits(r, cur, *u) &&
+        !(Tuning().bodyPullAfterLap && r.bodyLapArmed && r.bodyLapStep == r.step))
     {
         r.bodyWalkStep = r.step;
         r.bodyPendingGuid = u->guid;
@@ -23656,6 +23671,17 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
     }
     if (BodyPullJoinPauseTick(r, f))
         return true;
+    if (Tuning().bodyPullAfterLap && r.state == State::Running && r.bodyLapStep == r.step && !r.bodyLapArmed &&
+        r.bodyLapGuid && r.bodyScanGuid == 0 && !BodyPullWalkActive(r) && !r.standPullNoWalkAsked &&
+        !f.anyInCombat && r.runMs >= r.bodyLapSeenMs + r.bodyLapMs)
+    {
+        r.bodyLapArmed = true;
+        r.bodyScanGuid = r.bodyLapGuid;
+        r.bodyScanX = r.bodyLapX;
+        r.bodyScanY = r.bodyLapY;
+        r.bodyScanZ = r.bodyLapZ;
+        r.bodyScanMs = 0;
+    }
     bool const scanning = r.bodyScanGuid != 0;
     bool const walking = r.bodyWalkStep == r.step && r.bodyWalkGuid != 0;
     // A pending pull (the sight retired its walk) is only read for a fight that arrives: it adopts the fight, nothing else.
@@ -23794,7 +23820,8 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
     const UnitFact* const u = BodyPullFindUnit(f, r.bodyWalkGuid);
     // A walking patroller that left the row's radius is the stand gate's wait now (PatrollerShotGate); retire the
     // body walk so the gate walks the tank back under its own stand bound instead of keeping the step-off walk.
-    if (u && StandPullPatrollerWaits(r, s, *u) && !BodyPullSightOpen(r, f, *u))
+    if (u && StandPullPatrollerWaits(r, s, *u) && !BodyPullSightOpen(r, f, *u) &&
+        !(Tuning().bodyPullAfterLap && r.bodyLapArmed && r.bodyLapStep == r.step))
     {
         if (BodyPullWalkActive(r) && r.phase == Phase::Walk)
             EnterPhase(r, Phase::Begin);
@@ -33847,6 +33874,31 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     // stand open it instead, the plain pull's own rule walk and all (StandPullNoLosCheck, read again every attempt); only a point
     // the row allows starts it, and nothing may stand by that point. The shot goes out once the tank's own sight holds there.
     float const stepOffYd = pick->stepOffKnown ? ai::PlanDistance(pick->stepOffX, pick->stepOffY, pick->stepOffZ, st->x, st->y, st->z) : -1.0f;
+    // TortoiseBots.Run.StandPullBodyAfterLap: a body row's no-sight read caches the step-off point and starts one lap of the
+    // patrol's wait, so the body pull arms even when the unit is outside the no-LOS band and the row radius.
+    if (Tuning().bodyPullAfterLap && StandPullBody(r, s) && pick && pick->losStandKnown && !pick->losStand &&
+        pick->stepOffKnown && !r.bodyScanGuid && !BodyPullWalkActive(r) &&
+        stepOffYd > 0.0f && stepOffYd <= stepOffBound)
+    {
+        if (r.bodyLapStep != r.step || r.bodyLapGuid != pick->guid)
+        {
+            r.bodyLapStep = r.step;
+            r.bodyLapGuid = pick->guid;
+            r.bodyLapX = pick->stepOffX;
+            r.bodyLapY = pick->stepOffY;
+            r.bodyLapZ = pick->stepOffZ;
+            r.bodyLapMs = pick->cycleMs ? pick->cycleMs : Tuning().patrolPullCycleMs;
+            r.bodyLapSeenMs = r.runMs;
+        }
+        else
+        {
+            r.bodyLapX = pick->stepOffX;
+            r.bodyLapY = pick->stepOffY;
+            r.bodyLapZ = pick->stepOffZ;
+            if (pick->cycleMs)
+                r.bodyLapMs = pick->cycleMs;
+        }
+    }
     if (!other && !StandPullPatrollerWaits(r, &s, *pick) && !inShotOf(*pick) && !pick->losLead &&
         shotYdOf(*pick) <= f.leadShotYd - kShotMarginYd && stepOffYd > 0.0f &&
         stepOffYd <= stepOffBound && (!f.standPullLosPause || bodyRow) && !r.standNoLosPaused.count(pick->guid))
