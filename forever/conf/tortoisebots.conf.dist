@@ -1409,9 +1409,10 @@ TortoiseBots.Run.StandPullAdoptArrival = 0
 #
 #    TortoiseBots.Run.StandPullShotAbortYd
 #        Description: A no-walk, non-body stand-pull row's shot walk (the core pull action walking the tank at the unit before
-#                     any fight starts) that carries the lead more than this many yards off the stand with no fight yet aborts
-#                     the pull: the tank walks back to the stand for the next gate pass, `stand-pull-shot-abort` is logged, and
-#                     the abort counts toward the 8-abort pause ("8 shots lost sight"). 0 keeps the 10-yd recall path.
+#                     any fight starts) that carries the lead more than this many yards from where the pullback order went
+#                     out with no fight yet aborts the pull, never while the tank is casting: the tank walks back to the
+#                     stand for the next gate pass, `stand-pull-shot-abort` is logged, and the abort counts toward the
+#                     8-abort pause ("8 shots lost sight"). 0 keeps the 10-yd recall path.
 #                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
