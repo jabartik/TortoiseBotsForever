@@ -1460,6 +1460,7 @@ static_assert(RunTuning{}.standPullAdoptArrival == false, "TortoiseBots.Run.Stan
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
+static_assert(RunTuning{}.patrolGateDirection == false, "TortoiseBots.Run.PatrolGateDirection default is off");
 static_assert(RunTuning{}.patrollerShotGate == false, "TortoiseBots.Run.PatrollerShotGate default is off");
 static_assert(RunTuning{}.standPullShotLosAhead == false, "TortoiseBots.Run.StandPullShotLosAhead default is off");
 static_assert(RunTuning{}.stallShortStepOff == false, "TortoiseBots.Run.StallShortStepOff default is off");
@@ -1697,6 +1698,10 @@ struct UnitFact
     // cycle's time at its walk speed, rounded up (0: not read: the run then waits kPatrolPullCycleMs).
     std::vector<ai::ApproachPoint> loop;
     std::uint32_t cycleMs = 0;
+    // Facts::standPatrols with TortoiseBots.Run.PatrolGateDirection: where its current walk ends (its movespline's final
+    // destination, the next waypoint). nextKnown false: not read, or it stands (between splines, at a node).
+    bool nextKnown = false;
+    float nextX = 0.0f, nextY = 0.0f, nextZ = 0.0f;
     // Facts::engagedUnits only: a same-group party member a creature holds with a damage-break charm (Possess 17244,
     // CharmYieldPolicy.h). The member's entry is left 0 so no plan row matches it; the charmer's entry names the
     // possession in notes and the member's name is carried for EngagedUnitsNote ("possessed by 10436: Gamag at 62 %").
@@ -32425,6 +32430,43 @@ inline float StandPullClearYd(const PlanStep& s)
     return s.param ? std::min(static_cast<float>(s.param), kStandPullClearMaxYd) : kStandPullClearYd;
 }
 
+// TortoiseBots.Run.PatrolGateDirection (#1265): a patrol past the clearance yet this near beyond it may be turning back
+// toward the stand; it holds the pull until it is seen walking away (Scholomance step 48, Blackrock Depths step 480).
+constexpr float kPatrolGateApproachYd = 20.0f;
+
+// How far (2D) a point lies from the way `pull` runs to the lead bot; -1: the pull's position not read, or the point on
+// another floor of the way. (The body of StandPullOtherPatrol's pathYd lambda, moved here unchanged.)
+inline float StandPullWayYd(const Facts& f, const UnitFact& pull, float x, float y, float z)
+{
+    if (pull.x == 0.0f && pull.y == 0.0f)
+        return -1.0f;
+    float const ax = pull.x, ay = pull.y, bx = f.leadX, by = f.leadY;
+    float const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    float t = len2 > 0.0f ? ((x - ax) * dx + (y - ay) * dy) / len2 : 0.0f;
+    t = std::max(0.0f, std::min(1.0f, t));
+    float const wayZ = pull.z + t * (f.leadZ - pull.z);
+    if (std::fabs(z - wayZ) > kPackResidueZYd)
+        return -1.0f;
+    return std::hypot(x - (ax + t * dx), y - (ay + t * dy));
+}
+
+// Whether patrol `u` is seen walking away: its walk's end is farther (2D) from the lead bot than it stands now, and,
+// when both its spot and that end lie on the pull's way's floor, no nearer the way. Not read (nextKnown false): false.
+inline bool PatrolWalksAway(const Facts& f, const UnitFact& pull, const UnitFact& u)
+{
+    if (!u.nextKnown)
+        return false;
+    float const curLead = std::hypot(u.x - f.leadX, u.y - f.leadY);
+    float const nextLead = std::hypot(u.nextX - f.leadX, u.nextY - f.leadY);
+    if (nextLead <= curLead)
+        return false;
+    float const curWay = StandPullWayYd(f, pull, u.x, u.y, u.z);
+    float const nextWay = StandPullWayYd(f, pull, u.nextX, u.nextY, u.nextZ);
+    if (curWay >= 0.0f && nextWay >= 0.0f && nextWay < curWay)
+        return false;
+    return true;
+}
+
 // The other patrol that holds a pull: another formation's unit within the clearance (clearYd) of the lead bot on the lead
 // bot's floor, within kStandPullPathClearYd of the way `pull` runs to the lead bot, or within the same clearance of the
 // point the tank steps off the stand to (UnitFact::stepOff*, when the stand cannot see the pack and the tank opens a few
@@ -32436,21 +32478,7 @@ inline float StandPullClearYd(const PlanStep& s)
 inline const UnitFact* StandPullOtherPatrol(const Run& r, const Facts& f, const UnitFact& pull, float clearYd,
     float pathClearYd, float& path, bool& anyNearPath)
 {
-    // How far (2D) a unit stands from the line `pull` runs along to the lead bot; -1 for a pull whose position was not
-    // read, or a unit on another floor of the way (its z off the way's, more than the residue band).
-    auto pathYd = [&](const UnitFact& u)
-    {
-        if (pull.x == 0.0f && pull.y == 0.0f)
-            return -1.0f;
-        float const ax = pull.x, ay = pull.y, bx = f.leadX, by = f.leadY;
-        float const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-        float t = len2 > 0.0f ? ((u.x - ax) * dx + (u.y - ay) * dy) / len2 : 0.0f;
-        t = std::max(0.0f, std::min(1.0f, t));
-        float const wayZ = pull.z + t * (f.leadZ - pull.z);
-        if (std::fabs(u.z - wayZ) > kPackResidueZYd)
-            return -1.0f;
-        return std::hypot(u.x - (ax + t * dx), u.y - (ay + t * dy));
-    };
+    auto pathYd = [&](const UnitFact& u) { return StandPullWayYd(f, pull, u.x, u.y, u.z); };
     const UnitFact* other = nullptr;
     path = -1.0f;
     anyNearPath = false;
@@ -32472,7 +32500,10 @@ inline const UnitFact* StandPullOtherPatrol(const Run& r, const Facts& f, const 
         bool const nearStepOff = offYd >= 0.0f && offYd <= clearYd && std::fabs(u.z - pull.stepOffZ) <= kPackResidueZYd;
         if (nearPath || nearStepOff)
             anyNearPath = true;
-        if (!nearLead && !nearPath && !nearStepOff)
+        bool const turning = Tuning().patrolGateDirection && !nearLead && !nearPath && !nearStepOff &&
+            u.distLead <= clearYd + kPatrolGateApproachYd && std::fabs(u.z - f.leadZ) <= kPackResidueZYd &&
+            !PatrolWalksAway(f, pull, u);
+        if (!nearLead && !nearPath && !nearStepOff && !turning)
             continue;
         // The pull's way first (the nearest to it), then the step-off point (the nearest to it), else the nearest to the
         // lead bot: the party clears the lane it pulls through, not the ground behind it. Its distance from the way is
@@ -33801,10 +33832,15 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         r.note = "patrol pull: waiting at the stand for " + what + " to come within " + Num(inShot) + " yd (now " +
             Num(shotYdOf(*pick)) + " yd" + (pick->losLead ? std::string() : ", out of sight") + ")" + waitTail;
     else
+    {
+        std::string where = otherWhere(*other, *pick, otherPathYd);
+        if (Tuning().patrolGateDirection && other->distLead > clearYd && otherPathYd < 0.0f &&
+            !PatrolWalksAway(f, *pick, *other))
+            where += ", walking back toward the stand";
         r.note = "patrol pull: " + what + " is in shot (" + Num(shotYdOf(*pick)) + " yd), waiting for " +
-            std::to_string(other->entry) + " " + GuidArg(other->guid) + " of another patrol, " +
-            otherWhere(*other, *pick, otherPathYd) +
+            std::to_string(other->entry) + " " + GuidArg(other->guid) + " of another patrol, " + where +
             ", to walk off (clear at " + Num(clearYd) + " yd, " + Num(pathClearYd) + " yd from the way)" + waitTail;
+    }
     return nullptr;
 }
 
