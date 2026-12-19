@@ -83,7 +83,7 @@ namespace DecisionCapture {
 #define TB_DCAP_FIELDS_DungeonPlan(X) X(name) X(map) X(legs) X(needs) X(steps) X(ccPriority) X(ccAlways) X(killFirst) X(ccNever) X(interruptSpells)
 #define TB_DCAP_FIELDS_PlanLeg(X) X(leg) X(name)
 #define TB_DCAP_FIELDS_PlanLegNeed(X) X(leg) X(item) X(mode) X(pick) X(object) X(name) X(how)
-#define TB_DCAP_FIELDS_PlanStep(X) X(leg) X(seq) X(kind) X(entry) X(x) X(y) X(z) X(radius) X(item) X(param) X(door) X(vendor) X(vendorItem) X(vendorCount) X(objectState) X(flags) X(timeoutS) X(timeoutDefaulted) X(entries) X(exactLaunch) X(openProof) X(label) X(tacticEntries)
+#define TB_DCAP_FIELDS_PlanStep(X) X(leg) X(seq) X(kind) X(entry) X(x) X(y) X(z) X(radius) X(item) X(param) X(door) X(vendor) X(vendorItem) X(vendorCount) X(objectState) X(ledge) X(flags) X(timeoutS) X(timeoutDefaulted) X(entries) X(exactLaunch) X(openProof) X(label) X(tacticEntries)
 #define TB_DCAP_FIELDS_NoMotionGuard(X) X(goalKey) X(x) X(y) X(sinceMs) X(windows) X(minMoveYd)
 #define TB_DCAP_FIELDS_PartialRouteStall(X) X(goalKey) X(bestDist) X(stalled)
 
@@ -2456,6 +2456,7 @@ struct PlanStep
   vendorItem: std::uint32_t
   vendorCount: std::uint32_t
   objectState: std::uint32_t
+  ledge: std::string
   flags: std::uint32_t
   timeoutS: std::uint32_t
   timeoutDefaulted: bool
@@ -2481,9 +2482,9 @@ enum LootAheadBodyState: Unknown=0,Present=1,Gone=2
 enum LootFfa: Idle=0,Ordered=1,Looting=2,Restoring=3
 enum LosPullPhase: Watch=0,Search=1,Go=2,Hold=3,Spent=4
 enum MemberFact::OffMapBlock: Busy=0,OpenWorld=1
-enum NavWay: Unread=0,NoQuery=1,CalcFailed=2,Fallback=3,ProbeUnavailable=4,TileMissing=5,LeadOffMesh=6,ProbeFailed=7,Truncated=8,Reaches=9,CompleteNoPath=10,MemberOffMesh=11
 )TBSCHEMA"
-    R"TBSCHEMA(enum OwnUnitState: Unknown=0,Alive=1,Dead=2,Gone=3
+    R"TBSCHEMA(enum NavWay: Unread=0,NoQuery=1,CalcFailed=2,Fallback=3,ProbeUnavailable=4,TileMissing=5,LeadOffMesh=6,ProbeFailed=7,Truncated=8,Reaches=9,CompleteNoPath=10,MemberOffMesh=11
+enum OwnUnitState: Unknown=0,Alive=1,Dead=2,Gone=3
 enum Phase: Begin=0,Gather=1,Walk=2,AwaitPull=3,AwaitTask=4,Rest=5,Wait=6,Hold=7
 enum Run::CombatDropKind: Unattackable=0,FarHeld=1,Wedged=2,Unengaged=3
 enum Run::LinkedState: None=0,Hold=1,Armed=2,Released=3
@@ -2496,7 +2497,7 @@ enum PlanStepKind: None=0,Move=1,MoveDirect=2,Pull=3,Boss=4,Loot=5,Open=6,UseIte
 enum TacticMode: Default=0,Now=1,Clear=2,Never=3,Away=4,ToTank=5,Engage=6,Blink=7,UntilTank=8,Invalid=9,TankAnchor=10,Assigned=11,All=12,Strict=13,HoldSpot=14,WithHealers=15
 )TBSCHEMA";
 
-inline constexpr char kDecisionSchemaHash[] = "e59cc72f5acd4e3a";
+inline constexpr char kDecisionSchemaHash[] = "0d4cb26145eb4081";
 
 struct DecisionSampleField
 {
@@ -2845,7 +2846,7 @@ inline constexpr DecisionSampleField kDecisionSamples_BossTacticRow[] = {
 };
 
 inline constexpr DecisionSampleField kDecisionSamples_DungeonPlan[] = {
-    {"name", R"TBSAMPLE("s")TBSAMPLE"}, {"map", R"TBSAMPLE(7)TBSAMPLE"}, {"legs", R"TBSAMPLE([{"leg":7,"name":"s"}])TBSAMPLE"}, {"needs", R"TBSAMPLE([{"leg":7,"item":7,"mode":1,"pick":7,"object":7,"name":"s","how":"s"}])TBSAMPLE"}, {"steps", R"TBSAMPLE([{"leg":7,"seq":7,"kind":1,"entry":7,"x":1.5,"y":1.5,"z":1.5,"radius":1.5,"item":7,"param":7,"door":7,"vendor":7,"vendorItem":7,"vendorCount":7,"objectState":7,"flags":7,"timeoutS":7,"timeoutDefaulted":true,"entries":[7],"exactLaunch":true,"openProof":true,"label":"s","tacticEntries":[7]}])TBSAMPLE"}, {"ccPriority", R"TBSAMPLE([7])TBSAMPLE"}, {"ccAlways", R"TBSAMPLE([7])TBSAMPLE"}, {"killFirst", R"TBSAMPLE([7])TBSAMPLE"}, {"ccNever", R"TBSAMPLE([7])TBSAMPLE"}, {"interruptSpells", R"TBSAMPLE([7])TBSAMPLE"},
+    {"name", R"TBSAMPLE("s")TBSAMPLE"}, {"map", R"TBSAMPLE(7)TBSAMPLE"}, {"legs", R"TBSAMPLE([{"leg":7,"name":"s"}])TBSAMPLE"}, {"needs", R"TBSAMPLE([{"leg":7,"item":7,"mode":1,"pick":7,"object":7,"name":"s","how":"s"}])TBSAMPLE"}, {"steps", R"TBSAMPLE([{"leg":7,"seq":7,"kind":1,"entry":7,"x":1.5,"y":1.5,"z":1.5,"radius":1.5,"item":7,"param":7,"door":7,"vendor":7,"vendorItem":7,"vendorCount":7,"objectState":7,"ledge":"s","flags":7,"timeoutS":7,"timeoutDefaulted":true,"entries":[7],"exactLaunch":true,"openProof":true,"label":"s","tacticEntries":[7]}])TBSAMPLE"}, {"ccPriority", R"TBSAMPLE([7])TBSAMPLE"}, {"ccAlways", R"TBSAMPLE([7])TBSAMPLE"}, {"killFirst", R"TBSAMPLE([7])TBSAMPLE"}, {"ccNever", R"TBSAMPLE([7])TBSAMPLE"}, {"interruptSpells", R"TBSAMPLE([7])TBSAMPLE"},
     {nullptr, nullptr},
 };
 
@@ -2860,7 +2861,7 @@ inline constexpr DecisionSampleField kDecisionSamples_PlanLegNeed[] = {
 };
 
 inline constexpr DecisionSampleField kDecisionSamples_PlanStep[] = {
-    {"leg", R"TBSAMPLE(7)TBSAMPLE"}, {"seq", R"TBSAMPLE(7)TBSAMPLE"}, {"kind", R"TBSAMPLE(1)TBSAMPLE"}, {"entry", R"TBSAMPLE(7)TBSAMPLE"}, {"x", R"TBSAMPLE(1.5)TBSAMPLE"}, {"y", R"TBSAMPLE(1.5)TBSAMPLE"}, {"z", R"TBSAMPLE(1.5)TBSAMPLE"}, {"radius", R"TBSAMPLE(1.5)TBSAMPLE"}, {"item", R"TBSAMPLE(7)TBSAMPLE"}, {"param", R"TBSAMPLE(7)TBSAMPLE"}, {"door", R"TBSAMPLE(7)TBSAMPLE"}, {"vendor", R"TBSAMPLE(7)TBSAMPLE"}, {"vendorItem", R"TBSAMPLE(7)TBSAMPLE"}, {"vendorCount", R"TBSAMPLE(7)TBSAMPLE"}, {"objectState", R"TBSAMPLE(7)TBSAMPLE"}, {"flags", R"TBSAMPLE(7)TBSAMPLE"}, {"timeoutS", R"TBSAMPLE(7)TBSAMPLE"}, {"timeoutDefaulted", R"TBSAMPLE(true)TBSAMPLE"}, {"entries", R"TBSAMPLE([7])TBSAMPLE"}, {"exactLaunch", R"TBSAMPLE(true)TBSAMPLE"}, {"openProof", R"TBSAMPLE(true)TBSAMPLE"}, {"label", R"TBSAMPLE("s")TBSAMPLE"}, {"tacticEntries", R"TBSAMPLE([7])TBSAMPLE"},
+    {"leg", R"TBSAMPLE(7)TBSAMPLE"}, {"seq", R"TBSAMPLE(7)TBSAMPLE"}, {"kind", R"TBSAMPLE(1)TBSAMPLE"}, {"entry", R"TBSAMPLE(7)TBSAMPLE"}, {"x", R"TBSAMPLE(1.5)TBSAMPLE"}, {"y", R"TBSAMPLE(1.5)TBSAMPLE"}, {"z", R"TBSAMPLE(1.5)TBSAMPLE"}, {"radius", R"TBSAMPLE(1.5)TBSAMPLE"}, {"item", R"TBSAMPLE(7)TBSAMPLE"}, {"param", R"TBSAMPLE(7)TBSAMPLE"}, {"door", R"TBSAMPLE(7)TBSAMPLE"}, {"vendor", R"TBSAMPLE(7)TBSAMPLE"}, {"vendorItem", R"TBSAMPLE(7)TBSAMPLE"}, {"vendorCount", R"TBSAMPLE(7)TBSAMPLE"}, {"objectState", R"TBSAMPLE(7)TBSAMPLE"}, {"ledge", R"TBSAMPLE("s")TBSAMPLE"}, {"flags", R"TBSAMPLE(7)TBSAMPLE"}, {"timeoutS", R"TBSAMPLE(7)TBSAMPLE"}, {"timeoutDefaulted", R"TBSAMPLE(true)TBSAMPLE"}, {"entries", R"TBSAMPLE([7])TBSAMPLE"}, {"exactLaunch", R"TBSAMPLE(true)TBSAMPLE"}, {"openProof", R"TBSAMPLE(true)TBSAMPLE"}, {"label", R"TBSAMPLE("s")TBSAMPLE"}, {"tacticEntries", R"TBSAMPLE([7])TBSAMPLE"},
     {nullptr, nullptr},
 };
 
