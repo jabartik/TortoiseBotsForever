@@ -408,6 +408,9 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     if (forceThisQuest && !info.IsFocusQuest(GetQuestId()))
         return false;
 
+    if (!GetQuestTemplate())
+        return false;
+
     bool skipShouldGrindCheck = false;
 
     //Check mob level
