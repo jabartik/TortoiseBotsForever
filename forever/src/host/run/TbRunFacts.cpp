@@ -2472,66 +2472,104 @@ bool PathCycleMs(std::uint32_t spawnId, std::uint32_t entry, Creature* creature,
     return cycleMs != 0;
 }
 
-// TortoiseBots.Run.StandPullShotLosAhead: where a walking creature will be at 0.5, 1.0, 1.5 and 2.0 s ahead on its live
-// movespline (ComputePosition includes the spline's speed and path bends). Without a running spline, the next node of
-// the waypoint path it walks clamped to 2 s x MOVE_WALK is the one fallback sample; an empty list means no sample.
+// TortoiseBots.Run.StandPullShotLosAhead r3 (C2): the spell's own sight check. Spell.cpp casts at the creature with
+// target->IsWithinLOSInMap(caster, LINEOFSIGHT_ALL_CHECKS, ModelIgnoreFlags::M2): the source is the creature's hit-sphere
+// point (its z + collision height, moved toward the caster's point by min(dist, combat reach)), the destination the
+// caster's x/y at z + the CREATURE's collision height, with the lead bot's phase shift. The plain stand query (losStand)
+// keeps the old helper unchanged.
+bool SpellShotLos(Map const* map, PhaseShift const& phase, float fromX, float fromY, float fromZ, Creature* c,
+    float x, float y, float z)
+{
+    if (!map || !c)
+        return false;
+    float const collisionHeight = c->GetCollisionHeight();
+    float const dx = fromX - x;
+    float const dy = fromY - y;
+    float const dz = fromZ - z;
+    float const dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+    float const move = dist > 0.0f ? std::min(dist, c->GetCombatReach()) : 0.0f;
+    float const sx = dist > 0.0f ? x + dx / dist * move : x;
+    float const sy = dist > 0.0f ? y + dy / dist * move : y;
+    float const sz = z + collisionHeight + (dist > 0.0f ? dz / dist * move : 0.0f);
+    return map->isInLineOfSight(phase, sx, sy, sz, fromX, fromY, fromZ + collisionHeight,
+        LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2);
+}
+
+// TortoiseBots.Run.StandPullShotLosAhead r3 (C1): where a walking creature will be 0.5-2.25 s ahead. A non-exact
+// waypoint path launches one spline per node, so the live movespline ends at the next node and ComputePosition clamps
+// there; fx::WalkerAheadPoints follows the walked leg and the core's early 1.5 s relaunch on long legs. ExactSpline paths
+// keep the live spline samples; without a running spline the walk starts from the arrived waypoint node.
 void AheadPointOf(Creature* creature, std::vector<fx::AheadSightSample>& samples)
 {
     samples.clear();
     if (!creature)
         return;
-    if (creature->movespline && creature->movespline->Initialized() && !creature->movespline->Finalized())
-    {
-        for (int32 const t : {500, 1000, 1500, 2000})
-        {
-            Movement::Location const pos = creature->movespline->ComputePosition(t);
-            if (std::isfinite(pos.x) && std::isfinite(pos.y) && std::isfinite(pos.z))
-                samples.push_back(fx::AheadSightSample{pos.x, pos.y, pos.z});
-        }
-        if (!samples.empty())
-            return;
-    }
-    if (!WalksWaypointPath(creature))
-        return;
-    float x = creature->GetPositionX();
-    float y = creature->GetPositionY();
-    float z = creature->GetPositionZ();
-    float tx = x, ty = y, tz = z;
-    bool haveTarget = false;
     std::uint32_t const pathId = WalkedPathId(creature->GetSpawnId(), creature->GetEntry(), creature);
     WaypointPath const* path = pathId ? sWaypointMgr->GetPath(pathId) : nullptr;
+    fx::WalkerAheadInput in;
+    in.x = creature->GetPositionX();
+    in.y = creature->GetPositionY();
+    in.z = creature->GetPositionZ();
     if (path && !path->Nodes.empty())
     {
+        in.nodes.reserve(path->Nodes.size());
+        for (WaypointNode const& node : path->Nodes)
+            in.nodes.push_back(fx::WalkerAheadNode{node.X, node.Y, node.Z,
+                node.Delay ? static_cast<std::uint32_t>(node.Delay->count()) : 0u});
+        in.exactSpline = path->Flags.HasFlag(WaypointPathFlags::ExactSplinePath);
+        in.backwards = path->Flags.HasFlag(WaypointPathFlags::FollowPathBackwardsFromEndToStart);
         std::pair<std::uint32_t, std::uint32_t> const info = creature->GetCurrentWaypointInfo();
-        std::size_t next = 0;
-        auto const it = info.first && info.second == pathId
-            ? std::find_if(path->Nodes.begin(), path->Nodes.end(),
-                [&info](WaypointNode const& node) { return node.Id == info.first; })
-            : path->Nodes.end();
-        if (it != path->Nodes.end())
+        if (info.first && info.second == pathId)
         {
-            std::size_t const idx = static_cast<std::size_t>(it - path->Nodes.begin());
-            next = path->Flags.HasFlag(WaypointPathFlags::FollowPathBackwardsFromEndToStart)
-                ? (idx == 0 ? 1 : idx - 1)
-                : (idx + 1) % path->Nodes.size();
-            if (next >= path->Nodes.size())
-                next = 0;
+            auto const it = std::find_if(path->Nodes.begin(), path->Nodes.end(),
+                [&info](WaypointNode const& node) { return node.Id == info.first; });
+            if (it != path->Nodes.end())
+                in.arrivedNode = static_cast<std::int32_t>(it - path->Nodes.begin());
         }
-        tx = path->Nodes[next].X;
-        ty = path->Nodes[next].Y;
-        tz = path->Nodes[next].Z;
-        haveTarget = true;
+        if (path->Velocity && *path->Velocity > 0.0f)
+            in.speedYdPerMs = *path->Velocity / 1000.0f;
     }
-    if (!haveTarget)
+    if (!(in.speedYdPerMs > 0.0f))
+    {
+        float const speed = creature->GetSpeed(creature->IsWalking() ? MOVE_WALK : MOVE_RUN);
+        if (std::isfinite(speed) && speed > 0.0f)
+            in.speedYdPerMs = speed / 1000.0f;
+    }
+    bool const live = creature->movespline && creature->movespline->Initialized() && !creature->movespline->Finalized();
+    if (live)
+    {
+        in.durationMs = creature->movespline->Duration();
+        in.passedMs = creature->movespline->timePassed();
+        G3D::Vector3 const end = creature->movespline->FinalDestination();
+        in.finalX = end.x;
+        in.finalY = end.y;
+        in.finalZ = end.z;
+        if (path && !path->Nodes.empty())
+        {
+            float bestD2 = 0.25f; // within 0.5 yd
+            for (std::size_t i = 0; i < path->Nodes.size(); ++i)
+            {
+                float const dx = path->Nodes[i].X - end.x;
+                float const dy = path->Nodes[i].Y - end.y;
+                float const dz = path->Nodes[i].Z - end.z;
+                float const d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 <= bestD2)
+                {
+                    bestD2 = d2;
+                    in.endNode = static_cast<std::int32_t>(i);
+                }
+            }
+        }
+        Movement::MoveSpline* const spline = creature->movespline.get();
+        in.computePosition = [spline](std::int32_t t) -> fx::AheadSightSample
+        {
+            Movement::Location const pos = spline->ComputePosition(t);
+            return fx::AheadSightSample{pos.x, pos.y, pos.z};
+        };
+    }
+    else if (!WalksWaypointPath(creature))
         return;
-    float const dx = tx - x, dy = ty - y, dz = tz - z;
-    float const dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-    float const walkSpeed = creature->GetSpeed(MOVE_WALK);
-    float const maxYd = 2.0f * (std::isfinite(walkSpeed) && walkSpeed > 0.0f ? walkSpeed : 0.0f);
-    if (!(dist > 0.0f) || !(maxYd > 0.0f))
-        return;
-    float const t = std::min(dist, maxYd) / dist;
-    samples.push_back(fx::AheadSightSample{x + dx * t, y + dy * t, z + dz * t});
+    samples = fx::WalkerAheadPoints(in, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
 }
 
 // Whether a creature's waypoint path actually walks: a spawn path whose nodes all stand on one point (VMaNGOS paths with
@@ -4638,21 +4676,54 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                         float const leadZ = c.lead->GetPositionZ();
                         bool const fromLead = ai::PlanDistance(leadX, leadY, leadZ, sightStand->x, sightStand->y,
                             sightStand->z) <= DungeonRun::kHoldReturnYd;
-                        o.losStandAhead = fx::AheadSightHolds(ahead, [&](float ax, float ay, float az)
-                        {
-                            ++c.R().losQueries;
-                            if (!IsInLineOfSightCompat(c.lead->GetMap(), sightStand->x, sightStand->y,
-                                    sightStand->z + 2.0f, ax, ay, az + 2.0f))
-                                return false;
-                            if (fromLead)
-                            {
-                                ++c.R().losQueries;
-                                if (!IsInLineOfSightCompat(c.lead->GetMap(), leadX, leadY, leadZ + 2.0f, ax, ay, az + 2.0f))
-                                    return false;
-                            }
-                            return true;
-                        });
                         o.aheadSamples = static_cast<std::uint32_t>(ahead.points.size());
+                        if (ahead.points.empty())
+                        {
+                            o.losStandAhead = o.losStand; // no sampled spot: the old stand sight
+                        }
+                        else
+                        {
+                            fx::AheadSightSample const& lastSample = ahead.points.back();
+                            o.aheadLastX = lastSample.x;
+                            o.aheadLastY = lastSample.y;
+                            o.aheadLastZ = lastSample.z;
+                            Map const* const map = c.lead->GetMap();
+                            PhaseShift const& phase = c.lead->GetPhaseShift();
+                            bool standAheadOk = true;
+                            for (std::size_t i = 0; i < ahead.points.size(); ++i)
+                            {
+                                fx::AheadSightSample const& p = ahead.points[i];
+                                std::uint32_t const offsetMs = i < sizeof(fx::kWalkerAheadOffsetsMs) / sizeof(fx::kWalkerAheadOffsetsMs[0])
+                                    ? static_cast<std::uint32_t>(fx::kWalkerAheadOffsetsMs[i]) : 0u;
+                                ++c.R().losQueries;
+                                if (!SpellShotLos(map, phase, sightStand->x, sightStand->y, sightStand->z,
+                                        creature, p.x, p.y, p.z))
+                                {
+                                    standAheadOk = false;
+                                    o.aheadBlockMs = offsetMs;
+                                    o.aheadBlockLead = false;
+                                    o.aheadBlockX = p.x;
+                                    o.aheadBlockY = p.y;
+                                    o.aheadBlockZ = p.z;
+                                    break;
+                                }
+                                if (fromLead)
+                                {
+                                    ++c.R().losQueries;
+                                    if (!SpellShotLos(map, phase, leadX, leadY, leadZ, creature, p.x, p.y, p.z))
+                                    {
+                                        standAheadOk = false;
+                                        o.aheadBlockMs = offsetMs;
+                                        o.aheadBlockLead = true;
+                                        o.aheadBlockX = p.x;
+                                        o.aheadBlockY = p.y;
+                                        o.aheadBlockZ = p.z;
+                                        break;
+                                    }
+                                }
+                            }
+                            o.losStandAhead = standAheadOk;
+                        }
                     }
                     // The stand cannot see it: where the tank would step off it for the sight (the row allows a few steps only).
                     if (!o.losStand)

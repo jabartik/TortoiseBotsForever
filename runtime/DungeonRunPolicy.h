@@ -1661,6 +1661,12 @@ struct UnitFact
     bool losStandAhead = false;
     // ... and how many ahead points the glue sampled (0: the old stand sight).
     std::uint32_t losStandAheadSamples = 0;
+    // r3 trace: the first ahead sample the sight failed at (offset and xyz; the side: the lead bot's or the stand's)
+    // and the last ahead sample (walker xyz is the unit's own x/y/z).
+    std::uint32_t losStandAheadBlockMs = 0;
+    bool losStandAheadBlockLead = false;
+    float losStandAheadBlockX = 0.0f, losStandAheadBlockY = 0.0f, losStandAheadBlockZ = 0.0f;
+    float losStandAheadLastX = 0.0f, losStandAheadLastY = 0.0f, losStandAheadLastZ = 0.0f;
     // ... and where the tank would step off the stand for that sight: the first point on the straight way from the stand to the unit, on dry
     // ground, that sees it, asked kStandPullStepOffSearchYd out (stepOffKnown: one found). Only a unit the stand cannot see is asked; the
     // row allows the step up to kStandPullStepOffYd and holds off a patrol that stands by that point, so it needs both.
@@ -3429,7 +3435,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -4062,6 +4068,9 @@ struct Run
     // (an automatic resume is no answer); only the player's resume clears it: the next plain pull is then theirs.
     bool standPullPlainArmed = false;
     std::uint64_t standPullShotGuid = 0;
+    // TortoiseBots.Run.StandPullShotLosAhead r3 (C3): per unit guid, the run clock (runMs) its last stand-pull-ahead-blocked
+    // event went out (one per 5 s per unit; ResetStep clears it).
+    std::unordered_map<std::uint64_t, std::uint64_t> standPullAheadBlockedMs;
     // AiPlayerbot.DungeonRunStandPullPreCc, the approach row (NextStandPull): the row the hold point was asked for
     // this tick (the glue answers for that row only), whether the answer came (holdAheadDone: the glue stops reading
     // it) and how long the row has waited for it. Past kHoldAheadWaitMs the row walks the plan's point as before.
@@ -7443,6 +7452,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standPullAwayWhy.clear();
     r.standPullAwayRegroupEvent = false;
     r.standPullShotGuid = 0;
+    r.standPullAheadBlockedMs.clear();
     r.standStepOffGuid = 0; // a fresh step walks its own way
     r.standShotRecalls = 0;
     r.standShotAborts = 0;
@@ -19693,6 +19703,9 @@ inline void ArmStandTankHold(Run& r, const Facts& f, bool fromStand)
         bool const aheadYes = pulled && pulled->losStandKnown && pulled->losStandAhead;
         std::uint32_t const samples = pulled ? pulled->losStandAheadSamples : 0;
         event.why += "; sight ahead " + std::string(aheadYes ? "yes" : "no") + " (" + std::to_string(samples) + " samples)";
+        if (pulled)
+            event.why += ", walker " + StandHoldPoint(pulled->x, pulled->y, pulled->z) + ", last sample " +
+                StandHoldPoint(pulled->losStandAheadLastX, pulled->losStandAheadLastY, pulled->losStandAheadLastZ);
     }
     r.runEvents.push_back(event);
     // kPlanFlagStandPullFightBack: the pull went out from the stand and the fight runs at the row before it.
@@ -20595,6 +20608,39 @@ inline float StandPullShotYd(const PlanStep& stand, const UnitFact& u, bool from
 inline bool StandPullLosAheadOk(const UnitFact& u)
 {
     return !Tuning().standPullShotLosAhead || !u.losStandKnown || u.losStandAhead;
+}
+
+// TortoiseBots.Run.StandPullShotLosAhead r3 (C3): the trace of the ahead sight that holds the shot (at most one event
+// per 5 s per unit): the walker's position, the first blocked offset and its point, and which side blocked it.
+inline void NoteStandPullAheadBlocked(Run& r, const Facts& f, const PlanStep* st)
+{
+    if (!Tuning().standPullShotLosAhead || f.leadShotYd <= kShotMarginYd)
+        return;
+    float const inShot = f.leadShotYd - kStandPullMarginYd;
+    bool const patrollerShotGate = Tuning().patrollerShotGate;
+    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+        for (const UnitFact& u : *list)
+        {
+            if (!u.guid || !u.losStandKnown || u.losStandAhead)
+                continue;
+            float const shotYd = st ? StandPullShotYd(*st, u, patrollerShotGate) : u.distLead;
+            if (shotYd > inShot)
+                continue;
+            auto const last = r.standPullAheadBlockedMs.find(u.guid);
+            if (last != r.standPullAheadBlockedMs.end() && r.runMs >= last->second &&
+                r.runMs - last->second < 5000)
+                continue;
+            r.standPullAheadBlockedMs[u.guid] = r.runMs;
+            Run::EventNote event;
+            event.name = "stand-pull-ahead-blocked";
+            event.why = "stand pull step " + std::to_string(r.step) + ": " + std::to_string(u.entry) + " " +
+                GuidArg(u.guid) + " in shot (" + Num(shotYd) + " yd): the sight ahead is blocked at " +
+                StandHoldPoint(u.losStandAheadBlockX, u.losStandAheadBlockY, u.losStandAheadBlockZ) + " after " +
+                std::to_string(u.losStandAheadBlockMs) + " ms (" +
+                (u.losStandAheadBlockLead ? "lead" : "stand") + " side); walker at " +
+                StandHoldPoint(u.x, u.y, u.z);
+            r.runEvents.push_back(event);
+        }
 }
 
 // TortoiseBots.Run.PatrollerShotGate: whether this unit is a walking patroller of the row held for the radius crossing
@@ -32930,6 +32976,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     auto const shotYdOf = [&](const UnitFact& u) { return st ? StandPullShotYd(*st, u, patrollerShotGate) : u.distLead; };
     float const inShot = f.leadShotYd - kStandPullMarginYd;
     auto inShotOf = [&](const UnitFact& u) { return u.losLead && shotYdOf(u) <= inShot && StandPullLosAheadOk(u); };
+    NoteStandPullAheadBlocked(r, f, st);
     // The party's spot against the stand: a unit is judged unable to come only from the stand (off it, the walk back
     // brings the party there first and the unit is judged there), and the clearance is read at the stand.
     float const fromStand = st ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) : 0.0f;
@@ -35853,6 +35900,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
                     return;
                 }
                 float const inShot = f.leadShotYd - kStandPullMarginYd;
+                NoteStandPullAheadBlocked(r, f, st);
                 float const shotYd = StandPullShotYd(*st, *pick, Tuning().patrollerShotGate);
                 bool const standShotOk = !StandPullPatrollerWaits(r, &s, *pick) && shotYd <= inShot && StandPullLosAheadOk(*pick);
                 bool const leadShotOk = StandPullLeadShotReaches(f, *pick);
