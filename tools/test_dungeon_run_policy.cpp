@@ -105519,7 +105519,9 @@ static void PostClearArmLeash(Run& r)
 static Run PostClearArmedRun(DungeonPlan& plan, Facts& f)
 {
     Run r = Start(&plan, 1);
-    f = Party(220.0f);
+    f = Party(231.2f);
+    f.leadY = 43.2f;
+    f.leadZ = 115.7f;
     PostClearArmLeash(r);
     CompletePullRowClear(r, f, *Current(r));
     CHECK(r.step == 2 && Current(r) && Current(r)->kind == PlanStepKind::Rest);
@@ -105657,6 +105659,68 @@ static void TestPostClearTetherSurvivesPauseAndResume()
         CHECK(r.state == State::Running && r.step == 2);
         ai::PostClearTether const pc = PostClearTetherFor(r);
         CHECK(pc.on && pc.x == 229.0f && pc.y == 40.0f && pc.z == 115.7f && pc.yd == 12.0f);
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherEndsWhenLeadFightsOrPartyLeaves()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        // Lead bot enters combat outside the tether: the post-clear tether ends, quoting the fight.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        f.leadInCombat = true;
+        f.leadX = 229.0f;
+        f.leadY = 40.0f + 18.0f;
+        f.leadZ = 115.7f;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "post-clear-tether-end")
+                CHECK(e.why == "post-clear tether ended: the lead bot is in combat");
+    }
+    {
+        // Lead out of combat: the +5 yd margin is slack; past it the tether ends and quotes the distance.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        f.leadX = 229.0f;
+        f.leadY = 40.0f + 17.0f;
+        f.leadZ = 115.7f;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(r.postClearOn && PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 0);
+        f.leadY = 40.0f + 17.5f;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "post-clear-tether-end")
+                CHECK(e.why == "post-clear tether ended: the lead bot is 17.5 yd from the tether point");
+    }
+    {
+        // A member in combat inside the margin keeps the tether; past the margin it ends, quoting the member.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        MemberFact m = MemberAt("Zcrog", 229.0f, 40.0f + 16.0f, 115.7f, 16.0f);
+        m.inCombat = true;
+        f.members = {m};
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(r.postClearOn && PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 0);
+        m.y = 40.0f + 17.5f;
+        f.members = {m};
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "post-clear-tether-end")
+                CHECK(e.why == "post-clear tether ended: Zcrog is 17.5 yd from the tether point");
     }
     SetTuning(saved);
 }
@@ -107943,6 +108007,7 @@ int main()
     TestPostClearTetherDropsAndEmitsEnd();
     TestPostClearTetherSurvivesPauseAndResume();
     TestPostClearTetherNeedsAStandPullRow();
+    TestPostClearTetherEndsWhenLeadFightsOrPartyLeaves();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

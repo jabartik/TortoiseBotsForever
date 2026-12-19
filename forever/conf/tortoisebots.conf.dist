@@ -1428,8 +1428,9 @@ TortoiseBots.Run.StandPullAdoptArrival = 0
 #                     post-clear tether anchored on the cleared row's stand (its leash anchor while the leash is on, else
 #                     its fight point, else its stand) for at most 120 s: while a member is in combat the fight tether
 #                     uses that anchor and the smaller of AiPlayerbot.DungeonRunFightTetherYd and this value, and holds
-#                     melee members on every target, not only a runner. A step change, a dead lead bot, a new stand
-#                     pull leash or the key read as 0 drops it. 0 keeps today's behaviour (off).
+#                     melee members on every target, not only a runner. A step change, a dead lead bot, the lead bot
+#                     in combat, the lead bot or any member more than this value plus 5 yd from the tether point, a
+#                     new stand pull leash or the key read as 0 drops it. 0 keeps today's behaviour (off).
 #                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #

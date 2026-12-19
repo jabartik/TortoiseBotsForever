@@ -4103,7 +4103,8 @@ struct Run
     float standLeashX = 0.0f, standLeashY = 0.0f, standLeashZ = 0.0f;
     // #1265: after a stand-pull row clears onto a Rest or WaitClear row, the post-clear tether holds melee on any target
     // around the cleared row's stand for at most kPostClearTetherCapMs. ResetStep keeps it (a pause and resume keep it);
-    // a step change, a dead lead, a new leash, the key now 0 or the cap ends it (PostClearTetherTick).
+    // a step change, a dead lead, the lead in combat, the lead or any member more than the armed yd plus 5 yd from the
+    // anchor, a new leash, the key now 0 or the cap ends it (PostClearTetherTick).
     bool postClearOn = false;
     std::size_t postClearStep = static_cast<std::size_t>(-1);
     float postClearX = 0.0f, postClearY = 0.0f, postClearZ = 0.0f;
@@ -20996,8 +20997,8 @@ TB_RUN_FN ai::StandPullLeash StandLeashFor(const Run& r)
 }
 
 // #1265: every running tick (right after StandLeashTick): the post-clear tether lives while the run stays on its step, the
-// lead bot is alive, no new leash took over, the key is still on, and its cap has not run out. A drop emits
-// `post-clear-tether-end` naming why.
+// lead bot is alive and not in combat, the lead bot and every member stay within the armed yd plus 5 yd of the anchor,
+// no new leash took over, the key is still on, and its cap has not run out. A drop emits `post-clear-tether-end` naming why.
 inline void PostClearTetherTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (!r.postClearOn)
@@ -21026,6 +21027,27 @@ inline void PostClearTetherTick(Run& r, const Facts& f, std::uint32_t dt)
     {
         ClearPostClearTether(r, "the cap ran out after " + std::to_string(kPostClearTetherCapMs / 1000) + " s");
         return;
+    }
+    if (f.leadInCombat)
+    {
+        ClearPostClearTether(r, "the lead bot is in combat");
+        return;
+    }
+    float const marginYd = r.postClearYd + 5.0f;
+    float const leadYd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.postClearX, r.postClearY, r.postClearZ);
+    if (leadYd > marginYd)
+    {
+        ClearPostClearTether(r, "the lead bot is " + Num(leadYd) + " yd from the tether point");
+        return;
+    }
+    for (MemberFact const& m : f.members)
+    {
+        float const memberYd = ai::PlanDistance(m.x, m.y, m.z, r.postClearX, r.postClearY, r.postClearZ);
+        if (memberYd > marginYd)
+        {
+            ClearPostClearTether(r, m.name + " is " + Num(memberYd) + " yd from the tether point");
+            return;
+        }
     }
     r.postClearMs += dt;
 }
