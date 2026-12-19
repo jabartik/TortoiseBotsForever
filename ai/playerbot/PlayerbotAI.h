@@ -1104,6 +1104,9 @@ public:
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
     Unit* SelfDefenceTarget();
+    // TortoiseBots.Run.IgnoreUnattackable: while the run's walk covers this bot, a target the bot cannot attack is
+    // ignored (no self-defence order, no combat start, no attacker list entry). Checked cheaply before the run lookup.
+    bool WalkIgnoresUnattackable(Unit* target);
     // The most recent live hostile damager inside the answer window, if any.
     Unit* RecentHostileDamager();
     bool WasRecentlyDamagedBy(Unit* unit);

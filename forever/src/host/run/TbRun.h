@@ -311,13 +311,13 @@ struct StartOutcome
 // `fromStep` (`.tb run start <leader> <plan> from step N|leg L`): a placed start; the run begins at that plan index and a walk back never goes before it.
 // `untilStep`/`untilText` (`.tb run start ... until boss|step N|leg L`, resolved by PreflightStart): the step the run stops before.
 StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0, size_t untilStep = size_t(-1),
-    std::string const& untilText = {});
+    std::string const& untilText = {}, size_t walkFrom = size_t(-1));
 
 // Issue #139: the opt-in player-led start. `commander` is the player who typed `lead=player` (he leads the party), `tank` the bot named on the command.
 // Nothing is bound (every bot of the party is commanded by the player already, `not-commanded` otherwise); nothing changes when a code is returned.
 // Codes: those of StartRun, plus disabled commander-is-bot not-grouped raid not-leader group-bound no-bots group-too-large not-controllable not-live
 // bot-bound tank-not-in-party tank-not-bot no-tank not-commanded.
-StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan const* plan, uint32 nowMs);
+StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0);
 
 struct StopOutcome
 {

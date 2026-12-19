@@ -71,6 +71,17 @@ void TestLeadWord()
     CHECK(pl::TakeLeadWord(w) == LeadWord::None && w.size() == 2);
 }
 
+void TestRosterOwnsBot()
+{
+    // A bot-led run owns its whole party; a player-led run only its tank and bound roster.
+    CHECK(pl::RosterOwnsBot(false, false, false));
+    CHECK(pl::RosterOwnsBot(false, true, false));
+    CHECK(pl::RosterOwnsBot(false, false, true));
+    CHECK(pl::RosterOwnsBot(true, true, false));
+    CHECK(pl::RosterOwnsBot(true, false, true));
+    CHECK(!pl::RosterOwnsBot(true, false, false));
+}
+
 void TestStartAccepts()
 {
     pl::StartVerdict v = pl::DecideStart(Party({ Bot("Tanky", true), Bot("Healy"), Bot("Stabby") }));
@@ -361,6 +372,7 @@ void TestHeldWhenHeIsAway()
 int main()
 {
     TestLeadWord();
+    TestRosterOwnsBot();
     TestStartAccepts();
     TestStartRefusals();
     TestGmWalksToTheFirstBoss();

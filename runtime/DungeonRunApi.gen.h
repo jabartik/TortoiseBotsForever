@@ -158,6 +158,8 @@ bool WipeSkip(const Run& r);
 
 bool WipeSkip(const Run& r);
 
+void ClearPlayerLedWalkCover(Run& r);
+
 void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr);
 
 const PlanStep* EventHoldAhead(const Run& r);
@@ -232,6 +234,8 @@ ai::StandChaseVeto StandChaseVetoFor(const Run& r);
 bool StandChaseVetoedUnit(const ai::StandChaseVeto& v, const Run& r, std::uint32_t spawnId,
     std::uint32_t formationSpawnId, bool rowSurvivor, float tx, float ty, float tz);
 
+bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId);
+
 bool AuthoredStandStep(const Run& r);
 
 PullHoldSpot PullHoldHealer(bool keyOn, float ydToTank, bool sightToTank, float healerX, float healerY, float healerZ);
@@ -270,6 +274,8 @@ bool TooFarLegPick(const Run& r, const Facts& f, const std::vector<PathPoint>& p
 
 int PickApproachStand(const Run& r, const PlanStep& s, const std::vector<StandCandidate>& candidates,
     const std::vector<StandHostile>& hostiles, std::uint32_t team);
+
+void ArmPlacedReplay(Run& r, std::size_t from);
 
 bool PathWalkable(bool noPath, bool incomplete, float sx, float sy, float sz, float endX, float endY, float endZ,
     float x, float y, float z);
@@ -314,6 +320,10 @@ void KeepChaseOwnSpawns(Run& r, Facts& f);
 void KeepChaseFightStarted(Run& r, const Facts& f);
 
 void ScopeStandPullFacts(Run& r, Facts& f);
+
+const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t formation);
+
+bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);
 
 bool StepFightUnitHolds(Run const& r, OwnUnitFact const& u);
 
@@ -376,6 +386,8 @@ bool CombatLetGo(const Run& r);
 bool CombatLetGoAllowsSkip(const Run& r, bool fighting);
 
 std::vector<std::string> HeldCombatSweepNames(const Run& r, const Facts& f);
+
+void FinalizePlayerLedWalkCover(Run& r, const Facts& f, const std::string& order);
 
 Run::CombatDropKind DropKindOf(const Run& r, const std::string& name);
 

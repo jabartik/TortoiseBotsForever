@@ -517,11 +517,19 @@ void TestWanderWaitTuningRoundTrips()
 {
     DungeonRun::RunTuning tuned;
     tuned.standPullWanderWaitMs = 30000;
+    tuned.ignoreUnattackable = true;
+    tuned.standPullAwayLocate = true;
     std::string const text = DecisionCapture::TuningJson(tuned);
     MiniJson::Value const written = ParseText(text);
     CHECK(DecodeTuning(written).standPullWanderWaitMs == 30000);
+    CHECK(DecodeTuning(written).ignoreUnattackable);
+    CHECK(DecodeTuning(written).standPullAwayLocate);
     MiniJson::Value const older = ParseText("{}");
     CHECK(DecodeTuning(older).standPullWanderWaitMs == 0);
+    CHECK(!DecodeTuning(older).ignoreUnattackable);
+    CHECK(!DecodeTuning(older).standPullAwayLocate);
+    MiniJson::Value const off = ParseText("{\"ignoreUnattackable\":false}");
+    CHECK(!DecodeTuning(off).ignoreUnattackable);
 }
 
 // The patrol shot gate's key is part of each tick's tuning: the capture writes it and the replay reads it back, so a
@@ -649,6 +657,71 @@ void TestSchemaMismatchNamesTheDiff()
     CHECK(missingReport.failures.front().find("missing") != std::string::npos);
 }
 
+bool IsPreFeatureField(const std::string& name)
+{
+    return name == "attackablePartner" || name == "walkBot" || name == "walkCover" || name == "walkMembers" ||
+        name == "gatherMoveSent" || name == "playerLedWalk" || name == "playerLedWalkFollow" ||
+        name == "playerLedWalkSummon" || name == "playerLedWalkX" || name == "playerLedWalkY" ||
+        name == "playerLedWalkZ";
+}
+
+void StripPreFeatureFields(MiniJson::Value& value)
+{
+    if (value.kind == MiniJson::Value::Object)
+    {
+        value.obj.erase(std::remove_if(value.obj.begin(), value.obj.end(), [](auto const& entry)
+        {
+            return IsPreFeatureField(entry.first);
+        }), value.obj.end());
+        for (auto& entry : value.obj)
+            StripPreFeatureFields(entry.second);
+    }
+    else if (value.kind == MiniJson::Value::Array)
+        for (MiniJson::Value& element : value.arr)
+            StripPreFeatureFields(element);
+}
+
+bool RecordGatherCapture(Capture& capture, bool& gatherSent)
+{
+    MemSink sink;
+    ai::DungeonPlan plan;
+    ai::BossTacticTable tactics;
+    BuildScenarioPlan(plan, tactics);
+    DecisionCapture::Limits limits;
+    limits.keyframeEvery = 60;
+    limits.segmentBytes = 1ull << 30;
+    DecisionCapture::HeaderInfo header = ScenarioHeader();
+    header.captureId = "20261102T161939Z-synthetic-gather";
+    DecisionCapture::Recorder recorder(header, limits, sink);
+    DungeonRun::Run run = DungeonRun::Start(&plan);
+    run.liveTactics = &tactics;
+    gatherSent = false;
+    for (std::uint64_t seq = 1; seq <= 16; ++seq)
+    {
+        DungeonRun::Facts facts;
+        ScenarioFacts(seq, facts);
+        if (seq >= 10 && seq <= 14)
+        {
+            for (DungeonRun::MemberFact& member : facts.members)
+                if (member.name == "Healy" || member.name == "Sneaky")
+                {
+                    member.yd = 30.0f;
+                    member.x = facts.leadX + 30.0f;
+                }
+            facts.maxMemberYd = 30.0f;
+        }
+        std::uint64_t const now = kScenarioStartUnixMs + seq * 1000ull;
+        recorder.BeforeTick(run, facts, 1000, now);
+        std::string const order = DungeonRun::Tick(run, facts, 1000);
+        recorder.AfterTick(run, order);
+        if (!order.empty() && order == run.gatherOrder)
+            gatherSent = true;
+    }
+    recorder.End(kScenarioStartUnixMs + 17ull * 1000ull, "stopped");
+    std::string err;
+    return LoadLines(sink.lines, capture, err);
+}
+
 void TestPlanHashMismatch()
 {
     MiniJson::Value plan;
@@ -733,6 +806,74 @@ void TestUpgrade()
         auto const* key = tick.Find("key");
         CHECK(bool(tick.Find("run")->Find("walkGoalZ")) == bool(key && key->b));
     }
+
+    // A pre-key fixture with moves carries none of the walk coverage fields: with the key off they stay at their
+    // defaults, so the upgrade must still reproduce every tick.
+    std::string oldWalkSchema = kDecisionSchemaText;
+    for (const char* marker : {"  walkBot: std::string", "  walkCover: Run::WalkCover", "  walkMembers: std::set<std::string>"})
+        oldWalkSchema = RemoveLine(oldWalkSchema, marker);
+    CHECK(oldWalkSchema != kDecisionSchemaText);
+    CHECK(WriteText(gRoot / "base" / "schemas" / "ffffffffffffffff.txt", oldWalkSchema));
+    MiniJson::Value preWalk;
+    CHECK(LoadJson(gBaseFixture, preWalk));
+    for (auto& entry : preWalk.obj)
+        if (entry.first == "schema")
+            entry.second = VString("ffffffffffffffff");
+    for (auto& entry : preWalk.obj)
+        if (entry.first == "ticks")
+            for (auto& tick : entry.second.arr)
+                for (auto& field : tick.obj)
+                    if (field.first == "run" || field.first == "post")
+                        field.second.obj.erase(std::remove_if(field.second.obj.begin(), field.second.obj.end(),
+                            [](auto const& f)
+                            {
+                                return f.first == "walkBot" || f.first == "walkCover" || f.first == "walkMembers";
+                            }), field.second.obj.end());
+    CHECK(WriteVariant("upgrade-pre-walk", preWalk));
+    CHECK(UpgradeFixture(Variant("upgrade-pre-walk").string(), err, summary));
+    Fixture preWalkUpgraded;
+    CHECK(LoadFixture(Variant("upgrade-pre-walk").string(), preWalkUpgraded, err));
+    preWalkUpgraded.status = "fixed";
+    CHECK(Replay(preWalkUpgraded).pass);
+
+    // An actual pre-feature capture whose run sends a gather (the old post-state has no gatherMoveSent and expects it
+    // false): upgrading and replaying with the key off must still reproduce every tick.
+    Capture gatherCapture;
+    bool gatherSent = false;
+    CHECK(RecordGatherCapture(gatherCapture, gatherSent));
+    CHECK(gatherSent);
+    ExtractOptions gatherOptions;
+    gatherOptions.fromSeq = 1;
+    gatherOptions.toSeq = 16;
+    gatherOptions.name = "pre-gather";
+    gatherOptions.outDir = (gRoot / "base").string();
+    gatherOptions.segment = "scenario";
+    gatherOptions.status = "fixed";
+    std::string gatherPath;
+    CHECK(Extract(gatherCapture, gatherOptions, gatherPath, err));
+    std::string oldGatherSchema = kDecisionSchemaText;
+    for (const char* marker : {"  attackablePartner: bool", "  walkBot: std::string",
+             "  walkCover: Run::WalkCover", "  walkMembers: std::set<std::string>", "  gatherMoveSent: bool",
+             "  playerLedWalk: bool", "  playerLedWalkFollow: bool", "  playerLedWalkSummon: bool",
+             "  playerLedWalkX: float", "  playerLedWalkY: float", "  playerLedWalkZ: float"})
+        oldGatherSchema = RemoveLine(oldGatherSchema, marker);
+    CHECK(oldGatherSchema != kDecisionSchemaText);
+    CHECK(WriteText(gRoot / "base" / "schemas" / "9999999999999999.txt", oldGatherSchema));
+    MiniJson::Value gatherRoot;
+    CHECK(LoadJson(gatherPath, gatherRoot));
+    for (auto& entry : gatherRoot.obj)
+        if (entry.first == "schema")
+            entry.second = VString("9999999999999999");
+    StripPreFeatureFields(gatherRoot);
+    CHECK(WriteText(gatherPath, MiniJson::Raw(gatherRoot)));
+    bool const gatherUpgraded = UpgradeFixture(gatherPath, err, summary);
+    if (!gatherUpgraded)
+        std::cerr << "pre-gather upgrade failed: " << err << "\n";
+    CHECK(gatherUpgraded);
+    Fixture gatherFixture;
+    CHECK(LoadFixture(gatherPath, gatherFixture, err));
+    gatherFixture.status = "fixed";
+    CHECK(Replay(gatherFixture).pass);
 
     std::string retyped = ReplaceOnce(kDecisionSchemaText, "  total: std::uint32_t", "  total: std::string");
     CHECK(retyped != kDecisionSchemaText);

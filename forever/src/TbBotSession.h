@@ -160,6 +160,9 @@ public:
     // Bounded like the queue (the oldest failed cast dropped); thread-safe.
     uint64_t CastFailureSerial() const;
     bool TakeSpellFailure(uint32_t spellId, uint64_t afterSerial, CastResult& out);
+    // The same for any failed cast with this reason (the run's pull reads SPELL_FAILED_LINE_OF_SIGHT): consumes the
+    // first entry past afterSerial, so older failures of another cast stay ignored.
+    bool TakeSpellFailureReason(uint32_t reason, uint64_t afterSerial, CastResult& out);
     // The latest SMSG_CAST_FAILED the core sent during this bot's own engine tick (see EngineTickScope): the answer to a core call
     // that returns nothing, such as Player::CastItemUseSpell. Returns false when there is none since the last take. World thread.
     bool TakeInTickRefusal(CastResult& out);
