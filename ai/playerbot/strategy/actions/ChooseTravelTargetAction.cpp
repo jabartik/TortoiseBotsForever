@@ -497,6 +497,7 @@ namespace
         int32_t cellY = 0;
         std::string purpose;
         time_t storedAt = 0;
+        uint64_t destinationGeneration = 0;
     };
 
     std::mutex sTravelPickMutex;
@@ -510,6 +511,15 @@ namespace
         if (sTravelPickScans.size() > 512)
             sTravelPickScans.clear();
     }
+}
+
+namespace ai
+{
+void InvalidateTravelPickResumes()
+{
+    std::lock_guard<std::mutex> lock(sTravelPickMutex);
+    sTravelPickScans.clear();
+}
 }
 
 bool ChooseTravelTargetAction::Execute(Event& event)
@@ -541,7 +551,9 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         if (resumeIt != sTravelPickScans.end() && resumeIt->second.purpose == futureTravelPurpose)
         {
             TravelPickResume& resume = resumeIt->second;
-            if (resume.botMap == botPos.GetMapId() && resume.cellX == botCellX && resume.cellY == botCellY)
+            if (!TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration()))
+                sTravelPickScans.erase(resumeIt);
+            else if (resume.botMap == botPos.GetMapId() && resume.cellX == botCellX && resume.cellY == botCellY)
                 resuming = true;
             else
             {
@@ -678,6 +690,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
             resume.cellY = botCellY;
             resume.purpose = futureTravelPurpose;
             resume.storedAt = time(nullptr);
+            resume.destinationGeneration = TravelDestinationGeneration();
         }
         return true;
     }

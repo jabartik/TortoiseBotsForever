@@ -973,8 +973,19 @@ def test_reanchor_rules():
     assert any('same patrol' in l for l in log) and any('re-anchored' in l for l in log), log
 
 
+def _tsv_optional(value):
+    """One optional TSV field: SQL NULL is empty, while zero and every other value stay distinct from NULL."""
+    if value is None:
+        return ''
+    if isinstance(value, float):
+        return f"{value:.3f}"
+    return str(value)
+
+
 def write_tsv(files, path, with_legs):
     """The rows of every plan in one TSV, for test_dungeon_plan_rows.cpp / test_plan_start.cpp."""
+    optional = ('stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer', 'rest_hp_pct',
+                'rest_mana_pct', 'hook')
     with open(path, 'w') as out:
         for name, (plan_path, _map) in sorted(files.items()):
             T = read_plan(plan_path)
@@ -989,10 +1000,14 @@ def write_tsv(files, path, with_legs):
             # Feed the loader and start resolver the same Blackmaw rows checked for clearance.
             steps = final_plan(name)[0].values() if name == 'blackmaw_hold' else T['ai_dungeon_step'][1]
             for s in sorted(steps, key=lambda s: (int(s['leg']), int(s['seq']))):
-                out.write('\t'.join(['S', name, str(s['leg']), str(s['seq']), s['kind'], str(s['entry']),
-                                     f"{float(s['x']):.3f}", f"{float(s['y']):.3f}", f"{float(s['z']):.3f}",
-                                     f"{float(s['radius']):.3f}", str(s['item']), str(s['param']), str(s['flags']),
-                                     str(s['timeout_s']), str(s['entries'])]) + '\n')
+                fields = ['S', name, str(s['leg']), str(s['seq']), s['kind'], str(s['entry']),
+                          f"{float(s['x']):.3f}", f"{float(s['y']):.3f}", f"{float(s['z']):.3f}",
+                          f"{float(s['radius']):.3f}", str(s['item']), str(s['param']), str(s['flags']),
+                          str(s['timeout_s']), str(s['entries']),
+                          str(s.get('door', 0)), str(s.get('vendor', 0)), str(s.get('vendor_item', 0)),
+                          str(s.get('vendor_count', 0)), str(s.get('object_state', 0))]
+                fields.extend(_tsv_optional(s.get(col)) for col in optional)
+                out.write('\t'.join(fields) + '\n')
 
 
 def run_rows_loader(files, work):
@@ -2057,6 +2072,12 @@ STEP_COLUMNS = {'plan': NO_DEFAULT, 'leg': NO_DEFAULT, 'seq': NO_DEFAULT, 'kind'
                 'hook': None}
 UNIT_COLUMNS = {'plan': NO_DEFAULT, 'leg': NO_DEFAULT, 'seq': NO_DEFAULT, 'idx': NO_DEFAULT, 'entry': NO_DEFAULT,
                 'x': NO_DEFAULT, 'y': NO_DEFAULT, 'z': NO_DEFAULT, 'role': 'pack', 'comment': ''}
+# The eight nullable ai_dungeon_step columns (2026_12_12_99_tortoisebots_step_pull_overrides.sql). Every other step and
+# unit column is NOT NULL in the shipped schema, so the replay refuses NULL there as strict SQL does.
+NULLABLE_STEP_COLUMNS = frozenset({
+    'stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer', 'rest_hp_pct',
+    'rest_mana_pct', 'hook'})
+NULLABLE_COLUMNS = {'ai_dungeon_step': NULLABLE_STEP_COLUMNS, 'ai_dungeon_step_unit': frozenset()}
 # The same schema's unsigned columns: MySQL evaluates `col - n` as a bigint unsigned, so a subtrahend above the row's value aborts
 # the statement with error 1690 (BIGINT UNSIGNED value is out of range) instead of matching no row.
 UNSIGNED_COLUMNS = {
@@ -2094,7 +2115,15 @@ def _fill_schema_defaults(row, columns, source, stmt):
             row[col] = default
 
 
-def _apply_duplicate_update(row, values_row, text, source, stmt, columns):
+def _reject_required_nulls(row, table, source, stmt):
+    """Refuse an explicit SQL NULL on any column the shipped schema declares NOT NULL."""
+    nullable = NULLABLE_COLUMNS[table]
+    for col, value in row.items():
+        if value is None and col not in nullable:
+            raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
+
+
+def _apply_duplicate_update(row, values_row, text, source, stmt, columns, table):
     """Apply an INSERT's ON DUPLICATE KEY UPDATE assignments to the row already in the table: `col` = VALUES(`col`) takes the
     inserted tuple's value, a literal sets it, `col` = `col` changes nothing; any other expression raises, so the overlay never
     validates a row the server will not load. A `plan` assignment is a cross-plan move the overlay cannot model: it raises."""
@@ -2108,6 +2137,8 @@ def _apply_duplicate_update(row, values_row, text, source, stmt, columns):
         if (mv := re.fullmatch(r"VALUES\s*\(\s*`?(\w+)`?\s*\)", rhs, re.I)):
             row[col] = values_row[_canonical_col(mv.group(1), columns, source, stmt)]
         elif rhs.upper() == 'NULL':
+            if col not in NULLABLE_COLUMNS[table]:
+                raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             row[col] = None
         elif (lit := _parse_sql_literal(rhs)) is not None:
             row[col] = lit
@@ -2326,6 +2357,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
             inserted = [_canonical_row(r, cols, source, stmt) for r in parsed[tbl][1]]
             for r in inserted:
                 _fill_schema_defaults(r, cols, source, stmt)   # the columns this INSERT leaves out load with the schema's default
+                _reject_required_nulls(r, tbl, source, stmt)
             if tbl == 'ai_dungeon_step':
                 for s in inserted:
                     if s.get('plan') != name:
@@ -2334,7 +2366,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     if key in rows:
                         # the server applies the ON DUPLICATE KEY UPDATE to the row already there (IGNORE keeps it untouched)
                         if dup_part:
-                            _apply_duplicate_update(rows[key], s, dup_part, source, stmt, cols)
+                            _apply_duplicate_update(rows[key], s, dup_part, source, stmt, cols, tbl)
                             new_key = (int(rows[key]['leg']), int(rows[key]['seq']))
                             if new_key != key:
                                 if new_key in rows:   # the primary key: the server rejects the INSERT too
@@ -2352,7 +2384,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     key = (int(u['leg']), int(u['seq']), int(u['idx']))
                     if key in by_key:
                         if dup_part:
-                            _apply_duplicate_update(by_key[key], u, dup_part, source, stmt, cols)
+                            _apply_duplicate_update(by_key[key], u, dup_part, source, stmt, cols, tbl)
                             new_key = (int(by_key[key]['leg']), int(by_key[key]['seq']), int(by_key[key]['idx']))
                             if new_key != key:
                                 if new_key in by_key:   # the primary key: the server rejects the INSERT too
@@ -2418,6 +2450,8 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                 col, rhs = _canonical_col(mc.group(1), cols, source, stmt), mc.group(2).strip()
                 lit = _parse_sql_literal(rhs)
                 if rhs.upper() == 'NULL':
+                    if col not in NULLABLE_COLUMNS[tbl]:
+                        raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
                     assigns.append((col, 'set', None))
                 elif lit is not None:
                     assigns.append((col, 'set', lit))
@@ -30364,6 +30398,151 @@ def test_pull_override_columns_parse():
     return problems
 
 
+def test_migration_null_rules():
+    """Only the eight nullable step fields accept NULL in INSERT, ON DUPLICATE KEY UPDATE and UPDATE."""
+    problems = []
+    cols = ("`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, `timeout_s`, "
+            "`entries`, `comment`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`, `patrol_clear_yd`, "
+            "`pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`")
+    base = (f"INSERT INTO `ai_dungeon_step` ({cols}) VALUES\n"
+            "('probe', 0, 1, 'pull', 0, 0, 0, 0, 0, 0, 0, 0, 60, '1234', '', NULL, NULL, 30, NULL, NULL, NULL, NULL, NULL);\n")
+    try:
+        rows, units = apply_migration({}, [], base, 'probe')
+    except Exception as exc:
+        return [f"valid nullable INSERT refused: {exc}"]
+    key = (0, 1)
+    if key not in rows or rows[key].get('patrol_wait_s') != 30 or rows[key].get('stand_leash_yd') is not None:
+        problems.append(f"nullable INSERT parsed as {rows.get(key)!r}")
+        return problems
+    rows = {k: dict(v) for k, v in rows.items()}
+    units = [dict(u) for u in units]
+
+    def rejected(statement, what):
+        try:
+            apply_migration(rows, units, statement, 'probe')
+        except ValueError:
+            return None
+        return f"{what} accepted NULL on a required column"
+
+    clear_nullable = ("UPDATE `ai_dungeon_step` SET `patrol_wait_s` = NULL "
+                      "WHERE `plan` = 'probe' AND `leg` = 0 AND `seq` = 1;\n")
+    try:
+        cleared, _ = apply_migration(rows, units, clear_nullable, 'probe')
+        if cleared[key].get('patrol_wait_s') is not None:
+            problems.append(f"clearing patrol_wait_s gave {cleared[key].get('patrol_wait_s')!r}")
+    except Exception as exc:
+        problems.append(f"clearing nullable patrol_wait_s refused: {exc}")
+    for column in ('flags', 'x'):
+        text = (f"UPDATE `ai_dungeon_step` SET `{column}` = NULL "
+                "WHERE `plan` = 'probe' AND `leg` = 0 AND `seq` = 1;\n")
+        problem = rejected(text, f"UPDATE clearing {column}")
+        if problem:
+            problems.append(problem)
+
+    incoming = "0, 1, 'pull', 0, 0, 0, 0, 0, 0, 0, 0, 60, '1234', '', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL"
+    insert_bad = (f"INSERT INTO `ai_dungeon_step` ({cols}) VALUES\n"
+                  "('probe', 0, 2, 'pull', 0, 0, 0, 0, 0, 0, 0, NULL, 60, '1234', '', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);\n")
+    problem = rejected(insert_bad, 'INSERT')
+    if problem:
+        problems.append(problem)
+    dup_ok = (f"INSERT INTO `ai_dungeon_step` ({cols}) VALUES\n('probe', {incoming})\n"
+              "ON DUPLICATE KEY UPDATE `patrol_wait_s` = NULL;\n")
+    try:
+        updated, _ = apply_migration(rows, units, dup_ok, 'probe')
+        if updated[key].get('patrol_wait_s') is not None:
+            problems.append(f"duplicate-key clear gave {updated[key].get('patrol_wait_s')!r}")
+    except Exception as exc:
+        problems.append(f"duplicate-key clear of patrol_wait_s refused: {exc}")
+    dup_bad = (f"INSERT INTO `ai_dungeon_step` ({cols}) VALUES\n('probe', {incoming})\n"
+               "ON DUPLICATE KEY UPDATE `flags` = NULL;\n")
+    problem = rejected(dup_bad, 'ON DUPLICATE KEY UPDATE')
+    if problem:
+        problems.append(problem)
+    return problems
+
+
+def _tsv_roundtrip_fixture_sql():
+    plan_cols = '`plan`, `map`, `cc_priority`, `cc_always`, `kill_first`, `cc_never`'
+    step_cols = ("`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, "
+                 "`timeout_s`, `entries`, `comment`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`, "
+                 "`patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`")
+    valid = (f"INSERT INTO `ai_dungeon_plan` ({plan_cols}) VALUES\n('probe', 1, '', '', '', '');\n"
+             "INSERT INTO `ai_dungeon_leg` (`plan`, `leg`, `name`) VALUES\n('probe', 0, 'probewalk');\n"
+             "INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, "
+             "`param`, `flags`, `timeout_s`, `entries`, `comment`, `stand_leash_yd`, `hook`) VALUES\n"
+             "('probe', 0, 0, 'lua', 0, 0, 0, 0, 0, 0, 0, 0, 60, '', '', NULL, 'brazier');\n")
+    invalid = (f"INSERT INTO `ai_dungeon_plan` ({plan_cols}) VALUES\n('probe_bad', 1, '', '', '', '');\n"
+               f"INSERT INTO `ai_dungeon_step` ({step_cols}) VALUES\n"
+               "('probe_bad', 0, 0, 'pull', 0, 0, 0, 0, 0, 0, 0, 8192, 60, '1234', '', 1.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL),\n"
+               "('probe_bad', 0, 1, 'pull', 0, 0, 0, 0, 0, 0, 0, 8192, 60, '1234', '', NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL),\n"
+               "('probe_bad', 0, 2, 'pull', 0, 0, 0, 0, 0, 0, 0, 8192, 60, '1234', '', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);\n")
+    return valid, invalid
+
+
+def test_tsv_round_trip_overrides():
+    """write_tsv carries the optional columns through both loaders, preserving NULL versus zero."""
+    problems = []
+    valid_sql, invalid_sql = _tsv_roundtrip_fixture_sql()
+    with tempfile.TemporaryDirectory() as work:
+        valid_path = os.path.join(work, 'probe_valid_plan.sql')
+        invalid_path = os.path.join(work, 'probe_invalid_plan.sql')
+        for path, text in ((valid_path, valid_sql), (invalid_path, invalid_sql)):
+            with open(path, 'w', encoding='utf-8') as out:
+                out.write(text)
+        valid_tsv = os.path.join(work, 'probe_valid.tsv')
+        invalid_tsv = os.path.join(work, 'probe_invalid.tsv')
+        write_tsv({'probe': (valid_path, 1)}, valid_tsv, with_legs=False)
+        write_tsv({'probe_bad': (invalid_path, 1)}, invalid_tsv, with_legs=False)
+        start_tsv = os.path.join(work, 'probe_start.tsv')
+        write_tsv({'probe': (valid_path, 1)}, start_tsv, with_legs=True)
+
+        with open(valid_tsv, encoding='utf-8') as f:
+            valid_steps = [line.rstrip('\n').split('\t') for line in f if line.startswith('S\t')]
+        if len(valid_steps) != 1 or len(valid_steps[0]) != 28:
+            problems.append(f"brazier row wrote {len(valid_steps[0]) if valid_steps else 0} fields, not 28")
+        else:
+            if valid_steps[0][20] != '' or valid_steps[0][27] != 'brazier':
+                problems.append(f"brazier row wrote stand_leash_yd={valid_steps[0][20]!r} hook={valid_steps[0][27]!r}")
+        with open(invalid_tsv, encoding='utf-8') as f:
+            bad_steps = [line.rstrip('\n').split('\t') for line in f if line.startswith('S\t')]
+        if len(bad_steps) != 3 or any(len(row) != 28 for row in bad_steps):
+            problems.append(f"invalid fixture rows wrote {[len(row) for row in bad_steps]} fields, not three 28-field rows")
+        else:
+            if not bad_steps[0][20] or float(bad_steps[0][20]) != 1.0:
+                problems.append(f"stand_leash_yd 1.0 wrote as {bad_steps[0][20]!r}")
+            if bad_steps[1][25] != '0':
+                problems.append(f"rest_hp_pct zero wrote as {bad_steps[1][25]!r}, not '0'")
+        if problems:
+            return problems
+
+        rows_bin = os.path.join(work, 'test_dungeon_plan_rows')
+        start_bin = os.path.join(work, 'test_plan_start')
+        try:
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', os.path.join(REPO, 'tools', 'test_dungeon_plan_rows.cpp'),
+                            '-o', rows_bin], check=True, capture_output=True, text=True)
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-I', REPO,
+                            os.path.join(REPO, 'forever', 'tools', 'test_plan_start.cpp'), '-o', start_bin],
+                           check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError as exc:
+            return [f"loader fixture compile failed: {exc.stderr.strip()[:400]}"]
+        with open(valid_tsv, encoding='utf-8') as stdin:
+            run = subprocess.run([rows_bin], stdin=stdin, capture_output=True, text=True)
+        lines = run.stdout.strip().splitlines()
+        if run.returncode or not lines or lines[-1] != 'rows 1 refused 0':
+            problems.append(f"brazier row did not pass the rows loader: {run.stdout.strip()[:400]}")
+        with open(invalid_tsv, encoding='utf-8') as stdin:
+            run = subprocess.run([rows_bin], stdin=stdin, capture_output=True, text=True)
+        lines = run.stdout.strip().splitlines()
+        bad = [line for line in lines if line.startswith('refused ')]
+        if (run.returncode == 0 or not lines or lines[-1] != 'rows 1 refused 2' or
+                bad != ['refused probe_bad 0 0 pull BadOverride', 'refused probe_bad 0 1 pull BadOverride']):
+            problems.append(f"invalid overrides did not round-trip as BadOverride: {run.stdout.strip()[:500]}")
+        run = subprocess.run([start_bin, start_tsv], capture_output=True, text=True)
+        if run.returncode or 'plan start: PASS' not in run.stdout:
+            problems.append(f"brazier row did not pass the start loader: {(run.stdout + run.stderr).strip()[:500]}")
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -30378,6 +30557,18 @@ def main():
         return 1
     if shutil.which('g++') is None:
         print('FAIL: g++ is needed for the loader and start checks')
+        return 1
+    problems = test_migration_null_rules()
+    print('migration NULL rules:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
+    problems = test_tsv_round_trip_overrides()
+    print('TSV override round trip:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
         return 1
     files = shipped()
     reference = reference_maps()

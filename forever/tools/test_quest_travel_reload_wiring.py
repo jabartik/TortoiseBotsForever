@@ -58,6 +58,35 @@ class QuestTravelReload(unittest.TestCase):
         self.assertIn("AddDestination<QuestRelationTravelDestination>", body)
         self.assertIn("AddDestination<QuestObjectiveTravelDestination>", body)
 
+    def test_refresh_invalidates_pending_results_and_saved_scans_before_delete(self):
+        body = function(MGR, "void TravelMgr::RefreshQuestDestinations()")
+        # A reload advances the destination generation, resets every bot's pending/ready future result and
+        # clears the saved sliced-pick resumes before the old destinations are freed.
+        self.assertIn("AdvanceTravelDestinationGeneration();", body)
+        self.assertIn('GetValue<FutureDestinations*>("future travel destinations")', body)
+        self.assertIn("*future = FutureDestinations();", body)
+        self.assertIn("InvalidateTravelPickResumes();", body)
+        self.assertLess(body.index("AdvanceTravelDestinationGeneration();"), body.index("delete dest;"))
+        self.assertLess(body.index("*future = FutureDestinations();"), body.index("delete dest;"))
+        self.assertLess(body.index("InvalidateTravelPickResumes();"), body.index("delete dest;"))
+        # The map rebuild takes the exclusive destination lock; async readers take it shared.
+        self.assertIn("std::unique_lock<std::shared_mutex> writeLock(destinationReloadMutex);", body)
+        self.assertLess(body.index("writeLock(destinationReloadMutex)"), body.index("delete dest;"))
+        self.assertIn("std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);", MGR)
+        self.assertIn("DestinationList TravelMgr::GetDestinationsLocked(", MGR)
+        self.assertIn("DestinationList destinations = GetDestinationsLocked(", MGR)
+        self.assertIn("std::shared_mutex destinationReloadMutex;", MGR_H)
+
+    def test_chooser_rejects_scans_and_futures_from_a_previous_generation(self):
+        chooser = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
+        values = (ROOT / "ai/playerbot/strategy/values/TravelValues.h").read_text(encoding="utf-8")
+        self.assertIn("TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration())", chooser)
+        self.assertIn("resume.destinationGeneration = TravelDestinationGeneration();", chooser)
+        self.assertIn("void InvalidateTravelPickResumes();", (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.h").read_text(encoding="utf-8"))
+        self.assertIn("sTravelPickScans.clear();", chooser)
+        self.assertIn("generation_ = TravelDestinationGeneration();", values)
+        self.assertIn("generation_ == TravelDestinationGeneration()", values)
+
 
 if __name__ == "__main__":
     unittest.main()

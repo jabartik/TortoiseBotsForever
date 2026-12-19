@@ -19,6 +19,7 @@
 
 #include "playerbot/strategy/values/SharedValueContext.h"
 #include "playerbot/strategy/values/TravelValues.h"
+#include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
 #include "PathGenerator.h"
 #include "TravelNode.h"
 #include "PlayerbotAI.h"
@@ -2146,6 +2147,10 @@ void TravelMgr::RefreshQuestDestinations()
     if (destinationMap.empty())
         return;
 
+    // The quest destinations are about to be replaced: every result or pick
+    // that was built from the old map is stale from this point on.
+    AdvanceTravelDestinationGeneration();
+
     static TravelDestinationPurpose const questPurposes[] = {
         TravelDestinationPurpose::QuestGiver,
         TravelDestinationPurpose::QuestObjective1,
@@ -2167,7 +2172,9 @@ void TravelMgr::RefreshQuestDestinations()
                     retired.insert(dest);
     }
 
-    // Retire in-flight targets while their destination pointers are still valid.
+    // Retire in-flight targets and pending travel results while their
+    // destination pointers are still valid. Resetting an async future waits
+    // for its worker to finish before the map below is reclaimed.
     if (!retired.empty())
     {
         for (auto const& entry : ObjectAccessor::GetPlayers())
@@ -2183,8 +2190,16 @@ void TravelMgr::RefreshQuestDestinations()
             TravelTarget* target = holder ? holder->Get() : nullptr;
             if (target && retired.count(target->GetDestination()))
                 SetNullTravelTarget(target);
+            Value<FutureDestinations*>* futureHolder = context->GetValue<FutureDestinations*>("future travel destinations");
+            FutureDestinations* future = futureHolder ? futureHolder->Get() : nullptr;
+            if (future)
+                *future = FutureDestinations();
         }
     }
+    InvalidateTravelPickResumes();
+
+    // Serialize the map rebuild with async partition readers.
+    std::unique_lock<std::shared_mutex> writeLock(destinationReloadMutex);
 
     for (TravelDestinationPurpose purpose : questPurposes)
     {
@@ -3232,6 +3247,12 @@ bool TravelMgr::NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, fl
 
 DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const
 {
+    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
+    return GetDestinationsLocked(info, purposeFlag, entries, onlyPossible, maxDistance, allMaps);
+}
+
+DestinationList TravelMgr::GetDestinationsLocked(const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const
+{
     WorldPosition center = info.getPosition();
     DestinationList retDests;
 
@@ -3570,10 +3591,11 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
 
 PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance, int32 grindZoneFloor, uint32 excludeZoneId) const
 {
+    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
     sTravelMgr.GetPartitionsLock();
 
     PartitionedTravelList pointMap;
-    DestinationList destinations = GetDestinations(info, purposeFlag, entries, onlyPossible, maxDistance);
+    DestinationList destinations = GetDestinationsLocked(info, purposeFlag, entries, onlyPossible, maxDistance, false);
 
 
 
@@ -3656,6 +3678,7 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
 
 PartitionedTravelList TravelMgr::GetOrderZonePartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, uint32 zoneId, bool onlyPossible, float maxDistance) const
 {
+    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
     sTravelMgr.GetPartitionsLock();
 
     PartitionedTravelList pointMap;
@@ -3664,7 +3687,7 @@ PartitionedTravelList TravelMgr::GetOrderZonePartitions(const WorldPosition& cen
         sTravelMgr.GetPartitionsLock(false);
         return pointMap;
     }
-    DestinationList destinations = GetDestinations(info, purposeFlag, entries, onlyPossible, maxDistance);
+    DestinationList destinations = GetDestinationsLocked(info, purposeFlag, entries, onlyPossible, maxDistance, false);
 
     unsigned seed = GetStableTravelSelectionSeed(info.GetIdentitySeed(), purposeFlag,
         center.GetMapId(), center.getX(), center.getY());
