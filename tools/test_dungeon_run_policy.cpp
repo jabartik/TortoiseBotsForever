@@ -10,6 +10,7 @@
 #include "../forever/src/host/run/TbRunTasksPure.h"
 #include "../forever/src/host/run/TbRunHoldPure.h"
 #include "../forever/src/host/run/TbRunStopPure.h"
+#include "../forever/src/host/run/TbRunMidBindPure.h"
 #include "../forever/src/host/run/TbPlanMatch.h"
 
 #include <algorithm>
@@ -102462,6 +102463,111 @@ static void TestWipeReturnOwnStandOrdinaryPullUnchanged()
     }
 }
 
+// #1297: the mid-dungeon start pick: which step still has a live enemy or an unopened object, and where the
+// plan's own walk back to it begins.
+static void TestMidBindChooseStart()
+{
+    namespace MB = TortoiseBots::run::midbind;
+    using S = MB::StepState;
+    auto obs = [](std::initializer_list<S> states)
+    {
+        std::vector<MB::StepObs> out;
+        for (S s : states)
+        {
+            MB::StepObs o;
+            o.state = s;
+            out.push_back(o);
+        }
+        return out;
+    };
+    auto const npos = static_cast<std::size_t>(-1);
+    {
+        MB::StartPick const p = MB::ChooseStart(obs({S::Live, S::Live}), true, 0, 0, 0);
+        CHECK(!p.use && p.walkFrom == npos);
+    }
+    {
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Done, S::Done, S::Done, S::Live}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 4);
+    }
+    {
+        // A pack alive behind the party wins over every Done step after it.
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Live, S::Done, S::Done, S::Done, S::Done, S::Done}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 1);
+    }
+    {
+        // An Unknown move between Done steps is skipped: the party got past it.
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Unknown, S::Done, S::Live}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 3);
+    }
+    {
+        // An Unknown after the last Done step is the start.
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Done, S::Unknown}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 2);
+    }
+    {
+        // Ignored rows count as done and never stop the start.
+        MB::StartPick const p = MB::ChooseStart(obs({S::Ignored, S::Ignored, S::Live}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 2);
+    }
+    {
+        // A Live boss row and a Live closed door are the start.
+        MB::StartPick const boss = MB::ChooseStart(obs({S::Done, S::Done, S::Live, S::Live}), true, 0, 0, 0);
+        CHECK(boss.use && boss.start == 2);
+        MB::StartPick const door = MB::ChooseStart(obs({S::Done, S::Done, S::Done, S::Live}), true, 0, 0, 0);
+        CHECK(door.use && door.start == 3);
+    }
+    {
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Done}), true, 0, 0, 0);
+        CHECK(!p.use && p.why == "every step reads cleared");
+    }
+    {
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Live}), false, 0, 0, 0);
+        CHECK(!p.use && p.why == "the lead is not in the plan's instance");
+    }
+    {
+        std::vector<MB::StepObs> v(3);
+        v[0].state = S::Done; v[0].walkPoint = true; v[0].x = 10.0f;
+        v[1].state = S::Done; v[1].walkPoint = true; v[1].x = 20.0f;
+        v[2].state = S::Live; v[2].x = 50.0f;
+        MB::StartPick const near = MB::ChooseStart(v, true, 18, 0, 0);
+        CHECK(near.use && near.start == 2 && near.walkFrom == 1);
+        MB::StartPick const nearStart = MB::ChooseStart(v, true, 45, 0, 0);
+        CHECK(nearStart.use && nearStart.start == 2 && nearStart.walkFrom == npos);
+        MB::StartPick const tie = MB::ChooseStart(v, true, 15, 0, 0);
+        CHECK(tie.use && tie.walkFrom == 0);
+        std::vector<MB::StepObs> portal(4);
+        portal[0].state = S::Done; portal[0].walkPoint = true; portal[0].x = 10.0f;
+        portal[1].state = S::Done; portal[1].portal = true; portal[1].x = 5.0f;
+        portal[2].state = S::Done; portal[2].walkPoint = true; portal[2].x = 20.0f;
+        portal[3].state = S::Live; portal[3].x = 50.0f;
+        MB::StartPick const after = MB::ChooseStart(portal, true, 10, 0, 0);
+        CHECK(after.use && after.start == 3 && after.walkFrom == 2);
+    }
+}
+
+// #1297: Start(plan, K) with startStep = P and ArmPlacedReplay(P) walks the plan's own points from P, never a
+// direct order to K first.
+static void TestMidBindArmedReplayWalksPlanPoints()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Move, 20, 0, 0), Step(PlanStepKind::MoveDirect, 50, 0, 0)};
+    Run r = Start(&plan, 2);
+    r.startStep = 0;
+    ArmPlacedReplay(r, 0);
+    CHECK(r.walkBack && r.walkBackIdx == 0 && r.walkBackStart == 0);
+    CHECK(r.checkpoint == static_cast<std::size_t>(-1) && !r.routeKnown);
+    Facts f = Party(0);
+    std::string order = Tick(r, f);
+    CHECK(order == "move 10.0 0.0 0.0");
+    CHECK(order.find("direct") == std::string::npos);
+    f.leadX = 10.0f;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.walkBackIdx == 1);
+    order = Tick(r, f);
+    CHECK(order == "move 20.0 0.0 0.0");
+    CHECK(order.find("direct") == std::string::npos);
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -104669,6 +104775,8 @@ int main()
     TestStealthBaitUnreadSpawnIsNotDeath();
     TestStealthBaitOtherTeamSkipsWithoutBait();
     TestStealthBaitLeavingHoldsForFarPlayer();
+    TestMidBindChooseStart();
+    TestMidBindArmedReplayWalksPlanPoints();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

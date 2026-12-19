@@ -25366,6 +25366,29 @@ inline bool ReplayWalkBack(Run& r, const Facts& f)
     return true;
 }
 
+// A mid-dungeon start (#1297): the party stands at `from`, ahead of the run's first live step. Arms the plan's own
+// points walk from `from` to that step (the same fields ReplayWalkBack sets, with the checkpoint unknown).
+TB_RUN_FN void ArmPlacedReplay(Run& r, std::size_t from)
+{
+    r.strandReplay = false;
+    r.strandBotOnly = false;
+    r.strandFromOtherPart = false;
+    r.strandDue = false;
+    r.strandApproach = false;
+    r.strandPartial = false;
+    r.walkBackDirect = false;
+    r.shortcutWanted = r.shortcutFrom = static_cast<std::size_t>(-1);
+    r.walkBack = false;
+    r.approachHops = 0;
+    r.walkBackIdx = r.walkBackStart = from;
+    r.directLosWalk = false;
+    r.walkBack = true;
+    r.checkpoint = static_cast<std::size_t>(-1);
+    r.routeKnown = false;
+    r.routeCheck = false;
+    EnterPhase(r, Phase::Begin);
+}
+
 // A player pause restores the checkpoint by proximity (StartWalkBack), so on a folded route the lead bot
 // can stand on the near side of a direct step the restored point takes for crossed (the route comes back
 // below it): the walk back to that point finds no way across the hole. The plan's points are then replayed

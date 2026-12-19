@@ -1610,6 +1610,22 @@ TortoiseBots.Run.WipeReturnOwnStand = 0
 TortoiseBots.Run.TetherIdleGuard = 0
 
 #
+#    TortoiseBots.Run.MidBindResume
+#        Description: `.bot run start` with no `from` and no `until` words, on a lead that already stands in the plan's
+#                     instance, reads the plan's steps from the live world and starts at the first step that still has
+#                     a living enemy or an unopened object. The party replays the plan's own move points from the nearest
+#                     walked point after the last portal to that step, never cutting straight across; the start distance
+#                     check measures to that point. A player-led run starts at that step with the earlier steps done. If
+#                     every step reads cleared the start is refused ("every step of <plan> is already cleared; nothing
+#                     to run"). Console `.tb run start`, Lua `startrun`, `.tb run replan`, `prekill` and starts with
+#                     `from` or `until` words are unchanged. Read at each start, so `.reload config` applies to the next
+#                     start.
+#        Default:     0
+#
+
+TortoiseBots.Run.MidBindResume = 0
+
+#
 #    TortoiseBots.Run.TetherHoldAfterChecks
 #        Description: The fight tether's target hold (the unit the member was walked back from is neither picked nor reached toward for
 #                     8 s) is stamped only once the walk is actually made: after the party-walk guard, the walk-back veto and the

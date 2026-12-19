@@ -10,6 +10,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "Chat.h"
+#include "Config.h"
 #include "GameTime.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -19,6 +20,8 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunFactsPure.h"
+#include "host/run/TbRunMidBind.h"
 #include "runtime/DungeonRunPolicy.h"
 #include "runtime/PlayerLedPolicy.h"
 
@@ -388,10 +391,47 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
         return false;
     }
 
+    std::size_t startFrom = check.fromStep;
+    std::size_t walkFrom = static_cast<std::size_t>(-1);
+    std::string midBindLine;
+    bool const midBindOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", false);
+    if (midBindOn && from == DungeonRun::StartFrom::Beginning && !start.until.given)
+    {
+        Player* const spot = start.playerLed ? player : lead;
+        Map* const map = spot ? spot->GetMap() : nullptr;
+        Group* const group = spot ? spot->GetGroup() : nullptr;
+        bool const onPlanMap = spot && spot->IsInWorld() && map && spot->GetMapId() == check.plan->map;
+        std::vector<run::midbind::StepObs> const obs = run::ReadMidBindSteps(map, *check.plan, spot, group);
+        run::midbind::StartPick const pick = run::midbind::ChooseStart(obs, onPlanMap,
+            spot ? spot->GetPositionX() : 0.0f, spot ? spot->GetPositionY() : 0.0f, spot ? spot->GetPositionZ() : 0.0f);
+        if (pick.use)
+        {
+            std::size_t resolved = startFrom;
+            if (run::facts::ResolvePlacedStart(*check.plan, DungeonRun::StartFrom::Step, std::to_string(pick.start), resolved) ==
+                DungeonRun::FromResult::Ok)
+            {
+                startFrom = resolved;
+                walkFrom = pick.walkFrom;
+                midBindLine = "starting at step " + std::to_string(pick.start + 1) +
+                    ", the first step with a living enemy or an unopened object";
+            }
+            else
+                midBindLine = "starting at step 1";
+        }
+        else if (pick.why == "every step reads cleared")
+        {
+            RefuseRun(player, "run start", "all-cleared",
+                "every step of " + check.plan->name + " is already cleared; nothing to run");
+            return false;
+        }
+        else
+            midBindLine = pick.why;
+    }
+
     std::uint32_t const nowMs = GameTime::GetGameTimeMS();
     run::StartOutcome const started = start.playerLed
-        ? run::StartPlayerLedRun(player, tank, check.plan, nowMs)
-        : run::StartRun(lead, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText);
+        ? run::StartPlayerLedRun(player, tank, check.plan, nowMs, startFrom)
+        : run::StartRun(lead, check.plan, nowMs, startFrom, check.untilStep, check.untilText, walkFrom);
     if (!started.code.empty())
     {
         RefuseRun(player, "run start", started.code, started.detail);
@@ -405,6 +445,8 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
     outcome.detail = started.rec ? started.rec->planName : check.plan->name;
     if (started.rec)
         outcome.lines.push_back(RunText(*started.rec));
+    if (!midBindLine.empty())
+        outcome.lines.push_back(PlayerWords("TortoiseBots: run start: " + midBindLine));
     if (!started.warn.empty())
         outcome.lines.push_back(PlayerWords("TortoiseBots: run start: " + started.warn));
     Emit(player, outcome);

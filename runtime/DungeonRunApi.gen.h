@@ -271,6 +271,8 @@ bool TooFarLegPick(const Run& r, const Facts& f, const std::vector<PathPoint>& p
 int PickApproachStand(const Run& r, const PlanStep& s, const std::vector<StandCandidate>& candidates,
     const std::vector<StandHostile>& hostiles, std::uint32_t team);
 
+void ArmPlacedReplay(Run& r, std::size_t from);
+
 bool PathWalkable(bool noPath, bool incomplete, float sx, float sy, float sz, float endX, float endY, float endZ,
     float x, float y, float z);
 

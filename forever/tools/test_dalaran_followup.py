@@ -48,7 +48,7 @@ class Dalaran(unittest.TestCase):
 
     def test_portal_departure_and_click_guards(self):
         start = read("host/run/TbRun.cpp").split("StartOutcome StartRun(", 1)[1].split("startcheck::PointObs", 1)[0]
-        self.assertIn("DungeonRun::StartDistanceStep(*plan, fromStep", start)
+        self.assertIn("DungeonRun::StartDistanceStep(*plan, distanceStep", start)
         facts = read("host/run/TbRunFacts.cpp")
         self.assertIn("bot->GetGameObjectIfCanInteractWith(portal->GetGUID()) == portal", facts)
         use = read("host/run/TbRunTasks.cpp").split("OrderAnswer UsePortal(", 1)[1].split("OrderAnswer Begin(", 1)[0]
