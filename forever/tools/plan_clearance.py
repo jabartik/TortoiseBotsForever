@@ -595,7 +595,11 @@ def main(argv=None):
         if part:
             leg, _, span = part.partition(':')
             ranges.append((int(leg), *map(int, span.split('-'))) if span else int(leg))
-    shipped = T.shipped()
+    try:
+        shipped = T.shipped()
+    except ValueError as e:
+        print(f'ERROR: {e}')
+        return 1
     failed = False
     for name in argv:
         _path, mp = shipped[name]
