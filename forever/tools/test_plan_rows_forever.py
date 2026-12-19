@@ -30513,6 +30513,19 @@ def test_alcaz_prison_cazass_boss_step():
     if not re.search(r"INSERT INTO `ai_dungeon_boss`.*?ON DUPLICATE KEY UPDATE", text, re.S):
         problems.append('the boss row is not an idempotent upsert')
 
+    spawn_path = os.path.join(ROOT, 'sql', 'world', ALCAZ_CAZASS_SPAWN)
+    if not os.path.exists(spawn_path):
+        problems.append(f'{ALCAZ_CAZASS_SPAWN} is missing: the plan stands on Ca\'zass\'s spawn row')
+    else:
+        spawn_text = open(spawn_path, encoding='utf-8').read()
+        spawn_lines = [line.strip() for line in spawn_text.splitlines() if line.strip().startswith(f'({ALCAZ_CAZASS_GUID},')]
+        want_line = ("(48186004, 255997, 2994, 16620, 16620, '1,201', 0, 0, 0, -1, 0, 0, -8797.0, 2965.6, 18.7, "
+                     "4.712, 86400, 0, 0, NULL, 0, NULL, NULL, NULL, NULL, '', NULL, 0);")
+        if not re.search(r"INSERT IGNORE INTO `creature` \(`guid`, `id`, `map`,", spawn_text):
+            problems.append(f'{ALCAZ_CAZASS_SPAWN} does not carry an INSERT IGNORE INTO `creature` row')
+        if spawn_lines != [want_line]:
+            problems.append(f'{ALCAZ_CAZASS_SPAWN} creature row is {spawn_lines}, not {want_line}')
+
     counts = header_counts(path, 'alcaz_prison')
     want_counts = (4, len(rows), sum(1 for r in rows.values() if r['kind'] == 'pull'), len(units))
     if counts != want_counts:
