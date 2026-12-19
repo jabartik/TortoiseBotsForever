@@ -103865,7 +103865,8 @@ static Facts ArrivalFight(float leadX = kArrivalStandX, float leadY = kArrivalSt
 }
 
 // 1. r24a at step 23 (ADOPT): the walkers reach the stand and the first fight opens there with no pullback out. The key on makes
-// that fight the row's pull: the leash and the tank's hold arm from the stand, stand-pull-adopt is logged, no pull counter moves.
+// that fight the row's pull: the leash and the tank's hold arm from the stand, stand-pull-adopt is logged, and the fight counts
+// as one pull round (the pull counter moves; no pullback is out).
 static void TestStandPullAdoptArrivalArmsTheLeashAndTheHold()
 {
     AdoptTuningGuard guard;
@@ -103877,7 +103878,7 @@ static void TestStandPullAdoptArrivalArmsTheLeashAndTheHold()
     CHECK(r.standLeashOn && r.standLeashStep == 1 && r.standLeashFought);
     CHECK(r.standHoldStep == 1 && r.standHoldFought);
     CHECK(r.standLeashX == kArrivalStandX && r.standLeashY == kArrivalStandY && r.standLeashZ == kArrivalStandZ);
-    CHECK(r.pulls == 0 && r.pullGuid == 0);
+    CHECK(r.pulls == 1 && r.pullGuid == 0);
     CHECK(CountEvents(r, "stand-pull-adopt") == 1 && CountEvents(r, "stand-pull-order") == 1 &&
         CountEvents(r, "stand-pull-open") == 1);
     bool textOk = false;
@@ -103995,14 +103996,42 @@ static void TestStandPullAdoptArrivalFightEndFreesThePullback()
     DungeonPlan plan = ArrivalPlan();
     Run r = Start(&plan, 1);
     Tick(r, ArrivalFight());
-    CHECK(r.standLeashOn && r.standHoldStep == 1);
+    CHECK(r.pulls == 1 && r.standLeashOn && r.standHoldStep == 1);
     Facts over = ArrivalCalm();
     std::string order;
     for (std::uint32_t i = 0; i < 3 && order.empty(); ++i)
         order = Tick(r, over);
     CHECK(order == "pullback 9");
+    CHECK(r.pulls == 2);
     CHECK(CountEvents(r, "stand-pull-order") == 2 && CountEvents(r, "stand-pull-adopt") == 1);
     CHECK(r.standLeashOn && r.standLeashStep == 1);
+}
+
+// Adopt then stall: the fight keeps opening at the stand and ending with the pack left, no pullback goes out (the pack
+// evades), and the pull counter must move for each adopted fight. Frozen at zero, the fight-end cycles fill the stalled
+// pull round window (five fight-ends) and pause the step; each adopted fight is one pull round, so the window never opens.
+static void TestStandPullAdoptArrivalCountsAsAPullRoundThroughTheStallGuard()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    r.restDue = false;
+    for (int i = 0; i < 5; ++i)
+    {
+        Facts fight = ArrivalFight();
+        fight.engagedRead = false; // the owned pack counts for the stall window, not the fruitless fight count
+        fight.units.front().hitsParty = false;
+        fight.engagedUnits.front().hitsParty = false;
+        Tick(r, fight);
+        CHECK(r.pulls == static_cast<std::uint32_t>(i + 1));
+        Facts calm = ArrivalCalm();
+        calm.units.front().evading = true; // nothing pullable left: no pullback goes out
+        Tick(r, calm);
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    CHECK(CountEvents(r, "stand-pull-adopt") == 5);
+    CHECK(r.note.find("stalled") == std::string::npos);
 }
 
 // 9. NO: the step is the stand's own Move row, not a pull row.
@@ -107426,6 +107455,7 @@ int main()
     TestStandPullAdoptArrivalSkipsBodyRows();
     TestStandPullAdoptArrivalIsOncePerFight();
     TestStandPullAdoptArrivalFightEndFreesThePullback();
+    TestStandPullAdoptArrivalCountsAsAPullRoundThroughTheStallGuard();
     TestStandPullAdoptArrivalNeedsAPullRow();
     TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid();
     TestStandHoldRecallDefersForAMageOffTheStand();

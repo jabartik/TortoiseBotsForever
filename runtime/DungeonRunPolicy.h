@@ -23515,9 +23515,10 @@ inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
 // A stand-pull row's fight that opens at the stand before its pullback went out (the walkers reached the stand first: Scholomance
 // step 23, r22a and r24a, where no leash or tank hold was armed and a member stepped off the stand under attackers). With
 // TortoiseBots.Run.StandPullAdoptArrival on, that fight is the row's pull: the leash and the tank's hold arm from the stand, the way
-// PullUnit arms them for a pullback that goes out from there, and the opening's first-tick clocks are set as BodyPullWalkTick sets
-// them. Nothing else of the pull moves (pulls, pullTries, pullGuid and the joiner window stay), so the row's own pullback still goes
-// out for the units left once this fight ends: the fight-end clears free the step. Body rows keep BodyPullWalkTick's path, and a
+// PullUnit arms them for a pullback that goes out from there, the opening's first-tick clocks are set as BodyPullWalkTick sets
+// them, and the pull counter counts it as one pull round (so the stalled-round window reads the adoption as a pull, never a frozen
+// counter across the fight's end). PullTries, pullGuid and the joiner window stay, so the row's own pullback still goes out for the
+// units left once this fight ends: the fight-end clears free the step. Body rows keep BodyPullWalkTick's path, and a
 // pullback already armed for this step (or a lead bot beyond ai::kStandPullTankRoamYd of the stand) is no arrival. Off, it does nothing.
 inline void StandPullArrivalAdopt(Run& r, const Facts& f)
 {
@@ -23569,6 +23570,7 @@ inline void StandPullArrivalAdopt(Run& r, const Facts& f)
     adopt.why = "stand pull: the fight came to the stand before the pullback (" + std::to_string(adopted->entry) + " " +
         GuidArg(adopted->guid) + ", " + Num(distToLead(*adopted)) + " yd from the lead bot): the fight is the row's pull";
     r.runEvents.push_back(adopt);
+    ++r.pulls;
     ArmStandLeash(r, f, true);
     ArmStandTankHold(r, f, true);
     // The adoption is this fight's first combat tick: the clocks that already ran before it (BodyPullWalkTick's adoption).
