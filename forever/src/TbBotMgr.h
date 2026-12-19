@@ -309,6 +309,8 @@ public:
         bool cut = false;          // the pass stopped at the budget
     };
     BudgetStats LastBudget() const { return _lastBudget; }
+    // Ready-to-served wait of the budgeted pool turns since the last call (runtime/BotTurnScheduler.h); resets it.
+    TurnLagWindow TakeTurnLag() { TurnLagWindow const lag = _turnLag; _turnLag = TurnLagWindow(); return lag; }
 
 private:
     // Slice 4 entry job of one bot (see StartEntry).
@@ -508,6 +510,7 @@ private:
     uint32 _budgetTargetMs = 0;
     uint32 _budgetPoolCeilingUs = 0;
     uint32 _budgetCombatCeilingUs = 0;
+    uint32 _budgetMaxUs = 0;
     uint32 _budgetGateMs = 0;
     uint64 _budgetUs = 0;              // the sum this pass could spend; 0 = no budget
     uint32 _lastPoolTurnsMs = 0;       // budgeted turns the previous pass spent
@@ -516,6 +519,7 @@ private:
     std::vector<DueTurn> _dueTurns;     // this pass's due pool turns, most overdue first
     bool _poolCut = false;              // the budget stopped the last pass before every due bot ran
     BudgetStats _lastBudget;
+    TurnLagWindow _turnLag;
     // N1 (package N): NO decision is cached by instance id alone (the core hands out ids from one pool for all maps and reuses them): what is kept is keyed by
     // (map id, instance id), and a cached trigger is used only when its target is that map. The entrance itself is read from the instance script every time.
     std::map<std::pair<uint32, uint32>, uint32> _entryTriggerByInstance;   // (map, instance) -> the area trigger the last entry into it used

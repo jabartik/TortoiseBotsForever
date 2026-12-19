@@ -479,8 +479,25 @@ static void TestOverloadedPoolStarvesNobody()
     CHECK(normalMax < 5000);
 }
 
+static void TestTurnLagWindowSplitsAndRanks()
+{
+    TurnLagWindow lag;
+    CHECK(lag.combat.PercentileMs(95) == 0 && lag.other.AvgMs() == 0);
+    for (uint32_t i = 0; i < 100; ++i)
+        lag.Add(TurnSituation::Combat, i < 95 ? 20 : 900);
+    lag.Add(TurnSituation::Normal, 2000);
+    lag.Add(TurnSituation::Dead, 30000);
+    CHECK(lag.combat.count == 100 && lag.other.count == 2);
+    CHECK(lag.combat.PercentileMs(95) == TurnLagWindow::BucketMs);   // 95 turns in the first bucket
+    CHECK(lag.combat.PercentileMs(100) == 900);                      // capped at the real max
+    CHECK(lag.combat.AvgMs() == (95 * 20 + 5 * 900) / 100);
+    CHECK(lag.other.maxMs == 30000);
+    CHECK(lag.other.PercentileMs(100) == 30000);                     // the overflow bucket reports the max
+}
+
 int main()
 {
+    TestTurnLagWindowSplitsAndRanks();
     TestNextDueCapsTheAiDelay();
     TestAiCombatCountsAsCombat();
     TestDueSurvivesClockWrap();

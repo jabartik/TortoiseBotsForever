@@ -2466,18 +2466,22 @@ void BotMgr::UpdateTickBudget(uint32 diff)
     if (!_budgetSynced ||
         config.poolUs != _budgetPoolCeilingUs ||
         config.combatUs != _budgetCombatCeilingUs ||
-        config.targetMs != _budgetTargetMs)
+        config.targetMs != _budgetTargetMs ||
+        config.maxUs != _budgetMaxUs)
     {
         _budgetTargetMs = config.targetMs;
         _budgetPoolCeilingUs = config.poolUs;
         _budgetCombatCeilingUs = config.combatUs;
-        _adaptiveBudget = AdaptiveBudget(config.targetMs, config.poolUs, config.combatUs);
+        _budgetMaxUs = config.maxUs;
+        // A zero ceiling switches the budget off; nothing may grow past it then.
+        uint32 const growCapUs = (config.poolUs == 0 || config.combatUs == 0) ? 0 : config.maxUs;
+        _adaptiveBudget = AdaptiveBudget(config.targetMs, config.poolUs, config.combatUs, growCapUs);
         _budgetSynced = true;
     }
     _budgetGateMs = config.gateMs;
     // The controller decides on the previous world tick and the share of it the
     // budgeted turns took; both are read from the pass before this one.
-    _adaptiveBudget.Update(diff, _lastPoolTurnsMs);
+    _adaptiveBudget.Update(diff, _lastPoolTurnsMs, _poolCut);
 
     uint64 const poolUs = _adaptiveBudget.PoolUs();
     uint64 const combatUs = _adaptiveBudget.CombatUs();
@@ -2837,7 +2841,9 @@ void BotMgr::Update(uint32 diff)
         // The real time since the engine's last update (turn or poll), the same elapsed its AI gets on a turn.
         uint32 const sinceEngineMs = bot.lastPollMs ? getMSTimeDiff(bot.lastPollMs, turnNowMs) : diff;
         DueTurn turn{ static_cast<uint32>(guid.GetCounter()), bot.turnDueMs, situation };
-        turn.ready = TurnIsReady(engine::NextThinkMs(bot.brain.get()), sinceEngineMs);
+        uint32 const nextThinkMs = engine::NextThinkMs(bot.brain.get());
+        turn.ready = TurnIsReady(nextThinkMs, sinceEngineMs);
+        turn.readyLateMs = turn.ready ? sinceEngineMs - nextThinkMs : 0;
         if (Player* player = bot.session ? bot.session->GetPlayer() : nullptr; player && player->IsInWorld())
         {
             turn.nearPlayer = std::any_of(humans.begin(), humans.end(), [player, nearYdSquared](HumanPosition const& human)
@@ -2878,6 +2884,7 @@ void BotMgr::Update(uint32 diff)
             continue;
         updateOne(guid, it->second);
         ++processed;
+        _turnLag.Add(turn.situation, turn.readyLateMs);
         if (it = _bots.find(guid); it != _bots.end())
         {
             Bot& bot = it->second;
