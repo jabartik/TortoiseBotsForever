@@ -119,6 +119,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, proven at level 26.
 - [Dire Maul West](dungeons/dire-maul-west.md): the six legs, 112 pulls and five bosses, cleared at level 60 (the tank died once at step 230).
 - [Dire Maul North](dungeons/dire-maul-north.md): the five legs, 74 pulls and four bosses, proven at level 60 with the step-94 body pull.
+- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 33 pulls and five bosses including the Ca'zass boss step, not yet live-checked.
 <!-- END generated: dungeon-guides -->
 
 ## Turtle content

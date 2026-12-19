@@ -189,6 +189,10 @@ nodes:
     path: play/dungeons/dire-maul-north.md
     category: play
     summary: The proven Dire Maul North route for the run leader, with its five legs, 74 pulls, four boss steps, the Guard Fengus and ledge-edge stand pulls, the level-60 full-run proof, its keys, its known pauses and its limits.
+  - id: play-dungeons-alcaz-prison
+    path: play/dungeons/alcaz-prison.md
+    category: play
+    summary: The drafted Alcaz Prison route for the run leader on map 2994, with its level, four legs, 33 pulls, five boss steps including the Tidemistress Ca'zass step, the route in plain words, the bosses' data rows and its known limits; not yet live-checked.
   # END generated: dungeon-guides
   - id: play-dungeon-run-leader
     path: play/dungeon-run-leader.md
