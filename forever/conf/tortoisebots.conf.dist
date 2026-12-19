@@ -1681,6 +1681,16 @@ TortoiseBots.Run.RestFightIdleMates = 0
 #
 
 TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
+#    TortoiseBots.Run.IgnoreUnattackable
+#        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
+#                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once
+#                     and follows the walk instead of holding on self-defence. A member with any attackable combat target is
+#                     never dropped, and the run's other combat rules are unchanged. Re-read on .reload config; a running
+#                     run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.IgnoreUnattackable = 0
 
 #
 #    TortoiseBots.Run.CastPushbackBound

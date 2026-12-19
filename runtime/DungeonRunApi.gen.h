@@ -158,6 +158,8 @@ bool WipeSkip(const Run& r);
 
 bool WipeSkip(const Run& r);
 
+void ClearPlayerLedWalkCover(Run& r);
+
 void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr);
 
 const PlanStep* EventHoldAhead(const Run& r);
@@ -378,6 +380,8 @@ bool CombatLetGo(const Run& r);
 bool CombatLetGoAllowsSkip(const Run& r, bool fighting);
 
 std::vector<std::string> HeldCombatSweepNames(const Run& r, const Facts& f);
+
+void FinalizePlayerLedWalkCover(Run& r, const Facts& f, const std::string& order);
 
 Run::CombatDropKind DropKindOf(const Run& r, const std::string& name);
 

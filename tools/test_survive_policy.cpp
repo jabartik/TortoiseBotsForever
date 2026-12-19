@@ -20,6 +20,7 @@ using ai::AttackerAnswerWindowMs;
 using ai::AttackedBotRecently;
 using ai::ShouldAnswerAttacker;
 using ai::SelfDefenceOrderDue;
+using ai::SelfDefenceTargetAllowed;
 using ai::SelfDefenceOrderCarriesWalk;
 using ai::ShouldDrinkAtManaPct;
 using ai::ShouldResumeDrink;
@@ -172,6 +173,12 @@ int main()
     CHECK(!SelfDefenceOrderDue(true, true, false, false));    // player damager
     CHECK(!SelfDefenceOrderDue(true, false, true, false));    // already the victim
     CHECK(!SelfDefenceOrderDue(true, false, false, true));    // fighting another mob
+    // IgnoreUnattackable: while a run walk covers the bot an attacker it cannot attack is no self-defence target;
+    // any attackable attacker is answered, and the key off or outside a walk keeps today's behaviour.
+    CHECK(SelfDefenceTargetAllowed(false, true, false));
+    CHECK(SelfDefenceTargetAllowed(true, false, false));
+    CHECK(SelfDefenceTargetAllowed(true, true, true));
+    CHECK(!SelfDefenceTargetAllowed(true, true, false));
 
     // The order's movement half: a reachable attacker is walked into the kit's
     // range (or stopped there); an evading one is invulnerable walking home and

@@ -401,6 +401,9 @@ inline bool NotePlayerOrder(State& pl, DungeonRun::Run& r, const std::string& la
 {
     if (!pl.on || r.state == DungeonRun::State::Done)
         return false;
+    // A player's own order supersedes the run walk that was outstanding: no member stays covered by a movement the
+    // player stopped or replaced.
+    DungeonRun::ClearPlayerLedWalkCover(r);
     std::string const word = OrderWord(label);
     OrderClass const c = ClassifyOrder(word);
     pl.lastOrder = word;
@@ -1124,11 +1127,9 @@ inline std::string DownOrAway(DungeonRun::Run& r, State& pl, const DungeonRun::F
 // The bot-led step machine runs the picked step as it runs any pull or boss (the rest gate, the cc marks, kill
 // first, the fight ceilings, the regroup and revives); this only keeps it from walking and from pulling before the
 // player stands still near his bots. Without a picked step nothing goes out.
-inline std::string Tick(DungeonRun::Run& r, State& pl, const DungeonRun::Facts& in, const Anchor& a,
-    std::uint32_t dt = DungeonRun::kTickMs, const DungeonRun::RestLines& lines = DungeonRun::Tuning().restLines)
+inline std::string TickOn(DungeonRun::Run& r, State& pl, const DungeonRun::Facts& in, const Anchor& a,
+    std::uint32_t dt, const DungeonRun::RestLines& lines)
 {
-    if (!pl.on)
-        return DungeonRun::Tick(r, in, dt, lines);
     SyncRunState(r, pl);
     pl.stillMs = a.read && !a.moving ? pl.stillMs + dt : 0;
     bool const playerFight = pl.playerFight;
@@ -1252,6 +1253,21 @@ inline std::string Tick(DungeonRun::Run& r, State& pl, const DungeonRun::Facts& 
         std::string const counts = DungeonRun::WipeCounts(r);
         r.note = "every pack and boss of the plan is down" + (counts.empty() ? std::string() : " (" + counts + ")");
     }
+    return order;
+}
+
+inline std::string Tick(DungeonRun::Run& r, State& pl, const DungeonRun::Facts& in, const Anchor& a,
+    std::uint32_t dt = DungeonRun::kTickMs, const DungeonRun::RestLines& lines = DungeonRun::Tuning().restLines)
+{
+    if (!pl.on)
+        return DungeonRun::Tick(r, in, dt, lines);
+    // The player-relative farthest bot (Anchor::botsMaxYd) is the follow's arrival measure, and the tick's own facts
+    // already carry it as maxMemberYd; the finalize must read the same facts as the nested tick did.
+    DungeonRun::Facts f = in;
+    if (a.read)
+        f.maxMemberYd = a.botsMaxYd;
+    std::string const order = TickOn(r, pl, f, a, dt, lines);
+    DungeonRun::FinalizePlayerLedWalkCover(r, f, order);
     return order;
 }
 

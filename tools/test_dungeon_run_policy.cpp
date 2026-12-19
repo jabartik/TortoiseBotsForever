@@ -94613,6 +94613,371 @@ static void TestRunTuningReviveStandRead()
     CHECK(IsDefault(Tuning()));
 }
 
+// TortoiseBots.Run.IgnoreUnattackable: while the run walks, a member held in combat only by units the group cannot
+// attack drops that combat so it follows the walk; any attackable target anywhere keeps the fight. Key off: no drop.
+static void TestWalkDropsCombatWithUnattackableOnly()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 50, 0, 0), Step(PlanStepKind::Move, 100, 0, 0)};
+    auto setup = [](bool attackable)
+    {
+        Facts f = Party(0);
+        f.anyInCombat = false;
+        f.leadInCombat = false;
+        f.engagedRead = true;
+        UnitFact unit = Bomb();
+        unit.attackable = attackable;
+        f.engagedUnits = {unit};
+        MemberFact tank = Mem("Tanky", 0);
+        tank.inCombat = true;
+        tank.engagedRead = true;
+        tank.engaged = {unit};
+        f.members = {tank};
+        f.maxMemberYd = 0;
+        return f;
+    };
+    {
+        TuningGuard guard;
+        Run r = Start(&plan);
+        Facts f = setup(false);
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK(r.combatDrops.empty());
+        CHECK(DropCombatNames(r, f).empty());
+        CHECK(r.walkCover == Run::WalkCover::None && r.walkMembers.empty() && r.walkBot.empty());
+    }
+    {
+        TuningGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.ignoreUnattackable = true;
+        SetTuning(tuned);
+        Run r = Start(&plan);
+        Facts f = setup(false);
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK((r.combatDrops == std::vector<std::string>{"Tanky"}));
+        CHECK((DropCombatNames(r, f) == std::vector<std::string>{"Tanky"}));
+        CHECK(WalkUnattackableCombat(f, f.members[0]));
+        // The walk goes on (no new order); a re-aggro within kCombatDropRepeatMs is not dropped again, so the
+        // glue does not reset the bot's motion every tick.
+        r.combatDrops.clear();
+        CHECK(Tick(r, f).empty());
+        CHECK(r.combatDrops.empty());
+        r.runMs += kCombatDropRepeatMs;
+        CHECK(Tick(r, f).empty());
+        CHECK((r.combatDrops == std::vector<std::string>{"Tanky"}));
+        // A member whose own attack-target check can attack a partner keeps its fight (the party judge's
+        // IsValidAttackTarget can miss what the member can detect).
+        Run veto = Start(&plan);
+        Facts vf = setup(false);
+        vf.members[0].attackablePartner = true;
+        CHECK(Tick(veto, vf) == "move 50.0 0.0 0.0");
+        CHECK(veto.combatDrops.empty() && !WalkUnattackableCombat(vf, vf.members[0]));
+        // Any attackable target keeps the fight: the member is never dropped.
+        Run a = Start(&plan);
+        Facts g = setup(true);
+        CHECK(Tick(a, g) == "move 50.0 0.0 0.0");
+        CHECK(a.combatDrops.empty() && !WalkUnattackableCombat(g, g.members[0]));
+        // A member whose own read is unattackable only keeps its combat while the party-level read has an attackable one.
+        Run mixed = Start(&plan);
+        Facts h = setup(false);
+        UnitFact attackable = Bomb();
+        attackable.guid = 0x77;
+        attackable.attackable = true;
+        h.engagedUnits.push_back(attackable);
+        CHECK(Tick(mixed, h) == "move 50.0 0.0 0.0");
+        CHECK(mixed.combatDrops.empty());
+        // A tank-only walk (body pull) moves only the named bot: the other member keeps its stay.
+        Run solo = Start(&plan);
+        Facts sf = setup(false);
+        MemberFact other = Mem("Other", 2);
+        other.inCombat = true;
+        other.engagedRead = true;
+        other.engaged = sf.members[0].engaged;
+        sf.members.push_back(other);
+        sf.maxMemberYd = 2;
+        std::string tankOrder;
+        CHECK(!WalkTo(solo, sf, 50, 0, 0, false, kTickMs, tankOrder, kArriveYd, true));
+        CHECK(tankOrder == "walk Tanky 50.0 0.0 0.0");
+        CHECK(solo.phase == Phase::Walk && solo.walkBot == "Tanky");
+        WalkUnattackableDropTick(solo, sf, "");
+        CHECK(solo.walkCover == Run::WalkCover::Member && solo.walkMembers.count("Tanky") == 1);
+        CHECK((solo.combatDrops == std::vector<std::string>{"Tanky"}));
+        CHECK((DropCombatNames(solo, sf) == std::vector<std::string>{"Tanky"}));
+        // A party walk still covers every member on its later ticks (no new order).
+        Run party = Start(&plan);
+        Facts pf = setup(false);
+        MemberFact second = Mem("Other", 2);
+        second.inCombat = true;
+        second.engagedRead = true;
+        second.engaged = pf.members[0].engaged;
+        pf.members.push_back(second);
+        pf.maxMemberYd = 2;
+        std::string partyOrder;
+        CHECK(!WalkTo(party, pf, 50, 0, 0, false, kTickMs, partyOrder));
+        CHECK(partyOrder == "move 50.0 0.0 0.0");
+        WalkUnattackableDropTick(party, pf, "");
+        CHECK(party.walkCover == Run::WalkCover::Party);
+        CHECK((party.combatDrops == std::vector<std::string>{"Tanky", "Other"}));
+        // A gather sends its move once and stays in Phase::Gather: later orderless ticks keep covering the party.
+        Run gather = Start(&plan);
+        Facts gf = setup(false);
+        gather.phase = Phase::Gather;
+        std::string gatherSent;
+        SendGather(gather, gf, gatherSent);
+        CHECK(gatherSent.compare(0, 5, "move ") == 0);
+        WalkUnattackableDropTick(gather, gf, gatherSent);
+        CHECK(gather.gatherMoveSent && gather.walkCover == Run::WalkCover::Party && gather.walkMembers.empty());
+        CHECK((gather.combatDrops == std::vector<std::string>{"Tanky"}));
+        gather.combatDrops.clear();
+        gather.combatDroppedAt.clear();
+        WalkUnattackableDropTick(gather, gf, "");
+        CHECK(gather.walkCover == Run::WalkCover::Party);
+        CHECK((gather.combatDrops == std::vector<std::string>{"Tanky"}));
+        // Phase::Gather entered without a walk (the pre-pull CC path) does not cover the party.
+        Run cc = Start(&plan);
+        Facts ccf = setup(false);
+        cc.phase = Phase::Gather;
+        WalkUnattackableDropTick(cc, ccf, "");
+        CHECK(cc.walkCover == Run::WalkCover::None && cc.walkMembers.empty() && cc.combatDrops.empty());
+        // A regroup's gather sends its move without entering Phase::Gather: coverage stays on later orderless ticks.
+        Run regroup = Start(&plan);
+        Facts rgf = setup(false);
+        regroup.regroup = true;
+        regroup.regroupGatherSent = true;
+        std::string regroupSent;
+        SendGather(regroup, rgf, regroupSent);
+        WalkUnattackableDropTick(regroup, rgf, regroupSent);
+        CHECK(regroup.walkCover == Run::WalkCover::Party && regroup.walkMembers.empty());
+        regroup.combatDrops.clear();
+        regroup.combatDroppedAt.clear();
+        WalkUnattackableDropTick(regroup, rgf, "");
+        CHECK(regroup.walkCover == Run::WalkCover::Party);
+        CHECK((regroup.combatDrops == std::vector<std::string>{"Tanky"}));
+        // A summon is a potentially long walk tracked by summonWalks: every named summon walk stays covered until its
+        // entry completes or is cancelled, and each covered member gets its own drop.
+        Run summon = Start(&plan);
+        Facts sf2 = setup(false);
+        MemberFact tank30 = Mem("Tanky", 30);
+        tank30.inCombat = true;
+        tank30.engagedRead = true;
+        tank30.engaged = sf2.members[0].engaged;
+        MemberFact other30 = Mem("Other", 31);
+        other30.inCombat = true;
+        other30.engagedRead = true;
+        other30.engaged = sf2.members[0].engaged;
+        sf2.members = {tank30, other30};
+        sf2.maxMemberYd = 31;
+        summon.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        summon.summonWalks["Other"] = Run::SummonWalk{0, 31};
+        WalkUnattackableDropTick(summon, sf2, "");
+        CHECK(summon.walkCover == Run::WalkCover::Member);
+        CHECK(summon.walkMembers.count("Tanky") == 1 && summon.walkMembers.count("Other") == 1);
+        CHECK((summon.combatDrops == std::vector<std::string>{"Tanky", "Other"}));
+        // UpdateSummonWalks keeps the walk alive through unattackable-only combat with the key on, so its coverage is
+        // not cancelled before the drop; the key off or an attackable partner cancels it as before.
+        Run kept = Start(&plan);
+        kept.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        UpdateSummonWalks(kept, sf2, kTickMs);
+        CHECK(kept.summonWalks.count("Tanky") == 1);
+        Run cancelled = Start(&plan);
+        cancelled.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        Facts attackFacts = sf2;
+        attackFacts.members[0].attackablePartner = true;
+        UpdateSummonWalks(cancelled, attackFacts, kTickMs);
+        CHECK(cancelled.summonWalks.count("Tanky") == 0);
+        Run offKey = Start(&plan);
+        offKey.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        SetTuning(RunTuning());
+        UpdateSummonWalks(offKey, sf2, kTickMs);
+        CHECK(offKey.summonWalks.count("Tanky") == 0);
+        SetTuning(tuned);
+        // A summon walk held by unattackable-only combat still spends its progress budget: the member cannot wait forever.
+        Run stalled = Start(&plan);
+        stalled.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        UpdateSummonWalks(stalled, sf2, kTickMs);
+        CHECK(stalled.summonWalks.count("Tanky") == 1 && stalled.summonWalks["Tanky"].ms == kTickMs);
+        std::uint32_t const summonBudgetMs = SummonWalkBudgetMs(30.0f, kStragglerSettleMs);
+        for (std::uint32_t i = 1; i < summonBudgetMs / kTickMs + 3 && stalled.summonWalks.count("Tanky"); ++i)
+            UpdateSummonWalks(stalled, sf2, kTickMs);
+        CHECK(stalled.summonWalks.count("Tanky") == 0);
+        // Every active named recovery walk keeps coverage: HasActiveSummonWalk's summons and sent route-return walks.
+        Run revive = Start(&plan);
+        Facts rvf = setup(false);
+        revive.reviveSummons["Tanky"] = 0;
+        WalkUnattackableDropTick(revive, rvf, "");
+        CHECK(revive.walkCover == Run::WalkCover::Member && revive.walkMembers.count("Tanky") == 1);
+        CHECK((revive.combatDrops == std::vector<std::string>{"Tanky"}));
+        revive.reviveSummons.clear();
+        revive.combatDrops.clear();
+        revive.combatDroppedAt.clear();
+        WalkUnattackableDropTick(revive, rvf, "");
+        CHECK(revive.walkCover == Run::WalkCover::None && revive.walkMembers.empty());
+        Run strand = Start(&plan);
+        strand.strandSummoned["Tanky"] = 0;
+        WalkUnattackableDropTick(strand, rvf, "");
+        CHECK(strand.walkCover == Run::WalkCover::Member && strand.walkMembers.count("Tanky") == 1);
+        Run route = Start(&plan);
+        Run::RouteReturn sentRoute;
+        sentRoute.sentMs = 1;
+        route.routeReturn["Tanky"] = sentRoute;
+        WalkUnattackableDropTick(route, rvf, "");
+        CHECK(route.walkCover == Run::WalkCover::Member && route.walkMembers.count("Tanky") == 1);
+        // Re-aggro on a later tick with the whole party in combat (anyInCombat true): the gather walk still covers the
+        // unattackable-held member and asks for the drop again once the spacing has passed.
+        Run re = Start(&plan);
+        re.phase = Phase::Gather;
+        Facts rf = setup(false);
+        rf.anyInCombat = true;
+        rf.leadInCombat = true;
+        rf.leadHasAttacker = true;
+        rf.leadAttacker = rf.engagedUnits[0];
+        std::string reSent;
+        SendGather(re, rf, reSent);
+        WalkUnattackableDropTick(re, rf, "");
+        CHECK(re.walkCover == Run::WalkCover::Party);
+        CHECK((re.combatDrops == std::vector<std::string>{"Tanky"}));
+        // A boss step never lets an unattackable fight go.
+        DungeonPlan bossPlan;
+        bossPlan.steps = {BossStep(0, 999), Step(PlanStepKind::Move, 50)};
+        Run boss = Start(&bossPlan);
+        Facts bf = setup(false);
+        WalkUnattackableDropTick(boss, bf, "move 50.0 0.0 0.0");
+        CHECK(boss.combatDrops.empty());
+        // Nor does a move step while a plan boss or hold unit is engaged.
+        DungeonPlan planUnit;
+        planUnit.steps = {Step(PlanStepKind::Move, 50), BossStep(0, 777)};
+        Run bossUnitRun = Start(&planUnit);
+        Facts buf = setup(false);
+        UnitFact bossUnit = Bomb();
+        bossUnit.guid = 0x88;
+        bossUnit.entry = 777;
+        bossUnit.attackable = false;
+        buf.engagedUnits = {bossUnit};
+        buf.members[0].engaged = {bossUnit};
+        WalkUnattackableDropTick(bossUnitRun, buf, "move 50.0 0.0 0.0");
+        CHECK(bossUnitRun.combatDrops.empty());
+        // A named single-member walk covers only the member it names.
+        CHECK(WalkOrderMovesMember("walk Tanky 10.0 0.0 0.0", "Tanky"));
+        CHECK(!WalkOrderMovesMember("walk Tanky 10.0 0.0 0.0", "Other"));
+        CHECK(WalkOrderMovesMember("summon Tanky", "Tanky"));
+        CHECK(!WalkOrderMovesMember("attack 1", "Tanky"));
+    }
+    CHECK(IsDefault(Tuning()));
+}
+
+// TortoiseBots.Run.IgnoreUnattackable: route returns cover only a walk actually sent, an outstanding liquid-exit
+// move keeps its coverage through the orderless ticks, and the key off leaves gatherMoveSent at its old default.
+static void TestWalkCoverRequiresSentMovementAndKeepsLiquidExit()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 50, 0, 0)};
+    UnitFact held;
+    held.guid = 77;
+    held.entry = 999;
+    held.attackable = false;
+    auto tankHeld = [&](Facts& f)
+    {
+        MemberFact tank;
+        tank.name = "Tanky";
+        tank.yd = 30;
+        tank.x = 30;
+        tank.inCombat = true;
+        tank.engagedRead = true;
+        tank.engaged = {held};
+        f.members = {tank};
+        f.maxMemberYd = 30;
+        f.engagedRead = true;
+        f.engagedUnits = {held};
+    };
+    {
+        TuningGuard guard;
+        Run r = Start(&plan);
+        Facts f = Party(30);
+        std::string gatherOrder;
+        r.phase = Phase::Gather;
+        SendGather(r, f, gatherOrder);
+        CHECK(gatherOrder.compare(0, 5, "move ") == 0);
+        CHECK(!r.gatherMoveSent); // key off: the pre-feature fixture state stays false
+    }
+    {
+        TuningGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.ignoreUnattackable = true;
+        SetTuning(tuned);
+        // A default-constructed route entry is no sent walk yet.
+        Run unsent = Start(&plan);
+        Facts uf = Party(0);
+        tankHeld(uf);
+        unsent.routeReturn["Tanky"] = Run::RouteReturn{};
+        WalkUnattackableDropTick(unsent, uf, "");
+        CHECK(unsent.walkCover == Run::WalkCover::None && unsent.combatDrops.empty());
+        CHECK(!WalkUnattackableAllowed(unsent, uf, uf.members[0]));
+        // One that sent its walk covers its member.
+        Run sent = Start(&plan);
+        Facts sf = Party(0);
+        tankHeld(sf);
+        Run::RouteReturn route;
+        route.sentMs = 1;
+        sent.routeReturn["Tanky"] = route;
+        WalkUnattackableDropTick(sent, sf, "");
+        CHECK(sent.walkCover == Run::WalkCover::Member && sent.walkMembers.count("Tanky") == 1);
+        CHECK((sent.combatDrops == std::vector<std::string>{"Tanky"}));
+        // A liquid-exit move stays covered across its orderless ticks until the order clears.
+        Run liq = Start(&plan);
+        Facts lf = Party(5);
+        PoolFacts(lf);
+        tankHeld(lf);
+        liq.phase = Phase::Begin;
+        liq.liquidExitOrder = "move 5.0 0.0 0.0";
+        liq.liquidExitMs = 0;
+        WalkUnattackableDropTick(liq, lf, "move 5.0 0.0 0.0");
+        CHECK(liq.walkCover == Run::WalkCover::Party);
+        CHECK((liq.combatDrops == std::vector<std::string>{"Tanky"}));
+        liq.combatDrops.clear();
+        liq.combatDroppedAt.clear();
+        liq.liquidExitMs = kTickMs;
+        WalkUnattackableDropTick(liq, lf, "");
+        CHECK(liq.walkCover == Run::WalkCover::Party);
+        CHECK((liq.combatDrops == std::vector<std::string>{"Tanky"}));
+        liq.liquidExitOrder.clear();
+        liq.combatDrops.clear();
+        liq.combatDroppedAt.clear();
+        WalkUnattackableDropTick(liq, lf, "");
+        CHECK(liq.walkCover == Run::WalkCover::None && liq.combatDrops.empty());
+        // A refused liquid-exit move revokes its order at once.
+        Run refused = Start(&plan);
+        Facts rf = Party(5);
+        PoolFacts(rf);
+        tankHeld(rf);
+        refused.liquidExitOrder = "move 5.0 0.0 0.0";
+        refused.liquidExitMs = 0;
+        WalkUnattackableDropTick(refused, rf, "move 5.0 0.0 0.0");
+        CHECK(refused.walkCover == Run::WalkCover::Party);
+        OrderRefused(refused, "move 5.0 0.0 0.0", "unreachable: no path", &rf);
+        CHECK(refused.liquidExitOrder.empty());
+        refused.combatDrops.clear();
+        refused.combatDroppedAt.clear();
+        WalkUnattackableDropTick(refused, rf, "");
+        CHECK(refused.walkCover == Run::WalkCover::None && refused.combatDrops.empty());
+        // A named liquid-exit walk covers only its member.
+        Run named = Start(&plan);
+        Facts nf = Party(0);
+        tankHeld(nf);
+        named.liquidExitOrder = "walk Tanky 5.0 0.0 0.0";
+        named.liquidExitMs = 0;
+        WalkUnattackableDropTick(named, nf, "");
+        CHECK(named.walkCover == Run::WalkCover::Member && named.walkMembers.count("Tanky") == 1);
+        // Past the resend window the old walk is no longer outstanding.
+        Run stale = Start(&plan);
+        Facts stf = Party(0);
+        tankHeld(stf);
+        stale.liquidExitOrder = "move 5.0 0.0 0.0";
+        stale.liquidExitMs = kLiquidExitResendMs;
+        WalkUnattackableDropTick(stale, stf, "");
+        CHECK(stale.walkCover == Run::WalkCover::None && stale.combatDrops.empty());
+    }
+    CHECK(IsDefault(Tuning()));
+}
+
 // The rest lines: a start health raised past 84 % rests a party the shipped 80 % line walks on from.
 static void TestRunTuningRestStartHealth()
 {
@@ -104093,6 +104458,8 @@ int main()
     TestUnattackableOnlyFightIsNoFight();
     TestUnengagedOnlyFightIsNoFight();
     TestUnattackableCombatDoesNotHoldTheRest();
+    TestWalkDropsCombatWithUnattackableOnly();
+    TestWalkCoverRequiresSentMovementAndKeepsLiquidExit();
     TestUnattackableUnitIsNeverPulledOrPickedUp();
     TestBotHeldByUnattackableDropsCombat();
     TestUnengagedFightDropsTheBotsCombat();

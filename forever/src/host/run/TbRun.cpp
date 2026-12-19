@@ -83,6 +83,7 @@
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1858,7 +1859,12 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
         {
             bot->CombatStopWithPets(true);
             if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot); ai && ai->GetAiObjectContext())
+            {
                 ai->Reset(false);
+                // A cached attacker list or bool would re-enter combat on the next reaction and stop the walk again.
+                ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers", 1)->Reset();
+                ai->GetAiObjectContext()->GetValue<bool>("has attackers")->Reset();
+            }
             bot->GetMotionMaster()->Clear();
         }
         else
@@ -1870,11 +1876,14 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
         return true;
     };
     bool dropped = false;
+    bool const playerLed = IsPlayerLed(rec);
     std::vector<std::string> stopped;
     for (std::string const& name : DungeonRun::DropCombatNames(run, facts))
     {
-        if (!dropBot(ObjectAccessor::FindPlayerByName(name.c_str()),
-            DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::Unengaged))
+        Player* bot = ObjectAccessor::FindPlayerByName(name.c_str());
+        if (!bot || !playerled::RosterOwnsBot(playerLed, bot->GetGUID() == rec.leader, rec.bound.count(bot->GetGUID()) != 0))
+            continue;
+        if (!dropBot(bot, DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::Unengaged))
             continue;
         dropped = true;
         stopped.push_back(name);
@@ -1885,7 +1894,10 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
     {
         if (std::find(stopped.begin(), stopped.end(), name) != stopped.end())
             continue;
-        dropped = dropBot(ObjectAccessor::FindPlayerByName(name.c_str()), true) || dropped;
+        Player* bot = ObjectAccessor::FindPlayerByName(name.c_str());
+        if (!bot || !playerled::RosterOwnsBot(playerLed, bot->GetGUID() == rec.leader, rec.bound.count(bot->GetGUID()) != 0))
+            continue;
+        dropped = dropBot(bot, true) || dropped;
     }
     if (!dropped)
         return;
@@ -4184,6 +4196,18 @@ bool BotInRunningRun(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);
     return rec && rec->run.state == State::Running;
+}
+
+bool BotInRunWalk(Player* bot)
+{
+    RunRec* rec = RunOfBot(bot);
+    if (!rec || rec->run.state != State::Running || !rec->run.plan || !bot || !bot->IsInWorld())
+        return false;
+    if (!ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return false;
+    if (rec->run.walkCover == DungeonRun::Run::WalkCover::Party)
+        return true;
+    return rec->run.walkCover == DungeonRun::Run::WalkCover::Member && rec->run.walkMembers.count(bot->GetName()) != 0;
 }
 
 bool BotRunTankInInstance(Player* bot)

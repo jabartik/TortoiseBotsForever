@@ -866,6 +866,8 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
     // Every other check (friendly, evade, range, CC, immunity) still applies.
     bool explicitAttackTarget = false;
     PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(playerToCheckAgainst);
+    if (target && viewerAi && viewerAi->WalkIgnoresUnattackable(target))
+        return false;
     if (target)
     {
         if (viewerAi)
