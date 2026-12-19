@@ -45,7 +45,7 @@ WIDTH = {('ai_dungeon_plan', 'plan'): 32, ('ai_dungeon_plan', 'source'): 64, ('a
          ('ai_dungeon_boss', 'name'): 64}
 ROLES = {'pack', 'boss', 'first', 'patrol'}
 KINDS = {'move', 'move_direct', 'move_hop_exact', 'pull', 'boss', 'loot', 'open', 'open_proof', 'use_item', 'use_item_at', 'portal', 'wait_object',
-         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on'}
+         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on', 'quest'}
 
 # Every plan the Forever install ships, and its map (docs/play/dungeon-reference.md).
 EXPECTED_MAPS = {
@@ -2237,7 +2237,8 @@ def _parse_sql_literal(expr):
 # them too or clearance reads a missing `flags`. None: the column has no default, so its INSERT must name it (the server rejects the
 # INSERT that leaves it out).
 STEP_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'kind': None, 'entry': 0, 'x': 0, 'y': 0, 'z': 0, 'radius': 0, 'item': 0,
-                'param': 0, 'door': 0, 'flags': 0, 'timeout_s': 0, 'entries': '', 'comment': ''}
+                'param': 0, 'door': 0, 'flags': 0, 'timeout_s': 0, 'entries': '', 'comment': '',
+                'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0}
 UNIT_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'idx': None, 'entry': None, 'x': None, 'y': None, 'z': None,
                 'role': 'pack', 'comment': ''}
 # The same schema's unsigned columns: MySQL evaluates `col - n` as a bigint unsigned, so a subtrahend above the row's value aborts
@@ -5018,6 +5019,36 @@ def world_varchar_widths():
             for c in re.finditer(r"^\s*`(\w+)` varchar\((\d+)\)", m.group(2), re.M):
                 widths[(m.group(1), c.group(1))] = int(c.group(2))
     return widths
+
+
+def test_step_quest_columns_replay():
+    """The replay carries the quest-step columns (2026_12_13_00) and the quest kind through an UPDATE like the BRD r7
+    migration: the row loads the quest kind, the vendor fields and the door state, and a row that names none of them keeps
+    the schema's zero defaults."""
+    problems = []
+    base = ("INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, "
+            "`flags`, `timeout_s`, `entries`, `comment`) VALUES\n"
+            "('probe', 7, 28, 'boss', 9499, 0, 0, 0, 0, 0, 0, 0, 60, '', 'Plugger');\n")
+    update = ("UPDATE `ai_dungeon_step` SET `kind` = 'quest', `entry` = 9503, `x` = 891.198, `y` = -197.924, "
+              "`z` = -43.620, `radius` = 0.000, `item` = 4295, `param` = 3, `flags` = 0, `timeout_s` = 180, `entries` = '', "
+              "`comment` = 'Rocknot''s Ale', `door` = 170571, `vendor` = 9499, `vendor_item` = 11325, "
+              "`vendor_count` = 6, `object_state` = 2 "
+              "WHERE `plan` = 'probe' AND `leg` = 7 AND `seq` = 28;\n")
+    try:
+        rows, units = apply_migration({}, [], base, 'probe')
+        rows, units = apply_migration(rows, units, update, 'probe')
+    except Exception as exc:
+        return [f'the quest-step replay failed: {exc}']
+    row = rows.get((7, 28))
+    if row is None:
+        return ['the quest row was not applied']
+    if (row.get('kind'), int(row.get('item', -1)), int(row.get('door', -1)), int(row.get('vendor', -1)),
+            int(row.get('vendor_item', -1)), int(row.get('vendor_count', -1)),
+            int(row.get('object_state', -1))) != ('quest', 4295, 170571, 9499, 11325, 6, 2):
+        problems.append(f'the quest row loaded as {row}')
+    if 'quest' not in KINDS:
+        problems.append('the quest kind is not accepted by the plan check')
+    return problems
 
 
 def test_plan_migration_strings_fit_their_columns():
@@ -27723,6 +27754,11 @@ def main():
     bad += bool(problems)
     problems = test_zulfarrak_foot_crew_guard()
     print('zulfarrak foot crew guard:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_step_quest_columns_replay()
+    print('step quest columns replay:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
