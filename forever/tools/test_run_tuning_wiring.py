@@ -56,6 +56,7 @@ DEFAULTS = {
     "IgnoreUnattackable": "0",
     "StandPullAwayLocate": "0",
     "BodyPullFloorFilter": "0",
+    "StandPullBodyAfterLap": "0",
 }
 
 

@@ -100996,6 +100996,137 @@ static std::string BodyPullTick(Run& r, const Facts& f)
     return order;
 }
 
+// TortoiseBots.Run.StandPullBodyAfterLap: a body row whose pull point is far from the unit and whose unit is a
+// walking patroller (Scholomance step 48): the unit stays outside the row radius, the step-off is 4 yd off the stand,
+// one follower stands 8.8 yd from the fight point with no stay and the rest hold at it.
+static Facts BodyPullLapFacts()
+{
+    Facts f = BodyPullFacts(16.0f, false);
+    UnitFact& u = f.units.front();
+    u.patrols = true;
+    u.losLead = false;
+    u.losStandKnown = true;
+    u.losStand = false;
+    u.stepOffKnown = true;
+    u.stepOffX = kBodyStandX + 4.0f;
+    u.stepOffY = kBodyStandY;
+    u.stepOffZ = kBodyStandZ;
+    u.cycleMs = 77000;
+    MemberFact prist = BodyMemberAt("Prist", kBodyStandX, kBodyFightY, kBodyStandZ);
+    HoldStayAt(prist);
+    f.members = {BodyMemberAt("Tanky", kBodyStandX, kBodyStandY, kBodyStandZ), prist,
+        BodyMemberAt("Svrog", kBodyStandX + 8.8f, kBodyFightY, kBodyStandZ)};
+    f.maxMemberYd = 0.0f;
+    for (MemberFact& m : f.members)
+    {
+        m.yd = ai::PlanDistance(kBodyStandX, kBodyStandY, kBodyStandZ, m.x, m.y, m.z);
+        f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
+    }
+    return f;
+}
+
+static void BodyPullLapFollowerAtFightPoint(Facts& f)
+{
+    for (MemberFact& m : f.members)
+        if (m.name == "Svrog")
+        {
+            m.x = kBodyStandX;
+            m.y = kBodyFightY;
+            m.z = kBodyStandZ;
+        }
+}
+
+static void TestBodyPullAfterLapArmsOutsideBand()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullLapFacts();
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.bodyScanGuid == 0 && !r.bodyLapArmed);
+    CHECK(r.bodyLapStep == r.step && r.bodyLapGuid == 9 && r.bodyLapMs == 77000);
+    CHECK(r.bodyLapX == kBodyStandX + 4.0f && r.bodyLapY == kBodyStandY && r.bodyLapZ == kBodyStandZ);
+    std::string armedOrder;
+    for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+        armedOrder = Tick(r, f);
+    CHECK(r.state == State::Running && r.bodyLapArmed && r.bodyScanGuid == 9);
+    CHECK(armedOrder.compare(0, 11, "walk Svrog ") == 0);
+    BodyPullLapFollowerAtFightPoint(f);
+    f.bodyPullReachFor = 9;
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12246.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 1);
+}
+
+static void TestBodyPullAfterLapWaitsForPlacementAndPauses()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullLapFacts();
+    for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.bodyLapArmed);
+    for (int i = 0; i < 250 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("body pull: Svrog did not reach the fight point -12250.0 -1523.5 132.8 in 20 s") !=
+        std::string::npos);
+    CHECK(r.note.find("cannot be shot from the stand") == std::string::npos);
+}
+
+static void TestBodyPullAfterLapOffKeepsOldWait()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = RunTuning{};
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = false;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullLapFacts();
+    int ticks = 0;
+    for (; ticks < 2500 && r.state == State::Running; ++ticks)
+        Tick(r, f);
+    CHECK(r.state == State::Paused);
+    CHECK(ticks > 180 && ticks < 200);
+    CHECK(r.bodyScanGuid == 0 && !r.bodyLapArmed && r.bodyLapStep == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "body-pull-walk") == 0);
+    CHECK(r.note.find("cannot be shot from the stand") != std::string::npos);
+    CHECK(r.note.find("patrol wait 194 s (2 x lap 77 s)") != std::string::npos);
+}
+
+static void TestBodyPullAfterLapScanNotRetiredByPatrollerWait()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullLapFacts();
+    for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.bodyLapArmed && r.bodyScanGuid == 9);
+    CHECK(StandPullPatrollerWaits(r, Current(r), f.units.front()));
+    BodyPullLapFollowerAtFightPoint(f);
+    f.bodyPullReachFor = 9;
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12246.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 1);
+    CHECK(StandPullPatrollerWaits(r, Current(r), f.units.front()));
+    Tick(r, f);
+    CHECK(r.state == State::Running);
+    CHECK(r.bodyWalkGuid == 9 && r.bodyPendingGuid == 0);
+}
+
 static void TestStandPullShotAbortBodyUnchanged()
 {
     DungeonPlan plan = BodyPullPlan();
@@ -107447,6 +107578,10 @@ int main()
     TestBodyPullJoinerRowMembersAndOutsideAttacker();
     TestBodyPullEmergencyReleaseSplitsMembers();
     TestBodyPullLosPauseGateStillPausesBodyRow();
+    TestBodyPullAfterLapArmsOutsideBand();
+    TestBodyPullAfterLapWaitsForPlacementAndPauses();
+    TestBodyPullAfterLapOffKeepsOldWait();
+    TestBodyPullAfterLapScanNotRetiredByPatrollerWait();
     TestBodyPullNeverOrdersThePartyToMove();
     TestNonBodyFightBackRowBehaviourUnchanged();
     TestBodyPullRescanVetoInvalidatesTankWalkToken();
