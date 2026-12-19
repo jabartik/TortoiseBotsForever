@@ -182,7 +182,7 @@ float DistanceTo(WorldObject const* object, float x, float y, float z)
 
 bool IsStealthed(Unit const* unit)
 {
-    return unit->HasAuraType(SPELL_AURA_MOD_STEALTH) || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY);
+    return unit->HasStealthAura() || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY);
 }
 
 // The configured members (creature_formations, as the core holds them) of the formation led by `leaderSpawnId`, leader included,

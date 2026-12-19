@@ -2,9 +2,9 @@
 //
 // The legacy PlayerbotFactory made a hunter's first pet and trained its spells through the 1.12 pet classes; on ForeverCore those five members were link stand-ins
 // that did nothing (SliceLinkStubs.cpp, slice 1). They are real here, written against the core's own pet API: a stable of active slots (PetDefines.h:40-48), the classic
-// hunter loyalty and training-point rules (Pet.h:108-124), `Unit::CreateTamedPetFrom` (Unit.cpp:11973) and the four steps of `Spell::EffectTameCreature`
-// (SpellEffects.cpp:2765-2782). Core read only at the pin; no core change. The ForeverCore team's own bot setup does the same for its hunters (~/ref-wfb,
-// BotSetupPipeline.cpp:735-830) and is the reference for the order of the steps and for why the pet number is written at once: read, never copied.
+// hunter loyalty and training-point rules (Pet.h:112-128), `Unit::CreateTamedPetFrom` (Unit.cpp:12075) and the four steps of `Spell::EffectTameCreature`
+// (SpellEffects.cpp:2781-2798). Core read only at the pin; no core change. The ForeverCore team's own bot setup does the same for its hunters (~/ref-wfb,
+// BotSetupPipeline.cpp:2009-2104) and is the reference for the order of the steps and for why the pet number is written at once: read, never copied.
 // The ammo and thrown members are here because they share the bot's ranged slot: InitThrown hands a random-pool rogue or warrior
 // the level's thrown weapon when the item cheat is on, and leaves a bow, gun or crossbow holder its ammo.
 //
@@ -381,7 +381,7 @@ bool PlayerbotFactory::PetAutoTrainAllowed(Player* bot)
 namespace
 {
 // The training-point cost of one pet spell rank. An id the data does not hold costs more than any budget, so the planner never picks it; a free spell costs 0.
-// T reads SkillLineAbility::reqtrainpoints, F keeps the table in classic_pet_spell_training_points (Pet::GetSpellTrainingPoints, Pet.h:122).
+// T reads SkillLineAbility::reqtrainpoints, F keeps the table in classic_pet_spell_training_points (Pet::GetSpellTrainingPoints, Pet.h:126).
 int32 HunterPetSpellCost(uint32 spellId)
 {
     if (!sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
@@ -480,7 +480,7 @@ bool PlayerbotFactory::TrainHunterPet(Player* bot, Pet* pet, bool apply, std::fu
             PetToggleAutocastCompat(pet, wanted.spellId, autocastDefault(wanted.spellId));
     }
 
-    // The core counts the points itself (Pet::UpdateTrainingPoints, Pet.cpp:1231: one cost per spell chain): refresh the pet's fields once after the unlearns.
+    // The core counts the points itself (Pet::UpdateTrainingPoints, Pet.cpp:1307: one cost per spell chain): refresh the pet's fields once after the unlearns.
     pet->UpdateTrainingPoints();
     return true;
 }

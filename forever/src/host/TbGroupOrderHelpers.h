@@ -12,7 +12,7 @@
 // ForEachThreatenerThreatCompat (slice 1). The `getThreat` spelling is the shim's `#define getThreat GetThreat` (forever-compat-shim.h:148).
 //
 // THREAT CALLS OF THIS PACKAGE: every one is a pure READ of the core's ThreatManager (the engine runs on the world thread before the maps
-// update, World.cpp:2526-2536, and must not change the core's own choice of victim). See SLICE3-P-NOTES.md section 3 for the table.
+// update, World.cpp:2566-2576, and must not change the core's own choice of victim). See SLICE3-P-NOTES.md section 3 for the table.
 // ===============================================================================================================
 
 // The flat threat a spell adds on top of its damage or healing (the spell threat table). T `SpellThreatEntry::threat` (SpellMgr.h:108,
@@ -22,9 +22,9 @@ template <class ThreatEntry>
 inline float SpellFlatThreatCompat(ThreatEntry const& entry) { return static_cast<float>(entry.flatMod); }
 
 // A visual the `debug threat` strategy plays on the bot to show its threat band (high / medium). T `Unit::SendPlaySpellVisual(id)`
-// (Unit.cpp:11625: SMSG_PLAY_SPELL_VISUAL, the unit's guid + a SpellVisualKit.dbc index of the 1.12 client). F's
-// `SendPlaySpellVisual(target, ...)` (Unit.cpp:13303) names a spell visual id of the new client and a target;
-// `SendPlaySpellVisualKit(id, type, duration)` (Unit.cpp:13340) is the packet of the same shape, a kit id for this unit, so it takes
+// (Unit.cpp:11727: SMSG_PLAY_SPELL_VISUAL, the unit's guid + a SpellVisualKit.dbc index of the 1.12 client). F's
+// `SendPlaySpellVisual(target, ...)` (Unit.cpp:13408) names a spell visual id of the new client and a target;
+// `SendPlaySpellVisualKit(id, type, duration)` (Unit.cpp:13445) is the packet of the same shape, a kit id for this unit, so it takes
 // T's kit numbers. A number the 1.60 client does not know draws nothing, as before (a debug aid; the bot does less, never more).
 inline void DebugSpellVisualCompat(Unit* unit, uint32 kitId) { unit->SendPlaySpellVisualKit(kitId, 0, 0); }
 

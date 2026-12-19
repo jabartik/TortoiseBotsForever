@@ -186,7 +186,7 @@ void BotSession::CapturePartyUpdate(WorldPacket const& packet)
     // PartyUpdate::Write (ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:584-590) writes uint16 PartyFlags,
     // uint8 PartyIndex, uint8 PartyType, int32 MyIndex, ObjectGuid PartyGUID, then the rest. Only the flags and the party
     // are read. GROUP_FLAG_DESTROYED is the core's own word that this player is no longer in that group: Group::RemoveMember
-    // and Group::Disband send it through SendUpdateDestroyGroupToPlayer (Group.cpp:965-976, called at 699 and 790). A
+    // and Group::Disband send it through SendUpdateDestroyGroupToPlayer (Group.cpp:969-980, called at 699 and 790). A
     // ready-check start that party raised can never be answered once the bot has left it — the core does not replay a
     // check's start to a member who joins later — so the starts are dropped here, even if the bot rejoins the same
     // surviving group before the next poll.
@@ -398,7 +398,7 @@ void BotSession::CaptureCastResult(WorldPacket const& packet)
 void BotSession::CaptureSpellDelay(WorldPacket const& packet)
 {
     // WorldPackets::Spells::SpellDelayed::Write (SpellPackets.cpp:1128-1134): ObjectGuid Caster, uint32 ActualDelay. Spell::Delayed sends it
-    // with SendMessageToSet(..., true), so it reaches the caster's own session too (Spell.cpp:8470-8474), and it is no failure: the cast goes
+    // with SendMessageToSet(..., true), so it reaches the caster's own session too (Spell.cpp:8509-8513), and it is no failure: the cast goes
     // on, just later. The packet is copied first: reading moves the read position, and the same packet object is also handed to the set's
     // other receivers.
     CastResult result;
