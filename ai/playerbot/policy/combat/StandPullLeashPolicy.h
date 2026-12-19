@@ -240,6 +240,14 @@ namespace ai
         return target != 0 && explicitTarget == target && explicitTarget != automatedTarget;
     }
 
+    // A player's or GM's own pull order (not the run's or an automatic pull) keeps its target while that pull is active, like an
+    // explicit attack order: player control comes first. The pull strategy carries the order's provenance; only its own target
+    // is exempt.
+    inline bool StandPullPlayerPullOrder(std::uint64_t pullTarget, bool pullPlayerOrdered, std::uint64_t target)
+    {
+        return pullPlayerOrdered && target != 0 && pullTarget == target;
+    }
+
     // How far from the stand the member may stand: kStandPullHoldYd, or kStandPullChaseYd for melee once the fight has
     // run kStandPullComeMs.
     inline float StandPullLeashLimitYd(StandPullLeash const& l, bool melee)

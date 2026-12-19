@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -311,6 +312,47 @@ namespace ai
     // menu (runtime/GossipOrderPolicy.h kMaxIndex: a 1.12 menu holds 15 options). The NPC is searched within
     // kGossipSearchYd of x,y,z (GossipOrder::kSearchYards).
     constexpr std::uint32_t kPlanMaxGossipOption = 15;
+
+    // A row's optional ledge line (`ai_dungeon_step.ledge`): the world x/y segment "ax ay bx by" (whitespace or
+    // commas), NULL/empty = off. The near side is the LEFT side of the directed line a -> b (a positive signed
+    // distance); while the row's fight runs, no member may move to the far side. A segment shorter than this is
+    // refused (BadParam).
+    constexpr float kPlanLedgeMinLengthYd = 0.5f;
+
+    inline bool ParsePlanLedgeText(std::string const& text, float& ax, float& ay, float& bx, float& by)
+    {
+        std::string clean = text;
+        for (char& ch : clean)
+            if (ch == ',')
+                ch = ' ';
+        std::istringstream in(clean);
+        double values[4] = {};
+        std::string token;
+        for (double& value : values)
+        {
+            if (!(in >> token))
+                return false;
+            std::istringstream one(token);
+            if (!(one >> value) || !std::isfinite(value))
+                return false;
+            char rest = '\0';
+            if (one >> rest)   // the token must be one complete number ("1.2.3" is 1.2 then .3, refused)
+                return false;
+        }
+        if (in >> token)
+            return false;
+        float const x1 = static_cast<float>(values[0]);
+        float const y1 = static_cast<float>(values[1]);
+        float const x2 = static_cast<float>(values[2]);
+        float const y2 = static_cast<float>(values[3]);
+        if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2))
+            return false;
+        float const dx = x2 - x1, dy = y2 - y1;
+        if (dx * dx + dy * dy < kPlanLedgeMinLengthYd * kPlanLedgeMinLengthYd)
+            return false;
+        ax = x1; ay = y1; bx = x2; by = y2;
+        return true;
+    }
     constexpr float kGossipSearchYd = 40.0f;
     // gossip `door`: the game object the talk opens is looked up by entry within this many yards of the row's point, not
     // the 5 yd of a row's own object: Shadowfang Keep's Courtyard Door 18895 stands about 46 yd from Deathstalker
@@ -358,6 +400,9 @@ namespace ai
         std::uint32_t vendorCount = 0;
         // quest only: the state `door` must read after the last turn-in (0 ready/closed, 1 active/open, 2 active_alt).
         std::uint32_t objectState = 0;
+        // Optional: the row's ledge line (`ai_dungeon_step.ledge`, "ax ay bx by"; empty = off). ParsePlanLedgeText
+        // defines its near side; while the row's fight runs it bounds every member's walk (runtime ledge hold).
+        std::string ledge;
         std::uint32_t flags = 0;
         std::uint32_t timeoutS = 0;
         // NormalizePlanStep replaced a timeout_s of 0 by kPlanDefaultTimeoutS: the row set no timeout of its own. A wait
@@ -743,6 +788,12 @@ namespace ai
             return PlanStepRefusal::UnknownKind;
         if (!std::isfinite(step.x) || !std::isfinite(step.y) || !std::isfinite(step.z) || !std::isfinite(step.radius))
             return PlanStepRefusal::BadPoint;
+        if (!step.ledge.empty())
+        {
+            float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
+            if (!ParsePlanLedgeText(step.ledge, ax, ay, bx, by))
+                return PlanStepRefusal::BadParam;
+        }
         if (step.radius < 0.0f || step.radius > kPlanMaxRadius)
             return PlanStepRefusal::BadRadius;
         if ((step.flags & kPlanFlagStealthBait) &&

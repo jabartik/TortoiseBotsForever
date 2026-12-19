@@ -55,7 +55,7 @@ class HeldLeadLiftWiringTest(unittest.TestCase):
         self.assertIn("GetEntry()", attempt)
         self.assertIn("pick.victim->GetName()", attempt)
         self.assertIn('engaged ? "" : " (refused)"', attempt)
-        self.assertIn("if (engaged)\n            return true;", attempt)
+        self.assertIn("if (engaged)\n        {\n            MarkRunAttackTarget(ai, true, pick.unit->GetGUID());\n            return true;\n        }", attempt)
         pick = body(ORDERS, "std::vector<PartyAttacker> PickPartyAttackersForLead(Player* bot, PlayerbotAI* ai, run::RunRec const* runRec)")
         self.assertIn("PlayerbotAI::IsHeal(member, true)", pick)
         self.assertIn("bot->GetDistance(attacker)", pick)
@@ -140,9 +140,10 @@ class HeldLeadLiftWiringTest(unittest.TestCase):
             self.assertIn(call, guarded)
             self.assertEqual(attack.count(call), 1)
         self.assertIn("if (!autonomous && fromRun && RunLeads().count(bot->GetGUID()))", attack)
-        self.assertIn("AttackThroughMark(bot, ai, owner ? owner : bot, unit, \"attack rti target\")", attack)
+        self.assertIn("AttackThroughMark(bot, ai, owner ? owner : bot, unit, \"attack rti target\", fromRun)", attack)
         attempt = body(ORDERS, "bool EngagePartyAttackerForLead(Player* bot, PlayerbotAI* ai, std::vector<PartyAttacker> const& picks)")
         self.assertIn("RunAttackTarget(bot, ai, bot, pick.unit->GetGUID(), true, true)", attempt)
+        self.assertIn("MarkRunAttackTarget(ai, true, pick.unit->GetGUID());", attempt)
 
     def test_an_ended_or_stopped_run_does_not_send_its_former_lead_out_of_fight(self):
         lift = body(ORDERS, "void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)")

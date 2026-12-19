@@ -77,6 +77,7 @@
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"   // #1116 f2: PlanGuardedWalkRecheck
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PlayerbotDbStore.h"
@@ -357,7 +358,7 @@ bool ResolveTarget(Player* bot, Player* sender, std::string const& argument, Obj
 
 // The eight raid marks of a group as the engine's mark-based attack reads them: set the mark, run the action, put every mark back. The marks
 // are the group's own state and the group (a GM's client) sees them change, so the order leaves nothing of itself behind.
-bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, char const* action)
+bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, char const* action, bool runIssued)
 {
     Group* group = bot->GetGroup();
     if (!group)
@@ -377,7 +378,7 @@ bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid u
     // "rti target" is a cached value: ask again.
     if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
         value->Reset();
-    bool const ok = ai->DoSpecificAction(action, Event("tb order", unit, owner), true);
+    bool const ok = ai->DoSpecificAction(action, Event(runIssued ? "tb run order" : "tb order", unit, owner), true);
 
     for (int pass = 0; pass < 2; ++pass)
         for (uint8 i = 0; i < 8; ++i)
@@ -406,7 +407,7 @@ bool RunAttackTarget(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid uni
         ai->ChangeStrategy("-follow", BotState::BOT_STATE_NON_COMBAT);
         ai->ChangeStrategy("-follow", BotState::BOT_STATE_REACTION);
     }
-    return AttackThroughMark(bot, ai, owner ? owner : bot, unit, "attack rti target");
+    return AttackThroughMark(bot, ai, owner ? owner : bot, unit, "attack rti target", fromRun);
 }
 
 // A run-issued attack or focus order marks its target as the run's own, after the command commit cleared the mark (AttackAction).
@@ -826,7 +827,10 @@ bool EngagePartyAttackerForLead(Player* bot, PlayerbotAI* ai, std::vector<PartyA
         sLog.outString("TortoiseBots: %s engages %s (entry %u) on %s%s", bot->GetName().c_str(), pick.unit->GetName().c_str(),
             pick.unit->GetEntry(), pick.victim->GetName().c_str(), engaged ? "" : " (refused)");
         if (engaged)
+        {
+            MarkRunAttackTarget(ai, true, pick.unit->GetGUID());
             return true;
+        }
     }
     return false;
 }
@@ -1929,7 +1933,7 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
         }
         // I13: an explicit order wins over `.tb ignore`, as for attack above.
         TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
-        if (!act("pull my target", Event("tb order", o.unit, owner)))
+        if (!act("pull my target", Event(o.fromRun ? "tb run order" : "tb order", o.unit, owner)))
         {
             if (!command && pullStrategy)
                 pullStrategy->ClearReturnSuppression();
@@ -2285,7 +2289,7 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
             strategy->BeginCommand(true, hadPullBack, delay, option.ranged, option.body);
             strategy->SetCommandStationary(option.stationary); // `stand`: the shot from this spot, never a walk to a firing position
         }
-        if (!act("pull my target", Event("tb order", o.unit, owner)))
+        if (!act("pull my target", Event(o.fromRun ? "tb run order" : "tb order", o.unit, owner)))
         {
             if (ai::PullStrategy* strategy = ai::PullStrategy::Get(ai))
             {
@@ -2326,7 +2330,7 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
             return "fail:focus-rti";
         if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
             value->Reset();
-        if (act("attack rti target", Event("focus skull", std::string(), owner)))
+        if (act("attack rti target", Event(o.fromRun ? "tb run focus" : "focus skull", std::string(), owner)))
         {
             MarkRunAttackTarget(ai, o.fromRun, o.unit);
             return "ok";
@@ -2662,6 +2666,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     bool const leashWalked = SuperviseStandLeash(bot, ai);
     // #1049: ... and one past the fight tether's bound (the tank's, or the stand's) when the leash left it alone this tick.
     SuperviseFightTether(bot, ai, leashWalked);
+    // #1265: a chase of a unit beyond the current row's ledge line is ended (the reach holds it too).
+    ai::LedgeHoldSupervise(ai, bot);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's
     // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:507-534)

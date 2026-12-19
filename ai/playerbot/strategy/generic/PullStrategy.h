@@ -42,6 +42,10 @@ namespace ai
         void RequestPull(Unit* target, bool resetTime = true);
         bool IsPullPendingToStart() const { return pendingToStart; }
         bool HasPullStarted() const { return pullStartTime > 0; }
+        // The active pull was requested by a player's or GM's own order (not the run's or an automatic pull): the automation
+        // holds (the stand-pull leash, the ledge hold) exempt it while it is this pull's target.
+        bool IsPullPlayerOrdered() const { return pullPlayerOrdered; }
+        void NotePullPlayerOrdered(bool ordered) { pullPlayerOrdered = ordered; }
         // Approach-headway clock (PullReachPolicy.h): NotePullApproach is fed
         // the tank-to-target distance while the pull has not landed; the pull
         // only times out after a full window without headway, or past the
@@ -172,6 +176,7 @@ namespace ai
         // to the tank's default when the pull ends. Never sticky.
         bool commandPullback;
         bool commandActive;
+        bool pullPlayerOrdered;
         // The order said `ranged`; and the opening decided from it, the
         // config and the mob (DecideOpening). Both live and die with the command.
         bool commandRangedOrder;

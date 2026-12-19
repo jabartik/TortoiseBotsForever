@@ -1257,8 +1257,12 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertIn('GetValue<ObjectGuid>("explicit attack target")', order)
         self.assertIn('GetValue<ObjectGuid>("automated attack target")', order)
         self.assertIn("ai::StandPullPlayerOrder(", order)
+        self.assertIn("pull->IsPullPlayerOrdered()", order)
+        self.assertIn("ai::StandPullPlayerPullOrder(", order)
         rule = body(POLICY, "inline bool StandPullPlayerOrder(", "\n    }\n")
         self.assertIn("explicitTarget == target && explicitTarget != automatedTarget", rule)
+        pull_rule = body(POLICY, "inline bool StandPullPlayerPullOrder(", "\n    }\n")
+        self.assertIn("pullPlayerOrdered && target != 0 && pullTarget == target", pull_rule)
         # The run's own attack orders carry its mark (the command commit clears it first), so only a player's/GM's order is exempt.
         self.assertIn("MarkRunAttackTarget(ai, o.fromRun, unit);", ORDERS)
         # The run's kill_first focus orders commit the same explicit target through `attack rti target`; they mark it too, or a

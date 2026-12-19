@@ -172,12 +172,13 @@ bool AttackRTITargetAction::Execute(Event& event)
     // corner, a doorway or a pillar every order answered "I dont see my rti attack target" (live
     // 2026-12-14, Shadowfang Keep: 27 of 27 attack orders to the priest, hunter and rogue refused).
     // The bot walks to the unit through the combat reach chain like after "attack my target".
-    ObjectGuid const ordered = event.getSource() == "tb order" ? event.getObject() : ObjectGuid();
+    bool const runIssued = event.getSource() == "tb run order" || event.getSource() == "tb run focus";
+    ObjectGuid const ordered = (event.getSource() == "tb order" || event.getSource() == "tb run order") ? event.getObject() : ObjectGuid();
     if (!ordered.IsEmpty())
     {
         Unit* unit = ai->GetUnit(ordered);
         if (unit && unit->IsInWorld() && unit->GetMapId() == bot->GetMapId() &&
-            Attack(requester, unit, sPlayerbotAIConfig.reactDistance, true))
+            Attack(requester, unit, sPlayerbotAIConfig.reactDistance, true, runIssued))
         {
             CommitExplicitAttackTarget(ai, ordered);
             return true;
@@ -192,7 +193,7 @@ bool AttackRTITargetAction::Execute(Event& event)
     {
         // Same explicit-order ceiling as "attack my target": the mark is the player's
         // order and the bot walks there after accepting.
-        if (Attack(requester, rtiTarget, sPlayerbotAIConfig.reactDistance, true))
+        if (Attack(requester, rtiTarget, sPlayerbotAIConfig.reactDistance, true, runIssued))
         {
             CommitExplicitAttackTarget(ai, rtiTarget->GetGUID());
             return true;
@@ -353,7 +354,7 @@ bool AttackAction::ArmsMeleeSwing()
     return TortoiseBots::HealerMayArmMeleeSwing(ai->IsHeal(bot), bot->GetGroup() != nullptr);
 }
 
-bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim)
+bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim, bool runIssued)
 {
     // An opted-in Fankriss DPS attacks only its encounter pick (a healer's bug,
     // the shared Spawn, or the boss) while the fight runs.
@@ -581,10 +582,19 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         // 15 s and blacklists it, so a bad order does not stick forever.
         if (result && maxDistance > 0.0f)
         {
+            // The initial reach runs before the caller's CommitExplicitAttackTarget: carry the order's identity into it
+            // so a player's or GM's explicit order is not held by automation (the stand-pull leash, the ledge hold),
+            // while a run-issued order keeps its automated mark.
+            ObjectGuid const previousExplicit = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+            ObjectGuid const previousAutomated = context->GetValue<ObjectGuid>("automated attack target")->Get();
+            context->GetValue<ObjectGuid>("automated attack target")->Set(runIssued ? target->GetGUID() : ObjectGuid());
+            context->GetValue<ObjectGuid>("explicit attack target")->Set(target->GetGUID());
             const bool rangedKit = ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT) &&
                 !ai->HasStrategy("close", BotState::BOT_STATE_COMBAT);
             ai::Event reachEvent("attack my target", "", requester);
             ai->DoSpecificAction(rangedKit ? "reach spell" : "reach melee", reachEvent, true);
+            context->GetValue<ObjectGuid>("automated attack target")->Set(previousAutomated);
+            context->GetValue<ObjectGuid>("explicit attack target")->Set(previousExplicit);
         }
 
         return result;

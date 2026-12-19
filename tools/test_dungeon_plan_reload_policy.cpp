@@ -499,6 +499,40 @@ static void TestReloadSeesOpenProof()
     CHECK(SamePlanStep(a, b));
 }
 
+// A ledge-only edit changes the step and is reported by the reload (SamePlanStep / PlanReloadChanges).
+static void TestReloadSeesLedge()
+{
+    PlanStep a = Move(1, 1, 10);
+    PlanStep b = a;
+    b.ledge = "13 -576 13 -589";
+    CHECK(!SamePlanStep(a, b));
+    a.ledge = b.ledge;
+    CHECK(SamePlanStep(a, b));
+
+    auto oldSet = std::make_shared<DungeonPlanTable>();
+    auto newSet = std::make_shared<DungeonPlanTable>();
+    for (auto table : {oldSet, newSet})
+    {
+        CHECK(table->AddPlan("bfd", 48));
+        PlanStep step = Move(1, 1, 10);
+        if (table == newSet)
+            step.ledge = "13 -576 13 -589";
+        PlanLoadCounts counts;
+        StepRow(*table, counts, "bfd", step);
+        table->Seal();
+        CHECK(counts.Refused() == 0);
+    }
+    ReloadableTable<DungeonPlanTable> plans;
+    auto tactics = Tactics(0);
+    ReloadableTable<BossTacticTable> tacticTable;
+    plans.Install(oldSet);
+    tacticTable.Install(tactics);
+    PlanReloadOutcome const out = CommitPlanReload(plans, newSet, PlanLoadCounts(), tacticTable, tactics, 0, {}, {});
+    CHECK(out.swapped);
+    CHECK(out.changes.size() == 1 && out.changes[0] == "bfd 1 steps, rows changed");
+    CHECK(plans.Current().Find("bfd")->steps[0].ledge == "13 -576 13 -589");
+}
+
 // Spec item-leg-skip B3/F14: SamePlan compares needs, and a refused need row refuses the reload.
 static void TestReloadSeesNeedPick()
 {
@@ -704,6 +738,7 @@ static void TestSnapshotReadersRaceTheReload()
 int main()
 {
     TestReloadSeesOpenProof();
+    TestReloadSeesLedge();
     TestTacticTargetChangeMarksThePlanChanged();
     TestReloadSeesNeedPick();
     TestReloadSeesCcNever();

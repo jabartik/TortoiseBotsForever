@@ -5,6 +5,7 @@
 #include "../ai/playerbot/BossTacticsPolicy.h"
 #include "../ai/playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: an idle pack's waking range (the route guards)
 #include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
+#include "../ai/playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"   // #1088 r3: the ring the leash gives way to
 #include "../forever/src/host/run/TbRunFactsPure.h"
 #include "../forever/src/host/run/TbRunTasksPure.h"
@@ -60367,6 +60368,11 @@ static void TestStandPullPlayerOrderBeatsTheLeash()
     CHECK(!ai::StandPullPlayerOrder(target, 0, other));      // not this unit
     CHECK(!ai::StandPullPlayerOrder(0, 0, target));          // no explicit order
     CHECK(!ai::StandPullPlayerOrder(0, target, 0));          // no unit
+    CHECK(ai::StandPullPlayerPullOrder(target, true, target));    // a player's own pull on this unit
+    CHECK(!ai::StandPullPlayerPullOrder(target, false, target));  // the run's or an automatic pull keeps the leash
+    CHECK(!ai::StandPullPlayerPullOrder(target, true, other));    // another unit
+    CHECK(!ai::StandPullPlayerPullOrder(0, true, target));        // no active pull target
+    CHECK(!ai::StandPullPlayerPullOrder(target, true, 0));        // no target
 }
 
 // #945: the member's reach under the leash (StandPullLeashReach), the stand at the origin, the room east (+x).
@@ -104193,6 +104199,72 @@ static void TestSelfAdjustW1PolicyTags()
     }
 }
 
+// TortoiseBots.Run.LedgeHold (#1265): a plan row's ledge line stops chases past it while that row's fight runs.
+static void TestLedgeHoldBeyondFarSide()
+{
+    ai::LedgeHold line;
+    CHECK(!line.on);
+    CHECK(!ai::LedgeHoldBeyond(line, 0.0f, 0.0f));
+    CHECK(ai::LedgeHoldFromText("0 0 0 -10", line));
+    CHECK(line.on);
+    CHECK(ai::LedgeHoldSignedYd(line, 5.0f, 5.0f) > 0.0f);    // near (left) side
+    CHECK(ai::LedgeHoldSignedYd(line, -5.0f, 5.0f) < 0.0f);   // past the line
+    // Beyond: past the line, or within 2 yd of it on the near side.
+    CHECK(ai::LedgeHoldBeyond(line, -5.0f, 5.0f));
+    CHECK(!ai::LedgeHoldBeyond(line, 5.0f, 5.0f));
+    CHECK(ai::LedgeHoldBeyond(line, 1.5f, 5.0f));
+    CHECK(!ai::LedgeHoldBeyond(line, 2.5f, 5.0f));
+}
+
+static void TestLedgeHoldOffWithoutLine()
+{
+    ai::LedgeHold hold;
+    CHECK(!ai::LedgeHoldFromText("", hold) && !hold.on && !ai::LedgeHoldBeyond(hold, -5.0f, 5.0f));
+    CHECK(!ai::LedgeHoldFromText("1 2 3", hold) && !hold.on && !ai::LedgeHoldBeyond(hold, -5.0f, 5.0f));
+    CHECK(!ai::LedgeHoldFromText("0 0 0.1 0", hold) && !hold.on && !ai::LedgeHoldBeyond(hold, -5.0f, 5.0f));
+}
+
+static void TestLedgeHoldArmedRules()
+{
+    CHECK(ai::LedgeHoldArmed(true, false, true, true, false));
+    CHECK(ai::LedgeHoldArmed(true, false, true, false, true));
+    CHECK(!ai::LedgeHoldArmed(false, false, true, true, true));
+    CHECK(!ai::LedgeHoldArmed(true, true, true, true, true));
+    CHECK(!ai::LedgeHoldArmed(true, false, false, true, true));
+    CHECK(!ai::LedgeHoldArmed(true, false, true, false, false));
+}
+
+static void TestLedgeHoldChaseBlockedByLiquidEscape()
+{
+    CHECK(!ai::LedgeHoldChaseBlocked(false, false));
+    CHECK(!ai::LedgeHoldChaseBlocked(false, true));
+    CHECK(ai::LedgeHoldChaseBlocked(true, false));
+    CHECK(!ai::LedgeHoldChaseBlocked(true, true));   // the bot in a damaging liquid keeps the runner to walk out
+}
+
+static void TestParsePlanLedgeCommaAndSpace()
+{
+    float ax1 = 0.0f, ay1 = 0.0f, bx1 = 0.0f, by1 = 0.0f;
+    float ax2 = 0.0f, ay2 = 0.0f, bx2 = 0.0f, by2 = 0.0f;
+    CHECK(ai::ParsePlanLedgeText("1,2,3,4", ax1, ay1, bx1, by1));
+    CHECK(ai::ParsePlanLedgeText("1 2 3 4", ax2, ay2, bx2, by2));
+    CHECK(ax1 == ax2 && ay1 == ay2 && bx1 == bx2 && by1 == by2);
+    CHECK(!ai::ParsePlanLedgeText("1 2 3 4 5", ax1, ay1, bx1, by1));
+    // A glued decimal point is two numbers, not one token: each of the four must be a complete number of its own.
+    CHECK(!ai::ParsePlanLedgeText("1.2.3 4 5", ax1, ay1, bx1, by1));
+    CHECK(!ai::ParsePlanLedgeText("1 2.3.4 5", ax1, ay1, bx1, by1));
+    PlanStep row;
+    row.kind = PlanStepKind::Pull;
+    row.entries = {9097};
+    row.x = 0.85f; row.y = -583.16f; row.z = 29.37f; row.radius = 5.0f;
+    row.ledge = "13 -576 13 -589";
+    CHECK(ai::NormalizePlanStep(row) == ai::PlanStepRefusal::None);
+    row.ledge = "13 -576 13";
+    CHECK(ai::NormalizePlanStep(row) == ai::PlanStepRefusal::BadParam);
+    row.ledge = "1.2.3 4 5";
+    CHECK(ai::NormalizePlanStep(row) == ai::PlanStepRefusal::BadParam);
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -106407,6 +106479,11 @@ int main()
     TestQuestDoorNeverOpensPauses();
     TestQuestDoorWaitResetsPreExistingWaitTimer();
     TestQuestNoMoneyPausesWithText();
+    TestLedgeHoldBeyondFarSide();
+    TestLedgeHoldOffWithoutLine();
+    TestLedgeHoldArmedRules();
+    TestLedgeHoldChaseBlockedByLiquidEscape();
+    TestParsePlanLedgeCommaAndSpace();
     TestStealthBaitWalksAndKillsOwnFormation();
     TestStealthBaitTimeoutPassesWithoutPauseOrStallGuard();
     TestStealthBaitJoinerFightKeepsClockRunning();

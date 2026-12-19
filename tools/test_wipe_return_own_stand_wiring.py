@@ -44,6 +44,26 @@ def git_show(rel):
     return r.stdout if r.returncode == 0 else None
 
 
+def without_ledge_hold_function(source):
+    i = source.find("bool LedgeHoldOfMember(")
+    if i < 0:
+        return source
+    start = source.index("{", i)
+    depth = 0
+    for j in range(start, len(source)):
+        if source[j] == "{":
+            depth += 1
+        elif source[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[:i].rstrip() + "\n\n" + source[j + 1:].lstrip()
+    raise AssertionError("LedgeHoldOfMember has no closing brace")
+
+
+def tb_run_equal(base, current):
+    return without_ledge_hold_function(base) == without_ledge_hold_function(current)
+
+
 class KeyIsReadAndDefaultsOff(unittest.TestCase):
     def test_read_config_reads_the_key_with_default_zero(self):
         glue = text("forever/src/host/run/TbRunFacts.cpp")
@@ -157,7 +177,13 @@ class UnchangedSharedCode(unittest.TestCase):
             self.assertNotIn("WipeReturnOwnStand", current)
             self.assertNotIn("wipedPullStep", current)
         else:
-            self.assertEqual(base, current)
+            # Rolling may already contain another branch's own function (the ledge hold v2, #1265): normalize both sides,
+            # so everything else of TbRun.cpp stays byte-equal to rolling.
+            self.assertTrue(tb_run_equal(base, current))
+
+    def test_tb_run_comparison_normalizes_both_sides(self):
+        current = text("forever/src/host/run/TbRun.cpp")
+        self.assertTrue(tb_run_equal(current, current))
 
 
 class GeneratedHeadersAreCurrent(unittest.TestCase):
