@@ -4147,6 +4147,11 @@ struct Run
     // How many times a no-walk, non-body stand pull's shot walk past StandPullShotAbortYd aborted the pull this step
     // (StandPullShotWalkBound).
     std::uint32_t standShotAborts = 0;
+    // The lead bot's position when the step's pullback order went out (PullUnit): the abort measures its shot walk from
+    // here, not from the stand, so an order sent with the tank already off the stand is not aborted without a walk.
+    float standPullOrderX = 0.0f;
+    float standPullOrderY = 0.0f;
+    float standPullOrderZ = 0.0f;
     // Second recall of a no-walk stand pull's shot walk: walk back to the stand before pausing.
     bool standShotRecallPausePending = false;
     std::string standShotRecallUnit;
@@ -7365,6 +7370,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standStepOffGuid = 0; // a fresh step walks its own way
     r.standShotRecalls = 0;
     r.standShotAborts = 0;
+    r.standPullOrderX = r.standPullOrderY = r.standPullOrderZ = 0.0f;
     r.standShotRecallPausePending = false;
     r.standShotRecallUnit.clear();
     r.bodyWalkStep = static_cast<std::size_t>(-1);
@@ -22618,6 +22624,9 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
     EndBigWalk(r);
     EnterPhase(r, Phase::AwaitPull);
     r.note = "pulling " + std::to_string(u.entry);
+    r.standPullOrderX = f.leadX;
+    r.standPullOrderY = f.leadY;
+    r.standPullOrderZ = f.leadZ;
     // A wait's walker pull (Run::pullStationary) fires from where the party stands: `stand` has the opening action cancel the
     // pull when the live target is out of range or inside the weapon's dead zone, never walk or melee in.
     order = body ? "pull " + std::to_string(u.guid) + " body"
@@ -22729,7 +22738,8 @@ inline std::string StandPullShotUnitText(const Run& r, const Facts& f, const Pla
 // fight starts (the shot missed or the unit walked out of sight). Past kStandPullShotWalkYd (kBodyPullShotWalkYd on a body
 // row) off the stand with no fight yet, the pull is called off and the tank walks back to the stand. The second such recall
 // pauses the row for a plan fix. With TortoiseBots.Run.StandPullShotAbortYd on, a non-body row aborts the pull that much
-// off the stand instead, counts the abort, and pauses on the kStandPullShotAbortsMax-th.
+// walked from where the pullback order went out instead, never while the tank is casting, counts the abort, and pauses on
+// the kStandPullShotAbortsMax-th.
 inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
 {
     if (!StandPullNoWalk(s))
@@ -22752,10 +22762,11 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
     if (!StandPullBody(r, s) && f.standPullShotAbortYd > 0.0f)
     {
         if (r.phase != Phase::AwaitPull || r.standHoldStep != r.step || r.pullGuid == 0 ||
-            !f.leadAlive || f.anyInCombat || f.leadInCombat)
+            !f.leadAlive || f.anyInCombat || f.leadInCombat || f.leadCasting)
             return false;
-        float const away = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
-        if (away <= f.standPullShotAbortYd)
+        float const walked = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.standPullOrderX, r.standPullOrderY,
+            r.standPullOrderZ);
+        if (walked <= f.standPullShotAbortYd)
             return false;
         ++r.standShotAborts;
         std::uint64_t const pullGuid = r.pullGuid;
@@ -22769,8 +22780,9 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
             --r.pulls;
         Run::EventNote event;
         event.name = "stand-pull-shot-abort";
-        event.why = "stand pull: no fight yet and the tank is " + Num(away) + " yd off the stand (abort " +
-            std::to_string(r.standShotAborts) + ") after the shot at " + abortedUnit + ": back to the stand for the next pass";
+        event.why = "stand pull: no fight yet and the tank is " + Num(walked) +
+            " yd from where the pullback went out (abort " + std::to_string(r.standShotAborts) + ") after the shot at " +
+            abortedUnit + ": back to the stand for the next pass";
         r.runEvents.push_back(event);
         ClearStandTankHold(r);
         ClearStandLeash(r);

@@ -63425,8 +63425,8 @@ static void TestStandPullShotAbortOverBound()
     bool eventOk = false;
     for (const Run::EventNote& e : r.runEvents)
         if (e.name == "stand-pull-shot-abort")
-            eventOk = e.why == "stand pull: no fight yet and the tank is 3.5 yd off the stand (abort 1) after the shot at 14750 "
-                "0x0000000000000009: back to the stand for the next pass";
+            eventOk = e.why == "stand pull: no fight yet and the tank is 3.5 yd from where the pullback went out (abort 1) "
+                "after the shot at 14750 0x0000000000000009: back to the stand for the next pass";
     CHECK(eventOk);
 }
 
@@ -63444,6 +63444,55 @@ static void TestStandPullShotAbortWithinBound()
     CHECK(CountEvents(r, "stand-pull-shot-recall") == 0);
     CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
     CHECK(r.standShotAborts == 0 && r.standShotRecalls == 0);
+}
+
+// The order goes out with the tank already 3.7 yd off the stand (the patrol wait allowed it): the walk is measured from
+// where the pullback went out, so no walk after it never aborts, and a cast in flight is never cut.
+static void TestStandPullShotAbortOffStandOrder()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(83894400);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    f.standPullShotAbortYd = 3.0f;
+    f.leadX = -12250.0f + 3.7f; // off the stand when the pullback order goes out
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts cast = f;
+    cast.leadCasting = true;
+    CHECK(Tick(r, cast).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 0);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standShotAborts == 0);
+    CHECK(Tick(r, f).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 0);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standShotAborts == 0);
+    Facts walked = f;
+    walked.leadX = -12250.0f + 3.7f + 2.5f; // 2.5 yd walked after the order, 6.2 yd off the stand
+    CHECK(Tick(r, walked).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 0);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standShotAborts == 0);
+    walked.leadX = -12250.0f + 3.7f + 3.5f; // 3.5 yd walked after the order
+    CHECK(Tick(r, walked) == "move -12250.0 -1497.5 132.8");
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 1);
+    CHECK(r.standShotAborts == 1 && r.phase == Phase::Begin);
+}
+
+// A cast in flight is never cut by the abort even past the bound; once the cast ends the walk aborts the pull.
+static void TestStandPullShotAbortCasting()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(83894400);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    f.standPullShotAbortYd = 3.0f;
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12250.0f + 3.5f;
+    out.leadCasting = true;
+    CHECK(Tick(r, out).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 0);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standShotAborts == 0);
+    out.leadCasting = false;
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 1);
+    CHECK(r.standShotAborts == 1 && r.phase == Phase::Begin);
 }
 
 static void TestStandPullShotAbortInFight()
@@ -105494,6 +105543,8 @@ int main()
     TestStandPullShotAbortKeyOffRecalls();
     TestStandPullShotAbortOverBound();
     TestStandPullShotAbortWithinBound();
+    TestStandPullShotAbortOffStandOrder();
+    TestStandPullShotAbortCasting();
     TestStandPullShotAbortInFight();
     TestStandPullShotAbortEighthPauses();
     TestStandPullShotAbortNoWalkUnchanged();
