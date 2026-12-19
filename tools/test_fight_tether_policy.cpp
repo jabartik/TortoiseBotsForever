@@ -35,6 +35,14 @@ FightTetherMember At(FightTetherRole role, float x, float y = 0.0f, float z = 0.
 }
 
 float Dist(float ax, float ay, float az, float bx, float by, float bz) { return FightTetherDist(ax, ay, az, bx, by, bz); }
+
+bool SameTether(FightTether const& a, FightTether const& b)
+{
+    return a.on == b.on && a.limitYd == b.limitYd && a.ax == b.ax && a.ay == b.ay && a.az == b.az &&
+        a.anchorIsStand == b.anchorIsStand && a.healerToAnchor == b.healerToAnchor && a.tankAlive == b.tankAlive &&
+        a.tx == b.tx && a.ty == b.ty && a.tz == b.tz && a.idleGuard == b.idleGuard &&
+        a.holdAfterChecks == b.holdAfterChecks && a.postClear == b.postClear;
+}
 }
 
 int main()
@@ -824,6 +832,70 @@ int main()
         float ox = 0.0f, oy = 0.0f, oz = 0.0f;
         FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, 27.0f, nullptr, 0, floorAt, record, ox, oy, oz);
         CHECK(firstDist >= 0.0f && firstDist <= nearest + 0.01f);
+    }
+
+    // #1265 post-clear tether. Geometry: anchor 231.2 43.2 115.7, yd 12.
+    {
+        // T1: a melee member on a non-fleeing target is held only with the post-clear tether.
+        FightTether t = TankTether();
+        FightTetherMember melee = At(FightTetherRole::Melee, 5.0f);
+        CHECK(!FightTetherApplies(t, melee));
+        FightTetherApplyPostClear(t, true, 12.0f, 231.2f, 43.2f, 115.7f);
+        CHECK(t.postClear);
+        CHECK(t.anchorIsStand);
+        CHECK(t.limitYd == 12.0f && t.ax == 231.2f && t.ay == 43.2f && t.az == 115.7f);
+        CHECK(FightTetherApplies(t, melee));
+    }
+    {
+        // T2: rogue at the stand, target at 219.7 -1.9 115.7: no pick with the post-clear tether, a free one without.
+        FightTether t = TankTether();
+        FightTetherMember rogue = At(FightTetherRole::Melee, 231.2f, 43.2f, 115.7f);
+        FightTetherApplyPostClear(t, true, 12.0f, 231.2f, 43.2f, 115.7f);
+        CHECK(!FightTetherMayReach(t, rogue, 219.7f, -1.9f, 115.7f, 5.0f));
+        FightTether off = t;
+        off.postClear = false;
+        CHECK(FightTetherMayReach(off, rogue, 219.7f, -1.9f, 115.7f, 5.0f));
+    }
+    {
+        // T3: target 6 yd from the anchor (on a member): reachable with the post-clear tether.
+        FightTether t = TankTether();
+        FightTetherApplyPostClear(t, true, 12.0f, 231.2f, 43.2f, 115.7f);
+        FightTetherMember melee = At(FightTetherRole::Melee, 231.2f, 43.2f, 115.7f);
+        CHECK(FightTetherMayReach(t, melee, 231.2f, 49.2f, 115.7f, 5.0f));
+    }
+    {
+        // T4: rogue outside the 12 yd bound at 222.9 20.0, inside it at 228 38.
+        FightTether t = TankTether();
+        FightTetherApplyPostClear(t, true, 12.0f, 231.2f, 43.2f, 115.7f);
+        FightTetherMember rogue = At(FightTetherRole::Melee, 222.9f, 20.0f, 115.7f);
+        CHECK(FightTetherOutside(t, rogue));
+        rogue.x = 228.0f;
+        rogue.y = 38.0f;
+        CHECK(!FightTetherOutside(t, rogue));
+    }
+    {
+        // T5: ApplyPostClear with on=false or yd=0 leaves every field of the tether identical.
+        FightTether t = TankTether();
+        t.limitYd = 24.0f;
+        t.idleGuard = true;
+        t.holdAfterChecks = true;
+        t.healerToAnchor = true;
+        FightTether const before = t;
+        FightTetherApplyPostClear(t, false, 12.0f, 1.0f, 2.0f, 3.0f);
+        CHECK(SameTether(t, before));
+        FightTetherApplyPostClear(t, true, 0.0f, 1.0f, 2.0f, 3.0f);
+        CHECK(SameTether(t, before));
+        FightTetherApplyPostClear(t, false, 0.0f, 1.0f, 2.0f, 3.0f);
+        CHECK(SameTether(t, before));
+    }
+    {
+        // T6: the bound is the smaller of the tether's own and the post-clear key.
+        FightTether twelve = TankTether();
+        FightTetherApplyPostClear(twelve, true, 12.0f, 10.0f, 20.0f, 30.0f);
+        CHECK(twelve.limitYd == 12.0f);
+        FightTether thirty = TankTether();
+        FightTetherApplyPostClear(thirty, true, 40.0f, 10.0f, 20.0f, 30.0f);
+        CHECK(thirty.limitYd == 30.0f);
     }
 
     std::cout << "All fight tether tests passed.\n";

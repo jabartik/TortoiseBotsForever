@@ -59,6 +59,15 @@ namespace ai
         float tx = 0.0f, ty = 0.0f, tz = 0.0f;          // ... its spot
         bool idleGuard = false;                         // TortoiseBots.Run.TetherIdleGuard: a walk back that wakes an idle pack is refused or moved
         bool holdAfterChecks = false;                   // TortoiseBots.Run.TetherHoldAfterChecks: the target hold waits for the host's walk checks
+        bool postClear = false;                         // #1265: the stand's post-clear tether holds melee on any target, not only a runner
+    };
+
+    // The post-clear tether of a stand-pull row's clear (DungeonRun::PostClearTetherFor): anchored on the cleared row's
+    // stand while the run rests or waits clear after it.
+    struct PostClearTether
+    {
+        bool on = false;
+        float x = 0.0f, y = 0.0f, z = 0.0f, yd = 0.0f;
     };
 
     struct FightTetherMember
@@ -102,6 +111,20 @@ namespace ai
         t.az = stand ? sz : lz;
     }
 
+    // The post-clear tether overrides the anchor with the cleared row's stand, tightens the bound to the smaller of
+    // the tether's and the key's, and holds melee on any target, not only a runner.
+    inline void FightTetherApplyPostClear(FightTether& t, bool on, float yd, float x, float y, float z)
+    {
+        if (!on || yd <= 0.0f)
+            return;
+        t.postClear = true;
+        t.anchorIsStand = true;
+        t.ax = x;
+        t.ay = y;
+        t.az = z;
+        t.limitYd = std::min(t.limitYd, yd);
+    }
+
     // A fight-back stand pull holds the healer to the fight point (the anchor), not the tank: the tank waits for the party on
     // the firing stand while the healer would otherwise be walked back to it. It holds only while the leash is on and not
     // suspended, the tank's hold on the leash's step is live (not released) and the tank still stands on the firing stand's
@@ -137,7 +160,7 @@ namespace ai
     {
         if (!t.on || t.limitYd <= 0.0f)
             return false;
-        return m.role != FightTetherRole::Melee || m.targetFleeing;
+        return m.role != FightTetherRole::Melee || m.targetFleeing || t.postClear;
     }
 
     // The member is past the bound: from the anchor; a healer with a living tank is held to the tank instead (its heal range of it and

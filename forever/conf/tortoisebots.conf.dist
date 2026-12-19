@@ -1422,6 +1422,20 @@ TortoiseBots.Run.StandHoldRangedHitKeep = 0
 TortoiseBots.Run.StandPullAdoptArrival = 0
 
 #
+#    TortoiseBots.Run.PostClearTetherYd
+#        Description: When a stand-pull pull row clears and the next row is a rest or wait_clear row, the run arms a
+#                     post-clear tether anchored on the cleared row's stand (its leash anchor while the leash is on, else
+#                     its fight point, else its stand) for at most 120 s: while a member is in combat the fight tether
+#                     uses that anchor and the smaller of AiPlayerbot.DungeonRunFightTetherYd and this value, and holds
+#                     melee members on every target, not only a runner. A step change, a dead lead bot, a new stand
+#                     pull leash or the key read as 0 drops it. 0 keeps today's behaviour (off).
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PostClearTetherYd = 0
+
+#
 #    TortoiseBots.Run.StandPullShotAbortYd
 #        Description: A no-walk, non-body stand-pull row's shot walk (the core pull action walking the tank at the unit before
 #                     any fight starts) that carries the lead more than this many yards from where the pullback order went
