@@ -976,10 +976,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 407 bosses and 1463 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10.
-        self.assertEqual(len(doc["bosses"]), 407)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1463)
+        # 412 bosses and 1479 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 412)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1479)
 
     def test_committed_anchored_timers(self):
         rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
@@ -1398,10 +1398,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names, extra_maps=TRASH_MAPS)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 407 bosses and 1463 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10.
-        self.assertEqual(len(doc["bosses"]), 407)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1463)
+        # 412 bosses and 1479 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 412)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1479)
 
 
     def test_every_panel_name_is_present(self):
