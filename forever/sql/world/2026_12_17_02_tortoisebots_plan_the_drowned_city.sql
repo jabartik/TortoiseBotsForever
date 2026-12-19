@@ -11,12 +11,11 @@
 -- carries, never cleared.
 --
 -- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.
-
 -- Credit: route points from Karrz's ForeverCore sql/playerbot_v2/0047_drowned_city_route.sql and
 -- sql/playerbot_v2/0061_drowned_city_marrow_crumb.sql (GPL-2.0, used with permission); plan from
 -- forever-agent 912f87fe9 dungeons/the_drowned_city.json.
 
--- the_drowned_city: map 2970, 5 legs, 161 steps, 69 pull groups, 240 unit rows
+-- the_drowned_city: map 2970, 5 legs, 157 steps, 69 pull groups, 240 unit rows
 START TRANSACTION;
 DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'the_drowned_city';
 DELETE FROM `ai_dungeon_step` WHERE `plan` = 'the_drowned_city';
@@ -51,8 +50,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('the_drowned_city', 0, 17, 'move', 0, -13262.270, 2455.730, -5.960, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 0, 18, 'move', 0, -13282.030, 2464.530, -3.200, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 0, 19, 'pull', 0, -13290.475, 2472.740, -1.525, 11.800, 0, 0, 0, 0, '258818', 'pull group 8'),
-('the_drowned_city', 0, 20, 'move', 0, -13301.330, 2464.000, -1.680, 0.000, 0, 0, 0, 0, '', 'via'),
-('the_drowned_city', 0, 21, 'boss', 258905, -13321.600, 2460.820, 0.590, 0.000, 0, 0, 0, 0, '', 'boss'),
+('the_drowned_city', 0, 20, 'boss', 258905, -13321.600, 2460.820, 0.590, 0.000, 0, 0, 0, 0, '', 'boss'),
 ('the_drowned_city', 1, 0, 'move', 0, -13322.580, 2479.200, 2.760, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 1, 1, 'move', 0, -13328.710, 2494.220, 11.200, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 1, 2, 'move', 0, -13336.690, 2520.160, 9.170, 0.000, 0, 0, 0, 0, '', 'via'),
@@ -88,7 +86,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('the_drowned_city', 1, 32, 'pull', 0, -13601.771, 2623.900, 6.159, 18.000, 0, 0, 0, 0, '250187,258799,268462,258804', 'pull group 22'),
 ('the_drowned_city', 1, 33, 'pull', 0, -13583.650, 2649.030, 7.920, 10.000, 0, 0, 0, 0, '250187', 'pull group 23'),
 ('the_drowned_city', 1, 34, 'pull', 0, -13546.800, 2625.200, 0.050, 10.000, 0, 0, 0, 0, '250187,268462', 'pull group 24'),
-('the_drowned_city', 1, 35, 'pull', 0, -13523.700, 2671.722, 0.180, 10.000, 0, 0, 0, 0, '250187,258799,258804', 'pull group 25'),
+('the_drowned_city', 1, 35, 'pull', 0, -13523.700, 2671.722, 0.180, 10.000, 0, 0, 524288, 0, '250187,258799,258804', 'pull group 25'),
 ('the_drowned_city', 1, 36, 'pull', 0, -13500.000, 2636.270, 0.390, 10.000, 0, 0, 0, 0, '268462', 'pull group 26'),
 ('the_drowned_city', 1, 37, 'pull', 0, -13478.933, 2601.970, 1.893, 11.200, 0, 0, 0, 0, '263899', 'pull group 27'),
 ('the_drowned_city', 1, 38, 'pull', 0, -13487.200, 2755.983, -10.993, 10.000, 0, 0, 0, 0, '258849', 'pull group 28'),
@@ -138,7 +136,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('the_drowned_city', 2, 38, 'pull', 0, -13076.050, 2695.135, -30.865, 10.000, 0, 0, 0, 0, '259979,260353', 'pull group 8'),
 ('the_drowned_city', 2, 39, 'pull', 0, -13070.350, 2739.625, -30.175, 10.000, 0, 0, 0, 0, '259979,260353', 'pull group 9'),
 ('the_drowned_city', 2, 40, 'pull', 0, -13071.360, 2768.122, -30.564, 11.800, 0, 0, 0, 0, '259979,259987,259981', 'pull group 10'),
-('the_drowned_city', 2, 41, 'pull', 0, -13121.038, 2758.841, -32.649, 34.100, 0, 0, 0, 0, '259979,259981,259987', 'pull group 11'),
+('the_drowned_city', 2, 41, 'pull', 0, -13116.800, 2751.918, -32.500, 32.900, 0, 0, 0, 0, '259979,259981,259987', 'pull group 11'),
 ('the_drowned_city', 2, 42, 'pull', 0, -13167.733, 2762.693, -33.470, 20.300, 0, 0, 0, 0, '268300,259979,259987', 'pull group 12'),
 ('the_drowned_city', 2, 43, 'boss', 260042, -13094.000, 2739.330, -32.880, 0.000, 0, 0, 0, 0, '259987,260353', 'boss'),
 ('the_drowned_city', 3, 0, 'move', 0, -13109.760, 2748.960, -33.090, 0.000, 0, 0, 0, 0, '', 'via'),
@@ -167,9 +165,8 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('the_drowned_city', 3, 23, 'move', 0, -13323.510, 2961.160, -13.330, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 3, 24, 'move', 0, -13320.320, 2979.250, -7.260, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 3, 25, 'move', 0, -13320.800, 3018.670, -7.680, 0.000, 0, 0, 0, 0, '', 'via'),
-('the_drowned_city', 3, 26, 'move', 0, -13321.270, 3038.130, -7.660, 0.000, 0, 0, 0, 0, '', 'via'),
-('the_drowned_city', 3, 27, 'move', 0, -13320.490, 3063.910, -7.730, 0.000, 0, 0, 0, 0, '', 'via'),
-('the_drowned_city', 3, 28, 'boss', 260202, -13323.000, 3073.150, -6.070, 0.000, 0, 0, 0, 0, '268476,268477,268478', 'boss'),
+('the_drowned_city', 3, 26, 'move', 0, -13320.550, 3030.000, -7.680, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 27, 'boss', 260202, -13323.000, 3073.150, -6.070, 0.000, 0, 0, 0, 0, '268476,268477,268478', 'boss'),
 ('the_drowned_city', 4, 0, 'move', 0, -13316.500, 3079.000, -7.800, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 4, 1, 'move', 0, -13322.330, 3101.800, -6.700, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 4, 2, 'move', 0, -13318.000, 3118.670, 0.450, 0.000, 0, 0, 0, 0, '', 'via'),
@@ -189,9 +186,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('the_drowned_city', 4, 16, 'move', 0, -13382.930, 3290.400, 0.180, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 4, 17, 'move', 0, -13377.490, 3308.850, 0.270, 0.000, 0, 0, 0, 0, '', 'via'),
 ('the_drowned_city', 4, 18, 'move', 0, -13365.330, 3338.670, 0.180, 0.000, 0, 0, 0, 0, '', 'via'),
-('the_drowned_city', 4, 19, 'move', 0, -13344.000, 3338.670, 0.180, 0.000, 0, 0, 0, 0, '', 'via'),
-('the_drowned_city', 4, 20, 'move', 0, -13322.670, 3338.670, 0.180, 0.000, 0, 0, 0, 0, '', 'via'),
-('the_drowned_city', 4, 21, 'boss', 260243, -13322.700, 3335.870, 0.180, 0.000, 0, 0, 0, 0, '', 'boss');
+('the_drowned_city', 4, 19, 'boss', 260243, -13322.700, 3335.870, 0.180, 0.000, 0, 0, 0, 0, '', 'boss');
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`) VALUES
 ('the_drowned_city', 0, 4, 0, 258818, -13233.900, 2298.860, -41.880, 'pack', ''),
 ('the_drowned_city', 0, 6, 0, 258897, -13202.200, 2322.770, -32.300, 'pack', ''),
@@ -210,7 +205,7 @@ INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `
 ('the_drowned_city', 0, 19, 1, 258818, -13296.900, 2470.870, -1.330, 'pack', ''),
 ('the_drowned_city', 0, 19, 2, 258818, -13286.700, 2476.010, -1.940, 'pack', ''),
 ('the_drowned_city', 0, 19, 3, 258818, -13295.800, 2479.170, 0.290, 'pack', ''),
-('the_drowned_city', 0, 21, 0, 258905, -13321.600, 2460.820, 0.590, 'boss', ''),
+('the_drowned_city', 0, 20, 0, 258905, -13321.600, 2460.820, 0.590, 'boss', ''),
 ('the_drowned_city', 1, 5, 0, 268300, -13372.600, 2536.380, -7.680, 'pack', ''),
 ('the_drowned_city', 1, 5, 1, 268300, -13365.600, 2537.490, -7.680, 'pack', ''),
 ('the_drowned_city', 1, 5, 2, 268300, -13380.100, 2537.530, -7.680, 'pack', ''),
@@ -428,11 +423,11 @@ INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `
 ('the_drowned_city', 3, 21, 1, 258797, -13374.300, 2912.210, -30.970, 'pack', ''),
 ('the_drowned_city', 3, 22, 0, 263229, -13330.500, 2896.780, -6.320, 'pack', ''),
 ('the_drowned_city', 3, 22, 1, 263229, -13331.900, 2899.980, -7.560, 'pack', ''),
-('the_drowned_city', 3, 28, 0, 260202, -13323.000, 3073.150, -6.070, 'boss', ''),
-('the_drowned_city', 3, 28, 1, 268476, -13323.400, 3067.930, -7.810, 'first', ''),
-('the_drowned_city', 3, 28, 2, 268477, -13327.200, 3072.080, -7.820, 'first', ''),
-('the_drowned_city', 3, 28, 3, 268478, -13320.200, 3069.540, -7.710, 'first', ''),
-('the_drowned_city', 4, 21, 0, 260243, -13322.700, 3335.870, 0.180, 'boss', '');
+('the_drowned_city', 3, 27, 0, 260202, -13323.000, 3073.150, -6.070, 'boss', ''),
+('the_drowned_city', 3, 27, 1, 268476, -13323.400, 3067.930, -7.810, 'first', ''),
+('the_drowned_city', 3, 27, 2, 268477, -13327.200, 3072.080, -7.820, 'first', ''),
+('the_drowned_city', 3, 27, 3, 268478, -13320.200, 3069.540, -7.710, 'first', ''),
+('the_drowned_city', 4, 19, 0, 260243, -13322.700, 3335.870, 0.180, 'boss', '');
 INSERT INTO `ai_dungeon_boss` (`map`, `entry`, `name`) VALUES
 (2970, 258905, ''),
 (2970, 258924, ''),
