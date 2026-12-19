@@ -4873,6 +4873,66 @@
     "1291380": {
       "name": "Chain Lightning",
       "castMs": 0
+    },
+    "1282504": {
+      "name": "Monstrous Slam",
+      "castMs": 0
+    },
+    "1282511": {
+      "name": "Undying Oath",
+      "castMs": 0
+    },
+    "1282519": {
+      "name": "Rotted Strike",
+      "castMs": 0
+    },
+    "1282615": {
+      "name": "Harpoon",
+      "castMs": 0
+    },
+    "1282842": {
+      "name": "Embrine",
+      "castMs": 0
+    },
+    "1282860": {
+      "name": "Waterbolt Volley",
+      "castMs": 0
+    },
+    "1283034": {
+      "name": "Bloodbolt",
+      "castMs": 0
+    },
+    "1283033": {
+      "name": "Blood Rite",
+      "castMs": 0
+    },
+    "1283027": {
+      "name": "Poisoned Blood",
+      "castMs": 0
+    },
+    "1283327": {
+      "name": "Fatal Bite",
+      "castMs": 0
+    },
+    "1283250": {
+      "name": "Drench",
+      "castMs": 0
+    },
+    "1283233": {
+      "name": "Deluge",
+      "castMs": 0
+    },
+    "1283295": {
+      "name": "Transform",
+      "castMs": 0
+    },
+    "1283313": {
+      "name": "Poison Bolt Volley",
+      "castMs": 0
+    },
+    "1313471": {
+      "name": "Fear",
+      "castMs": 0
     }
   },
   "creatures": {
@@ -7065,6 +7125,42 @@
     },
     "262301": {
       "name": "Eastgrotto Silverback"
+    },
+    "258905": {
+      "name": "Zul'Alai"
+    },
+    "258924": {
+      "name": "Var'Taka"
+    },
+    "260042": {
+      "name": "Captain Dreadrise"
+    },
+    "260202": {
+      "name": "Deathless Marrow"
+    },
+    "260243": {
+      "name": "Min'loth the Serpent"
+    },
+    "260096": {
+      "name": "Brinescale Priestess"
+    },
+    "260205": {
+      "name": "Deathless Watcher"
+    },
+    "260213": {
+      "name": "Deathless Guardian"
+    },
+    "260214": {
+      "name": "Deathless Sorcerer"
+    },
+    "268476": {
+      "name": "Deathless Sorcerer"
+    },
+    "268477": {
+      "name": "Deathless Watcher"
+    },
+    "268478": {
+      "name": "Deathless Guardian"
     }
   }
 }
