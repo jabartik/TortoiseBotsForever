@@ -6748,6 +6748,7 @@ DME_LIVE_GROUP_OWNER = {
 BRD_LEG8_KEEPER = os.path.join(ROOT, 'sql', 'world', '2026_12_17_01_tortoisebots_plan_blackrock_depths_leg8_keeper_loot_after_r4.sql')
 BRD_TORCH = os.path.join(ROOT, 'sql', 'world', '2026_12_15_10_tortoisebots_plan_blackrock_depths_torch_loot.sql')
 BRD_LEG8_TORCH_CHAIN = os.path.join(ROOT, 'sql', 'world', '2026_12_19_02_tortoisebots_plan_blackrock_depths_leg8_torch_chain.sql')
+BRD_LEG8_R38 = os.path.join(ROOT, 'sql', 'world', '2026_12_19_04_tortoisebots_plan_blackrock_depths_r38_reservist.sql')
 BRD_R6_R7_SKIP = ('blackrock_depths_r6_hub_bael', 'blackrock_depths_r7_rocknot')
 
 
@@ -6821,7 +6822,7 @@ def test_blackrock_depths_leg8_torch_chain_1219():
     problems = []
     if not os.path.exists(BRD_LEG8_TORCH_CHAIN):
         problems.append(f'{os.path.basename(BRD_LEG8_TORCH_CHAIN)} is missing')
-    rows, units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP)
+    rows, units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP, upto=BRD_LEG8_TORCH_CHAIN)
     base, base_units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP, upto=BRD_LEG8_KEEPER)
     r5, r5_units = final_plan('blackrock_depths', upto=BRD_R5)
     leg8 = {seq: r for (leg, seq), r in rows.items() if leg == 8}
@@ -6988,6 +6989,119 @@ def test_blackrock_depths_leg8_torch_chain_1219():
           f'plan {len(base_errs)}->{len(errs)}')
     if len(leg8_errs) > len(base_leg8_errs):
         problems.append(f'plan_clearance reports {len(leg8_errs)} leg 8 errors, more than the {len(base_leg8_errs)} in 12_17')
+    return problems
+
+
+def test_blackrock_depths_leg8_r38_reservist_1219():
+    """Blackrock Depths leg 8 (TBF #1265): round 37 both copies paused at the group 17 torch loot row (step 839, seq 57):
+    "blocked by nearby hostiles (live hostile: 8901 15.9 yd from the body)". The body is the group 17 Flame Keeper 9956
+    at 1382.000 -528.688; the live 8901 is the group 18 Anvilrage Reservist 20053332 at 1396.370 -521.767 (15.95 yd).
+    The group 18 pack (six 8901 spawns) is pulled from the loot point at seq 57 just before the loot row (now seq 58);
+    the old seq 57 loot, 58 stand and 59 open follow at 58-60, and the six unit rows move with the pull. No row is
+    added or removed (932 steps, 248 pull groups, 934 unit rows); every touched row is guarded by ABS(x - v) < 0.05;
+    the migration is idempotent and adds no leg 8 plan_clearance error."""
+    problems = []
+    if not os.path.exists(BRD_LEG8_R38):
+        return [f'{os.path.basename(BRD_LEG8_R38)} is missing']
+    text = open(BRD_LEG8_R38, encoding='utf-8').read()
+    rows, units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP)
+    base, base_units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP, upto=BRD_LEG8_TORCH_CHAIN)
+    as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
+    got_u, base_u = as_map(units), as_map(base_units)
+    point = lambda r: (float(r['x']), float(r['y']), float(r['z']))
+    same = lambda a, b: (a['kind'] == b['kind'] and int(a['entry']) == int(b['entry']) and int(a['item']) == int(b['item'])
+                         and int(a['flags']) == int(b['flags']) and int(a['timeout_s']) == int(b['timeout_s'])
+                         and str(a['entries']) == str(b['entries']) and a['comment'] == b['comment']
+                         and all(abs(float(a[c]) - float(b[c])) <= 0.001 for c in ('x', 'y', 'z', 'radius')))
+
+    # 1. seq 57 is the group 18 Reservist pack pull, from the loot point, covering every one of its six spawns
+    pull = rows.get((8, 57))
+    if pull is None:
+        problems.append('leg 8 seq 57 is missing')
+    else:
+        if pull['kind'] != 'pull' or int(pull['flags']) != 0 or str(pull['entries']) != '8901':
+            problems.append(f'leg 8 seq 57 is {pull["kind"]!r} flags {pull["flags"]!r} entries {pull["entries"]!r}, '
+                            f'not a plain pull of 8901')
+        if any(abs(float(pull[c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), (1382.0, -528.69, -91.96))) \
+                or abs(float(pull['radius']) - 22.0) > 0.001:
+            problems.append(f'leg 8 seq 57 is at {point(pull)} radius {pull["radius"]!r}, not 1382.000 -528.690 -91.960 '
+                            f'radius 22.0')
+    own57 = [u for k, u in sorted(got_u.items()) if k[0] == 8 and k[1] == 57]
+    old60 = [u for k, u in sorted(base_u.items()) if k[0] == 8 and k[1] == 60]
+    if len(own57) != 6 or [int(u['idx']) for u in own57] != list(range(6)):
+        problems.append(f'leg 8 seq 57 owns {len(own57)} unit rows {[u["idx"] for u in own57]}, not idx 0-5')
+    elif len(old60) != 6 or any(int(u['entry']) != 8901 for u in own57):
+        problems.append(f'the seq 57 unit rows are not the six 8901 pack rows of old seq 60: {old60!r}')
+    else:
+        for mine, was in zip(own57, old60):
+            if (int(mine['entry']) != int(was['entry']) or not all(abs(float(mine[c]) - float(was[c])) <= 0.001
+                                                                   for c in ('x', 'y', 'z'))
+                    or mine['role'] != was['role'] or mine['comment'] != was['comment']):
+                problems.append(f'leg 8 seq 57 idx {mine["idx"]} is not old seq 60 idx {was["idx"]}: {mine} vs {was}')
+    if pull is not None and own57:
+        far = max(math.dist(point(pull), point(u)) for u in own57)
+        if far > float(pull['radius']) + 0.001:
+            problems.append(f'leg 8 seq 57 radius {pull["radius"]} does not cover its own unit {far:.2f} yd away')
+
+    # 2. the 9956 loot point's nearby 8901 spawns are all owned before the loot row; 20053332 is 15.95 yd from it
+    spawns, _paths = P.read_spawns(230)
+    loot_pt = (1382.0, -528.688, -91.962)
+    near20 = [s for s in spawns if s['entry'] == 8901 and math.dist(point(s), loot_pt) <= 20.0]
+    blocker = next((s for s in near20 if s['guid'] == 20053332), None)
+    if blocker is None:
+        problems.append('spawn 20053332 (8901) is missing from map 230 or not within 20 yd of the 9956 loot point')
+    else:
+        d = math.dist(point(blocker), loot_pt)
+        print(f'   brd r38: 8901 20053332 at {blocker["x"]:.3f} {blocker["y"]:.3f} {blocker["z"]:.3f} is {d:.2f} yd from '
+              f'the 9956 loot point')
+        if not (15.9 <= d <= 16.0):
+            problems.append(f'spawn 20053332 is {d:.2f} yd from the loot point, not the live 16 yd hostile')
+    missing = sorted(s['guid'] for s in near20
+                     if not any(int(u['entry']) == 8901 and math.dist(point(u), point(s)) <= 0.05
+                                for k, u in got_u.items() if k[0] == 8 and k[1] <= 57))
+    if missing:
+        problems.append(f'8901 spawns within 20 yd of the 9956 loot point are not pulled by seq 57: {missing}')
+
+    # 3. the loot row moves to seq 58; the old stand and open move to 59 and 60 unchanged
+    loot = rows.get((8, 58))
+    if loot is None or (loot['kind'], int(loot['entry']), int(loot['item'])) != ('loot', 9956, 11885) \
+            or any(abs(float(loot[c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), (1382.0, -528.688, -91.962))):
+        problems.append('leg 8 seq 58 is not the group 17 9956/11885 loot row at 1382.000 -528.688 -91.962')
+    for old_seq, new_seq in ((58, 59), (59, 60)):
+        if (8, old_seq) not in base or not same(rows.get((8, new_seq), {}), base[(8, old_seq)]):
+            problems.append(f'leg 8 seq {new_seq} is not old seq {old_seq}')
+    # every other step and unit row is the torch-chain plan; old seq 60 is the open now
+    for key in sorted(set(rows) | set(base)):
+        if key[0] == 8 and 57 <= key[1] <= 60:
+            continue
+        if rows.get(key) != base.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 8 seq 57-60 moves')
+    for key in sorted(set(got_u) | set(base_u)):
+        if key[0] == 8 and (key[1] == 57 or key[1] == 60):
+            continue
+        if got_u.get(key) != base_u.get(key):
+            problems.append(f'unit row leg {key[0]} seq {key[1]} idx {key[2]} changed although only leg 8 seq 60 moves')
+
+    # 4. counts, guards, idempotence and plan_clearance: no new leg 8 error
+    if len(rows) != 932 or len(units) != 934 or sum(1 for r in rows.values() if r['kind'] == 'pull') != 248:
+        problems.append(f'plan has {len(rows)} steps, {sum(1 for r in rows.values() if r["kind"] == "pull")} pull '
+                        f'groups, {len(units)} unit rows, want 932, 248 and 934')
+    updates = [s for s in _split_sql_statements(text) if re.match(r"^UPDATE\b", s, re.I)]
+    if not updates or any('ABS(`x` -' not in u or '< 0.05' not in u for u in updates):
+        problems.append('an UPDATE in the migration touches a row without an ABS(x - v) < 0.05 guard')
+    got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=os.path.basename(BRD_LEG8_R38))
+    if got != rows or as_map(got_units) != got_u:
+        problems.append('the migration run on the torch-chain state does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=os.path.basename(BRD_LEG8_R38))
+    if again != rows or as_map(again_units) != got_u:
+        problems.append('the migration is not idempotent: a second run changes rows')
+    base_errs = PC.clearance_errors(base, base_units, 230)
+    errs = PC.clearance_errors(rows, units, 230)
+    base_leg8 = [e for e in base_errs if re.match(r'leg 8 ', e)]
+    leg8 = [e for e in errs if re.match(r'leg 8 ', e)]
+    print(f'   brd r38 plan_clearance: leg 8 {len(base_leg8)}->{len(leg8)} errors, plan {len(base_errs)}->{len(errs)}')
+    if len(leg8) > len(base_leg8):
+        problems.append(f'plan_clearance reports {len(leg8)} leg 8 errors, more than the {len(base_leg8)} before')
     return problems
 
 
@@ -28170,6 +28284,12 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_leg8_torch_chain_1219()
     print('blackrock_depths leg 8 torch chain 1219:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+
+    problems = test_blackrock_depths_leg8_r38_reservist_1219()
+    print('blackrock_depths leg 8 r38 reservist 1219:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
