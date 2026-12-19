@@ -24,6 +24,7 @@ namespace ai
         Teleporting,
         InFlight,
         BadCoords,
+        Instance,
         NoRoute,
         NoGround,
     };
@@ -36,6 +37,7 @@ namespace ai
         bool beingTeleported = false;
         bool inFlight = false;
         bool validCoords = false;
+        bool instanceDestination = false;
         bool sameMap = false;
         bool hasCrossMapRoute = false;
         bool hasGround = false;
@@ -63,6 +65,8 @@ namespace ai
             return { false, TbTravelStartCode::InFlight, "in-flight", "the bot is on a taxi" };
         if (!in.validCoords)
             return { false, TbTravelStartCode::BadCoords, "bad-argument", "invalid map or coordinates" };
+        if (in.instanceDestination)
+            return { false, TbTravelStartCode::Instance, "instance", "the destination is inside an instance" };
         if (!in.sameMap && !in.hasCrossMapRoute)
             return { false, TbTravelStartCode::NoRoute, "no-route", "no known travel route to that map" };
         if (!in.hasGround)
