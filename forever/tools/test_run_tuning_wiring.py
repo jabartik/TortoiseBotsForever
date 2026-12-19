@@ -40,6 +40,7 @@ DEFAULTS = {
     "StandHoldRecallSec": "0",
     "StandHoldRangedHitKeep": "0",
     "StandPullAdoptArrival": "0",
+    "PostClearTetherYd": "0",
     "RefusedTeleportRetry": "0",
     "StealthPassedDeadClear": "0",
     "AmmoForeverCrafted": "0",
