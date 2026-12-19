@@ -13,9 +13,11 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -75,10 +77,39 @@ struct BidEvidence
     bool refundMail = false;
 };
 
+// Complete answers of ColumnCount, by table and column set: every column asked for is there (or, for an empty set, the
+// table is). The module only ever creates tables and adds columns, never drops or renames them, so such an answer stays
+// true for the run. Anything short of complete is asked again each time, so a table or column a migration adds later
+// is seen at once. Before this cache every pool query paid one uncached information_schema probe (#1208).
+struct ColumnCountCache
+{
+    std::mutex lock;
+    std::unordered_map<std::string, uint64> complete;
+};
+
+inline ColumnCountCache& ColumnCounts()
+{
+    static ColumnCountCache cache;
+    return cache;
+}
+
 inline uint64 ColumnCount(std::string const& table, std::set<std::string> const& columns, bool* answered = nullptr)
 {
     if (answered)
         *answered = false;
+    std::string key = table;
+    for (std::string const& column : columns)
+        key += '\0' + column;
+    {
+        std::lock_guard<std::mutex> guard(ColumnCounts().lock);
+        auto const hit = ColumnCounts().complete.find(key);
+        if (hit != ColumnCounts().complete.end())
+        {
+            if (answered)
+                *answered = true;
+            return hit->second;
+        }
+    }
     std::string sql = "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + table + "'";
     if (!columns.empty())
     {
@@ -96,7 +127,13 @@ inline uint64 ColumnCount(std::string const& table, std::set<std::string> const&
         return 0;
     if (answered)
         *answered = true;
-    return count->Fetch()[0].GetUInt64();
+    uint64 const found = count->Fetch()[0].GetUInt64();
+    if (columns.empty() ? found > 0 : found == columns.size())
+    {
+        std::lock_guard<std::mutex> guard(ColumnCounts().lock);
+        ColumnCounts().complete.emplace(std::move(key), found);
+    }
+    return found;
 }
 
 // How many of the columns the table really has (0: no such table here). A store that must tell "never created" from
