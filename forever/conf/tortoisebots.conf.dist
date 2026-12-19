@@ -1721,16 +1721,18 @@ TortoiseBots.AutoFood = 1
 
 #
 #    TortoiseBots.RaidConsumables
-#        Description: Raid consumables for bots (issue #22): 0 off (default), 1 items, 2 free. With 1 a bot keeps up a flask
-#                     (or a battle and a guardian elixir), a food buff and a weapon stone or oil for its role, using only
-#                     items already in its bags: nothing is bought, mailed or created. With 2 the same buffs are a triggered
+#        Description: Raid consumables for bots (issue #22): 0 off (default), 1 items, 2 free. With 1 a bot keeps up a flask,
+#                     both elixirs, a food buff and a weapon stone or oil for its role, using only items already in its bags:
+#                     nothing is bought, mailed or created. With 2 the same buffs are a triggered
 #                     cast of the table's spell on the bot (no item), for owners who only want the result. Raid maps only
 #                     (see .Dungeons), never a battleground, out of combat, at or above the row's level; the food category
 #                     is also due in the open world while .LevellingFood is on and the bot is below the maximum level.
-#                     A held flask covers
-#                     both elixir slots, a held elixir keeps the flask away, and the core's spell groups decide the
-#                     stacking, so only a category that is actually missing is applied. A weapon stone or oil goes only on
-#                     the weapon family its row names (sharpen stones on bladed weapons, oils on any) and is used on the
+#                     Forever stacks a flask with the elixirs, so a held flask does not keep them away; the core's spell
+#                     groups decide the rest (one flask at a time, each stat at its highest amount), so a category that is
+#                     actually missing is the only one applied, and a row whose buff would add nothing on the bot (a weaker
+#                     elixir than the one already up, an elixir whose stat a raid buff covers) is skipped for the next row or
+#                     category. A weapon stone or oil goes only on the weapon family its
+#                     row names (sharpen stones on bladed weapons, oils on any) and is used on the
 #                     equipped main-hand weapon, refused when that weapon does not fit; a use the game refuses waits 30
 #                     seconds before it is tried again. A temporary enchantment counts as the slot being kept only when it
 #                     is one of the table's own (a rogue poison or a shaman imbue does not). Roles: tank, melee, ranged,

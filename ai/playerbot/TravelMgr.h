@@ -10,6 +10,7 @@
 #include "TravelPointKey.h"
 #include "policy/travel/TaxiNodeZoneCache.h"
 #include "policy/travel/TbTravelPolicy.h"
+#include <shared_mutex>
 #include <unordered_set>
 
 namespace ai
@@ -526,6 +527,9 @@ namespace ai
 		TravelMgr() {};
         ~TravelMgr() { Clear(); };
 		void LoadQuestTravelTable();
+		// Rebuilds only the quest relation/objective destinations from the current quest relations, retiring any
+		// in-flight travel target that pointed at a destination being removed.
+		void RefreshQuestDestinations();
 
 		void GetPopulatedGrids();
 		void GetPopulatedGrids(uint32 mapId);
@@ -566,6 +570,7 @@ namespace ai
 
 		EntryDestinationMap GetExploreLocs() const
 		{
+			std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
 			auto const itr = destinationMap.find(TravelDestinationPurpose::Explore);
 			return itr != destinationMap.end() ? itr->second : EntryDestinationMap();
 		}
@@ -625,6 +630,7 @@ namespace ai
 		template <typename Visit>
 		void ForEachDestinationPoint(uint32 purposeMask, Visit&& visit) const
 		{
+			std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
 			for (auto const& [purpose, entryDests] : destinationMap)
 				if ((uint32)purpose & purposeMask)
 					for (auto const& [entry, dests] : entryDests)
@@ -642,6 +648,8 @@ namespace ai
 		uint32 GetTaxiNodeZoneId(uint32 taxiNodeId) const;
 	private:
 		void Clear();
+		DestinationList GetDestinationsLocked(const PlayerTravelInfo& info, uint32 purposeFlag,
+			const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const;
 		void SetNullTravelTarget(Player* player) const;
 		void AddMapTransfer(WorldPosition start, WorldPosition end, float portalDistance = 0.1f, bool makeShortcuts = true);
 
@@ -695,6 +703,10 @@ namespace ai
 		std::mutex getDestinationMutex;
 		std::condition_variable getDestinationVar;
 		uint8 availableDestinationWorkers = 5;
+		// Quest destination reloads mutate/delete destinationMap and its
+		// destinations on the world thread; async partition readers take it
+		// shared while they read the map and its points.
+		mutable std::shared_mutex destinationReloadMutex;
 
 		std::vector<std::tuple<uint32, int, int>> badMmap;
 

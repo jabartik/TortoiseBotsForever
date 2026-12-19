@@ -34,6 +34,7 @@
 #include "host/player/TbTbPlayerCmd.h"
 #include "host/TbPetHelpers.h"
 #include "host/TbHostTravelPurposes.h"
+#include "host/TbHostRelocate.h"
 #include "host/TbHostTaxi.h"
 #include "host/TbAddonAi.h"
 #include "host/hire/TbHireRecruiter.h"
@@ -43,6 +44,7 @@
 #include "host/TbPetFactory.h"
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
 #include "host/TbUnported.h"
+#include "host/TbIdCheck.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostAddonHint.h"
@@ -384,7 +386,10 @@ public:
         if (command == "reload all" || command.find("quest") != std::string_view::npos)
         {
             if (BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
+            {
                 TortoiseBots::h3::RebuildQuestEligibility();
+                tbhost::travel::RefreshQuestTravel();
+            }
             else
                 TortoiseBots::h3::ClearQuestEligibility();
         }
@@ -463,7 +468,7 @@ public:
         TortoiseBots::Dashboard::WriteItemsFile();
         // After the tables: the dashboard reads them when it comes up.
         TortoiseBots::dashboard_launch::Start();
-        // The spell store is loaded too (World.cpp:1514). The chain table reads it, so it is built here, once: a rank
+        // The spell store is loaded too (World.cpp:1553). The chain table reads it, so it is built here, once: a rank
         // question asked from an earlier hook would otherwise build the table from a half-loaded store.
         TortoiseBots::spells::MarkStoreReady();
         TortoiseBots::spells::Init();
@@ -513,6 +518,9 @@ public:
         if (TortoiseBots::engine::Built())
         {
             TC_LOG_INFO("server.loading", "TortoiseBots: {}", tbcompat::UnportedBootLine());
+            // One line names the hardcoded ids this core lacks. The Riding Turtle answer it records gates
+            // MountValue::IsAllowedFor.
+            TortoiseBots::idcheck::LogBootCheck();
             // The engine's own config (the 720-key read and the spell and talent tables) now, not on the first bot: it stalled the world
             // for 1.09 s at the first engine start (R8). Only when the module is on, as nothing builds an engine otherwise.
             if (BotMgr::Instance().Enabled())
@@ -527,6 +535,9 @@ public:
                 // The alt level-zone spots, after the engine's config read has loaded the world's area levels: each
                 // row's zone is rated by that same data, and its point is checked against the core's terrain.
                 tbhost::altlevelzone::BuildIndex();
+                // The isolated-start rescue filter's cached race/class start zones: resolved once here, off the
+                // world tick, when a list is configured.
+                TortoiseBots::relocate::LoadStartZones();
                 // Every herb and ore spawn's area, once, now (review of b7b5392f0): before any map or bot update, and never
                 // on a reload. Only with the gather index on.
                 if (TortoiseBots::engine::ConfigReady())
@@ -919,7 +930,7 @@ public:
             TortoiseBots::poolspawn::ApplyStartLevel(player);
             tbhost::prof::ClearBotErrands(player->GetGUID());
 #endif
-            // P11 (G8): a bot has no client to choose its ammo, so the core's pick prefers a stack that is drawn with a model (Player.h:1528).
+            // P11 (G8): a bot has no client to choose its ammo, so the core's pick prefers a stack that is drawn with a model (Player.h:1531).
             player->SetPreferDrawableAmmo(true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
@@ -2106,7 +2117,7 @@ public:
         return true;
     }
 
-    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1627, through
+    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1630, through
     // host/TbTestKitItems.h). The id is looked up with `.tb item <id>` first: no id is known from memory. The answer is
     // GetItemCount(entry, false): the bot's worn pieces and everything in its bags, never bank storage, the same number `.tb itemscan`
     // reads back as inv=; it also names the instances the grant created (created=<guid low part;...>, empty when the store merged into a
@@ -2173,9 +2184,9 @@ public:
         return true;
     }
 
-    // .tb use <bot> <item id> [self]: the bot uses an item from its bags through the core's own item cast (Player::CastItemUseSpell, Player.h:2712:
-    // the call a client's use-item packet ends in, Player.cpp:9937), spike U1. Item id 0 only reports. Prints the item's facts first (legacy
-    // flag, effects, on-use spell: a legacy item's effect is ignored by the core, Player.cpp:9948-9953), then mana, current cast and auras.
+    // .tb use <bot> <item id> [self]: the bot uses an item from its bags through the core's own item cast (Player::CastItemUseSpell, Player.h:2722:
+    // the call a client's use-item packet ends in, Player.cpp:9996), spike U1. Item id 0 only reports. Prints the item's facts first (legacy
+    // flag, effects, on-use spell: a legacy item's effect is ignored by the core, Player.cpp:10007-10012), then mana, current cast and auras.
     // With the word `self` the cast carries the bot as its unit target; without, an empty target list (what a client sends for a self spell).
     static bool HandleUse(ChatHandler* handler, std::string name, uint32 entry, Optional<std::string> mode)
     {

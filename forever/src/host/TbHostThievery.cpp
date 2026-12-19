@@ -3,9 +3,9 @@
 //
 // Pickpocket: Stealth 1784 then Pick Pocket 921 on a nearby humanoid whose
 // pickpocketing loot is still there (Creature::CanGeneratePickPocketLoot,
-// Creature.cpp:3951), then the loot window the core opened
-// (Spell::EffectPickPocket, SpellEffects.cpp:2352). Lockbox: Pick Lock 1804
-// on a bag item (Spell::EffectOpenLock, SpellEffects.cpp:1730, clears
+// Creature.cpp:3953), then the loot window the core opened
+// (Spell::EffectPickPocket, SpellEffects.cpp:2368). Lockbox: Pick Lock 1804
+// on a bag item (Spell::EffectOpenLock, SpellEffects.cpp:1746, clears
 // ITEM_FIELD_FLAG_UNLOCKED at :1793), then CMSG_OPEN_ITEM
 // (WorldSession::HandleOpenItemOpcode, SpellHandler.cpp:66) and the loot
 // window behind it. Lockbox mail: a guild bot mails a box it cannot open to
@@ -16,7 +16,7 @@
 // the rogue records Pick Lock on its side of the trade data; the core casts
 // that record at the partner's Do Not Trade item when the window completes
 // (TradeHandler.cpp:387-461) and EffectOpenLock clears its unlocked flag
-// (SpellEffects.cpp:1793). The Do Not Trade item is never traded, so the box
+// (SpellEffects.cpp:1809). The Do Not Trade item is never traded, so the box
 // comes back to the player unlocked.
 //
 // The gates are in ai/playerbot/policy/profession/ThieveryPolicy.h
@@ -259,7 +259,7 @@ struct LockFacts
 };
 
 // The lock's Lockpicking case, read the way Spell::CanOpenLock does
-// (Spell.cpp:9236-9253): the first LOCK_KEY_SKILL row whose
+// (Spell.cpp:9275-9292): the first LOCK_KEY_SKILL row whose
 // SkillByLockType is Lockpicking.
 LockFacts ReadLock(ItemTemplate const* proto)
 {

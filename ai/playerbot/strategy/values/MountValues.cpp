@@ -10,6 +10,7 @@
 #include "ObjectMgr.h"
 #include "SharedDefines.h"
 #include "host/TbSpellHelpers.h"
+#include "host/TbIdCheck.h"
 #include "playerbot/RandomBotFacade.h"
 #include "../../../runtime/PlayerbotAIStorage.h"
 #include <algorithm>
@@ -229,12 +230,15 @@ uint32 MountValue::GetItemId() const
 
 bool MountValue::IsAllowedFor(Player* bot) const
 {
+    // Swift Riding Turtle (spell 30174) stays for 18-39 and as fallback, but only
+    // when the boot id check found both the spell and its item on this core. The
+    // answer outranks the exemptions below: until the check has run (or when it
+    // found either id missing) the turtle is not allowed to anyone.
+    if (spellId == MountShopPolicy::TurtleMountSpell)
+        return TortoiseBots::idcheck::RidingTurtleExists();
+
     // Player alts and non-gated bots keep every mount.
     if (!IsRacialMountGated(bot) || sPlayerbotAIConfig.randomBotShopMounts)
-        return true;
-
-    // Swift Riding Turtle (spell 30174) stays for 18-39 and as fallback.
-    if (spellId == MountShopPolicy::TurtleMountSpell)
         return true;
 
     ItemTemplate const* itemProto = proto;

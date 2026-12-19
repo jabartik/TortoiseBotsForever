@@ -442,6 +442,23 @@ inline bool PartyComplete(std::size_t members)
     return members >= 5;
 }
 
+// Whether one party member's state defers the over-cap release: a member inside an instance, on its way in
+// (teleporting), or with no readable map (a far teleport) holds the crew together. A dead member or a corpse in an
+// instance defers only for a bot: a real player's corpse alone never keeps the fill's bots above the cap.
+inline bool MemberDefersCapRelease(bool isBot, bool teleporting, bool dead, bool corpseInInstance, bool inInstance, bool mapUnreadable)
+{
+    if (teleporting || inInstance || mapUnreadable)
+        return true;
+    return isBot && (dead || corpseInInstance);
+}
+
+// A stored instance id keeps the over-cap release deferred while that run's instance still exists, so a spirit-healer
+// revive outside and then re-entry, or a short trip out alive (a repair), does not strip the run's bots.
+inline bool StoredInstanceStillRunning(bool hasInstance, bool instanceExists)
+{
+    return hasInstance && instanceExists;
+}
+
 // A bot the fill added has to go when a re-post lowers the cap under it: it is fill-owned (a player's own bot stays),
 // still outside an instance (a crew already inside finishes the run), and its level would deny the party the kill XP
 // the new listing keeps. A cap of 0 (none left to keep) releases nobody.
