@@ -3,6 +3,7 @@
 #include "Action.h"
 #include "Queue.h"
 #include "QueueMerge.h"
+#include "host/TbPerfGuard.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/SchoolSwitchCast.h"
@@ -13,7 +14,7 @@
 using namespace ai;
 
 
-ActionBasket* Queue::Push(ActionBasket *action, QueuePushInfo* info)
+ActionBasket* Queue::Push(ActionBasket *action, QueuePushInfo* info, bool markQueueScan, int checks)
 {
 	if (action)
     {
@@ -29,6 +30,9 @@ ActionBasket* Queue::Push(ActionBasket *action, QueuePushInfo* info)
         // filler" and "<spell>", and the extra basket would let the cast be tried twice a tick for its lifetime. The later
         // basket folds into the first with the same merge rule a push uses (ownership, relevance, payload and expiry).
         ActionBasket* basket = nullptr;
+        if (markQueueScan && TortoiseBots::perfguard::Recording())
+            TortoiseBots::perfguard::Work("engine", "triggers.queue", name.c_str(),
+                static_cast<std::int32_t>(actions.size()), checks);
         for (std::list<ActionBasket*>::iterator iter = actions.begin(); iter != actions.end();)
         {
             ActionBasket* queued = *iter;
@@ -156,7 +160,7 @@ ActionBasket* Queue::Peek()
     return selection;
 }
 
-int Queue::Size()
+int Queue::Size() const
 {
 	return actions.size();
 }

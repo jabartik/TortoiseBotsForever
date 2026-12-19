@@ -379,8 +379,8 @@ TortoiseBots: BOTPERF passUs=<us> maxUs=<us> ticks=<n> coreMs=<ms> bots=<n> engi
 `BOTPERF` says a window was slow, not what made it slow. One world-thread window of several seconds inside the module pass is usually a few single huge bot steps. Two lines name them:
 
 ```text
-TortoiseBots: BOTSLOW ms=4210 bot=Karg guid=1234 map=389 phase=engine step=action detail=reach_melee
-TortoiseBots: BOTHANG ms=8120 bot=Karg guid=1234 map=389 phase=engine step=pathfind detail=follow
+TortoiseBots: BOTSLOW ms=4210 bot=Karg guid=1234 map=389 phase=engine step=action detail=reach_melee queue=3 checks=-
+TortoiseBots: BOTHANG ms=8120 bot=Karg guid=1234 map=389 phase=engine step=triggers.isactive detail=master_target_active queue=3 checks=14
 ```
 
 - **`BOTSLOW`**: one bot's update step, or one piece of work inside it, took more than `AiPlayerbot.PerfSlowStepMs`. At most one line per bot per 10 seconds, so a bot repeating the same slow step does not flood the log.
@@ -393,8 +393,9 @@ The fields are the same in both lines:
 | `ms` | The time the named work took (`BOTSLOW`) or the pass's elapsed time (`BOTHANG`). A `BOTSLOW` line with `step=total` names no work: `phase`, `step` and `detail` are `-` because it is the whole step's time, its pieces each having stayed under the threshold. |
 | `bot`, `guid`, `map` | The bot the world thread was in. `-` when the stall is between bots. |
 | `phase` | `session`, `login`, `master-away`, `entry`, `think`, `errands`, `engine` or `pass`; `-` on a `step=total` line, which names no work. |
-| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, `total`, `worldport`, `teleport-hook`, `teleport-near`, `map-changed`, `brain-build`, `reset`, or `botmgr` and the pass's service names (`hire`, `altbots`, `abandoned`, `pool-reset`, `passing-buffs`, `pool-scheduler`, `pool-create`, `lineage`, `bg`, `ahbot`, `dashboard`, `resistgear` and the services after them) for the parts of the pass outside a bot. |
-| `detail` | What the named work was doing: the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
+| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers.isactive`, `triggers.stale`, `triggers.handlers`, `triggers.queue`, `defaults`, `revalidate`, `why`, `select`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, `total`, `worldport`, `teleport-hook`, `teleport-near`, `map-changed`, `brain-build`, `reset`, or `botmgr` and the pass's service names (`hire`, `altbots`, `abandoned`, `pool-reset`, `passing-buffs`, `pool-scheduler`, `pool-create`, `lineage`, `bg`, `ahbot`, `dashboard`, `resistgear` and the services after them) for the parts of the pass outside a bot. |
+| `detail` | What the named work was doing: the trigger name on `triggers.isactive` and `triggers.stale`, the action name on `triggers.handlers`, `triggers.queue`, `defaults` and `select`, the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
+| `queue`, `checks` | On the BOTHANG line (and on the same marks for BOTSLOW): the engine action queue size and the number of trigger checks run in the current trigger pass; `-` when the mark did not read them. |
 
 So `phase=engine step=action detail=follow` is an engine action walking the bot, and `step=pathfind` inside it is the navigation-mesh query that action made. A stall in the login burst of a cold start reads `phase=login`.
 

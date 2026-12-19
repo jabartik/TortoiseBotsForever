@@ -240,7 +240,7 @@ PassScope::~PassScope()
     t_inPass = false;
 }
 
-void Work(char const* phase, char const* step, char const* detail)
+void Work(char const* phase, char const* step, char const* detail, std::int32_t queue, std::int32_t checks)
 {
     if (!t_inPass || !Recording())
         return;
@@ -250,6 +250,8 @@ void Work(char const* phase, char const* step, char const* detail)
     CopyField(g_mark.phase, kPhaseLen, phase);
     CopyField(g_mark.step, kStepLen, step);
     CopyField(g_mark.detail, kDetailLen, detail);
+    g_mark.queue = queue;
+    g_mark.checks = checks;
     Commit();
 }
 
@@ -326,6 +328,8 @@ ScopedWork::ScopedWork(char const* phase, char const* step, char const* detail)
     std::memcpy(_phase, g_mark.phase, kPhaseLen);
     std::memcpy(_step, g_mark.step, kStepLen);
     std::memcpy(_detail, g_mark.detail, kDetailLen);
+    _queue = g_mark.queue;
+    _checks = g_mark.checks;
     _active = true;
     std::int64_t const now = NowMs();
     _nested = g_tracker.Push(now);
@@ -347,6 +351,8 @@ ScopedWork::~ScopedWork()
     std::memcpy(g_mark.phase, _phase, kPhaseLen);
     std::memcpy(g_mark.step, _step, kStepLen);
     std::memcpy(g_mark.detail, _detail, kDetailLen);
+    g_mark.queue = _queue;
+    g_mark.checks = _checks;
     Commit();
 }
 
