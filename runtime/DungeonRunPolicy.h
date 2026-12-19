@@ -290,6 +290,7 @@ constexpr std::uint32_t kPullNoFightMs = 25000;   // a pull that started no figh
 constexpr std::uint32_t kJoinerWindowMs = 10000;
 constexpr std::uint32_t kPullTriesPerUnit = 2;    // a unit two pulls could not start a fight with is passed
 constexpr std::uint32_t kStandPullShotRecallsMax = kPullTriesPerUnit; // a no-walk stand pull's shot walk past the stand this many times pauses
+constexpr std::uint32_t kStandPullShotAbortsMax = 8; // a no-walk stand pull's shot walk past StandPullShotAbortYd this many times pauses
 constexpr std::uint32_t kMaxPullsPerTarget = 3;  // a unit three fought pulls did not kill is out of reach
 constexpr std::uint32_t kFruitlessPulls = 3;      // three pulls in a row that kill nothing: the rest of the pack is out of reach
 // Fights at one pull or boss step that killed nothing: the pull/rest/fight-end loop (a pack that leashes home and wakes
@@ -3111,6 +3112,9 @@ struct Facts
     // patroller (a row's timeout_s still caps it) before it pauses. A row with kPlanFlagStandPullNoWalk pauses whatever this
     // says (its resume waits another lap at the stand, never a plain pull: #1248).
     bool standPullPlainFallback = false;
+    // TortoiseBots.Run.StandPullShotAbortYd (default 0): a no-walk stand-pull row's shot walk off the stand with no fight yet
+    // past this many yd aborts the pull and walks the tank back to the stand (StandPullShotWalkBound); 0 keeps the recall.
+    float standPullShotAbortYd = 0.0f;
     // kPlanFlagStandPullBody: the live hostiles around the body pull's step-off point (Run::bodyScanGuid), read by the
     // glue while the run holds for the scan; bodyPullReachFor is the unit handle the read answered for (0: not read yet
     // or the read gave up). The way's idle-pack veto reads each entry's place and reach.
@@ -4073,6 +4077,9 @@ struct Run
     std::uint64_t standStepOffGuid = 0;
     // How many times a no-walk stand pull's shot walk past kStandPullShotWalkYd recalled the tank this step (StandPullShotWalkBound).
     std::uint32_t standShotRecalls = 0;
+    // How many times a no-walk, non-body stand pull's shot walk past StandPullShotAbortYd aborted the pull this step
+    // (StandPullShotWalkBound).
+    std::uint32_t standShotAborts = 0;
     // Second recall of a no-walk stand pull's shot walk: walk back to the stand before pausing.
     bool standShotRecallPausePending = false;
     std::string standShotRecallUnit;
@@ -7267,6 +7274,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standPullShotGuid = 0;
     r.standStepOffGuid = 0; // a fresh step walks its own way
     r.standShotRecalls = 0;
+    r.standShotAborts = 0;
     r.standShotRecallPausePending = false;
     r.standShotRecallUnit.clear();
     r.bodyWalkStep = static_cast<std::size_t>(-1);
@@ -22495,10 +22503,30 @@ enum class StandPullResumeAdvice
 inline void MarkStandPullSpent(Run& r);
 inline std::string StandPullCannotShootLine(const std::string& unit, const std::string& why, StandPullResumeAdvice advice);
 
+inline std::string StandPullShotUnitText(const Run& r, const Facts& f, const PlanStep& s, std::uint64_t pullGuid)
+{
+    std::uint32_t entry = r.pullEntry ? r.pullEntry : (s.entry ? s.entry : (s.entries.empty() ? 0u : s.entries.front()));
+    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+    {
+        bool found = false;
+        for (const UnitFact& u : *list)
+            if (u.guid == pullGuid)
+            {
+                entry = u.entry;
+                found = true;
+                break;
+            }
+        if (found)
+            break;
+    }
+    return std::to_string(entry) + " " + GuidArg(pullGuid);
+}
+
 // A no-walk stand-pull row whose pull went out from the stand: the core pull action can walk the tank at the unit before any
 // fight starts (the shot missed or the unit walked out of sight). Past kStandPullShotWalkYd (kBodyPullShotWalkYd on a body
 // row) off the stand with no fight yet, the pull is called off and the tank walks back to the stand. The second such recall
-// pauses the row for a plan fix.
+// pauses the row for a plan fix. With TortoiseBots.Run.StandPullShotAbortYd on, a non-body row aborts the pull that much
+// off the stand instead, counts the abort, and pauses on the kStandPullShotAbortsMax-th.
 inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
 {
     if (!StandPullNoWalk(s))
@@ -22514,6 +22542,47 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
         r.standShotRecallUnit.clear();
         return false;
     }
+    if (!StandPullBody(r, s) && f.standPullShotAbortYd > 0.0f)
+    {
+        if (r.phase != Phase::AwaitPull || r.standHoldStep != r.step || r.pullGuid == 0 ||
+            !f.leadAlive || f.anyInCombat || f.leadInCombat)
+            return false;
+        float const away = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
+        if (away <= f.standPullShotAbortYd)
+            return false;
+        ++r.standShotAborts;
+        std::uint64_t const pullGuid = r.pullGuid;
+        std::string const abortedUnit = StandPullShotUnitText(r, f, s, pullGuid);
+        // The aborted shot started no fight: the step's pull count and the unit's tries go back so the next gate pass
+        // can shoot again (kMaxPullsPerTarget).
+        auto const tried = r.pullTries.find(pullGuid);
+        if (tried != r.pullTries.end() && tried->second > 0)
+            --tried->second;
+        if (r.pulls > 0)
+            --r.pulls;
+        Run::EventNote event;
+        event.name = "stand-pull-shot-abort";
+        event.why = "stand pull: no fight yet and the tank is " + Num(away) + " yd off the stand (abort " +
+            std::to_string(r.standShotAborts) + ") after the shot at " + abortedUnit + ": back to the stand for the next pass";
+        r.runEvents.push_back(event);
+        ClearStandTankHold(r);
+        ClearStandLeash(r);
+        r.pullGuid = 0;
+        r.pullEntry = 0;
+        r.pullHop = false;
+        r.bodyPullOrder.clear();
+        r.standPullShotGuid = 0;
+        r.standStepOffGuid = 0;
+        if (r.standShotAborts < kStandPullShotAbortsMax)
+        {
+            order = MoveOrder(st->x, st->y, st->z, false);
+            EnterPhase(r, Phase::Begin);
+            return true;
+        }
+        MarkStandPullSpent(r);
+        Pause(r, StandPullCannotShootLine(abortedUnit, "8 shots lost sight", StandPullResumeAdvice::Lap));
+        return true;
+    }
     float const bound = StandPullBody(r, s) ? kBodyPullShotWalkYd : kStandPullShotWalkYd;
     std::string const boundText = std::to_string(static_cast<int>(bound));
     if (!r.standShotRecallPausePending)
@@ -22526,21 +22595,7 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
             return false;
         ++r.standShotRecalls;
         std::uint64_t const pullGuid = r.pullGuid;
-        std::uint32_t entry = r.pullEntry ? r.pullEntry : (s.entry ? s.entry : (s.entries.empty() ? 0u : s.entries.front()));
-        for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
-        {
-            bool found = false;
-            for (const UnitFact& u : *list)
-                if (u.guid == pullGuid)
-                {
-                    entry = u.entry;
-                    found = true;
-                    break;
-                }
-            if (found)
-                break;
-        }
-        std::string const recalledUnit = std::to_string(entry) + " " + GuidArg(pullGuid);
+        std::string const recalledUnit = StandPullShotUnitText(r, f, s, pullGuid);
         Run::EventNote event;
         event.name = "stand-pull-shot-recall";
         event.why = "stand pull: no fight yet and the tank is " + Num(away) + " yd off the stand (bound " + boundText +

@@ -1407,6 +1407,18 @@ TortoiseBots.Run.StandHoldRangedHitKeep = 0
 TortoiseBots.Run.StandPullAdoptArrival = 0
 
 #
+#    TortoiseBots.Run.StandPullShotAbortYd
+#        Description: A no-walk, non-body stand-pull row's shot walk (the core pull action walking the tank at the unit before
+#                     any fight starts) that carries the lead more than this many yards off the stand with no fight yet aborts
+#                     the pull: the tank walks back to the stand for the next gate pass, `stand-pull-shot-abort` is logged, and
+#                     the abort counts toward the 8-abort pause ("8 shots lost sight"). 0 keeps the 10-yd recall path.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullShotAbortYd = 0
+
+#
 #    TortoiseBots.Run.RefusedTeleportRetry
 #        Description: When a lead bot's skip teleport order is refused before the lead bot moves and no party member was
 #                     moved, the retry is no longer treated as an approved skip: the lead bot reaching its point (or
