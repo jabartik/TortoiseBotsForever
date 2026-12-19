@@ -2379,6 +2379,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
             if tbl not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
                 continue
             plan_val = leg = leg_in = seq_eq = seq_ge = seq_lt = seq_le = seq_gt = seq_between = idx_eq = None
+            idx_ge = idx_gt = idx_lt = idx_le = None
             for clause in _where_clauses(where):
                 if (mc := re.fullmatch(r"`?plan`?\s*=\s*'([^']*)'", clause, re.I)):
                     plan_val = mc.group(1)
@@ -2400,6 +2401,14 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     seq_between = (int(mc.group(1)), int(mc.group(2)))
                 elif (mc := re.fullmatch(r"`?idx`?\s*=\s*(\d+)", clause, re.I)):
                     idx_eq = int(mc.group(1))
+                elif (mc := re.fullmatch(r"`?idx`?\s*>=\s*(\d+)", clause, re.I)):
+                    idx_ge = int(mc.group(1))
+                elif (mc := re.fullmatch(r"`?idx`?\s*<\s*(\d+)", clause, re.I)):
+                    idx_lt = int(mc.group(1))
+                elif (mc := re.fullmatch(r"`?idx`?\s*<=\s*(\d+)", clause, re.I)):
+                    idx_le = int(mc.group(1))
+                elif (mc := re.fullmatch(r"`?idx`?\s*>\s*(\d+)", clause, re.I)):
+                    idx_gt = int(mc.group(1))
                 else:
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             if plan_val is None:
@@ -2431,8 +2440,21 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")   # idx is a unit column
                 rows = {k: v for k, v in rows.items() if not _match_del(k[0], k[1])}
             else:
-                units = [u for u in units if not (_match_del(int(u['leg']), int(u['seq']))
-                                                 and (idx_eq is None or int(u['idx']) == idx_eq))]
+                def _match_idx(i):
+                    if idx_eq is not None and i != idx_eq:
+                        return False
+                    if idx_ge is not None and i < idx_ge:
+                        return False
+                    if idx_lt is not None and i >= idx_lt:
+                        return False
+                    if idx_le is not None and i > idx_le:
+                        return False
+                    if idx_gt is not None and i <= idx_gt:
+                        return False
+                    return True
+
+                units = [u for u in units
+                         if not (_match_del(int(u['leg']), int(u['seq'])) and _match_idx(int(u['idx'])))]
             continue
 
         m_ins = re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(\w+)`?\s*\(([^)]*)\)\s*VALUES\s+(.+)$", stmt, re.I | re.S)
@@ -27345,6 +27367,137 @@ def test_sunken_temple_group27_before_hakkar_wait_r14():
     return problems
 
 
+SCHOLO_G32_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_19_03_tortoisebots_plan_scholomance_g32_stand_pull.sql')
+
+
+def _scholo_g32_step(seq, kind, x, y, z, radius=0.0, param=0, flags=0, entries='', comment=''):
+    return {'plan': 'scholomance', 'leg': 0, 'seq': seq, 'kind': kind, 'entry': 0, 'x': x, 'y': y, 'z': z,
+            'radius': radius, 'item': 0, 'param': param, 'flags': flags, 'timeout_s': 0, 'entries': entries,
+            'comment': comment, 'door': 0}
+
+
+def _scholo_g32_unit(seq, idx, entry, x, y, z):
+    return {'plan': 'scholomance', 'leg': 0, 'seq': seq, 'idx': idx, 'entry': entry, 'x': x, 'y': y, 'z': z,
+            'role': 'pack', 'comment': ''}
+
+
+def test_scholomance_g32_stand_pull_1219():
+    """Scholomance leg 0 seq 65-70 (TBF #1265): group 31 is pulled first from the old stand 199.305 129.775 and group 32
+    then from the new sight stand 189.300 128.100 109.750; the guards match the live chain rows with ABS < 0.05, the
+    swap goes through free seq 900, counts and other rows stay unchanged, comments fit 255 chars and a second run is a
+    no-op."""
+    problems = []
+    if not os.path.exists(SCHOLO_G32_MIG):
+        return [f'{os.path.basename(SCHOLO_G32_MIG)} is missing']
+    text = open(SCHOLO_G32_MIG, encoding='utf-8').read()
+    # guards use ABS(x - v) < 0.05, never equality on a coordinate
+    for frag in ('ABS(`x` - 183.330) < 0.05', 'ABS(`y` - 115.030) < 0.05', 'ABS(`x` - 172.770) < 0.05',
+                 'ABS(`x` - 199.305) < 0.05', 'ABS(`y` - 129.775) < 0.05'):
+        if frag not in text:
+            problems.append(f'the migration lacks the ABS guard {frag}')
+    for where in re.findall(r"WHERE\b(.*?);", text, re.S):
+        if re.search(r"`(?:x|y|z)`\s*=\s*[-\d]", where):
+            problems.append('the migration compares a coordinate with = in a guard instead of the ABS guard')
+            break
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
+
+    # the chain state's leg 0 seq 65-70 (spec-1265-scholo-g32 section 2 BEFORE) over the committed plan's rows
+    base_rows, base_units = final_plan('scholomance')
+    rows = {k: dict(v) for k, v in base_rows.items() if not (k[0] == 0 and 65 <= k[1] <= 70)}
+    rows.update({
+        (0, 65): _scholo_g32_step(65, 'move', 205.000, 143.000, 109.750),
+        (0, 66): _scholo_g32_step(66, 'pull', 183.616, 150.862, 109.618, 4.0, 12, 16785408, '10469', 'pull hall Adept'),
+        (0, 67): _scholo_g32_step(67, 'move', 199.305, 129.775, 109.795),
+        (0, 68): _scholo_g32_step(68, 'pull', 183.330, 115.030, 109.720, 5.0, 15, 8320, '10469,10477,10498',
+                                  'pull group 32'),
+        (0, 69): _scholo_g32_step(69, 'move', 199.305, 129.775, 109.795),
+        (0, 70): _scholo_g32_step(70, 'pull', 172.770, 132.880, 109.650, 6.2, 30, 8320, '10477,10487,10498,10469',
+                                  'pull group 31'),
+    })
+    units = [dict(u) for u in base_units if not (int(u['leg']) == 0 and 65 <= int(u['seq']) <= 70)]
+    units += [
+        _scholo_g32_unit(66, 0, 10469, 183.616, 150.862, 109.618),
+        _scholo_g32_unit(68, 0, 10469, 184.448, 116.570, 109.723),
+        _scholo_g32_unit(68, 1, 10477, 181.724, 115.292, 109.723),
+        _scholo_g32_unit(68, 2, 10498, 183.815, 113.239, 109.723),
+        _scholo_g32_unit(70, 0, 10477, 175.234, 136.705, 109.637),
+        _scholo_g32_unit(70, 1, 10487, 173.160, 127.189, 109.709),
+        _scholo_g32_unit(70, 2, 10498, 170.960, 132.657, 109.667),
+        _scholo_g32_unit(70, 3, 10469, 171.380, 136.536, 109.638),
+    ]
+    before_keys = set(rows)
+    before_counts = (len(rows), len(units))
+    got, got_units = apply_migration(rows, units, text, 'scholomance', source=os.path.basename(SCHOLO_G32_MIG))
+    if (len(got), len(got_units)) != before_counts or set(got) != before_keys:
+        problems.append(f'the migration changed the counts/keys: {before_counts} -> {(len(got), len(got_units))}')
+    if any(k[0] == 0 and k[1] == 900 for k in got) or any(int(u['seq']) == 900 for u in got_units):
+        problems.append('seq 900 still holds a row after the migration')
+    for k in sorted(before_keys):
+        if k[0] == 0 and 65 <= k[1] <= 70:
+            continue
+        if got.get(k) != rows[k]:
+            problems.append(f'leg {k[0]} seq {k[1]} changed although the migration writes only leg 0 seq 68-70')
+            break
+    for seq in (65, 66, 67):
+        if got.get((0, seq)) != rows[(0, seq)]:
+            problems.append(f'leg 0 seq {seq} changed although it must stay unchanged')
+    want_68 = dict(_scholo_g32_step(68, 'pull', 172.770, 132.880, 109.650, 6.2, 30, 8320,
+                                    '10477,10487,10498,10469',
+                                    'pull group 31 first (stand pull from seq 67; group 32 next: its body/step-off way '
+                                    'runs within 18.5 yd of the Protector)'))
+    want_69 = dict(_scholo_g32_step(69, 'move', 189.300, 128.100, 109.750,
+                                    comment='group 32 stand: r18b first sight point (10498), 0.9 yd from r18a (10477); '
+                                            '12.5-15.9 yd from group 32; group 31 dead'))
+    want_70 = dict(_scholo_g32_step(70, 'pull', 183.330, 115.030, 109.720, 5.0, 15, 8320, '10469,10477,10498',
+                                    'pull group 32 (group 31 dead; stand pull from seq 69, the sight point r18a/r18b '
+                                    'opened from; clearance 15 yd)'))
+    got68 = dict(got.get((0, 68), {}))
+    got69 = dict(got.get((0, 69), {}))
+    got70 = dict(got.get((0, 70), {}))
+    got68.pop('seq', None)
+    got69.pop('seq', None)
+    got70.pop('seq', None)
+    want_68.pop('seq', None)
+    want_69.pop('seq', None)
+    want_70.pop('seq', None)
+    for label, got_row, want_row in (('68', got68, want_68), ('69', got69, want_69), ('70', got70, want_70)):
+        if got_row != want_row:
+            diff = {c: (got_row.get(c), want_row.get(c)) for c in set(got_row) | set(want_row)
+                    if got_row.get(c) != want_row.get(c)}
+            problems.append(f'leg 0 seq {label} is not the expected row: {diff}')
+        if len(str(got_row.get('comment', ''))) > 255:
+            problems.append(f'leg 0 seq {label} comment is {len(str(got_row.get("comment")))} characters (want 255 or less)')
+
+    def unit_view(u):
+        return (int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                round(float(u['y']), 3), round(float(u['z']), 3), u.get('role'), u.get('comment'))
+
+    want_units = [unit_view(u) for u in units
+                  if not (int(u['leg']) == 0 and (int(u['seq']) == 68 or int(u['seq']) == 70))]
+    # old seq 70 units move to seq 68, old seq 68 units move to seq 70
+    for u in units:
+        if int(u['leg']) == 0 and int(u['seq']) in (68, 70):
+            v = dict(u)
+            v['seq'] = 68 if int(u['seq']) == 70 else 70
+            want_units.append(unit_view(v))
+    if sorted(unit_view(u) for u in got_units) != sorted(want_units):
+        problems.append('the unit rows are not swapped: seq 68 must hold the old seq 70 four units and seq 70 the old '
+                        'seq 68 three units')
+    if sum(1 for u in got_units if int(u['leg']) == 0 and int(u['seq']) == 68) != 4:
+        problems.append('leg 0 seq 68 does not hold four unit rows after the swap')
+    if sum(1 for u in got_units if int(u['leg']) == 0 and int(u['seq']) == 70) != 3:
+        problems.append('leg 0 seq 70 does not hold three unit rows after the swap')
+
+    # idempotent: a second run changes nothing
+    again, again_units = apply_migration(got, got_units, text, 'scholomance',
+                                         source=os.path.basename(SCHOLO_G32_MIG))
+    if again != got or sorted(unit_view(u) for u in again_units) != sorted(unit_view(u) for u in got_units):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -28192,6 +28345,11 @@ def main():
     bad += bool(problems)
     problems = test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool()
     print('the_shapers_terrace fixes in the re-anchoring tool:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_g32_stand_pull_1219()
+    print('scholomance group 32 stand pull 1219:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
