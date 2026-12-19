@@ -336,8 +336,10 @@ SHAPERS_LANDING = (-5894.650, -1006.330, 9.600)
 SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
 SHAPERS_SLIME_STAND_KEY = (1, 20)
 SHAPERS_SLIME_PULL_KEY = (1, 21)
-SHAPERS_TAR_WAY = ((-5720.530, -1266.130, -0.070), (-5729.320, -1262.930, -5.400))
-SHAPERS_TAR_STAND = (-5734.000, -1284.000, -6.740)
+SHAPERS_TAR_DRY = (-5709.200, -1255.600, -6.400)
+SHAPERS_TAR_HOP = (-5729.320, -1262.930, -5.400)
+SHAPERS_TAR_SKIP = (-5729.300, -1262.900, -6.400)
+SHAPERS_TARPIT_FIX = '2026_12_19_00_tortoisebots_plan_the_shapers_terrace_tarpit_dry_points.sql'
 SHAPERS_SLIME_SHOT_YD = 29.0  # a 30 yd ranged opener less the stand-pull margin (kStandPullMarginYd)
 SHAPERS_PINS = os.path.join(ROOT, 'data', 'plans', 'the-shapers-terrace-clearance-pins.tsv')
 SHAPERS_APPROACH_YD = 20.0
@@ -467,11 +469,12 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
             problems.append("a separate pull row still pulls a Ravasaur juvenile beside Tor'Rel")
             break
     tar_rows = {
-        (1, 9): ('move', SHAPERS_TAR_WAY[0], 0.0, 0, '', 'via: round the tar pit'),
-        (1, 10): ('move', SHAPERS_TAR_WAY[1], 0.0, 0, '', 'via: round the tar pit'),
-        (1, 11): ('move', SHAPERS_TAR_STAND, 0.0, 0, '', 'stand for pull group 8'),
-        (1, 12): ('pull', (-5739.510, -1305.540, -7.370), 14.1, 16785408, '262684', 'pull group 8; stand pull'),
-        (1, 13): ('move', SHAPERS_TAR_WAY[1], 0.0, 0, '', 'via: back round the tar pit'),
+        (1, 5): ('move', SHAPERS_TAR_DRY, 0.0, 0, '', 'via: skip pull group 4 (approach in liquid)'),
+        (1, 9): ('move', SHAPERS_TAR_DRY, 0.0, 0, '', 'via: round the tar pit (dry point)'),
+        (1, 10): ('move', SHAPERS_TAR_HOP, 0.0, 0, '', 'via: round the tar pit'),
+        (1, 11): ('move', SHAPERS_TAR_SKIP, 0.0, 0, '', 'via: skip stand (dry point)'),
+        (1, 12): ('move', SHAPERS_TAR_SKIP, 0.0, 0, '', 'via: skip stand pull (dry point)'),
+        (1, 13): ('move', SHAPERS_TAR_HOP, 0.0, 0, '', 'via: back round the tar pit'),
     }
     for key, (kind, point, radius, flags, entries, comment) in sorted(tar_rows.items()):
         row = steps.get(key)
@@ -483,12 +486,9 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
     if any(int(u['entry']) in (261779, 261782)
            and math.hypot(float(u['x']) + 5739.3, float(u['y']) + 1348.4) <= 25.0 for u in units):
         problems.append('261779/261782 unit rows still stand within 25 yd of the tar pit at -5739.3 -1348.4')
-    tar_stand = steps.get((1, 11))
-    g8_units = [u for u in units if (int(u['leg']), int(u['seq'])) == (1, 12)]
-    if len(g8_units) != 3:
-        problems.append(f'pull group 8 has {len(g8_units)} unit rows at leg 1 seq 12, not 3')
-    elif tar_stand and any(math.dist(xyz(tar_stand), xyz(u)) > 28.0 for u in g8_units):
-        problems.append('the tar pit stand is more than 28 yd from a pull group 8 unit')
+    for key in ((1, 5), (1, 12)):
+        if any((int(u['leg']), int(u['seq'])) == key for u in units):
+            problems.append(f'leg 1 seq {key[1]} still has unit rows')
     g12 = next((s for s in steps.values() if s['leg'] == 1 and s['kind'] == 'pull'
                 and str(s['comment']) == 'pull group 12'), None)
     if g12 is None:
@@ -498,12 +498,12 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
         if not g12_units:
             problems.append('pull group 12 has no unit rows')
         else:
-            for label, point in (('stand', SHAPERS_TAR_STAND), ('first hop', SHAPERS_TAR_WAY[0]),
-                                 ('second hop', SHAPERS_TAR_WAY[1])):
+            for label, point in (('dry point', SHAPERS_TAR_SKIP), ('first hop', SHAPERS_TAR_DRY),
+                                 ('second hop', SHAPERS_TAR_HOP)):
                 if min(math.dist(point, xyz(u)) for u in g12_units) < 22.0:
                     problems.append(f'the tar pit {label} is within 22 yd of a pull group 12 unit')
-    if len(steps) != 193 or len(units) != 346:
-        problems.append(f'the plan has {len(steps)} steps and {len(units)} unit rows, want 193 and 346')
+    if len(steps) != 193 or len(units) != 341:
+        problems.append(f'the plan has {len(steps)} steps and {len(units)} unit rows, want 193 and 341')
     boss_entries = {int(r['entry']) for r in boss_rows if int(r['map']) == 3001}
     if not {253218, 261811, 261813, 261812, 261993, 262127, 261809} <= boss_entries:
         problems.append("ai_dungeon_boss for map 3001 does not register Izha'Rel 253218 with the six bosses")
@@ -690,7 +690,8 @@ def check(path, map_id, name=None):
     name = str(plan['plan'])
     steps = {(int(s['leg']), int(s['seq'])): s for s in _rows_for_plan(T, 'ai_dungeon_step', name)}
     units = _rows_for_plan(T, 'ai_dungeon_step_unit', name)
-    if name == 'blackmaw_hold':
+    base_steps, base_units = steps, units
+    if name in ('blackmaw_hold', 'the_shapers_terrace'):
         steps, units = final_plan(name)
     leg_rows = _rows_for_plan(T, 'ai_dungeon_leg', name)
     legs = sorted(int(l['leg']) for l in leg_rows)
@@ -729,8 +730,8 @@ def check(path, map_id, name=None):
     # The exporter writes the count line; the whole-plan generator (wc_plan_rows.py) does not, and the loader/start checks
     # below still cover it.
     if counts is not None:
-        pulls = sum(1 for s in steps.values() if s['kind'] == 'pull')
-        want = (len(legs), len(steps), pulls, len(units))
+        pulls = sum(1 for s in base_steps.values() if s['kind'] == 'pull')
+        want = (len(legs), len(base_steps), pulls, len(base_units))
         if counts != want:
             errs.append(f'header says legs/steps/pulls/units {counts}, the rows are {want}')
 
@@ -30816,6 +30817,95 @@ def test_the_shapers_terrace_review():
     return problems
 
 
+def test_the_shapers_terrace_tarpit_dry_points():
+    """The Shaper's Terrace tar-pit dry points proven live on 2026-12-19: leg 1 seq 9 hops to the dry
+    -5709.2 -1255.6 -6.4 point, seq 5's liquid-approach pull of 261779 becomes a move there with its 2
+    unit rows dropped, and seq 11-12's stand pull of 262684 becomes two moves at the stood-on
+    -5729.3 -1262.9 -6.4 point with its 3 unit rows dropped."""
+    problems = []
+    path = os.path.join(ROOT, 'sql', 'world', SHAPERS_TARPIT_FIX)
+    if not os.path.exists(path):
+        return [f'{SHAPERS_TARPIT_FIX} is missing']
+    text = open(path, encoding='utf-8').read()
+    rows, units = final_plan('the_shapers_terrace')
+    old, old_units = final_plan('the_shapers_terrace', skip='tarpit_dry_points')
+
+    counts = header_counts(path, 'the_shapers_terrace')
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    if counts != (6, 193, 172, 341):
+        problems.append(f'the header count line reads {counts}, want (6, 193, 172, 341)')
+    if (len(rows), pulls, len(units)) != (193, 172, 341):
+        problems.append(f'the plan has {len(rows)} steps, {pulls} pulls, {len(units)} units, want 193/172/341')
+    old_pulls = sum(1 for r in old.values() if r['kind'] == 'pull')
+    if (len(old), old_pulls, len(old_units)) != (193, 174, 346):
+        problems.append(f'the plan without the migration is {len(old)}/{old_pulls}/{len(old_units)}, want 193/174/346')
+
+    changed_steps = {(1, 5), (1, 9), (1, 11), (1, 12)}
+    dropped_units = {(1, 5), (1, 12)}
+    for k in sorted(set(old) | set(rows)):
+        if k in changed_steps:
+            continue
+        if old.get(k) != rows.get(k):
+            problems.append(f'row {k} changed outside leg 1 seq 5, 9, 11-12')
+
+    def ukey(u):
+        return (int(u['leg']), int(u['seq']), int(u['idx']))
+
+    expected_units = [u for u in old_units if (int(u['leg']), int(u['seq'])) not in dropped_units]
+    if sorted(map(ukey, expected_units)) != sorted(map(ukey, units)):
+        problems.append('unit rows changed outside the dropped leg 1 seq 5 and seq 12 rows')
+    if len(old_units) - len(units) != 5:
+        problems.append(f'the migration drops {len(old_units) - len(units)} unit rows, want 5')
+
+    for seq, point, comment in (
+            (5, SHAPERS_TAR_DRY, 'via: skip pull group 4 (approach in liquid)'),
+            (9, SHAPERS_TAR_DRY, 'via: round the tar pit (dry point)'),
+            (11, SHAPERS_TAR_SKIP, 'via: skip stand (dry point)'),
+            (12, SHAPERS_TAR_SKIP, 'via: skip stand pull (dry point)')):
+        r = rows.get((1, seq))
+        if not r:
+            problems.append(f'leg 1 seq {seq} is missing')
+            continue
+        if r['kind'] != 'move' or (float(r['x']), float(r['y']), float(r['z'])) != point:
+            problems.append(f'leg 1 seq {seq} is {r["kind"]} {r["x"]} {r["y"]} {r["z"]}, want move at {point}')
+        if (int(r['entry']), float(r['radius']), int(r['item']), int(r['param']), int(r['flags']),
+                int(r['timeout_s']), str(r['entries']), str(r['comment'])) != (0, 0.0, 0, 0, 0, 0, '', comment):
+            problems.append(f'leg 1 seq {seq} still carries pull fields or the wrong comment')
+        if any((int(u['leg']), int(u['seq'])) == (1, seq) for u in units):
+            problems.append(f'leg 1 seq {seq} still has unit rows')
+
+    updates = re.findall(r'UPDATE `?ai_dungeon_step`? SET .*? WHERE (.*?);', text, re.S)
+    if len(updates) != 4:
+        problems.append(f'the migration has {len(updates)} step UPDATEs, want 4')
+    for where in updates:
+        if re.search(r"`?[xyz]`?\s*=\s*-?\d", where):
+            problems.append('the migration compares a coordinate with = instead of ABS')
+        for axis in 'xyz':
+            if not re.search(r'ABS\(\s*`?' + axis + r'`?\s*-\s*\(', where):
+                problems.append(f'the migration guard has no ABS({axis} - v) < 0.05 check')
+
+    applied_rows, applied_units = apply_migration(old, old_units, text, 'the_shapers_terrace')
+    if applied_rows != rows or sorted(applied_units, key=ukey) != sorted(units, key=ukey):
+        problems.append('the migration on top of the committed plan does not give the final rows')
+    again_rows, again_units = apply_migration(applied_rows, applied_units, text, 'the_shapers_terrace')
+    if again_rows != applied_rows or sorted(again_units, key=ukey) != sorted(applied_units, key=ukey):
+        problems.append('a second run of the migration changes the step/unit rows')
+    wrong = {k: dict(v) for k, v in old.items()}
+    wrong[(1, 9)]['x'] = float(wrong[(1, 9)]['x']) + 0.1
+    guarded_rows, _ = apply_migration(wrong, old_units, text, 'the_shapers_terrace')
+    if abs(float(guarded_rows[(1, 9)]['x']) - (float(old[(1, 9)]['x']) + 0.1)) > 1e-4:
+        problems.append('a coordinate guard did not hold on a row 0.1 off the expected point')
+
+    pins = PC.load_pins(SHAPERS_PINS)
+    used = set()
+    errors, _warnings = PC.clearance(rows, units, 3001, waive=pins, used_pins=used, **PC.MAP_OPTIONS[3001])
+    problems.extend('plan_clearance: ' + e for e in errors)
+    stale = sorted(set(pins) - used)
+    if stale:
+        problems.append(f'the Shapers Terrace clearance pins are stale: {stale[:3]}')
+    return ['the_shapers_terrace tarpit dry points: ' + p for p in problems]
+
+
 def test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool():
     """TBF #1265: the Terrace corrections are PLAN_FIXES on the 0cecc2524 export, not hand edits a fresh export would lose."""
     problems = []
@@ -32148,6 +32238,11 @@ def main():
     bad += bool(problems)
     problems = test_alcaz_prison_cazass_boss_step()
     print('alcaz_prison Ca\'zass boss step:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_shapers_terrace_tarpit_dry_points()
+    print('the_shapers_terrace tarpit dry points:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
