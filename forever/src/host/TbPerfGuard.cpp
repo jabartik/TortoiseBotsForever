@@ -110,7 +110,17 @@ void NoteMark(std::int64_t nowMs)
     g_markStartMs = nowMs;
     if (elapsedMs < 0)
         return;
-    g_counters.NoteStep(static_cast<std::uint32_t>(std::min<std::int64_t>(elapsedMs, 4294967295LL)), g_mark);
+    std::uint32_t const stretchMs = static_cast<std::uint32_t>(std::min<std::int64_t>(elapsedMs, 4294967295LL));
+    g_counters.NoteStep(stretchMs, g_mark);
+    // Any stretch between two marks over AiPlayerbot.PerfSlowStepMs, bot or not: BOTSLOW only covers spans with a bot, so a
+    // slow login or service stretch (no bot on the mark) left no line. At most one line a second.
+    std::uint32_t const threshold = g_slowStepMs.load(std::memory_order_relaxed);
+    static std::int64_t lastStretchLogMs = 0;
+    if (threshold && stretchMs > threshold && nowMs - lastStretchLogMs >= 1000)
+    {
+        lastStretchLogMs = nowMs;
+        TC_LOG_INFO("tortoisebots", "{}", Line("BOTSTRETCH", g_mark, stretchMs));
+    }
 }
 
 // The step alone changes without closing the span: the system is part of the work already running.
