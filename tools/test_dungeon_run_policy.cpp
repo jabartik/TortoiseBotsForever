@@ -103865,7 +103865,8 @@ static Facts ArrivalFight(float leadX = kArrivalStandX, float leadY = kArrivalSt
 }
 
 // 1. r24a at step 23 (ADOPT): the walkers reach the stand and the first fight opens there with no pullback out. The key on makes
-// that fight the row's pull: the leash and the tank's hold arm from the stand, stand-pull-adopt is logged, no pull counter moves.
+// that fight the row's pull: the leash and the tank's hold arm from the stand, stand-pull-adopt is logged, and the fight counts
+// as one pull round (the pull counter moves; no pullback is out).
 static void TestStandPullAdoptArrivalArmsTheLeashAndTheHold()
 {
     AdoptTuningGuard guard;
@@ -103877,7 +103878,7 @@ static void TestStandPullAdoptArrivalArmsTheLeashAndTheHold()
     CHECK(r.standLeashOn && r.standLeashStep == 1 && r.standLeashFought);
     CHECK(r.standHoldStep == 1 && r.standHoldFought);
     CHECK(r.standLeashX == kArrivalStandX && r.standLeashY == kArrivalStandY && r.standLeashZ == kArrivalStandZ);
-    CHECK(r.pulls == 0 && r.pullGuid == 0);
+    CHECK(r.pulls == 1 && r.pullGuid == 0);
     CHECK(CountEvents(r, "stand-pull-adopt") == 1 && CountEvents(r, "stand-pull-order") == 1 &&
         CountEvents(r, "stand-pull-open") == 1);
     bool textOk = false;
@@ -103995,14 +103996,42 @@ static void TestStandPullAdoptArrivalFightEndFreesThePullback()
     DungeonPlan plan = ArrivalPlan();
     Run r = Start(&plan, 1);
     Tick(r, ArrivalFight());
-    CHECK(r.standLeashOn && r.standHoldStep == 1);
+    CHECK(r.pulls == 1 && r.standLeashOn && r.standHoldStep == 1);
     Facts over = ArrivalCalm();
     std::string order;
     for (std::uint32_t i = 0; i < 3 && order.empty(); ++i)
         order = Tick(r, over);
     CHECK(order == "pullback 9");
+    CHECK(r.pulls == 2);
     CHECK(CountEvents(r, "stand-pull-order") == 2 && CountEvents(r, "stand-pull-adopt") == 1);
     CHECK(r.standLeashOn && r.standLeashStep == 1);
+}
+
+// Adopt then stall: the fight keeps opening at the stand and ending with the pack left, no pullback goes out (the pack
+// evades), and the pull counter must move for each adopted fight. Frozen at zero, the fight-end cycles fill the stalled
+// pull round window (five fight-ends) and pause the step; each adopted fight is one pull round, so the window never opens.
+static void TestStandPullAdoptArrivalCountsAsAPullRoundThroughTheStallGuard()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptArrival(true);
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    r.restDue = false;
+    for (int i = 0; i < 5; ++i)
+    {
+        Facts fight = ArrivalFight();
+        fight.engagedRead = false; // the owned pack counts for the stall window, not the fruitless fight count
+        fight.units.front().hitsParty = false;
+        fight.engagedUnits.front().hitsParty = false;
+        Tick(r, fight);
+        CHECK(r.pulls == static_cast<std::uint32_t>(i + 1));
+        Facts calm = ArrivalCalm();
+        calm.units.front().evading = true; // nothing pullable left: no pullback goes out
+        Tick(r, calm);
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+    CHECK(CountEvents(r, "stand-pull-adopt") == 5);
+    CHECK(r.note.find("stalled") == std::string::npos);
 }
 
 // 9. NO: the step is the stand's own Move row, not a pull row.
@@ -105490,7 +105519,9 @@ static void PostClearArmLeash(Run& r)
 static Run PostClearArmedRun(DungeonPlan& plan, Facts& f)
 {
     Run r = Start(&plan, 1);
-    f = Party(220.0f);
+    f = Party(231.2f);
+    f.leadY = 43.2f;
+    f.leadZ = 115.7f;
     PostClearArmLeash(r);
     CompletePullRowClear(r, f, *Current(r));
     CHECK(r.step == 2 && Current(r) && Current(r)->kind == PlanStepKind::Rest);
@@ -105628,6 +105659,68 @@ static void TestPostClearTetherSurvivesPauseAndResume()
         CHECK(r.state == State::Running && r.step == 2);
         ai::PostClearTether const pc = PostClearTetherFor(r);
         CHECK(pc.on && pc.x == 229.0f && pc.y == 40.0f && pc.z == 115.7f && pc.yd == 12.0f);
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherEndsWhenLeadFightsOrPartyLeaves()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        // Lead bot enters combat outside the tether: the post-clear tether ends, quoting the fight.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        f.leadInCombat = true;
+        f.leadX = 229.0f;
+        f.leadY = 40.0f + 18.0f;
+        f.leadZ = 115.7f;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "post-clear-tether-end")
+                CHECK(e.why == "post-clear tether ended: the lead bot is in combat");
+    }
+    {
+        // Lead out of combat: the +5 yd margin is slack; past it the tether ends and quotes the distance.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        f.leadX = 229.0f;
+        f.leadY = 40.0f + 17.0f;
+        f.leadZ = 115.7f;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(r.postClearOn && PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 0);
+        f.leadY = 40.0f + 17.5f;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "post-clear-tether-end")
+                CHECK(e.why == "post-clear tether ended: the lead bot is 17.5 yd from the tether point");
+    }
+    {
+        // A member in combat inside the margin keeps the tether; past the margin it ends, quoting the member.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        MemberFact m = MemberAt("Zcrog", 229.0f, 40.0f + 16.0f, 115.7f, 16.0f);
+        m.inCombat = true;
+        f.members = {m};
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(r.postClearOn && PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 0);
+        m.y = 40.0f + 17.5f;
+        f.members = {m};
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "post-clear-tether-end")
+                CHECK(e.why == "post-clear tether ended: Zcrog is 17.5 yd from the tether point");
     }
     SetTuning(saved);
 }
@@ -107426,6 +107519,7 @@ int main()
     TestStandPullAdoptArrivalSkipsBodyRows();
     TestStandPullAdoptArrivalIsOncePerFight();
     TestStandPullAdoptArrivalFightEndFreesThePullback();
+    TestStandPullAdoptArrivalCountsAsAPullRoundThroughTheStallGuard();
     TestStandPullAdoptArrivalNeedsAPullRow();
     TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid();
     TestStandHoldRecallDefersForAMageOffTheStand();
@@ -107913,6 +108007,7 @@ int main()
     TestPostClearTetherDropsAndEmitsEnd();
     TestPostClearTetherSurvivesPauseAndResume();
     TestPostClearTetherNeedsAStandPullRow();
+    TestPostClearTetherEndsWhenLeadFightsOrPartyLeaves();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

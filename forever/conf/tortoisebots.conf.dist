@@ -1412,8 +1412,9 @@ TortoiseBots.Run.StandHoldRangedHitKeep = 0
 #    TortoiseBots.Run.StandPullAdoptArrival
 #        Description: A stand-pull row whose fight opens at the stand before its pullback went out (the walkers reached the
 #                     stand first, so no pull armed the leash or the tank's hold) counts that fight as the row's pull: the
-#                     leash and the tank's hold arm as after a pullback, `stand-pull-adopt` is logged, and the row's own
-#                     pullback still goes out for the units left once that fight is over. Scholomance step 23: the lap guard
+#                     leash and the tank's hold arm as after a pullback, it counts as one pull round (so the stalled-pull
+#                     guard does not fire on it), `stand-pull-adopt` is logged, and the row's own pullback still goes out
+#                     for the units left once that fight is over. Scholomance step 23: the lap guard
 #                     drew the walkers to the stand and a member stepped off it under attackers. 0 keeps the old behaviour
 #                     (no leash). Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
@@ -1427,8 +1428,9 @@ TortoiseBots.Run.StandPullAdoptArrival = 0
 #                     post-clear tether anchored on the cleared row's stand (its leash anchor while the leash is on, else
 #                     its fight point, else its stand) for at most 120 s: while a member is in combat the fight tether
 #                     uses that anchor and the smaller of AiPlayerbot.DungeonRunFightTetherYd and this value, and holds
-#                     melee members on every target, not only a runner. A step change, a dead lead bot, a new stand
-#                     pull leash or the key read as 0 drops it. 0 keeps today's behaviour (off).
+#                     melee members on every target, not only a runner. A step change, a dead lead bot, the lead bot
+#                     in combat, the lead bot or any member more than this value plus 5 yd from the tether point, a
+#                     new stand pull leash or the key read as 0 drops it. 0 keeps today's behaviour (off).
 #                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
