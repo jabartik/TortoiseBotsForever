@@ -97,10 +97,75 @@ FROM_STEPS = {
 }
 
 
+_SHIPPED_CACHE = None
+_SQL_FILES_CACHE = {}
+_WRITES_PLAN_CACHE = {}
+_FINAL_PLAN_CACHE = {}
+
+
+def _shipped_key():
+    sql_dir = os.path.join(ROOT, 'sql', 'world')
+    entries = []
+    for path in sorted(glob.glob(os.path.join(sql_dir, '*.sql'))):
+        try:
+            stat = os.stat(path)
+        except OSError:
+            continue
+        entries.append((path, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino))
+    return os.path.abspath(ROOT), tuple(entries)
+
+
+def _file_signature(path):
+    stat = os.stat(path)
+    return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino
+
+
+def _load_sql_file(path):
+    """[signature, text, statements, has_step_tables] of a SQL file; split once and reloaded when the file changes."""
+    key = os.path.abspath(path)
+    signature = _file_signature(path)
+    entry = _SQL_FILES_CACHE.get(key)
+    if entry is None or entry[0] != signature:
+        with open(path, encoding='utf-8') as handle:
+            entry = [signature, handle.read(), None, None]
+        _SQL_FILES_CACHE[key] = entry
+    return entry
+
+
+def _sql_file_statements(path):
+    """(text, statements) of a SQL file, split once per file state."""
+    entry = _load_sql_file(path)
+    if entry[2] is None:
+        entry[2] = _split_sql_statements(entry[1])
+    return entry[1], entry[2]
+
+
+def _file_writes_plan_steps(path, name):
+    """`_writes_plan_steps` for a migration file, split once and remembered per file state."""
+    entry = _load_sql_file(path)
+    if entry[3] is None:
+        # A file that names no step table writes no step rows: skip the splitter on the big data dumps.
+        entry[3] = bool(re.search(r'\bai_dungeon_step', entry[1], re.I))
+    if not entry[3]:
+        return False
+    if entry[2] is None:
+        entry[2] = _split_sql_statements(entry[1])
+    cache_key = (os.path.abspath(path), entry[0], name)
+    result = _WRITES_PLAN_CACHE.get(cache_key)
+    if result is None:
+        result = _statements_write_plan_steps(entry[2], name)
+        _WRITES_PLAN_CACHE[cache_key] = result
+    return result
+
+
 def shipped():
     """{plan: (path, map)}: the newest file of every plan (an older file is superseded by name order), with the map
     after replaying the plan metadata migrations. A later migration that only updates a plan's rows (no
     ai_dungeon_plan row of its own) is not a plan."""
+    global _SHIPPED_CACHE
+    key = _shipped_key()
+    if _SHIPPED_CACHE is not None and _SHIPPED_CACHE[0] == key:
+        return dict(_SHIPPED_CACHE[1])
     sql_dir = os.path.join(ROOT, 'sql', 'world')
     texts = {}
     defs_by_plan = {}
@@ -141,7 +206,8 @@ def shipped():
             if metadata_relevant(path, text, name):
                 map_id, comment = apply_plan_metadata(map_id, comment, text, name, source=bname)
         out[name] = (base_path, map_id)
-    return out
+    _SHIPPED_CACHE = (key, dict(out))
+    return dict(out)
 
 
 def read_plan(path):
@@ -2241,10 +2307,14 @@ def apply_migration(rows, units, text, name, source='<migration>'):
     only the committed ones, so the overlay never validates rows a rolled-back migration left behind (TBF #1098). Savepoints are
     not modelled: `ROLLBACK TO` raises. A file that ends inside an open transaction raises too: the client discards that
     transaction, so none of its writes load."""
+    return _apply_migration_statements(rows, units, _split_sql_statements(text), name, source)
+
+
+def _apply_migration_statements(rows, units, statements, name, source):
     rows = {k: dict(v) for k, v in rows.items()}
     units = [dict(u) for u in units]
     snapshot = None   # the rows at BEGIN: a ROLLBACK restores them (MySQL keeps a rolled-back transaction's writes nowhere)
-    for stmt in _split_sql_statements(text):
+    for stmt in statements:
         if re.match(r"^(?:START\s+TRANSACTION|BEGIN)\b", stmt, re.I):
             # MySQL has no nested transactions: a second BEGIN commits the open one, so the current rows become the snapshot
             snapshot = ({k: dict(v) for k, v in rows.items()}, [dict(u) for u in units])
@@ -2732,16 +2802,8 @@ def _statement_sets_plan(stmt):
     return any(re.match(r"^`?plan`?\s*=", item, re.I) for item in _split_outside(set_part, r"\s*,\s*"))
 
 
-def _writes_plan_steps(text, name):
-    """True when `text` has an INSERT, DELETE or UPDATE of the step tables for plan `name`.
-
-    The plan predicate counts quoted and bare (`` WHERE `plan` = 'x' `` and `WHERE plan = 'x'`). A DELETE or UPDATE whose plan
-    predicate cannot be read counts as this plan's: `apply_migration` then raises instead of the overlay skipping a valid
-    migration (TBF #1098). A statement naming another plan is not ours and stays out, so its shapes still cannot fail this plan --
-    except a cross-plan move (an UPDATE that assigns `plan`): it changes both plans, and apply_migration refuses it rather than
-    passing the destination plan without the row. Any other statement writing a step table (REPLACE INTO, a shape the parser does
-    not model) counts as this plan's too, so apply_migration raises instead of the overlay passing stale rows."""
-    for stmt in _split_sql_statements(text):
+def _statements_write_plan_steps(statements, name):
+    for stmt in statements:
         if not re.search(r"\b(?:ai_dungeon_step|ai_dungeon_step_unit)\b", stmt, re.I):
             continue
         if re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\b", stmt, re.I):
@@ -2760,32 +2822,48 @@ def _writes_plan_steps(text, name):
     return False
 
 
+def _writes_plan_steps(text, name):
+    """True when `text` has an INSERT, DELETE or UPDATE of the step tables for plan `name`.
+
+    The plan predicate counts quoted and bare (`` WHERE `plan` = 'x' `` and `WHERE plan = 'x'`). A DELETE or UPDATE whose plan
+    predicate cannot be read counts as this plan's: `apply_migration` then raises instead of the overlay skipping a valid
+    migration (TBF #1098). A statement naming another plan is not ours and stays out, so its shapes still cannot fail this plan --
+    except a cross-plan move (an UPDATE that assigns `plan`): it changes both plans, and apply_migration refuses it rather than
+    passing the destination plan without the row. Any other statement writing a step table (REPLACE INTO, a shape the parser does
+    not model) counts as this plan's too, so apply_migration raises instead of the overlay passing stale rows."""
+    return _statements_write_plan_steps(_split_sql_statements(text), name)
+
+
 def final_plan(name, skip=(), upto=None):
     """(steps {(leg, seq): row}, units [row]) of `name` after its newest plan file and every later migration naming it.
 
     `skip` (a name, a path, or a fragment of a name) leaves migrations out: the plan as it was before them.
     `upto` (a migration path or file name) stops after that migration and leaves every later one out, so a test
     of one migration sees the plan as that migration leaves it, whatever migrations come after."""
-    base_path, _mp = shipped()[name]
-    with open(base_path, encoding='utf-8') as f:
-        base_text = f.read()
-    # the whole base file in statement order: a base that inserts its rows and then updates them loads the updated ones
-    rows, units = apply_migration({}, [], base_text, name, source=os.path.basename(base_path))
     skip_set = {skip} if isinstance(skip, str) else set(skip)
+    cache_key = (_shipped_key(), name, tuple(sorted(skip_set)), os.path.basename(upto) if upto else None)
+    cached = _FINAL_PLAN_CACHE.get(cache_key)
+    if cached is not None:
+        rows, units = cached
+        return {k: dict(v) for k, v in rows.items()}, [dict(u) for u in units]
+    base_path, _mp = shipped()[name]
     base_name = os.path.basename(base_path)
-    upto_name = os.path.basename(upto) if upto else None
+    upto_name = cache_key[3]
+    _text, base_statements = _sql_file_statements(base_path)
+    # the whole base file in statement order: a base that inserts its rows and then updates them loads the updated ones
+    rows, units = _apply_migration_statements({}, [], base_statements, name, base_name)
     for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
         bname = os.path.basename(path)
         if bname <= base_name or any(s == path or s in bname for s in skip_set):
             continue
         if upto_name is not None and bname > upto_name:
             continue
-        with open(path, encoding='utf-8') as f:
-            text = f.read()
-        if not _writes_plan_steps(text, name):
+        if not _file_writes_plan_steps(path, name):
             continue
-        rows, units = apply_migration(rows, units, text, name, source=bname)
-    return rows, units
+        _text, statements = _sql_file_statements(path)
+        rows, units = _apply_migration_statements(rows, units, statements, name, bname)
+    _FINAL_PLAN_CACHE[cache_key] = (rows, units)
+    return {k: dict(v) for k, v in rows.items()}, [dict(u) for u in units]
 
 
 def zf_apply_fix(rows, units, text):
