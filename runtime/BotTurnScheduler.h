@@ -148,6 +148,63 @@ struct DueTurn
     // Became due this pass (a situation change, or its first due): a poll
     // runs now, at once, as the turn queue would have served it.
     bool dueAtOnce = false;
+    // For a ready turn: how long ago the AI's own delay ran out (elapsed
+    // since its last turn minus the delay it asked for). What a served turn
+    // adds to TurnLagWindow; observation only, the order does not read it.
+    uint32_t readyLateMs = 0;
+};
+
+// How long ready bots wait for their turn: from the moment their own AI
+// delay runs out to the turn that serves it, combat and the rest apart.
+// The answer to "do the bots get time to decide": a budget that keeps up
+// serves a ready combat bot within a tick or two (~100-200 ms). Observation
+// only; `.tb perf` reads and resets it.
+struct TurnLagWindow
+{
+    static constexpr uint32_t BucketMs = 50;
+    static constexpr uint32_t Buckets = 200;   // 0..10 s, the last bucket holds the rest
+
+    struct Side
+    {
+        uint64_t count = 0;
+        uint64_t sumMs = 0;
+        uint32_t maxMs = 0;
+        uint32_t hist[Buckets] = {};
+
+        void Add(uint32_t lateMs)
+        {
+            ++count;
+            sumMs += lateMs;
+            maxMs = std::max(maxMs, lateMs);
+            ++hist[std::min<uint32_t>(lateMs / BucketMs, Buckets - 1)];
+        }
+
+        uint32_t AvgMs() const { return count ? static_cast<uint32_t>(sumMs / count) : 0; }
+
+        // The upper edge of the bucket the pct-th turn falls in (pct 1..100).
+        uint32_t PercentileMs(uint32_t pct) const
+        {
+            if (!count)
+                return 0;
+            uint64_t const want = (count * pct + 99) / 100;
+            uint64_t seen = 0;
+            for (uint32_t i = 0; i < Buckets; ++i)
+            {
+                seen += hist[i];
+                if (seen >= want)
+                    return i + 1 == Buckets ? maxMs : std::min(maxMs, (i + 1) * BucketMs);
+            }
+            return maxMs;
+        }
+    };
+
+    Side combat;
+    Side other;
+
+    void Add(TurnSituation situation, uint32_t lateMs)
+    {
+        (situation == TurnSituation::Combat ? combat : other).Add(lateMs);
+    }
 };
 
 // Order due turns with the ready ones first, then player-visible bots, then

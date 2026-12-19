@@ -849,6 +849,8 @@ bool PlayerbotAIConfig::Initialize()
     combatTickBudgetUs = (uint32)config.GetIntDefault("AiPlayerbot.CombatTickBudgetUs", 15000);
     if (combatTickBudgetUs > 0 && combatTickBudgetUs < 1000) combatTickBudgetUs = 1000;
     if (combatTickBudgetUs > 100000) combatTickBudgetUs = 100000;
+    tickBudgetMaxUs = (uint32)config.GetIntDefault("AiPlayerbot.TickBudgetMaxUs", 60000);
+    if (tickBudgetMaxUs > 200000) tickBudgetMaxUs = 200000;
     targetWorldTickMs = (uint32)config.GetIntDefault("AiPlayerbot.TargetWorldTickMs", 100);
     if (targetWorldTickMs > 1000) targetWorldTickMs = 1000;
 

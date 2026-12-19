@@ -319,6 +319,7 @@ TickBudgetConfig ReadTickBudgetConfig()
     config.combatUs = sPlayerbotAIConfig.combatTickBudgetUs;
     config.targetMs = sPlayerbotAIConfig.targetWorldTickMs;
     config.gateMs = sPlayerbotAIConfig.poolBudgetWhenTickOverMs;
+    config.maxUs = sPlayerbotAIConfig.tickBudgetMaxUs;
     return config;
 }
 

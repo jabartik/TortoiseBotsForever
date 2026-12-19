@@ -1536,6 +1536,9 @@ public:
     float poolNearPlayerYd = 0.0f;
     uint32 poolBudgetWhenTickOverMs = 0;
     uint32 combatTickBudgetUs = 15000;
+    // Pool + combat budget the controller may reach past those two ceilings while the world tick has clear room under
+    // TargetWorldTickMs and bots are still left waiting (runtime/AdaptiveBudget.h). 0 = never past the ceilings.
+    uint32 tickBudgetMaxUs = 60000;
     // Self-tuning tick budget: when nonzero, a controller moves the effective
     // pool/combat budgets each tick from the measured previous world tick so
     // the tick stays near this target (above target + 10 ms -> shrink, at or

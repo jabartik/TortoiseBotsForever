@@ -2236,6 +2236,11 @@ public:
             perf.lastBudgetUs, perf.lastPoolUs, perf.lastCombatUs, perf.targetMs, perf.smoothedMs,
             (unsigned long long)perf.processedSum, (unsigned long long)perf.poolBotsSum,
             (unsigned long long)perf.cutTicks, (unsigned long long)perf.heldTicks);
+        // How long a ready pool bot waited for its turn: the bots' own "time to decide" under the budget.
+        TortoiseBots::TurnLagWindow const lag = BotMgr::Instance().TakeTurnLag();
+        handler->PSendSysMessage("TortoiseBots: turn wait (ready -> served): combat %llu turn(s) avg %u ms, p95 %u ms, max %u ms; other %llu turn(s) avg %u ms, p95 %u ms, max %u ms.",
+            (unsigned long long)lag.combat.count, lag.combat.AvgMs(), lag.combat.PercentileMs(95), lag.combat.maxMs,
+            (unsigned long long)lag.other.count, lag.other.AvgMs(), lag.other.PercentileMs(95), lag.other.maxMs);
         // The completed module passes: pathfind/travel scopes per pass at most, and the pass that held the world
         // thread longest with the work it ended in. Both windows are reset by whichever report runs first.
         TortoiseBots::perfguard::WindowCounters const counters = TortoiseBots::perfguard::Counters();
