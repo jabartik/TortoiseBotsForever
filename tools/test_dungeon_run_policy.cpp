@@ -105121,6 +105121,200 @@ static void TestParsePlanLedgeCommaAndSpace()
     CHECK(ai::NormalizePlanStep(row) == ai::PlanStepRefusal::BadParam);
 }
 
+
+// #1265 post-clear tether: a stand-pull pull row whose clear goes on to a Rest or WaitClear row arms a tether anchored
+// on the cleared row's stand (its leash anchor while the leash is on) for a bounded time.
+static DungeonPlan PostClearPlan(PlanStepKind next, std::uint32_t pullFlags = ai::kPlanFlagStandPull)
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 231.2f, 43.2f, 115.7f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(220.0f, {10471}, pullFlags);
+    pull.leg = 0;
+    pull.y = 43.2f;
+    pull.z = 115.7f;
+    pull.radius = 5.0f;
+    PlanStep after = Step(next, 231.2f, 43.2f, 115.7f);
+    after.leg = 0;
+    PlanStep tail = Step(PlanStepKind::Move, 231.2f, 43.2f, 115.7f);
+    tail.leg = 0;
+    plan.steps = {stand, pull, after, tail};
+    return plan;
+}
+
+static void PostClearArmLeash(Run& r)
+{
+    r.standLeashOn = true;
+    r.standLeashStep = r.step;
+    r.standLeashX = 229.0f;
+    r.standLeashY = 40.0f;
+    r.standLeashZ = 115.7f;
+}
+
+static Run PostClearArmedRun(DungeonPlan& plan, Facts& f)
+{
+    Run r = Start(&plan, 1);
+    f = Party(220.0f);
+    PostClearArmLeash(r);
+    CompletePullRowClear(r, f, *Current(r));
+    CHECK(r.step == 2 && Current(r) && Current(r)->kind == PlanStepKind::Rest);
+    CHECK(PostClearTetherFor(r).on);
+    return r;
+}
+
+static void TestPostClearTetherArmsOnStandPullClear()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        ai::PostClearTether const pc = PostClearTetherFor(r);
+        CHECK(pc.yd == 12.0f && pc.x == 229.0f && pc.y == 40.0f && pc.z == 115.7f);
+        CHECK(r.postClearStep == 2 && r.postClearMs == 0);
+        CHECK(CountEvents(r, "post-clear-tether") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "post-clear-tether")
+                CHECK(e.why == "tether at 229.0 40.0 115.7, 12.0 yd, after step 1");
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherKeyOffDoesNothing()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 0.0f;
+    SetTuning(tuned);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = Party(220.0f);
+        PostClearArmLeash(r);
+        CompletePullRowClear(r, f, *Current(r));
+        CHECK(r.step == 2 && Current(r)->kind == PlanStepKind::Rest);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether") == 0);
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherNeedsRestOrWaitClearNext()
+{
+    for (PlanStepKind const next : {PlanStepKind::Move, PlanStepKind::WaitClear})
+    {
+        DungeonPlan plan = PostClearPlan(next);
+        RunTuning const saved = Tuning();
+        RunTuning tuned = saved;
+        tuned.postClearTetherYd = 12.0f;
+        SetTuning(tuned);
+        {
+            Run r = Start(&plan, 1);
+            Facts f = Party(220.0f);
+            PostClearArmLeash(r);
+            CompletePullRowClear(r, f, *Current(r));
+            CHECK(r.step == 2 && Current(r)->kind == next);
+            CHECK(PostClearTetherFor(r).on == (next == PlanStepKind::WaitClear));
+            CHECK(r.postClearOn == (next == PlanStepKind::WaitClear));
+            CHECK(CountEvents(r, "post-clear-tether") == (next == PlanStepKind::WaitClear ? 1u : 0u));
+        }
+        SetTuning(saved);
+    }
+}
+
+static void TestPostClearTetherDropsAndEmitsEnd()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        // The rest row is done (the step advances).
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        NextStep(r, "rest done");
+        CHECK(r.step == 3);
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+    }
+    {
+        // The lead bot died.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        f.leadAlive = false;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+    }
+    {
+        // A new stand pull armed its own leash.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        r.standLeashOn = true;
+        r.standLeashStep = r.step;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+    }
+    {
+        // The 120 s cap.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        for (int i = 0; i < 120; ++i)
+            PostClearTetherTick(r, f, kTickMs);
+        CHECK(r.postClearOn && r.postClearMs == kPostClearTetherCapMs);
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherSurvivesPauseAndResume()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        Pause(r, "test pause");
+        CHECK(r.state == State::Paused && !PostClearTetherFor(r).on);
+        CHECK(r.postClearOn && r.postClearStep == 2);
+        CHECK(Resume(r));
+        CHECK(r.state == State::Running && r.step == 2);
+        ai::PostClearTether const pc = PostClearTetherFor(r);
+        CHECK(pc.on && pc.x == 229.0f && pc.y == 40.0f && pc.z == 115.7f && pc.yd == 12.0f);
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherNeedsAStandPullRow()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest, 0);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = Party(220.0f);
+        PostClearArmLeash(r);
+        CompletePullRowClear(r, f, *Current(r));
+        CHECK(r.step == 2 && Current(r)->kind == PlanStepKind::Rest);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether") == 0);
+    }
+    SetTuning(saved);
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -107371,6 +107565,12 @@ int main()
     TestStealthBaitLeavingHoldsForFarPlayer();
     TestMidBindChooseStart();
     TestMidBindArmedReplayWalksPlanPoints();
+    TestPostClearTetherArmsOnStandPullClear();
+    TestPostClearTetherKeyOffDoesNothing();
+    TestPostClearTetherNeedsRestOrWaitClearNext();
+    TestPostClearTetherDropsAndEmitsEnd();
+    TestPostClearTetherSurvivesPauseAndResume();
+    TestPostClearTetherNeedsAStandPullRow();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

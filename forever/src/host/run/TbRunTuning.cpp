@@ -165,6 +165,9 @@ void LoadConfig()
     tuning.wadeDepthYd = BoundedFloat("TortoiseBots.Run.WadeDepthYd",
         sConfigMgr->GetFloatDefault("TortoiseBots.Run.WadeDepthYd", defaults.wadeDepthYd), 0.5f, 5.0f, defaults.wadeDepthYd,
         clamped);
+    tuning.postClearTetherYd = BoundedFloat("TortoiseBots.Run.PostClearTetherYd",
+        sConfigMgr->GetFloatDefault("TortoiseBots.Run.PostClearTetherYd", defaults.postClearTetherYd), 0.0f, 30.0f,
+        defaults.postClearTetherYd, clamped);
     tuning.ammoForeverCrafted = sConfigMgr->GetBoolDefault("TortoiseBots.Run.AmmoForeverCrafted", defaults.ammoForeverCrafted);
     tuning.standPullAdoptArrival = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival);
     tuning.refusedTeleportRetry = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RefusedTeleportRetry", defaults.refusedTeleportRetry);

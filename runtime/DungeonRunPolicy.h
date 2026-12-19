@@ -62,6 +62,7 @@
 #include "../ai/playerbot/policy/combat/RangedApproachPolicy.h"
 #include "../ai/playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "../ai/playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
 #include "../ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h" // StandHoldTargetPoint: the keep-out rows
 #include "../ai/playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "../ai/playerbot/policy/dungeon/NoMotionGuardPolicy.h"
@@ -1466,6 +1467,7 @@ static_assert(RunTuning{}.standPullShotLosAhead == false, "TortoiseBots.Run.Stan
 static_assert(RunTuning{}.stallShortStepOff == false, "TortoiseBots.Run.StallShortStepOff default is off");
 static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreUnattackable default is off");
 static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
+static_assert(RunTuning{}.postClearTetherYd == 0.0f, "TortoiseBots.Run.PostClearTetherYd default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -3427,7 +3429,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | guard-chase-skipped
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -4090,6 +4092,14 @@ struct Run
     bool standLeashOn = false;
     std::size_t standLeashStep = static_cast<std::size_t>(-1);
     float standLeashX = 0.0f, standLeashY = 0.0f, standLeashZ = 0.0f;
+    // #1265: after a stand-pull row clears onto a Rest or WaitClear row, the post-clear tether holds melee on any target
+    // around the cleared row's stand for at most kPostClearTetherCapMs. ResetStep keeps it (a pause and resume keep it);
+    // a step change, a dead lead, a new leash, the key now 0 or the cap ends it (PostClearTetherTick).
+    bool postClearOn = false;
+    std::size_t postClearStep = static_cast<std::size_t>(-1);
+    float postClearX = 0.0f, postClearY = 0.0f, postClearZ = 0.0f;
+    float postClearYd = 0.0f;
+    std::uint32_t postClearMs = 0;
     std::uint32_t standLeashFightMs = 0;
     bool standLeashFought = false;
     std::uint32_t standLeashWaitMs = 0;
@@ -6035,6 +6045,32 @@ struct UntilArgs
 #else
 namespace TortoiseBots {
 namespace DungeonRun {
+
+// #1265: the post-clear tether's cap: a full rest (60 s) plus a fight.
+constexpr std::uint32_t kPostClearTetherCapMs = 120000;
+
+// #1265: drop the post-clear tether, naming why in `post-clear-tether-end` when a reason is given (a silent clear on
+// the run's start or stop names none).
+inline void ClearPostClearTether(Run& r, const std::string& why = std::string())
+{
+    if (!r.postClearOn)
+    {
+        r.postClearStep = static_cast<std::size_t>(-1);
+        r.postClearMs = 0;
+        return;
+    }
+    r.postClearOn = false;
+    r.postClearStep = static_cast<std::size_t>(-1);
+    r.postClearYd = 0.0f;
+    r.postClearMs = 0;
+    if (!why.empty())
+    {
+        Run::EventNote event;
+        event.name = "post-clear-tether-end";
+        event.why = "post-clear tether ended: " + why;
+        r.runEvents.push_back(event);
+    }
+}
 
 // The row's own end (FightStepEnd): the fruitless-round count reads it before it pauses, so a row the step has really
 // cleared is its own end and no pause. An empty unit list on a step point out of the lead bot's sight is no cleared
@@ -10797,6 +10833,7 @@ TB_RUN_FN void EndRunEarly(Run& r, const std::string& note)
 {
     if (Tuning().standHoldRecallMs > 0)
         ClearStandTankHold(r);
+    ClearPostClearTether(r);
     r.wanderHold = WanderHold{};
     RescueLifeDisarm(r);
     ForgetLootAhead(r);
@@ -10949,6 +10986,7 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
             BeginEscortWait(r);
         else
         {
+            ClearPostClearTether(r);
             r.state = State::Done;
             r.rezBodyHeld.clear(); // the run is over: it publishes no hold over a body any more
             r.escortTracked = false;
@@ -18721,6 +18759,35 @@ TB_RUN_FN const PlanStep* StandPullRowStand(const Run& r)
     return s && s->kind == PlanStepKind::Pull ? StandPullStand(r, *s) : nullptr;
 }
 
+// #1265: arm the post-clear tether when a stand-pull row clears (TortoiseBots.Run.PostClearTetherYd > 0, the lead bot
+// alive): anchored on the leash's anchor while it is on this step, else the row's fight point, else its stand.
+inline void ArmPostClearTether(Run& r, const Facts& f, const PlanStep& s)
+{
+    if (Tuning().postClearTetherYd <= 0.0f || !f.leadAlive)
+        return;
+    const PlanStep* const stand = StandPullRowStand(r);
+    if (!stand)
+        return;
+    float ax = stand->x, ay = stand->y, az = stand->z;
+    if (r.standLeashOn && r.standLeashStep == r.step)
+    {
+        ax = r.standLeashX;
+        ay = r.standLeashY;
+        az = r.standLeashZ;
+    }
+    else if (const PlanStep* const fight = StandPullFightPoint(r, s))
+    {
+        ax = fight->x;
+        ay = fight->y;
+        az = fight->z;
+    }
+    r.postClearOn = true;
+    r.postClearX = ax;
+    r.postClearY = ay;
+    r.postClearZ = az;
+    r.postClearYd = Tuning().postClearTetherYd;
+}
+
 // Where a stand-pull row's fight is anchored once its pull has gone out: its fight point (kPlanFlagStandPullFightBack),
 // else its stand. Null: not a stand-pull pull row.
 inline const PlanStep* StandPullFightAnchor(const Run& r)
@@ -20880,6 +20947,53 @@ TB_RUN_FN ai::StandPullLeash StandLeashFor(const Run& r)
     // still wakes (StandPullLeashReach). The lead bot's roam and a sight pull are deliberate: every member is free.
     l.suspendedByRelease = l.membersSuspended && (routineRelease || fightBackSplit || r.standLeashReleased);
     return l;
+}
+
+// #1265: every running tick (right after StandLeashTick): the post-clear tether lives while the run stays on its step, the
+// lead bot is alive, no new leash took over, the key is still on, and its cap has not run out. A drop emits
+// `post-clear-tether-end` naming why.
+inline void PostClearTetherTick(Run& r, const Facts& f, std::uint32_t dt)
+{
+    if (!r.postClearOn)
+        return;
+    if (r.step != r.postClearStep)
+    {
+        ClearPostClearTether(r, "the run left step " + std::to_string(r.postClearStep) + " for step " + std::to_string(r.step));
+        return;
+    }
+    if (!f.leadAlive)
+    {
+        ClearPostClearTether(r, "the lead bot is dead");
+        return;
+    }
+    if (r.standLeashOn)
+    {
+        ClearPostClearTether(r, "a new stand pull armed its leash");
+        return;
+    }
+    if (Tuning().postClearTetherYd <= 0.0f)
+    {
+        ClearPostClearTether(r, "the key is off");
+        return;
+    }
+    if (r.postClearMs >= kPostClearTetherCapMs)
+    {
+        ClearPostClearTether(r, "the cap ran out after " + std::to_string(kPostClearTetherCapMs / 1000) + " s");
+        return;
+    }
+    r.postClearMs += dt;
+}
+
+// #1265: the post-clear tether of a running run on its armed step (the glue's reach reads it).
+TB_RUN_FN ai::PostClearTether PostClearTetherFor(const Run& r)
+{
+    ai::PostClearTether out;
+    out.on = r.postClearOn && r.step == r.postClearStep && r.state == State::Running;
+    out.x = r.postClearX;
+    out.y = r.postClearY;
+    out.z = r.postClearZ;
+    out.yd = r.postClearYd;
+    return out;
 }
 
 // Whether the fight-back member retreat is active for this pull: ends when the run stops running, the pull clears, the
@@ -34556,8 +34670,38 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
     std::string const spawnNote = SpawnHoldExpiredNote(r, f);
     std::string const recordNote = FightRecordNote(r, f);
     r.stealthPassed.erase(r.step);
+    std::size_t const clearedStep = r.step;
+    ArmPostClearTether(r, f, s);
+    bool const armPostClear = r.postClearOn;
+    float const armX = r.postClearX, armY = r.postClearY, armZ = r.postClearZ, armYd = r.postClearYd;
     NextStep(r, "pack cleared" + timedOut + passedNote + nearestNote + spawnNote + recordNote +
         WaitSpawnDropNotes(r, f.stepPackSpawns));
+    if (armPostClear)
+    {
+        const PlanStep* const next = Current(r);
+        if (!next || (next->kind != PlanStepKind::Rest && next->kind != PlanStepKind::WaitClear))
+        {
+            r.postClearOn = false;
+            r.postClearStep = static_cast<std::size_t>(-1);
+            r.postClearYd = 0.0f;
+            r.postClearMs = 0;
+        }
+        else
+        {
+            r.postClearOn = true;
+            r.postClearX = armX;
+            r.postClearY = armY;
+            r.postClearZ = armZ;
+            r.postClearYd = armYd;
+            r.postClearStep = r.step;
+            r.postClearMs = 0;
+            Run::EventNote event;
+            event.name = "post-clear-tether";
+            event.why = "tether at " + StandHoldPoint(armX, armY, armZ) + ", " + Num(armYd) + " yd, after step " +
+                std::to_string(clearedStep);
+            r.runEvents.push_back(event);
+        }
+    }
     r.fightForwardDue = fought; // FightForwardTick
 }
 
@@ -50926,6 +51070,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     const PlanStep* s = Current(r);
     if (!s)
     {
+        ClearPostClearTether(r);
         r.state = State::Done;
         r.corpseScanWanted = false; // the plan is over: no read is asked for
         r.rezBodyHeld.clear(); // ... and no body is held by a run that is not active
@@ -51032,6 +51177,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         PortalAnchor(r, f);
     }
     StandLeashTick(r, f, dt); // #945
+    PostClearTetherTick(r, f, dt); // #1265: the stand's post-clear tether
     StandTankHoldTick(r, f, dt); // #1016: the tank walks back to the stand once the pack is engaged (the walk goes out in Tick)
     // An escort's NPC read dead or gone stops the run on this tick, wherever the event's steps stand: its holds, its
     // walk legs between them, and a fight on either (not only the hold's own read).

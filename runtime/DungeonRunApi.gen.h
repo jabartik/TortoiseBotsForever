@@ -229,6 +229,8 @@ bool BodyPullScanOtherFloor(float unitZ, float scanZ, bool reachable);
 
 ai::StandPullLeash StandLeashFor(const Run& r);
 
+ai::PostClearTether PostClearTetherFor(const Run& r);
+
 bool StandLeashFightBack(const Run& r);
 
 bool StandLeashTankOnStandSide(const Run& r, float x, float y, float z);
