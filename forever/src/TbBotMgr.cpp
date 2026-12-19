@@ -363,6 +363,7 @@ BotMgr& BotMgr::Instance()
 void BotMgr::LoadConfig()
 {
     _enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Enable", true);
+    _loginsPerPass = uint32(std::clamp(sConfigMgr->GetIntDefault("TortoiseBots.LoginsPerPass", 1), 0, 100));
     _followDistance = sConfigMgr->GetFloatDefault("TortoiseBots.Spike.FollowDistance", 3.0f);
     _engineByDefault = sConfigMgr->GetBoolDefault("TortoiseBots.Slice.EngineByDefault", false);
     _raidsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.Raid.Enable", false);
@@ -2507,6 +2508,8 @@ BotMgr::FleetCounts BotMgr::GetFleetCounts() const
 
 void BotMgr::Update(uint32 diff)
 {
+    // #1208: at most this many loaded characters enter the world per pass (BotSession::BeginLoginPass).
+    BotSession::BeginLoginPass(_loginsPerPass);
     // S1-R2: the chat lines the hook queued since the last update, resolved and judged here, on the world thread, before any bot's
     // engine step reads its inbox.
     TortoiseBots::chatin::DrainArrivals();

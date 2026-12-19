@@ -75,19 +75,45 @@ bool BotSession::BeginLogin(ObjectGuid characterGuid)
     _loginPending = true;
 
     // The same path a client login takes after CMSG_PLAYER_LOGIN: load, then WorldSession::HandlePlayerLogin puts the
-    // Player in the world. The callback runs from WorldSession::Update (our Tick), on the world thread.
-    AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holder)).AfterComplete([this](SQLQueryHolderBase const& done)
+    // Player in the world. The callback runs from WorldSession::Update (our Tick), on the world thread; it only keeps the
+    // loaded holder, and FinishLogin puts the Player in the world when the pass has a login slot (BeginLoginPass).
+    AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holder)).AfterComplete([this, holder](SQLQueryHolderBase const& /*done*/)
     {
-        _loginPending = false;
-        HandlePlayerLogin(static_cast<LoginQueryHolder const&>(done));
-        if (!GetPlayer())
-        {
-            TC_LOG_ERROR("tortoisebots", "BotSession: character {} did not load", _characterGuid.ToString());
-            _logoutRequested = true;
-        }
+        _loadedLogin = holder;
+        FinishLogin();
     });
 
     return true;
+}
+
+namespace
+{
+uint32 g_loginsPerPass = 0;
+uint32 g_loginsThisPass = 0;
+}
+
+void BotSession::BeginLoginPass(uint32 limit)
+{
+    g_loginsPerPass = limit;
+    g_loginsThisPass = 0;
+}
+
+void BotSession::FinishLogin()
+{
+    if (!_loadedLogin)
+        return;
+    if (g_loginsPerPass && g_loginsThisPass >= g_loginsPerPass)
+        return;   // a later pass: the session keeps the holder and stays LoginPending
+    ++g_loginsThisPass;
+    std::shared_ptr<LoginQueryHolder> const loaded = std::move(_loadedLogin);
+    _loadedLogin.reset();
+    _loginPending = false;
+    HandlePlayerLogin(*loaded);
+    if (!GetPlayer())
+    {
+        TC_LOG_ERROR("tortoisebots", "BotSession: character {} did not load", _characterGuid.ToString());
+        _logoutRequested = true;
+    }
 }
 
 void BotSession::SetGuildOfferSink(bool on)
@@ -785,6 +811,8 @@ bool BotSession::Tick(uint32 diff)
     // session map", which a bot session is not in.
     WorldSessionFilter filter(this);
     WorldSession::Update(diff, filter);
+    // A character loaded in an earlier pass that had no login slot left.
+    FinishLogin();
 
     if (Player* player = GetPlayer())
     {

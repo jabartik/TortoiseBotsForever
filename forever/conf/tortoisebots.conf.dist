@@ -1009,6 +1009,17 @@ TortoiseBots.Pool.TargetOnline = 20
 TortoiseBots.Pool.LoginsPerMinute = 1800
 
 #
+#    TortoiseBots.LoginsPerPass
+#        Description: At most this many loaded bot characters enter the world per world tick (pool, hired and alt bots). The
+#                     character load runs in the background, so logins started together finish together; each entry costs
+#                     20-50 ms of world-thread work, and several in one tick stall the world. The others wait a tick or two.
+#                     0 = no limit. 0 to 100.
+#        Default:     1
+#
+
+TortoiseBots.LoginsPerPass = 1
+
+#
 #    TortoiseBots.Pool.SessionMinutes.Min / .Max
 #        Description: A pool bot's session lasts a length rolled uniformly between these, in minutes, decided when it logs in.
 #                     A living bot in combat keeps its session until the fight ends (`.tb pool stop` is the exception).

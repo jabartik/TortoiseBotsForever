@@ -100,6 +100,12 @@ public:
     void SetTeleportAckHook(std::function<void()> hook) { _teleportAckHook = std::move(hook); }
 
     bool LoginPending() const { return _loginPending; }
+
+    // How many loaded characters one module pass may put in the world (TortoiseBots.LoginsPerPass, 0 = no limit). The
+    // character load is asynchronous, so logins the pool started together finish together; each HandlePlayerLogin is
+    // 20-50 ms of world-thread work (spells, skills, map add, the module's login steps), and 6-10 of them in one tick held
+    // the world 200-500 ms (#1208). A loaded login past the limit waits in its session for a later pass. World thread.
+    static void BeginLoginPass(uint32 limit);
     // A logout was asked for: the next Tick logs the Player out (BotMgr drops the engine brain before that).
     bool LogoutRequested() const { return _logoutRequested; }
     ObjectGuid GetCharacterGuid() const { return _characterGuid; }
@@ -234,6 +240,9 @@ private:
     std::function<void()> _teleportAckHook;
     ObjectGuid _characterGuid;
     bool _loginPending = false;
+    // The finished character load, kept until a pass has a login slot for it (BeginLoginPass).
+    std::shared_ptr<LoginQueryHolder> _loadedLogin;
+    void FinishLogin();
     bool _logoutRequested = false;
     bool _sawPlayer = false;
 

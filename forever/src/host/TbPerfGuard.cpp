@@ -9,6 +9,7 @@
 #include <limits>
 #include <mutex>
 #include <thread>
+#include <string>
 
 #include "Config.h"
 #include "Log.h"
@@ -38,6 +39,41 @@ AckLimiter g_ackLimiter;
 // When the mark running in the pass began: each change closes the stretch and offers it to the pass's
 // longest-work record, so `worst=` names the slowest piece of work, not the mark left at the pass's end.
 std::int64_t g_markStartMs = 0;
+
+// Where a slow pass spent its time, by phase/step: a pass can be long without one long stretch (many medium ones).
+// Filled on mark changes (a short linear table, no allocation); written as one BOTPASS line when the pass ran over
+// AiPlayerbot.PerfSlowStepMs, at most one line a second.
+struct PassShare
+{
+    char phase[kPhaseLen] = {};
+    char step[kStepLen] = {};
+    std::uint32_t ms = 0;
+    std::uint32_t count = 0;
+};
+constexpr std::size_t kPassShares = 48;
+PassShare g_passShares[kPassShares];
+std::size_t g_passShareCount = 0;
+
+void AddPassShare(Mark const& mark, std::uint32_t ms)
+{
+    for (std::size_t i = 0; i < g_passShareCount; ++i)
+    {
+        PassShare& share = g_passShares[i];
+        if (std::strncmp(share.phase, mark.phase, kPhaseLen) == 0 && std::strncmp(share.step, mark.step, kStepLen) == 0)
+        {
+            share.ms += ms;
+            ++share.count;
+            return;
+        }
+    }
+    if (g_passShareCount == kPassShares)
+        return;
+    PassShare& share = g_passShares[g_passShareCount++];
+    std::memcpy(share.phase, mark.phase, kPhaseLen);
+    std::memcpy(share.step, mark.step, kStepLen);
+    share.ms = ms;
+    share.count = 1;
+}
 
 // The pass: the start time is published before the flag, so a reader that sees the flag also sees it.
 std::atomic<std::int64_t> g_passStartMs{0};
@@ -110,7 +146,18 @@ void NoteMark(std::int64_t nowMs)
     g_markStartMs = nowMs;
     if (elapsedMs < 0)
         return;
-    g_counters.NoteStep(static_cast<std::uint32_t>(std::min<std::int64_t>(elapsedMs, 4294967295LL)), g_mark);
+    std::uint32_t const stretchMs = static_cast<std::uint32_t>(std::min<std::int64_t>(elapsedMs, 4294967295LL));
+    g_counters.NoteStep(stretchMs, g_mark);
+    AddPassShare(g_mark, stretchMs);
+    // Any stretch between two marks over AiPlayerbot.PerfSlowStepMs, bot or not: BOTSLOW only covers spans with a bot, so a
+    // slow login or service stretch (no bot on the mark) left no line. At most one line a second.
+    std::uint32_t const threshold = g_slowStepMs.load(std::memory_order_relaxed);
+    static std::int64_t lastStretchLogMs = 0;
+    if (threshold && stretchMs > threshold && nowMs - lastStretchLogMs >= 1000)
+    {
+        lastStretchLogMs = nowMs;
+        TC_LOG_INFO("tortoisebots", "{}", Line("BOTSTRETCH", g_mark, stretchMs));
+    }
 }
 
 // The step alone changes without closing the span: the system is part of the work already running.
@@ -218,6 +265,7 @@ PassScope::PassScope()
     g_passEpoch.fetch_add(1, std::memory_order_release);
     g_counters.BeginPass();
     g_ackLimiter.BeginPass();
+    g_passShareCount = 0;
     ClearMark();
     g_markStartMs = now;
     Work("pass", "botmgr", "");
@@ -233,6 +281,20 @@ PassScope::~PassScope()
             ? static_cast<std::uint32_t>(std::min<std::int64_t>(elapsedMs, 4294967295LL)) : 0;
         NoteMark(now);   // the work the pass ended in still counts as its slowest stretch
         g_counters.EndPass(elapsed);
+        std::uint32_t const threshold = g_slowStepMs.load(std::memory_order_relaxed);
+        static std::int64_t lastPassLogMs = 0;
+        if (threshold && elapsed > threshold && now - lastPassLogMs >= 1000)
+        {
+            lastPassLogMs = now;
+            std::sort(g_passShares, g_passShares + g_passShareCount, [](PassShare const& a, PassShare const& b) { return a.ms > b.ms; });
+            std::string line = "TortoiseBots: BOTPASS ms=" + std::to_string(elapsed) + " top=";
+            for (std::size_t i = 0; i < std::min<std::size_t>(g_passShareCount, 6); ++i)
+            {
+                PassShare const& share = g_passShares[i];
+                line += (i ? ", " : "") + std::string(share.phase) + "/" + share.step + " " + std::to_string(share.ms) + "ms x" + std::to_string(share.count);
+            }
+            TC_LOG_INFO("tortoisebots", "{}", line);
+        }
     }
     g_passActive.store(false, std::memory_order_release);
     g_passEpoch.fetch_add(1, std::memory_order_release);
