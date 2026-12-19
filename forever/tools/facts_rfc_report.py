@@ -18,7 +18,7 @@ sys.path.insert(0, HERE)
 import facts_fields  # noqa: E402
 
 KINDS = ["None", "Move", "MoveDirect", "Pull", "Boss", "Loot", "Open", "UseItem", "WaitObject", "WaitClear", "Rest", "Ritual",
-         "Hold", "Gossip", "UseOn"]
+         "Hold", "Gossip", "UseOn", "Quest", "Lua"]
 
 # field -> group (first matching rule wins); the groups are the glue's work packages (F6 of slice S6)
 GROUPS = [

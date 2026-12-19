@@ -58,6 +58,7 @@ namespace ai
     {
         bool on = false;
         float x = 0.0f, y = 0.0f, z = 0.0f;   // the stand
+        float holdYd = kStandPullHoldYd;      // the row's stand_leash_yd (StandLeashFor), else kStandPullHoldYd
         std::uint32_t fightMs = 0;
         bool membersSuspended = false; // the lead bot is past kStandPullTankRoamYd of the anchor (the roam grace): no member is held or walked back
         bool suspendedByRelease = false; // the suspension is a release (the stand hold's routine one, the tank's give-up), never the lead bot's roam or a sight pull: a melee member stays with a tank an idle pack still holds
@@ -243,7 +244,7 @@ namespace ai
     // run kStandPullComeMs.
     inline float StandPullLeashLimitYd(StandPullLeash const& l, bool melee)
     {
-        return melee && l.fightMs >= kStandPullComeMs ? kStandPullChaseYd : kStandPullHoldYd;
+        return melee && l.fightMs >= kStandPullComeMs ? std::max(kStandPullChaseYd, l.holdYd) : l.holdYd;
     }
 
     // dmn-r11 (Opus F1): an idle pack unit is one nobody has pulled and that stands awake: no victim, not in combat, not crowd-controlled

@@ -169,6 +169,65 @@ int main()
         CHECK(AuctionTopUpBlockedReason(false, OrderReason::BankDenied) == OrderReason::BankDenied);
     }
 
+    // A `.tb travel` pin suspends the counter step before either a nearby
+    // auctioneer walk or a distant-house teleport, for both counter shapes.
+    {
+        AuctionCounterFacts nearby;
+        nearby.pinned = true;
+        nearby.auctioneerInReach = true;
+        nearby.canInteract = false;
+        CHECK(DecideAuctionCounter(nearby) == AuctionCounterAction::Suspended);
+
+        AuctionCounterFacts distant;
+        distant.pinned = true;
+        distant.auctioneerInReach = false;
+        distant.teleported = false;
+        CHECK(DecideAuctionCounter(distant) == AuctionCounterAction::Suspended);
+
+        nearby.pinned = false;
+        CHECK(DecideAuctionCounter(nearby) == AuctionCounterAction::WalkToCounter);
+        distant.pinned = false;
+        CHECK(DecideAuctionCounter(distant) == AuctionCounterAction::TryTeleport);
+
+        nearby.reachElapsed = true;
+        CHECK(DecideAuctionCounter(nearby) == AuctionCounterAction::NoCounter);
+        distant.teleported = true;
+        distant.travelCapped = true;
+        CHECK(DecideAuctionCounter(distant) == AuctionCounterAction::NoCounter);
+        distant.travelCapped = false;
+        CHECK(DecideAuctionCounter(distant) == AuctionCounterAction::CannotTravel);
+
+        AuctionCounterFacts reached;
+        reached.auctioneerInReach = true;
+        reached.canInteract = true;
+        CHECK(DecideAuctionCounter(reached) == AuctionCounterAction::Reached);
+    }
+
+    // A pinned visit freezes both clocks; releasing shifts the pinned interval
+    // out instead of charging it to the travel or reach budget.
+    {
+        AuctionVisitClock clock;
+        clock.legStartedMs = 100000;
+        clock.reachStartedMs = 120000;
+
+        UpdateAuctionVisitClock(clock, true, 130000);
+        CHECK(clock.paused);
+        CHECK(clock.legStartedMs == 100000);
+        CHECK(clock.reachStartedMs == 120000);
+        UpdateAuctionVisitClock(clock, true, 430000);
+        CHECK(clock.legStartedMs == 100000);
+        CHECK(clock.reachStartedMs == 120000);
+
+        UpdateAuctionVisitClock(clock, false, 530000);
+        CHECK(!clock.paused);
+        CHECK(clock.legStartedMs == 500000);
+        CHECK(clock.reachStartedMs == 520000);
+
+        UpdateAuctionVisitClock(clock, false, 540000);
+        CHECK(clock.legStartedMs == 500000);
+        CHECK(clock.reachStartedMs == 520000);
+    }
+
     if (failures == 0)
         std::printf("guild order auction policy: all tests passed\n");
     return failures != 0;

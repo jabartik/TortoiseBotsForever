@@ -11,7 +11,8 @@ map id; an empty error list passes. Callers that inspect findings (e.g. stale-pi
 `load_pins` + `used_pins` / `unused_pins`, never a regex on the formatted text. `scope=lambda q: q[0] == 0` limits the rows checked
 (liveness still follows the whole plan);
 `hops` {(leg, seq): [(x, y, z)]} gives the navmesh walks (else the straight line); `spawn_data` (spawns, paths) replaces the map's
-committed lists (tests). Distances are exact (point-to-segment, segment-to-segment), 2D, on one storey (z within `dz`, 8).
+committed lists (tests). Distances are exact (point-to-segment, segment-to-segment), 2D, on one storey (z within `dz`, 8 by
+default; `PLAN_DZ` holds a plan's own band, read with `plan_dz(plan)` and used by the command line).
 
 Liveness (plan order, legs ascending, seq ascending):
   * a spawn dies at the first pull row whose unit rows stand on it (same entry, within 0.6 yd). A mover (a patroller or wanderer)
@@ -55,8 +56,9 @@ Rules, per row inside `scope`:
     row while every member still living at that row belongs to it (a patroller the plan pulls later still walks it and can join),
     and it stays alive for later rows until its last patroller is pulled; an unpulled lane is a warning only;
   * heights: a sloped walk is clipped to the part within `dz` (8) of the unit or lane (not judged at its closest XY point alone),
-    and a unit row owns a spawn only on its own floor (3D). The 8 yd band misses a cross-floor pack 18-21 yd away in 3D (the
-    Gnomeregan round-2 work found it): widening the band is a separate follow-up, deliberately not changed here;
+    and a unit row owns a spawn only on its own floor (3D). A stacked-floor plan may set its own band in `PLAN_DZ` (Scholomance
+    10 yd for a patrol lane 9-10 yd below a stand; Gnomeregan 22 yd for cross-floor packs 18-21 yd below the approach), used by
+    `plan_dz(plan)` and the command line; callers can pass `dz=` for one call.
 `waive` maps (leg, seq, 'pack', 'lane' or 'join', spawn guid or path id) to (floor_yd, reason) (`load_pins` reads it from a per-plan pins file): the finding is accepted while the distance
 stays at `floor_yd` or more (a waiver is a recorded exception with a floor, never a blank cheque).
 
@@ -96,6 +98,16 @@ BOSS_OWN_YD = 15.0
 # A plan's zero boss radius loads as this (DungeonPlanPolicy.h kPlanDefaultBossRadius): the live boss step lists only creatures
 # within its radius (TbRunFactsPure.h:791), so an `entries` add outside it is not in the fight and stays alive.
 BOSS_DEFAULT_RADIUS_YD = 30.0
+DEFAULT_DZ = 8.0
+# Stacked-floor plans whose geometry needs more than the default one-storey band: Scholomance's first-room patrol lane runs
+# 9-10 yd below its stand and Gnomeregan's wall side packs 18-21 yd below the approach.
+PLAN_DZ = {'scholomance': 10.0, 'gnomeregan': 22.0}
+
+
+def plan_dz(plan):
+    """The height band `dz` for `plan`: its override in PLAN_DZ, else DEFAULT_DZ."""
+    return PLAN_DZ.get(plan, DEFAULT_DZ)
+
 
 Finding = collections.namedtuple('Finding', 'leg seq what kind ident yd level text')
 
@@ -229,7 +241,7 @@ def owners_of(units, spawns, paths=None, roam_yd=0.0):
 
 
 def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, stand_yd=25.0, hops=None, waive=None, neutral=(), scope=None,
-                       dz=8.0, spawn_data=None, walk_lane_yd=None, walk_lane_error_yd=None, stand_lane_yd=None, roam_yd=15.0,
+                       dz=DEFAULT_DZ, spawn_data=None, walk_lane_yd=None, walk_lane_error_yd=None, stand_lane_yd=None, roam_yd=15.0,
                        unpulled_lanes=False, rest_yd=None, rest_error_yd=None, pull_walk_yd=None, pull_walk_error_yd=None,
                        join_error_yd=16.5, join_warn_yd=25.0, used_pins=None, ahead=None, mate_yd=None):
     """List of `Finding(leg, seq, what, kind, ident, yd, level, text)` (`kind` is 'pack', 'lane' or 'join'; `ident` is spawn guid
@@ -498,7 +510,7 @@ def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, s
 
 
 def clearance(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, stand_yd=25.0, hops=None, waive=None, neutral=(), scope=None,
-              dz=8.0, spawn_data=None, walk_lane_yd=None, walk_lane_error_yd=None, stand_lane_yd=None, roam_yd=15.0,
+              dz=DEFAULT_DZ, spawn_data=None, walk_lane_yd=None, walk_lane_error_yd=None, stand_lane_yd=None, roam_yd=15.0,
               unpulled_lanes=False, rest_yd=None, rest_error_yd=None, pull_walk_yd=None, pull_walk_error_yd=None,
               join_error_yd=16.5, join_warn_yd=25.0, used_pins=None, ahead=None, mate_yd=None):
     """(errors, warnings): lists of strings, see the module text. A walk or rest closer than `walk_error_yd` (10) to a living unit
@@ -565,6 +577,7 @@ USAGE = ('usage: plan_clearance.py <plan>... [--pins FILE] [--scope 0,2:40-73]\n
          'Check the rows of each plan after its migrations: errors and warnings.\n'
          '  --pins FILE    per-plan pins file (load_pins format: waived findings with a floor and a reason)\n'
          '  --scope RANGES comma-separated legs (`2`) or `leg:first-last` seq spans (`2:40-73`)\n'
+         'A stacked-floor plan uses its own height band (PLAN_DZ); the default is 8 yd.\n'
          'Exit status: 0 on warnings only, 1 on an unwaived error.')
 
 
@@ -582,14 +595,23 @@ def main(argv=None):
         if part:
             leg, _, span = part.partition(':')
             ranges.append((int(leg), *map(int, span.split('-'))) if span else int(leg))
-    shipped = T.shipped()
+    try:
+        shipped = T.shipped()
+    except ValueError as e:
+        print(f'ERROR: {e}')
+        return 1
     failed = False
     for name in argv:
         _path, mp = shipped[name]
-        steps, units = T.final_plan(name)
-        errs, warns = clearance(steps, units, mp,
-                                waive=load_pins(opt['--pins']) if '--pins' in opt else None,
-                                scope=scope_rows(*ranges) if ranges else None)
+        try:
+            steps, units = T.final_plan(name)
+            errs, warns = clearance(steps, units, mp, dz=plan_dz(name),
+                                    waive=load_pins(opt['--pins']) if '--pins' in opt else None,
+                                    scope=scope_rows(*ranges) if ranges else None)
+        except ValueError as e:
+            print(f'ERROR {name}: {e}')
+            failed = True
+            continue
         print(f'{name}: {len(errs)} errors, {len(warns)} warnings')
         for e in errs:
             print('  ERROR', e)

@@ -160,6 +160,8 @@ namespace ai
                     if (step.entry && !world.hasAreaTrigger(step.entry))
                         return PlanCheckPoint(step, "area trigger " + std::to_string(step.entry) + " does not exist");
                     break;
+                case PlanStepKind::Lua:
+                    break; // the hook name is a script entry point, not a world id
                 default:
                     break; // move_hop_exact, wait_clear, rest: no world id to look up
             }
