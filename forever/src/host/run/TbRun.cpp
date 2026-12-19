@@ -4625,6 +4625,13 @@ bool FightTetherOfMember(Player* member, ai::FightTether& out)
         // past the roam edge. The tank's own pullback run (the roam grace, 15 s) keeps it.
         ai::FightTetherAnchor(out, ai::FightTetherAnchorIsStand(leash.on, leash.tankReleased, leash.fightBackSplit), leash.x, leash.y, leash.z,
             facts.leadAlive, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
+        if (!leash.on)
+        {
+            // #1265: the post-clear tether overrides the anchor with the cleared row's stand while the run rests or waits
+            // clear after it, tightens the bound, and holds melee on any target.
+            ai::PostClearTether const pc = DungeonRun::PostClearTetherFor(rec->run);
+            ai::FightTetherApplyPostClear(out, pc.on, pc.yd, pc.x, pc.y, pc.z);
+        }
         out.healerToAnchor = ai::FightTetherHealerToAnchor(leash.on, leash.membersSuspended, leash.tankReleased,
             DungeonRun::StandLeashFightBack(rec->run), rec->run.standHoldReleased,
             sPlayerbotAIConfig.dungeonRunStandPullLeash && rec->run.standHoldStep == rec->run.standLeashStep,

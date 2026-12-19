@@ -64148,6 +64148,247 @@ static void TestAheadSightHoldsUsesTheWalkedPath()
     CHECK(!fx::AheadSightHolds(empty, los));
 }
 
+static float AheadDist3(float ax, float ay, float az, float bx, float by, float bz)
+{
+    float const dx = ax - bx, dy = ay - by, dz = az - bz;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+// r3: path 800540660 is not an ExactSplinePath (Flags 0): the live spline runs to the next node only, so r2's
+// ComputePosition samples all clamped to node 4. WalkerAheadPoints follows the walked leg: at 1500 ms the walker is
+// 3.35 yd down 4->5, not on node 4.
+static void TestStandPullShotLosAheadWalkedPath()
+{
+    namespace fx = TortoiseBots::run::facts;
+    fx::WalkerAheadInput in;
+    in.nodes = {
+        fx::WalkerAheadNode{3597.220f, -3074.010f, 135.987f, 0}, // node 3
+        fx::WalkerAheadNode{3595.330f, -3080.400f, 135.853f, 0}, // node 4
+        fx::WalkerAheadNode{3593.770f, -3085.640f, 135.665f, 0}, // node 5
+        fx::WalkerAheadNode{3587.610f, -3090.240f, 135.892f, 0}, // node 6
+        fx::WalkerAheadNode{3583.240f, -3093.120f, 135.993f, 0}, // node 7
+    };
+    in.endNode = 1;
+    in.arrivedNode = 0;
+    in.backwards = false;
+    in.speedYdPerMs = 2.5f / 1000.0f;
+    in.durationMs = 2670;
+    in.passedMs = 2510;
+    fx::WalkerAheadNode const n3 = in.nodes[0], n4 = in.nodes[1], n5 = in.nodes[2];
+    float const len34 = AheadDist3(n3.x, n3.y, n3.z, n4.x, n4.y, n4.z);
+    float const frac = (len34 - 0.4f) / len34; // 0.4 yd before node 4
+    in.x = n3.x + (n4.x - n3.x) * frac;
+    in.y = n3.y + (n4.y - n3.y) * frac;
+    in.z = n3.z + (n4.z - n3.z) * frac;
+    in.finalX = n4.x;
+    in.finalY = n4.y;
+    in.finalZ = n4.z;
+    in.computePosition = [n3, n4, passed = in.passedMs, duration = in.durationMs](std::int32_t t)
+    {
+        float f = float(passed + t) / float(duration);
+        f = std::max(0.0f, std::min(1.0f, f));
+        return fx::AheadSightSample{n3.x + (n4.x - n3.x) * f, n3.y + (n4.y - n3.y) * f,
+            n3.z + (n4.z - n3.z) * f};
+    };
+    std::vector<fx::AheadSightSample> const pts =
+        fx::WalkerAheadPoints(in, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+    CHECK(pts.size() == 7);
+    float const leg45 = AheadDist3(n4.x, n4.y, n4.z, n5.x, n5.y, n5.z);
+    float const along = 2.5f * float(2510 + 1500 - 2670) / 1000.0f; // 3.35 yd
+    float const f45 = along / leg45;
+    fx::AheadSightSample const expected{n4.x + (n5.x - n4.x) * f45, n4.y + (n5.y - n4.y) * f45,
+        n4.z + (n5.z - n4.z) * f45};
+    CHECK(AheadDist3(pts[3].x, pts[3].y, pts[3].z, expected.x, expected.y, expected.z) <= 0.2f);
+    CHECK(AheadDist3(pts[3].x, pts[3].y, pts[3].z, n4.x, n4.y, n4.z) >= 3.0f);
+}
+
+// r3: a leg longer than 3 s is relaunched 1.5 s early toward the next node (the core's cut): samples past
+// Duration - 1500 - passed leave the chord toward node 7.
+static void TestStandPullShotLosAheadCornerCut()
+{
+    namespace fx = TortoiseBots::run::facts;
+    fx::WalkerAheadInput in;
+    in.nodes = {
+        fx::WalkerAheadNode{3593.770f, -3085.640f, 135.665f, 0}, // node 5
+        fx::WalkerAheadNode{3587.610f, -3090.240f, 135.892f, 0}, // node 6
+        fx::WalkerAheadNode{3583.240f, -3093.120f, 135.993f, 0}, // node 7
+    };
+    in.endNode = 1;
+    in.arrivedNode = 0;
+    in.backwards = false;
+    in.speedYdPerMs = 2.5f / 1000.0f;
+    in.durationMs = 3077;
+    in.passedMs = 1000;
+    fx::WalkerAheadNode const n5 = in.nodes[0], n6 = in.nodes[1], n7 = in.nodes[2];
+    in.x = n5.x;
+    in.y = n5.y;
+    in.z = n5.z;
+    in.computePosition = [n5, n6, passed = in.passedMs, duration = in.durationMs](std::int32_t t)
+    {
+        float f = float(passed + t) / float(duration);
+        f = std::max(0.0f, std::min(1.0f, f));
+        return fx::AheadSightSample{n5.x + (n6.x - n5.x) * f, n5.y + (n6.y - n5.y) * f,
+            n5.z + (n6.z - n5.z) * f};
+    };
+    std::vector<fx::AheadSightSample> const pts =
+        fx::WalkerAheadPoints(in, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+    CHECK(pts.size() == 7);
+    auto cross2 = [](float ax, float ay, float bx, float by) { return ax * by - ay * bx; };
+    float const ex = n6.x - n5.x, ey = n6.y - n5.y;
+    float const side7 = cross2(ex, ey, n7.x - n5.x, n7.y - n5.y);
+    CHECK(std::fabs(side7) > 0.0f);
+    // Samples after 577 ms (index 1 on) are off the 5->6 chord toward node 7.
+    float const leg56 = std::sqrt(ex * ex + ey * ey);
+    for (std::size_t i = 1; i < pts.size(); ++i)
+    {
+        float const side = cross2(ex, ey, pts[i].x - n5.x, pts[i].y - n5.y);
+        CHECK(side * side7 > 0.0f);
+        CHECK(std::fabs(side) / leg56 > 0.01f);
+    }
+    // Expected last sample: cut at 1577 ms (577 ms from now), then straight toward node 7.
+    float const cutFrac = 1577.0f / 3077.0f;
+    fx::AheadSightSample const cutPos{n5.x + (n6.x - n5.x) * cutFrac, n5.y + (n6.y - n5.y) * cutFrac,
+        n5.z + (n6.z - n5.z) * cutFrac};
+    float const legTo7 = AheadDist3(cutPos.x, cutPos.y, cutPos.z, n7.x, n7.y, n7.z);
+    float const elapsedAfterCut = float(2250 - 577) / 1000.0f; // s
+    float const f7 = std::min(1.0f, 2.5f * elapsedAfterCut / legTo7);
+    fx::AheadSightSample const expected{cutPos.x + (n7.x - cutPos.x) * f7, cutPos.y + (n7.y - cutPos.y) * f7,
+        cutPos.z + (n7.z - cutPos.z) * f7};
+    CHECK(AheadDist3(pts[6].x, pts[6].y, pts[6].z, expected.x, expected.y, expected.z) <= 0.2f);
+}
+
+// r3: a node delay holds the position; ExactSpline paths keep today's ComputePosition samples.
+static void TestStandPullShotLosAheadDelayAndExactSpline()
+{
+    namespace fx = TortoiseBots::run::facts;
+    fx::WalkerAheadInput in;
+    in.nodes = {
+        fx::WalkerAheadNode{3597.220f, -3074.010f, 135.987f, 0},
+        fx::WalkerAheadNode{3595.330f, -3080.400f, 135.853f, 3000},
+        fx::WalkerAheadNode{3593.770f, -3085.640f, 135.665f, 0},
+        fx::WalkerAheadNode{3587.610f, -3090.240f, 135.892f, 0},
+        fx::WalkerAheadNode{3583.240f, -3093.120f, 135.993f, 0},
+    };
+    in.endNode = 1;
+    in.arrivedNode = 0;
+    in.backwards = false;
+    in.speedYdPerMs = 2.5f / 1000.0f;
+    in.durationMs = 2670;
+    in.passedMs = 2510;
+    fx::WalkerAheadNode const n3 = in.nodes[0], n4 = in.nodes[1];
+    float const len34 = AheadDist3(n3.x, n3.y, n3.z, n4.x, n4.y, n4.z);
+    float const frac = (len34 - 0.4f) / len34;
+    in.x = n3.x + (n4.x - n3.x) * frac;
+    in.y = n3.y + (n4.y - n3.y) * frac;
+    in.z = n3.z + (n4.z - n3.z) * frac;
+    in.computePosition = [n3, n4, passed = in.passedMs, duration = in.durationMs](std::int32_t t)
+    {
+        float f = float(passed + t) / float(duration);
+        f = std::max(0.0f, std::min(1.0f, f));
+        return fx::AheadSightSample{n3.x + (n4.x - n3.x) * f, n3.y + (n4.y - n3.y) * f,
+            n3.z + (n4.z - n3.z) * f};
+    };
+    std::vector<fx::AheadSightSample> const pts =
+        fx::WalkerAheadPoints(in, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+    CHECK(pts.size() == 7);
+    for (fx::AheadSightSample const& p : pts)
+        CHECK(AheadDist3(p.x, p.y, p.z, n4.x, n4.y, n4.z) <= 0.01f);
+    // ExactSpline: the live spline is the merged path, so every sample is ComputePosition's answer.
+    fx::WalkerAheadInput exact = in;
+    exact.nodes[1].delayMs = 0;
+    exact.exactSpline = true;
+    exact.computePosition = [](std::int32_t t)
+    {
+        return fx::AheadSightSample{static_cast<float>(t), 12.0f, 34.0f};
+    };
+    std::vector<fx::AheadSightSample> const epts =
+        fx::WalkerAheadPoints(exact, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+    CHECK(epts.size() == 7);
+    for (std::size_t i = 0; i < epts.size(); ++i)
+        CHECK(epts[i].x == static_cast<float>(fx::kWalkerAheadOffsetsMs[i]) && epts[i].y == 12.0f && epts[i].z == 34.0f);
+}
+
+// r3: a backwards path reverses at the last node; empty nodes / no target match keep today's samples; without a live
+// spline the same walk starts from the arrived node.
+static void TestStandPullShotLosAheadBackwardsAndFallback()
+{
+    namespace fx = TortoiseBots::run::facts;
+    fx::WalkerAheadInput in;
+    in.nodes = {
+        fx::WalkerAheadNode{3593.770f, -3085.640f, 135.665f, 0}, // node 5
+        fx::WalkerAheadNode{3587.610f, -3090.240f, 135.892f, 0}, // node 6
+        fx::WalkerAheadNode{3583.240f, -3093.120f, 135.993f, 0}, // node 7
+    };
+    in.endNode = 2;      // the spline ends on the last node (returning up the path)
+    in.arrivedNode = 1;  // came from node 6
+    in.backwards = true;
+    in.speedYdPerMs = 2.5f / 1000.0f;
+    fx::WalkerAheadNode const n5 = in.nodes[0], n6 = in.nodes[1], n7 = in.nodes[2];
+    float const leg67 = AheadDist3(n6.x, n6.y, n6.z, n7.x, n7.y, n7.z);
+    in.durationMs = static_cast<std::int32_t>(std::lround(leg67 / 2.5f * 1000.0f));
+    in.passedMs = 2000;
+    in.x = n6.x;
+    in.y = n6.y;
+    in.z = n6.z;
+    in.computePosition = [n6, n7, passed = in.passedMs, duration = in.durationMs](std::int32_t t)
+    {
+        float f = float(passed + t) / float(duration);
+        f = std::max(0.0f, std::min(1.0f, f));
+        return fx::AheadSightSample{n6.x + (n7.x - n6.x) * f, n6.y + (n7.y - n6.y) * f,
+            n6.z + (n7.z - n6.z) * f};
+    };
+    std::vector<fx::AheadSightSample> const pts =
+        fx::WalkerAheadPoints(in, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+    CHECK(pts.size() == 7);
+    float const arrivalMs = float(in.durationMs - in.passedMs);
+    float const backYd = 2.5f * (500.0f - arrivalMs) / 1000.0f; // after arrival at node 7, back toward node 6
+    float const fBack = std::min(1.0f, backYd / leg67);
+    fx::AheadSightSample const expected{n7.x + (n6.x - n7.x) * fBack, n7.y + (n6.y - n7.y) * fBack,
+        n7.z + (n6.z - n7.z) * fBack};
+    CHECK(AheadDist3(pts[0].x, pts[0].y, pts[0].z, expected.x, expected.y, expected.z) <= 0.1f);
+    CHECK(std::fabs(AheadDist3(pts[0].x, pts[0].y, pts[0].z, n6.x, n6.y, n6.z) - (leg67 - backYd)) <= 0.1f);
+    // Empty nodes: today's callback samples.
+    fx::WalkerAheadInput empty;
+    empty.computePosition = [](std::int32_t t) { return fx::AheadSightSample{static_cast<float>(t), 1.0f, 2.0f}; };
+    std::vector<fx::AheadSightSample> const epts =
+        fx::WalkerAheadPoints(empty, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+    CHECK(epts.size() == 7);
+    for (std::size_t i = 0; i < epts.size(); ++i)
+        CHECK(epts[i].x == static_cast<float>(fx::kWalkerAheadOffsetsMs[i]) && epts[i].y == 1.0f && epts[i].z == 2.0f);
+    // Nodes present but no target match: today's callback samples.
+    fx::WalkerAheadInput noMatch = in;
+    noMatch.endNode = -1;
+    noMatch.backwards = false;
+    noMatch.computePosition = [](std::int32_t t) { return fx::AheadSightSample{static_cast<float>(t), 3.0f, 4.0f}; };
+    std::vector<fx::AheadSightSample> const npts =
+        fx::WalkerAheadPoints(noMatch, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+    CHECK(npts.size() == 7);
+    for (std::size_t i = 0; i < npts.size(); ++i)
+        CHECK(npts[i].x == static_cast<float>(fx::kWalkerAheadOffsetsMs[i]) && npts[i].y == 3.0f && npts[i].z == 4.0f);
+    // Fallback without a spline: the same walk from the arrived node (node 4 -> node 5).
+    fx::WalkerAheadInput fb;
+    fb.nodes = {
+        fx::WalkerAheadNode{3597.220f, -3074.010f, 135.987f, 0}, // node 3
+        fx::WalkerAheadNode{3595.330f, -3080.400f, 135.853f, 0}, // node 4
+        fx::WalkerAheadNode{3593.770f, -3085.640f, 135.665f, 0}, // node 5
+    };
+    fb.arrivedNode = 1;
+    fb.backwards = false;
+    fb.speedYdPerMs = 2.5f / 1000.0f;
+    fx::WalkerAheadNode const f4 = fb.nodes[1], f5 = fb.nodes[2];
+    fb.x = f4.x;
+    fb.y = f4.y;
+    fb.z = f4.z;
+    std::vector<fx::AheadSightSample> const fpts =
+        fx::WalkerAheadPoints(fb, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+    CHECK(fpts.size() == 7);
+    float const leg45 = AheadDist3(f4.x, f4.y, f4.z, f5.x, f5.y, f5.z);
+    float const fw = 1.25f / leg45; // 0.5 s at 2.5 yd/s
+    fx::AheadSightSample const fExpected{f4.x + (f5.x - f4.x) * fw, f4.y + (f5.y - f4.y) * fw,
+        f4.z + (f5.z - f4.z) * fw};
+    CHECK(AheadDist3(fpts[0].x, fpts[0].y, fpts[0].z, fExpected.x, fExpected.y, fExpected.z) <= 0.05f);
+}
+
 // r2: the order line names the ahead sight and how many points the glue sampled, with the key on only.
 static void TestStandPullShotLosAheadOrderLineNamesSamples()
 {
@@ -64182,6 +64423,101 @@ static void TestStandPullShotLosAheadOrderLineNamesSamples()
         if (e.name == "stand-pull-order")
             onOk = e.why.find("sight ahead yes (4 samples)") != std::string::npos;
     CHECK(onOk);
+}
+
+// r3 (C3): a unit whose stand sight holds now but whose 1500 ms walked sample is blocked holds the shot and logs one
+// stand-pull-ahead-blocked (throttled to one per 5 s per unit); all samples visible: the order line names the walker
+// and the last sample.
+static void TestStandPullShotLosAheadBlockedEvent()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    UnitFact& u = f.units.front();
+    u.x = -12228.0f;
+    u.y = -1497.5f;
+    u.z = kPatrolPullFloorZ;
+    u.losStandKnown = true;
+    u.losStand = true;
+    u.losStandAhead = false;
+    u.losStandAheadSamples = 7;
+    u.losStandAheadBlockMs = 1500;
+    u.losStandAheadBlockLead = false;
+    u.losStandAheadBlockX = -12230.2f;
+    u.losStandAheadBlockY = -1489.3f;
+    u.losStandAheadBlockZ = 131.2f;
+    u.losStandAheadLastX = -12232.4f;
+    u.losStandAheadLastY = -1488.1f;
+    u.losStandAheadLastZ = 131.4f;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1 && r.phase != Phase::AwaitPull && r.standPullShotGuid == 0);
+    CHECK(CountEvents(r, "stand-pull-order") == 0);
+    CHECK(CountEvents(r, "stand-pull-ahead-blocked") == 1);
+    bool blockedOk = false;
+    for (Run::EventNote const& e : r.runEvents)
+        if (e.name == "stand-pull-ahead-blocked")
+            blockedOk = e.why.find("step 1") != std::string::npos &&
+                e.why.find("14750 0x0000000000000009") != std::string::npos &&
+                e.why.find("walker at -12228.0 -1497.5 130.9") != std::string::npos &&
+                e.why.find("after 1500 ms") != std::string::npos &&
+                e.why.find("stand side") != std::string::npos &&
+                e.why.find("-12230.2 -1489.3 131.2") != std::string::npos;
+    CHECK(blockedOk);
+    // One event per 5 s per unit: the next tick adds none; 5 s after the first it does.
+    Tick(r, f);
+    CHECK(CountEvents(r, "stand-pull-ahead-blocked") == 1);
+    r.runMs += 5000;
+    Tick(r, f);
+    CHECK(CountEvents(r, "stand-pull-ahead-blocked") == 2);
+    // All samples in sight: the shot goes out and the order line names the walker and the last sample.
+    u.losStandAhead = true;
+    u.losStandAheadBlockMs = 0;
+    CHECK(Tick(r, f) == "pullback 9");
+    bool orderOk = false;
+    for (Run::EventNote const& e : r.runEvents)
+        if (e.name == "stand-pull-order")
+            orderOk = e.why.find("sight ahead yes (7 samples)") != std::string::npos &&
+                e.why.find("walker -12228.0 -1497.5 130.9") != std::string::npos &&
+                e.why.find("last sample -12232.4 -1488.1 131.4") != std::string::npos;
+    CHECK(orderOk);
+}
+
+// r3 (C3): key off: no blocked event, no walker/last-sample suffix, the same order as when the ahead sample holds.
+static void TestStandPullShotLosAheadKeyOffNoEvent()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(false);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    UnitFact& u = f.units.front();
+    u.x = -12228.0f;
+    u.y = -1497.5f;
+    u.z = kPatrolPullFloorZ;
+    u.losStandKnown = true;
+    u.losStand = true;
+    u.losStandAhead = false;
+    u.losStandAheadSamples = 7;
+    u.losStandAheadBlockMs = 1500;
+    u.losStandAheadBlockX = -12230.2f;
+    u.losStandAheadBlockY = -1489.3f;
+    u.losStandAheadBlockZ = 131.2f;
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(CountEvents(r, "stand-pull-ahead-blocked") == 0);
+    bool orderOk = false;
+    for (Run::EventNote const& e : r.runEvents)
+        if (e.name == "stand-pull-order")
+            orderOk = e.why.find("sight ahead") == std::string::npos &&
+                e.why.find(", walker ") == std::string::npos;
+    CHECK(orderOk);
+    CHECK(r.standPullAheadBlockedMs.empty());
+    Run held = Start(&plan, 1);
+    Facts g = f;
+    g.units.front().losStandAhead = true;
+    CHECK(Tick(held, g) == "pullback 9");
+    CHECK(held.note == r.note);
 }
 
 // fu: kPlanFlagStandPullFightBack (dmn-hw1-1153 step 94, dmn-r14a-1018 step 93). Dire Maul North's ledge edge: T is the only
@@ -105121,6 +105457,200 @@ static void TestParsePlanLedgeCommaAndSpace()
     CHECK(ai::NormalizePlanStep(row) == ai::PlanStepRefusal::BadParam);
 }
 
+
+// #1265 post-clear tether: a stand-pull pull row whose clear goes on to a Rest or WaitClear row arms a tether anchored
+// on the cleared row's stand (its leash anchor while the leash is on) for a bounded time.
+static DungeonPlan PostClearPlan(PlanStepKind next, std::uint32_t pullFlags = ai::kPlanFlagStandPull)
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 231.2f, 43.2f, 115.7f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(220.0f, {10471}, pullFlags);
+    pull.leg = 0;
+    pull.y = 43.2f;
+    pull.z = 115.7f;
+    pull.radius = 5.0f;
+    PlanStep after = Step(next, 231.2f, 43.2f, 115.7f);
+    after.leg = 0;
+    PlanStep tail = Step(PlanStepKind::Move, 231.2f, 43.2f, 115.7f);
+    tail.leg = 0;
+    plan.steps = {stand, pull, after, tail};
+    return plan;
+}
+
+static void PostClearArmLeash(Run& r)
+{
+    r.standLeashOn = true;
+    r.standLeashStep = r.step;
+    r.standLeashX = 229.0f;
+    r.standLeashY = 40.0f;
+    r.standLeashZ = 115.7f;
+}
+
+static Run PostClearArmedRun(DungeonPlan& plan, Facts& f)
+{
+    Run r = Start(&plan, 1);
+    f = Party(220.0f);
+    PostClearArmLeash(r);
+    CompletePullRowClear(r, f, *Current(r));
+    CHECK(r.step == 2 && Current(r) && Current(r)->kind == PlanStepKind::Rest);
+    CHECK(PostClearTetherFor(r).on);
+    return r;
+}
+
+static void TestPostClearTetherArmsOnStandPullClear()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        ai::PostClearTether const pc = PostClearTetherFor(r);
+        CHECK(pc.yd == 12.0f && pc.x == 229.0f && pc.y == 40.0f && pc.z == 115.7f);
+        CHECK(r.postClearStep == 2 && r.postClearMs == 0);
+        CHECK(CountEvents(r, "post-clear-tether") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "post-clear-tether")
+                CHECK(e.why == "tether at 229.0 40.0 115.7, 12.0 yd, after step 1");
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherKeyOffDoesNothing()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 0.0f;
+    SetTuning(tuned);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = Party(220.0f);
+        PostClearArmLeash(r);
+        CompletePullRowClear(r, f, *Current(r));
+        CHECK(r.step == 2 && Current(r)->kind == PlanStepKind::Rest);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether") == 0);
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherNeedsRestOrWaitClearNext()
+{
+    for (PlanStepKind const next : {PlanStepKind::Move, PlanStepKind::WaitClear})
+    {
+        DungeonPlan plan = PostClearPlan(next);
+        RunTuning const saved = Tuning();
+        RunTuning tuned = saved;
+        tuned.postClearTetherYd = 12.0f;
+        SetTuning(tuned);
+        {
+            Run r = Start(&plan, 1);
+            Facts f = Party(220.0f);
+            PostClearArmLeash(r);
+            CompletePullRowClear(r, f, *Current(r));
+            CHECK(r.step == 2 && Current(r)->kind == next);
+            CHECK(PostClearTetherFor(r).on == (next == PlanStepKind::WaitClear));
+            CHECK(r.postClearOn == (next == PlanStepKind::WaitClear));
+            CHECK(CountEvents(r, "post-clear-tether") == (next == PlanStepKind::WaitClear ? 1u : 0u));
+        }
+        SetTuning(saved);
+    }
+}
+
+static void TestPostClearTetherDropsAndEmitsEnd()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        // The rest row is done (the step advances).
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        NextStep(r, "rest done");
+        CHECK(r.step == 3);
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+    }
+    {
+        // The lead bot died.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        f.leadAlive = false;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+    }
+    {
+        // A new stand pull armed its own leash.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        r.standLeashOn = true;
+        r.standLeashStep = r.step;
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+    }
+    {
+        // The 120 s cap.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        for (int i = 0; i < 120; ++i)
+            PostClearTetherTick(r, f, kTickMs);
+        CHECK(r.postClearOn && r.postClearMs == kPostClearTetherCapMs);
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherSurvivesPauseAndResume()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        Pause(r, "test pause");
+        CHECK(r.state == State::Paused && !PostClearTetherFor(r).on);
+        CHECK(r.postClearOn && r.postClearStep == 2);
+        CHECK(Resume(r));
+        CHECK(r.state == State::Running && r.step == 2);
+        ai::PostClearTether const pc = PostClearTetherFor(r);
+        CHECK(pc.on && pc.x == 229.0f && pc.y == 40.0f && pc.z == 115.7f && pc.yd == 12.0f);
+    }
+    SetTuning(saved);
+}
+
+static void TestPostClearTetherNeedsAStandPullRow()
+{
+    DungeonPlan plan = PostClearPlan(PlanStepKind::Rest, 0);
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.postClearTetherYd = 12.0f;
+    SetTuning(tuned);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = Party(220.0f);
+        PostClearArmLeash(r);
+        CompletePullRowClear(r, f, *Current(r));
+        CHECK(r.step == 2 && Current(r)->kind == PlanStepKind::Rest);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether") == 0);
+    }
+    SetTuning(saved);
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -106740,7 +107270,13 @@ int main()
     TestStandPullShotLosAheadEndsAPullWhoseCastFailed();
     TestStandPullShotLosAheadFillsTheUnitFact();
     TestAheadSightHoldsUsesTheWalkedPath();
+    TestStandPullShotLosAheadWalkedPath();
+    TestStandPullShotLosAheadCornerCut();
+    TestStandPullShotLosAheadDelayAndExactSpline();
+    TestStandPullShotLosAheadBackwardsAndFallback();
     TestStandPullShotLosAheadOrderLineNamesSamples();
+    TestStandPullShotLosAheadBlockedEvent();
+    TestStandPullShotLosAheadKeyOffNoEvent();
     TestStandPullShotLosFailedLatchEndsPullBeforeFightBackWalk();
     TestStandPullShotLosFailedLatchFightWinsAndSurvivesConsumedTick();
     TestStandPullFightBackFightsAtTheRowBeforeTheStand();
@@ -107371,6 +107907,12 @@ int main()
     TestStealthBaitLeavingHoldsForFarPlayer();
     TestMidBindChooseStart();
     TestMidBindArmedReplayWalksPlanPoints();
+    TestPostClearTetherArmsOnStandPullClear();
+    TestPostClearTetherKeyOffDoesNothing();
+    TestPostClearTetherNeedsRestOrWaitClearNext();
+    TestPostClearTetherDropsAndEmitsEnd();
+    TestPostClearTetherSurvivesPauseAndResume();
+    TestPostClearTetherNeedsAStandPullRow();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

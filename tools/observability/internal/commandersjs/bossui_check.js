@@ -262,6 +262,81 @@ const latchFromOriginal = run("(function () {" +
   "})()");
 assert.deepStrictEqual(JSON.parse(JSON.stringify(latchFromOriginal)), ["fight", "fight"], "the original moves it");
 
+// The live caller's fight_ms is milliseconds: a 30 s fight with a Blizzard cast at 25 s predicts 37 s, not 30,006,000 ms.
+ctx.BOSS_TABLE = ctx.BossPanel.normalize({ bosses: [{
+  entry: 9201, name: "Live Clock", map: 309,
+  abilities: [{ key: "51", a: 6000, b: 12000, c: 12000, d: "p=blue;from=blue;t=random" }],
+  phases: [{ key: "blue", a: "aura=501", b: 1 }], adds: [], notes: [],
+}] });
+ctx.cmdLiveEvents = { LiveClock: [{ ev: { k: "cast", t: 25000, sid: 51 } }] };
+const liveClock = run("(function () {" +
+  " var p = cmdLiveBossPanels({ commander: 'LiveClock', combat: { fight_ms: 30000 }, bots: [{ id: '1' }]," +
+  "   mobs: [{ id: '5', entry: 9201, name: 'Live Clock', rank: 'b', reaction: 'h', victim: '1', hp: 60, au: [{ id: 501 }], uf: '' }] });" +
+  " return p.length ? [p[0].phaseAt.blue, p[0].abilities.find(function (a) { return a.sid === 51; }).next.lo] : null;" +
+  "})()");
+assert.deepStrictEqual(JSON.parse(JSON.stringify(liveClock)), [30000, 37000],
+  "the live clock and the cast event are both fight-relative milliseconds");
+
+// The map draws before the panel and writes its own phase latch; the panel keeps its prior phase separately.
+ctx.BOSS_TABLE = ctx.BossPanel.normalize({ bosses: [{
+  entry: 9101, name: "Crystal Boss", map: 309,
+  abilities: [{ key: "51", a: 6000, b: 12000, c: 12000, d: "p=blue;from=blue;t=random" }],
+  phases: [{ key: "blue", a: "aura=501", b: 1 }, { key: "red", a: "aura=502", b: 2 }], adds: [], notes: [],
+}] });
+const drawnFirst = run("(function () {" +
+  " var T0 = 1000000000;" +
+  " Object.keys(cmdBossPhase).forEach(function (k) { delete cmdBossPhase[k]; });" +
+  " Object.keys(cmdBossPhaseAt).forEach(function (k) { delete cmdBossPhaseAt[k]; });" +
+  " function report(now, fightMs, mob, evs) {" +
+  "   var bind = { commander: 'DrawnFirst', combat: { fight_ms: fightMs }, bots: [{ id: '1' }], mobs: [mob] };" +
+  "   bind.mobs = [cmdBossMobView(bind, mob)];" +
+  "   var panels = cmdBossPanels(bind, null, [mob], evs, now - fightMs, now);" +
+  "   var a = panels[0].abilities.find(function (x) { return x.sid === 51; });" +
+  "   return [panels[0].phaseAt.blue || 0, a.next ? a.next.lo : null, panels[0].phaseAt.red || 0];" +
+  " }" +
+  " var blue = { id: '5', entry: 9101, name: 'Crystal Boss', rank: 'b', reaction: 'h', victim: '1', hp: 60, au: [{ id: 501 }], uf: '' };" +
+  " var red = { id: '5', entry: 9101, name: 'Crystal Boss', rank: 'b', reaction: 'h', victim: '1', hp: 60, au: [{ id: 502 }], uf: '' };" +
+  " var casts = [{ k: 'cast', t: 25000, sid: 51 }];" +
+  " var r1 = report(T0, 19000, blue, []);" +
+  " var r2 = report(T0 + 11000, 30000, blue, casts);" +
+  " var r3 = report(T0 + 16000, 35000, red, casts);" +
+  " var r4 = report(T0 + 68000, 87000, blue, casts);" +
+  " var r5 = report(T0 + 69000, 88000, blue, casts);" +
+  " return [r1[0], r2[0], r2[1], r3[2], r4[0], r4[1], r5[1]];" +
+  "})()");
+assert.deepStrictEqual(JSON.parse(JSON.stringify(drawnFirst)), [19000, 19000, 37000, 35000, 87000, 93000, 93000],
+  "map-first rendering still detects the second blue cycle and resets its from= timer");
+
+// A ghost row between red reports keeps the prior observed phase; reappearing in red is not a new cycle.
+ctx.BOSS_TABLE = ctx.BossPanel.normalize({ bosses: [{
+  entry: 9301, name: "Ghost Boss", map: 309,
+  abilities: [{ key: "51", a: 6000, b: 6000, c: 6000, d: "p=red;from=red" }],
+  phases: [{ key: "blue", a: "aura=501", b: 1 }, { key: "red", a: "aura=502", b: 2 }, { key: "start", a: "start", b: 3 }],
+  adds: [], notes: [],
+}] });
+const ghostPhase = run("(function () {" +
+  " var T0 = 1000000000;" +
+  " Object.keys(cmdBossPhase).forEach(function (k) { delete cmdBossPhase[k]; });" +
+  " Object.keys(cmdBossPhaseAt).forEach(function (k) { delete cmdBossPhaseAt[k]; });" +
+  " function report(fightMs, mob, evs) {" +
+  "   var now = T0 + fightMs, bind = { commander: 'GhostPhase', combat: { fight_ms: fightMs, bots: [{ dps: 1 }] }, bots: [{ id: '1' }] };" +
+  "   var panels = cmdBossPanels(bind, null, [mob], evs || [], T0, now);" +
+  "   var a = panels[0].abilities.find(function (x) { return x.sid === 51; });" +
+  "   return [panels[0].phase, a.next ? a.next.lo : null, cmdBossPhase['GhostPhase|live|9301'] || null];" +
+  " }" +
+  " var red = { id: '5', entry: 9301, name: 'Ghost Boss', rank: 'b', reaction: 'h', victim: '1', hp: 60, au: [{ id: 502 }], uf: '' };" +
+  " var ghost = { id: '5', entry: 9301, name: 'Ghost Boss', rank: 'b', hp: null, au: [], uf: 'v', ghost: true };" +
+  " var casts = [{ k: 'cast', t: 42000, sid: 51 }];" +
+  " var r1 = report(40000, red, []);" +
+  " var r2 = report(42000, red, casts);" +
+  " var r3 = report(46000, ghost, casts);" +
+  " var r4 = report(47000, red, casts);" +
+  " return [r1[0], r2[1], r3[0], r3[1], r3[2], r4[0], r4[1], r4[2]];" +
+  "})()");
+assert.deepStrictEqual(JSON.parse(JSON.stringify(ghostPhase)),
+  ["red", 48000, "red", 48000, "red", "red", 48000, "red"],
+  "a ghost keeps the prior observed phase and the red cast-based window");
+
 
 // ---- the hover box lists the same chips -------------------------------------------------------------------------------
 const botBox = ctx.UnitInfo.describeBot({ name: "Healbot", role: "healer", hp: 80, max_hp: 100, db: [{ id: 24328, n: "Corrupted Blood", st: 2, l: 8000, dt: "d" }], mc: 1, marked: "Threatening Gaze" }, {});

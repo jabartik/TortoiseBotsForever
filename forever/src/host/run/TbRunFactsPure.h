@@ -21,6 +21,9 @@
 #include <cstdint>
 #include <functional>
 #include <list>
+#if __cplusplus >= 202002L
+#include <span>
+#endif
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -1540,6 +1543,228 @@ inline bool AheadSightHolds(AheadSightSamples const& samples, LosAt const& los)
     return true;
 }
 
+// r3: one waypoint node of the path the unit walks (WaypointNode), delay in ms.
+struct WalkerAheadNode
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    std::uint32_t delayMs = 0;
+};
+
+// The walk the core's WaypointMovementGenerator follows: a non-exact path launches one spline per node
+// (CreateSingularPointPath) and a long leg without a delay is cut 1.5 s early toward the next node; a node delay holds
+// the position. `computePosition(t)` is the live spline (offsets from now, ms): a sample within the current leg before
+// its cut comes from it, the rest of the walk is straight legs at speed (a generatePath leg's navmesh bends are
+// approximated by that straight leg). ExactSpline paths keep the live spline samples; without a live spline the walk
+// starts from the arrived node.
+struct WalkerAheadInput
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f; // walker position
+    std::int32_t durationMs = 0;        // movespline Duration()
+    std::int32_t passedMs = 0;          // movespline timePassed()
+    float finalX = 0.0f, finalY = 0.0f, finalZ = 0.0f; // movespline FinalDestination
+    bool exactSpline = false;           // path Flags & ExactSplinePath
+    std::vector<WalkerAheadNode> nodes;
+    std::int32_t endNode = -1;          // node within 0.5 yd of FinalDestination (-1: none)
+    std::int32_t arrivedNode = -1;      // current waypoint info node (-1: none)
+    bool backwards = false;             // FollowPathBackwardsFromEndToStart
+    float speedYdPerMs = 0.0f;          // path Velocity, else speed * 1000
+    std::function<AheadSightSample(std::int32_t)> computePosition;
+};
+
+// The ahead sample offsets: cast end 1.5 s + order lag 0.1 s + tick slack, both sides.
+inline constexpr std::int32_t kWalkerAheadOffsetsMs[] = {500, 1000, 1250, 1500, 1750, 2000, 2250};
+
+#if __cplusplus >= 202002L
+inline std::vector<AheadSightSample> WalkerAheadPoints(WalkerAheadInput const& in, std::span<std::int32_t const> offsetsMs)
+{
+    std::vector<AheadSightSample> out;
+    out.reserve(offsetsMs.size());
+    if (offsetsMs.empty())
+        return out;
+    auto push = [&out](AheadSightSample const& p)
+    {
+        if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z))
+            out.push_back(p);
+    };
+    bool const haveNodes = !in.nodes.empty();
+    bool const haveCallback = static_cast<bool>(in.computePosition);
+    std::int32_t const nodeCount = static_cast<std::int32_t>(in.nodes.size());
+    bool const haveEnd = haveNodes && in.endNode >= 0 && in.endNode < nodeCount;
+    if (!haveNodes || (haveCallback && (in.exactSpline || (in.durationMs > 0 && !haveEnd))))
+    {
+        // ExactSpline paths keep today's ComputePosition samples (their spline IS the merged path); a live spline whose
+        // end is not a path node (no path, or a generated endpoint off the nodes) keeps them too.
+        if (haveCallback)
+            for (std::int32_t const t : offsetsMs)
+                push(in.computePosition(t));
+        return out;
+    }
+    auto nodePos = [&](std::int32_t i) -> AheadSightSample
+    {
+        return AheadSightSample{in.nodes[i].x, in.nodes[i].y, in.nodes[i].z};
+    };
+    auto stepIndex = [&](std::int32_t idx, int& dir) -> std::int32_t
+    {
+        if (!in.backwards)
+            return (idx + 1) % nodeCount;
+        std::int32_t next = idx + dir;
+        if (next < 0)
+        {
+            dir = 1;
+            next = idx + dir;
+        }
+        else if (next >= nodeCount)
+        {
+            dir = -1;
+            next = idx + dir;
+        }
+        if (next < 0 || next >= nodeCount)
+            next = idx;
+        return next;
+    };
+    auto cutOf = [&](double duration, std::uint32_t delay, std::int32_t target) -> double
+    {
+        bool const canCut = duration > 3000.0 && delay == 0 && nodeCount > 2 &&
+            (!in.backwards || (target != 0 && target != nodeCount - 1));
+        return canCut ? duration - 1500.0 : duration;
+    };
+    auto walkFrom = [&](double startT, AheadSightSample startPos, std::int32_t target, int dir,
+        double t) -> AheadSightSample
+    {
+        double curT = startT;
+        AheadSightSample curPos = startPos;
+        double const speed = in.speedYdPerMs > 0.0f ? double(in.speedYdPerMs) : 0.0;
+        for (int guard = 0; guard < 1000; ++guard)
+        {
+            AheadSightSample const targetPos = nodePos(target);
+            double const dx = double(targetPos.x) - double(curPos.x);
+            double const dy = double(targetPos.y) - double(curPos.y);
+            double const dz = double(targetPos.z) - double(curPos.z);
+            double const dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            double const dur = speed > 0.0 ? dist / speed : 0.0;
+            std::uint32_t const delay = in.nodes[target].delayMs;
+            double const cut = cutOf(dur, delay, target);
+            if (t <= curT + cut)
+            {
+                if (!(dur > 0.0))
+                    return targetPos;
+                double frac = (t - curT) / dur;
+                if (frac < 0.0)
+                    frac = 0.0;
+                if (frac > 1.0)
+                    frac = 1.0;
+                return AheadSightSample{static_cast<float>(double(curPos.x) + dx * frac),
+                    static_cast<float>(double(curPos.y) + dy * frac),
+                    static_cast<float>(double(curPos.z) + dz * frac)};
+            }
+            if (cut < dur)
+            {
+                double const frac = cut / dur;
+                curPos = AheadSightSample{static_cast<float>(double(curPos.x) + dx * frac),
+                    static_cast<float>(double(curPos.y) + dy * frac),
+                    static_cast<float>(double(curPos.z) + dz * frac)};
+                curT += cut;
+                target = stepIndex(target, dir);
+            }
+            else
+            {
+                double const arrival = curT + dur;
+                if (t <= arrival + double(delay))
+                    return targetPos;
+                curPos = targetPos;
+                curT = arrival + double(delay);
+                target = stepIndex(target, dir);
+            }
+            if (nodeCount <= 1)
+                return curPos;
+        }
+        return curPos;
+    };
+    bool const live = haveCallback && in.durationMs > 0;
+    if (!live && !(in.speedYdPerMs > 0.0f))
+        return out;
+    int const startDir = !in.backwards ? 1
+        : (in.arrivedNode >= 0 && in.arrivedNode < nodeCount && in.arrivedNode != in.endNode
+            ? (in.endNode > in.arrivedNode ? 1 : -1)
+            : (in.endNode > 0 ? -1 : 1));
+    // Fallback state without a live spline: walk from the arrived node.
+    AheadSightSample fallbackPos{in.x, in.y, in.z};
+    double fallbackT = 0.0;
+    std::int32_t fallbackTarget = 0;
+    int fallbackDir = in.backwards ? -1 : 1;
+    if (!live)
+    {
+        bool const haveArrived = in.arrivedNode >= 0 && in.arrivedNode < nodeCount;
+        if (haveArrived)
+        {
+            fallbackPos = nodePos(in.arrivedNode);
+            fallbackT = double(in.nodes[in.arrivedNode].delayMs);
+            if (!in.backwards)
+            {
+                fallbackDir = 1;
+                fallbackTarget = (in.arrivedNode + 1) % nodeCount;
+            }
+            else
+            {
+                fallbackDir = -1;
+                fallbackTarget = stepIndex(in.arrivedNode, fallbackDir);
+            }
+        }
+        else
+        {
+            fallbackTarget = 0;
+            fallbackDir = in.backwards ? -1 : 1;
+        }
+    }
+    double const liveDuration = double(in.durationMs);
+    double const livePassed = double(in.passedMs);
+    double const liveCut = live ? cutOf(liveDuration, in.nodes[in.endNode].delayMs, in.endNode) : 0.0;
+    double const liveCutT = liveCut - livePassed;
+    auto livePos = [&](double t) -> AheadSightSample
+    {
+        if (haveCallback)
+            return in.computePosition(static_cast<std::int32_t>(std::llround(t)));
+        return AheadSightSample{in.x, in.y, in.z};
+    };
+    for (std::int32_t const t : offsetsMs)
+    {
+        if (!live)
+        {
+            if (double(t) <= fallbackT)
+                push(fallbackPos);
+            else
+                push(walkFrom(fallbackT, fallbackPos, fallbackTarget, fallbackDir, double(t)));
+            continue;
+        }
+        if (double(t) <= liveCutT)
+        {
+            push(livePos(double(t)));
+            continue;
+        }
+        int dir = startDir;
+        if (liveCut < liveDuration)
+        {
+            AheadSightSample const cutPos = liveCutT >= 0.0 ? livePos(liveCutT) : livePos(0.0);
+            std::int32_t const nextTarget = stepIndex(in.endNode, dir);
+            push(walkFrom(liveCutT, cutPos, nextTarget, dir, double(t)));
+            continue;
+        }
+        // The live spline reaches its node at Duration(): hold for a node delay, then walk on.
+        double const arrivalT = liveDuration - livePassed;
+        AheadSightSample const endPos = nodePos(in.endNode);
+        double const holdEnd = arrivalT + double(in.nodes[in.endNode].delayMs);
+        if (double(t) <= holdEnd)
+        {
+            push(arrivalT >= 0.0 ? endPos : livePos(double(t)));
+            continue;
+        }
+        std::int32_t const nextTarget = stepIndex(in.endNode, dir);
+        push(walkFrom(holdEnd, endPos, nextTarget, dir, double(t)));
+    }
+    return out;
+}
+#endif
+
 // What the stand pull reads about one unit of its row (#942): the creature resolved (`read`), the lead bot sees it
 // (asked only when `wantLos`), and its patrol role (the same two reads as ObserveCreature: its own default movement is
 // WAYPOINT, or it is a formation follower of a living WAYPOINT leader).
@@ -1549,8 +1774,13 @@ struct StandPullUnitObs
     bool los = false;
     bool losStandRead = false; // the sight from the stand's point was asked (a stand-pull row's unit within the shot)
     bool losStand = false;
-    bool losStandAhead = false; // ... and to every spot the creature reaches about 0.5-2 s ahead (StandPullShotLosAhead)
+    bool losStandAhead = false; // ... and to every spot the creature reaches 0.5-2.25 s ahead (StandPullShotLosAhead)
     std::uint32_t aheadSamples = 0; // how many ahead points the glue sampled (0: the old stand sight)
+    // r3 trace (C3): the first sample the sight failed at, and the last sample sampled (walker xyz is the unit's).
+    std::uint32_t aheadBlockMs = 0;
+    bool aheadBlockLead = false; // true: the lead bot's side failed; false: the stand's
+    float aheadBlockX = 0.0f, aheadBlockY = 0.0f, aheadBlockZ = 0.0f;
+    float aheadLastX = 0.0f, aheadLastY = 0.0f, aheadLastZ = 0.0f;
     // The stand cannot see it: the first point on the way from the stand to the unit that sees it (stepOffRead: looked for;
     // stepOffKnown: found), on the ground and dry, within DungeonRun::kStandPullStepOffSearchYd of the stand.
     bool stepOffRead = false;
@@ -1619,6 +1849,15 @@ inline std::size_t FillStandPullUnits(Facts& f, StandPullUnitReadFn const& read,
         u.losStand = u.losStandKnown && o.losStand;
         u.losStandAhead = u.losStandKnown && o.losStandAhead;
         u.losStandAheadSamples = u.losStandKnown ? o.aheadSamples : 0;
+        bool const aheadBlocked = u.losStandKnown && !u.losStandAhead;
+        u.losStandAheadBlockMs = aheadBlocked ? o.aheadBlockMs : 0;
+        u.losStandAheadBlockLead = aheadBlocked && o.aheadBlockLead;
+        u.losStandAheadBlockX = aheadBlocked ? o.aheadBlockX : 0.0f;
+        u.losStandAheadBlockY = aheadBlocked ? o.aheadBlockY : 0.0f;
+        u.losStandAheadBlockZ = aheadBlocked ? o.aheadBlockZ : 0.0f;
+        u.losStandAheadLastX = u.losStandKnown ? o.aheadLastX : 0.0f;
+        u.losStandAheadLastY = u.losStandKnown ? o.aheadLastY : 0.0f;
+        u.losStandAheadLastZ = u.losStandKnown ? o.aheadLastZ : 0.0f;
         u.stepOffKnown = u.losStandKnown && !u.losStand && o.stepOffRead && o.stepOffKnown;
         u.stepOffX = u.stepOffKnown ? o.stepOffX : 0.0f;
         u.stepOffY = u.stepOffKnown ? o.stepOffY : 0.0f;
