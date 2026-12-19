@@ -497,6 +497,20 @@ def check_city_of_dalaran(steps, units, spawns, paths):
     return ['city_of_dalaran: ' + msg for msg in problems]
 
 
+DROWNED_CITY_HOPS = os.path.join(ROOT, 'data', 'the-drowned-city-hops.tsv')
+
+
+def _drowned_city_hops():
+    out = {}
+    for line in open(DROWNED_CITY_HOPS, encoding='utf-8'):
+        if line.startswith('#') or not line.strip():
+            continue
+        leg, seq, status, length, end_off, pts = line.rstrip('\n').split('\t')
+        out[(int(leg), int(seq))] = (status, float(length), float(end_off),
+                                     [tuple(map(float, p.split(','))) for p in pts.split()])
+    return out
+
+
 def check_the_drowned_city(steps, units, spawns, paths):
     """The interleaved route stays clear of each living pack, the optional Primeval Elemental and its
     nearest Offerings, and every boss is approached after its own packs are pulled."""
@@ -508,7 +522,10 @@ def check_the_drowned_city(steps, units, spawns, paths):
         return [f'the_drowned_city: unexpected boss order {got}']
     for leg, entry in expected:
         leg_steps = [r for r in route if r['leg'] == leg]
-        if leg_steps[-1]['kind'] != 'boss' or leg_steps[-1]['entry'] != entry:
+        bosses = [r for r in leg_steps if r['kind'] == 'boss']
+        if len(bosses) != 1 or int(bosses[0]['entry']) != entry:
+            problems.append(f'leg {leg} does not have its boss {entry}')
+        elif leg != 2 and leg_steps[-1]['kind'] != 'boss':
             problems.append(f'leg {leg} does not end after all its pulls at boss {entry}')
 
     # The party must stand outside the boss's (and its first adds') aggro reach before the boss row; the boss step
@@ -531,6 +548,26 @@ def check_the_drowned_city(steps, units, spawns, paths):
     def step_entries(row):
         from_entries = [int(e) for e in re.findall(r'\d+', str(row.get('entries') or ''))]
         return ([int(row['entry'])] if int(row.get('entry') or 0) else []) + from_entries
+
+    # Dreadrise is fought after the south pack (seq 38), before the walk past his adds to the east/north packs.
+    dread = next(r for r in route if r['kind'] == 'boss' and r['entry'] == 260042)
+    east = next(r for r in route if r['leg'] == 2 and r['kind'] == 'pull'
+                and math.dist((float(r['x']), float(r['y']), float(r['z'])), (-13070.35, 2739.625, -30.175)) < 0.5)
+    if int(dread['seq']) > int(east['seq']):
+        problems.append('leg 2 walks to the east pack past Dreadrise before his boss row')
+
+    # Optional packs: the rare Zin'aka 263742 and the two off-mesh spawns 48100011 / 48100072 stay out of the route.
+    if any(int(r.get('entry') or 0) == 263742 for r in route) or any(int(u['entry']) == 263742 for u in units):
+        problems.append('optional Zin\'aka 263742 must have no plan row')
+    for sp in spawns:
+        if sp['guid'] not in (48100011, 48100072):
+            continue
+        if any(int(u['entry']) == sp['entry'] and math.dist((float(u['x']), float(u['y']), float(u['z'])),
+                                                            (sp['x'], sp['y'], sp['z'])) <= P.MATCH_YD for u in units):
+            problems.append(f'off-mesh spawn {sp["guid"]} ({sp["entry"]}) must not be pulled')
+        if any(math.dist((float(r['x']), float(r['y']), float(r['z'])), (sp['x'], sp['y'], sp['z'])) <= 0.6
+               for r in route):
+            problems.append(f'off-mesh spawn {sp["guid"]} ({sp["entry"]}) still has a step row')
 
     marrow = next(r for r in route if r['kind'] == 'boss' and r['entry'] == 260202)
     mkey = (marrow['leg'], marrow['seq'])
@@ -618,10 +655,21 @@ def check_the_drowned_city(steps, units, spawns, paths):
         if not re.search(r'^AiPlayerbot\.DungeonRunSwim\s*=\s*0\b', conf, re.M):
             problems.append('the default AiPlayerbot.DungeonRunSwim is not 0: the plan flags must switch the swim mode on')
 
-    # The real map 2970 spawns start above plan_clearance's synthetic pool cutoff: remap GUIDs for geometry checks.
-    local = [dict(s, guid=n) for n, s in enumerate(spawns, 1)]
-    findings = PC.clearance_findings(steps, units, 2970, spawn_data=(local, paths),
-                                     neutral=(263055, 263061, 263064))
+    if not os.path.exists(DROWNED_CITY_HOPS):
+        problems.append(f'{os.path.basename(DROWNED_CITY_HOPS)} is missing')
+        hop_map = None
+    else:
+        all_hops = _drowned_city_hops()
+        hop_map = {k: v[3] for k, v in all_hops.items()}
+        for key in sorted(steps):
+            if key[0] in (1, 2) and key not in hop_map:
+                problems.append(f'leg {key[0]} seq {key[1]} has no navmesh hop in {os.path.basename(DROWNED_CITY_HOPS)}')
+        for key in ((1, 20), (2, 39)):
+            hop = all_hops.get(key)
+            if hop is not None and hop[0] != 'complete':
+                problems.append(f'leg {key[0]} seq {key[1]} navmesh hop is {hop[0]}, not complete')
+    findings = PC.clearance_findings(steps, units, 2970, spawn_data=(spawns, paths), hops=hop_map,
+                                     **PC.MAP_OPTIONS[2970])
     problems.extend(f.text for f in findings
                     if f.level == 'error' or f.what in ('walk', 'rest', 'stand'))
     return ['the_drowned_city: ' + msg for msg in problems]
@@ -635,7 +683,7 @@ def check(path, map_id):
     base_steps = {(int(s['leg']), int(s['seq'])): s for s in T['ai_dungeon_step'][1]}
     base_units = T.get('ai_dungeon_step_unit', (None, []))[1]
     steps, units = base_steps, base_units
-    if name in ('blackmaw_hold', 'the_shapers_terrace'):
+    if name in ('blackmaw_hold', 'the_shapers_terrace', 'the_drowned_city'):
         steps, units = final_plan(name)
     legs = sorted(int(l['leg']) for l in T['ai_dungeon_leg'][1])
 
@@ -15717,6 +15765,28 @@ def test_shadowfang_keep_regenerates_from_applied_input():
 DROWNED_CITY_SOURCE = os.path.join(HERE, 'testdata', 'the_drowned_city-912f87fe9.sql')
 
 
+def test_the_drowned_city_edited_source_refused():
+    """A Drowned City export whose rows are not the pinned 912f87fe9 source is refused before the route is replaced."""
+    import subprocess, tempfile
+    if not os.path.exists(DROWNED_CITY_SOURCE):
+        return [f'{os.path.basename(DROWNED_CITY_SOURCE)} is missing']
+    text = open(DROWNED_CITY_SOURCE, encoding='utf-8').read()
+    edited = text.replace('-13282.270', '-13285.270', 1)
+    if edited == text:
+        return ['the_drowned_city source fixture no longer holds the first move -13282.270']
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, 'edited.sql')
+        out = os.path.join(tmp, 'drowned.sql')
+        open(src, 'w', encoding='utf-8').write(edited)
+        run = subprocess.run([sys.executable, os.path.join(HERE, 'plan_rows_forever.py'), '--sql', src,
+                              '--plan', 'the_drowned_city', '--out', out], capture_output=True, text=True)
+        if run.returncode == 0:
+            return ['plan_rows_forever.py replaced an edited the_drowned_city source without refusing it']
+        if 'pinned 912f87fe9' not in run.stderr:
+            return [f'the refusal did not name the pinned source: {run.stderr.strip()[-200:]}']
+    return []
+
+
 def test_the_drowned_city_regenerates():
     """The shipped Drowned City plan is plan_rows_forever.py's output for the 912f87fe9 export fixture: the round-1 route
     (interleaved packs, boss approaches, split packs and the flood-quarter swim flag) is the deterministic plan fix."""
@@ -28462,6 +28532,11 @@ def main():
     bad += bool(problems)
     problems = test_the_drowned_city_regenerates()
     print('the_drowned_city regenerates from the source export:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_drowned_city_edited_source_refused()
+    print('the_drowned_city edited source is refused:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

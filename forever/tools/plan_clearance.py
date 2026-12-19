@@ -103,6 +103,10 @@ BOSS_DEFAULT_RADIUS_YD = 30.0
 # (`pool_twins_only=True` keeps them, dropping only a high-guid pool twin beside a low-guid spawn), and each map's
 # ambient creatures and DNT triggers that are not hostile packs (`neutral`).
 MAP_OPTIONS = {
+    2970: {
+        'neutral': (263055, 263061, 263064),
+        'pool_twins_only': True,
+    },
     3001: {
         'neutral': (1420, 2914, 4953, 13321, 261791, 261866, 261941, 261952, 261980, 263277, 263458, 263460,
                     263461, 263462, 263714, 263715, 263716, 263717, 263878, 272457, 272458, 272459, 272460),
