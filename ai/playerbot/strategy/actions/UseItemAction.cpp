@@ -467,7 +467,8 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
             continue;
         }
 
-        if (FankrissBlocksAoe(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr))
+        if (FankrissBlocksAoe(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr) ||
+            CharmedAllyBlocksSpell(ai, spellInfo->Id, unit))
             continue;
 
         if (spellInfo->HasAttribute(SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL) && bot->IsInCombat())
@@ -506,6 +507,8 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
                 StartCheatItemCooldowns(context, proto);
 
             SetDuration(use.castDuration);
+            if (IsFood(proto) || IsDrink(proto))
+                ai->NoteMealSleep(use.castDuration);
 
             ++successCasts;
         }
@@ -1010,6 +1013,9 @@ bool UseHearthStoneAction::Execute(Event& event)
 bool UseHearthStoneAction::isUseful()
 {
     if (!bot->HasItemCount(6948, 1)) // Hearthstone
+        return false;
+
+    if (ai->IsInBotLedBotParty())
         return false;
 
     uint32 spellId = 8690;

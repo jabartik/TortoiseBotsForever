@@ -14,6 +14,7 @@
 #include "host/travel/TbSpawnAreaKeys.h"
 #include "host/travel/TbTrainerTripPlan.h"
 #include "host/travel/TbTravelCore.h"
+#include "host/TbHostGuildOrderFarmPure.h"
 
 #include "runtime/HireLifecycle.h"
 #include "runtime/policy/ah/AhBuyerPolicy.h"
@@ -42,6 +43,8 @@
 #include "GuildMgr.h"
 #include "Log.h"
 #include "Map.h"
+#include "GameTime.h"
+#include "Pools/PoolMgr.h"
 #include "DB2Stores.h"
 #include "ObjectMgr.h"
 #include "PhasingHandler.h"
@@ -91,12 +94,12 @@ static_assert(kGatherHerbalismPurpose == uint32_t(ai::TravelDestinationPurpose::
 static_assert(kSkillMining == uint32_t(SKILL_MINING) && kSkillHerbalism == uint32_t(SKILL_HERBALISM), "SharedDefines: node skills");
 
 // The host gathers on arrival only with this key on (TbBotMgr reads the same key for the free gather tick).
-// The herb and ore trips' own key (decision on #473 after #641): TortoiseBots.World.GatherTrips, default off. A trip also
+// The herb and ore trips' own key (decision on #473 after #641): TortoiseBots.World.GatherTrips, default on since #1261 proved the trips live. A trip also
 // needs gathering itself on (TortoiseBots.World.Professions, #641's sweep gathers the node on arrival). With the trip key
 // off nothing of the trips runs: no node index, no boot area scan, no need answer and no log line.
 bool GatherTripsOn()
 {
-    return sConfigMgr->GetBoolDefault("TortoiseBots.World.GatherTrips", false) &&
+    return sConfigMgr->GetBoolDefault("TortoiseBots.World.GatherTrips", true) &&
         sConfigMgr->GetBoolDefault("TortoiseBots.World.Professions", true);
 }
 
@@ -131,6 +134,7 @@ struct GatherProbeSlot
     GatherProbeOrigin origin;
     long long requestedMs = 0;
     long long answeredMs = 0;    // 0: no answer yet
+    long long retryAfterMs = 0;  // steady ms: no new search before this (after a result that could not be used)
     long long touchedMs = 0;     // the last ask, for the reaper
     bool answer = false;
     ai::PartitionedTravelList candidates;   // the collected result the answer was built from (the chooser takes it)
@@ -420,7 +424,8 @@ TrainerRowFacts ReadRow(Player const* bot, ClassRow const& spell)
     for (uint32_t req : spell.reqAbility)
         if (req && !bot->HasSpell(req))
             prereqsOk = false;
-    bool const known = bot->HasSpell(spell.spellId) || bot->HasSpell(spell.taught);
+    bool const known = town::TrainerRowAlreadyKnown(bot, spell.spellId) ||
+        town::TrainerSpellRefusalRemembered(bot, spell.entry, spell.spellId);
     row.learnableNow = ai::TrainerRankDueAndAffordable(known, bot->GetLevel(), spell.reqLevel,
         bot->IsSpellFitByClassAndRace(spell.spellId), prereqsOk, spell.cost, 0.0f, 0);
     return row;
@@ -434,6 +439,7 @@ TrainerStateKey KeyOf(Player const* bot, ClassTable const& table)
         [bot](uint32_t id) { return bot->HasSpell(id); });
     for (uint32_t skill : table.requiredSkills)
         key.requiredSkills = key.requiredSkills * 1000003u + bot->GetSkillValue(skill);
+    key.requiredSkills = key.requiredSkills * 1000003u + town::TrainerRefusalRevision();
     return key;
 }
 
@@ -615,7 +621,8 @@ TrainerCatalog const& Catalog()
 
 bool RowDueIgnoringMoney(Player const* bot, CatalogRow const& row)
 {
-    bool const known = bot->HasSpell(row.spellId) || (row.taught && bot->HasSpell(row.taught));
+    bool const known = town::TrainerRowAlreadyKnown(bot, row.spellId) ||
+        town::TrainerSpellRefusalRemembered(bot, row.entry, row.spellId);
     bool const classRaceOk = bot->IsSpellFitByClassAndRace(row.spellId);
     bool prereqsOk = !row.reqSkillLine || bot->GetSkillValue(row.reqSkillLine) >= row.reqSkillRank;
     for (uint32_t req : row.reqAbility)
@@ -652,6 +659,9 @@ TrainerStateKey GenericStateKey(Player const* bot, TrainerType type)
     // The pair rule above reads these two: a reload of AutoProfessions or a bot that changes pool status rebuilds.
     key.requiredSkills = key.requiredSkills * 1000003u + (TortoiseBots::autoprofs::Enabled() ? 1u : 0u);
     key.requiredSkills = key.requiredSkills * 1000003u + (TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID()) ? 1u : 0u);
+    if (type == TRAINER_TYPE_PETS)
+        key.requiredSkills = key.requiredSkills * 1000003u + town::PetSpellKnowledgeStamp(bot);
+    key.requiredSkills = key.requiredSkills * 1000003u + town::TrainerRefusalRevision();
     return key;
 }
 
@@ -801,7 +811,7 @@ uint32_t CreaturePurposes(CreatureTemplate const& info)
 
 uint32_t GameObjectPurposes(GameObjectTemplate const& info)
 {
-    // Off by default (TortoiseBots.World.GatherTrips): the guild-order farm search (GetOrderZonePartitions) reads these
+    // Only with TortoiseBots.World.GatherTrips on (the default): the guild-order farm search (GetOrderZonePartitions) reads these
     // destinations too, so with the key off the destination list stays as without the trips. The map is built once at boot.
     if (!GatherIndexOn() || info.type != GAMEOBJECT_TYPE_CHEST)
         return 0;
@@ -1104,14 +1114,101 @@ static std::vector<StandingNode> StandingGatherNodes(PlayerbotAI* ai)
     return out;
 }
 
+namespace
+{
+// Every herb and ore spawn of the world by a 4 yd cell, built once: GatherSpawnLive finds the spawn ids at a static
+// TravelMgr spawn point (the same game-object data, so the same coordinates).
+struct GatherSpawnRef
+{
+    uint64_t spawnId;
+    float x;
+    float y;
+};
+constexpr float kGatherSpawnCellYd = 4.0f;
+uint64_t GatherSpawnCellKey(uint32_t mapId, int32_t cx, int32_t cy)
+{
+    return (uint64_t(mapId) << 48) | (uint64_t(uint32_t(cx) & 0xFFFFFFu) << 24) | uint64_t(uint32_t(cy) & 0xFFFFFFu);
+}
+std::unordered_map<uint64_t, std::vector<GatherSpawnRef>> const& GatherSpawnCells()
+{
+    static std::unordered_map<uint64_t, std::vector<GatherSpawnRef>> const cells = []
+    {
+        std::unordered_map<uint64_t, std::vector<GatherSpawnRef>> out;
+        auto const& purposes = PurposeMap();
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllGameObjectData())
+        {
+            auto const it = purposes.find(-int32(data.id));
+            if (it == purposes.end() || !(it->second & (kGatherMiningPurpose | kGatherHerbalismPurpose)))
+                continue;
+            float const x = data.spawnPoint.GetPositionX();
+            float const y = data.spawnPoint.GetPositionY();
+            out[GatherSpawnCellKey(data.mapId, int32_t(std::floor(x / kGatherSpawnCellYd)),
+                int32_t(std::floor(y / kGatherSpawnCellYd)))].push_back({ uint64_t(spawnId), x, y });
+        }
+        return out;
+    }();
+    return cells;
+}
+}
+
+bool GatherSpawnLive(Player* bot, ai::WorldPosition const& spawn)
+{
+    if (!bot)
+        return true;
+    Map* map = bot->GetMap();
+    if (!map || map->GetId() != spawn.GetMapId())
+        return true;
+    auto const& cells = GatherSpawnCells();
+    int32_t const cx = int32_t(std::floor(spawn.getX() / kGatherSpawnCellYd));
+    int32_t const cy = int32_t(std::floor(spawn.getY() / kGatherSpawnCellYd));
+    std::int64_t const now = std::int64_t(GameTime::GetGameTime());
+    bool any = false;
+    for (int32_t dx = -1; dx <= 1; ++dx)
+        for (int32_t dy = -1; dy <= 1; ++dy)
+        {
+            auto const it = cells.find(GatherSpawnCellKey(spawn.GetMapId(), cx + dx, cy + dy));
+            if (it == cells.end())
+                continue;
+            for (GatherSpawnRef const& ref : it->second)
+            {
+                float const ddx = ref.x - spawn.getX();
+                float const ddy = ref.y - spawn.getY();
+                if (ddx * ddx + ddy * ddy > 1.0f)
+                    continue;
+                any = true;
+                bool const pooled = sPoolMgr->IsPartOfAPool<GameObject>(ref.spawnId) != 0;
+                bool const pooledSpawned = !pooled || map->GetPoolData().IsSpawnedObject<GameObject>(ref.spawnId);
+                if (tbhost::guild_order_farm::FarmNodeLive(ref.spawnId, pooled, pooledSpawned,
+                        std::int64_t(map->GetGORespawnTime(ref.spawnId)), now))
+                    return true;
+            }
+        }
+    return !any;
+}
+
 bool GatherNodeStandsAt(PlayerbotAI* ai, uint32_t goEntry, ai::WorldPosition const& spawn)
 {
     if (!ai)
         return false;
+    // Pooled ores and herbs share spawn points, so a same-purpose alternate
+    // standing at `spawn` keeps the trip alive alongside the picked entry.
+    auto const& purposes = PurposeMap();
+    auto const targetIt = purposes.find(-int32(goEntry));
+    uint32_t const targetPurpose = (targetIt != purposes.end())
+        ? (targetIt->second & (kGatherMiningPurpose | kGatherHerbalismPurpose))
+        : 0;
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("nearest game objects no los")->Get())
     {
-        if (!guid.IsGameObject() || guid.GetEntry() != goEntry)
+        if (!guid.IsGameObject())
             continue;
+        if (guid.GetEntry() != goEntry)
+        {
+            if (!targetPurpose)
+                continue;
+            auto const otherIt = purposes.find(-int32(guid.GetEntry()));
+            if (otherIt == purposes.end() || !(otherIt->second & targetPurpose))
+                continue;
+        }
         GameObject* go = ai->GetGameObject(guid);
         if (go && NodeStandsAtSpawn(true, ai::WorldPosition(go).sqDistance2d(spawn), ai::kEmptyGatherSpotRadiusYd))
             return true;
@@ -1327,19 +1424,23 @@ bool PurposeNeeded(PlayerbotAI* ai, Player* bot, uint32_t purpose)
     // Refusals noted elsewhere, in another session or too long ago no longer apply (RefusalsStillHold).
     if (!slot.refused.empty() && !RefusalsHold(bot, slot.refusedOrigin, slot.refusedSinceMs, nowMs))
         slot.refused.clear();
-    // A stored answer from another place, session or time is no answer (medium 1).
+    // A stored answer from another place, session or time is no answer (medium 1). Walking off the origin starts the
+    // search backoff instead of an immediate re-search: the value asks every few seconds while the bot walks, so
+    // clearing the answer alone turned every 50-yard step into another background search.
     if (slot.answeredMs && !OriginStillHolds(bot, slot.origin, slot.requestedMs, nowMs))
     {
         slot.answer = false;
         slot.answeredMs = 0;
         slot.candidates.clear();
+        slot.retryAfterMs = nowMs + kGatherSearchBackoffMs;
     }
     bool const pending = slot.pending.valid();
     bool const done = pending && FutureDone(slot.pending);
     // A finished search is collected only when the shared window has room (high 1): otherwise it keeps for a later ask.
     bool const collectAllowed = done && TakeCollectSlot(GatherCollectWindow(), nowMs);
+    bool const backoffActive = slot.retryAfterMs > nowMs;
     switch (NextProbeStep(slot.answeredMs != 0, nowMs - slot.answeredMs, pending, done,
-        GatherProbesInFlight().load(), kGatherProbeBudget, collectAllowed))
+        GatherProbesInFlight().load(), kGatherProbeBudget, collectAllowed, backoffActive))
     {
         case ProbeStep::Collect:
         {
@@ -1371,6 +1472,9 @@ bool PurposeNeeded(PlayerbotAI* ai, Player* bot, uint32_t purpose)
                     ai::TravelDestination* node = std::get<0>(points[i]);
                     ai::WorldPosition const* position = std::get<1>(points[i]);
                     if (!node || !position)
+                        return false;
+                    // Pool-empty or respawning spawn (#1261): never offered as a trip.
+                    if (!GatherSpawnLive(bot, *position))
                         return false;
                     bool const withinSight = position->GetMapId() == bot->GetMapId() &&
                         bot->GetExactDist(position->getX(), position->getY(), position->getZ()) <= sight;
@@ -1407,8 +1511,11 @@ bool PurposeNeeded(PlayerbotAI* ai, Player* bot, uint32_t purpose)
             slot.answer = answer;
             // A result from here stands kGatherProbeTtlMs, nodes or none (no search every tick for a bot with no node);
             // one asked from elsewhere is dropped and the next ask searches again, and so is one whose collection read
-            // area keys its search lacked (ReaskAfterAreaFill).
-            slot.answeredMs = held && !ReaskAfterAreaFill(answer, areaKeysRead) ? nowMs : 0;
+            // area keys its search lacked (ReaskAfterAreaFill). Either dropped result starts the search backoff rather
+            // than re-launching on the next 5 s ask.
+            bool const answerKept = CollectedResultKept(held, ReaskAfterAreaFill(answer, areaKeysRead));
+            slot.answeredMs = answerKept ? nowMs : 0;
+            slot.retryAfterMs = answerKept ? 0 : nowMs + kGatherSearchBackoffMs;
             std::size_t found = 0;
             for (auto const& [partition, points] : result.found)
                 found += points.size();
@@ -1423,6 +1530,7 @@ bool PurposeNeeded(PlayerbotAI* ai, Player* bot, uint32_t purpose)
         {
             slot.origin = OriginOf(bot);
             slot.requestedMs = nowMs;
+            slot.retryAfterMs = 0;
             GatherProbesInFlight().fetch_add(1);
             try
             {
@@ -1461,8 +1569,9 @@ bool PurposeNeeded(PlayerbotAI* ai, Player* bot, uint32_t purpose)
         case ProbeStep::UseAnswer:
         case ProbeStep::Defer:
             facts.nodeInReach = slot.answer;
-            // A bot waiting for a search slot says so once (kGatherProbeBudget searches over all bots).
-            if (!slot.pending.valid() && !slot.answeredMs)
+            // A bot waiting for a search slot says so once (kGatherProbeBudget searches over all bots); a bot in the
+            // post-dropped-result backoff is not waiting for the shared budget.
+            if (!slot.pending.valid() && !slot.answeredMs && !backoffActive)
                 NoteGatherNeed(slot, bot, facts, "answer=no step=waiting-for-a-search-slot", false);
             break;
     }
@@ -1533,13 +1642,10 @@ bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifi
         if (!freeBot || realPlayerMaster)
             return false;
 
-        // The capital's business is the auction house: stock worth listing, or the organic shopping trip. The seller
-        // leg has no phase gate of its own; the buyer leg does (AhBuyerTripNeeded) and the city errand shares the
-        // first 20 minutes of the hour, as on the Turtle side.
+        // The capital's business is the auction house: gear to sell or empty/white slots and gold to spend. The city
+        // errand shares the first 20 minutes of the hour, as on the Turtle side.
         uint32_t const rpgPhase = ai->GetFixedBotNumber(BotTypeNumber::RPG_PHASE_NUMBER, ai::kBuyerTripPhaseMax, 1);
-        bool const auctionBusiness = tbhost::ah::IsWorldAuctionEnabled() &&
-            (tbhost::errands::AhSellableItemCount(bot) > 0 ||
-             (ai::BuyerTripPhaseOpen(rpgPhase) && ai::AhBuyerTripNeeded(ai)));
+        bool const auctionBusiness = tbhost::ah::IsWorldAuctionEnabled() && ai::AhBuyerTripNeeded(ai);
 
         return ai::travel_errand::CityTripAllowed(bot->GetLevel(), autonomousAlt,
             ai::WorldPosition(bot).isOverworld(), ManualBool(context, "is travel refresh"), auctionBusiness, rpgPhase);

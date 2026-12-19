@@ -17,6 +17,7 @@
 #include "playerbot/RaidTankHealing.h"
 #include "playerbot/GroupBuffPolicy.h"
 #include "playerbot/policy/item/MissingReagentPolicy.h"
+#include "playerbot/policy/item/ConjureYieldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/WandPolicy.h"
@@ -268,7 +269,9 @@ bool CastSpellAction::Execute(Event& event)
     uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
     if (spellName == "conjure food" || spellName == "conjure water")
     {
-        uint32 castId = 0;
+        // The rank is picked by what one cast makes for this bot's level, not by the highest id: the newest rank
+        // makes 2 items on the level it is learned (ConjureYieldPolicy.h).
+        std::vector<ai::ConjureCandidate> candidates;
         for (PlayerSpellMap::iterator itr = bot->GetSpellMap().begin(); itr != bot->GetSpellMap().end(); ++itr)
         {
             uint32 spellId = itr->first;
@@ -295,10 +298,11 @@ bool CastSpellAction::Execute(Event& event)
             if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
                 continue;
 
-            if (pSpellInfo->Id > castId)
-                castId = pSpellInfo->Id;
+            candidates.push_back({ pSpellInfo->Id,
+                ai::ConjureItemsPerCast(effects[0].CalcValueAsInt(bot), proto->GetMaxStackSize()) });
         }
 
+        uint32 const castId = ai::PickConjureSpell(candidates.data(), uint32(candidates.size()));
         executed = ai->CastSpell(castId, bot, nullptr, false, &spellDuration);
     }
     else
@@ -734,10 +738,11 @@ namespace
                 GetBossTactics().RequiredAura(ai->GetBot()->GetMapId(), target->GetEntry())))
             return false;
         CcGuard ccGuard(ai);
-        bool const ccMarkOrControlled = sPlayerbotAIConfig.dungeonRunAutoCc &&
-            (ccGuard.IsCcMarkedUnit(target) || ccGuard.IsCrowdControlledUnit(target));
-        return CcDotCastAllowed(true, sPlayerbotAIConfig.dungeonRunAutoCc, ccGuard.IsHeldCcMark(target),
-            ccMarkOrControlled);
+        bool const autoCcRule = sPlayerbotAIConfig.dungeonRunAutoCc ||
+            ai->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT);
+        bool const ccMarkOrControlled = ccGuard.IsCcMarkedUnit(target) ||
+            FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target);
+        return CcDotCastAllowed(true, autoCcRule, ccGuard.IsHeldCcMark(target), ccMarkOrControlled);
     }
 }
 
@@ -1193,14 +1198,21 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
     // One melee swing of each attacker in reach, as % of the target's max
     // health (the same pace signal the party heal rows use): a target the
     // next swing pushes into the critical band keeps the top rank.
+    uint32 const incomingDamage = AI_VALUE2(uint32, "incoming damage", GetTargetName());
     float const incomingPct = maxHealth
-        ? float(AI_VALUE2(uint32, "incoming damage", GetTargetName())) * 100.0f / float(maxHealth)
+        ? float(incomingDamage) * 100.0f / float(maxHealth)
         : 0.0f;
+    // The wound the cast must cover is the current one plus the damage the tank takes while the cast is in flight
+    // (#1288): the same per-swing signal as the pace rows, scaled by this spell's cast time.
+    double const expected = double(incomingDamage) * double(topInfo ? topInfo->CalcCastTime() : 0) / 1000.0;
+    uint32 const expectedDamageDuringCast = expected <= 0.0 ? 0
+        : expected >= double(UINT32_MAX) ? UINT32_MAX : uint32(std::lround(expected));
     HealDownrankState const state{missing,
         healthPct > 100.0f ? 100 : (std::uint8_t)healthPct,
         (std::uint8_t)sPlayerbotAIConfig.lowHealth,
         (std::uint8_t)sPlayerbotAIConfig.criticalHealth,
-        incomingPct > 100.0f ? 100 : (std::uint8_t)incomingPct};
+        incomingPct > 100.0f ? 100 : (std::uint8_t)incomingPct,
+        expectedDamageDuringCast};
     return PickHealRank(ranks, state, bot->GetPower(POWER_MANA));
 }
 
@@ -1232,11 +1244,11 @@ bool CastShootAction::isPossible()
 {
     // Check if the bot has a ranged weapon equipped and has ammo
     UpdateWeaponInfo();
-    if (rangedWeapon && !needsAmmo)
+    if (rangedWeapon && !needsAmmo && !rangedWeapon->IsBroken())
     {
         // Check if the target exist and it can be shot
         Unit* target = GetTarget();
-        if (target && sServerFacade.IsWithinLOSInMap(bot, target))
+        if (target && target->IsAlive() && sServerFacade.IsWithinLOSInMap(bot, target))
         {
             return CastSpellAction::isPossible();
         }
@@ -1250,11 +1262,9 @@ bool CastShootAction::isUseful()
     if (!CastSpellAction::isUseful())
         return false;
 
-    // A wand started now renews the GCD on every shot and starves a CC
-    // that waits for its spell (WandBlocksCcTrigger): leave the wand off
-    // while the bot's CC is in range and held back by the GCD alone (the
-    // answer is cached for ~1 s, CcCastWaiting). Only the wand
-    // classes register "wand blocks cc"; for the others this is a miss.
+    // ForeverCore wand shots place no GCD, but the CC trigger remains
+    // available; leave the wand off while it says the CC is waiting. Only
+    // the wand classes register "wand blocks cc"; for the others this is a miss.
     WandBlocksCcTrigger* wandBlocksCc = dynamic_cast<WandBlocksCcTrigger*>(context->GetTrigger("wand blocks cc"));
     if (wandBlocksCc && wandBlocksCc->CcCastWaiting())
         return false;
@@ -1279,17 +1289,24 @@ bool CastShootAction::Execute(Event& event)
     bool succeeded = false;
 
     UpdateWeaponInfo();
-    if (rangedWeapon && !needsAmmo)
+    if (rangedWeapon && !needsAmmo && !rangedWeapon->IsBroken())
     {
-        // Prevent calling the shoot spell when already active
+        // Prevent calling the shoot spell when already active on the same target; cancel a mismatched repeat.
         Spell* autoRepeatSpell = ai->GetBot()->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-        if (autoRepeatSpell && autoRepeatSpell->m_spellInfo->Id == GetSpellID())
+        Unit* const target = GetTarget();
+        if (autoRepeatSpell && autoRepeatSpell->m_spellInfo && autoRepeatSpell->m_spellInfo->Id == GetSpellID() &&
+            (!target || autoRepeatSpell->m_targets.GetUnitTargetGUID() == target->GetGUID()))
         {
             succeeded = true;
         }
-        else if (CastSpellAction::Execute(event))
+        else
         {
-            succeeded = true;
+            if (autoRepeatSpell)
+                bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+            if (CastSpellAction::Execute(event))
+            {
+                succeeded = true;
+            }
         }
 
         if (succeeded)
@@ -1380,14 +1397,14 @@ void CastShootAction::UpdateWeaponInfo()
 bool StopWandAction::isUseful()
 {
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    return autoRepeat && autoRepeat->m_spellInfo && autoRepeat->m_spellInfo->GetCategory() == WAND_SHOOT_CATEGORY;
+    return autoRepeat && autoRepeat->m_spellInfo && autoRepeat->m_spellInfo->Id == WAND_SHOOT_SPELL_ID;
 }
 
 bool StopWandAction::Execute(Event& event)
 {
-    // Sleep until both the last shot's GCD (it ends with the ranged timer)
-    // and the GCD of the bot's own last cast have run out (WandPolicy.h).
-    uint32 const wait = WandStopWaitMs(bot->getAttackTimer(RANGED_ATTACK), ai->SpellGlobalCooldownRemainingMs(), sPlayerbotAIConfig.reactDelay);
+    // ForeverCore wand shots place no GCD; sleep only out the bot's own
+    // spell GCD (if any) plus the react delay (WandPolicy.h).
+    uint32 const wait = WandStopWaitMs(ai->SpellGlobalCooldownRemainingMs(), sPlayerbotAIConfig.reactDelay);
     ai::LogCastCancel(ai, "wand", CURRENT_AUTOREPEAT_SPELL);
     bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
     SetDuration(wait);
@@ -1628,4 +1645,26 @@ bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
     }
 
     return false;
+}
+
+bool CurePartyMemberAction::isUseful()
+{
+    if (!CastSpellAction::isUseful())
+        return false;
+    if (!bot->IsInCombat() || !PlayerbotAI::IsTank(bot, true))
+        return true;
+    Unit* const target = GetTarget();
+    if (!target || target == bot)
+        return true;
+    if (target->IsPlayer() && PlayerbotAI::IsHeal((Player*)target, true))
+        return true;
+    // Another living healer on the map takes the cleanse.
+    if (Group* const group = bot->GetGroup())
+        for (Player* const member : LiveGroupMembers(group))
+        {
+            if (member && member != bot && member->IsAlive() && member->IsInWorld() && member->GetMapId() == bot->GetMapId() &&
+                PlayerbotAI::IsHeal(member, true))
+                return false;
+        }
+    return true;
 }

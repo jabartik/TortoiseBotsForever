@@ -1,10 +1,12 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/TravelMgr.h"
 #include "playerbot/FankrissGauntletPolicy.h"
 #include "TargetValue.h"
 #include "ObjectAccessor.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/policy/combat/IgnoreMobPolicy.h"
+#include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "CcMarkHoldPolicy.h"
 #include "PeriodicDamageAura.h"
 
@@ -310,6 +312,33 @@ bool FindNonCcTargetStrategy::IsCrowdControlled(PlayerbotAI* ai, Unit* unit)
         sServerFacade.IsFeared(unit) || ai->HasAura("banish", unit);
 }
 
+bool FindNonCcTargetStrategy::IsCrowdControlledForDamage(PlayerbotAI* ai, Unit* unit)
+{
+    if (!ai || !unit)
+        return false;
+    Player* bot = ai->GetBot();
+    if (!bot || PossibleAttackTargetsValue::HasIgnoreCCRti(unit, bot))
+        return false;
+    return PossibleAttackTargetsValue::HasBreakableCC(unit, bot) ||
+        PossibleAttackTargetsValue::HasUnBreakableCC(unit, bot) ||
+        ai->HasAura("banish", unit);
+}
+
+bool FindNonCcTargetStrategy::SkipsCrowdControlledTarget(PlayerbotAI* ai, Unit* unit)
+{
+    if (!IsCrowdControlledForDamage(ai, unit))
+        return false;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get())
+    {
+        Unit* other = ai->GetUnit(guid);
+        if (!other || other == unit || !other->IsAlive())
+            continue;
+        if (!IsCrowdControlledForDamage(ai, other))
+            return true;
+    }
+    return false;
+}
+
 bool FindNonCcTargetStrategy::IsCcSpell(SpellInfo const* info)
 {
     if (!info)
@@ -543,6 +572,14 @@ bool FindNonCcTargetStrategy::IsCcBotReadyFor(PlayerbotAI* memberAi, Player* pla
         SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!info || (info->TargetCreatureType && !(info->TargetCreatureType & unit->GetCreatureTypeMask())))
             continue;
+        // Never hold a mark for a CC the creature type rules reject
+        // (Hibernate on a humanoid, ...): the failed cast must not block DPS.
+        ai::autocc::Spell const ccSpell = ai::autocc::SpellFromName(spellName);
+        if (!ai::autocc::SpellFitsCreature(ccSpell, unit->GetCreatureType()))
+            continue;
+        std::uint32_t const kind = ai::autocc::SpellPermissionKind(ccSpell);
+        if (kind != 0 && (memberAi->GetCcDeniedMask() & kind) != 0)
+            continue;
         return true;
     }
     return false;
@@ -621,6 +658,8 @@ void FindTargetStrategy::GetPlayerCount(Unit* creature, int* tankCount, int* dps
 TravelTarget* LeaderTravelTargetValue::Calculate()
 {
     TravelTarget* target = AI_VALUE(TravelTarget*, "travel target");
+    if (target && ai::TbTravelSuppressesGroupMovement(target->IsTbPinned()))
+        return target;
 
     Player* player = ai->GetGroupMaster();
     if (!player || player == bot || !PlayerbotAIStorage::Instance().GetAI(player) || !ai->IsSafe(player))

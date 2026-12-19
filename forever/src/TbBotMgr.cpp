@@ -66,6 +66,7 @@
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
 #include "host/run/TbRunHooks.h"  // TBF-B1 finding 7: OnBotLogout (an ended run record goes with its leader)
 #endif
+#include "host/TbGameObjectUse.h"
 #include "host/TbH4.h"            // H4: the server-side trigger gate of an `.tb enter map` entry (ServerAtGate)
 #include "host/TbEnterPure.h"     // the entry job's core-free rules: the live route, the follower wait
 #include "host/chat/TbChatIn.h"
@@ -79,6 +80,7 @@
 #include "host/TbPetHelpers.h"
 #include "host/pool/TbPoolDb.h"
 #include "host/pool/TbPoolDayRhythm.h"
+#include "ai/playerbot/policy/world/ForeverRacePairs.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -97,6 +99,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <shared_mutex>
 #include <vector>
 
 namespace TortoiseBots
@@ -127,7 +130,7 @@ constexpr uint32 EntryNoProgressMs = 20000;
 // Capped so a login or a long pause cannot replay a huge step into the engine.
 constexpr uint32 MaxAiElapsedMs = 10000;
 
-// The core's reason for refusing a far teleport (Map::PlayerCannotEnter, Maps/Map.cpp:1991-2037), in words.
+// The core's reason for refusing a far teleport (Map::PlayerCannotEnter, Maps/Map.cpp:1996-2042), in words.
 std::string AbortReasonText(TransferAbortParams const& denied)
 {
     char const* what = nullptr;
@@ -154,8 +157,8 @@ std::string AbortReasonText(TransferAbortParams const& denied)
 
 namespace
 {
-// L8 (package L): reason TRANSFER_ABORT_DIFFICULTY has two sources (Maps/Map.cpp:2005: no MapDifficulty row, id 0; Player::Satisfy,
-// Entities/Player/Player.cpp:21946: a failed MapDifficultyXCondition, id != 0). For the second, read the failed condition's PlayerCondition: a
+// L8 (package L): reason TRANSFER_ABORT_DIFFICULTY has two sources (Maps/Map.cpp:2010: no MapDifficulty row, id 0; Player::Satisfy,
+// Entities/Player/Player.cpp:22123: a failed MapDifficultyXCondition, id != 0). For the second, read the failed condition's PlayerCondition: a
 // minimum level the player is under is "level too low for this instance (needs N)" (measured live: level 9 refused, 10 allowed for Ragefire
 // Chasm); any other condition is "refused by an entry condition". The text of the other reasons is AbortReasonText's.
 std::string EntryRefusalText(TransferAbortParams const& denied, uint32 mapId, Player* who)
@@ -206,7 +209,7 @@ std::string EntryRefusalCode(TransferAbortParams const& denied, std::string cons
 }
 
 // N1 (package N): the ONE place the module asks the core whether a character may enter a map. Map::PlayerCannotEnter reaches InstanceMap::CannotEnter
-// (Maps/Map.cpp:3151-3157), which ABORTS the server when the player already stands in the instance it is asked about (live: package L, twice). So the
+// (Maps/Map.cpp:3156-3162), which ABORTS the server when the player already stands in the instance it is asked about (live: package L, twice). So the
 // question is never asked for a character that is not in the world, is being teleported, or whose map id IS the one asked about. Returns the code and the
 // reason in words; an empty code = the core has no objection (or the map is not a dungeon).
 // H4 (C1): CanEnterMap (below) and the entry code both go through here: `grep PlayerCannotEnter forever/src` finds this one call.
@@ -364,6 +367,7 @@ void BotMgr::LoadConfig()
     _engineByDefault = sConfigMgr->GetBoolDefault("TortoiseBots.Slice.EngineByDefault", false);
     _raidsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.Raid.Enable", false);
     _capitalErrandsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.CapitalErrands", true);
+    _duelPercent = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.DuelPercent", 25), 0, 100));
     _guildMailEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildMail", true);
     _guildMailAllowMixed = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildMail.AllowMixedGuild", false);
     _guildsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Guilds", true);
@@ -1155,6 +1159,8 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
         return "no such account";
     if (!sObjectMgr->GetPlayerInfo(race, playerClass))
         return "that race and class do not go together";
+    if (!world::IsForeverPair(race, playerClass))
+        return "Forever does not offer that race and class together";
     if (ObjectMgr::CheckPlayerName(name, LOCALE_enUS, true) != CHAR_NAME_SUCCESS)
         return "that name is not allowed";
     if (!sCharacterCache->GetCharacterGuidByName(name).IsEmpty())
@@ -1504,7 +1510,7 @@ BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, Obje
     AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(triggerId);
     if (!at)
         return { "bad-id", "no such area trigger in AreaTrigger.db2" };
-    // The trigger's target: the same row the core's handler reads (areatrigger_teleport, ObjectMgr::GetAreaTrigger, MiscHandler.cpp:706).
+    // The trigger's target: the same row the core's handler reads (areatrigger_teleport, ObjectMgr::GetAreaTrigger, MiscHandler.cpp:704).
     AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(triggerId);
     if (!target)
         return { "bad-id", "the area trigger has no areatrigger_teleport target (it leads nowhere)" };
@@ -1544,6 +1550,79 @@ BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, Obje
     me->GetMotionMaster()->Clear();
     TC_LOG_INFO("tortoisebots", "BotMgr: {} enters through area trigger {} (map {}){}", me->GetName(), triggerId, targetMap, direct ? ", direct teleport (D1 fallback)" : "");
     return {};
+}
+
+BotMgr::EntryStart BotMgr::StartObjectEntries(std::vector<Player*> const& members, ObjectGuid object, uint32 targetMap)
+{
+    if (members.empty() || !members.back()->HasItemCount(enterpure::kSewerKey))
+        return { "no-key", "the last entrant must carry the Sewer Key" };
+    EntryStart refusal;
+    ObjectGuid previous = ObjectGuid::Empty;
+    auto check = [&](Player* me) -> EntryStart
+    {
+        auto itr = _bots.find(me->GetGUID());
+        if (itr == _bots.end() || FindBot(me->GetGUID()) != me || !me->IsInWorld() || me->IsBeingTeleported())
+            return { "unavailable", "the bot is not ready to enter" };
+        Bot const& bot = itr->second;
+        if (bot.entry.active)
+            return { "duplicate", "an entry of this bot is running already" };
+        if (!me->IsAlive() || me->IsInCombat() || me->IsInFlight() || engine::InFlight(bot.brain.get()))
+            return { "unavailable", "the bot must be alive, grounded and out of combat" };
+        if (me->GetMapId() == targetMap || !sMapStore.LookupEntry(targetMap))
+            return { "bad-id", "expected a different destination map" };
+        GameObject* go = me->GetGameObjectIfCanInteractWith(object);
+        if (!go || !go->isSpawned() || !me->GetSession())
+            return { "not-in-range", "gather at the entrance object first" };
+        if (me->GetMapId() != 0 || !enterpure::ValidObjectEntry(go->GetEntry(), targetMap, false, false))
+            return { "bad-id", "the entrance object does not lead to that map" };
+        Player* holder = members.back();
+        if (me != holder && (!me->GetGroup() || me->GetGroup() != holder->GetGroup() ||
+            !me->IsInMap(holder) || me->GetExactDist(holder) > 40.0f))
+            return { "no-key", "gather the party with the Sewer Key holder" };
+        WorldSafeLocsEntry const* landing = sObjectMgr->GetWorldSafeLoc(1104130);
+        if (!landing || landing->Loc.GetMapId() != targetMap)
+            return { "no-entrance", "the sewer resurrection landing is unavailable" };
+        if (EntryCheck const admission = CheckEntry(me, targetMap); !admission.code.empty())
+            return { admission.code, admission.text };
+        return {};
+    };
+    enterpure::StartObjectParty(members, [&](Player* me)
+    {
+        refusal = check(me);
+        if (!refusal.code.empty())
+            refusal.text = me->GetName() + ": " + refusal.text;
+        return refusal.code.empty();
+    }, [&](Player* me)
+    {
+        Bot& bot = _bots.at(me->GetGUID());
+        Entry entry;
+        entry.active = true;
+        entry.entranceObject = object;
+        entry.keyHolder = members.back()->GetGUID();
+        entry.targetMap = targetMap;
+        entry.leader = previous;
+        entry.group = me->GetGroup() ? me->GetGroup()->GetGUID() : ObjectGuid::Empty;
+        entry.sourceMap = me->GetMapId();
+        entry.sourceX = me->GetPositionX();
+        entry.sourceY = me->GetPositionY();
+        entry.sourceZ = me->GetPositionZ();
+        entry.sourceO = me->GetOrientation();
+        entry.phase = previous.IsEmpty() ? "using-object" : "waiting-leader";
+        bot.entry = entry;
+        bot.block.clear();
+        bot.blockText.clear();
+        previous = me->GetGUID();
+        bot.following = false;
+        bot.chasing.Clear();
+        me->AttackStop();
+        if (!engine::InFlight(bot.brain.get()))
+        {
+            me->GetMotionMaster()->Clear();
+            me->StopMoving();
+        }
+        DropBrain(bot);
+    });
+    return refusal;
 }
 
 BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint32 safeLocId, uint32 targetMap, ObjectGuid leader)
@@ -1638,8 +1717,8 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             me->StopMoving();
         }
         // N6: only a landing the entry job itself started (its handler, its direct teleport, or the core's own static
-        // spawn the bot walked into) is `entered=trigger|order`; any other way onto the map is `other`.
-        bot.entered = (e.teleporting || e.serverAt) ? (e.direct ? "order" : "trigger") : "other";
+        // spawn the bot walked into) is `entered=trigger|order|object`; any other way onto the map is `other`.
+        bot.entered = e.teleporting && !e.entranceObject.IsEmpty() ? "object" : (e.teleporting || e.serverAt) ? (e.direct ? "order" : "trigger") : "other";
         bot.block.clear();
         bot.blockText.clear();
         uint32 const instanceId = me->GetInstanceId();
@@ -1648,7 +1727,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         std::pair<uint32, uint32> const landedKey{ me->GetMapId(), instanceId };
         if (e.triggerId && instanceId && (!_entryTriggerByInstance.count(landedKey) || (landedScript && landedScript->GetEntranceLocation() == 0)))
             _entryTriggerByInstance[landedKey] = e.triggerId;
-        TC_LOG_INFO("tortoisebots", "BotMgr: {} entered map {} (instance {}) through area trigger {}", me->GetName(), e.targetMap, instanceId, e.triggerId);
+        TC_LOG_INFO("tortoisebots", "BotMgr: {} entered map {} (instance {}) via {} (trigger {})", me->GetName(), e.targetMap, instanceId, bot.entered, e.triggerId);
         bot.entry = Entry();
         return;
     }
@@ -1692,7 +1771,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 
     // Followers enter after their leader, into the leader's own instance. The core picks that instance for the follower itself
     // - a human group member's live copy first, then an active instance lock, then the party's recent instance
-    // (MapManager.cpp:267-302) - so the follower is released only when that selection is the leader's copy, read here right
+    // (MapManager.cpp:287-326) - so the follower is released only when that selection is the leader's copy, read here right
     // before the transfer (and again on every step of a queued entry).
     bool leaderIn = true;
     if (!e.leader.IsEmpty())
@@ -1728,6 +1807,46 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
                 e.released = true;
                 break;
         }
+    }
+
+    if (!e.entranceObject.IsEmpty())
+    {
+        if (!leaderIn)
+            return;
+        if (me->IsInFlight() || engine::InFlight(bot.brain.get()))
+        {
+            FailEntry(bot, "unavailable", "the bot left the ground before clicking");
+            return;
+        }
+        if (me->GetMapId() != e.sourceMap || (me->GetGroup() ? me->GetGroup()->GetGUID() : ObjectGuid::Empty) != e.group)
+        {
+            FailEntry(bot, "group-changed", "the entrance map or party changed");
+            return;
+        }
+        if (EntryCheck const check = CheckEntry(me, e.targetMap); !check.code.empty())
+        {
+            FailEntry(bot, check.code, check.text);
+            return;
+        }
+        Player* holder = ObjectAccessor::FindPlayer(e.keyHolder);
+        if (!holder || holder->IsBeingTeleported() || !holder->HasItemCount(enterpure::kSewerKey) ||
+            (me != holder && (!me->GetGroup() || me->GetGroup() != holder->GetGroup() ||
+                !me->IsInMap(holder) || me->GetExactDist(holder) > 40.0f)))
+        {
+            FailEntry(bot, "no-key", "the reserved Sewer Key holder left the grate or lost the key");
+            return;
+        }
+        GameObject* object = me->GetGameObjectIfCanInteractWith(e.entranceObject);
+        if (!object || !object->isSpawned() || me->GetMapId() != 0 ||
+            !enterpure::ValidObjectEntry(object->GetEntry(), e.targetMap, false, false) ||
+            !tbhost::UseGameObject(me, object) || !me->IsBeingTeleported())
+        {
+            FailEntry(bot, "object-refused", "the entrance object did not start a transfer; check range, key and conditions");
+            return;
+        }
+        e.teleporting = true;
+        e.phase = "teleporting";
+        return;
     }
 
     if (e.serverAt)
@@ -1867,7 +1986,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     }
     if (e.direct)
     {
-        // D1's fallback: the handler's last step without the walk (MiscHandler.cpp:798-804): the instance's entrance when it names one, else the trigger's target.
+        // D1's fallback: the handler's last step without the walk (MiscHandler.cpp:796-802): the instance's entrance when it names one, else the trigger's target.
         AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(e.triggerId);
         WorldSafeLocsEntry const* entrance = me->GetInstanceEntrance(e.targetMap);
         bool const started = target && (entrance ? me->TeleportTo(entrance->Loc, TELE_TO_NOT_LEAVE_TRANSPORT) : me->TeleportTo(target->Loc, TELE_TO_NOT_LEAVE_TRANSPORT));
@@ -1880,7 +1999,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     else
     {
         // The core's own area-trigger handler for a bot inside the box: the typed packet {trigger, Entered}; the handler checks the box, the corpse rule,
-        // the entry rule and teleports to the instance's entrance (MiscHandler.cpp:588-806). A bot session is a WorldSession: the handler is a public member.
+        // the entry rule and teleports to the instance's entrance (MiscHandler.cpp:586-804). A bot session is a WorldSession: the handler is a public member.
         WorldPackets::AreaTrigger::AreaTrigger packet{ WorldPacket(CMSG_AREA_TRIGGER) };
         packet.AreaTriggerID = int32(e.triggerId);
         packet.Entered = true;
@@ -1937,7 +2056,7 @@ void BotMgr::MarkPractice(ObjectGuid botGuid)
 }
 
 // D2 (the lead's decision of 2026-11-19): the entrance of a dungeon is given to the instance's script by the host, so a release inside revives the
-// bot at the entrance INSIDE the instance (Player::RepopAtGraveyard asks the script first, Player.cpp:5363-5364, and revives in place for every
+// bot at the entrance INSIDE the instance (Player::RepopAtGraveyard asks the script first, Player.cpp:5389-5390, and revives in place for every
 // non-raid dungeon, :5354; without an entrance it falls to the closest graveyard, which for Ragefire Chasm and an Alliance bot is Razor Hill).
 // InstanceScript::SetEntranceLocation is a public member (InstanceScript.h:293). Once per instance; the trigger the first entry used is the source, else
 // ObjectMgr::GetMapEntranceTrigger(map) (the first areatrigger_teleport row that leads into the map; a dungeon with several entrances needs the entry's own).
@@ -1956,7 +2075,7 @@ bool BotMgr::IsCommandedHere(Bot const& bot, Player* me) const
 // retried at the next think (the log line is once per (map, instance)). The trigger of the last entry into the instance is used only when its target is this
 // map (a stale RFC trigger must not name an entrance for Deadmines); otherwise the first trigger that leads into the map (ObjectMgr::GetMapEntranceTrigger).
 // InstanceScript::SetEntranceLocation is public (InstanceScript.h:293). D2: the bot then revives at the entrance inside the instance after a release
-// (Player::RepopAtGraveyard, Player.cpp:5363-5364) instead of at the zone's graveyard (Razor Hill for Ragefire Chasm).
+// (Player::RepopAtGraveyard, Player.cpp:5389-5390) instead of at the zone's graveyard (Razor Hill for Ragefire Chasm).
 void BotMgr::EnsureEntrance(Bot const& bot, Player* me)
 {
     Map* map = me->GetMap();
@@ -1984,6 +2103,14 @@ void BotMgr::EnsureEntrance(Bot const& bot, Player* me)
     if (auto const itr = _entryTriggerByInstance.find(key); itr != _entryTriggerByInstance.end())
         if (AreaTriggerTeleport const* used = sObjectMgr->GetAreaTrigger(itr->second); used && used->Loc.GetMapId() == mapId)
             safeLocId = used->ID;
+    // The scripted Sewer Grate has no area trigger. The inside location
+    // is the pinned core's 2026_11_22_71 sewer landing (1104131 is outside).
+    if (!safeLocId && mapId == 2959)
+        safeLocId = 1104130;
+    // Blackmaw Hold's entrance is a server-side area trigger (areatrigger_template_actions 326 -> safe loc 1104126, map 2974, in the
+    // pinned core's 2026_11_19_70 SQL). It has no client trigger row, so the fallback below cannot find it: a wipe would revive at the zone.
+    if (!safeLocId && mapId == 2974)
+        safeLocId = 1104126;
     if (!safeLocId)
         if (AreaTriggerTeleport const* first = sObjectMgr->GetMapEntranceTrigger(mapId); first && first->Loc.GetMapId() == mapId)
             safeLocId = first->ID;
@@ -2018,9 +2145,17 @@ bool BotMgr::ReleaseHasEntrance(Player* bot) const
     if (!map || !map->ToInstanceMap() || !map->IsDungeon())
         return true;                      // not inside a dungeon: the stock rules (a graveyard is where the core sends a ghost)
     // The stricter of the two entrance checks (P4's InstanceEntranceKnownCompat names a real world_safe_locs row, H4's was only non-zero): the core's own
-    // lookup (RepopAtGraveyard, Player.cpp:5363-5364) uses the row, so an id with no row would fall back to the zone's graveyard outside.
+    // lookup (RepopAtGraveyard, Player.cpp:5389-5390) uses the row, so an id with no row would fall back to the zone's graveyard outside.
     uint32 const entrance = InstanceEntrance(bot);
-    return entrance != 0 && sObjectMgr->GetWorldSafeLoc(entrance) != nullptr;
+    if (entrance != 0 && sObjectMgr->GetWorldSafeLoc(entrance) != nullptr)
+        return true;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // A fresh instance of a player-led party has no entrance yet (EnsureEntrance sets one only for a commanded crew): the release
+    // then revives at the map's own entrance trigger, set for that one release (ReleaseSpiritAction::FallbackEntrance, #1272).
+    return ai::MapEntranceFallbackDoor(bot) != 0;
+#else
+    return false;
+#endif
 }
 
 // N2/N3 (package N): the bounded wait. A dead commanded bot in a dungeon of its group that has lain for DeadBackstopMs releases itself through the core's own
@@ -2055,8 +2190,10 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
     float const bodyX = corpse ? corpse->GetPositionX() : me->GetPositionX();
     float const bodyY = corpse ? corpse->GetPositionY() : me->GetPositionY();
     float const bodyZ = corpse ? corpse->GetPositionZ() : me->GetPositionZ();
-    uint32 const door = script
+    uint32 door = script
         ? ai::PickRepopEntrance(me, map->GetId(), bodyX, bodyY, bodyZ) : 0;
+    if (!door && script)
+        door = ai::MapEntranceFallbackDoor(me);   // a fresh instance with no entrance of its own (#1272)
     if (door)
         script->SetTemporaryEntranceLocation(door);
 #endif
@@ -2526,7 +2663,7 @@ void BotMgr::Update(uint32 diff)
         if (orderOwnsBot)
         {
             if (tbhost::errands::HasActiveErrand(me))
-                tbhost::errands::ClearBotCapitalErrands(guid);
+                tbhost::errands::CancelBotCapitalErrands(guid);
             if (tbhost::ah_market::HasActiveErrand(me))
                 tbhost::ah_market::ClearBotAhMarket(guid);
             if (tbhost::guild_mail::HasActiveErrand(me))
@@ -2606,6 +2743,8 @@ void BotMgr::Update(uint32 diff)
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickRelistLedger(me);
         tbhost::guild_orders::TickEnchantOrder(me);
+        if (freePool && !orderOwnsBot)
+            tbhost::errands::TickBotDuel(me);
         if (freePool && _capitalErrandsEnabled && !orderOwnsBot)
             tbhost::errands::TickCapitalErrands(me, diff);
         if (bot.owned && !orderOwnsBot)
@@ -2663,6 +2802,25 @@ void BotMgr::Update(uint32 diff)
         return TurnSituationFrom(facts);
     };
     uint32 const turnNowMs = getMSTime();
+    struct HumanPosition
+    {
+        Map const* map;
+        float x;
+        float y;
+    };
+
+    float const nearYd = engine::PoolNearPlayerYd();
+    float const nearYdSquared = nearYd * nearYd;
+    std::vector<HumanPosition> humans;
+    if (nearYd > 0.0f)
+    {
+        std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
+        for (auto const& entry : ObjectAccessor::GetPlayers())
+            if (Player* player = entry.second; player && player->IsInWorld() && player->GetSession()
+                && !player->GetSession()->IsBot())
+                humans.push_back({ player->GetMap(), player->GetPositionX(), player->GetPositionY() });
+    }
+
     _dueTurns.clear();
     for (ObjectGuid const& guid : _turnOrder)
     {
@@ -2680,6 +2838,13 @@ void BotMgr::Update(uint32 diff)
         uint32 const sinceEngineMs = bot.lastPollMs ? getMSTimeDiff(bot.lastPollMs, turnNowMs) : diff;
         DueTurn turn{ static_cast<uint32>(guid.GetCounter()), bot.turnDueMs, situation };
         turn.ready = TurnIsReady(engine::NextThinkMs(bot.brain.get()), sinceEngineMs);
+        if (Player* player = bot.session ? bot.session->GetPlayer() : nullptr; player && player->IsInWorld())
+        {
+            turn.nearPlayer = std::any_of(humans.begin(), humans.end(), [player, nearYdSquared](HumanPosition const& human)
+            {
+                return player->GetMap() == human.map && player->GetExactDist2dSq(human.x, human.y) <= nearYdSquared;
+            });
+        }
         turn.dueAtOnce = dueAtOnce;
         _dueTurns.push_back(turn);
     }
@@ -2795,6 +2960,15 @@ void BotMgr::Update(uint32 diff)
     {
         _actionCountsElapsedMs = 0;
         engine::DumpActionCounts();
+    }
+
+    // Per-role GCD gap metrics every minute when AiPlayerbot.ReactionMetrics is enabled.
+    _reactionMetricsElapsedMs += diff;
+    if (_reactionMetricsElapsedMs >= 60u * 1000u)
+    {
+        _reactionMetricsElapsedMs = 0;
+        for (std::string const& line : engine::TakeReactionMetricLines())
+            TC_LOG_INFO("tortoisebots", "{}", line);
     }
 }
 
@@ -3097,6 +3271,8 @@ void BotMgr::Think(Bot& bot, Player* me)
 #endif
         else if (master->GetTransport())
             reason = "master aboard";      // #577: a plain teleport would land on the deck (or in the shaft)
+        else if (master->IsInFlight())
+            reason = "master in flight";
         else if (sameMap && inInstance)
         {
             // D4 (slice 4): inside an instance the 100-yd distance catch-up is off. A bot that fell behind WALKS (the engine's own follow); nothing is put in `stuck`.
@@ -3125,6 +3301,11 @@ void BotMgr::Think(Bot& bot, Player* me)
             wanted = false;                     // an open order owns the walk: the catch-up would undo the trip
             bot.followBlocked = false;
         }
+        else if (engine::HasPinnedTravelTarget(me))
+        {
+            wanted = false;
+            bot.followBlocked = false;
+        }
         else if (bot.catchUpCooldownMs > 0)
             reason = "catch-up cooldown";
 
@@ -3138,23 +3319,60 @@ void BotMgr::Think(Bot& bot, Player* me)
                 reason = denied;
             else
             {
-                bot.placed = true;
-                bot.following = false;
-                bot.chasing.Clear();
-                bot.trail.clear();
-                bot.outOfSightMs = 0;
-                bot.catchUpCooldownMs = CatchUpCooldownMs;
-                me->AttackStop();
-                me->GetMotionMaster()->Clear();
-                if (me->TeleportTo(master->GetWorldLocation()))
+                // Land on a known piece of the master's floor: the master's own
+                // spot first, then a ring beside it clear of walls, never inside
+                // geometry or on another level.
+                Map* masterMapPtr = master->GetMap();
+                float const masterX = master->GetPositionX();
+                float const masterY = master->GetPositionY();
+                float const masterZ = master->GetPositionZ();
+                WorldLocation landing = master->GetWorldLocation();
+                bool foundLanding = false;
+                for (int i = 0; masterMapPtr && i < tbhost::catchup::CatchUpLandingCandidateCount(); ++i)
                 {
-                    bot.followBlocked = false;
-                    bot.instanceExit = false;
-                    bot.instanceExitMaster.Clear();
-                    ++bot.catchups;
-                    return;
+                    float dx = 0.0f, dy = 0.0f;
+                    if (!tbhost::catchup::CatchUpLandingOffsetAt(i, dx, dy))
+                        break;
+                    float const x = masterX + dx;
+                    float const y = masterY + dy;
+                    if (!Trinity::IsValidMapCoord(x, y))
+                        continue;
+                    float const searchStart = masterZ + 2.0f + tbhost::catchup::kCatchUpLandingMaxStepYd;
+                    float const groundZ = masterMapPtr->GetHeight(PhasingHandler::GetEmptyPhaseShift(), x, y, searchStart, true,
+                        2.0f * tbhost::catchup::kCatchUpLandingMaxStepYd + 2.0f);
+                    bool const floorKnown = groundZ > INVALID_HEIGHT;
+                    bool const isMasterSpot = dx == 0.0f && dy == 0.0f;
+                    bool const seesMaster = isMasterSpot || !floorKnown ||
+                        IsInLineOfSightCompat(masterMapPtr, masterX, masterY, masterZ + 1.0f, x, y, groundZ + 1.0f);
+                    if (!tbhost::catchup::CatchUpLandingOk(floorKnown, groundZ, masterZ, seesMaster, isMasterSpot))
+                        continue;
+                    landing = WorldLocation(master->GetMapId(), x, y, groundZ, master->GetOrientation());
+                    foundLanding = true;
+                    break;
                 }
-                reason = "Player::TeleportTo refused the teleport";
+                // No floor beside the master (swimming, on a boat, mid-jump): land on the master's own spot as
+                // before; the master stands there, so it is never inside geometry.
+                if (!foundLanding)
+                    landing = master->GetWorldLocation();
+                {
+                    bot.placed = true;
+                    bot.following = false;
+                    bot.chasing.Clear();
+                    bot.trail.clear();
+                    bot.outOfSightMs = 0;
+                    bot.catchUpCooldownMs = CatchUpCooldownMs;
+                    me->AttackStop();
+                    me->GetMotionMaster()->Clear();
+                    if (me->TeleportTo(landing))
+                    {
+                        bot.followBlocked = false;
+                        bot.instanceExit = false;
+                        bot.instanceExitMaster.Clear();
+                        ++bot.catchups;
+                        return;
+                    }
+                    reason = "Player::TeleportTo refused the teleport";
+                }
             }
         }
 

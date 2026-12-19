@@ -1270,6 +1270,10 @@ bool GatherTravelDestination::IsActiveAt(Player* bot, const PlayerTravelInfo& in
         // the template's nearest spawn, so a depleted spawn beside the bot refused a farther one that may still stand.
         WorldPosition const botPos(bot);
         bool const out = point ? (point->GetMapId() != botPos.GetMapId() || point->distance(botPos) > GetRadiusMax()) : IsOut(botPos);
+        // A herb/ore spawn its pool moved elsewhere or that waits on a respawn (#1261) is dead on the way too: the trip
+        // ends now instead of at the empty spot.
+        if (out && point && GetEntry() <= 0 && !tbhost::travel::GatherSpawnLive(bot, *point))
+            return false;
         if (!out)
         {
             if (this->GetEntry() > 0)
@@ -1342,14 +1346,31 @@ TravelTarget::TravelTarget(PlayerbotAI* ai) : AiObject(ai)
     SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
 }
 
-void TravelTarget::SetTarget(TravelDestination* tDestination1, WorldPosition* wPosition1) {
-    if (dynamic_cast<TemporaryTravelDestination*>(tDestination) && tDestination1 != tDestination)
-        delete tDestination;
+// #1295: a temporary destination (a `.tb travel` point) is never deleted, only retired here for good. Its pointer is
+// shared: ChooseTravelTargetAction's group copy (a local TravelTarget takes a member's destination and CopyTarget hands it
+// to the bot, then the local's destructor deleted it under both owners), and UnstuckAction's keep path (the reset deleted
+// the destination, then SetTarget put the freed pointer back and deleted it a second time). Each was a use-after-free or
+// a double free of heap memory the bots' AI objects reused: the worldserver crashed in Trigger/Value code within minutes
+// of a `.tb travel` flood. One small object per `.tb travel` order stays allocated instead (a few hundred bytes).
+static void RetireTemporaryDestination(TravelDestination* destination)
+{
+    static std::mutex lock;
+    static std::vector<TravelDestination*> retired;
+    if (!destination)
+        return;
+    std::lock_guard<std::mutex> guard(lock);
+    retired.push_back(destination);
+}
 
+void TravelTarget::SetTarget(TravelDestination* tDestination1, WorldPosition* wPosition1) {
+    // Release the old spot before a temporary destination is deleted: ReleaseGrindSpot reads
+    // the destination, and reading it after the delete crashed the server (a second .tb travel).
     if (tDestination != tDestination1)
     {
         sTravelMgr.ReleaseGrindSpot(tDestination);
         sTravelMgr.AcquireGrindSpot(tDestination1);
+        if (dynamic_cast<TemporaryTravelDestination*>(tDestination))
+            RetireTemporaryDestination(tDestination);
     }
 
     wPosition = wPosition1;
@@ -1376,15 +1397,55 @@ void TravelTarget::SetTarget(TravelDestination* tDestination1, WorldPosition* wP
 
 TravelTarget::~TravelTarget()
 {
+    if (dynamic_cast<TemporaryTravelDestination*>(tDestination))
+    {
+        RetireTemporaryDestination(tDestination);
+        tDestination = nullptr;
+    }
     // A bot that logs out must not leave its grind spot counted as taken, or the
     // pool would slowly fill the world with "crowded" spots nobody is on.
     sTravelMgr.ReleaseGrindSpot(tDestination);
+}
+
+void TravelTarget::FinishTbTravel(char const* status, char const* reason)
+{
+    if (!tbPinned)
+        return;
+
+    std::int32_t distYd = -1;
+    if (bot && wPosition && wPosition->GetMapId() == bot->GetMapId())
+        distYd = ai::TbTravelRoundedDistanceYd(wPosition->distance(WorldPosition(bot)));
+
+    tbPinned = false;
+    forced = false;
+
+    if (ai)
+    {
+        if (AiObjectContext* context = ai->GetAiObjectContext())
+        {
+            if (auto* lentVal = context->GetValue<bool>("manual bool", ai::kTbTravelLentStrategyKey))
+            {
+                if (lentVal->Get())
+                {
+                    ai->ChangeStrategy("-travel", BotState::BOT_STATE_NON_COMBAT);
+                    lentVal->Set(false);
+                }
+            }
+            if (auto* activeVal = context->GetValue<bool>("travel target active"))
+                activeVal->Reset();
+        }
+        sPlayerbotAIConfig.logEvent(ai, ai::kTbTravelEventName, status ? status : "",
+            std::to_string(distYd), reason ? reason : "");
+    }
+
+    sTravelMgr.SetNullTravelTarget(this);
 }
 
 void TravelTarget::CopyTarget(TravelTarget* const target) {
     SetTarget(target->tDestination, target->wPosition);
     groupMember = target->groupMember;
     forced = target->forced;
+    tbPinned = target->tbPinned;
     relevance = target->relevance;
     extendRetryCount = target->extendRetryCount;
 }
@@ -1405,10 +1466,13 @@ void TravelTarget::SetStatus(TravelStatus status) {
     case TravelStatus::TRAVEL_STATUS_TRAVEL:
         // Short-hop floor (TravelStatusTravelMsFloor): a trip picked a few
         // yards out used to budget ~4 s - one move visit - so failing
-        // dispatch timed it out before the 6-fail drop could engage. Far
-        // trips keep their computed clock.
-        statusTime = (uint32)ai::TravelStatusTravelMsFloor(
-            (std::int64_t)GetMaxTravelTime() * 2 + sPlayerbotAIConfig.maxWaitForMove);
+        // dispatch timed it out before the 6-fail drop could engage. Gather
+        // trips keep at least 5 min so a roadside fight or corpse run does
+        // not expire the walk en route; far trips keep their computed clock.
+        statusTime = (uint32)ai::GatherTravelStatusMs(
+            ai::TravelStatusTravelMsFloor(
+                (std::int64_t)GetMaxTravelTime() * 2 + sPlayerbotAIConfig.maxWaitForMove),
+            GatherTravelDestination::AsNode(tDestination) != nullptr);
         break;
     case TravelStatus::TRAVEL_STATUS_WORK:
         statusTime = tDestination->GetExpireDelay();
@@ -1480,6 +1544,11 @@ bool TravelTarget::IsDestinationActive()
         PlayerTravelInfo const info(player);
         if (!ai::GatherPointInSight(sameMap, sameMap ? wPosition->distance(playerPos) : 0.0f, sPlayerbotAIConfig.sightDistance))
             return node->IsPossibleAt(info, &at);
+        // Clear the 1 s object-list cache once inside sight of the gather spot so
+        // GatherNodeStandsAt and GatherNodeAtPoint do not judge a live node from
+        // a scan taken outside sight distance moments earlier.
+        if (AiObjectContext* playerContext = PlayerbotAIStorage::Instance().GetAI(player)->GetAiObjectContext())
+            playerContext->ClearValues("nearest game objects no los");
         return node->IsActiveAt(player, info, &at);
     }
 
@@ -1564,8 +1633,23 @@ void TravelTarget::CheckStatus()
 
     if (!ai->HasStrategy("travel", BotState::BOT_STATE_NON_COMBAT) && !ai->HasStrategy("travel once", BotState::BOT_STATE_NON_COMBAT))
     {
+        if (tbPinned)
+        {
+            FinishTbTravel("given-up", "strategy");
+            return;
+        }
         ai->TellDebug(ai->GetMaster(), "The target is clearing because it was a travel once destination.", "debug travel");
         sTravelMgr.SetNullTravelTarget(this);
+        return;
+    }
+
+    if (tbPinned)
+    {
+        bool const onTransport = bot && bot->GetTransport() != nullptr;
+        bool const sameMap = bot && wPosition && wPosition->GetMapId() == bot->GetMapId();
+        float const dist = sameMap ? wPosition->distance(WorldPosition(bot)) : 0.0f;
+        if (ai::TbTravelArrived(sameMap, onTransport, dist))
+            FinishTbTravel("arrived", "");
         return;
     }
 
@@ -1610,6 +1694,9 @@ void TravelTarget::CheckStatus()
             // WorkIdlePolicy.h; the caller only clears it.
             ai->GetAiObjectContext()->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Set(time_t(0));
             SetStatus(TravelStatus::TRAVEL_STATUS_WORK);
+            // Reset the 2 s cached "travel target working" value so arrival actions
+            // can queue the gather node on the very next tick.
+            ai->GetAiObjectContext()->ClearValues("travel target working");
             return;
         }
         else if(IsForced()) return; //While traveling do not go into cooldown
@@ -1673,10 +1760,17 @@ void TravelTarget::CheckStatus()
             // Expire it so the next tick walks a live node; the dead one is
             // skipped (SetBestTarget requires IsActive). An arrived trip
             // (WORK) keeps today's behaviour. Owned bots keep the cooldown.
-            if (destinationInactive && GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL &&
-                sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() &&
+            // A gather trip whose node went inactive in TRAVEL (empty on arrival)
+            // or WORK (gathered and despawned) expires instead of holding a
+            // 1-minute COOLDOWN, so the next tick can pick another destination.
+            bool const isGatherNode = tDestination &&
                 (tDestination->GetPurpose() == TravelDestinationPurpose::GatherMining ||
-                 tDestination->GetPurpose() == TravelDestinationPurpose::GatherHerbalism))
+                 tDestination->GetPurpose() == TravelDestinationPurpose::GatherHerbalism);
+            if (ai::ShouldExpireGatherNodeOnInactive(destinationInactive,
+                    GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL,
+                    GetStatus() == TravelStatus::TRAVEL_STATUS_WORK,
+                    sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster(),
+                    isGatherNode))
             {
                 ai->TellDebug(ai->GetMaster(), "The target is expiring because its gather node is gone.", "debug travel");
                 // Remember the spawn point seen empty for about a respawn, so
@@ -1769,15 +1863,24 @@ void TravelTarget::CheckStatus()
         AiObjectContext* workContext = ai->GetAiObjectContext();
         Unit* grindPrey = workContext->GetValue<Unit*>("grind target")->Get();
         bool const hasAttackers = !bot->getAttackers().empty() || bot->IsInCombat();
+        bool const isGatherWork = GatherTravelDestination::AsNode(tDestination) != nullptr;
+        bool const hasAvailableLoot = isGatherWork && workContext->GetValue<bool>("has available loot")->Get();
+        bool const castingInProgress = isGatherWork && bot->IsNonMeleeSpellCast(false, true, true);
+        bool const hasWork = ai::GatherWorkHasActiveWork(isGatherWork, grindPrey != nullptr,
+            hasAttackers, hasAvailableLoot, castingInProgress);
         time_t const now = time(0);
         time_t anchor = workContext->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Get();
-        anchor = ai::WorkIdleAnchor(anchor, now, grindPrey != nullptr, hasAttackers);
+        anchor = ai::WorkIdleAnchor(anchor, now, hasWork, false);
         workContext->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Set(anchor);
-        if (ai::WorkIdleStale(anchor, now, grindPrey != nullptr, hasAttackers))
+        if (ai::WorkIdleStale(anchor, now, hasWork, false))
         {
             ai->TellDebug(ai->GetMaster(), "The target is expiring because there is nothing to do here.", "debug travel");
             sPlayerbotAIConfig.logEvent(ai, "WorkIdleStale", tDestination ? tDestination->GetShortName() : "unknown");
             workContext->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Set(time_t(0));
+            // If a gather arrival sat 30 s with no progress (blocked/unreachable
+            // node), remember the spot empty so the bot does not re-pick it at once.
+            if (isGatherWork && wPosition && wPosition->GetMapId() == bot->GetMapId())
+                ai->MarkEmptyGatherSpot(wPosition->GetMapId(), wPosition->getX(), wPosition->getY(), WorldTimer::getMSTime());
             // An AH visit with nothing to post or bid on: park the purpose like a
             // fruitless sale (AhAction), or the bot walks from auctioneer to
             // auctioneer re-picking AH every minute.
@@ -3598,6 +3701,7 @@ void TravelMgr::SetNullTravelTarget(TravelTarget* target) const
 {
     if (target)
     {
+        target->SetTbPinned(false);
         target->SetTarget(nullTravelDestination, nullWorldPosition);
         target->SetStatus(TravelStatus::TRAVEL_STATUS_NONE);
     }

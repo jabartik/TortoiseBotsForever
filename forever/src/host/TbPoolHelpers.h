@@ -117,8 +117,8 @@ inline float SafeLocZCompat(WorldSafeLocsEntry const* entry)
 }
 
 // The area id of the player's home bind (T Turtle Player::GetHomeBindAreaId, F the public m_homebindAreaId,
-// Player.h:2849). F fills it from the bound position: SetHomebind(*this, GetAreaId()) at init (Player.cpp:470), the
-// character_homebind load (Player.cpp:22056-22064) and a terrain read of m_homebind on the save/refresh path (Player.cpp:19684-19690).
+// Player.h:2859). F fills it from the bound position: SetHomebind(*this, GetAreaId()) at init (Player.cpp:472), the
+// character_homebind load (Player.cpp:22233-22241) and a terrain read of m_homebind on the save/refresh path (Player.cpp:19849-19855).
 // 0 when the player is null (no area).
 inline uint32 HomeBindAreaIdCompat(Player* bot)
 {
@@ -217,7 +217,7 @@ inline float AreaTeleportOrientationCompat(AreaTriggerTeleport const* at)
 // DEATH AND REVIVAL (ReviveFromCorpseAction.cpp, DeadValues.cpp, ReleaseSpiritAction.h)
 // ===============================================================================================================
 
-// The core's reclaim handler, with F's typed packet (MiscHandler.cpp:472-505). True only when the bot is alive afterwards: the
+// The core's reclaim handler, with F's typed packet (MiscHandler.cpp:518-551). True only when the bot is alive afterwards: the
 // core drops the request silently for a missing corpse, the reclaim delay or a ghost outside CORPSE_RECLAIM_RADIUS.
 inline bool ReclaimCorpseCompat(Player* bot)
 {
@@ -241,7 +241,7 @@ inline bool UnitIsSpiritHealerCompat(Unit* unit)
     return unit && unit->IsSpiritHealer();
 }
 
-// The core's own interact reach (GetNPCIfCanInteractWith: combat reach + 4 yd, Player.cpp:2048).
+// The core's own interact reach (GetNPCIfCanInteractWith: combat reach + 4 yd, Player.cpp:2070).
 inline bool SpiritHealerInReachCompat(Player* bot, Unit* healer)
 {
     Creature* creature = healer ? healer->ToCreature() : nullptr;
@@ -279,7 +279,7 @@ inline bool RepopAtGraveyardCompat(Player* bot)
     return true;
 }
 
-// F's BuildPlayerRepop refuses a dead, non-ghost player that still has a corpse on the same map (Player.cpp:4826-4829): the bot
+// F's BuildPlayerRepop refuses a dead, non-ghost player that still has a corpse on the same map (Player.cpp:4852-4855): the bot
 // would wedge in front of its own body after a relogin. A player wakes up as bones first. Turtle never had the guard.
 inline bool StaleCorpseBonesCompat(Player* bot)
 {

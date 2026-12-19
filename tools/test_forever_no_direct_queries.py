@@ -100,6 +100,8 @@ class NoDirectQueries(unittest.TestCase):
         allowed[GUARD_FILE] = GUARD_CALLS
         allowed[NATIVE_GUARD_FILE] = NATIVE_GUARD_CALLS
         allowed[CHAR_GUARD_FILE] = CHAR_GUARD_CALLS
+        # Registration schema probe, candidate count and guarded read.
+        allowed["forever/src/host/TbPoolAuth.h"] = 3
         allowed[REALM_COUNT_FILE] = REALM_COUNT_CALLS
         allowed[TRAVEL_SAVE_FILE] = TRAVEL_SAVE_CALLS
         allowed[TRAVEL_NODE_FILE] = TRAVEL_NODE_CALLS
@@ -349,7 +351,7 @@ class AsyncStatementsAreNeverDirectCommitted(unittest.TestCase):
         self.assertEqual(flags["CHAR_DEL_CHAR_INVENTORY_BY_ITEM"], {"ASYNC"})
         self.assertEqual(flags["CHAR_INS_MAIL"], {"ASYNC"})
         # a statement the core prepares for the synchronous connection is not async-only
-        self.assertNotEqual(flags["CHAR_UPD_AUCTION_EXPIRATION"], {"ASYNC"})
+        self.assertNotEqual(flags["CHAR_SEL_CHAR_ZONE"], {"ASYNC"})
         self.assertGreater(len(async_only(flags)), 100)
         unparsed = unparsed_core_prepares()
         self.assertEqual(unparsed, {}, f"a PrepareStatement call was not parsed, so the async sets are incomplete: {unparsed}")

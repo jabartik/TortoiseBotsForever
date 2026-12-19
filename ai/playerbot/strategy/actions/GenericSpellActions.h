@@ -5,6 +5,7 @@
 #include "playerbot/HealerManaPolicy.h"
 #include "playerbot/policy/heal/HealDownrankPolicy.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "playerbot/strategy/values/PartyMemberWithoutAuraValue.h"
 #include "host/TbUnitFacts.h"
 
 namespace ai
@@ -456,6 +457,19 @@ namespace ai
         virtual bool isUseful() override;
     };
 
+    // Self-target direct heals sharing the party downrank and start-gate logic.
+    class CastSelfHealAction : public HealPartyMemberAction
+    {
+    public:
+        CastSelfHealAction(PlayerbotAI* ai, std::string const& spell, uint8 estAmount, HealManaEfficiency efficiency)
+            : HealPartyMemberAction(ai, spell, estAmount, efficiency), selfSpell(spell) {}
+        std::string getName() override { return selfSpell; }
+        std::string GetTargetName() override { return "self target"; }
+
+    private:
+        std::string selfSpell;
+    };
+
 	class ResurrectPartyMemberAction : public CastSpellAction
 	{
 	public:
@@ -480,6 +494,9 @@ namespace ai
         virtual std::string getName() override { return PartyMemberActionNameSupport::getName(); }
         virtual std::string GetTargetName() override { return "party member to dispel"; }
         virtual std::string GetTargetQualifier() override { return std::to_string(dispelType); }
+        // #1296: a tank in a fight leaves the others' cleanses to the healer while one lives (Aku'mai: the paladin
+        // tank spent 11 turns on Purify Poison and lost the boss to the leader for 4 s). Itself and a healer still get it.
+        virtual bool isUseful() override;
 
     protected:
         uint32 dispelType;
@@ -532,7 +549,7 @@ namespace ai
         virtual void ClaimBuffCast(Unit* target) override;
         // Must match GreaterBuffOnPartyTrigger::GetTargetValue(): the member has
         // to lack the lower single-target buff as well (issue #378).
-        virtual std::string GetTargetQualifier() override { return GetSpellName() + (lowerSpell.empty() ? "" : "," + lowerSpell) + "-" + (ignoreTanks ? "1" : "0"); }
+        virtual std::string GetTargetQualifier() override { return PartyMemberAuraQualifier(GetSpellName() + (lowerSpell.empty() ? "" : "," + lowerSpell), ignoreTanks, true); }
 
     private:
         bool ignoreTanks;

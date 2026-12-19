@@ -10,7 +10,9 @@
 #include "host/TbGroupFinderPure.h"
 #include "host/TbH3.h"
 #include "host/TbHostBotLfg.h"
+#include "behavior/PlayerConvenience.h"
 #include "host/TbHostGroupFinder.h"
+#include "host/TbHostLfgRoles.h"
 #include "host/TbLfgFillPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/player/TbPlayerCmd.h"
@@ -28,6 +30,7 @@
 #include "ScriptMgr.h"
 #include "StringFormat.h"
 #include "WorldSession.h"
+#include "RBAC.h"
 #include "playerbot/PlayerbotAIConfig.h"
 
 #include <algorithm>
@@ -51,6 +54,7 @@ struct Claim
     ObjectGuid bot;
     std::uint8_t role = 0;
     bool owned = false;   // the player's own bot: release keeps its master, it does not become a free pool bot
+    std::string bringRefusal;   // last instance-bring refusal code logged for this claim (throttles the log line)
 };
 
 // The queue of one player. A player has one entry: joining again is refused (`already-queued`).
@@ -101,6 +105,17 @@ bool FillHoldsBot(ObjectGuid const& guid)
     return false;
 }
 
+bool FillClaimsBotFor(ObjectGuid const& player, ObjectGuid const& bot)
+{
+    auto itr = S().entries.find(player.GetCounter());
+    if (itr == S().entries.end())
+        return false;
+    for (Claim const& claim : itr->second.claims)
+        if (claim.bot == bot)
+            return true;
+    return false;
+}
+
 // The core's own switch (#1079), read at config load (LoadConfig) rather than on every ask: the fill asks it for every
 // slot and TryForm asks it per search, and a config without the key would warn on every ask (Config.cpp:345). The pinned
 // core defaults it on; an older core without the key keeps the default.
@@ -132,19 +147,20 @@ std::string BotName(ObjectGuid guid)
     return bot ? bot->GetName() : guid.ToString();
 }
 
-// The role of one member who is not the listing's player: the group's own LFG bit first, then the bot's own spec, then
-// the player's specialization. A missing role counts as damage, so a partial group never asks for a fifth member.
+// The role of one member who is not the listing's player: a bot this fill claimed, a bot's group LFG bit then its
+// natural spec, and for a human the same fallback the listing player uses (LFG/listing role, party role, remembered
+// role, specialization). A missing role counts as damage, so a partial group never asks for a fifth member.
 std::uint8_t MemberRole(Group* group, ObjectGuid guid, Entry const& entry)
 {
     for (Claim const& claim : entry.claims)
         if (claim.bot == guid)
             return claim.role;
-    if (group)
-        if (std::uint8_t const core = lfgfill::EngineRoleOfCore(group->GetLfgRoles(guid)))
-            return core;
-    if (Player* member = ObjectAccessor::FindPlayer(guid))
+    if (BotMgr::Instance().IsBot(guid))
     {
-        if (BotMgr::Instance().IsBot(guid))
+        if (group)
+            if (std::uint8_t const core = lfgfill::EngineRoleOfCore(group->GetLfgRoles(guid)))
+                return core;
+        if (Player* member = ObjectAccessor::FindPlayer(guid))
         {
             std::uint8_t const natural = h3::BotNaturalRoles(member);
             if (natural & lfgfill::RoleTank)
@@ -153,11 +169,12 @@ std::uint8_t MemberRole(Group* group, ObjectGuid guid, Entry const& entry)
                 return lfgfill::RoleHealer;
             if (natural & lfgfill::RoleDps)
                 return lfgfill::RoleDps;
+            if (ChrSpecializationEntry const* spec = member->GetPrimarySpecializationEntry())
+                return groupfinder::RoleOfSpecializationRole(spec->Role);
         }
-        if (ChrSpecializationEntry const* spec = member->GetPrimarySpecializationEntry())
-            return groupfinder::RoleOfSpecializationRole(spec->Role);
+        return lfgfill::RoleDps;
     }
-    return lfgfill::RoleDps;
+    return lfgroles::RoleOfGuid(guid, group);
 }
 
 // The roles the other members already hold. A real player who joined while the listing's timer ran is counted here, so
@@ -398,6 +415,51 @@ void DropLostClaims(Entry& entry, Player* player)
     }
 }
 
+// A claim bot still outside while its player is inside a dungeon copy is brought in beside the player, through the
+// group-summon service (which claims an unowned copy for the party and refuses, with its reason logged once per
+// code, a locked/full/other-party copy or a fight). The engine's own catch-up never crosses maps (PlayerbotAI.cpp:
+// the dungeon entry and the run's summons own that), so the fill brings its own claims in.
+void BringClaimsIntoPlayerInstance(Entry& entry, Player* player)
+{
+    if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->IsInFlight())
+        return;
+    Map* const playerMap = player->FindMap();
+    if (!playerMap || !playerMap->IsDungeon())
+        return;
+    Group* const group = player->GetGroup();
+    if (!group)
+        return;
+
+    for (Claim& claim : entry.claims)
+    {
+        Player* const bot = ObjectAccessor::FindConnectedPlayer(claim.bot);
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->IsInFlight() || !bot->IsAlive() ||
+            bot->GetGroup() != group)
+            continue;
+        if (bot->GetMapId() == player->GetMapId() && bot->GetInstanceId() == player->GetInstanceId())
+            continue;
+
+        TortoiseBots::SummonConditions conditions;
+        conditions.cooldown = 20;
+        TortoiseBots::PlayerConvenience::SummonOutcome const outcome =
+            TortoiseBots::PlayerConvenience::Instance().RequestGroupSummon(player, bot, conditions,
+                /*requireMaster*/ false, /*joinDestParty*/ true);
+        if (outcome.started)
+        {
+            claim.bringRefusal.clear();
+            LogLine(bot->GetName() + " brought into " + entry.playerName + "'s instance");
+        }
+        else if (outcome.code != claim.bringRefusal)
+        {
+            claim.bringRefusal = outcome.code;
+            // The pass right after a started summon finds its cooldown: the bot is on its way, not refused.
+            if (outcome.code != "on-cooldown")
+                LogLine(bot->GetName() + " cannot enter " + entry.playerName + "'s instance yet: " +
+                    (outcome.text.empty() ? outcome.code : outcome.text));
+        }
+    }
+}
+
 // The party's own level for the cap: the lowest among its online real players. A bot member never lowers it (the fill's
 // own bots are the side the cap holds back), and an offline member is skipped: their level is not current.
 std::uint32_t XpJudgeLevel(Player* player)
@@ -471,7 +533,7 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
             continue;
         bool const owned = BotMgr::Instance().MasterOf(guid) == entry.player;
         pool.push_back(guid);
-        facts.push_back(BotFacts(bot, playerTeam, ClaimedByAnother(guid, entry), owned));
+        facts.push_back(BotFacts(bot, ClaimedByAnother(guid, entry), owned));
     }
 
     while (budget)
@@ -607,6 +669,7 @@ void Update(std::uint32_t diff)
         // A posted listing waits its timer out, so a real player who applies meanwhile takes the seat first.
         if (budget && groupfinder::TimerDue(entry.timer))
             Fill(entry, player, budget);
+        BringClaimsIntoPlayerInstance(entry, player);
         ++itr;
     }
 }
@@ -655,7 +718,7 @@ public:
 };
 } // namespace
 
-lfgfill::CandidateFacts BotFacts(Player* bot, std::uint32_t playerTeam, bool claimed, bool owned)
+lfgfill::CandidateFacts BotFacts(Player* bot, bool claimed, bool owned)
 {
     lfgfill::CandidateFacts facts;
     ObjectGuid const guid = bot->GetGUID();
@@ -676,7 +739,7 @@ lfgfill::CandidateFacts BotFacts(Player* bot, std::uint32_t playerTeam, bool cla
     facts.inCombat = bot->IsInCombat();
     facts.alive = bot->IsAlive();
     facts.level = bot->GetLevel();
-    facts.team = playerTeam ? playerTeam : std::uint32_t(bot->GetTeam());
+    facts.team = std::uint32_t(bot->GetTeam());
     facts.naturalRoles = h3::BotNaturalRoles(bot);
     facts.classId = unsigned(bot->GetClass());
     facts.claimed = claimed;
@@ -983,12 +1046,17 @@ bool HandleLfg(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     if (verb == "status")
     {
+        WorldSession* session = handler->GetSession();
+        bool const gm = !session || session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+        Player* sender = h3::SenderPlayer(handler);
         std::string const target = args.w.size() >= 2 ? args.w[1] : std::string();
         h3::Reply reply(handler, args, "lfg");
         reply.Begin();
         std::uint32_t shown = 0;
         for (StatusRow const& row : Rows())
         {
+            if (!gm && (!sender || h3::Lower(row.player) != h3::Lower(sender->GetName())))
+                continue;
             if (!target.empty() && h3::Lower(row.player) != h3::Lower(target))
                 continue;
             h3::Rec rec("lfg");

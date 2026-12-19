@@ -104,6 +104,16 @@ namespace ai
                     if (step.door && !world.hasGameObject(step.door))
                         return PlanCheckPoint(step, "door game object " + std::to_string(step.door) + " does not exist");
                     break;
+                case PlanStepKind::Quest:
+                    if (!step.entry || !world.hasCreature(step.entry))
+                        return PlanCheckPoint(step, "quest giver " + std::to_string(step.entry) + " does not exist");
+                    if (step.door && !world.hasGameObject(step.door))
+                        return PlanCheckPoint(step, "door game object " + std::to_string(step.door) + " does not exist");
+                    if (step.vendor && !world.hasCreature(step.vendor))
+                        return PlanCheckPoint(step, "vendor " + std::to_string(step.vendor) + " does not exist");
+                    if (step.vendorItem && !world.hasItem(step.vendorItem))
+                        return PlanCheckPoint(step, "vendor item " + std::to_string(step.vendorItem) + " does not exist");
+                    break;
                 case PlanStepKind::Open:
                     if (!step.entry || !world.hasGameObject(step.entry))
                         return PlanCheckPoint(step, "game object " + std::to_string(step.entry) + " does not exist");
@@ -118,6 +128,14 @@ namespace ai
                     if (step.item && !world.hasItem(step.item))
                         return PlanCheckPoint(step, "item " + std::to_string(step.item) + " does not exist");
                     break;
+                case PlanStepKind::Hold:
+                    if ((step.flags & kPlanFlagDoneAttackable) && !world.hasCreature(step.entry))
+                        return PlanCheckPoint(step, "event target " + std::to_string(step.entry) + " does not exist");
+                    break;
+                case PlanStepKind::Portal:
+                    if (step.flags & (kPlanFlagLandingOnly | kPlanFlagPartyBring))
+                        break;
+                    [[fallthrough]];
                 case PlanStepKind::WaitObject:
                 case PlanStepKind::Ritual:
                     if (!step.entry || !world.hasGameObject(step.entry))
@@ -143,7 +161,7 @@ namespace ai
                         return PlanCheckPoint(step, "area trigger " + std::to_string(step.entry) + " does not exist");
                     break;
                 default:
-                    break; // move_hop_exact, wait_clear, rest, hold: no world id to look up
+                    break; // move_hop_exact, wait_clear, rest: no world id to look up
             }
         }
 

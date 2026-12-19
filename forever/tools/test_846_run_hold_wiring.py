@@ -30,10 +30,12 @@ class PullWindowsReadPartyAdds(unittest.TestCase):
         scan = block(triggers, "bool PartyMemberAddHit(", "}  // namespace")
         # A live, in-combat, not crowd-controlled mob whose victim is a live group member on the bot's map, and
         # neither the bot nor the tank nor the puller.
-        self.assertIn('GetValue<std::list<ObjectGuid>>("attackers")', scan)
-        self.assertIn("IsCrowdControlled(ai, unit)", scan)
-        self.assertIn("GuidKeyCompat(victim->GetGUID()) == pullerKey", scan)
-        self.assertIn("member->GetGroup() != group", scan)
+        # #1296: read from each member's own attackers, pets included, so a mob on a pet or a held member counts.
+        self.assertIn("for (Unit* attacker : victim->getAttackers())", scan)
+        self.assertIn("IsCrowdControlled(ai, attacker)", scan)
+        self.assertIn("GuidKeyCompat(member->GetGUID()) != pullerKey", scan)
+        self.assertIn("for (Player* member : LiveGroupMembers(group))", scan)
+        self.assertIn("hitBy(member->GetPet())", scan)
         # Both fact structures get it.
         engage = block(triggers, "if (ai->HasEngagePullWindow())", "const char* reason = ai::EngageReleaseReason(facts);")
         self.assertIn("facts.partyMemberHit = PartyMemberAddHit(ai, bot, tank, ai->EngageRequesterGuid());", engage)
@@ -74,7 +76,7 @@ class TheRunMarksItsOwnHolds(unittest.TestCase):
         # change meets: the AI's own ChangeStrategy. The order form reaches the same place.
         ai = (ROOT / "ai" / "playerbot" / "PlayerbotAI.cpp").read_text()
         change = block(ai, "void PlayerbotAI::ChangeStrategy(", "void PlayerbotAI::PrintStrategies")
-        self.assertIn("ai::StrategyListNamesMovementMode(names)", change)
+        self.assertIn("ai::StrategyListNamesMovementMode(edit)", change)
         self.assertIn("runHoldActive_ = false;", change)
 
     def test_the_lead_hold_is_the_runs(self):
@@ -104,13 +106,13 @@ class TheFightLiftsTheRunHold(unittest.TestCase):
         self.assertIn("LiftRunHoldInFight(bot, ai);", tick)
         self.assertIn("ResumeLiftedRunHold(bot, ai);", tick)
         lift = block(orders, "void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)", "// #846: the other half")
-        self.assertIn("run::RunHoldLifted(true, inCombat, mobOnPartyMember)", lift)
-        self.assertIn("run::RunHoldRestoresDefault(runActive, inCombat)", lift)
+        self.assertIn("run::RunHoldLiftedForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember)", lift)
+        self.assertIn("run::RunHoldRestoresDefault(runActive, leadInCombat || leadOutOfFight)", lift)
         self.assertIn("ai->LiftRunHold(", lift)
         # #858: a fight the party lets go (the whole fight is with units it cannot attack) is no reason to move a held bot:
         # it holds where it stands until the flags drop, and the lift is asked only for a real fight.
-        self.assertIn("bool const combatLetGo = inCombat && run::CombatLetGoFor(bot->GetGUID());", lift)
-        self.assertIn("if (!run::RunHoldLifted(true, inCombat, mobOnPartyMember) || combatLetGo)", lift)
+        self.assertIn("bool const combatLetGo = (leadInCombat || leadOutOfFight) && run::CombatLetGoFor(bot->GetGUID());", lift)
+        self.assertIn("if (!run::RunHoldLiftedForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember) || combatLetGo)", lift)
         self.assertIn("bool CombatLetGoFor(ObjectGuid bot);", text("host/run/TbRun.h"))
         let_go = block(text("host/run/TbRun.cpp"), "bool CombatLetGoFor(ObjectGuid bot)", "\n}\n")
         self.assertIn("DungeonRun::CombatLetGo(rec->run)", let_go)

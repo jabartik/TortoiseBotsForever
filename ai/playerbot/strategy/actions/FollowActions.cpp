@@ -13,7 +13,11 @@
 #include "playerbot/JumpPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
+#include "playerbot/policy/combat/LeaderFightJoinPolicy.h"
+#include "playerbot/GroupMembers.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
+#include "playerbot/policy/travel/MountFollowPolicy.h"
+#include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
 using namespace ai;
@@ -23,14 +27,11 @@ namespace
     // The walk on the player's way is looked at this often: a jump is a second of air, a step a few yards.
     constexpr uint32 kOwnerStepsTickMs = 100;
 
-    // The map's own height with the retry of a vmap miss at the full search distance.
+    // The map's own height at the reference level (no 10000 yd retry into subterranean floors).
     float FollowGroundHeight(Map* map, float x, float y, float z)
     {
         PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
-        float height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, DEFAULT_HEIGHT_SEARCH);
-        if (height <= INVALID_HEIGHT)
-            height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, 10000.0f);
-        return height;
+        return map->GetHeight(phaseShift, x, y, z + 2.0f, true, DEFAULT_HEIGHT_SEARCH);
     }
 
     bool FollowLineOfSight(Map const* map, float x1, float y1, float z1, float x2, float y2, float z2)
@@ -42,6 +43,7 @@ namespace
 
 bool FollowAction::Execute(Event& event)
 {
+    SetDuration(sPlayerbotAIConfig.reactDelay);
     bool moved = false;
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
     Formation* formation = AI_VALUE(Formation*, "formation");
@@ -75,7 +77,14 @@ bool FollowAction::Execute(Event& event)
     if (sPlayerbotAIConfig.boostFollow && followTarget && followTarget != bot &&
         !bot->IsMounted() && !bot->IsInCombat() &&
         sServerFacade.IsDistanceGreaterThan(sServerFacade.GetDistance2d(bot, followTarget), sPlayerbotAIConfig.reactDistance))
-        ai->DoSpecificAction("check mount state", Event(), true);
+    {
+        bool const acted = ai->DoSpecificAction("check mount state", Event(), true);
+        if (ai::FollowYieldsToMountCast(acted, bot->IsNonMeleeSpellCast(false, true, true)))
+        {
+            SetDuration(ai->GetAIInternalUpdateDelay());
+            return true;
+        }
+    }
 
     // The player's own way, his jumps included, where the navmesh has no route to him: a walk the bot's own update started.
     if (FollowOwnerSteps(followTarget, moved))
@@ -189,6 +198,7 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
         // The first step is where the navmesh route the probe checked ends, so it is walked on that route. The steps after it are where he
         // ran, with no link on the mesh: straight moves.
         bot->GetMotionMaster()->MovePoint(0, target.x, target.y, target.z, target.ms == st.joinStepMs);
+        LogMovementReason(ai, bot, getName().c_str(), "MovePoint", bot->GetMapId(), target.x, target.y, target.z);
         st.issuedStepMs = target.ms;
     }
     st.nextStepMs = st.walk.active && st.walk.next < st.trail.steps.size() ? st.trail.steps[st.walk.next].ms : 0u;
@@ -248,6 +258,9 @@ bool FollowAction::ArmFarDungeonFollowRescue(Unit* followTarget)
 
 bool FollowAction::isUseful()
 {
+    // A stay order always wins: the follow must never walk a staying bot away.
+    if (ai->HasStrategy("stay", ai->GetState()))
+        return false;
     // A follow step breaks the Mining / Herb Gathering cast, and even a no-op
     // Follow() stops the cast before checking whether the bot needs to move.
     // Station-keeping ("update follow") fired every idle tick beside a node
@@ -256,6 +269,9 @@ bool FollowAction::isUseful()
     if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
     if (!ai->CanMove())
+        return false;
+    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+    if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
         return false;
     // The portal-follow episode owns movement while it runs: it walks to the
     // portal, not to the master, and both would re-issue a MovePoint each tick.
@@ -562,16 +578,47 @@ bool FollowAction::RescueStalledOpenFollow(Unit* followTarget, bool& moved)
 
     ai::OpenFollowStep step = ai::OpenFollowStepToward(bot->GetPositionX(), bot->GetPositionY(),
         followTarget->GetPositionX(), followTarget->GetPositionY());
-    // A navmesh gap stalled the core follow, so the mesh cannot clear this
-    // step either (it answered the same way the follow did); the short
-    // sighted same-floor step stays a straight walk by design.
+    // The segment must have continuous floor near the line between the two
+    // feet: sample the ground along it (missing ground, a drop off a ledge or
+    // a height change refuses the step). A navmesh gap stalled the core
+    // follow, so the mesh cannot clear this step either; the short
+    // floor-probed straight walk stays by design.
+    float const botX = bot->GetPositionX();
+    float const botY = bot->GetPositionY();
+    float const botZ = bot->GetPositionZ();
+    float const leaderZ = followTarget->GetPositionZ();
+    float const sdx = step.x - botX;
+    float const sdy = step.y - botY;
+    float const stepDist = std::sqrt(sdx * sdx + sdy * sdy);
+    auto const groundAt = [map, botZ, leaderZ](float x, float y, float lineT, float& outZ)
+    {
+        float const lineZ = ai::OpenFollowStepLineZ(botZ, leaderZ, lineT);
+        float const groundZ = FollowGroundHeight(map, x, y, lineZ + 0.5f);
+        if (!MaNGOS::IsValidMapCoord(x, y, groundZ) || !ai::OpenFollowStepSampleOk(true, groundZ, lineZ))
+            return false;
+        outZ = groundZ;
+        return true;
+    };
+    float const stepT = horizontal > 0.0f ? stepDist / horizontal : 0.0f;
+    float stepGroundZ = 0.0f;
+    if (stepDist <= 0.0f || !groundAt(step.x, step.y, stepT, stepGroundZ))
+        return true; // stalled but no continuous floor along the step: hold the rescue, keep watching
+    int const samples = (int)std::ceil(stepDist / ai::kOpenFollowStepSampleYd);
+    for (int i = 1; i < samples; ++i)
+    {
+        float const t = (float)i / (float)samples;
+        float sampleZ = 0.0f;
+        if (!groundAt(botX + sdx * t, botY + sdy * t, stepT * t, sampleZ))
+            return true;
+    }
     float const startDist = bot->GetDistance(followTarget);
-    bot->GetMotionMaster()->MovePoint(bot->GetMapId(), step.x, step.y, bot->GetPositionZ(), false, {}, {},
+    bot->GetMotionMaster()->MovePoint(bot->GetMapId(), step.x, step.y, stepGroundZ, false, {}, {},
         MovementWalkRunSpeedSelectionMode::ForceRun);
-    WaitForReach(bot->GetDistance(step.x, step.y, bot->GetPositionZ()));
+    LogMovementReason(ai, bot, getName().c_str(), "MovePoint", bot->GetMapId(), step.x, step.y, stepGroundZ);
+    WaitForReach(bot->GetDistance(step.x, step.y, stepGroundZ));
     moved = true;
     openFollowStallWatch.Walked(nowMs, true);
-    if (!openFollowStepHeadway.Stepped(startDist, WorldPosition(bot->GetMapId(), step.x, step.y, bot->GetPositionZ()).distance(WorldPosition(followTarget))))
+    if (!openFollowStepHeadway.Stepped(startDist, WorldPosition(bot->GetMapId(), step.x, step.y, stepGroundZ).distance(WorldPosition(followTarget))))
     {
         openFollowStallWatch.Reset();
         openFollowStepHeadway.Reset();
@@ -593,9 +640,12 @@ bool FollowAction::UseHoldBeforePacks(Unit* followTarget)
         bot->IsInWorld() && !bot->IsBeingTeleported() && !bot->IsInFlight() && !bot->GetTransport() &&
         !followTarget->GetTransport();
 
-    // On beyond 30 yd, kept on until the leader is within 25 yd.
+    // On beyond 30 yd, kept on until the leader is within 25 yd. A stay or
+    // passive order closes it: the player's order wins over joining the fight.
+    bool const orderAllows = ai::LeaderFightJoinAllowed(
+        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
     open = open && UseDungeonFollowHold(true, bot->GetMap()->IsDungeon(), bot->IsInCombat(),
-        followTarget->IsInCombat(), bot->GetDistance(followTarget), holdGateOpen);
+        followTarget->IsInCombat(), bot->GetDistance(followTarget), holdGateOpen, orderAllows);
 
     holdGateOpen = open;
     if (!open)
@@ -647,6 +697,14 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     {
         holdStanding = false;
         holdToldPack = ObjectGuid();
+        // While the leader fights, a walk that could not launch and holds no
+        // pack hands the tick back to the ordinary follow/combat movement.
+        if (!ai::DungeonFollowHoldOwnsTick(followTarget->IsInCombat(), moved))
+        {
+            holdFollowActive = false;
+            SetDuration(sPlayerbotAIConfig.reactDelay);
+            return false;
+        }
         // Re-check the route at least once a second: a pack that only comes into
         // sight mid-walk must still stop the bot before it is in aggro range.
         if (!moved || GetDuration() > kDungeonFollowHoldRecheckMs)
@@ -714,6 +772,93 @@ bool StopFollowAction::isUseful()
         return false;
 
     return true;
+}
+
+Unit* ReachLeaderFightAction::FindAnchor(bool hasTarget)
+{
+    bool const joinAllowed = ai::LeaderFightJoinAllowed(
+        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
+    bool const inCombatState = ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    bool const alive = bot->IsAlive();
+    if (!inCombatState || !alive || hasTarget || !joinAllowed ||
+        bot->IsInFlight() || bot->GetTransport())
+        return nullptr;
+
+    auto usable = [&](Player* member, bool leaderMasterOrTank) -> bool
+    {
+        if (!member)
+            return false;
+        bool const sameMapAndInstance = member->GetMapId() == bot->GetMapId() &&
+            member->GetInstanceId() == bot->GetInstanceId();
+        if (!ai::LeaderFightAnchorEligible(leaderMasterOrTank, member == bot, member->IsAlive(),
+                member->IsInWorld(), member->IsBeingTeleported(), member->IsInCombat(), sameMapAndInstance))
+            return false;
+        float const distance = sServerFacade.GetDistance2d(bot, member);
+        return ai::LeaderFightApproachWanted(inCombatState, alive, hasTarget, joinAllowed,
+            member->IsInCombat(), sameMapAndInstance, distance, sPlayerbotAIConfig.reactDistance);
+    };
+
+    Player* const master = ai->GetMaster();
+    if (usable(master, true))
+        return master;
+    Group* const group = bot->GetGroup();
+    Player* const leader = group ? ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
+    if (leader && leader != master && usable(leader, true))
+        return leader;
+    if (group)
+    {
+        Player* best = nullptr;
+        float bestDistance = 0.0f;
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member || member == master || member == leader || !PlayerbotAI::IsTank(member))
+                continue;
+            if (!usable(member, true))
+                continue;
+            float const distance = sServerFacade.GetDistance2d(bot, member);
+            if (!best || distance < bestDistance)
+            {
+                best = member;
+                bestDistance = distance;
+            }
+        }
+        if (best)
+            return best;
+    }
+    return nullptr;
+}
+
+bool ReachLeaderFightAction::isUseful()
+{
+    if (!ai::LeaderFightJoinAllowed(ai->HasStrategy("stay", ai->GetState()),
+            ai->HasStrategy("passive", ai->GetState())))
+        return false;
+    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) || !bot->IsAlive() || !ai->CanMove())
+        return false;
+    if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
+        return false;
+    if (AI_VALUE(Unit*, "current target") || bot->GetVictim())
+        return false;
+    return FindAnchor(false) != nullptr;
+}
+
+bool ReachLeaderFightAction::Execute(Event& event)
+{
+    bool const hasTarget = AI_VALUE(Unit*, "current target") != nullptr || bot->GetVictim() != nullptr;
+    Unit* anchor = FindAnchor(hasTarget);
+    if (!anchor)
+        return false;
+    float const dx = bot->GetPositionX() - anchor->GetPositionX();
+    float const dy = bot->GetPositionY() - anchor->GetPositionY();
+    float const distance = std::sqrt(dx * dx + dy * dy);
+    float const stop = ai::kLeaderFightApproachStopYd;
+    if (distance <= stop)
+        return false;
+    float const t = stop / distance;
+    float const x = anchor->GetPositionX() + dx * t;
+    float const y = anchor->GetPositionY() + dy * t;
+    float const z = anchor->GetPositionZ() + (bot->GetPositionZ() - anchor->GetPositionZ()) * t;
+    return MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, false, false, false, nullptr, "reach leader");
 }
 
 bool FleeToMasterAction::Execute(Event& event)
@@ -789,6 +934,9 @@ bool FormationStationAction::isUseful()
         return false;
     if (!ai->CanMove())
         return false;
+    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+    if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
+        return false;
 
     Formation* formation = AI_VALUE(Formation*, "formation");
     if (!formation)
@@ -801,6 +949,9 @@ bool FormationStationAction::isUseful()
 bool FleeToMasterAction::isUseful()
 {
     if (!ai->CanMove())
+        return false;
+    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+    if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
         return false;
 
     if (!ai->GetGroupMaster())

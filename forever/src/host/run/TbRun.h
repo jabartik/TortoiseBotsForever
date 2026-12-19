@@ -32,7 +32,7 @@ namespace run
 {
 constexpr size_t kEventRing = 1024;   // a 63-minute run overflowed 200 events; `events since=` names the oldest seq kept
 
-// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | bag-clear | event-hp, and since
+// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | bag-clear | replan | event-hp, and since
 // slice 9 (package C9) open | object | loot | item | clear (a task or a wait step of the plan ended: `unit` = the object's or boss's entry, `why` = what it saw).
 // `step`, `leg` and `unit` are -1 when the event has none (the record then omits the key: an unknown number is never written as a number).
 struct RunEvent
@@ -137,6 +137,9 @@ struct RunRec
     std::string seenHold;                        // the step hold the last `hold` event named (DungeonRun::StepHoldText); empty: none
     size_t seenHoldStep = 0;                     // ... and the step it held
     bool seenCombat = false;
+    DungeonRun::Run::FightShape observedFight; // bounded host fallback if regroup preempts the policy fight end
+    bool clawbertEatCast = false;
+    bool clawbertEatLogged = false;
     // A fight-end event the kill grace still holds: its line goes out when the grace ends, so a kill that lands a
     // second after the fight is in it (Run::fightGraceOn).
     bool fightEndPending = false;
@@ -146,6 +149,19 @@ struct RunRec
     std::set<std::string> seenAbsent;           // #809: the members really out of the world, the connected only between maps left out (a 'left' event is written once per absence)
     gather::Extension gatherExt;                 // G8: the regroup gather's bounded extensions at the current step (TbRunGatherPure.h)
     recover::State recover;                     // proof-1 B: the self-recover after "regroups did not hold" pauses, per step and per run (TbRunRecoverPure.h)
+    // The stand-hold stall a tank's reach queued between ticks (NoteStandPullHold): the run's own tick reads it after the policy
+    // refreshed the leash's clocks with that tick's damage and engaged units, so the report is decided on current evidence and
+    // never on the read that queued it.
+    struct StandHoldStallReport
+    {
+        bool read = false;
+        ObjectGuid tank;
+        ObjectGuid target;
+        ObjectGuid blocker; // the idle unit the walk was held by: read again on the tick, since a patrol walks off the unit's spot
+        size_t step = size_t(-1);
+        uint32 stepPass = 0;
+    };
+    StandHoldStallReport standHoldStall;
     ai::stall::TankStillWatch tankStill;        // [tank_still]: where the tank stopped and when it last said why (TankStillPolicy.h)
     // G8 (review): the bots the run's own `cc` orders marked, name -> mark. Run::ccHolds does not survive a step advance, a resume or a regroup
     // (DungeonRun::ResetStep clears it) and the bots' `rti cc` / `run cc family` do: this is what ClearRunCc resets at the run's end, moving an entry it
@@ -175,6 +191,9 @@ struct RunRec
     // The game time of the last `combat-drop` event (a held unit's combat dropped): one line per kCombatDropRepeatMs
     // while the same fight is dropped, so a live run says which unit the drop was for.
     uint32 combatDropNoteMs = 0;
+    // The game time of the last refused loot-method restore log: one line per kLootRestoreRefusedLogMs while a
+    // paused run retries the restore every observation.
+    uint32 lootRestoreRefusedLogMs = 0;
 
     // ---- S9 (package C9): what the run keys and the step-end events read. Plain data from the last tick's facts: the facts the policy decided on. ----
     std::string carrier;                         // the bot a loot / open / use_item step goes to (empty on any other step)
@@ -245,6 +264,10 @@ uint32 AddEvent(RunRec& rec, uint32 nowMs, std::string kind, int32 step = -1, in
 // S9 (C9): a task or wait step of the run ended; an event of `kind` (open | object | loot | item | clear) with the entry it was about and what was seen. It
 // is written into the ring and the server log like every run event, on the run's current step.
 void NoteTaskEvent(RunRec& rec, uint32 nowMs, char const* kind, int32 unit, std::string const& why);
+
+// `.tb run replan`: the one `replan` event of a run restarted on reloaded plan rows, written on the NEW record at the step it restarted at (its
+// `why` names the change count and the step).
+void NoteReplan(RunRec& rec, uint32 nowMs, int32 step, std::string const& why);
 
 // running | paused | done (the Turtle run's state), or stopped when `stopped` is set.
 std::string StateName(RunRec const& rec);
@@ -339,6 +362,18 @@ StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string 
 // the command looks it up by the leader's name, the provider by the leader's guid) and the access rule `.tb run` applies to its leader.
 // Null handler = the console, or a script: the player-only rule passes. `code` empty = the verb may act on `rec`.
 bool PreflightRunControl(ChatHandler* handler, RunRec* rec, std::string const& leaderLabel, std::string& code, std::string& detail);
+
+// `.tb run replan` after PreflightRunControl: the run's own reasons not to swap its plan rows and restart it (TbRunReplanPure.h holds the order
+// and the codes: no-run player-led in-combat plan-shared). Empty `code` = may. Nothing is read of the world but the party's fight flags.
+struct ReplanPreflight
+{
+    std::string code;
+    std::string detail;
+    // The leader of another live run (`.tb plan reload`'s unit table is shared): the swap must install the rows already in place, or that run's
+    // packs and wait guards change under it. Empty = no other run is live.
+    std::string unitKeeper;
+};
+ReplanPreflight PreflightReplan(RunRec* rec);
 
 // The `run` record of `.tb run status` (S6) and of the selftest, and the `event` record of `.tb run events`.
 h3::Rec RunRecord(RunRec const& rec, uint32 nowMs);

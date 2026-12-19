@@ -80,6 +80,15 @@ int main()
         CHECK(Decide(other, false, true, true, false) == AutoRelease::Stock);
     }
 
+    // #1272: a bot whose living player master is on its dungeon/raid map waits only while someone alive there can
+    // resurrect (player knows Redemption, or a healer bot); a player without one, or a wipe, lets it release.
+    CHECK(PlayerMasterInstanceRelease(true) == AutoRelease::Wait);
+    CHECK(PlayerMasterInstanceRelease(false) == AutoRelease::Release);
+    // #1296: a fight still on holds the release (a release revives at once inside a dungeon)
+    CHECK(PlayerMasterInstanceRelease(false, true) == AutoRelease::Wait);
+    CHECK(PlayerMasterInstanceRelease(true, true) == AutoRelease::Wait);
+    CHECK(PlayerMasterInstanceRelease(false, false) == AutoRelease::Release);
+
     Register(nullptr);
     std::cout << "run release hold policy: ok\n";
     return 0;

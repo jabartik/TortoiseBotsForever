@@ -19,6 +19,7 @@
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
+#include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/PullJoinWindowPolicy.h"
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/ThreatCapPolicy.h"
@@ -26,6 +27,7 @@
 #include "playerbot/FollowTrailPolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/CastEventPolicy.h"
+#include "playerbot/ReactionMetricsPolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
@@ -532,6 +534,11 @@ public:
     void ReInitCurrentEngine();
     void Reset(bool full = false);
     static bool IsTank(Player* player, bool inGroup = true);
+    // Whether `victim` is the party's pet: a real pet (UNIT_MASK_PET, never a guardian) owned by the bot, its master,
+    // or a group member (PetHoldPolicy.h IsFriendlyPet).
+    static bool IsFriendlyPetHold(Player* bot, Unit* victim);
+    // Update the pet's recovery state and return whether the tank should leave this mob to the pet.
+    static bool UpdatePetHoldForTank(Player* bot, Unit* mob);
     static bool HasExplicitNonTankRole(Player* player);
     static bool IsHeal(Player* player, bool inGroup = true);
     // This bot's white-damage stop on a boss whose `threat_successor` row carries `strict`
@@ -586,7 +593,7 @@ public:
     void SpellInterrupted(uint32 spellid);
     // A pushback the core reported on the bot's own cast bar (SMSG_SPELL_DELAYED): the engine waits that much longer before it plans again,
     // so it does not act while the bar is still running. A delay of 0 adds nothing (the caller clamps what it does not trust).
-    void NoteSpellDelayed(uint32 delayMs) { if (delayMs) IncreaseAIInternalUpdateDelay(delayMs); }
+    void NoteSpellDelayed(uint32 delayMs);
     // The ForeverCore host's re-arm after a cast of the bot ended badly: the engine's wait becomes `waitMs` (SetAIInternalUpdateDelay is protected in
     // PlayerbotAIBase). Unused on Turtle, so no Turtle behaviour changes.
     void NoteCastFailureWait(uint32 waitMs) { SetAIInternalUpdateDelay(waitMs); }
@@ -598,6 +605,10 @@ public:
     // `site` names the caller in the CastCancel row (null: the choke point's own "ai"), `movedYd` the distance its
     // cancel moves the bot.
     void InterruptSpell(bool withMeleeAndAuto = true, const char* site = nullptr, float movedYd = 0.0f);
+    // A bot that walks ends its own channel when that channel breaks on movement (Cannibalize, Drain Life, ...): a
+    // player's client move does that through the core, a server-side spline does not, so the channel ran on while
+    // the bot walked. Returns true when a channel was cancelled.
+    bool InterruptMoveBreakingChannel(const char* site = nullptr, float movedYd = 0.0f);
     bool RemoveAura(const std::string& name);
     void RemoveShapeshift();
     void WaitForSpellCast(Spell *spell);
@@ -664,6 +675,13 @@ public:
     bool CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastPetSpell(uint32 spellId, Unit* target);
+    // "Cast" rows for a stance or form the core applied to this bot itself, outside PlayerbotAI::CastSpell: the form a
+    // bot already wears when its engine starts (the core applies Battle Stance when the spell is learned and the aura
+    // persists through login), and a triggered shapeshift cast the core makes for it (a Cast-When-Learned spell). Both
+    // are counted like an accepted cast so spell coverage sees the form the bot runs in; removing a form is not a cast
+    // and is never counted. Defined in PlayerbotAISpells.cpp.
+    void NoteCurrentShapeShift();
+    void NoteCoreShapeShiftCast(SpellInfo const* info);
     uint32 GetEquipGearScore(Player* player, bool withBags, bool withBank);
     uint32 GetEquipStatsValue(Player* player);
     bool HasSkill(SkillType skill);
@@ -832,6 +850,9 @@ public:
     Player* GetGroupMaster();
 
     bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGUID() == bot->GetGUID(); }
+    ai::BotPartyFacts BuildBotPartyFacts();
+    bool IsFreeBotLeadingBotParty();
+    bool IsInBotLedBotParty();
 
     //Check if player is safe to use.
     static bool IsSafe(Player* player, WorldObject* obj) {return obj && obj->GetMapId() == player->GetMapId() && obj->GetInstanceId() == player->GetInstanceId() && (!obj->IsPlayer() || !((Player*)obj)->IsBeingTeleported() || !((Player*)obj)->GetSession()->GetPlayer()); }
@@ -861,8 +882,9 @@ public:
     bool IsPetAbandoned() const { return m_petAbandoned; }
     void SetPetAbandoned(bool abandoned) { m_petAbandoned = abandoned; }
 
-    // A live group member near this bot is fighting something. Member flags
-    // only, no grid scan, so it is cheap enough for the per-tick resting wake.
+    // A live group member near this bot is fighting something, or a member's
+    // pet/guardian is. Group state only, no grid scan, so it is cheap enough
+    // for the per-tick resting wake.
     bool IsGroupMemberNearInCombat();
 
     // Cache master's GUID alongside the raw pointer so we can revalidate
@@ -898,6 +920,13 @@ public:
     void SetFallAfterJump() { fallAfterJump = true; }
     void SetJumpTime(uint32 time) { jumpTime = time; }
     uint32 GetJumpTime() const { return jumpTime; }
+    // Where a bot running when it jumped was heading: it runs on there from its landing (taken once).
+    void SetRunOnAfterJump(WorldPosition const& pos) { runOnAfterJump = pos; }
+    bool HasRunOnAfterJump() const { return bool(runOnAfterJump); }
+    WorldPosition TakeRunOnAfterJump() { WorldPosition const pos = runOnAfterJump; runOnAfterJump = WorldPosition(); return pos; }
+    // A series of random running jumps, like a player's: the jumps still to come after this one's landing.
+    void SetJumpChainLeft(uint8 left) { jumpChainLeft = left; }
+    uint8 GetJumpChainLeft() const { return jumpChainLeft; }
     // ignoreReturnHold: the body's own state only (facing an attacker is no move).
     bool CanMove(bool ignoreReturnHold = false);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
@@ -1156,7 +1185,13 @@ public:
     // a leftover delay (teleport grace, failed cast, blocked tick) stall the
     // command's next step. The pull commands need it - they force one tick
     // inline, but the pull itself continues on the bot's own ticks.
-    void ClearActionClock() { ResetAIInternalUpdateDelay(); }
+    void ClearActionClock() { ResetAIInternalUpdateDelay(); mealSleepSinceMs = 0; }
+    // A meal (food/drink item or cheat meal) just put the AI to sleep for
+    // durationMs: UpdateAI ends that sleep early when the bot is not seated on
+    // a meal aura after the grace (policy/combat/MealSleepPolicy.h).
+    void NoteMealSleep(uint32 durationMs);
+    uint32 mealSleepSinceMs = 0;
+    uint32 mealSleepUntilMs = 0;
     // Seated on a drink (true) or a food (false) aura.
     bool HasSeatedMeal(bool drink) const;
 
@@ -1246,6 +1281,7 @@ public:
 private:
     std::vector<FollowTrailPoint> leadTrail;
     OwnerStepsState ownerSteps;
+    std::set<ObjectGuid> recoveringPets;
 
 protected:
 	Player* bot;
@@ -1296,9 +1332,19 @@ protected:
     bool inCombat = false;
     bool isMoving = false;
     bool isWaiting = false;
+    // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
+    // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
+    uint32 channelWaitSpellId = 0;
+    // #1296 point 9 (StaleCombatMobPolicy.h): the creatures in combat with this bot that have no victim, since when
+    // (getMSTime), and the countdown to the next look.
+    std::unordered_map<ObjectGuid, uint32> staleCombatNoVictimSince;
+    uint32 staleCombatCheckMs = 0;
+    void UpdateStaleCombatMobs(uint32 elapsed);
     BotCheatMask cheatMask = BotCheatMask::none;
     WorldPosition jumpDestination;
     uint32 jumpTime;
+    WorldPosition runOnAfterJump;
+    uint8 jumpChainLeft = 0;
     bool fallAfterJump;
     // Last SpeedChange diagnostic row, in milliseconds (RaidBossDiagnostics).
     uint32 speedChangeAckLogMs = 0;
@@ -1378,6 +1424,7 @@ protected:
     // out of combat and nothing fighting the bot; 0 = not timing (see
     // StaleCombatFlagDropDue). DoNextAction ends the flag past the window.
     uint32 staleCombatSinceMs_ = 0;
+    uint32 unfightableCombatSinceMs_ = 0;   // UnfightableCombatDropDue (CombatIdlePolicy.h)
     void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
     ai::PullJoinWindow pullWindow_; // see StartPullWindow
@@ -1427,6 +1474,9 @@ public:
     // the combat it may already have against that member; restore the stances once no such member is up. Runs every
     // update, before the engines: the core's PetAI target pick is not ours to refuse (see CharmedAllyParksPet).
     void UpdateCharmedAllyPetHold();
+    // Stop ongoing melee, Auto Shot / wand repeats and disallowed casts aimed at a charmed/possessed group member
+    // that this bot may no longer hit (below 30%, below 40% for non-sole-attackers, or non-auto-attacks below 40%).
+    void UpdateCharmedAllyAttackHold();
     // Whether that hold is up now: while it is, the hold owns the stance, so nothing flips a parked pet back.
     bool IsCharmPetHoldActive() const { return charmHoldActive_; }
 protected:
@@ -1446,6 +1496,11 @@ protected:
     void CloseCastEvents();
     uint32 CastEventWindow() const;
     void WriteCastRows(std::vector<ai::castevent::CastRow> const& rows);
+
+    // Per-role GCD gap reaction metrics (AiPlayerbot.ReactionMetrics): tracks time from GCD/cast end to next accepted on-GCD cast.
+    ai::reaction::BotGcdState m_reactionGcd;
+    void NoteReactionMetricCast(SpellInfo const* info, int32 castOrChannelMs);
+    void TickReactionMetrics();
 
 public:
     enum class CampPhase : uint8

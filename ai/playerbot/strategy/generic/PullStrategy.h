@@ -34,7 +34,7 @@ namespace ai
         // The nearest a target may stand for GetRangedOpeningRange's opener to land: a "shoot" pull's dead zone (the
         // shoot spell's own minimum range, else 8 yd, as GetRangedBlocker's TooClose reads it; inside it GetPullActionName
         // turns the pull into a melee `reach pull`); 0 for a spell pull. The wait's walker pull reads it
-        // (Facts::leadShotMinYd).
+        // (Facts::waitWalkerShotMinYd).
         float GetRangedOpeningMinRange() const;
 
         virtual std::string GetPreActionName() const;
@@ -85,7 +85,8 @@ namespace ai
         // regain the line). The pull actions check this before any movement
         // and cancel the pull (CancelStationaryPull) instead of approaching.
         bool StationaryShotBlocked(Unit* target) const;
-        void CancelStationaryPull() { SetTarget(nullptr); }
+        // Ends the pull in place: the armed opener (an auto-repeat shot) is dropped too, so it cannot fire after the pull is gone.
+        void CancelStationaryPull();
         // How the commanded pull opens (decided on the first RequestPull):
         // wanted from range or not, and why. What the tank can actually do
         // about it is GetRangedBlocker / GetPullActionName.

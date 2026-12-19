@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <vector>
 #include "playerbot/SteepSlopePolicy.h"
+#include "playerbot/policy/move/FloorLevelPolicy.h"
 #include "WeightedShufflePolicy.h"
 
 namespace G3D
@@ -265,7 +266,8 @@ namespace ai
         // The bot's `swim` parameter is not part of the core's height read; the bot walks on the map's vmap height.
         float getHeight(bool swim = false) const { return getMap(getFirstInstanceId()) ? TerrainHeight(getMap(getFirstInstanceId()), x, y, z, DEFAULT_HEIGHT_SEARCH) : z; }
         float GetHeight(bool swim = false) const { return getHeight(swim); }
-        float GetHeightInRange(float maxSearchDist = 4.0f) const { return getMap(getFirstInstanceId()) ? TerrainHeight(getMap(getFirstInstanceId()), x, y, z, maxSearchDist) : z; }
+        float GetHeightInRange(float maxSearchDist = 4.0f) const { return getMap(getFirstInstanceId()) ? BoundedTerrainHeight(getMap(getFirstInstanceId()), x, y, z, maxSearchDist) : z; }
+        bool ResolveFloorHeight(float refZ, float& outZ, float maxStepYd = ai::kFloorMaxStepYd) const { return getMap(getFirstInstanceId()) ? ResolveSameLevelFloorHeight(getMap(getFirstInstanceId()), x, y, refZ, outZ, maxStepYd) : false; }
 
         float currentHeight() const { return z - getHeight(); }
 
@@ -400,7 +402,9 @@ namespace ai
         float getPathLength(const std::vector<WorldPosition>& points) const { float dist = 0.0f; for (auto& p : points) if (&p == &points.front()) dist = 0; else dist += std::prev(&p, 1)->distance(p); return dist; }
         float GetPathLength(const std::vector<WorldPosition>& points) const { return getPathLength(points); }
 
-        bool ClosestCorrectPoint(float maxRange, float maxHeight = 5.0f, uint32 instanceId = 0);
+        // Land navmesh by default; includeWater probes the water polygons instead (swimming path turns and drift).
+        // includeFlagsOverride replaces the default include flags when nonzero (e.g. ground plus road polygons).
+        bool ClosestCorrectPoint(float maxRange, float maxHeight = 5.0f, uint32 instanceId = 0, bool includeWater = false, uint16 includeFlagsOverride = 0);
         bool GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange = true); //Generic terrain.
         std::vector<WorldPosition> ComputePathToRandomPoint(const Player* bot, const float radius, const bool randomRange = true); //For use with transports.
 
@@ -535,6 +539,9 @@ namespace ai
         static void EnsurePointDangerIndex();
         static std::once_flag s_pointDangerOnceFlag;
         static std::unordered_map<PointDangerCellKey, std::vector<PointDangerSpawn>, PointDangerCellKeyHash> s_pointDangerCells;
+    public:
+        // Floor at the caller's own level (FloorLevelPolicy.h): used by actions that hold a raw Map.
+        static bool ResolveSameLevelFloorHeight(Map* map, float x, float y, float refZ, float& outZ, float maxStepYd = ai::kFloorMaxStepYd);
     private:
         //The core reads behind the position helpers. Bodies: WorldPosition.cpp.
         static TerrainInfo const* TerrainOf(Map const* map, uint32 mapId);
@@ -542,6 +549,7 @@ namespace ai
         static bool TerrainUnderWater(TerrainInfo const* terrain, float x, float y, float z);
         static float TerrainWaterOrGroundLevel(TerrainInfo const* terrain, float x, float y, float z, float* ground = nullptr);
         static float TerrainHeight(Map* map, float x, float y, float z, float maxSearchDist);
+        static float BoundedTerrainHeight(Map* map, float x, float y, float z, float maxSearchDist);
         static bool MapLineOfSight(Map const* map, float x1, float y1, float z1, float x2, float y2, float z2);
         static bool MapLineOfSightHit(Map* map, float x1, float y1, float z1, float& x2, float& y2, float& z2);
         static uint32 FirstInstanceId(uint32 mapId);

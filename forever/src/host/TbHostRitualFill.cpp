@@ -5,7 +5,7 @@
 //   * a real player's `CMSG_GAME_OBJ_USE` (OnPacket) of a type-18 object: the scripted altars never reach the core's own counter,
 //     so their users are counted from the clicks plus the bots this fill sent (TbObjectUsePure.h Users);
 //   * the groups of the world (once a second): a channeling member whose spell-created object is type 18 is a summoned ritual
-//     (Ritual of Summoning); its owner must keep the channel or every use is refused (GameObject.cpp:3169-3170);
+//     (Ritual of Summoning); its owner must keep the channel or every use is refused (GameObject.cpp:3205-3206);
 //   * the holds: each held bot walks, uses the object once and stands still. Every second it is re-judged (TbObjectUsePure.h
 //     JudgeHold) against the object, the channel, its own state, its owner and HoldSeconds. Only the starter's own bots are
 //     ever held, and no hold outlives its owner's presence. The fill's switch ends the fill's holds and targets; a hold a chat
@@ -171,7 +171,7 @@ GameObject* FindObject(Player* by, std::uint32_t mapId, ObjectGuid guid)
     return by->GetMap()->GetGameObject(guid);
 }
 
-// The caster's channel runs and the object it created is this one (`Unit::GetGameObject`, Unit.h:1680).
+// The caster's channel runs and the object it created is this one (`Unit::GetGameObject`, Unit.h:1685).
 bool OwnerChannels(Player* owner, GameObject* go)
 {
     if (!owner || !go || !owner->IsInWorld())

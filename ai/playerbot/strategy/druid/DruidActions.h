@@ -3,6 +3,7 @@
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/policy/class/BearRagePolicy.h"
 #include "playerbot/policy/class/CatStealthOpenerPolicy.h"
+#include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/druid/DruidInnervateHelper.h"
@@ -33,10 +34,10 @@ namespace ai
 		CastRegrowthAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "regrowth") {}
 	};
 
-    class CastHealingTouchAction : public CastHealingSpellAction
+    class CastHealingTouchAction : public CastSelfHealAction
 	{
     public:
-        CastHealingTouchAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "healing touch") {}
+        CastHealingTouchAction(PlayerbotAI* ai) : CastSelfHealAction(ai, "healing touch", 50, HealManaEfficiency::MEDIUM) {}
     };
 
     class CastRejuvenationOnPartyAction : public HealHotPartyMemberAction
@@ -143,7 +144,7 @@ namespace ai
 	BUFF_ACTION(CastMarkOfTheWildAction, "mark of the wild");
 	BUFF_PARTY_ACTION(CastMarkOfTheWildOnPartyAction, "mark of the wild");
 	GREATER_BUFF_PARTY_ACTION(CastGiftOfTheWildOnPartyAction, "gift of the wild", "mark of the wild");
-	BUFF_ACTION(CastNaturesSwiftnessAction, "nature's swiftness");
+	BUFF_ACTION(CastDruidNaturesSwiftnessAction, "nature's swiftness");
 
 	class CastThornsAction : public CastBuffSpellAction
 	{
@@ -539,6 +540,14 @@ namespace ai
                 return false;
             }
 
+            // Prowl is for an opener: a cat that knows neither Ravage nor
+            // Pounce cannot open from stealth and fights in the open instead.
+            if (!KnowsStealthOpener(StealthOpenerClass::Druid,
+                    [this](char const* spell) { return ai->HasSpell(spell); }))
+            {
+                return false;
+            }
+
             // do not use with WSG flag
             return !ai->HasAura(23333, bot) && !ai->HasAura(23335, bot);
         }
@@ -693,7 +702,8 @@ namespace ai
 
             ProwlApproachPoint const point = ProwlApproachStep(MakeProwlApproachFacts(bot, target));
             float z = target->GetPositionZ();
-            bot->UpdateGroundPositionZ(point.x, point.y, z);
+            if (!WorldPosition(target->GetMapId(), point.x, point.y, z).ResolveFloorHeight(target->GetPositionZ(), z))
+                return false;
             return MoveTo(target->GetMapId(), point.x, point.y, z);
         }
 
