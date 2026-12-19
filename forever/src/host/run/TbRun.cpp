@@ -15,6 +15,7 @@
 #include "host/TbGroupFinderPure.h"
 #include "host/TbH4.h"
 #include "host/TbHostLfgFill.h"
+#include "host/TbLuaBots.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunCombatPure.h"
@@ -2474,6 +2475,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     if (stoppolicy::LeadReadTick(rec.leadWatch, !facts.leadAlive, dt))
         Note(rec, nowMs, "lead-dead", run.step < plan->steps.size() ? int32(run.step) : -1, stoppolicy::DeadLeadNote(rec.leaderName, rec.leadWatch.deadMs, facts.alive));
     DungeonRun::ApplyPlayerFacts(facts);
+    facts.luaHooksOn = luabots::RunHooksAvailable();   // a `lua` row raises its hook only while Tortulua is there with run hooks
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
     // S9 (C9): group loot or need-before-greed is the run's rule for every tick, not only at the start. A method changed under a running run would let a
     // chest or a corpse pay out under rules the policy does not know (rolls it cannot vote, items to chance). The pending loot task dies before its act,

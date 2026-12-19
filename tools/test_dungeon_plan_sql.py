@@ -17,6 +17,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KINDS = {"move", "move_direct", "move_hop_exact", "pull", "boss", "loot", "open", "open_proof", "use_item", "use_item_at", "portal", "wait_object",
+         "lua",
          "wait_clear", "rest", "ritual", "hold", "gossip", "use_on", "quest"}
 # The opt-in Gahz'rilla plan for test runs (never applied automatically: not under data/sql/world).
 OPT_IN = pathlib.Path(ROOT) / "tools/optional-plans/zulfarrak-gahzrilla.sql"
@@ -460,6 +461,42 @@ class DungeonPlanSql(unittest.TestCase):
         self.assertEqual(run.returncode, 1, run.stdout)
         self.assertEqual(run.stdout.strip().splitlines(),
                          ["refused quest_probe 1 2 quest MissingEntry", "rows 1 refused 1"], run.stdout)
+
+    def test_lua_step_row_passes_the_loader_checks(self):
+        # A `lua` row: hook name, settle param, team/skip flags only, no point or entries. A bad hook name is refused by
+        # the same loader code (DungeonPlanPolicy.h).
+        compiler = shutil.which("g++")
+        if compiler is None:
+            self.skipTest("g++ is not installed")
+        good = ["S", "lua_probe", "1", "1", "lua", "0", "0", "0", "0", "0", "0", "5", "4096", "60", "",
+                "0", "0", "0", "0", "0", "", "", "", "", "", "", "", "wake_brazier"]
+        bad = ["S", "lua_probe", "1", "2", "lua", "0", "0", "0", "0", "0", "0", "0", "0", "60", "",
+               "0", "0", "0", "0", "0", "", "", "", "", "", "", "", "Wake"]
+        lines = ["P\tlua_probe\t230"] + ["\t".join(r) for r in (good, bad)]
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(tmp, "rows")
+            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra",
+                                    os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
+                                   capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        self.assertEqual(run.returncode, 1, run.stdout)
+        self.assertEqual(run.stdout.strip().splitlines(),
+                         ["refused lua_probe 1 2 lua BadOverride", "rows 1 refused 1"], run.stdout)
+
+    def test_pull_override_migrations_match(self):
+        # The ForeverCore migration and the Turtle mirror add the same eight nullable columns with the same types.
+        def columns(path):
+            with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+                text = handle.read()
+            return dict(re.findall(r"ADD COLUMN `(\w+)` ([^ ]+(?: unsigned)?) DEFAULT NULL", text))
+        want = {
+            "stand_leash_yd": "float", "step_off_yd": "float", "patrol_wait_s": "smallint unsigned",
+            "patrol_clear_yd": "float", "pull_no_healer": "tinyint unsigned", "rest_hp_pct": "tinyint unsigned",
+            "rest_mana_pct": "tinyint unsigned", "hook": "varchar(48)",
+        }
+        self.assertEqual(columns("forever/sql/world/2026_12_12_99_tortoisebots_step_pull_overrides.sql"), want)
+        self.assertEqual(columns("data/sql/world/20261217120000_world.sql"), want)
 
     def test_forever_schema_carries_every_turtle_added_column(self):
         # ForeverCore applies forever/sql/world only, while the Turtle migrations are not in its update path. The

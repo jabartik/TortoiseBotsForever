@@ -71,45 +71,54 @@ namespace
         } while (result->NextRow());
     }
 
-    EntryQuestRelationMap const& TravelQuestRelationMapData()
+    std::shared_ptr<EntryQuestRelationMap const>& QuestRelationCache()
     {
-        static EntryQuestRelationMap const map = []()
+        static std::shared_ptr<EntryQuestRelationMap const> cache;
+        return cache;
+    }
+
+    std::shared_ptr<EntryQuestRelationMap const> BuildQuestRelationMap()
+    {
+        auto out = std::make_shared<EntryQuestRelationMap>();
+
+        TravelAddQuestRelationRows(*out, "SELECT `id`, `quest` FROM `creature_queststarter`", 1, true);
+        TravelAddQuestRelationRows(*out, "SELECT `id`, `quest` FROM `creature_questender`", 1, false);
+        TravelAddQuestRelationRows(*out, "SELECT `id`, `quest` FROM `gameobject_queststarter`", -1, true);
+        TravelAddQuestRelationRows(*out, "SELECT `id`, `quest` FROM `gameobject_questender`", -1, false);
+
+        // Creature and game-object objectives of classic quests, by objective slot (QuestObjective1..4).
+        for (auto const& [questId, questPtr] : sObjectMgr->GetQuestTemplates())
         {
-            EntryQuestRelationMap out;
+            Quest const* quest = questPtr.get();
+            if (!quest || !ai::QuestInBotScope(questId, quest->GetExpansion(), quest->GetLogTitle()))
+                continue;
 
-            TravelAddQuestRelationRows(out, "SELECT `id`, `quest` FROM `creature_queststarter`", 1, true);
-            TravelAddQuestRelationRows(out, "SELECT `id`, `quest` FROM `creature_questender`", 1, false);
-            TravelAddQuestRelationRows(out, "SELECT `id`, `quest` FROM `gameobject_queststarter`", -1, true);
-            TravelAddQuestRelationRows(out, "SELECT `id`, `quest` FROM `gameobject_questender`", -1, false);
-
-            // Creature and game-object objectives of classic quests, by objective slot (QuestObjective1..4).
-            for (auto const& [questId, questPtr] : sObjectMgr->GetQuestTemplates())
+            QuestObjectives const& objectives = quest->GetObjectives();
+            for (std::size_t slot = 0; slot < objectives.size() && slot < 4; ++slot)
             {
-                Quest const* quest = questPtr.get();
-                if (!quest || !ai::QuestInBotScope(questId, quest->GetExpansion(), quest->GetLogTitle()))
+                QuestObjective const& objective = objectives[slot];
+                int32 entry = 0;
+                if (objective.Type == QUEST_OBJECTIVE_MONSTER)
+                    entry = objective.ObjectID;
+                else if (objective.Type == QUEST_OBJECTIVE_GAMEOBJECT)
+                    entry = -objective.ObjectID;
+                else
                     continue;
 
-                QuestObjectives const& objectives = quest->GetObjectives();
-                for (std::size_t slot = 0; slot < objectives.size() && slot < 4; ++slot)
-                {
-                    QuestObjective const& objective = objectives[slot];
-                    int32 entry = 0;
-                    if (objective.Type == QUEST_OBJECTIVE_MONSTER)
-                        entry = objective.ObjectID;
-                    else if (objective.Type == QUEST_OBJECTIVE_GAMEOBJECT)
-                        entry = -objective.ObjectID;
-                    else
-                        continue;
-
-                    if (entry && entry != -81030 && entry != -62609)
-                        out[entry][questId] |= 1u << (slot + 1);
-                }
+                if (entry && entry != -81030 && entry != -62609 && tbhost::quest::HasSpawnedEntry(entry))
+                    (*out)[entry][questId] |= 1u << (slot + 1);
             }
+        }
 
-            return out;
-        }();
+        return out;
+    }
 
-        return map;
+    EntryQuestRelationMap const& TravelQuestRelationMapData()
+    {
+        std::shared_ptr<EntryQuestRelationMap const>& cache = QuestRelationCache();
+        if (!cache)
+            cache = BuildQuestRelationMap();
+        return *cache;
     }
 
     // ===============================================================================================================
@@ -396,6 +405,17 @@ namespace travel
 EntryQuestRelationMap const& QuestRelations()
 {
     return TravelQuestRelationMapData();
+}
+
+void RebuildQuestRelations()
+{
+    QuestRelationCache() = BuildQuestRelationMap();
+}
+
+void RefreshQuestTravel()
+{
+    RebuildQuestRelations();
+    sTravelMgr.RefreshQuestDestinations();
 }
 
 EntryGuidps const& SpawnIndex()

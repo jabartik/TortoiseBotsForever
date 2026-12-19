@@ -8996,9 +8996,9 @@ static void TestLootQuestOnlyChestIsDoneNotAPause()
         CHECK(r.state == State::Paused && r.step == 0 && !LootQuestOnlyAllAnswered(r, unflagged));
     }
 
-    // tbf-1064 decision 2: a bot whose bags are full cannot take the items either, so on a quest-only row it is skipped like a
-    // quest-only answer (the next bot is asked) and the step is still done only when one bot answered quest-only; the note names
-    // the full-bag bot.
+    // #1232: a bot whose bags are full was never asked whether it needs the contents, so its eligibility is unknown:
+    // the others are still asked, and once none is left the step pauses naming the full-bag bot instead of counting
+    // the chest as looted.
     char const* bagsFull = "failed: Nothing in it for this bot: its bags are full (refused: bags-full).";
     {
         Run r = Start(&plan);
@@ -9016,22 +9016,57 @@ static void TestLootQuestOnlyChestIsDoneNotAPause()
         f.taskReply = 2;
         f.taskText = quest;
         Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(!LootQuestOnlyAllAnswered(r, plan.steps[0]));
         f.taskReply = 0;
         Tick(r, f);
-        CHECK(r.state == State::Running && r.step == 1);
-        CHECK(r.note.find("counted as looted") != std::string::npos);
+        CHECK(r.state == State::Paused && r.step == 0);
         CHECK(r.note.find("Tanky's bags were full: not looted by it, and its need for them was not read") != std::string::npos);
+        CHECK(r.note.find("counted as looted") == std::string::npos);
+    }
+    // Quest-only answer from the bot with room first, bags-full from the second bot: still no proof for the full bag.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.carrier = "Healy";
+        f.members = {Mem("Healy", 5), Mem("Tanky", 0)};
+        CHECK(Tick(r, f).find(" Healy") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        f.taskReply = 0;
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = bagsFull;
+        Tick(r, f);
+        CHECK(!LootQuestOnlyAllAnswered(r, plan.steps[0]));
+        f.taskReply = 0;
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.note.find("Tanky's bags were full") != std::string::npos);
+        CHECK(r.note.find("counted as looted") == std::string::npos);
     }
     // The order itself refused bags-full (OrderRefused path) is handed to the next bot the same way.
     {
         Run r = Start(&plan);
-        Facts f = party();
+        Facts f = Party(0);
+        f.members = {Mem("Tanky", 0), Mem("Healy", 5)};
         std::string const first = Tick(r, f);
         CHECK(first.compare(0, 5, "loot ") == 0 && first.find(" Tanky") != std::string::npos);
         OrderRefused(r, first, bagsFull);
         CHECK(r.state == State::Running && r.step == 0);
         f.taskReply = 0;
-        CHECK(Tick(r, f).find(" Healy") != std::string::npos);
+        std::string const second = Tick(r, f);
+        CHECK(second.compare(0, 5, "loot ") == 0 && second.find(" Healy") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        CHECK(!LootQuestOnlyAllAnswered(r, plan.steps[0]));
+        f.taskReply = 0;
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.note.find("Tanky's bags were full") != std::string::npos);
+        CHECK(r.note.find("counted as looted") == std::string::npos);
     }
     // Every bot bags-full and none answered quest-only: the step pauses (no "nothing for us"), naming the full bags.
     {
@@ -9050,6 +9085,9 @@ static void TestLootQuestOnlyChestIsDoneNotAPause()
         CHECK(r.state == State::Paused && r.step == 0);
         CHECK(r.note.find("bags are full") != std::string::npos);
         CHECK(r.note.find("counted as looted") == std::string::npos);
+        CHECK(r.note.find("Tanky's bags were full") != std::string::npos &&
+              r.note.find("Healy's bags were full") != std::string::npos &&
+              r.note.find("Stabby's bags were full") != std::string::npos);
     }
     // A row WITHOUT the flag pauses on bags-full exactly as before (no bot is asked after it).
     {
@@ -42197,7 +42235,8 @@ static void TestPatrollerOutsideTheRadiusIsWaitedForThenPulled()
     {
         CHECK(Tick(r, f).empty());
         CHECK(r.step == 0 && r.state == State::Running);
-        CHECK(r.note == "waiting for the patroller 4860 0x0000000000006b51 (outside the 10.0 yd radius; up to 60 s)");
+        CHECK(r.note == "waiting for the patroller 4860 0x0000000000006b51 (outside the 10.0 yd radius; waited " +
+                std::to_string(i + 1) + " s of up to 60 s)");
     }
     // Close and in sight, still outside the radius: no pull out there, the step waits on.
     f.patrollers[0].distLead = 12.0f;
@@ -47616,7 +47655,7 @@ static void TestPullStepWaitsForItsOwnPatrolAtTheFarEnd()
     f.patrollers = {u};
     CHECK(Tick(r, f).empty());
     CHECK(r.step == 0 && r.state == State::Running);
-    CHECK(r.note == "waiting for the patroller 14750 0x000000000000c025 (outside the 20.5 yd radius, spawned 15.1 yd from the centre; up to 60 s)");
+    CHECK(r.note == "waiting for the patroller 14750 0x000000000000c025 (outside the 20.5 yd radius, spawned 15.1 yd from the centre; waited 1 s of up to 60 s)");
     // It walks into the radius: one of the step's units now, pulled by the usual pick.
     f.patrollers.clear();
     f.units = {Unit(0xc025, 14750, 15.0f)};
@@ -48176,7 +48215,7 @@ static void TestSpawnOwnedPatrollerGateOffUsesTheOldRule()
         Facts f = ZgParty();
         f.patrollers = {u};
         CHECK(Tick(r, f).empty());
-        CHECK(r.step == 0 && r.note == "waiting for the patroller 14750 0x000000000000c025 (outside the 20.5 yd radius, spawned 15.1 yd from the centre; up to 60 s)");
+        CHECK(r.step == 0 && r.note == "waiting for the patroller 14750 0x000000000000c025 (outside the 20.5 yd radius, spawned 15.1 yd from the centre; waited 1 s of up to 60 s)");
     }
     {
         Run r = Start(&plan);
@@ -89358,6 +89397,168 @@ static void TestRunTuningRestStartHealth()
     CHECK(IsDefault(Tuning()));
 }
 
+// Lua hook rows (PlanStepKind::Lua): one `hook` run event with the hook name in `why`, then the settle wait; no order
+// is sent. Without Tortulua the row pauses, or skips with kPlanFlagSkipUnreachable, raising no event.
+static void TestLuaHookRow()
+{
+    // One hook event, then done on the next tick (param 0); no bot order and no movement.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "wake_brazier";
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.runEvents.size() == 1);
+        std::vector<Run::EventNote> const events = TakeRunEvents(r);
+        CHECK(events.size() == 1 && events[0].name == "hook" && events[0].why == "wake_brazier");
+        CHECK(r.note.find("lua hook wake_brazier") != std::string::npos);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.runEvents.empty());
+    }
+    // The settle wait (`param` seconds) is honoured: the row stays current until it has elapsed.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "settle_hook";
+        lua.param = 2;
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.runEvents.size() == 1);
+        CHECK(TakeRunEvents(r).size() == 1);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.runEvents.empty());
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.runEvents.empty());
+    }
+    // Without Tortulua the row pauses with its reason and raises no event ...
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "wake_brazier";
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = false;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.step == 0 && r.runEvents.empty());
+        CHECK(Has(r.note, "lua hook wake_brazier: Tortulua is not running (or has no run hooks)"));
+    }
+    // ... or skips with kPlanFlagSkipUnreachable.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "wake_brazier";
+        lua.flags = ai::kPlanFlagSkipUnreachable;
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = false;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1 && r.runEvents.empty());
+        CHECK(Has(r.note, "lua hook wake_brazier: Tortulua is not running (or has no run hooks)"));
+    }
+}
+
+// Per-row pull overrides (ai_dungeon_step nullable columns): null keeps today's value, and each set value changes its
+// rule; one live scenario proves rest, patrol wait, pull_no_healer and the stand leash treat the row differently.
+static void TestRowPullOverrides()
+{
+    PlanStep pull = PullStep(0, {1}, ai::kPlanFlagStandPull);
+    CHECK(RowStandLeashYd(pull) == ai::kStandPullHoldYd);
+    pull.standLeashYd = 11.0f;
+    CHECK(RowStandLeashYd(pull) == 11.0f);
+    CHECK(RowStepOffYd(pull) == kHoldReturnYd);
+    pull.stepOffYd = 15.0f;
+    CHECK(RowStepOffYd(pull) == 15.0f);
+    CHECK(RowPatrolWaitMs(pull) == Tuning().patrolWaitMs);
+    pull.patrolWaitS = 20;
+    CHECK(RowPatrolWaitMs(pull) == 20000);
+    pull.param = 25;
+    CHECK(RowPatrolClearYd(pull) == 25.0f);
+    pull.patrolClearYd = 15.0f;
+    CHECK(RowPatrolClearYd(pull) == 15.0f);
+    CHECK(RowHealerGateOn(pull, true));
+    pull.pullNoHealer = 1;
+    CHECK(!RowHealerGateOn(pull, true));
+    pull.pullNoHealer = 0;
+    CHECK(RowHealerGateOn(pull, false));
+
+    RestLines const base{};
+    pull.restHpPct = 95;
+    pull.restManaPct = 70;
+    RestLines const rest = RowRestLines(pull, base);
+    CHECK(rest.startHealth == 95 && rest.endHealth == 95);
+    CHECK(rest.startHealerMana == 70 && rest.startMana == 70);
+    CHECK(rest.endHealerMana == 80 && rest.endMana == 70);
+
+    // rest_hp_pct: 84 % health rests before the pull at 90 %, not at the shipped 80 % start line.
+    {
+        DungeonPlan plan;
+        plan.steps = {PullStep(40, {4851}), Step(PlanStepKind::Move, 90)};
+        Facts f = Party(0);
+        f.seen = false; // before the pull is read: a rest-before-pull tick, not an already cleared step
+        f.lightRest = false;
+        f.minHealthPct = 84;
+        f.minHealerManaPct = 85;
+        f.minManaPct = 85;
+        Run plain = Start(&plan);
+        CHECK(Tick(plain, f) != "rest" && plain.phase != Phase::Rest);
+        plan.steps[0].restHpPct = 90;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f) == "rest" && r.phase == Phase::Rest);
+    }
+
+    // patrol_wait_s: a 10 s wait instead of the shipped 60 s on a pull row with no authored timeout.
+    {
+        DungeonPlan plan = StewardPlan(0);
+        plan.steps[0].patrolWaitS = 10;
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.patrollers = {Patroller(0x6b51, 4860, 34.0f, 22.0f)};
+        for (int i = 0; i < 10; ++i)
+        {
+            Tick(r, f);
+            CHECK(r.step == 0);
+        }
+        Tick(r, f);
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(Has(r.note, "10 s"));
+    }
+
+    // pull_no_healer: one holds for an out-of-sight healer, the other pulls without waiting.
+    {
+        DungeonPlan plan;
+        plan.steps = {PullStep(100, {5761})};
+        Run held = Start(&plan);
+        held.restDue = false;
+        Facts f = ManaParty(50, false);
+        CHECK(Tick(held, f) != "pullback 7");
+        CHECK(Has(held.note, "pull held: the healer"));
+        plan.steps[0].pullNoHealer = 1;
+        Run r = Start(&plan);
+        r.restDue = false;
+        CHECK(Tick(r, f) == "pullback 7");
+    }
+
+    // stand_leash_yd: the armed leash carries the row's radius (14 yd, not 6).
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[1].standLeashYd = 14.0f;
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.members = {StandMember("Tanky", 0.0f), StandMember("Magey", -3.0f)};
+        CHECK(Tick(r, f) == "pullback 9");
+        ai::StandPullLeash const leash = StandLeashFor(r);
+        CHECK(leash.on && leash.holdYd == 14.0f && ai::StandPullLeashLimitYd(leash, false) == 14.0f);
+    }
+}
+
 // A float key that names no number (nan, inf) is no value to clamp (a clamp passes nan through, and `level - depth >
 // nan` is never true, so a nan water depth would make every depth wadeable): the shipped default stands.
 static void TestRunTuningNonFiniteFloats()
@@ -92984,6 +93185,8 @@ int main()
     TestReviveBringPrunesSwimmerTags();
     TestRunTuningDefaults();
     TestRunTuningRestStartHealth();
+    TestRowPullOverrides();
+    TestLuaHookRow();
     TestRunTuningNonFiniteFloats();
     TestRunTuningPatrolWait();
     TestRunTuningPatrolWaitCeiling();

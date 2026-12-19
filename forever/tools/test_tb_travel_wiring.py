@@ -1,6 +1,7 @@
 """Wiring pins for `.tb travel` (pinned travel target, lifecycle, and overrides)."""
 
 from pathlib import Path
+import re
 import unittest
 
 
@@ -9,6 +10,22 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def read(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def function_body(text: str, signature_re: str) -> str:
+    match = re.search(signature_re, text)
+    assert match is not None, f"signature not found: {signature_re}"
+    start = match.end()
+    depth = 1
+    i = start
+    while i < len(text) and depth > 0:
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+        i += 1
+    assert depth == 0, f"unclosed braces for {signature_re}"
+    return text[start : i - 1]
 
 
 class TbTravelWiringTests(unittest.TestCase):
@@ -78,6 +95,49 @@ class TbTravelWiringTests(unittest.TestCase):
         adm_docs = read("docs/server/admin-commands.md")
         self.assertIn(".tb travel", tb_docs)
         self.assertIn(".tb travel", adm_docs)
+
+    def test_travel_destination_deletes_safely_through_the_base(self) -> None:
+        tm_h = read("ai/playerbot/TravelMgr.h")
+        tm_cpp = read("ai/playerbot/TravelMgr.cpp")
+        self.assertIn("virtual ~TravelDestination()", tm_h)
+        self.assertIn("std::has_virtual_destructor<TravelDestination>::value", tm_cpp)
+
+    def test_pinned_target_clears_the_previous_flight_plan(self) -> None:
+        brain_cpp = read("forever/src/host/TbEngineBrain.cpp")
+        tm_cpp = read("ai/playerbot/TravelMgr.cpp")
+        move_cpp = read("ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp")
+
+        start = function_body(
+            brain_cpp,
+            r"TbTravelOutcome StartPinnedTravel\(Player\* bot, uint32 mapId, float x, float y, float z\)\s*\{",
+        )
+        self.assertIn("ai::ClearFlightPlanForBot(pai);", start)
+        self.assertLess(start.index("ai::ClearFlightPlanForBot(pai);"), start.index("target->SetTarget(dest"))
+
+        finish = function_body(
+            tm_cpp,
+            r"void TravelTarget::FinishTbTravel\(char const\* status, char const\* reason\)\s*\{",
+        )
+        self.assertIn("ai::ClearFlightPlanForBot(ai);", finish)
+        self.assertLess(finish.index("tbPinned = false;"), finish.index("ai::ClearFlightPlanForBot(ai);"))
+
+        clear = function_body(tm_cpp, r"void ai::ClearFlightPlanForBot\(PlayerbotAI\* playerBotAI\)\s*\{")
+        for key in ("flight from node", "flight to node", "flight board fail node"):
+            self.assertIn(key, clear)
+        self.assertNotIn("static void ClearFlightPlan(", move_cpp)
+        self.assertIn("ai::ClearFlightPlanForBot(ai);", move_cpp)
+
+    def test_travel_policy_refuses_instance_destinations(self) -> None:
+        policy = read("ai/playerbot/policy/travel/TbTravelPolicy.h")
+        brain = read("forever/src/host/TbEngineBrain.cpp")
+        self.assertIn("bool instanceDestination = false;", policy)
+        self.assertIn('"instance", "the destination is inside an instance"', policy)
+        start = function_body(
+            brain,
+            r"TbTravelOutcome StartPinnedTravel\(Player\* bot, uint32 mapId, float x, float y, float z\)\s*\{",
+        )
+        self.assertIn("in.instanceDestination = targetEntry != nullptr && targetEntry->Instanceable();", start)
+        self.assertLess(start.index("in.instanceDestination ="), start.index("ai::DecideTbTravelStart(in)"))
 
 
 if __name__ == "__main__":

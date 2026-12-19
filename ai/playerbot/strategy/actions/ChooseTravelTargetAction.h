@@ -14,6 +14,11 @@
 
 namespace ai
 {
+    // Drops every saved sliced-pick resume. A quest destination reload calls
+    // this before it frees the old destinations, so the next tick restarts
+    // (or parks) instead of resuming a scan with dangling destination pointers.
+    void InvalidateTravelPickResumes();
+
     const std::vector<uint32> travelPartitions = { 100, 250, 500, 1000, 2000, 3000, 4000, 5000, 6000, 10000, 50000, 100000, 500000 };
     // The pool pick's shared route verdict: waypoints plus the legs between
     // them, hostile-town cells, area levels, cross-continent transfers. Kept

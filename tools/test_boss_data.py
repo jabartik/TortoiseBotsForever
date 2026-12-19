@@ -2455,6 +2455,10 @@ EXPECTED_SOURCE_PROBLEMS = {
     # the Turtle V2 fixture DB the check reads, so their rows cannot resolve.
     ("ability-missing", 1292602): "Forever custom Anvilmar's Curse, not in the Turtle V2 fixture DB",
     ("ability-missing", 1293228): "Forever custom Combust, not in the Turtle V2 fixture DB",
+    # Alcaz Prison's three Forever custom spells: same missing fixture rows.
+    ("ability-missing", 1271593): "Forever custom Fear, not in the Turtle V2 fixture DB",
+    ("ability-missing", 1271604): "Forever custom Searing Scales, not in the Turtle V2 fixture DB",
+    ("ability-missing", 1271761): "Forever custom Grievous Garrote, not in the Turtle V2 fixture DB",
 }
 
 

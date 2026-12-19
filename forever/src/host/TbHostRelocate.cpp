@@ -32,6 +32,9 @@
 #include "TerrainMgr.h"
 #include "WorldSession.h"
 
+#include <unordered_map>
+#include <utility>
+
 namespace TortoiseBots
 {
 namespace relocate
@@ -122,6 +125,29 @@ uint32 StoredZoneOf(uint32 areaId)
     return area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
 }
 
+std::unordered_map<uint32, std::pair<uint32, uint32>>& StartZoneAreaCache()
+{
+    static std::unordered_map<uint32, std::pair<uint32, uint32>> cache;
+    return cache;
+}
+
+uint32 StartZoneKey(uint8 race, uint8 playerClass)
+{
+    return (uint32(race) << 16) | uint32(playerClass);
+}
+
+// A cached race/class start zone and area, when the startup pass resolved one; false keeps the caller's fail-closed
+// zeroes for a start the terrain could not place.
+bool CachedStartZoneArea(uint8 race, uint8 playerClass, uint32& zoneId, uint32& areaId)
+{
+    auto const it = StartZoneAreaCache().find(StartZoneKey(race, playerClass));
+    if (it == StartZoneAreaCache().end())
+        return false;
+    zoneId = it->second.first;
+    areaId = it->second.second;
+    return true;
+}
+
 // The terrain answer for a point, but only when its map grid is already loaded: an unloaded grid answers from the
 // grid file alone because the vmap tree is not loaded, and loading it here would put a disk read on the world thread
 // for a destination the rescue may never use. False when the answer cannot be trusted as the loaded one.
@@ -208,7 +234,10 @@ bool MoveToStart(Player* bot, bool sameMapOnly)
     uint32 const homeBindZone = StoredZoneOf(bot->m_homebindAreaId);
     if (info)
     {
-        facts.startIsolated = IsolatedRescuePoint(info->createPosition.Loc, 0, 0);
+        uint32 startZone = 0;
+        uint32 startArea = 0;
+        CachedStartZoneArea(bot->GetRace(), bot->GetClass(), startZone, startArea);
+        facts.startIsolated = IsolatedRescuePoint(info->createPosition.Loc, startZone, startArea);
         facts.startOnOrderMap = onOrderMap(info->createPosition.Loc);
     }
     facts.homeBindIsolated = IsolatedRescuePoint(bot->m_homebind, homeBindZone, bot->m_homebindAreaId);
@@ -349,6 +378,39 @@ bool LowbieHome(Player* bot)
     return true;
 }
 } // namespace
+
+void LoadStartZones()
+{
+    std::unordered_map<uint32, std::pair<uint32, uint32>>& cache = StartZoneAreaCache();
+    cache.clear();
+    if (sPlayerbotAIConfig.isolatedStartZones.empty())
+        return;
+
+    uint32 cached = 0;
+    PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+    for (uint32 raceId = 0; raceId < sChrRacesStore.GetNumRows(); ++raceId)
+    {
+        ChrRacesEntry const* race = sChrRacesStore.LookupEntry(raceId);
+        if (!race)
+            continue;
+        for (uint32 playerClass = 1; playerClass < MAX_CLASSES; ++playerClass)
+        {
+            PlayerInfo const* info = sObjectMgr->GetPlayerInfo(race->ID, playerClass);
+            if (!info)
+                continue;
+            WorldLocation const& loc = info->createPosition.Loc;
+            uint32 zoneId = 0;
+            uint32 areaId = 0;
+            sTerrainMgr.GetZoneAndAreaId(phaseShift, zoneId, areaId, loc.GetMapId(), loc.GetPositionX(),
+                loc.GetPositionY(), loc.GetPositionZ());
+            if (!zoneId && !areaId)
+                continue;
+            cache[StartZoneKey(uint8(race->ID), uint8(playerClass))] = { zoneId, areaId };
+            ++cached;
+        }
+    }
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: cached %u race/class start zones for the isolated-zone rescue", cached);
+}
 
 bool PostRevive(Player* bot)
 {

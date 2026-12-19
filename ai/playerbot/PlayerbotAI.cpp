@@ -23,6 +23,7 @@
 #include "host/TbSpellTargetingPure.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbGridHelpers.h"
+#include "host/TbIdCheck.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/policy/combat/PetHoldPolicy.h"
 #include "playerbot/DungeonPlanMgr.h"
@@ -2263,8 +2264,9 @@ bool PlayerbotAI::IsAutonomousCampEligible()
         }
     }
 
+    bool const campEnabled = sPlayerbotAIConfig.campEnabled && TortoiseBots::idcheck::CampExists();
     return TortoiseBots::IsBotEligibleForCamp(
-        sPlayerbotAIConfig.campEnabled,
+        campEnabled,
         sRandomBotFacade.IsFreeBot(bot),
         HasRealPlayerMaster(),
         TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
