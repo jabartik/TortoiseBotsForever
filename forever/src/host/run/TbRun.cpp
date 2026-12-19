@@ -83,6 +83,7 @@
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1858,7 +1859,12 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
         {
             bot->CombatStopWithPets(true);
             if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot); ai && ai->GetAiObjectContext())
+            {
                 ai->Reset(false);
+                // A cached attacker list or bool would re-enter combat on the next reaction and stop the walk again.
+                ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers", 1)->Reset();
+                ai->GetAiObjectContext()->GetValue<bool>("has attackers")->Reset();
+            }
             bot->GetMotionMaster()->Clear();
         }
         else
@@ -1870,11 +1876,14 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
         return true;
     };
     bool dropped = false;
+    bool const playerLed = IsPlayerLed(rec);
     std::vector<std::string> stopped;
     for (std::string const& name : DungeonRun::DropCombatNames(run, facts))
     {
-        if (!dropBot(ObjectAccessor::FindPlayerByName(name.c_str()),
-            DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::Unengaged))
+        Player* bot = ObjectAccessor::FindPlayerByName(name.c_str());
+        if (!bot || !playerled::RosterOwnsBot(playerLed, bot->GetGUID() == rec.leader, rec.bound.count(bot->GetGUID()) != 0))
+            continue;
+        if (!dropBot(bot, DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::Unengaged))
             continue;
         dropped = true;
         stopped.push_back(name);
@@ -1885,7 +1894,10 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
     {
         if (std::find(stopped.begin(), stopped.end(), name) != stopped.end())
             continue;
-        dropped = dropBot(ObjectAccessor::FindPlayerByName(name.c_str()), true) || dropped;
+        Player* bot = ObjectAccessor::FindPlayerByName(name.c_str());
+        if (!bot || !playerled::RosterOwnsBot(playerLed, bot->GetGUID() == rec.leader, rec.bound.count(bot->GetGUID()) != 0))
+            continue;
+        dropped = dropBot(bot, true) || dropped;
     }
     if (!dropped)
         return;
@@ -3533,7 +3545,7 @@ ReplanPreflight PreflightReplan(RunRec* rec)
 }
 
 StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep,
-    std::string const& untilText)
+    std::string const& untilText, size_t walkFrom)
 {
     StartOutcome out;
     auto const refuse = [&out](char const* code, std::string detail)
@@ -3549,9 +3561,10 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     // #836: the first order of a start is a move to its step, and the executor refuses a move past ReactDistance from the lead bot. A
     // party standing elsewhere (the wrong dungeon or wing) would only pause on that first order, so the start refuses now and names
     // the distance while the party can still be teleported there.
-    if (fromStep < plan->steps.size())
+    size_t const distanceStep = walkFrom != size_t(-1) ? walkFrom : fromStep;
+    if (distanceStep < plan->steps.size())
     {
-        ai::PlanStep const& step = DungeonRun::StartDistanceStep(*plan, fromStep,
+        ai::PlanStep const& step = DungeonRun::StartDistanceStep(*plan, distanceStep,
             leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ());
         startcheck::PointObs place;
         place.havePoint = step.x != 0.0f || step.y != 0.0f || step.z != 0.0f;
@@ -3759,6 +3772,11 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         RestoreStartRoles(changes, "refusal");
         return refuse("no-plan", "the run could not be created");
     }
+    if (walkFrom != size_t(-1) && walkFrom < plan->steps.size())
+    {
+        rec->run.startStep = walkFrom;
+        DungeonRun::ArmPlacedReplay(rec->run, walkFrom);
+    }
     rec->raid = verdict.raidRun;
     rec->giveRun = needs.giveRun;
     rec->run.untilStep = untilStep;
@@ -3800,7 +3818,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     return out;
 }
 
-StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan const* plan, uint32 nowMs)
+StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep)
 {
     StartOutcome out;
     auto const refuse = [&out](char const* code, std::string detail)
@@ -3887,7 +3905,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     }
     // Item-leg skip: with a real player the start never refuses on a need; what the party does not carry rides the start's warning
     // (the run stops at the door or the step for it). AiPlayerbot.DungeonRunBotKeysForPlayers = 1 runs the bot-only branch.
-    NeedStart const needs = CheckStartNeeds(commander, *plan, 0);
+    NeedStart const needs = CheckStartNeeds(commander, *plan, fromStep);
     // The bag floor, selected against the plan's needs and checked before any change (the same floor and picks as a bot-led start); the picks are
     // re-checked after the roles and only then destroyed. Every check above only reads the world: the start's changes are the bag sweep, the party's
     // roles (the named tank's, and every other automatic tank's dps) and the kit built from them; a refusal from here on puts every role and its kit back.
@@ -3937,7 +3955,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
         tasks::Forget(tank->GetGUID());
         Remove(tank->GetGUID());
     }
-    RunRec* rec = Create(tank->GetGUID(), name, plan, nowMs, 0, false);   // no capture: a player-led run's ticks are not the policy's (#307)
+    RunRec* rec = Create(tank->GetGUID(), name, plan, nowMs, fromStep, false);   // no capture: a player-led run's ticks are not the policy's (#307)
     if (!rec)
     {
         RestoreStartRoles(changes, "refusal");
@@ -3992,7 +4010,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     rec->seenState = rec->run.state;
     rec->seenPhase = rec->run.phase;
     rec->seenStep = rec->run.step;
-    Note(*rec, nowMs, "start", 0, plan->name + " (player-led: " + rec->commanderName + ")");
+    Note(*rec, nowMs, "start", int32(fromStep), plan->name + " (player-led: " + rec->commanderName + ")");
     RefillRunAmmo(*rec, nowMs);
     LogRunTank(tank, tankRoleSet);
     CheckRunRecord(rec, "StartPlayerLedRun");
@@ -4178,6 +4196,18 @@ bool BotInRunningRun(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);
     return rec && rec->run.state == State::Running;
+}
+
+bool BotInRunWalk(Player* bot)
+{
+    RunRec* rec = RunOfBot(bot);
+    if (!rec || rec->run.state != State::Running || !rec->run.plan || !bot || !bot->IsInWorld())
+        return false;
+    if (!ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return false;
+    if (rec->run.walkCover == DungeonRun::Run::WalkCover::Party)
+        return true;
+    return rec->run.walkCover == DungeonRun::Run::WalkCover::Member && rec->run.walkMembers.count(bot->GetName()) != 0;
 }
 
 bool BotRunTankInInstance(Player* bot)

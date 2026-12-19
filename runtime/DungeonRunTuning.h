@@ -117,6 +117,7 @@ struct RunTuning
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
     bool patrollerShotGate = false;                      // TortoiseBots.Run.PatrollerShotGate (off: a stand pull shoots a walking patroller in the lead's shot at once)
     bool stallShortStepOff = false;                      // TortoiseBots.Run.StallShortStepOff (off: a goal needs 3 yd of motion)
+    bool ignoreUnattackable = false;                     // TortoiseBots.Run.IgnoreUnattackable (off: none of a run walk's unattackable-only combat is let go)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -136,7 +137,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
         a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
-        a.patrollerShotGate == b.patrollerShotGate && a.stallShortStepOff == b.stallShortStepOff;
+        a.patrollerShotGate == b.patrollerShotGate && a.stallShortStepOff == b.stallShortStepOff &&
+        a.ignoreUnattackable == b.ignoreUnattackable;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

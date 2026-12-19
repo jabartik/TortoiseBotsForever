@@ -60,6 +60,7 @@
 #include "host/TbH3.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbUnitHelpers.h"
+#include "host/TbGridHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/BossTacticsMgr.h"
@@ -648,6 +649,7 @@ fx::Config ReadConfig()
     c.standPullLosPause = sPlayerbotAIConfig.dungeonRunStandPullLosPause;
     c.standPullLeash = sPlayerbotAIConfig.dungeonRunStandPullLeash;
     c.standPullPlainFallback = sPlayerbotAIConfig.dungeonRunStandPullPlainFallback;
+    c.standPullShotAbortYd = sConfigMgr->GetFloatDefault("TortoiseBots.Run.StandPullShotAbortYd", 0.0f);
     c.walkBackRescue = sPlayerbotAIConfig.dungeonRunWalkBackRescue;
     c.aggroEstimate = sPlayerbotAIConfig.dungeonRunAggroEstimate;
     c.aggroCeiling = sPlayerbotAIConfig.dungeonRunAggroCeiling;
@@ -1668,6 +1670,54 @@ bool ReadOwnFightUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& ownFight)
     return true;
 }
 
+// ApplyCombatDrops stops every unit in m_Controlled (CombatStopWithPets): an attackable fight held only by a guardian
+// or totem is this member's too, so the veto read scans the same controlled units SelfDefenceTarget recognizes, under
+// the shared budget. A cut read fails the scan and keeps the drop unread (no drop).
+bool ControlledUnitsHaveAttackablePartner(Player* bot, Pet* pet, fx::CombatBudget& budget, bool& attackable)
+{
+    if (!bot || !DungeonRun::Tuning().ignoreUnattackable || attackable)
+        return true;
+    bool ok = true;
+    TortoiseBots::units::ForEachControlledUnit(bot, [&](Unit* controlled)
+    {
+        if (!ok || attackable || !controlled || controlled == bot || controlled == pet || !controlled->IsInWorld() ||
+            controlled->GetMapId() != bot->GetMapId() || !controlled->IsAlive())
+            return;
+        auto const partner = [&](Unit* unit)
+        {
+            if (!ok || !unit)
+                return;
+            if (!budget.Take())
+            {
+                ok = false;
+                return;
+            }
+            if (bot->IsValidAttackTarget(unit))
+                attackable = true;
+        };
+        for (Unit* attacker : controlled->getAttackers())
+            partner(attacker);
+        if (ok && !attackable)
+            partner(controlled->GetVictim());
+        if (!ok || attackable)
+            return;
+        for (auto const& ref : controlled->GetCombatManager().GetPvECombatRefs())
+        {
+            if (!ok || attackable)
+                break;
+            if (!budget.Take())
+            {
+                ok = false;
+                break;
+            }
+            Unit* other = ref.second ? ref.second->GetOther(controlled) : nullptr;
+            if (other && bot->IsValidAttackTarget(other))
+                attackable = true;
+        }
+    });
+    return ok;
+}
+
 void ReadEngaged(Ctx& c, Facts& f)
 {
     // victim -> the handles of the bots and pets that have it as their victim (UnitFact::partyHitters)
@@ -1694,6 +1744,10 @@ void ReadEngaged(Ctx& c, Facts& f)
     // partner (a charmed bot fighting the party keeps the fight real).
     std::vector<fx::CombatPartners> partners;
     partners.reserve(c.bots.size());
+    // Each member's own IsValidAttackTarget over its combat partners: the party judge's answer can differ
+    // (detection, visibility and reputation), and the run never drops a member from a fight the member can win.
+    std::unordered_map<Player*, bool> attackablePartners;
+    attackablePartners.reserve(c.bots.size());
     auto visit = [&](Unit* unit) -> bool
     {
         if (!unit)
@@ -1711,13 +1765,18 @@ void ReadEngaged(Ctx& c, Facts& f)
         bool const petInCombat = pet && pet->IsAlive() && pet->IsInWorld() && pet->IsInCombat();
         bool const botInCombat = bot->IsInCombat();
         bool botSaw = false, botReal = false, petSaw = false, petReal = false;
+        bool attackablePartner = false;
         auto note = [&](Unit* unit, bool petSide)
         {
             if (!unit)
                 return;
             (petSide ? petSaw : botSaw) = true;
             if (!IsAmbientCritter(unit))
+            {
                 (petSide ? petReal : botReal) = true;
+                if (DungeonRun::Tuning().ignoreUnattackable && bot->IsValidAttackTarget(unit))
+                    attackablePartner = true;
+            }
         };
         auto visitPartner = [&](Unit* unit, bool petSide) -> bool
         {
@@ -1780,11 +1839,14 @@ void ReadEngaged(Ctx& c, Facts& f)
         // The bot and its pet carry the combat flag separately: each one in combat must have a partner read to explain it, and every
         // partner must be ambient. A pet in combat with a unit of a kind this read does not list (a PvE reference of the pet) keeps
         // the fight, never a critter-only answer.
+        if (ok)
+            ok = ControlledUnitsHaveAttackablePartner(bot, pet, budget, attackablePartner);
         fx::CombatPartners read;
         read.inCombat = botInCombat || petInCombat;
         read.read = (!botInCombat || botSaw) && (!petInCombat || petSaw);
         read.allAmbient = !botReal && !petReal;
         partners.push_back(std::move(read));
+        attackablePartners[bot] = attackablePartner;
         if (!ok)
             break;
     }
@@ -1817,6 +1879,8 @@ void ReadEngaged(Ctx& c, Facts& f)
         if (known == byName.end())
             continue;
         Player* bot = known->second;
+        auto const ownAttack = attackablePartners.find(bot);
+        m.attackablePartner = ownAttack != attackablePartners.end() && ownAttack->second;
         std::unordered_set<ObjectGuid> mseen;
         std::vector<fx::EngagedObs> mobs;
         std::unordered_map<ObjectGuid, std::vector<uint64>> const none;

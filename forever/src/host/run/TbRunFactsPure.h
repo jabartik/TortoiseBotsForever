@@ -205,6 +205,9 @@ struct Config
     bool standPullLosPause = false;
     bool standPullLeash = true;
     bool standPullPlainFallback = false;   // #1028: a stand pull's patroller that never came into shot is pulled plain, no pause
+    // TortoiseBots.Run.StandPullShotAbortYd (default 0): a no-walk stand-pull row's shot walk off the stand with no fight
+    // yet past this many yd aborts the pull; 0 keeps the recall path.
+    float standPullShotAbortYd = 0.0f;
     bool walkBackRescue = true;
     bool stallGuards = false;
     bool resumeLiveGate = true; // AiPlayerbot.DungeonRunResumeLiveGate (#1013)
@@ -280,6 +283,7 @@ inline void ApplyConfig(Facts& f, Config const& c)
     f.standPullLosPause = c.standPullLosPause;
     f.standPullLeash = c.standPullLeash;
     f.standPullPlainFallback = c.standPullPlainFallback;
+    f.standPullShotAbortYd = c.standPullShotAbortYd;
     f.walkBackRescue = c.walkBackRescue;
     f.stallGuards = c.stallGuards;
     f.resumeLiveGate = c.resumeLiveGate;

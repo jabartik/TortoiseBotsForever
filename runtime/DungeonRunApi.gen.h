@@ -158,6 +158,8 @@ bool WipeSkip(const Run& r);
 
 bool WipeSkip(const Run& r);
 
+void ClearPlayerLedWalkCover(Run& r);
+
 void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr);
 
 const PlanStep* EventHoldAhead(const Run& r);
@@ -271,6 +273,8 @@ bool TooFarLegPick(const Run& r, const Facts& f, const std::vector<PathPoint>& p
 int PickApproachStand(const Run& r, const PlanStep& s, const std::vector<StandCandidate>& candidates,
     const std::vector<StandHostile>& hostiles, std::uint32_t team);
 
+void ArmPlacedReplay(Run& r, std::size_t from);
+
 bool PathWalkable(bool noPath, bool incomplete, float sx, float sy, float sz, float endX, float endY, float endZ,
     float x, float y, float z);
 
@@ -376,6 +380,8 @@ bool CombatLetGo(const Run& r);
 bool CombatLetGoAllowsSkip(const Run& r, bool fighting);
 
 std::vector<std::string> HeldCombatSweepNames(const Run& r, const Facts& f);
+
+void FinalizePlayerLedWalkCover(Run& r, const Facts& f, const std::string& order);
 
 Run::CombatDropKind DropKindOf(const Run& r, const std::string& name);
 

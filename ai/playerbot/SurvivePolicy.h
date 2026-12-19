@@ -266,6 +266,14 @@ namespace ai
         return !fightingSomebodyElse;
     }
 
+    // TortoiseBots.Run.IgnoreUnattackable: while a run walk covers the bot, an attacker it cannot attack (the core's
+    // IsValidAttackTarget: not selectable, not attackable or immune by flag) is no self-defence target, so the member
+    // follows the walk instead of holding on defend self. Any attackable target is still answered.
+    inline bool SelfDefenceTargetAllowed(bool ignoreUnattackable, bool onRunWalk, bool attackable)
+    {
+        return !(ignoreUnattackable && onRunWalk) || attackable;
+    }
+
     // The order's movement half. Attack() arms the core victim but carries no
     // movement of its own: the bot keeps the travel/follow spline it was on, so
     // its cast is refused while moving and a swing never gets in range, and the

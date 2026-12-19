@@ -240,6 +240,12 @@ inline float TuneFloat(const MiniJson::Value& object, const char* key, float fal
     return found ? std::strtof(found->text.c_str(), nullptr) : fallback;
 }
 
+inline bool TuneBool(const MiniJson::Value& object, const char* key, bool fallback)
+{
+    const MiniJson::Value* found = object.Find(key);
+    return found && found->kind == MiniJson::Value::Bool ? found->b : fallback;
+}
+
 inline void TuneLines(const MiniJson::Value& tune, const char* key, DungeonRun::RestLines& lines)
 {
     const MiniJson::Value* found = tune.Find(key);
@@ -277,6 +283,7 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
         tuning.patrollerShotGate = found->b;
     if (const MiniJson::Value* found = tune.Find("stallShortStepOff"); found && found->kind == MiniJson::Value::Bool)
         tuning.stallShortStepOff = found->b;
+    tuning.ignoreUnattackable = TuneBool(tune, "ignoreUnattackable", tuning.ignoreUnattackable);
     return tuning;
 }
 

@@ -1407,6 +1407,18 @@ TortoiseBots.Run.StandHoldRangedHitKeep = 0
 TortoiseBots.Run.StandPullAdoptArrival = 0
 
 #
+#    TortoiseBots.Run.StandPullShotAbortYd
+#        Description: A no-walk, non-body stand-pull row's shot walk (the core pull action walking the tank at the unit before
+#                     any fight starts) that carries the lead more than this many yards off the stand with no fight yet aborts
+#                     the pull: the tank walks back to the stand for the next gate pass, `stand-pull-shot-abort` is logged, and
+#                     the abort counts toward the 8-abort pause ("8 shots lost sight"). 0 keeps the 10-yd recall path.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullShotAbortYd = 0
+
+#
 #    TortoiseBots.Run.RefusedTeleportRetry
 #        Description: When a lead bot's skip teleport order is refused before the lead bot moves and no party member was
 #                     moved, the retry is no longer treated as an approved skip: the lead bot reaching its point (or
@@ -1598,6 +1610,22 @@ TortoiseBots.Run.WipeReturnOwnStand = 0
 TortoiseBots.Run.TetherIdleGuard = 0
 
 #
+#    TortoiseBots.Run.MidBindResume
+#        Description: `.bot run start` with no `from` and no `until` words, on a lead that already stands in the plan's
+#                     instance, reads the plan's steps from the live world and starts at the first step that still has
+#                     a living enemy or an unopened object. The party replays the plan's own move points from the nearest
+#                     walked point after the last portal to that step, never cutting straight across; the start distance
+#                     check measures to that point. A player-led run starts at that step with the earlier steps done. If
+#                     every step reads cleared the start is refused ("every step of <plan> is already cleared; nothing
+#                     to run"). Console `.tb run start`, Lua `startrun`, `.tb run replan`, `prekill` and starts with
+#                     `from` or `until` words are unchanged. Read at each start, so `.reload config` applies to the next
+#                     start.
+#        Default:     0
+#
+
+TortoiseBots.Run.MidBindResume = 0
+
+#
 #    TortoiseBots.Run.TetherHoldAfterChecks
 #        Description: The fight tether's target hold (the unit the member was walked back from is neither picked nor reached toward for
 #                     8 s) is stamped only once the walk is actually made: after the party-walk guard, the walk-back veto and the
@@ -1653,6 +1681,16 @@ TortoiseBots.Run.RestFightIdleMates = 0
 #
 
 TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
+#    TortoiseBots.Run.IgnoreUnattackable
+#        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
+#                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once
+#                     and follows the walk instead of holding on self-defence. A member with any attackable combat target is
+#                     never dropped, and the run's other combat rules are unchanged. Re-read on .reload config; a running
+#                     run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.IgnoreUnattackable = 0
 
 #
 #    TortoiseBots.Run.CastPushbackBound

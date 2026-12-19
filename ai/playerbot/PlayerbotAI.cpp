@@ -27,6 +27,7 @@
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "../../runtime/CommandedGroupQuery.h"
+#include "../../runtime/DungeonRunTuning.h"
 #include <stdarg.h>
 #include <deque>
 #include <iomanip>
@@ -2335,6 +2336,17 @@ void PlayerbotAI::ClearRecentDamagers()
     noAnswerSeenMs_ = 0;
 }
 
+bool PlayerbotAI::WalkIgnoresUnattackable(Unit* target)
+{
+    if (!bot || !target)
+        return false;
+    if (!TortoiseBots::DungeonRun::Tuning().ignoreUnattackable)
+        return false;
+    if (!TortoiseBots::BotCommands::IsInRunWalk(bot))
+        return false;
+    return !ai::SelfDefenceTargetAllowed(true, true, bot->IsValidAttackTarget(target));
+}
+
 bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
 {
     if (!unit || !unit->IsInWorld() || !unit->IsAlive())
@@ -2366,6 +2378,8 @@ Unit* PlayerbotAI::RecentHostileDamager()
         if (!unit || unit == bot || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() ||
             !unit->IsAlive() || sServerFacade.IsFriendlyTo(bot, unit))
             continue;
+        if (WalkIgnoresUnattackable(unit))
+            continue;
         return unit;
     }
     return nullptr;
@@ -2383,6 +2397,8 @@ Unit* PlayerbotAI::SelfDefenceTarget()
         if (!attacker || attacker == bot || !attacker->IsInWorld() ||
             attacker->GetMapId() != bot->GetMapId() || !attacker->IsAlive() ||
             sServerFacade.IsFriendlyTo(bot, attacker))
+            continue;
+        if (WalkIgnoresUnattackable(attacker))
             continue;
         if (attacker->GetVictim() == bot)
             return attacker;
@@ -2411,6 +2427,8 @@ Unit* PlayerbotAI::SelfDefenceTarget()
             if (creature->IsInEvadeMode() || creature->CanNotReachTarget())
                 continue;
             if (!bot->IsWithinDistInMap(attacker, sPlayerbotAIConfig.reactDistance))
+                continue;
+            if (WalkIgnoresUnattackable(attacker))
                 continue;
             controlledFight = attacker;
             return;

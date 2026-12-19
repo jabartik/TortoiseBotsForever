@@ -10,6 +10,7 @@
 #include "../forever/src/host/run/TbRunTasksPure.h"
 #include "../forever/src/host/run/TbRunHoldPure.h"
 #include "../forever/src/host/run/TbRunStopPure.h"
+#include "../forever/src/host/run/TbRunMidBindPure.h"
 #include "../forever/src/host/run/TbPlanMatch.h"
 
 #include <algorithm>
@@ -63382,6 +63383,140 @@ static void TestStandPullShotWalkSecondRecallNamesTarget_r29()
         "walked 10 yd off the stand); .bot run resume waits another lap at the stand for it, or .bot run skip");
 }
 
+static void TestStandPullShotAbortKeyOffRecalls()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(83894400);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12250.0f + 10.9f; // past the recall bound 10, no abort key
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 1);
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 0);
+    CHECK(r.standShotRecalls == 1 && r.standShotAborts == 0);
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0);
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(r.standShotRecalls == kStandPullShotRecallsMax && r.standShotRecallPausePending);
+    Facts mid = f;
+    mid.leadX = -12250.0f + 6.0f;
+    CHECK(Tick(r, mid).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("cannot be shot from the stand") != std::string::npos);
+}
+
+static void TestStandPullShotAbortOverBound()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(83894400);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    f.standPullShotAbortYd = 3.0f;
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12250.0f + 3.5f;
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 1);
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 0);
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && !StandTankHoldKeeps(r));
+    CHECK(r.standShotAborts == 1 && r.standShotRecalls == 0);
+    CHECK(r.standPullShotGuid == 0 && r.standStepOffGuid == 0);
+    bool eventOk = false;
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "stand-pull-shot-abort")
+            eventOk = e.why == "stand pull: no fight yet and the tank is 3.5 yd off the stand (abort 1) after the shot at 14750 "
+                "0x0000000000000009: back to the stand for the next pass";
+    CHECK(eventOk);
+}
+
+static void TestStandPullShotAbortWithinBound()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(83894400);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    f.standPullShotAbortYd = 3.0f;
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts within = f;
+    within.leadX = -12250.0f + 2.5f;
+    CHECK(Tick(r, within).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 0);
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 0);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+    CHECK(r.standShotAborts == 0 && r.standShotRecalls == 0);
+}
+
+static void TestStandPullShotAbortInFight()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(83894400);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    f.standPullShotAbortYd = 3.0f;
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.leadInCombat = true;
+    fight.leadX = -12250.0f + 5.0f;
+    Tick(r, fight);
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 0);
+    CHECK(CountEvents(r, "stand-pull-open") == 1);
+    CHECK(r.standShotAborts == 0 && r.standShotRecalls == 0);
+}
+
+static void TestStandPullShotAbortEighthPauses()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(83894400);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    f.standPullShotAbortYd = 3.0f;
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12250.0f + 3.5f;
+    for (std::uint32_t i = 1; i < kStandPullShotAbortsMax; ++i)
+    {
+        CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+        CHECK(r.phase == Phase::Begin && r.standShotAborts == i);
+        CHECK(Tick(r, f) == "pullback 9");
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+    }
+    CHECK(Tick(r, out).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.standShotAborts == kStandPullShotAbortsMax);
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == kStandPullShotAbortsMax);
+    CHECK(r.standPullNoWalkAsked && r.standPullMs == StandPullCapMs(r));
+    CHECK(r.note == "stand pull: 14750 0x0000000000000009 cannot be shot from the stand (8 shots lost sight); "
+        ".bot run resume waits another lap at the stand for it, or .bot run skip");
+}
+
+static void TestStandPullShotAbortNoWalkUnchanged()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(67117184); // no kPlanFlagStandPullNoWalk
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    f.standPullShotAbortYd = 3.0f;
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12250.0f + 30.0f;
+    CHECK(Tick(r, out).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 0);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.standShotAborts == 0);
+}
+
+static void TestStandPullShotAbortResetStep()
+{
+    DungeonPlan plan = StandPullShotWalkPlan(83894400);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(18.0f);
+    f.standPullShotAbortYd = 3.0f;
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts out = f;
+    out.leadX = -12250.0f + 3.5f;
+    CHECK(Tick(r, out) == "move -12250.0 -1497.5 132.8");
+    CHECK(r.standShotAborts == 1);
+    NextStep(r, "step done");
+    CHECK(r.step == 2 && r.standShotAborts == 0);
+}
+
 // fu: kPlanFlagStandPullFightBack (dmn-hw1-1153 step 94, dmn-r14a-1018 step 93). Dire Maul North's ledge edge: T is the only
 // point that sees the edge laps, and it stands inside three laps' aggro reach; S2b (the rest row right before T) has no
 // sight of the edge. The row still shoots from T, and the party fights at S2b.
@@ -81401,6 +81536,159 @@ static void TestPendingSapTicksDuringPatrolWait()
     CHECK(order == "cc clear Roguey moon 12");
 }
 
+// With only secondary targets left, the plain fallback keeps the reservation order: a player-sapped residue unit in
+// shot and a farther free residue unit deferred as static go out on the free one, never the controlled one.
+static void TestRangedStandPullSecondaryOnlyKeepsCcPriority()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {1}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.pullStand = false;
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    f.members = {Mem("Tanky", 0)};
+    UnitFact sapped = Typed(11, 1, 10.0f, kCreatureHumanoid);
+    sapped.losLead = true;
+    sapped.patrols = false;
+    sapped.spawnOwned = true;
+    sapped.polymorphed = true;
+    UnitFact free = Typed(22, 1, 40.0f, kCreatureHumanoid);
+    free.losLead = true;
+    free.patrols = false;
+    free.spawnOwned = true;
+    f.packResidue = {sapped, free};
+    CHECK(Tick(r, f).empty()); // the out-of-shot free residue unit is judged static
+    CHECK(r.standPullStatic.count(22) == 1);
+    CHECK(Tick(r, f) == "pullback 22");
+}
+
+// A Polymorph that failed and was given up on is no hold to reopen on the next fight: the abandoned assignment must
+// not be copied into the opening burst and recast on the pull target.
+static void TestGaveUpCcHoldIsNotResentToTheNextFight()
+{
+    DungeonPlan plan = CcPlan({100});
+    Run r = Start(&plan);
+    r.ccHolds[12] = Run::CcHold{"Magey", "moon", CcFamily::Polymorph, true};
+    r.ccSent.insert(12);
+    Run::CcWatch w;
+    w.guid = 12;
+    w.resent = true;
+    w.waitMs = kCcLandMs;
+    r.ccWatch = {w};
+    Facts f = Party(0);
+    f.autoCc = true;
+    f.members = {CcMem("Magey", CcFamily::Polymorph, true)};
+    f.partyAttackers = {Hitter(12, 100, 10)};
+    std::string order;
+    CHECK(!CheckCc(r, f, kTickMs, order) && order.empty());
+    CHECK(r.ccGaveUp.count(12) == 1);
+    CHECK(r.ccHolds.count(12) == 0);
+    r.ccOpenDue = true;
+    r.ccOpenPrepull.clear();
+    for (auto const& hold : r.ccHolds)
+        r.ccOpenPrepull.insert(hold.first);
+    Facts g = f;
+    g.anyInCombat = true;
+    CHECK(!RunAutoCcPrePullOpenTick(r, g, kTickMs, order) && order.empty());
+}
+
+// A dead caster's hold dropped by the reapply tick is abandoned too: the survivor is no longer reserved, so the
+// stand gate pulls the in-shot unit instead of waiting for the distant patroller.
+static void TestDeadCasterDroppedHoldIsNotReserved()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {112, 122}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.autoCc = true;
+    f.members = {Mem("Tanky", 0)};
+    UnitFact free = AutoHumanoid(12, 10.0f, true);
+    free.losLead = true;
+    free.patrols = false;
+    UnitFact far = AutoHumanoid(22, 40.0f);
+    far.losLead = true;
+    far.patrols = true;
+    f.units = {free, far};
+    r.ccHolds[12] = Run::CcHold{"DeadMage", "moon", CcFamily::Polymorph, true};
+    r.ccSent.insert(12);
+    std::string order;
+    CHECK(!RunCcReapplyTick(r, f, kTickMs, order) && order.empty());
+    CHECK(!r.ccHolds.count(12));
+    CHECK(r.ccGaveUp.count(12) == 1);
+    CHECK(Tick(r, f) == "pullback 12");
+}
+
+// The gate's own order and pause win over a pending Sap wait: a Sap order, clear or wait note never replaces them.
+static void TestPatrolWaitSapDoesNotOverwriteGateOrderOrPause()
+{
+    {
+        DungeonPlan plan;
+        PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+        stand.leg = 0;
+        PlanStep pull = PullStep(0.0f, {100, 1}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 5.0f;
+        plan.steps = {stand, pull};
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.maxMemberYd = kGatherYd + 5.0f; // the gate's wait sends its own gather move
+        f.members = {Mem("Tanky", 0), CcMem("Roguey", CcFamily::Sap)};
+        UnitFact target = Typed(12, 100, 10.0f, kCreatureHumanoid);
+        target.losLead = true;
+        target.patrols = false;
+        UnitFact far = Typed(22, 1, 40.0f, kCreatureHumanoid);
+        far.losLead = true;
+        far.patrols = true;
+        f.units = {target, far};
+        r.ccHolds[12] = Run::CcHold{"Roguey", "moon", CcFamily::Sap, false};
+        r.ccSent.insert(12);
+        Run::CcWatch w;
+        w.guid = 12;
+        w.waitMs = kSapWaitMs;
+        r.ccWatch = {w};
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "move ") == 0 && order == r.gatherOrder);
+        CHECK(r.ccWatch.size() == 1 && r.ccHolds.count(12) == 1);
+    }
+    {
+        DungeonPlan plan;
+        PlanStep other = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+        other.leg = 1;
+        PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk);
+        pull.leg = 0;
+        pull.radius = 5.0f;
+        plan.steps = {other, pull};
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0), CcMem("Roguey", CcFamily::Sap)};
+        UnitFact target = Typed(12, 100, 10.0f, kCreatureHumanoid);
+        target.losLead = true;
+        f.units = {target};
+        r.ccHolds[12] = Run::CcHold{"Roguey", "moon", CcFamily::Sap, false};
+        r.ccSent.insert(12);
+        Run::CcWatch w;
+        w.guid = 12;
+        w.waitMs = kSapWaitMs;
+        r.ccWatch = {w};
+        std::string const order = Tick(r, f);
+        CHECK(order.empty());
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("the row has no stand") != std::string::npos);
+        CHECK(r.ccWatch.size() == 1 && r.ccHolds.count(12) == 1);
+    }
+}
+
 // A plan cc picker never targets a unit already under a control aura (a player's Sap), as the automatic picker does.
 static void TestPlanCcPickSkipsPlayerControlledTarget()
 {
@@ -94325,6 +94613,371 @@ static void TestRunTuningReviveStandRead()
     CHECK(IsDefault(Tuning()));
 }
 
+// TortoiseBots.Run.IgnoreUnattackable: while the run walks, a member held in combat only by units the group cannot
+// attack drops that combat so it follows the walk; any attackable target anywhere keeps the fight. Key off: no drop.
+static void TestWalkDropsCombatWithUnattackableOnly()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 50, 0, 0), Step(PlanStepKind::Move, 100, 0, 0)};
+    auto setup = [](bool attackable)
+    {
+        Facts f = Party(0);
+        f.anyInCombat = false;
+        f.leadInCombat = false;
+        f.engagedRead = true;
+        UnitFact unit = Bomb();
+        unit.attackable = attackable;
+        f.engagedUnits = {unit};
+        MemberFact tank = Mem("Tanky", 0);
+        tank.inCombat = true;
+        tank.engagedRead = true;
+        tank.engaged = {unit};
+        f.members = {tank};
+        f.maxMemberYd = 0;
+        return f;
+    };
+    {
+        TuningGuard guard;
+        Run r = Start(&plan);
+        Facts f = setup(false);
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK(r.combatDrops.empty());
+        CHECK(DropCombatNames(r, f).empty());
+        CHECK(r.walkCover == Run::WalkCover::None && r.walkMembers.empty() && r.walkBot.empty());
+    }
+    {
+        TuningGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.ignoreUnattackable = true;
+        SetTuning(tuned);
+        Run r = Start(&plan);
+        Facts f = setup(false);
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK((r.combatDrops == std::vector<std::string>{"Tanky"}));
+        CHECK((DropCombatNames(r, f) == std::vector<std::string>{"Tanky"}));
+        CHECK(WalkUnattackableCombat(f, f.members[0]));
+        // The walk goes on (no new order); a re-aggro within kCombatDropRepeatMs is not dropped again, so the
+        // glue does not reset the bot's motion every tick.
+        r.combatDrops.clear();
+        CHECK(Tick(r, f).empty());
+        CHECK(r.combatDrops.empty());
+        r.runMs += kCombatDropRepeatMs;
+        CHECK(Tick(r, f).empty());
+        CHECK((r.combatDrops == std::vector<std::string>{"Tanky"}));
+        // A member whose own attack-target check can attack a partner keeps its fight (the party judge's
+        // IsValidAttackTarget can miss what the member can detect).
+        Run veto = Start(&plan);
+        Facts vf = setup(false);
+        vf.members[0].attackablePartner = true;
+        CHECK(Tick(veto, vf) == "move 50.0 0.0 0.0");
+        CHECK(veto.combatDrops.empty() && !WalkUnattackableCombat(vf, vf.members[0]));
+        // Any attackable target keeps the fight: the member is never dropped.
+        Run a = Start(&plan);
+        Facts g = setup(true);
+        CHECK(Tick(a, g) == "move 50.0 0.0 0.0");
+        CHECK(a.combatDrops.empty() && !WalkUnattackableCombat(g, g.members[0]));
+        // A member whose own read is unattackable only keeps its combat while the party-level read has an attackable one.
+        Run mixed = Start(&plan);
+        Facts h = setup(false);
+        UnitFact attackable = Bomb();
+        attackable.guid = 0x77;
+        attackable.attackable = true;
+        h.engagedUnits.push_back(attackable);
+        CHECK(Tick(mixed, h) == "move 50.0 0.0 0.0");
+        CHECK(mixed.combatDrops.empty());
+        // A tank-only walk (body pull) moves only the named bot: the other member keeps its stay.
+        Run solo = Start(&plan);
+        Facts sf = setup(false);
+        MemberFact other = Mem("Other", 2);
+        other.inCombat = true;
+        other.engagedRead = true;
+        other.engaged = sf.members[0].engaged;
+        sf.members.push_back(other);
+        sf.maxMemberYd = 2;
+        std::string tankOrder;
+        CHECK(!WalkTo(solo, sf, 50, 0, 0, false, kTickMs, tankOrder, kArriveYd, true));
+        CHECK(tankOrder == "walk Tanky 50.0 0.0 0.0");
+        CHECK(solo.phase == Phase::Walk && solo.walkBot == "Tanky");
+        WalkUnattackableDropTick(solo, sf, "");
+        CHECK(solo.walkCover == Run::WalkCover::Member && solo.walkMembers.count("Tanky") == 1);
+        CHECK((solo.combatDrops == std::vector<std::string>{"Tanky"}));
+        CHECK((DropCombatNames(solo, sf) == std::vector<std::string>{"Tanky"}));
+        // A party walk still covers every member on its later ticks (no new order).
+        Run party = Start(&plan);
+        Facts pf = setup(false);
+        MemberFact second = Mem("Other", 2);
+        second.inCombat = true;
+        second.engagedRead = true;
+        second.engaged = pf.members[0].engaged;
+        pf.members.push_back(second);
+        pf.maxMemberYd = 2;
+        std::string partyOrder;
+        CHECK(!WalkTo(party, pf, 50, 0, 0, false, kTickMs, partyOrder));
+        CHECK(partyOrder == "move 50.0 0.0 0.0");
+        WalkUnattackableDropTick(party, pf, "");
+        CHECK(party.walkCover == Run::WalkCover::Party);
+        CHECK((party.combatDrops == std::vector<std::string>{"Tanky", "Other"}));
+        // A gather sends its move once and stays in Phase::Gather: later orderless ticks keep covering the party.
+        Run gather = Start(&plan);
+        Facts gf = setup(false);
+        gather.phase = Phase::Gather;
+        std::string gatherSent;
+        SendGather(gather, gf, gatherSent);
+        CHECK(gatherSent.compare(0, 5, "move ") == 0);
+        WalkUnattackableDropTick(gather, gf, gatherSent);
+        CHECK(gather.gatherMoveSent && gather.walkCover == Run::WalkCover::Party && gather.walkMembers.empty());
+        CHECK((gather.combatDrops == std::vector<std::string>{"Tanky"}));
+        gather.combatDrops.clear();
+        gather.combatDroppedAt.clear();
+        WalkUnattackableDropTick(gather, gf, "");
+        CHECK(gather.walkCover == Run::WalkCover::Party);
+        CHECK((gather.combatDrops == std::vector<std::string>{"Tanky"}));
+        // Phase::Gather entered without a walk (the pre-pull CC path) does not cover the party.
+        Run cc = Start(&plan);
+        Facts ccf = setup(false);
+        cc.phase = Phase::Gather;
+        WalkUnattackableDropTick(cc, ccf, "");
+        CHECK(cc.walkCover == Run::WalkCover::None && cc.walkMembers.empty() && cc.combatDrops.empty());
+        // A regroup's gather sends its move without entering Phase::Gather: coverage stays on later orderless ticks.
+        Run regroup = Start(&plan);
+        Facts rgf = setup(false);
+        regroup.regroup = true;
+        regroup.regroupGatherSent = true;
+        std::string regroupSent;
+        SendGather(regroup, rgf, regroupSent);
+        WalkUnattackableDropTick(regroup, rgf, regroupSent);
+        CHECK(regroup.walkCover == Run::WalkCover::Party && regroup.walkMembers.empty());
+        regroup.combatDrops.clear();
+        regroup.combatDroppedAt.clear();
+        WalkUnattackableDropTick(regroup, rgf, "");
+        CHECK(regroup.walkCover == Run::WalkCover::Party);
+        CHECK((regroup.combatDrops == std::vector<std::string>{"Tanky"}));
+        // A summon is a potentially long walk tracked by summonWalks: every named summon walk stays covered until its
+        // entry completes or is cancelled, and each covered member gets its own drop.
+        Run summon = Start(&plan);
+        Facts sf2 = setup(false);
+        MemberFact tank30 = Mem("Tanky", 30);
+        tank30.inCombat = true;
+        tank30.engagedRead = true;
+        tank30.engaged = sf2.members[0].engaged;
+        MemberFact other30 = Mem("Other", 31);
+        other30.inCombat = true;
+        other30.engagedRead = true;
+        other30.engaged = sf2.members[0].engaged;
+        sf2.members = {tank30, other30};
+        sf2.maxMemberYd = 31;
+        summon.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        summon.summonWalks["Other"] = Run::SummonWalk{0, 31};
+        WalkUnattackableDropTick(summon, sf2, "");
+        CHECK(summon.walkCover == Run::WalkCover::Member);
+        CHECK(summon.walkMembers.count("Tanky") == 1 && summon.walkMembers.count("Other") == 1);
+        CHECK((summon.combatDrops == std::vector<std::string>{"Tanky", "Other"}));
+        // UpdateSummonWalks keeps the walk alive through unattackable-only combat with the key on, so its coverage is
+        // not cancelled before the drop; the key off or an attackable partner cancels it as before.
+        Run kept = Start(&plan);
+        kept.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        UpdateSummonWalks(kept, sf2, kTickMs);
+        CHECK(kept.summonWalks.count("Tanky") == 1);
+        Run cancelled = Start(&plan);
+        cancelled.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        Facts attackFacts = sf2;
+        attackFacts.members[0].attackablePartner = true;
+        UpdateSummonWalks(cancelled, attackFacts, kTickMs);
+        CHECK(cancelled.summonWalks.count("Tanky") == 0);
+        Run offKey = Start(&plan);
+        offKey.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        SetTuning(RunTuning());
+        UpdateSummonWalks(offKey, sf2, kTickMs);
+        CHECK(offKey.summonWalks.count("Tanky") == 0);
+        SetTuning(tuned);
+        // A summon walk held by unattackable-only combat still spends its progress budget: the member cannot wait forever.
+        Run stalled = Start(&plan);
+        stalled.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
+        UpdateSummonWalks(stalled, sf2, kTickMs);
+        CHECK(stalled.summonWalks.count("Tanky") == 1 && stalled.summonWalks["Tanky"].ms == kTickMs);
+        std::uint32_t const summonBudgetMs = SummonWalkBudgetMs(30.0f, kStragglerSettleMs);
+        for (std::uint32_t i = 1; i < summonBudgetMs / kTickMs + 3 && stalled.summonWalks.count("Tanky"); ++i)
+            UpdateSummonWalks(stalled, sf2, kTickMs);
+        CHECK(stalled.summonWalks.count("Tanky") == 0);
+        // Every active named recovery walk keeps coverage: HasActiveSummonWalk's summons and sent route-return walks.
+        Run revive = Start(&plan);
+        Facts rvf = setup(false);
+        revive.reviveSummons["Tanky"] = 0;
+        WalkUnattackableDropTick(revive, rvf, "");
+        CHECK(revive.walkCover == Run::WalkCover::Member && revive.walkMembers.count("Tanky") == 1);
+        CHECK((revive.combatDrops == std::vector<std::string>{"Tanky"}));
+        revive.reviveSummons.clear();
+        revive.combatDrops.clear();
+        revive.combatDroppedAt.clear();
+        WalkUnattackableDropTick(revive, rvf, "");
+        CHECK(revive.walkCover == Run::WalkCover::None && revive.walkMembers.empty());
+        Run strand = Start(&plan);
+        strand.strandSummoned["Tanky"] = 0;
+        WalkUnattackableDropTick(strand, rvf, "");
+        CHECK(strand.walkCover == Run::WalkCover::Member && strand.walkMembers.count("Tanky") == 1);
+        Run route = Start(&plan);
+        Run::RouteReturn sentRoute;
+        sentRoute.sentMs = 1;
+        route.routeReturn["Tanky"] = sentRoute;
+        WalkUnattackableDropTick(route, rvf, "");
+        CHECK(route.walkCover == Run::WalkCover::Member && route.walkMembers.count("Tanky") == 1);
+        // Re-aggro on a later tick with the whole party in combat (anyInCombat true): the gather walk still covers the
+        // unattackable-held member and asks for the drop again once the spacing has passed.
+        Run re = Start(&plan);
+        re.phase = Phase::Gather;
+        Facts rf = setup(false);
+        rf.anyInCombat = true;
+        rf.leadInCombat = true;
+        rf.leadHasAttacker = true;
+        rf.leadAttacker = rf.engagedUnits[0];
+        std::string reSent;
+        SendGather(re, rf, reSent);
+        WalkUnattackableDropTick(re, rf, "");
+        CHECK(re.walkCover == Run::WalkCover::Party);
+        CHECK((re.combatDrops == std::vector<std::string>{"Tanky"}));
+        // A boss step never lets an unattackable fight go.
+        DungeonPlan bossPlan;
+        bossPlan.steps = {BossStep(0, 999), Step(PlanStepKind::Move, 50)};
+        Run boss = Start(&bossPlan);
+        Facts bf = setup(false);
+        WalkUnattackableDropTick(boss, bf, "move 50.0 0.0 0.0");
+        CHECK(boss.combatDrops.empty());
+        // Nor does a move step while a plan boss or hold unit is engaged.
+        DungeonPlan planUnit;
+        planUnit.steps = {Step(PlanStepKind::Move, 50), BossStep(0, 777)};
+        Run bossUnitRun = Start(&planUnit);
+        Facts buf = setup(false);
+        UnitFact bossUnit = Bomb();
+        bossUnit.guid = 0x88;
+        bossUnit.entry = 777;
+        bossUnit.attackable = false;
+        buf.engagedUnits = {bossUnit};
+        buf.members[0].engaged = {bossUnit};
+        WalkUnattackableDropTick(bossUnitRun, buf, "move 50.0 0.0 0.0");
+        CHECK(bossUnitRun.combatDrops.empty());
+        // A named single-member walk covers only the member it names.
+        CHECK(WalkOrderMovesMember("walk Tanky 10.0 0.0 0.0", "Tanky"));
+        CHECK(!WalkOrderMovesMember("walk Tanky 10.0 0.0 0.0", "Other"));
+        CHECK(WalkOrderMovesMember("summon Tanky", "Tanky"));
+        CHECK(!WalkOrderMovesMember("attack 1", "Tanky"));
+    }
+    CHECK(IsDefault(Tuning()));
+}
+
+// TortoiseBots.Run.IgnoreUnattackable: route returns cover only a walk actually sent, an outstanding liquid-exit
+// move keeps its coverage through the orderless ticks, and the key off leaves gatherMoveSent at its old default.
+static void TestWalkCoverRequiresSentMovementAndKeepsLiquidExit()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 50, 0, 0)};
+    UnitFact held;
+    held.guid = 77;
+    held.entry = 999;
+    held.attackable = false;
+    auto tankHeld = [&](Facts& f)
+    {
+        MemberFact tank;
+        tank.name = "Tanky";
+        tank.yd = 30;
+        tank.x = 30;
+        tank.inCombat = true;
+        tank.engagedRead = true;
+        tank.engaged = {held};
+        f.members = {tank};
+        f.maxMemberYd = 30;
+        f.engagedRead = true;
+        f.engagedUnits = {held};
+    };
+    {
+        TuningGuard guard;
+        Run r = Start(&plan);
+        Facts f = Party(30);
+        std::string gatherOrder;
+        r.phase = Phase::Gather;
+        SendGather(r, f, gatherOrder);
+        CHECK(gatherOrder.compare(0, 5, "move ") == 0);
+        CHECK(!r.gatherMoveSent); // key off: the pre-feature fixture state stays false
+    }
+    {
+        TuningGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.ignoreUnattackable = true;
+        SetTuning(tuned);
+        // A default-constructed route entry is no sent walk yet.
+        Run unsent = Start(&plan);
+        Facts uf = Party(0);
+        tankHeld(uf);
+        unsent.routeReturn["Tanky"] = Run::RouteReturn{};
+        WalkUnattackableDropTick(unsent, uf, "");
+        CHECK(unsent.walkCover == Run::WalkCover::None && unsent.combatDrops.empty());
+        CHECK(!WalkUnattackableAllowed(unsent, uf, uf.members[0]));
+        // One that sent its walk covers its member.
+        Run sent = Start(&plan);
+        Facts sf = Party(0);
+        tankHeld(sf);
+        Run::RouteReturn route;
+        route.sentMs = 1;
+        sent.routeReturn["Tanky"] = route;
+        WalkUnattackableDropTick(sent, sf, "");
+        CHECK(sent.walkCover == Run::WalkCover::Member && sent.walkMembers.count("Tanky") == 1);
+        CHECK((sent.combatDrops == std::vector<std::string>{"Tanky"}));
+        // A liquid-exit move stays covered across its orderless ticks until the order clears.
+        Run liq = Start(&plan);
+        Facts lf = Party(5);
+        PoolFacts(lf);
+        tankHeld(lf);
+        liq.phase = Phase::Begin;
+        liq.liquidExitOrder = "move 5.0 0.0 0.0";
+        liq.liquidExitMs = 0;
+        WalkUnattackableDropTick(liq, lf, "move 5.0 0.0 0.0");
+        CHECK(liq.walkCover == Run::WalkCover::Party);
+        CHECK((liq.combatDrops == std::vector<std::string>{"Tanky"}));
+        liq.combatDrops.clear();
+        liq.combatDroppedAt.clear();
+        liq.liquidExitMs = kTickMs;
+        WalkUnattackableDropTick(liq, lf, "");
+        CHECK(liq.walkCover == Run::WalkCover::Party);
+        CHECK((liq.combatDrops == std::vector<std::string>{"Tanky"}));
+        liq.liquidExitOrder.clear();
+        liq.combatDrops.clear();
+        liq.combatDroppedAt.clear();
+        WalkUnattackableDropTick(liq, lf, "");
+        CHECK(liq.walkCover == Run::WalkCover::None && liq.combatDrops.empty());
+        // A refused liquid-exit move revokes its order at once.
+        Run refused = Start(&plan);
+        Facts rf = Party(5);
+        PoolFacts(rf);
+        tankHeld(rf);
+        refused.liquidExitOrder = "move 5.0 0.0 0.0";
+        refused.liquidExitMs = 0;
+        WalkUnattackableDropTick(refused, rf, "move 5.0 0.0 0.0");
+        CHECK(refused.walkCover == Run::WalkCover::Party);
+        OrderRefused(refused, "move 5.0 0.0 0.0", "unreachable: no path", &rf);
+        CHECK(refused.liquidExitOrder.empty());
+        refused.combatDrops.clear();
+        refused.combatDroppedAt.clear();
+        WalkUnattackableDropTick(refused, rf, "");
+        CHECK(refused.walkCover == Run::WalkCover::None && refused.combatDrops.empty());
+        // A named liquid-exit walk covers only its member.
+        Run named = Start(&plan);
+        Facts nf = Party(0);
+        tankHeld(nf);
+        named.liquidExitOrder = "walk Tanky 5.0 0.0 0.0";
+        named.liquidExitMs = 0;
+        WalkUnattackableDropTick(named, nf, "");
+        CHECK(named.walkCover == Run::WalkCover::Member && named.walkMembers.count("Tanky") == 1);
+        // Past the resend window the old walk is no longer outstanding.
+        Run stale = Start(&plan);
+        Facts stf = Party(0);
+        tankHeld(stf);
+        stale.liquidExitOrder = "move 5.0 0.0 0.0";
+        stale.liquidExitMs = kLiquidExitResendMs;
+        WalkUnattackableDropTick(stale, stf, "");
+        CHECK(stale.walkCover == Run::WalkCover::None && stale.combatDrops.empty());
+    }
+    CHECK(IsDefault(Tuning()));
+}
+
 // The rest lines: a start health raised past 84 % rests a party the shipped 80 % line walks on from.
 static void TestRunTuningRestStartHealth()
 {
@@ -98260,6 +98913,27 @@ static std::string BodyPullTick(Run& r, const Facts& f)
     return order;
 }
 
+static void TestStandPullShotAbortBodyUnchanged()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    f.standPullShotAbortYd = 3.0f;
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    Facts atPoint = f;
+    atPoint.leadX = kBodyStandX + 16.0f;
+    atPoint.units.front().losLead = true;
+    CHECK(TickUntilOrderOrPause(r, atPoint) == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.bodyWalkGuid == 0);
+    Facts out = atPoint;
+    out.leadX = kBodyStandX + 15.0f; // past the abort key, inside the body row's own 20-yd recall bound
+    CHECK(Tick(r, out).empty());
+    CHECK(CountEvents(r, "stand-pull-shot-abort") == 0);
+    CHECK(CountEvents(r, "stand-pull-shot-recall") == 0);
+    CHECK(r.standShotAborts == 0);
+}
+
 static void TestStandPullBodyFlagCombos()
 {
     CHECK(ai::kPlanFlagStandPullBody == 536870912u);
@@ -99918,6 +100592,52 @@ static void TestBodyPullAdoptionRecordsOpenBaseline()
     std::string order;
     FightStep(r, afterKill, plan.steps[2], {}, kTickMs, order);
     CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 1);
+}
+
+// The body pull's progress baseline uses the same expanded open count as the pull dispatch: two primary enemies and
+// an eligible patroller start at three, so killing one primary resets the fruitless streak instead of counting a pull.
+static void TestBodyPullAdoptionBaselineCountsSecondaryTargets()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    UnitFact second = PatrolUnit(10, 11368, 18.0f, 100, false);
+    second.x = kBodyStandX + 18.0f;
+    second.y = kBodyStandY;
+    second.z = kBodyStandZ;
+    second.losStandKnown = true;
+    second.losStand = false;
+    UnitFact patroller = PatrolUnit(11, 11368, 30.0f, 0, false);
+    patroller.x = kBodyStandX + 30.0f;
+    patroller.y = kBodyStandY;
+    patroller.z = kBodyStandZ;
+    f.units.push_back(second);
+    f.patrollers.push_back(patroller);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyOpenAtWalk == 3);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact u = fight.units.front();
+    u.hostile = true;
+    u.attackable = true;
+    u.x = kBodyStandX + 10.0f;
+    u.distLead = 10.0f;
+    fight.engagedUnits = {u};
+    Tick(r, fight);
+    CHECK(r.pulls == 1 && r.openAtLastPull == 3);
+    Facts afterKill = f;
+    afterKill.units = {second};
+    afterKill.leadX = kBodyStandX;
+    afterKill.members[0].x = kBodyStandX;
+    HoldStayAt(afterKill.members[1]);
+    afterKill.units.front().patrols = false;
+    afterKill.units.front().losStand = true;
+    afterKill.units.front().losLead = true;
+    EnterPhase(r, Phase::Begin);
+    std::string order;
+    FightStep(r, afterKill, plan.steps[2], {}, kTickMs, order);
+    CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 2);
 }
 
 // Live check 1 (bp-stratlive180): the scan claim is made from the band and the attempt runs from the claim's step-off point. The unit
@@ -102307,6 +103027,111 @@ static void TestWipeReturnOwnStandOrdinaryPullUnchanged()
     }
 }
 
+// #1297: the mid-dungeon start pick: which step still has a live enemy or an unopened object, and where the
+// plan's own walk back to it begins.
+static void TestMidBindChooseStart()
+{
+    namespace MB = TortoiseBots::run::midbind;
+    using S = MB::StepState;
+    auto obs = [](std::initializer_list<S> states)
+    {
+        std::vector<MB::StepObs> out;
+        for (S s : states)
+        {
+            MB::StepObs o;
+            o.state = s;
+            out.push_back(o);
+        }
+        return out;
+    };
+    auto const npos = static_cast<std::size_t>(-1);
+    {
+        MB::StartPick const p = MB::ChooseStart(obs({S::Live, S::Live}), true, 0, 0, 0);
+        CHECK(!p.use && p.walkFrom == npos);
+    }
+    {
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Done, S::Done, S::Done, S::Live}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 4);
+    }
+    {
+        // A pack alive behind the party wins over every Done step after it.
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Live, S::Done, S::Done, S::Done, S::Done, S::Done}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 1);
+    }
+    {
+        // An Unknown move between Done steps is skipped: the party got past it.
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Unknown, S::Done, S::Live}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 3);
+    }
+    {
+        // An Unknown after the last Done step is the start.
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Done, S::Unknown}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 2);
+    }
+    {
+        // Ignored rows count as done and never stop the start.
+        MB::StartPick const p = MB::ChooseStart(obs({S::Ignored, S::Ignored, S::Live}), true, 0, 0, 0);
+        CHECK(p.use && p.start == 2);
+    }
+    {
+        // A Live boss row and a Live closed door are the start.
+        MB::StartPick const boss = MB::ChooseStart(obs({S::Done, S::Done, S::Live, S::Live}), true, 0, 0, 0);
+        CHECK(boss.use && boss.start == 2);
+        MB::StartPick const door = MB::ChooseStart(obs({S::Done, S::Done, S::Done, S::Live}), true, 0, 0, 0);
+        CHECK(door.use && door.start == 3);
+    }
+    {
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Done}), true, 0, 0, 0);
+        CHECK(!p.use && p.why == "every step reads cleared");
+    }
+    {
+        MB::StartPick const p = MB::ChooseStart(obs({S::Done, S::Live}), false, 0, 0, 0);
+        CHECK(!p.use && p.why == "the lead is not in the plan's instance");
+    }
+    {
+        std::vector<MB::StepObs> v(3);
+        v[0].state = S::Done; v[0].walkPoint = true; v[0].x = 10.0f;
+        v[1].state = S::Done; v[1].walkPoint = true; v[1].x = 20.0f;
+        v[2].state = S::Live; v[2].x = 50.0f;
+        MB::StartPick const near = MB::ChooseStart(v, true, 18, 0, 0);
+        CHECK(near.use && near.start == 2 && near.walkFrom == 1);
+        MB::StartPick const nearStart = MB::ChooseStart(v, true, 45, 0, 0);
+        CHECK(nearStart.use && nearStart.start == 2 && nearStart.walkFrom == npos);
+        MB::StartPick const tie = MB::ChooseStart(v, true, 15, 0, 0);
+        CHECK(tie.use && tie.walkFrom == 0);
+        std::vector<MB::StepObs> portal(4);
+        portal[0].state = S::Done; portal[0].walkPoint = true; portal[0].x = 10.0f;
+        portal[1].state = S::Done; portal[1].portal = true; portal[1].x = 5.0f;
+        portal[2].state = S::Done; portal[2].walkPoint = true; portal[2].x = 20.0f;
+        portal[3].state = S::Live; portal[3].x = 50.0f;
+        MB::StartPick const after = MB::ChooseStart(portal, true, 10, 0, 0);
+        CHECK(after.use && after.start == 3 && after.walkFrom == 2);
+    }
+}
+
+// #1297: Start(plan, K) with startStep = P and ArmPlacedReplay(P) walks the plan's own points from P, never a
+// direct order to K first.
+static void TestMidBindArmedReplayWalksPlanPoints()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Move, 20, 0, 0), Step(PlanStepKind::MoveDirect, 50, 0, 0)};
+    Run r = Start(&plan, 2);
+    r.startStep = 0;
+    ArmPlacedReplay(r, 0);
+    CHECK(r.walkBack && r.walkBackIdx == 0 && r.walkBackStart == 0);
+    CHECK(r.checkpoint == static_cast<std::size_t>(-1) && !r.routeKnown);
+    Facts f = Party(0);
+    std::string order = Tick(r, f);
+    CHECK(order == "move 10.0 0.0 0.0");
+    CHECK(order.find("direct") == std::string::npos);
+    f.leadX = 10.0f;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.walkBackIdx == 1);
+    order = Tick(r, f);
+    CHECK(order == "move 20.0 0.0 0.0");
+    CHECK(order.find("direct") == std::string::npos);
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -102470,6 +103295,10 @@ int main()
     TestRangedStandPullPlainReleaseKeepsFreeResidueTarget();
     TestAbandonedCcAssignmentIsNotReserved();
     TestPendingSapTicksDuringPatrolWait();
+    TestRangedStandPullSecondaryOnlyKeepsCcPriority();
+    TestGaveUpCcHoldIsNotResentToTheNextFight();
+    TestDeadCasterDroppedHoldIsNotReserved();
+    TestPatrolWaitSapDoesNotOverwriteGateOrderOrPause();
     TestPlanCcPickSkipsPlayerControlledTarget();
     TestHostReadPatrollerCcAndStealthFacts();
     TestAutoCcLevelGap();
@@ -103629,6 +104458,8 @@ int main()
     TestUnattackableOnlyFightIsNoFight();
     TestUnengagedOnlyFightIsNoFight();
     TestUnattackableCombatDoesNotHoldTheRest();
+    TestWalkDropsCombatWithUnattackableOnly();
+    TestWalkCoverRequiresSentMovementAndKeepsLiquidExit();
     TestUnattackableUnitIsNeverPulledOrPickedUp();
     TestBotHeldByUnattackableDropsCombat();
     TestUnengagedFightDropsTheBotsCombat();
@@ -103895,6 +104726,14 @@ int main()
     TestStandPullShotWalkResetStep_r29();
     TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29();
     TestStandPullShotWalkSecondRecallNamesTarget_r29();
+    TestStandPullShotAbortKeyOffRecalls();
+    TestStandPullShotAbortOverBound();
+    TestStandPullShotAbortWithinBound();
+    TestStandPullShotAbortInFight();
+    TestStandPullShotAbortEighthPauses();
+    TestStandPullShotAbortNoWalkUnchanged();
+    TestStandPullShotAbortBodyUnchanged();
+    TestStandPullShotAbortResetStep();
     TestStandPullFightBackFightsAtTheRowBeforeTheStand();
     TestStandPullFightBackOffKeepsTheStand();
     TestStandPullFightBackWithoutItsRowNotesAndHoldsAtTheStand();
@@ -103970,6 +104809,7 @@ int main()
     TestBodyPullWalkBackHopJoinersDoNotPauseBodyRow();
     TestBodyPullRescanExemptsRecordedRowGuids();
     TestBodyPullAdoptionRecordsOpenBaseline();
+    TestBodyPullAdoptionBaselineCountsSecondaryTargets();
     TestBodyPullCrossingPatrolWalksToStoredPoint();
     TestBodyPullDriftedPatrolWalksToStoredPoint();
     TestBodyPullApprovalKeepsTargetPatrolClearance();
@@ -104506,6 +105346,8 @@ int main()
     TestStealthBaitUnreadSpawnIsNotDeath();
     TestStealthBaitOtherTeamSkipsWithoutBait();
     TestStealthBaitLeavingHoldsForFarPlayer();
+    TestMidBindChooseStart();
+    TestMidBindArmedReplayWalksPlanPoints();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
