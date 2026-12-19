@@ -17464,6 +17464,7 @@ inline bool CheckCc(Run& r, const Facts& f, std::uint32_t dt, std::string& order
             sent = true;
             r.ccHolds.erase(hold);
         }
+        r.ccHolds.erase(held->guid);
         r.ccGaveUp.insert(held->guid);
         r.note = "fighting: cc did not land on " + std::to_string(held->entry);
         r.ccWatch.erase(r.ccWatch.begin() + static_cast<std::ptrdiff_t>(i));
@@ -18359,7 +18360,10 @@ inline bool RunCcReapplyTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         }
     }
     for (std::uint64_t dead : deadBots)
+    {
         r.ccHolds.erase(dead);
+        r.ccGaveUp.insert(dead);
+    }
     for (std::uint64_t runner : runnersOut)
         DropRunnerCc(r, runner);
     if (!unit)
@@ -20720,6 +20724,20 @@ inline bool ShootableFromLead(const Facts& f, const UnitFact& u)
 inline bool PackResidueOpenUnit(const Run& r, const Facts& f, const UnitFact& u);
 inline bool PatrollerToWaitFor(const Run& r, const Facts& f, const UnitFact& u);
 
+// Units the step still has open plus the secondary targets the pull can still go for: a residue unit the run will
+// re-pull or a patroller it waits for. The pull's progress count and a body pull's baseline read the same number.
+inline std::size_t OpenPullUnits(const Run& r, const Facts& f)
+{
+    std::size_t n = OpenUnits(r, f);
+    for (const UnitFact& u : f.packResidue)
+        if (Pullable(r, f, u) && PackResidueOpenUnit(r, f, u))
+            ++n;
+    for (const UnitFact& u : f.patrollers)
+        if (Pullable(r, f, u) && PatrollerToWaitFor(r, f, u))
+            ++n;
+    return n;
+}
+
 // Whether the run treats a unit as under crowd control: a live control aura, or a step order sent that was not given up
 // on. Run::ccSent is only the step's once-per-step send record: CheckCc can give a failed or broken hold up
 // (Run::ccGaveUp) while that record stays.
@@ -20810,22 +20828,31 @@ inline const UnitFact* PickPackPull(const Run& r, const Facts& f)
             }
             take(u);
         }
-        if (!best && (held || prospective))
+        auto secondary = [&](const UnitFact& u, const std::vector<UnitFact>* list)
+        {
+            if ((!r.standPullStatic.count(u.guid) && !r.standPullPlainArmed) || !Pullable(r, f, u))
+                return false;
+            if (list == &f.packResidue && !PackResidueOpenUnit(r, f, u))
+                return false;
+            if (list == &f.patrollers && !PatrollerToWaitFor(r, f, u))
+                return false;
+            return true;
+        };
+        if (!best)
         {
             for (const std::vector<UnitFact>* list : {&f.packResidue, &f.patrollers})
-            {
                 for (const UnitFact& u : *list)
-                {
-                    if ((!r.standPullStatic.count(u.guid) && !r.standPullPlainArmed) || !Pullable(r, f, u) ||
-                        isCc(u))
-                        continue;
-                    if (list == &f.packResidue && !PackResidueOpenUnit(r, f, u))
-                        continue;
-                    if (list == &f.patrollers && !PatrollerToWaitFor(r, f, u))
-                        continue;
-                    take(u);
-                }
-            }
+                    if (secondary(u, list) && isCc(u))
+                    {
+                        const UnitFact*& slot = reserveSlot(u);
+                        if (!slot || u.distLead < slot->distLead)
+                            slot = &u;
+                    }
+            if (held || prospective)
+                for (const std::vector<UnitFact>* list : {&f.packResidue, &f.patrollers})
+                    for (const UnitFact& u : *list)
+                        if (secondary(u, list) && !isCc(u))
+                            take(u);
         }
         if (best)
             return best;
@@ -22750,7 +22777,7 @@ inline void BodyPullStartWalk(Run& r, const Facts& f, const UnitFact& u, const s
     r.bodyWalkGuid = u.guid;
     r.bodyPendingGuid = 0; // the walk restarts: its own fight adoption is the walk's again
     r.bodyWalkMs = 0;
-    r.bodyOpenAtWalk = OpenUnits(r, f);
+    r.bodyOpenAtWalk = OpenPullUnits(r, f);
     BodyPullNoteRow(r, f, u);
     float const stepOffYd = ai::PlanDistance(r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ, stand.x, stand.y, stand.z);
     Run::EventNote event;
@@ -22789,7 +22816,7 @@ inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         r.bodyWalkStep = r.step;
         r.bodyPendingGuid = u->guid;
         r.bodyPendingStep = r.step;
-        r.bodyOpenAtWalk = std::max(r.bodyOpenAtWalk, OpenUnits(r, f));
+        r.bodyOpenAtWalk = std::max(r.bodyOpenAtWalk, OpenPullUnits(r, f));
         r.bodyScanGuid = 0;
         r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
         r.bodyScanMs = 0;
@@ -22804,7 +22831,7 @@ inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         r.bodyWalkStep = r.step;
         r.bodyPendingGuid = u->guid;
         r.bodyPendingStep = r.step;
-        r.bodyOpenAtWalk = std::max(r.bodyOpenAtWalk, OpenUnits(r, f));
+        r.bodyOpenAtWalk = std::max(r.bodyOpenAtWalk, OpenPullUnits(r, f));
         r.bodyScanGuid = 0;
         r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
         r.bodyScanMs = 0;
@@ -23063,7 +23090,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         r.joinerReported = false;
         r.joinerReportDue = false;
         r.pullHop = false;
-        r.openAtLastPull = std::max(r.bodyOpenAtWalk, OpenUnits(r, f));
+        r.openAtLastPull = std::max(r.bodyOpenAtWalk, OpenPullUnits(r, f));
         ++r.pulls;
         r.pullManaHoldMs = 0;
         r.pullDeathLatch = false;
@@ -34816,7 +34843,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     const UnitFact* pick = PatrolStandPullGate(r, f, s, dt, order, patrolHeld, wander == WanderTick::Released);
     if (patrolHeld)
     {
-        if (SapWait(r, f, dt, order))
+        if (r.state == State::Running && order.empty() && SapWait(r, f, dt, order))
         {
             r.standPullShotGuid = 0; // the pull never went out (a sap order, clear or wait)
             if (!order.empty())
@@ -35004,13 +35031,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         // Pulls that kill nothing, three in a row: the rest of the pack is
         // out of reach (a pit, a ledge). It is left, not counted cleared.
         // A secondary target the ranged gate or the plain fallback can pull counts too, so killing it resets the streak.
-        std::size_t open = OpenUnits(r, f);
-        for (const UnitFact& u : f.packResidue)
-            if (Pullable(r, f, u) && PackResidueOpenUnit(r, f, u))
-                ++open;
-        for (const UnitFact& u : f.patrollers)
-            if (Pullable(r, f, u) && PatrollerToWaitFor(r, f, u))
-                ++open;
+        std::size_t const open = OpenPullUnits(r, f);
         // A tick the pull stand held (HoldForShot) is the same pull, not another one.
         if (r.phase != Phase::Gather && !r.shotStandPrep)
         {
@@ -51077,7 +51098,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 r.ccOpenSent.clear();
                 r.ccOpenPrepull.clear();
                 for (auto const& hold : r.ccHolds)
-                    r.ccOpenPrepull.insert(hold.first);
+                    if (!r.ccGaveUp.count(hold.first))
+                        r.ccOpenPrepull.insert(hold.first);
                 r.restWalkDue = false; // a fight is on: the walk after the rest is over
                 r.joinerRest = false; // a fight is on: the aggro estimate's rest wait is moot
                 EndBigWalk(r);        // ... and so is the big pack's stand walk gate

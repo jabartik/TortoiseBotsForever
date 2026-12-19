@@ -81536,6 +81536,159 @@ static void TestPendingSapTicksDuringPatrolWait()
     CHECK(order == "cc clear Roguey moon 12");
 }
 
+// With only secondary targets left, the plain fallback keeps the reservation order: a player-sapped residue unit in
+// shot and a farther free residue unit deferred as static go out on the free one, never the controlled one.
+static void TestRangedStandPullSecondaryOnlyKeepsCcPriority()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {1}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.pullStand = false;
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    f.members = {Mem("Tanky", 0)};
+    UnitFact sapped = Typed(11, 1, 10.0f, kCreatureHumanoid);
+    sapped.losLead = true;
+    sapped.patrols = false;
+    sapped.spawnOwned = true;
+    sapped.polymorphed = true;
+    UnitFact free = Typed(22, 1, 40.0f, kCreatureHumanoid);
+    free.losLead = true;
+    free.patrols = false;
+    free.spawnOwned = true;
+    f.packResidue = {sapped, free};
+    CHECK(Tick(r, f).empty()); // the out-of-shot free residue unit is judged static
+    CHECK(r.standPullStatic.count(22) == 1);
+    CHECK(Tick(r, f) == "pullback 22");
+}
+
+// A Polymorph that failed and was given up on is no hold to reopen on the next fight: the abandoned assignment must
+// not be copied into the opening burst and recast on the pull target.
+static void TestGaveUpCcHoldIsNotResentToTheNextFight()
+{
+    DungeonPlan plan = CcPlan({100});
+    Run r = Start(&plan);
+    r.ccHolds[12] = Run::CcHold{"Magey", "moon", CcFamily::Polymorph, true};
+    r.ccSent.insert(12);
+    Run::CcWatch w;
+    w.guid = 12;
+    w.resent = true;
+    w.waitMs = kCcLandMs;
+    r.ccWatch = {w};
+    Facts f = Party(0);
+    f.autoCc = true;
+    f.members = {CcMem("Magey", CcFamily::Polymorph, true)};
+    f.partyAttackers = {Hitter(12, 100, 10)};
+    std::string order;
+    CHECK(!CheckCc(r, f, kTickMs, order) && order.empty());
+    CHECK(r.ccGaveUp.count(12) == 1);
+    CHECK(r.ccHolds.count(12) == 0);
+    r.ccOpenDue = true;
+    r.ccOpenPrepull.clear();
+    for (auto const& hold : r.ccHolds)
+        r.ccOpenPrepull.insert(hold.first);
+    Facts g = f;
+    g.anyInCombat = true;
+    CHECK(!RunAutoCcPrePullOpenTick(r, g, kTickMs, order) && order.empty());
+}
+
+// A dead caster's hold dropped by the reapply tick is abandoned too: the survivor is no longer reserved, so the
+// stand gate pulls the in-shot unit instead of waiting for the distant patroller.
+static void TestDeadCasterDroppedHoldIsNotReserved()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {112, 122}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    Run r = Start(&plan, 1);
+    Facts f = StandParty();
+    f.autoCc = true;
+    f.members = {Mem("Tanky", 0)};
+    UnitFact free = AutoHumanoid(12, 10.0f, true);
+    free.losLead = true;
+    free.patrols = false;
+    UnitFact far = AutoHumanoid(22, 40.0f);
+    far.losLead = true;
+    far.patrols = true;
+    f.units = {free, far};
+    r.ccHolds[12] = Run::CcHold{"DeadMage", "moon", CcFamily::Polymorph, true};
+    r.ccSent.insert(12);
+    std::string order;
+    CHECK(!RunCcReapplyTick(r, f, kTickMs, order) && order.empty());
+    CHECK(!r.ccHolds.count(12));
+    CHECK(r.ccGaveUp.count(12) == 1);
+    CHECK(Tick(r, f) == "pullback 12");
+}
+
+// The gate's own order and pause win over a pending Sap wait: a Sap order, clear or wait note never replaces them.
+static void TestPatrolWaitSapDoesNotOverwriteGateOrderOrPause()
+{
+    {
+        DungeonPlan plan;
+        PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+        stand.leg = 0;
+        PlanStep pull = PullStep(0.0f, {100, 1}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 5.0f;
+        plan.steps = {stand, pull};
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.maxMemberYd = kGatherYd + 5.0f; // the gate's wait sends its own gather move
+        f.members = {Mem("Tanky", 0), CcMem("Roguey", CcFamily::Sap)};
+        UnitFact target = Typed(12, 100, 10.0f, kCreatureHumanoid);
+        target.losLead = true;
+        target.patrols = false;
+        UnitFact far = Typed(22, 1, 40.0f, kCreatureHumanoid);
+        far.losLead = true;
+        far.patrols = true;
+        f.units = {target, far};
+        r.ccHolds[12] = Run::CcHold{"Roguey", "moon", CcFamily::Sap, false};
+        r.ccSent.insert(12);
+        Run::CcWatch w;
+        w.guid = 12;
+        w.waitMs = kSapWaitMs;
+        r.ccWatch = {w};
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "move ") == 0 && order == r.gatherOrder);
+        CHECK(r.ccWatch.size() == 1 && r.ccHolds.count(12) == 1);
+    }
+    {
+        DungeonPlan plan;
+        PlanStep other = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+        other.leg = 1;
+        PlanStep pull = PullStep(0.0f, {100}, ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk);
+        pull.leg = 0;
+        pull.radius = 5.0f;
+        plan.steps = {other, pull};
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0), CcMem("Roguey", CcFamily::Sap)};
+        UnitFact target = Typed(12, 100, 10.0f, kCreatureHumanoid);
+        target.losLead = true;
+        f.units = {target};
+        r.ccHolds[12] = Run::CcHold{"Roguey", "moon", CcFamily::Sap, false};
+        r.ccSent.insert(12);
+        Run::CcWatch w;
+        w.guid = 12;
+        w.waitMs = kSapWaitMs;
+        r.ccWatch = {w};
+        std::string const order = Tick(r, f);
+        CHECK(order.empty());
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("the row has no stand") != std::string::npos);
+        CHECK(r.ccWatch.size() == 1 && r.ccHolds.count(12) == 1);
+    }
+}
+
 // A plan cc picker never targets a unit already under a control aura (a player's Sap), as the automatic picker does.
 static void TestPlanCcPickSkipsPlayerControlledTarget()
 {
@@ -100076,6 +100229,52 @@ static void TestBodyPullAdoptionRecordsOpenBaseline()
     CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 1);
 }
 
+// The body pull's progress baseline uses the same expanded open count as the pull dispatch: two primary enemies and
+// an eligible patroller start at three, so killing one primary resets the fruitless streak instead of counting a pull.
+static void TestBodyPullAdoptionBaselineCountsSecondaryTargets()
+{
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    UnitFact second = PatrolUnit(10, 11368, 18.0f, 100, false);
+    second.x = kBodyStandX + 18.0f;
+    second.y = kBodyStandY;
+    second.z = kBodyStandZ;
+    second.losStandKnown = true;
+    second.losStand = false;
+    UnitFact patroller = PatrolUnit(11, 11368, 30.0f, 0, false);
+    patroller.x = kBodyStandX + 30.0f;
+    patroller.y = kBodyStandY;
+    patroller.z = kBodyStandZ;
+    f.units.push_back(second);
+    f.patrollers.push_back(patroller);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyOpenAtWalk == 3);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact u = fight.units.front();
+    u.hostile = true;
+    u.attackable = true;
+    u.x = kBodyStandX + 10.0f;
+    u.distLead = 10.0f;
+    fight.engagedUnits = {u};
+    Tick(r, fight);
+    CHECK(r.pulls == 1 && r.openAtLastPull == 3);
+    Facts afterKill = f;
+    afterKill.units = {second};
+    afterKill.leadX = kBodyStandX;
+    afterKill.members[0].x = kBodyStandX;
+    HoldStayAt(afterKill.members[1]);
+    afterKill.units.front().patrols = false;
+    afterKill.units.front().losStand = true;
+    afterKill.units.front().losLead = true;
+    EnterPhase(r, Phase::Begin);
+    std::string order;
+    FightStep(r, afterKill, plan.steps[2], {}, kTickMs, order);
+    CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 2);
+}
+
 // Live check 1 (bp-stratlive180): the scan claim is made from the band and the attempt runs from the claim's step-off point. The unit
 // crossing out of the band (a patrol on its loop) does not stop the walk, and no walk clock runs while the way is being read.
 static void TestBodyPullCrossingPatrolWalksToStoredPoint()
@@ -102731,6 +102930,10 @@ int main()
     TestRangedStandPullPlainReleaseKeepsFreeResidueTarget();
     TestAbandonedCcAssignmentIsNotReserved();
     TestPendingSapTicksDuringPatrolWait();
+    TestRangedStandPullSecondaryOnlyKeepsCcPriority();
+    TestGaveUpCcHoldIsNotResentToTheNextFight();
+    TestDeadCasterDroppedHoldIsNotReserved();
+    TestPatrolWaitSapDoesNotOverwriteGateOrderOrPause();
     TestPlanCcPickSkipsPlayerControlledTarget();
     TestHostReadPatrollerCcAndStealthFacts();
     TestAutoCcLevelGap();
@@ -104239,6 +104442,7 @@ int main()
     TestBodyPullWalkBackHopJoinersDoNotPauseBodyRow();
     TestBodyPullRescanExemptsRecordedRowGuids();
     TestBodyPullAdoptionRecordsOpenBaseline();
+    TestBodyPullAdoptionBaselineCountsSecondaryTargets();
     TestBodyPullCrossingPatrolWalksToStoredPoint();
     TestBodyPullDriftedPatrolWalksToStoredPoint();
     TestBodyPullApprovalKeepsTargetPatrolClearance();
