@@ -32,6 +32,8 @@ usage: python3 forever/tools/plan_rows_forever.py --sql <exported plan_<plan>.sq
            --source <the plan row's source> --out <file.sql> [--boss-names <tsv>]
 """
 import argparse
+import hashlib
+import json
 import math
 import os
 import re
@@ -996,9 +998,24 @@ DROWNED_CITY_PULL_OVERRIDE = {48100224: ((-13116.8, 2751.918, -32.5), 32.9)}
 # Deep-water pull: its three 250187/258799 members stand at z 0.18, 32 yd above the local floor in the pinned world SQL.
 DROWNED_CITY_SWIM_FLAG = 524288
 DROWNED_CITY_SWIM_GUIDS = {48100065, 48100067, 48100068}
+DROWNED_CITY_SOURCE_SHA256 = 'c501b01a5331749af562cc135511aecb32564695159089f9264eecb16cee3ea5'
+DROWNED_CITY_STEP_COLS = ('leg', 'seq', 'kind', 'entry', 'x', 'y', 'z', 'radius', 'item', 'param', 'flags',
+                          'timeout_s', 'entries', 'comment')
+DROWNED_CITY_UNIT_COLS = ('leg', 'seq', 'idx', 'entry', 'x', 'y', 'z', 'role', 'comment')
+
+
+def _drowned_city_source_digest(steps, units):
+    def digest(rows, cols):
+        canonical = sorted(tuple(str(r.get(c, '')) for c in cols) for r in rows)
+        return hashlib.sha256(json.dumps(canonical, separators=(',', ':')).encode()).hexdigest()
+    return hashlib.sha256((digest(steps, DROWNED_CITY_STEP_COLS) + ':' +
+                           digest(units, DROWNED_CITY_UNIT_COLS)).encode()).hexdigest()
 
 
 def fix_the_drowned_city(steps, units, log):
+    if _drowned_city_source_digest(steps, units) != DROWNED_CITY_SOURCE_SHA256:
+        raise SystemExit('the_drowned_city export does not match the pinned 912f87fe9 export: refuse to replace an '
+                         'edited source route; update the pinned source and the fix together')
     spawns, paths = read_spawns(2970)
     items = [s for s in spawns if s['entry'] not in DROWNED_CITY_SKIP_ENTRIES
              and s['guid'] not in DROWNED_CITY_SKIP_GUIDS]

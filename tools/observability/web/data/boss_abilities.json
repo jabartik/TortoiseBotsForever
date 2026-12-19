@@ -42809,8 +42809,8 @@
           "b": 40000,
           "c": 50000,
           "phase": "",
-          "target": "victim",
-          "aura": false,
+          "target": "aoe",
+          "aura": true,
           "self": false,
           "mark": false,
           "ground": false,
@@ -42859,7 +42859,7 @@
       "adds": [],
       "aliases": [],
       "notes": [
-        "Monstrous Slam around him and Rotted Strike on the tank; at 35 percent he casts Undying Oath. Timers are INFERRED."
+        "Monstrous Slam around him and Rotted Strike around him (slowing everyone within 10 yd; magic-dispellable); at 35 percent he casts Undying Oath. Timers are INFERRED."
       ]
     },
     "258924": {
@@ -42964,7 +42964,7 @@
           "c": 25000,
           "phase": "",
           "target": "random",
-          "aura": true,
+          "aura": false,
           "self": false,
           "mark": false,
           "ground": false,
@@ -42982,7 +42982,7 @@
       "adds": [],
       "aliases": [],
       "notes": [
-        "Waterbolt Volley hits everyone and Embrine traps a random non-tank in a bubble. Timers are INFERRED."
+        "Waterbolt Volley hits everyone; Embrine is cast on a random non-tank, its implemented spell 1282842 has only a dummy effect (the bubble belongs to 1282843, which the core does not trigger). Timers are INFERRED."
       ]
     },
     "260202": {
@@ -43021,9 +43021,9 @@
           "b": 28000,
           "c": 34000,
           "phase": "",
-          "target": "random",
+          "target": "self",
           "aura": false,
-          "self": false,
+          "self": true,
           "mark": false,
           "ground": false,
           "cone": false,
@@ -43099,7 +43099,7 @@
       ],
       "aliases": [],
       "notes": [
-        "Bloodbolt hits everyone, Poisoned Blood strikes a random player and Blood Rite raises Deathless Watchers, Guardians and Sorcerers (up to nine in a fight; they despawn when she dies). A Deathless Watcher, Guardian and Sorcerer (268477, 268478, 268476) also stand at her side from the start. Timers are INFERRED."
+        "Bloodbolt hits everyone, Poisoned Blood slows Marrow herself (the spell targets the caster, not the random player the script selects) and Blood Rite raises Deathless Watchers, Guardians and Sorcerers (up to nine in a fight; they despawn when she dies). A Deathless Watcher, Guardian and Sorcerer (268477, 268478, 268476) also stand at her side from the start. Timers are INFERRED."
       ]
     },
     "260243": {
@@ -43183,7 +43183,7 @@
           "c": 25000,
           "phase": "serpent",
           "target": "aoe",
-          "aura": false,
+          "aura": true,
           "self": false,
           "mark": false,
           "ground": false,
@@ -43229,7 +43229,7 @@
           "c": 30000,
           "phase": "serpent",
           "target": "random",
-          "aura": false,
+          "aura": true,
           "self": false,
           "mark": false,
           "ground": false,

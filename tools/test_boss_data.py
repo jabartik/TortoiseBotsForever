@@ -660,6 +660,21 @@ class BossDataTest(unittest.TestCase):
         self.assertEqual(adds[268476], "linked")
         self.assertTrue(any("268477" in note and "stand" in note for note in marrow["notes"]))
 
+    def test_drowned_city_ability_flags(self):
+        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
+        doc = boss_data.build_document(rows, boss_data.read_names(boss_data.DEFAULT_NAMES))
+        bosses = {str(e): doc["bosses"][str(e)] for e in (258905, 260042, 260202, 260243)}
+        abilities = {a["sid"]: a for b in bosses.values() for a in b["abilities"]}
+        self.assertEqual((abilities[1282519]["target"], abilities[1282519]["aura"]), ("aoe", True))
+        self.assertEqual((abilities[1282842]["target"], abilities[1282842]["aura"]), ("random", False))
+        self.assertEqual((abilities[1283027]["target"], abilities[1283027]["self"]), ("self", True))
+        self.assertEqual((abilities[1283313]["target"], abilities[1283313]["aura"]), ("aoe", True))
+        self.assertEqual((abilities[1313471]["target"], abilities[1313471]["aura"]), ("random", True))
+        notes = [n for b in bosses.values() for n in b["notes"]]
+        self.assertTrue(any("10 yd" in n and "magic-dispellable" in n for n in notes))
+        self.assertTrue(any("1282843" in n and "dummy" in n for n in notes))
+        self.assertTrue(any("Poisoned Blood" in n and "caster" in n for n in notes))
+
     def test_unknown_ok_reason_fails(self):
         rows = [ability(d="t=random;ok=banana"), add(),
                 phase("p1", "start", 1, source="boss.cpp:3")]
