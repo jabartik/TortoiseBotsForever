@@ -1749,6 +1749,21 @@ TortoiseBots.Run.IgnoreUnattackable = 0
 TortoiseBots.Run.CastPushbackBound = 0
 
 #
+#    TortoiseBots.Run.ChasePathCache
+#        Description: While a stand-pull leash holds a dungeon run member, the gate that decides whether the core chase or follow may run
+#                     caches its navmesh route geometry per member, target and requested end point for 250 ms instead of reading the path
+#                     every engine tick; every call still reads the live idle packs against that cached route. A
+#                     guarded chase whose goal the mesh snapped off itself (a target on a ledge, a unit in geometry) stops re-sending
+#                     that off-mesh goal and walks the route to the target at the ordinary standoff only after the ordinary walk reached
+#                     its own endpoint (a walk stopped short retries the ordinary guard); a guarded follow settles only at its full
+#                     route's end for the same slot (a moved slot or a walk stopped short retries; a chase fallback that cannot move waits before retrying). Bots in a running dungeon run only. Off by default: every tick reads the route as before.
+#                     Read on use, so `.reload config` applies it and a running run uses it on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.ChasePathCache = 0
+
+#
 #    TortoiseBots.Run.StandPullAwayLocate
 #        Description: When a stand-pull row's own formation is alive out of sight at the end of its wait (nothing of it read
 #                     within 72 yd of the row's point), the run locates a living body of it (an eligible escort when the

@@ -246,6 +246,30 @@ bool ai::StandPullPlayerOrdered(PlayerbotAI* ai, ObjectGuid const& target)
 // mine's entry over the walk's reach, only when the map lists a mine and only for a walk the leash is about to make.
 // #1088 r4: exported (ReachTargetActions.h) for the host's one walk-allowed point (TbOrders.cpp PartyWalkAllowed): both party walks ask
 // it there too, so a point the leash's own sight fallback picked after its check is still checked before the move.
+static bool StandPullWalkPathEntersMineRing(Player* bot, std::vector<std::array<float, 3>> const& walkPath, float farYd)
+{
+    for (ai::ProximityMine const& mine : ai::kProximityMines)
+    {
+        if (mine.mapId != bot->GetMapId())
+            continue;
+        // Every mine the walked path can touch: its last point stands up to
+        // `farYd` from the bot, and the ring is the mine's own reach (the grid
+        // query adds both combat reaches to its radius itself).
+        float const scan = ai::ProximityMineScanYd(mine, farYd);
+        std::list<Creature*> found;
+        bot->GetCreatureListWithEntryInGrid(found, mine.entry, scan);
+        for (Creature* const unit : found)
+        {
+            if (!unit || !unit->IsInWorld() || !unit->IsAlive() || !sServerFacade.IsHostileTo(unit, bot))
+                continue;
+            if (ai::PathEntersAoeHazard(ai::ProximityMineCircle(mine, unit->GetPositionX(), unit->GetPositionY(),
+                    unit->GetPositionZ(), unit->GetCombatReach(), bot->GetCombatReach()), walkPath))
+                return true;
+        }
+    }
+    return false;
+}
+
 bool ai::StandPullWalkEntersMineRing(Player* bot, float x, float y, float z)
 {
     if (!sPlayerbotAIConfig.avoidCreatureAuras || !bot->GetMap() || !ai::ProximityMineMapListed(bot->GetMapId()))
@@ -274,26 +298,27 @@ bool ai::StandPullWalkEntersMineRing(Player* bot, float x, float y, float z)
         float const dx = x - bx, dy = y - by;
         farYd = std::sqrt(dx * dx + dy * dy);
     }
-    for (ai::ProximityMine const& mine : ai::kProximityMines)
+    return StandPullWalkPathEntersMineRing(bot, walkPath, farYd);
+}
+
+bool ai::StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route)
+{
+    if (!sPlayerbotAIConfig.avoidCreatureAuras || !bot || !bot->GetMap() || !ai::ProximityMineMapListed(bot->GetMapId()) ||
+        route.size() < 2)
+        return false;
+    float const bx = bot->GetPositionX(), by = bot->GetPositionY();
+    std::vector<std::array<float, 3>> walkPath;
+    walkPath.reserve(route.size());
+    float farYd = 0.0f;
+    for (WorldPosition const& point : route)
     {
-        if (mine.mapId != bot->GetMapId())
-            continue;
-        // Every mine the walked path can touch: its last point stands up to
-        // `farYd` from the bot, and the ring is the mine's own reach (the grid
-        // query adds both combat reaches to its radius itself).
-        float const scan = ai::ProximityMineScanYd(mine, farYd);
-        std::list<Creature*> found;
-        bot->GetCreatureListWithEntryInGrid(found, mine.entry, scan);
-        for (Creature* const unit : found)
-        {
-            if (!unit || !unit->IsInWorld() || !unit->IsAlive() || !sServerFacade.IsHostileTo(unit, bot))
-                continue;
-            if (ai::PathEntersAoeHazard(ai::ProximityMineCircle(mine, unit->GetPositionX(), unit->GetPositionY(),
-                    unit->GetPositionZ(), unit->GetCombatReach(), bot->GetCombatReach()), walkPath))
-                return true;
-        }
+        walkPath.push_back({ point.getX(), point.getY(), point.getZ() });
+        float const dx = point.getX() - bx, dy = point.getY() - by;
+        float const dist = std::sqrt(dx * dx + dy * dy);
+        if (dist > farYd)
+            farYd = dist;
     }
-    return false;
+    return StandPullWalkPathEntersMineRing(bot, walkPath, farYd);
 }
 
 int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, float& wx, float& wy, float& wz)
@@ -733,6 +758,27 @@ std::unordered_map<uint64, StandLeashExemptMove>& StandLeashExemptMoves()
     static thread_local std::unordered_map<uint64, StandLeashExemptMove> exempt;
     return exempt;
 }
+
+struct StandLeashChaseRead
+{
+    uint64 target = 0;
+    float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
+    uint32 readMs = 0;
+    std::vector<WorldPosition> route; // navmesh route read for this end; empty when no idle pack stood in the read
+};
+
+std::unordered_map<uint64, StandLeashChaseRead>& StandLeashChaseReads()
+{
+    static thread_local std::unordered_map<uint64, StandLeashChaseRead> reads;
+    return reads;
+}
+}
+
+bool ai::StandLeashChasePathCacheOn()
+{
+    static std::atomic<bool> quiet{false};
+    bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
+    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChasePathCache", false, quietRead);
 }
 
 bool ai::StandLeashHoldsMember(PlayerbotAI* ai, Player* bot)
@@ -869,7 +915,7 @@ bool ai::StandLeashRingStepOut(PlayerbotAI* ai, Player* bot, float& wx, float& w
     return true;
 }
 
-bool ai::StandLeashCoreChaseHeld(PlayerbotAI* ai, Player* bot, float endX, float endY, float endZ)
+bool ai::StandLeashCoreChaseHeld(PlayerbotAI* ai, Player* bot, ObjectGuid const& target, float endX, float endY, float endZ)
 {
     // The core chase / follow cannot state its route: it is held when an idle pack's aggro radius (widened by kStandLeashChaseSlackYd)
     // meets the navmesh path from the member to the point the generator will pathfind to (the straight line where the mesh gives none;
@@ -880,10 +926,48 @@ bool ai::StandLeashCoreChaseHeld(PlayerbotAI* ai, Player* bot, float endX, float
     StandLeashMoveFacts f;
     if (!StandLeashFacts(ai, bot, StandLeashSource::HostileReach, leash, f))
         return false;
+    bool const cacheOn = StandLeashChasePathCacheOn();
+    uint64 const botKey = TortoiseBots::guid::Key(bot->GetGUID());
+    uint64 const targetKey = TortoiseBots::guid::Key(target);
+    uint32 const nowMs = WorldTimer::getMSTime();
+    auto& cache = StandLeashChaseReads();
+    auto const cached = cache.find(botKey);
+    bool cacheHit = cached != cache.end() &&
+        ai::StandLeashChasePathCacheHit(cacheOn, targetKey, cached->second.target, endX, endY, endZ,
+            cached->second.endX, cached->second.endY, cached->second.endZ, nowMs, cached->second.readMs);
+    if (cacheHit && !cached->second.route.empty())
+    {
+        auto const& route = cached->second.route;
+        std::vector<WorldPosition> remaining;
+        remaining.reserve(route.size());
+        bool const tail = ai::StandLeashChasePathCacheRemainingTail(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            endX, endY, endZ,
+            route.size(), [&route](std::size_t i) {
+                return ai::StandPullWalkPoint{route[i].getX(), route[i].getY(), route[i].getZ()};
+            }, [&remaining, bot](float x, float y, float z) {
+                remaining.emplace_back(bot->GetMapId(), x, y, z);
+            });
+        if (tail)
+        {
+            // The route geometry is reusable from the member's current spot; the idle-pack list is live, so read it again: a pack
+            // that woke or lost crowd control since the cached read holds the chase now, and one that left no longer does.
+            StandLeashScanIdlePacks(ai, bot, &remaining, f.idlePackInRead, f.routeCrossesIdlePack, kStandLeashChaseSlackYd, f.offLapPull);
+            f.routeStated = true;
+            return StandLeashRouteHeld(leash, f);
+        }
+    }
     bool crosses = false;
     StandLeashScanIdlePacks(ai, bot, nullptr, f.idlePackInRead, crosses, 0.0f, f.offLapPull); // one cheap read: no idle unit, no path to compute
     if (!f.idlePackInRead)
+    {
+        if (cacheOn)
+        {
+            if (cache.size() > 4096)
+                cache.clear();
+            cache[botKey] = StandLeashChaseRead{targetKey, endX, endY, endZ, nowMs, {}};
+        }
         return false;
+    }
     WorldPosition const from(bot);
     WorldPosition const to(bot->GetMapId(), endX, endY, endZ);
     std::vector<WorldPosition> route = from.GetPathTo(to, bot);
@@ -895,7 +979,80 @@ bool ai::StandLeashCoreChaseHeld(PlayerbotAI* ai, Player* bot, float endX, float
     }
     StandLeashScanIdlePacks(ai, bot, &route, f.idlePackInRead, f.routeCrossesIdlePack, kStandLeashChaseSlackYd, f.offLapPull);
     f.routeStated = true;
+    if (cacheOn)
+    {
+        if (cache.size() > 4096)
+            cache.clear();
+        cache[botKey] = StandLeashChaseRead{targetKey, endX, endY, endZ, nowMs, route};
+    }
     return StandLeashRouteHeld(leash, f);
+}
+
+// TortoiseBots.Run.ChasePathCache: the off-mesh chase fallback's landing point is a leash walk like every other:
+// the leashed keep-out rings and live mine rings (PartyWalkAllowed's checks), the fight tether's bound, and the
+// stand bound (a defence target the edge point cannot reach or see keeps the reach's Free exemption).
+bool ai::StandLeashFallbackLandingAllowed(PlayerbotAI* ai, Player* bot, WorldObject* target, float x, float y, float z, float reachYd)
+{
+    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld())
+        return false;
+    Unit* const unit = dynamic_cast<Unit*>(target);
+    if (StandLeashEndRinged(ai, x, y, z) || StandPullWalkEntersMineRing(bot, x, y, z))
+        return false;
+    if (!FightTetherAllowsPointForTarget(ai, bot, unit, x, y, z))
+        return false;
+    StandPullLeash leash;
+    bool tankFighting = false;
+    uint64_t tankTarget = 0;
+    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget))
+        return true;
+    bool const isLead = TortoiseBots::run::StandLeashLeadOfMember(bot);
+    if (isLead || StandLeashPhaseOf(leash, tankFighting) == StandLeashPhase::Off)
+        return true;
+    bool const melee = !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot, true);
+    if (!unit || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId())
+    {
+        float const limit = StandPullLeashLimitYd(leash, melee);
+        return StandPullLeashDistance(x, y, z, leash.x, leash.y, leash.z) <= limit;
+    }
+    StandPullReachFacts rf;
+    rf.melee = melee;
+    rf.bx = bot->GetPositionX();
+    rf.by = bot->GetPositionY();
+    rf.bz = bot->GetPositionZ();
+    rf.tx = unit->GetPositionX();
+    rf.ty = unit->GetPositionY();
+    rf.tz = unit->GetPositionZ();
+    rf.reachYd = StandLeashFallbackReachYd(reachYd, melee, sPlayerbotAIConfig.meleeDistance, ai->GetRange("spell"));
+    rf.tankFighting = tankFighting;
+    rf.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(unit->GetGUID());
+    Unit* const victim = unit->GetVictim();
+    Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    rf.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+    bool const defence = rf.targetHitsParty || (rf.melee && rf.tanksTarget);
+    float const targetDist = StandPullLeashDistance(rf.tx, rf.ty, rf.tz, leash.x, leash.y, leash.z);
+    float const limit = defence && rf.melee ? kStandPullChaseYd : StandPullLeashLimitYd(leash, rf.melee);
+    // The reach verdict's own pointer read: the edge point toward the target, or the walk-back point from past the edge.
+    if (defence && targetDist > limit && StandPullReachableFromEdge(limit, rf.reachYd, targetDist))
+    {
+        float const botDist = StandPullLeashDistance(rf.bx, rf.by, rf.bz, leash.x, leash.y, leash.z);
+        float px = leash.x, py = leash.y, pz = leash.z;
+        if (botDist > limit + kStandPullEdgeMarginYd)
+        {
+            float const k = (limit - kStandPullEdgeMarginYd) / botDist;
+            px = leash.x + (rf.bx - leash.x) * k;
+            py = leash.y + (rf.by - leash.y) * k;
+            pz = leash.z + (rf.bz - leash.z) * k;
+        }
+        else
+        {
+            float const k = (limit - kStandPullEdgeMarginYd) / targetDist;
+            px = leash.x + (rf.tx - leash.x) * k;
+            py = leash.y + (rf.ty - leash.y) * k;
+            pz = leash.z + (rf.tz - leash.z) * k;
+        }
+        rf.pointSees = StandPullPointSees(bot, unit, px, py, pz);
+    }
+    return StandPullReachPointAllowed(leash, rf, x, y, z);
 }
 
 // Codex r15 high: the host's walk-backs (the stand leash's, the fight tether's) go through the same idle-pack route guard as every other
@@ -1585,6 +1742,19 @@ bool ai::FightTetherAllowsPoint(PlayerbotAI* ai, Player* bot, float x, float y, 
     m.targetFleeing = false;
     return FightTetherPointAllowed(tether, m, x, y, z);
 }
+
+bool ai::FightTetherAllowsPointForTarget(PlayerbotAI* ai, Player* bot, Unit* target, float x, float y, float z)
+{
+    FightTether tether;
+    FightTetherMember m;
+    if (!ReadFightTether(ai, bot, tether, m))
+        return true;
+    // A melee member chasing a runner stays tethered; a fallback landing keeps that fact instead of clearing it like a kite.
+    m.targetFleeing = m.role == FightTetherRole::Melee && target && target->IsInWorld() &&
+        TortoiseBots::run::UnitIsFleeing(target);
+    return FightTetherPointAllowed(tether, m, x, y, z);
+}
+
 
 // The runner-liquid safety move is due: the target runs and the bot itself stands in a damaging liquid with the
 // chase vetoed (RunnerLiquidPolicy.h DecideRunnerChase WalkOut; RunnerChaseNow is that decision without its exit search).

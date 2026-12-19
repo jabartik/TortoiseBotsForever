@@ -22,6 +22,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Group Finder fill: the over-cap release deferred by a run stays deferred while that run's instance exists
 - Group Finder fill: the XP cap uses the dungeon's real mob levels from the core's creature data
 - Run: the tether idle guard checks the final point after a hazard shortening, validates ring floors at their landing height, guards the running route (also after a core re-path), applies the stand leash's ring clearance, and warns once for the missing config key
+- Run: a stand-pull chase/follow caches its navmesh route read and settles an off-mesh goal behind `TortoiseBots.Run.ChasePathCache` (default off)
 
 ## v0.2.1-beta (2026-12-04)
 
