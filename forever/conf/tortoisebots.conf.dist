@@ -1507,12 +1507,14 @@ TortoiseBots.Run.PatrollerShotGate = 0
 
 #
 #    TortoiseBots.Run.StandPullShotLosAhead
-#        Description: On a stand pull, the stand's line of sight must still hold at the unit's position about 2 s of
-#                     walking ahead when the cast ends: a walker the stand sees now but will lose sight of within the
-#                     cast is not in shot yet (the gate keeps waiting instead of shooting, and it is not taken as a
-#                     no-sight step-off). A pull whose cast failed with SPELL_FAILED_LINE_OF_SIGHT and started no fight
-#                     ends at once instead of waiting its no-fight timeout. 0 keeps today's shot at the edge of sight and
-#                     the full wait. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Description: On a stand pull, line of sight must hold at every point the unit reaches 0.5-2.0 s ahead on its
+#                     live movespline (or next waypoint node), from the stand's eye point and from the lead bot's own
+#                     position while it stands within 8 yd of the stand: a walker the stand sees now but will lose
+#                     sight of within the cast is not in shot yet (the gate keeps waiting instead of shooting, and it
+#                     is not taken as a no-sight step-off). A pull whose cast failed with SPELL_FAILED_LINE_OF_SIGHT and
+#                     started no fight is latched and ends at once with a `stand-pull-shot-los-failed` event instead of
+#                     waiting its no-fight timeout. 0 keeps today's shot at the edge of sight and the full wait. Re-read
+#                     by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
 

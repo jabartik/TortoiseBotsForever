@@ -55,10 +55,13 @@ class HostSightAndCastGlue(unittest.TestCase):
         self.glue = text("forever/src/host/run/TbRunFacts.cpp")
         self.pure = text("forever/src/host/run/TbRunFactsPure.h")
 
-    def test_ahead_point_uses_movespline_waypoint_and_walk_speed(self):
+    def test_ahead_point_samples_compute_position_not_final_destination(self):
         at = self.glue.index("void AheadPointOf(")
         body = self.glue[at:self.glue.index("bool WalksWaypointPath(Creature* creature)", at)]
-        self.assertIn("creature->movespline->FinalDestination()", body)
+        self.assertIn("movespline->Initialized()", body)
+        self.assertIn("movespline->ComputePosition(t)", body)
+        self.assertIn("{500, 1000, 1500, 2000}", body)
+        self.assertNotIn("FinalDestination", body)
         self.assertIn("GetCurrentWaypointInfo()", body)
         self.assertIn("sWaypointMgr->GetPath(pathId)", body)
         self.assertIn("creature->GetSpeed(MOVE_WALK)", body)
@@ -68,13 +71,25 @@ class HostSightAndCastGlue(unittest.TestCase):
         at = self.glue.index("fx::FillStandPullUnits(f, [&c, sightStand, bodyRow]")
         body = self.glue[at:self.glue.index("}, shotStand);", at)]
         self.assertIn("DungeonRun::Tuning().standPullShotLosAhead", body)
-        self.assertIn("AheadPointOf(creature, aheadX, aheadY, aheadZ)", body)
-        self.assertIn("o.losStandAhead = IsInLineOfSightCompat(", body)
+        self.assertIn("AheadPointOf(creature, ahead.points)", body)
+        self.assertIn("fx::AheadSightHolds(ahead,", body)
+        self.assertIn("DungeonRun::kHoldReturnYd", body)
+        self.assertIn("IsInLineOfSightCompat(c.lead->GetMap(), leadX, leadY, leadZ + 2.0f", body)
+        self.assertIn("++c.R().losQueries;", body)
+        self.assertIn("o.aheadSamples = static_cast<std::uint32_t>(ahead.points.size());", body)
+
+    def test_pure_helper_ahead_sight_holds(self):
+        self.assertIn("inline bool AheadSightHolds(AheadSightSamples const& samples, LosAt const& los)", self.pure)
+        self.assertIn("if (samples.points.empty())", self.pure)
+        self.assertIn("return samples.losStand;", self.pure)
 
     def test_facts_carry_los_stand_ahead(self):
         self.assertIn("bool losStandAhead = false;", text("runtime/DungeonRunPolicy.h"))
+        self.assertIn("std::uint32_t losStandAheadSamples = 0;", text("runtime/DungeonRunPolicy.h"))
         self.assertIn("bool losStandAhead = false;", self.pure)
+        self.assertIn("std::uint32_t aheadSamples = 0;", self.pure)
         self.assertIn("u.losStandAhead = u.losStandKnown && o.losStandAhead;", self.pure)
+        self.assertIn("u.losStandAheadSamples = u.losStandKnown ? o.aheadSamples : 0;", self.pure)
 
     def test_session_reads_a_failure_by_reason(self):
         header = text("forever/src/TbBotSession.h")
@@ -118,6 +133,29 @@ class PolicyUsesIt(unittest.TestCase):
         self.assertIn("--r.pulls;", body)
         self.assertIn("EnterPhase(r, Phase::Begin);", body)
 
+    def test_lost_sight_is_latched_and_ends_before_stand_pull_away(self):
+        self.assertIn("std::uint64_t pullLosFailedGuid = 0;", self.policy)
+        self.assertIn("inline bool StandPullShotLosFailedTick(Run& r, const Facts& f, const PlanStep& s)", self.policy)
+        at = self.policy.index("inline bool StandPullShotLosFailedTick(")
+        body = self.policy[at:self.policy.index("// A no-walk stand-pull row whose pull went out from the stand", at)]
+        self.assertIn("if (!Tuning().standPullShotLosAhead)", body)
+        self.assertIn("r.pullLosFailedGuid = r.pullGuid;", body)
+        self.assertIn("if (f.anyInCombat || f.leadInCombat)", body)
+        self.assertIn("event.name = \"stand-pull-shot-los-failed\";", body)
+        self.assertIn("StandPullShotUnitText(r, f, s, failedGuid)", body)
+        self.assertIn("yd from the stand", body)
+        fight = self.policy.index("inline void FightStep(")
+        ticks = self.policy[fight:self.policy.index("if (StandPullAwayPullTick(r, f, dt, order))", fight)]
+        self.assertIn("StandPullShotLosFailedTick(r, f, s)", ticks)
+        self.assertIn("r.pullLosFailedGuid = 0;", self.policy[self.policy.index("TB_RUN_FN void ResetStep(Run& r)"):self.policy.index("TB_RUN_FN void ResetStep(Run& r)") + 40000])
+
+    def test_event_name_and_order_sight_line_are_in_table_and_docs(self):
+        self.assertIn("stand-pull-shot-los-failed", self.policy[self.policy.index("struct EventNote"):self.policy.index("struct EventNote") + 900])
+        self.assertIn("stand-pull-shot-los-failed", text("docs/server/settings/dungeons-raids.md"))
+        self.assertIn("stand-pull-shot-los-failed", text("docs/server/configuration.md"))
+        self.assertIn("stand-pull-shot-los-failed", text("docs/play/dungeon-run-leader.md"))
+        self.assertIn('std::string(aheadYes ? "yes" : "no") + " (" + std::to_string(samples) + " samples)"', self.policy)
+
 
 class GeneratedHeadersAreCurrent(unittest.TestCase):
     def test_decision_capture_header_is_up_to_date(self):
@@ -138,7 +176,11 @@ class PolicyTestsAreRegistered(unittest.TestCase):
                      "TestStandPullShotLosAheadDoesNotTakeANoSightStepOff",
                      "TestStandPullShotLosAheadKeepsWaitingForThePatroller",
                      "TestStandPullShotLosAheadEndsAPullWhoseCastFailed",
-                     "TestStandPullShotLosAheadFillsTheUnitFact"):
+                     "TestStandPullShotLosAheadFillsTheUnitFact",
+                     "TestAheadSightHoldsUsesTheWalkedPath",
+                     "TestStandPullShotLosAheadOrderLineNamesSamples",
+                     "TestStandPullShotLosFailedLatchEndsPullBeforeFightBackWalk",
+                     "TestStandPullShotLosFailedLatchFightWinsAndSurvivesConsumedTick"):
             self.assertIn(f"static void {name}()\n", tests, f"{name} has no definition")
             self.assertIn(f"    {name}();\n", tests, f"{name} is not called from main")
 

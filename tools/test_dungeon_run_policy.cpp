@@ -64089,10 +64089,99 @@ static void TestStandPullShotLosAheadFillsTheUnitFact()
             o.losStandRead = true;
             o.losStand = false;
             o.losStandAhead = true;
+            o.aheadSamples = 4;
         }
     };
     fx::FillStandPullUnits(f, read, &stand);
     CHECK(f.units.front().losStandKnown && !f.units.front().losStand && f.units.front().losStandAhead);
+    CHECK(f.units.front().losStandAheadSamples == 4);
+}
+
+// TortoiseBots.Run.StandPullShotLosAhead r2: the ahead sight follows the walker's live path at 0.5-2.0 s, not the chord
+// to the merged spline's final destination. Path 800540660 turns at node 5 (4 -> 5 -> 6); from the stand 3603 -3107 the
+// chord toward node 22 is visible while the 1.5 s path point is blocked. An empty sample list keeps the old stand sight.
+static void TestAheadSightHoldsUsesTheWalkedPath()
+{
+    namespace fx = TortoiseBots::run::facts;
+    struct Pt { float x, y, z; };
+    Pt const path[3] = {{3595.330f, -3080.400f, 135.853f}, {3593.770f, -3085.640f, 135.665f},
+                        {3587.610f, -3090.240f, 135.892f}};
+    std::vector<fx::AheadSightSample> pts;
+    float const distances[4] = {1.25f, 2.50f, 3.75f, 5.00f}; // 0.5, 1.0, 1.5, 2.0 s at 2.5 yd/s MOVE_WALK
+    for (float want : distances)
+    {
+        float left = want;
+        for (int i = 0; i + 1 < 3; ++i)
+        {
+            float const dx = path[i + 1].x - path[i].x, dy = path[i + 1].y - path[i].y, dz = path[i + 1].z - path[i].z;
+            float const len = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (left <= len || i == 1)
+            {
+                float const t = std::min(left, len) / len;
+                pts.push_back(fx::AheadSightSample{path[i].x + dx * t, path[i].y + dy * t, path[i].z + dz * t});
+                break;
+            }
+            left -= len;
+        }
+    }
+    CHECK(pts.size() == 4);
+    // The 1.5 s path point is blocked; the old chord point toward node 22 is visible.
+    fx::AheadSightSample const blocked = pts[2];
+    auto const los = [&](float x, float y, float z)
+    {
+        float const dx = x - blocked.x, dy = y - blocked.y, dz = z - blocked.z;
+        return dx * dx + dy * dy + dz * dz > 0.25f;
+    };
+    fx::AheadSightSamples samples;
+    samples.points = pts;
+    samples.losStand = true;
+    CHECK(!fx::AheadSightHolds(samples, los));
+    fx::AheadSightSamples chord;
+    chord.points = {fx::AheadSightSample{3591.550f, -3066.570f, 135.989f}}; // toward FinalDestination node 22
+    chord.losStand = true;
+    CHECK(fx::AheadSightHolds(chord, los));
+    CHECK(fx::AheadSightHolds(samples, [](float, float, float) { return true; }));
+    fx::AheadSightSamples empty;
+    empty.losStand = true;
+    CHECK(fx::AheadSightHolds(empty, los));
+    empty.losStand = false;
+    CHECK(!fx::AheadSightHolds(empty, los));
+}
+
+// r2: the order line names the ahead sight and how many points the glue sampled, with the key on only.
+static void TestStandPullShotLosAheadOrderLineNamesSamples()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(false);
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.units.front().losStandKnown = true;
+        f.units.front().losStand = true;
+        f.units.front().losStandAhead = true;
+        f.units.front().losStandAheadSamples = 4;
+        CHECK(Tick(r, f) == "pullback 9");
+        bool offOk = false;
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "stand-pull-order")
+                offOk = e.why.find("sight ahead") == std::string::npos;
+        CHECK(offOk);
+    }
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.units.front().losStandKnown = true;
+    f.units.front().losStand = true;
+    f.units.front().losStandAhead = true;
+    f.units.front().losStandAheadSamples = 4;
+    CHECK(Tick(r, f) == "pullback 9");
+    bool onOk = false;
+    for (Run::EventNote const& e : r.runEvents)
+        if (e.name == "stand-pull-order")
+            onOk = e.why.find("sight ahead yes (4 samples)") != std::string::npos;
+    CHECK(onOk);
 }
 
 // fu: kPlanFlagStandPullFightBack (dmn-hw1-1153 step 94, dmn-r14a-1018 step 93). Dire Maul North's ledge edge: T is the only
@@ -64175,6 +64264,83 @@ static Facts DmnEdgeFightFacts(float leadX, float leadY, const std::string& tank
     f.leadPullActive = false;
     f.standPullLeash = true;
     return f;
+}
+
+// r2: a sight-failure tick that the fight-back member walk would take ends the pull at once, clears the guid and
+// counts the try and pull back once. Fail-before: old code consumed the fact, walked the member and left the pull open.
+static void TestStandPullShotLosFailedLatchEndsPullBeforeFightBackWalk()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk |
+        ai::kPlanFlagStandPullFightBack);
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(false);
+        Run r = Start(&plan, 2);
+        Facts f = DmnEdgeFacts();
+        CHECK(Tick(r, f) == "pullback 9");
+        Facts failed = f;
+        failed.pullCastLosFailed = true;
+        failed.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Prist", kDmnS2bX, kDmnS2bY + 32.7f)};
+        CHECK(Tick(r, failed).compare(0, 5, "walk ") == 0); // key off: today's fight-back walk takes the tick
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+        CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 0);
+    }
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pulls == 1 && r.pullTries[9] == 1);
+    Facts failed = f;
+    failed.pullCastLosFailed = true;
+    failed.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Prist", kDmnS2bX, kDmnS2bY + 32.7f)};
+    CHECK(Tick(r, failed).empty());
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && r.pullLosFailedGuid == 0);
+    CHECK(r.pulls == 0 && (!r.pullTries.count(9) || r.pullTries[9] == 0));
+    CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 1);
+    bool whyOk = false;
+    for (Run::EventNote const& e : r.runEvents)
+        if (e.name == "stand-pull-shot-los-failed")
+            whyOk = e.why.find("20134821 0x0000000000000009") != std::string::npos &&
+                e.why.find("393.3 320.0 9.9") != std::string::npos &&
+                e.why.find("yd from the stand") != std::string::npos;
+    CHECK(whyOk);
+}
+
+// r2: the latch never ends a pull that has a fight; it survives the tick whose failure fact is gone (consumed) and
+// ends the pull once the fight is over.
+static void TestStandPullShotLosFailedLatchFightWinsAndSurvivesConsumedTick()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk);
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts both = f;
+    both.pullCastLosFailed = true;
+    both.leadInCombat = true;
+    Tick(r, both);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullLosFailedGuid == 9);
+    CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 0);
+    // The fact is consumed on the next tick (false), the fight still on: latch stays, pull stays.
+    Facts fighting = f;
+    fighting.leadInCombat = true;
+    Tick(r, fighting);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullLosFailedGuid == 9);
+    CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 0);
+    // Fight over: the latched failure ends the pull, once.
+    Facts calm = f;
+    CHECK(Tick(r, calm).empty());
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && r.pullLosFailedGuid == 0);
+    CHECK(r.pulls == 0 && (!r.pullTries.count(9) || r.pullTries[9] == 0));
+    CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 1);
+    // Step reset clears a latch.
+    Run again = Start(&plan, 2);
+    CHECK(Tick(again, f) == "pullback 9");
+    again.pullLosFailedGuid = 9;
+    ResetStep(again);
+    CHECK(again.pullLosFailedGuid == 0);
 }
 
 static void TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29()
@@ -106573,6 +106739,10 @@ int main()
     TestStandPullShotLosAheadKeepsWaitingForThePatroller();
     TestStandPullShotLosAheadEndsAPullWhoseCastFailed();
     TestStandPullShotLosAheadFillsTheUnitFact();
+    TestAheadSightHoldsUsesTheWalkedPath();
+    TestStandPullShotLosAheadOrderLineNamesSamples();
+    TestStandPullShotLosFailedLatchEndsPullBeforeFightBackWalk();
+    TestStandPullShotLosFailedLatchFightWinsAndSurvivesConsumedTick();
     TestStandPullFightBackFightsAtTheRowBeforeTheStand();
     TestFightBackRangedFollowWalksRangedAfterRelease();
     TestFightBackRangedFollowLeavesNearAndHeldMembers();
