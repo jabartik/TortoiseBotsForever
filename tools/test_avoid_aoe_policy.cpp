@@ -502,6 +502,8 @@ int main()
     ai::AoeHazardCircle const pathRing = ai::ProximityMineCircle(*mine, 0.0f, 0.0f, 0.0f);
     using WalkPath = std::vector<std::array<float, 3>>;
     WalkPath const around = { { -20.0f, -20.0f, 0.0f }, { -20.0f, 20.0f, 0.0f }, { 20.0f, 20.0f, 0.0f } };
+    // #1248 pin: the inverted geometry (a chord that crosses the ring, a path whose legs avoid it) is allowed.
+    CHECK(ai::WalkEntersAoeHazard(pathRing, -20.0f, -20.0f, 0.0f, 20.0f, 20.0f, 0.0f)); // the chord crosses the ring
     CHECK(!ai::PathEntersAoeHazard(pathRing, around)); // both legs 20 yd off the centre
     WalkPath const detour = { { -20.0f, 13.0f, 0.0f }, { -20.0f, -13.0f, 0.0f }, { 20.0f, 13.0f, 0.0f } };
     CHECK(!ai::WalkEntersAoeHazard(pathRing, -20.0f, 13.0f, 0.0f, 20.0f, 13.0f, 0.0f)); // the straight line misses (13 yd off)
@@ -535,6 +537,13 @@ int main()
     CHECK(ai::ProximityMineKeepoutRowAt(*mine, mineReach, botReach, 5.0f, offFloor));
     float const ringOnFloor = ai::ProximityMineRingYd(*mine, mineReach, botReach);
     CHECK(std::fabs(offFloor.keepoutRadius - std::sqrt(ringOnFloor * ringOnFloor - 25.0f)) < 0.001f); // the ring's slice at 5 yd up
+    // #1248 pin: the exact ring height is outside the band (off == ring: no row), and a
+    // spot just inside it still gets a tiny slice; the sign of dz is ignored both ways.
+    CHECK(!ai::ProximityMineKeepoutRowAt(*mine, mineReach, botReach, ringOnFloor, offFloor));
+    CHECK(ai::ProximityMineKeepoutRowAt(*mine, mineReach, botReach, ringOnFloor - 0.01f, offFloor));
+    CHECK(offFloor.keepoutRadius > 0.0f && offFloor.keepoutRadius < 1.0f);
+    CHECK(!ai::ProximityMineKeepoutRowAt(*mine, mineReach, botReach, -ringOnFloor, offFloor));
+    CHECK(ai::ProximityMineKeepoutRowAt(*mine, mineReach, botReach, -ringOnFloor + 0.01f, offFloor));
     CHECK(ai::ProximityMineKeepoutRowAt(*mine, mineReach, botReach, 13.0f, offFloor)); // 13 yd up is still inside the 14.5 yd ring
     CHECK(!ai::ProximityMineKeepoutRowAt(*mine, mineReach, botReach, 15.0f, offFloor)); // 15 yd up is outside it
     std::cout << "  [PASS] a mine holds a bot only on its own floor\n";

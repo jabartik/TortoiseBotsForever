@@ -427,7 +427,8 @@ static void TestStalledNearPointCountsAsArrived()
 
 // A plain or direct walk to (0, 0, 0) whose lead bot stands still at (leadX, 0, leadZ) from the
 // first tick: `arrived` when the step ended "arrived", `stuck` when the run paused stuck.
-static void RunStalledWalk(float leadX, float leadZ, PlanStepKind kind, bool& arrived, bool& stuck)
+// `retries` (optional) counts the non-empty orders sent while the walk stalled.
+static void RunStalledWalk(float leadX, float leadZ, PlanStepKind kind, bool& arrived, bool& stuck, int* retries = nullptr)
 {
     DungeonPlan plan;
     plan.steps = {Step(kind, 0, 0, 0), Step(PlanStepKind::Rest)};
@@ -435,10 +436,14 @@ static void RunStalledWalk(float leadX, float leadZ, PlanStepKind kind, bool& ar
     Facts f = Party(leadX);
     f.leadZ = leadZ;
     Tick(r, f);
+    int sent = 0;
     for (int i = 0; i < 300 && r.step == 0 && r.state == State::Running; ++i)
-        Tick(r, f);
+        if (!Tick(r, f).empty())
+            ++sent;
     arrived = r.state == State::Running && r.step == 1 && r.note == "arrived";
     stuck = r.state == State::Paused && r.note.find("stuck") != std::string::npos;
+    if (retries)
+        *retries = sent;
 }
 
 // Live (Ragefire Chasm r6-19z24 slot 1 step 38, r6 slot 1b step 70, r2-19z19 slot 1 step 53): the stand
@@ -449,6 +454,20 @@ static void RunStalledWalk(float leadX, float leadZ, PlanStepKind kind, bool& ar
 static void TestStandOnALedgeCountsByGroundDistance()
 {
     bool arrived = false, stuck = false;
+    // #1248 pin: the stalled (horizontal, |dz|) boundary pairs. (6.0, 6.0) is another
+    // floor (3D 8.5 yd, past kStalledArriveYd although the ground distance is exactly
+    // 6.0): it retries rather than counting as arrived, then pauses stuck; an
+    // unconditional 2D distance would arrive here. (6.0, 4.5) is the exact ledge
+    // boundary (3D 7.5 yd, the widest a <= 4.5 yd height gap can allow on the ground
+    // plane): a plain walk arrives. A direct step at that same boundary keeps the 3D
+    // rule and pauses stuck.
+    int retries = 0;
+    RunStalledWalk(6.0f, 6.0f, PlanStepKind::Move, arrived, stuck, &retries);
+    CHECK(!arrived && stuck && retries > 0);
+    RunStalledWalk(6.0f, kStandZTolYd, PlanStepKind::Move, arrived, stuck);
+    CHECK(arrived && !stuck);
+    RunStalledWalk(6.0f, kStandZTolYd, PlanStepKind::MoveDirect, arrived, stuck);
+    CHECK(!arrived && stuck);
     // r6-19z24: 6.0 yd, the stand 3 yd lower (ground 5.2 yd).
     RunStalledWalk(5.2f, 3.0f, PlanStepKind::Move, arrived, stuck);
     CHECK(arrived && !stuck);
@@ -69604,8 +69623,10 @@ static void TestLosMoveStragglerStaysOnlyWhenFollowing()
 {
     CHECK(LosMoveFollowerOrder(0, 200.0f, true) == LosMoveFollower::Follow);                 // no sight pull: an ordinary move fills in everyone
     CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd, true) == LosMoveFollower::Follow);      // inside the read: the follow is queued as before
-    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd + 0.5f, true) == LosMoveFollower::Stay); // past it and following: it holds its own ground
-    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd + 0.5f, false) == LosMoveFollower::Leave);   // not following: no order of ours to take
+    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd, false) == LosMoveFollower::Follow);     // at exactly 30 yd: inside the read, follow even when not following yet
+    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd + 0.5f, true) == LosMoveFollower::Stay); // 30.5 yd and following: it holds its own ground
+    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd + 0.5f, false) == LosMoveFollower::Leave);   // 30.5 yd and not following: no order of ours to take
+    CHECK(LosMoveFollowerOrder(0, kLosPullMaxPathYd + 0.5f, false) == LosMoveFollower::Follow);  // an ordinary move is no hold: everyone gets the follow
 }
 
 // #1248: a sight pull's stay on a straggler stops only the follow walk it replaces: a bot already chasing its target keeps its chase (the combat

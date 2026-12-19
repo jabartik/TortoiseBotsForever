@@ -54,9 +54,35 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         self.assertIn("PATHFIND_NOPATH", fn)
         self.assertIn("path.GetPath()", fn)
         self.assertNotIn("GetPathTo(", fn)
-        # The scan reaches the farthest path point, so a mine on a detour is found.
+        # #1248 pin: the scan reaches the farthest path point, so a mine on a detour is found;
+        # the farthest distance is measured over every path point, and the straight-line
+        # two-point path is the fallback when the navmesh gives no usable path (the old
+        # chord-only implementation called WalkEntersAoeHazard on the bot -> goal line).
+        self.assertIn("for (G3D::Vector3 const& point : path.GetPath())", fn)
+        self.assertIn("if (dist > farYd)", fn)
+        self.assertIn("farYd = dist;", fn)
         self.assertIn("ai::ProximityMineScanYd(mine, farYd)", fn)
+        self.assertIn("if (walkPath.size() < 2)", fn)
+        self.assertIn("walkPath = { { bx, by, bz }, { x, y, z } };", fn)
+        self.assertIn("float const dx = x - bx, dy = y - by;", fn)
+        self.assertIn("farYd = std::sqrt(dx * dx + dy * dy);", fn)
+        self.assertIn("ai::PathEntersAoeHazard(ai::ProximityMineCircle(", fn)
+        self.assertNotIn("WalkEntersAoeHazard(", fn)
         self.assertIn("inline bool PathEntersAoeHazard", AVOID)
+
+    def test_both_guards_run_before_the_native_follow_and_chase(self):
+        # #1248 pin: the mine eligibility and reach/height ring guards run at the start of
+        # each movement lane, before the native follow or chase dispatch, so a live armed
+        # mine on map 90 stops both starts and clearing it lets both resume independently.
+        follow = body(MOVEMENT, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        guard = follow.index("if (sPlayerbotAIConfig.avoidCreatureAuras && HoldFollowOutsideKeepout(target, distance, angle))")
+        self.assertLess(guard, follow.index("mm.MoveFollow(target, distance, ChaseAngle(angle));"))
+        self.assertLess(guard, follow.index("StandLeashGuardedFollow("))
+        chase = body(MOVEMENT, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)")
+        chase_guard = chase.index("if (sPlayerbotAIConfig.avoidCreatureAuras && HoldChaseOutsideKeepout(obj, distance))")
+        self.assertLess(chase_guard, chase.index("return MoveTo(targetPosition.GetMapId()"))
+        self.assertLess(chase_guard, chase.index("mm.MoveChase("))
+        self.assertLess(chase_guard, chase.index("MoveTo(obj->GetMapId(), destX, destY, destZ)"))
 
     def test_the_mine_row_slice_is_taken_at_the_bots_height(self):
         fn = body(KEEPOUT, "inline bool ProximityMineKeepoutRowAt(", "\n    }\n")

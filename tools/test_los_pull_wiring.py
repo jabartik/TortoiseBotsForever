@@ -244,6 +244,34 @@ class LosPullWiringTest(unittest.TestCase):
         self.assertIn("sightHolds.push_back(bot);", move[i:])
         self.assertLess(i, move.index('batch.Add(bot, "follow", false, false);'))
 
+    def test_a_30_5_yd_following_straggler_holds_before_dispatch_and_gets_the_follow_back(self):
+        # #1248 pin: a follower 30.5 yd from the tank during a sight pull (past the 30 yd
+        # kLosPullMaxPathYd read) takes the hold before the move is committed, and the
+        # release gives back the follow it replaced, never the bot's configured default.
+        move = body(RUN_ORDERS, "OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs, bool gather)")
+        sel = move.index("DungeonRun::LosMoveFollowerOrder(ctx.losSerial,")
+        self.assertIn("ai::PlanDistance(", move[sel:])
+        self.assertIn("following);", move[sel:])
+        stay = move.index("DungeonRun::LosMoveFollower::Stay", sel)
+        self.assertIn("h3::LosStragglerHoldReady(bot, ctx.losSerial, why)", move[stay:])
+        self.assertIn("h3::ApplyLosStragglerHold(bot, ctx.losSerial, why)", move[stay:])
+        commit = move.index("Commit(ctx, order, nowMs, batch, answer);", stay)
+        self.assertLess(move.index("h3::ApplyLosStragglerHold(bot, ctx.losSerial, why)"), commit)
+        self.assertLess(stay, move.index('batch.Add(bot, "follow", false, false);'))
+        place = body(ORDERS, "bool PlaceLosStragglerHold(Player* bot, PlayerbotAI* ai, Order const& o)")
+        self.assertIn("DungeonRun::LosHoldMotion const motion = LosHoldMotionOf(bot, ai);", place)
+        self.assertLess(place.index("LosHoldMotionOf(bot, ai)"), place.index("ai->InstallSightHold("))
+        install = body(AI_CPP, "bool PlayerbotAI::InstallSightHold(float x, float y, float z, uint32 map)")
+        self.assertIn("HasStrategy(mode, BotState::BOT_STATE_REACTION)", install)
+        self.assertIn("HasStrategy(mode, BotState::BOT_STATE_NON_COMBAT)", install)
+        restore = body(AI_CPP, "void PlayerbotAI::RestoreSightHoldModes(bool force)")
+        self.assertIn('ChangeStrategy("+" + mode, BotState::BOT_STATE_REACTION);', restore)
+        self.assertIn('ChangeStrategy("+" + mode, BotState::BOT_STATE_NON_COMBAT);', restore)
+        hold = body(ORDERS, "void ReleaseSightHold(Player* bot, PlayerbotAI* ai, DungeonRun::SightHoldExit exit)")
+        self.assertIn("DungeonRun::SightHoldExitRestoresMovement(exit, inCombat)", hold)
+        release = body(ORDERS, "void ReleaseLosPullHold(uint32 runId)")
+        self.assertIn("ReleaseSightHold(bot, AiOf(bot), DungeonRun::SightHoldExit::PullEnd);", release)
+
     def test_a_straggler_hold_never_resets_a_fight(self):
         # The sight pull's own stay stops the follower without the chat shortcut's `PlayerbotAI::Reset`: a straggler already fighting keeps its
         # target, its attack target and its chase when the tank walks to cover. The order path and the direct application share the one helper.
