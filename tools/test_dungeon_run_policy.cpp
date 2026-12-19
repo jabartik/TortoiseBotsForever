@@ -61802,6 +61802,241 @@ static void TestStandLeashExemptMoveStillOwns()
     CHECK(!StandLeashExemptMoveStillOwns(false, false, false, false, false)); // nothing recorded
 }
 
+// TortoiseBots.Run.ChasePathCache: the core-chase gate's navmesh route read is cached per member, target and requested end point
+// for 250 ms; the key off never answers from the cache, an expired window reads again, another target or a moved end point is no
+// hit. A guarded walk settles only at its navigable endpoint, and a fallback that cannot move waits before retrying.
+static void TestStandLeashChasePathCache()
+{
+    CHECK(!ai::StandLeashChasePathCacheHit(false, 7, 7, 1.0f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f, 1000, 1000));
+    CHECK(ai::StandLeashChasePathCacheHit(true, 7, 7, 1.0f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f, 1000, 1000));
+    CHECK(ai::StandLeashChasePathCacheHit(true, 7, 7, 1.0f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f, 1249, 1000));
+    CHECK(!ai::StandLeashChasePathCacheHit(true, 7, 7, 1.0f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f, 1250, 1000));
+    CHECK(!ai::StandLeashChasePathCacheHit(true, 8, 7, 1.0f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f, 1000, 1000));
+    // A different requested end point (a formation slot or chase offset moved) is no hit.
+    CHECK(!ai::StandLeashChasePathCacheHit(true, 7, 7, 5.0f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f, 1000, 1000));
+    // Even a small moved end point is no hit: the cached route still ends at the old goal, so its last segment can reverse an
+    // idle-pack escape verdict (a member 10 yd out may walk to 10.0/2.0 without closing, but to 9.6/2.0 walks inward).
+    CHECK(!ai::StandLeashChasePathCacheHit(true, 7, 7, 1.2f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f, 1000, 1000));
+    CHECK(!ai::StandLeashChasePathCacheHit(true, 7, 7, 1.0f, 2.2f, 3.0f, 1.0f, 2.0f, 3.0f, 1000, 1000));
+    CHECK(!ai::StandLeashChasePathCacheHit(true, 7, 7, 1.0f, 2.0f, 3.2f, 1.0f, 2.0f, 3.0f, 1000, 1000));
+    CHECK(ai::kStandLeashChasePathCacheMs == 250);
+
+    // An interrupted walk stopped short of its navigable endpoint is not settled.
+    CHECK(ai::StandLeashWalkEndReached(10.0f, 10.0f, 0.0f, 10.0f, 10.0f, 0.0f));
+    CHECK(ai::StandLeashWalkEndReached(10.5f, 10.0f, 0.0f, 10.0f, 10.0f, 0.0f));
+    CHECK(!ai::StandLeashWalkEndReached(8.0f, 10.0f, 0.0f, 10.0f, 10.0f, 0.0f));
+
+    // A cached route's remaining tail starts at the member's current position and drops the traversed prefix.
+    ai::StandPullWalkPoint const cachedRoute[] = {{0.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}};
+    auto routeAt = [&](std::size_t i) { return cachedRoute[i]; };
+    std::vector<ai::StandPullWalkPoint> tail;
+    auto tailAt = [&](float x, float y, float z, std::size_t n, float goalX = 10.0f) {
+        tail.clear();
+        return ai::StandLeashChasePathCacheRemainingTail(x, y, z, goalX, 0.0f, 0.0f, n, routeAt,
+            [&tail](float px, float py, float pz) { tail.push_back({px, py, pz}); });
+    };
+    CHECK(tailAt(4.0f, 0.2f, 0.0f, 3));
+    CHECK(tail.size() == 3 && tail[0].x == 4.0f && tail[1].x == 5.0f && tail[2].x == 10.0f);
+    CHECK(tailAt(7.0f, 0.2f, 0.0f, 3));
+    CHECK(tail.size() == 2 && tail[0].x == 7.0f && tail[1].x == 10.0f);
+    CHECK(tailAt(5.0f, 0.0f, 0.0f, 3));
+    CHECK(tail.size() == 2 && tail[0].x == 5.0f && tail[1].x == 10.0f);
+    CHECK(!tailAt(4.0f, 2.0f, 0.0f, 3));
+    CHECK(!tailAt(4.0f, 0.0f, 2.0f, 3));
+    // At the last vertex of a cached partial route short of its goal the tail has no movement; a fresh read would check
+    // the straight segment to the goal, so the cache must miss instead of releasing the guard.
+    CHECK(!tailAt(10.0f, 0.0f, 0.0f, 3, 15.0f));
+    // Any remaining goal gap, even under the route-end tolerance, can hide a straight segment a fresh read checks.
+    CHECK(!tailAt(10.0f, 0.0f, 0.0f, 3, 9.8f));
+    CHECK(tailAt(10.0f, 0.0f, 0.0f, 3, 10.0f));
+    CHECK(tail.size() == 2 && tail[0].x == 10.0f && tail[1].x == 10.0f);
+    auto singleLeg = [](std::size_t i) { return ai::StandPullWalkPoint{i == 0 ? 0.0f : 10.0f, 0.0f, 0.0f}; };
+    tail.clear();
+    CHECK(ai::StandLeashChasePathCacheRemainingTail(5.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 2, singleLeg,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    CHECK(tail.size() == 2 && tail[0].x == 5.0f && tail[1].x == 10.0f);
+    tail.clear();
+    CHECK(!ai::StandLeashChasePathCacheRemainingTail(5.0f, 2.0f, 0.0f, 10.0f, 0.0f, 0.0f, 2, singleLeg,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    CHECK(!ai::StandLeashChasePathCacheRemainingTail(0.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 1, singleLeg,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    // A route whose old start inside the pack's range passed the escape check but bends back in from the member's current spot: the
+    // remaining tail is held.
+    ai::StandPullIdlePack const outsidePack{0.0f, 0.0f, 12.0f, 0.0f};
+    ai::StandPullWalkPoint const oldRoute[] = {{10.0f, 0.0f, 0.0f}, {11.0f, 0.0f, 0.0f}, {10.5f, 0.0f, 0.0f}};
+    CHECK(!ai::StandPullSupportWalkPassesIdlePack(oldRoute, 3, outsidePack));
+    ai::StandPullWalkPoint const remaining[] = {{11.0f, 0.0f, 0.0f}, {10.5f, 0.0f, 0.0f}};
+    CHECK(ai::StandPullSupportWalkPassesIdlePack(remaining, 2, outsidePack));
+    auto oldRouteAt = [&](std::size_t i) { return oldRoute[i]; };
+    tail.clear();
+    CHECK(ai::StandLeashChasePathCacheRemainingTail(11.0f, 0.0f, 0.0f, 10.5f, 0.0f, 0.0f, 3, oldRouteAt,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    CHECK(tail.size() == 2 && ai::StandPullSupportWalkPassesIdlePack(tail.data(), tail.size(), outsidePack));
+    // A route that doubles back has two segments at distance zero from the member still at its start: the ambiguous
+    // match is a cache miss, not the last segment (which would drop the untraversed leg and release the guard).
+    ai::StandPullWalkPoint const doubled[] = {{0.0f, 0.0f, 0.0f}, {4.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}};
+    auto doubledAt = [&](std::size_t i) { return doubled[i]; };
+    tail.clear();
+    CHECK(!ai::StandLeashChasePathCacheRemainingTail(0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 3, doubledAt,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    // An interior point of the same doubled route lies on both overlapping segments: miss too.
+    tail.clear();
+    CHECK(!ai::StandLeashChasePathCacheRemainingTail(2.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 3, doubledAt,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    // Just before the reversal vertex the overlap is still ambiguous; standing on the shared vertex itself is clear progress.
+    CHECK(!ai::StandLeashChasePathCacheRemainingTail(3.8f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 3, doubledAt,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    tail.clear();
+    CHECK(ai::StandLeashChasePathCacheRemainingTail(4.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 3, doubledAt,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    CHECK(tail.size() == 2 && tail[0].x == 4.0f && tail[1].x == -1.0f);
+    // At the shared vertex of a normal corner the two matching segments are consecutive and not overlapping: the later
+    // segment is the remaining leg.
+    ai::StandPullWalkPoint const corner[] = {{0.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f}, {5.0f, 5.0f, 0.0f}};
+    auto cornerAt = [&](std::size_t i) { return corner[i]; };
+    tail.clear();
+    CHECK(ai::StandLeashChasePathCacheRemainingTail(5.0f, 0.0f, 0.0f, 5.0f, 5.0f, 0.0f, 3, cornerAt,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    CHECK(tail.size() == 2 && tail[0].x == 5.0f && tail[0].y == 0.0f && tail[1].x == 5.0f && tail[1].y == 5.0f);
+    // Two nonconsecutive segments matching the member is ambiguous as well.
+    ai::StandPullWalkPoint const crossing[] = {{0.0f, 0.0f, 0.0f}, {4.0f, 0.0f, 0.0f}, {4.0f, 4.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    auto crossingAt = [&](std::size_t i) { return crossing[i]; };
+    tail.clear();
+    CHECK(!ai::StandLeashChasePathCacheRemainingTail(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 4, crossingAt,
+        [&tail](float x, float y, float z) { tail.push_back({x, y, z}); }));
+    // A fallback walk stays the same underneath the core point generator's replacement spline for the same destination.
+    CHECK(!ai::StandLeashChaseFallbackWalkRuns(true, 11, 11, true, 10.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f));
+    CHECK(ai::StandLeashChaseFallbackWalkRuns(false, 11, 11, false, 0.0f, 0.0f, 0.0f, 99.0f, 99.0f, 99.0f));
+    CHECK(ai::StandLeashChaseFallbackWalkRuns(false, 12, 11, true, 10.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f));
+    CHECK(ai::StandLeashChaseFallbackWalkRuns(false, 12, 11, true, 10.5f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f));
+    CHECK(!ai::StandLeashChaseFallbackWalkRuns(false, 12, 11, true, 20.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f));
+    CHECK(!ai::StandLeashChaseFallbackWalkRuns(false, 12, 11, false, 10.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f));
+
+    // A dispatched spline end matches the route's own end only within the 3D tolerance; a clipped or vertically trimmed leg stops short.
+    CHECK(ai::kStandLeashWalkRouteEndYd > 0.0f && ai::kStandLeashWalkRouteEndYd < ai::kStandLeashWalkEndYd);
+    CHECK(ai::StandLeashWalkEndIsRouteEnd(5.0f, 5.0f, 5.0f, 5.0f, 5.0f, 5.0f));
+    CHECK(ai::StandLeashWalkEndIsRouteEnd(5.2f, 5.0f, 5.1f, 5.0f, 5.0f, 5.0f));
+    CHECK(!ai::StandLeashWalkEndIsRouteEnd(5.5f, 5.0f, 5.0f, 5.0f, 5.0f, 5.0f));
+    CHECK(!ai::StandLeashWalkEndIsRouteEnd(5.0f, 5.0f, 0.0f, 5.0f, 5.0f, 10.0f));
+
+    // A refused or no-progress fallback waits, then retries after the delay or a position change.
+    CHECK(!ai::StandLeashChaseFallbackWaiting(false, true, 1000, 900, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+    CHECK(!ai::StandLeashChaseFallbackWaiting(true, false, 1000, 900, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+    CHECK(ai::StandLeashChaseFallbackWaiting(true, true, 1000, 900, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+    CHECK(!ai::StandLeashChaseFallbackWaiting(true, true, 1500, 900, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+    CHECK(!ai::StandLeashChaseFallbackWaiting(true, true, 1000, 900, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+
+    // The off-mesh chase fallback may run only after the ordinary walk arrived at its own end (or a fallback retry); a walk
+    // stopped short by supervision retries the ordinary guard instead.
+    CHECK(!ai::StandLeashChaseFallbackAllowed(false, true, false, false, true, true));
+    CHECK(!ai::StandLeashChaseFallbackAllowed(true, false, false, false, true, true));
+    CHECK(!ai::StandLeashChaseFallbackAllowed(true, true, true, false, true, true));
+    CHECK(!ai::StandLeashChaseFallbackAllowed(true, true, false, false, true, false));
+    CHECK(!ai::StandLeashChaseFallbackAllowed(true, true, false, false, false, true));
+    CHECK(ai::StandLeashChaseFallbackAllowed(true, true, false, false, true, true));
+    // A pending retry waits while another replacement movement still runs.
+    CHECK(!ai::StandLeashChaseFallbackAllowed(true, true, false, true, false, false));
+    CHECK(ai::StandLeashChaseFallbackAllowed(true, true, false, true, true, false));
+
+    // A stopped guarded follow settles only for the same (tightly matched) slot, at the full route's own end, with the walk's
+    // end genuinely off the slot: a moved slot, a clipped leg, an interrupted walk or a reachable slot retries the walk.
+    CHECK(ai::kStandLeashFollowSettleSlotYd > 0.0f && ai::kStandLeashFollowSettleSlotYd < ai::kStandLeashFollowSlotYd);
+    CHECK(!ai::StandLeashFollowWalkSettles(false, true, true, true, true, true, true));
+    CHECK(!ai::StandLeashFollowWalkSettles(true, false, true, true, true, true, true));
+    CHECK(!ai::StandLeashFollowWalkSettles(true, true, false, true, true, true, true));
+    CHECK(!ai::StandLeashFollowWalkSettles(true, true, true, false, true, true, true));
+    CHECK(!ai::StandLeashFollowWalkSettles(true, true, true, true, false, true, true));
+    CHECK(!ai::StandLeashFollowWalkSettles(true, true, true, true, true, false, true));
+    CHECK(!ai::StandLeashFollowWalkSettles(true, true, true, true, true, true, false));
+    CHECK(ai::StandLeashFollowWalkSettles(true, true, true, true, true, true, true));
+
+    // A fallback segment crossing the target-centered standoff sphere picks that crossing, not an endpoint-distance blend.
+    float crossX = 0.0f, crossY = 0.0f, crossZ = 0.0f;
+    CHECK(ai::StandLeashStandoffCrossing(6.0f, 0.0f, 0.0f, 0.0f, 4.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 5.0f, crossX, crossY, crossZ));
+    CHECK(std::fabs(std::sqrt(crossX * crossX + crossY * crossY + crossZ * crossZ) - 5.0f) < 0.001f);
+    CHECK(crossX > 4.9f && crossX < 5.0f);
+    CHECK(crossY > 0.69f && crossY < 0.71f);
+    CHECK(ai::StandLeashStandoffCrossing(10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 5.0f, crossX, crossY, crossZ));
+    CHECK(std::fabs(crossX - 5.0f) < 0.001f && std::fabs(crossY) < 0.001f && std::fabs(crossZ) < 0.001f);
+    CHECK(!ai::StandLeashStandoffCrossing(10.0f, 0.0f, 0.0f, 8.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 5.0f, crossX, crossY, crossZ));
+
+    // A defence reach's landing may reach the chase edge, and past it only when the edge point cannot reach or see
+    // the target; every other landing stays inside the member's stand limit.
+    ai::StandPullLeash reachLeash;
+    reachLeash.on = true;
+    ai::StandPullReachFacts reachFacts;
+    reachFacts.melee = true;
+    reachFacts.tankFighting = true;
+    reachFacts.reachYd = 1.5f;
+    reachFacts.tx = 20.0f;
+    reachFacts.ty = 0.0f;
+    reachFacts.tz = 0.0f;
+    CHECK(ai::StandPullReachPointAllowed(reachLeash, reachFacts, 5.0f, 0.0f, 0.0f));
+    CHECK(!ai::StandPullReachPointAllowed(reachLeash, reachFacts, 7.0f, 0.0f, 0.0f));
+    reachFacts.targetHitsParty = true;
+    CHECK(ai::StandPullReachPointAllowed(reachLeash, reachFacts, 9.0f, 0.0f, 0.0f));
+    // The target is beyond the edge point's own reach: the defence exemption allows the landing past the edge.
+    CHECK(ai::StandPullReachPointAllowed(reachLeash, reachFacts, 11.0f, 0.0f, 0.0f));
+    // Within the edge point's reach and sight the defence stays bounded by the chase edge.
+    reachFacts.tx = 9.0f;
+    CHECK(!ai::StandPullReachPointAllowed(reachLeash, reachFacts, 11.0f, 0.0f, 0.0f));
+    // Past the edge but reachable, the defence is exempt only when the edge point cannot see it.
+    reachFacts.tx = 12.0f;
+    reachFacts.reachYd = 5.0f;
+    reachFacts.pointSees = true;
+    CHECK(!ai::StandPullReachPointAllowed(reachLeash, reachFacts, 11.0f, 0.0f, 0.0f));
+    reachFacts.pointSees = false;
+    CHECK(ai::StandPullReachPointAllowed(reachLeash, reachFacts, 11.0f, 0.0f, 0.0f));
+    reachFacts.targetHitsParty = false;
+    reachFacts.tanksTarget = true;
+    reachFacts.pointSees = true;
+    CHECK(!ai::StandPullReachPointAllowed(reachLeash, reachFacts, 11.0f, 0.0f, 0.0f));
+    reachFacts.pointSees = false;
+    CHECK(ai::StandPullReachPointAllowed(reachLeash, reachFacts, 11.0f, 0.0f, 0.0f));
+
+    // A ranged member's 5 yd spell against a party attacker 14 yd from the stand: the reach's own edge point cannot reach the
+    // attacker, so the defence exemption allows the landing past the stand limit; the role's generic 26 yd spell range would
+    // wrongly hold it. The fallback keeps the reach action's range.
+    ai::StandPullLeash rangedLeash;
+    rangedLeash.on = true;
+    ai::StandPullReachFacts rangedFacts;
+    rangedFacts.melee = false;
+    rangedFacts.tankFighting = true;
+    rangedFacts.tx = 14.0f;
+    rangedFacts.ty = 0.0f;
+    rangedFacts.tz = 0.0f;
+    rangedFacts.targetHitsParty = true;
+    rangedFacts.pointSees = true;
+    rangedFacts.reachYd = ai::StandLeashFallbackReachYd(5.0f, false, 1.5f, 26.0f);
+    CHECK(rangedFacts.reachYd == 5.0f);
+    CHECK(ai::StandPullReachPointAllowed(rangedLeash, rangedFacts, 7.0f, 0.0f, 0.0f));
+    rangedFacts.reachYd = ai::StandLeashFallbackReachYd(0.0f, false, 1.5f, 26.0f);
+    CHECK(rangedFacts.reachYd == 26.0f);
+    CHECK(!ai::StandPullReachPointAllowed(rangedLeash, rangedFacts, 7.0f, 0.0f, 0.0f));
+    CHECK(ai::StandLeashFallbackReachYd(0.0f, true, 1.5f, 26.0f) == 1.5f);
+
+    // A settled fallback is settled only for the target's exact spot; a small move (<2 yd) invalidates settlement so the
+    // chase probes the target's new position.
+    CHECK(ai::StandLeashChaseFallbackSettled(true, 1.0f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f));
+    CHECK(!ai::StandLeashChaseFallbackSettled(true, 1.5f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f));
+    CHECK(!ai::StandLeashChaseFallbackSettled(true, 1.0f, 2.1f, 3.0f, 1.0f, 2.0f, 3.0f));
+    CHECK(!ai::StandLeashChaseFallbackSettled(false, 1.0f, 2.0f, 3.0f, 1.0f, 2.0f, 3.0f));
+
+    // A clipped route is full-length when its original endpoint survived; removing only the traversed origin keeps it full.
+    CHECK(ai::StandLeashRouteEndKept(true, 10.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f));
+    CHECK(!ai::StandLeashRouteEndKept(false, 10.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f));
+    CHECK(!ai::StandLeashRouteEndKept(true, 9.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f));
+
+    // A guarded walk's end belongs only to the spline the dispatch successfully launched.
+    CHECK(ai::StandLeashLaunchedWalkMatches(11, 11, true));
+    CHECK(!ai::StandLeashLaunchedWalkMatches(12, 11, true));
+    CHECK(!ai::StandLeashLaunchedWalkMatches(11, 0, true));
+    CHECK(!ai::StandLeashLaunchedWalkMatches(11, 11, false));
+}
+
 // fu-pet-stays-at-stand-1215: a party pet is kept at the stand during a stand pull's leash (key AiPlayerbot.DungeonRunStandPullPetStay).
 // The stand is the origin-shifted point (-486.0, -62.0, -90.73); the pet and its victim are given by their distance to the stand. Sunken
 // Temple st-full7-1502 step 2930: the pet went 18.8 yd out to a skeleton while the tank's give-up released the leash's members.
@@ -63854,10 +64089,99 @@ static void TestStandPullShotLosAheadFillsTheUnitFact()
             o.losStandRead = true;
             o.losStand = false;
             o.losStandAhead = true;
+            o.aheadSamples = 4;
         }
     };
     fx::FillStandPullUnits(f, read, &stand);
     CHECK(f.units.front().losStandKnown && !f.units.front().losStand && f.units.front().losStandAhead);
+    CHECK(f.units.front().losStandAheadSamples == 4);
+}
+
+// TortoiseBots.Run.StandPullShotLosAhead r2: the ahead sight follows the walker's live path at 0.5-2.0 s, not the chord
+// to the merged spline's final destination. Path 800540660 turns at node 5 (4 -> 5 -> 6); from the stand 3603 -3107 the
+// chord toward node 22 is visible while the 1.5 s path point is blocked. An empty sample list keeps the old stand sight.
+static void TestAheadSightHoldsUsesTheWalkedPath()
+{
+    namespace fx = TortoiseBots::run::facts;
+    struct Pt { float x, y, z; };
+    Pt const path[3] = {{3595.330f, -3080.400f, 135.853f}, {3593.770f, -3085.640f, 135.665f},
+                        {3587.610f, -3090.240f, 135.892f}};
+    std::vector<fx::AheadSightSample> pts;
+    float const distances[4] = {1.25f, 2.50f, 3.75f, 5.00f}; // 0.5, 1.0, 1.5, 2.0 s at 2.5 yd/s MOVE_WALK
+    for (float want : distances)
+    {
+        float left = want;
+        for (int i = 0; i + 1 < 3; ++i)
+        {
+            float const dx = path[i + 1].x - path[i].x, dy = path[i + 1].y - path[i].y, dz = path[i + 1].z - path[i].z;
+            float const len = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (left <= len || i == 1)
+            {
+                float const t = std::min(left, len) / len;
+                pts.push_back(fx::AheadSightSample{path[i].x + dx * t, path[i].y + dy * t, path[i].z + dz * t});
+                break;
+            }
+            left -= len;
+        }
+    }
+    CHECK(pts.size() == 4);
+    // The 1.5 s path point is blocked; the old chord point toward node 22 is visible.
+    fx::AheadSightSample const blocked = pts[2];
+    auto const los = [&](float x, float y, float z)
+    {
+        float const dx = x - blocked.x, dy = y - blocked.y, dz = z - blocked.z;
+        return dx * dx + dy * dy + dz * dz > 0.25f;
+    };
+    fx::AheadSightSamples samples;
+    samples.points = pts;
+    samples.losStand = true;
+    CHECK(!fx::AheadSightHolds(samples, los));
+    fx::AheadSightSamples chord;
+    chord.points = {fx::AheadSightSample{3591.550f, -3066.570f, 135.989f}}; // toward FinalDestination node 22
+    chord.losStand = true;
+    CHECK(fx::AheadSightHolds(chord, los));
+    CHECK(fx::AheadSightHolds(samples, [](float, float, float) { return true; }));
+    fx::AheadSightSamples empty;
+    empty.losStand = true;
+    CHECK(fx::AheadSightHolds(empty, los));
+    empty.losStand = false;
+    CHECK(!fx::AheadSightHolds(empty, los));
+}
+
+// r2: the order line names the ahead sight and how many points the glue sampled, with the key on only.
+static void TestStandPullShotLosAheadOrderLineNamesSamples()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(false);
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.units.front().losStandKnown = true;
+        f.units.front().losStand = true;
+        f.units.front().losStandAhead = true;
+        f.units.front().losStandAheadSamples = 4;
+        CHECK(Tick(r, f) == "pullback 9");
+        bool offOk = false;
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "stand-pull-order")
+                offOk = e.why.find("sight ahead") == std::string::npos;
+        CHECK(offOk);
+    }
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.units.front().losStandKnown = true;
+    f.units.front().losStand = true;
+    f.units.front().losStandAhead = true;
+    f.units.front().losStandAheadSamples = 4;
+    CHECK(Tick(r, f) == "pullback 9");
+    bool onOk = false;
+    for (Run::EventNote const& e : r.runEvents)
+        if (e.name == "stand-pull-order")
+            onOk = e.why.find("sight ahead yes (4 samples)") != std::string::npos;
+    CHECK(onOk);
 }
 
 // fu: kPlanFlagStandPullFightBack (dmn-hw1-1153 step 94, dmn-r14a-1018 step 93). Dire Maul North's ledge edge: T is the only
@@ -63940,6 +64264,83 @@ static Facts DmnEdgeFightFacts(float leadX, float leadY, const std::string& tank
     f.leadPullActive = false;
     f.standPullLeash = true;
     return f;
+}
+
+// r2: a sight-failure tick that the fight-back member walk would take ends the pull at once, clears the guid and
+// counts the try and pull back once. Fail-before: old code consumed the fact, walked the member and left the pull open.
+static void TestStandPullShotLosFailedLatchEndsPullBeforeFightBackWalk()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk |
+        ai::kPlanFlagStandPullFightBack);
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(false);
+        Run r = Start(&plan, 2);
+        Facts f = DmnEdgeFacts();
+        CHECK(Tick(r, f) == "pullback 9");
+        Facts failed = f;
+        failed.pullCastLosFailed = true;
+        failed.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Prist", kDmnS2bX, kDmnS2bY + 32.7f)};
+        CHECK(Tick(r, failed).compare(0, 5, "walk ") == 0); // key off: today's fight-back walk takes the tick
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+        CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 0);
+    }
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pulls == 1 && r.pullTries[9] == 1);
+    Facts failed = f;
+    failed.pullCastLosFailed = true;
+    failed.members = {DmnMember("Tanky", kDmnTX, kDmnTY), DmnMember("Prist", kDmnS2bX, kDmnS2bY + 32.7f)};
+    CHECK(Tick(r, failed).empty());
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && r.pullLosFailedGuid == 0);
+    CHECK(r.pulls == 0 && (!r.pullTries.count(9) || r.pullTries[9] == 0));
+    CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 1);
+    bool whyOk = false;
+    for (Run::EventNote const& e : r.runEvents)
+        if (e.name == "stand-pull-shot-los-failed")
+            whyOk = e.why.find("20134821 0x0000000000000009") != std::string::npos &&
+                e.why.find("393.3 320.0 9.9") != std::string::npos &&
+                e.why.find("yd from the stand") != std::string::npos;
+    CHECK(whyOk);
+}
+
+// r2: the latch never ends a pull that has a fight; it survives the tick whose failure fact is gone (consumed) and
+// ends the pull once the fight is over.
+static void TestStandPullShotLosFailedLatchFightWinsAndSurvivesConsumedTick()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk);
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts both = f;
+    both.pullCastLosFailed = true;
+    both.leadInCombat = true;
+    Tick(r, both);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullLosFailedGuid == 9);
+    CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 0);
+    // The fact is consumed on the next tick (false), the fight still on: latch stays, pull stays.
+    Facts fighting = f;
+    fighting.leadInCombat = true;
+    Tick(r, fighting);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullLosFailedGuid == 9);
+    CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 0);
+    // Fight over: the latched failure ends the pull, once.
+    Facts calm = f;
+    CHECK(Tick(r, calm).empty());
+    CHECK(r.phase == Phase::Begin && r.pullGuid == 0 && r.pullLosFailedGuid == 0);
+    CHECK(r.pulls == 0 && (!r.pullTries.count(9) || r.pullTries[9] == 0));
+    CHECK(CountEvents(r, "stand-pull-shot-los-failed") == 1);
+    // Step reset clears a latch.
+    Run again = Start(&plan, 2);
+    CHECK(Tick(again, f) == "pullback 9");
+    again.pullLosFailedGuid = 9;
+    ResetStep(again);
+    CHECK(again.pullLosFailedGuid == 0);
 }
 
 static void TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29()
@@ -106280,6 +106681,7 @@ int main()
     TestStandLeashGuardedRouteObject();
     TestStandLeashLivePointPathRead();
     TestStandLeashExemptMoveStillOwns();
+    TestStandLeashChasePathCache();
     TestStandLeashPetStayR1215();
     TestStandLeashPetSavedStanceR1215();
     TestStandLeashWindowEndsWhenThePackArrives();
@@ -106337,6 +106739,10 @@ int main()
     TestStandPullShotLosAheadKeepsWaitingForThePatroller();
     TestStandPullShotLosAheadEndsAPullWhoseCastFailed();
     TestStandPullShotLosAheadFillsTheUnitFact();
+    TestAheadSightHoldsUsesTheWalkedPath();
+    TestStandPullShotLosAheadOrderLineNamesSamples();
+    TestStandPullShotLosFailedLatchEndsPullBeforeFightBackWalk();
+    TestStandPullShotLosFailedLatchFightWinsAndSurvivesConsumedTick();
     TestStandPullFightBackFightsAtTheRowBeforeTheStand();
     TestFightBackRangedFollowWalksRangedAfterRelease();
     TestFightBackRangedFollowLeavesNearAndHeldMembers();

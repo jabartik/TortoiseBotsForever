@@ -47,7 +47,9 @@ class MineFollowChaseWiringTest(unittest.TestCase):
 
     def test_stand_pull_walk_is_judged_by_its_path(self):
         fn = body(REACH, "bool ai::StandPullWalkEntersMineRing(")
-        self.assertIn("PathEntersAoeHazard", fn)
+        self.assertIn("return StandPullWalkPathEntersMineRing(bot, walkPath, farYd);", fn)
+        helper = body(REACH, "static bool StandPullWalkPathEntersMineRing(")
+        self.assertIn("PathEntersAoeHazard", helper)
         # The leash's own MOVE_PATHFINDING walk: one CalculatePath, its GetPath() as-is (it already starts at the bot).
         self.assertIn("PathGenerator path(bot)", fn)
         self.assertIn("path.CalculatePath(x, y, z, false)", fn)
@@ -55,7 +57,7 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         self.assertIn("path.GetPath()", fn)
         self.assertNotIn("GetPathTo(", fn)
         # The scan reaches the farthest path point, so a mine on a detour is found.
-        self.assertIn("ai::ProximityMineScanYd(mine, farYd)", fn)
+        self.assertIn("ai::ProximityMineScanYd(mine, farYd)", helper)
         self.assertIn("inline bool PathEntersAoeHazard", AVOID)
 
     def test_the_mine_row_slice_is_taken_at_the_bots_height(self):

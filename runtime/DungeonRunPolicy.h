@@ -1653,9 +1653,12 @@ struct UnitFact
     // asked (#1016: the stand-pull line-of-sight check reads only such a unit).
     bool losStandKnown = false;
     bool losStand = false;
-    // TortoiseBots.Run.StandPullShotLosAhead: the same sight query to where the unit will stand after about 2 s of walking
-    // (the glue's movespline destination, or its next waypoint node, clamped to 2 s x walk speed).
+    // TortoiseBots.Run.StandPullShotLosAhead: the same sight query to every spot the unit reaches 0.5-2 s ahead on its
+    // live movespline (or the next-waypoint fallback), from the stand's eye point and the lead bot's own when it stands
+    // within kHoldReturnYd of the stand.
     bool losStandAhead = false;
+    // ... and how many ahead points the glue sampled (0: the old stand sight).
+    std::uint32_t losStandAheadSamples = 0;
     // ... and where the tank would step off the stand for that sight: the first point on the straight way from the stand to the unit, on dry
     // ground, that sees it, asked kStandPullStepOffSearchYd out (stepOffKnown: one found). Only a unit the stand cannot see is asked; the
     // row allows the step up to kStandPullStepOffYd and holds off a patrol that stands by that point, so it needs both.
@@ -3424,7 +3427,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | guard-chase-skipped
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | guard-chase-skipped
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -3763,6 +3766,9 @@ struct Run
     std::size_t exactProved = static_cast<std::size_t>(-1);
     // Pulls.
     std::uint64_t pullGuid = 0;
+    // TortoiseBots.Run.StandPullShotLosAhead: the pull whose cast failed on line of sight (latched by pull guid until
+    // the pull ends, so a tick where another stand-pull sub-rule runs first still ends it). 0: none.
+    std::uint64_t pullLosFailedGuid = 0;
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
@@ -7278,6 +7284,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.noMotionWhy.clear();
     ResetExact(r);
     r.pullGuid = 0;
+    r.pullLosFailedGuid = 0;
     r.pullEntry = 0;
     r.pulls = 0;
     r.pullTries.clear();
@@ -10821,6 +10828,7 @@ TB_RUN_FN void EndRunEarly(Run& r, const std::string& note)
     ClearHeldProbe(r);
     r.heldOnlyFight = false;
     r.heldPauseStep = static_cast<std::size_t>(-1);
+    r.pullLosFailedGuid = 0;
     r.hpWatchLeg = 0xFF;
     r.state = State::Done;
     r.corpseScanWanted = false; // the run is over: no read is asked for
@@ -15186,7 +15194,10 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         if (guid == 0 || r.waitWalkerOutGuid != guid)
             return;
         if (r.pullGuid == guid)
+        {
             r.pullGuid = 0;
+            r.pullLosFailedGuid = 0;
+        }
         r.waitWalkerOutGuid = 0;
         if (r.waitWalkerPulls > 0)
             --r.waitWalkerPulls;
@@ -15200,7 +15211,10 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         std::uint64_t const guid = std::strtoull(order.c_str() + (rangedPullOrder ? 9 : 5), nullptr, 10);
         r.unreachable.insert(guid);
         if (r.pullGuid == guid)
+        {
             r.pullGuid = 0;
+            r.pullLosFailedGuid = 0;
+        }
         r.bodyPullGuid = 0;
         r.bodyPullOrder.clear();
         EnterPhase(r, Phase::Begin);
@@ -19599,6 +19613,20 @@ inline void ArmStandTankHold(Run& r, const Facts& f, bool fromStand)
     event.why = "stand pull: the pullback goes out with the tank at " + StandHoldPoint(f.leadX, f.leadY, f.leadZ) + ", " +
         Num(ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z)) + " yd from the stand " +
         StandHoldPoint(st->x, st->y, st->z);
+    if (DungeonRun::Tuning().standPullShotLosAhead)
+    {
+        const UnitFact* pulled = nullptr;
+        for (std::vector<UnitFact> const* list : {&f.units, &f.packResidue, &f.patrollers})
+            for (UnitFact const& u : *list)
+                if (u.guid && u.guid == r.pullGuid)
+                {
+                    pulled = &u;
+                    break;
+                }
+        bool const aheadYes = pulled && pulled->losStandKnown && pulled->losStandAhead;
+        std::uint32_t const samples = pulled ? pulled->losStandAheadSamples : 0;
+        event.why += "; sight ahead " + std::string(aheadYes ? "yes" : "no") + " (" + std::to_string(samples) + " samples)";
+    }
     r.runEvents.push_back(event);
     // kPlanFlagStandPullFightBack: the pull went out from the stand and the fight runs at the row before it.
     if (const PlanStep* const fight = StandPullFightPoint(r, *Current(r)))
@@ -22853,6 +22881,7 @@ inline void AwaitPull(Run& r, const Facts& f)
         ClearStandTankHold(r);
         ClearStandLeash(r);
         r.pullGuid = 0;
+        r.pullLosFailedGuid = 0;
         r.waitWalkerOutGuid = 0;
         r.standPullAwayPullGuid = 0;
         r.pullEntry = 0;
@@ -22883,6 +22912,7 @@ inline void AwaitPull(Run& r, const Facts& f)
     ClearStandTankHold(r);
     ClearStandLeash(r);
     r.pullGuid = 0;
+    r.pullLosFailedGuid = 0;
     r.standPullAwayPullGuid = 0;
     r.pullEntry = 0;
     r.pullHop = false;
@@ -22918,6 +22948,58 @@ inline std::string StandPullShotUnitText(const Run& r, const Facts& f, const Pla
             break;
     }
     return std::to_string(entry) + " " + GuidArg(pullGuid);
+}
+
+// TortoiseBots.Run.StandPullShotLosAhead: the pull's cast failed on line of sight and started no fight: end the pull
+// at once, with the same end as AwaitPull's block (the counts back like an aborted shot that started no fight). The
+// failure fact lasts one tick and the stand-pull sub-rules run before AwaitPull, so the pull guid is latched in Run
+// and acted on at the top of the stand-pull sub-ticks. A fight wins: anyInCombat or leadInCombat keeps the pull open.
+inline bool StandPullShotLosFailedTick(Run& r, const Facts& f, const PlanStep& s)
+{
+    if (!Tuning().standPullShotLosAhead)
+        return false;
+    if (r.pullLosFailedGuid != 0 && (r.pullGuid == 0 || r.pullLosFailedGuid != r.pullGuid))
+        r.pullLosFailedGuid = 0; // the pull ended or a new one went out
+    if (f.pullCastLosFailed && r.pullGuid != 0)
+        r.pullLosFailedGuid = r.pullGuid;
+    if (r.pullLosFailedGuid == 0 || r.pullGuid == 0 || r.pullLosFailedGuid != r.pullGuid)
+        return false;
+    if (!f.leadAlive)
+    {
+        r.pullLosFailedGuid = 0; // the lead is down: the death and recovery rules own the pull
+        return false;
+    }
+    if (f.anyInCombat || f.leadInCombat)
+        return false; // the fight wins
+    std::uint64_t const failedGuid = r.pullGuid;
+    std::string const unit = StandPullShotUnitText(r, f, s, failedGuid);
+    const PlanStep* const st = StandPullRowStand(r);
+    float const yd = st ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) : -1.0f;
+    Run::EventNote event;
+    event.name = "stand-pull-shot-los-failed";
+    event.why = "stand pull step " + std::to_string(r.step) + ": the cast at " + unit +
+        " failed on line of sight; the tank stands at " + StandHoldPoint(f.leadX, f.leadY, f.leadZ) + ", " +
+        Num(yd) + " yd from the stand " + (st ? StandHoldPoint(st->x, st->y, st->z) : std::string("(none)")) +
+        ": the pull ends";
+    r.runEvents.push_back(event);
+    auto const tried = r.pullTries.find(failedGuid);
+    if (tried != r.pullTries.end() && tried->second > 0)
+        --tried->second;
+    if (r.pulls > 0)
+        --r.pulls;
+    ClearStandTankHold(r);
+    ClearStandLeash(r);
+    r.pullGuid = 0;
+    r.pullLosFailedGuid = 0;
+    r.waitWalkerOutGuid = 0;
+    r.standPullAwayPullGuid = 0;
+    r.pullEntry = 0;
+    r.pullHop = false;
+    r.bodyPullOrder.clear();
+    r.standPullShotGuid = 0;
+    r.standStepOffGuid = 0;
+    EnterPhase(r, Phase::Begin);
+    return true;
 }
 
 // A no-walk stand-pull row whose pull went out from the stand: the core pull action can walk the tank at the unit before any
@@ -22973,6 +23055,7 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
         ClearStandTankHold(r);
         ClearStandLeash(r);
         r.pullGuid = 0;
+        r.pullLosFailedGuid = 0;
         r.pullEntry = 0;
         r.pullHop = false;
         r.bodyPullOrder.clear();
@@ -23009,6 +23092,7 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
         ClearStandTankHold(r);
         ClearStandLeash(r);
         r.pullGuid = 0;
+        r.pullLosFailedGuid = 0;
         r.pullEntry = 0;
         r.pullHop = false;
         r.bodyPullOrder.clear();
@@ -24357,6 +24441,7 @@ inline bool PullbackRefusedUnreachable(Run& r, const std::string& order, const s
     if (ranged && r.pulls > 0)
         --r.pulls;
     r.pullGuid = 0;
+    r.pullLosFailedGuid = 0;
     r.bodyPullOrder.clear();
     EnterPhase(r, Phase::Begin);
     std::string text = answer;
@@ -28159,6 +28244,7 @@ inline void ResetStandPullHold(Run& r)
     r.standPullNoWalkAsked = false;
     r.standPullPlainArmed = false;
     r.standPullShotGuid = 0;
+    r.pullLosFailedGuid = 0;
     r.standPullAwayExtraMs = 0;
     r.standPullAwayLocateWanted = 0;
     r.standPullAwayPullGuid = 0;
@@ -31911,6 +31997,7 @@ inline bool StandPullAwayPullTick(Run& r, const Facts& f, std::uint32_t dt, std:
         ClearStandTankHold(r);
         ClearStandLeash(r);
         r.pullGuid = 0;
+        r.pullLosFailedGuid = 0;
         r.pullEntry = 0;
         r.pullHop = false;
         r.bodyPullOrder.clear();
@@ -35273,6 +35360,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         CompletePullRowClear(r, f, s);
         return;
     }
+    if (StandPullShotLosFailedTick(r, f, s))
+        return;
     if (StandPullAwayPullTick(r, f, dt, order))
         return;
     if (StandPullShotWalkBound(r, f, s, dt, order))
@@ -50721,6 +50810,8 @@ inline void NoteWipes(Run& r, const Facts& f)
     if (!f.leadAlive && !r.leadDown)
         ++r.leadDeaths;
     r.leadDown = !f.leadAlive;
+    if (!f.leadAlive)
+        r.pullLosFailedGuid = 0; // a lead death clears the latched sight failure
     // A wipe (the whole party dead: every bot and every real player) counts once, however long it lasts (CountFullWipe;
     // Tick counted it already on this tick's read where it saw it).
     bool const partyWiped = PartyAllDead(f);
@@ -52916,6 +53007,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.eatWaitMs = 0;
         r.restForPullMana = false; // a fight ended the hold's rest: the rest due now is an ordinary rest, not the mana line's
         r.pullGuid = 0;
+        r.pullLosFailedGuid = 0;
         DropFocus(r);
         DropStaleFocusIcon(r);
         r.focusRefused.clear();
@@ -53633,6 +53725,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             {
                 std::uint32_t const waitedAtDeadline = r.guardWaitMs + static_cast<std::uint32_t>(r.runMs - r.guardWaitAtMs);
                 r.pullGuid = 0;
+                r.pullLosFailedGuid = 0;
                 r.pullHop = false;
                 r.waitWalkerOutGuid = 0;
                 // The pullback is out on the tank and may still be queued or waiting for its opener: `follow` withdraws it

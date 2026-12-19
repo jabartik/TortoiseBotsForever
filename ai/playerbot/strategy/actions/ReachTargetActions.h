@@ -62,6 +62,8 @@ namespace ai
     // hostile proximity mine (AvoidAoePolicy.h's table). The host's one walk-allowed point (TbOrders.cpp PartyWalkAllowed)
     // asks it for both party walks, so a leash point re-picked by its own sight fallback is checked before the move too.
     bool StandPullWalkEntersMineRing(Player* bot, float x, float y, float z);
+    // The same over the points a walk actually dispatches (a bent, replayed or swim route, not a fresh path to its endpoint).
+    bool StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -1376,6 +1378,7 @@ namespace ai
         // AttackAction::Attack (kill-first, assist) and the target choosers.
         bool Execute(Event& event) override
         {
+            LeashReachScope const leashReachScope(*this, sPlayerbotAIConfig.meleeDistance);
             if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
                 return false;
             // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
@@ -1440,6 +1443,7 @@ namespace ai
 
         bool Execute(Event& event) override
         {
+            LeashReachScope const leashReachScope(*this, range);
             if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
                 return false;
             // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).

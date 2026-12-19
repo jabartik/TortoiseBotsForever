@@ -1516,6 +1516,30 @@ inline void AnswerShotStandUnread(Facts& f, std::uint64_t wanted)
         f.shotStandGuid = wanted;
 }
 
+// TortoiseBots.Run.StandPullShotLosAhead: the positions a walking unit reaches 0.5-2.0 s ahead on its live movespline
+// (or one next-node fallback point when no spline runs). An empty list keeps the old stand sight (losStand).
+struct AheadSightSample
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+struct AheadSightSamples
+{
+    std::vector<AheadSightSample> points;
+    bool losStand = false;
+};
+
+// Every sample must be in sight; an empty list keeps the old stand sight.
+template <typename LosAt>
+inline bool AheadSightHolds(AheadSightSamples const& samples, LosAt const& los)
+{
+    if (samples.points.empty())
+        return samples.losStand;
+    for (AheadSightSample const& p : samples.points)
+        if (!los(p.x, p.y, p.z))
+            return false;
+    return true;
+}
+
 // What the stand pull reads about one unit of its row (#942): the creature resolved (`read`), the lead bot sees it
 // (asked only when `wantLos`), and its patrol role (the same two reads as ObserveCreature: its own default movement is
 // WAYPOINT, or it is a formation follower of a living WAYPOINT leader).
@@ -1525,7 +1549,8 @@ struct StandPullUnitObs
     bool los = false;
     bool losStandRead = false; // the sight from the stand's point was asked (a stand-pull row's unit within the shot)
     bool losStand = false;
-    bool losStandAhead = false; // ... and to the spot the creature reaches after about 2 s of walking (StandPullShotLosAhead)
+    bool losStandAhead = false; // ... and to every spot the creature reaches about 0.5-2 s ahead (StandPullShotLosAhead)
+    std::uint32_t aheadSamples = 0; // how many ahead points the glue sampled (0: the old stand sight)
     // The stand cannot see it: the first point on the way from the stand to the unit that sees it (stepOffRead: looked for;
     // stepOffKnown: found), on the ground and dry, within DungeonRun::kStandPullStepOffSearchYd of the stand.
     bool stepOffRead = false;
@@ -1593,6 +1618,7 @@ inline std::size_t FillStandPullUnits(Facts& f, StandPullUnitReadFn const& read,
         u.losStandKnown = wantLos && o.losStandRead; // #1016: the sight from the stand's point, asked only with the tank's own
         u.losStand = u.losStandKnown && o.losStand;
         u.losStandAhead = u.losStandKnown && o.losStandAhead;
+        u.losStandAheadSamples = u.losStandKnown ? o.aheadSamples : 0;
         u.stepOffKnown = u.losStandKnown && !u.losStand && o.stepOffRead && o.stepOffKnown;
         u.stepOffX = u.stepOffKnown ? o.stepOffX : 0.0f;
         u.stepOffY = u.stepOffKnown ? o.stepOffY : 0.0f;
