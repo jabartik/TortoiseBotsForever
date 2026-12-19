@@ -6747,6 +6747,7 @@ DME_LIVE_GROUP_OWNER = {
 
 BRD_LEG8_KEEPER = os.path.join(ROOT, 'sql', 'world', '2026_12_17_01_tortoisebots_plan_blackrock_depths_leg8_keeper_loot_after_r4.sql')
 BRD_TORCH = os.path.join(ROOT, 'sql', 'world', '2026_12_15_10_tortoisebots_plan_blackrock_depths_torch_loot.sql')
+BRD_LEG8_TORCH_CHAIN = os.path.join(ROOT, 'sql', 'world', '2026_12_19_02_tortoisebots_plan_blackrock_depths_leg8_torch_chain.sql')
 BRD_R6_R7_SKIP = ('blackrock_depths_r6_hub_bael', 'blackrock_depths_r7_rocknot')
 
 
@@ -6759,7 +6760,7 @@ def test_blackrock_depths_leg8_keeper_loot_1217():
         if not os.path.exists(path):
             return [f'{os.path.basename(path)} is missing']
     text = open(BRD_LEG8_KEEPER, encoding='utf-8').read()
-    rows, units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP)
+    rows, units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP, upto=BRD_LEG8_KEEPER)
     r5, r5_units = final_plan('blackrock_depths', upto=BRD_R5)
     torch, torch_units = final_plan('blackrock_depths', upto=BRD_TORCH, skip=BRD_R6_R7_SKIP)
     strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
@@ -6808,6 +6809,185 @@ def test_blackrock_depths_leg8_keeper_loot_1217():
     again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=os.path.basename(BRD_LEG8_KEEPER))
     if again != rows or collections.Counter(ukey(u) for u in again_units) != collections.Counter(ukey(u) for u in units):
         problems.append('the migration is not idempotent: a second run writes other rows')
+    return problems
+
+
+def test_blackrock_depths_leg8_torch_chain_1219():
+    """Blackrock Depths leg 8 (TBF #1265): one torch chain per brazier. Chain A (174744) has the three keeper chances
+    (g2, g8, g17) before the brazier; chain B (174745) has the seven (g25, g26, g29, g31, g32, g36, g39) before its brazier,
+    which moves after group 45. Every 11885 loot row follows a pull whose 9956 unit row is at the loot point; no brazier
+    stand is within 15 yd of a later pull's unit; no 8982 pull stays after wait_object 170575; the migration gives the same
+    plan on the 12_17 and round 5 states and is idempotent."""
+    problems = []
+    if not os.path.exists(BRD_LEG8_TORCH_CHAIN):
+        problems.append(f'{os.path.basename(BRD_LEG8_TORCH_CHAIN)} is missing')
+    rows, units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP)
+    base, base_units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP, upto=BRD_LEG8_KEEPER)
+    r5, r5_units = final_plan('blackrock_depths', upto=BRD_R5)
+    leg8 = {seq: r for (leg, seq), r in rows.items() if leg == 8}
+    leg8_units = [u for u in units if int(u['leg']) == 8]
+    base_leg8_units = [u for u in base_units if int(u['leg']) == 8]
+
+    # 1. the 11885 loot rows before each open, back to the previous open
+    opens = sorted(seq for seq, r in leg8.items() if r['kind'] == 'open')
+    for brazier, want in ((174744, 3), (174745, 7)):
+        mine = [seq for seq in opens if int(leg8[seq]['entry']) == brazier]
+        if not mine:
+            problems.append(f'leg 8 has no open row for brazier {brazier}')
+            continue
+        for seq in mine:
+            prev_open = max((o for o in opens if o < seq), default=-1)
+            count = sum(1 for s in range(prev_open + 1, seq)
+                        if leg8.get(s, {}).get('kind') == 'loot' and int(leg8[s]['item']) == 11885)
+            if count < want:
+                problems.append(f'brazier {brazier} at leg 8 seq {seq} has {count} 11885 loot rows since the previous open, '
+                                f'want at least {want}')
+
+    # 2. every 11885 loot row's previous seq is a pull whose 9956 unit row is at the loot point
+    for seq, r in sorted(leg8.items()):
+        if r['kind'] != 'loot' or int(r['item']) != 11885:
+            continue
+        prev = leg8.get(seq - 1)
+        if prev is None or prev['kind'] != 'pull':
+            problems.append(f'leg 8 seq {seq}: the 11885 loot row is not right after a pull')
+            continue
+        lx, ly, lz = float(r['x']), float(r['y']), float(r['z'])
+        found = False
+        for u in leg8_units:
+            if int(u['seq']) != seq - 1 or int(u['entry']) != 9956:
+                continue
+            if (abs(float(u['x']) - lx) < 0.05 and abs(float(u['y']) - ly) < 0.05
+                    and abs(float(u['z']) - lz) < 0.05):
+                found = True
+                break
+        if not found:
+            problems.append(f'leg 8 seq {seq}: no 9956 unit row of the pull before is within 0.05 yd of the loot point')
+
+    # 3. no open stand (the move before it) lies within 15 yd of a unit row of a pull that comes after it
+    for seq, r in sorted(leg8.items()):
+        if r['kind'] != 'open':
+            continue
+        stand = leg8.get(seq - 1)
+        if stand is None or stand['kind'] != 'move':
+            problems.append(f'leg 8 seq {seq}: no move row before the open')
+            continue
+        sx, sy = float(stand['x']), float(stand['y'])
+        for pseq, p in sorted(leg8.items()):
+            if pseq <= seq or p['kind'] != 'pull':
+                continue
+            for u in leg8_units:
+                if int(u['seq']) != pseq:
+                    continue
+                d = math.hypot(float(u['x']) - sx, float(u['y']) - sy)
+                if d < 15.0:
+                    problems.append(f'leg 8 open {r["entry"]} at seq {seq}: its stand is {d:.1f} yd from a unit row of '
+                                    f'pull seq {pseq}')
+                    break
+
+    # 4. no 8982 pull after wait_object 170575, and the last row is 1374.133 -707.467
+    waits = [seq for seq, r in leg8.items() if r['kind'] == 'wait_object' and int(r['entry']) == 170575]
+    if not waits:
+        problems.append('leg 8 has no wait_object 170575')
+    else:
+        wseq = min(waits)
+        for seq, r in sorted(leg8.items()):
+            if seq > wseq and r['kind'] == 'pull' and '8982' in [x.strip() for x in str(r['entries']).split(',')]:
+                problems.append(f'leg 8 seq {seq}: an 8982 pull comes after wait_object 170575 (seq {wseq})')
+    last_seq = max(leg8)
+    last = leg8[last_seq]
+    if not (abs(float(last['x']) - 1374.133) < 0.05 and abs(float(last['y']) - (-707.467)) < 0.05
+            and abs(float(last['z']) - (-92.065)) < 0.05):
+        problems.append(f'leg 8 last row seq {last_seq} is {last["x"]} {last["y"]} {last["z"]}, not 1374.133 -707.467 -92.065')
+
+    # 5. unit rows are 12_17's minus the three 8982 rows, moved with their steps; counts and header
+    def old_to_new(old):
+        if old <= 47:
+            return old
+        if 48 <= old <= 50:
+            return None
+        if 51 <= old <= 59:
+            return old - 3
+        if 60 <= old <= 68:
+            return old
+        if 69 <= old <= 71:
+            return None
+        if old == 72:
+            return 69
+        if 73 <= old <= 75:
+            return old - 2
+        if 76 <= old <= 77:
+            return old - 1
+        if old == 78:
+            return 78
+        if 79 <= old <= 82:
+            return old + 1
+        if 83 <= old <= 85:
+            return old + 2
+        if 86 <= old <= 91:
+            return old + 3
+        if 92 <= old <= 140:
+            return old + 5
+        return None
+    def ukey(u):
+        return (int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                round(float(u['y']), 3), round(float(u['z']), 3), u.get('role'), u.get('comment'))
+    exp_units, dropped = [], []
+    for u in base_leg8_units:
+        new_seq = old_to_new(int(u['seq']))
+        if new_seq is None:
+            dropped.append(u)
+            continue
+        v = dict(u)
+        v['seq'] = new_seq
+        exp_units.append(ukey(v))
+    if collections.Counter(exp_units) != collections.Counter(ukey(u) for u in leg8_units):
+        problems.append('leg 8 unit rows are not the 12_17 unit rows minus the three 8982 rows, moved with their steps')
+    if len(dropped) != 3 or any(int(u['entry']) != 8982 for u in dropped):
+        problems.append(f'the dropped leg 8 unit rows are not the three 8982 rows: {len(dropped)} dropped')
+    for u in leg8_units:
+        step = leg8.get(int(u['seq']))
+        if step is None:
+            problems.append(f'leg 8 seq {u["seq"]} has unit rows but no step row')
+            break
+        if step['kind'] not in ('pull', 'boss'):
+            problems.append(f'leg 8 seq {u["seq"]} unit row sits on a {step["kind"]} row')
+            break
+    if list(sorted(leg8)) != list(range(146)):
+        problems.append('leg 8 seqs are not 0..145')
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    if len(rows) != 932 or len(units) != 934 or len(leg8) != 146 or pulls != 248:
+        problems.append(f'plan has {len(rows)} steps, {len(units)} unit rows, leg 8 {len(leg8)} rows and {pulls} pull '
+                        f'groups, want 932, 934, 146 and 248')
+    if os.path.exists(BRD_LEG8_TORCH_CHAIN):
+        text = open(BRD_LEG8_TORCH_CHAIN, encoding='utf-8').read()
+        if text.splitlines()[0] != '-- blackrock_depths: map 230, 10 legs, 932 steps, 248 pull groups, 934 unit rows':
+            problems.append('header line does not state the final counts')
+
+    # 6. same result on the 12_17 and round 5 states, and idempotent
+    if os.path.exists(BRD_LEG8_TORCH_CHAIN):
+        text = open(BRD_LEG8_TORCH_CHAIN, encoding='utf-8').read()
+        strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
+        for label, brows, bunits in (('the 12_17 state', base, base_units), ('round 5', r5, r5_units)):
+            got, got_units = apply_migration(brows, bunits, text, 'blackrock_depths',
+                                             source=os.path.basename(BRD_LEG8_TORCH_CHAIN))
+            if set(got) != set(rows) or any(strip(got[k]) != strip(rows[k]) for k in rows):
+                problems.append(f'the migration run on {label} gives other steps than the chain')
+            if collections.Counter(ukey(u) for u in got_units) != collections.Counter(ukey(u) for u in units):
+                problems.append(f'the migration run on {label} gives other unit rows than the chain')
+        again, again_units = apply_migration(rows, units, text, 'blackrock_depths',
+                                             source=os.path.basename(BRD_LEG8_TORCH_CHAIN))
+        if again != rows or collections.Counter(ukey(u) for u in again_units) != collections.Counter(ukey(u) for u in units):
+            problems.append('the migration is not idempotent: a second run writes other rows')
+
+    # plan clearance on the changed leg: never more errors than the 12_17 state
+    base_errs = PC.clearance_errors(base, base_units, 230)
+    errs = PC.clearance_errors(rows, units, 230)
+    leg8_errs = [e for e in errs if re.match(r'leg 8 ', e)]
+    base_leg8_errs = [e for e in base_errs if re.match(r'leg 8 ', e)]
+    print(f'  brd leg 8 torch chain plan_clearance: leg 8 {len(base_leg8_errs)}->{len(leg8_errs)} errors, '
+          f'plan {len(base_errs)}->{len(errs)}')
+    if len(leg8_errs) > len(base_leg8_errs):
+        problems.append(f'plan_clearance reports {len(leg8_errs)} leg 8 errors, more than the {len(base_leg8_errs)} in 12_17')
     return problems
 
 
@@ -27985,6 +28165,11 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_leg8_keeper_loot_1217()
     print('blackrock_depths leg 8 keeper loot 1217:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackrock_depths_leg8_torch_chain_1219()
+    print('blackrock_depths leg 8 torch chain 1219:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
