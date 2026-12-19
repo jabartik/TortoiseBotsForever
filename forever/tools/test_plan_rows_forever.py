@@ -27941,6 +27941,120 @@ def test_scholomance_g32_stand_pull_1219():
     return problems
 
 
+SCHOLO_FOLD_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_20_00_tortoisebots_plan_scholomance_live_chain_fold.sql')
+
+
+def test_scholomance_live_chain_fold_1220():
+    """Scholomance (TBF #1265): the live-edit chain (r8..r23, bp-scholo47, r26, r27-a/b, r28c-b, r28-b,
+    r28s-b2-fix2, g32, flag-renumber, scholo-48-10469, flag-renumber) is folded into one generated migration. It
+    rewrites the committed plan rows in one transaction; checks the header counts, the step-48 10469 pull, the shifted
+    leg 0 rows (group 31 at seq 71 with its five unit rows, group 32 at seq 73 with three), the leg 3 step-327 row,
+    idempotency and that every unit row sits on a pull or boss step."""
+    problems = []
+    if not os.path.exists(SCHOLO_FOLD_MIG):
+        return [f'{os.path.basename(SCHOLO_FOLD_MIG)} is missing']
+    text = open(SCHOLO_FOLD_MIG, encoding='utf-8').read()
+    if '-- scholomance: map 289, 11 legs, 663 steps, 129 pull groups, 377 unit rows' not in text:
+        problems.append('the header line lacks the 663 steps / 129 pull groups / 377 unit rows counts')
+    if "UPDATE `ai_dungeon_plan` SET `kill_first` = '10471,11582,10477,10469' WHERE `plan` = 'scholomance';" not in text:
+        problems.append('the migration does not set the plan row kill_first')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
+
+    base_rows, base_units = final_plan('scholomance')
+    got, got_units = apply_migration(base_rows, base_units, text, 'scholomance', source=os.path.basename(SCHOLO_FOLD_MIG))
+    if (len(got), len(got_units)) != (663, 377):
+        problems.append(f'the folded plan has {len(got)} steps and {len(got_units)} units, not 663 and 377')
+    if sum(1 for s in got.values() if s['kind'] == 'pull') != 129:
+        problems.append('the folded plan does not have 129 pull rows')
+    if len({int(s['leg']) for s in got.values()}) != 11:
+        problems.append('the folded plan does not have 11 legs')
+
+    def step_check(key, kind, entries, x, y, z, radius=0.0, param=0, flags=0):
+        s = got.get(key)
+        if s is None:
+            problems.append(f'leg {key[0]} seq {key[1]} is missing')
+            return
+        bad = []
+        if s['kind'] != kind:
+            bad.append(f'kind {s["kind"]!r}')
+        if str(s['entries']) != entries:
+            bad.append(f'entries {s["entries"]!r}')
+        for c, w in zip(('x', 'y', 'z'), (x, y, z)):
+            if abs(float(s[c]) - w) > 0.001:
+                bad.append(f'{c} {s[c]}')
+        if abs(float(s['radius']) - radius) > 0.001:
+            bad.append(f'radius {s["radius"]}')
+        if int(s['param']) != param:
+            bad.append(f'param {s["param"]}')
+        if int(s['flags']) != flags:
+            bad.append(f'flags {s["flags"]}')
+        if bad:
+            problems.append(f'leg {key[0]} seq {key[1]} is wrong: {", ".join(bad)}')
+
+    step_check((0, 48), 'pull', '10469', 235.725, 141.804, 109.728, 5.0, 30, 8192 | 16777216 | 67108864)
+    step_check((0, 51), 'move', '', 261.115, 119.406, 109.971)
+    step_check((0, 52), 'move', '', 258.133, 135.467, 110.073)
+    step_check((0, 53), 'pull', '10487', 255.193, 154.582, 109.749, 5.0, 12, 620765312)
+    step_check((0, 59), 'pull', '10477,10498', 232.440, 141.410, 109.720, 5.0, 30, 8192)
+    step_check((0, 71), 'pull', '10477,10487,10498,10469', 172.770, 132.880, 109.650, 6.2, 15, 8320)
+    step_check((0, 72), 'move', '', 189.300, 128.100, 109.750)
+    step_check((0, 73), 'pull', '10469,10477,10498', 183.330, 115.030, 109.720, 5.0, 15, 8320)
+    step_check((3, 40), 'pull', '10470,10471', 220.360, -13.120, 115.790, 6.7, 18, 8320)
+
+    def unit_view(u):
+        return (int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                round(float(u['y']), 3), round(float(u['z']), 3), u.get('role'), u.get('comment'))
+
+    def units_at(leg, seq):
+        return [unit_view(u) for u in got_units if int(u['leg']) == leg and int(u['seq']) == seq]
+
+    want_48 = [(0, 48, 0, 10469, 235.725, 141.804, 109.728, 'pack', '')]
+    if sorted(units_at(0, 48)) != want_48:
+        problems.append(f'leg 0 seq 48 units are {units_at(0, 48)}, not {want_48}')
+    want_59 = [(0, 59, 0, 10477, 232.765, 140.263, 109.724, 'pack', ''),
+               (0, 59, 1, 10498, 231.218, 143.303, 109.723, 'pack', ''),
+               (0, 59, 2, 10477, 230.069, 140.256, 109.723, 'pack', '')]
+    if sorted(units_at(0, 59)) != want_59:
+        problems.append(f'leg 0 seq 59 units are {units_at(0, 59)}, not the reindexed group 26 rows')
+    want_71 = [(0, 71, 0, 10477, 175.234, 136.705, 109.637, 'pack', ''),
+               (0, 71, 1, 10487, 173.160, 127.189, 109.709, 'pack', ''),
+               (0, 71, 2, 10498, 170.960, 132.657, 109.667, 'pack', ''),
+               (0, 71, 3, 10469, 171.380, 136.536, 109.638, 'pack', ''),
+               (0, 71, 4, 10469, 175.234, 136.705, 109.637, 'pack', '')]
+    if sorted(units_at(0, 71)) != want_71:
+        problems.append(f'leg 0 seq 71 units are {units_at(0, 71)}, not the five group 31 rows')
+    want_73 = [(0, 73, 0, 10469, 184.448, 116.570, 109.723, 'pack', ''),
+               (0, 73, 1, 10477, 181.724, 115.292, 109.723, 'pack', ''),
+               (0, 73, 2, 10498, 183.815, 113.239, 109.723, 'pack', '')]
+    if sorted(units_at(0, 73)) != want_73:
+        problems.append(f'leg 0 seq 73 units are {units_at(0, 73)}, not the three group 32 rows')
+
+    stray = [(int(u['leg']), int(u['seq'])) for u in got_units
+             if got.get((int(u['leg']), int(u['seq'])), {}).get('kind') not in ('pull', 'boss')]
+    if stray:
+        problems.append(f'unit rows sit on non-pull/boss steps: {sorted(set(stray))[:8]}')
+    if len({unit_view(u) for u in got_units}) != len(got_units):
+        problems.append('two unit rows have the same key')
+    if {int(s['leg']) for s in got.values()} != set(range(11)):
+        problems.append('the legs are not numbered 0..10')
+    # seq 49 and 50 are left free by the step-48 shift; every other leg starts at seq 0.
+    for leg in range(11):
+        seqs = sorted(s for (l, s) in got if l == leg)
+        if not seqs or seqs[0] != 0:
+            problems.append(f'leg {leg} does not start at seq 0')
+        if leg == 0 and (49 in seqs or 50 in seqs):
+            problems.append('leg 0 seq 49/50 must stay free')
+
+    again, again_units = apply_migration(got, got_units, text, 'scholomance',
+                                         source=os.path.basename(SCHOLO_FOLD_MIG))
+    if again != got or sorted(unit_view(u) for u in again_units) != sorted(unit_view(u) for u in got_units):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -28814,6 +28928,11 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_g32_stand_pull_1219()
     print('scholomance group 32 stand pull 1219:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_live_chain_fold_1220()
+    print('scholomance live chain fold 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
