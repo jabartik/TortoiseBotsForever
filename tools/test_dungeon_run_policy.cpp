@@ -13271,6 +13271,284 @@ static void TestTaskSteps()
     CHECK(r.state == State::Done);
 }
 
+static ItemHolderFact TorchHolder(const char* name, std::uint64_t botGuid, std::uint64_t itemGuid,
+    std::int32_t remainSec, bool eligible = true, const char* away = "", bool holdsAll = true)
+{
+    ItemHolderFact h;
+    h.name = name;
+    h.botGuid = botGuid;
+    h.itemGuid = itemGuid;
+    h.remainSec = remainSec;
+    h.eligible = eligible;
+    h.away = away;
+    h.holdsAll = holdsAll;
+    return h;
+}
+
+// BRD final brazier: the bag read's completeness retries once and then names the unreadable read; a complete empty
+// scan names the missing item and its last sighting; the dead holder's split message stays distinct. A later 9956 row
+// may spend one fresh pickup while an old torch is carried, credits only a new item guid, and a fresh Open picks the
+// longest-lived valid holder.
+static void TestTorchOpenReadCompletenessExpiryAndFreshPickup()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 1305.0f, -426.4f, -91.9f);
+    loot.entry = 9956;
+    loot.item = 11885;
+    loot.leg = 8;
+    loot.seq = 39;
+    PlanStep walk = Step(PlanStepKind::Move, 1330.0f, -505.0f, -91.9f);
+    walk.leg = 8;
+    walk.seq = 95;
+    PlanStep open = Step(PlanStepKind::Open, 1431.13f, -508.938f, -88.871f);
+    open.entry = 174745;
+    open.item = 11885;
+    open.leg = 8;
+    open.seq = 96;
+    DungeonPlan plan;
+    plan.name = "blackrock_depths";
+    plan.map = 230;
+    plan.steps = {loot, walk, open};
+    std::string const openOrder = "open " + EntryArg(open.entry, open.x, open.y, open.z);
+    auto openFacts = [&]()
+    {
+        Facts f = Party(open.x);
+        f.leadY = open.y;
+        f.leadZ = open.z;
+        f.taskBagsRow = 2;
+        f.taskBagsComplete = true;
+        f.members = {Mem("Tanky", 0), Mem("Rogue", 5), Mem("Healy", 6)};
+        return f;
+    };
+
+    // Omitted rogue on the first read, restored next tick: no premature pause, then exactly one Rogue open.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = openFacts();
+        f.taskBagsComplete = false;
+        f.taskBagsUnresolved = {0xBEEF};
+        f.carrier = "Tanky";
+        f.carrierHasItem = false;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        Facts g = openFacts();
+        g.carrier = "Rogue";
+        g.carrierHasItem = true;
+        g.taskItemHolders = {TorchHolder("Rogue", 11, 0xA1, 200)};
+        std::string const order = Tick(r, g);
+        CHECK(order == openOrder + " Rogue");
+        CHECK(r.orderSent && r.phase == Phase::AwaitTask);
+        g.carrierBusy = true;
+        CHECK(Tick(r, g).empty());
+        CHECK(r.step == 2 && r.state == State::Running);
+    }
+
+    // Persistent incomplete and wrong-row negatives retry once, then pause explicitly as unreadable, with no order.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = openFacts();
+        f.taskBagsComplete = false;
+        f.taskBagsUnresolved = {0xBEEF};
+        f.carrier = "Tanky";
+        f.carrierHasItem = false;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.step == 2);
+        CHECK(r.note.find("unreadable") != std::string::npos);
+        CHECK(r.note.find("0x000000000000beef") != std::string::npos);
+        CHECK(r.deferLog.find("unresolved=[0x000000000000beef]") != std::string::npos);
+        CHECK(r.deferLog.find("complete=no") != std::string::npos);
+
+        Run q = Start(&plan, 2);
+        Facts w = openFacts();
+        w.taskBagsRow = 1; // the previous row's negative
+        w.carrier = "Tanky";
+        w.carrierHasItem = false;
+        CHECK(Tick(q, w).empty());
+        CHECK(q.state == State::Running && q.step == 2);
+        CHECK(Tick(q, w).empty());
+        CHECK(q.state == State::Paused && q.note.find("unreadable") != std::string::npos);
+        CHECK(q.note.find("not this step") != std::string::npos);
+        CHECK(q.deferLog.find("row=2 complete=yes") != std::string::npos);
+    }
+
+    // Complete empty scan at the Open after the old torch expired: names the missing item and the last sighting.
+    {
+        Run r = Start(&plan, 0);
+        Facts f = Party(loot.x);
+        f.leadY = loot.y;
+        f.leadZ = loot.z;
+        f.taskBagsRow = 0;
+        f.taskBagsComplete = true;
+        f.partyHasItem = true;
+        f.itemHolder = "Rogue";
+        f.carrier = "Tanky";
+        f.taskItemHolders = {TorchHolder("Rogue", 11, 0xA1, 210)};
+        f.members = {Mem("Tanky", 0), Mem("Rogue", 5), Mem("Healy", 6)};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(r.deferLog.find("loot credit (party)") != std::string::npos);
+        CHECK(r.deferLog.find("item=0x00000000000000a1") != std::string::npos);
+        CHECK(r.deferLog.find("remain=210s") != std::string::npos);
+        r.step = 2;
+        ResetStep(r);
+        r.restDue = false;
+        Facts e = openFacts();
+        e.carrier = "Tanky";
+        e.carrierHasItem = false;
+        CHECK(Tick(r, e).empty());
+        CHECK(r.state == State::Paused && r.step == 2);
+        CHECK(r.note.find("11885") != std::string::npos);
+        CHECK(r.note.find("lock needs it") != std::string::npos);
+        CHECK(r.note.find("last sighting: Rogue") != std::string::npos);
+        CHECK(r.deferLog.find("pre-open failure") != std::string::npos);
+    }
+
+    // The dead holder's split pause stays its distinct unavailable message, not an unreadable pause.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = openFacts();
+        f.carrier = "Tanky";
+        f.carrierHasItem = false;
+        f.itemsSplit = "item 11885 is with Rogue, who is dead";
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.step == 2);
+        CHECK(r.note.find("no bot carries every item it needs") != std::string::npos);
+        CHECK(r.note.find("who is dead") != std::string::npos);
+        CHECK(r.deferLog.find("pre-open failure (split)") != std::string::npos);
+    }
+
+    // Old torch + a fresh eligible drop on a later 9956 row: attempt once despite the prior credit, keep the old
+    // torch, credit only the new guid, then the expired old torch lets the new holder open the brazier.
+    {
+        Run r = Start(&plan, 0);
+        Facts f = Party(loot.x);
+        f.leadY = loot.y;
+        f.leadZ = loot.z;
+        f.taskBagsRow = 0;
+        f.taskBagsComplete = true;
+        f.partyHasItem = true;
+        f.itemHolder = "Rogue";
+        f.carrier = "Tanky";
+        f.taskItemHolders = {TorchHolder("Rogue", 11, 0xAAA1, 120)};
+        f.members = {Mem("Tanky", 0), Mem("Rogue", 5), Mem("Healy", 6)};
+        f.lootCandsRead = true;
+        LootCandFact cand;
+        cand.guid = 0xF001;
+        cand.x = loot.x;
+        cand.y = loot.y;
+        cand.z = loot.z;
+        cand.planPoint = true;
+        cand.lootable = true;
+        cand.hasItem = true;
+        f.lootCands = {cand};
+        std::string const first = Tick(r, f);
+        CHECK(first == "loot " + GuidArg(cand.guid) + " Tanky 11885");
+        CHECK(r.orderSent && r.step == 0);
+        Facts busy = f;
+        busy.carrierBusy = true;
+        CHECK(Tick(r, busy).empty());
+        CHECK(r.step == 0 && r.orderSent);
+        // The old torch alone is still the same guid: no refresh credit.
+        Facts same = f;
+        same.carrierBusy = false;
+        same.taskReply = 1;
+        same.taskItemHolders = {TorchHolder("Rogue", 11, 0xAAA1, 118)};
+        CHECK(Tick(r, same).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(r.note.find("fresh pickup was skipped") != std::string::npos);
+
+        // Success case on a new run: the fresh guid credits the refresh, the old torch is kept.
+        Run q = Start(&plan, 0);
+        CHECK(Tick(q, f) == "loot " + GuidArg(cand.guid) + " Tanky 11885");
+        Facts done = f;
+        done.carrierBusy = false;
+        done.taskReply = 1;
+        done.taskItemHolders = {TorchHolder("Rogue", 11, 0xAAA1, 117), TorchHolder("Tanky", 10, 0xBBB2, 295)};
+        CHECK(Tick(q, done).empty());
+        CHECK(q.step == 1 && q.state == State::Running);
+        CHECK(q.note.find("fresh item 11885 acquired by Tanky") != std::string::npos);
+        CHECK(q.note.find("old item is kept") != std::string::npos);
+        // The old torch has expired: the new holder opens the brazier.
+        q.step = 2;
+        ResetStep(q);
+        q.restDue = false;
+        Facts expired = openFacts();
+        expired.carrier = "Tanky";
+        expired.carrierHasItem = false;
+        expired.taskItemHolders = {TorchHolder("Tanky", 10, 0xBBB2, 290)};
+        CHECK(Tick(q, expired) == openOrder + " Tanky");
+    }
+
+    // A fresh Open prefers the longest remaining lifetime among valid holders.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = openFacts();
+        f.carrier = "Rogue";
+        f.carrierHasItem = true;
+        f.taskItemHolders = {TorchHolder("Rogue", 11, 0xAAA1, 100), TorchHolder("Tanky", 10, 0xBBB2, 290)};
+        CHECK(Tick(r, f) == openOrder + " Tanky");
+    }
+
+    // One opportunistic pickup per row: a refused extra is skipped without blocking the chain, and no second order goes out.
+    {
+        Run r = Start(&plan, 0);
+        Facts f = Party(loot.x);
+        f.leadY = loot.y;
+        f.leadZ = loot.z;
+        f.taskBagsRow = 0;
+        f.taskBagsComplete = true;
+        f.partyHasItem = true;
+        f.itemHolder = "Rogue";
+        f.carrier = "Tanky";
+        f.taskItemHolders = {TorchHolder("Rogue", 11, 0xAAA1, 120)};
+        f.members = {Mem("Tanky", 0), Mem("Rogue", 5), Mem("Healy", 6)};
+        f.lootCandsRead = true;
+        LootCandFact cand;
+        cand.guid = 0xF002;
+        cand.x = loot.x;
+        cand.y = loot.y;
+        cand.z = loot.z;
+        cand.planPoint = true;
+        cand.lootable = true;
+        cand.hasItem = true;
+        f.lootCands = {cand};
+        std::string const first = Tick(r, f);
+        CHECK(first == "loot " + GuidArg(cand.guid) + " Tanky 11885");
+        OrderRefused(r, first, "failed: This corpse has nothing this bot may loot under the group's loot rules");
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+    }
+
+    // No different eligible bot (only the old holder stands in the party): no extra order, the chain goes on.
+    {
+        Run r = Start(&plan, 0);
+        Facts f = Party(loot.x);
+        f.leadY = loot.y;
+        f.leadZ = loot.z;
+        f.taskBagsRow = 0;
+        f.taskBagsComplete = true;
+        f.partyHasItem = true;
+        f.itemHolder = "Rogue";
+        f.carrier = "Tanky";
+        f.taskItemHolders = {TorchHolder("Rogue", 11, 0xAAA1, 120)};
+        f.members = {Mem("Rogue", 5)};
+        f.lootCandsRead = true;
+        LootCandFact cand;
+        cand.guid = 0xF003;
+        cand.x = loot.x;
+        cand.y = loot.y;
+        cand.z = loot.z;
+        cand.planPoint = true;
+        cand.lootable = true;
+        cand.hasItem = true;
+        f.lootCands = {cand};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+    }
+}
+
 static void TestOpenWithoutKeyAndTaskError()
 {
     DungeonPlan plan;
@@ -106951,6 +107229,7 @@ int main()
     TestFightCeiling();
     TestTaskSteps();
     TestOpenWithoutKeyAndTaskError();
+    TestTorchOpenReadCompletenessExpiryAndFreshPickup();
     TestPrismaticDoorRemovedBeforeArrival();
     TestPortalLanding();
     TestOpenProofDoneWhenTheProofShows();

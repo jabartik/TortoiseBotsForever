@@ -45,6 +45,8 @@
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "InstanceScript.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -3868,6 +3870,9 @@ public:
         Group* group = lead->GetGroup();
         if (!group)
             return false;
+        out.complete = true;
+        out.row = _c.rec->run.step;
+        out.unresolvedGuids.clear();
         if (step.kind != ai::PlanStepKind::Ritual && step.kind != ai::PlanStepKind::Quest)
         {
             out.inputs.push_back(step.kind == ai::PlanStepKind::Open || step.kind == ai::PlanStepKind::UseOn ? step.item : step.entry);
@@ -3875,8 +3880,16 @@ public:
         }
         std::vector<ObjectGuid> members{ lead->GetGUID() };
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (slot.guid != lead->GetGUID() && members.size() < fx::kMaxMembers)
-                members.push_back(slot.guid);
+            if (slot.guid != lead->GetGUID())
+            {
+                if (members.size() < fx::kMaxMembers)
+                    members.push_back(slot.guid);
+                else
+                {
+                    out.complete = false;
+                    out.unresolvedGuids.push_back(GuidKeyCompat(slot.guid));
+                }
+            }
         for (ObjectGuid guid : members)
         {
             Player* bot = guid == lead->GetGUID() ? lead : ObjectAccessor::FindPlayer(guid);
@@ -3884,7 +3897,12 @@ public:
             b.fact.name = bot ? std::string(bot->GetName()) : std::string();
             b.fact.guid = GuidKeyCompat(guid);
             if (!bot)
-                continue;                   // a member not in the world carries nothing the run can use; it is not listed
+            {
+                // A member not in the world carries nothing the run can use; it is not listed, and the read is incomplete.
+                out.complete = false;
+                out.unresolvedGuids.push_back(GuidKeyCompat(guid));
+                continue;
+            }
             if (!bot->IsAlive())
                 b.fact.away = "dead";
             else if (!bot->IsInWorld() || bot->FindMap() != _c.map)
@@ -3892,7 +3910,33 @@ public:
             for (uint32 item : out.inputs)
                 if (item && bot->HasItemCount(item))
                     b.fact.held.push_back(item);
-            b.hasStepItem = step.item && bot->HasItemCount(step.item);
+            if (step.item)
+            {
+                std::uint64_t itemGuid = 0;
+                std::int32_t remain = -1;
+                bool found = false;
+                bot->ForEachItem(ItemSearchLocation::Equipment | ItemSearchLocation::Inventory | ItemSearchLocation::ReagentBank,
+                    [&](Item* item)
+                    {
+                        if (!item || item->GetEntry() != step.item)
+                            return ItemSearchCallbackResult::Continue;
+                        std::uint32_t const duration = item->GetTemplate() ? item->GetTemplate()->GetDuration() : 0;
+                        std::int32_t const left = duration ? std::int32_t(*item->m_itemData->Expiration) : -1;
+                        if (!found || (left >= 0 && (remain < 0 || left > remain)))
+                        {
+                            found = true;
+                            remain = left;
+                            itemGuid = GuidKeyCompat(item->GetGUID());
+                        }
+                        return ItemSearchCallbackResult::Continue;
+                    });
+                b.hasStepItem = found;
+                if (found)
+                {
+                    b.stepItemGuid = itemGuid;
+                    b.stepItemRemainSec = remain;
+                }
+            }
             b.hasEntryItem = step.kind == ai::PlanStepKind::UseItem && bot->HasItemCount(step.entry);
             b.hostBot = h3::IsHostBot(bot);
             if (step.kind == ai::PlanStepKind::Quest)
