@@ -1589,6 +1589,10 @@ public:
     // pace knob for a very small box.
     uint32 travelGraphBuildPause;
     bool asyncTravelPartitions;
+    // Threads that search long travel routes in a slice at the start of the bot pass, while the world is still (-1: from
+    // the CPU count, 0: on the world thread inside the bot's own turn, as before), and the longest slice in microseconds.
+    int32 travelPathWorkers;
+    uint32 travelPathSliceUs;
     // Fish-location generation scans populated grids and writes the resulting
     // points to WorldDatabase. Keep the expensive persistent rebuild opt-in.
     bool generateFishLocations;

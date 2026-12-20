@@ -1,5 +1,6 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
+#include "host/travel/TbAsyncTravelPath.h"
 #include "TravelNode.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
@@ -2254,6 +2255,8 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
         endPath.clear();
         for (auto& startNode : startNodes)
         {
+            // Each combination walks the node graph: on a travel path worker the slice may close between two.
+            tbhost::travel::asyncpath::Yield();
             if (std::find(badStartNodes.begin(), badStartNodes.end(), startNode) != badStartNodes.end())
                 continue;
 

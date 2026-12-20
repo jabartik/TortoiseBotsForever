@@ -65,6 +65,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
 #include "host/run/TbRunHooks.h"  // TBF-B1 finding 7: OnBotLogout (an ended run record goes with its leader)
+#include "host/travel/TbAsyncTravelPath.h"
 #endif
 #include "host/TbGameObjectUse.h"
 #include "host/TbH4.h"            // H4: the server-side trigger gate of an `.tb enter map` entry (ServerAtGate)
@@ -1048,6 +1049,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     h3::ForgetBotRecords(player);
     tbhost::prof::ClearBotErrands(leaving);
     tbhost::travel::ForgetGatherProbes(leaving.GetCounter());   // #302: its gather probe results go with it
+    tbhost::travel::asyncpath::ForgetBot(leaving.GetCounter());
     tbhost::errands::ClearBotCapitalErrands(leaving);
     tbhost::downtime::OnBotLogout(leaving);
     tbhost::ah_market::ClearBotAhMarket(leaving);
@@ -2868,6 +2870,12 @@ void BotMgr::Update(uint32 diff)
     uint64 const turnsStartUs = nowUs();
     uint32 processed = 0;
     _poolCut = false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // The travel path workers' slice: the long routes the bots queued are searched now, before any turn, while the maps
+    // are still (host/travel/TbAsyncTravelPath.h). Its time is the pool's: it counts against this pass's budget.
+    perfguard::Work("pass", "travel-paths", "");
+    tbhost::travel::asyncpath::RunSlice();
+#endif
 
     // Ready turns first, and only they may spend the budget: the order is ready-first, so the first poll ends this loop.
     std::size_t readyEnd = 0;
@@ -2938,6 +2946,7 @@ void BotMgr::Update(uint32 diff)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::prof::ClearBotErrands(guid);
         tbhost::travel::ForgetGatherProbes(guid.GetCounter());
+        tbhost::travel::asyncpath::ForgetBot(guid.GetCounter());
         tbhost::errands::ClearBotCapitalErrands(guid);
         tbhost::downtime::OnBotLogout(guid);
         tbhost::ah_market::ClearBotAhMarket(guid);
