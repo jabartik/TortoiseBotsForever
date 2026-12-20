@@ -420,6 +420,14 @@ constexpr float kLootAheadOnDeathLeadYd = 60.0f;      // act bound (lead to body
 constexpr std::size_t kLootAheadDeathRecordsMax = 4;  // records kept; a 5th death of a wanted entry is ignored (note once)
 constexpr std::size_t kLootAheadDeathEntriesMax = 4;  // distinct (entry,item) pairs the glue scans for
 constexpr std::uint32_t kLootAheadDeathMaxAgeMs = 180000; // hard bound when the body's remain is unread (-1)
+// Loot-ahead in combat (TortoiseBots.Run.LootAheadInCombat): a death record near decay is looted during a fight by one
+// DPS bot with no attacker on it, within 30 yd of the lead and 8 yd clear of live hostiles; one order per fight per body,
+// capped at 15 s, then the fight goes on.
+constexpr float kLootAheadInCombatLeadYd = 30.0f;
+constexpr float kLootAheadInCombatHostileYd = 8.0f;
+constexpr std::int32_t kLootAheadInCombatRemainSec = 25;
+constexpr std::uint32_t kLootAheadInCombatAgeMs = 35000;
+constexpr std::uint32_t kLootAheadInCombatOrderCapMs = 15000;
 
 } // namespace DungeonRun
 } // namespace TortoiseBots

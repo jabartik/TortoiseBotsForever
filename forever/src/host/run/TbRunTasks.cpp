@@ -48,6 +48,7 @@
 #include "NPCPackets.h"
 #include "ObjectAccessor.h"
 #include "PartyPackets.h"
+#include "Pet.h"
 #include "Player.h"
 #include "Spell.h"
 #include "SpellInfo.h"
@@ -131,7 +132,6 @@ struct RitualTask
 struct RunTasks
 {
     std::map<ObjectGuid, Task> byBot;
-    std::vector<Task> portalWalks;
     std::map<ObjectGuid, BotTaskState> lastByBot;
     uint32 accumulatedMs = 0;
     uint32 queuedOrders = 0;        // `come` orders queued by tasks since TakeQueuedOrders
@@ -865,6 +865,10 @@ bool HoldForAct(PlayerbotAI* ai, Player* bot)
     return moving;
 }
 
+// Blackrock Depths' distinct brazier (plan open step, #1265): the carrier's walk ends at the stand point 1.5 yd off the object, and a
+// normal stay stops up to 4 yd short of it, outside the core's GO interaction range (the open then stalls 8 s). Its walk is precise.
+constexpr uint32 kCarrierBrazierEntry = 174744u;
+
 // ---- the stand: kApproachBackoff short of the object on the bot's side, on the floor ----
 bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 {
@@ -883,12 +887,15 @@ bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 }
 
 // Queues the walk to the stand. False (with the task failed by the caller) when the host refuses the order.
-bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::string& code, std::string& detail, bool deferred = true)
+bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::string& code, std::string& detail,
+    std::uint64_t combatLootGuid = 0)
 {
     h3::OrderSpec spec;
     spec.verb = "come";
     spec.fromRun = true;
     spec.map = bot->GetMapId();
+    spec.placed = combatLootGuid != 0;
+    spec.combatLootGuid = combatLootGuid;
     if (task.useAtPoint)
     {
         spec.precisePoint = true;
@@ -902,6 +909,9 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
         detail = "The bot is on no map.";
         return false;
     }
+    // After StandPoint, so the point the stay walks to is the exact stand, not the stay's 4 yd arrival band.
+    if (task.verb == Verb::Open && task.entry == kCarrierBrazierEntry)
+        spec.precisePoint = true;
     uint32 seq = 0;
     if (!h3::QueueOrder(bot, spec, code, detail, seq))
         return false;
@@ -910,9 +920,7 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
     task.walkY = spec.y;
     task.walkZ = spec.z;
     task.walkMap = spec.map;
-    // Executor calls baseline immediately. Only background tasks need a later baseline.
-    if (deferred)
-        ++rt.queuedOrders;
+    ++rt.queuedOrders;
     return true;
 }
 
@@ -1204,6 +1212,16 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     // walk and the act do not stop in it, as the policy's own step does.
     RunRec* const runRec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
     bool const combatLetGo = runRec && DungeonRun::CombatLetGo(runRec->run);
+    bool const lootAheadCombat = task.rec.kind == Kind::Loot && runRec &&
+        DungeonRun::LootAheadInCombatAllows(runRec->run, task.order);
+    bool const looterAttacked = bot && (!bot->getAttackers().empty() ||
+        ([&]() { Pet* const pet = bot->GetPet(); return pet && pet->IsAlive() && pet->IsInWorld() && !pet->getAttackers().empty(); })());
+    if (lootAheadCombat && looterAttacked)
+    {
+        Finish(owner, rt, task, false, RC::kCodeInCombat, "The looter came under attack.", nowMs);
+        return true;
+    }
+    bool const inCombatLoot = lootAheadCombat && !looterAttacked;
     auto runTaskOwns = [&](ObjectGuid botGuid)
     {
         bool const playerLed = runRec && !runRec->commander.IsEmpty();
@@ -1237,7 +1255,7 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     {
         target = TargetOf(bot, task.target, task.rec.corpse || task.rec.lootLike, task.npcTarget);
         o.targetPresent = target.object() != nullptr;
-        o.inCombat = bot->IsInCombat() && !combatLetGo;
+        o.inCombat = bot->IsInCombat() && !combatLetGo && !inCombatLoot;
         if (task.useAtPoint)
         {
             ai::PlanStep const* step = runRec ? DungeonRun::Current(runRec->run) : nullptr;
@@ -1338,7 +1356,8 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
             if (!task.useAtPoint && !target.object())
                 return false;
             std::string code, detail;
-            if (!OrderWalk(rt, task, bot, target.object(), code, detail))
+            std::uint64_t const combatLootGuid = inCombatLoot && runRec ? runRec->run.lootAheadInCombat.orderGuid : 0;
+            if (!OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid))
             {
                 Finish(owner, rt, task, false, RC::kCodeUnreachable, "The bot could not be sent to the object (" + code + ": " + detail + ").", nowMs);
                 return true;
@@ -1405,6 +1424,15 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
             Finish(owner, rt, task, true, "", step.message, nowMs);
             return true;
         case Do::Fail:
+            // #1265 step 829: a carrier brazier walk that still ends outside the interaction range names where it was sent and where it stopped.
+            if (task.verb == Verb::Open && task.entry == kCarrierBrazierEntry)
+            {
+                WorldObject* const go = target.object();
+                sLog.outString("TortoiseBots run: brazier %u open failed (%s): walk requested (%.2f, %.2f, %.2f) map %u, bot at (%.2f, %.2f, %.2f), "
+                    "object %.2f yd away, interaction range %s",
+                    task.entry, step.code.c_str(), task.walkX, task.walkY, task.walkZ, task.walkMap, bot->GetPositionX(), bot->GetPositionY(),
+                    bot->GetPositionZ(), go ? bot->GetExactDist(go) : -1.0f, go ? (go->IsWithinDistInMap(bot, INTERACTION_DISTANCE) ? "inside" : "outside") : "unknown (object gone)");
+            }
             Finish(owner, rt, task, false, step.code, step.message, nowMs);
             return true;
     }
@@ -1488,7 +1516,9 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     // as the policy's own step does (DungeonRun::CombatLetGo).
     RunRec* const runRec = ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
     bool const combatLetGo = runRec && DungeonRun::CombatLetGo(runRec->run);
-    if (bot->IsInCombat() && !combatLetGo)
+    bool const inCombatLoot = isLoot && runRec &&
+        DungeonRun::LootAheadInCombatAllows(runRec->run, order.sourceOrder);
+    if (bot->IsInCombat() && !combatLetGo && !inCombatLoot)
         return Refuse(RC::kCodeInCombat, NameOf(bot) + " is in combat.");
     if (ownerKind == OwnerKind::Run)
     {
@@ -1698,17 +1728,6 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     return Accepted("party", sent);
 }
 
-void ReleasePortalWalks(ObjectGuid leader)
-{
-    auto found = Table().find(leader);
-    if (found == Table().end())
-        return;
-    for (Task const& walk : found->second.portalWalks)
-        if (!h3::CancelRunOrders(walk.bot, walk.walkSeq))
-            ReleaseItemWalk(walk);
-    found->second.portalWalks.clear();
-}
-
 OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bots, bool gather)
 {
     ai::PlanStep const* step = DungeonRun::Current(rec.run);
@@ -1761,29 +1780,22 @@ OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bot
         for (Player* bot : bots)
             if (bot->GetExactDist(stand->x, stand->y, stand->z) > 40.0f)
                 return Refuse("unavailable", "Gather on the departure floor first.");
-        ReleasePortalWalks(rec.leader);
-        auto& queued = Table()[rec.leader].portalWalks;
-        queued.reserve(bots.size());
+        uint32 queued = 0;
         for (Player* bot : bots)
         {
             if (bot->GetGameObjectIfCanInteractWith(guid) == portal)
                 continue;
             Task walk;
-            walk.bot = bot->GetGUID();
             walk.useAtPoint = true;
             walk.walkX = stand->x;
             walk.walkY = stand->y;
             walk.walkZ = stand->z;
             std::string code, detail;
-            if (!OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail, false))
-            {
-                // OrderWalk enqueues immediately. Undo this gather before the next engine tick.
-                ReleasePortalWalks(rec.leader);
+            if (!OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail))
                 return Refuse(code.c_str(), detail);
-            }
-            queued.push_back(std::move(walk));
+            ++queued;
         }
-        return Accepted("party", uint32(queued.size()));
+        return Accepted("party", queued);
     }
     auto identify = [](Player* bot) { return GuidKeyCompat(bot->GetGUID()); };
     auto click = [&](Player* bot)
@@ -1999,7 +2011,6 @@ bool TakeQueuedOrders(ObjectGuid leader)
 
 void Cancel(ObjectGuid leader)
 {
-    ReleasePortalWalks(leader);
     auto found = Table().find(leader);
     if (found == Table().end())
         return;

@@ -182,10 +182,12 @@ struct Config
     float followYd = 4.0f;                  // AiPlayerbot.RaidFollowDistance: the executor's stay deadband in a dungeon
     // TortoiseBots.Run.QuestSteps: the run's `quest` rows run (default 1). Off, a quest row pauses with its reason.
     bool questSteps = false;
-    // TortoiseBots.Run.LootAheadOnDeath (default 0): a wanted add that dies near the lead is looted before its corpse goes.
+    // TortoiseBots.Run.LootAheadOnDeath (default 1): a wanted add that dies near the lead is looted before its corpse goes.
     bool lootAheadOnDeath = false;
     // TortoiseBots.Run.WipeReturnOwnStand (default 0): after a wipe, a pull's own firing stand is no refusal for its own pack.
     bool wipeReturnOwnStand = false;
+    // TortoiseBots.Run.LootAheadInCombat (default 1): during a fight a death record near decay is looted by one DPS bot.
+    bool lootAheadInCombat = false;
     std::uint32_t routeReturnFightCeilingSec = 120;
     bool walkBackAfterWonFight = false;
     bool retreatAt2Dead = false;
@@ -257,6 +259,7 @@ inline void ApplyConfig(Facts& f, Config const& c)
     f.questStepsOn = c.questSteps;
     f.lootAheadOnDeath = c.lootAheadOnDeath;
     f.wipeReturnOwnStand = c.wipeReturnOwnStand;
+    f.lootAheadInCombat = c.lootAheadInCombat;
     f.routeReturnFightCeilingMs = c.routeReturnFightCeilingSec * 1000u;
     f.walkBackAfterWonFight = c.walkBackAfterWonFight;
     f.retreatAt2Dead = c.retreatAt2Dead;
@@ -2806,6 +2809,7 @@ struct TaskView
     std::vector<std::uint64_t> unresolvedGuids;     // group member guid keys the read could not resolve
     CorpseObs corpse;
     CorpseObs lootAheadCorpse;                      // the remembered loot-ahead corpse (whose turn it is, item still on it)
+    CorpseObs lootAheadInCombatCorpse;              // the in-combat body's looters
 };
 
 // The bot an open / use_item / loot goes to, and what is read about it (Commander.cpp:12777-12836). Returns true when the order the run has out must be
@@ -2997,6 +3001,45 @@ inline void ReadLootAheadFacts(Facts& f, DungeonRun::Run const& run, std::string
     bool const carrierBusy = std::find(v.busyKeys.begin(), v.busyKeys.end(), carrier->fact.guid) != v.busyKeys.end();
     if (!v.taskCarrierKey || v.taskCarrierKey != carrier->fact.guid || !orderMatches || !carrierBusy)
         f.lootAheadLost = true;
+}
+
+// Loot-ahead in combat (Run::LootAheadInCombat): the bags for the probe or ordered step, the candidate body's
+// looters and the in-flight task's answer or loss.
+inline void ReadLootAheadInCombatFacts(Facts& f, DungeonRun::Run const& run, TaskView const& v)
+{
+    f.lootAheadInCombatRead = true;
+    for (BagObs const& b : v.bags)
+        if (b.hasStepItem && !f.lootAheadInCombatItemHeld)
+        {
+            f.lootAheadInCombatItemHeld = true;
+            f.lootAheadInCombatHolder = b.fact.name;
+        }
+    f.lootAheadInCombatLootersRead = v.lootAheadInCombatCorpse.lootersRead;
+    f.lootAheadInCombatLooters = v.lootAheadInCombatCorpse.looters;
+    if (run.lootAheadInCombat.order.empty())
+        return;
+    std::string const carrierName = run.lootAheadInCombat.bot;
+    BagObs const* carrier = nullptr;
+    for (BagObs const& b : v.bags)
+        if (b.fact.name == carrierName)
+            carrier = &b;
+    bool const sameOrder = v.taskOrder.empty() || v.taskOrder == run.lootAheadInCombat.order;
+    if (carrier && sameOrder && v.taskCarrierKey && v.taskCarrierKey == carrier->fact.guid)
+    {
+        f.lootAheadInCombatReply = v.reply;
+        f.lootAheadInCombatText = v.replyText;
+    }
+    if (!carrier || !carrier->fact.away.empty())
+    {
+        f.lootAheadInCombatLost = true;
+        return;
+    }
+    if (f.lootAheadInCombatReply != 0)
+        return;
+    bool const orderMatches = v.taskOrder == run.lootAheadInCombat.order;
+    bool const carrierBusy = std::find(v.busyKeys.begin(), v.busyKeys.end(), carrier->fact.guid) != v.busyKeys.end();
+    if (!v.taskCarrierKey || v.taskCarrierKey != carrier->fact.guid || !orderMatches || !carrierBusy)
+        f.lootAheadInCombatLost = true;
 }
 
 // A gossip step's carrier and answer (WC: the Disciple of Naralex). The policy talks with the bot it reads in `carrier`; the lead bot unless an
@@ -3923,6 +3966,17 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
         TaskView view;
         if (w.TaskBags(run.plan->steps[run.lootAhead.step], view))
             ReadLootAheadFacts(f, run, lead.name, view);
+    }
+    if (f.lootAheadInCombat && (run.lootAheadInCombat.probeGuid != 0 || !run.lootAheadInCombat.order.empty()))
+    {
+        std::size_t const step = run.lootAheadInCombat.probeGuid != 0 ? run.lootAheadInCombat.probeStep
+                                                                       : run.lootAheadInCombat.orderStep;
+        if (step < run.plan->steps.size())
+        {
+            TaskView view;
+            if (w.TaskBags(run.plan->steps[step], view))
+                ReadLootAheadInCombatFacts(f, run, view);
+        }
     }
     ReadLootAheadDeadFacts(f, run, w);
     // The evidence of an event unit's wait or pause (DungeonRun::HeldProbeTick asked): the hold's units wherever they stand

@@ -7,7 +7,7 @@
 #include "ObjectGuid.h"
 
 #include <cstddef>
-#include <optional>
+#include <cstdint>
 #include <string>
 
 class Player;
@@ -55,6 +55,7 @@ struct OrderSpec
     bool disengage = false;     // come: a fall back. Stops the swing, the cast and the pet's attack, and holds the bot passive on the way.
     bool placed = false;        // come: a placement's own order (`.tb cmd place`). Only this one keeps the combat-time behaviour: no Reset mid-fight and no `stay` in the combat state.
     bool keepCombatStay = false; // come: keep `stay` in the combat state too (a combat-time walk that still needs the stay trigger, e.g. the fight-back member retreat)
+    std::uint64_t combatLootGuid = 0; // come: the in-combat loot body this walk serves (0: not a combat loot walk)
     uint32 retreatRunId = 0;     // come: the fight-back member retreat's run id, step and pull generation (0: not a retreat)
     size_t retreatStep = size_t(-1);
     uint32 retreatGen = 0;       // DungeonRun::StandFightBackRetreatToken
@@ -179,8 +180,7 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how);
 // (a hand-typed `.tb order` stays); the bot's last result becomes `fail:cancelled`. Returns how many. `EndRunPull` ends a pull the run started on this bot: the
 // pull strategy's "end pull" (tank) and the bot's own pull join window / hold (every member), so no pull hold or pullback return outlives the run.
 // Both are safe on a bot with no queue, no engine or no pull. World thread only.
-// Supply onlySeq to roll back one dispatch while preserving earlier run orders.
-uint32 CancelRunOrders(ObjectGuid bot, std::optional<uint32> onlySeq = std::nullopt);
+uint32 CancelRunOrders(ObjectGuid bot);
 void EndRunPull(Player* bot);
 
 // Automatic placement movement must not undo a successful guard. World thread only.
