@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <set>
 
 int main()
 {
@@ -51,6 +52,27 @@ int main()
     assert(!ai::QuestRelationRowInTravelScope(true, false, true));
     assert(ai::QuestRelationRowInTravelScope(true, true, true));
     assert(!ai::QuestRelationRowInTravelScope(false, false, true));
+
+    // Regression (#1250): a quest reload adds and then removes the last spawned ender relation of an existing spawned NPC,
+    // and the travel starter row follows each reload without a restart. The model rebuilds the way the reload hook does:
+    // eligibility sets first (the spawned-giver/ender answer), then the travel relation row from that answer.
+    {
+        std::set<std::uint32_t> enderNpcs;  // creature_questender rows for quest 94774 (spawned NPC 4001 and its giver 4000)
+        auto travelStarterRow = [&]()
+        {
+            bool const hasGiver = true;                  // the giver NPC keeps its spawned starter row throughout
+            bool const hasEnder = !enderNpcs.empty();    // every ender NPC in the set has a spawn point
+            bool const eligible = ai::IsVanillaOrCustomQuest(94774u, -2, hasGiver, hasEnder, "Divine Grace");
+            return ai::QuestRelationRowInTravelScope(true, ai::QuestInBotScope(94774u, -2, "Divine Grace"), eligible);
+        };
+        assert(!travelStarterRow());          // built with no ender: not a destination
+        enderNpcs.insert(4001u);              // reload after the ender relation is added
+        assert(travelStarterRow());           // travel follows
+        enderNpcs.erase(4001u);               // reload after the last ender relation is removed
+        assert(!travelStarterRow());          // travel follows again, no restart
+        enderNpcs.insert(4001u);
+        assert(travelStarterRow());
+    }
 
     // Vanilla Expansion == 0 with spawned giver and ender is accepted, even with a test-like title:
     // the deny list is Expansion -2 only.
