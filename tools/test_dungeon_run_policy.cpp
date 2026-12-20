@@ -101713,6 +101713,171 @@ static void TestBodyPullAfterLapBlockedAheadWalker()
     CHECK(r.bodyWalkGuid == 9 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 1);
 }
 
+// PatrollerShotGate on: a fresh patrol walker outside the row's radius (Facts::patrollers) or an open residue walker
+// (Facts::packResidue) is held by the shot gate, so no pick reaches the body lap cache. The body row still seeds the lap
+// from it (shot veto kept: no shot, no pull) and arms after one cycle; an ordinary row seeds nothing and keeps waiting.
+static void BodyPullLapMoveWalker(Facts& f, bool residue, bool blockedAhead)
+{
+    UnitFact u = f.units.front();
+    f.units.clear();
+    if (blockedAhead)
+    {
+        u.losLead = true;
+        u.losStandKnown = true;
+        u.losStand = true;
+        u.losStandAhead = false;
+        u.losStandAheadSamples = 7;
+        u.losStandAheadBlockMs = 1500;
+        u.losStandAheadBlockLead = false;
+        u.losStandAheadBlockX = kBodyStandX + 18.0f;
+        u.losStandAheadBlockY = kBodyStandY;
+        u.losStandAheadBlockZ = kBodyStandZ;
+    }
+    (residue ? f.packResidue : f.patrollers).push_back(u);
+}
+
+static void RunBodyPullLapShotGated(bool residue, bool blockedAhead)
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    tuned.standPullShotLosAhead = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullLapFacts();
+    BodyPullLapMoveWalker(f, residue, blockedAhead);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.bodyScanGuid == 0 && !r.bodyLapArmed);
+    CHECK(r.bodyLapStep == r.step && r.bodyLapGuid == 9 && r.bodyLapMs == 77000);
+    CHECK(r.bodyLapX == kBodyStandX + 4.0f && r.bodyLapY == kBodyStandY && r.bodyLapZ == kBodyStandZ);
+    CHECK(r.standPullShotGuid == 0 && r.pulls == 0);
+    while (r.runMs + kTickMs < r.bodyLapSeenMs + 77000 && r.state == State::Running)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(!r.bodyLapArmed && r.bodyScanGuid == 0 && r.standPullShotGuid == 0 && r.pulls == 0);
+    }
+    CHECK(r.state == State::Running && !r.bodyLapArmed && r.bodyScanGuid == 0 && r.pulls == 0);
+    std::string armedOrder;
+    for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+        armedOrder = Tick(r, f);
+    CHECK(r.state == State::Running && r.bodyLapArmed && r.bodyScanGuid == 9);
+    CHECK(armedOrder.compare(0, 11, "walk Svrog ") == 0);
+    CHECK(r.standPullShotGuid == 0 && r.pulls == 0);
+}
+
+static void TestBodyPullLapSurvivesPatrollerShotGate()
+{
+    RunBodyPullLapShotGated(false, false);
+    RunBodyPullLapShotGated(false, true);
+    RunBodyPullLapShotGated(true, false);
+    RunBodyPullLapShotGated(true, true);
+    // An ordinary (non-body) row keeps waiting: no lap cache from the held walker.
+    for (bool residue : {false, true})
+    {
+        PatrollerShotGateGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.patrollerShotGate = true;
+        tuned.bodyPullAfterLap = true;
+        tuned.standPullShotLosAhead = true;
+        SetTuning(tuned);
+        DungeonPlan plan = BodyPullPlan();
+        plan.steps[2].flags &= ~ai::kPlanFlagStandPullBody;
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullLapFacts();
+        BodyPullLapMoveWalker(f, residue, false);
+        for (int i = 0; i < 40; ++i)
+            (void)Tick(r, f);
+        CHECK(r.bodyLapStep == static_cast<std::size_t>(-1) && r.bodyLapGuid == 0 && !r.bodyLapArmed &&
+            r.bodyScanGuid == 0);
+    }
+}
+
+// Stratholme step 180 (#1265 round 2), cause 1: the step-off search's straight ray toward the walker finds no dry, visible point, so the lap
+// never cached. A BODY row tries the same samples turned -12 deg, then +12 deg once the straight ray is exhausted; plain rows read the straight
+// ray only. Fixture: stand 3603.0 -3107.0, walker 16-38 yd out toward 3590 -3088, the straight ray blocked, the -12 deg ray clear from 12 yd.
+static void TestStepOffProbeTurnsWhenStraightRayIsBlocked()
+{
+    namespace fx = TortoiseBots::run::facts;
+    float const sx = 3603.0f, sy = -3107.0f;
+    float const wx = 3590.0f, wy = -3088.0f;
+    float const dx = wx - sx, dy = wy - sy;
+    float const walkerYd = std::hypot(dx, dy);
+    CHECK(walkerYd > 16.0f && walkerYd < 38.0f);
+    auto sees = [&](fx::StepOffProbe const& p) { return p.angleDeg < -1.0f && p.yd >= 12.0f - 0.01f; };
+    std::vector<float> order;
+    fx::StepOffProbe taken;
+    bool const body = fx::ScanStepOffProbes(sx, sy, dx, dy, 18.0f, true, [&](fx::StepOffProbe const& p)
+    {
+        order.push_back(p.angleDeg);
+        if (!sees(p))
+            return false;
+        taken = p;
+        return true;
+    });
+    CHECK(body && taken.angleDeg == -12.0f && std::fabs(taken.yd - 12.0f) < 0.01f);
+    CHECK(std::fabs(taken.x - 3598.43f) < 0.05f && std::fabs(taken.y - (-3095.90f)) < 0.05f);
+    // the straight ray is exhausted (2..18 yd, nine samples) before the first turned one
+    CHECK(order.size() > 9 && order[0] == 0.0f && order[8] == 0.0f && order[9] == -12.0f);
+    // a plain row reads the straight ray only, as before
+    int plainProbes = 0;
+    bool const plain = fx::ScanStepOffProbes(sx, sy, dx, dy, 18.0f, false, [&](fx::StepOffProbe const& p)
+    {
+        ++plainProbes;
+        return sees(p);
+    });
+    CHECK(!plain && plainProbes == 9);
+    // a clear straight ray still wins first: no turned probe is asked
+    int straightOnly = 0;
+    CHECK(fx::ScanStepOffProbes(sx, sy, dx, dy, 18.0f, true, [&](fx::StepOffProbe const& p)
+    {
+        ++straightOnly;
+        return p.angleDeg == 0.0f && p.yd >= 6.0f;
+    }) && straightOnly == 3);
+}
+
+// Cause 2: the lap armed while the stand sees the walker (clear stand and ahead sight) but the lead bot's own shot does not reach it
+// (losLead false). The sight used to retire the scan and leave bodyLapArmed set with no walk, no shot and no log (151 s pause). The armed scan
+// now goes on, the tank walks to the cached step-off point, and the lap's cache, arm and walk each leave a run-log event.
+static void TestBodyPullLapArmedClearSightWithoutLeadShotWalks()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    tuned.standPullShotLosAhead = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullLapFacts();
+    CHECK(Tick(r, f).empty());
+    CHECK(CountEvents(r, "body-lap-cache") == 1);
+    std::string armedOrder;
+    for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+        armedOrder = Tick(r, f);
+    CHECK(r.state == State::Running && r.bodyLapArmed && r.bodyScanGuid == 9);
+    CHECK(CountEvents(r, "body-lap-arm") == 1);
+    // the arming tick's read: the stand sees the walker, ahead is clear, the lead's shot does not reach it
+    UnitFact& u = f.units.front();
+    u.losStandKnown = true;
+    u.losStand = true;
+    u.losStandAhead = true;
+    u.losLead = false;
+    BodyPullLapFollowerAtFightPoint(f);
+    f.bodyPullReachFor = 9;
+    std::string order = BodyPullTick(r, f);
+    CHECK(r.state == State::Running);
+    CHECK(r.bodyLapArmed && r.bodyWalkGuid == 9 && CountEvents(r, "body-pull-walk") == 1);
+    CHECK(order == "walk Tanky -12246.0 -1497.5 132.8 range 1.00");
+    CHECK(r.standPullShotGuid == 0 && r.pulls == 0);
+    // once the lead bot's shot reaches it, the sight hands the pull to the shot gate and says so
+    u.losLead = true;
+    for (int i = 0; i < 3; ++i)
+        (void)Tick(r, f);
+    CHECK(r.state == State::Running);
+}
+
 static void TestBodyPullAfterLapBlockedAheadNeedsQualifier()
 {
     auto baseFacts = []()
@@ -108326,6 +108491,9 @@ int main()
     TestBodyPullLosPauseGateStillPausesBodyRow();
     TestBodyPullAfterLapBlockedAheadNeedsQualifier();
     TestBodyPullAfterLapBlockedAheadWalker();
+    TestBodyPullLapSurvivesPatrollerShotGate();
+    TestStepOffProbeTurnsWhenStraightRayIsBlocked();
+    TestBodyPullLapArmedClearSightWithoutLeadShotWalks();
     TestBodyPullAfterLapArmsOutsideBand();
     TestBodyPullAfterLapWaitsForPlacementAndPauses();
     TestBodyPullAfterLapOffKeepsOldWait();
