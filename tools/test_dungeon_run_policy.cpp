@@ -102583,6 +102583,43 @@ static void TestBodyPullLapArmedClearSightWithoutLeadShotWalks()
     CHECK(r.state == State::Running);
 }
 
+// Stratholme 180: the armed lap's walker is a patroller outside the row's radius that the shot gate still holds. One tick of clear
+// stand/ahead sight with the lead's shot reaching it must not hand the pull over (the gate forbids the shot, the lap would stay armed
+// with no walk and no shot): the scan goes on and the tank walks; no body-lap-handoff event.
+static void TestBodyPullLapArmedGateHeldPatrollerKeepsScan()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    tuned.standPullShotLosAhead = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullLapFacts();
+    CHECK(Tick(r, f).empty());
+    for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+        (void)Tick(r, f);
+    CHECK(r.state == State::Running && r.bodyLapArmed && r.bodyScanGuid == 9);
+    UnitFact u = f.units.front();
+    u.losStandKnown = true;
+    u.losStand = true;
+    u.losStandAhead = true;
+    u.losLead = true;
+    u.distLead = 5.0f;
+    f.units.clear();
+    f.patrollers = {u};
+    BodyPullLapFollowerAtFightPoint(f);
+    f.bodyPullReachFor = 9;
+    CHECK(PatrolShotGateHoldsListed(r, f, u));
+    CHECK(StandPullLeadShotReaches(f, u));
+    CHECK(!BodyPullSightHandoff(r, f, u));
+    (void)BodyPullTick(r, f);
+    CHECK(r.state == State::Running && r.bodyLapArmed);
+    CHECK(CountEvents(r, "body-lap-handoff") == 0);
+    CHECK(r.bodyScanGuid == 9 || r.bodyWalkGuid == 9);
+}
+
 static void TestBodyPullAfterLapBlockedAheadNeedsQualifier()
 {
     auto baseFacts = []()
@@ -109301,6 +109338,7 @@ int main()
     TestBodyPullLapSurvivesPatrollerShotGate();
     TestStepOffProbeTurnsWhenStraightRayIsBlocked();
     TestBodyPullLapArmedClearSightWithoutLeadShotWalks();
+    TestBodyPullLapArmedGateHeldPatrollerKeepsScan();
     TestBodyPullAfterLapArmsOutsideBand();
     TestBodyPullAfterLapWaitsForPlacementAndPauses();
     TestBodyPullAfterLapOffKeepsOldWait();

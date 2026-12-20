@@ -21124,13 +21124,14 @@ inline bool BodyPullSightOpen(const Run& r, const Facts& f, const UnitFact& u)
 // The sight hands the pull to the shot gate only when the gate can fire it. A claim the lap clock armed (bodyLapArmed) hands off only when
 // the lead bot's own shot reaches the unit from where it stands (StandPullLeadShotReaches): a stand that sees the walker while the tank does not
 // (losLead false) would otherwise retire the scan and leave the armed claim with no walk and no shot (Stratholme step 180, 151 s pause).
-// The scan goes on and the tank walks to the step-off point instead; every other claim keeps the plain sight rule.
+// A patroller the shot gate still holds (PatrolShotGateHoldsListed) is no handoff either: the gate would forbid the shot. The scan goes on
+// and the tank walks to the step-off point instead; every other claim keeps the plain sight rule.
 inline bool BodyPullSightHandoff(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!BodyPullSightOpen(r, f, u))
         return false;
     if (Tuning().bodyPullAfterLap && r.bodyLapArmed && r.bodyLapStep == r.step)
-        return StandPullLeadShotReaches(f, u);
+        return StandPullLeadShotReaches(f, u) && !PatrolShotGateHoldsListed(r, f, u);
     return true;
 }
 
