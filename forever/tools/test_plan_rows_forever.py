@@ -9319,6 +9319,8 @@ SL_236_NAME = 'stratholme_live_strat_236_pair'
 SL_236 = '2026_12_20_21_tortoisebots_plan_stratholme_live_strat_236_pair.sql'
 SL_WIPE_NAME = 'stratholme_live_wipe_spots_166_207'
 SL_WIPE = '2026_12_20_22_tortoisebots_plan_stratholme_live_wipe_spots_166_207.sql'
+SL_CIRCLE_NAME = 'stratholme_live_strat180_circle'
+SL_CIRCLE = '2026_12_20_28_tortoisebots_plan_stratholme_live_strat180_circle.sql'
 SL_MESH = os.path.join(ROOT, 'data', 'stratholme-live-mesh-points.tsv')
 SL_HOPS = os.path.join(ROOT, 'data', 'stratholme-live-hops.tsv')
 SL_FORMATIONS = os.path.join(ROOT, 'data', 'plans', 'formations-map329.tsv')
@@ -17641,8 +17643,8 @@ def test_stratholme_live_step180_rows():
     if not os.path.exists(mig):
         return [f'{SL_180} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_180_NAME, SL_236_NAME, SL_WIPE_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_180_NAME, SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_180)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -17718,6 +17720,67 @@ def _sl_migration_hygiene(text, problems, counts):
         problems.append('the migration uses UPDATE (generated DELETE + INSERT only, never UPDATE seq)')
     if '<<<<<<<' in text or '>>>>>>>' in text or '=======' in text:
         problems.append('the migration holds merge conflict markers')
+
+
+def test_stratholme_live_strat180_circle():
+    """TBF #1265, Codex design 12-21: the seq 181 pull circle (hall patroller 20054066, entry 10418) moves onto the patrol
+    path. x 3600.300 -> 3594.550, y -3095.100 -> -3083.020, z 135.200 -> 135.759, radius 2.500 -> 3.000 (the midpoint of path
+    800540660 nodes 4 and 5). Only those four columns of seq 181 change; the migration is one guarded UPDATE (seq does not
+    change). Seq 179, 180, 185 and 189 and every unit row are unchanged."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_CIRCLE)
+    if not os.path.exists(mig):
+        return [f'{SL_CIRCLE} is missing']
+    text = open(mig, encoding='utf-8').read()
+    if '<<<<<<<' in text or '>>>>>>>' in text or re.search(r'^=======$', text, re.M):
+        problems.append('the migration holds merge conflict markers')
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(1) != 'UPDATE' or m.group(2) != 'ai_dungeon_step':
+            problems.append(f'the migration does more than UPDATE ai_dungeon_step: {m.group(1)} {m.group(2)}')
+    statements = re.findall(r"UPDATE `ai_dungeon_step` SET (.*?);", text, re.S)
+    if len(statements) != 1:
+        problems.append(f'the migration has {len(statements)} UPDATE statements, not 1')
+    for stmt in statements:
+        set_part = stmt.split(' WHERE ')[0]
+        cols = re.findall(r"`(\w+)`\s*=", set_part)
+        if sorted(cols) != ['radius', 'x', 'y', 'z']:
+            problems.append(f'the UPDATE sets {cols}, not x, y, z, radius')
+        if re.search(r'`seq`\s*=', set_part):
+            problems.append('the UPDATE assigns seq')
+
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME,))
+    rows, units = final_plan('stratholme_live')
+
+    def xyz(r):
+        return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+
+    p181 = rows.get((0, 181))
+    if not p181 or p181['kind'] != 'pull':
+        problems.append(f'leg 0 seq 181 is not the pull: {p181}')
+    else:
+        if xyz(p181) != (3594.55, -3083.02, 135.759) or abs(float(p181['radius']) - 3.0) > 1e-6:
+            problems.append(f'the 181 circle is {xyz(p181)} r{p181["radius"]}, not 3594.55 -3083.02 135.759 r3.0')
+        if p181['entries'] != '10418' or int(p181['param']) != 12 or int(p181['flags']) != 620765312:
+            problems.append(f'the 181 keys changed: entries {p181["entries"]}, param {p181["param"]}, flags {p181["flags"]}')
+    for k in ((0, 179), (0, 180), (0, 185), (0, 189)):
+        if rows.get(k) != before_rows.get(k):
+            problems.append(f'seq {k[1]} changed (it must stay as it was)')
+    for k, r in before_rows.items():
+        if k != (0, 181) and rows.get(k) != r:
+            problems.append(f'row {k} changed (only leg 0 seq 181 may)')
+    if set(rows) != set(before_rows):
+        problems.append('the migration adds or removes step rows')
+    if sorted(map(str, units)) != sorted(map(str, before_units)):
+        problems.append('a unit row changed (the migration binds none)')
+    # the migration on the plan before it gives the plan with it, and a second run changes nothing
+    mb_rows, mb_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME,))
+    applied_rows, applied_units = apply_migration(mb_rows, mb_units, text, 'stratholme_live', source=SL_CIRCLE)
+    if applied_rows != rows or sorted(map(str, applied_units)) != sorted(map(str, units)):
+        problems.append('applying the migration to the plan before it does not give the plan with it')
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_CIRCLE)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
 
 
 def test_stratholme_live_strat_236_pair():
@@ -31472,6 +31535,11 @@ def main():
     bad += bool(problems)
     problems = test_stratholme_live_step180_rows()
     print('stratholme_live step 180 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems[:20]:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_strat180_circle()
+    print('stratholme_live strat180 circle:', 'PASS' if not problems else 'FAIL')
     for problem in problems[:20]:
         print('   ', problem)
     bad += bool(problems)
