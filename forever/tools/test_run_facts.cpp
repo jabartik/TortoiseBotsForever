@@ -3170,6 +3170,158 @@ void StandPullAwayLocateChecks(std::vector<std::string>& failures)
     if (failures.size() == before)
         std::printf("off-lap locate: complete route only, in-window eligible body preferred: ok\n");
 }
+// The compiled ReadTaskFacts -> TaskStep probe: the task bag read's completeness, row, holder guids and remaining
+// lifetimes reach the policy; an omitted member retries before pausing; a dead holder keeps its distinct split note;
+// a fresh Open prefers the longest-lived available holder and a pinned order keeps its carrier.
+void TaskBagProbeChecks(std::vector<std::string>& failures)
+{
+    ai::DungeonPlan plan;
+    plan.name = "brd";
+    plan.map = 230;
+    ai::PlanStep open;
+    open.kind = ai::PlanStepKind::Open;
+    open.entry = 174745;
+    open.item = 11885;
+    open.x = 1431.13f;
+    open.y = -508.938f;
+    open.z = -88.871f;
+    open.leg = 8;
+    open.seq = 96;
+    ai::NormalizePlanStep(open);
+    plan.steps.push_back(open);
+    std::size_t const before = failures.size();
+    std::string const expectOpen = "open " + EntryArg(open.entry, open.x, open.y, open.z) + " Rogue";
+    auto view = [&](bool complete, std::size_t row, std::vector<fx::BagObs> bags,
+        std::vector<std::uint64_t> unresolved = {})
+    {
+        fx::TaskView v;
+        v.complete = complete;
+        v.row = row;
+        v.inputs = {11885};
+        v.bags = std::move(bags);
+        v.unresolvedGuids = std::move(unresolved);
+        return v;
+    };
+    auto bag = [](const char* name, std::uint64_t guid, bool held, std::uint64_t itemGuid = 0,
+        std::int32_t remain = -1, const char* away = "")
+    {
+        fx::BagObs b;
+        b.fact.name = name;
+        b.fact.guid = guid;
+        b.fact.away = away;
+        if (held)
+        {
+            b.fact.held = {11885};
+            b.hasStepItem = true;
+            b.stepItemGuid = itemGuid;
+            b.stepItemRemainSec = remain;
+        }
+        return b;
+    };
+
+    // Control: the torch-carrier opens, from a complete read for the row, with exactly one order.
+    {
+        Run r = Start(&plan);
+        Facts f;
+        fx::TaskView v = view(true, 0, {bag("Tanky", 10, false), bag("Rogue", 11, true, 0x77, 200)});
+        if (fx::ReadTaskFacts(f, r, open, "Tanky", v))
+            failures.push_back("task bag probe: the first task read retired the order");
+        if (f.carrier != "Rogue" || !f.carrierHasItem || !f.taskBagsComplete || f.taskBagsRow != 0 ||
+            !f.taskBagsUnresolved.empty() || f.taskCarrierPinned || f.taskItemHolders.size() != 1 ||
+            f.taskItemHolders[0].name != "Rogue" || f.taskItemHolders[0].botGuid != 11 ||
+            f.taskItemHolders[0].itemGuid != 0x77 || f.taskItemHolders[0].remainSec != 200 ||
+            !f.taskItemHolders[0].eligible || !f.taskItemHolders[0].holdsAll)
+            failures.push_back("task bag probe: ReadTaskFacts did not propagate completeness, row, holder guid and lifetime");
+        std::string order;
+        TaskStep(r, f, open, order);
+        if (order != expectOpen || !r.orderSent || r.state != State::Running)
+            failures.push_back("task bag probe: the torch carrier was not ordered to open the door");
+        std::string again;
+        TaskStep(r, f, open, again);
+        if (!again.empty())
+            failures.push_back("task bag probe: more than one open order went out");
+    }
+
+    // Omitted rogue on the first read (incomplete), restored next tick: no premature pause, one Rogue order.
+    {
+        Run r = Start(&plan);
+        Facts f;
+        fx::TaskView v = view(false, 0, {bag("Tanky", 10, false)}, {11});
+        fx::ReadTaskFacts(f, r, open, "Tanky", v);
+        if (f.taskBagsComplete || f.taskBagsUnresolved != std::vector<std::uint64_t>{11} ||
+            !f.taskItemHolders.empty() || f.carrier != "Tanky" || f.carrierHasItem)
+            failures.push_back("task bag probe: an incomplete read was not propagated as such");
+        std::string order;
+        TaskStep(r, f, open, order);
+        if (!order.empty() || r.state != State::Running || r.step != 0 || r.orderSent)
+            failures.push_back("task bag probe: an incomplete first read paused or ordered before the retry");
+        Facts g;
+        fx::TaskView restored = view(true, 0, {bag("Tanky", 10, false), bag("Rogue", 11, true, 0x77, 200)});
+        fx::ReadTaskFacts(g, r, open, "Tanky", restored);
+        TaskStep(r, g, open, order);
+        if (order != expectOpen || r.state != State::Running || r.step != 0)
+            failures.push_back("task bag probe: the restored rogue read did not produce the Rogue open");
+    }
+
+    // A dead holder is still unavailable: the distinct split note, not a tank-missing or unreadable pause.
+    {
+        Run r = Start(&plan);
+        Facts f;
+        fx::TaskView v = view(true, 0, {bag("Tanky", 10, false), bag("Rogue", 11, true, 0x77, 200, "dead")});
+        fx::ReadTaskFacts(f, r, open, "Tanky", v);
+        if (f.itemsSplit.find("item 11885 is with Rogue, who is dead") == std::string::npos)
+            failures.push_back("task bag probe: the dead holder's split note was not built");
+        std::string order;
+        TaskStep(r, f, open, order);
+        if (!order.empty() || r.state != State::Paused || r.note.find("who is dead") == std::string::npos ||
+            r.note.find("no bot carries every item it needs") == std::string::npos)
+            failures.push_back("task bag probe: the dead holder did not keep its distinct unavailable pause");
+    }
+
+    // Absent read (the world cannot answer TaskBags): marked incomplete, retried once, then explicitly unreadable.
+    {
+        Run r = Start(&plan);
+        ScriptWorld w;
+        Facts f;
+        fx::LeadView lead;
+        lead.x = open.x;
+        lead.y = open.y;
+        lead.z = open.z;
+        lead.alive = true;
+        lead.mapId = plan.map;
+        DungeonRun::MoveProbeCache probe;
+        fx::ReadStepFacts(f, r, lead, probe, w);
+        if (f.taskBagsComplete || f.taskBagsRow != 0)
+            failures.push_back("task bag probe: an absent TaskBags read was not propagated as incomplete for the row");
+        std::string order;
+        TaskStep(r, f, open, order);
+        if (!order.empty() || r.state != State::Running)
+            failures.push_back("task bag probe: an absent read paused or ordered on its first tick");
+        TaskStep(r, f, open, order);
+        if (!order.empty() || r.state != State::Paused || r.note.find("unreadable") == std::string::npos)
+            failures.push_back("task bag probe: the absent read did not pause explicitly as unreadable after its retry");
+    }
+
+    // Fresh Open prefers the longest remaining lifetime among valid holders; a pinned order keeps its carrier.
+    {
+        Facts f;
+        Run run;
+        fx::TaskView v = view(true, 0, {bag("Tanky", 10, true, 0x11, 100), bag("Rogue", 11, true, 0x22, 290)});
+        fx::ReadTaskFacts(f, run, open, "Tanky", v);
+        if (f.carrier != "Rogue" || !f.carrierHasItem || f.taskItemHolders.size() != 2)
+            failures.push_back("task bag probe: a fresh Open did not prefer the longest-lived holder");
+        Run pinned;
+        pinned.orderSent = true;
+        fx::TaskView pv = v;
+        pv.taskCarrierKey = 10;
+        Facts pf;
+        fx::ReadTaskFacts(pf, pinned, open, "Tanky", pv);
+        if (pf.carrier != "Tanky" || !pf.taskCarrierPinned || !pf.carrierHasItem)
+            failures.push_back("task bag probe: a pinned Open order did not keep its carrier");
+    }
+    if (failures.size() == before)
+        std::printf("task bag probe (ReadTaskFacts -> TaskStep: completeness retry, dead holder, longest Open, pin): ok\n");
+}
 }   // namespace
 
 int main(int argc, char** argv)
@@ -3214,6 +3366,7 @@ int main(int argc, char** argv)
         StandPullAwayLocateChecks(bad);
         ChaseRowOwnChecks(bad);
         LootCorpseChecks(bad);
+        TaskBagProbeChecks(bad);
         for (std::string const& b : bad)
             fail(b);
         std::printf("direct checks (forward, shortcut, anchor, unreadable path, boss search x10, lead floor, roll-up): %s\n", bad.empty() ? "ok" : "FAILED");

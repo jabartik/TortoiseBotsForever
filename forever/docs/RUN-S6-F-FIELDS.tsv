@@ -373,3 +373,8 @@ standPullAwayLocateBlockEntry	2705	no	filled	1	the blocking pack unit's entry
 standPullAwayLocateBlockGuid	2706	no	filled	1	the blocking pack unit's guid key
 standPullAwayLocateBlockYd	2707	no	filled	1	the blocking pack unit's distance from the route
 standPullAwayLocateBlockReachYd	2708	no	filled	1	the blocking pack unit's aggro reach
+taskBagsComplete	2971	no	filled	1	set by ReadTaskFacts / ReadStepFacts from the task bag read completeness
+taskBagsRow	2972	no	filled	1	set by ReadTaskFacts / ReadStepFacts to the step the bags were read for
+taskBagsUnresolved	2973	no	filled	1	member guid keys the task bag read could not resolve
+taskCarrierPinned	2974	no	filled	1	an outstanding task order pinned the carrier
+taskItemHolders	2975	no	filled	1	holders of the task row item with guid, remaining lifetime and eligibility

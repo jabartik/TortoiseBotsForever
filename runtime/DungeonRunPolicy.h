@@ -1933,6 +1933,19 @@ struct LootCandFact
     std::vector<std::string> unreachableFor;
 };
 
+// One party member's read of the task row's step.item: the item's own guid and remaining lifetime, and whether the
+// member can take the task (the bag read's `away` reason when not). Used for the torch refresh and Open lifetime pick.
+struct ItemHolderFact
+{
+    std::string name;
+    std::uint64_t botGuid = 0;
+    std::uint64_t itemGuid = 0;      // the carried item instance's guid (0: unread/unknown)
+    std::int32_t remainSec = -1;     // its remaining lifetime in seconds (-1: unread or no expiry)
+    bool eligible = true;            // available to take the task (alive, in the instance)
+    std::string away;                // why not ("dead", "not in the instance"); "" when eligible
+    bool holdsAll = false;           // carries every input the step needs (open/use_item)
+};
+
 // A living bot of the party other than the lead bot.
 // What the glue's read of a member's way back to the lead bot came out as (MemberFact::pathLeadKind). The kind says WHY
 // the read is conclusive or not, so no failure, truncation or missing datum can ever pass for a fall: the floor-fall
@@ -2960,6 +2973,13 @@ struct Facts
     // loot: read for the step's item, on the tick of an order and after a refusal.
     bool partyHasItem = false;          // some party bot (dead ones too) carries the step's `item`
     std::string itemHolder;             // ... the first such bot
+    // Task bag read (loot/open/use_item): the row it was for, its completeness, the member GUIDs it could not resolve,
+    // the outstanding-order pin, and every holder of the step's item with its guid and remaining lifetime.
+    bool taskBagsComplete = true;       // every group member was resolved and read this tick
+    std::size_t taskBagsRow = static_cast<std::size_t>(-1); // the run step the bags were read for (-1: unset)
+    std::vector<std::uint64_t> taskBagsUnresolved; // unresolved member guid keys
+    bool taskCarrierPinned = false;     // an outstanding order pinned the carrier
+    std::vector<ItemHolderFact> taskItemHolders; // holders of step.item (dead/off-map included)
     // ... and only after a refusal, from the remembered corpse:
     std::string lootTurn;               // the party bot whose round-robin turn the corpse is ("": none, not a bot)
     bool corpseChecked = false;         // the remembered corpse (by guid) was looked at
@@ -4592,6 +4612,36 @@ struct Run
     bool lootStepScanWanted = false;
     std::size_t lootStepVetoed = static_cast<std::size_t>(-1);
     std::string lootStepVetoWhy;
+    // The last positive bag sighting of a task row's item (for the complete empty Open pause; never used to decide
+    // possession, which is always the tick's live bag read).
+    struct ItemSighting
+    {
+        bool valid = false;
+        std::uint32_t item = 0;
+        std::string holder;
+        std::uint64_t botGuid = 0;
+        std::uint64_t itemGuid = 0;
+        std::int32_t remainSec = -1;
+        std::size_t step = static_cast<std::size_t>(-1);
+        std::uint64_t atMs = 0;
+    };
+    ItemSighting lastItemSighting;
+    // A fresh-pickup attempt of a later BRD 9956 torch row while a party member still carries the old torch (one per row):
+    // the old torch is kept; the refresh credits only a new item guid among the live bag holders.
+    struct TorchRefresh
+    {
+        bool active = false;         // the ordered fresh pickup is in flight
+        bool tried = false;          // this row already spent its one opportunistic fresh pickup
+        std::size_t step = static_cast<std::size_t>(-1); // the row the attempt belongs to
+        std::string bot;             // the bot asked for the fresh corpse
+        std::uint64_t corpseGuid = 0;
+        std::string order;           // the order sent, to match its refusal
+        std::vector<std::uint64_t> oldItemGuids; // holder item guids read before the attempt
+        std::uint64_t newItemGuid = 0;
+        std::string newHolder;
+    };
+    TorchRefresh torchRefresh;
+    std::size_t taskBagsRetryStep = static_cast<std::size_t>(-1); // Open's one retry for an unreadable negative
     // Loot entries whose corpse was seen this run (or a loot-ahead mark existed): the pause names decay when it is gone.
     std::unordered_set<std::uint32_t> lootCorpseSeen;
     std::unordered_set<std::uint32_t> missing;       // items the run did not get (a skipped loot or use)
@@ -7264,6 +7314,8 @@ TB_RUN_FN void ResetStep(Run& r)
     }
     if (r.step != r.lootStepCorpse.step)
         r.lootStepCorpse = LootStepCorpse{};
+    r.taskBagsRetryStep = static_cast<std::size_t>(-1);
+    r.torchRefresh = Run::TorchRefresh{};
     r.lootStepScanWanted = false;
     if (!r.rescueScanWanted)
         r.rescueScanMs = 0;
@@ -14678,6 +14730,19 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // range (the hold's own token compares the sent text).
     std::string const order = sent.compare(0, 5, "move ") == 0 ? WithoutStayRange(sent) : sent;
     RevokePlayerLedWalkRefused(r, order);
+    // An opportunistic fresh torch pickup refused (loot rules, unreachable, gone): the extra is skipped and the old
+    // torch still carried ends the row next tick; it never blocks the chain.
+    if (r.torchRefresh.active && !r.torchRefresh.order.empty() && order == r.torchRefresh.order)
+    {
+        std::string const bot = r.torchRefresh.bot;
+        r.torchRefresh.active = false;
+        r.torchRefresh.tried = true;
+        r.orderSent = false;
+        EnterPhase(r, Phase::Begin);
+        r.note = "loot: fresh item pickup by " + (bot.empty() ? std::string("the party bot") : bot) +
+            " was refused (" + FirstSentence(answer) + "): skipped, the chain goes on";
+        return;
+    }
     // A loot-ahead order refused: on the loot rules (another member's turn) the corpse mark stays and the next tick asks
     // the turn holder or the next untried bot; any other refusal (busy bot, target gone) forgets the mark and goes on.
     if (r.lootAhead.active && r.lootAhead.ordered && !r.lootAhead.order.empty() && order == r.lootAhead.order)
@@ -39283,6 +39348,249 @@ inline bool LootRowBlockedByPack(Run& r, const Facts& f, const PlanStep& s,
     return false;
 }
 
+inline bool TaskBagsUnclean(Facts const& f, Run const& r)
+{
+    return !f.taskBagsComplete || (f.taskBagsRow != static_cast<std::size_t>(-1) && f.taskBagsRow != r.step);
+}
+
+inline std::string TaskBagsDetail(Facts const& f, Run const& r, PlanStep const& s, std::string const& event)
+{
+    std::string out = event + ": step " + std::to_string(r.step + 1) + " " + ai::PlanStepKindName(s.kind);
+    out += " entry=" + std::to_string(s.entry) + " item=" + std::to_string(s.item);
+    out += " row=" + (f.taskBagsRow == static_cast<std::size_t>(-1) ? std::string("unset") : std::to_string(f.taskBagsRow + 1));
+    out += " complete=" + std::string(f.taskBagsComplete ? "yes" : "no");
+    out += " unresolved=[";
+    for (std::size_t i = 0; i < f.taskBagsUnresolved.size(); ++i)
+        out += (i ? "," : "") + GuidArg(f.taskBagsUnresolved[i]);
+    out += "] pin=" + std::string(f.taskCarrierPinned ? "pinned" : "fresh");
+    out += " chosen=" + (f.carrier.empty() ? std::string("<none>") : f.carrier);
+    out += " holders=[";
+    for (std::size_t i = 0; i < f.taskItemHolders.size(); ++i)
+    {
+        ItemHolderFact const& h = f.taskItemHolders[i];
+        out += (i ? "; " : "") + (h.name.empty() ? std::string("<unnamed>") : h.name);
+        out += " bot=" + GuidArg(h.botGuid) + " item=" + GuidArg(h.itemGuid);
+        out += " remain=" + (h.remainSec >= 0 ? std::to_string(h.remainSec) + "s" : std::string("unread"));
+        out += " " + std::string(h.eligible ? "eligible" : ("unavailable" + (h.away.empty() ? std::string() : ":" + h.away)));
+        out += h.holdsAll ? " holds-all" : " partial";
+    }
+    out += "]";
+    return out;
+}
+
+inline void NoteTaskBagsLog(Run& r, Facts const& f, PlanStep const& s, std::string const& event)
+{
+    if (!r.deferLog.empty())
+        r.deferLog += "; ";
+    r.deferLog += TaskBagsDetail(f, r, s, event);
+}
+
+inline void UpdateItemSighting(Run& r, Facts const& f, PlanStep const& s)
+{
+    if (!s.item || (f.taskBagsRow != static_cast<std::size_t>(-1) && f.taskBagsRow != r.step))
+        return;
+    if (!f.taskItemHolders.empty())
+    {
+        ItemHolderFact const* best = nullptr;
+        for (ItemHolderFact const& h : f.taskItemHolders)
+            if (!best || (h.remainSec >= 0 && (best->remainSec < 0 || h.remainSec > best->remainSec)))
+                best = &h;
+        if (best)
+        {
+            r.lastItemSighting.valid = true;
+            r.lastItemSighting.item = s.item;
+            r.lastItemSighting.holder = best->name;
+            r.lastItemSighting.botGuid = best->botGuid;
+            r.lastItemSighting.itemGuid = best->itemGuid;
+            r.lastItemSighting.remainSec = best->remainSec;
+            r.lastItemSighting.step = r.step;
+            r.lastItemSighting.atMs = r.runMs;
+            return;
+        }
+    }
+    if (f.partyHasItem || f.carrierHasItem)
+    {
+        std::string const holder = !f.itemHolder.empty() ? f.itemHolder : f.carrier;
+        if (!holder.empty())
+        {
+            r.lastItemSighting.valid = true;
+            r.lastItemSighting.item = s.item;
+            r.lastItemSighting.holder = holder;
+            r.lastItemSighting.botGuid = 0;
+            r.lastItemSighting.itemGuid = 0;
+            r.lastItemSighting.remainSec = -1;
+            r.lastItemSighting.step = r.step;
+            r.lastItemSighting.atMs = r.runMs;
+        }
+    }
+}
+
+inline bool FreshOpenCarrier(Facts const& f, std::string const& fallback, std::string& out)
+{
+    ItemHolderFact const* best = nullptr;
+    for (ItemHolderFact const& h : f.taskItemHolders)
+        if (h.eligible && h.holdsAll && h.name == fallback)
+        {
+            best = &h;
+            break;
+        }
+    for (ItemHolderFact const& h : f.taskItemHolders)
+    {
+        if (!h.eligible || !h.holdsAll)
+            continue;
+        if (!best)
+        {
+            best = &h;
+            continue;
+        }
+        bool const hk = h.remainSec >= 0, bk = best->remainSec >= 0;
+        if (hk && (!bk || h.remainSec > best->remainSec))
+            best = &h;
+    }
+    if (!best || best->name.empty())
+        return false;
+    out = best->name;
+    return true;
+}
+
+inline bool TorchRowBeforeFinalBrazier(Run const& r, PlanStep const& s)
+{
+    if (!r.plan || s.kind != PlanStepKind::Loot || s.entry != 9956 || s.item != 11885)
+        return false;
+    for (std::size_t i = r.step + 1; i < r.plan->steps.size(); ++i)
+        if (r.plan->steps[i].kind == PlanStepKind::Open && r.plan->steps[i].entry == 174745)
+            return true;
+    return false;
+}
+
+inline bool TorchFreshPickupTarget(Run const& r, Facts const& f, PlanStep const& s, std::string& bot,
+    std::uint64_t& corpseGuid, float& x, float& y, float& z)
+{
+    if (!TorchRowBeforeFinalBrazier(r, s) || !f.lootCandsRead || f.lootCands.empty() || TaskBagsUnclean(f, r))
+        return false;
+    std::vector<std::string> oldHolders;
+    for (ItemHolderFact const& h : f.taskItemHolders)
+        if (!h.name.empty())
+            oldHolders.push_back(h.name);
+    if (oldHolders.empty() && !f.itemHolder.empty())
+        oldHolders.push_back(f.itemHolder);
+    auto oldHolder = [&](std::string const& name)
+    {
+        return std::find(oldHolders.begin(), oldHolders.end(), name) != oldHolders.end();
+    };
+    auto human = [&](std::string const& name)
+    {
+        for (PlayerFact const& p : f.players)
+            if (p.name == name)
+                return true;
+        return false;
+    };
+    std::vector<std::string> roster;
+    auto add = [&](std::string const& name)
+    {
+        if (name.empty() || human(name) || oldHolder(name) || std::find(roster.begin(), roster.end(), name) != roster.end())
+            return;
+        for (MemberFact const& m : f.members)
+            if (m.name == name && !m.frozen && m.yd < 1000.0f)
+            {
+                roster.push_back(name);
+                return;
+            }
+    };
+    add(f.lootTurn);
+    for (MemberFact const& m : f.members)
+        add(m.name);
+    for (std::string const& name : roster)
+    {
+        std::vector<LootCandidate> cands = LootCandidatesOf(r, f, name);
+        LootTargetDecision const d = DecideLootTarget(cands, true, false);
+        if (d.kind != LootTargetKind::Target || d.index >= cands.size())
+            continue;
+        LootCandidate const& c = cands[d.index];
+        if (!c.exists || c.rejected || !c.lootable || !c.hasItem || !c.reachable || !c.guid)
+            continue;
+        bot = name;
+        corpseGuid = c.guid;
+        x = c.x;
+        y = c.y;
+        z = c.z;
+        return true;
+    }
+    return false;
+}
+
+inline bool TorchRefreshCredited(Run const& r, Facts const& f, std::string* holder = nullptr,
+    std::uint64_t* guid = nullptr, std::int32_t* remain = nullptr)
+{
+    if (!r.torchRefresh.active || TaskBagsUnclean(f, r))
+        return false;
+    ItemHolderFact const* best = nullptr;
+    for (ItemHolderFact const& h : f.taskItemHolders)
+    {
+        if (!h.itemGuid || std::find(r.torchRefresh.oldItemGuids.begin(), r.torchRefresh.oldItemGuids.end(), h.itemGuid) !=
+                r.torchRefresh.oldItemGuids.end())
+            continue;
+        if (!best || (h.eligible && !best->eligible) ||
+            (h.eligible == best->eligible && h.remainSec > best->remainSec))
+            best = &h;
+    }
+    if (!best)
+        return false;
+    if (holder)
+        *holder = best->name;
+    if (guid)
+        *guid = best->itemGuid;
+    if (remain)
+        *remain = best->remainSec;
+    return true;
+}
+
+inline bool TorchItemAlreadyHeld(Facts const& f)
+{
+    return f.carrierHasItem || f.partyHasItem || !f.taskItemHolders.empty();
+}
+
+inline std::string TorchHolderName(Facts const& f)
+{
+    if (!f.itemHolder.empty())
+        return f.itemHolder;
+    if (!f.taskItemHolders.empty() && !f.taskItemHolders.front().name.empty())
+        return f.taskItemHolders.front().name;
+    return f.carrier;
+}
+
+inline bool TryFreshTorchPickup(Run& r, Facts const& f, PlanStep const& s, std::string& order)
+{
+    if (!(f.carrierHasItem || f.partyHasItem))
+        return false;
+    if (r.torchRefresh.step == r.step && (r.torchRefresh.tried || r.torchRefresh.active))
+        return false;
+    std::string bot;
+    std::uint64_t corpseGuid = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    if (!TorchFreshPickupTarget(r, f, s, bot, corpseGuid, x, y, z))
+        return false;
+    Run::TorchRefresh refresh;
+    refresh.active = true;
+    refresh.tried = true;
+    refresh.step = r.step;
+    refresh.bot = bot;
+    refresh.corpseGuid = corpseGuid;
+    for (ItemHolderFact const& h : f.taskItemHolders)
+        if (h.itemGuid)
+            refresh.oldItemGuids.push_back(h.itemGuid);
+    refresh.order = "loot " + GuidArg(corpseGuid) + " " + bot + (s.item ? " " + std::to_string(s.item) : "");
+    r.torchRefresh = refresh;
+    r.orderSent = true;
+    EnterPhase(r, Phase::AwaitTask);
+    r.taskBot = bot;
+    r.note = "loot by " + bot + ": fresh item " + std::to_string(s.item) + " from the corpse of " +
+        std::to_string(s.entry) + " at " + Num(x) + " " + Num(y) + " " + Num(z) + "; the old item is kept";
+    NoteTaskBagsLog(r, f, s, "fresh pickup");
+    order = r.torchRefresh.order;
+    return true;
+}
+
 inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& order)
 {
     std::string const kind = ai::PlanStepKindName(s.kind);
@@ -39293,8 +39601,21 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             " reads open: done");
         return;
     }
+    UpdateItemSighting(r, f, s);
     if (s.kind == PlanStepKind::Loot && r.lootFfa != LootFfa::Idle && LootFfaStep(r, f, s, order))
         return;
+    bool const freshOpen = s.kind == PlanStepKind::Open && s.item && !r.orderSent && !TaskBagsUnclean(f, r);
+    std::string openCarrier = f.carrier;
+    bool openHasItem = f.carrierHasItem;
+    if (freshOpen)
+    {
+        std::string chosen;
+        if (FreshOpenCarrier(f, f.carrier, chosen))
+        {
+            openCarrier = chosen;
+            openHasItem = true;
+        }
+    }
     if (s.kind == PlanStepKind::Loot && s.item && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
         r.heldItems.insert(s.item);
     // The later keeper loot secured the deferred open's item: return to the deferred stand + open via cleared ground.
@@ -39309,8 +39630,12 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     }
     if (!r.orderSent)
     {
+        if (TryFreshTorchPickup(r, f, s, order))
+            return;
         if ((s.kind == PlanStepKind::Loot || s.kind == PlanStepKind::UseItem) && s.item && f.carrierHasItem)
         {
+            if (s.kind == PlanStepKind::Loot)
+                NoteTaskBagsLog(r, f, s, "loot credit (carrier)");
             NextStep(r, kind + ": " + f.carrier + " already carries item " + std::to_string(s.item));
             return;
         }
@@ -39319,6 +39644,7 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         // Revelosh 7741), before the order and after a refusal.
         if (s.kind == PlanStepKind::Loot && s.item && f.partyHasItem)
         {
+            NoteTaskBagsLog(r, f, s, "loot credit (party)");
             NextStep(r, kind + ": " + (f.itemHolder.empty() ? f.carrier : f.itemHolder) + " already carries item " +
                 std::to_string(s.item));
             return;
@@ -39388,10 +39714,12 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         {
             // The items the step needs sit in different bags (a loot step passed
             // on another bot's bags): one bot must carry them all.
+            if (s.kind == PlanStepKind::Open)
+                NoteTaskBagsLog(r, f, s, "pre-open failure (split)");
             Pause(r, kind + ": no bot carries every item it needs: " + f.itemsSplit);
             return;
         }
-        if (s.kind == PlanStepKind::Open && s.item && !f.carrierHasItem)
+        if (s.kind == PlanStepKind::Open && s.item && !openHasItem)
         {
             if (!r.deferredOpen.active && !r.missing.count(s.item) && f.itemPlayer.empty() &&
                 !r.heldItems.count(s.item))
@@ -39409,16 +39737,63 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             if (r.missing.count(s.item))
             {
                 std::size_t const here = r.step;
+                NoteTaskBagsLog(r, f, s, "pre-open failure (missing)");
                 NextStep(r, "open " + std::to_string(s.entry) + " left out: it needs item " + std::to_string(s.item) +
                     ", which the run did not get");
                 r.skippedOpenStep = here;
                 return;
             }
-            std::string openAsk = "open: " + f.carrier + " does not carry item " + std::to_string(s.item) + " (the lock needs it)";
-            openAsk += " Get it (or a GM: .additem " + std::to_string(s.item) + "), then .bot run resume";
+            NoteTaskBagsLog(r, f, s, "pre-open failure");
+            bool const unclean = TaskBagsUnclean(f, r);
+            if (unclean)
+            {
+                if (r.taskBagsRetryStep == r.step)
+                {
+                    r.taskBagsRetryStep = static_cast<std::size_t>(-1);
+                    std::string detail;
+                    if (!f.taskBagsComplete)
+                        detail = "the bag read was incomplete";
+                    if (f.taskBagsRow != static_cast<std::size_t>(-1) && f.taskBagsRow != r.step)
+                        detail += (detail.empty() ? "" : "; ") + std::string("the bag read was for step ") +
+                            std::to_string(f.taskBagsRow + 1) + ", not this step";
+                    if (!f.taskBagsUnresolved.empty())
+                    {
+                        detail += (detail.empty() ? "" : "; ") + std::string("unresolved members ");
+                        for (std::size_t i = 0; i < f.taskBagsUnresolved.size(); ++i)
+                            detail += (i ? ", " : "") + GuidArg(f.taskBagsUnresolved[i]);
+                    }
+                    if (detail.empty())
+                        detail = "the bag read did not answer for this row";
+                    Pause(r, "open: party bag read is unreadable for item " + std::to_string(s.item) + " (" + detail +
+                        "): cannot tell who carries it (the lock needs it); the run retried once, .bot run resume reads the party again");
+                    return;
+                }
+                r.taskBagsRetryStep = r.step;
+                r.note = "open: party bag read for item " + std::to_string(s.item) +
+                    " is incomplete or for another row: retrying once next tick";
+                return;
+            }
+            r.taskBagsRetryStep = static_cast<std::size_t>(-1);
+            std::string openAsk = "open: " + (openCarrier.empty() ? std::string("the carrier") : openCarrier) +
+                " does not carry item " + std::to_string(s.item) + " (the lock needs it); item " +
+                std::to_string(s.item) + " is missing from every party bag";
+            if (r.lastItemSighting.valid && r.lastItemSighting.item == s.item)
+            {
+                openAsk += "; last sighting: " + (r.lastItemSighting.holder.empty() ? std::string("a party member") :
+                    r.lastItemSighting.holder) + " at step " + std::to_string(r.lastItemSighting.step + 1);
+                if (r.lastItemSighting.itemGuid)
+                    openAsk += " (item " + GuidArg(r.lastItemSighting.itemGuid) + ")";
+                if (r.lastItemSighting.remainSec >= 0)
+                    openAsk += ", " + std::to_string(r.lastItemSighting.remainSec) + " s left";
+                if (r.runMs >= r.lastItemSighting.atMs)
+                    openAsk += ", " + std::to_string((r.runMs - r.lastItemSighting.atMs) / 1000) + " s ago";
+            }
+            else
+                openAsk += "; no party bag has shown it this run";
+            openAsk += ". Get it (or a GM: .additem " + std::to_string(s.item) + "), then .bot run resume";
             if (!f.itemPlayer.empty())
                 openAsk += "; " + f.itemPlayer + " carries it: trade it to " +
-                    (f.carrier.empty() ? std::string("the lead bot") : f.carrier) + ", then .bot run resume";
+                    (openCarrier.empty() ? std::string("the lead bot") : openCarrier) + ", then .bot run resume";
             Pause(r, openAsk);
             return;
         }
@@ -39466,6 +39841,7 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             stepLootIndex = d.index;
             if (d.kind == LootTargetKind::Done)
             {
+                NoteTaskBagsLog(r, f, s, "loot credit (candidate)");
                 NextStep(r, kind + ": item " + std::to_string(s.item) + " is in the party already (" +
                     (f.itemHolder.empty() ? f.carrier : f.itemHolder) + ")");
                 return;
@@ -39571,10 +39947,44 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         if (s.kind == PlanStepKind::Loot)
             order = LootOrderText(r, s, bot, f);
         else if (s.kind == PlanStepKind::Open)
-            order = "open " + EntryArg(s.entry, s.x, s.y, s.z) + " " + f.carrier;
+            order = "open " + EntryArg(s.entry, s.x, s.y, s.z) + " " + openCarrier;
         else
             order = "use " + std::to_string(s.entry) + " " + f.carrier;
         return;
+    }
+    if (r.torchRefresh.active && r.torchRefresh.step == r.step)
+    {
+        std::string newHolder;
+        std::uint64_t newGuid = 0;
+        std::int32_t newRemain = -1;
+        if (TorchRefreshCredited(r, f, &newHolder, &newGuid, &newRemain))
+        {
+            r.torchRefresh = Run::TorchRefresh{};
+            NoteTaskBagsLog(r, f, s, "loot credit (fresh pickup)");
+            NextStep(r, "loot: fresh item " + std::to_string(s.item) + " acquired by " + newHolder +
+                " (item " + GuidArg(newGuid) + ", " +
+                (newRemain >= 0 ? std::to_string(newRemain) + " s left" : std::string("lifetime unread")) +
+                "); the old item is kept");
+            return;
+        }
+        bool const skipExtra = f.taskReply == 2 || !f.carrierBusy || r.phaseMs >= kTaskCapMs;
+        if (skipExtra)
+        {
+            std::string const why = f.taskReply == 2 ? FirstSentence(f.taskText)
+                : !f.carrierBusy ? std::string("the task ended without a new item")
+                : std::string("the task did not finish in ") + std::to_string(kTaskCapMs / 1000) + " s";
+            bool const held = TorchItemAlreadyHeld(f);
+            r.torchRefresh.active = false;
+            r.torchRefresh.tried = true;
+            if (held)
+            {
+                std::string const holder = TorchHolderName(f);
+                NoteTaskBagsLog(r, f, s, "loot credit (old item kept)");
+                NextStep(r, kind + ": " + (holder.empty() ? f.carrier : holder) + " already carries item " +
+                    std::to_string(s.item) + "; the fresh pickup was skipped (" + why + ")");
+                return;
+            }
+        }
     }
     bool const consequence = s.kind == PlanStepKind::UseItem && s.item && !r.missing.empty();
     if (s.openProof && OpenProofStep(r, f, s)) return;

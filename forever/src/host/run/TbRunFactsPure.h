@@ -2735,6 +2735,8 @@ struct BagObs
     DungeonRun::BagFact fact;
     bool hasStepItem = false;
     bool hasEntryItem = false;
+    std::uint64_t stepItemGuid = 0;      // the step.item instance carried (0: none/unread)
+    std::int32_t stepItemRemainSec = -1; // its remaining lifetime in seconds (-1: unread or no duration)
     // quest: the bot's status for the step's quest id (step.item) and how many of the vendor's item it carries.
     std::uint32_t questStatus = 0;
     std::uint32_t itemCount = 0;
@@ -2760,6 +2762,9 @@ struct TaskView
     int reply = 0;                                  // the task module's answer since the order: 0 none, 1 ACK, 2 ERR
     std::string replyText;
     std::string taskOrder;                          // the raw order the newest task answer belongs to (empty: unknown)
+    bool complete = true;                           // every group member resolved and read (false: unresolved/truncated)
+    std::size_t row = static_cast<std::size_t>(-1); // the run step the bags were read for (-1: unset)
+    std::vector<std::uint64_t> unresolvedGuids;     // group member guid keys the read could not resolve
     CorpseObs corpse;
     CorpseObs lootAheadCorpse;                      // the remembered loot-ahead corpse (whose turn it is, item still on it)
 };
@@ -2772,6 +2777,11 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
     std::vector<BagFact> bags;
     for (BagObs const& b : v.bags)
         bags.push_back(b.fact);
+    f.taskBagsComplete = v.complete;
+    f.taskBagsRow = v.row;
+    f.taskBagsUnresolved = v.unresolvedGuids;
+    f.taskCarrierPinned = false;
+    f.taskItemHolders.clear();
     std::string name;
     bool const loot = step.kind == ai::PlanStepKind::Loot;
     if (loot)
@@ -2788,12 +2798,47 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
         CarrierVerdict const verdict = OutstandingCarrierVerdict(run.orderSent, v.taskCarrierKey, bags, &name);
         if (verdict == CarrierVerdict::Retire)
             return true;
+        if (verdict == CarrierVerdict::Pinned)
+            f.taskCarrierPinned = true;
         if (verdict == CarrierVerdict::NoOrder)
         {
             std::string split;
             name = PickItemCarrier(bags, v.inputs, leadName, &split);
             f.itemsSplit = split;
         }
+    }
+    auto holdsAll = [&](BagObs const& b)
+    {
+        for (std::uint32_t item : v.inputs)
+            if (item && std::find(b.fact.held.begin(), b.fact.held.end(), item) == b.fact.held.end())
+                return false;
+        return true;
+    };
+    if (!loot && step.kind == ai::PlanStepKind::Open && step.item && !f.taskCarrierPinned && v.complete)
+    {
+        // A fresh Open picks the available holder that carries every input with the longest remaining lifetime.
+        BagObs const* best = nullptr;
+        for (BagObs const& b : v.bags)
+            if (b.fact.name == name && b.fact.away.empty() && b.hasStepItem && holdsAll(b))
+            {
+                best = &b;
+                break;
+            }
+        for (BagObs const& b : v.bags)
+        {
+            if (b.fact.away.empty() == false || !b.hasStepItem || !holdsAll(b))
+                continue;
+            if (!best)
+            {
+                best = &b;
+                continue;
+            }
+            bool const bk = best->stepItemRemainSec >= 0, hk = b.stepItemRemainSec >= 0;
+            if (hk && (!bk || b.stepItemRemainSec > best->stepItemRemainSec))
+                best = &b;
+        }
+        if (best && !best->fact.name.empty())
+            name = best->fact.name;
     }
     f.carrier = name;
     BagObs const* carrier = nullptr;
@@ -2814,6 +2859,22 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
             f.taskReply = v.reply;
             f.taskText = v.replyText;
         }
+    }
+    if (step.item)
+    {
+        for (BagObs const& b : v.bags)
+            if (b.hasStepItem)
+            {
+                ItemHolderFact h;
+                h.name = b.fact.name;
+                h.botGuid = b.fact.guid;
+                h.itemGuid = b.stepItemGuid;
+                h.remainSec = b.stepItemRemainSec;
+                h.eligible = b.fact.away.empty();
+                h.away = b.fact.away;
+                h.holdsAll = loot ? true : holdsAll(b);
+                f.taskItemHolders.push_back(h);
+            }
     }
     if (loot && step.item)
     {
@@ -3640,7 +3701,13 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             }
             TaskView view;
             if (!w.TaskBags(*step, view))
+            {
+                f.taskBagsComplete = false;
+                f.taskBagsRow = run.step;
+                f.taskCarrierPinned = false;
+                f.taskItemHolders.clear();
                 break;
+            }
             // An order whose bot is gone is retired and the step is read again from a fresh pick (a policy that retires keeps no stale answer).
             if (ReadTaskFacts(f, run, *step, lead.name, view))
             {
