@@ -75,6 +75,19 @@ class IdCheckWiring(unittest.TestCase):
         self.assertIn("struct TableResult", pure)
         self.assertIn("IdCheckSummary(std::vector<TableResult> const&", pure)
 
+    def test_host_checks_isolated_start_zones_against_the_area_table(self):
+        # #1250: every AiPlayerbot.IsolatedStartZones id must name an area table row, logged at boot.
+        source = HOST_CPP.read_text(encoding="utf-8")
+        self.assertIn("sPlayerbotAIConfig.isolatedStartZones", source)
+        self.assertIn("sAreaTableStore.LookupEntry", source)
+        self.assertIn("IsolatedZonesMissing", source)
+        self.assertIn('TC_LOG_ERROR("server.loading"', source)
+        log_at = source.find("void LogBootCheck()")
+        self.assertNotEqual(log_at, -1)
+        self.assertIn("LogIsolatedStartZones();", source[log_at:log_at + 200])
+        pure = PURE.read_text(encoding="utf-8")
+        self.assertIn("IsolatedZonesMissing(std::vector<std::uint32_t> ids, Exists exists)", pure)
+
     def test_accessors_live_in_the_policy_headers(self):
         self.assertIn("AllPortalSpellIds", PORTALS.read_text(encoding="utf-8"))
         self.assertIn("AllMountItemIds", MOUNTS.read_text(encoding="utf-8"))
