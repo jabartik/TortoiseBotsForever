@@ -47,13 +47,15 @@ struct FakeBasket
     float ownRelevance = 0.0f;
     FakeEvent ownEvent;
     uint32_t lentTick = 0;
+    uint32_t rankTick;
+    uint32_t ownTick = 0;
     bool borrowed = false;
     float fallbackRelevance = 0.0f;
     FakeEvent fallbackEvent;
 
     FakeBasket(std::string name, float rel, Origin org, uint32_t tick, uint32_t ms, int ev = 0)
         : action(new FakeNode(name)), relevance(rel), skipPrerequisites(false), event{ev}, origin(org),
-          source(nullptr), createdMs(ms), createdTick(tick), lastSeenTick(tick) {}
+          source(nullptr), createdMs(ms), createdTick(tick), lastSeenTick(tick), rankTick(tick) {}
 
     FakeNode* getAction() { return action; }
     void setAction(FakeNode* a) { action = a; }
@@ -73,8 +75,8 @@ struct FakeBasket
     void setLastSeenTick(uint32_t tick) { if (tick > lastSeenTick) lastSeenTick = tick; }
     void lend(float r, const FakeEvent& ev, uint32_t tick)
     {
-        if (!lent) { ownRelevance = relevance; ownEvent = event; lent = true; }
-        relevance = r; event = ev; lentTick = tick;
+        if (!lent) { ownRelevance = relevance; ownEvent = event; ownTick = rankTick; lent = true; }
+        relevance = r; event = ev; lentTick = tick; rankTick = tick;
     }
     void noteOwnRequest(float r, const FakeEvent& ev)
     {
@@ -87,10 +89,12 @@ struct FakeBasket
     bool isLent() const { return lent; }
     float getOwnRelevance() const { return ownRelevance; }
     FakeEvent getOwnEvent() const { return ownEvent; }
-    void markLoan(float own, const FakeEvent& ev, uint32_t tick) { lent = true; ownRelevance = own; ownEvent = ev; lentTick = tick; }
+    void markLoan(float own, const FakeEvent& ev, uint32_t tick) { lent = true; ownRelevance = own; ownEvent = ev; ownTick = tick; lentTick = tick; rankTick = tick; }
     uint32_t getLentTick() const { return lentTick; }
-    void restoreLent() { if (lent) { relevance = ownRelevance; event = ownEvent; lent = false; } }
+    void restoreLent() { if (lent) { relevance = ownRelevance; event = ownEvent; rankTick = ownTick; lent = false; } }
     void clearLent() { lent = false; }
+    uint32_t getRankTick() const { return rankTick; }
+    void setRankTick(uint32_t tick) { rankTick = tick; }
     void setOrigin(Origin o, void* s) { origin = o; source = s; }
 };
 
