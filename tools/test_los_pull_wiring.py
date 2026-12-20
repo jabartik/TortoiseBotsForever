@@ -250,8 +250,9 @@ class LosPullWiringTest(unittest.TestCase):
         # release gives back the follow it replaced, never the bot's configured default.
         move = body(RUN_ORDERS, "OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs, bool gather)")
         sel = move.index("DungeonRun::LosMoveFollowerOrder(ctx.losSerial,")
-        self.assertIn("ai::PlanDistance(", move[sel:])
-        self.assertIn("following);", move[sel:])
+        # The distance is bot -> lead (passing the lead twice reads 0 yd and drags a 30.5 yd follower).
+        self.assertRegex(move[sel:], r"ai::PlanDistance\(bot->GetPositionX\(\), bot->GetPositionY\(\), bot->GetPositionZ\(\),\s+"
+                         r"lead->GetPositionX\(\),\s+lead->GetPositionY\(\), lead->GetPositionZ\(\)\),\s+following\);")
         stay = move.index("DungeonRun::LosMoveFollower::Stay", sel)
         self.assertIn("h3::LosStragglerHoldReady(bot, ctx.losSerial, why)", move[stay:])
         self.assertIn("h3::ApplyLosStragglerHold(bot, ctx.losSerial, why)", move[stay:])

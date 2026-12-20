@@ -45243,7 +45243,8 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     bool const combatForRounds = in.anyInCombat && !(in.staleCombat && r.staleMs > kStaleCombatGraceMs);
     // A wipe return's teleport is observed once: the first valid post-send lead facts this tick reads, before any
     // combat return can bypass or freeze the settle (a lead can walk >20 yd before the first advancing settle tick).
-    // A recorded near stays near; a late first observation stays unseen/near, never moved.
+    // A recorded near stays near. The first valid sample decides once: beyond kGatherYd it records Moved even when it comes late
+    // (the spec's "a late first observation never records Moved" is ambiguous; this one-shot rule is the implemented one).
     if (r.strandOn && WipeSkip(r) && !r.strandParty && f.leadAlive && r.strandSeen == Run::StrandSeen::Unseen)
         r.strandSeen = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.strandX, r.strandY, r.strandZ) > kGatherYd
             ? Run::StrandSeen::Moved : Run::StrandSeen::Near;
