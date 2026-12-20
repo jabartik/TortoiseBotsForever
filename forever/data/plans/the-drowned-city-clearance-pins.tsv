@@ -9,3 +9,7 @@ leg	seq	kind	id	floor_yd	class	reason
 1	38	pack	48100079	5.1	route	the walk from the deck landing to group 22 starts 5.2 yd from group 26's 268462 48100079 (pulled at seq 43); walked by two full runs without waking it
 1	41	pack	48100079	11.6	route	the island-edge via -13504.0 2649.6 is 11.7 yd from group 26's 268462 48100079 (pulled at seq 43); walked by the first full run without waking it
 1	44	pack	48100094	13.2	route	the stand -13469.07 2602.67 is 13.3 yd from the Undying Offering 263899 48100094, which seq 45 pulls from that stand; the stand is the point of the pull
+1	45	pack	48100094	13.2	route	the pull from the stand at seq 44 is 13.3 yd from the sleeping Undying Offering 263899 48100094 (group 27, bypassed); proven live 12-20: tdcseg60 + tdc-full3, 0 deaths
+1	46	pack	48100091	2.9	route	the stored hop from the old pull point starts 3.0 yd from the sleeping Undying Offering 263899 48100091; proven live 12-20: tdcseg60 + tdc-full3, 0 deaths
+1	46	pack	48100094	7.8	route	the stored hop from the old pull point passes 7.9 yd from the sleeping Undying Offering 263899 48100094; proven live 12-20: tdcseg60 + tdc-full3, 0 deaths
+1	46	pack	48100095	0.1	route	the stored hop from the old pull point starts 0.2 yd from the sleeping Undying Offering 263899 48100095; proven live 12-20: tdcseg60 + tdc-full3, 0 deaths
