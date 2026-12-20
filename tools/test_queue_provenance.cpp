@@ -251,12 +251,24 @@ int main()
         delete chain.action;
 
         FakeBasket trigger("pull action", 30.0f, Origin::Trigger, 1, 100, 1);
-        MergeIntoEntry(&trigger, new FakeBasket("pull action", 10.0f, Origin::Continuer, 1, 100, 3));
+        MergeIntoEntry(&trigger, new FakeBasket("pull action", 10.0f, Origin::Continuer, 2, 100, 3));
         CHECK(trigger.origin == Origin::Continuer);
         CHECK(trigger.relevance == 10.0f);
         CHECK(trigger.event.code == 3);
         CHECK(trigger.createdMs == 100);
         delete trigger.action;
+
+        // The trigger's rank is this tick's observation (same tick): the chain takes the entry but the entry keeps the
+        // trigger's relevance and event as a one-tick loan, the chain's own request saved aside.
+        FakeBasket sameTick("pull action", 30.0f, Origin::Trigger, 1, 100, 1);
+        MergeIntoEntry(&sameTick, new FakeBasket("pull action", 10.0f, Origin::Continuer, 1, 100, 3));
+        CHECK(sameTick.origin == Origin::Continuer);
+        CHECK(sameTick.relevance == 30.0f);
+        CHECK(sameTick.event.code == 1);
+        CHECK(sameTick.lent);
+        CHECK(sameTick.getOwnRelevance() == 10.0f);
+        CHECK(sameTick.ownEvent.code == 3);
+        delete sameTick.action;
 
         FakeBasket loaned("pull action", 30.0f, Origin::Continuer, 1, 100, 9);
         loaned.lent = true;
