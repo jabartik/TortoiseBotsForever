@@ -35899,7 +35899,7 @@ inline WanderRead ReadWanderHold(const Run& r, const Facts& f, const PlanStep& s
                 out.held = &u;
             if (r.standPullStatic.count(u.guid))
                 return out;
-            if (u.losLead && shotYdOf(u) <= inShot)
+            if (u.losLead && shotYdOf(u) <= inShot && StandPullLosAheadOk(u))
             {
                 inShotNow = true; // the gate shoots it
                 continue;
@@ -35941,7 +35941,8 @@ inline WanderTick WanderHoldTick(Run& r, const Facts& f, const PlanStep& s, std:
     if (read.verdict == WanderEligibility::InShot)
         // Released: the hold's clock is kept, the gate shoots the unit in shot this tick, and the stall recovery stays out of
         // this tick too (FightStep). A tick that never held is today's tick.
-        return holding ? WanderTick::Released : WanderTick::Off;
+        // A blocked wanderer (sight or look-ahead veto) beside a clear unit in shot is deferred on tick one too (read.waited).
+        return (holding || read.waited) ? WanderTick::Released : WanderTick::Off;
     if (read.verdict != WanderEligibility::Yes || (holding && !read.held))
     {
         if (holding)

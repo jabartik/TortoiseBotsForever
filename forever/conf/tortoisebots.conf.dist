@@ -1501,7 +1501,9 @@ TortoiseBots.Run.AmmoFreeSlotReserve = 0
 #                     still within the tank's shot), how long (0-60 seconds) the party waits at the firing stand for them to
 #                     wander back into shot. A unit that comes into shot is shot; at the ceiling the row pauses with its usual
 #                     line plus the wait, never a pull of its own. 0 keeps the first-tick pause and reads no spawn or
-#                     random-movement fact. Re-read by .reload config; a running run uses the new value on its next tick.
+#                     random-movement fact. A wanderer the sight or the StandPullShotLosAhead look-ahead vetoes counts as a
+#                     wanderer too: it is deferred while a clear neighbour is shot, or waited on until it is in sight.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
 

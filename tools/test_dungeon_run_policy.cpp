@@ -106461,6 +106461,100 @@ static void TestWanderWaitUnusableStepOffStillWaits()
     check(20.0f, 25.0f);
 }
 
+// 40. A wanderer the sight vetoes (losLead false) beside a clear neighbour in shot: with the key the gate shoots the neighbour on
+// tick one (the blocked wanderer is deferred, no pause); key off is today's pause.
+static void TestWanderWaitBlockedWandererDefersToAClearNeighbour()
+{
+    auto build = [](Facts& f)
+    {
+        f = WanderFacts(27.4f);
+        UnitFact blocked = f.units.front();
+        blocked.guid = 10;
+        blocked.entry = 11369;
+        blocked.distLead = 28.6f;
+        blocked.losLead = false;
+        f.units.push_back(blocked);
+    };
+    {
+        TuningGuard guard;
+        SetWanderWait(30);
+        DungeonPlan plan = WanderPlan();
+        Run r = Start(&plan, 1);
+        Facts f;
+        build(f);
+        CHECK(Tick(r, f) == "pullback 9");
+        CHECK(r.state == State::Running && r.standPullStatic.count(10) == 0);
+    }
+    {
+        TuningGuard guard;
+        SetWanderWait(0);
+        DungeonPlan plan = WanderPlan();
+        Run r = Start(&plan, 1);
+        Facts f;
+        build(f);
+        Tick(r, f);
+        CHECK(r.state == State::Paused);
+    }
+}
+
+// 41. StandPullShotLosAhead vetoes the wanderer's shot (the sight 2 s ahead fails): with the key it waits for sight, or shoots a
+// clear neighbour on tick one; key off pauses as today.
+static void TestWanderWaitAheadBlockedWandererWaitsOrDefers()
+{
+    auto setAhead = [](UnitFact& u, bool ok)
+    {
+        u.losStandKnown = true;
+        u.losStand = true;
+        u.losStandAhead = ok;
+    };
+    auto withAhead = []
+    {
+        RunTuning tuned = Tuning();
+        tuned.standPullShotLosAhead = true;
+        SetTuning(tuned);
+    };
+    { // alone: waits, then shoots when the ahead sight clears
+        TuningGuard guard;
+        SetWanderWait(30);
+        withAhead();
+        DungeonPlan plan = WanderPlan();
+        Run r = Start(&plan, 1);
+        Facts f = WanderFacts(27.4f);
+        setAhead(f.units.front(), false);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.wanderHold.guid == 9 && !r.wanderHold.spent);
+        setAhead(f.units.front(), true);
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+    { // with a clear neighbour: shoots it on tick one
+        TuningGuard guard;
+        SetWanderWait(30);
+        withAhead();
+        DungeonPlan plan = WanderPlan();
+        Run r = Start(&plan, 1);
+        Facts f = WanderFacts(27.4f);
+        setAhead(f.units.front(), false);
+        UnitFact clear = f.units.front();
+        clear.guid = 10;
+        clear.entry = 11369;
+        setAhead(clear, true);
+        f.units.push_back(clear);
+        CHECK(Tick(r, f) == "pullback 10");
+        CHECK(r.state == State::Running);
+    }
+    { // key off: today's pause
+        TuningGuard guard;
+        SetWanderWait(0);
+        withAhead();
+        DungeonPlan plan = WanderPlan();
+        Run r = Start(&plan, 1);
+        Facts f = WanderFacts(27.4f);
+        setAhead(f.units.front(), false);
+        Tick(r, f);
+        CHECK(r.state == State::Paused);
+    }
+}
+
 // TortoiseBots.Run.WipeReturnOwnStand: a wipe on a stand-pull row, survived and returned to an earlier point, walks back to
 // that pull's firing stand when only the pull's own pack (OwnPullUnit) holds it and no member fights.
 static DungeonPlan WipeOwnStandPlan()
@@ -107518,6 +107612,8 @@ int main()
     TestWanderWaitSpawnBeyondTheShotIgnoresTheWander();
     TestWanderWaitDisabledMidHoldTakesTodaysPath();
     TestWanderWaitUnusableStepOffStillWaits();
+    TestWanderWaitBlockedWandererDefersToAClearNeighbour();
+    TestWanderWaitAheadBlockedWandererWaitsOrDefers();
     TestWanderWaitUnseenRowIsTodaysPath();
     TestWanderWaitMixedPackIsTodaysPath();
     TestWanderWaitStaticNeighbourIsTodaysPause();
