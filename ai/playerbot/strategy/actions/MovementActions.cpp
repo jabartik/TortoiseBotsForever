@@ -31,6 +31,7 @@
 #include "host/travel/TbAsyncTravelPathRequest.h"
 #include "host/TbGuidKey.h"
 #include "host/TbGameObjectUse.h"
+#include "host/TbAreaTriggerUse.h"
 #include "host/TbPerfGuard.h"
 #include "host/bg/TbBgObjective.h"
 #include "playerbot/GrindSpotPolicy.h"
@@ -1459,7 +1460,16 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
     if (currentPoint.type == PathNodeType::NODE_AREA_TRIGGER)
     {
         if (currentPoint.entry)
+        {
             AI_VALUE(LastMovement&, "last area trigger").lastAreaTrigger = currentPoint.entry;
+            if (tbhost::EnterAreaTrigger(bot, currentPoint.entry))
+                return true;
+            // The core said no (conditions, level, an instance rule): the route planner leaves this trigger out for a
+            // while (TravelCostContext::canUseAreaTrigger), so the next route goes another way or the target drops.
+            SET_AI_VALUE2(time_t, "manual time", "area trigger refused::" + std::to_string(currentPoint.entry),
+                time(nullptr) + 600);
+            return false;
+        }
         else
             return bot->TeleportTo(nextPoint.point.GetMapId(), nextPoint.point.getX(), nextPoint.point.getY(), nextPoint.point.getZ(), nextPoint.point.getO(), TELE_TO_NONE);
     }

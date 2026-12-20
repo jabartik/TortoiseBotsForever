@@ -2290,11 +2290,12 @@ public:
         // The long travel routes searched in the bot pass's slices (host/travel/TbAsyncTravelPath.h).
         tbhost::travel::asyncpath::Stats const paths = tbhost::travel::asyncpath::TakeStats();
         if (paths.workers)
-            handler->PSendSysMessage("TortoiseBots: travel paths: %u worker(s); %llu queued, %llu searched, %llu delivered, %llu dropped; "
+            handler->PSendSysMessage("TortoiseBots: travel paths: %u worker(s); %llu queued (%llu pick routes), %llu searched, %llu delivered (%llu pick routes), %llu dropped; "
                 "(moved %llu, other end %llu, stale %llu, bot changed %llu); "
                 "%llu slice(s) avg %llu us, max %llu us, close wait max %llu us; longest ask-to-route %llu ms; search avg %llu ms, max %llu ms, over 5 s %llu; longest step %llu us, logic %llu us.",
-                paths.workers, (unsigned long long)paths.queued, (unsigned long long)paths.finished,
-                (unsigned long long)paths.delivered, (unsigned long long)paths.dropped,
+                paths.workers, (unsigned long long)paths.queued, (unsigned long long)paths.queuedRoutes,
+                (unsigned long long)paths.finished,
+                (unsigned long long)paths.delivered, (unsigned long long)paths.deliveredRoutes, (unsigned long long)paths.dropped,
                 (unsigned long long)paths.droppedMoved, (unsigned long long)paths.droppedOtherEnd,
                 (unsigned long long)paths.droppedStale, (unsigned long long)paths.droppedBotChanged,
                 (unsigned long long)paths.slices,
