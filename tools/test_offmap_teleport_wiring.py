@@ -28,14 +28,9 @@ class OffMapTeleportWiringTest(unittest.TestCase):
 
     def test_host_fact_reads_the_connected_lead_and_its_teleport_destination(self):
         helper = body(RUN, "uint32 LeadTravelMap(Player* lead)", "\n}\n")
-        self.assertIn("uint32 const last = lead->GetMapId();", helper)
-        self.assertIn("if (lead->IsAlive() && lead->IsBeingTeleported())", helper)
-        self.assertIn("uint32 const dest = lead->GetTeleportDest().Location.GetMapId();", helper)
-        self.assertIn("if (dest != MAPID_INVALID)", helper)
-        self.assertIn("return dest;", helper)
-        self.assertIn("return last;", helper)
-        # A dead lead keeps the old map (the #313 path is unchanged); a living lead's teleport destination is used.
-        self.assertLess(helper.index("if (lead->IsAlive() && lead->IsBeingTeleported())"), helper.index("return dest;"))
+        # The rule is run::facts::LeadTravelMapOf (driven by the compiled policy test); the host only reads the core.
+        self.assertIn("return run::facts::LeadTravelMapOf(lead->IsAlive(), lead->IsBeingTeleported(), lead->GetMapId(),", helper)
+        self.assertIn("lead->IsBeingTeleported() ? lead->GetTeleportDest().Location.GetMapId() : MAPID_INVALID);", helper)
 
     def test_running_and_paused_ticks_use_the_connected_lead(self):
         self.assertIn("Player* const leadConnected = ObjectAccessor::FindConnectedPlayer(rec.leader);", RUN)

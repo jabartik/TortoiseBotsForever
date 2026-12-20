@@ -93428,25 +93428,34 @@ static void TestFightTetherOfMemberGluePath()
     CHECK(StandLeashFightBack(r) && r.standHoldStep == r.standLeashStep);
     CHECK(StandLeashTankOnStandSide(r, kDmnTX, kDmnTY, kDmnTZ));
 
-    // FightTetherOfMember's read, as the policy sees it.
-    auto readTether = [&base](Run const& run, bool leadAlive, float tx, float ty, float tz, bool tankHoldEnabled)
+    // FightTetherOfMember's read: the host calls run::facts::FightTetherRead, so this drives that very function (a nondefault
+    // limit, so a host that dropped the live key for the default would show).
+    float const liveLimit = 28.0f;
+    auto readTether = [&base, liveLimit](Run const& run, bool leadAlive, float tx, float ty, float tz, bool tankHoldEnabled)
     {
         ai::FightTether out;
-        if (!ai::FightTetherRunApplies(base))
-            return out;
-        ai::StandPullLeash const l = StandLeashFor(run);
-        out = ai::FightTether();
-        out.on = true;
-        out.limitYd = ai::kFightTetherYd;
-        ai::FightTetherAnchor(out, ai::FightTetherAnchorIsStand(l.on, l.tankReleased, l.fightBackSplit), l.x, l.y, l.z,
-            leadAlive, tx, ty, tz);
-        out.healerToAnchor = ai::FightTetherHealerToAnchor(l.on, l.membersSuspended, l.tankReleased, StandLeashFightBack(run),
-            run.standHoldReleased, tankHoldEnabled && run.standHoldStep == run.standLeashStep,
-            StandLeashTankOnStandSide(run, tx, ty, tz));
+        CHECK(TortoiseBots::run::facts::FightTetherRead(liveLimit, base, run, leadAlive, tx, ty, tz, tankHoldEnabled, out));
         return out;
     };
+    {
+        // The read is off with the key at zero (or below) and for a run the tether does not apply to, and leaves out untouched.
+        ai::FightTether untouched;
+        CHECK(!TortoiseBots::run::facts::FightTetherRead(0.0f, base, r, true, kDmnTX, kDmnTY, kDmnTZ, true, untouched) && !untouched.on);
+        CHECK(!TortoiseBots::run::facts::FightTetherRead(-1.0f, base, r, true, kDmnTX, kDmnTY, kDmnTZ, true, untouched) && !untouched.on);
+        auto lead = base; lead.isLead = true;
+        CHECK(!TortoiseBots::run::facts::FightTetherRead(liveLimit, lead, r, true, kDmnTX, kDmnTY, kDmnTZ, true, untouched) && !untouched.on);
+    }
     ai::FightTether t = readTether(r, true, kDmnTX, kDmnTY, kDmnTZ, true);
-    CHECK(t.on && t.anchorIsStand);
+    CHECK(t.on && t.anchorIsStand && t.limitYd == liveLimit);
+    // The live limit, not the default, decides: a ranged member 29 yd from the fight point is outside 28 yd, inside 30.
+    {
+        ai::FightTetherMember near25 = ranged;
+        near25.x = kDmnS2bX + 29.0f;
+        CHECK(ai::FightTetherOutside(t, near25));
+        ai::FightTether def = t;
+        def.limitYd = ai::kFightTetherYd;
+        CHECK(!ai::FightTetherOutside(def, near25));
+    }
     CHECK(t.ax == kDmnS2bX && t.ay == kDmnS2bY && t.az == kDmnS2bZ);
     CHECK(t.tx == kDmnTX && t.ty == kDmnTY && t.tz == kDmnTZ);
     // The ranged member 35 yd off the fight point is outside the 30 yd bound and walked back toward it.
@@ -93505,12 +93514,11 @@ static void TestLeadTravelMapOffMapGluePath()
     std::uint32_t const planMap = 389;
     std::uint32_t const otherMap = 1;
     std::uint32_t const invalidMap = 0xFFFFFFFFu; // MAPID_INVALID
-    // TbRun.cpp LeadTravelMap, as the policy sees its answer.
+    // TbRun.cpp LeadTravelMap calls run::facts::LeadTravelMapOf; the test drives that very function.
     auto travelMap = [invalidMap](bool alive, bool teleporting, std::uint32_t map, std::uint32_t dest)
     {
-        if (alive && teleporting && dest != invalidMap)
-            return dest;
-        return map;
+        CHECK(invalidMap == TortoiseBots::run::facts::kNoMapId);
+        return TortoiseBots::run::facts::LeadTravelMapOf(alive, teleporting, map, dest);
     };
     constexpr bool present = true;
 
@@ -93585,13 +93593,22 @@ static void TestRescueLandingGluePath()
     CHECK(StrandedTeleportTick(r, f, kTickMs, order));
     CHECK(order == "rescue from 0.0 0.0 0.0 to 0.0 0.0 20.0");
     CHECK(r.strandOn && !r.strandApproach);
-    float const plainLandingZ = 20.0f + 0.5f; // the executor's plain rescue landing: order z + 0.5, no floor search
-    CHECK(plainLandingZ == 20.5f);
-    CHECK(RescueSpotJudge(true, 20.0f, 20.0f, false, false, false, false, false) == RescueSpotVerdict::Ok);
-    CHECK(RescueSpotJudge(true, 20.0f, 20.0f, false, true, false, false, false) == RescueSpotVerdict::Wet); // wet landing refuses
-    // A plain rescue never searches the floor: a lower column floor is not read, the order's own z is its floor.
-    CHECK(RescueSpotJudge(true, 20.0f, 20.0f, false, false, false, false, false) == RescueSpotVerdict::Ok);
-
+    // The executor's own landing and judgement (run::facts::RescueLanding, called by DoRescue): liquid is asked at the order's
+    // point AND at the landing. A point dry at its own z but wet at the landing (z + 0.5) is refused; the floor is never searched.
+    {
+        float ground = 0.0f, landing = 0.0f;
+        auto dry = [](float, float, float) { return false; };
+        auto swimOk = [](float, float, float) { return true; };
+        CHECK(TortoiseBots::run::facts::RescueLanding(false, false, 0.0f, 0.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            == RescueSpotVerdict::Ok);
+        CHECK(ground == 20.0f && landing == 20.5f);
+        auto wetAtLanding = [](float, float, float z) { return z > 20.25f; };
+        CHECK(TortoiseBots::run::facts::RescueLanding(false, false, 0.0f, 0.0f, 0.0f, 20.0f, false, wetAtLanding, swimOk, ground, landing)
+            == RescueSpotVerdict::Wet);
+        // A plain rescue ignores a floor the host happened to hand it.
+        CHECK(TortoiseBots::run::facts::RescueLanding(false, true, 17.0f, 0.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            == RescueSpotVerdict::Ok && ground == 20.0f);
+    }
     // An approach skip: the policy's spot takes the floor under the point (1 yd below: in the 2 yd band) and lands at
     // floor + kSkipFloorAboveYd; the executor searches the same 4 yd floor and judges the same band and landing.
     Facts skipFacts = Party(1000.0f);
@@ -93599,13 +93616,30 @@ static void TestRescueLandingGluePath()
     skipFacts.pointFloorZ = [](float, float, float z) { return z - 1.0f; };
     RescueSpot const spot = RescueSpotOf(&skipFacts, 1000.0f, 0.0f, 20.0f);
     CHECK(spot.Ok() && spot.floorZ == 19.0f && spot.landingZ == 19.0f + kSkipFloorAboveYd);
-    float const searchFloor = 19.0f; // GetHeightCompat(map, x, y, z, true, 4.0f)
-    float const skipLandingZ = searchFloor + kSkipFloorAboveYd;
-    CHECK(skipLandingZ == spot.landingZ);
-    CHECK(RescueSpotJudge(true, searchFloor, 20.0f, false, false, false, false, false) == spot.verdict);
-    CHECK(RescueSpotJudge(true, searchFloor, 20.0f, false, true, false, false, false) == RescueSpotVerdict::Wet);
+    {
+        float ground = 0.0f, landing = 0.0f;
+        auto dry = [](float, float, float) { return false; };
+        auto swimOk = [](float, float, float) { return true; };
+        float const searchFloor = 19.0f; // GetHeightCompat(map, x, y, z, true, 4.0f)
+        CHECK(TortoiseBots::run::facts::RescueLanding(true, true, searchFloor, 1000.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            == spot.verdict);
+        CHECK(ground == searchFloor && landing == spot.landingZ);
+        // Wet only at the landing (floor + kSkipFloorAboveYd), dry at the order's z: refused.
+        auto wetAtLanding = [searchFloor](float, float, float z) { return z == searchFloor + kSkipFloorAboveYd; };
+        CHECK(TortoiseBots::run::facts::RescueLanding(true, true, searchFloor, 1000.0f, 0.0f, 20.0f, false, wetAtLanding, swimOk, ground, landing)
+            == RescueSpotVerdict::Wet);
+        // No floor found under the point: the skip is refused, never landed on the order's own z.
+        CHECK(TortoiseBots::run::facts::RescueLanding(true, false, 0.0f, 1000.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            != RescueSpotVerdict::Ok);
+    }
     // A stacked floor outside the band (more than 2 yd below the order's z) is refused by the skip's judge, never landed on.
-    CHECK(RescueSpotJudge(true, 17.99f, 20.0f, false, false, false, false, false) == RescueSpotVerdict::OffBand);
+    {
+        float ground = 0.0f, landing = 0.0f;
+        auto dry = [](float, float, float) { return false; };
+        auto swimOk = [](float, float, float) { return true; };
+        CHECK(TortoiseBots::run::facts::RescueLanding(true, true, 17.99f, 1000.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            == RescueSpotVerdict::OffBand);
+    }
 }
 
 int main()
