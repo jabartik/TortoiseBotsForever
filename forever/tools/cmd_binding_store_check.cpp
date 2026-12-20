@@ -245,6 +245,7 @@ void TestAFailedSchemaProbeKeepsTheDeleteOwed()
     CHECK(S::store::Save(Party));
     CHECK(CharacterDatabase.rows.size() == 1);
     CharacterDatabase.failSchemaProbe = true;
+    TbCharStore::ForgetColumnCounts();                // the Save above cached the full table: the failing probe must be asked afresh
     CHECK(S::store::Erase(Cmd) == S::store::EraseResult::Pending);
     CHECK(CharacterDatabase.deletes == 0);            // nothing was sent: the guard could not confirm the table
     CHECK(S::store::PendingErase(Cmd));

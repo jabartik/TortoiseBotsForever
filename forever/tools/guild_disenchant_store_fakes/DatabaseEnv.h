@@ -30,6 +30,7 @@ public:
 
     uint64 GetUInt64() const { return _number; }
     uint32 GetUInt32() const { return uint32(_number); }
+    uint8 GetUInt8() const { return uint8(_number); }
     std::string GetString() const { return _text; }
 
 private:
@@ -130,6 +131,8 @@ public:
         }
         return nullptr;
     }
+
+    void Execute(char const* text) { DirectExecute(text); }
 
     void DirectExecute(char const* text)
     {
@@ -263,3 +266,11 @@ private:
 };
 
 inline FakeDatabase CharacterDatabase;
+
+// TbSqlNames.h (the world side of the guard, which TbCharStore.h includes) compiles against a world pool; this store never asks it anything.
+class FakeWorldDatabase
+{
+public:
+    QueryResult Query(char const*) { return nullptr; }
+};
+inline FakeWorldDatabase WorldDatabase;

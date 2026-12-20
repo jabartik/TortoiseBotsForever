@@ -62,6 +62,7 @@ int main()
     //    throw and not attempt a write.
     Reset();
     CharacterDatabase.columns = 7;   // one of the eight required columns is gone
+    TbCharStore::ForgetColumnCounts();   // Reset's own load cached the full table: the shape change must be asked afresh
     G::LoadDisenchantQueue();
     CHECK(!G::IsDisenchantStoreAvailable());
     CHECK(!G::NoteDisenchantQueued(Make(10, 20, 30, 40)));
