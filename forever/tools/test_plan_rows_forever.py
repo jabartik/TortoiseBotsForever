@@ -30380,6 +30380,217 @@ def test_scholomance_ghoul_lower_floor_96_1265():
     return problems
 
 
+SCHOLO_SCOUT_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_24_tortoisebots_plan_scholomance_scout_rows_224_446.sql')
+_SP, _FB, _NOWALK, _CLR, _RESTF = 8192, 67108864, 16777216, 128, 1048576
+
+
+def _scholo_scout_plan():
+    """(error list, plan before the file, steps and units after it, file text, file name)."""
+    name = os.path.basename(SCHOLO_SCOUT_MIG)
+    if not os.path.exists(SCHOLO_SCOUT_MIG):
+        return [f'{name} is missing'], None, None, None, '', name
+    text = open(SCHOLO_SCOUT_MIG, encoding='utf-8').read()
+    before = final_plan('scholomance', skip=name, upto=os.path.basename(SCHOLO_RUN3_MIG))
+    got = apply_migration(before[0], before[1], text, 'scholomance', source=name)
+    return [], before, got[0], got[1], text, name
+
+
+def _scout_leg(got, leg, start=0):
+    return [(s, r) for (l, s), r in sorted(got.items()) if l == leg and s >= start]
+
+
+def _scout_units(got_units, leg, seq):
+    return sorted((int(u['idx']), int(u['entry'])) for u in got_units if int(u['leg']) == leg and int(u['seq']) == seq)
+
+
+def _scout_stand_pulls(got, got_units, leg, entries_ok, flags, near, radius=9.0):
+    """The pull rows of `leg` whose centre is within `radius` of `near` and whose entries are in `entries_ok`: [(seq, row, unit count)]."""
+    out = []
+    for s, r in _scout_leg(got, leg):
+        if r['kind'] == 'pull' and set(str(r['entries']).split(',')) <= set(entries_ok) \
+                and math.hypot(float(r['x']) - near[0], float(r['y']) - near[1]) <= radius:
+            out.append((s, r, len(_scout_units(got_units, leg, s))))
+    return out
+
+
+def test_scholomance_scout_rows_file_1265():
+    """The scout rows file (TBF #1265): header counts match the plan, legs 2 (from seq 8), 3 (from seq 37) and 4 (from seq 41) are
+    replaced by delete and insert (no UPDATE), every other row stays, strings fit 255 characters, no conflict marker, no orphan
+    unit row, and a replay on the result is a no-op."""
+    problems, before, got, got_units, text, name = _scholo_scout_plan()
+    if problems:
+        return problems
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    if not m:
+        return ['the header line with the step, pull group and unit row counts is missing']
+    if (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units)) != tuple(int(g) for g in m.groups()):
+        problems.append(f'the header says {m.groups()} but the plan has {(len(got), sum(1 for s in got.values() if s["kind"] == "pull"), len(got_units))}')
+    if 'designs, not live-proved' not in text.lower():
+        problems.append("the header does not say 'designs, not live-proved'")
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file UPDATEs a step table: it must replace rows by delete and insert')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    starts = {2: 8, 3: 37, 4: 41}
+    for key, row in before[0].items():
+        if (key[0] not in starts or key[1] < starts[key[0]]) and got.get(key) != row:
+            problems.append(f'row {key} below the replaced range changed')
+            break
+    kept = lambda u: int(u['leg']) not in starts or int(u['seq']) < starts[int(u['leg'])]
+    if sorted(map(repr, map(sorted, (x.items() for x in before[1] if kept(x))))) != sorted(map(repr, map(sorted, (x.items() for x in got_units if kept(x))))):
+        problems.append('unit rows below the replaced range changed')
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+def test_scholomance_students_224_1265():
+    """Step 224 (leg 2 seq 8, four Students together): seq 8 rest F 149.3 42.7, 9 move to the stand 141.1 51.7, 10 stand pull (fight back)
+    of the pair 20048951 + 20048952 (2 unit rows), 11 rest F, 12 move, 13 stand pull of 20048956 alone (1 unit row); no flags 0 pull
+    of 10475 is left on leg 2."""
+    problems, before, got, got_units, text, name = _scholo_scout_plan()
+    if problems:
+        return problems
+    want = [(8, 'rest', 0, _RESTF, ''), (9, 'move', 0, 0, ''), (10, 'pull', 30, _FB | _SP, '10475'), (11, 'rest', 0, _RESTF, ''),
+            (12, 'move', 0, 0, ''), (13, 'pull', 30, _FB | _SP, '10475')]
+    for seq, kind, param, flags, entries in want:
+        r = got.get((2, seq))
+        if r is None or (r['kind'], int(r['param']), int(r['flags']), str(r['entries'])) != (kind, param, flags, entries):
+            problems.append(f'leg 2 seq {seq} is {None if r is None else (r["kind"], r["param"], r["flags"], r["entries"])}, not {(kind, param, flags, entries)}')
+    if problems:
+        return problems
+    if abs(float(got[(2, 9)]['x']) - 141.067) > 0.01 or abs(float(got[(2, 9)]['y']) - 51.733) > 0.01:
+        problems.append('the Students stand is not 141.1 51.7')
+    if (len(_scout_units(got_units, 2, 10)), len(_scout_units(got_units, 2, 13))) != (2, 1):
+        problems.append('the Student pulls do not hold 2 and 1 unit rows')
+    for s, r in _scout_leg(got, 2):
+        if r['kind'] == 'pull' and str(r['entries']) == '10475' and int(r['flags']) == 0:
+            problems.append(f'leg 2 seq {s} is still a walk pull of the Students')
+    return problems
+
+
+def test_scholomance_first_halls_246_1265():
+    """Step 246 (leg 2 seq 38): after the path node 259.2 64.0 (seq 31) the first halls are cleared from stands before the walk back
+    (the block starts at seq 37 after the Students rows): rest, stand 254.9 45.6, stand pull of group 4 (4 units, fight back), groups 8+9, the Risen Guard walker 10489 (no walk), a
+    wait_clear, group 10; the old walk-back moves follow and the pull of group 0 (10471,10470, flags 8192) comes after them."""
+    problems, before, got, got_units, text, name = _scholo_scout_plan()
+    if problems:
+        return problems
+    seqs = [s for s, r in _scout_leg(got, 2, 37) if r['kind'] in ('pull', 'wait_clear') and s < 60]
+    kinds = [(got[(2, s)]['kind'], str(got[(2, s)]['entries'])) for s in seqs]
+    if kinds[:5] != [('pull', '10471,10470,10499'), ('pull', '10471,10470'), ('pull', '10489'), ('wait_clear', ''), ('pull', '10471,10470')]:
+        problems.append(f'the first halls block is {kinds}')
+        return problems
+    if got[(2, 37)]['kind'] != 'rest' or abs(float(got[(2, 37)]['x']) - 259.2) > 0.01:
+        problems.append('the block does not start with a rest at 259.2 64.0')
+    g4 = got[(2, seqs[0])]
+    if int(g4['flags']) != (_FB | _SP) or len(_scout_units(got_units, 2, seqs[0])) != 4:
+        problems.append('group 4 is not a fight-back stand pull with four unit rows')
+    if int(got[(2, seqs[2])]['flags']) & _NOWALK == 0:
+        problems.append('the Risen Guard walker pull is not a no-walk stand pull')
+    late = [r for s, r in _scout_leg(got, 2, seqs[-1]) if r['kind'] == 'pull' and str(r['entries']) == '10471,10470' and int(r['flags']) == _SP
+            and abs(float(r['x']) - 231.41) < 0.05]
+    if len(late) != 1:
+        problems.append('the pull of group 0 (231.4 -0.6, flags 8192) is missing after the block')
+    return problems
+
+
+def test_scholomance_polkelt_corpses_277_1265():
+    """Step 277 (leg 2, Unstable Corpses 10480): a rest at the balcony F 207.7 2.1 89.0 and a move to the floor sight stand 231.6 4.85
+    precede group 10; group 10 and group 6 are stand pulls with fight back; group 6 is three pulls of two units each (10480) with a
+    rest F and the stand before each; group 10 is pulled before the first of them."""
+    problems, before, got, got_units, text, name = _scholo_scout_plan()
+    if problems:
+        return problems
+    pulls = [(s, r) for s, r in _scout_leg(got, 2, 60) if r['kind'] == 'pull' and int(r['flags']) == (_FB | _SP)
+             and set(str(r['entries']).split(',')) <= {'10480', '10481'} and float(r['x']) > 235]
+    if len(pulls) != 4:
+        return [f'{len(pulls)} fight-back Unstable Corpse pulls found past seq 60, not group 10 and the three group 6 pairs']
+    g10, sixes = pulls[0], [p for p in pulls[1:4]]
+    if (int(g10[1]['flags']), str(g10[1]['entries'])) != (_FB | _SP, '10480,10481'):
+        problems.append(f'group 10 is {(g10[1]["flags"], g10[1]["entries"])}')
+    for s, r in sixes:
+        n = len(_scout_units(got_units, 2, s))
+        if str(r['entries']) != '10480' or int(r['flags']) != (_FB | _SP) or n != 2:
+            problems.append(f'leg 2 seq {s} is not a stand pull of two 10480 ({r["entries"]}, {r["flags"]}, {n} units)')
+        a, b = got[(2, s - 2)], got[(2, s - 1)]
+        if a['kind'] != 'rest' or abs(float(a['x']) - 207.733) > 0.01 or b['kind'] != 'move' or abs(float(b['x']) - 231.6) > 0.01 or abs(float(b['y']) - 4.85) > 0.01:
+            problems.append(f'leg 2 seq {s} is not preceded by rest F 207.7 2.1 and the floor stand 231.6 4.85')
+    if sum(len(_scout_units(got_units, 2, s)) for s, r in sixes) != 6:
+        problems.append('the three group 6 pulls do not hold the six corpses')
+    return problems
+
+
+def test_scholomance_patrol_335_339_1265():
+    """Step 335 (leg 3 seq 37): the patroller 14861 is pulled alone first (no walk, patrol param 30), then group 3 (10470,10499,10489) is a stand
+    pull with way clearance 8 yd (flags 8320, param 8): never the 30 yd patrol wait. Step 339: group 4 is two stand pulls of two units
+    (10470,10471; flags stand + clearance + fight back, param 18), each after a rest F 251.7 41.3 and the stand 234.9 7.3."""
+    problems, before, got, got_units, text, name = _scholo_scout_plan()
+    if problems:
+        return problems
+    a, b = got.get((3, 37)), got.get((3, 38))
+    if a is None or (a['kind'], str(a['entries']), int(a['flags']), int(a['param'])) != ('pull', '14861', _SP | _NOWALK, 30):
+        problems.append('leg 3 seq 37 is not the lone stand pull of the patroller 14861')
+    if b is None or (b['kind'], str(b['entries']), int(b['flags']), int(b['param'])) != ('pull', '10470,10499,10489', _SP | _CLR, 8):
+        problems.append('leg 3 seq 38 is not group 3 with way clearance 8 yd')
+    g4 = [(s, r) for s, r in _scout_leg(got, 3, 39) if r['kind'] == 'pull' and str(r['entries']) == '10470,10471' and int(r['param']) == 18 and s < 50]
+    if len(g4) != 2:
+        return problems + [f'group 4 is {len(g4)} pulls, not 2']
+    for s, r in g4:
+        if int(r['flags']) != (_SP | _CLR | _FB) or len(_scout_units(got_units, 3, s)) != 2:
+            problems.append(f'leg 3 seq {s} is not a fight-back stand pull of two units')
+        rest, move = got[(3, s - 2)], got[(3, s - 1)]
+        if rest['kind'] != 'rest' or abs(float(rest['x']) - 251.733) > 0.01 or move['kind'] != 'move' or abs(float(move['x']) - 234.9) > 0.01:
+            problems.append(f'leg 3 seq {s} is not preceded by rest F 251.7 41.3 and the stand 234.9 7.3')
+    return problems
+
+
+def test_scholomance_barov_packs_433_446_1265():
+    """Leg 4 jandice_barov: step 433: the Necrofiend pair 11551 is a stand pull (2 unit rows, fight back) from the hall stand 200.0 121.5
+    before the move to 204.0 106.7. Step 443: group 27 is two stand pulls of three units from the stand 233.0 140.8 (fight back at
+    243.4 148.9). Step 446: group 30 is a pair and a four, stand pulls from 234.5 93.8; no leg 4 pull holds more than four units
+    at those two packs."""
+    problems, before, got, got_units, text, name = _scholo_scout_plan()
+    if problems:
+        return problems
+    leg = _scout_leg(got, 4, 40)
+    necro = [(s, r) for s, r in leg if r['kind'] == 'pull' and str(r['entries']) == '11551' and int(r['flags']) == (_FB | _SP)]
+    walk = [s for s, r in leg if r['kind'] == 'move' and abs(float(r['x']) - 204.0) < 0.05 and abs(float(r['y']) - 106.7) < 0.05]
+    if len(necro) != 1 or len(walk) != 1 or necro[0][0] >= walk[0]:
+        problems.append('the Necrofiend stand pull is not before the walk to 204.0 106.7')
+    elif len(_scout_units(got_units, 4, necro[0][0])) != 2 or abs(float(got[(4, necro[0][0] - 1)]['x']) - 200.0) > 0.01:
+        problems.append('the Necrofiend pull has not two unit rows or not the stand 200.0 121.5')
+    g27 = _scout_stand_pulls(got, got_units, 4, {'10485', '10495', '10481'}, _FB | _SP, (235.0, 118.0), 6.0)
+    g27 = [x for x in g27 if int(x[1]['flags']) == (_FB | _SP)]
+    if len(g27) != 2 or [x[2] for x in g27] != [3, 3]:
+        problems.append(f'group 27 is not two stand pulls of three: {[(x[0], x[2]) for x in g27]}')
+    else:
+        for s, r, n in g27:
+            st = got[(4, s - 1)]
+            if abs(float(st['x']) - 233.0) > 0.01 or abs(float(st['y']) - 140.8) > 0.01 or abs(float(got[(4, s - 2)]['x']) - 243.4) > 0.01:
+                problems.append(f'leg 4 seq {s} is not fought back from the stand 233.0 140.8 with F 243.4 148.9')
+    g30 = _scout_stand_pulls(got, got_units, 4, {'10481', '10485', '10495'}, _FB | _SP, (250.0, 95.0), 6.0)
+    g30 = [x for x in g30 if int(x[1]['flags']) == (_FB | _SP)]
+    if [x[2] for x in g30] != [2, 4]:
+        problems.append(f'group 30 is not a pair and a four: {[(x[0], x[2]) for x in g30]}')
+    else:
+        for s, r, n in g30:
+            st = got[(4, s - 1)]
+            if abs(float(st['x']) - 234.5) > 0.01 or abs(float(st['y']) - 93.8) > 0.01:
+                problems.append(f'leg 4 seq {s} is not pulled from the stand 234.5 93.8')
+    for s, r in _scout_leg(got, 4, 41):
+        if r['kind'] == 'pull' and int(r['flags']) == 0 and len(_scout_units(got_units, 4, s)) >= 6 and \
+                (abs(float(r['x']) - 237.3) < 8 and abs(float(r['y']) - 123.6) < 8 or abs(float(r['x']) - 250.0) < 8 and abs(float(r['y']) - 95.7) < 8):
+            problems.append(f'leg 4 seq {s} is still a six-unit walk pull')
+    return problems
+
+
 
 def main():
     test_reanchor_rules()
@@ -31423,6 +31634,17 @@ def main():
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
+    for label, fn in (('scholomance scout rows file 1265', test_scholomance_scout_rows_file_1265),
+                      ('scholomance Students step 224 1265', test_scholomance_students_224_1265),
+                      ('scholomance first halls step 246 1265', test_scholomance_first_halls_246_1265),
+                      ('scholomance Polkelt corpses step 277 1265', test_scholomance_polkelt_corpses_277_1265),
+                      ('scholomance patrol steps 335/339 1265', test_scholomance_patrol_335_339_1265),
+                      ('scholomance Barov packs steps 433-446 1265', test_scholomance_barov_packs_433_446_1265)):
+        problems = fn()
+        print(label + ':', 'PASS' if not problems else 'FAIL')
+        for problem in problems:
+            print('   ', problem)
+        bad += bool(problems)
     print('PASS' if not bad else f'FAIL ({bad} plans/checks)')
     return 1 if bad else 0
 
