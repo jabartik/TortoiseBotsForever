@@ -2,7 +2,7 @@
 id: play-dungeons-the-drowned-city
 title: The Drowned City Guide
 category: play
-summary: The proven Drowned City route for the run leader on map 2970, with its level, five legs, 65 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment proof.
+summary: The proven Drowned City route for the run leader on map 2970, with its levels (proven at 40 and 60), five legs, 65 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment proof.
 tags: [guide, dungeon, the-drowned-city, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -14,26 +14,30 @@ map: 2970
 dungeon: The Drowned City
 order: 16
 reference_order: 33
-level: 60
+level: 40
 proof: full run
 proof_date: 2026-12-20
+proof_note: "also full run 4 at level 60"
 reference_bosses: "Zul'Alai (258905), Var'Taka (258924, with two Brinescale Priestess 260096 as first adds), Captain Dreadrise (260042), Deathless Marrow (260202), Min'loth the Serpent (260243)"
-players_blurb: "The proven route, five legs, 65 pulls and five bosses at level 60, the run keys, the known stops and their fixes."
-guide_blurb: "the five legs, 65 pulls and five bosses, proven end to end at level 60"
+players_blurb: "The proven route, five legs, 65 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
+guide_blurb: "the five legs, 65 pulls and five bosses, proven end to end at levels 40 and 60"
 ---
 
 # The Drowned City Guide
 
-The Drowned City is a Forever-only five-man dungeon on map 2970. The `the_drowned_city` plan has been run end to end:
-full run 4 at level 60 reached the plan's end with every plan boss dead and 0 wipes, and a later segment from step 60
-to Var'Taka passed on the final route.
+The Drowned City is a Forever-only five-man dungeon on map 2970. The `the_drowned_city` plan has been run end to end
+at two party levels: full run 3 at level 40 reached the plan's end with 0 deaths and 0 wipes, and full run 4 at level 60
+reached the plan's end with every plan boss dead and 0 wipes. A later segment from step 60 to Var'Taka also passed on
+the final route.
 
-- **Recommended level:** 60. The dungeon's bosses are level 61-62; full run 4 and the segment proof ran level-60 parties.
+- **Recommended level:** the dungeon's own band, 37-40. The core sets the bosses at levels 37-40
+  (`sql/custom/world/2026_11_19_67_world_forever_the_drowned_city_live.sql`, lines 88-93). Run it at 40, the top of the
+  band; level 60 is also tested.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The proofs ran
   a protection warrior tank with a priest, a mage, a rogue and a hunter.
 - **Plan:** `the_drowned_city` (5 legs, 166 steps: 96 moves, 65 pulls and 5 boss steps; 234 unit rows).
-- **Tank needs a ranged opener.** Several pulls are stand pulls shot from a safe point, so give the tank a bow or gun
-  and ammunition (see the known stops).
+- **Tank needs a ranged opener.** Step 140, the group 13 stand pull at the shaft bottom, is the one stand pull where the
+  tank's bow matters, so give the tank a bow or gun and ammunition (see the known stops).
 
 ## Before you start
 
@@ -55,13 +59,13 @@ DungeonRunMaxMinutes = 240`):
 
 ```text
 AiPlayerbot.DungeonSelfClear = 1
-DungeonRunStallGuards = 1
-DungeonRunAutoCc = 0
-DungeonRunStandPullPreCc = 0
-DungeonRunMaxMinutes = 240
+AiPlayerbot.DungeonRunStallGuards = 1
+AiPlayerbot.DungeonRunAutoCc = 0
+AiPlayerbot.DungeonRunStandPullPreCc = 0
+AiPlayerbot.DungeonRunMaxMinutes = 240
 ```
 
-The segment proof used the same four `DungeonRun...` keys. `AiPlayerbot.DungeonSelfClear` must be on (default `1`).
+The segment proof used the same four `AiPlayerbot.DungeonRun...` keys. `AiPlayerbot.DungeonSelfClear` must be on (default `1`).
 `DungeonRunStallGuards` was already `1`; `DungeonRunAutoCc`, `DungeonRunStandPullPreCc` and `DungeonRunMaxMinutes` were
 absent before the runs (their defaults) and were added for them, then removed again.
 
@@ -122,8 +126,8 @@ named.
   stalled at -13328.2 2925.3. The plan now keeps the party on the lower floor: a stand at the shaft bottom (leg 3 seq
   22, -13331.5 2901.0 -31.818) and a no-walk stand pull shot from it (seq 23); the party never climbs the shaft:
   `2026_12_20_15_tortoisebots_plan_the_drowned_city_leg3_lower_stand.sql`. The proof run passed this step with no pause.
-- **Tank needs a bow or gun in slot 17.** The stand pulls are shot by the tank, so it needs a bow or gun in slot 17 and
-  ammunition. Autogear can take it out: in run 4 it swapped the bow for a weapon with no ammunition at step 140. The fix
+- **Tank needs a bow or gun in slot 17.** Step 140 (leg 3 seq 23, group 13) is the one stand pull on the route, and the
+  tank shoots it, so it needs a bow or gun in slot 17 and ammunition. Autogear can take it out: in run 4 it swapped the bow for a weapon with no ammunition at step 140. The fix
   (keep the ranged weapon in slot 17) is pending. If a run pauses with "the tank has no ranged opener", put the bow back
   (`.tb equip <tank> <bow item> replace`), check the tank has ammunition, and resume with `.tb run resume <tank>`.
 - **The review fixes.** Zin'aka (263742, in no combat log) is out of the route, the two off-mesh packs 268462 and
@@ -132,6 +136,7 @@ named.
 
 ## Proof
 
+- **Full run 3 (level 40):** reached the plan's end with 0 deaths and 0 wipes.
 - **Full run 4 (2026-12-20, level 60, the proof):** level 60 with gearup 60 for all five. The run used the
   committed plan (live/rolling-plans 66b1e1cef) with no live edits, reached the plan's end with all five plan bosses dead,
   and had 0 wipes and one member death. It needed two GameMaster helps: step 4, where a member was moved off the instance
@@ -143,7 +148,8 @@ named.
 
 ## Known limits
 
-- **Level.** The bosses are 61-62 and the dungeon is tuned for level 60; run 4 is the full proof at level 60.
+- **Level.** The core sets the bosses at levels 37-40 (`sql/custom/world/2026_11_19_67_world_forever_the_drowned_city_live.sql`,
+  lines 88-93). Full run 3 proved the plan at level 40 and full run 4 at level 60.
 - **Boss timers are inferred.** Every ability timer in the boss data rows comes from the instance script.
 - **The Primeval Elemental has no step.** It is an optional event boss; the run does not fight it.
 - **An unreachable engaged unit can stall a fight.** A unit under water or on an unreachable platform that is engaged

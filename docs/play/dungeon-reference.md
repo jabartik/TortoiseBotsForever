@@ -60,7 +60,7 @@ For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon 
 | Zul'Farrak | 209 | `zulfarrak` | Antu'sul (8127), Theka the Martyr (7272), Hydromancer Velratha (7795), Gahz'rilla (7273), Witch Doctor Zum'rah (7271), Sandfury Executioner (7274), Shadowpriest Sezz'ziz (7275), Chief Ukorz Sandscalp (7267) | Proven: full run, level 48, 2026-12-10 (Gahz'rilla waived) |
 | Ruins of Lordaeron | 2999 | `ruins_of_lordaeron` | Witherfang (250483), The Baron (250660), Rath'mael (250657), The Abandoned (250631, event hold), Bjork (256097) | Draft (not live-checked) |
 | Alcaz Prison | 2994 | `alcaz_prison` | Tidemistress Ca'zass (255997), The Questioner (256236), Overseer Wrex (255391), Katerina the Cleaner (257016), Blazeroar (255702) | Draft (not live-checked) |
-| The Drowned City | 2970 | `the_drowned_city` | Zul'Alai (258905), Var'Taka (258924, with two Brinescale Priestess 260096 as first adds), Captain Dreadrise (260042), Deathless Marrow (260202), Min'loth the Serpent (260243) | Proven: full run, level 60, 2026-12-20 |
+| The Drowned City | 2970 | `the_drowned_city` | Zul'Alai (258905), Var'Taka (258924, with two Brinescale Priestess 260096 as first adds), Captain Dreadrise (260042), Deathless Marrow (260202), Min'loth the Serpent (260243) | Proven: full run, level 40, 2026-12-20 (also full run 4 at level 60) |
 <!-- END generated: shipped-plans -->
 
 A plan also carries its own walk points, pull groups, doors, loot, object use and waits. The [dungeon run leader](dungeon-run-leader.md) explains which steps the run can perform.
