@@ -669,6 +669,12 @@ bool MoveToTravelTargetAction::TravelMoveMadeNoProgress()
     // reporting success: count it and start a new window, so a continued
     // stand keeps filling the failure budget below.
     noProgressSince = now;
+    // The stored route is reused while its end still matches the destination, wherever it was planned from, and
+    // the spline it launched can circle back to where the bot stands (live: Ironforge, bots standing at King Magni
+    // on a route planned 100 yd behind them). Forget the route and stop the walk: the next move plans from here.
+    lastMove.ClearRoute();
+    if (bot->isMoving())
+        ai->StopMoving();
     return true;
 }
 
