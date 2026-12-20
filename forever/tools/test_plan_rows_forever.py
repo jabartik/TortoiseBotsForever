@@ -6992,6 +6992,7 @@ BRD_LEG8_TORCH_CHAIN = os.path.join(ROOT, 'sql', 'world', '2026_12_19_02_tortois
 BRD_480_STAND = os.path.join(ROOT, 'sql', 'world', '2026_12_20_11_tortoisebots_plan_blackrock_depths_leg2_group5_stand.sql')
 BRD_LEG8_R38 = os.path.join(ROOT, 'sql', 'world', '2026_12_19_04_tortoisebots_plan_blackrock_depths_r38_reservist.sql')
 BRD_R6_R7_SKIP = ('blackrock_depths_r6_hub_bael', 'blackrock_depths_r7_rocknot')
+BRD_LEG2_GROUP5_FIRST = os.path.join(ROOT, 'sql', 'world', '2026_12_21_01_tortoisebots_plan_blackrock_depths_leg2_group5_first.sql')
 
 
 def test_blackrock_depths_leg8_keeper_loot_1217():
@@ -7264,10 +7265,93 @@ def test_blackrock_depths_leg2_group5_stand_1220():
     if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
         problems.append('the migration is not one transaction')
     # the committed rows: seq 32 is still the group 2 pull, so nothing of the stand reaches the final plan
-    rows, _units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP)
+    rows, _units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP, upto=BRD_480_STAND)
     row = rows.get((2, 32))
     if row is None or abs(float(row['x']) - 642.0) < 0.05 and abs(float(row['y']) - 146.0) < 0.05:
         problems.append(f'leg 2 seq 32 of the committed plan is {row!r}: the guard must not match it')
+    return problems
+
+
+def test_blackrock_depths_leg2_group5_first_1221():
+    """Blackrock Depths leg 2 (TBF #1265, runs 39-43): the live edits brd-r17..r20, r29a, run 39 fix2 and brd-476-481-1220 as a
+    committed leg 2 tail (seq 31 on, rewritten whole, units first). Group 5 is pulled first from the 642 146 stand (the 12_20_11
+    migration guarded run 39's live row and matched nothing on the committed rows), then groups 2 and 4 from their r17/r19
+    stands, with a rest at the 636.745 122.286 fight point before each. The group 5 pull also carries StandPullNoWalk (design,
+    not proved live). Steps 932 -> 937, pull groups and unit rows unchanged, the header says so, the migration is idempotent."""
+    problems = []
+    if not os.path.exists(BRD_LEG2_GROUP5_FIRST):
+        return [f'{os.path.basename(BRD_LEG2_GROUP5_FIRST)} is missing']
+    text = open(BRD_LEG2_GROUP5_FIRST, encoding='utf-8').read()
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if len(re.findall(r'\bUPDATE\b', code, re.I)):
+        problems.append('the migration UPDATEs a row: leg 2 from seq 31 is written whole (DELETE + INSERT)')
+    for want in ("DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 2 AND `seq` >= 31;",
+                 "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths' AND `leg` = 2 AND `seq` >= 31;"):
+        if want not in code:
+            problems.append(f'the migration misses {want}')
+    if code.find('DELETE FROM `ai_dungeon_step_unit`') > code.find('DELETE FROM `ai_dungeon_step` '):
+        problems.append('the unit rows are not deleted before the step rows')
+    base, base_units = final_plan('blackrock_depths', upto=BRD_480_STAND)
+    rows, units = final_plan('blackrock_depths')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source='again')
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('applying the migration twice changes the plan: not idempotent')
+    # on a plan that already carries the live chain (the live shape of leg 2) the migration lands on the same rows
+    live = {k: v for k, v in base.items() if not (k[0] == 2 and k[1] >= 31)}
+    live[(2, 31)] = dict(base[(2, 31)], kind='rest', flags=1048576)
+    live_rows, _lu = apply_migration(live, [u for u in base_units if not (int(u['leg']) == 2 and int(u['seq']) >= 31)],
+                                     text, 'blackrock_depths', source='live-shaped')
+    if {k: v for k, v in live_rows.items() if k[0] == 2 and k[1] >= 31} != {k: v for k, v in rows.items() if k[0] == 2 and k[1] >= 31}:
+        problems.append('the migration does not give the same leg 2 tail on a live-shaped plan')
+    # counts
+    n_base, n_new = len(base), len(rows)
+    if n_new != n_base + 5:
+        problems.append(f'steps {n_base} -> {n_new}, expected +5')
+    pulls = lambda rs: sum(1 for r in rs.values() if r['kind'] == 'pull')
+    if pulls(rows) != pulls(base):
+        problems.append(f'pull groups {pulls(base)} -> {pulls(rows)}, expected unchanged')
+    if len(units) != len(base_units):
+        problems.append(f'unit rows {len(base_units)} -> {len(units)}, expected unchanged')
+    head = header_counts(BRD_LEG2_GROUP5_FIRST, 'blackrock_depths')
+    if head != (10, n_new, pulls(rows), len(units)):
+        problems.append(f'header counts {head} != (10, {n_new}, {pulls(rows)}, {len(units)})')
+    # the rows
+    want = {31: ('rest', 636.745, 122.286, 1048576, 0), 32: ('move', 642.0, 146.0, 0, 0),
+            33: ('pull', 663.63, 197.13, 67117184 + 16777216, 30), 34: ('rest', 636.745, 122.286, 1048576, 0),
+            35: ('move', 648.0, 128.0, 0, 0), 36: ('pull', 669.12, 136.16, 67117184, 15),
+            37: ('rest', 636.745, 122.286, 1048576, 0), 38: ('move', 674.0, 129.0, 0, 0),
+            39: ('pull', 730.74, 159.83, 67117184, 15), 40: ('move', 689.186, 187.637, 0, 0), 41: ('boss', 702.416, 184.462, 0, 0)}
+    for seq, (kind, x, y, flags, param) in want.items():
+        r = rows.get((2, seq))
+        if r is None or r['kind'] != kind or abs(float(r['x']) - x) > 0.001 or abs(float(r['y']) - y) > 0.001 \
+                or int(r['flags']) != flags or int(r['param']) != param:
+            problems.append(f'leg 2 seq {seq} is {None if r is None else (r["kind"], r["x"], r["y"], r["flags"], r["param"])}, '
+                            f'not {(kind, x, y, flags, param)}')
+    if (2, 42) in rows:
+        problems.append('leg 2 has a row past seq 41')
+    packs = {33: ('8895,8893,8892,8894', 5), 36: ('8894,8893,8895', 5), 39: ('8894,8893,8895,8892', 5)}
+    for seq, (ents, n) in packs.items():
+        r = rows.get((2, seq))
+        own = [u for u in units if int(u['leg']) == 2 and int(u['seq']) == seq]
+        if r is None or r['entries'] != ents or len(own) != n or [int(u['idx']) for u in own] != list(range(n)):
+            problems.append(f'leg 2 seq {seq}: entries/unit rows are not {ents} x{n}')
+    stray = sorted({int(u['seq']) for u in units if int(u['leg']) == 2 and int(u['seq']) >= 31} - {33, 36, 39, 41})
+    if stray:
+        problems.append(f'unit rows on non-pull seqs {stray}')
+    # the stand of group 5 keeps 25 yd from group 2's spawns (the 480 pin) and stays in the 28.5 yd shot of group 5
+    g2 = [u for u in units if int(u['leg']) == 2 and int(u['seq']) == 36]
+    stand = (642.0, 146.0)
+    if g2 and min(math.dist(stand, (float(u['x']), float(u['y']))) for u in g2) < 24.9:
+        problems.append('the group 5 stand is under 24.9 yd from a group 2 spawn')
+    if not 20.0 <= math.dist(stand, (659.8, 156.2)) <= 28.5:
+        problems.append('the group 5 stand is not 20-28.5 yd from its lap node 5 (659.8 156.2): out of the shot or too close')
+    # the plan keeps its clearance: no new leg 2 error
+    base_errs = [e for e in PC.clearance_errors(base, base_units, 230) if re.match(r'leg 2 ', e)]
+    errs = [e for e in PC.clearance_errors(rows, units, 230) if re.match(r'leg 2 ', e)]
+    if len(errs) > len(base_errs):
+        problems.append(f'plan_clearance reports {len(errs)} leg 2 errors, more than the {len(base_errs)} before')
     return problems
 
 
@@ -7283,7 +7367,7 @@ def test_blackrock_depths_leg8_r38_reservist_1219():
     if not os.path.exists(BRD_LEG8_R38):
         return [f'{os.path.basename(BRD_LEG8_R38)} is missing']
     text = open(BRD_LEG8_R38, encoding='utf-8').read()
-    rows, units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP)
+    rows, units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP, upto=BRD_LEG8_R38)
     base, base_units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP, upto=BRD_LEG8_TORCH_CHAIN)
     as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
     got_u, base_u = as_map(units), as_map(base_units)
@@ -31256,6 +31340,12 @@ def main():
 
     problems = test_blackrock_depths_leg2_group5_stand_1220()
     print('blackrock_depths leg 2 group 5 stand 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+
+    problems = test_blackrock_depths_leg2_group5_first_1221()
+    print('blackrock_depths leg 2 group 5 first 1221:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
