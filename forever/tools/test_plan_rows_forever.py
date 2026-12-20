@@ -30204,6 +30204,183 @@ def test_the_drowned_city_bypass_group27_1220():
     return problems
 
 
+SCHOLO_RUN3_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_20_tortoisebots_plan_scholomance_full_run3_live_fixes.sql')
+
+
+def _scholo_run3_plan():
+    """(error list, plan before the file, steps and units after it, file text, file name)."""
+    name = os.path.basename(SCHOLO_RUN3_MIG)
+    if not os.path.exists(SCHOLO_RUN3_MIG):
+        return [f'{name} is missing'], None, None, None, '', name
+    text = open(SCHOLO_RUN3_MIG, encoding='utf-8').read()
+    before = final_plan('scholomance', skip=name, upto=name)
+    got = apply_migration(before[0], before[1], text, 'scholomance', source=name)
+    return [], before, got[0], got[1], text, name
+
+
+def _scholo_run3_row(problems, got, seq, kind, xyz, param, flags, entries, radius=None):
+    r = got.get((0, seq))
+    if r is None:
+        problems.append(f'leg 0 seq {seq} is missing')
+        return
+    if r['kind'] != kind or str(r['entries']) != entries or int(r['param']) != param or int(r['flags']) != flags:
+        problems.append(f'leg 0 seq {seq} is {(r["kind"], r["param"], r["flags"], r["entries"])}, '
+                        f'not {(kind, param, flags, entries)}')
+    if xyz is not None and any(abs(float(r[c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), xyz)):
+        problems.append(f'leg 0 seq {seq} is at {(r["x"], r["y"], r["z"])}, not {xyz}')
+    if radius is not None and abs(float(r['radius']) - radius) > 0.001:
+        problems.append(f'leg 0 seq {seq} radius is {r["radius"]}, not {radius}')
+
+
+def _scholo_run3_units(got_units, seq):
+    return sorted((int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3), round(float(u['z']), 3))
+                  for u in got_units if int(u['leg']) == 0 and int(u['seq']) == seq)
+
+
+def test_scholomance_run3_file_1265():
+    """The full run 3 file (TBF #1265): header counts 681 / 133 / 388 and the plan matches them, leg 0 below seq 69 and every other
+    leg stay as they were, the file replaces leg 0 from seq 69 by delete and insert (no UPDATE of seq), strings fit 255
+    characters, and a replay on the result is a no-op."""
+    problems, before, got, got_units, text, name = _scholo_run3_plan()
+    if problems:
+        return problems
+    if '-- scholomance: map 289, 11 legs, 681 steps, 133 pull groups, 388 unit rows' not in text:
+        problems.append('the header line lacks the 681 steps / 133 pull groups / 388 unit rows counts')
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file UPDATEs a step table: leg 0 must be replaced by delete and insert, never UPDATE seq')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the file is {max(len(s) for s in strings)} characters (want 255 or less)')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    if (len(got), len(got_units)) != (681, 388):
+        problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 681 and 388')
+    if sum(1 for s in got.values() if s['kind'] == 'pull') != 133:
+        problems.append('the plan does not have 133 pull rows')
+    b_rows, b_units = before
+    for key, row in b_rows.items():
+        if (key[0] != 0 or key[1] < 69) and got.get(key) != row:
+            problems.append(f'row {key} outside leg 0 seq >= 69 changed')
+            break
+    old_units = [u for u in b_units if int(u['leg']) != 0 or int(u['seq']) < 69]
+    new_units = [u for u in got_units if int(u['leg']) != 0 or int(u['seq']) < 69]
+    if sorted(map(repr, map(sorted, (x.items() for x in old_units)))) != sorted(map(repr, map(sorted, (x.items() for x in new_units)))):
+        problems.append('unit rows outside leg 0 seq >= 69 changed')
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss')
+           for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step (orphan unit row)')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+def test_scholomance_tutor_split_63_1265():
+    """Full run 3 step 63: after the group 25 pull (seq 68) leg 0 gets rest 69, move 70 (244.0 164.2 109.74), a stand pull of the
+    south-west Spectral Tutor pack at seq 71 (entries 10469,10477,10498, param 12, flags 8320, four unit rows) and rest 72; the
+    old seq 69+ rows follow shifted by +4 (the 11551 move at 73 and pull at 74)."""
+    problems, before, got, got_units, text, name = _scholo_run3_plan()
+    if problems:
+        return problems
+    rest = (259.834, 164.623, 109.848)
+    _scholo_run3_row(problems, got, 67, 'move', rest, 0, 0, '')
+    _scholo_run3_row(problems, got, 68, 'pull', (241.21, 165.53, 109.74), 30, 8192, '10477,10469')
+    _scholo_run3_row(problems, got, 69, 'rest', rest, 0, 1048576, '')
+    _scholo_run3_row(problems, got, 70, 'move', (244.0, 164.2, 109.74), 0, 0, '')
+    _scholo_run3_row(problems, got, 71, 'pull', (216.049, 168.212, 109.723), 12, 8320, '10469,10477,10498', radius=5.0)
+    _scholo_run3_row(problems, got, 72, 'rest', rest, 0, 1048576, '')
+    _scholo_run3_row(problems, got, 73, 'move', (240.0, 148.0, 109.69), 0, 0, '')
+    _scholo_run3_row(problems, got, 74, 'pull', (213.266, 143.69, 109.723), 12, 8320, '11551,10469,10477')
+    want = [(0, 10469, 216.049, 168.212, 109.723), (1, 10477, 214.567, 171.183, 109.723),
+            (2, 10498, 213.02, 168.756, 109.723), (3, 10469, 220.098, 175.74, 109.723)]
+    if _scholo_run3_units(got_units, 71) != want:
+        problems.append(f'leg 0 seq 71 units are {_scholo_run3_units(got_units, 71)}, not the four south-west pack bindings')
+    for seq in (69, 70, 72):
+        if _scholo_run3_units(got_units, seq):
+            problems.append(f'leg 0 seq {seq} has unit rows')
+    b_rows = before[0]
+    for old in (69, 70, 71, 72, 73):
+        o, n = b_rows[(0, old)], got[(0, old + 4)]
+        if any(o[c] != n[c] for c in ('kind', 'x', 'y', 'z', 'param', 'flags', 'entries')):
+            problems.append(f'old leg 0 seq {old} is not at seq {old + 4} unchanged')
+    return problems
+
+
+def test_scholomance_ghoul_room_order_86_1265():
+    """Full run 3 step 86: the ghoul room groups come before the Necrofiend: seq 90 pulls group 33 (8 units) from the stand
+    199.7 124.9, 91 rest, 94 pulls groups 34-35 (7 units), the Necrofiend 11551 stand pull (2 units) from 200.0 121.5 moves to
+    seq 98, each pull has its fight-back move to the hall F 205.0 143.0 behind it."""
+    problems, before, got, got_units, text, name = _scholo_run3_plan()
+    if problems:
+        return problems
+    hall = (205.0, 143.0, 109.75)
+    stand = (199.7, 124.9, 109.8)
+    _scholo_run3_row(problems, got, 85, 'move', (189.3, 128.1, 109.75), 0, 0, '')
+    _scholo_run3_row(problems, got, 86, 'pull', (183.33, 115.03, 109.72), 15, 8320, '10469,10477,10498')
+    _scholo_run3_row(problems, got, 89, 'move', stand, 0, 0, '')
+    _scholo_run3_row(problems, got, 90, 'pull', (200.73, 97.84, 104.59), 12, 67117184, '10495,10485,10481', radius=7.0)
+    _scholo_run3_row(problems, got, 91, 'rest', hall, 0, 1048576, '')
+    _scholo_run3_row(problems, got, 92, 'move', hall, 0, 0, '')
+    _scholo_run3_row(problems, got, 93, 'move', stand, 0, 0, '')
+    _scholo_run3_row(problems, got, 94, 'pull', (218.541, 99.641, 104.798), 30, 67117056, '10485,10481,10495', radius=6.0)
+    _scholo_run3_row(problems, got, 95, 'move', hall, 0, 0, '')
+    _scholo_run3_row(problems, got, 96, 'rest', hall, 0, 1048576, '')
+    _scholo_run3_row(problems, got, 97, 'move', (200.0, 121.5, 109.8), 0, 0, '')
+    _scholo_run3_row(problems, got, 98, 'pull', (201.77, 96.024, 104.244), 30, 67117056, '11551', radius=5.0)
+    for seq, n in ((90, 8), (94, 7), (98, 2)):
+        if len(_scholo_run3_units(got_units, seq)) != n:
+            problems.append(f'leg 0 seq {seq} has {len(_scholo_run3_units(got_units, seq))} unit rows, not {n}')
+    for seq in (87, 88, 89, 91, 92, 93, 95, 96, 97):
+        if _scholo_run3_units(got_units, seq):
+            problems.append(f'leg 0 seq {seq} has unit rows')
+    if 'group 33 only, FIRST in the ghoul room' not in got[(0, 90)]['comment'] or 'AFTER the ghoul room groups 33-35' not in got[(0, 98)]['comment']:
+        problems.append('the comments of seq 90 and 98 do not say the new order')
+    ghoul = sorted((int(u['entry']), round(float(u['x']), 2), round(float(u['y']), 2)) for u in got_units if int(u['leg']) == 0 and int(u['seq']) == 90)
+    if (10481, 204.37, 92.5) not in ghoul:
+        problems.append('the group 33 unit rows did not move with their pull (no 10481 at 204.37 92.5 on seq 90)')
+    return problems
+
+
+def test_scholomance_ghoul_lower_floor_96_1265():
+    """Full run 3 step 96: the walk approach and walk pull of group 36 (old seq 99-100) are gone; seq 99 rest, 100 move to the
+    stand 199.7 124.9, 101 stand pull of the lone 10495 (1 unit), 102 rest, 103 move, 104 stand pull of the six unit cluster
+    (flags 67117056, no walk); no row of leg 0 is a flags 0 pull on the lower floor at 217.93 79.94; later rows are shifted
+    by +4 (seq 105 move 196.6 95.6, 106 pull 11551, 108 group 38 with 5 units)."""
+    problems, before, got, got_units, text, name = _scholo_run3_plan()
+    if problems:
+        return problems
+    hall = (205.0, 143.0, 109.75)
+    stand = (199.7, 124.9, 109.8)
+    _scholo_run3_row(problems, got, 99, 'rest', hall, 0, 1048576, '')
+    _scholo_run3_row(problems, got, 100, 'move', stand, 0, 0, '')
+    _scholo_run3_row(problems, got, 101, 'pull', (215.996, 91.749, 104.798), 30, 67117056, '10495', radius=5.0)
+    _scholo_run3_row(problems, got, 102, 'rest', hall, 0, 1048576, '')
+    _scholo_run3_row(problems, got, 103, 'move', stand, 0, 0, '')
+    _scholo_run3_row(problems, got, 104, 'pull', (217.5, 82.0, 104.798), 30, 67117056, '10481,10485,10495', radius=6.5)
+    _scholo_run3_row(problems, got, 105, 'move', (196.647, 95.614, 104.555), 0, 0, '')
+    _scholo_run3_row(problems, got, 106, 'pull', (210.08, 82.18, 104.24), 0, 0, '11551')
+    _scholo_run3_row(problems, got, 108, 'pull', (181.72, 98.06, 104.8), 0, 0, '10495,10485', radius=5.5)
+    want104 = [(0, 10481, 222.002, 82.261, 104.798), (1, 10485, 211.762, 82.703, 104.327), (2, 10481, 211.762, 82.703, 104.327),
+               (3, 10495, 211.762, 82.703, 104.327), (4, 10485, 215.633, 79.811, 104.798), (5, 10495, 220.372, 73.521, 104.798)]
+    if _scholo_run3_units(got_units, 104) != want104:
+        problems.append(f'leg 0 seq 104 units are {_scholo_run3_units(got_units, 104)}, not the six group 36b bindings')
+    if _scholo_run3_units(got_units, 101) != [(0, 10495, 215.996, 91.749, 104.798)]:
+        problems.append('leg 0 seq 101 is not the lone 10495 unit row')
+    for seq, n in ((106, 1), (108, 5)):
+        if len(_scholo_run3_units(got_units, seq)) != n:
+            problems.append(f'leg 0 seq {seq} has {len(_scholo_run3_units(got_units, seq))} unit rows, not {n}')
+    for seq in (99, 100, 102, 103, 105, 107):
+        if _scholo_run3_units(got_units, seq):
+            problems.append(f'leg 0 seq {seq} has unit rows')
+    for (leg, seq), r in got.items():
+        if leg == 0 and r['kind'] == 'pull' and int(r['flags']) == 0 and abs(float(r['x']) - 217.93) < 0.05 and abs(float(r['y']) - 79.94) < 0.05:
+            problems.append(f'the walk pull of group 36 (217.93 79.94, flags 0) is still at seq {seq}')
+        if leg == 0 and r['kind'] == 'move' and abs(float(r['x']) - 226.133) < 0.05 and abs(float(r['y']) - 102.774) < 0.05:
+            problems.append(f'the walk approach move 226.133 102.774 is still at seq {seq}')
+    return problems
+
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -31223,6 +31400,26 @@ def main():
     bad += bool(problems)
     problems = test_the_drowned_city_bypass_group27_1220()
     print('the_drowned_city bypass group 27 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_run3_file_1265()
+    print('scholomance full run 3 file 1265:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_tutor_split_63_1265()
+    print('scholomance Tutor split step 63 1265:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_ghoul_room_order_86_1265()
+    print('scholomance ghoul room order step 86 1265:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_ghoul_lower_floor_96_1265()
+    print('scholomance ghoul room lower floor step 96 1265:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
