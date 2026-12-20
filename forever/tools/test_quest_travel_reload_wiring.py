@@ -14,6 +14,7 @@ SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text(encoding="utf-8")
 CORE = (ROOT / "forever/src/host/travel/TbTravelCore.cpp").read_text(encoding="utf-8")
 CORE_H = (ROOT / "forever/src/host/travel/TbTravelCore.h").read_text(encoding="utf-8")
 HOST_H = (ROOT / "forever/src/host/TbHostTravelPurposes.h").read_text(encoding="utf-8")
+POLICY = (ROOT / "ai/playerbot/policy/quest/QuestTravelReloadPolicy.h").read_text(encoding="utf-8")
 MGR = (ROOT / "ai/playerbot/TravelMgr.cpp").read_text(encoding="utf-8")
 MGR_H = (ROOT / "ai/playerbot/TravelMgr.h").read_text(encoding="utf-8")
 
@@ -36,14 +37,21 @@ class QuestTravelReload(unittest.TestCase):
     def test_refresh_rebuilds_relation_map_then_destinations(self):
         self.assertIn("void RefreshQuestTravel();", HOST_H)
         refresh = function(CORE, "void RefreshQuestTravel()")
+        self.assertIn("ai::RefreshQuestTravelStages(", refresh)
         self.assertLess(refresh.index("RebuildQuestRelations();"), refresh.index("sTravelMgr.RefreshQuestDestinations();"))
+        stages = function(POLICY, "inline void RefreshQuestTravelStages(")
+        self.assertLess(stages.index("rebuildRelations)()"), stages.index("refreshDestinations)()"))
 
     def test_reload_hook_refreshes_travel_after_eligibility(self):
         start = SCRIPTS.index("void OnAfterReload(std::string_view command) override")
         body = SCRIPTS[start:SCRIPTS.index("void OnWorldInitialized() override", start)]
         quest = body[body.index('command.find("quest")'):body.index('if (command != "reload all"')]
+        self.assertIn("ai::ReloadQuestEligibilityAndTravel(", quest)
         self.assertLess(quest.index("RebuildQuestEligibility();"), quest.index("tbhost::travel::RefreshQuestTravel();"))
-        self.assertIn("else\n                TortoiseBots::h3::ClearQuestEligibility();", quest)
+        self.assertIn("TortoiseBots::h3::ClearQuestEligibility();", quest)
+        reload = function(POLICY, "inline void ReloadQuestEligibilityAndTravel(")
+        self.assertLess(reload.index("rebuildEligibility)()"), reload.index("refreshTravel)()"))
+        self.assertLess(reload.index("refreshTravel)()"), reload.index("else"))
 
     def test_refresh_retires_in_flight_targets_before_delete(self):
         self.assertIn("void RefreshQuestDestinations();", MGR_H)

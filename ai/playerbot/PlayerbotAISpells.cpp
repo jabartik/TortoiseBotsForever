@@ -154,6 +154,41 @@ bool PlayerbotAI::HasAura(std::string name, Unit* unit, bool maxStack, bool chec
         wstrToLower(wnamepart);
     }
 
+    // Every effect the walk below visits belongs to an aura applied to the unit. When none of the applied auras has the
+    // name, the walk would count nothing: answer that at once instead of visiting every aura type (most calls ask
+    // about a buff or debuff that is not there).
+    {
+        Unit::AuraApplicationMap const& applied = unit->GetAppliedAuras();
+        bool candidate = false;
+        if (!ids.empty())
+        {
+            for (uint32 const id : ids)
+                if (applied.find(id) != applied.end())
+                {
+                    candidate = true;
+                    break;
+                }
+        }
+        else
+        {
+            for (auto const& entry : applied)
+            {
+                Aura const* aura = entry.second ? entry.second->GetBase() : nullptr;
+                SpellInfo const* auraInfo = aura ? aura->GetSpellInfo() : nullptr;
+                if (!auraInfo)
+                    continue;
+                std::string const auraName = TbSpellHelpers::SpellName(auraInfo);
+                if (!auraName.empty() && auraName.length() == wnamepart.length() && Utf8FitTo(auraName, wnamepart))
+                {
+                    candidate = true;
+                    break;
+                }
+            }
+        }
+        if (!candidate)
+            return maxAuraAmount >= 0 && maxAuraAmount == 0;
+    }
+
     int auraAmount = 0;
 
 	for (uint32 auraType = SPELL_AURA_BIND_SIGHT; auraType < TOTAL_AURAS; auraType++)
