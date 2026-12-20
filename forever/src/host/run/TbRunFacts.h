@@ -6,7 +6,7 @@
 //
 // Light on purpose (no policy header, no core header beyond Define/ObjectGuid): C6's tick includes it. Compiled with TORTOISEBOTS_SLICE1 only.
 //
-// Threading: world thread only (the run tick in OnBeforeMapsUpdate, World.cpp:2527, while every map is idle). No Player, Unit or Map pointer is kept
+// Threading: world thread only (the run tick in OnBeforeMapsUpdate, World.cpp:2567, while every map is idle). No Player, Unit or Map pointer is kept
 // between calls: a run's state here is guid handles, a path-probe cache and counters.
 #pragma once
 
@@ -57,6 +57,19 @@ struct FactsReport
 // Reads the facts of `rec`'s run into `out` (reset first). `nowMs` is the run tick's clock (GameTime::GetGameTimeMS). Returns false when the leader is
 // not a player in the world: `out` is then `Facts()` with leadAlive=false and the caller pauses the run (spec: "Lead off map").
 bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& out, FactsReport* report = nullptr);
+
+// The lead bot's live floor read for the paused off-floor check: its z, the floor under it, the off-floor judgement and
+// whether the floor could be read. `inWorld` false when the lead is not a player in the world (nothing to judge).
+struct LeadFloorNow
+{
+    bool inWorld = false;
+    bool alive = false;
+    float z = 0.0f;
+    float floorZ = 0.0f;
+    bool offFloor = false;
+    bool floorUnread = true;
+};
+LeadFloorNow ReadLeadFloorNow(Player* lead);
 
 // Guid handles (P keys units by uint64, an ObjectGuid has 128 bits). `HandleFor` issues or finds the handle of a guid; `ResolveHandle` turns a handle
 // the facts carried back into the guid (false: unknown or dropped). Both are per run (the leader's guid).

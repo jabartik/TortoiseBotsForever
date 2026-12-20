@@ -11,6 +11,7 @@
 // Every fact the glue cannot read gets the value that makes the run do LESS (findings rule of slice 1): see RUN-S6-F-FIELDS.tsv, one line per field.
 #pragma once
 
+#include "ai/playerbot/policy/combat/FightTetherPolicy.h"
 #include "runtime/DungeonRunPolicy.h"
 #include "runtime/RaidLayoutPolicy.h"
 
@@ -1331,15 +1332,32 @@ struct LeadGround
     bool inWater = false;
 };
 
-inline void ReadLeadGround(Facts& f, float leadZ, LeadGround const& g)
+struct LeadGroundRead
 {
-    f.leadFloorZ = DungeonRun::LeadFloorZ(g.mapFloorZ, g.probeFound, g.probeZ);
-    f.leadOffFloor = DungeonRun::LeadOffFloorRead(leadZ, g.mmapLoaded, g.mapFloorZ, g.probeFound, g.probeZ, g.inWater,
+    bool offFloor = false;
+    float floorZ = 0.0f;
+    bool floorUnread = true;
+};
+
+inline LeadGroundRead JudgeLeadGround(float leadZ, LeadGround const& g)
+{
+    LeadGroundRead out;
+    out.floorZ = DungeonRun::LeadFloorZ(g.mapFloorZ, g.probeFound, g.probeZ);
+    out.offFloor = DungeonRun::LeadOffFloorRead(leadZ, g.mmapLoaded, g.mapFloorZ, g.probeFound, g.probeZ, g.inWater,
         g.onTransport, g.surfaceFound, g.surfaceZ);
-    f.leadOnTransport = g.onTransport;
     // No navmesh, or no height at all (the floor fell back to the lead's own Z): leadOffFloor false is then "not judged", not "on its floor".
     // Water and a transport are judged states (the lead bot is not hovering), so they stay valid readings.
-    f.leadFloorUnread = !g.mmapLoaded || (!g.surfaceFound && !g.probeFound && !g.inWater && !g.onTransport);
+    out.floorUnread = !g.mmapLoaded || (!g.surfaceFound && !g.probeFound && !g.inWater && !g.onTransport);
+    return out;
+}
+
+inline void ReadLeadGround(Facts& f, float leadZ, LeadGround const& g)
+{
+    LeadGroundRead const read = JudgeLeadGround(leadZ, g);
+    f.leadFloorZ = read.floorZ;
+    f.leadOffFloor = read.offFloor;
+    f.leadOnTransport = g.onTransport;
+    f.leadFloorUnread = read.floorUnread;
 }
 
 // ---- the lead and the guard reads ----
@@ -1728,6 +1746,7 @@ struct StandPullOwnObs
     // The spawn's own body (the map holds it): alive, carrying a stealth or invisibility aura (IsStealthed), in combat. A
     // formation of stealthed bodies is unpullable (Pullable), so StandPullStealthedPass passes the row instead of waiting.
     bool bodyAlive = false;
+    float distPoint = -1.0f;
     bool stealthed = false;
     bool inCombat = false;
     // The whole formation, read by the host over every loaded member of the creature's group (not only the row's own
@@ -1807,6 +1826,7 @@ inline void FillStandPullOwn(Facts& f, std::vector<StandPullOwnObs> const& seen)
     bool anyUnread = false;
     for (StandPullOwnObs const& o : seen)
         anyUnread = anyUnread || o.unread;
+    f.standPullOwnUnread = f.standPullOwnUnread || anyUnread; // the stealth bait: no formation is dead on an unread own spawn
     for (StandPullOwnObs const& o : seen)
     {
         // The formation's own read (formationStealthed: every configured member accounted for, the living ones stealthed and out
@@ -1823,6 +1843,9 @@ inline void FillStandPullOwn(Facts& f, std::vector<StandPullOwnObs> const& seen)
     }
     for (StandPullOwnObs const& o : seen)
     {
+        if (o.alive && o.distPoint >= 0.0f &&
+            (f.standPullOwnNearestYd < 0.0f || o.distPoint < f.standPullOwnNearestYd))
+            f.standPullOwnNearestYd = o.distPoint;
         if (!o.formation)
             continue;
         if (std::find(f.standPullOwnRead.begin(), f.standPullOwnRead.end(), o.formation) == f.standPullOwnRead.end())
@@ -3342,6 +3365,59 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
         bool const read = w.NearbyHostiles(lead.x, lead.y, lead.z, scanRadius, nearby);
         FillFleeRoomForFight(f, lead.x, lead.y, lead.z, scanRadius, nearby, read);
     }
+}
+
+
+// ---- Host reads shared with the tests (#1236): the host reads the core, then calls these, so a test drives the same code. ----
+
+// The core's "no destination set" map id (MAPID_INVALID).
+constexpr std::uint32_t kNoMapId = 0xFFFFFFFFu;
+
+// The map a lead bot belongs to while a teleport is in flight (host LeadTravelMap): a living lead mid-teleport belongs to its
+// destination unless none is set; a dead lead, or one not teleporting, keeps its current/last map (the #313 death rule).
+inline std::uint32_t LeadTravelMapOf(bool alive, bool beingTeleported, std::uint32_t lastMap, std::uint32_t destMap)
+{
+    if (alive && beingTeleported && destMap != kNoMapId)
+        return destMap;
+    return lastMap;
+}
+
+// The fight tether one member reads (host FightTetherOfMember), after the host has gathered its facts: off for a key <= 0 or a
+// run the tether does not apply to; else the limit, the anchor (the stand or the tank) and whether the healer is pinned to it.
+inline bool FightTetherRead(float limitYd, ai::FightTetherRunFacts const& facts, DungeonRun::Run const& run, bool leadAlive,
+    float leadX, float leadY, float leadZ, bool standLeashKeyOn, ai::FightTether& out)
+{
+    if (limitYd <= 0.0f || !ai::FightTetherRunApplies(facts))
+        return false;
+    ai::StandPullLeash const leash = DungeonRun::StandLeashFor(run);
+    out = ai::FightTether();
+    out.on = true;
+    out.limitYd = limitYd;
+    // The stand is the anchor while the leash holds the stand's fight: not once the tank's hold on it was released (no unit came to
+    // the stand: the tank goes to the pack and the ranged members follow it) or a fight-back emergency split lets members follow the
+    // tank past the roam edge. The tank's own pullback run (the roam grace, 15 s) keeps it.
+    ai::FightTetherAnchor(out, ai::FightTetherAnchorIsStand(leash.on, leash.tankReleased, leash.fightBackSplit), leash.x, leash.y,
+        leash.z, leadAlive, leadX, leadY, leadZ);
+    out.healerToAnchor = ai::FightTetherHealerToAnchor(leash.on, leash.membersSuspended, leash.tankReleased,
+        DungeonRun::StandLeashFightBack(run), run.standHoldReleased, standLeashKeyOn && run.standHoldStep == run.standLeashStep,
+        DungeonRun::StandLeashTankOnStandSide(run, leadX, leadY, leadZ));
+    return true;
+}
+
+// The rescue executor's landing (host DoRescue): a plain rescue never re-derives the floor (ground = the order's z, landing
+// z + 0.5); an approach skip lands on the floor found under the point plus kSkipFloorAboveYd (no floor found: the order's z).
+// The verdict is RescueSpotJudge on the numbers the teleport goes to: liquid is asked at the order's point and at the LANDING.
+// wetAt(x, y, z) and swimOkAt(x, y, z) are the host's liquid reads.
+template <class WetAt, class SwimOkAt>
+inline DungeonRun::RescueSpotVerdict RescueLanding(bool skip, bool floorFound, float floor, float x, float y, float z, bool swim,
+    WetAt wetAt, SwimOkAt swimOkAt, float& groundOut, float& landingZOut)
+{
+    groundOut = skip && floorFound ? floor : z;
+    landingZOut = skip ? groundOut + DungeonRun::kSkipFloorAboveYd : z + 0.5f;
+    bool const swimPoint = swim && swimOkAt(x, y, z);
+    bool const swimLanding = swim && swimOkAt(x, y, landingZOut);
+    return DungeonRun::RescueSpotJudge(skip ? floorFound : true, skip ? floor : z, z, wetAt(x, y, z), wetAt(x, y, landingZOut), swim,
+        swimPoint, swimLanding);
 }
 
 }

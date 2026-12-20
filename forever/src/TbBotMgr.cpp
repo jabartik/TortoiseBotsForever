@@ -65,6 +65,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
 #include "host/run/TbRunHooks.h"  // TBF-B1 finding 7: OnBotLogout (an ended run record goes with its leader)
+#include "host/travel/TbAsyncTravelPath.h"
 #endif
 #include "host/TbGameObjectUse.h"
 #include "host/TbH4.h"            // H4: the server-side trigger gate of an `.tb enter map` entry (ServerAtGate)
@@ -80,6 +81,7 @@
 #include "host/TbPetHelpers.h"
 #include "host/pool/TbPoolDb.h"
 #include "host/pool/TbPoolDayRhythm.h"
+#include "ai/playerbot/policy/world/ForeverRacePairs.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -129,7 +131,7 @@ constexpr uint32 EntryNoProgressMs = 20000;
 // Capped so a login or a long pause cannot replay a huge step into the engine.
 constexpr uint32 MaxAiElapsedMs = 10000;
 
-// The core's reason for refusing a far teleport (Map::PlayerCannotEnter, Maps/Map.cpp:1991-2037), in words.
+// The core's reason for refusing a far teleport (Map::PlayerCannotEnter, Maps/Map.cpp:1996-2042), in words.
 std::string AbortReasonText(TransferAbortParams const& denied)
 {
     char const* what = nullptr;
@@ -156,8 +158,8 @@ std::string AbortReasonText(TransferAbortParams const& denied)
 
 namespace
 {
-// L8 (package L): reason TRANSFER_ABORT_DIFFICULTY has two sources (Maps/Map.cpp:2005: no MapDifficulty row, id 0; Player::Satisfy,
-// Entities/Player/Player.cpp:21946: a failed MapDifficultyXCondition, id != 0). For the second, read the failed condition's PlayerCondition: a
+// L8 (package L): reason TRANSFER_ABORT_DIFFICULTY has two sources (Maps/Map.cpp:2010: no MapDifficulty row, id 0; Player::Satisfy,
+// Entities/Player/Player.cpp:22123: a failed MapDifficultyXCondition, id != 0). For the second, read the failed condition's PlayerCondition: a
 // minimum level the player is under is "level too low for this instance (needs N)" (measured live: level 9 refused, 10 allowed for Ragefire
 // Chasm); any other condition is "refused by an entry condition". The text of the other reasons is AbortReasonText's.
 std::string EntryRefusalText(TransferAbortParams const& denied, uint32 mapId, Player* who)
@@ -208,7 +210,7 @@ std::string EntryRefusalCode(TransferAbortParams const& denied, std::string cons
 }
 
 // N1 (package N): the ONE place the module asks the core whether a character may enter a map. Map::PlayerCannotEnter reaches InstanceMap::CannotEnter
-// (Maps/Map.cpp:3151-3157), which ABORTS the server when the player already stands in the instance it is asked about (live: package L, twice). So the
+// (Maps/Map.cpp:3156-3162), which ABORTS the server when the player already stands in the instance it is asked about (live: package L, twice). So the
 // question is never asked for a character that is not in the world, is being teleported, or whose map id IS the one asked about. Returns the code and the
 // reason in words; an empty code = the core has no objection (or the map is not a dungeon).
 // H4 (C1): CanEnterMap (below) and the entry code both go through here: `grep PlayerCannotEnter forever/src` finds this one call.
@@ -362,6 +364,7 @@ BotMgr& BotMgr::Instance()
 void BotMgr::LoadConfig()
 {
     _enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Enable", true);
+    _loginsPerPass = uint32(std::clamp(sConfigMgr->GetIntDefault("TortoiseBots.LoginsPerPass", 1), 0, 100));
     _followDistance = sConfigMgr->GetFloatDefault("TortoiseBots.Spike.FollowDistance", 3.0f);
     _engineByDefault = sConfigMgr->GetBoolDefault("TortoiseBots.Slice.EngineByDefault", false);
     _raidsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.Raid.Enable", false);
@@ -1046,6 +1049,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     h3::ForgetBotRecords(player);
     tbhost::prof::ClearBotErrands(leaving);
     tbhost::travel::ForgetGatherProbes(leaving.GetCounter());   // #302: its gather probe results go with it
+    tbhost::travel::asyncpath::ForgetBot(leaving.GetCounter());
     tbhost::errands::ClearBotCapitalErrands(leaving);
     tbhost::downtime::OnBotLogout(leaving);
     tbhost::ah_market::ClearBotAhMarket(leaving);
@@ -1158,6 +1162,8 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
         return "no such account";
     if (!sObjectMgr->GetPlayerInfo(race, playerClass))
         return "that race and class do not go together";
+    if (!world::IsForeverPair(race, playerClass))
+        return "Forever does not offer that race and class together";
     if (ObjectMgr::CheckPlayerName(name, LOCALE_enUS, true) != CHAR_NAME_SUCCESS)
         return "that name is not allowed";
     if (!sCharacterCache->GetCharacterGuidByName(name).IsEmpty())
@@ -1507,7 +1513,7 @@ BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, Obje
     AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(triggerId);
     if (!at)
         return { "bad-id", "no such area trigger in AreaTrigger.db2" };
-    // The trigger's target: the same row the core's handler reads (areatrigger_teleport, ObjectMgr::GetAreaTrigger, MiscHandler.cpp:706).
+    // The trigger's target: the same row the core's handler reads (areatrigger_teleport, ObjectMgr::GetAreaTrigger, MiscHandler.cpp:704).
     AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(triggerId);
     if (!target)
         return { "bad-id", "the area trigger has no areatrigger_teleport target (it leads nowhere)" };
@@ -1768,7 +1774,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 
     // Followers enter after their leader, into the leader's own instance. The core picks that instance for the follower itself
     // - a human group member's live copy first, then an active instance lock, then the party's recent instance
-    // (MapManager.cpp:267-302) - so the follower is released only when that selection is the leader's copy, read here right
+    // (MapManager.cpp:287-326) - so the follower is released only when that selection is the leader's copy, read here right
     // before the transfer (and again on every step of a queued entry).
     bool leaderIn = true;
     if (!e.leader.IsEmpty())
@@ -1983,7 +1989,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     }
     if (e.direct)
     {
-        // D1's fallback: the handler's last step without the walk (MiscHandler.cpp:798-804): the instance's entrance when it names one, else the trigger's target.
+        // D1's fallback: the handler's last step without the walk (MiscHandler.cpp:796-802): the instance's entrance when it names one, else the trigger's target.
         AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(e.triggerId);
         WorldSafeLocsEntry const* entrance = me->GetInstanceEntrance(e.targetMap);
         bool const started = target && (entrance ? me->TeleportTo(entrance->Loc, TELE_TO_NOT_LEAVE_TRANSPORT) : me->TeleportTo(target->Loc, TELE_TO_NOT_LEAVE_TRANSPORT));
@@ -1996,7 +2002,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     else
     {
         // The core's own area-trigger handler for a bot inside the box: the typed packet {trigger, Entered}; the handler checks the box, the corpse rule,
-        // the entry rule and teleports to the instance's entrance (MiscHandler.cpp:588-806). A bot session is a WorldSession: the handler is a public member.
+        // the entry rule and teleports to the instance's entrance (MiscHandler.cpp:586-804). A bot session is a WorldSession: the handler is a public member.
         WorldPackets::AreaTrigger::AreaTrigger packet{ WorldPacket(CMSG_AREA_TRIGGER) };
         packet.AreaTriggerID = int32(e.triggerId);
         packet.Entered = true;
@@ -2053,7 +2059,7 @@ void BotMgr::MarkPractice(ObjectGuid botGuid)
 }
 
 // D2 (the lead's decision of 2026-11-19): the entrance of a dungeon is given to the instance's script by the host, so a release inside revives the
-// bot at the entrance INSIDE the instance (Player::RepopAtGraveyard asks the script first, Player.cpp:5363-5364, and revives in place for every
+// bot at the entrance INSIDE the instance (Player::RepopAtGraveyard asks the script first, Player.cpp:5389-5390, and revives in place for every
 // non-raid dungeon, :5354; without an entrance it falls to the closest graveyard, which for Ragefire Chasm and an Alliance bot is Razor Hill).
 // InstanceScript::SetEntranceLocation is a public member (InstanceScript.h:293). Once per instance; the trigger the first entry used is the source, else
 // ObjectMgr::GetMapEntranceTrigger(map) (the first areatrigger_teleport row that leads into the map; a dungeon with several entrances needs the entry's own).
@@ -2072,7 +2078,7 @@ bool BotMgr::IsCommandedHere(Bot const& bot, Player* me) const
 // retried at the next think (the log line is once per (map, instance)). The trigger of the last entry into the instance is used only when its target is this
 // map (a stale RFC trigger must not name an entrance for Deadmines); otherwise the first trigger that leads into the map (ObjectMgr::GetMapEntranceTrigger).
 // InstanceScript::SetEntranceLocation is public (InstanceScript.h:293). D2: the bot then revives at the entrance inside the instance after a release
-// (Player::RepopAtGraveyard, Player.cpp:5363-5364) instead of at the zone's graveyard (Razor Hill for Ragefire Chasm).
+// (Player::RepopAtGraveyard, Player.cpp:5389-5390) instead of at the zone's graveyard (Razor Hill for Ragefire Chasm).
 void BotMgr::EnsureEntrance(Bot const& bot, Player* me)
 {
     Map* map = me->GetMap();
@@ -2142,7 +2148,7 @@ bool BotMgr::ReleaseHasEntrance(Player* bot) const
     if (!map || !map->ToInstanceMap() || !map->IsDungeon())
         return true;                      // not inside a dungeon: the stock rules (a graveyard is where the core sends a ghost)
     // The stricter of the two entrance checks (P4's InstanceEntranceKnownCompat names a real world_safe_locs row, H4's was only non-zero): the core's own
-    // lookup (RepopAtGraveyard, Player.cpp:5363-5364) uses the row, so an id with no row would fall back to the zone's graveyard outside.
+    // lookup (RepopAtGraveyard, Player.cpp:5389-5390) uses the row, so an id with no row would fall back to the zone's graveyard outside.
     uint32 const entrance = InstanceEntrance(bot);
     if (entrance != 0 && sObjectMgr->GetWorldSafeLoc(entrance) != nullptr)
         return true;
@@ -2463,18 +2469,22 @@ void BotMgr::UpdateTickBudget(uint32 diff)
     if (!_budgetSynced ||
         config.poolUs != _budgetPoolCeilingUs ||
         config.combatUs != _budgetCombatCeilingUs ||
-        config.targetMs != _budgetTargetMs)
+        config.targetMs != _budgetTargetMs ||
+        config.maxUs != _budgetMaxUs)
     {
         _budgetTargetMs = config.targetMs;
         _budgetPoolCeilingUs = config.poolUs;
         _budgetCombatCeilingUs = config.combatUs;
-        _adaptiveBudget = AdaptiveBudget(config.targetMs, config.poolUs, config.combatUs);
+        _budgetMaxUs = config.maxUs;
+        // A zero ceiling switches the budget off; nothing may grow past it then.
+        uint32 const growCapUs = (config.poolUs == 0 || config.combatUs == 0) ? 0 : config.maxUs;
+        _adaptiveBudget = AdaptiveBudget(config.targetMs, config.poolUs, config.combatUs, growCapUs);
         _budgetSynced = true;
     }
     _budgetGateMs = config.gateMs;
     // The controller decides on the previous world tick and the share of it the
     // budgeted turns took; both are read from the pass before this one.
-    _adaptiveBudget.Update(diff, _lastPoolTurnsMs);
+    _adaptiveBudget.Update(diff, _lastPoolTurnsMs, _poolCut);
 
     uint64 const poolUs = _adaptiveBudget.PoolUs();
     uint64 const combatUs = _adaptiveBudget.CombatUs();
@@ -2500,6 +2510,8 @@ BotMgr::FleetCounts BotMgr::GetFleetCounts() const
 
 void BotMgr::Update(uint32 diff)
 {
+    // #1208: at most this many loaded characters enter the world per pass (BotSession::BeginLoginPass).
+    BotSession::BeginLoginPass(_loginsPerPass);
     // S1-R2: the chat lines the hook queued since the last update, resolved and judged here, on the world thread, before any bot's
     // engine step reads its inbox.
     TortoiseBots::chatin::DrainArrivals();
@@ -2834,7 +2846,9 @@ void BotMgr::Update(uint32 diff)
         // The real time since the engine's last update (turn or poll), the same elapsed its AI gets on a turn.
         uint32 const sinceEngineMs = bot.lastPollMs ? getMSTimeDiff(bot.lastPollMs, turnNowMs) : diff;
         DueTurn turn{ static_cast<uint32>(guid.GetCounter()), bot.turnDueMs, situation };
-        turn.ready = TurnIsReady(engine::NextThinkMs(bot.brain.get()), sinceEngineMs);
+        uint32 const nextThinkMs = engine::NextThinkMs(bot.brain.get());
+        turn.ready = TurnIsReady(nextThinkMs, sinceEngineMs);
+        turn.readyLateMs = turn.ready ? sinceEngineMs - nextThinkMs : 0;
         if (Player* player = bot.session ? bot.session->GetPlayer() : nullptr; player && player->IsInWorld())
         {
             turn.nearPlayer = std::any_of(humans.begin(), humans.end(), [player, nearYdSquared](HumanPosition const& human)
@@ -2856,6 +2870,12 @@ void BotMgr::Update(uint32 diff)
     uint64 const turnsStartUs = nowUs();
     uint32 processed = 0;
     _poolCut = false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // The travel path workers' slice: the long routes the bots queued are searched now, before any turn, while the maps
+    // are still (host/travel/TbAsyncTravelPath.h). Its time is the pool's: it counts against this pass's budget.
+    perfguard::Work("pass", "travel-paths", "");
+    tbhost::travel::asyncpath::RunSlice();
+#endif
 
     // Ready turns first, and only they may spend the budget: the order is ready-first, so the first poll ends this loop.
     std::size_t readyEnd = 0;
@@ -2875,6 +2895,7 @@ void BotMgr::Update(uint32 diff)
             continue;
         updateOne(guid, it->second);
         ++processed;
+        _turnLag.Add(turn.situation, turn.readyLateMs);
         if (it = _bots.find(guid); it != _bots.end())
         {
             Bot& bot = it->second;
@@ -2925,6 +2946,7 @@ void BotMgr::Update(uint32 diff)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::prof::ClearBotErrands(guid);
         tbhost::travel::ForgetGatherProbes(guid.GetCounter());
+        tbhost::travel::asyncpath::ForgetBot(guid.GetCounter());
         tbhost::errands::ClearBotCapitalErrands(guid);
         tbhost::downtime::OnBotLogout(guid);
         tbhost::ah_market::ClearBotAhMarket(guid);

@@ -351,7 +351,7 @@ class AsyncStatementsAreNeverDirectCommitted(unittest.TestCase):
         self.assertEqual(flags["CHAR_DEL_CHAR_INVENTORY_BY_ITEM"], {"ASYNC"})
         self.assertEqual(flags["CHAR_INS_MAIL"], {"ASYNC"})
         # a statement the core prepares for the synchronous connection is not async-only
-        self.assertNotEqual(flags["CHAR_UPD_AUCTION_EXPIRATION"], {"ASYNC"})
+        self.assertNotEqual(flags["CHAR_SEL_CHAR_ZONE"], {"ASYNC"})
         self.assertGreater(len(async_only(flags)), 100)
         unparsed = unparsed_core_prepares()
         self.assertEqual(unparsed, {}, f"a PrepareStatement call was not parsed, so the async sets are incomplete: {unparsed}")

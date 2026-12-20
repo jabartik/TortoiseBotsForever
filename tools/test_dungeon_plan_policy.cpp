@@ -873,6 +873,45 @@ static void TestStandPullFlagOnBossAndPull()
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
 }
 
+// kPlanFlagStealthBait (2147483648): only a pull row that is also a stand pull (8192) with timeout_s in 60..600.
+static void TestStealthBaitFlag()
+{
+    CHECK(kPlanFlagStealthBait == 2147483648);
+    CHECK((kPlanFlagStealthBait & (kPlanFlagStandPull | kPlanFlagStandPullNoWalk | kPlanFlagStandPullFightBack |
+                                   kPlanFlagStandPullPathParam | kPlanFlagCrewGuard)) == 0);
+    for (std::uint32_t timeout : {60u, 300u, 600u})
+    {
+        PlanStep pull = Step(0, 73, PlanStepKind::Pull, -70.5f, 463.0f, -4.4f);
+        pull.entries = {11473};
+        pull.flags = kPlanFlagStandPull | kPlanFlagStealthBait;
+        pull.timeoutS = timeout;
+        CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+        CHECK(!pull.timeoutDefaulted && (pull.flags & kPlanFlagStealthBait));
+    }
+    for (std::uint32_t badTimeout : {0u, 59u, 601u, 900u})
+    {
+        PlanStep bad = Step(0, 73, PlanStepKind::Pull, -70.5f, 463.0f, -4.4f);
+        bad.entries = {11473};
+        bad.flags = kPlanFlagStandPull | kPlanFlagStealthBait;
+        bad.timeoutS = badTimeout;
+        CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadParam);
+    }
+    PlanStep noStand = Step(0, 73, PlanStepKind::Pull, -70.5f, 463.0f, -4.4f);
+    noStand.entries = {11473};
+    noStand.flags = kPlanFlagStealthBait;
+    noStand.timeoutS = 300;
+    CHECK(NormalizePlanStep(noStand) == PlanStepRefusal::BadParam);
+    PlanStep boss = Step(0, 74, PlanStepKind::Boss, -70.5f, 463.0f, -4.4f);
+    boss.entry = 11473;
+    boss.flags = kPlanFlagStandPull | kPlanFlagStealthBait;
+    boss.timeoutS = 300;
+    CHECK(NormalizePlanStep(boss) == PlanStepRefusal::BadParam);
+    PlanStep move = Step(0, 72, PlanStepKind::Move, -50.0f, 470.0f, -3.0f);
+    move.flags = kPlanFlagStandPull | kPlanFlagStealthBait;
+    move.timeoutS = 300;
+    CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
+}
+
 // fu: kPlanFlagStandPullFightBack (67108864): only a pull row that is also a stand pull; the flag alone, a move row and
 // a boss row are refused.
 static void TestStandPullFightBackFlag()
@@ -1409,6 +1448,174 @@ static void TestQuestRow()
     CHECK(NormalizePlanStep(other) == PlanStepRefusal::BadParam);
 }
 
+static void TestLuaRow()
+{
+    PlanStep s = Step(7, 29, PlanStepKind::Lua);
+    s.hook = "wake_brazier";
+    s.param = 5;
+    s.flags = kPlanFlagAlliance | kPlanFlagSkipUnreachable;
+    PlanStepKind parsed = PlanStepKind::None;
+    bool exact = false, proof = false;
+    ParsePlanStepRowKind("lua", parsed, exact, proof);
+    CHECK(parsed == PlanStepKind::Lua && !exact && !proof);
+    CHECK(std::string(PlanStepKindName(PlanStepKind::Lua)) == "lua");
+    CHECK(NormalizePlanStep(s) == PlanStepRefusal::None);
+    // Hook names: 1-48 lowercase letters, digits and underscores; empty or anything else is refused.
+    PlanStep bad = s;
+    bad.hook.clear();
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadOverride);
+    bad = s;
+    bad.hook = "Wake";
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadOverride);
+    bad = s;
+    bad.hook = "wake-brazier";
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadOverride);
+    bad = s;
+    bad.hook = std::string(49, 'a');
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadOverride);
+    bad = s;
+    bad.hook = std::string(48, 'a');
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::None);
+    // A lua row has no point: the plan walks before it.
+    bad = s;
+    bad.x = 1.0f;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadPoint);
+    bad = s;
+    bad.z = 1.0f;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadPoint);
+    // `param` is the settle wait, 0-60 s.
+    bad = s;
+    bad.param = 60;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::None);
+    bad.param = 61;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadParam);
+    // Only team flags and skip-unreachable are read on a lua row.
+    bad = s;
+    bad.flags = kPlanFlagAlliance | kPlanFlagHorde | kPlanFlagSkipUnreachable;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::None);
+    bad = s;
+    bad.flags = kPlanFlagGoneIsDone;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadParam);
+    // Entries are never read on a lua row.
+    bad = s;
+    bad.entries = {1};
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadEntries);
+    // Every other kind still refuses a hook.
+    PlanStep other = Step(7, 30, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
+    other.hook = "wake_brazier";
+    CHECK(NormalizePlanStep(other) == PlanStepRefusal::BadOverride);
+}
+
+static void TestPlanStepOverrides()
+{
+    PlanStep pull = Step(0, 1, PlanStepKind::Pull);
+    pull.entries = {1};
+    pull.flags = kPlanFlagStandPull;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+
+    // Each nullable override accepts its documented range on the rows that allow it.
+    pull.standLeashYd = 2.0f;
+    pull.stepOffYd = 2.0f;
+    pull.patrolWaitS = 0;
+    pull.patrolClearYd = 0.0f;
+    pull.pullNoHealer = 0;
+    pull.restHpPct = 1;
+    pull.restManaPct = 100;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+    pull.standLeashYd = 30.0f;
+    pull.stepOffYd = 50.0f;
+    pull.patrolWaitS = 3600;
+    pull.patrolClearYd = 60.0f;
+    pull.pullNoHealer = 1;
+    pull.restHpPct = 100;
+    pull.restManaPct = 1;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+
+    // Out of range and wrong rows are refused, naming the column.
+    auto refused = [](PlanStep step, char const* column)
+    {
+        std::string detail;
+        CHECK(NormalizePlanStep(step, &detail) == PlanStepRefusal::BadOverride);
+        CHECK(detail == column);
+    };
+    PlanStep bad = pull;
+    bad.standLeashYd = 1.9f;
+    refused(bad, "stand_leash_yd");
+    bad = pull;
+    bad.standLeashYd = 30.1f;
+    refused(bad, "stand_leash_yd");
+    bad = pull;
+    bad.stepOffYd = 1.9f;
+    refused(bad, "step_off_yd");
+    bad = pull;
+    bad.stepOffYd = 50.1f;
+    refused(bad, "step_off_yd");
+    bad = pull;
+    bad.patrolWaitS = 3601;
+    refused(bad, "patrol_wait_s");
+    bad = pull;
+    bad.patrolClearYd = -0.1f;
+    refused(bad, "patrol_clear_yd");
+    bad = pull;
+    bad.patrolClearYd = 60.1f;
+    refused(bad, "patrol_clear_yd");
+    bad = pull;
+    bad.pullNoHealer = 2;
+    refused(bad, "pull_no_healer");
+    bad = pull;
+    bad.restHpPct = 0;
+    refused(bad, "rest_hp_pct");
+    bad = pull;
+    bad.restHpPct = 101;
+    refused(bad, "rest_hp_pct");
+    bad = pull;
+    bad.restManaPct = 0;
+    refused(bad, "rest_mana_pct");
+    bad = pull;
+    bad.restManaPct = 101;
+    refused(bad, "rest_mana_pct");
+
+    // Wrong kind/flag: the stand-pull overrides need flag 8192, the rest need a pull or boss row.
+    PlanStep plain = Step(0, 2, PlanStepKind::Pull);
+    plain.entries = {1};
+    bad = plain;
+    bad.standLeashYd = 6.0f;
+    refused(bad, "stand_leash_yd");
+    bad = plain;
+    bad.stepOffYd = 8.0f;
+    refused(bad, "step_off_yd");
+    bad = plain;
+    bad.patrolClearYd = 40.0f;
+    refused(bad, "patrol_clear_yd");
+    bad = plain;
+    bad.patrolWaitS = 30;
+    // A plain pull allows patrol_wait_s and the rest overrides; a boss only waits for its own patrol, not the gate.
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::None);
+    PlanStep boss = Step(0, 4, PlanStepKind::Boss);
+    boss.entry = 1;
+    bad = boss;
+    bad.patrolWaitS = 30;
+    refused(bad, "patrol_wait_s");
+    PlanStep move = Step(0, 3, PlanStepKind::Move);
+    bad = move;
+    bad.patrolWaitS = 30;
+    refused(bad, "patrol_wait_s");
+    bad = move;
+    bad.pullNoHealer = 1;
+    refused(bad, "pull_no_healer");
+    bad = move;
+    bad.restHpPct = 50;
+    refused(bad, "rest_hp_pct");
+    bad = move;
+    bad.restManaPct = 50;
+    refused(bad, "rest_mana_pct");
+
+    // A hook is refused on every non-lua row in this change.
+    PlanStep hook = plain;
+    hook.hook = "brazier";
+    refused(hook, "hook needs kind lua");
+}
+
 int main()
 {
     TestPullRowItemIsTheBodiesCeiling();
@@ -1424,6 +1631,7 @@ int main()
     TestPlainOpenUnchanged();
     TestStandPullFlagOnBossAndPull();
     TestStandPullFightBackFlag();
+    TestStealthBaitFlag();
     TestNoSkipFlagOnBossRowsOnly();
     TestGatedBossesAreNeverWaivedByDefault();
     TestRequiredBossEntryIsNeverWaived();
@@ -1439,6 +1647,7 @@ int main()
     TestInterruptSpells();
     TestKinds();
     TestQuestRow();
+    TestLuaRow();
     TestEntries();
     TestNormalize();
     TestRestFullFlag();
@@ -1449,6 +1658,7 @@ int main()
     TestLaterOwner();
     TestOtherOwner();
     TestLongHops();
+    TestPlanStepOverrides();
     std::cout << "test_dungeon_plan_policy: ok\n";
     return 0;
 }

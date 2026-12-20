@@ -118,6 +118,26 @@ static void TestConsumables()
               Aura(kAuraModStat, kStatStamina, kFamilyPotion, kElixirWellFed)}) == (1 | 4));
 }
 
+// Forever has no elixir-mask table: a flask is spell group 1400922 and Well Fed group 1001, and ElixirMaskOf turns the
+// two member tests into the mask ConsumableBits grades (a flask both elixir bits, Well Fed the well-fed bit).
+static void TestElixirMaskOfForeverGroups()
+{
+    CHECK(kForeverFlaskGroup == 1400922);
+    CHECK(kForeverWellFedGroup == 1001);
+    uint32_t const flask = ElixirMaskOf(true, false);
+    CHECK(flask == kElixirFlaskMask);
+    CHECK(ConsumableBits({Aura(kAuraModStat, kStatStamina, kFamilyGeneric, flask)}) == kConsFlask);
+    uint32_t const wellFed = ElixirMaskOf(false, true);
+    CHECK(wellFed == kElixirWellFed);
+    CHECK(ConsumableBits({Aura(kAuraModStat, kStatStamina, kFamilyGeneric, wellFed)}) == kConsWellFed);
+    // A plain elixir belongs to neither group; the potion family still sets its bit.
+    CHECK(ElixirMaskOf(false, false) == 0);
+    CHECK(ConsumableBits({Aura(kAuraModStat, kStatStamina, kFamilyPotion, ElixirMaskOf(false, false))}) == kConsElixir);
+    // Both groups on one aura set both bits, and a flask never also reads as an elixir.
+    CHECK(ConsumableBits({Aura(kAuraModStat, kStatStamina, kFamilyGeneric, ElixirMaskOf(true, true))}) ==
+          (kConsFlask | kConsWellFed));
+}
+
 static void TestKeyCooldown()
 {
     CHECK(!IsKeyCooldown(Cd(100, 100, 119999)));
@@ -171,6 +191,7 @@ int main()
     TestConstants();
     TestRaidBuffs();
     TestConsumables();
+    TestElixirMaskOfForeverGroups();
     TestKeyCooldown();
     TestKeySpells();
     std::printf("test_ready_check_policy: %d checks passed\n", checks);

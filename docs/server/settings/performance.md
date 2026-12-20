@@ -31,10 +31,13 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.PoolTickBudgetUs`](#aiplayerbotpooltickbudgetus) | `22000` | Microseconds per world tick for pool bots. |
 | [`AiPlayerbot.CombatTickBudgetUs`](#aiplayerbotcombattickbudgetus) | `15000` | Microseconds per world tick added to the pool budget. |
 | [`AiPlayerbot.PoolBudgetWhenTickOverMs`](#aiplayerbotpoolbudgetwhentickoverms) | `0` | Only use the budgets when the previous tick was slower than this. |
+| [`AiPlayerbot.TickBudgetMaxUs`](#aiplayerbottickbudgetmaxus) | `60000` | How far the self-tuning budget may grow past the two ceilings when the tick has room. |
 | [`AiPlayerbot.TargetWorldTickMs`](#aiplayerbottargetworldtickms) | `100` | The tick length the self-tuning budget aims for. |
 | [`AiPlayerbot.ValueRefreshAtInterval`](#aiplayerbotvaluerefreshatinterval) | `0` | Refreshes cached values at their full interval to save CPU. |
 | [`AiPlayerbot.TravelPickBudgetUs`](#aiplayerbottravelpickbudgetus) | `4000` | Microseconds one bot may spend picking a travel destination per pass. |
 | [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Spreads travel destination searches over background work. |
+| [`AiPlayerbot.TravelPathWorkers`](#aiplayerbottravelpathworkers) | `-1` | Threads that search long travel routes while the world is still (`-1` = from the CPU count, `0` = in the bot's own turn). |
+| [`AiPlayerbot.TravelPathSliceUs`](#aiplayerbottravelpathsliceus) | `8000` | Longest time per bot pass for those searches, in microseconds. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
 | [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
@@ -155,9 +158,25 @@ The controller smooths the measured world tick over about eight ticks and moves 
 
 - Over `TargetWorldTickMs + 10 ms`, and only when the pool's own turns are what keep the tick over the line, both budgets shrink to 70 % per tick. If the core and the other services alone keep the tick over, the budgets hold instead of starving bots.
 - At or under the target, both budgets grow back by 1 ms per tick, up to the configured ceilings.
+- Past the ceilings (see `TickBudgetMaxUs`): only while the last pass was cut short and the smoothed tick is at least 10 % (5 ms at least) under the target, an extra share grows by 1 ms per tick. Over the target that extra is given back first.
 - Neither budget goes below 2 ms.
 
 Setting this to `0` locks the budgets to their configured ceilings.
+
+`.tb perf` shows the budget and how long ready pool bots waited for their turn (`turn wait`, combat and the rest apart: average, 95th percentile, max). On a machine that keeps up, a ready bot in combat is served within a tick or two.
+
+</details>
+
+### `AiPlayerbot.TickBudgetMaxUs`
+The most the combined pool budget may grow to, past `PoolTickBudgetUs + CombatTickBudgetUs`, on a machine with headroom.
+**Default:** `60000` · **Values:** microseconds (`0` = never past the ceilings, up to `200000`) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The two ceilings fit a typical machine. On a fast one, the world tick can stay well under `TargetWorldTickMs` while pool bots still wait for turns, because the ceilings stop the pass. While that happens (the previous pass was cut by the budget, and the smoothed tick is at least 10 % under the target), the controller adds 1 ms per tick on top of the pool share, up to this total. Bots make the same decisions; they get their turns closer to when their AI asked.
+
+When the tick goes over the target again, the extra is the first thing taken back (70 % per tick), before the ceilings themselves shrink. A machine without headroom (a handheld, a busy server) never reaches the line, so for it nothing changes. A value at or below the sum of the two ceilings, or `0`, keeps the old fixed ceilings.
 
 </details>
 
@@ -193,6 +212,34 @@ Runs travel destination searches as background work.
 <summary>How it works in detail</summary>
 
 With this on, the search over map partitions runs asynchronously instead of on the world thread. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
+
+</details>
+
+### `AiPlayerbot.TravelPathWorkers`
+Searches the long travel routes of pool bots on several threads, while the world is still.
+**Default:** `-1` · **Values:** `-1` from the CPU count, `0` off, `1`-`16` threads · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A bot that sets out on a long trip (another zone, another continent, a corpse far away) plans its route over the travel network. One such plan can take a hundred navigation-mesh searches; built in the bot's own turn it held the whole server for a quarter of a second.
+
+With this on, the bot's turn only asks for the route and the bot goes on with what it was doing (a walk in progress keeps going). At the start of every bot pass, before any bot thinks and while the maps are not updating, the server opens a short slice in which these threads search the waiting routes, several at once. A route that takes longer than one slice continues in the next one. The bot gets its route on one of its next turns and follows it exactly as if it had planned it itself: the same search, on the same data, gives the same route. Only when it arrives changes (usually within a few passes).
+
+A route is thrown away and asked again when the bot logged out, changed map, was teleported, joined a group or moved far from where it asked. A bot in a group plans in its own turn, as before, because its plan reads its party members.
+
+`-1` uses one thread less than the machine has cores, at most four (a 4-core machine or a Steam Deck gets three). `0` turns this off: every route is planned in the bot's own turn, as before. `.tb perf` reports how many routes were searched and handed out, the slices and the longest wait.
+
+</details>
+
+### `AiPlayerbot.TravelPathSliceUs`
+The longest time one bot pass gives the travel route threads, in microseconds.
+**Default:** `8000` · **Values:** `1000`-`50000` · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The slice ends as soon as no route is waiting, so an idle server spends nothing here. Its time counts against the pool budget of that pass (`PoolTickBudgetUs`), so it never makes the world tick longer than the budget allows; a longer slice hands routes out sooner, a shorter one leaves more of the pass for bot turns. A search in progress when the slice ends finishes its current navigation-mesh step first, which can add a few milliseconds.
 
 </details>
 

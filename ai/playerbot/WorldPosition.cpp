@@ -1,6 +1,7 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
 #include "host/travel/TbTravelNodeCore.h"
+#include "host/travel/TbAsyncTravelPath.h"
 #include "WorldPosition.h"
 #include "GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"
@@ -32,6 +33,7 @@
 #include "VMapManager.h"
 
 #include <numeric>
+#include <optional>
 #include <iomanip>
 #include <cstring>
 #include <mutex>
@@ -1730,6 +1732,16 @@ void WorldPosition::ExcludeSteepSlopes(PathGenerator&) { }
 
 std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
+    // On a travel path worker each search is a checkpoint: it may wait for the next slice before and after it, and only the
+    // search itself runs next to other workers' searches (host/travel/TbAsyncTravelPath.h).
+    tbhost::travel::asyncpath::StepBegin();
+    std::vector<WorldPosition> path = PathStepFrom(startPos, pathfinder, bot, forceNormalPath);
+    tbhost::travel::asyncpath::StepEnd();
+    return path;
+}
+
+std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
+{
     TortoiseBots::perfguard::ScopedStep perfWork("pathfind");
     std::hash<std::thread::id> hasher;
     uint32 instanceId;
@@ -1757,8 +1769,15 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 
     // One query: ForeverCore's PathGenerator has no steep-slope exclusion (ExcludeSteepSlopes is empty here), so the
     // strict-then-permissive retry the Turtle build runs would repeat the identical search and double every failed step.
-    pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
-    points = pathfinder->GetPath();
+    {
+        // A worker's search shares the navmesh with the other workers' tile loads (the tiles above are loaded before
+        // this lock: a load waits for every reader to finish).
+        std::optional<MMAP::NavMeshReadLock> navLock;
+        if (tbhost::travel::asyncpath::OnWorkerThread())
+            navLock.emplace();
+        pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
+        points = pathfinder->GetPath();
+    }
 
     if (bot && dynamic_cast<Transport*>(bot->GetTransport()))
     {
@@ -1977,7 +1996,7 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
     return fullPath;
 }
 
-bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId)
+bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId, bool includeWater, uint16 includeFlagsOverride)
 {
     ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
 
@@ -1995,10 +2014,10 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
     dtQueryFilter filter;
     dtPolyRef polyRef = INVALID_POLYREF;
 
-    uint16 includeFlags = NAV_GROUND;
-    // Walkable ground that is not steep, the same ground ExcludeSteepSlopes
-    // plans over: magma, slime and water were never walkable here either.
-    uint16 excludeFlags = NAV_MAGMA_SLIME | NAV_WATER | NAV_GROUND_STEEP;
+    // Walkable ground that is not steep, the same ground ExcludeSteepSlopes plans over: magma, slime and water were never
+    // walkable here either. A swimming path point is checked on the water polygons instead.
+    uint16 const includeFlags = includeFlagsOverride ? includeFlagsOverride : (includeWater ? NAV_WATER : NAV_GROUND);
+    uint16 const excludeFlags = NAV_MAGMA_SLIME | NAV_GROUND_STEEP | (includeWater ? 0 : NAV_WATER);
     filter.setIncludeFlags(includeFlags);
     filter.setExcludeFlags(excludeFlags);
 

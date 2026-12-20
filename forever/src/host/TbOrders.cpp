@@ -35,6 +35,9 @@
 #include "host/TbOrderQueuePure.h"
 #include "host/TbOrderRingPure.h"
 #include "host/TbOrderOutcomePure.h"
+#include "host/TbOrderFailTextPure.h"   // #1300: the player is told why an order failed
+#include "host/TbAddonChannel.h"
+#include "Chat.h"
 #include "host/TbPullJoinPure.h"
 #include "host/TbTactics.h"
 #include "host/TbTacticsPure.h"
@@ -111,6 +114,7 @@ namespace TortoiseBots
 {
 namespace h3
 {
+void TellOrderFailure(Player* bot, ObjectGuid owner, std::string const& verb, std::string const& result);   // #1300
 namespace
 {
 constexpr uint32 OrderMaxAgeMs = 15000;     // an order the engine could not run within this long (no tick: the bot is teleporting, away) expires
@@ -155,6 +159,7 @@ struct Order
     uint32 retreatGen = 0;
     uint32 passiveToken = 0;    // come: the row's passive owner a walk back carries; 0 = the fall back's own come
     uint32 standHoldToken = 0;  // come: the run's stand-pull tank walk back (DungeonRun::StandHoldWalkToken); 0 = any other come
+    uint32 recallToken = 0;     // come: the run's member recall walk (DungeonRun::StandHoldRecallToken); 0 = any other come
     uint32 standReturnToken = 0; // come/follow: the firing-stand return move token (DungeonRun::StandReturnMoveToken); 0 = none
     float stayRangeYd = 0.0f;   // come: a tighter stay range than the follow range for this order's point (the fight-back stand return and retreat); 0 = none
 };
@@ -683,6 +688,7 @@ struct PartyAttacker
 DungeonRun::UnitFact LeadEngageUnitFact(Player* bot, Player* victim, Unit* unit)
 {
     DungeonRun::UnitFact u;
+    u.guid = TortoiseBots::guid::Key(unit->GetGUID());
     u.entry = unit->GetEntry();
     u.x = unit->GetPositionX();
     u.y = unit->GetPositionY();
@@ -1196,6 +1202,7 @@ void RememberRunHold(Player* bot, Order const& o)
     hold.spec.retreatRunId = o.retreatRunId;
     hold.spec.retreatStep = o.retreatStep;
     hold.spec.retreatGen = o.retreatGen;
+    hold.spec.recallToken = o.recallToken;
     hold.losSerial = o.losSerial;
     hold.standReturnToken = o.standReturnToken;
     if (run::RunRec* runRec = RunOf(bot))
@@ -1342,8 +1349,12 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
                 DungeonRun::StandFightBackRetreatLive(runRec->run, runHold->second.spec.retreatStep,
                     runHold->second.spec.retreatGen))) &&
         DungeonRun::StandFightBackRetreatKeepsHold(runRec->run, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    // The member recall walk (DungeonRun::StandHoldRecallLive) calls a hit member off the stand back while the fight goes on: its hold keeps
+    // the stay that executes that walk for as long as the recall is live. The lead's own hold is the tank's (StandTankHoldKeeps above).
+    bool const recallKept = runHold != RunHolds().end() && runHold->second.spec.recallToken != 0 && runRec &&
+        runRec->leader != bot->GetGUID() && DungeonRun::StandHoldRecallLive(runRec->run, runHold->second.spec.recallToken);
     if (!run::RunHoldLiftedInFightForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember,
-            (isRunLead && DungeonRun::StandTankHoldKeeps(runRec->run)) || retreatKept))
+            (isRunLead && DungeonRun::StandTankHoldKeeps(runRec->run)) || retreatKept || recallKept))
         return;
     if (isRunLead && runRec->run.state == DungeonRun::State::Running && DungeonRun::LosPullKeepsHold(runRec->run))
         return;
@@ -2525,7 +2536,7 @@ void ApplyMaster(Player* commander, std::vector<Player*> const& bots, Player* le
 
 // H4 (slice 4, spec section 2): who offered the dead bot a resurrection, when that is a member of its party or its commander (a stranger's offer is
 // DECLINED: the bot does nothing, the offer lapses by itself; the legacy action would accept any). The core keeps the pending offer on the Player
-// (Player::SetResurrectRequestData, Player.cpp:26007); `IsResurrectRequestedBy` is the public question. Reading the Player's own state replaces a capture
+// (Player::SetResurrectRequestData, Player.cpp:26237); `IsResurrectRequestedBy` is the public question. Reading the Player's own state replaces a capture
 // of SMSG_RESURRECT_REQUEST in the session: the same fact, on the world thread, with no packet to parse.
 Player* ResurrectOffererOf(Player* bot)
 {
@@ -2592,7 +2603,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     SuperviseFightTether(bot, ai, leashWalked);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's
-    // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:507-534)
+    // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:553-584)
     // is what the engine side turns the action into.
     if (!bot->IsAlive() && bot->IsResurrectRequested() && ActionRegistered(ai, "accept resurrect"))
         if (Player* offerer = ResurrectOffererOf(bot))
@@ -2635,9 +2646,9 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         }
 
     // N7 (package N): a resurrection request that is NOT from the bot's party or its commander (a GM or a player outside) is DECLINED, not left pending: the core
-    // keeps one request per player and refuses a second caster's while one is stored (Spell::EffectResurrect, SpellEffects.cpp:3833), so a stranger's request
+    // keeps one request per player and refuses a second caster's while one is stored (Spell::EffectResurrect, SpellEffects.cpp:3865), so a stranger's request
     // would block the party priest and the body would wait. The core's own decline: ResurrectResponse with Response != 0 clears the request whoever sent it
-    // (WorldSession::HandleResurrectResponse, MiscHandler.cpp:511-515).
+    // (WorldSession::HandleResurrectResponse, MiscHandler.cpp:558-562).
     if (!bot->IsAlive() && bot->IsResurrectRequested() && !ResurrectOffererOf(bot) && bot->GetSession())
     {
         WorldPackets::Misc::ResurrectResponse decline{ WorldPacket(CMSG_RESURRECT_RESPONSE) };
@@ -2777,10 +2788,48 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             rec->second.result = result;
         if (result != "ok" && result.compare(0, 7, "pending") != 0)
             sLog.outString("TortoiseBots order: %s seq %u (%s) -> %s", bot->GetName().c_str(), order.seq, order.verb.c_str(), result.c_str());
+        if (result.compare(0, 5, "fail:") == 0 && !order.placeMaintenance && !order.fromRun && !staleHoldWalk)
+            TellOrderFailure(bot, order.owner, order.verb, result);
         if (droppedInterrupt)
             sLog.outString("TortoiseBots order: %s seq %u (interrupt) -> %s", bot->GetName().c_str(), droppedInterrupt,
                 luabots::DroppedInterruptResult(order.verb == "interrupt").c_str());
     }
+}
+
+// #1300: the player who gave an order that failed is told why, once per bot+verb+code every 8 s: a line in chat and
+// TBM:ORDER_FAIL for the addon. Only the player's own orders (not the run's, not a walk-back or release the host places).
+void TellOrderFailure(Player* bot, ObjectGuid owner, std::string const& verb, std::string const& result)
+{
+    if (!bot || owner.IsEmpty() || owner == bot->GetGUID())
+        return;
+    Player* const player = ObjectAccessor::FindPlayer(owner);
+    if (!player || !player->IsInWorld() || !player->GetSession())
+        return;
+    std::string const code = orderfail::CodeOf(result);
+    if (code.empty() || code == "cancelled")
+        return;
+    static std::map<std::string, uint32> lastTold;
+    uint32 const now = NowMs();
+    std::string const key = std::to_string(bot->GetGUID().GetCounter()) + "|" + verb + "|" + code;
+    auto const it = lastTold.find(key);
+    if (!orderfail::ShouldTell(it != lastTold.end(), it != lastTold.end() ? it->second : 0, now))
+        return;
+    if (lastTold.size() > 4096)
+        lastTold.clear();
+    lastTold[key] = now;
+    std::string blocker;
+    if (code == "rest-in-combat")
+        for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
+            if (Unit* other = ref ? ref->GetOther(bot) : nullptr; other && other->IsAlive())
+            {
+                blocker = other->GetName();
+                if (!other->GetVictim())
+                    blocker += " (it attacks nobody)";
+                break;
+            }
+    std::string const text = orderfail::Sentence(bot->GetName(), verb, code, orderfail::DetailOf(result), blocker);
+    addon::Send(player, orderfail::AddonLine(bot->GetName(), verb, code, text));
+    ChatHandler(player->GetSession()).SendSysMessage(text);
 }
 
 bool IsCommandedBot(Player* bot)
@@ -3170,6 +3219,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.retreatGen = spec.retreatGen;
     order.passiveToken = spec.passiveToken;
     order.standHoldToken = spec.standHoldToken;
+    order.recallToken = spec.recallToken;
     order.standReturnToken = spec.standReturnToken;
     order.stayRangeYd = spec.stayRangeYd;
     order.losSerial = spec.losSerial;
@@ -3885,7 +3935,7 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         else if (verb == "release")
         {
             needAction[0] = "release";
-            // D2: no entrance on the instance = the core would revive the bot at a graveyard OUTSIDE (Player::RepopAtGraveyard, Player.cpp:5366-5367): refused.
+            // D2: no entrance on the instance = the core would revive the bot at a graveyard OUTSIDE (Player::RepopAtGraveyard, Player.cpp:5392-5393): refused.
             if (!BotMgr::Instance().ReleaseHasEntrance(bot))
             {
                 refuse("no-entrance", "the instance has no entrance point (no script or no trigger target): a release would revive the bot outside, so it is held");

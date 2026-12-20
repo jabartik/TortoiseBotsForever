@@ -788,4 +788,22 @@ namespace ai
         std::vector<CreatureAuraHazardEntry> const live = lookup(x, y);
         return CreatureAuraEntriesRingAt(live, x, y, z, 0.0f, skip, ignoreTankExempt);
     }
+
+    // The shared follow/chase hold's engage/release transition (MovementAction::HoldOutsideKeepout). `holds(guid)` judges one
+    // candidate and runs its stop or back-off; the first candidate that holds the lane engages it and the lane is held (true).
+    // A scan that holds nothing releases the lane (engaged cleared) and answers false, so a lane never stays blocked after the
+    // hazard is gone and never dispatches while one holds it.
+    template <class Guid, class Candidates, class Holds>
+    bool ScanKeepoutHold(Candidates const& candidates, Guid& engaged, Holds&& holds)
+    {
+        for (Guid const& guid : candidates)
+        {
+            if (!holds(guid))
+                continue;
+            engaged = guid;
+            return true;
+        }
+        engaged = Guid();
+        return false;
+    }
 } // namespace ai

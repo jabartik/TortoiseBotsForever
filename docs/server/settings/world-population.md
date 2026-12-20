@@ -28,6 +28,7 @@ Free pool bots run the bot engine automatically once `TortoiseBots.Enable = 1` a
 | `TortoiseBots.Pool.CreatePerMinute` | `30` | How many characters `pool create` may make per minute. `0` creates nothing. |
 | `TortoiseBots.Pool.TargetOnline` | `20` | How many pool bots `.tb pool start` keeps in the world. `0` runs the schedule but logs nobody in. |
 | `TortoiseBots.Pool.LoginsPerMinute` | `1800` | Login cap per minute (and at most 30 per second). |
+| `TortoiseBots.LoginsPerPass` | `1` | Loaded bot characters that may enter the world in one world tick (0 = no limit); the rest wait a tick. |
 | `TortoiseBots.Pool.SessionMinutes.Min` / `.Max` | `30` / `90` | A session's length, rolled per login. |
 | `TortoiseBots.Pool.OfflineMinutes.Min` / `.Max` | `5` / `20` | How long a bot stays away between sessions. |
 | `TortoiseBots.Pool.PopulationLow` / `.PopulationHigh` | `10` / `50` | The presets behind `.tb pool population low` and `high`. |
@@ -383,7 +384,7 @@ Item-level ceiling for generated gear.
 How far above the bot's own level a generated item may sit at level 60.
 **Default:** `1` · **Values:** levels · **Restart:** needed
 
-Below level 60 the one-time spawn kit and the level-up top-up target item level `level-3 .. level+5` (on Forever an item's required level is about its item level minus five, so this is gear of the bot's own level), and a slot with nothing in that band widens four item levels at a time down to its bracket floor. This key therefore governs level 60 only, and `AiPlayerbot.RandomGearMaxLevel` still caps every level.
+Below level 60 the one-time spawn kit and the level-up top-up target item level `level .. level+5` (on Forever an item's required level is about its item level minus five, so this is gear of the bot's own level and never below its level in item level; at level 60 the band is `60 .. 60+this key`), and a slot with nothing in that band widens four item levels at a time down to its bracket floor. This key therefore governs level 60 only, and `AiPlayerbot.RandomGearMaxLevel` still caps every level.
 
 A slot still empty after that pass takes the best legal piece under the same hard gates (required level, item-level cap, quality band, source gate, no duplicate in the paired ring/trinket slot, a real effect and the core's own equip check), so a re-geared bot is not left with a bare ring, neck, trinket or weapon slot when a legal item exists.
 

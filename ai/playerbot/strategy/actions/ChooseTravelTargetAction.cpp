@@ -26,6 +26,7 @@
 #include "playerbot/policy/rpg/WorkIdlePolicy.h"
 #include "playerbot/policy/rpg/RpgMixerPolicy.h"
 #include "../../policy/gear/VendorTripPolicy.h"
+#include "runtime/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "host/TbHostShareMobs.h"
 #include "host/TbGameObjectUse.h"
@@ -350,7 +351,7 @@ static void WanderOnEmptyPick(PlayerbotAI* ai, Player* bot)
         if (path.size() < 2 || !spot.isPathTo(path, 3.0f) || spot.IsGuardedHostileTownFor(bot))
             continue;
 
-        if (!MovementAction::LaunchLandWalk(bot, spot))
+        if (!MovementAction::LaunchLandWalk(bot, spot, false, nullptr, "empty pick wander"))
             continue;
         if (AI_VALUE2(time_t, "manual time", "empty pick wander log") <= time(0))
         {
@@ -496,6 +497,7 @@ namespace
         int32_t cellY = 0;
         std::string purpose;
         time_t storedAt = 0;
+        uint64_t destinationGeneration = 0;
     };
 
     std::mutex sTravelPickMutex;
@@ -509,6 +511,15 @@ namespace
         if (sTravelPickScans.size() > 512)
             sTravelPickScans.clear();
     }
+}
+
+namespace ai
+{
+void InvalidateTravelPickResumes()
+{
+    std::lock_guard<std::mutex> lock(sTravelPickMutex);
+    sTravelPickScans.clear();
+}
 }
 
 bool ChooseTravelTargetAction::Execute(Event& event)
@@ -540,7 +551,9 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         if (resumeIt != sTravelPickScans.end() && resumeIt->second.purpose == futureTravelPurpose)
         {
             TravelPickResume& resume = resumeIt->second;
-            if (resume.botMap == botPos.GetMapId() && resume.cellX == botCellX && resume.cellY == botCellY)
+            if (!TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration()))
+                sTravelPickScans.erase(resumeIt);
+            else if (resume.botMap == botPos.GetMapId() && resume.cellX == botCellX && resume.cellY == botCellY)
                 resuming = true;
             else
             {
@@ -677,6 +690,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
             resume.cellY = botCellY;
             resume.purpose = futureTravelPurpose;
             resume.storedAt = time(nullptr);
+            resume.destinationGeneration = TravelDestinationGeneration();
         }
         return true;
     }
@@ -2796,16 +2810,15 @@ bool RequestTravelTargetAction::isUseful() {
             AI_VALUE2(time_t, "manual time", "vendor trip since"), time(0)))
         return false;
 
-    // One AH shopping journey at a time (issues #405, #779): a picked AH trip
-    // suppresses new buyer requests for ten minutes. Request-side only, like
-    // the vendor stamp above - AhBuyerTripNeeded is the trip's stored
-    // condition and must stay true while the bot walks. The seller leg keeps
-    // its own need and is not held back by a buyer stamp - the full seller
-    // condition, not "should ah sell" alone: that is true for any bot with
-    // fullish bags, and let a buyer with nothing to post re-pick every 35 s.
+    // One AH market journey at a time (issues #405, #779): a picked trip
+    // (seller or buyer) suppresses new AH requests for the pure policy's
+    // cooldown. Request-side only, like the vendor stamp above -
+    // AhBuyerTripNeeded is the trip's stored condition and must stay true
+    // while the bot walks.
     if (getQualifier() == std::to_string((uint32)TravelDestinationPurpose::AH) &&
-        !AI_VALUE2(bool, "group or", "should ah sell,can ah sell,following party") &&
-        AI_VALUE2(time_t, "manual time", "ah buyer trip since") + 10 * MINUTE > time(0))
+        !AI_VALUE2(bool, "group or", "following party") &&
+        ai::AhMarketTripCooldownActive(static_cast<uint64_t>(AI_VALUE2(time_t, "manual time", "ah buyer trip since")),
+            static_cast<uint64_t>(time(0))))
         return false;
 
     // Time-boxed blacklist set by MoveToTravelTargetAction on repeated move

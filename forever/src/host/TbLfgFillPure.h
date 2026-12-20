@@ -84,6 +84,37 @@ inline std::uint8_t EngineRoleOfCore(std::uint8_t coreRole)
     return RoleNone;
 }
 
+inline constexpr std::uint8_t CoreRoleValidMask = CoreRoleLeader | CoreRoleTank | CoreRoleHealer | CoreRoleDamage;
+
+inline bool ValidCoreRoleBits(std::uint8_t bits)
+{
+    return (bits & ~CoreRoleValidMask) == 0;
+}
+
+// The sources of a player's role, in the order the Group Finder fill reads them: the role picked in the Group Finder
+// (window/listing/queue), the party role (`Group::GetLfgRoles`), the remembered role from `CMSG_SET_ROLE` (which the
+// core drops for a solo player), the primary specialization, then damage. All role fields are engine role bits.
+struct RoleSources
+{
+    std::uint8_t lfg = RoleNone;
+    std::uint8_t group = RoleNone;
+    std::uint8_t remembered = RoleNone;
+    std::uint8_t spec = RoleNone;
+};
+
+inline std::uint8_t ResolveRole(RoleSources const& sources)
+{
+    if (sources.lfg != RoleNone)
+        return sources.lfg;
+    if (sources.group != RoleNone)
+        return sources.group;
+    if (sources.remembered != RoleNone)
+        return sources.remembered;
+    if (sources.spec != RoleNone)
+        return sources.spec;
+    return RoleDps;
+}
+
 // The classes a role can be forced on. Tank: the classes of the slice's tank kits (slice/SliceHybridPolicy.h:30-33:
 // warrior, druid bear, protection paladin). Healer: the classes of its healer kits (SliceAiFactory.cpp ClassCanHeal:
 // priest, shaman, paladin, druid). Damage: every class.
@@ -106,6 +137,47 @@ inline bool ClassFillsRole(unsigned classId, std::uint8_t role)
         case RoleDps: return true;
         default: return false;
     }
+}
+
+// One bot as a role poll reads it. `forcedRole` is the bot's own lasting order (`.tb role` / a player order), engine
+// bit; `naturalRoles` is ai::BotRoles from h3::BotNaturalRoles / AiFactory::GetPlayerRoles; `heldByHumans` is the
+// engine role mask of the real players already in the party.
+struct RolePollFacts
+{
+    std::uint8_t forcedRole = RoleNone;
+    std::uint8_t naturalRoles = 0;
+    unsigned classId = 0;
+    std::uint8_t heldByHumans = 0;
+};
+
+// Tank and healer are the party's single seats; damage has three, so a human dealing damage does not stop a bot
+// from dealing damage.
+inline bool HeldByHuman(std::uint8_t heldByHumans, std::uint8_t role)
+{
+    return (role == RoleTank || role == RoleHealer) && (heldByHumans & role) != 0;
+}
+
+// A bot's answer to a role poll: its own forced role, else its natural role, else another role its class can fill
+// when a human already holds its tank or healer seat, else damage.
+inline std::uint8_t PickRoleForPoll(RolePollFacts const& facts)
+{
+    if (facts.forcedRole != RoleNone)
+        return facts.forcedRole;
+
+    static constexpr std::uint8_t kNaturalOrder[] = { RoleTank, RoleHealer, RoleDps };
+    for (std::uint8_t role : kNaturalOrder)
+        if ((facts.naturalRoles & role) != 0 && !HeldByHuman(facts.heldByHumans, role))
+            return role;
+
+    static constexpr std::uint8_t kFallbackOrder[] = { RoleDps, RoleHealer, RoleTank };
+    for (std::uint8_t role : kFallbackOrder)
+        if (ClassFillsRole(facts.classId, role) && !HeldByHuman(facts.heldByHumans, role))
+            return role;
+
+    for (std::uint8_t role : kNaturalOrder)
+        if ((facts.naturalRoles & role) != 0)
+            return role;
+    return RoleDps;
 }
 
 // The roles still to be filled, tank first, then healer, then damage. `playerRole` is the queuing player's own slot;
@@ -368,6 +440,23 @@ inline bool ShouldRelease(PlayerFacts const& player)
 inline bool PartyComplete(std::size_t members)
 {
     return members >= 5;
+}
+
+// Whether one party member's state defers the over-cap release: a member inside an instance, on its way in
+// (teleporting), or with no readable map (a far teleport) holds the crew together. A dead member or a corpse in an
+// instance defers only for a bot: a real player's corpse alone never keeps the fill's bots above the cap.
+inline bool MemberDefersCapRelease(bool isBot, bool teleporting, bool dead, bool corpseInInstance, bool inInstance, bool mapUnreadable)
+{
+    if (teleporting || inInstance || mapUnreadable)
+        return true;
+    return isBot && (dead || corpseInInstance);
+}
+
+// A stored instance id keeps the over-cap release deferred while that run's instance still exists, so a spirit-healer
+// revive outside and then re-entry, or a short trip out alive (a repair), does not strip the run's bots.
+inline bool StoredInstanceStillRunning(bool hasInstance, bool instanceExists)
+{
+    return hasInstance && instanceExists;
 }
 
 // A bot the fill added has to go when a re-post lowers the cap under it: it is fill-owned (a player's own bot stays),

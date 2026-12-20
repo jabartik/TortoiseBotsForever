@@ -85,15 +85,19 @@ class Wiring(unittest.TestCase):
         self.assertIn("IsBot(slot.guid)", judge_body, "a bot member never lowers the cap")
         self.assertIn("FindPlayer(slot.guid)", judge_body)
         self.assertIn("inline std::uint32_t LowestLevel", read(PURE_LFG))
+        self.assertIn("DungeonMobBand(mapId)", body,
+                      "a manual fill reads the dungeon's real mob band from the core's creature data")
         self.assertIn("LowestDungeonFloor", body)
         self.assertIn("HighestDungeonCeiling", body,
-                      "a manual fill drops its cap only past the map's highest mobs, not its lowest")
+                      "the recommended activity band stays as the fallback when the core has no creature levels")
         self.assertIn("CarryXpBlockOn", body)
         self.assertIn('GetBoolDefault("Classic.DungeonCarryXpBlock"', fill)
         self.assertIn("inline std::uint32_t EffectiveXpFloor", read(PURE_LFG))
         self.assertIn("inline std::uint32_t HighestDungeonCeiling", read(GF_PURE))
         hook_body = hooks[hooks.index("OnGroupFinderListing"):hooks.index("OnGroupFinderSearch")]
         self.assertIn("FindListedActivity(id)", hook_body)
+        self.assertIn("lfg::DungeonMobBand(other->mapId)", hook_body,
+                      "a listing's band comes from the dungeon's real mob levels (the recommended band is the fallback)")
         self.assertIn("lfgfill::XpBand{ std::uint32_t(other->minLevel), std::uint32_t(other->maxLevel) }", hook_body,
                       "the fill needs every advertised floor and highest mob, not one: a level-up drops only the dungeons outgrown")
         self.assertIn("activity->size, xpBands", hook_body)
@@ -107,35 +111,41 @@ class Wiring(unittest.TestCase):
         release = release[:release.index("\n}\n")]
         self.assertIn("bot->GetGroup() != playerGroup", release,
                       "a solo re-post drops a stale claim without ungrouping a bot from the party it stayed with")
-        self.assertIn("bool const defer = PartyInInstance(playerGroup)", release,
+        self.assertIn("PartyInstance const partyInst = PartyInInstance(playerGroup)", release,
                       "a re-post must not take a member out of a party already inside an instance")
-        self.assertLess(release.index("bool const defer = PartyInInstance(playerGroup)"),
+        self.assertIn("bool defer = partyInst.defer", release,
+                      "the per-member deferral comes from the party instance read")
+        self.assertIn("entry.deferredMapId = partyInst.mapId", release,
+                      "the run's instance id is stored when the release defers")
+        self.assertIn("entry.deferredInstanceId = partyInst.instanceId", release)
+        self.assertIn("sMapMgr->FindMap(entry.deferredMapId, std::uint32_t(entry.deferredInstanceId))", release,
+                      "a deferred run stays deferred while its instance still exists (outside revive, repair trip)")
+        self.assertIn("lfgfill::StoredInstanceStillRunning(true, stillRunning)", release,
+                      "the stored-instance rule lives in the pure policy")
+        self.assertLess(release.index("PartyInstance const partyInst = PartyInInstance(playerGroup)"),
                         release.index("for (auto itr = entry.claims.begin();"),
                         "the party is judged before any claim is released: a member inside defers the whole pass")
-        party = fill[fill.index("bool PartyInInstance(Group* group)"):]
+        party = fill[fill.index("PartyInstance PartyInInstance(Group* group)"):]
         party = party[:party.index("\n}\n")]
         self.assertIn("ObjectAccessor::FindConnectedPlayer(slot.guid)", party,
                       "a member in a far teleport is off its old map and FindPlayer misses it: the guard must see it")
-        self.assertIn("member->IsBeingTeleported()", party,
-                      "a member on its way into an instance must defer the release like one already inside")
-        self.assertIn("        if (!member->IsAlive())\n            return true;", party,
-                      "a wipe leaves every member a ghost on the continent: a dead member must still defer the release")
-        self.assertIn("        if (member->HasCorpse())\n"
+        self.assertIn("BotMgr::Instance().IsBot(slot.guid)", party,
+                      "a dead member or a corpse in the instance defers only for a bot, never for a real player's corpse")
+        self.assertIn("        if (isBot && member->HasCorpse())\n"
                       "            if (MapEntry const* corpseMap = sMapStore.LookupEntry(member->GetCorpseLocation()"
                       ".GetMapId()))\n"
                       "                if (corpseMap->Instanceable())\n"
-                      "                    return true;", party,
-                      "a corpse left in the instance shows the run is not over even when its owner is outside")
-        teleport_at = party.index("member->IsBeingTeleported()")
-        dead_at = party.index("!member->IsAlive()")
-        corpse_at = party.index("member->HasCorpse()")
+                      "                    corpseInInstance = true;", party,
+                      "a bot's corpse left in the instance shows the run is not over even when its owner is outside")
+        self.assertIn("lfgfill::MemberDefersCapRelease(isBot, teleporting, dead, corpseInInstance, "
+                      "map && map->Instanceable(), !map)", party,
+                      "the per-member deferral rule lives in the pure policy (a real player's corpse alone defers nothing)")
+        self.assertIn("out.mapId = member->GetMapId();", party,
+                      "the instance id of the run is read from a member standing inside it")
+        self.assertIn("out.instanceId = member->GetInstanceId();", party)
         map_at = party.index("Map* const map = member->FindMap();")
         loop_at = party.index("for (Group::MemberSlot const& slot : group->GetMemberSlots())")
-        self.assertLess(loop_at, teleport_at,
-                        "the four checks sit inside the member loop: only a member that is found is judged")
-        self.assertLess(teleport_at, dead_at, "a far teleport is checked before a death: it needs no member map")
-        self.assertLess(dead_at, corpse_at, "a dead member defers before its corpse location is read")
-        self.assertLess(corpse_at, map_at, "both deferrals precede the member map read")
+        self.assertLess(loop_at, map_at, "the member checks sit inside the member loop: only a member that is found is judged")
         self.assertIn("if (defer || bot->IsBeingTeleported())\n            break;", release,
                       "the instance check must stop the release, not just be computed")
         self.assertIn("member->FindMap()", party,
@@ -143,8 +153,10 @@ class Wiring(unittest.TestCase):
                       "FindConnectedPlayer may have none, so its map is read through FindMap()")
         self.assertNotIn("member->GetMap()", party,
                          "a party member found by FindConnectedPlayer may be off-map: GetMap() must never be asked")
-        self.assertIn("Map* const map = member->FindMap();\n        if (!map)\n            return true;\n        if (map->Instanceable())",
-                      party,
+        self.assertIn("Map* const map = member->FindMap();", party,
+                      "WorldObject::GetMap() asserts on a member with no map (login, between maps): read it through "
+                      "FindMap()")
+        self.assertIn("map && map->Instanceable(), !map)", party,
                       "a member with no readable map may still be inside the run: defer the release like a teleport "
                       "and retry on the next pass, never read through the null")
         self.assertIn("bot->FindMap()", release,

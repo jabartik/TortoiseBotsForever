@@ -16,6 +16,8 @@
 #include "host/gear/TbGearGen.h"
 #include "host/gear/TbGearMode.h"
 #include "host/gear/TbGearPoolPure.h"
+#include "host/gear/TbGearRatingPure.h"
+#include "host/gear/TbGearSourceTier.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostTransport.h"
 #include "host/TbHostAuction.h"
@@ -576,7 +578,7 @@ bool HandleThreat(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         rec.S("victim", NameOf(CurrentThreatVictimCompat(mob))).S("target", NameOf(mob->GetVictim()));
         rec.N("size", list.size()).LP("top", top);
         // H4 (Q2): where the mob stands and whether it flees (the fear-state of a 15 % flee, or the walk to the nearest helper that DoFleeToGetAssistance
-        // starts: Creature.cpp:1050-1072). Read only.
+        // starts: Creature.cpp:1051-1073). Read only.
         bool const fleeing = mob->HasUnitState(UNIT_STATE_FLEEING) || mob->GetMotionMaster()->GetCurrentMovementGeneratorType() == ASSISTANCE_MOTION_TYPE;
         rec.Coord("pos", mob->GetPositionX(), mob->GetPositionY(), mob->GetPositionZ()).B("flee", fleeing);
         reply.Line(rec);
@@ -919,9 +921,79 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!RequireBuilt(handler, args, "gear"))
         return false;
 
-    // Form 1: `.tb gear audit [level] [#token]`
+    // Form 1: `.tb gear audit [level|online] [#token]`
     if (!args.w.empty() && Lower(args.w[0]) == "audit")
     {
+        // `.tb gear audit online` (aliases `bots`, `pool`): READ ONLY, per level
+        // band for online free pool bots: count, average equipped item level
+        // with and without PvP items, and average empty slots. PvP is the gear
+        // index's own classification (TbGearSourceTier).
+        if (args.w.size() == 2 &&
+            (Lower(args.w[1]) == "online" || Lower(args.w[1]) == "bots" || Lower(args.w[1]) == "pool"))
+        {
+            struct BandAccum
+            {
+                uint32_t bots = 0;
+                uint64_t allIlvl = 0;
+                uint64_t allCount = 0;
+                uint64_t nonPvpIlvl = 0;
+                uint64_t nonPvpCount = 0;
+                uint64_t empty = 0;
+            };
+            std::array<BandAccum, TortoiseBots::gear::kGearRatingBandCount> bands{};
+            uint32_t totalBots = 0;
+            for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
+            {
+                if (!BotMgr::Instance().IsFreePoolBot(guid))
+                    continue;
+                Player* bot = BotMgr::Instance().FindBot(guid);
+                if (!bot || !bot->IsInWorld())
+                    continue;
+                uint32_t const idx = TortoiseBots::gear::GearLevelBandIndex(bot->GetLevel());
+                BandAccum& band = bands[idx];
+                ++band.bots;
+                ++totalBots;
+                for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+                {
+                    if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
+                        continue;
+                    Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                    ItemTemplate const* proto = item ? sObjectMgr->GetItemTemplate(item->GetEntry()) : nullptr;
+                    if (!proto)
+                    {
+                        ++band.empty;
+                        continue;
+                    }
+                    uint32_t const ilvl = proto->GetBaseItemLevel();
+                    band.allIlvl += ilvl;
+                    ++band.allCount;
+                    if (!TortoiseBots::gear::GearItemIsPvp(item->GetEntry()))
+                    {
+                        band.nonPvpIlvl += ilvl;
+                        ++band.nonPvpCount;
+                    }
+                }
+            }
+            Reply reply(handler, args, "gear");
+            reply.Begin();
+            for (uint32_t i = 0; i < TortoiseBots::gear::kGearRatingBandCount; ++i)
+            {
+                BandAccum const& band = bands[i];
+                double const avg = band.allCount ? double(band.allIlvl) / double(band.allCount) : 0.0;
+                double const avgNoPvp = band.nonPvpCount ? double(band.nonPvpIlvl) / double(band.nonPvpCount) : 0.0;
+                double const emptyAvg = band.bots ? double(band.empty) / double(band.bots) : 0.0;
+                Rec rec("gear");
+                rec.S("verb", "audit").S("band", TortoiseBots::gear::GearLevelBandLabel(i))
+                   .N("count", band.bots).F("avg_ilvl", avg).F("avg_ilvl_nopvp", avgNoPvp).F("empty_slots", emptyAvg);
+                reply.Line(rec);
+            }
+            Rec end("gear");
+            end.S("verb", "audit").S("scope", "online_pool")
+               .N("bands", TortoiseBots::gear::kGearRatingBandCount).N("bots", totalBots);
+            reply.End(end);
+            return true;
+        }
+
         std::vector<uint32> levels;
         if (args.w.size() > 2)
             return Fail(handler, args, "gear", "unexpected-argument", args.w[2]);

@@ -9,6 +9,7 @@
 #include "playerbot/strategy/actions/UseItemAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "../generic/ClassChoicePolicy.h"
 
 namespace ai
@@ -40,6 +41,14 @@ namespace ai
         virtual bool isUseful()
         {
             if (ai->HasAura("stealth", bot))
+            {
+                return false;
+            }
+
+            // Stealth is for an opener: a rogue without Ambush, Garrote or
+            // Cheap Shot cannot open from stealth and fights in the open.
+            if (!KnowsStealthOpener(StealthOpenerClass::Rogue,
+                    [this](char const* spell) { return ai->HasSpell(spell); }))
             {
                 return false;
             }
@@ -288,7 +297,7 @@ namespace ai
 
         bool isUseful() override
         {
-            if (!bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
+            if (!bot->HasStealthAura())
                 return false;
 
             Unit* target = GetTarget();
@@ -304,7 +313,7 @@ namespace ai
 
         bool MoveIntoRange(Unit* target, float /*distance*/) override
         {
-            if (!bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
+            if (!bot->HasStealthAura())
                 return false;
 
             const float edgeGap = 2.5f;
@@ -360,7 +369,7 @@ namespace ai
 
         virtual bool isUseful() override
         {
-            return sServerFacade.IsInCombat(bot) || bot->HasAuraType(SPELL_AURA_MOD_STEALTH);
+            return sServerFacade.IsInCombat(bot) || bot->HasStealthAura();
         }
 
     protected:
@@ -596,7 +605,7 @@ namespace ai
                     Item* poisonItem = bot->GetItemByEntry(poisonItemId, ItemSearchLocation::Inventory);
                     if (poisonItem)
                     {
-                        if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
+                        if (bot->HasStealthAura())
                             bot->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
                         if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
                             bot->SetStandState(UNIT_STAND_STATE_STAND);

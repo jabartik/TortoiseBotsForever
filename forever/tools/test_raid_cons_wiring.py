@@ -313,7 +313,7 @@ def check_well_fed_suppresses_outdoor_food(src):
         assert "WellFedXpGranted(bot)" in func(host, fn), fn
     apply = func(host, "bool ApplyFree(Player* bot, ai::raidcons::Category category)")
     assert "for (Role candidate : { role, best," in apply
-    assert "indexViews.data(), indexViews.size(), true)" in apply
+    assert "indexViews.data(), indexViews.size(), true, usable, flaskSlotHeld)" in apply
     policy = code_only(src[POLICY])
     assert "inline constexpr std::uint32_t kWellFedXpBoostAura = 1243969;" in policy
 

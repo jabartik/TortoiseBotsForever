@@ -38,6 +38,7 @@ struct TickBudgetConfig
     uint32 combatUs = 15000;
     uint32 targetMs = 100;
     uint32 gateMs = 0;
+    uint32 maxUs = 60000;   // AiPlayerbot.TickBudgetMaxUs: how far the budget may grow past the ceilings with headroom
 };
 TickBudgetConfig ReadTickBudgetConfig();
 

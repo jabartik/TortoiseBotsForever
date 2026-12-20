@@ -270,6 +270,8 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     tuning.walkMovingCapMs = TuneU32(tune, "walkMovingCapMs", tuning.walkMovingCapMs);
     tuning.deepUnitYd = TuneFloat(tune, "deepUnitYd", tuning.deepUnitYd);
     tuning.wadeDepthYd = TuneFloat(tune, "wadeDepthYd", tuning.wadeDepthYd);
+    if (const MiniJson::Value* found = tune.Find("stealthPassedDeadClear"); found && found->kind == MiniJson::Value::Bool)
+        tuning.stealthPassedDeadClear = found->b;
     return tuning;
 }
 
@@ -1690,6 +1692,63 @@ inline bool IsContainer(const std::string& name)
 inline void DropRemoved(MiniJson::Value& value, const TypeRef& oldType, const SchemaModel& oldModel,
                         const SchemaModel& newModel);
 
+inline void RewritePlanPointers(MiniJson::Value& value, const TypeRef& type, const SchemaModel& model,
+                                const std::string& oldHash, const std::string& newName, const std::string& newHash)
+{
+    if (type.name.size() >= 12 && type.name.compare(type.name.size() - 12, 12, "DungeonPlan*") == 0)
+    {
+        if (value.kind != MiniJson::Value::Object || oldHash.empty())
+            return;
+        for (auto& entry : value.obj)
+        {
+            if (entry.first == "hash" && entry.second.kind == MiniJson::Value::String &&
+                entry.second.text == oldHash)
+                entry.second.text = newHash;
+            else if (entry.first == "name" && entry.second.kind == MiniJson::Value::String)
+                entry.second.text = newName;
+        }
+        return;
+    }
+    if (model.structs.count(type.name))
+    {
+        if (value.kind != MiniJson::Value::Object)
+            return;
+        for (auto& entry : value.obj)
+        {
+            const std::string* fieldType = FieldType(model, type.name, entry.first);
+            if (!fieldType)
+                continue;
+            TypeRef field;
+            if (ParseTypeRef(*fieldType, field))
+                RewritePlanPointers(entry.second, field, model, oldHash, newName, newHash);
+        }
+        return;
+    }
+    if (!IsContainer(type.name))
+        return;
+    if (value.kind == MiniJson::Value::Array)
+    {
+        if (type.name == "std::map" || type.name == "std::unordered_map" || type.name == "std::pair")
+        {
+            if (type.args.empty())
+                return;
+            for (MiniJson::Value& element : value.arr)
+                if (element.kind == MiniJson::Value::Array && element.arr.size() == 2)
+                {
+                    RewritePlanPointers(element.arr[0], type.args[0], model, oldHash, newName, newHash);
+                    RewritePlanPointers(element.arr[1], type.args.size() > 1 ? type.args[1] : type.args[0], model,
+                                        oldHash, newName, newHash);
+                }
+            return;
+        }
+        if (!type.args.empty())
+            for (MiniJson::Value& element : value.arr)
+                RewritePlanPointers(element, type.args[0], model, oldHash, newName, newHash);
+    }
+    else if (!type.args.empty())
+        RewritePlanPointers(value, type.args[0], model, oldHash, newName, newHash);
+}
+
 inline void DropRemovedObject(MiniJson::Value& value, const std::string& structName, const SchemaModel& oldModel,
                               const SchemaModel& newModel)
 {
@@ -1794,6 +1853,7 @@ inline bool UpgradeFixture(const std::string& path, std::string& err, std::strin
     }
     SchemaModel const oldModel = ParseSchema(oldText);
     SchemaModel const newModel = ParseSchema(kDecisionSchemaText);
+    std::string const oldPlanHash = StrOr(root, "planHash", "");
 
     std::vector<std::string> dropped, added;
     for (const auto& oldStruct : oldModel.structs)
@@ -1934,6 +1994,7 @@ inline bool UpgradeFixture(const std::string& path, std::string& err, std::strin
             else
                 continue;
             DropRemoved(entry.second, type, oldModel, newModel);
+            RewritePlanPointers(entry.second, type, newModel, oldPlanHash, plan.name, planHash);
             // A keyframe carries the full pre-Run. Decode already defaults newly added
             // fields, but replay compares the raw recorded post-map, so materialize only
             // new Run fields here too. Never inject defaults into deltas (that would reset
