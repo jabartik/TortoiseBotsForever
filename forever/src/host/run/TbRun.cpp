@@ -520,14 +520,8 @@ uint32 LeadTravelMap(Player* lead)
 {
     if (!lead)
         return 0;
-    uint32 const last = lead->GetMapId();
-    if (lead->IsAlive() && lead->IsBeingTeleported())
-    {
-        uint32 const dest = lead->GetTeleportDest().Location.GetMapId();
-        if (dest != MAPID_INVALID)
-            return dest;
-    }
-    return last;
+    return run::facts::LeadTravelMapOf(lead->IsAlive(), lead->IsBeingTeleported(), lead->GetMapId(),
+        lead->IsBeingTeleported() ? lead->GetTeleportDest().Location.GetMapId() : MAPID_INVALID);
 }
 
 bool InCombatWithPet(Player* bot)
@@ -4441,22 +4435,9 @@ bool FightTetherOfMember(Player* member, ai::FightTether& out)
         facts.leadAlive = lead->IsAlive();
         // The fight: the lead bot or the member is in combat now (the run's own tick is a second old).
         facts.leadInCombat = facts.leadAlive && lead->IsInCombat();
-        if (!ai::FightTetherRunApplies(facts))
-            return false;
-        ai::StandPullLeash const leash = DungeonRun::StandLeashFor(rec->run);
-        out = ai::FightTether();
-        out.on = true;
-        out.limitYd = limit;
-        // The stand is the anchor while the leash holds the stand's fight: not once the tank's hold on it was released (no unit came to the
-        // stand: the tank goes to the pack and the ranged members follow it) or a fight-back emergency split lets members follow the tank
-        // past the roam edge. The tank's own pullback run (the roam grace, 15 s) keeps it.
-        ai::FightTetherAnchor(out, ai::FightTetherAnchorIsStand(leash.on, leash.tankReleased, leash.fightBackSplit), leash.x, leash.y, leash.z,
-            facts.leadAlive, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
-        out.healerToAnchor = ai::FightTetherHealerToAnchor(leash.on, leash.membersSuspended, leash.tankReleased,
-            DungeonRun::StandLeashFightBack(rec->run), rec->run.standHoldReleased,
-            sPlayerbotAIConfig.dungeonRunStandPullLeash && rec->run.standHoldStep == rec->run.standLeashStep,
-            DungeonRun::StandLeashTankOnStandSide(rec->run, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()));
-        return true;
+        // The read itself (applies check, limit, anchor, healer pin) is run::facts::FightTetherRead, shared with the tests.
+        return run::facts::FightTetherRead(limit, facts, rec->run, facts.leadAlive, lead->GetPositionX(), lead->GetPositionY(),
+            lead->GetPositionZ(), sPlayerbotAIConfig.dungeonRunStandPullLeash, out);
     }
     return false;
 }

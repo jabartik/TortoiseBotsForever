@@ -22,6 +22,7 @@
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunOrdersPure.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
@@ -1152,15 +1153,13 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     // stacked landing) is refused instead of teleporting onto ground the policy never checked. A plain rescue never
     // re-derives its height: another floor of the same column (a platform, a lower level) was then never read.
     float const floor = p.skip ? GetHeightCompat(map, p.x, p.y, p.z, true, 4.0f) : INVALID_HEIGHT;
-    float const ground = floor > INVALID_HEIGHT ? floor : p.z;
     bool const swim = SwimOrder(ctx);
-    float const landingZ = p.skip ? ground + DungeonRun::kSkipFloorAboveYd : p.z + 0.5f;
-    bool const wetPoint = liquid::PointRefusedOnMap(map, p.x, p.y, p.z);
-    bool const wetLanding = liquid::PointRefusedOnMap(map, p.x, p.y, landingZ);
-    bool const swimPoint = swim && liquid::SwimPointOnMap(map, p.x, p.y, p.z) != liquid::SwimWay::Refused;
-    bool const swimLanding = swim && liquid::SwimPointOnMap(map, p.x, p.y, landingZ) != liquid::SwimWay::Refused;
-    if (DungeonRun::RescueSpotJudge(p.skip ? floor > INVALID_HEIGHT : true, p.skip ? floor : p.z, p.z, wetPoint, wetLanding, swim,
-            swimPoint, swimLanding) != DungeonRun::RescueSpotVerdict::Ok)
+    // The landing and its judgement are run::facts::RescueLanding, shared with the tests; this glue only reads the liquid.
+    float ground = p.z, landingZ = p.z;
+    if (run::facts::RescueLanding(p.skip, floor > INVALID_HEIGHT, floor, p.x, p.y, p.z, swim,
+            [map](float x, float y, float z) { return liquid::PointRefusedOnMap(map, x, y, z); },
+            [map](float x, float y, float z) { return liquid::SwimPointOnMap(map, x, y, z) != liquid::SwimWay::Refused; }, ground,
+            landingZ) != DungeonRun::RescueSpotVerdict::Ok)
         return Refuse("landing", p.skip ? "The approach skip's landing is off its floor band or in liquid."
                                         : "The rescue's landing is in liquid.");
     lead->NearTeleportTo(p.x, p.y, ground + 0.5f, lead->GetOrientation());

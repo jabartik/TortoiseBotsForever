@@ -45,9 +45,12 @@ class OffFloorRescueWiring(unittest.TestCase):
     run_cpp = read("forever/src/host/run/TbRun.cpp")
 
     def test_the_executor_judges_the_landing_with_the_policys_pure_function(self):
-        for sig in ("OrderAnswer DoRescueMember(", "OrderAnswer DoRescue(Party const& ctx"):
+        # DoRescue judges through run::facts::RescueLanding (shared with the policy test), which calls the pure function
+        self.assertIn("DungeonRun::RescueSpotJudge(", body_of(self.facts_pure, "inline DungeonRun::RescueSpotVerdict RescueLanding("))
+        for sig, judge in (("OrderAnswer DoRescueMember(", "DungeonRun::RescueSpotJudge("),
+                           ("OrderAnswer DoRescue(Party const& ctx", "run::facts::RescueLanding(")):
             fn = body_of(self.orders, sig)
-            self.assertIn("DungeonRun::RescueSpotJudge(", fn, sig)
+            self.assertIn(judge, fn, sig)
             self.assertIn("DungeonRun::RescueSpotVerdict::Ok", fn, sig)
             # the private band and liquid logic is gone: one judgement
             self.assertNotIn("DungeonRun::TeleportLandingLiquidOk(", fn, sig)
@@ -65,7 +68,7 @@ class OffFloorRescueWiring(unittest.TestCase):
         fn = body_of(self.orders, "OrderAnswer DoRescue(Party const& ctx")
         guard = fn.index("run.strandOffFloor")
         self.assertLess(guard, fn.index("NearTeleportTo"))
-        self.assertLess(guard, fn.index("DungeonRun::RescueSpotJudge("))
+        self.assertLess(guard, fn.index("run::facts::RescueLanding("))
         for needle in ("DungeonRun::OffFloorTeleportAuthorized(off)", "lead->IsFalling()", "lead->GetTransport() != nullptr",
                        "IsUnderwaterCompat(lead)", "DungeonRun::LeadOffFloorRead(", 'Refuse("not-off-floor"'):
             self.assertIn(needle, fn)

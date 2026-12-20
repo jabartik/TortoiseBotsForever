@@ -295,6 +295,8 @@ def check_boundaries():
                # A pack's summoned proximity mine (Gnomeregan's Dark Iron Land Mine, #1080) is an avoid-aoe hazard: its table
                # and rules, the trigger list that names it and the stand-pull leash's walk check change with it.
                "ai/playerbot/AvoidAoePolicy.h", "ai/playerbot/strategy/values/PossibleTargetsValue.cpp",
+               # The shared follow/chase hold's engage/release transition (#1116) is a pure helper beside the keep-out rows.
+               "ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h",
                "ai/playerbot/strategy/actions/ReachTargetActions.cpp",
                # Copying the player's jumps and the catch-up (issue #956) are the follow's own feature: the trail policy that
                # holds the per-bot state and the gates, and Karrz's two ported rule headers, change with it.
@@ -438,7 +440,9 @@ def check_boundaries():
     # rebuild only adds a declaration, so only added lines are checked.
     DIFF_ONLY_DB_HOST_FILES = {"forever/src/host/TbUnported.h", "forever/src/host/TbTravelNodeHelpers.h",
                                "forever/src/host/travel/TbTravelCore.h",
-                               "forever/src/host/run/TbPlanCommands.cpp"}
+                               "forever/src/host/run/TbPlanCommands.cpp",
+                               # The characters-DB guard itself: a test-only cache reset was added (#1236), its pool calls are older.
+                               "forever/src/host/TbCharStore.h"}
 
     def perf_guard_only(name, base_sha):
         """True when the shared file's change is only perf-guard instrumentation and its config read."""
