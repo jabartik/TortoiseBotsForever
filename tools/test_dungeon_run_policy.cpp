@@ -13285,6 +13285,147 @@ static ItemHolderFact TorchHolder(const char* name, std::uint64_t botGuid, std::
     return h;
 }
 
+// BRD torch chain recheck on failure (#1265 step 843): a loot row of 9956/11885 never fails (decay pause, missing item)
+// over a bag read that was incomplete or for another row, nor while a party bot currently holds the item. An incomplete
+// read is retried once before the order goes out or before the refusal counts, then reported unreadable. Only a
+// CURRENT clean read credits: a historic hold (heldItems) alone never does, and a complete empty read still fails.
+static void TestTorchChainRecheckOnFailure()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 1305.0f, -426.4f, -91.9f);
+    loot.entry = 9956;
+    loot.item = 11885;
+    loot.leg = 8;
+    loot.seq = 39;
+    PlanStep walk = Step(PlanStepKind::Move, 1330.0f, -505.0f, -91.9f);
+    walk.leg = 8;
+    walk.seq = 95;
+    PlanStep open = Step(PlanStepKind::Open, 1431.13f, -508.938f, -88.871f);
+    open.entry = 174745;
+    open.item = 11885;
+    open.leg = 8;
+    open.seq = 96;
+    DungeonPlan plan;
+    plan.name = "blackrock_depths";
+    plan.map = 230;
+    plan.steps = {loot, walk, open};
+    std::string const gone =
+        "invalid-target: No spawned game object or corpse of entry 9956 lies within 5 yd of the plan's point.";
+    std::string const lootOrder = "loot " + EntryArg(loot.entry, loot.x, loot.y, loot.z) + " Tanky 11885";
+    auto base = [&]()
+    {
+        Facts f = Party(loot.x);
+        f.leadY = loot.y;
+        f.leadZ = loot.z;
+        f.taskBagsRow = 0;
+        f.taskBagsComplete = true;
+        f.carrier = "Tanky";
+        f.members = {Mem("Tanky", 0), Mem("Rogue", 5), Mem("Healy", 6)};
+        return f;
+    };
+    auto rogueHolds = [&](Facts f)
+    {
+        f.partyHasItem = true;
+        f.itemHolder = "Rogue";
+        f.taskItemHolders = {TorchHolder("Rogue", 11, 0xA1, 200)};
+        return f;
+    };
+    auto incomplete = [&](Facts f)
+    {
+        f.taskBagsComplete = false;
+        f.taskBagsUnresolved = {0xBEEF};
+        return f;
+    };
+
+    // Dispatch: an incomplete first read sends no order; the retry with a clean read that shows Rogue credits the row.
+    {
+        Run r = Start(&plan, 0);
+        CHECK(Tick(r, incomplete(base())).empty());
+        CHECK(r.state == State::Running && r.step == 0 && !r.orderSent);
+        CHECK(r.note.find("retrying once") != std::string::npos);
+        CHECK(Tick(r, rogueHolds(base())).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("Rogue") != std::string::npos);
+    }
+    // Dispatch: the clean empty read after the retry sends the order as before; a persistently incomplete read pauses unreadable.
+    {
+        Run r = Start(&plan, 0);
+        CHECK(Tick(r, incomplete(base())).empty());
+        CHECK(Tick(r, base()) == lootOrder);
+        Run q = Start(&plan, 0);
+        CHECK(Tick(q, incomplete(base())).empty());
+        CHECK(Tick(q, incomplete(base())).empty());
+        CHECK(q.state == State::Paused && q.step == 0 && !q.orderSent);
+        CHECK(q.note.find("unreadable") != std::string::npos);
+        CHECK(q.note.find("0x000000000000beef") != std::string::npos);
+        Run w = Start(&plan, 0);
+        Facts wrong = base();
+        wrong.taskBagsRow = 2; // another row's negative
+        CHECK(Tick(w, wrong).empty());
+        CHECK(Tick(w, wrong).empty());
+        CHECK(w.state == State::Paused && w.note.find("unreadable") != std::string::npos);
+        CHECK(w.note.find("not this step") != std::string::npos);
+    }
+    // Refusal 1: the order went out on a clean empty read; at the gone reply Rogue now holds 11885: credited, no pause.
+    for (bool seen : {true, false})
+    {
+        Run r = Start(&plan, 0);
+        Facts f = base();
+        if (seen)
+            r.lootCorpseSeen.insert(9956);
+        std::string const order = Tick(r, f);
+        CHECK(order == lootOrder);
+        Facts held = rogueHolds(base());
+        OrderRefused(r, order, gone, &held);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.pendingMissing == 0 && r.missing.empty());
+        CHECK(r.note.find("Rogue") != std::string::npos);
+        CHECK(r.deferLog.find("loot credit (refusal)") != std::string::npos);
+    }
+    // Control: a complete empty read at the refusal still fails (decay pause naming the missing item); a historic hold
+    // of the item (heldItems) alone never credits.
+    for (bool historic : {false, true})
+    {
+        Run r = Start(&plan, 0);
+        Facts f = base();
+        r.lootCorpseSeen.insert(9956);
+        if (historic)
+            r.heldItems.insert(11885);
+        std::string const order = Tick(r, f);
+        CHECK(order == lootOrder);
+        Facts empty = base();
+        OrderRefused(r, order, gone, &empty);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.note.find("decayed") != std::string::npos && r.note.find("11885") != std::string::npos);
+    }
+    // Refusal 2: an incomplete read at the reply retries once (the order goes out again after a fresh read), then credits
+    // a holder the fresh read shows; a second incomplete read reports unreadable instead of failing as missing.
+    {
+        Run r = Start(&plan, 0);
+        Facts f = base();
+        r.lootCorpseSeen.insert(9956);
+        std::string const order = Tick(r, f);
+        CHECK(order == lootOrder);
+        Facts bad = incomplete(base());
+        OrderRefused(r, order, gone, &bad);
+        CHECK(r.state == State::Running && r.step == 0 && !r.orderSent);
+        CHECK(r.pendingMissing == 0 && r.missing.empty());
+        CHECK(r.note.find("retrying once") != std::string::npos);
+        CHECK(Tick(r, rogueHolds(base())).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+
+        Run q = Start(&plan, 0);
+        q.lootCorpseSeen.insert(9956);
+        std::string const order2 = Tick(q, base());
+        CHECK(order2 == lootOrder);
+        Facts bad2 = incomplete(base());
+        OrderRefused(q, order2, gone, &bad2);
+        CHECK(q.state == State::Running && q.step == 0);
+        CHECK(Tick(q, incomplete(base())).empty());
+        CHECK(q.state == State::Paused && q.step == 0 && q.note.find("unreadable") != std::string::npos);
+        CHECK(q.pendingMissing == 0);
+    }
+}
+
 // BRD final brazier: the bag read's completeness retries once and then names the unreadable read; a complete empty
 // scan names the missing item and its last sighting; the dead holder's split message stays distinct. A later 9956 row
 // may spend one fresh pickup while an old torch is carried, credits only a new item guid, and a fresh Open picks the
@@ -94645,6 +94786,460 @@ static void TestLootAheadOnDeathReviewRound2()
     }
 }
 
+// Loot-ahead in combat (TortoiseBots.Run.LootAheadInCombat, off by default): a death record near decay during a fight is
+// looted by one DPS bot with no attacker on it, within 30 yd of the lead and 8 yd clear of live hostiles; the fight goes on
+// and a body gets one order per fight, capped at 15 s. A dead round-robin turn holder is never asked.
+static void TestLootAheadInCombat()
+{
+    DungeonPlan plan = TorchPlan();
+    float const bx = 1310.0f, by = -400.0f, bz = -91.8f;
+    auto factsFor = [&]()
+    {
+        Facts f = TorchFacts();
+        f.anyInCombat = true;
+        f.lootAheadInCombat = true;
+        f.rescueRead = true;
+        f.rescueReadX = bx;
+        f.rescueReadY = by;
+        f.rescueReadZ = bz;
+        MemberFact tank = TorchMember("Tanky", 1312.0f, -402.0f, -91.8f);
+        tank.tank = true;
+        MemberFact heal = TorchMember("Healy", 1312.0f, -402.0f, -91.8f);
+        heal.healer = true;
+        MemberFact dps = TorchMember("Gamag", 1312.0f, -402.0f, -91.8f);
+        f.members = {tank, heal, dps};
+        return f;
+    };
+    auto tick = [](Run& r, Facts const& f, std::uint32_t dt, std::string& order)
+    {
+        LootAheadInCombatMaintenance(r, f, dt);
+        return LootAheadInCombatTick(r, f, dt, order);
+    };
+    auto probed = [](Facts f)
+    {
+        f.lootAheadInCombatRead = true;
+        f.lootAheadInCombatLootersRead = true;
+        f.lootAheadInCombatLooters = {"Gamag"};
+        return f;
+    };
+
+    // Key off: no order, the old behaviour.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        f.lootAheadInCombat = false;
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        std::string order;
+        CHECK(!tick(r, f, 1000, order) && order.empty());
+    }
+
+    // Key on: the first tick asks the glue for the body's bags and looters, the next sends one order to the DPS bot, never
+    // the tank or the healer; a second tick sends no second order; the order is capped at 15 s and retired then.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        std::string order;
+        CHECK(!tick(r, f, 1000, order) && order.empty());
+        CHECK(r.lootAheadInCombat.probeGuid == 0xb7 && r.lootAheadInCombat.probeEntry == 9956);
+        Facts p = probed(f);
+        CHECK(tick(r, p, 1000, order));
+        CHECK(order == "loot " + GuidArg(0xb7) + " Gamag 11885");
+        CHECK(r.note.find("in-combat loot") != std::string::npos);
+        CHECK(r.lootAheadInCombat.ordered.count(0xb7) == 1 && r.lootAheadInCombat.order == order);
+        std::string again;
+        CHECK(!tick(r, p, 1000, again) && again.empty());
+        for (int i = 0; i < 13; ++i)
+            CHECK(!tick(r, p, 1000, again) && again.empty() && !r.lootAheadInCombat.order.empty());
+        CHECK(!tick(r, p, 1000, again) && again.empty());
+        CHECK(r.lootAheadInCombat.order.empty());
+        CHECK(r.lootAhead.cancelOrder == order && r.lootAhead.cancelBot == "Gamag");
+        CHECK(!tick(r, p, 1000, again) && again.empty());
+    }
+
+    // A hostile 6 yd from the body vetoes it; a live-hostile read that has not answered yet asks for one.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        StandPackReach hostile;
+        hostile.entry = 8901;
+        hostile.x = bx + 6.0f;
+        hostile.y = by;
+        hostile.z = bz;
+        hostile.reachYd = 10.0f;
+        f.rescueReach = {hostile};
+        std::string order;
+        CHECK(!tick(r, f, 1000, order) && order.empty());
+        Facts unread = factsFor();
+        unread.rescueRead = false;
+        CHECK(!tick(r, unread, 1000, order) && order.empty());
+        CHECK(r.lootAheadInCombat.scanWanted && r.lootAheadInCombat.scanX == bx &&
+            r.lootAheadInCombat.scanY == by && r.lootAheadInCombat.scanZ == bz);
+    }
+
+    // Tank and healer are never chosen; a DPS with an attacker on it is not chosen either.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        f.members.erase(f.members.end() - 1);
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        std::string order;
+        CHECK(!tick(r, f, 1000, order) && order.empty());
+        Run attackedRun = Start(&plan, 811);
+        Facts attacked = factsFor();
+        RecordLootAheadDeath(attackedRun, attacked, TorchBody(0xb7, bx, by, bz, 20));
+        CHECK(!tick(attackedRun, attacked, 1000, order) && order.empty());
+        Facts p = probed(attacked);
+        p.members.back().attackers = 1;
+        CHECK(!tick(attackedRun, p, 1000, order) && order.empty());
+    }
+
+    // The body 30 yd from the lead is out of reach; an unread remain waits for 35 s of age.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        f.leadY = by + 31.0f;
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        std::string order;
+        CHECK(!tick(r, f, 1000, order) && order.empty());
+
+        Run aged = Start(&plan, 811);
+        Facts g = factsFor();
+        RecordLootAheadDeath(aged, g, TorchBody(0xb7, bx, by, bz, -1));
+        CHECK(!tick(aged, g, 1000, order) && order.empty());
+        aged.lootAheadDeaths[0].ageMs = kLootAheadInCombatAgeMs;
+        CHECK(!tick(aged, g, 1000, order) && order.empty() && aged.lootAheadInCombat.probeGuid == 0xb7);
+        CHECK(tick(aged, probed(g), 1000, order) && order == "loot " + GuidArg(0xb7) + " Gamag 11885");
+    }
+
+    // A dead round-robin turn holder is never asked, and the note names it.
+    {
+        Run r = Start(&plan, 811);
+        r.lootAhead.active = true;
+        r.lootAhead.step = 815;
+        r.lootAhead.entry = 9956;
+        r.lootAhead.item = 11885;
+        r.lootAhead.guid = 0xb7;
+        r.lootAhead.x = bx;
+        r.lootAhead.y = by;
+        r.lootAhead.z = bz;
+        Facts f = TorchFacts();
+        f.lootAheadRead = true;
+        f.lootAheadTurn = "Gapri";
+        f.lootMethod = RemoteCommander::kLootRoundRobin;
+        f.deadNames = {"Gapri"};
+        f.members = {TorchMember("Gapri", 1312.0f, -402.0f, -91.8f),
+            TorchMember("Gamag", 1312.0f, -402.0f, -91.8f)};
+        f.rescueRead = true;
+        f.rescueReadX = bx;
+        f.rescueReadY = by;
+        f.rescueReadZ = bz;
+        CHECK(NextLootAheadBot(r, f).empty());
+        std::string order;
+        CHECK(!LootAheadTick(r, f, order) && order.empty());
+        CHECK(r.note.find("Gapri") != std::string::npos && r.note.find("dead") != std::string::npos);
+    }
+}
+
+// The review round's in-combat loot rules: key-off stand-down, fight-end retirement, the timeout clock on every tick,
+// completion replies, loot rights and bags, hostile-veto rotation, and event queueing at the decision sites.
+static void TestLootAheadInCombatReviewFixes()
+{
+    DungeonPlan plan = TorchPlan();
+    float const bx = 1310.0f, by = -400.0f, bz = -91.8f;
+    auto factsFor = [&]()
+    {
+        Facts f = TorchFacts();
+        f.anyInCombat = true;
+        f.lootAheadInCombat = true;
+        f.rescueRead = true;
+        f.rescueReadX = bx;
+        f.rescueReadY = by;
+        f.rescueReadZ = bz;
+        MemberFact tank = TorchMember("Tanky", 1312.0f, -402.0f, -91.8f);
+        tank.tank = true;
+        MemberFact heal = TorchMember("Healy", 1312.0f, -402.0f, -91.8f);
+        heal.healer = true;
+        MemberFact dps = TorchMember("Gamag", 1312.0f, -402.0f, -91.8f);
+        f.members = {tank, heal, dps};
+        return f;
+    };
+    auto probedWith = [](Facts f, std::vector<std::string> const& looters)
+    {
+        f.lootAheadInCombatRead = true;
+        f.lootAheadInCombatLootersRead = true;
+        f.lootAheadInCombatLooters = looters;
+        return f;
+    };
+    auto probed = [&](Facts f) { return probedWith(f, {"Gamag"}); };
+    auto sendOrder = [&](Run& r, Facts const& f, std::string& out)
+    {
+        LootAheadInCombatMaintenance(r, f, 1000);
+        out.clear();
+        CHECK(!LootAheadInCombatTick(r, f, 1000, out) && out.empty());
+        CHECK(r.lootAheadInCombat.probeGuid == 0xb7);
+        Facts p = probed(f);
+        CHECK(LootAheadInCombatTick(r, p, 1000, out));
+        CHECK(r.lootAheadInCombat.order == out && !out.empty());
+        return p;
+    };
+
+    // Key disabled while on-death stays on: the combat order and scan clear, the death records stay.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        std::string order;
+        sendOrder(r, f, order);
+        Facts off = factsFor();
+        off.lootAheadInCombat = false;
+        off.lootAheadOnDeath = true;
+        LootAheadInCombatMaintenance(r, off, 1000);
+        CHECK(r.lootAheadInCombat.order.empty() && r.lootAhead.cancelOrder == order && r.lootAhead.cancelBot == "Gamag");
+        CHECK(!r.lootAheadInCombat.fightActive && r.lootAheadInCombat.ordered.empty() &&
+            !r.lootAheadInCombat.scanWanted && r.lootAheadInCombat.probeGuid == 0);
+        CHECK(r.lootAheadDeaths.size() == 1);
+    }
+
+    // The fight ends: the in-combat order is retired before the ordinary death promotion on the same tick.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        std::string order;
+        sendOrder(r, f, order);
+        Facts out = TorchFacts();
+        out.lootAheadInCombat = true;
+        out.lootAheadRead = true;
+        out.anyInCombat = false;
+        out.leadInCombat = false;
+        Tick(r, out);
+        CHECK(r.lootAheadInCombat.order.empty() && r.lootAhead.cancelOrder == order && r.lootAhead.cancelBot == "Gamag");
+        CHECK(!r.lootAheadInCombat.fightActive && r.lootAheadInCombat.ordered.empty());
+        CHECK(r.lootAhead.pending && r.lootAhead.fromDeath && r.lootAhead.guid == 0xb7);
+        bool endedEvent = false;
+        for (Run::EventNote const& event : TakeRunEvents(r))
+            endedEvent = endedEvent || event.why.find("ended (the fight is over)") != std::string::npos;
+        CHECK(endedEvent);
+    }
+
+    // The 15 s clock advances on every elapsed fight tick, even one that cannot pick an order.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        std::string order;
+        Facts p = sendOrder(r, f, order);
+        r.orderSent = true;
+        for (int i = 0; i < 14; ++i)
+        {
+            LootAheadInCombatMaintenance(r, p, 1000);
+            CHECK(!r.lootAheadInCombat.order.empty());
+        }
+        LootAheadInCombatMaintenance(r, p, 1000);
+        CHECK(r.lootAheadInCombat.order.empty() && r.lootAheadInCombat.ordered.count(0xb7) == 1);
+        CHECK(r.note.find("timed out in 15 s") != std::string::npos);
+    }
+
+    // A completion reply releases the flight promptly; the body still counts as tried for this fight.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        std::string order;
+        Facts p = sendOrder(r, f, order);
+        Facts done = p;
+        done.lootAheadInCombatRead = true;
+        done.lootAheadInCombatReply = 1;
+        done.lootAheadInCombatText = "done: looted";
+        LootAheadInCombatMaintenance(r, done, 1000);
+        CHECK(r.lootAheadInCombat.order.empty() && r.lootAheadInCombat.ordered.count(0xb7) == 1);
+        CHECK(r.note.find("by Gamag done") != std::string::npos);
+
+        Run failedRun = Start(&plan, 811);
+        RecordLootAheadDeath(failedRun, f, TorchBody(0xb7, bx, by, bz, 20));
+        std::string failedOrder;
+        Facts p2 = sendOrder(failedRun, f, failedOrder);
+        Facts failed = p2;
+        failed.lootAheadInCombatRead = true;
+        failed.lootAheadInCombatReply = 2;
+        failed.lootAheadInCombatText = "in-combat: The looter came under attack.";
+        LootAheadInCombatMaintenance(failedRun, failed, 1000);
+        CHECK(failedRun.lootAheadInCombat.order.empty() && failedRun.lootAheadInCombat.ordered.count(0xb7) == 1);
+        CHECK(failedRun.note.find("came under attack") != std::string::npos);
+    }
+
+    // Loot rights: the nearer DPS without the corpse item's loot rights is skipped for the DPS that has them.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        MemberFact nearer = TorchMember("Closey", bx, by + 2.0f, bz);
+        f.members.push_back(nearer);
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        LootAheadInCombatMaintenance(r, f, 1000);
+        std::string order;
+        CHECK(!LootAheadInCombatTick(r, f, 1000, order) && order.empty());
+        Facts p = probed(f);
+        CHECK(LootAheadInCombatTick(r, p, 1000, order));
+        CHECK(order == "loot " + GuidArg(0xb7) + " Gamag 11885");
+
+        Run noRights = Start(&plan, 811);
+        Facts g = factsFor();
+        RecordLootAheadDeath(noRights, g, TorchBody(0xb7, bx, by, bz, 20));
+        LootAheadInCombatMaintenance(noRights, g, 1000);
+        std::string none;
+        CHECK(!LootAheadInCombatTick(noRights, g, 1000, none) && none.empty());
+        Facts onlyTank = probedWith(g, {"Tanky"});
+        CHECK(!LootAheadInCombatTick(noRights, onlyTank, 1000, none) && none.empty());
+        CHECK(noRights.lootAheadInCombat.order.empty() && noRights.lootAheadInCombat.ordered.count(0xb7) == 1);
+    }
+
+    // The party already holds the item: the record is dropped before any order.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        LootAheadInCombatMaintenance(r, f, 1000);
+        std::string order;
+        CHECK(!LootAheadInCombatTick(r, f, 1000, order) && order.empty());
+        Facts held = probed(f);
+        held.lootAheadInCombatItemHeld = true;
+        held.lootAheadInCombatHolder = "Gamag";
+        CHECK(!LootAheadInCombatTick(r, held, 1000, order) && order.empty());
+        CHECK(r.lootAheadDeaths.empty() && r.lootAheadInCombat.order.empty() && r.lootAheadInCombat.probeGuid == 0);
+        CHECK(r.note.find("is in Gamag's bags") != std::string::npos);
+    }
+
+    // A body blocked by a live hostile is deferred so the other expiring body gets its own clearance read.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        float const b2y = by + 8.0f;
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        RecordLootAheadDeath(r, f, TorchBody(0xb8, bx, b2y, bz, 20));
+        StandPackReach hostile;
+        hostile.entry = 8901;
+        hostile.x = bx + 6.0f;
+        hostile.y = by;
+        hostile.z = bz;
+        hostile.reachYd = 10.0f;
+        f.rescueReach = {hostile};
+        LootAheadInCombatMaintenance(r, f, 1000);
+        std::string order;
+        CHECK(!LootAheadInCombatTick(r, f, 1000, order) && order.empty());
+        CHECK(r.lootAheadInCombat.deferGuid == 0xb7 && r.lootAheadInCombat.probeGuid == 0);
+        Facts second = f;
+        second.rescueReadY = b2y;
+        second.rescueReach.clear();
+        CHECK(!LootAheadInCombatTick(r, second, 1000, order) && order.empty());
+        CHECK(r.lootAheadInCombat.probeGuid == 0xb8);
+    }
+
+    // Both death outcomes are queued as events at their decision sites, so a later note overwrite loses neither.
+    {
+        Run r = Start(&plan, 811);
+        Facts f = factsFor();
+        RecordLootAheadDeath(r, f, TorchBody(0xb7, bx, by, bz, 20));
+        RecordLootAheadDeath(r, f, TorchBody(0xb8, bx + 6.0f, by, bz, 20));
+        r.note = "fighting: overwritten";
+        std::vector<Run::EventNote> const events = TakeRunEvents(r);
+        CHECK(events.size() == 2);
+        CHECK(events[0].name == "loot-ahead" && events[1].name == "loot-ahead");
+        CHECK(events[0].why.find("died as an add") != std::string::npos &&
+            events[1].why.find("died as an add") != std::string::npos);
+    }
+}
+
+// The hand-over names why the body could not be looted: no item on it, a rejected body (the veto), or no body found.
+static void TestLootAheadHandoverReasons()
+{
+    auto lootRow = [](std::uint16_t seq, float x, float y, float z)
+    {
+        PlanStep s = Step(PlanStepKind::Loot, x, y, z);
+        s.entry = 9956;
+        s.item = 11885;
+        s.leg = 8;
+        s.seq = seq;
+        ai::NormalizePlanStep(s);
+        return s;
+    };
+    DungeonPlan plan;
+    PlanStep tail = Step(PlanStepKind::Move, 1400.0f, -400.0f, -90.0f);
+    tail.leg = 8;
+    tail.seq = 43;
+    ai::NormalizePlanStep(tail);
+    plan.steps = {lootRow(40, 1305.0f, -426.4f, -91.9f), lootRow(41, 1331.3f, -462.2f, -91.9f),
+        lootRow(42, 1382.0f, -528.688f, -91.962f), tail};
+    std::string const gone =
+        std::string(kGoneByEntryText) + "9956 lies within 5 yd of the plan's point.";
+    auto facts = [&]()
+    {
+        Facts f = Party(plan.steps[0].x);
+        f.leadY = plan.steps[0].y;
+        f.leadZ = plan.steps[0].z;
+        f.lootAheadOnDeath = true;
+        f.members = {MemberAt("Tanky", plan.steps[0].x, plan.steps[0].y, plan.steps[0].z, 0.0f)};
+        return f;
+    };
+
+    std::string noDropNote, rejectedNote, notFoundNote;
+    {
+        Run r = Start(&plan);
+        Facts f = facts();
+        LootAheadDeadFact body;
+        body.guid = 0xb7;
+        body.entry = 9956;
+        body.x = plan.steps[0].x;
+        body.y = plan.steps[0].y;
+        body.z = plan.steps[0].z;
+        body.corpseRemainSec = 30;
+        body.lootRead = true;
+        body.hasItem = false;
+        RecordLootAheadDeath(r, f, body);
+        CHECK(TryLootHandover(r, &f, plan.steps[0], gone));
+        noDropNote = r.note;
+        CHECK(noDropNote.find("no 11885 on the body") != std::string::npos);
+    }
+    {
+        Run r = Start(&plan);
+        r.lootAhead.active = true;
+        r.lootAhead.step = 0;
+        r.lootAhead.entry = 9956;
+        r.lootAhead.item = 11885;
+        r.lootAhead.guid = 0xb7;
+        r.lootAhead.x = plan.steps[0].x;
+        r.lootAhead.y = plan.steps[0].y;
+        r.lootAhead.z = plan.steps[0].z;
+        Facts f = facts();
+        f.rescueRead = true;
+        f.rescueReadX = r.lootAhead.x;
+        f.rescueReadY = r.lootAhead.y;
+        f.rescueReadZ = r.lootAhead.z;
+        StandPackReach hostile;
+        hostile.entry = 8901;
+        hostile.x = r.lootAhead.x + 1.0f;
+        hostile.y = r.lootAhead.y;
+        hostile.z = r.lootAhead.z;
+        hostile.reachYd = 10.0f;
+        f.rescueReach = {hostile};
+        std::string order;
+        CHECK(!LootAheadTick(r, f, order) && order.empty());
+        CHECK(TryLootHandover(r, &f, plan.steps[0], gone));
+        rejectedNote = r.note;
+        CHECK(rejectedNote.find("body rejected (") != std::string::npos);
+        CHECK(rejectedNote.find("live hostile") != std::string::npos);
+    }
+    {
+        Run r = Start(&plan);
+        Facts f = facts();
+        CHECK(TryLootHandover(r, &f, plan.steps[0], gone));
+        notFoundNote = r.note;
+        CHECK(notFoundNote.find("no body found") != std::string::npos);
+    }
+    CHECK(noDropNote != rejectedNote && rejectedNote != notFoundNote && noDropNote != notFoundNote);
+}
+
 static void TestLootAheadHandover()
 {
     auto dead = [](std::uint64_t guid, std::uint32_t entry, float x, float y, float z, std::int32_t remain = 30)
@@ -95530,7 +96125,7 @@ static void TestLootAheadHandover()
     std::string const goneByEntry =
         "invalid-target: No spawned game object or corpse of entry 9956 lies within 5 yd of the plan's point.";
     std::string const handover =
-        "loot 9956: no corpse left (it died away from its post or decayed); item 11885 left to the loot row at step 2";
+        "loot 9956: no corpse left (no body found); item 11885 left to the loot row at step 2";
 
     // (d) 807 gone answer, 815 later same entry+item, no open between: hand-over on both refusal paths, run goes on.
     {
@@ -95622,7 +96217,7 @@ static void TestLootAheadHandover()
             CHECK(order == eOrder);
             OrderRefused(r, order, goneByEntry, &f);
             CHECK(r.state == State::Running && r.step == 1);
-            CHECK(r.note == "loot 9956: no corpse left (it died away from its post or decayed); item 11885 left to the loot row at step 2");
+            CHECK(r.note == "loot 9956: no corpse left (no body found); item 11885 left to the loot row at step 2");
         }
         // A row between them for another item does not block.
         {
@@ -95636,7 +96231,7 @@ static void TestLootAheadHandover()
             CHECK(order == eOrder);
             OrderRefused(r, order, goneByEntry, &f);
             CHECK(r.state == State::Running && r.step == 1);
-            CHECK(r.note == "loot 9956: no corpse left (it died away from its post or decayed); item 11885 left to the loot row at step 2");
+            CHECK(r.note == "loot 9956: no corpse left (no body found); item 11885 left to the loot row at step 2");
         }
         // No hand-over across a leg.
         {
@@ -95836,7 +96431,7 @@ static void TestBrdLyceumTorchMigrationHandover()
         CHECK(order == "loot " + EntryArg(9956, s38.x, s38.y, s38.z) + " Tanky 11885");
         OrderRefused(r, order, goneByEntry, &f);
         CHECK(r.state == State::Running && r.step == idx38 + 1);
-        CHECK(r.note == "loot 9956: no corpse left (it died away from its post or decayed); item 11885 left to the loot row at step " + std::to_string(idx45));
+        CHECK(r.note == "loot 9956: no corpse left (no body found); item 11885 left to the loot row at step " + std::to_string(idx45));
     }
     // Missing/decayed corpse at seq 45 hands over to the later keeper loot at seq 66 and defers the stand and open
     // 174744 (seq 47) with it, instead of pausing at the brazier or skipping the open.
@@ -95856,7 +96451,7 @@ static void TestBrdLyceumTorchMigrationHandover()
         CHECK(r.state == State::Running && r.step == idx47 + 1);
         CHECK(r.deferredOpen.active && !r.deferredOpen.returning && r.deferredOpen.standStep == idx47 - 1 &&
             r.deferredOpen.openStep == idx47 && r.deferredOpen.item == 11885);
-        CHECK(r.note == "loot 9956: no corpse left (it died away from its post or decayed); item 11885 left to the loot "
+        CHECK(r.note == "loot 9956: no corpse left (no body found); item 11885 left to the loot "
             "row at step " + std::to_string(idx66) + "; its stand " + std::to_string(idx47) + " and open 174744 at step " +
             std::to_string(idx47 + 1) + " are deferred until the item is secured, then it returns");
     }
@@ -107508,6 +108103,7 @@ int main()
     TestFightCeiling();
     TestTaskSteps();
     TestOpenWithoutKeyAndTaskError();
+    TestTorchChainRecheckOnFailure();
     TestTorchOpenReadCompletenessExpiryAndFreshPickup();
     TestPrismaticDoorRemovedBeforeArrival();
     TestPortalLanding();
@@ -109130,6 +109726,9 @@ int main()
     TestLootAheadOnDeath();
     TestLootAheadOnDeathReviewRound1();
     TestLootAheadOnDeathReviewRound2();
+    TestLootAheadInCombat();
+    TestLootAheadInCombatReviewFixes();
+    TestLootAheadHandoverReasons();
     TestLootAheadHandover();
     TestBrdLyceumTorchMigrationHandover();
     TestLootAheadAndHandoverRespectUntilStop();

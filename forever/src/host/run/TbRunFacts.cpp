@@ -642,6 +642,7 @@ fx::Config ReadConfig()
     c.questSteps = sConfigMgr->GetBoolDefault("TortoiseBots.Run.QuestSteps", true);
     c.lootAheadOnDeath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LootAheadOnDeath", false);
     c.wipeReturnOwnStand = sConfigMgr->GetBoolDefault("TortoiseBots.Run.WipeReturnOwnStand", false);
+    c.lootAheadInCombat = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LootAheadInCombat", false);
     c.routeReturnFightCeilingSec = sPlayerbotAIConfig.dungeonRunRouteReturnFightCeilingSec;
     c.walkBackAfterWonFight = sPlayerbotAIConfig.dungeonRunWalkBackAfterWonFight;
     c.retreatAt2Dead = sPlayerbotAIConfig.dungeonRunRetreatAt2Dead;
@@ -4025,6 +4026,11 @@ public:
         }
         if ((run.lootAhead.pending || run.lootAhead.active) && run.lootAhead.item)
             readCorpse(run.lootAhead.guid, run.lootAhead.item, out.lootAheadCorpse, true);
+        if (run.lootAheadInCombat.probeGuid && run.plan &&
+            run.lootAheadInCombat.probeStep < run.plan->steps.size() &&
+            run.plan->steps[run.lootAheadInCombat.probeStep].item)
+            readCorpse(run.lootAheadInCombat.probeGuid, run.plan->steps[run.lootAheadInCombat.probeStep].item,
+                out.lootAheadInCombatCorpse, true);
         return true;
     }
 
@@ -4716,6 +4722,9 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         ReadRescueFacts(c, rec.run.rescueScanX, rec.run.rescueScanY, rec.run.rescueScanZ, f, rec.run.rescueScanGate);
     else if (rec.run.lootAhead.scanWanted && c.lead->IsAlive() && c.lead->IsInWorld())
         ReadRescueFacts(c, rec.run.lootAhead.x, rec.run.lootAhead.y, rec.run.lootAhead.z, f, false);
+    else if (rec.run.lootAheadInCombat.scanWanted && f.lootAheadInCombat && c.lead->IsAlive() && c.lead->IsInWorld())
+        ReadRescueFacts(c, rec.run.lootAheadInCombat.scanX, rec.run.lootAheadInCombat.scanY,
+            rec.run.lootAheadInCombat.scanZ, f, false);
     else if (rec.run.lootStepScanWanted && restStep && restStep->kind == ai::PlanStepKind::Loot &&
         c.lead->IsAlive() && c.lead->IsInWorld())
         ReadRescueFacts(c, rec.run.rescueScanX, rec.run.rescueScanY, rec.run.rescueScanZ, f, false);

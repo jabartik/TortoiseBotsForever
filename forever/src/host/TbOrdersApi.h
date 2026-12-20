@@ -7,6 +7,7 @@
 #include "ObjectGuid.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 class Player;
@@ -54,6 +55,7 @@ struct OrderSpec
     bool disengage = false;     // come: a fall back. Stops the swing, the cast and the pet's attack, and holds the bot passive on the way.
     bool placed = false;        // come: a placement's own order (`.tb cmd place`). Only this one keeps the combat-time behaviour: no Reset mid-fight and no `stay` in the combat state.
     bool keepCombatStay = false; // come: keep `stay` in the combat state too (a combat-time walk that still needs the stay trigger, e.g. the fight-back member retreat)
+    std::uint64_t combatLootGuid = 0; // come: the in-combat loot body this walk serves (0: not a combat loot walk)
     uint32 retreatRunId = 0;     // come: the fight-back member retreat's run id, step and pull generation (0: not a retreat)
     size_t retreatStep = size_t(-1);
     uint32 retreatGen = 0;       // DungeonRun::StandFightBackRetreatToken

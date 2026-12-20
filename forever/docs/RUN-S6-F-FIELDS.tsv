@@ -189,8 +189,17 @@ lootAheadBodyRemainSec	2773	yes	filled	1	the marked loot-ahead dead body's Corps
 lootAheadPackUnits	2767	yes	filled	0	the plan unit rows near a point for the loot-ahead pack veto (TbRunFacts.cpp ReadLead): UnitsOfPlan + CheckPlanOnMap matched spawns + SpawnAliveOnMap, read while a loot-ahead death is pending or active
 lootAheadPackRowsRead	2803	yes	filled	1	true when serializable nearby plan unit rows (lootAheadPackRows) were read for the active loot-ahead corpse or loot step target
 lootAheadPackRows	2804	yes	filled	1	serializable plan unit rows near the active loot-ahead corpse or loot step target for decision capture and replay
-lootAheadOnDeath	2867	A	config	6	TortoiseBots.Run.LootAheadOnDeath (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig); the key that turns loot-ahead on death on
+lootAheadOnDeath	2867	A	config	6	TortoiseBots.Run.LootAheadOnDeath (tortoisebots.conf, default 1), copied once per read (TbRunFacts.cpp ReadConfig); the key that turns loot-ahead on death on
+lootAheadInCombat	2878	A	config	6	TortoiseBots.Run.LootAheadInCombat (tortoisebots.conf, default 1), copied once per read (TbRunFacts.cpp ReadConfig); the key that lets a death record near decay be looted during a fight by one DPS bot
 lootAheadDeadRead	2868	yes	filled	3	the dead bodies of the wanted entries within 80 yd of the lead read (StepWorld::LootAheadBodies, TbRunFacts.cpp CoreStepWorld) while a fight, its grace or a death record needs them (ReadLootAheadDeadFacts)
+lootAheadInCombatRead	2888	A	filled	5	TaskBags of the probe or ordered in-combat loot row (ReadLootAheadInCombatFacts)
+lootAheadInCombatItemHeld	2889	A	filled	3	the in-combat loot item is in a party bag
+lootAheadInCombatHolder	2890	A	filled	3	the party bot holding the in-combat loot item
+lootAheadInCombatLootersRead	2891	A	filled	2	the in-combat body's per-party-member loot-rights read
+lootAheadInCombatLooters	2892	A	filled	6	the party bots allowed to loot the in-combat body's item (LootAheadSlotEligible)
+lootAheadInCombatReply	2893	A	filled	3	the in-combat loot task's answer since the order (0 none, 1 ACK, 2 ERR)
+lootAheadInCombatText	2894	A	filled	2	the in-combat loot task's answer text
+lootAheadInCombatLost	2895	A	filled	2	the in-combat loot carrier departed or its matching task is gone
 lootAheadDead	2869	yes	filled	3	the dead bodies listed by that read, each with its entry, place, corpse time left and the party's loot view of the wanted item (dead bodies only)
 wipeReturnOwnStand	2584	A	config	2	TortoiseBots.Run.WipeReturnOwnStand (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that lets a wipe's return pass its own pull's firing stand (WipeOwnStandExempt)
 bossPatrolCycleMs	1960	yes	filled	1	the boss step own spawn waypoint path (sWaypointMgr, creature_addon or creature_template_addon PathId): one full round at the path speed, its node delays and a script's waypoint pause included

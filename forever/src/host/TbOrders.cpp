@@ -151,6 +151,7 @@ struct Order
     bool disengage = false;     // come: the fall back (stop the attack/cast/pet and hold passive on the way)
     bool placed = false;        // come: the placement's own order (only it keeps the combat-time behaviour)
     bool keepCombatStay = false; // come: keep `stay` in the combat state (a combat-time walk that still needs the stay trigger)
+    std::uint64_t combatLootGuid = 0; // come: the in-combat loot body this walk serves (0: not a combat loot walk)
     uint32 retreatRunId = 0;     // come: the fight-back member retreat's run id, step and pull generation
     size_t retreatStep = size_t(-1);
     uint32 retreatGen = 0;
@@ -1049,6 +1050,7 @@ struct LiftedRunHold
     size_t engageStep = size_t(-1);     // the run's step when the out-of-fight lead lifted
     uint32 losSerial = 0;               // the sight pull's move number that placed it (0: no sight-pull hold)
     uint32 standReturnToken = 0;        // the firing-stand return move token that placed it (0: none)
+    uint32 combatLootSeq = 0;           // the in-combat loot walk's own order seq (0: not one)
     bool lifted = false;                // a fight lifted it; ResumeLiftedRunHold puts it back or drops it
     bool leadOutOfFight = false;        // the lift came from the run lead out of the fight; Resume waits for the party's fight too
     bool leadEngageDone = true;         // the out-of-fight lead's engagement landed or was not needed
@@ -1209,6 +1211,8 @@ void RememberRunHold(Player* bot, Order const& o)
     hold.spec.fromRun = true;
     hold.spec.placeMaintenance = true;
     hold.spec.keepCombatStay = o.keepCombatStay;
+    hold.spec.combatLootGuid = o.combatLootGuid;
+    hold.combatLootSeq = o.seq;
     hold.spec.retreatRunId = o.retreatRunId;
     hold.spec.retreatStep = o.retreatStep;
     hold.spec.retreatGen = o.retreatGen;
@@ -1249,6 +1253,13 @@ bool FightBackRetreatLiveFor(Player* bot, uint32 runId, size_t step, uint32 gen)
         rec->leader == bot->GetGUID() || rec->runId != runId)
         return false;
     return DungeonRun::StandFightBackRetreatLive(rec->run, step, gen);
+}
+
+bool CombatLootWalkLiveFor(Player* bot, std::uint64_t guid)
+{
+    run::RunRec* const rec = bot ? RunOf(bot) : nullptr;
+    return rec && !rec->stopped && rec->run.state == DungeonRun::State::Running &&
+        DungeonRun::LootAheadInCombatWalkLive(rec->run, guid);
 }
 
 bool StandReturnMoveLiveFor(Player* bot, uint32 token)
@@ -1330,6 +1341,39 @@ void SuperviseFightBackRetreatHold(Player* bot, PlayerbotAI* ai)
     }
 }
 
+// The in-combat loot walk's own hold: kept while the policy still names its body, then dropped and cleaned up (the stay
+// cleared and the walk stopped) so no corpse stay outlives the fight or the order.
+void SuperviseCombatLootHold(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai)
+        return;
+    auto const found = RunHolds().find(bot->GetGUID());
+    if (found == RunHolds().end() || found->second.spec.combatLootGuid == 0)
+        return;
+    if (CombatLootWalkLiveFor(bot, found->second.spec.combatLootGuid))
+        return;
+    LiftedRunHold const hold = found->second;
+    RunHolds().erase(found);
+    if (!bot->IsAlive() || bot->IsBeingTeleported())
+        return;
+    OrderStatus const last = LastOrder(bot->GetGUID());
+    bool const ownsWalk = hold.combatLootSeq != 0 && last.seq == hold.combatLootSeq && last.verb == "come";
+    if (ownsWalk)
+    {
+        ReleasePlaceStay(bot, hold.combatLootSeq, hold.spec.x, hold.spec.y, hold.spec.z, hold.spec.map);
+        CancelRunOrders(bot->GetGUID());
+        if (!ai->IsJumping())
+            ai->StopMoving();
+    }
+    if (ai->RunHoldActive() || ownsWalk)
+    {
+        run::RunRec* const runRec = RunOf(bot);
+        bool const runLive = runRec && !run::Ended(*runRec) && !runRec->stopped &&
+            runRec->run.state == DungeonRun::State::Running;
+        ai->LiftRunHold(run::RunHoldRestoresDefault(runLive, bot->IsInCombat()));
+    }
+}
+
 // #846: the run's own hold never roots a bot in a fight. While the bot fights a mob on a party member the hold is lifted -
 // the tank has to move and taunt - and the run puts its hold back once the bot is out of the fight. A `stay` a player gave
 // the bot was never marked, so it is not lifted here.
@@ -1373,8 +1417,10 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
     // the stay that executes that walk for as long as the recall is live. The lead's own hold is the tank's (StandTankHoldKeeps above).
     bool const recallKept = runHold != RunHolds().end() && runHold->second.spec.recallToken != 0 && runRec &&
         runRec->leader != bot->GetGUID() && DungeonRun::StandHoldRecallLive(runRec->run, runHold->second.spec.recallToken);
+    bool const combatLootKept = runHold != RunHolds().end() && runHold->second.spec.combatLootGuid != 0 &&
+        CombatLootWalkLiveFor(bot, runHold->second.spec.combatLootGuid);
     if (!run::RunHoldLiftedInFightForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember,
-            (isRunLead && DungeonRun::StandTankHoldKeeps(runRec->run)) || retreatKept || recallKept))
+            (isRunLead && DungeonRun::StandTankHoldKeeps(runRec->run)) || retreatKept || recallKept || combatLootKept))
         return;
     if (isRunLead && runRec->run.state == DungeonRun::State::Running && DungeonRun::LosPullKeepsHold(runRec->run))
         return;
@@ -1782,6 +1828,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
         if (!StandHoldWalkLiveFor(bot, o))
             return "fail:cancelled";
     }
+    if (o.verb == "come" && o.combatLootGuid != 0 && !CombatLootWalkLiveFor(bot, o.combatLootGuid))
+        return "fail:cancelled";
     if (o.verb == "come" && (o.retreatGen != 0 || o.keepCombatStay) && !FightBackRetreatLiveFor(bot, o))
     {
         sLog.outString("TortoiseBots: %s's fight-back retreat is dropped (the pull it belonged to ended)", bot->GetName().c_str());
@@ -1801,7 +1849,7 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
         // combat state so reach/LOS micro-movement still works. Every other `come` (a run's walk, a rally, a plain order) resets first,
         // exactly as it always has: a run's pull depends on "return to stay position" answering. A fall back additionally disengages: the
         // swing, the cast and the pet's attack stop, and the bot is held passive on the way, so it leaves instead of re-engaging.
-        place::ComePlan const come = place::PlanCome(o.placed, o.disengage, bot->IsInCombat(), o.keepCombatStay);
+        place::ComePlan const come = place::PlanCome(o.placed, o.disengage, bot->IsInCombat(), o.keepCombatStay || o.combatLootGuid != 0);
         if (come.stopFight)
         {
             bot->AttackStop();
@@ -2645,6 +2693,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // no longer wants it.
     SuperviseStandReturnHold(bot, ai);
     SuperviseFightBackRetreatHold(bot, ai);
+    SuperviseCombatLootHold(bot, ai);
     LiftRunHoldInFight(bot, ai);
     RetryLiftedLeadEngagement(bot, ai);
     ResumeLiftedRunHold(bot, ai);
@@ -2822,8 +2871,9 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         bool const staleSightMove = order.losSerial != 0 && !LosPullMoveLive(bot, order);
         // #1108: the same for a stand-pull walk back whose hold was released, cleared, moved on or superseded since it was queued: Run answers
         // fail:cancelled without doing anything, so the drop must not cancel the tank's pending interrupt or an errand either.
-        bool const staleHoldWalk = !staleSightMove && order.verb == "come" && order.standHoldToken != 0 &&
-            !StandHoldWalkLiveFor(bot, order);
+        bool const staleHoldWalk = !staleSightMove &&
+            ((order.verb == "come" && order.standHoldToken != 0 && !StandHoldWalkLiveFor(bot, order)) ||
+                (order.verb == "come" && order.combatLootGuid != 0 && !CombatLootWalkLiveFor(bot, order.combatLootGuid)));
         bool const staleRetreat = !staleSightMove && !staleHoldWalk && order.verb == "come" &&
             (order.retreatGen != 0 || order.keepCombatStay) && !FightBackRetreatLiveFor(bot, order);
         bool const staleStandReturn = !staleSightMove && !staleHoldWalk && !staleRetreat &&
@@ -3248,6 +3298,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.disengage = spec.disengage;
     order.placed = spec.placed;
     order.keepCombatStay = spec.keepCombatStay;
+    order.combatLootGuid = spec.combatLootGuid;
     order.retreatRunId = spec.retreatRunId;
     order.retreatStep = spec.retreatStep;
     order.retreatGen = spec.retreatGen;
