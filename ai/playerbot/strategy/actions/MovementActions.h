@@ -277,10 +277,12 @@ namespace ai
         bool WaitForTransport();
 
 
+        // `routePending` is set when the long route is being searched by the travel path workers: no route this turn.
         TravelPath ResolveMovePath(const WorldPosition& startPosition,
             const WorldPosition& endPosition,
             Unit* mover,
-            LastMovement& lastMove);
+            LastMovement& lastMove,
+            bool& routePending);
 
         bool HandleSpecialMovement(TravelPath& path);
 

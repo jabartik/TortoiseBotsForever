@@ -28,6 +28,7 @@
 #include "MoveSpline.h"
 #include "playerbot/TravelMgr.h"
 #include "host/travel/TbTravelNodeCore.h"
+#include "host/travel/TbAsyncTravelPathRequest.h"
 #include "host/TbGuidKey.h"
 #include "host/TbGameObjectUse.h"
 #include "host/TbPerfGuard.h"
@@ -1311,8 +1312,9 @@ std::string MovementAction::GetFailNote()
 std::atomic<uint32_t> MovementAction::routeReuseCount{ 0 };
 std::atomic<uint32_t> MovementAction::routeRebuildCount{ 0 };
 
-TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove)
+TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool& routePending)
 {
+    routePending = false;
     float totalDistance = startPosition.distance(endPosition);
     float maxDistChange = totalDistance * 0.1f;
 
@@ -1362,7 +1364,22 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
             }
         }
 
-        outMovePath = sTravelNodeMap.GetFullPath(startPosition, endPosition, bot); //Pathfind using nodes.
+        tbhost::travel::asyncpath::Answer answer;
+        switch (tbhost::travel::asyncpath::Request(bot, startPosition, endPosition, answer))
+        {
+            case tbhost::travel::asyncpath::Ask::Ready:
+                // The worker's route, and the verdicts its search left on the worker's thread.
+                TravelNodeMap::LastRouteFail() = answer.routeFail;
+                WorldPosition::LastPathStepType() = answer.pathStepType;
+                outMovePath = std::move(answer.path);
+                break;
+            case tbhost::travel::asyncpath::Ask::Pending:
+                routePending = true;
+                return TravelPath();
+            case tbhost::travel::asyncpath::Ask::Inline:
+                outMovePath = sTravelNodeMap.GetFullPath(startPosition, endPosition, bot); //Pathfind using nodes.
+                break;
+        }
     }
     else
     {
@@ -2818,6 +2835,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     ++lastMove.moveTries;
     lastMove.moveFailReason = MOVE_FAIL_NONE;
     lastMove.movePathType = 0;
+    lastMove.routePending = false;
 
     WorldPosition endPos(endPosRequested);
     if (!endPos.isValid())
@@ -2971,7 +2989,16 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         movePath.addPath(*exactRoute);
     else
     {
-        movePath = ResolveMovePath(startPos, endPos, mover, lastMove);
+        bool routePending = false;
+        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);
+        lastMove.routePending = routePending;
+        if (routePending)
+        {
+            // The long route is being searched off the world thread; the bot keeps what it is doing (a walk in progress
+            // goes on), asks again on its next turn, and nothing failed.
+            SetDuration(sPlayerbotAIConfig.reactDelay);
+            return true;
+        }
         lastMove.movePathType = WorldPosition::LastPathStepType();
     }
 

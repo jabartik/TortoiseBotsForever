@@ -444,7 +444,7 @@ class ProximityMineWiringTest(unittest.TestCase):
         self.assertIn("MoveTo2(bestMineOut, false, IsReaction(), false, true, nullptr, nullptr, &bestMineRoute)", fn)
         mto2 = body(move, "bool MovementAction::MoveTo2(", "\n}\n")
         exact = mto2.index("if (exactPath)")
-        self.assertLess(exact, mto2.index("ResolveMovePath(startPos, endPos, mover, lastMove)"))
+        self.assertLess(exact, mto2.index("ResolveMovePath(startPos, endPos, mover, lastMove, routePending)"))
         self.assertIn("movePath.addPath(*exactRoute);", mto2)
         # no shortcut, no clip, no swim hand-off over it
         self.assertIn("if (!exactPath && !bot->GetTransport())", mto2)

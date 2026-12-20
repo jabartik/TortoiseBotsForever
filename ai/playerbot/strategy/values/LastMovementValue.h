@@ -112,6 +112,7 @@ namespace ai
             travelDestZ = other.travelDestZ;
             cachedMovePathType = other.cachedMovePathType;
             positionMoveFailMs = other.positionMoveFailMs;
+            routePending = other.routePending;
             moveTries = other.moveTries;
             magmaLogAt = other.magmaLogAt;
             swimHandoffLogAt = other.swimHandoffLogAt;
@@ -170,6 +171,7 @@ namespace ai
             travelDestZ = 0.0f;
             cachedMovePathType = 0;
             positionMoveFailMs = 0;
+            routePending = false;
             moveEvent = Event();
         }
 
@@ -271,6 +273,9 @@ namespace ai
         // anchor) that failed; 0 = the last one did not. The run leader reads it
         // for the lead bot (DungeonRun::Facts::leadMoveFailed, PositionMoveFailing).
         uint32 positionMoveFailMs = 0;
+        // The last MoveTo2 left the bot waiting for its long route from the travel path workers: no move was made, so
+        // the travel action's no-progress watch does not count this wait as a stand.
+        bool routePending = false;
         // MoveTo2 / MoveTo(Unit*) tries so far (each resets moveFailReason and movePathType
         // first); the FAILED line's note shows a reason only when a try happened during
         // that Execute (MoveFailNoteReason). clear() leaves it alone.
