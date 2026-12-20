@@ -28632,7 +28632,7 @@ def test_city_of_dalaran_run5_route_fold_1220():
         return [f'{os.path.basename(DAL_RUN5_MIG)} is missing']
     text = open(DAL_RUN5_MIG, encoding='utf-8').read()
     base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_RUN5_MIG))
-    got, got_units = final_plan(name)
+    got, got_units = final_plan(name, upto=DAL_RUN5_MIG)  # the plan as this migration leaves it
     pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
     if header_counts(DAL_RUN5_MIG, name) != (8, 167, pulls, len(got_units)):
         problems.append(f'header counts {header_counts(DAL_RUN5_MIG, name)}, rows {(8, 167, pulls, len(got_units))}')
@@ -28696,6 +28696,49 @@ def test_city_of_dalaran_run5_route_fold_1220():
             problems.append(f"unit row leg {u['leg']} seq {u['seq']} is not on a pull or boss step")
     if sum(1 for u in got_units if u['leg'] in (1, 2)) != sum(1 for u in base_units if u['leg'] in (1, 2)):
         problems.append('unit rows were added or removed')
+    return problems
+
+
+
+DAL_PIT30_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_13_tortoisebots_plan_city_of_dalaran_circle_stand_pull_1220.sql')
+
+
+def test_city_of_dalaran_circle_stand_pull_1220():
+    """City of Dalaran step 30 (leg 1 seq 15, proof segment dalseg-1220-0620): the pull beside the sewer pit became a stand pull,
+    so the party holds the dry stand row before it (leg 1 seq 14, 228.43 190.75) and the pack walks up. Only that row's flags and
+    comment change; the stand is at least 20 yd from every point where the tank was seen in the pit."""
+    name = 'city_of_dalaran'
+    if not os.path.exists(DAL_PIT30_MIG):
+        return [f'{os.path.basename(DAL_PIT30_MIG)} is missing']
+    text = open(DAL_PIT30_MIG, encoding='utf-8').read()
+    problems = []
+    base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_PIT30_MIG))
+    got, got_units = final_plan(name)
+    pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
+    if header_counts(DAL_PIT30_MIG, name) != (8, 167, pulls, len(got_units)):
+        problems.append(f'header counts {header_counts(DAL_PIT30_MIG, name)}, rows {(8, 167, pulls, len(got_units))}')
+    if 'seq` =' not in text or 'SET `seq`' in text:
+        problems.append('the migration must not UPDATE seq')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('conflict markers in the migration')
+    pull, stand = got.get((1, 15)), got.get((1, 14))
+    if not pull or pull['kind'] != 'pull' or int(pull['flags']) != 8192:
+        problems.append(f"leg 1 seq 15 must be the pull with flags 8192, is {pull and (pull['kind'], pull['flags'])}")
+    if not stand or stand['kind'] != 'move' or (round(float(stand['x']), 2), round(float(stand['y']), 2)) != (228.43, 190.75):
+        problems.append('leg 1 seq 14 must stay the move stand 228.43 190.75')
+    for pit in ((213.3, 166.9), (218.3, 162.8), (224.3, 162.4)):
+        if stand and math.dist((float(stand['x']), float(stand['y'])), pit) < 20:
+            problems.append(f'the stand is under 20 yd from the pit point {pit}')
+    if base_rows.get((1, 15)) and int(base_rows[1, 15]['flags']) != 0:
+        problems.append('the base pull row already had flags')
+    for key in base_rows:
+        if key != (1, 15) and got.get(key) != base_rows[key]:
+            problems.append(f'step {key} changed')
+    if got_units != base_units:
+        problems.append('unit rows changed')
+    again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(DAL_PIT30_MIG))
+    if again != got:
+        problems.append('the migration is not idempotent')
     return problems
 
 
@@ -30282,6 +30325,11 @@ def main():
     bad += bool(problems)
     problems = test_city_of_dalaran_run5_route_fold_1220()
     print('city_of_dalaran run 5 route fold 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_city_of_dalaran_circle_stand_pull_1220()
+    print('city_of_dalaran circle stand pull 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
