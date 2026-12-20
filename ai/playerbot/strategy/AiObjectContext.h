@@ -107,11 +107,15 @@ namespace ai
         // list takes ownership of what is not marked shared.
         virtual void AddShared(NamedObjectContext<Strategy>* context) { strategyContexts.Add(context); }
         virtual void AddShared(NamedObjectContext<Action>* context) { actionContexts.Add(context); }
-        virtual void AddShared(NamedObjectContext<Trigger>* context) { triggerContexts.Add(context); }
+        virtual void AddShared(NamedObjectContext<Trigger>* context) { triggerContexts.Add(context); ++triggerContextGeneration; }
+        // Counts the trigger contexts added after construction: a trigger name the bot did not know may be known now.
+        uint32 TriggerContextGeneration() const { return triggerContextGeneration; }
         std::list<std::string> Save();
         void Load(std::list<std::string> data);
 
         std::vector<std::string> performanceStack;
+    private:
+        uint32 triggerContextGeneration = 0;
     protected:
         NamedObjectContextList<Strategy> strategyContexts;
         NamedObjectContextList<Action> actionContexts;

@@ -30,6 +30,20 @@ uint32 SpellIdValue::Calculate()
     }
 
     std::vector<uint32> ids = chat->SpellIds(namepart);
+    int loc = bot->GetSession()->GetSessionDbcLocale();
+    // The index (ChatHelper::PopulateSpellNameList) holds every spell's enUS name as written and lower-cased. The walk
+    // below compares names without case, so for an enUS bot a lower-cased lookup finds the same spells, and a name the
+    // index lacks matches no spell at all: no book walk (a racial the bot's race never learns, a name this game does not
+    // have, like "mana tap", walked the whole book of every bot every 10 s). An item name still walks: it matches by
+    // the created item, not by name.
+    if (ids.empty() && itemIds.empty() && loc == LOCALE_enUS)
+    {
+        std::string lowerName = namepart;
+        strToLower(lowerName);
+        ids = chat->SpellIds(lowerName);
+        if (ids.empty())
+            return 0;
+    }
 
     char firstSymbol = 'x';
     int spellLength = 0;
@@ -46,7 +60,6 @@ uint32 SpellIdValue::Calculate()
         spellLength = wnamepart.length();
     }
 
-    int loc = bot->GetSession()->GetSessionDbcLocale();
 
     std::set<uint32> spellIds;
     // One known spell of the book: the same checks whichever way the book is walked (the result is a set, so the
