@@ -69,7 +69,7 @@ inline ObjectGuid GuidReadCompat(std::istream& in)
 inline bool WorldBoolConfigCompat(WorldBoolConfigs index) { return sWorld->getBoolConfig(index); }
 
 // The highest level a character can reach. T `DEFAULT_MAX_LEVEL` is the compile-time 60 (SharedDefines.h); F has no such
-// constant (the level cap is the setting MaxPlayerLevel, CONFIG_MAX_PLAYER_LEVEL, World.h:305).
+// constant (the level cap is the setting MaxPlayerLevel, CONFIG_MAX_PLAYER_LEVEL, World.h:311).
 inline uint32 MaxLevelCompat() { return sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL); }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -79,7 +79,7 @@ inline uint32 MaxLevelCompat() { return sWorld->getIntConfig(CONFIG_MAX_PLAYER_L
 inline uint32 ZoneIdCompat(WorldObject const* wo) { return wo->GetZoneId(); }
 
 // Whether the player is waiting in a battleground queue. T `Player::InBattleGroundQueue()`, F `InBattlegroundQueue(ignoreArena)`
-// (Player.h:2719); arenas do not exist on the Turtle core, so the default (arenas count too) is the same question.
+// (Player.h:2729); arenas do not exist on the Turtle core, so the default (arenas count too) is the same question.
 inline bool InBattleGroundQueueCompat(Player const* player) { return player->InBattlegroundQueue(); }
 
 // Whether the guid waits in a dungeon finder queue. T `sLFGMgr.IsPlayerInQueue`; F asks the finder for the state (LFGMgr.h:355),
@@ -95,7 +95,7 @@ inline bool HasSpellCategoryCooldownCompat(Player const* player, uint32 category
 
 // Turn a unit to an angle now and tell the clients. T sets the orientation and sends a movement heartbeat
 // (`Unit::SendHeartBeat`); F has no such call (the heartbeat belongs to the movement generators) and turns a unit with a facing
-// spline, `SetFacingTo(ori, force)` (Unit.h:1221), which sets the orientation at its end and tells the clients itself.
+// spline, `SetFacingTo(ori, force)` (Unit.h:1226), which sets the orientation at its end and tells the clients itself.
 inline void SetOrientationAndSendCompat(Unit* unit, float angle) { unit->SetFacingTo(angle, true); }
 
 // The unit a chase or follow movement generator is going after (nullptr when the current generator is neither). T moved the
@@ -106,7 +106,7 @@ Unit* TargetedMovementTargetCompat(Unit* unit);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Auras, for the action log's dump of what a bot carries. T keeps a map of aura holders by spell id and 64 visible slots
-// as unit fields; F keeps the applied auras in a multimap by spell id (Unit.h:1338) and the visible ones in a set ordered by slot.
+// as unit fields; F keeps the applied auras in a multimap by spell id (Unit.h:1343) and the visible ones in a set ordered by slot.
 // ---------------------------------------------------------------------------------------------------------------
 inline std::vector<uint32> AuraSpellIdsCompat(Unit const* unit)
 {
@@ -172,12 +172,12 @@ inline ReputationRank const* ForcedReputationRankCompat(Player const* player, Fa
 }
 
 // Flags of a unit and a player. T `HasFlag(UNIT_FIELD_FLAGS, mask)` / `HasFlag(PLAYER_FLAGS, mask)` on the object's update fields,
-// F `HasUnitFlag` / `HasPlayerFlag` on the update data (Unit.h:872, Player.h:3049). Same bits by name.
+// F `HasUnitFlag` / `HasPlayerFlag` on the update data (Unit.h:872, Player.h:3059). Same bits by name.
 inline bool IsPlayerControlledCompat(Unit const* unit) { return unit->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED); }
 inline bool IsContestedPvpCompat(Player const* player) { return player->HasPlayerFlag(PLAYER_FLAGS_CONTESTED_PVP); }
 
 // The faction a game object template carries. T `GameObjectInfo::faction`, F keeps it in the template's addon row
-// (ObjectMgr.h:1116), 0 when there is none.
+// (ObjectMgr.h:1117), 0 when there is none.
 inline uint32 GameObjectFactionCompat(GameObjectTemplate const* tpl)
 {
     GameObjectTemplateAddon const* addon = sObjectMgr->GetGameObjectTemplateAddon(tpl->entry);
@@ -215,13 +215,13 @@ inline uint32 RaceIdCompat(ChrRacesEntry const* race) { return race->ID; }
 // A skill line's name. T SkillLineEntry::name[locale], F DisplayName[locale] (DB2Structure.h:3696).
 inline char const* SkillNameCompat(SkillLineEntry const* skill, int locale) { return skill->DisplayName[LocaleConstant(locale)]; }
 // A player's skill numbers. T GetSkillValuePure / GetSkillMaxPure / GetSkillBonusPermanent / GetSkillBonusTemporary, F
-// GetPureSkillValue / GetPureMaxSkillValue / GetSkillPermBonusValue / GetSkillTempBonusValue (Player.h:2477-2482).
+// GetPureSkillValue / GetPureMaxSkillValue / GetSkillPermBonusValue / GetSkillTempBonusValue (Player.h:2487-2492).
 inline uint32 SkillValuePureCompat(Player const* player, uint32 skill) { return player->GetPureSkillValue(skill); }
 inline uint32 SkillMaxPureCompat(Player const* player, uint32 skill) { return player->GetPureMaxSkillValue(skill); }
 inline int32 SkillBonusPermanentCompat(Player const* player, uint32 skill) { return player->GetSkillPermBonusValue(skill); }
 inline int32 SkillBonusTemporaryCompat(Player const* player, uint32 skill) { return player->GetSkillTempBonusValue(skill); }
 
-// A text of the server's string table by id and locale index. T `sObjectMgr.GetMangosString`, F `GetTrinityString` (ObjectMgr.h:1594).
+// A text of the server's string table by id and locale index. T `sObjectMgr.GetMangosString`, F `GetTrinityString` (ObjectMgr.h:1595).
 // Both tables are the core's own: the ids are the shared names of Language.h (LANG_REP_*), the words each core's own.
 inline char const* MangosStringCompat(uint32 id, int locale) { return sObjectMgr->GetTrinityString(id, LocaleConstant(locale)); }
 
@@ -288,7 +288,7 @@ inline std::string MapNameOrEmptyCompat(MapEntry const* map)
 
 // ---- Spawn data -----------------------------------------------------------------------------------------------
 // Creature and game object spawn records by their database id, and the walk over all of them. T ObjectMgr::DoCreatureData /
-// DoGOData stop when the worker answers true (ObjectMgr.h:1116-1122); the pair type is the shim's (key = spawn id).
+// DoGOData stop when the worker answers true (ObjectMgr.h:1117-1123); the pair type is the shim's (key = spawn id).
 // The id here is a DATABASE spawn id, never a guid counter.
 template <class Worker>
 inline void DoCreatureDataCompat(Worker& worker)
@@ -308,8 +308,8 @@ inline void DoGameObjectDataCompat(Worker& worker)
 inline GameObject* GetGameObjectBySpawnIdCompat(Map* map, uint32 /*entry*/, uint64 spawnId) { return map->GetGameObjectBySpawnId(spawnId); }
 // The guid a creature spawn record stands for, built the way the core builds it for that spawn: a world-object guid of the
 // spawn's map, its template entry and its database spawn id as the counter (`ObjectGuid::Create<HighGuid::Creature>`,
-// ObjectGuid.h:405; the same value is the dbtable guid of Creature.cpp:810). The counter is the key of
-// GetAllCreatureData(), so GetCreatureData(GetCounter()) reads this record back (ObjectMgr.h:1504). It names the SPAWN,
+// ObjectGuid.h:405; the same value is the dbtable guid of Creature.cpp:811). The counter is the key of
+// GetAllCreatureData(), so GetCreatureData(GetCounter()) reads this record back (ObjectMgr.h:1505). It names the SPAWN,
 // not the live object: a loaded creature gets its own map-generated low guid, so this is not a live-object lookup key.
 template <class DataPair>
 inline ObjectGuid GuidOfCreatureDataCompat(DataPair const* dataPair)
@@ -362,7 +362,7 @@ bool VmapObjectHitPosCompat(uint32 mapId, float x1, float y1, float z1, float x2
 // Whether the vmap tile loaded (or already was). T `loadMap(dataPath, map, x, y)` is a bool, F's returns LoadResult (VMapManager.h:147).
 bool VmapLoadTileCompat(char const* dataPath, uint32 mapId, int x, int y);
 // Whether the navmesh of a map is loaded. T `MMapManager::GetNavMesh(map) != nullptr` (one mesh per map), F per instance id
-// (MMapManager.h:72); the callers pass 0 for the continents and the instance id for the rest.
+// (MMapManager.h:81); the callers pass 0 for the continents and the instance id for the rest.
 bool NavMeshLoadedCompat(uint32 mapId, uint32 instanceId);
 // Load one navmesh tile. T `loadMap(map, x, y)`, F `loadMap(basePath, map, instanceId, x, y)` returning LoadResult; loaded or already loaded is true.
 bool NavMeshLoadTileCompat(uint32 mapId, uint32 instanceId, int x, int y);

@@ -299,6 +299,12 @@ static void TestRunKinds()
     CHECK(lb::RunKind("start") == lb::RunKindSkip);
     CHECK(lb::RunKind("pause") == lb::RunKindSkip);
     CHECK(lb::RunKind("") == lb::RunKindSkip);
+#ifdef FL_BOT_API_RUN_HOOK
+    CHECK(lb::RunKindHook == 4);
+    CHECK(lb::RunKind("hook") == lb::RunKindHook);
+#else
+    CHECK(lb::RunKind("hook") == lb::RunKindSkip);
+#endif
 }
 
 static void TestRunCursor()

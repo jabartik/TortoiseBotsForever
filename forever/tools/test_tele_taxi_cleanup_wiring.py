@@ -67,6 +67,14 @@ class TeleTaxiCleanupWiringTest(unittest.TestCase):
         self.assertIn("PrepareBotForSetupTeleport(bot);", tele)
         self.assertLess(tele.index("PrepareBotForSetupTeleport(bot);"), tele.index("bot->TeleportTo("))
 
+        # The core's map-coordinate refusal comes before the cleanup, so a
+        # refused destination never costs the bot its taxi or movement state.
+        check = "MapManager::IsValidMapCoord(WorldLocation(mapId, x, y, z, o))"
+        self.assertIn(check, tele)
+        self.assertIn('return Fail(handler, args, "tele", "bad-argument"', tele)
+        self.assertLess(tele.index(check), tele.index("PrepareBotForSetupTeleport(bot);"))
+        self.assertLess(tele.index(check), tele.index("bot->TeleportTo("))
+
     def test_shared_teleport_still_refuses_in_flight(self):
         h4 = H4.read_text(encoding="utf-8")
         shared = function_body(

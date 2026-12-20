@@ -36,7 +36,7 @@ Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCo
 7. **Teleport in / out**. `CMSG_DF_TELEPORT` (`LFGHandler.cpp:103` handler) → `LFGMgr::TeleportPlayer`
    (`LFGMgr.cpp:1409`); the manager also calls it itself when the group is formed.
 8. **Dungeon completion**. The instance script reports the final encounter through
-   `InstanceScript.cpp:977` → `LFGMgr::OnDungeonEncounterDone` (`LFGMgr.cpp:1501`) →
+   `InstanceScript.cpp:980` → `LFGMgr::OnDungeonEncounterDone` (`LFGMgr.cpp:1501`) →
    `LFGMgr::FinishDungeon` (`LFGMgr.cpp:1524`), which sets `LFG_STATE_FINISHED_DUNGEON` and gives the
    completion reward **only** when the chosen dungeon is `LFG_TYPE_RANDOM` or seasonal.
 9. **Leave**. `CMSG_DF_LEAVE` (`LFGHandler.cpp:60` handler) → `LFGMgr::LeaveLfg` (`LFGMgr.cpp:630`).

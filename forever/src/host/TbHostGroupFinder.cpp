@@ -12,6 +12,7 @@
 #include "host/TbHostGroupFinder.h"
 #include "host/TbGroupFinderPure.h"
 #include "host/TbHostLfgFill.h"
+#include "host/TbHostLfgRoles.h"
 
 #include "host/TbEngineBrain.h"
 #include "host/TbOrdersApi.h"
@@ -112,12 +113,7 @@ bool IsRealPlayer(Player* player)
 
 std::uint8_t RoleOfPlayer(Player* player)
 {
-    if (Group* group = player->GetGroup())
-        if (std::uint8_t const role = lfgfill::EngineRoleOfCore(group->GetLfgRoles(player->GetGUID())))
-            return role;
-    if (ChrSpecializationEntry const* spec = player->GetPrimarySpecializationEntry())
-        return RoleOfSpecializationRole(spec->Role);
-    return lfgfill::RoleDps;
+    return lfgroles::RoleOf(player, player->GetGroup());
 }
 
 void LoadConfig()
@@ -853,7 +849,11 @@ public:
         for (uint32 id : activities)
             if (Activity const* other = FindListedActivity(id))
                 if (other->kind == ActivityKind::Dungeon && other->size == 5)
-                    xpBands.push_back(lfgfill::XpBand{ std::uint32_t(other->minLevel), std::uint32_t(other->maxLevel) });
+                {
+                    lfgfill::XpBand const band = lfg::DungeonMobBand(other->mapId);
+                    xpBands.push_back(band.floor ? band
+                        : lfgfill::XpBand{ std::uint32_t(other->minLevel), std::uint32_t(other->maxLevel) });
+                }
         lfg::ListingFill const started = lfg::StartListingFill(player, activity->id, activity->name, RoleOfPlayer(player),
             activity->size, xpBands);
         if (!started.ok)

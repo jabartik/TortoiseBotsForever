@@ -389,6 +389,7 @@ enum : int
     RunKindDone = 1,   // RUN_STOPPED with `done`
     RunKindStop = 2,   // RUN_STOPPED with `stopped`
     RunKindLost = 3,   // RUN_LOST: rows were dropped before this one (never a ring kind)
+    RunKindHook = 4,   // RUN_HOOK (mapped only when the engine is built with run hooks, FL_BOT_API_RUN_HOOK)
     RunKindSkip = -1
 };
 
@@ -400,6 +401,10 @@ inline int RunKind(std::string const& kind)
         return RunKindDone;
     if (kind == "stop")
         return RunKindStop;
+#ifdef FL_BOT_API_RUN_HOOK
+    if (kind == "hook")
+        return RunKindHook;
+#endif
     return RunKindSkip;
 }
 

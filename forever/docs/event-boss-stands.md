@@ -7,13 +7,13 @@ tactics, and retains Gandling as a visible gap. The additive migration is
 
 ## Coordinates and ordinary stand behavior
 
-Core pin: `23275285f8e65fe69f33774242d3228e76f9ae0c`. Core paths below are relative to
+Core pin: `982d1779149e9e6d83afc728d3f39c70d25bd1c2`. Core paths below are relative to
 `src/server/scripts/Custom/Classic/instances/stratholme/`.
 
 | Boss | Contact anchor/seat | Source | Ranged/healer seat | Source |
 |---|---|---|---|---|
 | Timmy 10808 | 3614.7, -3187.64, 131.406 | `classic_boss_timmy_the_cruel.cpp:108`, summon position | 3613.030, -3176.760, 132.106 | `forever/data/plans/spawns-map329.tsv:211`, creature spawn 20053242 |
-| Ramstein 10439 | 4033.009, -3404.3293, 115.3554 | `classic_instance_stratholme.cpp:1060`, scripted MovePoint destination | 4012.370, -3401.480, 116.073 | `forever/data/plans/spawns-map329.tsv:361`, creature spawn 20054050 |
+| Ramstein 10439 | 4033.009, -3404.3293, 115.3554 | `classic_instance_stratholme.cpp:1065`, scripted MovePoint destination | 4012.370, -3401.480, 116.073 | `forever/data/plans/spawns-map329.tsv:361`, creature spawn 20054050 |
 
 Tank and melee use the exact contact point, with no invented offset or floor.
 Ranged and healer use the same source-backed caster point. Each role has one slot; additional members of that role remain unseated and use

@@ -14,8 +14,11 @@
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
 #include "ai/playerbot/policy/world/PoolPurgePolicy.h"
+#include "ai/playerbot/policy/world/PoolPairsFixPolicy.h"
+#include "ai/playerbot/policy/world/PoolPurseFixPolicy.h"
 #include "host/pool/TbPoolScheduler.h"
 #include "host/pool/TbPoolScatter.h"
+#include "host/pool/TbPoolPurse.h"
 #include "host/pool/TbPoolSpawn.h"
 #include "host/cmd/TbCmdOrders.h"
 #include "host/cmd/TbPlace.h"
@@ -28,8 +31,10 @@
 #include "host/run/TbRunCommands.h"
 #include "host/hire/TbHireWorldBuffs.h"
 #include "host/TbPet.h"
+#include "host/player/TbTbPlayerCmd.h"
 #include "host/TbPetHelpers.h"
 #include "host/TbHostTravelPurposes.h"
+#include "host/TbHostRelocate.h"
 #include "host/TbHostTaxi.h"
 #include "host/TbAddonAi.h"
 #include "host/hire/TbHireRecruiter.h"
@@ -39,6 +44,7 @@
 #include "host/TbPetFactory.h"
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
 #include "host/TbUnported.h"
+#include "host/TbIdCheck.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostAddonHint.h"
@@ -163,6 +169,7 @@
 #include "host/TbBotSay.h"
 #include "host/TbBotChat.h"
 #include "host/TbHostLfgFill.h"
+#include "host/TbHostLfgRoles.h"
 #include "host/chat/TbChatCmd.h"
 #include "host/chat/TbChatIn.h"
 #include "host/TbAddonChannel.h"
@@ -379,7 +386,10 @@ public:
         if (command == "reload all" || command.find("quest") != std::string_view::npos)
         {
             if (BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
+            {
                 TortoiseBots::h3::RebuildQuestEligibility();
+                tbhost::travel::RefreshQuestTravel();
+            }
             else
                 TortoiseBots::h3::ClearQuestEligibility();
         }
@@ -458,7 +468,7 @@ public:
         TortoiseBots::Dashboard::WriteItemsFile();
         // After the tables: the dashboard reads them when it comes up.
         TortoiseBots::dashboard_launch::Start();
-        // The spell store is loaded too (World.cpp:1514). The chain table reads it, so it is built here, once: a rank
+        // The spell store is loaded too (World.cpp:1553). The chain table reads it, so it is built here, once: a rank
         // question asked from an earlier hook would otherwise build the table from a half-loaded store.
         TortoiseBots::spells::MarkStoreReady();
         TortoiseBots::spells::Init();
@@ -508,6 +518,9 @@ public:
         if (TortoiseBots::engine::Built())
         {
             TC_LOG_INFO("server.loading", "TortoiseBots: {}", tbcompat::UnportedBootLine());
+            // One line names the hardcoded ids this core lacks. The Riding Turtle answer it records gates
+            // MountValue::IsAllowedFor.
+            TortoiseBots::idcheck::LogBootCheck();
             // The engine's own config (the 720-key read and the spell and talent tables) now, not on the first bot: it stalled the world
             // for 1.09 s at the first engine start (R8). Only when the module is on, as nothing builds an engine otherwise.
             if (BotMgr::Instance().Enabled())
@@ -522,6 +535,9 @@ public:
                 // The alt level-zone spots, after the engine's config read has loaded the world's area levels: each
                 // row's zone is rated by that same data, and its point is checked against the core's terrain.
                 tbhost::altlevelzone::BuildIndex();
+                // The isolated-start rescue filter's cached race/class start zones: resolved once here, off the
+                // world tick, when a list is configured.
+                TortoiseBots::relocate::LoadStartZones();
                 // Every herb and ore spawn's area, once, now (review of b7b5392f0): before any map or bot update, and never
                 // on a reload. Only with the gather index on.
                 if (TortoiseBots::engine::ConfigReady())
@@ -914,7 +930,7 @@ public:
             TortoiseBots::poolspawn::ApplyStartLevel(player);
             tbhost::prof::ClearBotErrands(player->GetGUID());
 #endif
-            // P11 (G8): a bot has no client to choose its ammo, so the core's pick prefers a stack that is drawn with a model (Player.h:1528).
+            // P11 (G8): a bot has no client to choose its ammo, so the core's pick prefers a stack that is drawn with a model (Player.h:1531).
             player->SetPreferDrawableAmmo(true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
@@ -1122,6 +1138,8 @@ public:
         tbhost::summon::OnPacket(session, packet);
         // #359: a charter offer names its sender only on the sending session (host/TbHostAltGuild.cpp).
         tbhost::altguild::OnPacket(session, packet);
+        // #1283: the role a player picked in LFG (CMSG_PERKS_PROGRAM_REQUEST_REFUND) or with CMSG_SET_ROLE.
+        TortoiseBots::lfgroles::OnPacket(session, packet);
 #endif
     }
 };
@@ -1145,6 +1163,8 @@ public:
             { "status", HandlePoolStatus, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "population", HandlePoolPopulation, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // F-population: the online target at runtime
             { "rhythm", HandlePoolRhythm, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // the day rhythm, with an hour pin for a live check
+            { "purse",  HandlePoolPurse,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // clamp existing pool bots' gold to the starting-purse curve
+            { "pairs",  HandlePoolPairs,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // repair pool bots with race/class pairs Forever does not offer
         };
         static ChatCommandTable tbTable =
         {
@@ -1565,6 +1585,60 @@ public:
         if (!result.ok)
             handler->SetSentErrorMessage(true);
         return result.ok;
+    }
+
+    // `.tb pool purse fix [dry]`: clamp existing pool bots' gold to the starting-purse curve's upper bound for their level.
+    // `fix dry` prints what would change; only `fix` writes. Claimed, hired, owned, bound and AH system characters are skipped.
+    static bool HandlePoolPurse(ChatHandler* handler, Tail args)
+    {
+        std::vector<std::string> const words = WordsOf(args);
+        TortoiseBots::world::PoolPurseCommand const command = TortoiseBots::world::ParsePoolPurseCommand(words);
+        if (command == TortoiseBots::world::PoolPurseCommand::Invalid)
+            return Fail(handler, "usage: `.tb pool purse fix [dry]`.");
+        bool const dryRun = command == TortoiseBots::world::PoolPurseCommand::FixDry;
+        TortoiseBots::pool::PurseFixReport const report = TortoiseBots::pool::FixPurses(dryRun);
+        if (!report.ok)
+        {
+            handler->PSendSysMessage("TortoiseBots: purse fix failed: %s.", report.message.c_str());
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+        std::size_t const shown = report.lines.size() < 20 ? report.lines.size() : std::size_t(20);
+        for (std::size_t i = 0; i < shown; ++i)
+            handler->PSendSysMessage("TortoiseBots: %s", report.lines[i].c_str());
+        if (report.lines.size() > shown)
+            handler->PSendSysMessage("TortoiseBots: ... and %u more line(s).", uint32(report.lines.size() - shown));
+        handler->PSendSysMessage("TortoiseBots: %s.", report.summary.c_str());
+        return true;
+    }
+
+    // `.tb pool pairs fix [dry]`: list pool bots with a race/class pair Forever does not offer; `fix` deletes and
+    // re-creates the eligible ones with valid pairs. `fix dry` changes nothing. Skipped bots are logged with the reason.
+    static bool HandlePoolPairs(ChatHandler* handler, Tail args)
+    {
+        std::vector<std::string> const words = WordsOf(args);
+        TortoiseBots::world::PoolPairsCommand const command = TortoiseBots::world::ParsePoolPairsCommand(words);
+        if (command == TortoiseBots::world::PoolPairsCommand::Invalid)
+            return Fail(handler, "usage: `.tb pool pairs fix [dry]`.");
+        bool const dryRun = command == TortoiseBots::world::PoolPairsCommand::FixDry;
+        if (!dryRun && !handler->HasPermission(rbac::RBAC_PERM_COMMAND_ACCOUNT_DELETE))
+            return Fail(handler, "`.tb pool pairs fix` deletes and re-creates characters: it needs the permission of `.account delete`. `.tb pool pairs fix dry` is the read-only preview.");
+        TortoiseBots::pool::Reset::PairsFixReport const report = TortoiseBots::pool::Reset::FixPairs(dryRun);
+        if (!report.ok)
+        {
+            handler->PSendSysMessage("TortoiseBots: pairs fix failed: %s.", report.message.c_str());
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+        for (std::string const& line : report.pairLines)
+            handler->PSendSysMessage("TortoiseBots: %s", line.c_str());
+        std::size_t const shown = report.lines.size() < 20 ? report.lines.size() : std::size_t(20);
+        for (std::size_t i = 0; i < shown; ++i)
+            handler->PSendSysMessage("TortoiseBots: %s", report.lines[i].c_str());
+        if (report.lines.size() > shown)
+            handler->PSendSysMessage("TortoiseBots: ... and %u more line(s).", uint32(report.lines.size() - shown));
+        handler->PSendSysMessage("TortoiseBots: %s.", report.summary.c_str());
+        return true;
     }
 
     // .tb free <bot> on|off: a logged-in bot without a master plays the world on its own (W1). Off puts it back to standing.
@@ -2043,7 +2117,7 @@ public:
         return true;
     }
 
-    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1627, through
+    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1630, through
     // host/TbTestKitItems.h). The id is looked up with `.tb item <id>` first: no id is known from memory. The answer is
     // GetItemCount(entry, false): the bot's worn pieces and everything in its bags, never bank storage, the same number `.tb itemscan`
     // reads back as inv=; it also names the instances the grant created (created=<guid low part;...>, empty when the store merged into a
@@ -2110,9 +2184,9 @@ public:
         return true;
     }
 
-    // .tb use <bot> <item id> [self]: the bot uses an item from its bags through the core's own item cast (Player::CastItemUseSpell, Player.h:2712:
-    // the call a client's use-item packet ends in, Player.cpp:9937), spike U1. Item id 0 only reports. Prints the item's facts first (legacy
-    // flag, effects, on-use spell: a legacy item's effect is ignored by the core, Player.cpp:9948-9953), then mana, current cast and auras.
+    // .tb use <bot> <item id> [self]: the bot uses an item from its bags through the core's own item cast (Player::CastItemUseSpell, Player.h:2722:
+    // the call a client's use-item packet ends in, Player.cpp:9996), spike U1. Item id 0 only reports. Prints the item's facts first (legacy
+    // flag, effects, on-use spell: a legacy item's effect is ignored by the core, Player.cpp:10007-10012), then mana, current cast and auras.
     // With the word `self` the cast carries the bot as its unit target; without, an empty target list (what a client sends for a self spell).
     static bool HandleUse(ChatHandler* handler, std::string name, uint32 entry, Optional<std::string> mode)
     {
@@ -2162,6 +2236,11 @@ public:
             perf.lastBudgetUs, perf.lastPoolUs, perf.lastCombatUs, perf.targetMs, perf.smoothedMs,
             (unsigned long long)perf.processedSum, (unsigned long long)perf.poolBotsSum,
             (unsigned long long)perf.cutTicks, (unsigned long long)perf.heldTicks);
+        // How long a ready pool bot waited for its turn: the bots' own "time to decide" under the budget.
+        TortoiseBots::TurnLagWindow const lag = BotMgr::Instance().TakeTurnLag();
+        handler->PSendSysMessage("TortoiseBots: turn wait (ready -> served): combat %llu turn(s) avg %u ms, p95 %u ms, max %u ms; other %llu turn(s) avg %u ms, p95 %u ms, max %u ms.",
+            (unsigned long long)lag.combat.count, lag.combat.AvgMs(), lag.combat.PercentileMs(95), lag.combat.maxMs,
+            (unsigned long long)lag.other.count, lag.other.AvgMs(), lag.other.PercentileMs(95), lag.other.maxMs);
         // The completed module passes: pathfind/travel scopes per pass at most, and the pass that held the world
         // thread longest with the work it ended in. Both windows are reset by whichever report runs first.
         TortoiseBots::perfguard::WindowCounters const counters = TortoiseBots::perfguard::Counters();
@@ -2656,6 +2735,7 @@ void AddSC_tortoisebots()
     TortoiseBots::chatin::AddScripts();     // S1-R2: PlayerScript::OnChat -> the bots' chat inboxes (host/chat/TbChatIn.cpp)
     TortoiseBots::player::AddScripts();     // R1: PlayerScript::OnCommand -> the players' `.bot` entry (host/player/TbPlayerCmd.cpp)
     TortoiseBots::losq::AddScripts();       // PlayerScript::OnCommand -> a non-GM player's `.tb los` (host/TbLosQuery.cpp)
+    TortoiseBots::tbplayer::AddScripts();   // #1292: PlayerScript::OnCommand -> the player-level `.tb` words (host/player/TbTbPlayerCmd.cpp)
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)

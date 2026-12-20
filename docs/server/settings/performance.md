@@ -31,6 +31,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.PoolTickBudgetUs`](#aiplayerbotpooltickbudgetus) | `22000` | Microseconds per world tick for pool bots. |
 | [`AiPlayerbot.CombatTickBudgetUs`](#aiplayerbotcombattickbudgetus) | `15000` | Microseconds per world tick added to the pool budget. |
 | [`AiPlayerbot.PoolBudgetWhenTickOverMs`](#aiplayerbotpoolbudgetwhentickoverms) | `0` | Only use the budgets when the previous tick was slower than this. |
+| [`AiPlayerbot.TickBudgetMaxUs`](#aiplayerbottickbudgetmaxus) | `60000` | How far the self-tuning budget may grow past the two ceilings when the tick has room. |
 | [`AiPlayerbot.TargetWorldTickMs`](#aiplayerbottargetworldtickms) | `100` | The tick length the self-tuning budget aims for. |
 | [`AiPlayerbot.ValueRefreshAtInterval`](#aiplayerbotvaluerefreshatinterval) | `0` | Refreshes cached values at their full interval to save CPU. |
 | [`AiPlayerbot.TravelPickBudgetUs`](#aiplayerbottravelpickbudgetus) | `4000` | Microseconds one bot may spend picking a travel destination per pass. |
@@ -155,9 +156,25 @@ The controller smooths the measured world tick over about eight ticks and moves 
 
 - Over `TargetWorldTickMs + 10 ms`, and only when the pool's own turns are what keep the tick over the line, both budgets shrink to 70 % per tick. If the core and the other services alone keep the tick over, the budgets hold instead of starving bots.
 - At or under the target, both budgets grow back by 1 ms per tick, up to the configured ceilings.
+- Past the ceilings (see `TickBudgetMaxUs`): only while the last pass was cut short and the smoothed tick is at least 10 % (5 ms at least) under the target, an extra share grows by 1 ms per tick. Over the target that extra is given back first.
 - Neither budget goes below 2 ms.
 
 Setting this to `0` locks the budgets to their configured ceilings.
+
+`.tb perf` shows the budget and how long ready pool bots waited for their turn (`turn wait`, combat and the rest apart: average, 95th percentile, max). On a machine that keeps up, a ready bot in combat is served within a tick or two.
+
+</details>
+
+### `AiPlayerbot.TickBudgetMaxUs`
+The most the combined pool budget may grow to, past `PoolTickBudgetUs + CombatTickBudgetUs`, on a machine with headroom.
+**Default:** `60000` · **Values:** microseconds (`0` = never past the ceilings, up to `200000`) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The two ceilings fit a typical machine. On a fast one, the world tick can stay well under `TargetWorldTickMs` while pool bots still wait for turns, because the ceilings stop the pass. While that happens (the previous pass was cut by the budget, and the smoothed tick is at least 10 % under the target), the controller adds 1 ms per tick on top of the pool share, up to this total. Bots make the same decisions; they get their turns closer to when their AI asked.
+
+When the tick goes over the target again, the extra is the first thing taken back (70 % per tick), before the ceilings themselves shrink. A machine without headroom (a handheld, a busy server) never reaches the line, so for it nothing changes. A value at or below the sum of the two ceilings, or `0`, keeps the old fixed ceilings.
 
 </details>
 

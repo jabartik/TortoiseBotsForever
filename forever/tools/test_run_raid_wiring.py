@@ -245,6 +245,7 @@ def check_boundaries():
     # The breath watch's order has to reach a bot the stealth, prowl and wait-for-attack multipliers hold back, so their
     # three allow-lists change with it (one action name each); nothing else in those files belongs to the run.
     settled = {"ai/playerbot/DungeonPlanMgr.cpp", "ai/playerbot/DungeonPlanMgr.h",
+               "ai/playerbot/strategy/generic/PullStrategy.cpp", "ai/playerbot/strategy/generic/PullStrategy.h",
                "ai/playerbot/strategy/rogue/RogueStrategy.cpp", "ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp",
                "ai/playerbot/strategy/generic/CombatStrategy.cpp",
                "ai/playerbot/UnportedFeatures.h", "ai/playerbot/BossTacticsFiveManPolicy.h",
@@ -260,6 +261,8 @@ def check_boundaries():
                "ai/playerbot/WorldPosition.h", # the lowered-point mark the move dispatch reads
                "ai/playerbot/strategy/actions/MovementActions.cpp", "ai/playerbot/strategy/actions/MovementActions.h",
                "ai/playerbot/strategy/actions/PositionAction.cpp", "runtime/StayArrivalPolicy.h",   # #1037: no stay walk during an opening cast
+               # The turn smoothing rules are a shared movement feature: its policy changes with it.
+               "ai/playerbot/policy/move/PathTurnSmoothingPolicy.h",
                "ai/playerbot/strategy/PassiveMultiplier.cpp",   # the watchdog runs for a passive bot too
                # The breath watchdog's keys: the trigger header and the action/trigger contexts that register them.
                "ai/playerbot/strategy/triggers/DungeonTriggers.h", "ai/playerbot/strategy/triggers/TriggerContext.h",
@@ -340,6 +343,11 @@ def check_boundaries():
                "ai/playerbot/strategy/paladin/PaladinStrategy.cpp", "ai/playerbot/strategy/paladin/HolyPaladinStrategy.cpp",
                # #1082 round 4: the one tank predicate and the encounter-veto function both Blessing of Protection paths call.
                "ai/playerbot/strategy/actions/VictimEscapeActions.h",
+               # #1075: the boot id check reads the portal and mount tables through their policy headers
+               # and gates the Riding Turtle value; no run policy lives in them.
+               "ai/playerbot/MagePortalPolicy.h", "ai/playerbot/strategy/values/MountValues.cpp",
+               # #1075 follow-up: the pet-rank and auction-group tables the same boot line reads.
+               "runtime/policy/pet/PetSpellRankPolicy.h", "runtime/policy/ah/AhBotPricingPolicy.h",
                # #1075: the Turtle-only removals (raid registrations, the dead map row, the mount and
                # race rows) and the isolated-zone config list; these files hold no run policy.
                "ai/playerbot/MagmaHazardPolicy.h", "ai/playerbot/PlayerbotFactory.h",
@@ -409,7 +417,15 @@ def check_boundaries():
                "ai/playerbot/strategy/actions/GenericActions.h", "ai/playerbot/strategy/actions/GenericSpellActions.cpp",
                "ai/playerbot/strategy/druid/DruidActions.h", "ai/playerbot/strategy/shaman/ShamanActions.h",
                # The run leader's split-build API header and the declarations generated from its body.
-               "runtime/DungeonRunApi.h", "runtime/DungeonRunApi.gen.h"}
+               "runtime/DungeonRunApi.h", "runtime/DungeonRunApi.gen.h",
+               # #1250: Forever's consumable stacking policy and the action/ready-check files that consume it;
+               # no run path lives in them.
+               "ai/playerbot/policy/raid/ConsumableStackPolicy.h",
+               "ai/playerbot/strategy/actions/RaidConsumableAction.h",
+               "ai/playerbot/strategy/actions/UseConsumableAction.cpp",
+               "ai/playerbot/strategy/actions/UseConsumableAction.h",
+               "ai/playerbot/strategy/generic/RaidConsumablesStrategy.h",
+               "runtime/ReadyCheckPolicy.h"}
 
     # TbTravelNodeHelpers.h already held its core travel query before #1075; the removal
     # only deletes the unused high-elf compat, so only added lines are checked.
@@ -418,7 +434,10 @@ def check_boundaries():
     # TbSqlNames guard; `.tb plan reload`'s body moved into the one shared function `.tb run replan`
     # also calls, so the file is edited without touching those reads. Only added lines are checked,
     # so a new direct database touch in it still fails.
+    # TbTravelCore.h already declared its guarded WorldQuery read before #1250; the quest-reload
+    # rebuild only adds a declaration, so only added lines are checked.
     DIFF_ONLY_DB_HOST_FILES = {"forever/src/host/TbUnported.h", "forever/src/host/TbTravelNodeHelpers.h",
+                               "forever/src/host/travel/TbTravelCore.h",
                                "forever/src/host/run/TbPlanCommands.cpp"}
 
     def perf_guard_only(name, base_sha):

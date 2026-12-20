@@ -66,6 +66,78 @@ int main()
     // A second tank or healer claim does not eat a slot it does not have; the excess is ignored.
     CHECK(Slots(lfg::MissingSlots(lfg::RoleTank, { lfg::RoleTank, lfg::RoleTank })) == "healer,dps,dps,dps");
 
+    // ---- the player's role and the other humans' roles take their slots ----
+    CHECK(Slots(lfg::MissingSlots(lfg::RoleTank, { lfg::RoleHealer })) == "dps,dps,dps");
+    CHECK(Slots(lfg::MissingSlots(lfg::RoleHealer, { lfg::RoleTank })) == "dps,dps,dps");
+    CHECK(Slots(lfg::MissingSlots(lfg::RoleDps, { lfg::RoleTank, lfg::RoleHealer })) == "dps,dps");
+    CHECK(Slots(lfg::MissingSlots(lfg::RoleTank, { lfg::RoleHealer, lfg::RoleDps })) == "dps,dps");
+    CHECK(Slots(lfg::MissingSlots(lfg::RoleHealer, { lfg::RoleTank, lfg::RoleDps })) == "dps,dps");
+
+    // ---- role sources: LFG/listing role, party role, remembered solo SetRole, spec, then dps ----
+    CHECK(lfg::ValidCoreRoleBits(lfg::CoreRoleLeader | lfg::CoreRoleTank | lfg::CoreRoleHealer | lfg::CoreRoleDamage));
+    CHECK(lfg::ValidCoreRoleBits(0));
+    CHECK(!lfg::ValidCoreRoleBits(0x10));
+    {
+        lfg::RoleSources none;
+        CHECK(lfg::ResolveRole(none) == lfg::RoleDps);
+
+        lfg::RoleSources spec;
+        spec.spec = lfg::RoleHealer;
+        CHECK(lfg::ResolveRole(spec) == lfg::RoleHealer);
+
+        lfg::RoleSources solo;               // CMSG_SET_ROLE remembered while solo (group absent)
+        solo.remembered = lfg::RoleTank;
+        solo.spec = lfg::RoleDps;
+        CHECK(lfg::ResolveRole(solo) == lfg::RoleTank);
+
+        lfg::RoleSources party;              // party role icon (Group::GetLfgRoles)
+        party.group = lfg::RoleHealer;
+        party.spec = lfg::RoleDps;
+        CHECK(lfg::ResolveRole(party) == lfg::RoleHealer);
+
+        lfg::RoleSources lfgRole;            // role ticked in the Group Finder window / listing
+        lfgRole.lfg = lfg::RoleTank;
+        lfgRole.group = lfg::RoleHealer;
+        lfgRole.remembered = lfg::RoleDps;
+        lfgRole.spec = lfg::RoleDps;
+        CHECK(lfg::ResolveRole(lfgRole) == lfg::RoleTank);
+    }
+
+    // ---- the role poll pick: forced, natural, no human tank/healer duplicate, class fallback ----
+    {
+        lfg::RolePollFacts facts;
+        facts.classId = 11;                  // feral druid
+        facts.naturalRoles = lfg::RoleTank;
+        CHECK(lfg::PickRoleForPoll(facts) == lfg::RoleTank);
+        facts.heldByHumans = lfg::RoleTank;
+        CHECK(lfg::PickRoleForPoll(facts) == lfg::RoleDps);   // player tank -> feral druid dps
+
+        facts.forcedRole = lfg::RoleTank;    // an explicit .tb role order wins
+        CHECK(lfg::PickRoleForPoll(facts) == lfg::RoleTank);
+
+        lfg::RolePollFacts priest;
+        priest.classId = 5;                  // priest
+        priest.naturalRoles = lfg::RoleHealer;
+        priest.heldByHumans = lfg::RoleHealer;
+        CHECK(lfg::PickRoleForPoll(priest) == lfg::RoleDps);
+
+        lfg::RolePollFacts mage;
+        mage.classId = 8;                    // mage
+        mage.naturalRoles = lfg::RoleDps;
+        mage.heldByHumans = lfg::RoleDps;
+        CHECK(lfg::PickRoleForPoll(mage) == lfg::RoleDps);    // damage has three seats
+
+        lfg::RolePollFacts naturalChoice;
+        naturalChoice.classId = 1;           // warrior
+        naturalChoice.naturalRoles = lfg::RoleTank | lfg::RoleDps;
+        naturalChoice.heldByHumans = lfg::RoleTank;
+        CHECK(lfg::PickRoleForPoll(naturalChoice) == lfg::RoleDps);
+
+        lfg::RolePollFacts noNatural;
+        noNatural.classId = 8;
+        CHECK(lfg::PickRoleForPoll(noNatural) == lfg::RoleDps);
+    }
+
     // ---- one refusal at a time, from an otherwise eligible tank ----
     {
         struct Case { char const* what; void (*spoil)(lfg::CandidateFacts&); lfg::Refusal expected; };
@@ -177,6 +249,17 @@ int main()
         CHECK(lfg::EffectiveXpFloor(40, 18, 26) == 0);
         CHECK(lfg::EffectiveXpFloor(60, 0, 0) == 0);              // mobs unknown: no cap
 
+        // #1257: Ragefire Chasm's real mobs are 13-16 (not the client's recommended 13-18): a level-29 player has
+        // outgrown every mob there (13 above the top), so the fill drops its cap and may take a level 30 bot.
+        CHECK(lfg::EffectiveXpFloor(29, { { 13, 18 } }) == 13);   // the old recommended band still capped a level 29 player
+        CHECK(lfg::EffectiveXpFloor(29, { { 13, 16 } }) == 0);
+        std::vector<lfg::CandidateFacts> rfc(1, EligibleBot());
+        rfc[0].level = 30;
+        CHECK(lfg::PickCandidate(rfc, lfg::RoleTank, 29, 469, false,
+                  lfg::EffectiveXpFloor(29, { { 13, 16 } })).index == 0);
+        CHECK(lfg::PickCandidate(rfc, lfg::RoleTank, 29, 469, false,
+                  lfg::EffectiveXpFloor(29, { { 13, 18 } })).index == -1);
+
         // #1079: the cap holds the whole party's kill XP, so the lowest real member judges it: a leader past the mobs
         // does not switch it off for a friend below them, while a solo player past the highest mobs still has none.
         CHECK(lfg::LowestLevel(40, { 20 }) == 20);                // the friend lowers the leader's level
@@ -207,6 +290,31 @@ int main()
         CHECK(!lfg::ClaimAboveCap(29, true, false, cap));    // the player's own bot is never touched
         CHECK(!lfg::ClaimAboveCap(29, false, true, cap));    // already in the instance: the run finishes
         CHECK(!lfg::ClaimAboveCap(60, false, false, 0));     // no cap to keep: nobody goes
+    }
+
+    // ---- the over-cap release deferral: a real player's corpse alone never holds the fill's bots ----
+    {
+        // Inside, on its way in, or off the map: any member defers the release.
+        CHECK(lfg::MemberDefersCapRelease(false, true, false, false, false, false));
+        CHECK(lfg::MemberDefersCapRelease(false, false, false, false, true, false));
+        CHECK(lfg::MemberDefersCapRelease(false, false, false, false, false, true));
+        // A bot dead or a bot's corpse in an instance: a wipe's run is not over.
+        CHECK(lfg::MemberDefersCapRelease(true, false, true, false, false, false));
+        CHECK(lfg::MemberDefersCapRelease(true, false, false, true, false, false));
+        // A real player dead or a real player's corpse in an instance, outside and on a readable map: no deferral.
+        CHECK(!lfg::MemberDefersCapRelease(false, false, true, false, false, false));
+        CHECK(!lfg::MemberDefersCapRelease(false, false, false, true, false, false));
+        // A living member outside an instance defers nothing.
+        CHECK(!lfg::MemberDefersCapRelease(true, false, false, false, false, false));
+        CHECK(!lfg::MemberDefersCapRelease(false, false, false, false, false, false));
+    }
+
+    // ---- a deferred run stays deferred while its instance still exists (outside revive, repair trip) ----
+    {
+        CHECK(lfg::StoredInstanceStillRunning(true, true));
+        CHECK(!lfg::StoredInstanceStillRunning(true, false));    // the run's instance is gone: release
+        CHECK(!lfg::StoredInstanceStillRunning(false, true));    // no stored run: nothing to defer
+        CHECK(!lfg::StoredInstanceStillRunning(false, false));
     }
 
     // ---- release and completion ----

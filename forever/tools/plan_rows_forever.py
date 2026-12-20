@@ -75,7 +75,10 @@ def split_vals(s):
                 j += 1
             t = s[i:j].strip()
             i = j
-            vals.append(float(t) if '.' in t else int(t))
+            if t.upper() == 'NULL':
+                vals.append(None)
+            else:
+                vals.append(float(t) if '.' in t else int(t))
     return vals
 
 
@@ -1354,6 +1357,8 @@ def renumber(steps, units):
 # ------------------------------------------------------------------------------------------------------------- writing
 
 def sql_val(v):
+    if v is None:
+        return 'NULL'
     if isinstance(v, str):
         return "'" + v.replace("'", "''") + "'"
     if isinstance(v, float):
@@ -1367,6 +1372,7 @@ WIDTHS = {
     ('ai_dungeon_plan', 'plan'): 32, ('ai_dungeon_plan', 'source'): 64, ('ai_dungeon_plan', 'comment'): 255,
     ('ai_dungeon_leg', 'name'): 32, ('ai_dungeon_leg', 'comment'): 255,
     ('ai_dungeon_step', 'kind'): 16, ('ai_dungeon_step', 'entries'): 255, ('ai_dungeon_step', 'comment'): 255,
+    ('ai_dungeon_step', 'hook'): 48,
     ('ai_dungeon_step_unit', 'role'): 8, ('ai_dungeon_step_unit', 'comment'): 255,
     ('ai_dungeon_leg_need', 'name'): 64, ('ai_dungeon_leg_need', 'how'): 255, ('ai_dungeon_leg_need', 'comment'): 255,
     ('ai_dungeon_boss', 'name'): 64,
@@ -1396,15 +1402,20 @@ def write(path, header, plan, P, steps, units):
             continue
         cols = list(P[t][0])
         # A gossip row's door is a column the older exports do not carry; the writer adds it when a plan sets one.
-        if t == 'ai_dungeon_step' and 'door' not in cols and any('door' in r for r in rows):
-            cols.append('door')
+        nullable = ('stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer', 'rest_hp_pct',
+                    'rest_mana_pct', 'hook')
+        if t == 'ai_dungeon_step':
+            for extra in ('door',) + nullable:
+                if extra not in cols and any(extra in r for r in rows):
+                    cols.append(extra)
         for r in rows:
             for c in cols:
                 w = WIDTHS.get((t, c))
                 if c in r and w is not None and isinstance(r[c], str) and len(r[c]) > w:
                     r[c] = r[c][:w]
         L.append(f"INSERT INTO `{t}` (" + ', '.join(f'`{c}`' for c in cols) + ') VALUES')
-        L.append(',\n'.join('(' + ', '.join(sql_val(r[c]) if c in r else '0' for c in cols) + ')' for r in rows) + ';')
+        L.append(',\n'.join('(' + ', '.join(sql_val(r[c]) if c in r else ('NULL' if t == 'ai_dungeon_step' and c in nullable else '0')
+                                         for c in cols) + ')' for r in rows) + ';')
     if 'ai_dungeon_boss' in P:
         cols, rows = P['ai_dungeon_boss']
         # A plan whose every boss step went (a boss this world cannot fight) has no row of its own to write.

@@ -418,6 +418,28 @@ class BossDataTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertIn("db check skipped", notes)
 
+    def test_citation_constants_cached_per_file(self):
+        fx = self.make()
+        fx.rebuild()
+        rows = boss_data.read_rows(fx.csv)
+        citations = boss_data.parse_source(rows[0])
+        cache = {}
+        calls = []
+        original = boss_data.constant_values
+
+        def counting(lines):
+            calls.append(True)
+            return original(lines)
+
+        boss_data.constant_values = counting
+        try:
+            for _ in range(2):
+                list(boss_data.check_citations(rows[0], citations, fx.dir / "core",
+                                               fx.dir / "nokb", cache))
+        finally:
+            boss_data.constant_values = original
+        self.assertEqual(len(calls), 1)
+
     def test_alias_row_builds(self):
         # Spec failing case 1: today the build rejects the row kind, so the boss carries no alias.
         rows = [ability(), add(), phase("p1", "start", 1, source="boss.cpp:3"), alias()]
@@ -962,10 +984,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 414 bosses and 1488 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10, The Shaper's Terrace adds 7 bosses and 25.
-        self.assertEqual(len(doc["bosses"]), 414)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1488)
+        # 419 bosses and 1504 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16, The Shaper's Terrace adds 7 bosses and 25.
+        self.assertEqual(len(doc["bosses"]), 419)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1504)
 
     def test_shapers_rows_cite_the_pinned_core(self):
         script = "src/server/scripts/Custom/Classic/instances/shapers_terrace/classic_instance_shapers_terrace.cpp"
@@ -1413,10 +1435,10 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names, extra_maps=TRASH_MAPS)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 414 bosses and 1488 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10, The Shaper's Terrace adds 7 bosses and 25.
-        self.assertEqual(len(doc["bosses"]), 414)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1488)
+        # 419 bosses and 1504 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16, The Shaper's Terrace adds 7 bosses and 25.
+        self.assertEqual(len(doc["bosses"]), 419)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1504)
 
 
     def test_every_panel_name_is_present(self):
@@ -2494,6 +2516,10 @@ EXPECTED_SOURCE_PROBLEMS = {
     ("phase-aura-missing", 1290511): "Nanaya Energized Blue phase aura, a Forever core spell",
     ("phase-aura-missing", 1290512): "Nanaya Energized Green phase aura, a Forever core spell",
     ("phase-aura-missing", 1290513): "Nanaya Energized Yellow phase aura, a Forever core spell",
+    # Alcaz Prison's three Forever custom spells: same missing fixture rows.
+    ("ability-missing", 1271593): "Forever custom Fear, not in the Turtle V2 fixture DB",
+    ("ability-missing", 1271604): "Forever custom Searing Scales, not in the Turtle V2 fixture DB",
+    ("ability-missing", 1271761): "Forever custom Grievous Garrote, not in the Turtle V2 fixture DB",
 }
 
 
@@ -6790,10 +6816,14 @@ class KarrzTrashImportTest(unittest.TestCase):
     # Trash creatures that carry a hand-authored ai_boss_tactic row outside the Karrz trash file: no boss, so no boss
     # entry needed. (109, 5271) is the Atal'ai Deathwalker, a Sunken Temple pack mob (plan pull groups 1-9); its Fear
     # interrupt row is written by 2026_12_14_53_tortoisebots_boss_tactics_sunken_temple_deathwalker_fear.sql.
+    # (429, 11448) is the Gordok Warlock, a Dire Maul North pack mob in the leg 1 and leg 3 pull rows; its kill_first
+    # row is written by the full-run-3 bake (2026_12_18_01_tortoisebots_plan_dire_maul_north_full3_bake.sql).
     OLDER_TRASH_WITH_ROWS = {
-        (43, 5761),    # Deviate Shambler (Wild Regeneration kick)
+        (43, 5761),      # Deviate Shambler (Wild Regeneration kick)
+        (429, 11444),    # Gordok Mage-Lord (Polymorph kick + cleanse, dmn-r3)
         (3065, 263438),  # Dark Iron Summoner (Magmatus's kill-first and Fireball/Summon interrupts)
         (109, 5271),   # Atal'ai Deathwalker (Fear interrupt, 2026_12_14_53; a Sunken Temple pack mob)
+        (429, 11448),  # Gordok Warlock (kill_first from the full-run-3 bake; a Dire Maul North pack mob)
     }
 
     def test_every_tactic_boss_is_a_dungeon_plan_boss_entry(self):

@@ -32,6 +32,16 @@
 // floor nor grows them further. A pass spike the bots caused still shrinks,
 // because the rest of that tick stays small.
 //
+// Past the configured ceilings (growCapUs, 0 = never): on a machine with
+// headroom the ceilings themselves become the limit, so bots wait for turns
+// while the tick still has room. When the last pass was cut short by the
+// budget (bots were left waiting) and the smoothed tick is clearly under the
+// target (kHeadroomMs or 10 % of it, whichever is larger), an extra share
+// grows additively on top of the pool budget, up to growCapUs in total. Over
+// the target that extra is the first thing given back (same multiplicative
+// retreat), before the ceilings themselves shrink. A weak machine never
+// reaches the headroom line, so it never grows past the ceilings.
+//
 // Hardware-agnostic on purpose: no CPU detection, only feedback on measured
 // tick time. Oscillation is damped two ways: the tick reading is an
 // exponential moving average (one spike does not yank the budget), and the
@@ -52,22 +62,25 @@ class AdaptiveBudget
 public:
     // Coefficients are the policy; the constructor only takes the target and
     // the operator's configured ceilings so tests can pin them down.
-    AdaptiveBudget(uint32_t targetTickMs, uint32_t poolCeilingUs, uint32_t combatCeilingUs)
+    AdaptiveBudget(uint32_t targetTickMs, uint32_t poolCeilingUs, uint32_t combatCeilingUs, uint32_t growCapUs = 0)
         : m_targetMs(targetTickMs), m_poolCeilingUs(poolCeilingUs), m_combatCeilingUs(combatCeilingUs),
+          m_extraCapUs(growCapUs > uint64_t(poolCeilingUs) + combatCeilingUs ? growCapUs - (uint64_t(poolCeilingUs) + combatCeilingUs) : 0),
           m_poolUs(poolCeilingUs), m_combatUs(combatCeilingUs), m_tickEmaMs(targetTickMs),
           m_restEmaMs(targetTickMs),
           m_floorMs((std::min<uint64_t>(kFloorUs, poolCeilingUs) + std::min<uint64_t>(kFloorUs, combatCeilingUs)) / 1000.0) {}
 
-    // Feed the measured previous world tick (UpdateBots' diff, ms) and how
-    // long the pool turn loop ran inside it (ms). Returns nothing; read the
-    // budgets back with PoolUs()/CombatUs().
-    void Update(uint32_t tickMs, uint32_t poolTurnsMs)
+    // Feed the measured previous world tick (UpdateBots' diff, ms), how
+    // long the pool turn loop ran inside it (ms) and whether that loop was
+    // cut short by the budget. Returns nothing; read the budgets back with
+    // PoolUs()/CombatUs().
+    void Update(uint32_t tickMs, uint32_t poolTurnsMs, bool lastPassCut = false)
     {
         if (m_targetMs == 0)
         {
             // Controller off: hold the configured ceilings (the static path).
             m_poolUs = m_poolCeilingUs;
             m_combatUs = m_combatCeilingUs;
+            m_extraUs = 0;
             return;
         }
 
@@ -90,6 +103,15 @@ public:
             double const rest = std::max(m_restEmaMs, restMs);
             if (tickMs > shrinkAboveMs && rest + m_floorMs <= shrinkAboveMs)
             {
+                // The share past the ceilings goes first, with the same
+                // multiplicative retreat; the ceilings shrink once it is gone.
+                if (m_extraUs > 0)
+                {
+                    m_extraUs = static_cast<uint64_t>(m_extraUs * kShrinkFactor);
+                    if (m_extraUs < kGrowStepUs)
+                        m_extraUs = 0;
+                    return;
+                }
                 // Multiplicative retreat, so a 250 ms tick cuts much harder
                 // than a 60 ms one over consecutive ticks.
                 m_poolUs = ClampScaled(m_poolUs, kShrinkFactor, m_poolCeilingUs);
@@ -110,10 +132,19 @@ public:
             // permanent. At the ceiling the clamp makes this a no-op.
             m_poolUs = ClampAdd(m_poolUs, kGrowStepUs, m_poolCeilingUs);
             m_combatUs = ClampAdd(m_combatUs, kGrowStepUs, m_combatCeilingUs);
+            // Past the ceilings only while bots are left waiting and the tick
+            // has clear room: a pass that served everyone needs no more.
+            double const headroomMs = std::max<double>(kHeadroomMs, m_targetMs * 0.1);
+            if (m_extraCapUs > 0 && lastPassCut && m_poolUs == m_poolCeilingUs && m_combatUs == m_combatCeilingUs
+                && m_tickEmaMs + headroomMs <= m_targetMs)
+                m_extraUs = std::min(m_extraUs + kGrowStepUs, m_extraCapUs);
         }
     }
 
-    uint64_t PoolUs() const { return m_poolUs; }
+    // The pool's share includes the extra grown past the ceilings.
+    uint64_t PoolUs() const { return m_poolUs + m_extraUs; }
+    // The part of PoolUs() above the configured ceilings.
+    uint64_t ExtraUs() const { return m_extraUs; }
     uint64_t CombatUs() const { return m_combatUs; }
 
     // Test seam: the smoothed reading the controller actually decides on.
@@ -133,6 +164,9 @@ private:
     static constexpr double kShrinkFactor = 0.7;
     // Grow step per under-target tick (reclaim a halving in ~7 ticks).
     static constexpr uint64_t kGrowStepUs = 1000;
+    // Least clear room under the target before the budget grows past the
+    // ceilings (the larger of this and 10 % of the target).
+    static constexpr uint32_t kHeadroomMs = 5;
     // Absolute floor: below ~2 ms a pass serves ~nobody and the rotation
     // still pays the scan, so stop shrinking there.
     static constexpr uint64_t kFloorUs = 2000;
@@ -152,6 +186,8 @@ private:
     uint32_t m_targetMs;
     uint64_t m_poolCeilingUs;
     uint64_t m_combatCeilingUs;
+    uint64_t m_extraCapUs;
+    uint64_t m_extraUs = 0;
     uint64_t m_poolUs;
     uint64_t m_combatUs;
     double m_tickEmaMs;
