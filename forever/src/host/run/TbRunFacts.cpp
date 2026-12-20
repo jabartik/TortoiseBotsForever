@@ -1139,6 +1139,14 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     for (size_t i = 0; i < order.size(); ++i)
     {
         Player* bot = i == 0 ? lead : ObjectAccessor::FindPlayer(order[i]);
+        // A manual crossing can briefly remove a connected guest from the map.
+        // Keep their identity but never use coordinates before the teleport ACK.
+        if (crossing && i && !bot)
+        {
+            Player* connected = ObjectAccessor::FindConnectedPlayer(order[i]);
+            if (connected && !h3::IsHostBot(connected) && connected->IsBeingTeleported())
+                bot = connected;
+        }
         // The player whose binding the run started on, out of the world (a loading screen or a logout): a player off the plan's map, never an absent
         // bot. The policy holds a pull or a boss for him (PlayerHoldNote: "not in the instance", "offline") and counts nothing as dead.
         if (!bot && i != 0 && order[i] == c.rec->bindingPlayer)
@@ -1180,9 +1188,14 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             p.online = bot->IsInWorld();
             p.inCombat = bot->IsInCombat();
             p.yd = InWorldPlayer(bot) && bot->GetMap() == lead->GetMap() ? bot->GetDistance(lead) : 1000.0f;
-            if (crossing && p.onMap && bot->FindMap() == lead->FindMap() && !bot->IsBeingTeleported())
+            if (crossing)
             {
-                p.portalGuid = GuidKeyCompat(bot->GetGUID());
+                p.portalGuid = GuidKeyCompat(order[i]);
+                p.portalPending = bot->IsBeingTeleported();
+                p.online = p.online || p.portalPending;
+            }
+            if (crossing && p.onMap && bot->FindMap() == lead->FindMap() && !p.portalPending)
+            {
                 p.portalAtSource = stand && DistanceTo(bot, stand->x, stand->y, stand->z) <= 8.0f;
                 p.portalLanded = DistanceTo(bot, crossing->x, crossing->y, crossing->z) <= crossing->radius;
             }

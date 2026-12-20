@@ -414,7 +414,53 @@ def check_blackmaw(plan, steps, units, spawns, paths):
     return ['blackmaw_hold: ' + p for p in problems]
 
 
-def check_city_of_dalaran(steps, units, spawns, paths):
+def check_dalaran_stands(steps, units, spawns, paths):
+    """Replay the upgrade twice. Only the surveyed stands may change, even on a shared table."""
+    expected = {key: dict(row) for key, row in steps.items()}
+    # Dry banks and island on 2959_31_31. The return crosses the same two island stands.
+    for keys, point in [
+        ([(0, 12), (0, 13), (2, 7)], (214, 325, 58.8)),
+        ([(1, 0)], (215, 312.2, 58.8)),
+        ([(1, 2), (2, 6)], (236, 323, 58.8)),
+        ([(1, 5), (2, 5)], (238.5, 299, 58.8)),
+        ([(1, 6)], (250, 278, 62.7)),
+        ([(2, 4)], (252, 280, 61.5)),
+    ]:
+        for key in keys:
+            expected[key].update(zip('xyz', point))
+    # Keep X/Y over the object or street, above the collision floor.
+    for key, z in {
+        (1, 16): 58.9, (1, 18): 58.9, (2, 20): 88.3, (4, 3): 96.4,
+        (4, 18): 107.1, (4, 19): 107.4, (4, 21): 107.7, (4, 22): 107.7,
+        (5, 0): 107.2, (5, 16): 103, (5, 17): 103, (6, 5): 98.5,
+        (7, 0): 96.6, (7, 7): 91, (7, 8): 90.7, (7, 12): 111.6,
+    }.items():
+        expected[key]['z'] = z
+
+    columns = list(steps[0, 0])
+    other = dict(steps[1, 0], plan='other')
+    with sqlite3.connect(':memory:') as db:
+        db.row_factory = sqlite3.Row
+        db.execute('CREATE TABLE ai_dungeon_step (' + ','.join(columns) + ', PRIMARY KEY(plan,leg,seq))')
+        db.executemany('INSERT INTO ai_dungeon_step VALUES (' + ','.join(':' + c for c in columns) + ')',
+                       [*steps.values(), other])
+
+        def replay(filename):
+            with open(os.path.join(ROOT, 'sql', 'world', filename), encoding='utf-8') as f:
+                sql = f.read().replace('START TRANSACTION;', 'BEGIN;')
+            for _ in range(2):
+                db.executescript(sql)
+                rows = [dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step ORDER BY plan,leg,seq')]
+                if rows != [expected[k] for k in sorted(expected)] + [other]:
+                    return [f'{filename}: missed a stand or changed unrelated data']
+            return check_city_of_dalaran(expected, units, spawns, paths, raised_circle=True)
+
+        problems = replay('2026_12_16_01_tortoisebots_plan_city_of_dalaran_dry_stands.sql')
+        expected[1, 0].update(x=233, y=316, z=58.8)
+        return problems + replay('2026_12_16_02_tortoisebots_plan_city_of_dalaran_island.sql')
+
+
+def check_city_of_dalaran(steps, units, spawns, paths, raised_circle=False):
     """Protect the dependencies between the sewers, the squares and the two floors of the parlor."""
     problems = []
     route = [steps[key] for key in sorted(steps)]
@@ -473,7 +519,10 @@ def check_city_of_dalaran(steps, units, spawns, paths):
                     or route[i-1]['kind'] != 'move' or math.dist(xyz(route[i-1]), xyz(r)) > 15):
                 problems.append(f"wrong door, state or approach for {r['entry']}")
         if kind == 'use_item_at':
-            if (i < 3 or xyz(r) not in objects[665209] or str(r['entries']) != '247032' or r['flags'] != 2048
+            circle = objects[665209]
+            if raised_circle:
+                circle = [(x, y, 58.9) for x, y, z in circle if 0 < 58.9 - z < 1]
+            if (i < 3 or xyz(r) not in circle or str(r['entries']) != '247032' or r['flags'] != 2048
                     or route[i+1]['entry'] != 247032 or math.dist(xyz(r), xyz(route[i+1])) > r['radius']
                     or route[i-2]['kind'] != 'wait_clear' or xyz(route[i-2]) != xyz(r)
                     or math.dist(xyz(route[i-3]), xyz(r)) > 15):
@@ -603,6 +652,7 @@ def check(path, map_id):
     if name == 'blackmaw_hold':
         errs.extend(check_blackmaw(plan, steps, units, spawns, paths))
     if name == 'city_of_dalaran':
+        errs.extend(check_dalaran_stands(steps, units, spawns, paths))
         errs.extend(check_city_of_dalaran(steps, units, spawns, paths))
     if plan['plan'] == 'shadowfang_keep':
         # the courtyard gossip rows the script adds (the exporter refuses gossip): one per team, right before the door's

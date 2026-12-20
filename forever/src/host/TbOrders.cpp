@@ -3593,7 +3593,7 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
 }
 
 // R6 (review item 1): see TbOrdersApi.h. The queue part is the pure CancelFromRun (TbOrderQueuePure.h, tools/test_run_cancel.cpp).
-uint32 CancelRunOrders(ObjectGuid bot)
+uint32 CancelRunOrders(ObjectGuid bot, std::optional<uint32> onlySeq)
 {
     auto rec = Recs().find(bot);
     if (rec == Recs().end())
@@ -3604,7 +3604,7 @@ uint32 CancelRunOrders(ObjectGuid bot)
     size_t const removed = CancelFromRun(rec->second.queue, [&lastCancelled, bot](Order const& order) {
         lastCancelled = std::max(lastCancelled, order.seq);
         PushOrderOutcome(bot, order.seq, order.verb, "fail:cancelled");
-    });
+    }, onlySeq);
     // The bot's last order was one of them: its result must not read "queued" (nothing is going to run it), and the run's late-failure read hears the truth.
     if (removed && rec->second.seq == lastCancelled)
         rec->second.result = "fail:cancelled";
