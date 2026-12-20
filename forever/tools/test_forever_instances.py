@@ -565,6 +565,19 @@ class PinnedCore(unittest.TestCase):
         self.assertEqual(kds["plan"], "kroldok_stronghold")
         self.assertEqual(kds["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
 
+    def test_the_drowned_city_plan_is_shipped_and_untested(self):
+        rows = fi.build(
+            core=self.core_files(),
+            bosses_csv=os.path.join(ROOT, "forever", "data", "aotc", "new-forever-bosses.csv"),
+            abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
+            plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
+            mmaps_list=os.path.join(ROOT, "forever", "data", "forever-instances", "mmaps-7509ecbf.txt"),
+            live_csv=os.path.join(ROOT, "forever", "data", "forever-instances", "live.csv"),
+        )
+        tdc = row(rows, 2970)
+        self.assertEqual(tdc["plan"], "the_drowned_city")
+        self.assertEqual(tdc["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
+
     def test_hall_of_thanes_plan_is_shipped_and_untested(self):
         rows = fi.build(
             core=self.core_files(),

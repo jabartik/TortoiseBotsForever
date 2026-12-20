@@ -599,6 +599,68 @@ class BossDataTest(unittest.TestCase):
         self.assertFalse(boss_data._has_number(lines, 7000))
         self.assertFalse(boss_data._has_number([(1, "// 6 s later")], 6000))
 
+    def test_duration_literals_count_as_milliseconds(self):
+        self.assertTrue(boss_data._has_number([(1, "_events.ScheduleEvent(EV_SLAM, 12s);")], 12000))
+        self.assertTrue(boss_data._has_number([(1, "_events.Repeat(20s, 25s);")], 25000))
+        self.assertTrue(boss_data._has_number([(1, "return 250ms;")], 250))
+        self.assertFalse(boss_data._has_number([(1, "12s")], 1200))
+        self.assertFalse(boss_data._has_number([(1, "12seconds")], 12000))
+
+    def test_drowned_city_duration_citations(self):
+        names = {
+            "spells": dict(NAMES["spells"], **{"1283250": {"name": "Drench", "castMs": 0}}),
+            "creatures": dict(NAMES["creatures"]),
+        }
+        rows = [dict(r) for r in BASE_ROWS] + [
+            ability(key="1283250", a="8000", b="20000", c="25000", d="t=random",
+                    source="boss.cpp:9;boss.cpp:10-11")
+        ]
+        fx = self.make(rows, names=names)
+        core = fx.dir / "core" / "boss.cpp"
+        core.write_text("\n".join(CORE + [
+            "#define SPELL_TDC_DRENCH 1283250",
+            "void sched() { _events.ScheduleEvent(EV_DRENCH, 8s); }",
+            "void cast() { TdcCast(me, target, SPELL_TDC_DRENCH); }",
+            "void repeat() { _events.Repeat(20s, 25s); }",
+        ]) + "\n")
+        fx.rebuild()
+        errors, _ = fx.validate()
+        self.assertEqual(errors, [])
+        bad = [dict(r) for r in rows]
+        bad[-1]["source"] = "boss.cpp:9;boss.cpp:11"
+        fx.write(bad, names=names)
+        fx.rebuild()
+        errors, _ = fx.validate()
+        self.assertTrue(any("do not define spell 1283250" in e for e in errors), errors)
+
+    def test_drowned_city_marrow_standing_guards(self):
+        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
+        doc = boss_data.build_document(rows, boss_data.read_names(boss_data.DEFAULT_NAMES))
+        marrow = doc["bosses"]["260202"]
+        adds = {a["entry"]: a["role"] for a in marrow["adds"]}
+        self.assertEqual(adds[260205], "summon")
+        self.assertEqual(adds[260213], "summon")
+        self.assertEqual(adds[260214], "summon")
+        self.assertEqual(adds[268477], "linked")
+        self.assertEqual(adds[268478], "linked")
+        self.assertEqual(adds[268476], "linked")
+        self.assertTrue(any("268477" in note and "stand" in note for note in marrow["notes"]))
+
+    def test_drowned_city_ability_flags(self):
+        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
+        doc = boss_data.build_document(rows, boss_data.read_names(boss_data.DEFAULT_NAMES))
+        bosses = {str(e): doc["bosses"][str(e)] for e in (258905, 260042, 260202, 260243)}
+        abilities = {a["sid"]: a for b in bosses.values() for a in b["abilities"]}
+        self.assertEqual((abilities[1282519]["target"], abilities[1282519]["aura"]), ("aoe", True))
+        self.assertEqual((abilities[1282842]["target"], abilities[1282842]["aura"]), ("random", False))
+        self.assertEqual((abilities[1283027]["target"], abilities[1283027]["self"]), ("self", True))
+        self.assertEqual((abilities[1283313]["target"], abilities[1283313]["aura"]), ("aoe", True))
+        self.assertEqual((abilities[1313471]["target"], abilities[1313471]["aura"]), ("random", True))
+        notes = [n for b in bosses.values() for n in b["notes"]]
+        self.assertTrue(any("10 yd" in n and "magic-dispellable" in n for n in notes))
+        self.assertTrue(any("1282843" in n and "dummy" in n for n in notes))
+        self.assertTrue(any("Poisoned Blood" in n and "caster" in n for n in notes))
+
     def test_unknown_ok_reason_fails(self):
         rows = [ability(d="t=random;ok=banana"), add(),
                 phase("p1", "start", 1, source="boss.cpp:3")]
@@ -962,10 +1024,11 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 414 bosses and 1488 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10, The Shaper's Terrace adds 7 bosses and 25.
-        self.assertEqual(len(doc["bosses"]), 414)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1488)
+        # 419 bosses and 1504 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, The Shaper's Terrace adds 7 bosses and 25,
+        # The Drowned City adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 419)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1504)
 
     def test_shapers_rows_cite_the_pinned_core(self):
         script = "src/server/scripts/Custom/Classic/instances/shapers_terrace/classic_instance_shapers_terrace.cpp"
@@ -1413,10 +1476,11 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names, extra_maps=TRASH_MAPS)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 414 bosses and 1488 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10, The Shaper's Terrace adds 7 bosses and 25.
-        self.assertEqual(len(doc["bosses"]), 414)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1488)
+        # 419 bosses and 1504 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, The Shaper's Terrace adds 7 bosses and 25,
+        # The Drowned City adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 419)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1504)
 
 
     def test_every_panel_name_is_present(self):
@@ -2494,6 +2558,24 @@ EXPECTED_SOURCE_PROBLEMS = {
     ("phase-aura-missing", 1290511): "Nanaya Energized Blue phase aura, a Forever core spell",
     ("phase-aura-missing", 1290512): "Nanaya Energized Green phase aura, a Forever core spell",
     ("phase-aura-missing", 1290513): "Nanaya Energized Yellow phase aura, a Forever core spell",
+    # The Drowned City's spells are ForeverCore custom entries: no spell_template
+    # row in the Turtle V2 fixture DB the check reads.
+    ("ability-missing", 1282504): "Drowned City Zul'Alai Monstrous Slam, a Forever core spell",
+    ("ability-missing", 1282511): "Drowned City Zul'Alai Undying Oath, a Forever core spell",
+    ("ability-missing", 1282519): "Drowned City Zul'Alai Rotted Strike, a Forever core spell",
+    ("ability-missing", 1282615): "Drowned City Var'Taka Harpoon, a Forever core spell",
+    ("ability-missing", 1282842): "Drowned City Dreadrise Embrine, a Forever core spell",
+    ("ability-missing", 1282860): "Drowned City Dreadrise Waterbolt Volley, a Forever core spell",
+    ("ability-missing", 1283027): "Drowned City Marrow Poisoned Blood, a Forever core spell",
+    ("ability-missing", 1283033): "Drowned City Marrow Blood Rite, a Forever core spell",
+    ("ability-missing", 1283034): "Drowned City Marrow Bloodbolt, a Forever core spell",
+    ("ability-missing", 1283233): "Drowned City Min'loth Deluge, a Forever core spell",
+    ("ability-missing", 1283250): "Drowned City Min'loth Drench, a Forever core spell",
+    ("ability-missing", 1283295): "Drowned City Min'loth Transform, a Forever core spell",
+    ("ability-missing", 1283313): "Drowned City Min'loth Poison Bolt Volley, a Forever core spell",
+    ("ability-missing", 1283327): "Drowned City Min'loth Fatal Bite, a Forever core spell",
+    ("ability-missing", 1313471): "Drowned City Min'loth Fear, a Forever core spell",
+    ("phase-aura-missing", 1283295): "Drowned City Min'loth Transform phase aura, a Forever core spell",
 }
 
 
