@@ -78,14 +78,18 @@ class IdCheckWiring(unittest.TestCase):
 
     def test_host_checks_isolated_start_zones_against_the_area_table(self):
         # #1250: every AiPlayerbot.IsolatedStartZones id must name an area table row, logged at boot.
+        # The host file takes the set as a parameter (no playerbot include, so it builds in both cores); EnsureConfig reads the set.
         source = HOST_CPP.read_text(encoding="utf-8")
-        self.assertIn("sPlayerbotAIConfig.isolatedStartZones", source)
+        self.assertNotIn("playerbot/PlayerbotAIConfig.h", source)
         self.assertIn("sAreaTableStore.LookupEntry", source)
         self.assertIn("IsolatedZonesMissing", source)
         self.assertIn('TC_LOG_ERROR("server.loading"', source)
+        engine = ENGINE_CPP.read_text(encoding="utf-8")
+        self.assertIn("sPlayerbotAIConfig.isolatedStartZones", engine)
         pure = PURE.read_text(encoding="utf-8")
         self.assertIn("IsolatedZonesMissing(std::vector<std::uint32_t> ids, Exists exists)", pure)
-        self.assertIn("void LogIsolatedStartZones();", HOST_H.read_text(encoding="utf-8"))
+        self.assertIn("void LogIsolatedStartZones(std::vector<std::uint32_t> const& configured);",
+                      HOST_H.read_text(encoding="utf-8"))
 
     def test_isolated_start_zones_are_checked_after_the_config_loads(self):
         # The set is filled only by PlayerbotAIConfig::Initialize (inside EnsureConfig), so the check must run after a
@@ -103,7 +107,7 @@ class IdCheckWiring(unittest.TestCase):
         ensure_end = engine.find("\nbool ConfigReady()", ensure_at)
         body = engine[ensure_at:ensure_end]
         initialize_at = body.find("sPlayerbotAIConfig.Initialize()")
-        check_at = body.find("TortoiseBots::idcheck::LogIsolatedStartZones();")
+        check_at = body.find("TortoiseBots::idcheck::LogIsolatedStartZones(configured);")
         self.assertNotEqual(initialize_at, -1, "EnsureConfig no longer calls Initialize")
         self.assertNotEqual(check_at, -1, "EnsureConfig does not run the isolated start zone check")
         self.assertGreater(check_at, initialize_at, "the check must run after Initialize has filled the set")

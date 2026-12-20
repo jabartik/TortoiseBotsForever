@@ -361,7 +361,11 @@ std::string EnsureConfig()
     // #1250: the isolated start zone ids are checked here, once the set is filled. Only a successful load reaches it, and
     // g_configReady is remembered, so it runs once per process; nothing re-reads the set after that, so a reload cannot change it.
     if (result.empty())
-        TortoiseBots::idcheck::LogIsolatedStartZones();
+    {
+        std::vector<std::uint32_t> const configured(sPlayerbotAIConfig.isolatedStartZones.begin(),
+            sPlayerbotAIConfig.isolatedStartZones.end());
+        TortoiseBots::idcheck::LogIsolatedStartZones(configured);
+    }
     g_configReady = result.empty();
     return result;
 }

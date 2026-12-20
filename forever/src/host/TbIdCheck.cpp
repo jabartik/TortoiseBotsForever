@@ -8,8 +8,6 @@
 #include "runtime/policy/ah/AhBotPricingPolicy.h"
 #include "runtime/policy/pet/PetSpellRankPolicy.h"
 
-#include "playerbot/PlayerbotAIConfig.h"
-
 #include "DataStores/DB2Stores.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -85,11 +83,9 @@ bool CampExists()
 
 // #1250: each configured AiPlayerbot.IsolatedStartZones id must name a row of the area table (a zone or an area).
 // An id that names none does nothing, so it is logged as an error and the config is left as it is.
-// The set is filled by PlayerbotAIConfig::Initialize, so the caller runs this after a successful config load (EnsureConfig).
-void LogIsolatedStartZones()
+// The caller passes the set PlayerbotAIConfig::Initialize filled, after a successful config load (EnsureConfig).
+void LogIsolatedStartZones(std::vector<std::uint32_t> const& configured)
 {
-    std::vector<std::uint32_t> const configured(sPlayerbotAIConfig.isolatedStartZones.begin(),
-        sPlayerbotAIConfig.isolatedStartZones.end());
     for (std::uint32_t id : IsolatedZonesMissing(configured, [](std::uint32_t areaId)
         { return sAreaTableStore.LookupEntry(areaId) != nullptr; }))
         TC_LOG_ERROR("server.loading", "{}", IsolatedZoneMissingLine(id));
