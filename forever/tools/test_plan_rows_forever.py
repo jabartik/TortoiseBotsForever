@@ -147,8 +147,8 @@ SHAPERS_EXIT = (-5800.0, -1280.0, -6.7)
 SHAPERS_EXIT_RADIUS_YD = 4.0
 SHAPERS_LANDING = (-5894.650, -1006.330, 9.600)
 SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
-SHAPERS_SLIME_STAND_KEY = (1, 20)
-SHAPERS_SLIME_PULL_KEY = (1, 21)
+SHAPERS_SLIME_STAND_KEY = (1, 22)
+SHAPERS_SLIME_PULL_KEY = (1, 23)
 SHAPERS_TAR_DRY = (-5709.200, -1255.600, -6.400)
 SHAPERS_TAR_HOP = (-5729.320, -1262.930, -5.400)
 SHAPERS_TAR_SKIP = (-5729.300, -1262.900, -6.400)
@@ -315,8 +315,8 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
                                  ('second hop', SHAPERS_TAR_HOP)):
                 if min(math.dist(point, xyz(u)) for u in g12_units) < 22.0:
                     problems.append(f'the tar pit {label} is within 22 yd of a pull group 12 unit')
-    if len(steps) != 193 or len(units) != 341:
-        problems.append(f'the plan has {len(steps)} steps and {len(units)} unit rows, want 193 and 341')
+    if len(steps) != 195 or len(units) != 341:
+        problems.append(f'the plan has {len(steps)} steps and {len(units)} unit rows, want 195 and 341')
     boss_entries = {int(r['entry']) for r in boss_rows if int(r['map']) == 3001}
     if not {253218, 261811, 261813, 261812, 261993, 262127, 261809} <= boss_entries:
         problems.append("ai_dungeon_boss for map 3001 does not register Izha'Rel 253218 with the six bosses")
@@ -25931,8 +25931,10 @@ def test_the_shapers_terrace_review():
     _name, _n, errs = check(path, map_id)
     problems = list(errs)
     tables = read_plan(path)
-    steps = {(int(s['leg']), int(s['seq'])): dict(s) for s in tables['ai_dungeon_step'][1]}
-    units = [dict(u) for u in tables['ai_dungeon_step_unit'][1]]
+    # the slime stand keys are leg 1 seq 22-23 after the step 96 migration, so the probes run on the final plan
+    final_steps, final_units = final_plan('the_shapers_terrace')
+    steps = {k: dict(v) for k, v in final_steps.items()}
+    units = [dict(u) for u in final_units]
     spawns, paths = P.read_spawns(map_id)
     boss_rows = tables.get('ai_dungeon_boss', (None, []))[1]
     plain = dict(steps[SHAPERS_SLIME_PULL_KEY])
@@ -25961,8 +25963,9 @@ def test_the_shapers_terrace_tarpit_dry_points():
     if not os.path.exists(path):
         return [f'{SHAPERS_TARPIT_FIX} is missing']
     text = open(path, encoding='utf-8').read()
-    rows, units = final_plan('the_shapers_terrace')
-    old, old_units = final_plan('the_shapers_terrace', skip='tarpit_dry_points')
+    # the plan as the tar-pit migration leaves it: later Shaper's Terrace migrations (the step 96 route insert) do not apply
+    rows, units = final_plan('the_shapers_terrace', upto=SHAPERS_TARPIT_FIX)
+    old, old_units = final_plan('the_shapers_terrace', skip='tarpit_dry_points', upto=SHAPERS_TARPIT_FIX)
 
     counts = header_counts(path, 'the_shapers_terrace')
     pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
@@ -26030,14 +26033,91 @@ def test_the_shapers_terrace_tarpit_dry_points():
     if abs(float(guarded_rows[(1, 9)]['x']) - (float(old[(1, 9)]['x']) + 0.1)) > 1e-4:
         problems.append('a coordinate guard did not hold on a row 0.1 off the expected point')
 
+    # the pins follow the final layout (after the step 96 insert)
     pins = PC.load_pins(SHAPERS_PINS)
     used = set()
-    errors, _warnings = PC.clearance(rows, units, 3001, waive=pins, used_pins=used, **PC.MAP_OPTIONS[3001])
+    errors, _warnings = PC.clearance(*final_plan('the_shapers_terrace'), 3001, waive=pins, used_pins=used, **PC.MAP_OPTIONS[3001])
     problems.extend('plan_clearance: ' + e for e in errors)
     stale = sorted(set(pins) - used)
     if stale:
         problems.append(f'the Shapers Terrace clearance pins are stale: {stale[:3]}')
     return ['the_shapers_terrace tarpit dry points: ' + p for p in problems]
+
+
+SHAPERS_ROUTE_FIX = '2026_12_20_04_tortoisebots_plan_the_shapers_terrace_step96_dry_approach.sql'
+SHAPERS_ROUTE_WAYPOINTS = ((-5783.000, -1245.000, -6.000), (-5788.000, -1196.000, -5.990))
+SHAPERS_ROUTE_PULL_POINT = (-5808.000, -1192.000, -5.550)
+
+
+def test_the_shapers_terrace_step96_dry_approach():
+    """The Shaper's Terrace step 96 (leg 1 seq 18, pull group 14, 262027): the straight way from the party at about
+    -5746 -1250 crosses the tar pool, so two dry moves (-5783 -1245 -6.0, then -5788 -1196 -5.99) become leg 1 seq 18-19, the pull moves to seq 20
+    with the fix4 point -5808 -1192 -5.55, and leg 1 seq 18-29 (steps and unit rows) shift by +2."""
+    problems = []
+    path = os.path.join(ROOT, 'sql', 'world', SHAPERS_ROUTE_FIX)
+    if not os.path.exists(path):
+        return [f'{SHAPERS_ROUTE_FIX} is missing']
+    text = open(path, encoding='utf-8').read()
+    if header_counts(path, 'the_shapers_terrace') != (6, 195, 172, 341):
+        problems.append(f'the header count line reads {header_counts(path, "the_shapers_terrace")}, want (6, 195, 172, 341)')
+    old, old_units = final_plan('the_shapers_terrace', upto=SHAPERS_TARPIT_FIX)
+    rows, units = final_plan('the_shapers_terrace')
+    if (len(old), len(rows), len(old_units), len(units)) != (193, 195, 341, 341):
+        problems.append(f'steps/units {len(old)}/{len(old_units)} -> {len(rows)}/{len(units)}, want 193/341 -> 195/341')
+
+    def xyz(r):
+        return float(r['x']), float(r['y']), float(r['z'])
+
+    for seq, want in ((18, SHAPERS_ROUTE_WAYPOINTS[0]), (19, SHAPERS_ROUTE_WAYPOINTS[1])):
+        move = rows.get((1, seq))
+        if not move or move['kind'] != 'move' or xyz(move) != want or float(move['radius']) != 0.0 \
+                or int(move['flags']) != 0 or str(move['entries']) != '':
+            problems.append(f'leg 1 seq {seq} is not the plain dry move at {want}')
+    pull = rows.get((1, 20))
+    if not pull or pull['kind'] != 'pull' or str(pull['entries']) != '262027' or xyz(pull) != SHAPERS_ROUTE_PULL_POINT \
+            or str(pull['comment']) != 'pull group 14':
+        problems.append('leg 1 seq 20 is not the group 14 pull of 262027 at the fix4 point')
+    for seq in range(20, 32):
+        o, n = old.get((1, seq - 2)), rows.get((1, seq))
+        if not o or not n or any(o[c] != n[c] for c in o if c not in ('seq', 'x', 'y', 'z')) or (
+                seq != 20 and xyz(o) != xyz(n)):
+            problems.append(f'leg 1 seq {seq - 2} did not shift to seq {seq} unchanged')
+    for k in sorted(set(old) | set(rows)):
+        if not (k[0] == 1 and 18 <= k[1] <= 31) and old.get(k) != rows.get(k):
+            problems.append(f'row {k} changed outside leg 1 seq 18-31')
+    # the straight walks (seq 18 -> 19 -> the pull point) keep 10 yd from every pack that is not the pull's own
+    chain = [SHAPERS_ROUTE_WAYPOINTS[0], SHAPERS_ROUTE_WAYPOINTS[1], SHAPERS_ROUTE_PULL_POINT]
+    for (ax, ay, _az), (bx, by, _bz) in zip(chain, chain[1:]):
+        for u in units:
+            if (int(u['leg']), int(u['seq'])) <= (1, 20):
+                continue
+            ux, uy = float(u['x']), float(u['y'])
+            dx, dy = bx - ax, by - ay
+            tt = max(0.0, min(1.0, ((ux - ax) * dx + (uy - ay) * dy) / (dx * dx + dy * dy)))
+            if math.hypot(ax + tt * dx - ux, ay + tt * dy - uy) < 10.0:
+                problems.append(f'the walk {ax:g},{ay:g} -> {bx:g},{by:g} passes within 10 yd of unit {u["entry"]} at {ux:g},{uy:g}')
+    def ukey(u):
+        return (int(u['leg']), int(u['seq']), int(u['idx']))
+    shifted = sorted((int(u['leg']), int(u['seq']) + (2 if int(u['leg']) == 1 and int(u['seq']) >= 18 else 0), int(u['idx']),
+                      int(u['entry'])) for u in old_units)
+    if shifted != sorted((int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry'])) for u in units):
+        problems.append('the unit rows are not the old ones shifted by +2 from leg 1 seq 18')
+    if any((int(u['leg']), int(u['seq'])) == (1, 18) for u in units):
+        problems.append('the new leg 1 seq 18 move owns unit rows')
+    if any(re.search(r"(?<!\w)`?[xyz]`?\s*=\s*-?\d", w) for w in re.findall(r' WHERE (.*?);', text, re.S)):
+        problems.append('the migration compares a coordinate with = instead of ABS')
+    got, got_units = apply_migration(old, old_units, text, 'the_shapers_terrace', source=SHAPERS_ROUTE_FIX)
+    if got != rows or sorted(got_units, key=ukey) != sorted(units, key=ukey):
+        problems.append('the migration on top of the tar-pit plan does not give the final rows')
+    again, again_units = apply_migration(got, got_units, text, 'the_shapers_terrace', source=SHAPERS_ROUTE_FIX)
+    if again != got or sorted(again_units, key=ukey) != sorted(got_units, key=ukey):
+        problems.append('a second run of the migration changes the step/unit rows')
+    live = {k: dict(v) for k, v in old.items()}  # copy A/B live: fix4 already moved the seq 18 pull point
+    live[(1, 18)].update(x=-5808.0, y=-1192.0, z=-5.55)
+    got_live, _ = apply_migration(live, old_units, text, 'the_shapers_terrace', source=SHAPERS_ROUTE_FIX)
+    if got_live != rows:
+        problems.append('the migration does not give the final rows on a plan that already has the fix4 point')
+    return ['the_shapers_terrace step 96 dry approach: ' + p for p in problems]
 
 
 def test_the_shapers_terrace_fixes_are_in_the_reanchoring_tool():
@@ -29623,6 +29703,11 @@ def main():
     bad += bool(problems)
     problems = test_the_shapers_terrace_tarpit_dry_points()
     print('the_shapers_terrace tarpit dry points:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_shapers_terrace_step96_dry_approach()
+    print('the_shapers_terrace step 96 dry approach:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
