@@ -103324,6 +103324,87 @@ static void TestBodyPullJoinerPausesOnlyAfterCombat()
         "the fight is over. .bot run resume goes on, or .bot run skip") != std::string::npos);
 }
 
+static Facts Strat180JoinFacts(Run& r, DungeonPlan& plan, std::uint32_t entry, std::uint32_t spawnId, const char* planName,
+    std::uint16_t seq)
+{
+    plan.name = planName;
+    plan.steps[2].seq = seq;
+    r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f);
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+    HoldStayAt(f.members[1]);
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    UnitFact row = fight.units.front();
+    row.hostile = true;
+    row.attackable = true;
+    row.x = kBodyStandX + 10.0f;
+    row.y = kBodyStandY;
+    row.z = kBodyStandZ;
+    row.distLead = 10.0f;
+    UnitFact other = PatrolUnit(0x13, entry, 10.0f, 300, true);
+    other.spawnId = spawnId;
+    other.hostile = true;
+    other.attackable = true;
+    other.x = kBodyStandX;
+    other.y = kBodyFightY + 3.0f;
+    other.z = kBodyStandZ;
+    fight.engagedUnits = {row, other};
+    return fight;
+}
+
+// #1265 Stratholme 180: the body pull accepts its three expected joiners (fold_chain.sql) and logs every outsider.
+static void TestBodyPullAcceptsExpectedStrat180Joiners()
+{
+    // the pairs the plan expects: accepted, logged, no pause latch
+    struct Pair { std::uint32_t entry, spawn; };
+    for (const Pair& p : {Pair{10419, 20054083}, Pair{10418, 20054067}, Pair{10420, 20054115}})
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts fight = Strat180JoinFacts(r, plan, p.entry, p.spawn, "stratholme_live", 181);
+        Tick(r, fight);
+        CHECK(!r.bodyJoinPending && r.state == State::Running);
+        CHECK(CountEvents(r, "body-pull-join") == 0);
+        CHECK(CountEvents(r, "body-pull-outsider") == 1);
+        Tick(r, fight);
+        CHECK(CountEvents(r, "body-pull-outsider") == 1);
+    }
+    // an outsider not in the table still pauses (and is logged)
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts fight = Strat180JoinFacts(r, plan, 10955, 20054999, "stratholme_live", 181);
+        Tick(r, fight);
+        CHECK(r.bodyJoinPending && CountEvents(r, "body-pull-join") == 1);
+        CHECK(CountEvents(r, "body-pull-outsider") == 1);
+    }
+    // a listed entry on an unlisted spawn still pauses
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts fight = Strat180JoinFacts(r, plan, 10419, 20054084, "stratholme_live", 181);
+        Tick(r, fight);
+        CHECK(r.bodyJoinPending);
+    }
+    // the same pair on another seq or another plan still pauses
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts fight = Strat180JoinFacts(r, plan, 10419, 20054083, "stratholme_live", 184);
+        Tick(r, fight);
+        CHECK(r.bodyJoinPending);
+    }
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts fight = Strat180JoinFacts(r, plan, 10419, 20054083, "other_plan", 181);
+        Tick(r, fight);
+        CHECK(r.bodyJoinPending);
+    }
+}
+
 static void TestBodyPullLeashRoamUsesNearestOfAnchorAndStand()
 {
     // The fight point stands 23 yd west of the stand; a tank 17 yd east of the stand is 40 yd from the anchor.
@@ -109307,6 +109388,7 @@ int main()
     TestBodyPullNoFightRecallsThenPauses();
     TestBodyPullShotWalkBoundUsesBodyBound();
     TestBodyPullJoinerPausesOnlyAfterCombat();
+    TestBodyPullAcceptsExpectedStrat180Joiners();
     TestBodyPullLeashRoamUsesNearestOfAnchorAndStand();
     TestBodyPullGatesRespectFightPointSeparation();
     TestBodyPullPlacementNeedsFightPointArrival();
