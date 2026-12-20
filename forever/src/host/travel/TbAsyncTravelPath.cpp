@@ -13,6 +13,7 @@
 #include "Timer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -80,8 +81,20 @@ struct WorkerContext
     Job* job = nullptr;
     bool running = false;   // holds a gate slot
     bool logic = false;     // holds the logic token
+    std::chrono::steady_clock::time_point since;   // start of the current running stretch
 };
 thread_local WorkerContext t_worker;
+
+// How long the stretch that ends now ran: the longest one is how long a closing slice may wait for this worker.
+void NoteStretch(WorkerContext& ctx, bool logic)
+{
+    uint64_t const us = uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - ctx.since).count());
+    Pool& pool = ThePool();
+    std::lock_guard<std::mutex> lock(pool.mutex);
+    uint64_t& slot = logic ? pool.stats.maxLogicUs : pool.stats.maxStepUs;
+    slot = std::max(slot, us);
+}
 
 unsigned ResolveWorkers()
 {
@@ -96,7 +109,7 @@ unsigned ResolveWorkers()
 
 void RunJob(Pool& pool, std::shared_ptr<Job> const& job)
 {
-    t_worker = WorkerContext{ job.get(), true, true };
+    t_worker = WorkerContext{ job.get(), true, true, std::chrono::steady_clock::now() };
     bool finished = false;
     try
     {
@@ -139,8 +152,10 @@ void RunJob(Pool& pool, std::shared_ptr<Job> const& job)
             pool.byBot.erase(it);
     }
 
-    WorkerContext const ctx = t_worker;
+    WorkerContext ctx = t_worker;
     t_worker = WorkerContext{};
+    if (ctx.running)
+        NoteStretch(ctx, ctx.logic);
     if (ctx.running)
     {
         pool.gate->Leave(ctx.logic);
@@ -238,8 +253,11 @@ Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const
     if (it != pool->byBot.end())
     {
         std::shared_ptr<Job> const job = it->second;
+        // The same destination by the rule the route reuse itself applies (MovementAction::ResolveMovePath): an end within
+        // a tenth of the trip, so a destination point that shifts a little between turns keeps its search.
+        float const endTolerance = std::max(kEndToleranceYd, job->start.distance(job->end) * 0.1f);
         bool const sameAsk = job->bot == bot && job->mapId == bot->GetMapId() && job->instanceId == bot->GetInstanceId() &&
-            job->end.GetMapId() == end.GetMapId() && job->end.distance(end) <= kEndToleranceYd;
+            job->end.GetMapId() == end.GetMapId() && job->end.distance(end) <= endTolerance;
         if (job->state == JobState::Done)
         {
             pool->byBot.erase(it);
@@ -405,11 +423,13 @@ void StepBegin()
     if (!ctx.job)
         return;
     Pool& pool = ThePool();
+    NoteStretch(ctx, true);
     pool.gate->Leave(true);
     ctx.running = ctx.logic = false;
     if (!pool.gate->Enter(false))
         throw Cancelled{};
     ctx.running = true;
+    ctx.since = std::chrono::steady_clock::now();
     if (ctx.job->cancel.load())
         throw Cancelled{};
 }
@@ -420,11 +440,13 @@ void StepEnd()
     if (!ctx.job)
         return;
     Pool& pool = ThePool();
+    NoteStretch(ctx, false);
     pool.gate->Leave(false);
     ctx.running = false;
     if (!pool.gate->Enter(true))
         throw Cancelled{};
     ctx.running = ctx.logic = true;
+    ctx.since = std::chrono::steady_clock::now();
     if (ctx.job->cancel.load())
         throw Cancelled{};
 }
@@ -435,11 +457,13 @@ void Yield()
     if (!ctx.job)
         return;
     Pool& pool = ThePool();
+    NoteStretch(ctx, true);
     pool.gate->Leave(true);
     ctx.running = ctx.logic = false;
     if (!pool.gate->Enter(true))
         throw Cancelled{};
     ctx.running = ctx.logic = true;
+    ctx.since = std::chrono::steady_clock::now();
     if (ctx.job->cancel.load())
         throw Cancelled{};
 }
