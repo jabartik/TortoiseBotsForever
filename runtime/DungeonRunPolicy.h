@@ -3809,6 +3809,7 @@ struct Run
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
+    std::unordered_set<std::uint64_t> mopUpTried; // TortoiseBots.Run.PackMopUp: units a mop-up pull went out for this step
     std::unordered_set<std::uint64_t> passed;
     bool pullHop = false;           // the pull out is a hop pull (a move's or the walk back's)
     std::size_t openAtLastPull = 0;
@@ -7419,6 +7420,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullEntry = 0;
     r.pulls = 0;
     r.pullTries.clear();
+    r.mopUpTried.clear();
     r.passed.clear();
     r.bodyPullStep = static_cast<std::size_t>(-1);
     r.bodyPullGuid = 0;
@@ -32063,6 +32065,32 @@ inline bool PatrollerToWaitFor(const Run& r, const Facts& f, const UnitFact& u)
     return !(r.plan && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team));
 }
 
+// TortoiseBots.Run.PackMopUp: a pack unit that spawned in the step's radius, stands out of combat past it and did not
+// come within the patrol wait is pulled once by the tank (PullUnit, the step's own pull with its way back and gates)
+// when it is the pack's only living unit, ground-bound, pullable and within kMopUpMaxYd of the pull point. Once per
+// unit per step (Run::mopUpTried, set when the pull goes out). Never with the straggler pull on (it walks to the unit). True: the tick is the pull's; false: the pause stands.
+constexpr float kMopUpMaxYd = 45.0f;
+inline bool MopUpPull(Run& r, const Facts& f, const PlanStep& s, const UnitFact& u, std::uint32_t dt, std::string& order)
+{
+    if (r.mopUpTried.count(u.guid) || u.aloft || u.distSpot <= s.radius || u.distSpot > kMopUpMaxYd ||
+        !Pullable(r, f, u) || PlanBossEntry(r, u.entry) || (r.plan && r.plan->KillFirstRank(u.entry) >= 0) ||
+        LinkedDeathMemberEntry(r, f, u.entry))
+        return false;
+    for (const UnitFact& other : f.packResidue)
+        if (other.guid != u.guid && PackResidueOpenUnit(r, f, other))
+            return false; // another pack unit lives: the pack is not down to its straggler
+    for (const UnitFact& other : f.units)
+        if (other.guid != u.guid && other.hostile && other.attackable)
+            return false;
+    auto const before = r.pulls;
+    PullUnit(r, f, u, order, 0, false, dt);
+    if (r.pulls == before)
+        return true; // a hold (a gather, a sap, a death): the pull goes out on a later tick, the pause waits
+    r.mopUpTried.insert(u.guid);
+    r.note = "mop-up " + std::to_string(u.entry) + " " + GuidArg(u.guid) + " " + Num(u.distSpot) + "; " + r.note;
+    return true;
+}
+
 inline bool WaitForPatroller(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order,
     std::string& timedOut)
 {
@@ -32121,6 +32149,10 @@ inline bool WaitForPatroller(Run& r, const Facts& f, const PlanStep& s, std::uin
                     StandPullResumeAdvice::Lap));
                 return true;
             }
+            // TortoiseBots.Run.PackMopUp (BRD step 480): the fight is over and the only living unit of the pack stands
+            // out of combat past the radius, within kMopUpMaxYd: the tank pulls it once, before the pause below.
+            if (Tuning().packMopUp && !f.stragglerPull && MopUpPull(r, f, s, *owned, dt, order))
+                return true;
             // It spawned in this step's radius and the wait is over: the acting tank goes for it
             // (StragglerPullTick), and only a pull that cannot be made, or fails, pauses here as before (the
             // step no longer waits for it after a resume).

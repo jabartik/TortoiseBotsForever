@@ -57,6 +57,7 @@ DEFAULTS = {
     "StandPullAwayLocate": "0",
     "BodyPullFloorFilter": "0",
     "StandPullBodyAfterLap": "0",
+    "PackMopUp": "1",
 }
 
 
