@@ -29604,6 +29604,179 @@ def test_scholomance_malicia_ghoul_room_rests_1220():
 
 
 
+SCHOLO_POLKELT_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_20_16_tortoisebots_plan_scholomance_polkelt_room_excursion_group9_split.sql')
+
+
+def _polkelt_plans():
+    """(before rows, before units, after rows, after units, text, error): the plan as the leg 0 malicia migration leaves it
+    and the plan as the Polkelt room migration leaves it (nothing after it)."""
+    name = os.path.basename(SCHOLO_POLKELT_MIG)
+    if not os.path.exists(SCHOLO_POLKELT_MIG):
+        return None, None, None, None, '', f'{name} is missing'
+    text = open(SCHOLO_POLKELT_MIG, encoding='utf-8').read()
+    before, before_units = final_plan('scholomance', skip=name, upto=os.path.basename(SCHOLO_MALICIA_MIG))
+    got, got_units = apply_migration(before, before_units, text, 'scholomance', source=name)
+    return before, before_units, got, got_units, text, None
+
+
+def _leg2(rows):
+    return [(s, r) for (l, s), r in sorted(rows.items()) if l == 2]
+
+
+def _room_spawns():
+    """The Unstable Corpse / Reanimated Corpse spawns of the Polkelt room (z 84-86 of map 289)."""
+    spawns, _paths = P.read_spawns(289)
+    return [s for s in spawns if int(s['entry']) in (10480, 10481) and 84.0 <= float(s['z']) <= 86.0]
+
+
+def test_scholomance_polkelt_room_migration_1220():
+    """Scholomance leg 2 (TBF #1265, explore run 1b): the migration is one generated delete-and-insert of leg 2 only; header
+    counts 674 / 132 / 384; strings fit the column; the other legs and the plan row stay; every unit row sits on a pull step
+    inside its radius; the rows outside the three removed ones and the split group 9 are the old rows; idempotent."""
+    problems = []
+    before, before_units, got, got_units, text, err = _polkelt_plans()
+    if err:
+        return [err]
+    code = '\n'.join(l for l in text.splitlines() if not l.startswith('--'))
+    if header_counts(SCHOLO_POLKELT_MIG, 'scholomance') != (11, 674, 132, 384):
+        problems.append(f'header counts {header_counts(SCHOLO_POLKELT_MIG, "scholomance")}, want (11, 674, 132, 384)')
+    pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
+    if (len(before), len(got), pulls, len(got_units)) != (675, 674, 132, 384):
+        problems.append(f'steps before/after {len(before)}/{len(got)}, pulls {pulls}, units {len(got_units)}, want 675/674/132/384')
+    for table in ('ai_dungeon_step_unit', 'ai_dungeon_step'):
+        if f"DELETE FROM `{table}` WHERE `plan` = 'scholomance' AND `leg` = 2;" not in text:
+            problems.append(f'no delete of {table} leg 2')
+    if set(re.findall(r"\('scholomance', (\d+),", code)) != {'2'} or set(re.findall(r"`leg` = (\d+)", code)) != {'2'} or 'UPDATE' in code:
+        problems.append('the migration touches a leg other than 2 or updates rows')
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", code)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
+    for key, row in before.items():
+        if key[0] != 2 and got.get(key) != row:
+            problems.append(f'leg {key[0]} seq {key[1]} changed')
+            break
+    if [u for u in before_units if int(u['leg']) != 2] != [u for u in got_units if int(u['leg']) != 2]:
+        problems.append('unit rows outside leg 2 changed')
+    seqs = [s for s, _r in _leg2(got)]
+    if seqs != list(range(len(seqs))):
+        problems.append('leg 2 seqs are not 0..n-1')
+    stray = sorted({(int(u['leg']), int(u['seq'])) for u in got_units
+                    if got.get((int(u['leg']), int(u['seq'])), {}).get('kind') not in ('pull', 'boss')})
+    if stray:
+        problems.append(f'unit rows sit on non-pull/boss steps: {stray[:8]}')
+    for s, r in _leg2(got):
+        if r['kind'] != 'pull':
+            continue
+        mine = [u for u in got_units if int(u['leg']) == 2 and int(u['seq']) == s]
+        if sorted(int(u['idx']) for u in mine) != list(range(len(mine))):
+            problems.append(f'leg 2 seq {s}: unit idx are not 0..{len(mine) - 1}')
+        for u in mine:
+            d = math.hypot(float(u['x']) - float(r['x']), float(u['y']) - float(r['y']))
+            if d > float(r['radius']) + 0.05:
+                problems.append(f'leg 2 seq {s}: unit {u["entry"]} is {d:.2f} yd from the row centre, radius {r["radius"]}')
+    # every other row of leg 2 is the old row (comment and columns), in the old order
+    def sig(r):
+        return tuple(str(r[k]) for k in ('kind', 'entry', 'x', 'y', 'z', 'radius', 'item', 'param', 'flags', 'timeout_s', 'entries', 'comment'))
+    old_rows = [sig(r) for s, r in _leg2(before) if s not in (70, 71, 72, 85)]
+    new_rows = [sig(r) for s, r in _leg2(got)]
+    it = iter(new_rows)
+    if not all(any(o == n for n in it) for o in old_rows):
+        problems.append('the rows of leg 2 outside the excursion and group 9 are not the old rows in the old order')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=os.path.basename(SCHOLO_POLKELT_MIG))
+    if again != got or sorted(map(str, again_units)) != sorted(map(str, got_units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_scholomance_polkelt_room_excursion_1220():
+    """Run step 273 (committed seq 71): the approach walked past the pull stand 207.733 2.133 to 215.467 2.400 and back; from
+    there the first corpse of group 11 (228.171 9.475) is 14.5 yd off, woke, and the room came at the party before any pull
+    (8 deaths). Before the first room pull no walk or rest row of leg 2 on the room's floor comes within 20 yd of a corpse."""
+    problems = []
+    before, _bu, got, _gu, _text, err = _polkelt_plans()
+    if err:
+        return [err]
+    corpses = _room_spawns()
+    if not corpses:
+        return ['no corpse spawns of the room (entries 10480/10481 at z 84-86)']
+
+    def near(rows):
+        bad = []
+        first = next(s for s, r in _leg2(rows) if r['kind'] == 'pull' and '10480' in str(r['entries']))
+        for s, r in _leg2(rows):
+            if s >= first:
+                break
+            if r['kind'] not in ('move', 'rest', 'move_direct') or not 80.0 <= float(r['z']) <= 92.0:
+                continue
+            for c in corpses:
+                d = math.hypot(float(c['x']) - float(r['x']), float(c['y']) - float(r['y']))
+                if d < 20.0:
+                    bad.append((s, round(float(r['x']), 3), round(float(r['y']), 3), int(c['guid']), round(d, 1)))
+        return bad
+
+    old = near(before)
+    if not old:
+        problems.append('committed plan: no walk within 20 yd of a corpse before the first room pull (the red case is gone)')
+    new = near(got)
+    if new:
+        problems.append(f'leg 2 walks or rests within 20 yd of a room corpse before the first room pull: {new[:4]}')
+    stand = [r for s, r in _leg2(got) if r['kind'] == 'move' and abs(float(r['x']) - 207.733) < 0.05 and abs(float(r['y']) - 2.133) < 0.05]
+    if not stand:
+        problems.append('the stand 207.733 2.133 is gone')
+    if any(abs(float(r['x']) - 215.467) < 0.05 and abs(float(r['y']) - 2.4) < 0.05 for _s, r in _leg2(got)):
+        problems.append('the 215.467 2.400 excursion point is still in leg 2')
+    return problems
+
+
+def test_scholomance_polkelt_room_group9_split_1220():
+    """Run step 287 (committed seq 85): group 9 was six corpses (243.638 .. 262.456) pulled in one row from 220.533 8.000; four
+    Unstable Corpses came to the tank and exploded on it. The row is split: the near pair from the same stand, the far four from
+    the 245.160 5.320 stand (rest rows between), both before group 7."""
+    problems = []
+    before, _bu, got, got_units, _text, err = _polkelt_plans()
+    if err:
+        return [err]
+    old = [(s, r) for s, r in _leg2(before) if r['kind'] == 'pull' and abs(float(r['x']) - 254.43) < 0.05 and abs(float(r['y']) - 6.14) < 0.05]
+    if len(old) != 1 or sum(1 for u in _bu if int(u['leg']) == 2 and int(u['seq']) == old[0][0]) != 6:
+        problems.append('committed plan: want one group 9 pull at 254.43 6.14 with six unit rows (the red case)')
+    if any(abs(float(r['x']) - 254.43) < 0.05 and abs(float(r['y']) - 6.14) < 0.05 for _s, r in _leg2(got)):
+        problems.append('the six-unit group 9 pull is still in leg 2')
+    near_pull = [(s, r) for s, r in _leg2(got) if r['kind'] == 'pull' and str(r['entries']) == '10481,10480' and abs(float(r['x']) - 247.335) < 0.05]
+    far_pull = [(s, r) for s, r in _leg2(got) if r['kind'] == 'pull' and str(r['entries']) == '10480' and abs(float(r['x']) - 257.985) < 0.05]
+    g7 = [s for s, r in _leg2(got) if r['kind'] == 'pull' and abs(float(r['x']) - 265.16) < 0.05]
+    if len(near_pull) != 1 or len(far_pull) != 1 or len(g7) != 1:
+        return problems + [f'want one near-pair pull, one far-four pull and the group 7 pull, got {len(near_pull)} {len(far_pull)} {len(g7)}']
+    (ns, nr), (fs, fr) = near_pull[0], far_pull[0]
+    if not ns < fs < g7[0]:
+        problems.append(f'order is not near pair {ns}, far four {fs}, group 7 {g7[0]}')
+    for (s, r), want, stand_at in (((ns, nr), 2, (220.533, 8.0)), ((fs, fr), 4, (245.16, 5.32))):
+        n = [u for u in got_units if int(u['leg']) == 2 and int(u['seq']) == s]
+        if len(n) != want:
+            problems.append(f'leg 2 seq {s} has {len(n)} unit rows, want {want}')
+        if int(r['flags']) != 8192:
+            problems.append(f'leg 2 seq {s} flags {r["flags"]}, want the plain stand pull 8192')
+        prev = None
+        for t in range(s - 1, -1, -1):
+            if got[(2, t)]['kind'] == 'move':
+                prev = got[(2, t)]
+                break
+        if prev is None or abs(float(prev['x']) - stand_at[0]) > 0.05 or abs(float(prev['y']) - stand_at[1]) > 0.05:
+            problems.append(f'leg 2 seq {s}: the stand (last move row before it) is not {stand_at}')
+            continue
+        for u in n:
+            d = math.hypot(float(u['x']) - stand_at[0], float(u['y']) - stand_at[1])
+            if not (10.0 <= d <= 28.5 if want == 4 else d <= 31.0):
+                problems.append(f'leg 2 seq {s}: unit {u["entry"]} is {d:.1f} yd from the stand')
+    if sum(1 for u in got_units if int(u['leg']) == 2 and int(u['seq']) in (ns, fs)) != 6:
+        problems.append('the two pulls together do not own the six old group 9 corpses')
+    if not any(got[(2, t)]['kind'] == 'rest' for t in range(ns + 1, fs)) or got[(2, fs + 1)]['kind'] != 'rest':
+        problems.append('no rest row between the near pair and the far four, or none after the far four')
+    return problems
+
+
 TDC_ROUTE_MIG = os.path.join(
     ROOT, 'sql', 'world', '2026_12_20_12_tortoisebots_plan_the_drowned_city_route_fold.sql')
 
@@ -30693,6 +30866,21 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_malicia_ghoul_room_rests_1220()
     print('scholomance malicia ghoul room rests 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_polkelt_room_migration_1220()
+    print('scholomance polkelt room migration 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_polkelt_room_excursion_1220()
+    print('scholomance polkelt room excursion 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_polkelt_room_group9_split_1220()
+    print('scholomance polkelt room group 9 split 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
