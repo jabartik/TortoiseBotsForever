@@ -3,7 +3,7 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 676 keys, 666 with a literal default, 10 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
+# 678 keys, 668 with a literal default, 10 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
 # 83 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
@@ -2019,41 +2019,49 @@ AiPlayerbot.GenerateFishLocations = 0
 # AiPlayerbot.AsyncTravelPartitions  (bool, PlayerbotAIConfig.cpp:1617)
 AiPlayerbot.AsyncTravelPartitions = 0
 
-# AiPlayerbot.SyncAltLevelToMaster  (bool, PlayerbotAIConfig.cpp:1623)
+# AiPlayerbot.TravelPathWorkers  (int, PlayerbotAIConfig.cpp:1618)
+#   -1 (default): from the CPU count (one less than the cores, at most 4). Threads that search a bot's long travel route while the world is still, at the start of the bot pass; the bot waits for its route instead of the whole server waiting for it. 0: the route is searched in the bot's own turn, as before
+AiPlayerbot.TravelPathWorkers = -1
+
+# AiPlayerbot.TravelPathSliceUs  (int, PlayerbotAIConfig.cpp:1619)
+#   the longest time in microseconds one bot pass gives the travel path workers (8000 by default); the slice ends early once no route is waiting, and it counts against the pool budget
+AiPlayerbot.TravelPathSliceUs = 8000
+
+# AiPlayerbot.SyncAltLevelToMaster  (bool, PlayerbotAIConfig.cpp:1625)
 AiPlayerbot.SyncAltLevelToMaster = 0
 
-# AiPlayerbot.TalentsInPublicNote  (bool, PlayerbotAIConfig.cpp:1624)
+# AiPlayerbot.TalentsInPublicNote  (bool, PlayerbotAIConfig.cpp:1626)
 AiPlayerbot.TalentsInPublicNote = 1
 
-# AiPlayerbot.TankFaceAway  (bool, PlayerbotAIConfig.cpp:1626)
+# AiPlayerbot.TankFaceAway  (bool, PlayerbotAIConfig.cpp:1628)
 AiPlayerbot.TankFaceAway = 1
 
-# AiPlayerbot.GearProgressionSystem.Enable  (bool, PlayerbotAIConfig.cpp:1628)
+# AiPlayerbot.GearProgressionSystem.Enable  (bool, PlayerbotAIConfig.cpp:1630)
 AiPlayerbot.GearProgressionSystem.Enable = 0
 
-# AiPlayerbot.SelfBotLevel  (int, PlayerbotAIConfig.cpp:1655)
+# AiPlayerbot.SelfBotLevel  (int, PlayerbotAIConfig.cpp:1657)
 #   default is computed in the code: uint32(BotSelfBotLevel::GM_ONLY)
 # AiPlayerbot.SelfBotLevel =
 
-# AiPlayerbot.ToggleAlwaysOnlineAccounts  (string, PlayerbotAIConfig.cpp:1656)
+# AiPlayerbot.ToggleAlwaysOnlineAccounts  (string, PlayerbotAIConfig.cpp:1658)
 AiPlayerbot.ToggleAlwaysOnlineAccounts =
 
-# AiPlayerbot.ToggleAlwaysOnlineChars  (string, PlayerbotAIConfig.cpp:1657)
+# AiPlayerbot.ToggleAlwaysOnlineChars  (string, PlayerbotAIConfig.cpp:1659)
 AiPlayerbot.ToggleAlwaysOnlineChars =
 
-# AiPlayerbot.TargetPosRecalcDistance  (float, PlayerbotAIConfig.cpp:1676)
+# AiPlayerbot.TargetPosRecalcDistance  (float, PlayerbotAIConfig.cpp:1678)
 AiPlayerbot.TargetPosRecalcDistance = 0.1
 
-# AiPlayerbot.FarTeleportAcksPerPass  (int, PlayerbotAIConfig.cpp:1724)
+# AiPlayerbot.FarTeleportAcksPerPass  (int, PlayerbotAIConfig.cpp:1726)
 AiPlayerbot.FarTeleportAcksPerPass = 0
 
-# AiPlayerbot.DungeonRunFightTetherYd  (float, PlayerbotAIConfig.cpp:1727)
+# AiPlayerbot.DungeonRunFightTetherYd  (float, PlayerbotAIConfig.cpp:1729)
 AiPlayerbot.DungeonRunFightTetherYd = 30.0
 
-# AiPlayerbot.PoolStartingPurseCurve  (string, PlayerbotAIConfig.cpp:1729)
+# AiPlayerbot.PoolStartingPurseCurve  (string, PlayerbotAIConfig.cpp:1731)
 AiPlayerbot.PoolStartingPurseCurve = 1:0,10:2,20:8,30:25,40:60,50:120,60:220
 
-# AiPlayerbot.PoolStartingPurseSpreadPercent  (int, PlayerbotAIConfig.cpp:1730)
+# AiPlayerbot.PoolStartingPurseSpreadPercent  (int, PlayerbotAIConfig.cpp:1732)
 AiPlayerbot.PoolStartingPurseSpreadPercent = 50
 
 # World buffs a bot gives itself out of combat when it lacks the aura.
