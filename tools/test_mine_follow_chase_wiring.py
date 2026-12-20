@@ -2,6 +2,7 @@
 (on the bot's own floor), and the stand-pull walk is judged by the path the leash's own MOVE_PATHFINDING walk takes, not only its
 straight line. The pure rules are in tools/test_avoid_aoe_policy.cpp; these pins keep the glue the policy cannot see."""
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -9,6 +10,11 @@ MOVEMENT = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_tex
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 KEEPOUT = (ROOT / "ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h").read_text()
 AVOID = (ROOT / "ai/playerbot/AvoidAoePolicy.h").read_text()
+
+
+# Every call that starts or continues a movement: nothing of these may run in a lane before its mine guard, except the
+# follow lane's listed special branches below.
+DISPATCH = re.compile(r"\b(MoveTo2?|MoveFollow|MoveChase|StandLeashGuardedFollow|MovePoint\w*|MoveNear\w*|MoveIdle)\(")
 
 
 def body(text, start, end="\n}\n"):
@@ -83,6 +89,41 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         self.assertLess(chase_guard, chase.index("return MoveTo(targetPosition.GetMapId()"))
         self.assertLess(chase_guard, chase.index("mm.MoveChase("))
         self.assertLess(chase_guard, chase.index("MoveTo(obj->GetMapId(), destX, destY, destZ)"))
+
+    FOLLOW_GUARD = "if (sPlayerbotAIConfig.avoidCreatureAuras && HoldFollowOutsideKeepout(target, distance, angle))"
+    CHASE_GUARD = "if (sPlayerbotAIConfig.avoidCreatureAuras && HoldChaseOutsideKeepout(obj, distance))"
+
+    def test_each_guard_stops_its_lane_and_nothing_dispatches_first(self):
+        # The dispatch of a lane is stopped only when the guard's `return true;` is really the next statement: with the guard
+        # returning nothing (a no-op) the native follow / chase below it would start with the mine live.
+        follow = body(MOVEMENT, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        chase = body(MOVEMENT, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)")
+        for lane, guard in ((follow, self.FOLLOW_GUARD), (chase, self.CHASE_GUARD)):
+            self.assertEqual(lane.count(guard), 1)
+            i = lane.index(guard)
+            self.assertRegex(lane[i + len(guard):], r"\A\n        return true;\n")
+        # The chase lane dispatches nothing before its guard.
+        self.assertEqual(DISPATCH.findall(chase[:chase.index(self.CHASE_GUARD)]), [])
+        # The follow lane's only earlier dispatches are its special branches (a lift ride, an unsafe or far or flying target, a
+        # corpse, a water transition): a new dispatch added ahead of the guard would start a follow with the mine live.
+        pre = follow[:follow.index(self.FOLLOW_GUARD)]
+        self.assertEqual(sorted(DISPATCH.findall(pre)), ["MoveTo"] * 6 + ["MoveTo2"])
+        for branch in ("MoveToTravelTargetAction::FollowViaLift(ai, target)", "if (!ai->IsSafe(target))",
+                       "Move to target corpse if alive.", "tDist > sPlayerbotAIConfig.sightDistance", "// Handle water transition"):
+            self.assertIn(branch, pre)
+
+    def test_clearing_the_mine_releases_each_lane_on_its_own(self):
+        # A hold that is not re-derived each tick would stay held after the mine is gone. The follow lane returns the hold's own
+        # answer; the chase lane returns false (and forgets its set-aside timer) the moment the hold answers false. The two lanes
+        # keep their own engaged-state and never read each other's.
+        hold_follow = body(MOVEMENT, "bool MovementAction::HoldFollowOutsideKeepout(")
+        self.assertIn("return HoldOutsideKeepout(slotX, slotY, target->GetPositionZ(), target->GetPositionX(), target->GetPositionY(),\n"
+                      "        keepoutFollowEngaged, FOLLOW_MOTION_TYPE);", hold_follow)
+        self.assertNotIn("keepoutChase", hold_follow)
+        hold_chase = body(MOVEMENT, "bool MovementAction::HoldChaseOutsideKeepout(")
+        released = hold_chase.index("if (!HoldOutsideKeepout(gx, gy, target->GetPositionZ(), gx, gy, keepoutChaseEngaged, CHASE_MOTION_TYPE,")
+        self.assertRegex(hold_chase[released:], r"keepoutChaseHoldTarget = ObjectGuid\(\);\n\s+return false;\n\s+\}")
+        self.assertNotIn("keepoutFollow", hold_chase)
 
     def test_the_mine_row_slice_is_taken_at_the_bots_height(self):
         fn = body(KEEPOUT, "inline bool ProximityMineKeepoutRowAt(", "\n    }\n")
