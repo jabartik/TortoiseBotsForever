@@ -103442,6 +103442,87 @@ static void TestBodyPullAcceptsExpectedStrat180Joiners()
     }
 }
 
+static Facts Strat180ScanFacts(Run& r, DungeonPlan& plan, std::uint32_t entry, std::uint32_t spawnId, const char* planName,
+    std::uint16_t seq, float dy)
+{
+    plan.name = planName;
+    plan.steps[2].seq = seq;
+    r = Start(&plan, 2);
+    Facts f = BodyPullFacts(16.0f, false);
+    f.bodyPullReachFor = 9;
+    StandPackReach idle;
+    idle.entry = entry;
+    idle.guid = 0x14;
+    idle.spawnId = spawnId;
+    idle.x = kBodyStandX + 16.0f;
+    idle.y = kBodyStandY + dy;
+    idle.z = kBodyStandZ;
+    idle.reachYd = 13.5f;
+    f.bodyPullReach = {idle};
+    return f;
+}
+
+// #1265 Stratholme 180: the body pull's way scan waits for the expected patroller (10419, spawn 20054083) instead of pausing.
+static void TestBodyPullStrat180WaitsForExpectedPatroller()
+{
+    // held at 10.7 yd: running, the scan claim kept, no walk, no attempt spent; the retry walks once it moved beyond 16.5 yd
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts f = Strat180ScanFacts(r, plan, 10419, 20054083, "stratholme_live", 181, 10.7f);
+        CHECK(BodyPullTick(r, f).empty());
+        CHECK(r.state == State::Running && r.bodyScanGuid == 9 && r.bodyWalkGuid == 0);
+        CHECK(r.note.find("waiting for the expected patroller 10419") != std::string::npos);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Running && r.bodyScanGuid == 9 && r.bodyWalkGuid == 0);
+        f.bodyPullReach.front().y = kBodyStandY + 17.0f;
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        CHECK(r.state == State::Running && r.bodyWalkGuid == 9);
+    }
+    // not expected: an unknown spawn, the neighbour spawn, another seq, another plan, another entry: pause
+    struct Case { std::uint32_t entry, spawn; const char* plan; std::uint16_t seq; };
+    for (const Case& c : {Case{10419, 0, "stratholme_live", 181}, Case{10419, 20054084, "stratholme_live", 181},
+             Case{10419, 20054083, "stratholme_live", 184}, Case{10419, 20054083, "other_plan", 181},
+             Case{10418, 20054083, "stratholme_live", 181}})
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts f = Strat180ScanFacts(r, plan, c.entry, c.spawn, c.plan, c.seq, 10.7f);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+        CHECK(r.note.find("stands") != std::string::npos);
+    }
+    // an extra unexpected blocker beside the expected one pauses
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts f = Strat180ScanFacts(r, plan, 10419, 20054083, "stratholme_live", 181, 10.7f);
+        StandPackReach other = f.bodyPullReach.front();
+        other.entry = 200;
+        other.guid = 0x15;
+        other.spawnId = 0;
+        other.y = kBodyStandY + 9.0f;
+        f.bodyPullReach.push_back(other);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+        CHECK(r.note.find("body pull: 200 ") != std::string::npos);
+    }
+    // the moved-point rescan waits too, and keeps the walk's guid and clock
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts f = Strat180ScanFacts(r, plan, 10419, 20054083, "stratholme_live", 181, 10.7f);
+        StandPackReach const blocker = f.bodyPullReach.front();
+        f.bodyPullReach.clear();
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        HoldStayAt(f.members[1]);
+        f.units.front().stepOffX = kBodyStandX + 18.0f;
+        f.bodyPullReachFor = 0;
+        CHECK(Tick(r, f).empty());
+        f.bodyPullReachFor = 9;
+        f.bodyPullReach = {blocker};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.bodyWalkGuid == 9 && r.bodyRescan && r.bodyScanGuid == 9);
+    }
+}
+
 static void TestBodyPullLeashRoamUsesNearestOfAnchorAndStand()
 {
     // The fight point stands 23 yd west of the stand; a tank 17 yd east of the stand is 40 yd from the anchor.
@@ -109426,6 +109507,7 @@ int main()
     TestBodyPullShotWalkBoundUsesBodyBound();
     TestBodyPullJoinerPausesOnlyAfterCombat();
     TestBodyPullAcceptsExpectedStrat180Joiners();
+    TestBodyPullStrat180WaitsForExpectedPatroller();
     TestBodyPullLeashRoamUsesNearestOfAnchorAndStand();
     TestBodyPullGatesRespectFightPointSeparation();
     TestBodyPullPlacementNeedsFightPointArrival();
