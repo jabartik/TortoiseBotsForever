@@ -4508,7 +4508,6 @@ bool MovementAction::HoldOutsideKeepout(float gx, float gy, float gz, float ax, 
         // the point: stop rather than follow or chase into the pulse.
         stopNative();
         return true;
-
     });
 }
 
