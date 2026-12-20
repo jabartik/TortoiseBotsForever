@@ -69,7 +69,7 @@ class BodyPullStepOffMeshWiringTest(unittest.TestCase):
         # review MEDIUM: the policy's own predicate (player-led runs and rows with no fight point are plain rows here too)
         self.assertIn("bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);", FACTS)
         self.assertNotIn("sightRow->flags", FACTS)
-        self.assertIn("[&c, sightStand, bodyRow](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)", FACTS)
+        self.assertIn("[&c, sightStand, bodyRow, row](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)", FACTS)
         self.assertIn("bool const aheadProbe = bodyRow && o.losStand && DungeonRun::Tuning().bodyPullAfterLap &&", FACTS)
         self.assertIn("!o.losStandAhead && o.aheadBlockMs > 0 &&\n"
                       "                        !o.aheadBlockLead;", FACTS)
