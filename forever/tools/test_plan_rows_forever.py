@@ -21,6 +21,7 @@ The Turtle-route plans (TBF #546) are also regenerated from their data/sql sourc
 usage: python3 forever/tools/test_plan_rows_forever.py        (exit 0 = PASS)"""
 import collections
 import glob
+import hashlib
 import math
 import os
 import re
@@ -8877,6 +8878,8 @@ def test_blackfathom_serrakis_swim_route():
 # replayed rows against the pinned spawn list, its formations and the offline navmesh probe (stratholme-live-*.tsv).
 SL_BASE = '2026_12_03_91_tortoisebots_plan_stratholme_live.sql'
 SL_MIG = '2026_12_08_01_tortoisebots_plan_stratholme_live_pulls_fix.sql'
+SL_FOLD = '2026_12_19_06_tortoisebots_plan_stratholme_live_fold_chain.sql'
+SL_FOLD_DIGEST = '5eb9acb64647d8f0c8bf9046434882bf'
 SL_MESH = os.path.join(ROOT, 'data', 'stratholme-live-mesh-points.tsv')
 SL_HOPS = os.path.join(ROOT, 'data', 'stratholme-live-hops.tsv')
 SL_FORMATIONS = os.path.join(ROOT, 'data', 'plans', 'formations-map329.tsv')
@@ -16089,8 +16092,8 @@ def test_stratholme_live_malor():
     if not os.path.exists(mig):
         return [f'{SL_MALOR} is missing']
     # the horror-first file (TBF #2209) moves seq 33-45, 67 and 199 too: this file's own rows are checked on the plan without it
-    rows, units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP)
-    old_rows, old_units = final_plan('stratholme_live', skip=('live_malor', 'horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP)
+    rows, units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('live_malor', 'horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
     malor = (0, 159)
     if malor not in old_rows or old_rows[malor]['kind'] != 'pull' or str(old_rows[malor]['entries']) != '11032':
         problems.append(f'the plan without the file has no leg 0 seq 159 pull of 11032: {old_rows.get(malor)}')
@@ -16142,8 +16145,8 @@ def test_stratholme_live_pair_24():
     problems = []
     mig = os.path.join(ROOT, 'sql', 'world', SL_PAIR24)
     # the horror-first file (TBF #2209) moves seq 33-45, 67 and 199 too: this file's own rows are checked on the plan without it
-    rows, units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP)
-    old_rows, old_units = final_plan('stratholme_live', skip=('live_pair_24', 'horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP)
+    rows, units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('live_pair_24', 'horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
     moved = ((0, 172), (0, 173), (0, 174))
     pull = (0, 175)
     stand = (3646.000, -3114.000, 134.940)
@@ -16306,8 +16309,8 @@ def test_stratholme_live_horror_first():
     seq 199 becomes a plain pull (its stand had no sight of the 20054227 lap end). Every other row is the plan without the file,
     the counts stay 255/57/221, and the file is idempotent (also on the plan without it)."""
     problems = []
-    rows, units = final_plan('stratholme_live', skip=('group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP)
-    old_rows, old_units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP)
+    rows, units = final_plan('stratholme_live', skip=('group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
 
     def shape(r):
         return (r['kind'], int(r['entry']), round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3),
@@ -16490,8 +16493,8 @@ def test_stratholme_live_group37_rest_stand():
     the file, the counts stay 255/57/221, plan_clearance finds no new error on seq 103-112, and the file is idempotent (also on the
     plan without it)."""
     problems = []
-    rows, units = final_plan('stratholme_live', skip=('timmy_summoned', 'mouth_stand') + SL_LATER_SKIP)
-    old_rows, old_units = final_plan('stratholme_live', skip=('group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP)
+    rows, units = final_plan('stratholme_live', skip=('timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
 
     def shape(r):
         return (r['kind'], int(r['entry']), round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3),
@@ -16667,8 +16670,8 @@ def test_stratholme_live_timmy_summoned():
     NoSkip back; the spawner is owned by seq 142; plan_clearance finds the same errors as before, whole plan and leg 0 seq
     109-175 (this file moves no row); and the file is idempotent, also on the plan without it."""
     problems = []
-    rows, units = final_plan('stratholme_live', skip=('mouth_stand',) + SL_LATER_SKIP)
-    old_rows, old_units = final_plan('stratholme_live', skip=('timmy_summoned', 'mouth_stand') + SL_LATER_SKIP)
+    rows, units = final_plan('stratholme_live', skip=('mouth_stand',) + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
     counts = (len({k[0] for k in rows}), len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
 
     def shape(s):
@@ -16804,8 +16807,8 @@ def test_stratholme_live_mouth_stand():
     row is the plan without the file (counts stay 255/57/221); plan_clearance finds no new error on seq 164-167 (whole plan and
     leg 0 seq 160-176); and the file is three UPDATEs by plan, leg and seq, idempotent, also on the plan without it."""
     problems = []
-    rows, units = final_plan('stratholme_live', skip=SL_LATER_SKIP)
-    old_rows, old_units = final_plan('stratholme_live', skip=('mouth_stand',) + SL_LATER_SKIP)
+    rows, units = final_plan('stratholme_live', skip=SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('mouth_stand',) + SL_LATER_SKIP + (SL_FOLD,))
     counts = (len({k[0] for k in rows}), len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
     if counts != (3, 255, 57, 221):
         problems.append(f'the plan counts are {counts}, not (3, 255, 57, 221)')
@@ -16944,6 +16947,85 @@ def test_stratholme_live_mouth_stand():
     again_rows, again_units = apply_migration(box_rows, box_units, text, 'stratholme_live', source=STRAT_LIVE_MOUTH_STAND_FIX)
     if again_rows != box_rows or again_units != box_units:
         problems.append(f'{STRAT_LIVE_MOUTH_STAND_FIX} is not idempotent on the plan without it (the box state)')
+    return problems
+
+
+def test_stratholme_live_fold_chain():
+    """2026_12_19_06 folds the 18-file live-edit chain (flag-renumber-db-1218, strat-r17, r21, r22, r23, r24, r28,
+    bp-stratlive180, stratlive180-r5-vara-1218, r7-varb-1218, r8-1218, r8-w1-1218, r10-1218, r11-1218, r13-rest-1219,
+    r13-start-1219, r13-a-1219-fix1, r14-a-1219-fix1) into one committed stratholme_live migration: the rows are the
+    post-chain rows (3 legs, 256 steps, 57 pull groups, 220 unit rows), it only deletes and inserts that plan's step and
+    unit rows, it transforms the pre-fold plan exactly, and it is idempotent."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_FOLD)
+    if not os.path.exists(mig):
+        return [f'{SL_FOLD} is missing']
+    text = open(mig, encoding='utf-8').read()
+    rows, units = final_plan('stratholme_live', skip=SL_LATER_SKIP)
+    before_rows, before_units = final_plan('stratholme_live', skip=SL_LATER_SKIP + (SL_FOLD,))
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    before_counts = (len({k[0] for k in before_rows}), len(before_rows),
+                     sum(1 for v in before_rows.values() if v['kind'] == 'pull'), len(before_units))
+    if counts != (3, 256, 57, 220):
+        problems.append(f'the folded plan counts are {counts}, not (3, 256, 57, 220)')
+    if before_counts != (3, 255, 57, 221):
+        problems.append(f'the plan before the fold counts are {before_counts}, not (3, 255, 57, 221)')
+    head = next((line for line in text.splitlines() if line.startswith('-- stratholme_live: map ')), None)
+    mm = re.match(r'-- stratholme_live: map 329, (\d+) legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', head or '')
+    if not mm or tuple(int(x) for x in mm.groups()) != counts:
+        problems.append(f'the header {head!r} does not say the folded plan counts {counts}')
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(2) not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+            problems.append(f'the fold migration writes {m.group(1)} {m.group(2)}, not only step and unit rows')
+    for table in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+        if not re.search(r"DELETE FROM `%s` WHERE `plan` = 'stratholme_live';" % table, text):
+            problems.append(f'the fold migration does not delete the plan\'s {table} rows first')
+    if not re.search(r"INSERT INTO `ai_dungeon_step_unit` .*?COMMIT;", text, re.S):
+        problems.append('the fold migration has no step_unit INSERT before COMMIT')
+    first_rows, first_units = apply_migration(before_rows, before_units, text, 'stratholme_live', source=SL_FOLD)
+
+    def ukey(us):
+        return sorted((int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                       round(float(u['y']), 3), round(float(u['z']), 3), u['role'], u['comment']) for u in us)
+
+    if first_rows != rows or ukey(first_units) != ukey(units):
+        problems.append('the fold migration does not turn the pre-fold plan into the final rows')
+    again_rows, again_units = apply_migration(first_rows, first_units, text, 'stratholme_live', source=SL_FOLD)
+    if again_rows != first_rows or ukey(again_units) != ukey(first_units):
+        problems.append('the fold migration is not idempotent: a second run writes other rows')
+    for key, want in (
+            ((0, 0), ('move', 3392.8, -3364.4, 143.0, 0)),
+            ((0, 177), ('rest', 3620.174, -3079.261, 135.74, 1048576)),
+            ((0, 180), ('move', 3620.17, -3079.26, 135.74, 0)),
+            ((0, 181), ('pull', 3600.3, -3095.1, 135.2, 83894400)),
+            ((0, 184), ('move', 3603.5, -3087.5, 135.9, 0)),
+            ((0, 185), ('pull', 3594.18, -3068.27, 135.986, 83894400)),
+            ((0, 188), ('move', 3603.5, -3087.5, 135.9, 0)),
+            ((0, 189), ('pull', 3594.69, -3069.605, 136.07, 83894272)),
+            ((0, 211), ('rest', 3467.43, -3070.42, 135.06, 1048576)),
+            ((0, 212), ('pull', 3439.0, -3089.58, 135.09, 0)),
+            ((0, 213), ('boss', 3455.96, -3103.41, 136.545, 0))):
+        r = rows.get(key)
+        got = (r['kind'], round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3), int(r['flags'])) if r else None
+        if got != want:
+            problems.append(f'leg {key[0]} seq {key[1]} is {got}, not {want}')
+    scols = ['plan', 'leg', 'seq', 'kind', 'entry', 'x', 'y', 'z', 'radius', 'item', 'param', 'door', 'flags',
+             'timeout_s', 'entries', 'comment']
+    ucols = ['plan', 'leg', 'seq', 'idx', 'entry', 'x', 'y', 'z', 'role', 'comment']
+
+    def digest_val(col, v):
+        if col in ('x', 'y', 'z', 'radius'):
+            return '%.3f' % float(v)
+        if col in ('plan', 'kind', 'entries', 'comment', 'role'):
+            return str(v)
+        return str(int(v))
+
+    lines = ['S\t' + '\t'.join(digest_val(c, rows[k][c]) for c in scols) for k in sorted(rows)]
+    lines += ['U\t' + '\t'.join(digest_val(c, u[c]) for c in ucols)
+              for u in sorted(units, key=lambda u: (int(u['leg']), int(u['seq']), int(u['idx'])))]
+    digest = hashlib.md5('\n'.join(lines).encode()).hexdigest()
+    if digest != SL_FOLD_DIGEST:
+        problems.append(f'the folded rows digest {digest}, not {SL_FOLD_DIGEST}')
     return problems
 
 
@@ -28380,6 +28462,11 @@ def main():
     bad += bool(problems)
     problems = test_stratholme_live_mouth_stand()
     print('stratholme_live mouth stand:', 'PASS' if not problems else 'FAIL')
+    for problem in problems[:20]:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_fold_chain()
+    print('stratholme_live fold chain:', 'PASS' if not problems else 'FAIL')
     for problem in problems[:20]:
         print('   ', problem)
     bad += bool(problems)
