@@ -686,6 +686,7 @@ def check(path, map_id, name=None):
     name = str(plan['plan'])
     steps = {(int(s['leg']), int(s['seq'])): s for s in _rows_for_plan(T, 'ai_dungeon_step', name)}
     units = _rows_for_plan(T, 'ai_dungeon_step_unit', name)
+    base_steps, base_units = steps, units
     if name in ('blackmaw_hold', 'the_drowned_city'):
         steps, units = final_plan(name)
     leg_rows = _rows_for_plan(T, 'ai_dungeon_leg', name)
@@ -725,8 +726,8 @@ def check(path, map_id, name=None):
     # The exporter writes the count line; the whole-plan generator (wc_plan_rows.py) does not, and the loader/start checks
     # below still cover it.
     if counts is not None:
-        pulls = sum(1 for s in steps.values() if s['kind'] == 'pull')
-        want = (len(legs), len(steps), pulls, len(units))
+        pulls = sum(1 for s in base_steps.values() if s['kind'] == 'pull')
+        want = (len(legs), len(base_steps), pulls, len(base_units))
         if counts != want:
             errs.append(f'header says legs/steps/pulls/units {counts}, the rows are {want}')
 
