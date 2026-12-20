@@ -21127,13 +21127,14 @@ inline bool BodyPullSightOpen(const Run& r, const Facts& f, const UnitFact& u)
 // The sight hands the pull to the shot gate only when the gate can fire it. A claim the lap clock armed (bodyLapArmed) hands off only when
 // the lead bot's own shot reaches the unit from where it stands (StandPullLeadShotReaches): a stand that sees the walker while the tank does not
 // (losLead false) would otherwise retire the scan and leave the armed claim with no walk and no shot (Stratholme step 180, 151 s pause).
-// The scan goes on and the tank walks to the step-off point instead; every other claim keeps the plain sight rule.
+// A patroller the shot gate still holds (PatrolShotGateHoldsListed) is no handoff either: the gate would forbid the shot. The scan goes on
+// and the tank walks to the step-off point instead; every other claim keeps the plain sight rule.
 inline bool BodyPullSightHandoff(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!BodyPullSightOpen(r, f, u))
         return false;
     if (Tuning().bodyPullAfterLap && r.bodyLapArmed && r.bodyLapStep == r.step)
-        return StandPullLeadShotReaches(f, u);
+        return StandPullLeadShotReaches(f, u) && !PatrolShotGateHoldsListed(r, f, u);
     return true;
 }
 
@@ -23815,13 +23816,71 @@ inline std::string BodyPullUnitText(const Facts& f, std::uint64_t guid)
     return GuidArg(guid);
 }
 
+// #1265: the body pull's expected joiners. The plan already expects these units to join the fight (stratholme_live fold_chain
+// plan migration), so the join latch logs them and does not pause for them. Exact (plan key, leg, seq, entry, spawn) rows only;
+// any other outsider, or the same pair on another plan or seq, still pauses. Nothing else reads this table.
+struct BodyPullExpectedJoiner
+{
+    const char* plan;
+    std::uint8_t leg;
+    std::uint16_t seq;
+    std::uint32_t entry;
+    std::uint32_t spawnId;
+};
+
+inline constexpr BodyPullExpectedJoiner kBodyPullExpectedJoiners[] = {
+    {"stratholme_live", 0, 181, 10419, 20054083},
+    {"stratholme_live", 0, 181, 10418, 20054067},
+    {"stratholme_live", 0, 181, 10420, 20054115},
+};
+
+inline bool BodyPullJoinerExpected(const Run& r, const PlanStep& s, const UnitFact& u)
+{
+    if (!r.plan)
+        return false;
+    std::uint32_t spawnId = u.spawnId;
+    if (!spawnId)
+    {
+        const auto kept = r.stepFightLast.find(u.guid);
+        if (kept != r.stepFightLast.end())
+            spawnId = kept->second.spawnId;
+    }
+    if (!spawnId)
+        return false;
+    for (const BodyPullExpectedJoiner& e : kBodyPullExpectedJoiners)
+        if (r.plan->name == e.plan && s.leg == e.leg && s.seq == e.seq && u.entry == e.entry && spawnId == e.spawnId)
+            return true;
+    return false;
+}
+
 // kPlanFlagStandPullBody: a unit outside the row joined the body pull's fight. The pause waits for the fight to end.
 inline void BodyPullJoinLatch(Run& r, const Facts& f, const UnitFact& u)
 {
-    if (r.bodyJoinPending)
-        return;
     const PlanStep* const s = Current(r);
     if (!s || !StandPullBody(r, *s))
+        return;
+    // Every outsider that joins a body pull gets one log line (entry, guid, spawn id), once per unit.
+    {
+        std::string const line = std::to_string(u.entry) + " " + GuidArg(u.guid) + " spawn " + std::to_string(u.spawnId) +
+            " joined the body pull from outside the row";
+        bool seen = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "body-pull-outsider" && e.why == line)
+            {
+                seen = true;
+                break;
+            }
+        if (!seen)
+        {
+            Run::EventNote event;
+            event.name = "body-pull-outsider";
+            event.why = line;
+            r.runEvents.push_back(event);
+        }
+    }
+    if (BodyPullJoinerExpected(r, *s, u))
+        return;
+    if (r.bodyJoinPending)
         return;
     const PlanStep* const fight = StandPullFightPoint(r, *s);
     float const d = fight ? ai::PlanDistance(u.x, u.y, u.z, fight->x, fight->y, fight->z) : 0.0f;
