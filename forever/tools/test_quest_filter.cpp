@@ -1,4 +1,5 @@
 #include "../../ai/playerbot/policy/quest/QuestFilterPolicy.h"
+#include "../../ai/playerbot/policy/quest/QuestTravelReloadPolicy.h"
 
 #include <cassert>
 #include <iostream>
@@ -53,25 +54,39 @@ int main()
     assert(ai::QuestRelationRowInTravelScope(true, true, true));
     assert(!ai::QuestRelationRowInTravelScope(false, false, true));
 
-    // Regression (#1250): a quest reload adds and then removes the last spawned ender relation of an existing spawned NPC,
-    // and the travel starter row follows each reload without a restart. The model rebuilds the way the reload hook does:
-    // eligibility sets first (the spawned-giver/ender answer), then the travel relation row from that answer.
+    // Regression (#1250): a quest reload adds, removes and re-adds the last spawned ender relation of an existing spawned
+    // NPC, and the travel starter destination follows each reload without a restart. One built travel cache stays alive; the
+    // reload goes through the production sequence (ai::ReloadQuestEligibilityAndTravel -> ai::RefreshQuestTravelStages), the
+    // same templates TbScripts.cpp and RefreshQuestTravel() call. A stale cache fails the assertions below.
     {
-        std::set<std::uint32_t> enderNpcs;  // creature_questender rows for quest 94774 (spawned NPC 4001 and its giver 4000)
-        auto travelStarterRow = [&]()
+        std::set<std::uint32_t> enderNpcs;   // creature_questender rows for quest 94774 (the giver always has its spawn)
+        bool pickupEligible = false;         // the eligibility sets (RebuildQuestEligibility)
+        bool relationStarter = false;        // the travel relation map row (RebuildQuestRelations)
+        bool destinationStarter = false;     // the built quest destination (RefreshQuestDestinations)
+
+        auto rebuildEligibility = [&] { pickupEligible = ai::IsVanillaOrCustomQuest(94774u, -2, true, !enderNpcs.empty(), "Divine Grace"); };
+        auto rebuildRelations = [&]
         {
-            bool const hasGiver = true;                  // the giver NPC keeps its spawned starter row throughout
-            bool const hasEnder = !enderNpcs.empty();    // every ender NPC in the set has a spawn point
-            bool const eligible = ai::IsVanillaOrCustomQuest(94774u, -2, hasGiver, hasEnder, "Divine Grace");
-            return ai::QuestRelationRowInTravelScope(true, ai::QuestInBotScope(94774u, -2, "Divine Grace"), eligible);
+            relationStarter = ai::QuestRelationRowInTravelScope(true, ai::QuestInBotScope(94774u, -2, "Divine Grace"), pickupEligible);
         };
-        assert(!travelStarterRow());          // built with no ender: not a destination
-        enderNpcs.insert(4001u);              // reload after the ender relation is added
-        assert(travelStarterRow());           // travel follows
-        enderNpcs.erase(4001u);               // reload after the last ender relation is removed
-        assert(!travelStarterRow());          // travel follows again, no restart
-        enderNpcs.insert(4001u);
-        assert(travelStarterRow());
+        auto refreshDestinations = [&] { destinationStarter = relationStarter; };
+        auto reload = [&]
+        {
+            ai::ReloadQuestEligibilityAndTravel(true, rebuildEligibility,
+                [&] { ai::RefreshQuestTravelStages(rebuildRelations, refreshDestinations); }, [&] { pickupEligible = false; });
+        };
+
+        reload();                            // built with no ender
+        assert(!destinationStarter);
+        enderNpcs.insert(4001u);             // the ender relation is added, then the quest reload runs
+        reload();
+        assert(destinationStarter);
+        enderNpcs.erase(4001u);              // the last ender relation is removed
+        reload();
+        assert(!destinationStarter);
+        enderNpcs.insert(4001u);             // and added again
+        reload();
+        assert(destinationStarter);
     }
 
     // Vanilla Expansion == 0 with spawned giver and ender is accepted, even with a test-like title:

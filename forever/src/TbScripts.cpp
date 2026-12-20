@@ -13,6 +13,7 @@
 #include "host/pool/TbPoolLineage.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
+#include "ai/playerbot/policy/quest/QuestTravelReloadPolicy.h"
 #include "ai/playerbot/policy/world/PoolPurgePolicy.h"
 #include "ai/playerbot/policy/world/PoolPairsFixPolicy.h"
 #include "ai/playerbot/policy/world/PoolPurseFixPolicy.h"
@@ -386,13 +387,10 @@ public:
         // them: the next check rebuilds, so a re-enable cannot read pre-reload rows.
         if (command == "reload all" || command.find("quest") != std::string_view::npos)
         {
-            if (BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
-            {
-                TortoiseBots::h3::RebuildQuestEligibility();
-                tbhost::travel::RefreshQuestTravel();
-            }
-            else
-                TortoiseBots::h3::ClearQuestEligibility();
+            ai::ReloadQuestEligibilityAndTravel(BotMgr::Instance().Enabled() && TortoiseBots::engine::Built(),
+                [] { TortoiseBots::h3::RebuildQuestEligibility(); },
+                [] { tbhost::travel::RefreshQuestTravel(); },
+                [] { TortoiseBots::h3::ClearQuestEligibility(); });
         }
         if (command != "reload all" || !BotMgr::Instance().Enabled() || !ai::GetDungeonPlans().Sealed())
             return;
