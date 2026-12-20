@@ -5223,6 +5223,11 @@ struct Run
     // stand beside it): a re-read that would step back to an earlier point would move the lead bot alone. Set by a
     // retry (StrandTryDue, a refused "wait"), cleared by the send (SendRescue), a new arming (RescueDue) and ResetStep.
     bool strandRetryLanding = false;
+    // A wipe return's first valid post-send lead observation (Tick, before any combat return): unseen until read,
+    // near (within kGatherYd of the spot the teleport was sent from) or moved (beyond it). Left near never promotes;
+    // leftOrigin requires moved. Reset on send, step reset, refusal and completed settle (consumed before clearing).
+    enum class StrandSeen : std::uint8_t { Unseen, Near, Moved };
+    StrandSeen strandSeen = StrandSeen::Unseen;
     // The latch re-arms a lead bot moved away again (RearmStrandIfLeadMovedAway) at most kStrandRearmsPerStep times a
     // step (strandRearmStep: the step they count for, as strandCountStep; ResetStep leaves them).
     std::size_t strandRearmStep = static_cast<std::size_t>(-1);
@@ -7262,6 +7267,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.strandLandFightHeld = false; // the step's rescue ends with it
     r.strandSentInGraveyardFight = false;
     r.strandRetryLanding = false;
+    r.strandSeen = Run::StrandSeen::Unseen;
     r.strandSummon = false;
     r.strandParty = false;
     RescueLifeDisarm(r); // the step's rescue ends with it: the ask, the counters, the clock and the off-floor flag
@@ -14153,6 +14159,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             r.strandMs = 0;
             r.strandLandFightHeld = false;
             r.strandSentInGraveyardFight = false;
+            r.strandSeen = Run::StrandSeen::Unseen;
             EnterPhase(r, Phase::Begin);
             Pause(r, "the teleport of " + name + " was refused (" + answer + "): " +
                 (first ? std::string(wipe ? "no wipe return, nobody was moved" : "no skip, nobody was moved")
@@ -14176,6 +14183,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         r.strandMs = 0;
         r.strandLandFightHeld = false; // the refused teleport is over: its fight-held landing is judged no more
         r.strandSentInGraveyardFight = false;
+        r.strandSeen = Run::StrandSeen::Unseen;
         EnterPhase(r, Phase::Begin);
         // The executor re-read the lead bot and does not find it off its floor (on it, in water, falling, aboard a
         // transport): the off-floor rescue is called off, never retried as a teleport (the same refusal the fall rescue gives).
@@ -15550,6 +15558,7 @@ inline void RescueDue(Run& r, const Facts& f, std::size_t target, bool offFloor 
     r.strandLandFightHeld = false; // a new arming: the last teleport's fight-held landing is judged or gone
     r.strandSentInGraveyardFight = false;
     r.strandRetryLanding = false;
+    r.strandSeen = Run::StrandSeen::Unseen;
     r.strandX = f.leadX;
     r.strandY = f.leadY;
     r.strandZ = f.leadZ;
@@ -22252,6 +22261,7 @@ inline void SendRescue(Run& r, const Facts& f, float tx, float ty, float tz, con
     r.strandOn = true;
     r.strandMs = 0;
     r.strandRetryLanding = false; // the retry's landing went out: the send used it
+    r.strandSeen = Run::StrandSeen::Unseen;
     // The lead bot leaves the island: its readings there say nothing any more.
     r.noSpotKnown = false;
     r.islandSuspect = false;
@@ -26060,6 +26070,8 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
             return true;
         r.strandOn = false;
         r.strandMs = 0;
+        bool const strandMoved = r.strandSeen == Run::StrandSeen::Moved; // consumed before clearing
+        r.strandSeen = Run::StrandSeen::Unseen;
         EnterPhase(r, Phase::Begin);
         float const away = r.strandParty
             ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.strandPartyX, r.strandPartyY, r.strandPartyZ)
@@ -26078,7 +26090,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         // row starts its rest in place, so only those need the lead bot inside the radius.
         bool const settleOnStand = settleStand != static_cast<std::size_t>(-1) && settleStand < r.plan->steps.size() &&
             !IsMovePoint(r.plan->steps[settleStand]) && r.strandIdx == settleStand;
-        bool const leftOrigin = WipeSkip(r) && !r.strandParty && away > kArriveYd && away <= kGatherYd &&
+        bool const leftOrigin = WipeSkip(r) && !r.strandParty && strandMoved && away > kArriveYd && away <= kGatherYd &&
             (!settleOnStand || away <= kHoldReturnYd) &&
             std::fabs(f.leadZ - destZ) <= kStragglerDzYd && // the point's own floor, not 12 yd above or below it
             ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.strandX, r.strandY, r.strandZ) > kGatherYd &&
@@ -26996,6 +27008,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
     // (StrandedTeleportTick's guard, TickBody's record). A fight that starts at the destination after a quiet send holds
     // the settle like any other.
     r.strandSentInGraveyardFight = WipeSkip(r) && !r.strandParty && WipeGraveyardFight(r, f);
+    r.strandSeen = Run::StrandSeen::Unseen;
     // The approach skip's point passed its read and guards: the skip is approved, and the members' teleports go first (SkipApprovedStep).
     if (r.strandApproach)
     {
@@ -45248,6 +45261,13 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // A round boundary follows the fight the party really had, not the quiet view the step rules run on; a stale
     // combat flag older than the same grace the fight rules use is over.
     bool const combatForRounds = in.anyInCombat && !(in.staleCombat && r.staleMs > kStaleCombatGraceMs);
+    // A wipe return's teleport is observed once: the first valid post-send lead facts this tick reads, before any
+    // combat return can bypass or freeze the settle (a lead can walk >20 yd before the first advancing settle tick).
+    // A recorded near stays near. The first valid sample decides once: beyond kGatherYd it records Moved even when it comes late
+    // (the spec's "a late first observation never records Moved" is ambiguous; this one-shot rule is the implemented one).
+    if (r.strandOn && WipeSkip(r) && !r.strandParty && f.leadAlive && r.strandSeen == Run::StrandSeen::Unseen)
+        r.strandSeen = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.strandX, r.strandY, r.strandZ) > kGatherYd
+            ? Run::StrandSeen::Moved : Run::StrandSeen::Near;
     // The boss's patrol round, read once by the glue for the current boss step: latched here so a paused tick does
     // not ask the world again (ResetStep clears it for a resumed step).
     if (f.bossPatrolRead && !r.bossPatrolRead)

@@ -427,7 +427,8 @@ static void TestStalledNearPointCountsAsArrived()
 
 // A plain or direct walk to (0, 0, 0) whose lead bot stands still at (leadX, 0, leadZ) from the
 // first tick: `arrived` when the step ended "arrived", `stuck` when the run paused stuck.
-static void RunStalledWalk(float leadX, float leadZ, PlanStepKind kind, bool& arrived, bool& stuck)
+// `retries` (optional) counts the non-empty orders sent while the walk stalled.
+static void RunStalledWalk(float leadX, float leadZ, PlanStepKind kind, bool& arrived, bool& stuck, int* retries = nullptr)
 {
     DungeonPlan plan;
     plan.steps = {Step(kind, 0, 0, 0), Step(PlanStepKind::Rest)};
@@ -435,10 +436,14 @@ static void RunStalledWalk(float leadX, float leadZ, PlanStepKind kind, bool& ar
     Facts f = Party(leadX);
     f.leadZ = leadZ;
     Tick(r, f);
+    int sent = 0;
     for (int i = 0; i < 300 && r.step == 0 && r.state == State::Running; ++i)
-        Tick(r, f);
+        if (!Tick(r, f).empty())
+            ++sent;
     arrived = r.state == State::Running && r.step == 1 && r.note == "arrived";
     stuck = r.state == State::Paused && r.note.find("stuck") != std::string::npos;
+    if (retries)
+        *retries = sent;
 }
 
 // Live (Ragefire Chasm r6-19z24 slot 1 step 38, r6 slot 1b step 70, r2-19z19 slot 1 step 53): the stand
@@ -449,6 +454,20 @@ static void RunStalledWalk(float leadX, float leadZ, PlanStepKind kind, bool& ar
 static void TestStandOnALedgeCountsByGroundDistance()
 {
     bool arrived = false, stuck = false;
+    // #1248 pin: the stalled (horizontal, |dz|) boundary pairs. (6.0, 6.0) is another
+    // floor (3D 8.5 yd, past kStalledArriveYd although the ground distance is exactly
+    // 6.0): it retries rather than counting as arrived, then pauses stuck; an
+    // unconditional 2D distance would arrive here. (6.0, 4.5) is the exact ledge
+    // boundary (3D 7.5 yd, the widest a <= 4.5 yd height gap can allow on the ground
+    // plane): a plain walk arrives. A direct step at that same boundary keeps the 3D
+    // rule and pauses stuck.
+    int retries = 0;
+    RunStalledWalk(6.0f, 6.0f, PlanStepKind::Move, arrived, stuck, &retries);
+    CHECK(!arrived && stuck && retries > 0);
+    RunStalledWalk(6.0f, kStandZTolYd, PlanStepKind::Move, arrived, stuck);
+    CHECK(arrived && !stuck);
+    RunStalledWalk(6.0f, kStandZTolYd, PlanStepKind::MoveDirect, arrived, stuck);
+    CHECK(!arrived && stuck);
     // r6-19z24: 6.0 yd, the stand 3 yd lower (ground 5.2 yd).
     RunStalledWalk(5.2f, 3.0f, PlanStepKind::Move, arrived, stuck);
     CHECK(arrived && !stuck);
@@ -16149,7 +16168,7 @@ static void TestWipeReturnLandingFoughtOffThePointIsLanded()
     DungeonPlan plan;
     plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 50), Step(PlanStepKind::Move, 90),
         PullStep(130, {1})};
-    auto armed = [&](Run& r, float startX = 0.0f)
+    auto armed = [&](Run& r, float startX = 0.0f, std::string* leadOrder = nullptr)
     {
         Facts dead = Party(130);
         dead.dead = 5;
@@ -16183,6 +16202,8 @@ static void TestWipeReturnLandingFoughtOffThePointIsLanded()
                 sent.push_back(o);
         }
         CHECK(sent.size() == 5 && r.strandOn);
+        if (leadOrder)
+            *leadOrder = sent.back();
         return gather;
     };
     auto settle = [&](Run& r, Facts f)
@@ -16261,6 +16282,77 @@ static void TestWipeReturnLandingFoughtOffThePointIsLanded()
     Facts stuck = armed(stayed);
     settle(stayed, stuck);
     CHECK(!stayed.strandOn && stayed.strandStep != stayed.step && stayed.strandTries == 1);
+    // #1248: the lead bot stood at the spot on the first settle tick (no teleport landed) and walked the 22 yd to the
+    // point by the settle's end: no landing, a failed try.
+    Run walked = Start(&plan, 3);
+    Facts walkedBase = armed(walked, 64.0f);
+    Facts walkedFirst = walkedBase;
+    walkedFirst.leadX = 64.0f;
+    Facts walkedEnd = walkedFirst;
+    walkedEnd.leadX = 86.0f; // 22 yd from the spot, 4 yd off the point
+    Tick(walked, walkedFirst);
+    CHECK(walked.strandOn);
+    Tick(walked, walkedEnd);
+    CHECK(!walked.strandOn && walked.strandStep != walked.step && walked.strandTries == 1);
+    // #1248 positive twin: the lead bot was seen beyond kGatherYd from the spot on the first settle tick (the teleport
+    // moved it), then drifted to 12.2 yd off the point by the settle's end: landed, as #1037.
+    Run movedThen = Start(&plan, 3);
+    Facts movedBase = armed(movedThen);
+    Facts movedFirst = movedBase;
+    movedFirst.leadX = 70.0f; // 70 yd from the spot on the first settle tick
+    Facts movedEnd = movedFirst;
+    movedEnd.leadX = 90.0f - 12.2f;
+    Tick(movedThen, movedFirst);
+    CHECK(movedThen.strandOn);
+    Tick(movedThen, movedEnd);
+    CHECK(!movedThen.strandOn && movedThen.strandStep == movedThen.step && movedThen.strandTries == 0);
+    // #1248: a refused send leaves no stale latch for the next try. The return is sent from 0; the lead bot walks to
+    // 65 (seen beyond kGatherYd of that origin), the lead send is refused, and the retry is sent from the fresh origin
+    // 65. The first post-send observation is 65 (near the fresh origin), and the lead walks to 86 by the settle's end:
+    // not landed (a stale moved latch would have landed it).
+    Run refused = Start(&plan, 3);
+    std::string refusedLeadOrder;
+    Facts refusedBase = armed(refused, 0.0f, &refusedLeadOrder);
+    Facts refusedAway = refusedBase;
+    refusedAway.leadX = 65.0f;
+    Tick(refused, refusedAway);
+    CHECK(refused.strandOn && refused.strandSeen == Run::StrandSeen::Moved);
+    OrderRefused(refused, refusedLeadOrder, "wait: the lead bot moved since the facts were read", &refusedAway);
+    CHECK(!refused.strandOn && refused.strandSeen == Run::StrandSeen::Unseen);
+    Facts retry = refusedBase;
+    retry.leadX = 65.0f;
+    RescueReadClear(retry, refused);
+    CHECK(Tick(refused, retry).compare(0, 7, "rescue ") == 0);
+    CHECK(refused.strandOn && refused.strandSeen == Run::StrandSeen::Unseen);
+    Tick(refused, retry);
+    CHECK(refused.strandOn && refused.strandSeen == Run::StrandSeen::Near);
+    Facts retryEnd = retry;
+    retryEnd.leadX = 86.0f;
+    Tick(refused, retryEnd);
+    CHECK(!refused.strandOn && refused.strandStep != refused.step && refused.strandTries == 1);
+    // #1248 combat first: the first post-send lead facts are read in a fight (the settle is held), with the lead bot 10
+    // yd from the send origin 0 (near). The fight ends and the lead stands 12.2 yd off the point (77.8, beyond
+    // kGatherYd from the origin) at the settle's end: the latch came from the combat observation (near), so the walk is
+    // no landing and the fight-held landing counts no failed try.
+    Run combatFirst = Start(&plan, 3);
+    Facts combatBase = armed(combatFirst);
+    Facts earlyFight = combatBase;
+    earlyFight.leadX = 10.0f;
+    earlyFight.leadInCombat = true;
+    earlyFight.anyInCombat = true;
+    earlyFight.engagedRead = true;
+    earlyFight.engagedUnits = {Unit(501, 9999, 5)};
+    for (int i = 0; i < 3; ++i)
+        Tick(combatFirst, earlyFight);
+    CHECK(combatFirst.strandOn && combatFirst.strandLandFightHeld);
+    CHECK(combatFirst.strandSeen == Run::StrandSeen::Near);
+    Facts combatWalked = combatBase;
+    combatWalked.leadX = 90.0f - 12.2f;
+    for (int i = 0; i < 4 && combatFirst.strandOn; ++i)
+        Tick(combatFirst, combatWalked);
+    CHECK(!combatFirst.strandOn && combatFirst.strandStep != combatFirst.step && combatFirst.strandDue);
+    CHECK(combatFirst.strandTries == 0 && combatFirst.strandCombatSettles == 1);
+    CHECK(combatFirst.strandSeen == Run::StrandSeen::Unseen);
 }
 
 // A full wipe at the run's pull row, the party revived, gathered at `startX`, and the wipe return's teleports sent
@@ -69640,8 +69732,10 @@ static void TestLosMoveStragglerStaysOnlyWhenFollowing()
 {
     CHECK(LosMoveFollowerOrder(0, 200.0f, true) == LosMoveFollower::Follow);                 // no sight pull: an ordinary move fills in everyone
     CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd, true) == LosMoveFollower::Follow);      // inside the read: the follow is queued as before
-    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd + 0.5f, true) == LosMoveFollower::Stay); // past it and following: it holds its own ground
-    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd + 0.5f, false) == LosMoveFollower::Leave);   // not following: no order of ours to take
+    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd, false) == LosMoveFollower::Follow);     // at exactly 30 yd: inside the read, follow even when not following yet
+    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd + 0.5f, true) == LosMoveFollower::Stay); // 30.5 yd and following: it holds its own ground
+    CHECK(LosMoveFollowerOrder(5, kLosPullMaxPathYd + 0.5f, false) == LosMoveFollower::Leave);   // 30.5 yd and not following: no order of ours to take
+    CHECK(LosMoveFollowerOrder(0, kLosPullMaxPathYd + 0.5f, false) == LosMoveFollower::Follow);  // an ordinary move is no hold: everyone gets the follow
 }
 
 // #1248: a sight pull's stay on a straggler stops only the follow walk it replaces: a bot already chasing its target keeps its chase (the combat
@@ -93315,6 +93409,275 @@ static void TestDisplacedBossCorpseScanUsesCorpseCoordsAndBoundsRetries()
     }
 }
 
+// The fight tether host read (forever/src/host/run/TbRun.cpp:4390-4458, FightTetherOfMember), guarded only by
+// tools/test_fight_tether_wiring.py strings: the glue reads the run and party facts, asks FightTetherRunApplies, and
+// builds the anchor and the fight-back healer flag from the run's live stand-pull leash. This drives the policy through
+// that read path and checks the outcome on a fight-back stand pull, a split and the exclusions.
+static void TestFightTetherOfMemberGluePath()
+{
+    // The glue's fact shape for a bot-only party in a fight: all of these must pass FightTetherRunApplies.
+    ai::FightTetherRunFacts base;
+    base.hasGroup = true;
+    base.allBots = true;
+    base.leadOnMap = true;
+    base.leadAlive = true;
+    base.memberInCombat = true;
+    CHECK(ai::FightTetherRunApplies(base));
+    // Only the lead in combat still applies; no combat in the party does not.
+    { auto f = base; f.memberInCombat = false; f.leadInCombat = true; CHECK(ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.memberInCombat = false; f.leadInCombat = false; CHECK(!ai::FightTetherRunApplies(f)); }
+    // A dead lead with a member in its own fight still applies; with no member in combat it does not.
+    { auto f = base; f.leadAlive = false; f.memberInCombat = true; f.leadInCombat = false; CHECK(ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.leadAlive = false; f.memberInCombat = false; f.leadInCombat = true; CHECK(!ai::FightTetherRunApplies(f)); }
+    // Every exclusion the glue reads (the tank, a player-led run, the revive bring, running back, the LOS hold, a
+    // tactic's or a breath's move) and the missing group/all-bots/lead-on-map facts leave the member alone.
+    { auto f = base; f.isLead = true; CHECK(!ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.playerLed = true; CHECK(!ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.reviveBring = true; CHECK(!ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.runningBack = true; CHECK(!ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.losKeepsHold = true; CHECK(!ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.tacticsOwnMove = true; CHECK(!ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.surfacing = true; CHECK(!ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.hasGroup = false; CHECK(!ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.allBots = false; CHECK(!ai::FightTetherRunApplies(f)); }
+    { auto f = base; f.leadOnMap = false; CHECK(!ai::FightTetherRunApplies(f)); }
+
+    // The glue's own prechecks: key 0 or unset, and a member with no fight/tether role, leaves every point alone.
+    ai::FightTether off;
+    ai::FightTetherMember ranged;
+    ranged.role = ai::FightTetherRole::Ranged;
+    ranged.x = kDmnS2bX + 35.0f;
+    ranged.y = kDmnS2bY;
+    ranged.z = kDmnS2bZ;
+    CHECK(!ai::FightTetherApplies(off, ranged) && !ai::FightTetherOutside(off, ranged));
+    ai::FightTether zero = off;
+    zero.on = true;
+    zero.limitYd = 0.0f;
+    CHECK(!ai::FightTetherApplies(zero, ranged));
+
+    // The real fight-back stand pull: the pullback arms the leash at the fight point and the tank hold on its step.
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run r = Start(&plan, 2);
+    CHECK(Tick(r, DmnEdgeFacts()) == "pullback 9");
+    ai::StandPullLeash const leash = StandLeashFor(r);
+    CHECK(leash.on && !leash.tankReleased && !leash.fightBackSplit);
+    CHECK(StandLeashFightBack(r) && r.standHoldStep == r.standLeashStep);
+    CHECK(StandLeashTankOnStandSide(r, kDmnTX, kDmnTY, kDmnTZ));
+
+    // FightTetherOfMember's read: the host calls run::facts::FightTetherRead, so this drives that very function (a nondefault
+    // limit, so a host that dropped the live key for the default would show).
+    float const liveLimit = 28.0f;
+    auto readTether = [&base, liveLimit](Run const& run, bool leadAlive, float tx, float ty, float tz, bool tankHoldEnabled)
+    {
+        ai::FightTether out;
+        CHECK(TortoiseBots::run::facts::FightTetherRead(liveLimit, base, run, leadAlive, tx, ty, tz, tankHoldEnabled, out));
+        return out;
+    };
+    {
+        // The read is off with the key at zero (or below) and for a run the tether does not apply to, and leaves out untouched.
+        ai::FightTether untouched;
+        CHECK(!TortoiseBots::run::facts::FightTetherRead(0.0f, base, r, true, kDmnTX, kDmnTY, kDmnTZ, true, untouched) && !untouched.on);
+        CHECK(!TortoiseBots::run::facts::FightTetherRead(-1.0f, base, r, true, kDmnTX, kDmnTY, kDmnTZ, true, untouched) && !untouched.on);
+        auto lead = base; lead.isLead = true;
+        CHECK(!TortoiseBots::run::facts::FightTetherRead(liveLimit, lead, r, true, kDmnTX, kDmnTY, kDmnTZ, true, untouched) && !untouched.on);
+    }
+    ai::FightTether t = readTether(r, true, kDmnTX, kDmnTY, kDmnTZ, true);
+    CHECK(t.on && t.anchorIsStand && t.limitYd == liveLimit);
+    // The live limit, not the default, decides: a ranged member 29 yd from the fight point is outside 28 yd, inside 30.
+    {
+        ai::FightTetherMember near25 = ranged;
+        near25.x = kDmnS2bX + 29.0f;
+        CHECK(ai::FightTetherOutside(t, near25));
+        ai::FightTether def = t;
+        def.limitYd = ai::kFightTetherYd;
+        CHECK(!ai::FightTetherOutside(def, near25));
+    }
+    CHECK(t.ax == kDmnS2bX && t.ay == kDmnS2bY && t.az == kDmnS2bZ);
+    CHECK(t.tx == kDmnTX && t.ty == kDmnTY && t.tz == kDmnTZ);
+    // The ranged member 35 yd off the fight point is outside the 30 yd bound and walked back toward it.
+    CHECK(ai::FightTetherOutside(t, ranged));
+    float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+    CHECK(ai::FightTetherWalkBack(t, ranged, wx, wy, wz));
+    CHECK(ai::FightTetherDist(wx, wy, wz, kDmnS2bX, kDmnS2bY, kDmnS2bZ) <= ai::kFightTetherYd);
+    // The healer 27 yd south of the tank is inside its heal reach of the tank but 31 yd from the fight point's anchor:
+    // the live fight-back hold (healerToAnchor) pins it to the fight point, the released hold lets its heal reach decide.
+    ai::FightTetherMember healer;
+    healer.role = ai::FightTetherRole::Healer;
+    healer.x = kDmnTX;
+    healer.y = kDmnTY - 27.0f;
+    healer.z = kDmnS2bZ;
+    healer.healRangeYd = 40.0f;
+    healer.seesTank = true;
+    CHECK(t.healerToAnchor);
+    CHECK(ai::FightTetherOutside(t, healer));
+    float hx = 0.0f, hy = 0.0f, hz = 0.0f;
+    CHECK(ai::FightTetherWalkBack(t, healer, hx, hy, hz));
+    CHECK(ai::FightTetherDist(hx, hy, hz, kDmnS2bX, kDmnS2bY, kDmnS2bZ) <
+        ai::FightTetherDist(healer.x, healer.y, healer.z, kDmnS2bX, kDmnS2bY, kDmnS2bZ));
+    { ai::FightTether healReach = t; healReach.healerToAnchor = false; CHECK(!ai::FightTetherOutside(healReach, healer)); }
+    // The tank-hold key off records the step indices but leaves no live hold to keep the healer on the fight point.
+    ai::FightTether noHold = readTether(r, true, kDmnTX, kDmnTY, kDmnTZ, false);
+    CHECK(!noHold.healerToAnchor);
+    // A melee member is outside the bound only while its chased target runs from the fight.
+    ai::FightTetherMember melee;
+    melee.role = ai::FightTetherRole::Melee;
+    melee.x = kDmnS2bX + 35.0f; melee.y = kDmnS2bY; melee.z = kDmnS2bZ;
+    CHECK(!ai::FightTetherOutside(t, melee));
+    melee.targetFleeing = true;
+    CHECK(ai::FightTetherOutside(t, melee));
+    // An emergency release past the roam edge does not free the tank hold; once the members are split and follow the
+    // tank, the anchor moves from the fight point to the tank and the healer is no longer pinned to the fight point.
+    Run split = r;
+    StandLeashTick(split, DmnEdgeFightFacts(kDmnS2bX + 2.1f, kDmnS2bY - 22.7f), kTickMs);
+    CHECK(split.standLeashRoamMs > 0);
+    split.standHoldStep = split.step;
+    split.standHoldReleased = true;
+    split.standHoldEmergency = true;
+    ai::StandPullLeash const sl = StandLeashFor(split);
+    CHECK(sl.on && sl.membersSuspended && sl.fightBackSplit);
+    ai::FightTether ts = readTether(split, true, 410.1f, 273.0f, kDmnS2bZ, true);
+    CHECK(ts.on && !ts.anchorIsStand && ts.ax == 410.1f && ts.ay == 273.0f && ts.az == kDmnS2bZ);
+    CHECK(!ts.healerToAnchor && !ai::FightTetherOutside(ts, healer));
+}
+
+// The off-map lead host read (forever/src/host/run/TbRun.cpp:519-531 LeadTravelMap, 2341-2342, 2380-2394, 2453-2462),
+// guarded only by tools/test_offmap_teleport_wiring.py strings: the connected lead's teleport destination is read only
+// while it is alive and teleporting, an unset destination (MAPID_INVALID) falls back to its last map, and a living lead
+// waiting on the plan's map is waited out with the dead lead's bound instead of pausing the run as lead-off-map.
+static void TestLeadTravelMapOffMapGluePath()
+{
+    namespace sp = TortoiseBots::run::stoppolicy;
+    std::uint32_t const planMap = 389;
+    std::uint32_t const otherMap = 1;
+    std::uint32_t const invalidMap = 0xFFFFFFFFu; // MAPID_INVALID
+    // TbRun.cpp LeadTravelMap calls run::facts::LeadTravelMapOf; the test drives that very function.
+    auto travelMap = [invalidMap](bool alive, bool teleporting, std::uint32_t map, std::uint32_t dest)
+    {
+        CHECK(invalidMap == TortoiseBots::run::facts::kNoMapId);
+        return TortoiseBots::run::facts::LeadTravelMapOf(alive, teleporting, map, dest);
+    };
+    constexpr bool present = true;
+
+    // A living lead mid-teleport from another map to the plan's map is not off the map; the glue waits it out.
+    CHECK(travelMap(true, true, otherMap, planMap) == planMap);
+    CHECK(!LeadCountsOffMap(present, true, true, true, otherMap, travelMap(true, true, otherMap, planMap), planMap));
+    CHECK(!LeadCountsOffMap(present, false, true, true, otherMap, travelMap(true, true, otherMap, planMap), planMap));
+    // A teleport with no destination set falls back to the last map (on the plan: waited; away: off the map).
+    CHECK(travelMap(true, true, planMap, invalidMap) == planMap);
+    CHECK(!LeadCountsOffMap(present, false, true, true, planMap, travelMap(true, true, planMap, invalidMap), planMap));
+    CHECK(LeadCountsOffMap(present, false, true, true, otherMap, travelMap(true, true, otherMap, invalidMap), planMap));
+    // A living lead teleporting away from the plan's map is off it and pauses at once.
+    CHECK(travelMap(true, true, planMap, otherMap) == otherMap);
+    CHECK(LeadCountsOffMap(present, true, true, true, planMap, travelMap(true, true, planMap, otherMap), planMap));
+    // A DEAD lead keeps its last map (the #313 death rule): its teleport destination is never used, even toward the plan.
+    CHECK(travelMap(false, true, otherMap, planMap) == otherMap);
+    CHECK(LeadCountsOffMap(present, true, false, true, otherMap, travelMap(false, true, otherMap, planMap), planMap));
+    CHECK(travelMap(false, true, planMap, otherMap) == planMap);
+    CHECK(!LeadCountsOffMap(present, true, false, true, planMap, travelMap(false, true, planMap, otherMap), planMap));
+    // Out of the world without a teleport (a loading lead) follows the last map; a missing lead is still off the map.
+    CHECK(!LeadCountsOffMap(present, false, true, false, planMap, travelMap(true, false, planMap, otherMap), planMap));
+    CHECK(LeadCountsOffMap(present, false, true, false, otherMap, travelMap(true, false, otherMap, planMap), planMap));
+    CHECK(LeadCountsOffMap(!present, false, false, false, 0, 0, planMap));
+
+    // The unreadable wait on the plan's map ends in the lead-unreadable pause at the dead lead's bound, never before.
+    sp::LeadWatch watch;
+    for (std::uint32_t t = 1; t < sp::kLeadUnreadableMaxMs / 1000; ++t)
+        CHECK(sp::LeadUnreadableTick(watch, 1000) == sp::LeadVerdict::Wait);
+    CHECK(sp::LeadUnreadableTick(watch, 1000) == sp::LeadVerdict::PauseUnreadable);
+    std::string const note = sp::UnreadableLeadNote("Tanky", watch.unreadableMs);
+    CHECK(note.find("lead-unreadable: the lead bot Tanky") == 0 && note.find("30 s") != std::string::npos);
+
+    // A paused run resumes by itself only once the lead is back on its map (past the settle window): a living teleport
+    // back to the plan's map counts as back, a teleport away or a dead lead away does not.
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 9)};
+    Run r = Start(&plan);
+    PauseLeadOffMap(r, planMap);
+    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(present, true, true, true, planMap,
+        travelMap(true, true, planMap, otherMap), planMap), 10000));
+    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(present, true, false, true, otherMap,
+        travelMap(false, true, otherMap, planMap), planMap), 10000));
+    CHECK(r.state == State::Paused && r.leadOffMapPaused);
+    CHECK(LeadBackWhilePaused(r, !LeadCountsOffMap(present, false, true, true, otherMap,
+        travelMap(true, true, otherMap, planMap), planMap), 10000));
+    CHECK(r.state == State::Running && r.regroup);
+}
+
+// The rescue executor's landing check (forever/src/host/run/TbRunOrders.cpp:1148-1166, DoRescue), guarded only by
+// tools/test_rescue_landing_wiring.py strings: a plain rescue never re-derives the floor (floor found at the order's z,
+// landing z + 0.5), while an approach skip lands on the floor under the point plus kSkipFloorAboveYd; both repeat
+// RescueSpotJudge on the landing they teleport to. This drives the policy's own spot and judge through both paths.
+static void TestRescueLandingGluePath()
+{
+    // A plain lead rescue: the policy chooses the rounded point and writes the skip-less order, and the executor judges
+    // the order's own z (floorFound true, floorZ = z) at landing z + 0.5.
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0.0f, 0.0f, 20.0f)};
+    Run r = Start(&plan);
+    r.restDue = false;
+    r.strandDue = true;
+    r.strandIdx = 0;
+    Facts f = Party(0.0f);
+    f.seen = false;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.rescueRead = true;
+    f.rescueReadX = 0.0f;
+    f.rescueReadY = 0.0f;
+    f.rescueReadZ = 20.5f;
+    std::string order;
+    CHECK(StrandedTeleportTick(r, f, kTickMs, order));
+    CHECK(order == "rescue from 0.0 0.0 0.0 to 0.0 0.0 20.0");
+    CHECK(r.strandOn && !r.strandApproach);
+    // The executor's own landing and judgement (run::facts::RescueLanding, called by DoRescue): liquid is asked at the order's
+    // point AND at the landing. A point dry at its own z but wet at the landing (z + 0.5) is refused; the floor is never searched.
+    {
+        float ground = 0.0f, landing = 0.0f;
+        auto dry = [](float, float, float) { return false; };
+        auto swimOk = [](float, float, float) { return true; };
+        CHECK(TortoiseBots::run::facts::RescueLanding(false, false, 0.0f, 0.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            == RescueSpotVerdict::Ok);
+        CHECK(ground == 20.0f && landing == 20.5f);
+        auto wetAtLanding = [](float, float, float z) { return z > 20.25f; };
+        CHECK(TortoiseBots::run::facts::RescueLanding(false, false, 0.0f, 0.0f, 0.0f, 20.0f, false, wetAtLanding, swimOk, ground, landing)
+            == RescueSpotVerdict::Wet);
+        // A plain rescue ignores a floor the host happened to hand it.
+        CHECK(TortoiseBots::run::facts::RescueLanding(false, true, 17.0f, 0.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            == RescueSpotVerdict::Ok && ground == 20.0f);
+    }
+    // An approach skip: the policy's spot takes the floor under the point (1 yd below: in the 2 yd band) and lands at
+    // floor + kSkipFloorAboveYd; the executor searches the same 4 yd floor and judges the same band and landing.
+    Facts skipFacts = Party(1000.0f);
+    skipFacts.pointLiquid = [](float, float, float) { return false; };
+    skipFacts.pointFloorZ = [](float, float, float z) { return z - 1.0f; };
+    RescueSpot const spot = RescueSpotOf(&skipFacts, 1000.0f, 0.0f, 20.0f);
+    CHECK(spot.Ok() && spot.floorZ == 19.0f && spot.landingZ == 19.0f + kSkipFloorAboveYd);
+    {
+        float ground = 0.0f, landing = 0.0f;
+        auto dry = [](float, float, float) { return false; };
+        auto swimOk = [](float, float, float) { return true; };
+        float const searchFloor = 19.0f; // GetHeightCompat(map, x, y, z, true, 4.0f)
+        CHECK(TortoiseBots::run::facts::RescueLanding(true, true, searchFloor, 1000.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            == spot.verdict);
+        CHECK(ground == searchFloor && landing == spot.landingZ);
+        // Wet only at the landing (floor + kSkipFloorAboveYd), dry at the order's z: refused.
+        auto wetAtLanding = [searchFloor](float, float, float z) { return z == searchFloor + kSkipFloorAboveYd; };
+        CHECK(TortoiseBots::run::facts::RescueLanding(true, true, searchFloor, 1000.0f, 0.0f, 20.0f, false, wetAtLanding, swimOk, ground, landing)
+            == RescueSpotVerdict::Wet);
+        // No floor found under the point: the skip is refused, never landed on the order's own z.
+        CHECK(TortoiseBots::run::facts::RescueLanding(true, false, 0.0f, 1000.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            != RescueSpotVerdict::Ok);
+    }
+    // A stacked floor outside the band (more than 2 yd below the order's z) is refused by the skip's judge, never landed on.
+    {
+        float ground = 0.0f, landing = 0.0f;
+        auto dry = [](float, float, float) { return false; };
+        auto swimOk = [](float, float, float) { return true; };
+        CHECK(TortoiseBots::run::facts::RescueLanding(true, true, 17.99f, 1000.0f, 0.0f, 20.0f, false, dry, swimOk, ground, landing)
+            == RescueSpotVerdict::OffBand);
+    }
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -95303,6 +95666,9 @@ int main()
     TestStealthBaitUnreadSpawnIsNotDeath();
     TestStealthBaitOtherTeamSkipsWithoutBait();
     TestStealthBaitLeavingHoldsForFarPlayer();
+    TestFightTetherOfMemberGluePath();
+    TestLeadTravelMapOffMapGluePath();
+    TestRescueLandingGluePath();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
