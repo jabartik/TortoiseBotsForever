@@ -51,6 +51,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Run Dire Maul West with a bot party | [Dire Maul West guide](play/dungeons/dire-maul-west.md) |
 | Run Dire Maul North with a bot party | [Dire Maul North guide](play/dungeons/dire-maul-north.md) |
 | Run Alcaz Prison with a bot party | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) |
+| Run The Drowned City with a bot party | [The Drowned City guide](play/dungeons/the-drowned-city.md) |
 | Handle a wipe and get back to the instance | [Dead bots and wipes](play/dungeons-and-raids.md#dead-bots) |
 | Fill a missing tank or healer role with free bots | [Dungeon fill](play/commands/roster-and-hiring.md) and [Queues](world/queues.md) |
 | Send a bot in my guild to farm, buy or craft for the bank | [Guild orders](play/guild-orders.md) |
@@ -96,6 +97,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Dire Maul West guide](play/dungeons/dire-maul-west.md) | The cleared route, its six legs, 112 pulls, five bosses, the pylon and crystal holds, the level-60 proof and the tank death at step 230. |
 | [Dire Maul North guide](play/dungeons/dire-maul-north.md) | The proven route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 proof's known pauses fixed and its limits. |
 | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The drafted route, its four legs, 33 pulls, five bosses including the Tidemistress Ca'zass boss step, and its known limits; not yet live-checked. |
+| [The Drowned City guide](play/dungeons/the-drowned-city.md) | The proven route, five legs, 65 pulls and five bosses at level 60, the run keys, the known stops and their fixes. |
 | [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
 | [Boss tactics](play/boss-tactics.md) | The five-man per-boss rows and stand seats, and what of the raid rules still does not run. |
 | [Resist gear](play/resist-gear.md) | The raid-boss resistance swap, its settings, read-outs and crash-safe store. |
