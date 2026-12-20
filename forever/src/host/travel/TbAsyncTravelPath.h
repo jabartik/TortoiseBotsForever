@@ -49,6 +49,8 @@ struct Stats
     uint64_t queued = 0;        // searches queued
     uint64_t finished = 0;      // searches that ran to the end
     uint64_t delivered = 0;     // routes handed to their bot
+    uint64_t queuedRoutes = 0;     // of `queued`: node routes for the travel pick's route check
+    uint64_t deliveredRoutes = 0;  // of `delivered`: those node routes
     uint64_t dropped = 0;       // searches or routes thrown away, all reasons
     uint64_t droppedMoved = 0;      // the bot was too far from where it asked
     uint64_t droppedOtherEnd = 0;   // the bot asked for another destination
