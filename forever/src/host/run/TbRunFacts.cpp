@@ -4328,9 +4328,10 @@ bool IsTankMember(Player* bot)
 // A body row (bodyRow: its pull row carries kPlanFlagStandPullBody) judges each such point on the navmesh first (orders::StepOffOnMesh): the stand's
 // own path to it, one query per point with sight. The point is kept when the path ends on it, moved to the path's end when the path ends beside it
 // (and the end has sight too), and skipped otherwise, and the search goes on. Its search stops at kBodyPullStepOffYd, 3D from the stand. Plain rows
-// read exactly as before.
-bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float uy, float uz, bool bodyRow, fx::StandPullUnitObs& o,
-    uint32& losQueries, uint32& pathQueries)
+// read exactly as before. For a walker the stand sees now but not at its blocked ahead sample (aheadProbe: the body row's body-pull-after-lap
+// step-off, both keys on), a candidate must see both the walker now and that blocked sample (o.aheadBlock*).
+bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float uy, float uz, bool bodyRow, bool aheadProbe,
+    fx::StandPullUnitObs& o, uint32& losQueries, uint32& pathQueries)
 {
     Map* const map = lead ? lead->GetMap() : nullptr;
     if (!map)
@@ -4342,6 +4343,16 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
     o.stepOffRead = true;
     float const nx = dx / flat, ny = dy / flat;
     float const limitYd = bodyRow ? DungeonRun::kBodyPullStepOffYd : DungeonRun::kStandPullStepOffSearchYd;
+    auto const seesUnit = [&](float cx, float cy, float cz)
+    {
+        ++losQueries;
+        if (!IsInLineOfSightCompat(map, cx, cy, cz + 2.0f, ux, uy, uz + 2.0f))
+            return false;
+        if (!aheadProbe)
+            return true;
+        ++losQueries;
+        return IsInLineOfSightCompat(map, cx, cy, cz + 2.0f, o.aheadBlockX, o.aheadBlockY, o.aheadBlockZ + 2.0f);
+    };
     for (float yd = 2.0f; yd <= limitYd + 0.01f; yd += 2.0f)
     {
         float const px = stand.x + nx * yd, py = stand.y + ny * yd;
@@ -4352,8 +4363,7 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
             continue;
         if (liquid::PointRefusedOnMap(map, px, py, ground))
             continue; // never a step into lava or water
-        ++losQueries;
-        if (!IsInLineOfSightCompat(map, px, py, ground + 2.0f, ux, uy, uz + 2.0f))
+        if (!seesUnit(px, py, ground))
             continue;
         float x = px, y = py, z = ground;
         if (bodyRow)
@@ -4388,8 +4398,7 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
                 if (ai::PlanDistance(end.x, end.y, end.z, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) <=
                     DungeonRun::kStandPullStepOffArriveYd)
                     continue;
-                ++losQueries;
-                if (!IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f))
+                if (!seesUnit(end.x, end.y, end.z))
                     continue;
                 if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))
                     continue;
@@ -4409,8 +4418,7 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
                         continue;
                     if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))
                         continue;
-                    ++losQueries;
-                    if (!IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f))
+                    if (!seesUnit(end.x, end.y, end.z))
                         continue;
                 }
                 break;
@@ -4725,10 +4733,16 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                             o.losStandAhead = standAheadOk;
                         }
                     }
-                    // The stand cannot see it: where the tank would step off it for the sight (the row allows a few steps only).
-                    if (!o.losStand)
+                    // The stand cannot see it, or (kPlanFlagStandPullBody with StandPullBodyAfterLap and StandPullShotLosAhead
+                    // on) it sees the walker now but not at the stand-side ahead sample: where the tank would step off it for
+                    // the sight (the row allows a few steps only). The ahead probe's point must see both the walker now and
+                    // the blocked sample, so the first two-yard point cannot repeat the failed cast.
+                    bool const aheadProbe = bodyRow && o.losStand && DungeonRun::Tuning().bodyPullAfterLap &&
+                        DungeonRun::Tuning().standPullShotLosAhead && !o.losStandAhead && o.aheadBlockMs > 0 &&
+                        !o.aheadBlockLead;
+                    if (!o.losStand || aheadProbe)
                         ReadStepOffPoint(c.lead, *sightStand, creature->GetPositionX(), creature->GetPositionY(),
-                            creature->GetPositionZ(), bodyRow, o, c.R().losQueries, c.R().pathQueries);
+                            creature->GetPositionZ(), bodyRow, aheadProbe, o, c.R().losQueries, c.R().pathQueries);
                 }
             }
         }, shotStand);

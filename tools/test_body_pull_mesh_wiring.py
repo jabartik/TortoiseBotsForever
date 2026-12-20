@@ -33,7 +33,13 @@ class BodyPullStepOffMeshWiringTest(unittest.TestCase):
         # every verdict: Skip goes on, Snap re-tests sight from the path's end and stores that end, Accept stores the point
         self.assertIn("case orders::StepOffMeshPick::Skip:\n                continue;", read)
         self.assertIn("if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)", read)
-        self.assertIn("IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f)", read)
+        # the shared sight lambda: current sight to the unit, and for an ahead probe also the blocked ahead sample; each ray counted
+        self.assertIn("auto const seesUnit = [&](float cx, float cy, float cz)", read)
+        self.assertIn("if (!IsInLineOfSightCompat(map, cx, cy, cz + 2.0f, ux, uy, uz + 2.0f))", read)
+        self.assertIn("return IsInLineOfSightCompat(map, cx, cy, cz + 2.0f, o.aheadBlockX, o.aheadBlockY, o.aheadBlockZ + 2.0f);", read)
+        self.assertEqual(read.count("++losQueries;"), 2)
+        self.assertIn("if (!seesUnit(px, py, ground))", read)
+        self.assertIn("if (!seesUnit(end.x, end.y, end.z))", read)
         # review round 1: the snapped end must still be dry, and a displaced Accept endpoint must see the unit too
         self.assertIn("if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))", read)
         self.assertLess(read.index("case orders::StepOffMeshPick::Snap:"),
@@ -44,14 +50,15 @@ class BodyPullStepOffMeshWiringTest(unittest.TestCase):
         snap = read[read.index("case orders::StepOffMeshPick::Snap:"):read.index("case orders::StepOffMeshPick::Accept:")]
         self.assertIn("lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) <=", snap)
         self.assertIn("DungeonRun::kStandPullStepOffArriveYd)", snap)
-        self.assertLess(snap.index("kStandPullStepOffArriveYd"), snap.index("x = end.x;"))
+        self.assertIn("if (!seesUnit(end.x, end.y, end.z))", snap)
+        self.assertLess(snap.index("kStandPullStepOffArriveYd"), snap.index("if (!seesUnit(end.x, end.y, end.z))"))
+        self.assertLess(snap.index("if (!seesUnit(end.x, end.y, end.z))"), snap.index("x = end.x;"))
         accept = read[read.index("case orders::StepOffMeshPick::Accept:"):]
         self.assertIn("float const edx = end.x - px, edy = end.y - py, edz = end.z - ground;", accept)
         self.assertIn("if (edx * edx + edy * edy + edz * edz > 0.0001f)", accept)
         self.assertIn("ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd", accept)
         self.assertIn("liquid::PointRefusedOnMap(map, end.x, end.y, end.z)", accept)
-        self.assertIn("IsInLineOfSightCompat(map, end.x, end.y, end.z + 2.0f, ux, uy, uz + 2.0f)", accept)
-        self.assertIn("++losQueries;", accept)
+        self.assertIn("if (!seesUnit(end.x, end.y, end.z))", accept)
         self.assertIn("x = end.x;", read)
         self.assertIn("o.stepOffX = x;", read)
         # the counters: a path query and a sight query are both counted on the report
@@ -63,8 +70,12 @@ class BodyPullStepOffMeshWiringTest(unittest.TestCase):
         self.assertIn("bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);", FACTS)
         self.assertNotIn("sightRow->flags", FACTS)
         self.assertIn("[&c, sightStand, bodyRow](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)", FACTS)
-        self.assertIn("ReadStepOffPoint(c.lead, *sightStand, creature->GetPositionX(), creature->GetPositionY(),\n"
-                      "                            creature->GetPositionZ(), bodyRow, o, c.R().losQueries, c.R().pathQueries);", FACTS)
+        self.assertIn("bool const aheadProbe = bodyRow && o.losStand && DungeonRun::Tuning().bodyPullAfterLap &&", FACTS)
+        self.assertIn("!o.losStandAhead && o.aheadBlockMs > 0 &&\n"
+                      "                        !o.aheadBlockLead;", FACTS)
+        self.assertIn("if (!o.losStand || aheadProbe)\n"
+                      "                        ReadStepOffPoint(c.lead, *sightStand, creature->GetPositionX(), creature->GetPositionY(),\n"
+                      "                            creature->GetPositionZ(), bodyRow, aheadProbe, o, c.R().losQueries, c.R().pathQueries);", FACTS)
 
     def test_pure_helpers_are_declared_with_the_accept_snap_skip_rule(self):
         self.assertIn("enum class StepOffMeshPick : std::uint8_t", ORDERS_PURE)

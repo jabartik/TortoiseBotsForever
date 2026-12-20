@@ -1781,8 +1781,9 @@ struct StandPullUnitObs
     bool aheadBlockLead = false; // true: the lead bot's side failed; false: the stand's
     float aheadBlockX = 0.0f, aheadBlockY = 0.0f, aheadBlockZ = 0.0f;
     float aheadLastX = 0.0f, aheadLastY = 0.0f, aheadLastZ = 0.0f;
-    // The stand cannot see it: the first point on the way from the stand to the unit that sees it (stepOffRead: looked for;
-    // stepOffKnown: found), on the ground and dry, within DungeonRun::kStandPullStepOffSearchYd of the stand.
+    // The stand cannot see it (or, for a walker it sees now but not at its stand-side ahead sample on a body pull with both
+    // keys on, the blocked ahead sample): the first point on the way from the stand to the unit that sees it (stepOffRead:
+    // looked for; stepOffKnown: found), on the ground and dry, within DungeonRun::kStandPullStepOffSearchYd of the stand.
     bool stepOffRead = false;
     bool stepOffKnown = false;
     float stepOffX = 0.0f, stepOffY = 0.0f, stepOffZ = 0.0f;
@@ -1858,7 +1859,8 @@ inline std::size_t FillStandPullUnits(Facts& f, StandPullUnitReadFn const& read,
         u.losStandAheadLastX = u.losStandKnown ? o.aheadLastX : 0.0f;
         u.losStandAheadLastY = u.losStandKnown ? o.aheadLastY : 0.0f;
         u.losStandAheadLastZ = u.losStandKnown ? o.aheadLastZ : 0.0f;
-        u.stepOffKnown = u.losStandKnown && !u.losStand && o.stepOffRead && o.stepOffKnown;
+        bool const aheadStepOff = u.losStandKnown && u.losStand && !u.losStandAhead && o.aheadBlockMs > 0 && !o.aheadBlockLead;
+        u.stepOffKnown = u.losStandKnown && (!u.losStand || aheadStepOff) && o.stepOffRead && o.stepOffKnown;
         u.stepOffX = u.stepOffKnown ? o.stepOffX : 0.0f;
         u.stepOffY = u.stepOffKnown ? o.stepOffY : 0.0f;
         u.stepOffZ = u.stepOffKnown ? o.stepOffZ : 0.0f;

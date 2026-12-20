@@ -1770,7 +1770,7 @@ void StandShotChecks(std::vector<std::string>& failures)
 void StandPullFillChecks(std::vector<std::string>& failures)
 {
     std::size_t const before = failures.size();
-    struct Seen { bool patrols; bool los; std::uint32_t cycleMs = 0; };
+    struct Seen { bool patrols; bool los; std::uint32_t cycleMs = 0; bool aheadBlocked = false; };
     std::map<std::uint64_t, Seen> world;
     std::size_t asked = 0;
     // #1057: where the scripted world's first point with a line of sight lies (set per plan below, a few yards off its stand).
@@ -1786,8 +1786,19 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         o.losStandRead = wantLos; // #1016: the stand's own sight, asked with the tank's
         o.losStand = wantLos && it->second.los;
         o.cycleMs = it->second.cycleMs;
-        // #1057: the point the tank steps off the stand to, looked for when the stand cannot see the unit.
-        o.stepOffRead = o.losStandRead && !o.losStand;
+        if (it->second.aheadBlocked)
+        {
+            o.losStandAhead = false;
+            o.aheadSamples = 7;
+            o.aheadBlockMs = 1500;
+            o.aheadBlockLead = false;
+            o.aheadBlockX = offX;
+            o.aheadBlockY = offY;
+            o.aheadBlockZ = offZ;
+        }
+        // #1057 / #1265: the point the tank steps off the stand to, looked for when the stand cannot see the unit or
+        // when a body-row walker it sees now is blocked ahead on the stand side.
+        o.stepOffRead = o.losStandRead && (!o.losStand || it->second.aheadBlocked);
         o.stepOffKnown = o.stepOffRead;
         o.stepOffX = offX;
         o.stepOffY = offY;
@@ -1895,6 +1906,16 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         failures.push_back("#1057: the step-off point must be filled when the stand cannot see the unit");
     if (!inSight.units.front().losStand || inSight.units.front().stepOffKnown)
         failures.push_back("#1057: an in-sight unit must keep the step-off point unset");
+    // #1265: a walker the stand sees now but not at its stand-side sample 1500 ms ahead keeps the step-off point the
+    // glue explicitly read for it (TortoiseBots.Run.StandPullBodyAfterLap + TortoiseBots.Run.StandPullShotLosAhead).
+    world = {{9, Seen{true, true, 0, true}}};
+    Facts aheadBlocked = pullFacts(20.0f, true);
+    if (!aheadBlocked.units.front().losStandKnown || !aheadBlocked.units.front().losStand ||
+        aheadBlocked.units.front().losStandAhead || aheadBlocked.units.front().losStandAheadBlockMs != 1500 ||
+        aheadBlocked.units.front().losStandAheadBlockLead || !aheadBlocked.units.front().stepOffKnown ||
+        aheadBlocked.units.front().stepOffX != offX || aheadBlocked.units.front().stepOffY != offY ||
+        aheadBlocked.units.front().stepOffZ != offZ)
+        failures.push_back("#1265: a walker visible now but blocked ahead on the stand side must keep the step-off point it was read for");
 
     // 2. A static unit in shot with sight: fires at once (the unfilled read names it static first).
     world = {{9, Seen{false, true}}};

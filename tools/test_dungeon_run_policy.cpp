@@ -101061,6 +101061,140 @@ static void TestBodyPullAfterLapArmsOutsideBand()
     CHECK(r.bodyWalkGuid == 9 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 1);
 }
 
+// TortoiseBots.Run.StandPullBodyAfterLap with TortoiseBots.Run.StandPullShotLosAhead: a walker the stand sees now but
+// not at its stand-side sample 1500 ms ahead caches the step-off point and starts the same one-lap clock; the shot gate
+// stays shut (not in shot) and the tank does not walk while the unit is visible from the stand.
+static void TestBodyPullAfterLapBlockedAheadWalker()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    tuned.standPullShotLosAhead = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullLapFacts();
+    UnitFact& u = f.units.front();
+    u.losLead = true;
+    u.losStandKnown = true;
+    u.losStand = true;
+    u.losStandAhead = false;
+    u.losStandAheadSamples = 7;
+    u.losStandAheadBlockMs = 1500;
+    u.losStandAheadBlockLead = false;
+    u.losStandAheadBlockX = kBodyStandX + 18.0f;
+    u.losStandAheadBlockY = kBodyStandY;
+    u.losStandAheadBlockZ = kBodyStandZ;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.bodyScanGuid == 0 && !r.bodyLapArmed);
+    CHECK(r.bodyLapStep == r.step && r.bodyLapGuid == 9 && r.bodyLapMs == 77000);
+    CHECK(r.bodyLapX == kBodyStandX + 4.0f && r.bodyLapY == kBodyStandY && r.bodyLapZ == kBodyStandZ);
+    CHECK(r.standPullShotGuid == 0 && r.pulls == 0);
+    while (r.runMs + kTickMs < r.bodyLapSeenMs + 77000 && r.state == State::Running)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(!r.bodyLapArmed && r.bodyScanGuid == 0 && r.standPullShotGuid == 0 && r.pulls == 0);
+    }
+    CHECK(r.state == State::Running && !r.bodyLapArmed && r.bodyScanGuid == 0 && r.pulls == 0);
+    std::string armedOrder;
+    for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+        armedOrder = Tick(r, f);
+    CHECK(r.state == State::Running && r.bodyLapArmed && r.bodyScanGuid == 9);
+    CHECK(armedOrder.compare(0, 11, "walk Svrog ") == 0);
+    BodyPullLapFollowerAtFightPoint(f);
+    f.bodyPullReachFor = 9;
+    CHECK(BodyPullTick(r, f) == "walk Tanky -12246.0 -1497.5 132.8 range 1.00");
+    CHECK(r.bodyWalkGuid == 9 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 1);
+}
+
+static void TestBodyPullAfterLapBlockedAheadNeedsQualifier()
+{
+    auto baseFacts = []()
+    {
+        Facts f = BodyPullLapFacts();
+        UnitFact& u = f.units.front();
+        u.losLead = true;
+        u.losStandKnown = true;
+        u.losStand = true;
+        u.losStandAhead = false;
+        u.losStandAheadSamples = 7;
+        u.losStandAheadBlockMs = 1500;
+        u.losStandAheadBlockLead = false;
+        u.losStandAheadBlockX = kBodyStandX + 18.0f;
+        u.losStandAheadBlockY = kBodyStandY;
+        u.losStandAheadBlockZ = kBodyStandZ;
+        return f;
+    };
+    auto noCache = [](Run const& r) { return r.bodyLapStep == static_cast<std::size_t>(-1) && r.bodyLapGuid == 0; };
+    // Key off (StandPullShotLosAhead): today's shot goes out from the stand, no lap cache.
+    {
+        PatrollerShotGateGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.patrollerShotGate = true;
+        tuned.bodyPullAfterLap = true;
+        tuned.standPullShotLosAhead = false;
+        SetTuning(tuned);
+        DungeonPlan plan = BodyPullPlan();
+        Run r = Start(&plan, 2);
+        Facts f = baseFacts();
+        (void)Tick(r, f);
+        CHECK(noCache(r) && !r.bodyLapArmed && r.bodyScanGuid == 0);
+    }
+    // Lead-side ahead failure only: stand-side sight still holds ahead, no cache.
+    {
+        PatrollerShotGateGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.patrollerShotGate = true;
+        tuned.bodyPullAfterLap = true;
+        tuned.standPullShotLosAhead = true;
+        SetTuning(tuned);
+        DungeonPlan plan = BodyPullPlan();
+        Run r = Start(&plan, 2);
+        Facts f = baseFacts();
+        f.units.front().losStandAheadBlockLead = true;
+        (void)Tick(r, f);
+        CHECK(noCache(r) && !r.bodyLapArmed && r.bodyScanGuid == 0);
+        for (int i = 0; i < 80 && r.state == State::Running; ++i)
+            (void)Tick(r, f);
+        CHECK(noCache(r) && !r.bodyLapArmed && r.bodyScanGuid == 0 && r.pulls == 0);
+    }
+    // No valid step-off point: no cache and no lap arm.
+    {
+        PatrollerShotGateGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.patrollerShotGate = true;
+        tuned.bodyPullAfterLap = true;
+        tuned.standPullShotLosAhead = true;
+        SetTuning(tuned);
+        DungeonPlan plan = BodyPullPlan();
+        Run r = Start(&plan, 2);
+        Facts f = baseFacts();
+        f.units.front().stepOffKnown = false;
+        (void)Tick(r, f);
+        CHECK(noCache(r) && !r.bodyLapArmed && r.bodyScanGuid == 0);
+        for (int i = 0; i < 80 && r.state == State::Running; ++i)
+            (void)Tick(r, f);
+        CHECK(noCache(r) && !r.bodyLapArmed && r.bodyScanGuid == 0 && r.pulls == 0);
+    }
+    // Visible and clear ahead: the in-shot pull goes out without a lap cache.
+    {
+        PatrollerShotGateGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.patrollerShotGate = true;
+        tuned.bodyPullAfterLap = true;
+        tuned.standPullShotLosAhead = true;
+        SetTuning(tuned);
+        DungeonPlan plan = BodyPullPlan();
+        Run r = Start(&plan, 2);
+        Facts f = baseFacts();
+        f.units.front().losStandAhead = true;
+        f.units.front().losStandAheadBlockMs = 0;
+        (void)Tick(r, f);
+        CHECK(noCache(r) && !r.bodyLapArmed && r.bodyScanGuid == 0);
+    }
+}
+
 static void TestBodyPullAfterLapWaitsForPlacementAndPauses()
 {
     PatrollerShotGateGuard guard;
@@ -107578,6 +107712,8 @@ int main()
     TestBodyPullJoinerRowMembersAndOutsideAttacker();
     TestBodyPullEmergencyReleaseSplitsMembers();
     TestBodyPullLosPauseGateStillPausesBodyRow();
+    TestBodyPullAfterLapBlockedAheadNeedsQualifier();
+    TestBodyPullAfterLapBlockedAheadWalker();
     TestBodyPullAfterLapArmsOutsideBand();
     TestBodyPullAfterLapWaitsForPlacementAndPauses();
     TestBodyPullAfterLapOffKeepsOldWait();
