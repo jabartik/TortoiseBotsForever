@@ -1272,11 +1272,17 @@ public:
     // 1 (default): once a stand-pull row's pack is engaged the tank is walked back to the stand and held there, until it is under 50% hp,
     // a healer is hit out of range or the fight times out (DungeonRunPolicy.h StandTankHoldTick). 0: no walk back, no hold.
     bool dungeonRunStandPullLeash;
+    // fu-pet-stays-at-stand-1215: a party pet is kept at the stand during a stand-pull leash (the pet is parked and called back while it is
+    // out, PlayerbotAI::ParkPetForStandLeash). 0 (default): no pet is touched, as before. Read every tick.
+    bool dungeonRunStandPullPetStay;
     // The run leader marks crowd control on a pack from what the raid has when the pull brings more than
     // dungeonRunAutoCcAbove bodies (DungeonRunPolicy.h RunAutoCcPickOrder; default off), the fear families only with
     // dungeonRunAutoCcRisky.
     bool dungeonRunAutoCc;
     uint32 dungeonRunAutoCcAbove;
+    // A kill_first unit at or under this health (percent) is the run's focus ahead of every rank (DungeonRunPolicy.h
+    // LowKillFirstUnit). 0: off.
+    uint32 dungeonRunLowKillFirstPct;
     bool dungeonRunAutoCcRisky;
     // 1: the run leader walks the tank back to the guard's stand point after every guarded fight, as before
     // 2026-10-22; 0 (default): not once the step's pack is cleared (DungeonRunPolicy.h GuardWalkBackWanted).
@@ -1308,6 +1314,9 @@ public:
     float dungeonReviveHoldYd;
     bool dungeonRunFightForward;
     bool dungeonRunLightRest;
+    // A dungeon run's hunters start and rest with a matching ammo bag full of the best vendor/crafted ammo for their level
+    // (runtime/RunAmmoPolicy.h, forever/src/host/run/TbRunAmmo.cpp); default on.
+    bool dungeonRunAmmoRefill;
     // A run's own pull keeps each healer where it stands (TbOrders.cpp HoldRunPullHealers: on "stay" under the pull window,
     // heals only) while the tank is within the pull healer's reach and in its sight; 0: the healer follows as before.
     bool dungeonRunPullHoldHealer;
@@ -1589,6 +1598,10 @@ public:
     // pace knob for a very small box.
     uint32 travelGraphBuildPause;
     bool asyncTravelPartitions;
+    // Threads that search long travel routes in a slice at the start of the bot pass, while the world is still (-1: from
+    // the CPU count, 0: on the world thread inside the bot's own turn, as before), and the longest slice in microseconds.
+    int32 travelPathWorkers;
+    uint32 travelPathSliceUs;
     // Fish-location generation scans populated grids and writes the resulting
     // points to WorldDatabase. Keep the expensive persistent rebuild opt-in.
     bool generateFishLocations;

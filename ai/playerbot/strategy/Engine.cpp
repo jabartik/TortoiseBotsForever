@@ -328,24 +328,27 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     inDoNextAction = true;
 
     // A stall inside this tick is a stall in one of the engine's own phases: name the phase the action follows below belongs to.
-    TortoiseBots::perfguard::Work("engine", "tick", BotStateName(state));
+    triggerCheckCount = 0;
+    TortoiseBots::perfguard::Work("engine", "tick", BotStateName(state), queue.Size(), triggerCheckCount);
 
     time_t currentTime = time(0);
-    TortoiseBots::perfguard::Work("engine", "values", "");
+    TortoiseBots::perfguard::Work("engine", "values", "", queue.Size(), triggerCheckCount);
     aiObjectContext->Update();
     // Force-rebuff cycle roll (donor RollBuffPendingCycle): the per-tick
     // "buff proposed / buff pending" flags clear at tick start so each tick
     // re-derives them from its own trigger evaluations and casts.
     aiObjectContext->GetValue<bool>("manual bool", "force rebuff buff proposed")->Set(false);
     aiObjectContext->GetValue<bool>("manual bool", "force rebuff buff pending")->Set(false);
-    TortoiseBots::perfguard::Work("engine", "triggers", "");
+    TortoiseBots::perfguard::Work("engine", "triggers.isactive", "", queue.Size(), triggerCheckCount);
     ProcessTriggers(minimal);
+    TortoiseBots::perfguard::Work("engine", "defaults", "", queue.Size(), triggerCheckCount);
     PushDefaultActions();
 
     // A basket carried from an earlier tick may describe a world that is gone: keep a trigger
     // basket only while its source trigger is still active now, and a default only if this tick's
     // PushDefaultActions re-pushed it. Chains and orders stay until expiry. Runs before the why
     // snapshot so the trace does not list a candidate this tick already dropped.
+    TortoiseBots::perfguard::Work("engine", "revalidate", "", queue.Size(), triggerCheckCount);
     RevalidateQueue();
 
     // `.bot why`: the tick's candidate set, taken before the loop so the work
@@ -353,6 +356,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     // reported as an action that lost.
     if (TortoiseBots::WhyTraceService::Instance().Traces(ai))
     {
+        TortoiseBots::perfguard::Work("engine", "why", "", queue.Size(), triggerCheckCount);
         std::vector<PendingAction> pending;
         queue.Snapshot(pending, 64);
         std::vector<std::pair<std::string, float>> snapshot;
@@ -377,6 +381,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     int iterationsPerTick = queue.Size() * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
     do
     {
+        TortoiseBots::perfguard::Work("engine", "select", "", queue.Size(), triggerCheckCount);
         // Issue #84: an action can teleport the bot (hearth, taxi, summon).
         // Stop the walk at that ownership boundary and mark the tracker away
         // so arrival drains even if the generation bump was somehow missed.
@@ -390,6 +395,9 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
         basket = queue.Peek();
         if (basket)
         {
+            if (TortoiseBots::perfguard::Recording())
+                TortoiseBots::perfguard::Work("engine", "select", basket->getAction()->getName().c_str(),
+                    queue.Size(), triggerCheckCount);
             float relevance = basket->getRelevance(), oldRelevance = relevance; // just for reference
             bool skipPrerequisites = basket->isSkipPrerequisites();
             Event event = basket->getEvent();
@@ -434,7 +442,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             // prerequisites and possibility check all run under it, not under the action the loop ran
             // before. The name is only built while the guard records (ActionNode::getName returns a copy).
             if (TortoiseBots::perfguard::Recording())
-                TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str());
+                TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str(),
+                    queue.Size(), triggerCheckCount);
             Action* action = InitializeAction(actionNode);
 
             std::string actionName = (action ? action->getName() : "unknown");
@@ -806,6 +815,8 @@ bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool sk
     bool pushed = false;
     Origin const origin = OriginFromPushType(pushType);
     uint32_t const nowMs = WorldTimer::getMSTime();
+    bool const triggerHandlers = source != nullptr;
+    bool const defaultHandlers = !triggerHandlers && strcmp(pushType, "default") == 0;
     if (actions)
     {
         for (int j=0; actions[j]; j++)
@@ -813,6 +824,12 @@ bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool sk
             NextAction* nextAction = actions[j];
             if (nextAction)
             {
+                if (triggerHandlers && TortoiseBots::perfguard::Recording())
+                    TortoiseBots::perfguard::Work("engine", "triggers.handlers", nextAction->getName().c_str(),
+                        queue.Size(), triggerCheckCount);
+                else if (defaultHandlers && TortoiseBots::perfguard::Recording())
+                    TortoiseBots::perfguard::Work("engine", "defaults", nextAction->getName().c_str(),
+                        queue.Size(), triggerCheckCount);
                 ActionNode* actionNode = CreateActionNode(nextAction->getName());
                 InitializeAction(actionNode);
 
@@ -845,7 +862,14 @@ bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool sk
                     ActionBasket* const pushBasket = new ActionBasket(actionNode, k, skipPrerequisites, event, origin, nowMs, tick, source);
                     if (pushedEntries && pushedFallbackEvent)
                         pushBasket->setBorrowed(pushedFallbackRelevance, *pushedFallbackEvent);
-                    queue.Push(pushBasket, pushedEntries ? &pushInfo : nullptr);
+                    queue.Push(pushBasket, pushedEntries ? &pushInfo : nullptr, triggerHandlers || defaultHandlers,
+                        triggerCheckCount);
+                    if (triggerHandlers && TortoiseBots::perfguard::Recording())
+                        TortoiseBots::perfguard::Work("engine", "triggers.handlers", nextAction->getName().c_str(),
+                            queue.Size(), triggerCheckCount);
+                    else if (defaultHandlers && TortoiseBots::perfguard::Recording())
+                        TortoiseBots::perfguard::Work("engine", "defaults", nextAction->getName().c_str(),
+                            queue.Size(), triggerCheckCount);
                     if (pushedEntries)
                         pushedEntries->push_back(pushInfo);
                     pushed = true;
@@ -1078,6 +1102,7 @@ Strategy* Engine::GetStrategy(const std::string& name) const
 
 void Engine::ProcessTriggers(bool minimal)
 {
+    triggerCheckCount = 0;
     for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
     {
         TriggerNode* node = *i;
@@ -1087,16 +1112,30 @@ void Engine::ProcessTriggers(bool minimal)
         Trigger* trigger = node->getTrigger();
         if (!trigger)
         {
+            uint32 const generation = aiObjectContext->TriggerContextGeneration();
+            if (node->isMissing(generation))
+                continue;
             trigger = aiObjectContext->GetTrigger(node->getName());
             node->setTrigger(trigger);
+            if (!trigger)
+            {
+                node->setMissing(generation);
+                continue;
+            }
         }
-        if (!trigger)
-            continue;
+
+        if (TortoiseBots::perfguard::Recording())
+            TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
+                queue.Size(), triggerCheckCount);
 
         if (trigger->IsAlreadyTriggered() || trigger->needCheck())
         {
             if (minimal && node->getFirstRelevance() < 100)
                 continue;
+            ++triggerCheckCount;
+            if (TortoiseBots::perfguard::Recording())
+                TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
+                    queue.Size(), triggerCheckCount);
             // E2E green: PerformanceMonitor stub
             Event event = trigger->Check();
 
@@ -1139,6 +1178,8 @@ void Engine::PushDefaultActions()
 {
     for (std::map<std::string, Strategy*>::iterator i = strategies.begin(); i != strategies.end(); i++)
     {
+        if (TortoiseBots::perfguard::Recording())
+            TortoiseBots::perfguard::Work("engine", "defaults", i->first.c_str(), queue.Size(), triggerCheckCount);
         Strategy* strategy = i->second;
         MultiplyAndPush(strategy->getDefaultActions(state), 0.0f, false, Event(), "default");
         MultiplyAndPush(strategy->getDefaultActions(), 0.0f, false, Event(), "default");
@@ -1163,7 +1204,14 @@ void Engine::RevalidateQueue()
             Trigger* const source = basket->getSource();
             std::unordered_map<Trigger*, bool>::iterator found = active.find(source);
             if (found == active.end())
+            {
+                if (source && TortoiseBots::perfguard::Recording())
+                    TortoiseBots::perfguard::Work("engine", "triggers.stale", source->getName().c_str(),
+                        queue.Size(), triggerCheckCount);
                 found = active.emplace(source, source && source->IsActive()).first;
+                if (source && TortoiseBots::perfguard::Recording())
+                    TortoiseBots::perfguard::Work("engine", "revalidate", "", queue.Size(), triggerCheckCount);
+            }
             sourceActive = found->second;
         }
         return !BasketSurvivesRevalidation(basket->getOrigin(), seenThisTick, sourceActive);
@@ -1236,7 +1284,8 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
     // The mark a BOTSLOW/BOTHANG line carries while the action runs: its name, kept until the next phase sets one.
     // getName() returns a copy, so the name is only built while the guard records.
     if (TortoiseBots::perfguard::Recording())
-        TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str());
+        TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str(),
+            queue.Size(), triggerCheckCount);
     bool actionExecuted = false;
     Action* prevExecutedAction = lastExecutedAction;
     std::string lastActionName = prevExecutedAction ? prevExecutedAction->getName() : "";

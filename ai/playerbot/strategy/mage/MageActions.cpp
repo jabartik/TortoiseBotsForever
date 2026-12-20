@@ -19,6 +19,8 @@ bool CastBlinkAction::isUseful()
         heading = bot->GetAbsoluteAngle(threat) + M_PI_F;
     if (StandLeashBlinkHeld(ai, bot, heading, 20.0f))
         return false;
+    if (BlinkIdleGuardHeld(ai, bot, heading, 20.0f))
+        return false;
     return CastBuffSpellAction::isUseful();
 }
 

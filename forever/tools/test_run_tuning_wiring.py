@@ -24,17 +24,39 @@ DEFAULTS = {
     "LightRestLines": "60 35 25 75 60 45",
     "WalkFloorHealthPct": "50",
     "RestCapSec": "60",
+    "SelfAdjust": "0",
+    "SelfAdjustMaxPerRun": "6",
+    "SelfAdjustMaxKills": "3",
     "PatrolWaitSec": "60",
     "PatrolLapSec": "90",
     "PatrolWaitCapSec": "1800",
+    "TwoLapRowTimeout": "0",
+    "FightBackRangedFollow": "0",
     "PullStallSec": "180",
     "IdleStallSec": "90",
     "WalkMovingCapSec": "120",
     "DeepUnitYd": "5.0",
     "WadeDepthYd": "2.03128",
     "StandHoldRecallSec": "0",
+    "StandHoldRangedHitKeep": "0",
+    "StandPullAdoptArrival": "0",
+    "PostClearTetherYd": "0",
+    "RefusedTeleportRetry": "0",
     "StealthPassedDeadClear": "0",
+    "AmmoForeverCrafted": "0",
+    "AmmoFreeSlotReserve": "0",
+    "StandPullWanderWaitSec": "0",
+    "RestFightIdleMates": "0",
+    "ReviveStandRead": "0",
     "HeldLeadJoinsOwnRow": "0",
+    "PatrolGateDirection": "0",
+    "PatrollerShotGate": "0",
+    "StandPullShotLosAhead": "0",
+    "StallShortStepOff": "0",
+    "IgnoreUnattackable": "0",
+    "StandPullAwayLocate": "0",
+    "BodyPullFloorFilter": "0",
+    "StandPullBodyAfterLap": "0",
 }
 
 
@@ -96,6 +118,29 @@ class RunTuningWiring(unittest.TestCase):
         self.assertIsNone(re.search(r"\bstatic\b[^\n;]*\bTuning\(\)", policy),
                           "DungeonRunPolicy.h caches Tuning() instead of reading it at the point of use")
         self.assertIn("Tuning().restCapMs", policy)
+        self.assertIn("Tuning().restFightIdleMates", policy)
+        self.assertIn("static_assert(RunTuning{}.restFightIdleMates == false", policy)
+
+    def test_two_lap_row_timeout_is_read_by_the_policy(self):
+        policy = POLICY.read_text()
+        self.assertIn("Tuning().twoLapRowTimeout", policy)
+        tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
+        self.assertIn("bool twoLapRowTimeout = false;", tuning)
+
+    def test_patroller_shot_gate_host_glue(self):
+        facts = (ROOT / "forever" / "src" / "host" / "run" / "TbRunFacts.cpp").read_text()
+        self.assertIn("ai::PlanStep const* const row = DungeonRun::Current(rec.run);", facts)
+        self.assertIn("ai::PlanStep const* const shotStand = row ? DungeonRun::StandPullStand(rec.run, *row) : nullptr;", facts)
+        self.assertIn("}, shotStand);", facts)
+        pure = (ROOT / "forever" / "src" / "host" / "run" / "TbRunFactsPure.h").read_text()
+        read = function_body(pure, r"inline void ReadStepCreatures\(")
+        self.assertIn("            if (Tuning().patrollerShotGate)\n                u.patrols = c.ownWaypoint || c.followsWaypointLeader;", read)
+
+    def test_fight_back_ranged_follow_is_read_by_the_policy(self):
+        policy = POLICY.read_text()
+        self.assertIn("Tuning().fightBackRangedFollow", policy)
+        tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
+        self.assertIn("bool fightBackRangedFollow = false;", tuning)
 
     def test_status_all_reports_default_or_custom(self):
         body = function_body(COMMANDS.read_text(), r"if \(verb == \"status\" && Lower\(leaderName\) == \"all\"\)")

@@ -240,6 +240,12 @@ inline float TuneFloat(const MiniJson::Value& object, const char* key, float fal
     return found ? std::strtof(found->text.c_str(), nullptr) : fallback;
 }
 
+inline bool TuneBool(const MiniJson::Value& object, const char* key, bool fallback)
+{
+    const MiniJson::Value* found = object.Find(key);
+    return found && found->kind == MiniJson::Value::Bool ? found->b : fallback;
+}
+
 inline void TuneLines(const MiniJson::Value& tune, const char* key, DungeonRun::RestLines& lines)
 {
     const MiniJson::Value* found = tune.Find(key);
@@ -270,8 +276,18 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     tuning.walkMovingCapMs = TuneU32(tune, "walkMovingCapMs", tuning.walkMovingCapMs);
     tuning.deepUnitYd = TuneFloat(tune, "deepUnitYd", tuning.deepUnitYd);
     tuning.wadeDepthYd = TuneFloat(tune, "wadeDepthYd", tuning.wadeDepthYd);
+    tuning.standPullWanderWaitMs = TuneU32(tune, "standPullWanderWaitMs", tuning.standPullWanderWaitMs);
     if (const MiniJson::Value* found = tune.Find("stealthPassedDeadClear"); found && found->kind == MiniJson::Value::Bool)
         tuning.stealthPassedDeadClear = found->b;
+    if (const MiniJson::Value* found = tune.Find("patrollerShotGate"); found && found->kind == MiniJson::Value::Bool)
+        tuning.patrollerShotGate = found->b;
+    if (const MiniJson::Value* found = tune.Find("stallShortStepOff"); found && found->kind == MiniJson::Value::Bool)
+        tuning.stallShortStepOff = found->b;
+    tuning.ignoreUnattackable = TuneBool(tune, "ignoreUnattackable", tuning.ignoreUnattackable);
+    if (const MiniJson::Value* found = tune.Find("standPullAwayLocate"); found && found->kind == MiniJson::Value::Bool)
+        tuning.standPullAwayLocate = found->b;
+    if (const MiniJson::Value* found = tune.Find("fightBackRangedFollow"); found && found->kind == MiniJson::Value::Bool)
+        tuning.fightBackRangedFollow = found->b;
     return tuning;
 }
 

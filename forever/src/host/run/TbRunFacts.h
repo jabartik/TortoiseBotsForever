@@ -107,7 +107,7 @@ FactsTotals const& Totals();
 bool IsTankMember(Player* bot);
 
 // One live creature around a runner (the flee chase's read): its guid key, entry, position and the aggro reach it holds
-// the runner within (Creature::GetAttackDistance).
+// the runner within (Creature::GetAttackDistance with the core's CanStartAttack reach: ai::AggroWakeRangeYd).
 struct RunnerPackFact
 {
     uint64 guid = 0;
@@ -115,6 +115,7 @@ struct RunnerPackFact
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float reachYd = 0.0f;
     bool inert = false; // already in combat or with a victim, passive, or not attackable: no idle pack (#954)
+    bool evading = false; // running home: no aggro on the way
 };
 
 // The living, hostile creatures within DungeonRun::kFleeScanYd of a point, the runner (`skip`, itself) left out (the
@@ -127,6 +128,11 @@ struct RunnerPackFact
 bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 
 bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, std::vector<RunnerPackFact>& out);
+
+// TortoiseBots.Run.BodyPullFloorFilter: whether a live unit at (x,y,z) is reached from a body pull's scanned step-off
+// point (scanX/Y/Z): a direct sight line from the point, or a navmesh route from the lead bot to it. The facts read and
+// the executor's outbound route check (TbRunOrders.cpp DoWalk) ask this one rule.
+bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z);
 
 // The nearest living, not evading, hostile creature within DungeonRun::kRescueScanYd of a point and able to hold it
 // (the hold's storey rule: another floor's unit only while it is inside its 2D reach), with the aggro reach it holds

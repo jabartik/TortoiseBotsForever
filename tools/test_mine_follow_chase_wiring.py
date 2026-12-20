@@ -53,7 +53,9 @@ class MineFollowChaseWiringTest(unittest.TestCase):
 
     def test_stand_pull_walk_is_judged_by_its_path(self):
         fn = body(REACH, "bool ai::StandPullWalkEntersMineRing(")
-        self.assertIn("PathEntersAoeHazard", fn)
+        self.assertIn("return StandPullWalkPathEntersMineRing(bot, walkPath, farYd);", fn)
+        helper = body(REACH, "static bool StandPullWalkPathEntersMineRing(")
+        self.assertIn("PathEntersAoeHazard", helper)
         # The leash's own MOVE_PATHFINDING walk: one CalculatePath, its GetPath() as-is (it already starts at the bot).
         self.assertIn("PathGenerator path(bot)", fn)
         self.assertIn("path.CalculatePath(x, y, z, false)", fn)
@@ -67,12 +69,12 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         self.assertIn("for (G3D::Vector3 const& point : path.GetPath())", fn)
         self.assertIn("if (dist > farYd)", fn)
         self.assertIn("farYd = dist;", fn)
-        self.assertIn("ai::ProximityMineScanYd(mine, farYd)", fn)
+        self.assertIn("ai::ProximityMineScanYd(mine, farYd)", helper)
         self.assertIn("if (walkPath.size() < 2)", fn)
         self.assertIn("walkPath = { { bx, by, bz }, { x, y, z } };", fn)
         self.assertIn("float const dx = x - bx, dy = y - by;", fn)
         self.assertIn("farYd = std::sqrt(dx * dx + dy * dy);", fn)
-        self.assertIn("ai::PathEntersAoeHazard(ai::ProximityMineCircle(", fn)
+        self.assertIn("ai::PathEntersAoeHazard(ai::ProximityMineCircle(", helper)
         self.assertNotIn("WalkEntersAoeHazard(", fn)
         self.assertIn("inline bool PathEntersAoeHazard", AVOID)
 

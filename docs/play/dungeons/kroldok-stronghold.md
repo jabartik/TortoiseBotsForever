@@ -117,6 +117,8 @@ problem.
   Ashka's row is the only one with an order; the other five boss steps only give the party its target.
 - **The plan carries no kill-first or crowd-control lists.** `kill_first`, `cc_priority`, `cc_always` and `cc_never`
   are empty; the only first-kill units are Ashka's two adds, on her own row.
+- **The plan row still says `draft`.** The proof is recorded on the [dungeon reference](../dungeon-reference.md)
+  page; the plan's own `comment` column changes only when the plan is exported again.
 - **Automatic crowd control was off in the live runs** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The
   run placed no automatic mark.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so

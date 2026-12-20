@@ -68,10 +68,16 @@ int SpellUnitTargetGuidCompat(const Spell*) { return 0; }
 struct Unit {
     Spell spell; unsigned map; unsigned GetMapId() const { return map; }
     Spell* GetCurrentSpell(CurrentSpellTypes t) { return t == CURRENT_GENERIC_SPELL ? &spell : nullptr; }
+    std::uint64_t GetGUID() const { return 42; }
 };
+struct Lead { unsigned GetInstanceId() const { return 2974; } };
+namespace GameTime { std::uint32_t GetGameTimeMS() { return 1000; } }
+namespace run { namespace hurtlog { bool Within(std::uint32_t, std::uint64_t, std::uint32_t) { return false; } } }
+std::uint64_t GuidKeyCompat(std::uint64_t guid) { return guid; }
 void scan(Rec& rec, unsigned entry, unsigned spell, unsigned map)
 {
-    struct { Rec* rec; std::set<int> partyGuids; } c{&rec, {}};
+    Lead lead;
+    struct { Rec* rec; std::set<int> partyGuids; Lead* lead; } c{&rec, {}, &lead};
     struct { unsigned entry; } e{entry};
     Unit mob{{spell}, map};
     Unit* other = &mob;

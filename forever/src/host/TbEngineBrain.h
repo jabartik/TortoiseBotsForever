@@ -27,6 +27,10 @@ struct Brain;
 // True when this build contains the engine (TORTOISEBOTS_SLICE1).
 bool Built();
 
+// Reads TortoiseBots.Run.CastPushbackBound (0 = off, or "<count>,<seconds>"); called at startup and on every config
+// reload so `.reload config` applies the bound to casts already running.
+void LoadConfig();
+
 // The per-tick bot-update budget the host applies to the pool, in the engine's
 // own keys so the operator keeps TB's names and file: AiPlayerbot.PoolTickBudgetUs,
 // CombatTickBudgetUs, TargetWorldTickMs and PoolBudgetWhenTickOverMs. The values
@@ -85,6 +89,15 @@ void HandleTeleportAck(Brain* brain);
 
 // Unregisters and deletes the brain. Must run before the bot's Player is deleted (see the logout paths in BotMgr).
 void Destroy(Brain* brain);
+
+// fu-pet-stays-at-stand-1215: puts back the stance the stand-pull leash parked a bot's pet in (PlayerbotAI::RestoreStandLeashPet), so a
+// save never writes the parked stance. Idempotent; no-op for a bot without an AI or a parked pet. Called before every drop of the brain
+// (Destroy), before a logout starts (BotMgr::Update, kicks), and from the core's save hook (PlayerScript::OnSave).
+void RestoreStandLeashPet(Player* bot);
+// The stance a save or a death writes for the pet (PlayerbotAI::PersistStandLeashPetStance): the park stays on, so the next
+// supervise tick parks the pet again. Called from the core's save hook and before the core removes the pet on the owner's death.
+// keepLiveHold: the core's autosave; a live pull or charm hold keeps its passive pet and nothing is written (fu-pet-stays-at-stand-1215).
+void PersistStandLeashPetStance(Player* bot, bool keepLiveHold = false);
 
 // S3: a core-started flight (a knockback or another EFFECT_MOTION) began (`start`) or is still going. On a start the engine drops
 // its cast and its old jump target; both calls raise (never lower) the bot's jump time to `jumpUntilMs` (WorldTimer ms), so

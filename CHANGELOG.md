@@ -12,6 +12,31 @@ All notable changes to TortoiseBotsForever are documented here.
 - Group Finder fill: the over-cap release deferred by a run stays deferred while that run's instance exists
 - Group Finder fill: the XP cap uses the dungeon's real mob levels from the core's creature data
 
+## Unreleased
+
+- Run: a stand-pull body pull arms after one lap out of sight behind `TortoiseBots.Run.StandPullBodyAfterLap` (default off); with `TortoiseBots.Run.StandPullShotLosAhead` also on, a walker the stand sees now but not at its stand-side ahead sample caches the step-off point and starts the same lap
+- Run: the stand-pull patrol gate holds a patrol that turns back toward the stand behind `TortoiseBots.Run.PatrolGateDirection` (default off)
+- Run: a stand pull of a walker shoots only when the stand's sight holds at the walker's position about 2 s ahead, and a pull cast that fails on line of sight ends at once, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
+- Run: a stand pull of a walker shoots only when sight holds at its path positions 0.5-2.0 s ahead (from the stand and the tank), and a pull cast that fails on line of sight is latched and ends the pull at once with `stand-pull-shot-los-failed`, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
+- Run: the stand-pull ahead sight follows the walker's walked waypoint legs 0.5-2.25 s ahead (node-to-node legs, the core's 1.5 s early turn, node delays), uses the spell's own sight query and logs `stand-pull-ahead-blocked` once per 5 s per unit with the walker and first blocked sample, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
+- Run: a mid-dungeon lead bind starts at the first live step behind `TortoiseBots.Run.MidBindResume` (default off) (Fixes #1297)
+- Run: a fight-tether walk-back avoids idle packs behind `TortoiseBots.Run.TetherIdleGuard` (default off)
+- Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
+- Run: the fight-tether target hold waits for the walk checks behind `TortoiseBots.Run.TetherHoldAfterChecks` (default off)
+- Run: a point walk already under way when the stand-pull leash holds a member is read from its live spline behind `TortoiseBots.Run.LeashLivePath` (default off)
+- Mage: a Blink in a dungeon run does not land in an idle pack behind `TortoiseBots.Run.BlinkIdleGuard` (default off)
+- Run: on a rest-row fight, a plan pack counts as engaged only when 2 or more of its units fight, behind `TortoiseBots.Run.RestFightIdleMates` (default off)
+- Run: a revive return reads the stand before an approach hop behind `TortoiseBots.Run.ReviveStandRead` (default off)
+- Run: a held lead joins when its own pull or boss row's pack aggroes a member near the lead behind `TortoiseBots.Run.HeldLeadJoinsOwnRow` (default off)
+- Run: a plan row's ledge line stops chases past it behind `TortoiseBots.Run.LedgeHold` (default off)
+- Run: a stand pull's walking patroller waits for the row's radius and the stand shot is measured from the stand behind `TortoiseBots.Run.PatrollerShotGate` (default off)
+- Run: with AiPlayerbot.DungeonRunStallGuards on, a walk goal closer than 3.75 yd needs only 80% of its distance in motion, not 3 yd, so a short step-off (line of sight) is not abandoned as a stall, behind `TortoiseBots.Run.StallShortStepOff` (default off)
+- Group Finder fill: a real player's corpse in an instance no longer defers the over-cap bot release
+- Group Finder fill: the over-cap release deferred by a run stays deferred while that run's instance exists
+- Group Finder fill: the XP cap uses the dungeon's real mob levels from the core's creature data
+- Run: the tether idle guard checks the final point after a hazard shortening, validates ring floors at their landing height, guards the running route (also after a core re-path), applies the stand leash's ring clearance, and warns once for the missing config key
+- Run: a stand-pull chase/follow caches its navmesh route read and settles an off-mesh goal behind `TortoiseBots.Run.ChasePathCache` (default off)
+
 ## v0.2.1-beta (2026-12-04)
 
 - Boss tactics: one movement owner per bot per tick (Karrz port step 1) [#727](https://github.com/TortoiseBots/TortoiseBotsForever/pull/727)
@@ -43,6 +68,9 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased
 
 - Run: a held lead joins when its own pull or boss row's pack aggroes a member near the lead behind `TortoiseBots.Run.HeldLeadJoinsOwnRow` (default off)
+- Run leader: a no-walk stand pull whose shot walk takes the tank more than 10 yd off its stand with no fight yet calls the pull off and walks the tank back; a second such recall pauses the row naming the unit, so the stand can be fixed.
+- Run: a party pet is kept at the stand during a stand pull (AiPlayerbot.DungeonRunStandPullPetStay, default off)
+- Run leader: a plain move row's own in-sight walk whose partial-route budget is spent now takes the move skip (teleport to its point, counted in the 3 approach skips) before pausing with `stall:partial`.
 - Blackfathom Deeps: added a player guide for the proven seven-leg route (388 steps, 142 pulls) through Ghamoo-ra, Lady Sarevess, Gelihast, Twilight Lord Kelris and Aku'mai at level 26; Old Serra'kis is left alone and the run needs the swimmer-bring run fix that ships with this release.
 - Mage: Conjure Water and Conjure Food cast the highest rank that makes at least ten items per cast instead of always the newest rank. The newest rank makes only 2 items on the level it is learned (a level 50 mage got 2 Conjured Sparkling Water per 585-mana cast while rank 5 made 20), so a party never held a drink and every full rest ended short of mana (Maraudon orange, 90 casts in one run).
 - Run leader: the rest that keeps a party member under 50% health from walking on is no longer cut short by the step's summed skirmish rest; it keeps its own 60 s, so a passing enemy that hurts someone cannot send the party on at low health.

@@ -86,6 +86,18 @@ int main()
     Check(!TortoiseBots::idcheck::CampAllowed(false, true), "camp: item missing");
     Check(TortoiseBots::idcheck::CampAllowed(true, true), "camp: both ids");
 
+    {
+        auto const exists = [](std::uint32_t id) { return id == 2040 || id == 5225; };
+        std::vector<std::uint32_t> const missing =
+            TortoiseBots::idcheck::IsolatedZonesMissing({ 5536, 2040, 5225, 5536, 99999 }, exists);
+        Check(missing == std::vector<std::uint32_t>({ 5536, 99999 }), "isolated zones: missing ids ascending, no repeats");
+        Check(TortoiseBots::idcheck::IsolatedZonesMissing({}, exists).empty(), "isolated zones: none configured");
+        Check(TortoiseBots::idcheck::IsolatedZonesMissing({ 2040, 5225 }, exists).empty(), "isolated zones: all valid");
+        CheckEqual(TortoiseBots::idcheck::IsolatedZoneMissingLine(5536),
+            "AiPlayerbot.IsolatedStartZones: id 5536 is not in the area table (no zone or area has it); the entry does nothing",
+            "isolated zones: error line");
+    }
+
     std::printf("PASS test_id_check_summary: %d checks\n", checks);
     return 0;
 }

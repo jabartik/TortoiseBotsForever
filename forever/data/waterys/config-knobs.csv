@@ -557,6 +557,7 @@ AiPlayerbot.DungeonRunStandPullPreCc,0,CARRY_OVER,generic bot behaviour/timing/t
 AiPlayerbot.DungeonRunStandDiscipline,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.DungeonRunAutoCc,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.DungeonRunAutoCcAbove,6,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
+AiPlayerbot.DungeonRunLowKillFirstPct,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.DungeonRunAutoCcRisky,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.DungeonRunLootFfa,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.DungeonRunPlayerLed,1,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,

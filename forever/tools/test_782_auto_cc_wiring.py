@@ -70,8 +70,9 @@ class AutoCcGlue(unittest.TestCase):
 
     def test_every_family_is_read_only_with_the_key_on(self):
         facts = text("host/run/TbRunFacts.cpp")
-        held = block(facts, "bool RunCcHeld(Unit const* unit, bool autoCc)", "template <std::size_t N>\nvoid SoonestAuraMs")
-        self.assertIn("if (!autoCc)", held)
+        # Codex lowkill3: the held read covers every family whatever the key (a player's Shackle is a focus veto), so no key gate here.
+        held = block(facts, "bool RunCcHeld(Unit const* unit)", "template <std::size_t N>\nvoid SoonestAuraMs")
+        self.assertNotIn("if (!autoCc)", held)
         for family in ("kShackleUndeadSpells", "kBanishSpells", "kSapSpells", "kHibernateSpells",
                        "kFreezingTrapAuras", "kSeductionSpells", "kRepentanceSpells", "kFearSpells",
                        "kScareBeastSpells"):
@@ -81,10 +82,10 @@ class AutoCcGlue(unittest.TestCase):
         immune = block(facts, "uint32 RunCcImmune(", "// What a Polymorph order needs")
         self.assertIn("if (!autoCc && entry.family != DungeonRun::CcFamily::Polymorph)", immune)
         self.assertIn("unit->GetMechanicImmunityMask()", immune)
-        # Every observation carries the key's state into the three reads.
-        for call in ("o.polymorphed = RunCcHeld(creature, c.autoCc);",
-                     "e.polymorphed = RunCcHeld(other, c.autoCc);",
-                     "u.polymorphed = RunCcHeld(attacker, c.autoCc);"):
+        # The three held reads take no key; the key still reaches the remaining-time and immunity reads.
+        for call in ("o.polymorphed = RunCcHeld(creature);",
+                     "e.polymorphed = RunCcHeld(other);",
+                     "u.polymorphed = RunCcHeld(attacker);"):
             self.assertIn(call, facts)
 
     def test_the_spell_book_is_read_once_per_five_seconds(self):

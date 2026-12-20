@@ -7231,6 +7231,75 @@ def test_blackrock_depths_leg8_keeper_loot_1217():
     return problems
 
 
+def _brd_chain_a_keeper_bindings(rows, units, spawns):
+    """The chain A keeper pull rows of map 230 bound to their exact 9956 spawn: each group's single pack unit
+    must stand within 0.05 yd of exactly one 9956 spawn in the map fixture, and inside the pull's radius.
+    Returns ({group comment: spawn guid}, binding errors)."""
+    keepers = [s for s in spawns if int(s['entry']) == 9956]
+    by_step = {}
+    for u in units:
+        by_step.setdefault((int(u['leg']), int(u['seq'])), []).append(u)
+    pos = lambda r: (float(r['x']), float(r['y']), float(r['z']))
+    bindings, errors = {}, []
+    for comment in ('pull group 2', 'pull group 8', 'pull group 17'):
+        found = [(k, r) for k, r in rows.items()
+                 if k[0] == 8 and r.get('kind') == 'pull' and str(r.get('comment')) == comment]
+        if len(found) != 1:
+            errors.append(f'{comment}: {len(found)} pull rows, want one')
+            continue
+        (leg, seq), pull = found[0]
+        own = [u for u in by_step.get((leg, seq), ()) if int(u['entry']) == 9956]
+        if len(own) != 1:
+            errors.append(f'leg {leg} seq {seq} ({comment}) owns {len(own)} 9956 unit rows, want one')
+            continue
+        unit = own[0]
+        if str(unit.get('role')) != 'pack':
+            errors.append(f'leg {leg} seq {seq} ({comment}) 9956 unit is role {unit.get("role")!r}, not pack')
+        hits = sorted(int(s['guid']) for s in keepers if math.dist(pos(unit), pos(s)) <= 0.05)
+        if len(hits) != 1:
+            errors.append(f'leg {leg} seq {seq} ({comment}) 9956 unit at {pos(unit)} binds {hits}, want one spawn')
+        else:
+            bindings[comment] = hits[0]
+            if math.dist(pos(pull), pos(unit)) > float(pull.get('radius', 0)) + 0.001:
+                errors.append(f'leg {leg} seq {seq} ({comment}) pull radius {pull.get("radius")} does not cover its keeper')
+    return bindings, errors
+
+
+def test_blackrock_depths_keeper_binding_and_pool_miss_1219():
+    """Blackrock Depths leg 8 (TBF #1265): the three chain A Flame Keeper pulls (g2, g8, g17) bind by exact map
+    point to spawns 20052020, 20052016 and 20052021 in spawns-map230.tsv. Pool 25610 selects four of the twelve
+    9956 spawns; a fixture selection that misses all three A homes leaves chain A with no keeper source, and one
+    that selects only 20052021 of the A homes yields only g17 (not the neighbouring g26 keeper 20052015)."""
+    problems = []
+    rows, units = final_plan('blackrock_depths')
+    spawns, _ = P.read_spawns(230)
+    bindings, errors = _brd_chain_a_keeper_bindings(rows, units, spawns)
+    problems += errors
+    want = {'pull group 2': 20052020, 'pull group 8': 20052016, 'pull group 17': 20052021}
+    for comment, guid in want.items():
+        if bindings.get(comment) != guid:
+            problems.append(f'{comment} binds spawn {bindings.get(comment)}, want {guid}')
+    keepers = {int(s['guid']) for s in spawns if int(s['entry']) == 9956}
+    if len(keepers) != 12:
+        problems.append(f'spawns-map230.tsv has {len(keepers)} 9956 keepers, want 12')
+    # Pool-miss fixture: four selected keepers, none of the three chain A homes.
+    pool_miss = (20052011, 20052013, 20052015, 20052019)
+    if len(set(pool_miss)) != 4 or not set(pool_miss) <= keepers:
+        problems.append(f'pool-miss fixture {pool_miss} is not four distinct 9956 keepers of map 230')
+    if set(pool_miss) & set(want.values()):
+        problems.append(f'pool-miss fixture {pool_miss} still selects a chain A keeper home')
+    miss_sources = sorted(c for c, g in bindings.items() if g in set(pool_miss))
+    if miss_sources:
+        problems.append(f'pool-miss fixture leaves chain A sources {miss_sources}, want none')
+    # Positive fixture: only g17's exact spawn selected among the A homes -> only g17 is a chain A source; the
+    # neighbouring keeper 20052015 in the selection does not substitute for it.
+    pool_hit = (20052011, 20052013, 20052015, 20052021)
+    hit_sources = sorted(c for c, g in bindings.items() if g in set(pool_hit))
+    if hit_sources != ['pull group 17']:
+        problems.append(f'pool fixture {pool_hit} leaves chain A sources {hit_sources}, want only pull group 17')
+    return problems
+
+
 def dme_live_group_owner_errors(T, spawns):
     """Issue #960's rule: every live-only spawn of map 429 within 20 yd of a pull point or its stand is owned by a pull row,
     and a social group is flagged as a whole. Returns (errors, flagged guids, {guid: (nearest yd, point key, kind, comment)})."""
@@ -28339,6 +28408,7 @@ def test_hall_of_thanes_magmatus_stands_r2():
     a full rest and Magmatus are pulled from S_MB, the trash around him follows his death, and four boss tactic rows kill
     his Summoner first and interrupt Combust, Fireball and Summon Fiery Assistant."""
     problems = []
+    notes = []
     path = os.path.join(ROOT, 'sql', 'world', HOT_MAGMATUS_R2)
     if not os.path.exists(path):
         return [f'{HOT_MAGMATUS_R2} is missing']
@@ -28431,8 +28501,8 @@ def test_hall_of_thanes_magmatus_stands_r2():
                 problems.append(f'no point of lane {pid} is within 29.0 yd of {label}')
                 continue
             near = min(d2(p, mag_xy) for p in shot)
-            print(f'  {label} lane {pid}: {len(shot)} of {len(pts)} points within 29.0 yd, '
-                  f'min {near:.2f} yd from Magmatus (want >= {want:.1f})')
+            notes.append(f'  {label} lane {pid}: {len(shot)} of {len(pts)} points within 29.0 yd, '
+                         f'min {near:.2f} yd from Magmatus (want >= {want:.1f})')
             if near < want:
                 problems.append(f'lane {pid} comes {near:.2f} yd from Magmatus within 29 yd of {label} (want >= {want:.1f})')
         sp = by_guid.get(43000415)
@@ -28440,7 +28510,7 @@ def test_hall_of_thanes_magmatus_stands_r2():
             problems.append('the map 3065 spawn list has no 43000415')
         else:
             d = d2(S_A, (sp['x'], sp['y']))
-            print(f'  S_A to 43000415: {d:.2f} yd (want >= 21.0)')
+            notes.append(f'  S_A to 43000415: {d:.2f} yd (want >= 21.0)')
             if d < 21.0:
                 problems.append(f'S_A is {d:.2f} yd from 43000415 (want >= 21.0)')
         u17 = [u for u in units if int(u['leg']) == 1 and int(u['seq']) == 17]
@@ -28448,11 +28518,11 @@ def test_hall_of_thanes_magmatus_stands_r2():
             problems.append('leg 1 seq 17 has no unit rows')
         else:
             ds = [d2(S_A, (float(u['x']), float(u['y']))) for u in u17]
-            print(f'  S_A to units (1,17): {[round(v, 2) for v in ds]} (want >= 33.0)')
+            notes.append(f'  S_A to units (1,17): {[round(v, 2) for v in ds]} (want >= 33.0)')
             if min(ds) < 33.0:
                 problems.append(f'S_A is {min(ds):.2f} yd from a unit of (1,17) (want >= 33.0)')
         d = d2(S_MB, mag_xy)
-        print(f'  S_MB to Magmatus: {d:.2f} yd (want 26.5-28.5)')
+        notes.append(f'  S_MB to Magmatus: {d:.2f} yd (want 26.5-28.5)')
         if not 26.5 <= d <= 28.5:
             problems.append(f'S_MB is {d:.2f} yd from Magmatus (want 26.5-28.5)')
         for guid, want in ((21400104, 25.0), (21400094, 30.0), (21400103, 30.0)):
@@ -28461,7 +28531,7 @@ def test_hall_of_thanes_magmatus_stands_r2():
                 problems.append(f'the map 3065 spawn list has no {guid}')
                 continue
             d = d2(S_MB, (sp['x'], sp['y']))
-            print(f'  S_MB to {guid}: {d:.2f} yd (want >= {want:.1f})')
+            notes.append(f'  S_MB to {guid}: {d:.2f} yd (want >= {want:.1f})')
             if d < want:
                 problems.append(f'S_MB is {d:.2f} yd from {guid} (want >= {want:.1f})')
         tail = [u for u in units if int(u['leg']) == 1 and 26 <= int(u['seq']) <= 31]
@@ -28469,13 +28539,13 @@ def test_hall_of_thanes_magmatus_stands_r2():
             problems.append('leg 1 seq 26-31 has no unit rows')
         else:
             ds = [d2(S_MB, (float(u['x']), float(u['y']))) for u in tail]
-            print(f'  S_MB to units (1,26)-(1,31): {[round(v, 2) for v in ds]} (want >= 30.0)')
+            notes.append(f'  S_MB to units (1,26)-(1,31): {[round(v, 2) for v in ds]} (want >= 30.0)')
             if min(ds) < 30.0:
                 problems.append(f'S_MB is {min(ds):.2f} yd from a unit of (1,26)-(1,31) (want >= 30.0)')
 
     old_errors = PC.clearance_errors(old, old_units, 3065, scope=PC.scope_rows((1, 0, 28)))
     new_errors = PC.clearance_errors(rows, units, 3065, scope=PC.scope_rows((1, 0, 32)))
-    print(f'  plan_clearance: old {len(old_errors)} errors, new {len(new_errors)} errors (want 62 / 53)')
+    notes.append(f'  plan_clearance: old {len(old_errors)} errors, new {len(new_errors)} errors (want 62 / 53)')
     if len(old_errors) != 62 or len(new_errors) != 53:
         problems.append(f'plan_clearance errors are {len(old_errors)} / {len(new_errors)}, want 62 / 53')
 
@@ -28498,7 +28568,7 @@ def test_hall_of_thanes_magmatus_stands_r2():
     )
     for e in sorted(set(new_errors) - old_mapped):
         ok = any(rx.search(e) for rx in accepted)
-        print(f'  new plan_clearance error ({"accepted" if ok else "OTHER"}): {e}')
+        notes.append(f'  new plan_clearance error ({"accepted" if ok else "OTHER"}): {e}')
         if not ok:
             problems.append(f'new plan_clearance error: {e}')
 
@@ -28543,6 +28613,8 @@ def test_hall_of_thanes_magmatus_stands_r2():
             problems.append(f'a re-run of the tactic rows gives {got}, want {want_rows}')
 
     if problems:
+        for note in notes:
+            print(note)
         for p in problems:
             print('   ', p)
         for k in sorted(k for k in rows if k[0] == 1 and 12 <= k[1] <= 33):
@@ -28563,6 +28635,7 @@ def test_hall_of_thanes_north_room_r3():
     hall's north edge into the off-mesh pit. Two move rows (M_A at the west ramp's head, M_B on the north-room floor)
     put the whole party on the north-room floor before pull groups 14-17; leg 0 seq 15-21 move to seq 17-23."""
     problems = []
+    notes = []
     path = os.path.join(ROOT, 'sql', 'world', HOT_NORTH_R3)
     if not os.path.exists(path):
         return [f'{HOT_NORTH_R3} is missing']
@@ -28632,8 +28705,8 @@ def test_hall_of_thanes_north_room_r3():
         bx, by = float(b_row['x']), float(b_row['y'])
         d_a = math.dist((ax, ay), (25.3, 52.0))
         d_b = math.dist((bx, by), (24.8, 60.3))
-        print(f'  M_A {ax:.3f} {ay:.3f} -> ramp point (25.3, 52.0): {d_a:.2f} yd (want <= 20.0)')
-        print(f'  M_B {bx:.3f} {by:.3f} -> ramp foot (24.8, 60.3): {d_b:.2f} yd (want <= 6.0)')
+        notes.append(f'  M_A {ax:.3f} {ay:.3f} -> ramp point (25.3, 52.0): {d_a:.2f} yd (want <= 20.0)')
+        notes.append(f'  M_B {bx:.3f} {by:.3f} -> ramp foot (24.8, 60.3): {d_b:.2f} yd (want <= 6.0)')
         if ax > 31.0 or ay > 40.0:
             problems.append(f'M_A is at {ax:.3f} {ay:.3f}, want x <= 31.0 and y <= 40.0')
         if bx > 31.0 or by < 60.0:
@@ -28645,7 +28718,7 @@ def test_hall_of_thanes_north_room_r3():
 
     old_errors = PC.clearance_errors(old, old_units, 3065, scope=PC.scope_rows((0, 0, 21)))
     new_errors = PC.clearance_errors(rows, units, 3065, scope=PC.scope_rows((0, 0, 23)))
-    print(f'  plan_clearance: old {len(old_errors)} errors, new {len(new_errors)} errors (want 31 / 32)')
+    notes.append(f'  plan_clearance: old {len(old_errors)} errors, new {len(new_errors)} errors (want 31 / 32)')
     if len(old_errors) != 31 or len(new_errors) != 32:
         problems.append(f'plan_clearance errors are {len(old_errors)} / {len(new_errors)}, want 31 / 32')
 
@@ -28662,7 +28735,7 @@ def test_hall_of_thanes_north_room_r3():
     )
     for e in sorted(set(new_errors) - old_mapped):
         ok = any(rx.search(e) for rx in accepted)
-        print(f'  new plan_clearance error ({"accepted" if ok else "OTHER"}): {e}')
+        notes.append(f'  new plan_clearance error ({"accepted" if ok else "OTHER"}): {e}')
         if not ok:
             problems.append(f'new plan_clearance error: {e}')
 
@@ -28686,6 +28759,8 @@ def test_hall_of_thanes_north_room_r3():
                     problems.append(f'{HOT_NORTH_R3}: {table}.{col} is {len(val)} characters, want <= 255: {line[:60]}')
 
     if problems:
+        for note in notes:
+            print(note)
         for p in problems:
             print('   ', p)
         for k in sorted(k for k in rows if k[0] == 0 and 13 <= k[1] <= 23):
@@ -31732,6 +31807,11 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_leg8_keeper_loot_1217()
     print('blackrock_depths leg 8 keeper loot 1217:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackrock_depths_keeper_binding_and_pool_miss_1219()
+    print('blackrock_depths keeper binding and pool miss 1219:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

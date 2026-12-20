@@ -113,6 +113,13 @@ TEMPLATE_NOTES = {
         "1 (default): a party with no warrior tank and another healer may give the tank role to a paladin or druid with "
         "no tank talents. 0: only a talented tank is read from its Righteous Fury / Bear Form (a protection paladin, a "
         "druid in Bear Form); a retribution or holy paladin wearing the aura is not the tank.",
+    "AiPlayerbot.TravelPathWorkers":
+        "-1 (default): from the CPU count (one less than the cores, at most 4). Threads that search a bot's long travel "
+        "route while the world is still, at the start of the bot pass; the bot waits for its route instead of the whole "
+        "server waiting for it. 0: the route is searched in the bot's own turn, as before",
+    "AiPlayerbot.TravelPathSliceUs":
+        "the longest time in microseconds one bot pass gives the travel path workers (8000 by default); the slice ends "
+        "early once no route is waiting, and it counts against the pool budget",
 }
 
 # Keys whose behaviour the census cannot show in a "consumed by" column, and that a reader needs in words.

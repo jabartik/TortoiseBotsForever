@@ -97,6 +97,7 @@ struct RunRec
     uint32 pauses = 0, deaths = 0, wipes = 0;
     uint32 eventSeq = 0;        // the seq of the newest event (0: none yet)
     bool stopped = false;       // `.tb run stop` took effect (the run's own state stays what it was)
+    bool corrupt = false;       // the death containers failed their bounded walk (CheckRunRecord, 1215): stopped, never ticked again
     std::string stopReason;
     std::deque<RunEvent> events;                    // capped at kEventRing, oldest dropped
     // The state of each plan boss the run KNOWS: entry -> dead. Only the S6 glue sets an entry (from the boss creature it read), so an entry that was
@@ -194,7 +195,6 @@ struct RunRec
     // The game time of the last refused loot-method restore log: one line per kLootRestoreRefusedLogMs while a
     // paused run retries the restore every observation.
     uint32 lootRestoreRefusedLogMs = 0;
-
     // ---- S9 (package C9): what the run keys and the step-end events read. Plain data from the last tick's facts: the facts the policy decided on. ----
     std::string carrier;                         // the bot a loot / open / use_item step goes to (empty on any other step)
     std::string itemKey;                         // the step's item and whether the carrier holds it ("5397:held" | "5397:missing"; empty: the step has no item)
@@ -234,6 +234,12 @@ inline bool IsPlayerLed(RunRec const& rec) { return !rec.commander.IsEmpty(); }
 // player's walk, the capture records the policy's ticks, and an empty capture folder would only be a read path that
 // answers with no rows.
 RunRec* Find(ObjectGuid leader);
+// Run-heap-corrupt (1215): the bounded check of a record's death containers (TbRunSanity.h), run at fixed host sites; `site` names the
+// caller. True when the record is sane (or null / already flagged). On a failure it logs one `BOTCORRUPT` line and, with
+// TortoiseBots.Run.CorruptAbort on (the default), aborts so the box keeps a core of the first corrupt sight; with the key off the
+// record is stopped ("run record corrupt") and never ticked again. `stopRun` false only marks the record (StopRun passes it: the stop
+// that is running ends the run once and returns its own outcome). World thread only.
+bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun = true);
 // A leader or bound member of a run whose live read let its whole fight go (DungeonRun::CombatLetGo): the setup
 // teleport and summon paths read its combat flag as quiet.
 bool CombatLetGoFor(ObjectGuid bot);
@@ -305,13 +311,13 @@ struct StartOutcome
 // `fromStep` (`.tb run start <leader> <plan> from step N|leg L`): a placed start; the run begins at that plan index and a walk back never goes before it.
 // `untilStep`/`untilText` (`.tb run start ... until boss|step N|leg L`, resolved by PreflightStart): the step the run stops before.
 StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0, size_t untilStep = size_t(-1),
-    std::string const& untilText = {});
+    std::string const& untilText = {}, size_t walkFrom = size_t(-1));
 
 // Issue #139: the opt-in player-led start. `commander` is the player who typed `lead=player` (he leads the party), `tank` the bot named on the command.
 // Nothing is bound (every bot of the party is commanded by the player already, `not-commanded` otherwise); nothing changes when a code is returned.
 // Codes: those of StartRun, plus disabled commander-is-bot not-grouped raid not-leader group-bound no-bots group-too-large not-controllable not-live
 // bot-bound tank-not-in-party tank-not-bot no-tank not-commanded.
-StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan const* plan, uint32 nowMs);
+StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0);
 
 struct StopOutcome
 {

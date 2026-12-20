@@ -1179,6 +1179,42 @@ TortoiseBots.Run.GmObserver = 1
 TortoiseBots.Run.SelfRecover = 1
 
 #
+#    TortoiseBots.Run.SelfAdjust
+#        Description: Lets the host answer three dungeon-run pauses itself without changing any plan row when the policy asks
+#                     for it: a rest row at its cap waits while paused for the party's lines (98 % health, 95 % healer
+#                     mana, all alive and out of combat), at most 180 s, then replans from the same step; a body-join pause
+#                     whose fight is over replans from the same step after 5 s out of combat with 0 dead; a pause naming
+#                     one unit of its own row that blocks the pull kills exactly that unit (no loot or XP) and replans
+#                     from the same step (one HELP; refused for a boss or encounter member, a dead or fighting or far
+#                     unit, a dead or fighting party, a player-led run and a raid). 0 off: every pause stands as before.
+#                     1 on. 2 dry: decides and logs only, nothing is counted or acted on. Re-read by .reload config; a
+#                     running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.SelfAdjust = 0
+
+#
+#    TortoiseBots.Run.SelfAdjustMaxPerRun
+#        Description: The most self-adjust remedies one run spends in its whole life (0-20): at most 2 per step and at most 1
+#                     of rest-retry and fight-over. A spent budget leaves the pause standing with `self-adjust budget
+#                     spent (k of n)`. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     6
+#
+
+TortoiseBots.Run.SelfAdjustMaxPerRun = 6
+
+#
+#    TortoiseBots.Run.SelfAdjustMaxKills
+#        Description: The most kill-help self-adjust remedies one run spends of its SelfAdjustMaxPerRun budget (0-10):
+#                     at most 2 kills per step. A spent budget leaves the pause standing with `self-adjust budget spent
+#                     (k of n)`. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     3
+#
+
+TortoiseBots.Run.SelfAdjustMaxKills = 3
+
+#
 #    TortoiseBots.Run.RestLines
 #        Description: The run's rest gate lines, as six percentages "<start health> <start healer mana> <start other mana>
 #                     <end health> <end healer mana> <end other mana>" (each 1-100, an end at least its start): the gate
@@ -1235,6 +1271,21 @@ TortoiseBots.Run.RestCapSec = 60
 TortoiseBots.Run.RestCapExtend = 1
 
 #
+#    TortoiseBots.Run.CorruptAbort
+#        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
+#                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around
+#                     a lifted lead's attack and the put-back of its hold. A record that fails the walk (a node chain that never ends, more
+#                     than 64 names in deadNow or more than 65536 in diedAtMs/incidentDead, a chain shorter than its size) logs one
+#                     `BOTCORRUPT run=... site=... prev=... container=... size=...`
+#                     line. With 1 the world server then aborts, so the box keeps a core of the first corrupt sight (a corrupt record
+#                     otherwise hangs the world thread). With 0 that run is stopped with the note "run record corrupt" and never ticked
+#                     again; the other runs and the server go on. Reread on `.reload config`.
+#        Default:     1
+#
+
+TortoiseBots.Run.CorruptAbort = 1
+
+#
 #    TortoiseBots.Run.PatrolWaitSec
 #        Description: How long a pull step waits for a hostile patrol of its entries that stands outside its radius, in
 #                     seconds (5-600). A shorter authored timeout_s on the row still caps it, and so does the PatrolWaitCapSec
@@ -1263,6 +1314,32 @@ TortoiseBots.Run.PatrolLapSec = 90
 #
 
 TortoiseBots.Run.PatrolWaitCapSec = 1800
+
+#
+#    TortoiseBots.Run.TwoLapRowTimeout
+#        Description: With 1, a stand-pull wait for a patrol whose lap the glue could not read from its waypoint path is
+#                     capped by the row's authored timeout_s, as a read lap already is: a shorter row timeout ends the wait
+#                     when it runs out instead of the fixed one or two patrol loops. With 0 an unread lap keeps the fixed
+#                     loops (today's behaviour). Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.TwoLapRowTimeout = 0
+
+#
+#    TortoiseBots.Run.FightBackRangedFollow
+#        Description: With 1, after a stand-pull fight-back row's pull has gone out and its tank hold is released, ranged
+#                     members and healers on the firing stand's side of the fight-back point (even within 15 yd of it) or
+#                     farther than 15 yd from it are walked to it (one per tick, farthest first) while the fight is on and
+#                     the tank is within its roam reach of the point on the fight-point side; a healer only when the point
+#                     stays in its heal reach and sight of the tank (the released tank's fight tether is tank-relative); a
+#                     tank that leaves that anchor cancels outstanding follow walks and holds. With 0 nothing walks them
+#                     after the release (today's behaviour). Re-read by .reload config; a running run uses the new value
+#                     on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.FightBackRangedFollow = 0
 
 #
 #    TortoiseBots.Run.PullStallSec
@@ -1330,17 +1407,176 @@ TortoiseBots.Run.WadeDepthYd = 2.03128
 TortoiseBots.Run.StandHoldRecallSec = 0
 
 #
+#    TortoiseBots.Run.StandHoldRangedHitKeep
+#        Description: On a stand-pull row's engaged fight, a ranged attacker on a member other than the tank that stands
+#                     past the chase edge of the stand (10 yd) is not counted toward the 3 s release, so the tank keeps
+#                     holding the stand while the ranged damage dealers handle it. A member under 50% hp, a healer hit
+#                     out of the tank's heal reach and the tank under 50% hp still release at once. 0 keeps the old count:
+#                     any attacker on a member releases the tank after 3 s. Re-read by .reload config; a running run uses
+#                     the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandHoldRangedHitKeep = 0
+
+#
+#    TortoiseBots.Run.StandPullAdoptArrival
+#        Description: A stand-pull row whose fight opens at the stand before its pullback went out (the walkers reached the
+#                     stand first, so no pull armed the leash or the tank's hold) counts that fight as the row's pull: the
+#                     leash and the tank's hold arm as after a pullback, it counts as one pull round (so the stalled-pull
+#                     guard does not fire on it), `stand-pull-adopt` is logged, and the row's own pullback still goes out
+#                     for the units left once that fight is over. Scholomance step 23: the lap guard
+#                     drew the walkers to the stand and a member stepped off it under attackers. 0 keeps the old behaviour
+#                     (no leash). Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullAdoptArrival = 0
+
+#
+#    TortoiseBots.Run.PostClearTetherYd
+#        Description: When a stand-pull pull row clears and the next row is a rest or wait_clear row, the run arms a
+#                     post-clear tether anchored on the cleared row's stand (its leash anchor while the leash is on, else
+#                     its fight point, else its stand) for at most 120 s: while a member is in combat the fight tether
+#                     uses that anchor and the smaller of AiPlayerbot.DungeonRunFightTetherYd and this value, and holds
+#                     melee members on every target, not only a runner. A step change, a dead lead bot, the lead bot
+#                     in combat, the lead bot or any member more than this value plus 5 yd from the tether point, a
+#                     new stand pull leash or the key read as 0 drops it. 0 keeps today's behaviour (off).
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PostClearTetherYd = 0
+
+#
+#    TortoiseBots.Run.StandPullShotAbortYd
+#        Description: A no-walk, non-body stand-pull row's shot walk (the core pull action walking the tank at the unit before
+#                     any fight starts) that carries the lead more than this many yards from where the pullback order went
+#                     out with no fight yet aborts the pull, never while the tank is casting: the tank walks back to the
+#                     stand for the next gate pass, `stand-pull-shot-abort` is logged, and the abort counts toward the
+#                     8-abort pause ("8 shots lost sight"). 0 keeps the 10-yd recall path.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullShotAbortYd = 0
+
+#
+#    TortoiseBots.Run.RefusedTeleportRetry
+#        Description: When a lead bot's skip teleport order is refused before the lead bot moves and no party member was
+#                     moved, the retry is no longer treated as an approved skip: the lead bot reaching its point (or
+#                     coming into sight of it) cancels the pending skip instead of sending the teleport again. Off keeps
+#                     today's behaviour (the retry stays approved and sends again). Re-read by .reload config; a running
+#                     run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RefusedTeleportRetry = 0
+
+#
 #    TortoiseBots.Run.StealthPassedDeadClear
 #        Description: A pull or boss row the run walked past while its pack was stealthed stays a live unpulled pack
 #                     (the held lead's target bounds refuse its camp) until the pack dies in a later fight. On, the row
 #                     leaves that set once the glue proves the pack dead: a unit of the row's entries in its camp read
 #                     dead, with no live unit of its entries in the fight, a complete combat read while the party fights,
 #                     and no other pull or boss row listing that unit's entry at that place. Off, the row stays counted
-#                     as unpulled. Re-read by .reload config; a running run uses the new value on its next tick.
+#                     as unpulled.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
 
 TortoiseBots.Run.StealthPassedDeadClear = 0
+
+#
+#    TortoiseBots.Run.AmmoForeverCrafted
+#        Description: The hunter ammo refill also ranks the Forever crafted level-60 ammunition (Swiftfeather Arrow 274387,
+#                     Swiftstrike Shot 274388; ~24.6 DPS) for level-60 hunters. Off, the Thorium tier is the best ammo.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.AmmoForeverCrafted = 0
+
+#
+#    TortoiseBots.Run.AmmoFreeSlotReserve
+#        Description: Free ordinary-bag slots (backpack and plain bags, not quivers or pouches) the no-ammo-bag ammo
+#                     fallback keeps open when it creates new stacks (0-16). Top-ups of existing stacks take no slot and
+#                     are never limited. 0 keeps the old four-stack behaviour; 4 leaves 2 starting slots, one loot item
+#                     and one spare. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.AmmoFreeSlotReserve = 0
+
+#
+#    TortoiseBots.Run.StandPullWanderWaitSec
+#        Description: On a NoWalk stand-pull row whose units all move at random and stand off their own spawns (each spawn
+#                     still within the tank's shot), how long (0-60 seconds) the party waits at the firing stand for them to
+#                     wander back into shot. A unit that comes into shot is shot; at the ceiling the row pauses with its usual
+#                     line plus the wait, never a pull of its own. 0 keeps the first-tick pause and reads no spawn or
+#                     random-movement fact. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullWanderWaitSec = 0
+
+#
+#    TortoiseBots.Run.PatrollerShotGate
+#        Description: A stand pull's shot on a walking patroller waits for the patroller to walk into the row's radius
+#                     (as WaitForPatroller holds a plain pull's patroller) instead of shooting it on the first tick it is
+#                     in the lead bot's shot, and the stand shot is measured from the stand point instead of the lead bot
+#                     (which may stand up to 8 yd off it). A unit the step's fight already engaged is pulled where it
+#                     stands, and a patroller that walks no patrol is judged by the gate as before. 0 keeps the old
+#                     first-tick shot from the lead. Re-read by .reload config; a running run uses the new value on its
+#                     next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PatrollerShotGate = 0
+
+#
+#    TortoiseBots.Run.StandPullShotLosAhead
+#        Description: On a stand pull, line of sight must hold at the points the unit reaches 0.5, 1.0, 1.25, 1.5,
+#                     1.75, 2.0 and 2.25 s ahead along the waypoint path it walks (node-to-node legs, the core's 1.5 s early
+#                     relaunch on a leg longer than 3 s with no node delay, node delays and backwards paths; the live
+#                     spline on an ExactSpline path; from the arrived node when no spline runs), from the stand's point
+#                     and from the lead bot's own position while it stands within 8 yd of the stand, using the spell's
+#                     own sight query (the creature's hit-sphere point at its collision height moved toward the source by
+#                     min(distance, combat reach), the lead bot's phase shift and ModelIgnoreFlags::M2): a walker the
+#                     stand sees now but will lose sight of within the cast is not in shot yet (the gate keeps waiting
+#                     instead of shooting, and it is not taken as a no-sight step-off). A blocked sample logs
+#                     `stand-pull-ahead-blocked` at most once per 5 s per unit (step, unit, walker position, first
+#                     blocked offset and its point, stand or lead side); the `stand-pull-order` line also names the
+#                     walker and the last sample. A pull whose cast failed with SPELL_FAILED_LINE_OF_SIGHT and started
+#                     no fight is latched and ends at once with a `stand-pull-shot-los-failed` event instead of waiting
+#                     its no-fight timeout. 0 keeps today's shot at the edge of sight and the full wait. Re-read by
+#                     .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullShotLosAhead = 0
+
+#
+#    TortoiseBots.Run.StallShortStepOff
+#        Description: Only with AiPlayerbot.DungeonRunStallGuards on: a walk goal closer than 3.75 yd needs only 80% of
+#                     its distance in motion, not 3 yd, so a short step-off (line of sight) is not abandoned as a stall.
+#                     Read at config load; re-read by .reload config, so a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StallShortStepOff = 0
+
+#
+#    TortoiseBots.Run.ReviveStandRead
+#        Description: A walk back that owes the party's arrival at its stand (a wipe, revive or resume return) and has to
+#                     approach the stand's move point out of sight reads the stand for live hostiles before each approach
+#                     hop goes out, not only before the walk onto the point. A held stand refuses the approach and pauses
+#                     (or settles on an earlier point) as the walk onto it does. 0 keeps the old order (the hop goes out
+#                     unread). Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.ReviveStandRead = 0
 
 #
 #    TortoiseBots.Run.EnterServerAreaTriggers
@@ -1374,6 +1610,134 @@ TortoiseBots.Run.EnterServerAreaTriggers = 0
 TortoiseBots.Run.QuestSteps = 1
 
 #
+#    TortoiseBots.Run.LootAheadOnDeath
+#        Description: A wanted add that dies near the run's lead while the party fights (a loot row of the same leg names its
+#                     item and no party bag holds it) is remembered, and its body is looted at the first out-of-combat tick,
+#                     ahead of the rest of the plan, before its corpse despawns. The glue scans the dead bodies of the wanted
+#                     entries within 80 yd of the lead; a mark is acted on only within 60 yd of the lead, and the unpulled-pack
+#                     and live-hostile vetoes still hold. If the fight outlasts the body, nothing changes: the loot rows hand over
+#                     or pause as they do without this key.
+#        Default:     0
+#
+
+TortoiseBots.Run.LootAheadOnDeath = 0
+
+#
+#    TortoiseBots.Run.HunterLoneWolf
+#        Description: A hunter bot that knows Lone Wolf (415370) dismisses its pet out of combat and does not call,
+#                     revive or initialize one, nor receive an automatic starter pet on login or level-up, so the
+#                     talent's +20% damage bonus is not zeroed by an active pet. A dead pet already out is revived once
+#                     and then dismissed; dismissal waits while the pet is fighting a hostile creature. An explicit
+#                     player pet order wins: an ordered pet or a `pet call` request is kept until a follow or dismiss
+#                     order. Read on every tick; `.reload config` applies the new value on the bot's next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HunterLoneWolf = 0
+
+#
+#    TortoiseBots.Run.CorpseLootPathCache
+#        Description: Cache each party member's navmesh path read to a loot row's candidate corpse for 5 seconds. When a
+#                     member or corpse has not moved, the member is on the same map and copy, and the read is under 5 s
+#                     old, the same reachability answer is reused instead of running a path query per member per corpse
+#                     every tick (a raid can read 40 members x every candidate corpse). With 0 the host queries every path
+#                     on every tick as before. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.CorpseLootPathCache = 0
+
+#
+#    TortoiseBots.Run.WipeReturnOwnStand
+#        Description: After a wipe on a stand-pull row, the firing stand of that pull is no refusal for the wipe return
+#                     when the only live units holding it are the pull's own pack (the units it would take from the stand)
+#                     and no member is in combat. Without it, the return refuses the stand while its own pack stands on it
+#                     ("the firing stand of step N is still held"), and every resume refuses it again. A unit a member still
+#                     fights keeps the stand refused, as does any other live pack that holds it.
+#        Default:     0
+#
+
+TortoiseBots.Run.WipeReturnOwnStand = 0
+
+#
+#    TortoiseBots.Run.TetherIdleGuard
+#        Description: A fight-tether walk back (a dungeon run member past the bound of the tank, or of the stand, walked back inside it)
+#                     is not made when its end point lies inside an idle pack's wake range plus 2 yd, or its navmesh route passes one.
+#                     The walk tries a ring of points about the tank (for a healer, about the tank within its heal reach, with horizontal
+#                     room for the landing floor), nearest the member first, and takes the first whose landing floor (at its own height)
+#                     is clear of every idle wake range, in sight of the tank, off every keep-out and mine ring (the active stand leash's
+#                     wider clearance while a pull holds the member) and free of hazards, and reached by a complete route passing no idle
+#                     pack. The final point after a hazard shortening is checked again, and a walk under way is re-read from its remaining
+#                     spline (also after the core re-paths it) and stopped when an idle pack now lies on it. None fits: no walk, and the
+#                     member is backed off as it is today. Bots in a running dungeon run only; the stand-pull leash's own walks are
+#                     unchanged.
+#        Default:     0
+#
+
+TortoiseBots.Run.TetherIdleGuard = 0
+
+#
+#    TortoiseBots.Run.MidBindResume
+#        Description: `.bot run start` with no `from` and no `until` words, on a lead that already stands in the plan's
+#                     instance, reads the plan's steps from the live world and starts at the first step that still has
+#                     a living enemy or an unopened object. The party replays the plan's own move points from the nearest
+#                     walked point after the last portal to that step, never cutting straight across; the start distance
+#                     check measures to that point. A player-led run starts at that step with the earlier steps done. If
+#                     every step reads cleared the start is refused ("every step of <plan> is already cleared; nothing
+#                     to run"). Console `.tb run start`, Lua `startrun`, `.tb run replan`, `prekill` and starts with
+#                     `from` or `until` words are unchanged. Read at each start, so `.reload config` applies to the next
+#                     start.
+#        Default:     0
+#
+
+TortoiseBots.Run.MidBindResume = 0
+
+#
+#    TortoiseBots.Run.TetherHoldAfterChecks
+#        Description: The fight tether's target hold (the unit the member was walked back from is neither picked nor reached toward for
+#                     8 s) is stamped only once the walk is actually made: after the party-walk guard, the walk-back veto and the
+#                     walk being remembered all pass. Off, the hold is stamped when the walk is chosen, as before.
+#        Default:     0
+#
+
+TortoiseBots.Run.TetherHoldAfterChecks = 0
+
+#
+#    TortoiseBots.Run.BlinkIdleGuard
+#        Description: A mage's Blink in a dungeon run is cast only where its landing point (current position plus 20 yd along the
+#                     facing, at ground height) is at least each idle pack's pull-aggro waking range away (a living aggressive
+#                     hostile creature not in combat with the party and not crowd-controlled). Otherwise the mage does not Blink
+#                     and may still walk. Outside dungeon runs nothing changes.
+#        Default:     0
+#
+
+TortoiseBots.Run.BlinkIdleGuard = 0
+
+#
+#    TortoiseBots.Run.LeashLivePath
+#        Description: When a stand-pull leash holds a dungeon run member whose point move is already running (launched before the
+#                     leash took hold, so it has no guarded-route record), the supervision reads that move's live spline before it
+#                     walks on: the remaining route must not pass an idle pack's waking range and the destination must pass the
+#                     leash's stand and keep-out checks. A move that passes is recorded for the usual recheck; one that fails is
+#                     stopped on the spot. Player-ordered moves and hazard step-outs are skipped. Bots in a running dungeon run only.
+#                     Off by default: a point move with no record is left alone as before. Read every tick, so `.reload config` applies it.
+#        Default:     0
+#
+
+TortoiseBots.Run.LeashLivePath = 0
+
+#
+#    TortoiseBots.Run.RestFightIdleMates
+#        Description: On a rest, wait_clear or wait_object row, a pull or boss row of the plan counts as engaged (so a caster hitting
+#                     from its camp is taken rather than left alone) only when 2 or more of its units fight the party. A single
+#                     fighting unit leaves the row unpulled and its idle camp refused. Off keeps today's rule: one fighting unit
+#                     engages the whole row. Read at load and on `.reload config`; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RestFightIdleMates = 0
+
+#
 #    TortoiseBots.Run.HeldLeadJoinsOwnRow
 #        Description: The held run lead out of the fight joins its own current pull or boss row's pack when that pack aggroes a party
 #                     member standing within the lift's reach (15 yd) of the lead: its attacker on that member may be taken even while
@@ -1386,7 +1750,121 @@ TortoiseBots.Run.QuestSteps = 1
 TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 
 #
+#    TortoiseBots.Run.PatrolGateDirection
+#        Description: A stand-pull pull row's other patrol that stands past the clearance but within 20 yd beyond it, on the
+#                     lead bot's floor, still holds the pull unless it is seen walking away (its next point farther from the
+#                     lead bot and not nearer the pull's way); a patrol whose walk cannot be read (standing at a node) holds
+#                     too. Off keeps today's clearance by distance only. Re-read on .reload config; a running run uses the
+#                     new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PatrolGateDirection = 0
+
+#    TortoiseBots.Run.IgnoreUnattackable
+#        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
+#                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once
+#                     and follows the walk instead of holding on self-defence. A member with any attackable combat target is
+#                     never dropped, and the run's other combat rules are unchanged. Re-read on .reload config; a running
+#                     run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.IgnoreUnattackable = 0
+
+#
+#    TortoiseBots.Run.CastPushbackBound
+#        Description: Bounds how long the AI waits through cast pushbacks (each hit that pushed a cast bar back was
+#                     added to the engine's wait, so a long pull shot under many attackers could leave the bot unable
+#                     to melee, use a defensive cooldown or drink a potion). 0 keeps today's behaviour exactly. On, write
+#                     "<count>,<seconds>" with two positive numbers (a comma or spaces between them): when a cast has been
+#                     pushed back more than count times or by more than seconds beyond its base cast time, the bot cancels
+#                     it and the engine re-arms so the next tick can act normally. Re-read by .reload config; a running
+#                     cast uses the new value on its next pushback. An unreadable value keeps the bound off.
+#        Default:     0
+#
+
+TortoiseBots.Run.CastPushbackBound = 0
+
+#
+#    TortoiseBots.Run.ChasePathCache
+#        Description: While a stand-pull leash holds a dungeon run member, the gate that decides whether the core chase or follow may run
+#                     caches its navmesh route geometry per member, target and requested end point for 250 ms instead of reading the path
+#                     every engine tick; every call still reads the live idle packs against that cached route. A
+#                     guarded chase whose goal the mesh snapped off itself (a target on a ledge, a unit in geometry) stops re-sending
+#                     that off-mesh goal and walks the route to the target at the ordinary standoff only after the ordinary walk reached
+#                     its own endpoint (a walk stopped short retries the ordinary guard); a guarded follow settles only at its full
+#                     route's end for the same slot (a moved slot or a walk stopped short retries; a chase fallback that cannot move waits before retrying). Bots in a running dungeon run only. Off by default: every tick reads the route as before.
+#                     Read on use, so `.reload config` applies it and a running run uses it on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.ChasePathCache = 0
+
+#
+#    TortoiseBots.Run.StandPullAwayLocate
+#        Description: When a stand-pull row's own formation is alive out of sight at the end of its wait (nothing of it read
+#                     within 72 yd of the row's point), the run locates a living body of it (an eligible escort when the
+#                     named body is not one) and pulls it where it stands when the actual route from the lead bot is
+#                     complete and no other live pack's reach plus 8 yd lies along it; the route is re-read while the pull
+#                     is in flight. Otherwise the row is passed (skipped, not cleared) with a named note, never paused. A
+#                     NoWalk row follows this key too. Off keeps today's pause at the end of the wait. Re-read on .reload config;
+#                     a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullAwayLocate = 0
+
+#
+#    TortoiseBots.Run.BodyPullFloorFilter
+#        Description: On a body-pull row's way scan and the tank's outbound walk route check, an idle unit more than 6 yd
+#                     above or below the scanned step-off point that neither a direct sight line nor a navmesh route
+#                     from the tank reaches (another floor) is not counted: it cannot wake on the way. Off keeps today's
+#                     rule: every hostile in the scan or beside the route vetoes the way. Re-read by .reload config; a
+#                     running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.BodyPullFloorFilter = 0
+
+#
+#    TortoiseBots.Run.StandPullBodyAfterLap
+#        Description: On a body-pull row whose stand cannot see the unit, the tank's body pull (party placement,
+#                     way scan and step-off walk) arms once one lap of the no-sight wait has passed, with the
+#                     step-off point cached from the last out-of-sight read, instead of only while the unit is in
+#                     the no-LOS band and outside the row radius; with TortoiseBots.Run.StandPullShotLosAhead also
+#                     on, a walker the stand sees now but not at its stand-side ahead sample is cached the same
+#                     way with a point that sees both the walker now and the blocked sample; the party placement
+#                     then ticks every tick to its 20 s pause or completion, and the scan and walk are not retired
+#                     by the patroller wait. Off keeps today's rule. Re-read by .reload config; a running run uses
+#                     the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullBodyAfterLap = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
+#
+#    TortoiseBots.Run.LedgeHold
+#        Description: With this on, in a RUNNING, BOT-ONLY dungeon run (not player-led, no real player in the group),
+#                     while the run's current row (or the row of the armed stand-pull leash) has a `ledge` line
+#                     (`ai_dungeon_step.ledge`, "ax ay bx by", near side = LEFT of the directed line a -> b; NULL/empty =
+#                     off) and the run's lead bot or the member itself is in combat now, a hostile unit beyond the ledge
+#                     (signed distance < +2 yd: past the line or within 2 yd of it on the near side) is never chased by
+#                     any member including the tank: reach melee / reach spell / MoveIntoRange do not walk toward it, a
+#                     core chase of it under way is ended every engine tick, and Charge, Intercept, Feral Charge and the
+#                     warrior gap closer are not cast at it. Members keep it as their target and still attack it from
+#                     where they stand when in reach (casts, taunts, melee in range). Target picks, follows, point moves,
+#                     boss-tactic moves, flees, Blink, raw splines and player orders are not changed by the hold. Paused
+#                     runs, player-led runs and parties with a real player have no hold. Off (default): rows with a
+#                     ledge line behave as before. Read at configuration load (.reload config applies it); with the key
+#                     off the run table is not scanned.
+#        Default:     0
+#
+
+TortoiseBots.Run.LedgeHold = 0
+
 #
 #    TortoiseBots.Bg.Enable
 #        Description: The battleground round: fill a human's WSG/AB queue with pool bots, accept the bots' invitations, take them

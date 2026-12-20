@@ -1,6 +1,7 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
 #include "host/travel/TbTravelNodeCore.h"
+#include "host/travel/TbAsyncTravelPath.h"
 #include "WorldPosition.h"
 #include "GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"
@@ -32,6 +33,7 @@
 #include "VMapManager.h"
 
 #include <numeric>
+#include <optional>
 #include <iomanip>
 #include <cstring>
 #include <mutex>
@@ -1730,6 +1732,16 @@ void WorldPosition::ExcludeSteepSlopes(PathGenerator&) { }
 
 std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
+    // On a travel path worker each search is a checkpoint: it may wait for the next slice before and after it, and only the
+    // search itself runs next to other workers' searches (host/travel/TbAsyncTravelPath.h).
+    tbhost::travel::asyncpath::StepBegin();
+    std::vector<WorldPosition> path = PathStepFrom(startPos, pathfinder, bot, forceNormalPath);
+    tbhost::travel::asyncpath::StepEnd();
+    return path;
+}
+
+std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
+{
     TortoiseBots::perfguard::ScopedStep perfWork("pathfind");
     std::hash<std::thread::id> hasher;
     uint32 instanceId;
@@ -1757,8 +1769,15 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 
     // One query: ForeverCore's PathGenerator has no steep-slope exclusion (ExcludeSteepSlopes is empty here), so the
     // strict-then-permissive retry the Turtle build runs would repeat the identical search and double every failed step.
-    pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
-    points = pathfinder->GetPath();
+    {
+        // A worker's search shares the navmesh with the other workers' tile loads (the tiles above are loaded before
+        // this lock: a load waits for every reader to finish).
+        std::optional<MMAP::NavMeshReadLock> navLock;
+        if (tbhost::travel::asyncpath::OnWorkerThread())
+            navLock.emplace();
+        pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
+        points = pathfinder->GetPath();
+    }
 
     if (bot && dynamic_cast<Transport*>(bot->GetTransport()))
     {
