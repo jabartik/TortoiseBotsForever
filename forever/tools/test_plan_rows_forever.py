@@ -9181,6 +9181,8 @@ SL_BASE = '2026_12_03_91_tortoisebots_plan_stratholme_live.sql'
 SL_MIG = '2026_12_08_01_tortoisebots_plan_stratholme_live_pulls_fix.sql'
 SL_FOLD = '2026_12_19_06_tortoisebots_plan_stratholme_live_fold_chain.sql'
 SL_FOLD_DIGEST = '5eb9acb64647d8f0c8bf9046434882bf'
+SL_239_NAME = 'stratholme_live_strat_239_wipe'
+SL_239 = '2026_12_20_06_tortoisebots_plan_stratholme_live_strat_239_wipe.sql'
 SL_MESH = os.path.join(ROOT, 'data', 'stratholme-live-mesh-points.tsv')
 SL_HOPS = os.path.join(ROOT, 'data', 'stratholme-live-hops.tsv')
 SL_FORMATIONS = os.path.join(ROOT, 'data', 'plans', 'formations-map329.tsv')
@@ -16426,7 +16428,7 @@ SL_PAIR24 = '2026_12_10_42_tortoisebots_plan_stratholme_live_pair_24.sql'
 # The live-layout files from other branches after the mouth stand: the tests below pin their own migration's rows.
 SL_LATER_SKIP = ('stratholme_live_patrol_first', 'stratholme_live_north_stand', 'stratholme_live_trio_stand_c3',
                  'stratholme_live_pause_stands_r14', 'stratholme_live_seam_r15', 'stratholme_live_east_skel_r16',
-                 'stratholme_live_ghoul_first_r17', 'stratholme_live_east_mouth_nowalk_r18')
+                 'stratholme_live_ghoul_first_r17', 'stratholme_live_east_mouth_nowalk_r18', SL_239_NAME)
 
 
 def test_stratholme_live_malor():
@@ -17372,6 +17374,124 @@ def test_stratholme_live_fold_chain():
     digest = hashlib.md5('\n'.join(lines).encode()).hexdigest()
     if digest != SL_FOLD_DIGEST:
         problems.append(f'the folded rows digest {digest}, not {SL_FOLD_DIGEST}')
+    return problems
+
+
+SL_SPAWNS = os.path.join(ROOT, 'data', 'plans', 'spawns-map329.tsv')
+SL_PATHS = os.path.join(ROOT, 'data', 'plans', 'paths-map329.tsv')
+
+
+def test_stratholme_live_strat_239_wipe():
+    """Steps 238/239 (live): the group 0 plain pull took the Gallant 20054205 and its mate (10424/10425) with the Defender, and the
+    Gallant's lane passes 8.7 and 5.7 yd from the group 4 Sorcerer 20054168 (formation 20054146, which assists): the party wiped
+    at step 239. The pair is a no-walk stand pull from the ramp stand (seq 20), right before the descent, centred on its home;
+    group 0 keeps the rest, the static trio then group 4 follow, and the Sorcerer is not engaged before group 4. Replays the
+    first engagement of every lane phase in shot of the stand."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_239)
+    if not os.path.exists(mig):
+        return [f'{SL_239} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=SL_LATER_SKIP)
+    rows, units = final_plan('stratholme_live', skip=SL_LATER_SKIP[:-1])
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_239)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (3, 257, 58, 220):
+        problems.append(f'the plan counts are {counts}, not (3, 257, 58, 220)')
+    head = next((line for line in text.splitlines() if line.startswith('-- stratholme_live: map ')), '')
+    if head != '-- stratholme_live: map 329, 3 legs, 257 steps, 58 pull groups, 220 unit rows':
+        problems.append(f'the header {head!r} does not say the plan counts {counts}')
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(2) not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+            problems.append(f'the migration writes {m.group(1)} {m.group(2)}, not only step and unit rows')
+    # the pair's stand pull: right after seq 20 (the ramp stand), before every descent row
+    stand, pull = rows.get((2, 20)), rows.get((2, 21))
+    if not stand or stand['kind'] != 'move':
+        return problems + ['leg 2 seq 20 is not the ramp stand move']
+    want_pull = ('pull', 3552.18, -3028.45, 125.0, 3.0, 16785408, '10425,10424')
+    got_pull = (pull['kind'], round(float(pull['x']), 3), round(float(pull['y']), 3), round(float(pull['z']), 3),
+                float(pull['radius']), int(pull['flags']), pull['entries']) if pull else None
+    if got_pull != want_pull:
+        problems.append(f'leg 2 seq 21 is {got_pull}, not {want_pull}')
+    for k in range(0, 21):
+        if rows.get((2, k)) != before_rows.get((2, k)):
+            problems.append(f'leg 2 seq {k} changed (only seq 21 on may)')
+    for k, r in before_rows.items():
+        if k[0] == 2 and k[1] >= 21:
+            n = rows.get((2, k[1] + 1))
+            if not n or any(n[c] != r[c] for c in r if c not in ('seq', 'entries', 'comment')):
+                problems.append(f'old leg 2 seq {k[1]} is not seq {k[1] + 1} unchanged')
+    g0 = rows.get((2, 25))
+    if not g0 or g0['kind'] != 'pull' or g0['entries'] != '10421,10423,10390,10391' or int(g0['flags']) != 0:
+        problems.append(f'group 0 (leg 2 seq 25) is {g0 and (g0["kind"], g0["entries"], g0["flags"])}')
+    # unique unit ownership: no unit row (entry, x, y, z) of leg 2 sits under two pull rows, the pair only under seq 21
+    owner = collections.defaultdict(list)
+    for u in units:
+        if int(u['leg']) == 2:
+            owner[(int(u['entry']), round(float(u['x']), 2), round(float(u['y']), 2))].append(int(u['seq']))
+    for key, seqs in owner.items():
+        if len(seqs) != 1:
+            problems.append(f'unit {key} sits under pull rows {seqs}: one owner each')
+    for key in ((10425, 3551.27, -3029.28), (10424, 3552.18, -3028.45)):
+        if owner.get(key) != [21]:
+            problems.append(f'the pair unit {key} is owned by {owner.get(key)}, not [21]')
+    pulls = sorted(k[1] for k, v in rows.items() if k[0] == 2 and v['kind'] == 'pull')
+    # order: the pair, group 0, the static trio / group 4 ... the pair before every walk row after seq 20
+    if pulls[:3] != [21, 25, 26]:
+        problems.append(f'leg 2 pull order starts {pulls[:3]}, not [21, 25, 26] (the pair, group 0, group 4)')
+    if (2, 26) in rows and rows[(2, 26)]['entries'] != '10422,10423,10421':
+        problems.append('leg 2 seq 26 is not group 4')
+    # first-engagement replay: the pair is pulled from the stand; the join ring (SL_JOIN_YD) closes over every unit in the
+    # lane phase the Gallant is in shot at; the Sorcerer 20054168 and its formation 20054146 are never in that set
+    spawns, paths = {}, collections.defaultdict(list)
+    for line in open(SL_SPAWNS, encoding='utf-8'):
+        if line.startswith('#') or not line.strip():
+            continue
+        g, e, x, y, z, mt, _k, pth = line.split()
+        spawns[int(g)] = (int(e), float(x), float(y), float(z), int(mt), int(pth))
+    for line in open(SL_PATHS, encoding='utf-8'):
+        if line.startswith('#') or not line.strip():
+            continue
+        pth, node, x, y, z = line.split()
+        paths[int(pth)].append((int(node), float(x), float(y), float(z)))
+    form = _sl_formations()
+    gallant, mate, sorcerer = 20054205, 20300965, 20054168
+    sx, sy, sz = float(stand['x']), float(stand['y']), float(stand['z'])
+    lane = [(n[1], n[2], n[3]) for n in sorted(paths[800542050])]
+    home = spawns[gallant][1:4]
+    phases = [('home',) + tuple(home)] + [('node %d' % (i + 1),) + p for i, p in enumerate(lane)]
+    in_shot = [ph for ph in phases if math.dist((sx, sy, sz), ph[1:]) <= SL_IN_SHOT]
+    if not in_shot:
+        problems.append('the Gallant is never in shot of the ramp stand')
+    sorc_group = {g for g, ldr in form.items() if ldr == 20054146} | {20054146}
+    log = []
+    for name, px, py, pz in in_shot:
+        pos = {g: (v[1], v[2], v[3]) for g, v in spawns.items() if v[5] == 0 or g in (gallant, mate)}
+        pos[gallant] = (px, py, pz)
+        engaged, todo = {gallant, mate}, [gallant, mate]
+        while todo:
+            a = todo.pop()
+            for g, q in pos.items():
+                if g not in engaged and math.dist(pos[a], q) <= SL_JOIN_YD:
+                    engaged.add(g)
+                    todo.append(g)
+            for g, ldr in form.items():
+                if (ldr == form.get(a, a) or g == form.get(a, a)) and g not in engaged:
+                    engaged.add(g)
+                    todo.append(g)
+        log.append((name, 'seq 21', sorted(engaged)))
+        if engaged & (sorc_group | {sorcerer}):
+            problems.append(f'the pair pulled at lane phase {name} engages the Sorcerer/group 4 formation: {sorted(engaged & (sorc_group | {sorcerer}))}')
+    d_home = math.dist((sx, sy, sz), (3552.18, -3028.45, 125.0))
+    if not (SL_SHOT[0] <= d_home <= SL_SHOT[1]):
+        problems.append(f'the ramp stand is {d_home:.1f} yd from the pair, outside the {SL_SHOT} shot window')
+    # no pull before group 4 owns the Sorcerer (10422 at its home), and no row before seq 26 holds its formation
+    sorc_home = spawns[sorcerer][1:4]
+    for k in sorted(k for k in rows if k[0] == 2 and k[1] < 26 and rows[k]['kind'] == 'pull'):
+        if math.dist(sorc_home, (float(rows[k]['x']), float(rows[k]['y']), float(rows[k]['z']))) <= float(rows[k]['radius']) + 10.0:
+            problems.append(f'pull seq {k[1]} (radius {rows[k]["radius"]}) reaches the Sorcerer 20054168 before group 4')
     return problems
 
 
@@ -29177,6 +29297,11 @@ def main():
     bad += bool(problems)
     problems = test_stratholme_live_fold_chain()
     print('stratholme_live fold chain:', 'PASS' if not problems else 'FAIL')
+    for problem in problems[:20]:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_strat_239_wipe()
+    print('stratholme_live strat 239 wipe:', 'PASS' if not problems else 'FAIL')
     for problem in problems[:20]:
         print('   ', problem)
     bad += bool(problems)
