@@ -28994,6 +28994,7 @@ SCHOLO_FOLD_MIG = os.path.join(
     ROOT, 'sql', 'world', '2026_12_20_00_tortoisebots_plan_scholomance_live_chain_fold.sql')
 
 
+DAL_FULL6_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_30_tortoisebots_plan_city_of_dalaran_full6_rows_1221.sql')
 DAL_RUN5_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_10_tortoisebots_plan_city_of_dalaran_run5_route_fold.sql')
 
 
@@ -29006,7 +29007,7 @@ def test_city_of_dalaran_run5_route_fold_1220():
     if not os.path.exists(DAL_RUN5_MIG):
         return [f'{os.path.basename(DAL_RUN5_MIG)} is missing']
     text = open(DAL_RUN5_MIG, encoding='utf-8').read()
-    base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_RUN5_MIG))
+    base_rows, base_units = final_plan(name, skip=(os.path.basename(DAL_RUN5_MIG), os.path.basename(DAL_FULL6_MIG)))
     got, got_units = final_plan(name, upto=DAL_RUN5_MIG)  # the plan as this migration leaves it
     pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
     if header_counts(DAL_RUN5_MIG, name) != (8, 167, pulls, len(got_units)):
@@ -29087,8 +29088,8 @@ def test_city_of_dalaran_circle_stand_pull_1220():
         return [f'{os.path.basename(DAL_PIT30_MIG)} is missing']
     text = open(DAL_PIT30_MIG, encoding='utf-8').read()
     problems = []
-    base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_PIT30_MIG))
-    got, got_units = final_plan(name)
+    base_rows, base_units = final_plan(name, skip=(os.path.basename(DAL_PIT30_MIG), os.path.basename(DAL_FULL6_MIG)))
+    got, got_units = final_plan(name, upto=DAL_PIT30_MIG)
     pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
     if header_counts(DAL_PIT30_MIG, name) != (8, 167, pulls, len(got_units)):
         problems.append(f'header counts {header_counts(DAL_PIT30_MIG, name)}, rows {(8, 167, pulls, len(got_units))}')
@@ -29116,6 +29117,91 @@ def test_city_of_dalaran_circle_stand_pull_1220():
         problems.append('the migration is not idempotent')
     return problems
 
+
+
+
+def test_city_of_dalaran_full6_rows_1221():
+    """City of Dalaran (TBF #1265, run dal-full6-1221-2056): the seven live edits of run 6 (bridge v1-v3, r8, r9, fix1 step 15
+    via row, fix2 step 31 dry rows) plus the Atrexis boss stand are one generated delete-and-insert of legs 0 and 1.
+    167 -> 175 steps; the red-first spots: leg 1 seq 0 via, the step 30 bridge rows, the r9 second stand pull and the
+    step 31 dry rows; the boss stand row in leg 0 is the part that was not live-proved."""
+    name = 'city_of_dalaran'
+    if not os.path.exists(DAL_FULL6_MIG):
+        return [f'{os.path.basename(DAL_FULL6_MIG)} is missing']
+    text = open(DAL_FULL6_MIG, encoding='utf-8').read()
+    problems = []
+    base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_FULL6_MIG))
+    got, got_units = final_plan(name, upto=DAL_FULL6_MIG)
+    pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
+    if header_counts(DAL_FULL6_MIG, name) != (8, 175, pulls, len(got_units)):
+        problems.append(f'header counts {header_counts(DAL_FULL6_MIG, name)}, rows {(8, 175, pulls, len(got_units))}')
+    if (len(base_rows), len(got), len(base_units), len(got_units)) != (167, 175, 132, 138):
+        problems.append(f'steps/units {len(base_rows)}/{len(base_units)} -> {len(got)}/{len(got_units)}, want 167/132 -> 175/138')
+    if any(l.startswith('UPDATE') or 'SET `seq`' in l for l in text.splitlines() if not l.startswith('--')):
+        problems.append('the migration must delete and insert, never UPDATE (seq)')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('conflict markers in the migration')
+    for leg in (0, 1):
+        for table in ('ai_dungeon_step_unit', 'ai_dungeon_step'):
+            if f"DELETE FROM `{table}` WHERE `plan` = 'city_of_dalaran' AND `leg` = {leg};" not in text:
+                problems.append(f'no delete of {table} leg {leg}')
+    for key in base_rows:
+        if key[0] not in (0, 1) and got.get(key) != base_rows[key]:
+            problems.append(f'step {key} changed outside legs 0 and 1')
+    again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(DAL_FULL6_MIG))
+    if again != got or sorted(map(str, again_units)) != sorted(map(str, got_units)):
+        problems.append('the migration is not idempotent')
+    for leg in (0, 1):
+        seqs = sorted(k[1] for k in got if k[0] == leg)
+        if seqs != list(range(len(seqs))):
+            problems.append(f'leg {leg} is not numbered 0..{len(seqs) - 1}')
+
+    def at(key):
+        r = got.get(key)
+        return None if r is None else (r['kind'], round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3), int(r['flags']))
+
+    stand_pull = 8192 | 16777216 | 67108864
+    want = {
+        # spot step 15 (fix1): the dry via row west of the pit, then the old first hop
+        (1, 0): ('move', 225.022, 332.222, 58.335, 0), (1, 1): ('move', 233.0, 316.0, 58.8, 0),
+        # step 30 (bridge v1-v3, r8): rest far from the pack, bridge fight point, v3 firing stand
+        (1, 13): ('rest', 236.333, 217.733, 63.957, 1048576), (1, 14): ('move', 230.267, 198.2, 62.757, 0),
+        (1, 15): ('move', 230.25, 186.5, 60.395, 0),
+        # step 31 (fix2): three dry rows in front of the stand pull, then the pull with FightBack + NoWalk + StandPull
+        (1, 16): ('move', 226.289, 183.378, 60.25, 0), (1, 17): ('move', 230.267, 198.2, 62.757, 0),
+        (1, 18): ('move', 230.25, 186.5, 60.395, 0), (1, 19): ('pull', 222.0, 170.0, 59.0, stand_pull),
+        # r9: the second stand pull right after step 30
+        (1, 20): ('move', 230.267, 198.2, 62.757, 0), (1, 21): ('move', 226.289, 183.378, 60.25, 0),
+        (1, 22): ('pull', 222.0, 170.0, 59.0, stand_pull),
+        (1, 23): ('move', 226.289, 183.378, 60.25, 0), (1, 24): ('wait_clear', 223.378, 173.78, 58.9, 0),
+        (1, 27): ('boss', 226.93, 175.73, 59.29, 262144),
+        # Atrexis boss stand (NOT live-proved): a move row at the stand, the boss pulled from it, NoSkip kept
+        (0, 14): ('move', 235.023, 312.993, 58.591, 0), (0, 15): ('boss', 235.023, 312.993, 58.591, 262144 | 8192),
+    }
+    for key, row in want.items():
+        if at(key) != row:
+            problems.append(f'leg {key[0]} seq {key[1]} is {at(key)}, want {row}')
+    if got[1, 19]['entries'] != got[1, 22]['entries'] or got[1, 19]['radius'] != got[1, 22]['radius']:
+        problems.append('the second stand pull is not a copy of the first (centre, radius, entries)')
+
+    def units_at(leg, seq):
+        return sorted((int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3)) for u in got_units
+                      if int(u['leg']) == leg and int(u['seq']) == seq)
+
+    if len(units_at(1, 19)) != 6 or units_at(1, 19) != units_at(1, 22):
+        problems.append('the six unit rows of the stand pull are not copied to the second stand pull')
+    if [u for u in got_units if int(u['leg']) == 1 and int(u['seq']) in (15, 16, 17, 18, 20, 21)]:
+        problems.append('unit rows sit on a move row of leg 1')
+    if len(units_at(0, 15)) != len([1 for u in base_units if u['leg'] == 0 and u['seq'] == 14]) or units_at(0, 14):
+        problems.append('the Atrexis unit rows did not follow the boss row to seq 15')
+    # no straight hop from the Atrexis pit edge across the water: the first leg 1 row is the dry via
+    if (at((1, 0)) or ('',))[0] != 'move' or math.dist((float(got[1, 0]['x']), float(got[1, 0]['y'])), (233.0, 316.0)) < 1:
+        problems.append('leg 1 seq 0 must be the via row west of the pit, not the old 233.0 316.0 hop')
+    for u in got_units:
+        s = got.get((int(u['leg']), int(u['seq'])))
+        if s is None or s['kind'] not in ('pull', 'boss'):
+            problems.append(f"unit row leg {u['leg']} seq {u['seq']} is not on a pull or boss step")
+    return problems
 
 
 def test_scholomance_live_chain_fold_1220():
@@ -31989,6 +32075,11 @@ def main():
     bad += bool(problems)
     problems = test_city_of_dalaran_circle_stand_pull_1220()
     print('city_of_dalaran circle stand pull 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_city_of_dalaran_full6_rows_1221()
+    print('city_of_dalaran full6 rows 1221:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
