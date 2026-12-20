@@ -1831,6 +1831,19 @@ TortoiseBots.Run.BodyPullFloorFilter = 0
 TortoiseBots.Run.StandPullBodyAfterLap = 0
 
 #
+#    TortoiseBots.Run.PackMopUp
+#        Description: A pull step whose fight is over, whose only living pack unit spawned in the step's radius but now
+#                     stands out of combat past it (within 45 yd of the pull point) and did not come within the patrol
+#                     wait, is pulled once by the tank (note "mop-up <entry> <guid> <yards>") before the run pauses
+#                     with "pack not cleared". At most one mop-up pull per unit per step; a boss, a flier and a unit
+#                     farther out keep the pause. Re-read by .reload config; a running run uses the new value on its
+#                     next tick.
+#        Default:     1
+#
+
+TortoiseBots.Run.PackMopUp = 1
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Run.LedgeHold

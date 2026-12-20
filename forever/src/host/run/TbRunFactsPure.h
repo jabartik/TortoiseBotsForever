@@ -1822,6 +1822,45 @@ struct StandPullUnitObs
     std::uint32_t cycleMs = 0;
 };
 using StandPullUnitReadFn = std::function<void(std::uint64_t handle, bool wantLos, StandPullUnitObs& out)>;
+// The step-off search's rays (TbRunFacts.cpp ReadStepOffPoint): every 2 yd out to limitYd along the straight way from the stand (sx, sy) to the
+// unit's flat direction (dx, dy), which must be longer than 0; a BODY row whose straight ray found nothing tries the same samples along the ray
+// turned -12 deg, then +12 deg (kStepOffProbeTurnDeg; a stand whose straight line is nicked by a wall corner still sees the walker from the side).
+// `visit` judges one point (ground, dry, sight, navmesh: every check of the straight ray, unchanged) and answers true to take it. Plain rows read the
+// straight ray only, exactly as before. The straight ray is exhausted before any turned one starts. True when a point was taken.
+constexpr float kStepOffProbeTurnDeg = 12.0f;
+struct StepOffProbe
+{
+    float angleDeg = 0.0f; // 0, -12 or +12 off the way to the unit
+    float yd = 0.0f;       // flat distance from the stand along that ray
+    float x = 0.0f, y = 0.0f;
+};
+template <class Visit>
+inline bool ScanStepOffProbes(float sx, float sy, float dx, float dy, float limitYd, bool bodyRow, Visit&& visit)
+{
+    float const flat = std::hypot(dx, dy);
+    if (flat <= 0.0f)
+        return false;
+    float const nx = dx / flat, ny = dy / flat;
+    float const angles[3] = {0.0f, -kStepOffProbeTurnDeg, kStepOffProbeTurnDeg};
+    for (int a = 0; a < (bodyRow ? 3 : 1); ++a)
+    {
+        float const rad = angles[a] * 3.14159265358979f / 180.0f;
+        float const c = std::cos(rad), sn = std::sin(rad);
+        float const rx = nx * c - ny * sn, ry = nx * sn + ny * c;
+        for (float yd = 2.0f; yd <= limitYd + 0.01f; yd += 2.0f)
+        {
+            StepOffProbe p;
+            p.angleDeg = angles[a];
+            p.yd = yd;
+            p.x = sx + rx * yd;
+            p.y = sy + ry * yd;
+            if (visit(p))
+                return true;
+        }
+    }
+    return false;
+}
+
 
 // UnitFact::losLead and UnitFact::patrols of a stand-pull row's units, residue and patrollers (the lists
 // PatrolStandPullGate and the boss stand pull judge), read only when the row has a shot (Facts::leadShotYd past the
