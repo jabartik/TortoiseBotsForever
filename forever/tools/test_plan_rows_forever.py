@@ -32154,7 +32154,8 @@ def main():
                       ('scholomance patrol steps 335/339 1265', test_scholomance_patrol_335_339_1265),
                       ('scholomance Barov packs steps 433-446 1265', test_scholomance_barov_packs_433_446_1265),
                       ('scholomance lap guard 10489 own pull step 23 1265', test_scholomance_lap_guard_10489_own_pull_1265),
-                      ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265)):
+                      ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265),
+                      ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
         for problem in problems:
@@ -32245,7 +32246,7 @@ def test_scholomance_scout_470_471_558_1265():
         return [f'{name} is missing']
     problems = []
     text = open(SCHOLO_470_MIG, encoding='utf-8').read()
-    b_rows, b_units = final_plan('scholomance', skip=name)
+    b_rows, b_units = final_plan('scholomance', skip=name, upto=name)
     got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
     m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
     counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
@@ -32351,6 +32352,99 @@ def test_scholomance_scout_470_471_558_1265():
             ns = 11 if seq == 9 else 14
         else:
             ns = shifted(leg, seq)
+        if not any(int(v['leg']) == leg and int(v['seq']) == ns and int(v['idx']) == int(u['idx']) and int(v['entry']) == int(u['entry'])
+                   for v in got_units):
+            problems.append(f'unit row {(leg, seq, u["idx"])} is lost')
+            break
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+SCHOLO_FULL5_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_29_tortoisebots_plan_scholomance_full_run5_live_fixes.sql')
+
+
+def test_scholomance_full_run5_live_fixes_1265():
+    """Full run 5's four live fixes, committed as the plan the run used. Leg 0: the hall patroller 10487 gets its own stand pull first (rest, move,
+    pull, wait_clear, rest at seq 58-62, no walk + fight back + way clearance), the old rows sit +5 / +3 / +1; the ghoul room pull 10485,10481,10495
+    has StandPullNoWalk. Leg 2: both Students stands (seq 9 and 12) are at 139.158 56.505 105.258. Header counts match, legs 0 and 2 are replaced by
+    delete and insert (no UPDATE), strings fit 255 characters, no conflict marker, other legs unchanged, replay is a no-op."""
+    name = os.path.basename(SCHOLO_FULL5_MIG)
+    if not os.path.exists(SCHOLO_FULL5_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_FULL5_MIG, encoding='utf-8').read()
+    b_rows, b_units = final_plan('scholomance', skip=name)
+    got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts:
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    if counts != (len(b_rows) + 5, sum(1 for s in b_rows.values() if s['kind'] == 'pull') + 1, len(b_units) + 1):
+        problems.append(f'the plan grows by {counts}, not 5 steps, 1 pull and 1 unit row')
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file UPDATEs a step table: legs 0 and 2 must be replaced by delete and insert')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    if 'step 312' not in text:
+        problems.append('the header does not name the next open stop, step 312')
+    SPB, NW, FB = 8192, 16777216, 67108864
+
+    def at(leg, seq):
+        return got.get((leg, seq)) or {'kind': None, 'entries': '', 'flags': -1, 'x': 0, 'y': 0, 'z': 0, 'param': -1}
+
+    def units_of(leg, seq):
+        return [u for u in got_units if int(u['leg']) == leg and int(u['seq']) == seq]
+
+    # leg 0 step 59: the hall patroller first
+    if [at(0, s)['kind'] for s in range(58, 65)] != ['rest', 'move', 'pull', 'wait_clear', 'rest', 'move', 'pull']:
+        problems.append('leg 0 seq 58-64 are not rest, move, pull 10487, wait_clear, rest, move, group 26 pull')
+    p = at(0, 60)
+    if str(p['entries']) != '10487' or int(p['flags']) != 83894400 or int(p['param']) != 12 or not int(p['flags']) & (SPB | NW | FB):
+        problems.append(f'leg 0 seq 60 is not the 10487 stand pull (stand + no walk + fight back, flags 83894400, param 12): {p["entries"]} {p["flags"]} {p["param"]}')
+    if [int(u['entry']) for u in units_of(0, 60)] != [10487]:
+        problems.append('leg 0 seq 60 does not have the one 10487 unit row')
+    st = at(0, 59)
+    if st['kind'] != 'move' or abs(float(st['x']) - 258.133) > 0.01 or abs(float(st['y']) - 135.467) > 0.01:
+        problems.append('leg 0 seq 59 is not the patroller stand 258.133 135.467')
+    g26 = at(0, 64)
+    if str(g26['entries']) != '10469,10477,10498' or abs(float(g26['x']) - 232.44) > 0.01 or abs(float(g26['y']) - 141.41) > 0.01:
+        problems.append('the group 26 pull is not at leg 0 seq 64')
+    # the ghoul room pull: StandPullNoWalk
+    ghoul = [r for (l, s), r in got.items() if l == 0 and r['kind'] == 'pull' and abs(float(r['x']) - 218.541) < 0.05 and abs(float(r['y']) - 99.641) < 0.05]
+    if len(ghoul) != 1 or int(ghoul[0]['flags']) != 83894272 or str(ghoul[0]['entries']) != '10485,10481,10495':
+        problems.append('the ghoul room pull at 218.541 99.641 is not 10485,10481,10495 with flags 83894272 (stand pull + no walk + fight back)')
+    # leg 2: the Students stands
+    for s in (9, 12):
+        r = at(2, s)
+        if r['kind'] != 'move' or (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3)) != (139.158, 56.505, 105.258):
+            problems.append(f'leg 2 seq {s} is not the Students stand 139.158 56.505 105.258')
+    # nothing else changed
+    def shifted(leg, seq):
+        if leg != 0:
+            return seq
+        return seq + 1 if seq >= 71 else seq + 3 if 62 <= seq <= 68 else seq + 5 if 58 <= seq <= 59 else seq
+    for (leg, seq), o in b_rows.items():
+        ns = shifted(leg, seq)
+        n = got.get((leg, ns))
+        want = {**o, 'seq': ns}
+        if (leg, seq) == (2, 9) or (leg, seq) == (2, 12):
+            want.update(x=139.158, y=56.505, z=105.258)
+        if o['kind'] == 'pull' and leg == 0 and abs(float(o['x']) - 218.541) < 0.05 and abs(float(o['y']) - 99.641) < 0.05:
+            want['flags'] = 83894272
+        if n is None or {k: (round(float(v), 3) if isinstance(v, float) else v) for k, v in n.items()} != \
+                {k: (round(float(v), 3) if isinstance(v, float) else v) for k, v in want.items()}:
+            problems.append(f'row {(leg, seq)} is not kept at seq {ns}')
+            break
+    for u in b_units:
+        leg, seq = int(u['leg']), int(u['seq'])
+        ns = shifted(leg, seq)
         if not any(int(v['leg']) == leg and int(v['seq']) == ns and int(v['idx']) == int(u['idx']) and int(v['entry']) == int(u['entry'])
                    for v in got_units):
             problems.append(f'unit row {(leg, seq, u["idx"])} is lost')
