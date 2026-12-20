@@ -11,6 +11,7 @@
 #include "Log.h"
 #include "StringFormat.h"
 
+#include "host/TbCharStore.h"
 #include "host/pool/TbPoolLineageStore.h"
 
 #include <algorithm>
@@ -30,6 +31,7 @@ namespace
 void Setup()
 {
     CharacterDatabase = FakePoolDatabase();
+    TbCharStore::ForgetColumnCounts();
     CharacterDatabase.extraTables["tortoise_bots_lineage"] = { "guid", "parent_guid", "founder_guid", "name", "race", "class", "created_at", "reached_60_at" };
     store::Load();
 }

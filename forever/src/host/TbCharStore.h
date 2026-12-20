@@ -93,6 +93,15 @@ inline ColumnCountCache& ColumnCounts()
     return cache;
 }
 
+// The complete answers belong to the one database the module runs against: they never change while it runs. The fake
+// databases in the check programs replace the database and change a table's shape between scenarios, so they clear
+// this cache with the database. Never called by the module.
+inline void ForgetColumnCounts()
+{
+    std::lock_guard<std::mutex> guard(ColumnCounts().lock);
+    ColumnCounts().complete.clear();
+}
+
 inline uint64 ColumnCount(std::string const& table, std::set<std::string> const& columns, bool* answered = nullptr)
 {
     if (answered)

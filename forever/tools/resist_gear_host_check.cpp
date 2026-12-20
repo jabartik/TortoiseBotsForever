@@ -28,6 +28,7 @@
 
 #include "TbBotMgr.h"
 #include "SpellMgr.h"
+#include "host/TbCharStore.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/data/TbResistData.gen.h"
 #include "ai/playerbot/policy/raid/ResistArmPolicy.h"
@@ -94,6 +95,7 @@ void Reset()
 {
     CharacterDatabase.rows.clear();
     CharacterDatabase.availableColumns = 7;
+    TbCharStore::ForgetColumnCounts();
     CharacterDatabase.failWrites = false;
     CharacterDatabase.selects = 0;
     CharacterDatabase.probes = 0;

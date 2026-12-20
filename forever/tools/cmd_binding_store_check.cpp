@@ -11,6 +11,7 @@
 #include "Log.h"
 #include "StringFormat.h"
 
+#include "host/TbCharStore.h"
 #include "host/cmd/TbCmdBindingStore.h"
 
 #include <cstdio>
@@ -64,6 +65,7 @@ void Reset(bool keepBindings = true, int columns = 5)
 {
     CharacterDatabase.rows.clear();
     CharacterDatabase.columns = columns;
+    TbCharStore::ForgetColumnCounts();
     CharacterDatabase.failInserts = false;
     CharacterDatabase.failDeletes = false;
     CharacterDatabase.failSchemaProbe = false;
