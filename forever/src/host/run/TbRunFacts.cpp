@@ -4708,7 +4708,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         // A body pull's row (kPlanFlagStandPullBody): its step-off point is judged on the navmesh (ReadStepOffPoint). Plain rows are unchanged.
         // The policy's own predicate: a player-led run and a row with no fight point are plain rows here too.
         bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);
-        fx::FillStandPullUnits(f, [&c, sightStand, bodyRow](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
+        fx::FillStandPullUnits(f, [&c, sightStand, bodyRow, row](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
         {
             ObjectGuid guid;
             if (!handle || !c.state || !c.state->handles.Resolve(handle, guid))
@@ -4743,7 +4743,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                         float const leadY = c.lead->GetPositionY();
                         float const leadZ = c.lead->GetPositionZ();
                         bool const fromLead = ai::PlanDistance(leadX, leadY, leadZ, sightStand->x, sightStand->y,
-                            sightStand->z) <= DungeonRun::kHoldReturnYd;
+                            sightStand->z) <= (row ? row->stepOffYd.value_or(DungeonRun::kHoldReturnYd) : DungeonRun::kHoldReturnYd);
                         o.aheadSamples = static_cast<std::uint32_t>(ahead.points.size());
                         if (ahead.points.empty())
                         {

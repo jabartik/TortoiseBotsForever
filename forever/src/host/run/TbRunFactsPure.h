@@ -2231,7 +2231,8 @@ inline bool UnseenStandPullRead(const DungeonRun::Run& r, ai::PlanStep const* st
     ai::PlanStep const* const st = DungeonRun::StandPullStand(r, *step);
     if (!st)
         return false;
-    if (ai::PlanDistance(x, y, z, st->x, st->y, st->z) <= DungeonRun::kHoldReturnYd)
+    // The row's own step_off_yd bounds the read (the policy's StandPullOwnSpawnsDead trusts the scan within the same bound).
+    if (ai::PlanDistance(x, y, z, st->x, st->y, st->z) <= step->stepOffYd.value_or(DungeonRun::kHoldReturnYd))
         return true;
     // ... and a body pull's walk to its step-off point, within the stand bound the policy allows it while the walk is
     // under way: its target may only come into the read from there. Read the step flags and Run fields directly: this
