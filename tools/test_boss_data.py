@@ -675,6 +675,14 @@ class BossDataTest(unittest.TestCase):
         self.assertTrue(any("1282843" in n and "dummy" in n for n in notes))
         self.assertTrue(any("Poisoned Blood" in n and "caster" in n for n in notes))
 
+    def test_has_number_reads_cpp_duration_literals(self):
+        lines = [(1, "{ SPELL_X, CstTarget::Tank, 3600ms, 6s, 10s }"), (2, "_events.Repeat(17s);")]
+        self.assertTrue(boss_data._has_number(lines, 6000))
+        self.assertTrue(boss_data._has_number(lines, 10000))
+        self.assertTrue(boss_data._has_number(lines, 17000))
+        self.assertFalse(boss_data._has_number(lines, 7000))
+        self.assertFalse(boss_data._has_number([(1, "// 6 s later")], 6000))
+
     def test_unknown_ok_reason_fails(self):
         rows = [ability(d="t=random;ok=banana"), add(),
                 phase("p1", "start", 1, source="boss.cpp:3")]
@@ -1038,11 +1046,40 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 417 bosses and 1495 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16,
+        # 424 bosses and 1520 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16, The Shaper's Terrace adds 7 bosses and 25,
         # The Drowned City adds 5 bosses and 16.
-        self.assertEqual(len(doc["bosses"]), 417)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1495)
+        self.assertEqual(len(doc["bosses"]), 424)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1520)
+
+    def test_shapers_rows_cite_the_pinned_core(self):
+        script = "src/server/scripts/Custom/Classic/instances/shapers_terrace/classic_instance_shapers_terrace.cpp"
+        pin = (ROOT / "forever" / "PINNED_CORE").read_text(encoding="utf-8").strip()
+        candidates = []
+        if os.environ.get("FOREVER_CORE"):
+            candidates.append(Path(os.environ["FOREVER_CORE"]))
+        candidates += [Path.home() / "ForeverCore", Path.home() / ("ForeverCore-" + pin[:9])]
+        text = None
+        for core in candidates:
+            if not (core / ".git").exists() and not (core / "src").exists():
+                continue
+            run = subprocess.run(["git", "-C", str(core), "show", f"{pin}:{script}"], capture_output=True, text=True)
+            if run.returncode == 0:
+                text = run.stdout
+                break
+        if text is None:
+            self.skipTest("no ForeverCore checkout at %s" % pin)
+        rows = [row for row in boss_data.read_rows(boss_data.DEFAULT_CSV)
+                if row["map"] == "the_shapers_terrace" and row["source"]]
+        with tempfile.TemporaryDirectory() as work:
+            target = Path(work) / script
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            cache = {}
+            for row in rows:
+                messages = list(boss_data.check_citations(
+                    row, boss_data.parse_source(row), Path(work), Path(work) / "kb", cache))
+                self.assertEqual(messages, [], row["key"])
 
     def test_committed_anchored_timers(self):
         rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
@@ -1461,11 +1498,11 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names, extra_maps=TRASH_MAPS)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        # 417 bosses and 1495 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16,
+        # 424 bosses and 1520 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16, The Shaper's Terrace adds 7 bosses and 25,
         # The Drowned City adds 5 bosses and 16.
-        self.assertEqual(len(doc["bosses"]), 417)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1495)
+        self.assertEqual(len(doc["bosses"]), 424)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1520)
 
 
     def test_every_panel_name_is_present(self):
@@ -2519,6 +2556,30 @@ EXPECTED_SOURCE_PROBLEMS = {
     # the Turtle V2 fixture DB the check reads, so their rows cannot resolve.
     ("ability-missing", 1292602): "Forever custom Anvilmar's Curse, not in the Turtle V2 fixture DB",
     ("ability-missing", 1293228): "Forever custom Combust, not in the Turtle V2 fixture DB",
+    # The Shaper's Terrace's spells are ForeverCore custom entries (added by the
+    # core's own sql/custom/world and its client): the Turtle core's spell_template
+    # has no row for any of them.
+    ("ability-missing", 1287747): "Tor'Rel Berserk, a Forever core spell",
+    ("ability-missing", 1287756): "Tor'Rel Fiery Talons, a Forever core spell",
+    ("ability-missing", 1310365): "Venomridge Poison Bolt Volley, a Forever core spell",
+    ("ability-missing", 1287872): "Direhorn Matriarch Tail Lash, a Forever core spell",
+    ("ability-missing", 1287876): "Direhorn Matriarch Trihorn Charge, a Forever core spell",
+    ("ability-missing", 1287886): "Direhorn Matriarch Puncture, a Forever core spell",
+    ("ability-missing", 1290463): "Nanaya Powerful Slam, a Forever core spell",
+    ("ability-missing", 1290464): "Nanaya Sonic Screech, a Forever core spell",
+    ("ability-missing", 1290510): "Nanaya Energized Red, a Forever core spell",
+    ("ability-missing", 1290511): "Nanaya Energized Blue, a Forever core spell",
+    ("ability-missing", 1290512): "Nanaya Energized Green, a Forever core spell",
+    ("ability-missing", 1290513): "Nanaya Energized Yellow, a Forever core spell",
+    ("ability-missing", 1290732): "Nanaya Root Self, a Forever core spell",
+    ("ability-missing", 1291167): "Nanaya Blizzard, a Forever core spell",
+    ("ability-missing", 1291176): "Nanaya Blast Wave, a Forever core spell",
+    ("ability-missing", 1291380): "Nanaya Chain Lightning, a Forever core spell",
+    ("ability-missing", 1310513): "Thunderhoof Chain Lightning, a Forever core spell",
+    ("phase-aura-missing", 1290510): "Nanaya Energized Red phase aura, a Forever core spell",
+    ("phase-aura-missing", 1290511): "Nanaya Energized Blue phase aura, a Forever core spell",
+    ("phase-aura-missing", 1290512): "Nanaya Energized Green phase aura, a Forever core spell",
+    ("phase-aura-missing", 1290513): "Nanaya Energized Yellow phase aura, a Forever core spell",
     # Alcaz Prison's three Forever custom spells: same missing fixture rows.
     ("ability-missing", 1271593): "Forever custom Fear, not in the Turtle V2 fixture DB",
     ("ability-missing", 1271604): "Forever custom Searing Scales, not in the Turtle V2 fixture DB",

@@ -14011,6 +14011,42 @@ static void TestPortalLanding()
         CHECK(Tick(crossing, upper).empty() && crossing.step == 3);
         CHECK(crossing.anchorZ == 294 && !crossing.walkBackDue);
     }
+    {
+        // A manual landing checkpoint with a binding player: the host pins the human's slot with the bot slots, and the
+        // party still completes once everybody (bots and the player) stands at the pool.
+        DungeonPlan mixedPlan = plan;
+        auto& gate = mixedPlan.steps[2];
+        gate.flags = ai::kPlanFlagLandingOnly;
+        gate.entry = 0;
+        gate.timeoutS = 0;
+        CHECK(ai::NormalizePlanStep(gate) == ai::PlanStepRefusal::None);
+        Facts source = lower;
+        PlayerFact human;
+        human.name = "Commander";
+        human.portalGuid = 77;
+        human.portalAtSource = true;
+        human.yd = 166;
+        source.players.push_back(human);
+        source.checkpointRoster = {22, 77, 11};
+        Facts arrived = upper;
+        PlayerFact landedHuman = human;
+        landedHuman.portalAtSource = false;
+        landedHuman.portalLanded = true;
+        arrived.players.push_back(landedHuman);
+        arrived.checkpointRoster = {11, 77, 22};
+        Run run = Start(&mixedPlan, 2);
+        CHECK(Tick(run, source).empty() && run.state == State::Paused);
+        CHECK(run.portalMembers == std::vector<std::uint64_t>({11, 22, 77}));
+        CHECK(Resume(run));
+        CHECK(Tick(run, arrived).empty() && run.step == 3);
+        // A different human identity after the pin still pauses for the original party.
+        Run changed = Start(&mixedPlan, 2);
+        CHECK(Tick(changed, source).empty() && changed.state == State::Paused);
+        CHECK(Resume(changed));
+        Facts substitute = arrived;
+        substitute.players.back().portalGuid = 78;
+        CHECK(Tick(changed, substitute).empty() && changed.state == State::Paused && changed.step == 2);
+    }
     Run before = r;
     Pause(before, "before dispatch");
     CHECK(Resume(before));

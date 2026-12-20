@@ -1133,6 +1133,139 @@ def fix_the_drowned_city(steps, units, log):
                "with the flood-quarter swim flag")
 
 
+# The Shaper's Terrace (map 3001, TBF #1265): the review fixes after the 0cecc2524 export. Every point below is a
+# checked position on the map's own mesh/terrain and the plan's clearance rules, so the export procedure reproduces the
+# shipped rows instead of undoing them.
+SHAPERS_APPROACHES = {
+    0: (-5837.515, -1043.370, 12.990),
+    1: (-5670.428, -1092.918, 10.800),
+    2: (-5868.880, -1254.800, -6.200),
+    3: (-6005.333, -1440.000, 4.908),   # on 3001_43_34's floor; 28.7 yd from the first live pack and reachable from the boss
+    4: (-5934.740, -1728.810, 9.260),
+    5: (-5847.170, -1763.147, 20.500),
+}
+SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
+SHAPERS_TAR_WAY = ((-5720.530, -1266.130, -0.070), (-5729.320, -1262.930, -5.400))  # dry hops over the ridge north of the tar pit
+SHAPERS_TAR_STAND = (-5734.000, -1284.000, -6.740)  # west shore: 18.8-25.6 yd from pull group 8, 22.7+ yd from pull group 12
+SHAPERS_SWIM_FLAG = 524288         # kPlanFlagSwimOk: the pool below the drop is deep water
+SHAPERS_STAND_FLAGS = 8192 | 16777216   # kPlanFlagStandPull | kPlanFlagStandPullNoWalk
+
+
+def fix_the_shapers_terrace(steps, units, log):
+    """The Shaper's Terrace review fixes (TBF #1265), applied to the 0cecc2524 export.
+
+    The pool below the drop is deep water: the landing row stays the export's original move, and the move after it
+    carries the swim flag, so map 3001 enters the swim mode without the key. The airborne Pterrordax 262000 has no floor
+    under it and leaves the walking plan. King Op's opening approach is a walkable mesh point on the boss floor. The pull
+    radii of groups 41, 49 and leg 3's group 0 stop covering the next pack of the same entry. The Seeping Slime is a
+    ranged no-walk stand pull from a stand clear of the exit trigger, after group 17 and before group 16; the two
+    Ravasaur juveniles beside Tor'Rel are the boss row's own units. Pull group 8 is a stand pull from the west shore
+    of the venomridge tar pit, reached over the ridge; pull group 9 stands in the tar and leaves the plan. Idempotent:
+    a second run changes nothing."""
+    def opening_move(leg):
+        moves = [s for s in steps if s['leg'] == leg and s['kind'] == 'move' and str(s['comment']) == 'to']
+        assert len(moves) == 1, (leg, [(s['seq'], s['comment']) for s in steps if s['leg'] == leg])
+        return moves[0]
+
+    # 1. every leg opens on the checked approach point; leg 0's move also lets the map swim out of the pool
+    for leg, point in sorted(SHAPERS_APPROACHES.items()):
+        row = opening_move(leg)
+        old = (row['x'], row['y'], row['z'])
+        row['x'], row['y'], row['z'] = point
+        if leg == 0:
+            row['flags'] = int(row['flags']) | SHAPERS_SWIM_FLAG
+        if old != point:
+            log.append(f"  fix: leg {leg} opening move: {old[0]:.3f} {old[1]:.3f} {old[2]:.3f} -> "
+                       f"{point[0]:.3f} {point[1]:.3f} {point[2]:.3f}")
+    # 2. the three radii that covered the next pull of the same entry
+    for leg, comment, radius in ((0, 'pull group 41', 12.0), (0, 'pull group 49', 12.0), (3, 'pull group 0', 10.0)):
+        row = next(s for s in steps if s['leg'] == leg and s['kind'] == 'pull' and str(s['comment']) == comment)
+        if float(row['radius']) != radius:
+            log.append(f"  fix: leg {leg} {comment}: radius {float(row['radius']):.1f} -> {radius:.1f} (keeps the next pack out)")
+            row['radius'] = radius
+    # 3. the Seeping Slime stand pull: group 17, the stand move, the stand-flagged group 15, then group 16
+    leg1 = sorted((s for s in steps if s['leg'] == 1), key=lambda s: s['seq'])
+    stand_comment = 'stand for pull group 15'
+    if not any(s['kind'] == 'move' and str(s['comment']) == stand_comment for s in leg1):
+        def leg1_pull(n):
+            return next(s for s in leg1 if s['kind'] == 'pull' and re.match(rf'pull group {n}(;|$)', str(s['comment'])))
+        s15, s16, s17 = leg1_pull(15), leg1_pull(16), leg1_pull(17)
+        i = leg1.index(s15)
+        assert leg1[i:i + 3] == [s15, s16, s17], [(s['seq'], s['comment']) for s in leg1[i:i + 3]]
+        std = {c: s15.get(c, 0) for c in s15}
+        std.update(kind='move', entry=0, x=SHAPERS_SLIME_STAND[0], y=SHAPERS_SLIME_STAND[1], z=SHAPERS_SLIME_STAND[2],
+                   radius=0.0, item=0, param=0, flags=0, timeout_s=0, entries='', comment=stand_comment)
+        s15['flags'] = SHAPERS_STAND_FLAGS
+        s15['comment'] = 'pull group 15; stand pull'
+        old_seq = {id(s): int(s['seq']) for s in leg1}
+        order = leg1[:i] + [s17, std, s15, s16] + leg1[i + 3:]
+        steps[:] = [s for s in steps if s['leg'] != 1] + order
+        for n, s in enumerate(order):
+            s['seq'] = n
+        seq_map = {old_seq[id(s)]: n for n, s in enumerate(order) if id(s) in old_seq}
+        for u in units:
+            if u['leg'] == 1:
+                u['seq'] = seq_map[int(u['seq'])]
+        log.append("  fix: leg 1: pull group 17, the Seeping Slime stand move, the stand pull (group 15), then group 16")
+    # 4. the airborne Pterrordax 262000 (no walkable floor under it)
+    for row in [s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and str(s['entries']) == '262000']:
+        seq = row['seq']
+        steps.remove(row)
+        units[:] = [u for u in units if not (u['leg'] == 0 and int(u['seq']) == int(seq))]
+        log.append(f"  fix: leg 0 {row['comment']}: dropped the airborne 262000 (no floor beneath it)")
+    # 5. the two Ravasaur juveniles beside Tor'Rel belong to his boss row
+    boss = next(s for s in steps if s['leg'] == 0 and s['kind'] == 'boss' and int(s['entry']) == 261811)
+    for comment in ('pull group 60', 'pull group 68'):
+        pull = next((s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and str(s['comment']) == comment), None)
+        if pull is None:
+            continue
+        moved = [dict(u, seq=boss['seq'], role='pack') for u in units
+                 if u['leg'] == 0 and int(u['seq']) == int(pull['seq'])]
+        assert moved and all(int(u['entry']) == 261898 for u in moved), (comment, moved)
+        units[:] = [u for u in units if not (u['leg'] == 0 and int(u['seq']) == int(pull['seq']))]
+        next_idx = max((int(u['idx']) for u in units if u['leg'] == 0 and int(u['seq']) == int(boss['seq'])), default=-1) + 1
+        for k, u in enumerate(moved):
+            u['idx'] = next_idx + k
+        units.extend(moved)
+        steps.remove(pull)
+        log.append(f"  fix: leg 0 {comment}: pulled 261898 moves into Tor'Rel's boss row")
+    ents = [e for e in str(boss['entries']).split(',') if e.strip()]
+    if '261898' not in ents:
+        boss['entries'] = ','.join(ents + ['261898'])
+    # 6. the venomridge tar pit (shaper-full1/full2 12-18): pull group 8 from the dry west shore, pull group 9 (in the tar) dropped
+    leg1 = sorted((s for s in steps if s['leg'] == 1), key=lambda s: s['seq'])
+    if not any(s['kind'] == 'move' and str(s['comment']) == 'stand for pull group 8' for s in leg1):
+        g8 = next(s for s in leg1 if s['kind'] == 'pull' and str(s['comment']) == 'pull group 8')
+        g9 = next(s for s in leg1 if s['kind'] == 'pull' and str(s['comment']) == 'pull group 9')
+        assert str(g8['entries']) == '262684' and str(g9['entries']) == '261779,261782', (g8['entries'], g9['entries'])
+        steps.remove(g9)
+        units[:] = [u for u in units if not (u['leg'] == 1 and int(u['seq']) == int(g9['seq']))]
+
+        def tar_move(point, comment):
+            return dict(kind='move', entry=0, x=point[0], y=point[1], z=point[2], radius=0.0, item=0, param=0,
+                        flags=0, timeout_s=0, entries='', comment=comment)
+        seq = int(g8['seq'])
+        for k, (point, comment) in enumerate(((SHAPERS_TAR_WAY[0], 'via: round the tar pit'),
+                                              (SHAPERS_TAR_WAY[1], 'via: round the tar pit'),
+                                              (SHAPERS_TAR_STAND, 'stand for pull group 8'))):
+            insert_step(steps, units, 1, seq + k, tar_move(point, comment))   # g8 (same dict) moves up each time
+        insert_step(steps, units, 1, int(g8['seq']) + 1, tar_move(SHAPERS_TAR_WAY[1], 'via: back round the tar pit'))
+        g8['flags'] = SHAPERS_STAND_FLAGS
+        g8['comment'] = 'pull group 8; stand pull'
+        log.append("  fix: leg 1: pull group 8 is a stand pull from the tar pit's west shore (two hops over the ridge, a hop "
+                   "back); pull group 9 (261779/261782 in the tar) dropped")
+    for leg in (0, 1):
+        renumber_leg(steps, units, leg)
+
+
+def fix_the_shapers_terrace_boss(P, log):
+    """Izha'Rel 253218 is the boss-row 'first' add: register it in the shared map 3001 boss table."""
+    cols, rows = P.get('ai_dungeon_boss', (['map', 'entry', 'name'], []))
+    if not any(int(r['map']) == 3001 and int(r['entry']) == 253218 for r in rows):
+        rows.append({c: (3001 if c == 'map' else 253218 if c == 'entry' else '') for c in cols})
+        log.append("  fix: ai_dungeon_boss: added map 3001 entry 253218 (Izha'Rel, Tor'Rel's first add)")
+
+
 # Fixes made after a plan's migration was applied. The exporter's run applies PLAN_FIXES then these; a re-anchor of the
 # applied file (--applied-input) applies only these, because PLAN_FIXES asserts the exporter's own input.
 LATER_FIXES = {}  # none yet: the leg 6 lane reorder (TBF #1078 rounds 2-3) was reverted and is tracked in its own issue
@@ -1148,6 +1281,10 @@ PLAN_FIXES = {
     'shadowfang_keep': fix_shadowfang_keep,
     'blackfathom_deeps': fix_blackfathom_deeps,
     'the_drowned_city': fix_the_drowned_city,
+    'the_shapers_terrace': fix_the_shapers_terrace,
+}
+PLAN_BOSS_FIXES = {
+    'the_shapers_terrace': fix_the_shapers_terrace_boss,
 }
 
 # Scarlet Monastery Cathedral (#959): the packs leg 0's route walks past are cleared on the way in.
@@ -1737,6 +1874,8 @@ def main():
     fixes = later if a.applied_input else ([fix] if fix else []) + later
     for f in fixes:
         f(steps, units, log)
+    if not a.applied_input and plan['plan'] in PLAN_BOSS_FIXES:
+        PLAN_BOSS_FIXES[plan['plan']](P, log)
     # idx again 0.. inside each step
     units.sort(key=lambda u: (u['leg'], u['seq'], u['idx']))
     n = defaultdict(int)

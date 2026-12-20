@@ -676,7 +676,7 @@ def heading_slugs(text):
 def _has_number(lines, number):
     token = re.compile(rf"(?<!\d){number}(?!\d)")
     product = re.compile(r"(?<![\w.])\d+(?:\s*\*\s*\d+)+(?![\w.])")
-    duration = re.compile(r"(?<![\w.])(\d+)\s*(ms|s)(?![\w.])")
+    duration = re.compile(r"(?<![\w.])(\d+)(ms|s)(?![\w.])")
     for _, text in lines:
         if token.search(text):
             return True

@@ -101,6 +101,20 @@ BOSS_OWN_YD = 15.0
 # A plan's zero boss radius loads as this (DungeonPlanPolicy.h kPlanDefaultBossRadius): the live boss step lists only creatures
 # within its radius (TbRunFactsPure.h:791), so an `entries` add outside it is not in the fight and stays alive.
 BOSS_DEFAULT_RADIUS_YD = 30.0
+# Per-map clearance settings shared by the CLI and the plan tests: custom maps whose live spawns all carry high guids
+# (`pool_twins_only=True` keeps them, dropping only a high-guid pool twin beside a low-guid spawn), and each map's
+# ambient creatures and DNT triggers that are not hostile packs (`neutral`).
+MAP_OPTIONS = {
+    3001: {
+        'neutral': (1420, 2914, 4953, 13321, 261791, 261866, 261941, 261952, 261980, 263277, 263458, 263460,
+                    263461, 263462, 263714, 263715, 263716, 263717, 263878, 272457, 272458, 272459, 272460),
+        'pool_twins_only': True,
+    },
+    2970: {
+        'neutral': (263055, 263061, 263064),
+        'pool_twins_only': True,
+    },
+}
 DEFAULT_DZ = 8.0
 # Stacked-floor plans whose geometry needs more than the default one-storey band: Scholomance's first-room patrol lane runs
 # 9-10 yd below its stand and Gnomeregan's wall side packs 18-21 yd below the approach.
@@ -111,16 +125,6 @@ def plan_dz(plan):
     """The height band `dz` for `plan`: its override in PLAN_DZ, else DEFAULT_DZ."""
     return PLAN_DZ.get(plan, DEFAULT_DZ)
 
-
-# Per-map clearance settings shared by the CLI and the plan tests: custom maps whose live spawns all carry high guids
-# (`pool_twins_only=True` keeps them, dropping only a high-guid pool twin beside a low-guid spawn), and each map's
-# ambient creatures and DNT triggers that are not hostile packs (`neutral`).
-MAP_OPTIONS = {
-    2970: {
-        'neutral': (263055, 263061, 263064),
-        'pool_twins_only': True,
-    },
-}
 
 Finding = collections.namedtuple('Finding', 'leg seq what kind ident yd level text')
 
