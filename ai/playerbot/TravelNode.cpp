@@ -17,6 +17,7 @@
 #include <chrono>
 #include <iomanip>
 #include <mutex>
+#include <memory>
 #include <optional>
 #include <thread>
 #include <unordered_map>
@@ -2437,7 +2438,9 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
         if (AI_VALUE2(bool, "action useful", "hearthstone"))
         {
             startPath.clear();
-            TravelNode* botNode = new TravelNode(startPos, "Bot Pos", false);
+            // Owned until a route takes it: a travel path worker's search can end inside getRoute (its bot left).
+            std::unique_ptr<TravelNode> botNodeOwner = std::make_unique<TravelNode>(startPos, "Bot Pos", false);
+            TravelNode* botNode = botNodeOwner.get();
             botNode->setPoint(startPos);
 
             for (auto& endNode : endNodes)
@@ -2447,7 +2450,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 if (route.isEmpty())
                     continue;
 
-                route.addTempNodes({botNode});
+                route.addTempNodes({botNodeOwner.release()});
 
                 std::vector<WorldPosition> routePoints;
                 for (auto& p : route.GetNodes())
@@ -2455,8 +2458,6 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 testPathToLoop(startPos, endPos, unit, uid, routePoints, "route");
                 return route;
             }
-
-            delete botNode;
         }
     }
 

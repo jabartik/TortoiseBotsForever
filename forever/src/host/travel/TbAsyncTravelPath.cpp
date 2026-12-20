@@ -17,6 +17,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -37,10 +38,24 @@ struct Cancelled {};
 
 enum class JobState { Queued, Running, Done, Dropped };
 
+// A bot's search slot: one per kind, so the pick's route check never drops the walk's own route search.
+uint64_t SlotOf(uint64_t guid, RouteKind kind)
+{
+    return (guid << 1) | uint64_t(kind);
+}
+
 struct Job
 {
+    ~Job()
+    {
+        // A node route nobody took still owns its temporary nodes (a delivered one was moved out).
+        answer.route.cleanTempNodes();
+    }
+
     uint64_t id = 0;
     uint64_t guid = 0;
+    uint64_t slot = 0;
+    RouteKind kind = RouteKind::FullPath;
     Player* bot = nullptr;
     PlayerbotAI* ai = nullptr;
     uint32_t mapId = 0;
@@ -61,7 +76,7 @@ struct Pool
     std::unique_ptr<TortoiseBots::PathJobGate> gate;
     std::vector<std::thread> threads;
     std::mutex mutex;
-    std::unordered_map<uint64_t, std::shared_ptr<Job>> byBot;   // the bot's one search (queued, running or done)
+    std::unordered_map<uint64_t, std::shared_ptr<Job>> byBot;   // by SlotOf: the bot's one search of a kind
     std::unordered_map<uint64_t, std::shared_ptr<Job>> byId;    // every job a worker may still take or run
     uint64_t nextId = 1;
     bool shutdown = false;
@@ -124,8 +139,15 @@ void RunJob(Pool& pool, std::shared_ptr<Job> const& job)
         MMAP::ScopedThreadNavMeshQuery threadQuery;
         ai::TravelNodeMap::LastRouteFail().clear();
         ai::WorldPosition::LastPathStepType() = 0;
-        ai::TravelPath path = ai::TravelNodeMap::getFullPath(job->start, job->end, job->bot);
-        job->answer.path = std::move(path);
+        if (job->kind == RouteKind::NodeRoute)
+        {
+            // getFullPath takes the same lock around its own getRoute.
+            std::shared_lock<std::shared_timed_mutex> lock(sTravelNodeMap.m_nMapMtx);
+            job->answer.route = sTravelNodeMap.getRoute(job->start, job->end, job->answer.beginPath,
+                job->answer.endPath, job->bot);
+        }
+        else
+            job->answer.path = ai::TravelNodeMap::getFullPath(job->start, job->end, job->bot);
         job->answer.routeFail = ai::TravelNodeMap::LastRouteFail();
         job->answer.pathStepType = ai::WorldPosition::LastPathStepType();
         finished = true;
@@ -153,7 +175,7 @@ void RunJob(Pool& pool, std::shared_ptr<Job> const& job)
         else
             ++pool.stats.dropped;
         pool.byId.erase(job->id);
-        auto const it = pool.byBot.find(job->guid);
+        auto const it = pool.byBot.find(job->slot);
         if (it != pool.byBot.end() && it->second == job && job->state == JobState::Dropped)
             pool.byBot.erase(it);
     }
@@ -245,23 +267,26 @@ bool Enabled()
     return LivePool() != nullptr;
 }
 
-Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const& end, Answer& out)
+Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const& end, Answer& out, RouteKind kind)
 {
     Pool* const pool = bot ? LivePool() : nullptr;
     if (!pool || bot->GetGroup() || bot->GetTransport())
         return Ask::Inline;
 
     uint64_t const guid = bot->GetGUID().GetCounter();
+    uint64_t const slot = SlotOf(guid, kind);
     uint32_t const nowMs = getMSTime();
     std::lock_guard<std::mutex> lock(pool->mutex);
 
-    auto it = pool->byBot.find(guid);
+    auto it = pool->byBot.find(slot);
     if (it != pool->byBot.end())
     {
         std::shared_ptr<Job> const job = it->second;
         // The same destination by the rule the route reuse itself applies (MovementAction::ResolveMovePath): an end within
         // a tenth of the trip, so a destination point that shifts a little between turns keeps its search.
-        float const endTolerance = std::max(kEndToleranceYd, job->start.distance(job->end) * 0.1f);
+        // The pick asks about one exact candidate point, and its neighbours are other candidates.
+        float const endTolerance = kind == RouteKind::NodeRoute ? kEndToleranceYd
+            : std::max(kEndToleranceYd, job->start.distance(job->end) * 0.1f);
         bool const sameAsk = job->bot == bot && job->mapId == bot->GetMapId() && job->instanceId == bot->GetInstanceId() &&
             job->end.GetMapId() == end.GetMapId() && job->end.distance(end) <= endTolerance;
         if (job->state == JobState::Done)
@@ -271,7 +296,9 @@ Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const
             if (sameAsk && fresh && job->start.GetMapId() == start.GetMapId() && job->start.distance(start) <= kStartToleranceYd)
             {
                 out = std::move(job->answer);
+                job->answer.route = ai::TravelNodeRoute();
                 ++pool->stats.delivered;
+                pool->stats.deliveredRoutes += kind == RouteKind::NodeRoute ? 1 : 0;
                 pool->stats.maxAnswerMs = std::max<uint64_t>(pool->stats.maxAnswerMs, getMSTimeDiff(job->askedMs, nowMs));
                 return Ask::Ready;
             }
@@ -301,6 +328,8 @@ Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const
     auto job = std::make_shared<Job>();
     job->id = pool->nextId++;
     job->guid = guid;
+    job->slot = slot;
+    job->kind = kind;
     job->bot = bot;
     job->ai = PlayerbotAIStorage::Instance().GetAI(bot);
     job->mapId = bot->GetMapId();
@@ -310,9 +339,10 @@ Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const
     job->askedMs = nowMs;
     if (!pool->gate->Submit(job->id))
         return Ask::Pending;
-    pool->byBot[guid] = job;
+    pool->byBot[slot] = job;
     pool->byId[job->id] = job;
     ++pool->stats.queued;
+    pool->stats.queuedRoutes += kind == RouteKind::NodeRoute ? 1 : 0;
     return Ask::Pending;
 }
 
@@ -363,15 +393,14 @@ uint64_t RunSlice()
     return slice.waitedUs;
 }
 
-void ForgetBot(uint64_t botGuidCounter)
+namespace
 {
-    Pool& pool = ThePool();
-    if (!pool.gate)
-        return;
+void ForgetSlot(Pool& pool, uint64_t botGuidCounter, RouteKind kind)
+{
     std::shared_ptr<Job> job;
     {
         std::lock_guard<std::mutex> lock(pool.mutex);
-        auto const it = pool.byBot.find(botGuidCounter);
+        auto const it = pool.byBot.find(SlotOf(botGuidCounter, kind));
         if (it == pool.byBot.end())
             return;
         job = it->second;
@@ -395,6 +424,16 @@ void ForgetBot(uint64_t botGuidCounter)
         pool.gate->RunSlice(std::chrono::microseconds(2000));
     }
     TC_LOG_ERROR("tortoisebots", "TortoiseBots: travel path worker: the search of bot {} did not end at logout", botGuidCounter);
+}
+}
+
+void ForgetBot(uint64_t botGuidCounter)
+{
+    Pool& pool = ThePool();
+    if (!pool.gate)
+        return;
+    ForgetSlot(pool, botGuidCounter, RouteKind::FullPath);
+    ForgetSlot(pool, botGuidCounter, RouteKind::NodeRoute);
 }
 
 void Shutdown()
