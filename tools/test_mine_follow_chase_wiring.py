@@ -125,6 +125,20 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         self.assertRegex(hold_chase[released:], r"keepoutChaseHoldTarget = ObjectGuid\(\);\n\s+return false;\n\s+\}")
         self.assertNotIn("keepoutFollow", hold_chase)
 
+    def test_the_shared_hold_is_the_scan_transition_the_compiled_test_drives(self):
+        # The engage/release transition of the shared hold lives in ScanKeepoutHold, which tools/test_avoid_aoe_policy.cpp drives with
+        # a fake scan (held with zero dispatches while the mine stands, released the tick the scan is empty). The hold must return
+        # that helper's answer, with every candidate judged inside it, so the compiled test covers the real transition.
+        fn = body(MOVEMENT, "bool MovementAction::HoldOutsideKeepout(")
+        self.assertIn("return ScanKeepoutHold(candidates, engaged, [&](ObjectGuid const& guid) -> bool", fn)
+        self.assertNotIn("engaged = ObjectGuid();", fn)
+        self.assertNotIn("engaged = guid;", fn)
+        self.assertNotIn("continue;", fn)
+        helper = body(KEEPOUT, "bool ScanKeepoutHold(", "\n    }\n")
+        self.assertRegex(helper, r"if \(!holds\(guid\)\)\n\s+continue;\n\s+engaged = guid;\n\s+return true;")
+        self.assertRegex(helper, r"engaged = Guid\(\);\n\s+return false;")
+        self.assertIn("ScanKeepoutHold(guids, engaged,", (ROOT / "tools/test_avoid_aoe_policy.cpp").read_text())
+
     def test_the_mine_row_slice_is_taken_at_the_bots_height(self):
         fn = body(KEEPOUT, "inline bool ProximityMineKeepoutRowAt(", "\n    }\n")
         self.assertIn("if (off >= ring)", fn)

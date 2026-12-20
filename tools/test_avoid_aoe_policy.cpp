@@ -556,6 +556,58 @@ int main()
     CHECK(!ai::ProximityMineKeepoutRowAt(*mine, mineReach, botReach, ai::ProximityMineHoldDz(0.0f, 15.0f, 16.0f), offFloor));
     std::cout << "  [PASS] the hold reads the bot's and the goal's height\n";
 
+    // #1116 r3: the shared hold's own transition (ScanKeepoutHold, what MovementAction::HoldOutsideKeepout returns) is driven with a
+    // fake scan of one armed hostile 8035 on map 90, for the follow and the chase lane each with its own engaged state: held with
+    // zero dispatches while the mine stands, released (engaged cleared) and dispatching again the tick the scan is empty.
+    {
+        struct FakeUnit { int guid; bool alive; bool hostile; };
+        auto holds = [&](FakeUnit const& u)
+        {
+            ai::CreatureAuraKeepout row{};
+            return ai::ProximityMineAvoidedBy(true, u.alive, u.hostile, false, false, true, 0, 0) &&
+                ai::ProximityMineKeepoutRowAt(*mine, mineReach, botReach, 0.0f, row);
+        };
+        std::vector<FakeUnit> scan = { { 7, true, true } };
+        int followEngaged = 0, chaseEngaged = 0;
+        int followDispatch = 0, chaseDispatch = 0;
+        auto tick = [&](int& engaged, int& dispatches)
+        {
+            std::vector<int> guids;
+            for (FakeUnit const& u : scan)
+                guids.push_back(u.guid);
+            bool const held = ai::ScanKeepoutHold(guids, engaged, [&](int const& g)
+            {
+                for (FakeUnit const& u : scan)
+                    if (u.guid == g)
+                        return holds(u);
+                return false;
+            });
+            if (!held)
+                ++dispatches; // the native follow / chase starts only when the hold lets go
+            return held;
+        };
+        for (int i = 0; i < 3; ++i)
+        {
+            CHECK(tick(followEngaged, followDispatch));
+            CHECK(tick(chaseEngaged, chaseDispatch));
+        }
+        CHECK(followDispatch == 0 && chaseDispatch == 0);
+        CHECK(followEngaged == 7 && chaseEngaged == 7);
+        // The mine dies (or leaves the scan): each lane lets go on its own tick and dispatches, with no stale engaged state.
+        scan.clear();
+        CHECK(!tick(followEngaged, followDispatch));
+        CHECK(followEngaged == 0 && followDispatch == 1 && chaseEngaged == 7 && chaseDispatch == 0);
+        CHECK(!tick(chaseEngaged, chaseDispatch));
+        CHECK(chaseEngaged == 0 && chaseDispatch == 1);
+        // A dead or non-hostile mine never holds a lane.
+        scan = { { 7, false, true }, { 8, true, false } };
+        CHECK(!tick(followEngaged, followDispatch) && followDispatch == 2);
+        // A lane that held one candidate hands over to a later one without a dispatch in between.
+        scan = { { 9, false, true }, { 7, true, true } };
+        CHECK(tick(followEngaged, followDispatch) && followEngaged == 7 && followDispatch == 2);
+        std::cout << "  [PASS] the shared hold engages, holds and releases each lane from a fake scan\n";
+    }
+
     std::cout << "All avoid-aoe policy tests passed.\n";
     return 0;
 }

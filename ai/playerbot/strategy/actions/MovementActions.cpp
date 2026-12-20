@@ -4426,7 +4426,10 @@ bool MovementAction::HoldOutsideKeepout(float gx, float gy, float gz, float ax, 
         candidates.remove(firstGuid);
         candidates.push_front(firstGuid);
     }
-    for (ObjectGuid const& guid : candidates)
+    // The engage/release transition is ScanKeepoutHold (CreatureAuraKeepoutPolicy.h, driven by a fake scan in
+    // tools/test_avoid_aoe_policy.cpp): a candidate that holds the lane makes it engaged, and a scan that holds
+    // none releases it.
+    return ScanKeepoutHold(candidates, engaged, [&](ObjectGuid const& guid) -> bool
     {
         Unit* unit = ai->GetUnit(guid);
         CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(unit);
@@ -4458,15 +4461,15 @@ bool MovementAction::HoldOutsideKeepout(float gx, float gy, float gz, float ax, 
             // goal stands at the mine's level is still held.
             if (!ProximityMineKeepoutRowAt(*mine, unit->GetCombatReach(), bot->GetCombatReach(),
                     ProximityMineHoldDz(unit->GetPositionZ(), bot->GetPositionZ(), gz), mineRow))
-                continue;
+                return false;
             row = &mineRow;
         }
         else
         {
             if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget))
-                continue;
+                return false;
             if (tankChase && CreatureAuraChaseExempt(*row, true))
-                continue; // a tank's chase is not held at this row
+                return false; // a tank's chase is not held at this row
         }
         bool const wasEngaged = guid == engaged;
         float const cx = unit->GetPositionX(), cy = unit->GetPositionY();
@@ -4475,8 +4478,7 @@ bool MovementAction::HoldOutsideKeepout(float gx, float gy, float gz, float ax, 
         if (step == CreatureAuraFollowStep::Follow)
             step = PlanCreatureAuraFollow(*row, wasEngaged, bx, by, ax, ay, cx, cy, hx, hy);
         if (step == CreatureAuraFollowStep::Follow)
-            continue;
-        engaged = guid;
+            return false;
         if (step == CreatureAuraFollowStep::BackOff || step == CreatureAuraFollowStep::Approach)
         {
             float pointZ = bot->GetPositionZ();
@@ -4506,9 +4508,8 @@ bool MovementAction::HoldOutsideKeepout(float gx, float gy, float gz, float ax, 
         // the point: stop rather than follow or chase into the pulse.
         stopNative();
         return true;
-    }
-    engaged = ObjectGuid();
-    return false;
+
+    });
 }
 
 bool MovementAction::EndPointInCreatureAuraKeepout(float x, float y, float z)
