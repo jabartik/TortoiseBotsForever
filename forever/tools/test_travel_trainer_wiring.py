@@ -150,14 +150,18 @@ class TravelTrainerWiring(unittest.TestCase):
         self.assertIn("inline constexpr char kTrainerRouteCold[]", PLAN)
         self.assertIn("std::floor(float(listPrice) * discount)", PLAN)
         pick = CHOOSER[CHOOSER.index("ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced("):]
-        self.assertIn("tbhost::travel::ClassTrainerPointRejection(ai, bot, destination, position)", pick)
+        self.assertIn("tbhost::travel::ClassTrainerPointRejection(ai, bot, destination, position,\n"
+                      "                        false, slicing ? &routeDeferred : nullptr);", pick)
+        # A sliced pick hands an uncached route to the path workers and yields instead of searching inline.
+        self.assertIn("if (routeDeferred)\n                    {\n                        yielded = true;", pick)
         self.assertIn("destination->GetPurpose() == TravelDestinationPurpose::Trainer", pick)
         gate = CHOOSER[CHOOSER.index("char const* tbhost::travel::ClassTrainerPointRejection("):]
         gate = gate[:gate.index("\n}\n")]
-        cache_only = gate[gate.index("if (routeCacheOnly)"):gate.index("else if (!SharedRouteIsSurvivable(")]
+        cache_only = gate[gate.index("if (routeCacheOnly)"):gate.index("else if (routeDeferred)")]
         self.assertIn("ai::SharedRouteVerdictCached(bot, position, blocker)", cache_only)
         self.assertIn("return kTrainerRouteCold;", cache_only)
         self.assertNotIn("SharedRouteIsSurvivable", cache_only)
+        self.assertIn("SharedRouteIsSurvivableDeferred(bot, position, blocker, *routeDeferred)", gate)
         peek = CHOOSER[CHOOSER.index("int ai::SharedRouteVerdictCached("):]
         peek = peek[:peek.index("\n}\n")]
         self.assertNotIn("RouteIsSurvivableUncached", peek)  # a peek never searches

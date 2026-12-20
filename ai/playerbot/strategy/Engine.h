@@ -136,6 +136,8 @@ namespace ai
         const Action* GetLastExecutedAction() const { return lastExecutedAction; }
         std::string const& GetLastExecutedTrigger() const { return lastExecutedTrigger; }
         BotState GetState() const { return state; }
+        int GetQueueSize() const { return queue.Size(); }
+        int GetTriggerCheckCount() const { return triggerCheckCount; }
         // Why trace (runtime/WhyTrace.cpp): whether an attached strategy still
         // defines an action name.
         bool HasActionNode(std::string const& name) const
@@ -237,6 +239,7 @@ namespace ai
         ActionExecutionListeners actionExecutionListeners;
         BotState state;
         uint32_t tick = 0; // one per DoNextAction/FindReaction pass; basket provenance
+        int triggerCheckCount = 0; // Trigger::Check calls run in this ProcessTriggers pass
         std::vector<QueuePushInfo>* pushedEntries = nullptr; // set while a lent entry's requeue pushes (loan hand-over)
         float pushedFallbackRelevance = 0.0f;                // the chain's own rank those pushes stand for
         const Event* pushedFallbackEvent = nullptr;          // and its own event

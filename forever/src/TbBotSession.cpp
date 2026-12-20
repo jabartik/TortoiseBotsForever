@@ -518,6 +518,19 @@ bool BotSession::TakeSpellFailure(uint32 spellId, uint64 afterSerial, CastResult
     return false;
 }
 
+bool BotSession::TakeSpellFailureReason(uint32 reason, uint64 afterSerial, CastResult& out)
+{
+    std::lock_guard<std::mutex> lock(_castResultLock);
+    for (auto it = _spellFailures.begin(); it != _spellFailures.end(); ++it)
+        if (it->result.reason == reason && it->serial > afterSerial)
+        {
+            out = it->result;
+            _spellFailures.erase(it);
+            return true;
+        }
+    return false;
+}
+
 std::string BotSession::InjectCastResult(uint32 spellId, uint32 reason, bool interrupted)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

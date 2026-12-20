@@ -844,13 +844,16 @@ public:
         }
         // Every recognized five-player activity the listing names: the fill caps its crew at the lowest floor among the
         // dungeons the player still earns kill XP in, and drops a dungeon only once the player is past its highest mob,
-        // recomputed while the listing runs (#1079).
+        // recomputed while the listing runs (#1079). A map whose wings carry separate bands (Scarlet Monastery) keeps
+        // the advertised wing's own band: one map-wide mob band would merge the wings.
         std::vector<lfgfill::XpBand> xpBands;
         for (uint32 id : activities)
             if (Activity const* other = FindListedActivity(id))
                 if (other->kind == ActivityKind::Dungeon && other->size == 5)
                 {
-                    lfgfill::XpBand const band = lfg::DungeonMobBand(other->mapId);
+                    lfgfill::XpBand band;
+                    if (!groupfinder::MapHasSeparateDungeonBands(other->mapId))
+                        band = lfg::DungeonMobBand(other->mapId);
                     xpBands.push_back(band.floor ? band
                         : lfgfill::XpBand{ std::uint32_t(other->minLevel), std::uint32_t(other->maxLevel) });
                 }

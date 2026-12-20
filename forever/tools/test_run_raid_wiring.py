@@ -427,7 +427,33 @@ def check_boundaries():
                "ai/playerbot/strategy/actions/UseConsumableAction.cpp",
                "ai/playerbot/strategy/actions/UseConsumableAction.h",
                "ai/playerbot/strategy/generic/RaidConsumablesStrategy.h",
-               "runtime/ReadyCheckPolicy.h"}
+               "runtime/ReadyCheckPolicy.h",
+               # Run-code files the merged live/rolling batch (!1351) brought in from the rolling branch (the base
+               # predates them): the ledge/pet/blink/no-motion guards, the plan-reload and ammo/pet-revive policies,
+               # the queue merge, and the hunter/mage/warrior/attack rows the run's pull and fight work edits.
+               "ai/playerbot/DungeonPlanReloadPolicy.h",
+               "ai/playerbot/LedgeHoldGlue.h",
+               "ai/playerbot/policy/combat/BlinkIdleGuardPolicy.h",
+               "ai/playerbot/policy/combat/LedgeHoldPolicy.h",
+               "ai/playerbot/policy/combat/PetHoldPolicy.h",
+               "ai/playerbot/policy/dungeon/NoMotionGuardPolicy.h",
+               "ai/playerbot/strategy/QueueMerge.h",
+               "ai/playerbot/strategy/Trigger.cpp",
+               "ai/playerbot/strategy/actions/AttackAction.cpp",
+               "ai/playerbot/strategy/actions/AttackAction.h",
+               "ai/playerbot/strategy/actions/GenericActions.cpp",
+               "ai/playerbot/strategy/hunter/HunterActions.h",
+               "ai/playerbot/strategy/hunter/HunterAiObjectContext.cpp",
+               "ai/playerbot/strategy/hunter/HunterStrategy.cpp",
+               "ai/playerbot/strategy/hunter/HunterTriggers.cpp",
+               "ai/playerbot/strategy/hunter/HunterTriggers.h",
+               "ai/playerbot/strategy/mage/MageActions.cpp",
+               "ai/playerbot/strategy/triggers/BotStateTriggers.cpp",
+               "ai/playerbot/strategy/values/AttackersValue.cpp",
+               "ai/playerbot/strategy/warrior/WarriorActions.h",
+               "ai/playerbot/strategy/warrior/WarriorGapCloser.cpp",
+               "runtime/PetRevivePolicy.h",
+               "runtime/RunAmmoPolicy.h"}
 
     # TbTravelNodeHelpers.h already held its core travel query before #1075; the removal
     # only deletes the unused high-elf compat, so only added lines are checked.

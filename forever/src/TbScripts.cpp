@@ -321,6 +321,7 @@ public:
         TortoiseBots::DashRuns::LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::run::tuning::LoadConfig();   // the run's live tuning (TortoiseBots.Run.*), re-read at every config load
+        TortoiseBots::engine::LoadConfig();        // TortoiseBots.Run.CastPushbackBound, re-read at every config load
 #endif
         TortoiseBots::pool::LoadConfig();      // W0: the pool key, its rate and the registry rows (re-read on a reload)
         TortoiseBots::pool::PoolScheduler::LoadConfig();   // W0-B: the scheduler's target, window, session and offline times
@@ -433,6 +434,7 @@ public:
         TortoiseBots::DashRuns::LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::run::tuning::LoadConfig();   // the run's live tuning (TortoiseBots.Run.*), re-read at every config load
+        TortoiseBots::engine::LoadConfig();        // TortoiseBots.Run.CastPushbackBound, re-read at every config load
 #endif
         TortoiseBots::pool::LoadConfig();      // W0
         TortoiseBots::pool::PoolScheduler::LoadConfig();   // W0-B
@@ -775,9 +777,27 @@ public:
     // P2: a dead lead bot starts its grace; the binding ends only after it (TortoiseBots.Slice.DeadBackstopSeconds).
     void OnUnitDeath(Unit* victim, Unit* killer) override
     {
+        // A bot's own pet dies: the core's corpse update removes it and saves it with its current stance (Unit::Kill runs this hook
+        // first), so the stance its holds kept goes on it before that save (Codex r3 high 2: a parked demon saved passive).
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (victim && victim->GetTypeId() == TYPEID_UNIT)
+        {
+            if (Player* owner = ObjectAccessor::FindPlayer(victim->GetOwnerGUID()))
+            {
+                if (owner->GetPet() == victim && BotMgr::Instance().IsBot(owner->GetGUID()))
+                    TortoiseBots::engine::PersistStandLeashPetStance(owner);
+            }
+        }
+#endif
         if (victim && victim->GetTypeId() == TYPEID_PLAYER)
         {
             Player* player = victim->ToPlayer();
+            // This hook runs at the start of Unit::Kill; the core then sets JUST_DIED, whose Player::RemovePet saves the pet with its
+            // current stance. The parked stance goes back before that save (fu-pet-stays-at-stand-1215).
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (BotMgr::Instance().IsBot(player->GetGUID()))
+                TortoiseBots::engine::PersistStandLeashPetStance(player);
+#endif
             if (dynamic_cast<TortoiseBots::BotSession*>(player->GetSession()))
                 tbhost::pet::CancelPetLoadBeforeDeath(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -876,6 +896,10 @@ public:
             if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
                 TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // Hunter Dismiss Pet finishes a 5 s cast before EffectDismissPet invokes RemovePet: write the held stance back before that save.
+            if (SpellInfo const* info = spell->GetSpellInfo();
+                info && info->HasEffect(SPELL_EFFECT_DISMISS_PET) && BotMgr::Instance().IsBot(player->GetGUID()))
+                TortoiseBots::engine::PersistStandLeashPetStance(player);
             if (SpellInfo const* info = spell->GetSpellInfo();
                 info && TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()))
             {
@@ -1086,6 +1110,21 @@ public:
             return;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         TortoiseBots::luabots::Invalidate(player->GetGUID());
+#endif
+    }
+
+    // The core calls this at the start of Player::SaveToDB, which ends by saving the pet with its stance.
+    // An in-world autosave keeps a live pull or charm hold passive; a save while logging out or kicked writes the held stance.
+    void OnSave(Player* player) override
+    {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (player && BotMgr::Instance().IsBot(player->GetGUID()))
+        {
+            WorldSession* session = player->GetSession();
+            bool const keepLiveHold = session && !session->PlayerLogout() && !session->isLogingOut() &&
+                !session->IsKickRequested() && !BotMgr::Instance().LogoutRequested(player->GetGUID());
+            TortoiseBots::engine::PersistStandLeashPetStance(player, keepLiveHold);
+        }
 #endif
     }
 
@@ -2251,11 +2290,12 @@ public:
         // The long travel routes searched in the bot pass's slices (host/travel/TbAsyncTravelPath.h).
         tbhost::travel::asyncpath::Stats const paths = tbhost::travel::asyncpath::TakeStats();
         if (paths.workers)
-            handler->PSendSysMessage("TortoiseBots: travel paths: %u worker(s); %llu queued, %llu searched, %llu delivered, %llu dropped; "
+            handler->PSendSysMessage("TortoiseBots: travel paths: %u worker(s); %llu queued (%llu pick routes), %llu searched, %llu delivered (%llu pick routes), %llu dropped; "
                 "(moved %llu, other end %llu, stale %llu, bot changed %llu); "
                 "%llu slice(s) avg %llu us, max %llu us, close wait max %llu us; longest ask-to-route %llu ms; search avg %llu ms, max %llu ms, over 5 s %llu; longest step %llu us, logic %llu us.",
-                paths.workers, (unsigned long long)paths.queued, (unsigned long long)paths.finished,
-                (unsigned long long)paths.delivered, (unsigned long long)paths.dropped,
+                paths.workers, (unsigned long long)paths.queued, (unsigned long long)paths.queuedRoutes,
+                (unsigned long long)paths.finished,
+                (unsigned long long)paths.delivered, (unsigned long long)paths.deliveredRoutes, (unsigned long long)paths.dropped,
                 (unsigned long long)paths.droppedMoved, (unsigned long long)paths.droppedOtherEnd,
                 (unsigned long long)paths.droppedStale, (unsigned long long)paths.droppedBotChanged,
                 (unsigned long long)paths.slices,

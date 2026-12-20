@@ -521,6 +521,267 @@ static void TestGatherIsOnThePlayer()
     CHECK(Walks(Tick(b, f)));
 }
 
+// TortoiseBots.Run.IgnoreUnattackable in a player-led run: only the order the driver really sends gives walk coverage,
+// after Dropped() has filtered the bot-led walks; an early return clears any stale coverage.
+static void TestPlayerLedWalkCoverFollowsActualOrder()
+{
+    RunTuning tuned = Tuning();
+    tuned.ignoreUnattackable = true;
+    SetTuning(tuned);
+    UnitFact held;
+    held.guid = 77;
+    held.entry = 999;
+    held.attackable = false;
+    auto heldMember = [&]()
+    {
+        MemberFact tank;
+        tank.name = "Tanky";
+        tank.inCombat = true;
+        tank.engagedRead = true;
+        tank.engaged = {held};
+        return tank;
+    };
+    // A bot-led run gathers here; the player-led driver drops the move, so no coverage and no drop go out.
+    {
+        DungeonPlan plan = Route();
+        Run r = Start(&plan);
+        PL::State pl = Led();
+        PL::Anchor a = Player(10);
+        a.botsMaxYd = 25.0f;
+        PL::Pick(r, pl, a, {});
+        Facts f = Seen({});
+        f.members = {heldMember()};
+        f.maxMemberYd = 30.0f;
+        f.engagedRead = true;
+        f.engagedUnits = {held};
+        CHECK(!Walks(PL::Tick(r, pl, f, a)));
+        CHECK(r.walkCover == Run::WalkCover::None && r.walkMembers.empty());
+        CHECK(r.combatDrops.empty());
+        CHECK(DropCombatNames(r, f).empty());
+        for (int i = 0; i < 9; ++i)
+        {
+            CHECK(!Walks(PL::Tick(r, pl, f, a)));
+            CHECK(r.walkCover == Run::WalkCover::None && r.walkMembers.empty());
+        }
+    }
+    // An early return (the player down or away) supersedes and clears an older walk's coverage.
+    {
+        DungeonPlan plan = Route();
+        Run r = Start(&plan);
+        PL::State pl = Led();
+        r.walkCover = Run::WalkCover::Party;
+        r.walkMembers.insert("Tanky");
+        PL::Anchor away = Player(10);
+        away.onMap = false;
+        Facts f = Seen({});
+        CHECK(PL::Tick(r, pl, f, away) == "stay");
+        CHECK(r.walkCover == Run::WalkCover::None && r.walkMembers.empty());
+    }
+    // A movement the driver keeps (a chain gate move) covers the party and queues its walk drop.
+    {
+        DungeonPlan plan;
+        PlanStep ritual = At(PlanStepKind::Ritual, 40);
+        ritual.entry = 5;
+        PlanStep exact = At(PlanStepKind::Move, 50);
+        exact.flags = ai::kPlanFlagExact;
+        PlanStep hold = At(PlanStepKind::Hold, 60);
+        hold.entry = 2;
+        hold.flags = ai::kPlanFlagDoneData;
+        hold.param = 3;
+        hold.timeoutS = 300;
+        plan.steps = {ritual, exact, hold};
+        Run r = Start(&plan);
+        PL::State pl = Led();
+        PL::Pick(r, pl, Player(30), {});
+        NextStep(r, "ritual done: the event started");
+        PL::Pick(r, pl, Player(-500), {});
+        CHECK(r.step == 1 && pl.picked == 1 && PL::ChainMove(r, pl));
+        PL::Anchor walking = Player(30);
+        walking.moving = true;
+        Facts f = Seen({});
+        f.leadX = 40;
+        f.members = {heldMember()};
+        f.engagedRead = true;
+        f.engagedUnits = {held};
+        std::string order;
+        for (int i = 0; i < 3 && order.empty(); ++i)
+            order = PL::Tick(r, pl, f, walking);
+        CHECK(Walks(order));
+        CHECK(r.walkCover == Run::WalkCover::Party && r.walkMembers.empty());
+    }
+    // An accepted player-led summon stays covered on later orderless ticks until the bot arrives; a new movement
+    // order replaces it and any other order cancels it.
+    {
+        DungeonPlan plan = Route();
+        Run r = Start(&plan);
+        PL::State pl = Led();
+        PL::Anchor a = Player(10);
+        PL::Pick(r, pl, a, {});
+        a.botsMaxYd = 30.0f;
+        a.farthestBot = "Tanky";
+        Facts f = Seen({});
+        MemberFact far = heldMember();
+        far.yd = 30.0f;
+        f.members = {far};
+        f.maxMemberYd = 30.0f;
+        f.engagedRead = true;
+        f.engagedUnits = {held};
+        std::string order;
+        for (int i = 0; i < 16 && order.empty(); ++i)
+            order = PL::Tick(r, pl, f, a);
+        CHECK(order == "summon Tanky");
+        CHECK(r.walkCover == Run::WalkCover::Member && r.walkMembers.count("Tanky") == 1);
+        CHECK((r.combatDrops == std::vector<std::string>{"Tanky"}));
+        r.combatDrops.clear();
+        r.combatDroppedAt.clear();
+        order = PL::Tick(r, pl, f, a);
+        CHECK(order.empty());
+        CHECK(r.walkCover == Run::WalkCover::Member && r.walkMembers.count("Tanky") == 1);
+        CHECK((r.combatDrops == std::vector<std::string>{"Tanky"}));
+        Facts arrived = f;
+        MemberFact near = heldMember();
+        near.yd = 10.0f;
+        arrived.members = {near};
+        arrived.maxMemberYd = 10.0f;
+        a.botsMaxYd = 10.0f;
+        order = PL::Tick(r, pl, arrived, a);
+        CHECK(r.walkCover == Run::WalkCover::None && r.walkMembers.empty());
+    }
+    // A party move stays covered across orderless ticks until the party reaches its point; a non-move order cancels.
+    {
+        DungeonPlan plan = Route();
+        Run r = Start(&plan);
+        Facts f = Seen({});
+        FinalizePlayerLedWalkCover(r, f, "summon Tanky");
+        CHECK(r.walkCover == Run::WalkCover::Member && r.walkMembers.count("Tanky") == 1);
+        FinalizePlayerLedWalkCover(r, f, "move 40.0 0.0 0.0");
+        CHECK(r.walkCover == Run::WalkCover::Party && r.walkMembers.empty());
+        FinalizePlayerLedWalkCover(r, f, "");
+        CHECK(r.walkCover == Run::WalkCover::Party);
+        FinalizePlayerLedWalkCover(r, f, "stay");
+        CHECK(r.walkCover == Run::WalkCover::None);
+        FinalizePlayerLedWalkCover(r, f, "move 40.0 0.0 0.0");
+        CHECK(r.walkCover == Run::WalkCover::Party);
+        Facts at = f;
+        at.members[0].x = 40.0f;
+        FinalizePlayerLedWalkCover(r, at, "");
+        CHECK(r.walkCover == Run::WalkCover::None);
+    }
+    SetTuning(RunTuning());
+}
+
+static void TestPlayerLedWalkCoverNestedPlayerOrderAndRefusal()
+{
+    RunTuning tuned = Tuning();
+    tuned.ignoreUnattackable = true;
+    SetTuning(tuned);
+    UnitFact held;
+    held.guid = 77;
+    held.entry = 999;
+    held.attackable = false;
+    auto heldFacts = [&]()
+    {
+        Facts f = Seen({});
+        MemberFact far;
+        far.name = "Tanky";
+        far.yd = 30.0f;
+        far.x = 30.0f;
+        far.inCombat = true;
+        far.engagedRead = true;
+        far.engaged = {held};
+        f.members = {far};
+        f.maxMemberYd = 30.0f;
+        f.engagedRead = true;
+        f.engagedUnits = {held};
+        return f;
+    };
+    // A nested bot-led tick while the player-led driver is on (RollUpParty's anyInCombat) must not clear the outer
+    // walk coverage: the finalize over its orderless result keeps the member covered and drops it.
+    {
+        DungeonPlan plan = Route();
+        Run r = Start(&plan);
+        r.playerLed = true;
+        Facts f = heldFacts();
+        FinalizePlayerLedWalkCover(r, f, "summon Tanky");
+        CHECK(r.walkCover == Run::WalkCover::Member && r.walkMembers.count("Tanky") == 1);
+        r.combatDrops.clear();
+        r.combatDroppedAt.clear();
+        f.anyInCombat = true;
+        WalkUnattackableDropTick(r, f, "");
+        CHECK(r.walkCover == Run::WalkCover::Member && r.walkMembers.count("Tanky") == 1);
+        FinalizePlayerLedWalkCover(r, f, "");
+        CHECK(r.walkCover == Run::WalkCover::Member && r.walkMembers.count("Tanky") == 1);
+        CHECK((r.combatDrops == std::vector<std::string>{"Tanky"}));
+    }
+    // Follow arrival is measured from the player (the tick's maxMemberYd, Anchor::botsMaxYd), never the lead bot's
+    // MemberFact::yd: bots near the tank but far from the player stay covered, and the reverse ends coverage.
+    {
+        DungeonPlan plan = Route();
+        Run r = Start(&plan);
+        Facts f = Seen({});
+        f.members[0].yd = 0.0f; // near the lead bot
+        f.maxMemberYd = 40.0f;  // but still far from the player
+        FinalizePlayerLedWalkCover(r, f, "follow");
+        CHECK(r.walkCover == Run::WalkCover::Party);
+        FinalizePlayerLedWalkCover(r, f, "");
+        CHECK(r.walkCover == Run::WalkCover::Party);
+        f.members[0].yd = 30.0f; // far from the lead bot
+        f.maxMemberYd = 10.0f;   // but within reach of the player
+        FinalizePlayerLedWalkCover(r, f, "");
+        CHECK(r.walkCover == Run::WalkCover::None);
+    }
+    // The player's own order supersedes the outstanding walk coverage: a stay/come/fight order clears it and the next
+    // orderless tick neither keeps the coverage nor drops the member.
+    for (const char* label : {"action stay", "action come", "chat 'attack' to Tanky"})
+    {
+        DungeonPlan plan = Route();
+        Run r = Start(&plan);
+        r.playerLed = true;
+        PL::State pl = Led();
+        Facts f = heldFacts();
+        FinalizePlayerLedWalkCover(r, f, "summon Tanky");
+        CHECK(r.walkCover == Run::WalkCover::Member && r.playerLedWalk);
+        CHECK(PL::NotePlayerOrder(pl, r, label));
+        CHECK(r.walkCover == Run::WalkCover::None && r.walkMembers.empty() && !r.playerLedWalk);
+        r.combatDrops.clear();
+        r.combatDroppedAt.clear();
+        FinalizePlayerLedWalkCover(r, f, "");
+        CHECK(r.walkCover == Run::WalkCover::None && r.combatDrops.empty());
+    }
+    // A refused movement order revokes its coverage (immediate and late refusals share OrderRefused): a named
+    // walk/summon only its member, a party move the party.
+    {
+        DungeonPlan plan = Route();
+        Run r = Start(&plan);
+        r.playerLed = true;
+        Facts f = heldFacts();
+        FinalizePlayerLedWalkCover(r, f, "summon Tanky");
+        CHECK(r.walkCover == Run::WalkCover::Member && r.walkMembers.count("Tanky") == 1);
+        OrderRefused(r, "summon Tanky", "unreachable: no path", &f);
+        CHECK(r.walkCover == Run::WalkCover::None && r.walkMembers.empty() && !r.playerLedWalk);
+        r.combatDrops.clear();
+        r.combatDroppedAt.clear();
+        FinalizePlayerLedWalkCover(r, f, "");
+        CHECK(r.combatDrops.empty());
+
+        Run r2 = Start(&plan);
+        r2.playerLed = true;
+        FinalizePlayerLedWalkCover(r2, f, "summon Tanky");
+        OrderRefused(r2, "summon Other", "unreachable: no path", &f);
+        CHECK(r2.walkCover == Run::WalkCover::Member && r2.walkMembers.count("Tanky") == 1);
+        OrderRefused(r2, "walk Tanky 30.0 0.0 0.0", "too-far", &f);
+        CHECK(r2.walkCover == Run::WalkCover::None && r2.walkMembers.empty());
+
+        Run party = Start(&plan);
+        party.playerLed = true;
+        FinalizePlayerLedWalkCover(party, f, "move 40.0 0.0 0.0");
+        CHECK(party.walkCover == Run::WalkCover::Party);
+        OrderRefused(party, "move 40.0 0.0 0.0", "unreachable: no path", &f);
+        CHECK(party.walkCover == Run::WalkCover::None && !party.playerLedWalk);
+    }
+    SetTuning(RunTuning());
+}
+
 static void TestStayHoldsThePull()
 {
     DungeonPlan plan = Route();
@@ -1610,6 +1871,8 @@ int main()
     TestPullWhenNearAndStill();
     TestNoPullWhileHeWalks();
     TestGatherIsOnThePlayer();
+    TestPlayerLedWalkCoverFollowsActualOrder();
+    TestPlayerLedWalkCoverNestedPlayerOrderAndRefusal();
     TestStayHoldsThePull();
     TestHisFightOrderHoldsOneTick();
     TestClearedPackIsDoneAndMovesNeverRun();

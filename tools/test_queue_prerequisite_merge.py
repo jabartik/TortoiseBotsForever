@@ -31,6 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 STRATEGY_H = ROOT / "ai/playerbot/strategy/Strategy.h"
 QUEUE_CPP = ROOT / "ai/playerbot/strategy/Queue.cpp"
+QUEUE_MERGE_H = ROOT / "ai/playerbot/strategy/QueueMerge.h"
 ENGINE_CPP = ROOT / "ai/playerbot/strategy/Engine.cpp"
 ACTION_H = ROOT / "ai/playerbot/strategy/Action.h"
 FOLLOW_CPP = ROOT / "ai/playerbot/strategy/generic/FollowMasterStrategy.cpp"
@@ -59,7 +60,7 @@ def priorities():
 
 def merge_clears_skip_mark():
     """True when Queue::Push lets a fresh (non-skip) push clear the mark."""
-    body = function_body(QUEUE_CPP.read_text(), "static void MergeIntoEntry(")
+    body = function_body(QUEUE_MERGE_H.read_text(), "inline void MergeIntoEntry(")
     return bool(re.search(r"if\s*\(\s*!\s*action->isSkipPrerequisites\(\)\s*\)\s*basket->clearSkipPrerequisites\(\);",
                           body))
 
@@ -169,7 +170,7 @@ class QueuePrerequisiteMergeTest(unittest.TestCase):
 
     def test_merge_clears_the_mark_only_on_a_fresh_push(self):
         self.assertTrue(merge_clears_skip_mark(), "Queue::Push must clear the skip mark on a fresh push")
-        body = function_body(QUEUE_CPP.read_text(), "static void MergeIntoEntry(")
+        body = function_body(QUEUE_MERGE_H.read_text(), "inline void MergeIntoEntry(")
         # The merge never sets the mark: a PushAgain merging into a fresh
         # basket must not make the fresh request skip its walk.
         self.assertNotRegex(body, r"skipPrerequisites\s*=\s*true")

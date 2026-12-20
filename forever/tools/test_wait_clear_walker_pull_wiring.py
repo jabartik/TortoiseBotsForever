@@ -63,7 +63,7 @@ class WalkerPullStaysOutsideTheDeadZone(unittest.TestCase):
 
     def test_a_walker_pull_that_drew_no_fight_is_no_ban(self):
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
-        at = policy.index("inline void AwaitPull(Run& r)")
+        at = policy.index("inline void AwaitPull(Run& r, const Facts& f)")
         body = policy[at:policy.index("// The row's units a pull or boss step still has open", at)]
         self.assertIn("r.pullGuid == r.waitWalkerOutGuid", body)
         self.assertIn("if (r.pullHop && !walkerPull)", body)
@@ -192,7 +192,7 @@ class ReviewRoundSix(unittest.TestCase):
     def test_the_wait_deadline_settles_an_outstanding_walker_pull(self):
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
         at = policy.index("r.phase == Phase::AwaitPull && r.waitWalkerOutGuid && r.guardWaitSaved &&")
-        self.assertLess(at, policy.index("AwaitPull(r);", at))
+        self.assertLess(at, policy.index("AwaitPull(r, f);", at))
         self.assertIn(">= s->timeoutS * 1000)", policy[at:at + 300])
 
 

@@ -78,8 +78,8 @@ void RunJob(PathJobGate& gate, Probe& probe, int steps)
             return;
         probe.Work(true);
     }
+    ++probe.jobsDone;   // before Finish: the slice ends the moment the last job finishes, and the test reads this then
     gate.Finish();
-    ++probe.jobsDone;
 }
 
 std::vector<std::thread> StartWorkers(PathJobGate& gate, Probe& probe, int count, int steps)

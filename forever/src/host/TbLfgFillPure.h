@@ -378,6 +378,108 @@ inline std::uint32_t EffectiveXpFloor(std::uint32_t playerLevel, std::uint32_t f
     return BandCap(playerLevel, XpBand{ floor, ceiling });
 }
 
+// Whether a creature template can award kill XP: the core's own exclusions (Creature::InitEntry) are civilians and
+// triggers (never a fight) plus critters and CREATURE_FLAG_EXTRA_NO_XP; a zero ModExperience removes the kill XP too
+// (Formulas.h XP::Gain).
+inline bool MobGivesKillXp(bool civilian, bool trigger, bool critter, bool noXp, bool zeroXp)
+{
+    return !(civilian || trigger || critter || noXp || zeroXp);
+}
+
+// One spawn's classic level band: a spawn-specific classic level wins over the template's, as
+// Creature::ApplyLevelScaling reads them. `{0, 0}` when neither has a readable band.
+inline XpBand MobLevelBand(bool hasSpawnLevel, std::uint32_t spawnFloor, std::uint32_t spawnCeiling,
+    bool hasEntryLevel, std::uint32_t entryFloor, std::uint32_t entryCeiling)
+{
+    if (hasSpawnLevel && spawnFloor && spawnCeiling)
+        return XpBand{ spawnFloor, spawnCeiling };
+    if (hasEntryLevel && entryFloor && entryCeiling)
+        return XpBand{ entryFloor, entryCeiling };
+    return XpBand{};
+}
+
+// Merge one creature's band into its dungeon's: an empty band adds nothing, otherwise the floor goes down and the
+// ceiling up.
+inline void MergeXpBand(XpBand& band, XpBand mob)
+{
+    if (!mob.floor || !mob.ceiling)
+        return;
+    if (!band.floor || mob.floor < band.floor)
+        band.floor = mob.floor;
+    if (mob.ceiling > band.ceiling)
+        band.ceiling = mob.ceiling;
+}
+
+// Creatures a dungeon's encounter scripts or events create instead of a static spawn (the core's
+// ClassicDungeonBossEntry tables and the ai_dungeon_boss rows), plus the few custom bosses with no static spawn. The
+// band scan joins their template's classic level, so a scripted higher boss raises the dungeon's XP ceiling (Wailing
+// Caverns' Mutanus 3654, level 22, above the static mobs' 21).
+struct EncounterMob
+{
+    std::uint32_t mapId = 0;
+    std::uint32_t entry = 0;
+};
+
+inline constexpr EncounterMob kEncounterOnlyMobs[] =
+{
+    { 33, 14682 },    // Shadowfang Keep: Sever
+    { 36, 643 },      // Deadmines: Sneed
+    { 36, 61961 },    // Deadmines: Jared Voss
+    { 43, 3654 },     // Wailing Caverns: Mutanus the Devourer
+    { 43, 61965 },    // Wailing Caverns: Vangros
+    { 43, 61968 },    // Wailing Caverns: Zandara Windhoof
+    { 47, 62503 },    // Razorfen Kraul: Rotthorn
+    { 48, 12876 },    // Blackfathom Deeps: Baron Aquanis
+    { 48, 62530 },    // Blackfathom Deeps: Velthelaxx the Defiler
+    { 90, 7361 },     // Gnomeregan: Grubbis
+    { 109, 8443 },    // Sunken Temple: Avatar of Hakkar
+    { 129, 7355 },    // Razorfen Downs: Tuten'kash
+    { 129, 7356 },    // Razorfen Downs: Plaguemaw the Rotting
+    { 129, 14686 },   // Razorfen Downs: Lady Falther'ess
+    { 129, 62679 },   // Razorfen Downs: Death Prophet Rakameg
+    { 189, 61982 },   // Scarlet Monastery: Armory Quartermaster Daghelm
+    { 189, 61983 },   // Scarlet Monastery: Brother Wystan
+    { 209, 7273 },    // Zul'Farrak: Gahz'rilla
+    { 209, 7275 },    // Zul'Farrak: Shadowpriest Sezz'ziz
+    { 209, 7796 },    // Zul'Farrak: Nekrum Gutchewer
+    { 209, 8138 },    // Zul'Farrak: Sul'lithuz Broodling
+    { 209, 8156 },    // Zul'Farrak: Servant of Antu'sul
+    { 209, 8876 },    // Zul'Farrak: Sandfury Acolyte
+    { 229, 10268 },   // Blackrock Spire: Gizrul the Slavener
+    { 229, 10339 },   // Blackrock Spire: Gyth
+    { 229, 10584 },   // Blackrock Spire: Urok Doomhowl
+    { 229, 16042 },   // Blackrock Spire: Lord Valthalak
+    { 230, 9027 },    // Blackrock Depths: Gorosh the Dervish
+    { 230, 9028 },    // Blackrock Depths: Grizzle
+    { 230, 9029 },    // Blackrock Depths: Eviscerator
+    { 230, 9030 },    // Blackrock Depths: Ok'thor the Breaker
+    { 230, 9031 },    // Blackrock Depths: Anub'shiah
+    { 230, 9032 },    // Blackrock Depths: Hedrum the Creeper
+    { 230, 9476 },    // Blackrock Depths: Watchman Doomgrip
+    { 230, 9537 },    // Blackrock Depths: Hurley Blackbreath
+    { 289, 1853 },    // Scholomance: Darkmaster Gandling
+    { 289, 10506 },   // Scholomance: Kirtonos the Herald
+    { 289, 14695 },   // Scholomance: Lord Blackwood
+    { 289, 16118 },   // Scholomance: Kormok
+    { 329, 10439 },   // Stratholme: Ramstein the Gorger
+    { 329, 10516 },   // Stratholme: The Unforgiven
+    { 329, 10808 },   // Stratholme: Timmy the Cruel
+    { 329, 10813 },   // Stratholme: Balnazzar
+    { 329, 11058 },   // Stratholme: Ezra Grimm
+    { 329, 11120 },   // Stratholme: Crimson Hammersmith
+    { 329, 11121 },   // Stratholme: Black Guard Swordsmith
+    { 329, 11143 },   // Stratholme: Postmaster Malown
+    { 429, 14506 },   // Dire Maul: Lord Hel'nurath
+};
+
+inline bool IsEncounterOnlyMob(std::uint32_t mapId, std::uint32_t entry)
+{
+    for (EncounterMob const& mob : kEncounterOnlyMobs)
+        if (mob.mapId == mapId && mob.entry == entry)
+            return true;
+    return false;
+}
+
 // The level the cap is judged against: the lowest among the party's real players. The listing's own level seeds it and
 // the other members can only lower it, so one friend below the mobs keeps the cap on for the whole party. A level 0
 // (unknown) is no floor.
@@ -452,11 +554,56 @@ inline bool MemberDefersCapRelease(bool isBot, bool teleporting, bool dead, bool
     return isBot && (dead || corpseInInstance);
 }
 
-// A stored instance id keeps the over-cap release deferred while that run's instance still exists, so a spirit-healer
-// revive outside and then re-entry, or a short trip out alive (a repair), does not strip the run's bots.
-inline bool StoredInstanceStillRunning(bool hasInstance, bool instanceExists)
+// A stored instance id keeps the over-cap release deferred while that run still exists, so a spirit-healer revive
+// outside and then re-entry, or a short trip out alive (a repair), does not strip the run's bots. The run exists while
+// its map is loaded or the party's recent instance still names it (a reset forgets that name).
+inline bool StoredInstanceStillRunning(bool hasInstance, bool mapLoaded, bool partyRecent)
 {
-    return hasInstance && instanceExists;
+    return hasInstance && (mapLoaded || partyRecent);
+}
+
+// What the over-cap release does with the entry's stored instance this pass: remember the party's run only while an
+// over-cap release is pending; forget it once nothing is pending (no claims, cap 0, all within the cap) or the party no
+// longer resolves to it; and hold the release while that run exists or a member is in transit.
+struct CapReleasePlan
+{
+    bool remember = false;   // store the party's current instance as the pending release's run
+    bool clear = false;      // forget the stored instance
+    bool defer = false;      // hold every over-cap claim this pass
+};
+
+inline CapReleasePlan PlanCapRelease(bool pendingOverCap, bool partyInside, bool stored, bool storedRunning,
+    bool memberDefer)
+{
+    CapReleasePlan plan;
+    plan.defer = memberDefer;
+    if (!pendingOverCap)
+    {
+        plan.clear = stored;
+        return plan;
+    }
+    if (partyInside)
+    {
+        plan.remember = true;
+        plan.defer = true;
+        return plan;
+    }
+    if (stored)
+    {
+        if (memberDefer)
+            return plan;   // wait for the member in transit before judging the stored run
+        plan.defer = storedRunning;
+        plan.clear = !storedRunning;
+    }
+    return plan;
+}
+
+// A fill-owned bot whose level is above the cap: the claim is a pending release even while the bot is still inside an
+// instance (a re-post inside the run must remember that run for when the party comes out). A cap of 0 (none left to
+// keep) has nothing pending.
+inline bool ClaimOverCap(std::uint32_t botLevel, bool owned, std::uint32_t cap)
+{
+    return !owned && !CarryXpSpreadOk(botLevel, cap);
 }
 
 // A bot the fill added has to go when a re-post lowers the cap under it: it is fill-owned (a player's own bot stays),
@@ -464,7 +611,7 @@ inline bool StoredInstanceStillRunning(bool hasInstance, bool instanceExists)
 // the new listing keeps. A cap of 0 (none left to keep) releases nobody.
 inline bool ClaimAboveCap(std::uint32_t botLevel, bool owned, bool inInstance, std::uint32_t cap)
 {
-    return !owned && !inInstance && !CarryXpSpreadOk(botLevel, cap);
+    return !inInstance && ClaimOverCap(botLevel, owned, cap);
 }
 
 } // namespace lfgfill

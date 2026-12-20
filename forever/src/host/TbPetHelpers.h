@@ -13,6 +13,7 @@
 #include "Creature.h"
 #include "DB2Stores.h"
 #include "GameTime.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "PetDefines.h"
@@ -35,6 +36,39 @@ inline void HandlePetAction(WorldSession* session, ObjectGuid const& petGuid, ui
     packet.Action = action;
     packet.TargetGUID = targetGuid;
     session->HandlePetAction(packet);
+}
+
+// Dispatch a player pet order through HandlePetAction only when the core will accept it, and confirm the resulting pet state.
+inline bool HandlePetOrder(Player* bot, Pet* pet, uint32 action, ObjectGuid const& targetGuid)
+{
+    if (!bot || !pet || !bot->GetSession() || bot->IsMounted() || !pet->IsAlive() || pet != bot->GetFirstControlled() || !pet->GetCharmInfo())
+        return false;
+    uint8 const flag = UNIT_ACTION_BUTTON_TYPE(action);
+    uint32 const spellId = UNIT_ACTION_BUTTON_ACTION(action);
+    if (flag == ACT_COMMAND && spellId == COMMAND_ATTACK)
+    {
+        Unit* targetUnit = ObjectAccessor::GetUnit(*bot, targetGuid);
+        Unit const* owner = pet->GetOwner();
+        if (!targetUnit || (owner && !owner->IsValidAttackTarget(targetUnit)))
+            return false;
+    }
+    HandlePetAction(bot->GetSession(), pet->GetGUID(), action, targetGuid);
+    CharmInfo* const charm = pet->GetCharmInfo();
+    if (!charm)
+        return false;
+    if (flag == ACT_REACTION)
+        return pet->GetReactState() == ReactStates(spellId);
+    if (flag == ACT_COMMAND)
+    {
+        switch (spellId)
+        {
+            case COMMAND_FOLLOW: return charm->HasCommandState(COMMAND_FOLLOW) && charm->IsCommandFollow();
+            case COMMAND_STAY:   return charm->HasCommandState(COMMAND_STAY) && charm->IsAtStay();
+            case COMMAND_ATTACK: return charm->IsCommandAttack();
+            default:             break;
+        }
+    }
+    return true;
 }
 
 inline void AbandonPet(WorldSession* session, ObjectGuid const& petGuid)

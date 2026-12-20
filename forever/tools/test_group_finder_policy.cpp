@@ -33,6 +33,15 @@ int main()
     CHECK(gf::HighestDungeonCeiling(999999) == 0);
     CHECK(gf::HighestDungeon(189) != nullptr);
     CHECK(std::string(gf::HighestDungeon(189)->name) == "Scarlet Monastery - Cathedral");
+    // A map whose five-player activities carry different bands (Scarlet Monastery's wings) cannot use one map-wide mob
+    // band for every listed wing; a map with one band (even several wing rows at the same band) can (#1265).
+    CHECK(gf::MapHasSeparateDungeonBands(189));              // Graveyard 26-36 .. Cathedral 34-45
+    CHECK(!gf::MapHasSeparateDungeonBands(43));              // Wailing Caverns: one dungeon
+    CHECK(!gf::MapHasSeparateDungeonBands(429));             // Dire Maul wings share 54-60
+    CHECK(!gf::MapHasSeparateDungeonBands(329));             // Stratholme gates share 55-60
+    CHECK(!gf::MapHasSeparateDungeonBands(48));              // Blackfathom Deeps duplicate rows share 20-27
+    CHECK(!gf::MapHasSeparateDungeonBands(309));             // Zul'Gurub: raid only
+    CHECK(!gf::MapHasSeparateDungeonBands(999999));
     // A bot-led listing carries every five-player dungeon in the searcher's band, so the crew fits the lowest floor there:
     // level 26 also holds The Deadmines (17) and Blackfathom Deeps (20) next to Scarlet Monastery (26); level 60's lowest
     // is Blackrock Spire (50).
