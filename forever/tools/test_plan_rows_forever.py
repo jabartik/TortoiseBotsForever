@@ -6981,6 +6981,7 @@ DME_LIVE_GROUP_OWNER = {
 BRD_LEG8_KEEPER = os.path.join(ROOT, 'sql', 'world', '2026_12_17_01_tortoisebots_plan_blackrock_depths_leg8_keeper_loot_after_r4.sql')
 BRD_TORCH = os.path.join(ROOT, 'sql', 'world', '2026_12_15_10_tortoisebots_plan_blackrock_depths_torch_loot.sql')
 BRD_LEG8_TORCH_CHAIN = os.path.join(ROOT, 'sql', 'world', '2026_12_19_02_tortoisebots_plan_blackrock_depths_leg8_torch_chain.sql')
+BRD_480_STAND = os.path.join(ROOT, 'sql', 'world', '2026_12_20_11_tortoisebots_plan_blackrock_depths_leg2_group5_stand.sql')
 BRD_LEG8_R38 = os.path.join(ROOT, 'sql', 'world', '2026_12_19_04_tortoisebots_plan_blackrock_depths_r38_reservist.sql')
 BRD_R6_R7_SKIP = ('blackrock_depths_r6_hub_bael', 'blackrock_depths_r7_rocknot')
 
@@ -7222,6 +7223,43 @@ def test_blackrock_depths_leg8_torch_chain_1219():
           f'plan {len(base_errs)}->{len(errs)}')
     if len(leg8_errs) > len(base_leg8_errs):
         problems.append(f'plan_clearance reports {len(leg8_errs)} leg 8 errors, more than the {len(base_leg8_errs)} in 12_17')
+    return problems
+
+
+def test_blackrock_depths_leg2_group5_stand_1220():
+    """Blackrock Depths leg 2 (TBF #1265, run 39 fix2): the group 5 pull's firing stand (leg 2 seq 32, a `move` row of the
+    run's live chain) sat 20.3 yd from group 2's spawns, so group 2 joined the fight (8 deaths at step 480). The migration
+    moves that one stand 646.000 142.000 -> 642.000 146.000 (z -73.800 kept), guarded by the old point with ABS(v) < 0.05 on
+    x, y and z, and changes nothing else: no seq change, no insert, no delete. On the committed rows leg 2 seq 32 is the
+    group 2 pull, so the guard matches nothing and the committed plan is untouched."""
+    problems = []
+    if not os.path.exists(BRD_480_STAND):
+        return [f'{os.path.basename(BRD_480_STAND)} is missing']
+    text = open(BRD_480_STAND, encoding='utf-8').read()
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    updates = re.findall(r'UPDATE `(\w+)` SET (.*?);', code, re.S)
+    if len(updates) != 1 or updates[0][0] != 'ai_dungeon_step':
+        problems.append(f'expected exactly one UPDATE of ai_dungeon_step, got {[u[0] for u in updates]}')
+    else:
+        sets, _, where = updates[0][1].partition(' WHERE ')
+        for want in ('`x` = 642.000', '`y` = 146.000', '`z` = -73.800'):
+            if want not in sets:
+                problems.append(f'the UPDATE does not set {want}')
+        if re.search(r'`(seq|leg|plan|kind|radius|flags|param|entries)` =', sets):
+            problems.append('the UPDATE changes a column other than x, y, z and the comment')
+        for want in ("`plan` = 'blackrock_depths'", '`leg` = 2', '`seq` = 32', "`kind` = 'move'",
+                     'ABS(`x` - 646.000) < 0.05', 'ABS(`y` - 142.000) < 0.05', 'ABS(`z` - (-73.800)) < 0.05'):
+            if want not in where:
+                problems.append(f'the UPDATE guard misses {want}')
+    if re.search(r'\b(INSERT|DELETE)\b', code, re.I):
+        problems.append('the migration inserts or deletes a row')
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    # the committed rows: seq 32 is still the group 2 pull, so nothing of the stand reaches the final plan
+    rows, _units = final_plan('blackrock_depths', skip=BRD_R6_R7_SKIP)
+    row = rows.get((2, 32))
+    if row is None or abs(float(row['x']) - 642.0) < 0.05 and abs(float(row['y']) - 146.0) < 0.05:
+        problems.append(f'leg 2 seq 32 of the committed plan is {row!r}: the guard must not match it')
     return problems
 
 
@@ -29555,6 +29593,12 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_leg8_torch_chain_1219()
     print('blackrock_depths leg 8 torch chain 1219:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+
+    problems = test_blackrock_depths_leg2_group5_stand_1220()
+    print('blackrock_depths leg 2 group 5 stand 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
