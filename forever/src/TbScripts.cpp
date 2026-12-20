@@ -45,6 +45,7 @@
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
 #include "host/TbUnported.h"
 #include "host/TbIdCheck.h"
+#include "host/travel/TbAsyncTravelPath.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostAddonHint.h"
@@ -716,6 +717,7 @@ public:
         TortoiseBots::perfguard::Stop();   // the watchdog thread is joined before the world comes down
 #ifdef TORTOISEBOTS_SLICE1
         tbhost::travel::DrainGatherProbes();   // #302: no gather probe search outlives the travel data
+        tbhost::travel::asyncpath::Shutdown();   // the travel path workers end before the bots and the travel data go
         TortoiseBots::RunTraceService::Instance().Shutdown();
         TortoiseBots::WhyTraceService::Instance().Shutdown();
         TortoiseBots::DecisionCaptureService::Instance().Shutdown();
@@ -2247,6 +2249,26 @@ public:
         handler->PSendSysMessage("TortoiseBots: perf: paths=%u travel=%u worst=%s (calls per pass at most; slowest pass).",
             counters.maxPaths, counters.maxTravel,
             TortoiseBots::perfguard::WorstField(counters.worst, counters.worstMs).c_str());
+#ifdef TORTOISEBOTS_SLICE1
+        // The long travel routes searched in the bot pass's slices (host/travel/TbAsyncTravelPath.h).
+        tbhost::travel::asyncpath::Stats const paths = tbhost::travel::asyncpath::TakeStats();
+        if (paths.workers)
+            handler->PSendSysMessage("TortoiseBots: travel paths: %u worker(s); %llu queued, %llu searched, %llu delivered, %llu dropped; "
+                "(moved %llu, other end %llu, stale %llu, bot changed %llu); "
+                "%llu slice(s) avg %llu us, max %llu us, close wait max %llu us; longest ask-to-route %llu ms; search avg %llu ms, max %llu ms, over 5 s %llu; longest step %llu us, logic %llu us.",
+                paths.workers, (unsigned long long)paths.queued, (unsigned long long)paths.finished,
+                (unsigned long long)paths.delivered, (unsigned long long)paths.dropped,
+                (unsigned long long)paths.droppedMoved, (unsigned long long)paths.droppedOtherEnd,
+                (unsigned long long)paths.droppedStale, (unsigned long long)paths.droppedBotChanged,
+                (unsigned long long)paths.slices,
+                (unsigned long long)(paths.slices ? paths.sliceUs / paths.slices : 0), (unsigned long long)paths.maxSliceUs,
+                (unsigned long long)paths.maxCloseWaitUs, (unsigned long long)paths.maxAnswerMs,
+                (unsigned long long)(paths.finished ? paths.searchMsSum / paths.finished : 0), (unsigned long long)paths.maxSearchMs,
+                (unsigned long long)paths.searchOver5s,
+                (unsigned long long)paths.maxStepUs, (unsigned long long)paths.maxLogicUs);
+        else
+            handler->PSendSysMessage("TortoiseBots: travel paths: built in the bot's own turn (AiPlayerbot.TravelPathWorkers = 0).");
+#endif
         TortoiseBots::perfguard::ResetCounters();
         perf.Reset();
         return true;

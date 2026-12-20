@@ -363,7 +363,7 @@ int main()
 
         # Each nested subsystem is a scope: a quick query cannot leave its name behind for the caller.
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("pathfind");',
-                      body(read(WORLDPOS), "WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>"))
+                      body(read(WORLDPOS), "WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>"))
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("travel");',
                       body(read(TRAVEL), "TravelNode::getNodeMap("))
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("travel");',

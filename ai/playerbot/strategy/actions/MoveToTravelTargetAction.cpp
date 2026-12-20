@@ -640,6 +640,13 @@ bool MoveToTravelTargetAction::TravelMoveMadeNoProgress()
         if (point.type == PathNodeType::NODE_TRANSPORT)
             return false;
 
+    // Waiting for its long route from the travel path workers: no move was made, and the wait does not start a stand.
+    if (lastMove.routePending)
+    {
+        noProgressArmed = false;
+        return false;
+    }
+
     float const x = bot->GetPositionX();
     float const y = bot->GetPositionY();
     float const dx = x - noProgressX;
