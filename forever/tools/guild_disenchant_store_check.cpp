@@ -10,6 +10,7 @@
 //       forever/src/host/TbHostGuildOrderDisenchantStore.cpp -o /tmp/guild_disenchant_store_check
 #include "DatabaseEnv.h"
 
+#include "host/TbCharStore.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 
 #include <cstdio>
@@ -39,6 +40,7 @@ void Reset()
 {
     CharacterDatabase.rows.clear();
     CharacterDatabase.columns = 8;
+    TbCharStore::ForgetColumnCounts();
     CharacterDatabase.failWrites = false;
     CharacterDatabase.selects = 0;
     CharacterDatabase.writes = 0;
