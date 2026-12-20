@@ -2302,10 +2302,16 @@ struct PackSpawnFact
     // #1043: the map could not read this spawn at all (its creature in no loaded grid and no respawn pending), so it
     // is no corpse and no cleared spawn. A wait_clear lists an unread spawn only for the pull row's own waypoint walker
     // (the glue pushes one only when role is "pack"): out on its path it is anywhere, so it holds like a read walker
-    // instead of clearing the row. Unread, its guid and flags say nothing (0, false).
+    // instead of clearing the row. For a pull row a selected/ordinary spawn with no body and no respawn pending is
+    // unread too (re-read every tick). Unread, its guid and flags say nothing (0, false).
     bool unread = false;
+    // The spawn is a member of a spawn pool and the pool has not selected this slot on this map: a known absence, not
+    // unread and not dead (a pooled spawn respawns by a fresh pool roll, which can pick another slot). Never holds a row.
+    bool poolInactive = false;
     // #1043 f3: where a read walker stands now, whether the lead bot sees it, and how many other living hostiles stand within
-    // kWaitWalkerPackYd of it (the glue reads them only for an alive role "pack" walker: posRead false otherwise).
+    // kWaitWalkerPackYd of it (the glue reads them only for an alive role "pack" walker: posRead false otherwise). A
+    // live pull-row spawn also carries its own place here (CoreStepWorld::PackSpawns): a required loot source's live
+    // owner is re-pulled from there.
     bool posRead = false;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     bool inSight = false;
@@ -4598,6 +4604,23 @@ struct Run
     std::unordered_map<std::uint32_t, CorpseMark> corpses; // boss entry -> the corpse seen when that boss step ended "boss down"
     std::uint32_t pendingMissing = 0;                 // the item a paused step failed to get (missing on skip)
     std::size_t skippedOpenStep = static_cast<std::size_t>(-1); // an `open` left out: the wait after it goes too
+    // Items a loot/open/use read saw in a party bot's bags this run (a loot row or loot-ahead adds one, an open
+    // that used it drops it): a pull row's required loot source is still needed only while its item is not held.
+    std::unordered_set<std::uint32_t> heldItems;
+    // A stand + open pair deferred because the open's item is missing while a later loot row can supply it: the run
+    // goes on through the later keeper pulls, returns to the stand/open once the item is secured, and resumes after
+    // the deferred open at the step it had reached (Never skips the open: it runs on the return).
+    struct DeferredOpen
+    {
+        bool active = false;
+        bool returning = false;
+        std::size_t standStep = static_cast<std::size_t>(-1);
+        std::size_t openStep = static_cast<std::size_t>(-1);
+        std::size_t resumeStep = static_cast<std::size_t>(-1);
+        std::uint32_t item = 0;
+        std::uint32_t openEntry = 0;
+    };
+    DeferredOpen deferredOpen;
     // Regroup after a resume (revive the dead, gather), before the step.
     bool regroup = false;
     bool reviveSent = false;
@@ -10957,7 +10980,16 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     ClearApproachStand(r);
     std::string full = note;
     std::size_t const prevStep = r.step;
-    r.step = StepAfter(r, full);
+    // A deferred stand + open pair: the open is the deferred consumer, so its success returns the run to the step it
+    // had reached while waiting for the later keeper loot (never skipping the open: this is that open being done).
+    if (r.deferredOpen.active && r.deferredOpen.returning && r.deferredOpen.openStep == r.step &&
+        r.deferredOpen.resumeStep != static_cast<std::size_t>(-1))
+    {
+        r.step = r.deferredOpen.resumeStep;
+        r.deferredOpen = Run::DeferredOpen{};
+    }
+    else
+        r.step = StepAfter(r, full);
     if (r.wipedPullStep != static_cast<std::size_t>(-1) && r.step > r.wipedPullStep)
         r.wipedPullStep = static_cast<std::size_t>(-1);
     // #1104 follow-up (1212 review): the stand guard is for the route back to the stand: once the run is past that row
@@ -13687,6 +13719,136 @@ inline bool LootRowEligible(const Run& r, std::size_t i)
     return true;
 }
 
+// Whether an item is carried in a party bot's bags now: the run's own read of item rows, or the current task facts.
+inline bool ItemHeldNow(const Run& r, const Facts& f, std::uint32_t item)
+{
+    if (!item)
+        return false;
+    if (r.heldItems.count(item))
+        return true;
+    return f.partyHasItem || !f.itemHolder.empty();
+}
+
+// The item a pull row still owes a later loot row: a later loot row of the same leg for `entry` with an item a later
+// consumer (open/use row) needs, still not in a party bag. 0: the pull owns no needed loot source.
+inline std::uint32_t RequiredLootSourceItem(const Run& r, const Facts& f, const PlanStep& s, std::uint32_t entry)
+{
+    if (!r.plan || s.kind != PlanStepKind::Pull || !entry)
+        return 0;
+    std::size_t const stop = UntilStopBound(r);
+    for (std::size_t i = r.step + 1; i < stop; ++i)
+    {
+        const PlanStep& p = r.plan->steps[i];
+        if (p.leg != s.leg)
+            break;
+        if (p.kind != PlanStepKind::Loot || p.entry != entry || !p.item || !LootRowEligible(r, i))
+            continue;
+        if (!StepNeedsItemLater(*r.plan, i, p.item))
+            continue;
+        if (ItemHeldNow(r, f, p.item))
+            continue;
+        return p.item;
+    }
+    return 0;
+}
+
+// A stand move row directly before an open row (the two rows a deferred open takes with it).
+inline bool OpenHasStandBefore(const Run& r, std::size_t idx)
+{
+    if (!r.plan || idx == 0 || idx >= r.plan->steps.size())
+        return false;
+    const PlanStep& prev = r.plan->steps[idx - 1];
+    const PlanStep& open = r.plan->steps[idx];
+    return prev.leg == open.leg && (prev.kind == PlanStepKind::Move || prev.kind == PlanStepKind::MoveDirect);
+}
+
+// An open row that needs `item` and is followed, before the next consumer of the item, by an eligible loot row of the
+// same leg for it: the stand + open pair can be deferred until a later keeper supplies the item.
+inline bool DeferrableOpenLaterLoot(const Run& r, std::size_t openIdx, std::uint32_t item, std::size_t* laterOut = nullptr)
+{
+    if (!r.plan || r.untilHit || openIdx >= r.plan->steps.size() || !item || !OpenHasStandBefore(r, openIdx))
+        return false;
+    const PlanStep& open = r.plan->steps[openIdx];
+    if (open.kind != PlanStepKind::Open || open.item != item)
+        return false;
+    std::size_t const stop = UntilStopBound(r);
+    for (std::size_t i = openIdx + 1; i < stop; ++i)
+    {
+        const PlanStep& p = r.plan->steps[i];
+        if (p.leg != open.leg)
+            break;
+        if (p.kind == PlanStepKind::Loot && p.item == item && LootRowEligible(r, i))
+        {
+            if (laterOut)
+                *laterOut = i;
+            return true;
+        }
+        if (StepNeedsItem(p, item))
+            break;
+    }
+    return false;
+}
+
+// A deferrable stand + open pair between a handover's loot row and its later loot row (never skipping a consumer:
+// the pair comes back after the item is secured).
+inline bool FindDeferrableOpenBetween(const Run& r, std::size_t fromStep, std::size_t toStep, std::uint32_t item,
+    std::size_t& standOut, std::size_t& openOut)
+{
+    if (!r.plan || fromStep >= r.plan->steps.size() || toStep > r.plan->steps.size())
+        return false;
+    const std::uint8_t leg = r.plan->steps[fromStep].leg;
+    std::size_t const stop = std::min(toStep, UntilStopBound(r));
+    for (std::size_t i = fromStep + 1; i < stop; ++i)
+    {
+        const PlanStep& p = r.plan->steps[i];
+        if (p.leg != leg)
+            break;
+        if (p.kind == PlanStepKind::Open && p.item == item && OpenHasStandBefore(r, i) &&
+            DeferrableOpenLaterLoot(r, i, item))
+        {
+            standOut = i - 1;
+            openOut = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Defer the stand + open pair and go on with the step after the open.
+inline void DeferOpenPair(Run& r, std::size_t openIdx, std::uint32_t item, const std::string& note)
+{
+    if (!r.plan || openIdx >= r.plan->steps.size())
+        return;
+    r.deferredOpen = Run::DeferredOpen{};
+    r.deferredOpen.active = true;
+    r.deferredOpen.returning = false;
+    r.deferredOpen.standStep = OpenHasStandBefore(r, openIdx) ? openIdx - 1 : static_cast<std::size_t>(-1);
+    r.deferredOpen.openStep = openIdx;
+    r.deferredOpen.resumeStep = static_cast<std::size_t>(-1);
+    r.deferredOpen.item = item;
+    r.deferredOpen.openEntry = r.plan->steps[openIdx].entry;
+    r.step = openIdx + 1;
+    ResetStep(r);
+    r.note = note;
+}
+
+// Return from the later steps to the deferred stand + open once the item is secured; opening it resumes at resumeStep.
+inline void ReturnToDeferredOpen(Run& r, std::size_t resumeStep, const std::string& why)
+{
+    if (!r.deferredOpen.active || r.deferredOpen.returning || !r.plan)
+        return;
+    r.deferredOpen.returning = true;
+    r.deferredOpen.resumeStep = resumeStep;
+    std::size_t const target = r.deferredOpen.standStep != static_cast<std::size_t>(-1)
+        ? r.deferredOpen.standStep : r.deferredOpen.openStep;
+    r.step = target;
+    ResetStep(r);
+    r.note = why + " (returning to the deferred " +
+        (r.deferredOpen.standStep != static_cast<std::size_t>(-1) ? "stand and " : "") + "open " +
+        std::to_string(r.deferredOpen.openEntry) + " at step " + std::to_string(r.deferredOpen.openStep + 1) +
+        ", then resuming at step " + std::to_string(resumeStep + 1) + ")";
+}
+
 // The later loot row of the same leg that can take `s`'s item over after its body is gone: same entry and item,
 // strictly before `untilStep`, no open/use_item/use_on row between them that needs the item, and never for a NoSkip row.
 inline std::size_t LootHandoverLater(const Run& r, const PlanStep& s)
@@ -13700,7 +13862,13 @@ inline std::size_t LootHandoverLater(const Run& r, const PlanStep& s)
         if (p.leg != s.leg)
             break;
         if (StepNeedsItem(p, s.item))
-            return static_cast<std::size_t>(-1);
+        {
+            // A deferrable stand + open consumer does not end the hand-over: the pair is deferred with it.
+            if (!(p.kind == PlanStepKind::Open && p.item == s.item && OpenHasStandBefore(r, i) &&
+                    DeferrableOpenLaterLoot(r, i, s.item)))
+                return static_cast<std::size_t>(-1);
+            continue;
+        }
         if (p.entry == s.entry && p.item == s.item && LootRowEligible(r, i))
             return i;
     }
@@ -13713,7 +13881,7 @@ inline bool TryLootHandover(Run& r, const Facts* f, const PlanStep& s, const std
 {
     if (!f || s.kind != PlanStepKind::Loot || !s.item || !LootBodyGoneText(answer))
         return false;
-    if (f->partyHasItem || !f->itemHolder.empty())
+    if (f->partyHasItem || !f->itemHolder.empty() || r.heldItems.count(s.item))
         return false;
     // A pending loot-ahead mark for a later row of this entry blocks the hand-over on purpose: the mark is tried first.
     if ((r.lootAhead.pending || r.lootAhead.active) && r.lootAhead.entry == s.entry)
@@ -13728,9 +13896,18 @@ inline bool TryLootHandover(Run& r, const Facts* f, const PlanStep& s, const std
     if (later == static_cast<std::size_t>(-1))
         return false;
     r.corpses.erase(s.entry);
-    NextStep(r, "loot " + std::to_string(s.entry) +
+    std::string const head = "loot " + std::to_string(s.entry) +
         ": no corpse left (it died away from its post or decayed); item " + std::to_string(s.item) +
-        " left to the loot row at step " + std::to_string(later));
+        " left to the loot row at step " + std::to_string(later);
+    std::size_t stand = static_cast<std::size_t>(-1), open = static_cast<std::size_t>(-1);
+    if (FindDeferrableOpenBetween(r, r.step, later, s.item, stand, open))
+    {
+        DeferOpenPair(r, open, s.item, head + "; its stand " + std::to_string(stand + 1) + " and open " +
+            std::to_string(r.plan->steps[open].entry) + " at step " + std::to_string(open + 1) +
+            " are deferred until the item is secured, then it returns");
+        return true;
+    }
+    NextStep(r, head);
     return true;
 }
 
@@ -34400,6 +34577,34 @@ inline std::size_t StepPackSpawnsOpen(Run const& r, Facts const& f)
     return n;
 }
 
+// Whether a spawn of the pull row is a loot source the run still needs: its entry has a later eligible loot row for an
+// item a later consumer needs and the party does not carry (RequiredLootSourceItem). A required source is re-read
+// while unread, its confirmed live owner is re-pulled within the pack-clear limits, and it pauses with its spawn id
+// rather than expiring into a clear.
+inline bool StepSpawnRequiredLootSource(Run const& r, Facts const& f, PlanStep const* s, PackSpawnFact const& p)
+{
+    if (!s || s->kind != PlanStepKind::Pull || p.role == "patrol")
+        return false;
+    return RequiredLootSourceItem(r, f, *s, p.entry) != 0;
+}
+
+inline bool RequiredSourceUnreadHolds(Run const& r, Facts const& f)
+{
+    PlanStep const* s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull)
+        return false;
+    for (PackSpawnFact const& p : f.stepPackSpawns)
+        if (p.unread && !p.poolInactive && StepSpawnRequiredLootSource(r, f, s, p))
+            return true;
+    return false;
+}
+
+// A required source's spawn row named for a hold note or a pause: entry, spawn id and whether it is unread.
+inline std::string RequiredSourceSpawnText(PackSpawnFact const& p)
+{
+    return std::to_string(p.entry) + " spawn " + std::to_string(p.spawnId) + (p.unread ? " (not read)" : std::string());
+}
+
 // Whether one of the row's own engaged units (its fight record) still holds it: alive and still the row's to kill.
 inline bool StepFightUnitsHold(Run const& r, Facts const& f)
 {
@@ -34414,7 +34619,8 @@ inline bool StepFightUnitsHold(Run const& r, Facts const& f)
 // neither recorded nor an own spawn.
 inline bool StepFightHolds(Run const& r, Facts const& f)
 {
-    return StepFightUnitsHold(r, f) || (!r.spawnHoldSpent && StepPackSpawnsOpen(r, f) > 0);
+    return StepFightUnitsHold(r, f) ||
+        (!r.spawnHoldSpent && (StepPackSpawnsOpen(r, f) > 0 || RequiredSourceUnreadHolds(r, f)));
 }
 
 // A guid ScopeStandPullFacts recorded as another formation's (Run::standPullForeign) and not
@@ -34652,13 +34858,16 @@ inline std::string StepFightHoldNote(Run const& r, Facts const& f)
         if (list.size() < 200)
             list += (list.empty() ? "" : ", ") + StepFightHeldText(r, f, u);
     }
+    PlanStep const* const cur = Current(r);
     for (PackSpawnFact const& s : f.stepPackSpawns)
     {
-        if (!StepPackSpawnHolds(r, s))
+        bool const holds = StepPackSpawnHolds(r, s) ||
+            (s.unread && !s.poolInactive && StepSpawnRequiredLootSource(r, f, cur, s));
+        if (!holds)
             continue;
         ++spawns;
         if (list.size() < 200)
-            list += (list.empty() ? "" : ", ") + std::to_string(s.entry) + " spawn " + std::to_string(s.spawnId);
+            list += (list.empty() ? "" : ", ") + RequiredSourceSpawnText(s);
     }
     std::string note = "waiting for this step's pack: ";
     if (units)
@@ -35075,6 +35284,15 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
                     evading += (evading.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid) +
                         " (running home)";
             }
+        PlanStep const* const holdStep = Current(r);
+        for (PackSpawnFact const& p : f.stepPackSpawns)
+            if (p.alive && p.evading && StepSpawnRequiredLootSource(r, f, holdStep, p))
+            {
+                ++evadingN;
+                if (evading.size() < 200)
+                    evading += (evading.empty() ? "" : ", ") + std::to_string(p.entry) + " spawn " +
+                        std::to_string(p.spawnId) + " (running home)";
+            }
         if (evadingN)
         {
             r.spawnHoldMs = 0; // the spawn timeout's clock starts over once nothing evades
@@ -35083,10 +35301,88 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
                 " to come back, never cleared; the step's idle ceiling ends the wait";
             return true;
         }
+        // A required loot source still needed whose own spawn is confirmed live out of the scan (no fight record
+        // pick) is re-pulled like any survivor, within the pack-clear limits; at the cap the row pauses naming its
+        // spawn id instead of expiring into a clear. Ordinary packs keep their bounded spawn hold below.
+        if (holdStep && holdStep->kind == PlanStepKind::Pull)
+        {
+            PackSpawnFact const* liveSource = nullptr;
+            float bestYd = 0.0f;
+            for (PackSpawnFact const& p : f.stepPackSpawns)
+            {
+                if (!p.alive || !p.guid || p.unread || p.poolInactive || p.evading || !p.hostile || !p.attackable ||
+                    !StepSpawnRequiredLootSource(r, f, holdStep, p) || r.passed.count(p.guid) || r.unreachable.count(p.guid) ||
+                    r.residueOutOfReach.count(p.guid))
+                    continue;
+                float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z);
+                if (!liveSource || yd < bestYd)
+                {
+                    liveSource = &p;
+                    bestYd = yd;
+                }
+            }
+            if (liveSource)
+            {
+                std::string const what = std::to_string(liveSource->entry) + " spawn " +
+                    std::to_string(liveSource->spawnId) + " " + GuidArg(liveSource->guid);
+                if (r.packRepulls >= f.packClearRepulls)
+                {
+                    Pause(r, "pack left alive: " + what + " (its own spawn is alive; " +
+                        std::to_string(f.packClearRepulls) +
+                        " re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+                    return true;
+                }
+                UnitFact u;
+                u.guid = liveSource->guid;
+                u.entry = liveSource->entry;
+                u.x = liveSource->x;
+                u.y = liveSource->y;
+                u.z = liveSource->z;
+                u.distLead = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z);
+                u.maxHealth = 100;
+                u.hostile = true;
+                u.attackable = true;
+                if (StandPullPlainHoldTick(r, f, u))
+                    return true;
+                auto const before = r.pulls;
+                PullUnit(r, f, u, order, nullptr, false, dt);
+                if (r.pulls == before)
+                    return true;
+                r.residuePullGuid = u.guid;
+                r.residuePullEntry = u.entry;
+                ++r.packRepulls;
+                r.note = "pack not cleared: " + what + " is alive (re-pull " + std::to_string(r.packRepulls) +
+                    " of " + std::to_string(f.packClearRepulls) + "); " + StepFightHoldNote(r, f);
+                return true;
+            }
+        }
         r.note = StepFightHoldNote(r, f);
         r.spawnHoldMs += dt;
         if (r.spawnHoldMs < kSpawnHoldMs)
             return true;
+        if (holdStep && holdStep->kind == PlanStepKind::Pull)
+        {
+            std::size_t n = 0;
+            std::string list;
+            for (PackSpawnFact const& p : f.stepPackSpawns)
+            {
+                if (!StepSpawnRequiredLootSource(r, f, holdStep, p))
+                    continue;
+                bool const holds = StepPackSpawnHolds(r, p) || (p.unread && !p.poolInactive);
+                if (!holds)
+                    continue;
+                ++n;
+                if (list.size() < 200)
+                    list += (list.empty() ? "" : ", ") + RequiredSourceSpawnText(p);
+            }
+            if (n)
+            {
+                Pause(r, "pack left alive: " + list + " (" + std::to_string(n) + (n == 1 ? " required loot source" : " required loot sources") +
+                    " alive or unread after " + std::to_string(kSpawnHoldMs / 1000) +
+                    " s): clear it, then .bot run resume, or .bot run skip");
+                return true;
+            }
+        }
         r.spawnHoldSpent = true; // the caller clears the row this tick (SpawnHoldExpiredNote names what stood)
         return false;
     }
@@ -38554,6 +38850,7 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
             RetireLootAheadOrder(r);
         if (f.lootAheadRead && f.lootAheadItemHeld)
         {
+            r.heldItems.insert(row.item);
             DropLootAheadDeathsOfItem(r, row.item);
             ClearLootAheadMark(r);
             return false;
@@ -38662,6 +38959,7 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
         if (f.lootAheadItemHeld)
         {
             std::string const holder = f.lootAheadHolder;
+            r.heldItems.insert(row.item);
             DropLootAheadDeathsOfItem(r, row.item);
             ClearLootAheadMark(r);
             r.note = "loot-ahead: item " + std::to_string(row.item) + " is in " +
@@ -38695,6 +38993,7 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
         if (f.lootAheadRead && f.lootAheadItemHeld)
         {
             std::string const holder = f.lootAheadHolder;
+            r.heldItems.insert(row.item);
             DropLootAheadDeathsOfItem(r, row.item);
             ForgetLootAhead(r);
             r.note = "loot-ahead: item " + std::to_string(row.item) + " is in " +
@@ -38733,6 +39032,7 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
     if (f.lootAheadRead && f.lootAheadItemHeld)
     {
         std::string const holder = f.lootAheadHolder;
+        r.heldItems.insert(row.item);
         DropLootAheadDeathsOfItem(r, row.item);
         ForgetLootAhead(r);
         r.note = "loot-ahead: item " + std::to_string(row.item) + " is in " +
@@ -38972,6 +39272,18 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     }
     if (s.kind == PlanStepKind::Loot && r.lootFfa != LootFfa::Idle && LootFfaStep(r, f, s, order))
         return;
+    if (s.kind == PlanStepKind::Loot && s.item && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
+        r.heldItems.insert(s.item);
+    // The later keeper loot secured the deferred open's item: return to the deferred stand + open via cleared ground.
+    if (r.deferredOpen.active && !r.deferredOpen.returning && s.kind == PlanStepKind::Loot &&
+        s.item == r.deferredOpen.item && r.step > r.deferredOpen.openStep &&
+        (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
+    {
+        std::string const holder = f.itemHolder.empty() ? f.carrier : f.itemHolder;
+        ReturnToDeferredOpen(r, r.step + 1, "loot " + std::to_string(s.entry) + ": item " +
+            std::to_string(s.item) + " is in " + (holder.empty() ? std::string("a party bag") : holder + "'s bags"));
+        return;
+    }
     if (!r.orderSent)
     {
         if ((s.kind == PlanStepKind::Loot || s.kind == PlanStepKind::UseItem) && s.item && f.carrierHasItem)
@@ -39058,6 +39370,19 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         }
         if (s.kind == PlanStepKind::Open && s.item && !f.carrierHasItem)
         {
+            if (!r.deferredOpen.active && !r.missing.count(s.item) && f.itemPlayer.empty() &&
+                !r.heldItems.count(s.item))
+            {
+                std::size_t later = static_cast<std::size_t>(-1);
+                if (DeferrableOpenLaterLoot(r, r.step, s.item, &later))
+                {
+                    std::size_t const openIdx = r.step;
+                    DeferOpenPair(r, openIdx, s.item, "open " + std::to_string(s.entry) + ": item " +
+                        std::to_string(s.item) + " is not in " + f.carrier + "'s bags; its stand and open are deferred, " +
+                        "continuing through later keeper pulls for the loot row at step " + std::to_string(later + 1));
+                    return;
+                }
+            }
             if (r.missing.count(s.item))
             {
                 std::size_t const here = r.step;
@@ -39170,8 +39495,15 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
                 {
                     r.corpses.erase(s.entry);
                     r.lootCorpseSeen.insert(s.entry);
-                    NextStep(r, "loot " + std::to_string(s.entry) + ": skipped (" + vetoWhy + "); item " +
-                        std::to_string(s.item) + " left to the loot row at step " + std::to_string(later));
+                    std::string const head = "loot " + std::to_string(s.entry) + ": skipped (" + vetoWhy + "); item " +
+                        std::to_string(s.item) + " left to the loot row at step " + std::to_string(later);
+                    std::size_t stand = static_cast<std::size_t>(-1), open = static_cast<std::size_t>(-1);
+                    if (FindDeferrableOpenBetween(r, r.step, later, s.item, stand, open))
+                        DeferOpenPair(r, open, s.item, head + "; its stand " + std::to_string(stand + 1) + " and open " +
+                            std::to_string(r.plan->steps[open].entry) + " at step " + std::to_string(open + 1) +
+                            " are deferred until the item is secured, then it returns");
+                    else
+                        NextStep(r, head);
                     return;
                 }
             }
@@ -39313,6 +39645,8 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             "'s bags (.bot run skip leaves out the steps that need it)");
         return;
     }
+    if (s.kind == PlanStepKind::Open && s.item)
+        r.heldItems.erase(s.item);
     NextStep(r, kind + " done");
 }
 

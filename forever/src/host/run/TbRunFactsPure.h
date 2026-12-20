@@ -1025,6 +1025,34 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
     (void)toPoint;
 }
 
+// One pull-row spawn's slot read: a live or dead creature body (bodyFound), a respawn timer (dead, body gone), or the
+// spawn record's pool state. The pool slot is inactive when its spawn belongs to a pool that has not selected it: a
+// known absence, never unread and never dead. A spawn with no body and no respawn timer that is not an inactive pool
+// slot is selected but unread (its grid may be unloaded), so the policy keeps re-reading it.
+struct SpawnSlotRead
+{
+    bool bodyFound = false;       // a creature stands on the spawn (alive or its corpse)
+    bool alive = false;           // ... and it is alive
+    bool respawnPending = false;  // no body, and the map holds a future respawn time: known dead
+    bool pooled = false;          // the spawn belongs to a spawn pool
+    bool poolSelected = false;    // ... and the pool has selected this slot (true when not pooled)
+};
+inline void FillPackSpawnSlot(DungeonRun::PackSpawnFact& fact, SpawnSlotRead const& read)
+{
+    // A body or a pending respawn is positive evidence of the slot (dead if its body is dead, or waiting to respawn);
+    // only a slot with neither is an inactive pool slot or an unread selected/ordinary spawn.
+    fact.poolInactive = !read.bodyFound && !read.respawnPending && read.pooled && !read.poolSelected;
+    fact.unread = !fact.poolInactive && !read.bodyFound && !read.respawnPending;
+    fact.alive = read.bodyFound && read.alive;
+    if (!read.bodyFound)
+        fact.guid = 0;
+    if (fact.poolInactive || fact.unread)
+    {
+        fact.hostile = false;
+        fact.attackable = false;
+    }
+}
+
 // `.tb run start <leader> <plan> from step N | from leg L` (a placed start): the plan index the run begins at. `N` of `from step` is the number
 // `.tb run status` shows as `step=` (the plan index, counted from 0); the policy's resolver (the Turtle `from step`) counts from 1, so it is
 // asked for N + 1. A leg is resolved as the Turtle does. A start inside a scripted event moves back to the step that starts it.
@@ -3117,8 +3145,9 @@ public:
     // The boss step's own spawn patrol: one full round of its waypoint path, in ms; false = no path could be read.
     virtual bool BossPatrol(ai::PlanStep const& /*step*/, std::uint32_t& /*cycleMs*/) { NotKnown("bossPatrol"); return false; }
     // The current pull row's own spawns, exactly matched to its unit rows by the plan check, each resolved with its
-    // creature (alive, hostile, attackable, role). False = not read. A spawn the map does not know (unloaded, no
-    // respawn pending) is left out (unread, never dead); one whose body is gone with a respawn pending is listed dead.
+    // creature (alive, hostile, attackable, role) or its slot state: an inactive pool slot is named poolInactive, a
+    // selected/ordinary spawn the map cannot read is named unread, and one whose body is gone with a respawn pending
+    // is listed dead. False = not read.
     virtual bool PackSpawns(std::vector<DungeonRun::PackSpawnFact>& /*out*/) { return false; }
     // A stand-pull pull row's own spawns with the formation each walks in (StandPullOwnObs), their spawn ids (the row's
     // own creatures, the chase veto's exemption) and the spawn ids of the leaders of their formations (a member of one of

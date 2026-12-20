@@ -7287,6 +7287,75 @@ def test_blackrock_depths_leg8_r38_reservist_1219():
     return problems
 
 
+def _brd_chain_a_keeper_bindings(rows, units, spawns):
+    """The chain A keeper pull rows of map 230 bound to their exact 9956 spawn: each group's single pack unit
+    must stand within 0.05 yd of exactly one 9956 spawn in the map fixture, and inside the pull's radius.
+    Returns ({group comment: spawn guid}, binding errors)."""
+    keepers = [s for s in spawns if int(s['entry']) == 9956]
+    by_step = {}
+    for u in units:
+        by_step.setdefault((int(u['leg']), int(u['seq'])), []).append(u)
+    pos = lambda r: (float(r['x']), float(r['y']), float(r['z']))
+    bindings, errors = {}, []
+    for comment in ('pull group 2', 'pull group 8', 'pull group 17'):
+        found = [(k, r) for k, r in rows.items()
+                 if k[0] == 8 and r.get('kind') == 'pull' and str(r.get('comment')) == comment]
+        if len(found) != 1:
+            errors.append(f'{comment}: {len(found)} pull rows, want one')
+            continue
+        (leg, seq), pull = found[0]
+        own = [u for u in by_step.get((leg, seq), ()) if int(u['entry']) == 9956]
+        if len(own) != 1:
+            errors.append(f'leg {leg} seq {seq} ({comment}) owns {len(own)} 9956 unit rows, want one')
+            continue
+        unit = own[0]
+        if str(unit.get('role')) != 'pack':
+            errors.append(f'leg {leg} seq {seq} ({comment}) 9956 unit is role {unit.get("role")!r}, not pack')
+        hits = sorted(int(s['guid']) for s in keepers if math.dist(pos(unit), pos(s)) <= 0.05)
+        if len(hits) != 1:
+            errors.append(f'leg {leg} seq {seq} ({comment}) 9956 unit at {pos(unit)} binds {hits}, want one spawn')
+        else:
+            bindings[comment] = hits[0]
+            if math.dist(pos(pull), pos(unit)) > float(pull.get('radius', 0)) + 0.001:
+                errors.append(f'leg {leg} seq {seq} ({comment}) pull radius {pull.get("radius")} does not cover its keeper')
+    return bindings, errors
+
+
+def test_blackrock_depths_keeper_binding_and_pool_miss_1219():
+    """Blackrock Depths leg 8 (TBF #1265): the three chain A Flame Keeper pulls (g2, g8, g17) bind by exact map
+    point to spawns 20052020, 20052016 and 20052021 in spawns-map230.tsv. Pool 25610 selects four of the twelve
+    9956 spawns; a fixture selection that misses all three A homes leaves chain A with no keeper source, and one
+    that selects only 20052021 of the A homes yields only g17 (not the neighbouring g26 keeper 20052015)."""
+    problems = []
+    rows, units = final_plan('blackrock_depths')
+    spawns, _ = P.read_spawns(230)
+    bindings, errors = _brd_chain_a_keeper_bindings(rows, units, spawns)
+    problems += errors
+    want = {'pull group 2': 20052020, 'pull group 8': 20052016, 'pull group 17': 20052021}
+    for comment, guid in want.items():
+        if bindings.get(comment) != guid:
+            problems.append(f'{comment} binds spawn {bindings.get(comment)}, want {guid}')
+    keepers = {int(s['guid']) for s in spawns if int(s['entry']) == 9956}
+    if len(keepers) != 12:
+        problems.append(f'spawns-map230.tsv has {len(keepers)} 9956 keepers, want 12')
+    # Pool-miss fixture: four selected keepers, none of the three chain A homes.
+    pool_miss = (20052011, 20052013, 20052015, 20052019)
+    if len(set(pool_miss)) != 4 or not set(pool_miss) <= keepers:
+        problems.append(f'pool-miss fixture {pool_miss} is not four distinct 9956 keepers of map 230')
+    if set(pool_miss) & set(want.values()):
+        problems.append(f'pool-miss fixture {pool_miss} still selects a chain A keeper home')
+    miss_sources = sorted(c for c, g in bindings.items() if g in set(pool_miss))
+    if miss_sources:
+        problems.append(f'pool-miss fixture leaves chain A sources {miss_sources}, want none')
+    # Positive fixture: only g17's exact spawn selected among the A homes -> only g17 is a chain A source; the
+    # neighbouring keeper 20052015 in the selection does not substitute for it.
+    pool_hit = (20052011, 20052013, 20052015, 20052021)
+    hit_sources = sorted(c for c, g in bindings.items() if g in set(pool_hit))
+    if hit_sources != ['pull group 17']:
+        problems.append(f'pool fixture {pool_hit} leaves chain A sources {hit_sources}, want only pull group 17')
+    return problems
+
+
 def dme_live_group_owner_errors(T, spawns):
     """Issue #960's rule: every live-only spawn of map 429 within 20 yd of a pull point or its stand is owned by a pull row,
     and a social group is flagged as a whole. Returns (errors, flagged guids, {guid: (nearest yd, point key, kind, comment)})."""
@@ -28631,6 +28700,11 @@ def main():
 
     problems = test_blackrock_depths_leg8_r38_reservist_1219()
     print('blackrock_depths leg 8 r38 reservist 1219:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackrock_depths_keeper_binding_and_pool_miss_1219()
+    print('blackrock_depths keeper binding and pool miss 1219:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
