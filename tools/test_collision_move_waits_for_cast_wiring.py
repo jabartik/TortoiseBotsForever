@@ -29,7 +29,7 @@ NON_COMBAT_STRATEGY = (ROOT / "ai/playerbot/strategy/generic/NonCombatStrategy.c
 SLICE_CONTEXT = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
 
 COLLISION_BODY = "bool MoveOutOfCollisionAction::isUseful()"
-MOVE_TO_BODY = " bool MovementAction::MoveTo2(const WorldPosition& endPos"
+MOVE_TO_BODY = "bool MovementAction::MoveTo2(const WorldPosition& endPos"
 
 
 def block(text, name):

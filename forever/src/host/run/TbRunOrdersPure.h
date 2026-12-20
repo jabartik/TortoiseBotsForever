@@ -9,10 +9,13 @@
 
 #include "TbRunTasksPure.h"
 #include "ai/playerbot/PullOpeningPolicy.h"
+#include "ai/playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "runtime/CcOrderFamily.h"
 #include "runtime/RemoteCommanderPolicy.h"
 
 #include <cmath>
+#include <cstddef>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -621,6 +624,101 @@ inline std::string FailureOf(std::string const& result)
     if (result == "fail:invalid-target")
         return RefusalText("invalid-target", "the order's unit is gone or no longer qualifies (" + result + ")");
     return RefusalText("failed", "the bot's engine could not carry the order out (" + result + ")");
+}
+
+// Round 5 (review): a body pull's outbound route (the navmesh way from the walker to its step-off point) is usable for the pack check only when it
+// is COMPLETE: at least two vertices, and its last vertex within the body-walk arrival tolerance of the point. An incomplete or empty way (a
+// prefix of the request, or no way at all) proves nothing about the walk and is refused before any pack is judged.
+inline bool BodyWalkRouteComplete(std::size_t vertices, float endX, float endY, float endZ, float pointX, float pointY,
+    float pointZ, float tolYd)
+{
+    if (vertices < 2)
+        return false;
+    float const dx = endX - pointX, dy = endY - pointY, dz = endZ - pointZ;
+    return dx * dx + dy * dy + dz * dz <= tolYd * tolYd;
+}
+
+// Round 6 (review, finding 2): the route the pack check judges must be a real navmesh path. A plain PATHFIND_NORMAL only: the core's shortcut
+// (a straight two-point line when mesh tiles are missing, NORMAL|NOT_USING_PATH), an incomplete path (a prefix that made progress), no path,
+// and the shortcut bit are refused. The type bits: NORMAL 1, SHORTCUT 2, INCOMPLETE 4, NOPATH 8, NOT_USING_PATH 0x10 (TbRunFacts.cpp).
+inline bool BodyWalkPathUsable(std::uint32_t pathType)
+{
+    constexpr std::uint32_t kNormal = 0x1, kShortcut = 0x2, kIncomplete = 0x4, kNoPath = 0x8, kNotUsingPath = 0x10;
+    return (pathType & kNormal) != 0 && (pathType & (kShortcut | kIncomplete | kNoPath | kNotUsingPath)) == 0;
+}
+
+// A body pull's step-off point, judged on the navmesh (TbRunFacts.cpp ReadStepOffPoint, body rows only). The candidate has sight from the stand;
+// the stand's own path to it decides: Accept when the path ends on the point (3D, inside arriveYd less 0.25 yd); Snap when the path ends beside
+// it (2 yd flat, 1.5 yd up), so the point becomes where the path really ends; Skip otherwise, and the search goes on. A route of fewer than two
+// vertices, or one that is not a plain navmesh path (BodyWalkPathUsable), is always Skip.
+enum class StepOffMeshPick : std::uint8_t
+{
+    Accept,
+    Snap,
+    Skip,
+};
+inline StepOffMeshPick StepOffOnMesh(std::uint32_t pathType, std::size_t vertices, float endX, float endY, float endZ, float candX, float candY,
+    float candZ, float arriveYd)
+{
+    if (vertices < 2 || !BodyWalkPathUsable(pathType))
+        return StepOffMeshPick::Skip;
+    if (BodyWalkRouteComplete(vertices, endX, endY, endZ, candX, candY, candZ, arriveYd - 0.25f))
+        return StepOffMeshPick::Accept;
+    float const dx = endX - candX, dy = endY - candY;
+    if (std::sqrt(dx * dx + dy * dy) <= 2.0f && std::fabs(endZ - candZ) <= 1.5f)
+        return StepOffMeshPick::Snap;
+    return StepOffMeshPick::Skip;
+}
+
+// The tail of the refusal "is not read in full" (DoWalk, TbRunOrders.cpp): where the way ended, and how far that is from the step-off point (3D).
+// An empty way says so instead of printing the origin as its end.
+inline std::string BodyWalkUnreadTail(std::size_t vertices, float endX, float endY, float endZ, float pointX, float pointY, float pointZ)
+{
+    if (vertices == 0)
+        return " (the way has no points).";
+    float const dx = endX - pointX, dy = endY - pointY, dz = endZ - pointZ;
+    char buf[160];
+    std::snprintf(buf, sizeof buf, " (the way ends %.1f yd from it, at %.1f %.1f %.1f).", std::sqrt(dx * dx + dy * dy + dz * dz), endX, endY, endZ);
+    return buf;
+}
+
+// Round 5 (review): whether one route vertex lies inside the tank's roam bound of the firing stand (3D, the metric of ai::PlanDistance). A
+// route with ANY vertex beyond the bound is a detour the tank's leash and tank hold do not cover, and is refused.
+inline bool BodyWalkVertexInRoam(float x, float y, float z, float standX, float standY, float standZ, float boundYd)
+{
+    float const dx = x - standX, dy = y - standY, dz = z - standZ;
+    return dx * dx + dy * dy + dz * dz <= boundYd * boundYd;
+}
+
+// One idle pack beside a body-pull outbound route leg (TbRunOrders.cpp DoWalk). `otherFloor` marks a pack more than
+// kBodyPullFloorDz off the step-off point's height that neither a direct sight line nor a navmesh route from the tank
+// reaches: TortoiseBots.Run.BodyPullFloorFilter drops it from the veto (DungeonRun::BodyPullScanOtherFloor).
+struct BodyWalkPack
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float reachYd = 0.0f;
+    bool otherFloor = false;
+};
+
+// The executor's pack veto for the body pull's outbound walk: any leg whose line passes within a pack's aggro reach plus
+// the idle margin refuses the order, unless the floor filter has put that pack on another floor (not counted).
+template <class Point>
+inline bool BodyWalkRoutePackVeto(std::vector<Point> const& route, std::vector<BodyWalkPack> const& packs, float idleMarginYd)
+{
+    for (std::size_t i = 1; i < route.size(); ++i)
+    {
+        ai::StandPullWalkPoint const a{route[i - 1].x, route[i - 1].y, route[i - 1].z};
+        ai::StandPullWalkPoint const b{route[i].x, route[i].y, route[i].z};
+        for (BodyWalkPack const& pack : packs)
+        {
+            if (pack.otherFloor)
+                continue;
+            ai::StandPullWalkPoint const at{pack.x, pack.y, pack.z};
+            if (ai::StandPullSegmentDistanceYd(a, b, at) <= pack.reachYd + idleMarginYd)
+                return true;
+        }
+    }
+    return false;
 }
 
 // One look at a pending order. Returns true when it is settled (drop it); `failure` is then non-empty exactly when the order failed: no decisive bot

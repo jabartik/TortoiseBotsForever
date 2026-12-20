@@ -40,7 +40,7 @@ class PetManners(unittest.TestCase):
         fn = body(ATTACK, "bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)")
         self.assertIn("TortoiseBots::PetEngageInputs engage;", fn)
         self.assertIn("TortoiseBots::ShouldHoldPetForTankLead(engage)", fn)
-        attack = body(ATTACK, "bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim)")
+        attack = body(ATTACK, "bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim, bool runIssued)")
         self.assertIn("CanPetAttack(ai, pet, target)", attack)
         self.assertIn("creatureAI->AttackStart(target)", attack)
 

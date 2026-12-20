@@ -30,7 +30,9 @@ inline bool Recording()
     return g_record.load(std::memory_order_relaxed);
 }
 
-// One point in the module's work: whose step, where and what it was doing.
+// One point in the module's work: whose step, where and what it was doing. queue is the
+// engine action queue size when known (-1 unknown); checks is the number of trigger checks
+// run in the current engine trigger pass when known (-1 unknown).
 struct Mark
 {
     std::uint32_t guid = 0;
@@ -39,11 +41,13 @@ struct Mark
     char phase[kPhaseLen] = {};
     char step[kStepLen] = {};
     char detail[kDetailLen] = {};
+    std::int32_t queue = -1;
+    std::int32_t checks = -1;
 
     bool Empty() const { return bot[0] == 0 && phase[0] == 0 && step[0] == 0; }
 };
 
-inline constexpr Mark kBotMgrMark{0, 0, {}, "pass", "botmgr", {}};
+inline constexpr Mark kBotMgrMark{0, 0, {}, "pass", "botmgr", {}, -1, -1};
 
 // Copy `text` into `out` (NUL terminated, truncated): whitespace and '=' become '_' so a line stays
 // `key=value` in every field whatever name the engine hands in ("reach melee").
@@ -474,10 +478,12 @@ inline Mark TotalMark(Mark const& mark)
     total.phase[0] = 0;
     CopyField(total.step, kStepLen, "total");
     total.detail[0] = 0;
+    total.queue = -1;
+    total.checks = -1;
     return total;
 }
 
-// One log line: `TortoiseBots: BOTSLOW ms=<n> bot=<name> guid=<n> map=<n> phase=<p> step=<s> detail=<d>`.
+// One log line: `TortoiseBots: BOTSLOW ms=<n> bot=<name> guid=<n> map=<n> phase=<p> step=<s> detail=<d> queue=<q> checks=<c>`.
 // BOTHANG uses the same shape with the pass's elapsed time. A field the mark did not fill reads `-`; the map
 // reads `-` until the bot's character is known, because 0 is Eastern Kingdoms and not an absent map.
 inline std::string Line(char const* tag, Mark const& mark, std::uint32_t ms)
@@ -498,6 +504,10 @@ inline std::string Line(char const* tag, Mark const& mark, std::uint32_t ms)
     out += mark.step[0] ? mark.step : "-";
     out += " detail=";
     out += mark.detail[0] ? mark.detail : "-";
+    out += " queue=";
+    out += mark.queue >= 0 ? std::to_string(mark.queue) : "-";
+    out += " checks=";
+    out += mark.checks >= 0 ? std::to_string(mark.checks) : "-";
     return out;
 }
 } // namespace perfguard

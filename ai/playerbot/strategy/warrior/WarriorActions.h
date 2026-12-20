@@ -9,6 +9,7 @@
 #include "playerbot/WarriorWwStancePolicy.h"
 #include "WarriorGapCloser.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
+#include "playerbot/LedgeHoldGlue.h"
 
 namespace ai
 {
@@ -300,6 +301,8 @@ namespace ai
         CastInterceptOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "intercept") {}
         bool isUseful() override
         {
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget()))
+                return false;
             return CastSpellOnEnemyHealerAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));
         }
@@ -398,6 +401,8 @@ namespace ai
         CastInterceptOnSnareTargetAction(PlayerbotAI* ai) : CastSnareSpellAction(ai, "intercept") {}
         bool isUseful() override
         {
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget()))
+                return false;
             return CastSnareSpellAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));
         }

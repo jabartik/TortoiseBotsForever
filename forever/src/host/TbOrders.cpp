@@ -80,6 +80,7 @@
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"   // #1116 f2: PlanGuardedWalkRecheck
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PlayerbotDbStore.h"
@@ -361,7 +362,7 @@ bool ResolveTarget(Player* bot, Player* sender, std::string const& argument, Obj
 
 // The eight raid marks of a group as the engine's mark-based attack reads them: set the mark, run the action, put every mark back. The marks
 // are the group's own state and the group (a GM's client) sees them change, so the order leaves nothing of itself behind.
-bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, char const* action)
+bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, char const* action, bool runIssued)
 {
     Group* group = bot->GetGroup();
     if (!group)
@@ -381,7 +382,7 @@ bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid u
     // "rti target" is a cached value: ask again.
     if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
         value->Reset();
-    bool const ok = ai->DoSpecificAction(action, Event("tb order", unit, owner), true);
+    bool const ok = ai->DoSpecificAction(action, Event(runIssued ? "tb run order" : "tb order", unit, owner), true);
 
     for (int pass = 0; pass < 2; ++pass)
         for (uint8 i = 0; i < 8; ++i)
@@ -410,7 +411,7 @@ bool RunAttackTarget(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid uni
         ai->ChangeStrategy("-follow", BotState::BOT_STATE_NON_COMBAT);
         ai->ChangeStrategy("-follow", BotState::BOT_STATE_REACTION);
     }
-    return AttackThroughMark(bot, ai, owner ? owner : bot, unit, "attack rti target");
+    return AttackThroughMark(bot, ai, owner ? owner : bot, unit, "attack rti target", fromRun);
 }
 
 // A run-issued attack or focus order marks its target as the run's own, after the command commit cleared the mark (AttackAction).
@@ -831,7 +832,10 @@ bool EngagePartyAttackerForLead(Player* bot, PlayerbotAI* ai, std::vector<PartyA
         sLog.outString("TortoiseBots: %s engages %s (entry %u) on %s%s", bot->GetName().c_str(), pick.unit->GetName().c_str(),
             pick.unit->GetEntry(), pick.victim->GetName().c_str(), engaged ? "" : " (refused)");
         if (engaged)
+        {
+            MarkRunAttackTarget(ai, true, pick.unit->GetGUID());
             return true;
+        }
     }
     return false;
 }
@@ -854,6 +858,12 @@ run::RunRec* RunOf(Player* bot)
             fallback = rec;
     }
     return fallback;
+}
+
+// 1215: the bounded check of this bot's run record (TbRunSanity.h) at a named site; nothing when the bot is in no run.
+void CheckBotRun(Player* bot, char const* site)
+{
+    run::CheckRunRecord(RunOf(bot), site);
 }
 
 // #945 r5: the stand-pull leash (StandPullLeashPolicy.h) walks a member that stands past its edge back inside it, every engine
@@ -1018,10 +1028,15 @@ void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)
         return;
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)) // Codex r15: the same idle-pack route guard
         return;
-    MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
+    MovePointCompat(*bot->GetMotionMaster(), ai::kFightTetherGuardMoveId, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return;
+    if (!ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz))
+        return;
     RecordGuardedPartyWalk(bot, wx, wy, wz);
+    // TortoiseBots.Run.TetherHoldAfterChecks: every walk check and the remember passed: the member's target is held now. Off, the hold
+    // was already stamped in FightTetherSupervise (no hold here).
+    ai::FightTetherHoldCurrentTarget(ai, bot);
     sLog.outString("TortoiseBots: the fight tether walks %s back inside the bound (%.1f %.1f %.1f)", bot->GetName().c_str(), wx, wy, wz);
 }
 
@@ -1209,6 +1224,9 @@ void RememberRunHold(Player* bot, Order const& o)
     {
         hold.runId = runRec->runId;
         hold.step = runRec->run.step;
+        // Round 6 (review, finding 1): the replayed order carries the walk's token too (body-pull rows only), so a walk cancelled while the
+        // hold was lifted is dropped when it runs again, as the walk itself is (the executor checks StandReturnMoveLiveFor).
+        hold.spec.standReturnToken = run::LiftedHoldReplayToken(DungeonRun::StandReturnBodyRow(runRec->run), hold.standReturnToken);
     }
     if (hold.losSerial != 0 && hold.runId != 0)
         RunSightHolds()[hold.runId].insert(bot->GetGUID());
@@ -1255,8 +1273,15 @@ void SuperviseStandReturnHold(Player* bot, PlayerbotAI* ai)
         return;
     if (StandReturnMoveLiveFor(bot, found->second.standReturnToken))
         return;
+    // Round 5: the walk's claim is given up only once the stay replaces it (or no hold stands). A bot in combat keeps the claim, so
+    // the veto is read again on the next tick, after the fight (the core's combat flag may disagree with the policy's fight).
+    run::RunRec* const standRec = RunOf(bot);
+    bool const bodyRow = standRec && !standRec->stopped && DungeonRun::StandReturnBodyRow(standRec->run);
+    run::StandReturnHoldFate const fate = run::SuperviseStandReturnHold(false, bodyRow, ai->RunHoldActive(), bot->IsInCombat());
+    if (fate == run::StandReturnHoldFate::KeepForCombat)
+        return;
     found->second.standReturnToken = 0;
-    if (!ai->RunHoldActive())
+    if (fate != run::StandReturnHoldFate::ReplaceStay)
         return;
     ai->StopMoving();
     if (MotionMaster* mm = bot->GetMotionMaster())
@@ -1387,6 +1412,9 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
     // A run that has ended (its final stay) hands the bot back to its own movement at once, as the release always has. A lead out of
     // the fight in a party fight is still in that run's fight: it keeps the default off too.
     bool const restoreDefault = run::RunHoldRestoresDefault(runActive, leadInCombat || leadOutOfFight);
+    // The lift's identity, copied: the engagement below runs a bot action, and the run record may not be read after it (1215).
+    uint32 const liftRunId = runRec ? runRec->runId : 0;
+    size_t const liftStep = runRec ? runRec->run.step : size_t(-1);
     if (auto hold = RunHolds().find(bot->GetGUID()); hold != RunHolds().end())
     {
         hold->second.lifted = true;
@@ -1428,12 +1456,20 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
     if (leadOutOfFight)
     {
         bool const hadVictim = bot->GetVictim() != nullptr;
-        bool const engaged = !hadVictim && EngagePartyAttackerForLead(bot, ai, picks);
-        if (auto hold = RunHolds().find(bot->GetGUID()); hold != RunHolds().end())
+        bool engaged = false;
+        if (!hadVictim)
         {
-            hold->second.leadEngageDone = engaged || hadVictim;
-            hold->second.leadEngageTries = hold->second.leadEngageDone ? kLeadEngageMaxTries : 1;
-            hold->second.leadEngageNextMs = NowMs() + kLeadEngageRetryMs;
+            // Codex follow-up (1215): a failed check stops the run (CorruptAbort off): a stopped run engages no one.
+            bool const intact = run::CheckRunRecord(runRec, "LiftRunHoldInFight.before") && (!runRec || !runRec->corrupt);
+            if (intact)
+                engaged = EngagePartyAttackerForLead(bot, ai, picks);
+            CheckBotRun(bot, "LiftRunHoldInFight.after");
+        }
+        // The same write rule as the retry: a fresh find, and only the lift this engagement belongs to (1215).
+        if (LiftedRunHold* const hold = run::NoteLeadEngageResult(RunHolds(), bot->GetGUID(), liftRunId, liftStep, engaged || hadVictim))
+        {
+            hold->leadEngageTries = hold->leadEngageDone ? kLeadEngageMaxTries : 1;
+            hold->leadEngageNextMs = NowMs() + kLeadEngageRetryMs;
         }
     }
     // The generation the lift left, after every engagement edit this tick: only a newer movement edit takes the hold away.
@@ -1448,33 +1484,63 @@ void RetryLiftedLeadEngagement(Player* bot, PlayerbotAI* ai)
 {
     if (!bot || !ai || !bot->IsAlive() || bot->IsBeingTeleported())
         return;
-    auto const found = RunHolds().find(bot->GetGUID());
-    if (found == RunHolds().end())
-        return;
-    LiftedRunHold& hold = found->second;
-    if (!hold.lifted || hold.leadEngageDone)
+    ObjectGuid const guid = bot->GetGUID();
+    // The hold is read once into locals: the engagement below runs a bot action, and nothing here keeps a reference into RunHolds()
+    // across it (1215). Every later write goes through a fresh find.
+    bool lifted = false, engageDone = true, leadOutOfFight = false;
+    uint32 engageRunId = 0, epoch = 0, nextMs = 0;
+    size_t engageStep = size_t(-1);
+    uint8 tries = 0;
+    {
+        auto const found = RunHolds().find(guid);
+        if (found == RunHolds().end())
+            return;
+        lifted = found->second.lifted;
+        engageDone = found->second.leadEngageDone;
+        leadOutOfFight = found->second.leadOutOfFight;
+        engageRunId = found->second.engageRunId;
+        engageStep = found->second.engageStep;
+        epoch = found->second.epoch;
+        tries = found->second.leadEngageTries;
+        nextMs = found->second.leadEngageNextMs;
+    }
+    if (!lifted || engageDone)
         return;
     uint32 const now = NowMs();
-    if (hold.leadEngageNextMs && now < hold.leadEngageNextMs)
+    if (nextMs && now < nextMs)
         return;
     bool const leadInCombat = bot->IsInCombat();
     bool const anyInCombat = leadInCombat || GroupMemberInCombat(bot);
     bool const leadIdle = !bot->GetVictim();
-    bool const takenOver = ai->HasActiveMovementStrategy() || hold.epoch != ai->MovementEpoch();
-    run::RunRec* const runRec = (hold.leadOutOfFight && anyInCombat) ? RunOf(bot) : nullptr;
+    bool const takenOver = ai->HasActiveMovementStrategy() || epoch != ai->MovementEpoch();
+    run::RunRec* const runRec = (leadOutOfFight && anyInCombat) ? RunOf(bot) : nullptr;
     bool const runLive = runRec && !run::Ended(*runRec) && !runRec->stopped && runRec->run.state != DungeonRun::State::Done &&
         runRec->leader == bot->GetGUID() &&
-        run::RunLeadEngageLiftMatches(hold.engageRunId, runRec->runId, hold.engageStep, runRec->run.step);
+        run::RunLeadEngageLiftMatches(engageRunId, runRec->runId, engageStep, runRec->run.step);
     bool const retreatOn = runRec && runRec->run.retreatOn;
-    bool const combatLetGo = hold.leadOutOfFight && anyInCombat && run::CombatLetGoFor(bot->GetGUID());
-    if (!run::RunLeadEngageRetryAllowed(hold.leadOutOfFight, leadInCombat, anyInCombat, leadIdle, runLive, retreatOn,
-            combatLetGo, takenOver, hold.leadEngageTries, kLeadEngageMaxTries))
+    bool const combatLetGo = leadOutOfFight && anyInCombat && run::CombatLetGoFor(bot->GetGUID());
+    if (!run::RunLeadEngageRetryAllowed(leadOutOfFight, leadInCombat, anyInCombat, leadIdle, runLive, retreatOn,
+            combatLetGo, takenOver, tries, kLeadEngageMaxTries))
         return;
-    hold.leadEngageNextMs = now + kLeadEngageRetryMs;
-    ++hold.leadEngageTries;
+    // The retry clock and count go in before the engagement, through a fresh find: a refused or crashing engagement still spent its try.
+    {
+        auto const mine = RunHolds().find(guid);
+        if (mine == RunHolds().end())
+            return;
+        mine->second.leadEngageNextMs = now + kLeadEngageRetryMs;
+        mine->second.leadEngageTries = uint8(tries + 1);
+    }
     std::vector<PartyAttacker> const picks = PickPartyAttackersForLead(bot, ai, runRec);
-    if (!picks.empty() && EngagePartyAttackerForLead(bot, ai, picks))
-        hold.leadEngageDone = true;
+    if (picks.empty())
+        return;
+    // Codex follow-up (1215): a failed check stops the run (CorruptAbort off): a stopped run engages no one.
+    if (!run::CheckRunRecord(runRec, "RetryLiftedLeadEngagement.before") || runRec->corrupt)
+        return;
+    bool const engaged = EngagePartyAttackerForLead(bot, ai, picks);
+    CheckBotRun(bot, "RetryLiftedLeadEngagement.after");
+    // The result lands only on the same lift (run id and step) the entry still holds; an entry the action dropped or replaced stays as it is.
+    if (engaged)
+        run::NoteLeadEngageResult(RunHolds(), guid, engageRunId, engageStep, true);
 }
 
 // #846: the other half of the lift. Out of the fight the run's own order goes back when the run still wants it: the same run (not
@@ -1555,6 +1621,7 @@ void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
     // the player's (a player-led run's order). The run takes the new baseline past it.
     if (runRec)
         runRec->orderSeen[bot->GetGUID()] = seq;
+    CheckBotRun(bot, "ResumeLiftedRunHold.queued");
 }
 
 // The provenance of the hold the order just placed: the run's own (fromRun) or not. A run hold is remembered (so it can go back after
@@ -1871,7 +1938,7 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
         }
         // I13: an explicit order wins over `.tb ignore`, as for attack above.
         TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
-        if (!act("pull my target", Event("tb order", o.unit, owner)))
+        if (!act("pull my target", Event(o.fromRun ? "tb run order" : "tb order", o.unit, owner)))
         {
             if (!command && pullStrategy)
                 pullStrategy->ClearReturnSuppression();
@@ -2227,7 +2294,7 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
             strategy->BeginCommand(true, hadPullBack, delay, option.ranged, option.body);
             strategy->SetCommandStationary(option.stationary); // `stand`: the shot from this spot, never a walk to a firing position
         }
-        if (!act("pull my target", Event("tb order", o.unit, owner)))
+        if (!act("pull my target", Event(o.fromRun ? "tb run order" : "tb order", o.unit, owner)))
         {
             if (ai::PullStrategy* strategy = ai::PullStrategy::Get(ai))
             {
@@ -2268,7 +2335,7 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
             return "fail:focus-rti";
         if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
             value->Reset();
-        if (act("attack rti target", Event("focus skull", std::string(), owner)))
+        if (act("attack rti target", Event(o.fromRun ? "tb run focus" : "focus skull", std::string(), owner)))
         {
             MarkRunAttackTarget(ai, o.fromRun, o.unit);
             return "ok";
@@ -2596,11 +2663,16 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // dmn-r10: the guarded support route is the spline the guard read; a spline that took its place (a generator's re-path, a later move) is
     // read by the same guard before it walks on, and a pet on a unit the leash holds it from is recalled.
     ai::StandLeashRouteSupervise(ai, bot);
+    // TortoiseBots.Run.TetherIdleGuard: the tether's guarded walk is read on the spline it runs now (a patrol that moved onto it, a
+    // core re-path after a root or speed change), before this tick's walk decisions.
+    ai::FightTetherIdleGuardSupervise(ai, bot);
     ai::StandLeashPetSupervise(ai, bot);
     // #945: a member past the stand-pull leash's edge is walked back inside it.
     bool const leashWalked = SuperviseStandLeash(bot, ai);
     // #1049: ... and one past the fight tether's bound (the tank's, or the stand's) when the leash left it alone this tick.
     SuperviseFightTether(bot, ai, leashWalked);
+    // #1265: a chase of a unit beyond the current row's ledge line is ended (the reach holds it too).
+    ai::LedgeHoldSupervise(ai, bot);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's
     // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:553-584)
@@ -2744,10 +2816,12 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             pending.queuedAt = now;
         return;
     }
-    while (!rec->second.queue.empty())
+    // The record is found again before every order (1215): an order's action can drop it (a logout inside an engine action), and
+    // nothing here touches the old record after that. Each order's own terminal word is still pushed once.
+    run::DrainQueues(Recs(), guid, [&](BotRec& queued)
     {
-        Order order = std::move(rec->second.queue.front());
-        rec->second.queue.pop_front();
+        Order order = std::move(queued.queue.front());
+        queued.queue.pop_front();
         // A sight-pull move that outlived its pull (the tank's come or a follower's follow) is a benign discard: it runs nothing, places no
         // hold, cancels no pending interrupt and no errand, and never expires into a failure the run would pause over.
         bool const staleSightMove = order.losSerial != 0 && !LosPullMoveLive(bot, order);
@@ -2773,19 +2847,22 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         if (!staleSightMove && !staleHoldWalk && !staleRetreat && !staleStandReturn && order.verb != "ride")
             tbhost::ride::CancelOrderErrand(bot);
         std::string result = staleSightMove || staleRetreat || staleStandReturn ? "ok" : staleHoldWalk ? "fail:cancelled" : expired ? "fail:expired" : Run(bot, ai, order);
-        if (result == "ok" || result.compare(0, 7, "pending") == 0)
-            NoteRanOrderPassive(rec->second, order);
+        auto const afterRun = Recs().find(guid);
+        BotRec* const live = afterRun == Recs().end() ? nullptr : &afterRun->second;
+        if (live && (result == "ok" || result.compare(0, 7, "pending") == 0))
+            NoteRanOrderPassive(*live, order);
         // TBF-B1 review finding 2: this order's own outcome is kept for the provider whatever the record's newest word is (a newer
         // order may have taken `seq` over, and its ok/fail used to be the only one the API ever saw).
-        rec->second.ring.Push(order.seq, order.verb, result);
+        if (live)
+            live->ring.Push(order.seq, order.verb, result);
         Outcomes().Push(order.seq, result);
         // TBF-B2 review finding: the dropped interrupt's ticket, by its own sequence, one terminal word (superseded or cancelled).
         std::vector<luabots::OutcomePush> interruptDrops;
         luabots::InterruptDropPushes(order.verb, droppedInterrupt, interruptDrops);
         for (luabots::OutcomePush const& drop : interruptDrops)
             PushOrderOutcome(guid, drop.seq, "interrupt", drop.word);
-        if (rec->second.seq == order.seq)       // a later order of the same bot keeps the later one's name and seq
-            rec->second.result = result;
+        if (live && live->seq == order.seq)     // a later order of the same bot keeps the later one's name and seq
+            live->result = result;
         if (result != "ok" && result.compare(0, 7, "pending") != 0)
             sLog.outString("TortoiseBots order: %s seq %u (%s) -> %s", bot->GetName().c_str(), order.seq, order.verb.c_str(), result.c_str());
         if (result.compare(0, 5, "fail:") == 0 && !order.placeMaintenance && !order.fromRun && !staleHoldWalk)
@@ -2793,7 +2870,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         if (droppedInterrupt)
             sLog.outString("TortoiseBots order: %s seq %u (interrupt) -> %s", bot->GetName().c_str(), droppedInterrupt,
                 luabots::DroppedInterruptResult(order.verb == "interrupt").c_str());
-    }
+    });
 }
 
 // #1300: the player who gave an order that failed is told why, once per bot+verb+code every 8 s: a line in chat and

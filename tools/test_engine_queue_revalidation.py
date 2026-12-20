@@ -35,6 +35,7 @@ STRATEGY = ROOT / "ai/playerbot/strategy"
 ENGINE_CPP = STRATEGY / "Engine.cpp"
 ENGINE_H = STRATEGY / "Engine.h"
 QUEUE_CPP = STRATEGY / "Queue.cpp"
+QUEUE_MERGE_H = STRATEGY / "QueueMerge.h"
 QUEUE_H = STRATEGY / "Queue.h"
 ACTION_H = STRATEGY / "Action.h"
 PROVENANCE_H = STRATEGY / "QueueProvenance.h"
@@ -134,7 +135,7 @@ class SourceWiringTest(unittest.TestCase):
                          "chat commands and packet handlers are orders")
 
     def test_chain_request_takes_a_trigger_entry(self):
-        push = function_body(QUEUE_CPP.read_text(), "static void MergeIntoEntry(")
+        push = function_body(QUEUE_MERGE_H.read_text(), "inline void MergeIntoEntry(")
         # It is the else-branch of the relevance comparison (the lost-relevance case), and the entry takes the
         # chain's origin and seen tick; a quiet observation also loses its relevance and event to the chain.
         m = re.search(r"\}\s*(?://[^\n]*\s*)*else if \(ChainTakesEntry\(basket->getOrigin\(\), action->getOrigin\(\)\)\)"
@@ -180,7 +181,7 @@ class SourceWiringTest(unittest.TestCase):
         self.assertIn("pushedFallbackEvent = &ownEvent;", engine)
         self.assertEqual(function_body(ENGINE_CPP.read_text(), "bool Engine::MultiplyAndPush(NextAction** actions").count("setBorrowed("), 1)
         self.assertIn("basket->noteOwnRequest(action->getFallbackRelevance(), action->getFallbackEvent());",
-                      function_body(QUEUE_CPP.read_text(), "static void MergeIntoEntry("))
+                      function_body(QUEUE_MERGE_H.read_text(), "inline void MergeIntoEntry("))
         # Only the entry this push created or raised, not already on loan, takes the loan.
         mark = function_body(QUEUE_CPP.read_text(), "void Queue::MarkLoan(")
         self.assertIn("info.onLoan", mark)
@@ -197,7 +198,7 @@ class SourceWiringTest(unittest.TestCase):
                       function_body(QUEUE_CPP.read_text(), "ActionBasket* Queue::Push("))
         self.assertIn("uint64_t entryId", ACTION_H.read_text())
         self.assertIn("inline uint64_t NextEntryId()", PROVENANCE_H.read_text())
-        queue_push = function_body(QUEUE_CPP.read_text(), "static void MergeIntoEntry(")
+        queue_push = function_body(QUEUE_MERGE_H.read_text(), "inline void MergeIntoEntry(")
         # An order ranks against the chain's own relevance and ends the loan only when it outranks it.
         self.assertIn("bool const order = IsOrderOrigin(action->getOrigin());", queue_push)
         self.assertIn("if (basket->isLent() && order && basket->getOwnRelevance() < action->getRelevance())", queue_push)
@@ -238,7 +239,7 @@ class SourceWiringTest(unittest.TestCase):
         self.assertIn("inline bool EntryKeepsChainOwnership(", PROVENANCE_H.read_text())
 
     def test_merge_refreshes_seen_not_created(self):
-        push = function_body(QUEUE_CPP.read_text(), "static void MergeIntoEntry(")
+        push = function_body(QUEUE_MERGE_H.read_text(), "inline void MergeIntoEntry(")
         self.assertIn("basket->setLastSeenTick(action->getCreatedTick());", push)
         self.assertIn("OriginObservesWorld(action->getOrigin())", push)
         # An observation at a trigger/default entry's own rank also makes that rank this tick's, with its fresh

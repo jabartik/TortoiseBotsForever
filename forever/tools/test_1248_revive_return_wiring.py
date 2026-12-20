@@ -122,8 +122,10 @@ class ReviveReturnWiring(unittest.TestCase):
 
     def test_the_recovery_rest_waits_for_the_stand_arrival(self):
         policy = text("runtime/DungeonRunPolicy.h")
-        # the rest gates sit behind wipeReturnComing, which includes a stand arrival still owed off the stand
-        self.assertIn("bool const wipeReturnComing = (r.strandDue && r.strandWipe) || wipeReturnSettling || StandArrivalPending(r, f);", policy)
+        # the rest gates sit behind wipeReturnComing, which includes a stand arrival still owed off the stand.
+        # Later gates may continue the expression with "|| ...": pin the prefix, not the terminating semicolon.
+        self.assertEqual(
+            policy.count("bool const wipeReturnComing = (r.strandDue && r.strandWipe) || wipeReturnSettling || StandArrivalPending(r, f)"), 1)
         self.assertEqual(policy.count("inline bool StandArrivalPending("), 1)
         self.assertEqual(policy.count("StandArrivalPending(r, f)"), 1)
 
@@ -180,13 +182,23 @@ class ReviveReturnWiring(unittest.TestCase):
         self.assertLess(gate.index("RescueLiveReachFull(f, stand.x, stand.y, stand.z) == nullptr"),
                         gate.index("r.standRefused = true;"))
         self.assertIn("StandPointRefused(f, stand)", gate)
-        # the walk to the point (the move that enters the stand) reads it first; the approach hops above do not
+        # the walk to the point (the move that enters the stand) reads it first; an approach hop toward the stand reads it
+        # too under TortoiseBots.Run.ReviveStandRead, off it goes out unread as before
         walk = policy[policy.index("inline bool WalkBack("):]
         self.assertIn("if (StandReplayReadGate(r, f, dt))\n        return true;", walk)
-        self.assertEqual(walk.count("StandReplayReadGate(r, f, dt)"), 1)
-        gate_at = walk.index("StandReplayReadGate(r, f, dt)")
-        self.assertLess(walk.index("if (!f.seen && !(r.phase == Phase::Walk"), gate_at)
-        self.assertLess(gate_at, walk.index("bool const reachedPoint = WalkTo(r, f, p.x, p.y, p.z, direct, dt, order, walkArriveYd);"))
+        self.assertEqual(walk.count("StandReplayReadGate(r, f, dt)"), 2)
+        point_gate = walk.index("if (StandReplayReadGate(r, f, dt))\n        return true;")
+        self.assertLess(walk.index("if (!f.seen && !(r.phase == Phase::Walk"), point_gate)
+        self.assertLess(point_gate, walk.index("bool const reachedPoint = WalkTo(r, f, p.x, p.y, p.z, direct, dt, order, walkArriveYd);"))
+        hop_gate = walk.index("if (Tuning().reviveStandRead && StandReplayReadGate(r, f, dt))")
+        self.assertLess(walk.index("if (!f.seen && !(r.phase == Phase::Walk"), hop_gate)
+        self.assertLess(hop_gate, walk.index("++r.approachHops;"))
+        self.assertLess(walk.index("++r.approachHops;"), walk.index("WalkTo(r, f, f.approachX"))
+        tuning = text("runtime/DungeonRunTuning.h")
+        self.assertIn("bool reviveStandRead = false;", tuning)
+        self.assertIn("a.reviveStandRead == b.reviveStandRead", tuning)
+        loader = text("forever/src/host/run/TbRunTuning.cpp")
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.ReviveStandRead", defaults.reviveStandRead)', loader)
 
 
 if __name__ == "__main__":

@@ -83,6 +83,12 @@ namespace ai
             lastAreaTrigger = other.lastAreaTrigger;
             lastTransportEntry = other.lastTransportEntry;
             lastPath = other.lastPath;
+            plannedRouteEnd = other.plannedRouteEnd;
+            plannedRouteEndSet = other.plannedRouteEndSet;
+            plannedRouteEndFull = other.plannedRouteEndFull;
+            plannedRouteSplineId = other.plannedRouteSplineId;
+            plannedRouteSplineEnd = other.plannedRouteSplineEnd;
+            plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             routeCache = other.routeCache;
             lastMoveShort = other.lastMoveShort;
             nextTeleport = other.nextTeleport;
@@ -131,6 +137,12 @@ namespace ai
         void clear()
         {
             lastPath.clear();
+            plannedRouteEnd = WorldPosition();
+            plannedRouteEndSet = false;
+            plannedRouteEndFull = false;
+            plannedRouteSplineId = 0;
+            plannedRouteSplineEnd = WorldPosition();
+            plannedRouteSplineEndSet = false;
             routeCache = TravelRouteCacheEntry();
             lastFollow = NULL;
             lastAreaTrigger = 0;
@@ -213,6 +225,17 @@ namespace ai
         uint32 memberFleeRefusedMs = 0;
         uint64 memberFleeRefusedKey = 0; // the refused member (a guid key): another member is read at once
         TravelPath lastPath;
+        // The full route end MoveTo2 resolved before ClipPath shortened or DispatchMovement trimmed the walked leg
+        // (TortoiseBots.Run.ChasePathCache: a guarded walk settles or falls back only at the route's own end).
+        WorldPosition plannedRouteEnd;
+        bool plannedRouteEndSet = false;
+        // The dispatched route's tail before DispatchMovement's height clamp matched plannedRouteEnd in 3D.
+        bool plannedRouteEndFull = false;
+        // The spline a successful DispatchMovement launch created and its end point, recorded together so a guarded walk's
+        // end is only read from the spline the dispatch actually launched.
+        uint32 plannedRouteSplineId = 0;
+        WorldPosition plannedRouteSplineEnd;
+        bool plannedRouteSplineEndSet = false;
         // What the last long-route rebuild was asked and produced (TravelRouteCachePolicy.h):
         // lets ResolveMovePath keep a partial route for a few seconds instead of rebuilding
         // it every turn. One entry per bot; cleared with the rest of the movement state.

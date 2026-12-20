@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -163,7 +164,7 @@ namespace ai
     // otherwise deferred when nothing later in the plan needs it gone (runtime/DungeonRunPolicy.h PullMayBeDeferred,
     // DeferUnreachablePack); with this flag it pauses the run as before. Any other kind with this flag is refused (BadParam).
     constexpr std::uint32_t kPlanFlagNoDefer = 1024;
-    // open_proof only: the proof entry is a creature (alive). Taken: 128 kPlanFlagStandPullPathParam, 4194304 kPlanFlagWaitForNpc, 8388608 kPlanFlagQuestOnlyOk, 16777216 kPlanFlagStandPullNoWalk (open PRs), 33554432 kPlanFlagCrewGuard, 67108864 kPlanFlagStandPullFightBack, 134217728 kPlanFlagLandingOnly, 268435456 kPlanFlagPartyBring, 1073741824 kPlanFlagDoneAttackable, 2147483648 kPlanFlagStealthBait; the next free bit: 536870912 (2097152 is kPlanFlagDoneDataAtLeast; 8192 is kPlanFlagStandPull, a boss or a
+    // open_proof only: the proof entry is a creature (alive). Taken: 128 kPlanFlagStandPullPathParam, 4194304 kPlanFlagWaitForNpc, 8388608 kPlanFlagQuestOnlyOk, 16777216 kPlanFlagStandPullNoWalk (open PRs), 33554432 kPlanFlagCrewGuard, 67108864 kPlanFlagStandPullFightBack, 134217728 kPlanFlagLandingOnly, 268435456 kPlanFlagPartyBring, 536870912 kPlanFlagStandPullBody, 1073741824 kPlanFlagDoneAttackable, 2147483648 kPlanFlagStealthBait; no free bit left (2097152 is kPlanFlagDoneDataAtLeast; 8192 is kPlanFlagStandPull, a boss or a
     // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold; 65536 kPlanFlagEscortNpc;
     // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull).
     constexpr std::uint32_t kPlanFlagProofCreature = 2048;
@@ -196,6 +197,11 @@ namespace ai
     // the way clearance (runtime/DungeonRunPolicy.h StandPullPathClearYdOf) instead of the constant 30 yd. Any other kind,
     // and a pull without kPlanFlagStandPull, is refused (BadParam).
     constexpr std::uint32_t kPlanFlagStandPullPathParam = 128;
+    // pull only, together with kPlanFlagStandPull, kPlanFlagStandPullNoWalk and kPlanFlagStandPullFightBack: a fight-back
+    // stand pull whose tank steps off the stand alone for the sight of a unit the stand cannot see (up to kBodyPullStepOffYd),
+    // then pulls from there while the party waits at the fight point. Any other kind, or without all three of those flags,
+    // is refused (BadParam).
+    constexpr std::uint32_t kPlanFlagStandPullBody = 536870912;
     // pull only, together with kPlanFlagStandPull and timeout_s in 60..600: where the stand pull would pass a stealthed
     // own formation, the run walks the party to the row's point and holds out of combat for it to walk in and aggro.
     // Any other kind, a pull without kPlanFlagStandPull, or timeout_s outside 60..600 is refused (BadParam).
@@ -309,6 +315,47 @@ namespace ai
     // menu (runtime/GossipOrderPolicy.h kMaxIndex: a 1.12 menu holds 15 options). The NPC is searched within
     // kGossipSearchYd of x,y,z (GossipOrder::kSearchYards).
     constexpr std::uint32_t kPlanMaxGossipOption = 15;
+
+    // A row's optional ledge line (`ai_dungeon_step.ledge`): the world x/y segment "ax ay bx by" (whitespace or
+    // commas), NULL/empty = off. The near side is the LEFT side of the directed line a -> b (a positive signed
+    // distance); while the row's fight runs, no member may move to the far side. A segment shorter than this is
+    // refused (BadParam).
+    constexpr float kPlanLedgeMinLengthYd = 0.5f;
+
+    inline bool ParsePlanLedgeText(std::string const& text, float& ax, float& ay, float& bx, float& by)
+    {
+        std::string clean = text;
+        for (char& ch : clean)
+            if (ch == ',')
+                ch = ' ';
+        std::istringstream in(clean);
+        double values[4] = {};
+        std::string token;
+        for (double& value : values)
+        {
+            if (!(in >> token))
+                return false;
+            std::istringstream one(token);
+            if (!(one >> value) || !std::isfinite(value))
+                return false;
+            char rest = '\0';
+            if (one >> rest)   // the token must be one complete number ("1.2.3" is 1.2 then .3, refused)
+                return false;
+        }
+        if (in >> token)
+            return false;
+        float const x1 = static_cast<float>(values[0]);
+        float const y1 = static_cast<float>(values[1]);
+        float const x2 = static_cast<float>(values[2]);
+        float const y2 = static_cast<float>(values[3]);
+        if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2))
+            return false;
+        float const dx = x2 - x1, dy = y2 - y1;
+        if (dx * dx + dy * dy < kPlanLedgeMinLengthYd * kPlanLedgeMinLengthYd)
+            return false;
+        ax = x1; ay = y1; bx = x2; by = y2;
+        return true;
+    }
     constexpr float kGossipSearchYd = 40.0f;
     // gossip `door`: the game object the talk opens is looked up by entry within this many yards of the row's point, not
     // the 5 yd of a row's own object: Shadowfang Keep's Courtyard Door 18895 stands about 46 yd from Deathstalker
@@ -356,6 +403,9 @@ namespace ai
         std::uint32_t vendorCount = 0;
         // quest only: the state `door` must read after the last turn-in (0 ready/closed, 1 active/open, 2 active_alt).
         std::uint32_t objectState = 0;
+        // Optional: the row's ledge line (`ai_dungeon_step.ledge`, "ax ay bx by"; empty = off). ParsePlanLedgeText
+        // defines its near side; while the row's fight runs it bounds every member's walk (runtime ledge hold).
+        std::string ledge;
         std::uint32_t flags = 0;
         std::uint32_t timeoutS = 0;
         // NormalizePlanStep replaced a timeout_s of 0 by kPlanDefaultTimeoutS: the row set no timeout of its own. A wait
@@ -791,6 +841,12 @@ namespace ai
         }
         if (!std::isfinite(step.x) || !std::isfinite(step.y) || !std::isfinite(step.z) || !std::isfinite(step.radius))
             return PlanStepRefusal::BadPoint;
+        if (!step.ledge.empty())
+        {
+            float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
+            if (!ParsePlanLedgeText(step.ledge, ax, ay, bx, by))
+                return PlanStepRefusal::BadParam;
+        }
         if (step.radius < 0.0f || step.radius > kPlanMaxRadius)
             return PlanStepRefusal::BadRadius;
         if ((step.flags & kPlanFlagStealthBait) &&
@@ -848,6 +904,10 @@ namespace ai
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagStandPullPathParam) &&
             (step.kind != PlanStepKind::Pull || !(step.flags & kPlanFlagStandPull)))
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagStandPullBody) &&
+            (step.kind != PlanStepKind::Pull || !(step.flags & kPlanFlagStandPull) ||
+             !(step.flags & kPlanFlagStandPullNoWalk) || !(step.flags & kPlanFlagStandPullFightBack)))
             return PlanStepRefusal::BadParam;
         // A pull row's `item` is the estimate's bodies ceiling (max_bodies), not a use_item item.
         if (step.kind == PlanStepKind::Pull && step.item > kPlanMaxPullBodies)
@@ -1476,10 +1536,13 @@ namespace ai
     }
 
     // Whether a unit of `entry` standing at x,y,z belongs to any pull, boss or hold step of the plan other than step
-    // index `self`, earlier or later (the pack-cleared gate leaves a residue unit where another step fights it).
+    // index `self`, earlier or later (the pack-cleared gate leaves a residue unit where another step fights it). A
+    // point the current step itself owns is its own: own-row ownership wins over another step that covers it too.
     inline bool OwnedByOtherStep(const DungeonPlan& plan, std::size_t self, std::uint32_t entry,
         float x, float y, float z, std::uint32_t team = 0)
     {
+        if (self < plan.steps.size() && StepOwnsUnit(plan.steps[self], entry, x, y, z))
+            return false;
         for (std::size_t i = 0; i < plan.steps.size(); ++i)
         {
             if (i == self)

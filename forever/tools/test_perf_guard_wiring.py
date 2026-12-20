@@ -348,12 +348,12 @@ int main()
                       read(SESSION))
 
         engine = read(ENGINE)
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "tick", BotStateName(state));', engine)
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "values", "");', engine)
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "triggers", "");', engine)
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str());', engine)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "tick", BotStateName(state), queue.Size(), triggerCheckCount);', engine)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "values", "", queue.Size(), triggerCheckCount);', engine)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "triggers.isactive", "", queue.Size(), triggerCheckCount);', engine)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str(),', engine)
         execute = body(engine, "bool Engine::ListenAndExecute(Action* action, Event& event)")
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str());', execute)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str(),', execute)
         self.assertLess(execute.index('perfguard::Work("engine", "action"'), execute.index("Action* prevExecutedAction"))
 
         tick = body(read(ENGINE_TICK), "void Tick(Brain* brain, uint32 diff)")
@@ -370,6 +370,59 @@ int main()
                       body(read(TRAVEL), "TravelPath TravelNodeMap::getFullPath("))
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("movement");',
                       body(read(MOVEMENT), "bool MovementAction::MoveTo(uint32 mapId"))
+
+    def test_trigger_path_mark_sequence(self):
+        engine = read(ENGINE)
+        trigger_cpp = read(ROOT / "ai/playerbot/strategy/Trigger.cpp")
+        queue_cpp = read(ROOT / "ai/playerbot/strategy/Queue.cpp")
+        queue_h = read(ROOT / "ai/playerbot/strategy/Queue.h")
+
+        tick = body(engine, "bool Engine::DoNextAction(")
+        self.assertIn("triggerCheckCount = 0;", tick)
+        marks = [
+            'perfguard::Work("engine", "values", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "triggers.isactive", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "defaults", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "revalidate", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "why", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "select", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "check", actionNode->getName().c_str(),',
+        ]
+        for mark in marks:
+            self.assertIn(mark, tick)
+        self.assertEqual([tick.index(m) for m in marks], sorted(tick.index(m) for m in marks))
+        self.assertLess(tick.index("RevalidateQueue();"), tick.index('perfguard::Work("engine", "select"'))
+        self.assertLess(tick.index("queue.Peek()"), tick.index('perfguard::Work("engine", "check", actionNode'))
+
+        triggers = body(engine, "void Engine::ProcessTriggers(bool minimal)")
+        self.assertIn("triggerCheckCount = 0;", triggers)
+        self.assertIn("++triggerCheckCount;", triggers)
+        self.assertLess(triggers.index('Work("engine", "triggers.isactive", trigger->getName().c_str()'),
+                        triggers.index("Event event = trigger->Check();"))
+        self.assertIn("queue.Size(), triggerCheckCount);", triggers)
+
+        stale = body(engine, "void Engine::RevalidateQueue()")
+        self.assertIn('Work("engine", "triggers.stale", source->getName().c_str()', stale)
+        self.assertLess(stale.index('Work("engine", "triggers.stale"'), stale.index("source->IsActive()"))
+        self.assertIn('Work("engine", "revalidate", "", queue.Size(), triggerCheckCount);', stale)
+
+        handlers = body(engine, "bool Engine::MultiplyAndPush(NextAction** actions")
+        self.assertIn('Work("engine", "triggers.handlers", nextAction->getName().c_str()', handlers)
+        self.assertIn('Work("engine", "defaults", nextAction->getName().c_str()', handlers)
+        self.assertIn("queue.Push(pushBasket, pushedEntries ? &pushInfo : nullptr, triggerHandlers || defaultHandlers,", handlers)
+
+        check = body(trigger_cpp, "Event Trigger::Check()")
+        self.assertIn('Work("engine", "triggers.isactive", getName().c_str()', check)
+        self.assertIn("GetQueueSize()", check)
+        self.assertIn("GetTriggerCheckCount()", check)
+        self.assertLess(check.index('Work("engine", "triggers.isactive"'), check.index("IsActive()"))
+
+        push = body(queue_cpp, "ActionBasket* Queue::Push(")
+        self.assertIn("bool markQueueScan", push)
+        self.assertIn('Work("engine", "triggers.queue", name.c_str()', push)
+        self.assertIn("static_cast<std::int32_t>(actions.size()), checks);", push)
+        self.assertIn("bool markQueueScan = false", queue_h)
+        self.assertIn("int Size() const;", queue_h)
 
     def test_map_entry_attribution_and_lever(self):
         # The far-teleport ack is split into the core's worldport (map load) and the module's hook, and the near ack

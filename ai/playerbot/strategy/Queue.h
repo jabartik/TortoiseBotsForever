@@ -35,7 +35,7 @@ public:
 public:
     ~Queue(void) {}
 public:
-	ActionBasket* Push(ActionBasket *action, QueuePushInfo* info = nullptr);
+	ActionBasket* Push(ActionBasket *action, QueuePushInfo* info = nullptr, bool markQueueScan = false, int checks = -1);
 	ActionNode* Pop(ActionBasket* action = nullptr);
     ActionBasket* Peek();
     // A request pushed from a lent entry (prerequisite, retry) carries the loan, but only into the entry that push created
@@ -43,7 +43,7 @@ public:
     // that entry by id, because a fold can free it mid-batch. The fallback is the lending entry's own state for a created
     // entry, the stronger of the entry's prior state and the lending entry's own for a raised one.
     void MarkLoan(QueuePushInfo const& info, float pushedRelevance, float ownRelevance, const Event& ownEvent, uint32_t tick);
-	int Size();
+	int Size() const;
 	void RemoveExpired();
     // Removes and deletes every basket the predicate returns true for. The
     // predicate must not touch the queue.

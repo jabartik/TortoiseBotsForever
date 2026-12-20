@@ -561,6 +561,111 @@ static void TestCommanderP3()
     }
 }
 
+// Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
+// tank's roam bound of the firing stand. Body-walk arrival tolerance: DungeonRun::kStandPullStepOffArriveYd (1 yd, round 6); roam bound: ai::kStandPullTankRoamYd.
+static void TestBodyWalkRoute()
+{
+    // Complete: two vertices, the last one on the point.
+    // Round 6 (review, finding 2): the tolerance is the body walk's own arrival (kStandPullStepOffArriveYd, 1 yd), not kArriveYd (3 yd).
+    CHECK(od::BodyWalkRouteComplete(2, 10.0f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd));
+    CHECK(od::BodyWalkRouteComplete(3, 10.5f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd)); // 0.5 yd: inside 1 yd
+    // Incomplete: an empty way, a single vertex, or an endpoint beyond the arrival tolerance (a prefix of the request).
+    CHECK(!od::BodyWalkRouteComplete(0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, DR::kStandPullStepOffArriveYd));
+    CHECK(!od::BodyWalkRouteComplete(1, 10.0f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd));
+    CHECK(!od::BodyWalkRouteComplete(2, 10.0f, 0.0f, 5.0f, 14.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd)); // 4 yd short of the point
+    CHECK(!od::BodyWalkRouteComplete(2, 10.0f, 0.0f, 5.0f, 10.0f, 0.0f, 9.0f, DR::kStandPullStepOffArriveYd)); // 4 yd above the point
+    // A route that ends 2 yd short (inside the old 3 yd tolerance, a 14-yd-of-16 walk) is incomplete now.
+    CHECK(!od::BodyWalkRouteComplete(2, 14.0f, 0.0f, 5.0f, 16.0f, 0.0f, 5.0f, DR::kStandPullStepOffArriveYd));
+
+    // Round 6 (finding 2): only a plain navmesh path is judged. NORMAL 1 alone; the shortcut (2), incomplete (4), no path (8) and
+    // NOT_USING_PATH (0x10, the straight line when tiles are missing) bits each refuse it, alone or with NORMAL.
+    CHECK(od::BodyWalkPathUsable(0x1));
+    CHECK(!od::BodyWalkPathUsable(0x0));
+    CHECK(!od::BodyWalkPathUsable(0x1 | 0x2));
+    CHECK(!od::BodyWalkPathUsable(0x1 | 0x4));
+    CHECK(!od::BodyWalkPathUsable(0x1 | 0x8));
+    CHECK(!od::BodyWalkPathUsable(0x1 | 0x10));
+
+    // Roam: a vertex inside the bound from the firing stand is fine; one beyond it (even with the endpoint inside) is a detour.
+    float const bound = ai::kStandPullTankRoamYd;
+    CHECK(od::BodyWalkVertexInRoam(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, bound));
+    CHECK(od::BodyWalkVertexInRoam(bound, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, bound));
+    CHECK(!od::BodyWalkVertexInRoam(bound + 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, bound));
+    CHECK(!od::BodyWalkVertexInRoam(0.0f, bound, 1.0f, 0.0f, 0.0f, 0.0f, bound));
+}
+
+// TortoiseBots.Run.BodyPullFloorFilter and the executor's outbound body-walk route check (DoWalk, TbRunOrders.cpp):
+// a pack within its reach plus the idle margin of a leg vetoes the order unless the floor filter drops it as another
+// floor's unreached unit (DungeonRun::BodyPullScanOtherFloor). A pack a sight line or route reaches still vetoes.
+static void TestBodyWalkRoutePackVeto()
+{
+    std::vector<ai::StandPullWalkPoint> route = {{0.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}};
+    float const margin = DR::kBodyPullIdleMarginYd;
+    od::BodyWalkPack near;
+    near.x = 5.0f;
+    near.y = 5.0f;
+    near.z = 0.0f;
+    near.reachYd = 4.0f; // 5 yd from the leg, reach plus margin 7 yd
+    CHECK(od::BodyWalkRoutePackVeto(route, {near}, margin));
+    // Another floor's unreached unit (the policy's own floor filter) is not counted: the order is accepted.
+    near.otherFloor = true;
+    CHECK(!od::BodyWalkRoutePackVeto(route, {near}, margin));
+    // A unit 14 yd below the scanned point (Scholomance step 48's ghoul) that no sight line or route reaches.
+    CHECK(DR::BodyPullScanOtherFloor(-14.0f, 0.0f, false));
+    CHECK(!DR::BodyPullScanOtherFloor(-14.0f, 0.0f, true)); // reachable: counted
+    CHECK(!DR::BodyPullScanOtherFloor(-6.0f, 0.0f, false)); // inside the 6 yd vertical band: counted
+    near.z = -14.0f;
+    near.reachYd = 20.0f; // the ghoul's reach: 14.9 yd from the leg is inside reach plus margin (23 yd)
+    near.otherFloor = DR::BodyPullScanOtherFloor(near.z, 0.0f, false);
+    CHECK(!od::BodyWalkRoutePackVeto(route, {near}, margin));
+    near.otherFloor = false; // floor filter off: the same unreached unit vetoes as today
+    CHECK(od::BodyWalkRoutePackVeto(route, {near}, margin));
+    // Off the line by more than the reach plus margin is no refusal.
+    near.z = 0.0f;
+    near.reachYd = 4.0f;
+    near.y = 8.0f;
+    CHECK(!od::BodyWalkRoutePackVeto(route, {near}, margin));
+    // Every leg is tested, not only its ends: a pack beside the middle of a long leg (100 yd) still vetoes.
+    std::vector<ai::StandPullWalkPoint> longLeg = {{0.0f, 0.0f, 0.0f}, {100.0f, 0.0f, 0.0f}};
+    od::BodyWalkPack middle;
+    middle.x = 50.0f;
+    middle.y = 5.0f;
+    middle.z = 0.0f;
+    middle.reachYd = 4.0f;
+    CHECK(od::BodyWalkRoutePackVeto(longLeg, {middle}, margin));
+    middle.otherFloor = true;
+    CHECK(!od::BodyWalkRoutePackVeto(longLeg, {middle}, margin));
+}
+
+// bp-strat180-r2-1217: a body pull's step-off point is judged on the navmesh (StepOffOnMesh). The candidate is (10, 0, 5); the path ends at `end`.
+// The refusal's tail says where the way ended (BodyWalkUnreadTail).
+static void TestBodyPullStepOffMesh()
+{
+    float const arrive = DR::kStandPullStepOffArriveYd;
+    using Pick = od::StepOffMeshPick;
+    // A plain navmesh path that ends 0.4 yd from the point: accepted (the 3D tolerance is 1 yd less 0.25).
+    CHECK(od::StepOffOnMesh(0x1, 2, 10.4f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Accept);
+    // 0.8 yd: past the accept tolerance, but beside the point (2 yd flat): the point moves to the path's end.
+    CHECK(od::StepOffOnMesh(0x1, 2, 10.8f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Snap);
+    // 1.6 yd flat, 0.9 yd up: Snap (3D 1.84 is past the accept tolerance, flat 1.6 and up 0.9 inside the snap box).
+    CHECK(od::StepOffOnMesh(0x1, 2, 11.6f, 0.0f, 5.9f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Snap);
+    // 3.0 yd flat: the path stops well short of the point: skipped.
+    CHECK(od::StepOffOnMesh(0x1, 2, 13.0f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    // Not a plain navmesh path: incomplete (NORMAL|INCOMPLETE), shortcut, no path: skipped whatever the end.
+    CHECK(od::StepOffOnMesh(0x5, 2, 10.4f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    CHECK(od::StepOffOnMesh(0x2, 2, 10.4f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    CHECK(od::StepOffOnMesh(0x8, 2, 10.4f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    // One vertex is no route, even when its only vertex sits on the point.
+    CHECK(od::StepOffOnMesh(0x1, 1, 10.0f, 0.0f, 5.0f, 10.0f, 0.0f, 5.0f, arrive) == Pick::Skip);
+    // The shape of the live refusal (assumed end, 2.1 yd off the point, 1.7 yd up): skipped, the search goes on.
+    CHECK(od::StepOffOnMesh(0x1, 2, 3596.0f, -3093.3f, 135.0f, 3596.1f, -3094.5f, 136.7f, arrive) == Pick::Skip);
+
+    // The refusal's tail: the way's end and its distance from the point (3D), one decimal; an empty way says so.
+    CHECK(od::BodyWalkUnreadTail(2, 3596.0f, -3093.3f, 135.0f, 3596.1f, -3094.5f, 136.7f) ==
+        " (the way ends 2.1 yd from it, at 3596.0 -3093.3 135.0).");
+    CHECK(od::BodyWalkUnreadTail(0, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f) == " (the way has no points).");
+}
+
 int main()
 {
     TestParse();
@@ -568,6 +673,10 @@ int main()
     TestSettle();
     TestCommanderP3();
     TestWadeGate();
+    TestBodyWalkRoute();
+    TestBodyPullStepOffMesh();
+    TestBodyWalkRoutePackVeto();
+
     if (g_fail)
     {
         std::printf("RESULT: FAIL (%d of %d checks)\n", g_fail, g_checks);

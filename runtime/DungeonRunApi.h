@@ -109,6 +109,73 @@ struct MoveProbeCache
     bool good = false;      // Facts::leadPathGood it gave
 };
 
+// Corpse loot's reachability read (TortoiseBots.Run.CorpseLootPathCache, off by default): one navmesh path from a party
+// member to a candidate corpse. The same pair read again while neither has moved, the member is on the same map and copy,
+// and the read is under kLootPathCacheMs old answers the same, so the host keeps it per run and reuses it instead of
+// running PathGenerator per member per corpse every tick. At most kLootPathCacheMax reads are kept; the oldest is dropped.
+struct LootPathRead
+{
+    std::uint64_t member = 0;   // member guid key
+    std::uint64_t corpse = 0;   // corpse guid key
+    float memberX = 0.0f, memberY = 0.0f, memberZ = 0.0f;
+    float corpseX = 0.0f, corpseY = 0.0f, corpseZ = 0.0f;
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint64_t atMs = 0;
+    bool reaches = false;       // LootMemberReaches at this member and corpse
+};
+
+struct LootPathCache
+{
+    std::vector<LootPathRead> reads;
+};
+
+constexpr std::size_t kLootPathCacheMax = 512;   // 40 raid members x a few corpses
+constexpr std::uint64_t kLootPathCacheMs = 5000;
+
+inline bool LootPathCacheHit(LootPathCache const& c, std::uint64_t member, std::uint64_t corpse, float memberX,
+    float memberY, float memberZ, float corpseX, float corpseY, float corpseZ, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t nowMs, bool& reaches)
+{
+    for (LootPathRead const& r : c.reads)
+        if (r.member == member && r.corpse == corpse && r.mapId == mapId && r.instanceId == instanceId &&
+            r.memberX == memberX && r.memberY == memberY && r.memberZ == memberZ && r.corpseX == corpseX &&
+            r.corpseY == corpseY && r.corpseZ == corpseZ && nowMs >= r.atMs && nowMs - r.atMs < kLootPathCacheMs)
+        {
+            reaches = r.reaches;
+            return true;
+        }
+    return false;
+}
+
+inline void StoreLootPathCache(LootPathCache& c, std::uint64_t member, std::uint64_t corpse, float memberX,
+    float memberY, float memberZ, float corpseX, float corpseY, float corpseZ, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t nowMs, bool reaches)
+{
+    LootPathRead r;
+    r.member = member;
+    r.corpse = corpse;
+    r.memberX = memberX;
+    r.memberY = memberY;
+    r.memberZ = memberZ;
+    r.corpseX = corpseX;
+    r.corpseY = corpseY;
+    r.corpseZ = corpseZ;
+    r.mapId = mapId;
+    r.instanceId = instanceId;
+    r.atMs = nowMs;
+    r.reaches = reaches;
+    for (LootPathRead& have : c.reads)
+        if (have.member == member && have.corpse == corpse)
+        {
+            have = r;
+            return;
+        }
+    if (c.reads.size() >= kLootPathCacheMax)
+        c.reads.erase(c.reads.begin());
+    c.reads.push_back(r);
+}
+
 // bfd-full-1500 (Blackfathom Deeps step 184, Blackfathom Deeps 2026-12-09): the lead bot stood 12 yd over its floor
 // (the height read -57.4 vs floor -69.7), every summon to it was refused (SummonLeadFloorOk), and the off-floor pause
 // had no way out: three resumes paused again within 10-25 s and only a GM could move the lead bot. It is the same
@@ -346,6 +413,13 @@ constexpr float kLootAheadPackYd = 12.0f;
 constexpr std::int32_t kLootAheadMinRemainSec = 5;
 constexpr std::uint32_t kLootAheadOrderCapMs = 30000;
 constexpr std::uint32_t kLootAheadScanCooldownMs = 5000;
+// Loot-ahead on death (TortoiseBots.Run.LootAheadOnDeath): a wanted add that dies within the scan radius of the lead is
+// remembered as a record, and its body is looted at the first out-of-combat tick.
+constexpr float kLootAheadDeathScanYd = 80.0f;        // glue scan radius around the lead for dead wanted entries
+constexpr float kLootAheadOnDeathLeadYd = 60.0f;      // act bound (lead to body) for a mark promoted from a death record
+constexpr std::size_t kLootAheadDeathRecordsMax = 4;  // records kept; a 5th death of a wanted entry is ignored (note once)
+constexpr std::size_t kLootAheadDeathEntriesMax = 4;  // distinct (entry,item) pairs the glue scans for
+constexpr std::uint32_t kLootAheadDeathMaxAgeMs = 180000; // hard bound when the body's remain is unread (-1)
 
 } // namespace DungeonRun
 } // namespace TortoiseBots
