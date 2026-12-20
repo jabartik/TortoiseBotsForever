@@ -28985,7 +28985,7 @@ def test_scholomance_pull_10469_before_48_1219():
             problems.append(f'spawn 20091333 is {d_off:.2f} yd from the step-off point and {d_stand:.2f} yd from '
                             f'the stand, not 18.3 and 23.3')
 
-    base_rows, base_units = final_plan('scholomance')
+    base_rows, base_units = final_plan('scholomance', skip=os.path.basename(SCHOLO_MALICIA_MIG))
     # applying the migration to the shipped 640-row chain changes nothing (guards match only the live chain)
     got_base, got_base_units = apply_migration(base_rows, base_units, text, 'scholomance',
                                                source=os.path.basename(SCHOLO_PULL_10469_MIG))
@@ -29257,11 +29257,12 @@ def test_scholomance_ghoul_packs_146_155_207_1220():
         problems.append('the migration is not in one transaction')
 
     spawns, _paths = P.read_spawns(289)
-    before_rows, before_units = final_plan('scholomance', skip='2026_12_20_09')
+    before_rows, before_units = final_plan('scholomance', skip=('2026_12_20_09', os.path.basename(SCHOLO_MALICIA_MIG)),
+                                           upto=os.path.basename(SCHOLO_GHOUL_146_MIG))
     before = _scholo_ghoul_pack_problems(before_rows, before_units, spawns)
     if len(before) < 10:
         problems.append(f'the unfixed plan has only {len(before)} ghoul coverage problems (the check is blind)')
-    after_rows, after_units = final_plan('scholomance')
+    after_rows, after_units = final_plan('scholomance', upto=os.path.basename(SCHOLO_GHOUL_146_MIG))
     after = _scholo_ghoul_pack_problems(after_rows, after_units, spawns)
     if after:
         problems.extend(after)
@@ -29299,6 +29300,308 @@ def test_scholomance_ghoul_packs_146_155_207_1220():
     if again_rows != got_rows or sorted(map(unit_view, again_units)) != sorted(map(unit_view, got_units)):
         problems.append('the migration is not idempotent')
     return problems
+
+
+SCHOLO_MALICIA_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_20_14_tortoisebots_plan_scholomance_malicia_leg0_full_run1.sql')
+SCHOLO_PATHS = os.path.join(ROOT, 'data', 'plans', 'paths-map289.tsv')
+
+
+def _malicia_plans():
+    """(before rows, before units, after rows, after units, text, error): the committed plan before the malicia migration
+    and the plan as that migration leaves it (nothing after it)."""
+    name = os.path.basename(SCHOLO_MALICIA_MIG)
+    if not os.path.exists(SCHOLO_MALICIA_MIG):
+        return None, None, None, None, '', f'{name} is missing'
+    text = open(SCHOLO_MALICIA_MIG, encoding='utf-8').read()
+    before, before_units = final_plan('scholomance', skip=name, upto=name)
+    got, got_units = apply_migration(before, before_units, text, 'scholomance', source=name)
+    return before, before_units, got, got_units, text, None
+
+
+def _leg0(rows):
+    return [(s, r) for (l, s), r in sorted(rows.items()) if l == 0]
+
+
+def _prev_row(rows, seq):
+    """The leg 0 row right before `seq` in the leg's order (the free seqs 49-50 are no step)."""
+    seqs = [s for s, _r in _leg0(rows)]
+    i = seqs.index(seq)
+    return rows[(0, seqs[i - 1])] if i else None
+
+
+def _malicia_find(rows, kind, x=None, y=None, entries=None, flags=None):
+    hits = []
+    for s, r in _leg0(rows):
+        if r['kind'] != kind:
+            continue
+        if x is not None and abs(float(r['x']) - x) > 0.05:
+            continue
+        if y is not None and abs(float(r['y']) - y) > 0.05:
+            continue
+        if entries is not None and str(r['entries']) != entries:
+            continue
+        if flags is not None and int(r['flags']) != flags:
+            continue
+        hits.append(s)
+    return hits
+
+
+def test_scholomance_malicia_leg0_migration_1220():
+    """Scholomance leg 0 (TBF #1265, full run 1): the migration is one generated delete-and-insert of leg 0 only; header
+    counts 675 / 131 / 384; strings fit the column; the other legs, the plan row and the leg 0 rows outside the six stops
+    stay; every unit row sits on a pull step; idempotent; no stand pull in leg 0 follows anything but a move row."""
+    problems = []
+    before, before_units, got, got_units, text, err = _malicia_plans()
+    if err:
+        return [err]
+    name = os.path.basename(SCHOLO_MALICIA_MIG)
+    code = '\n'.join(l for l in text.splitlines() if not l.startswith('--'))
+    if header_counts(SCHOLO_MALICIA_MIG, 'scholomance') != (11, 675, 131, 384):
+        problems.append(f'header counts {header_counts(SCHOLO_MALICIA_MIG, "scholomance")}, want (11, 675, 131, 384)')
+    if (len(before), len(before_units)) != (664, 378):
+        problems.append(f'before: {len(before)} steps, {len(before_units)} units, want 664 / 378')
+    pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
+    if (len(got), pulls, len(got_units)) != (675, 131, 384):
+        problems.append(f'after: {len(got)} steps, {pulls} pull rows, {len(got_units)} units, want 675 / 131 / 384')
+    for table in ('ai_dungeon_step_unit', 'ai_dungeon_step'):
+        if f"DELETE FROM `{table}` WHERE `plan` = 'scholomance' AND `leg` = 0;" not in text:
+            problems.append(f'no delete of {table} leg 0')
+    if re.search(r"`leg` = [1-9]|, [1-9], \d+, '", code):
+        problems.append('the migration touches a leg other than 0')
+    if 'UPDATE' in code:
+        problems.append('the migration updates the plan row')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", code)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
+    for key, row in before.items():
+        if key[0] != 0 and got.get(key) != row:
+            problems.append(f'leg {key[0]} seq {key[1]} changed')
+            break
+    if [u for u in before_units if int(u['leg']) != 0] != [u for u in got_units if int(u['leg']) != 0]:
+        problems.append('unit rows outside leg 0 changed')
+    stray = sorted({(int(u['leg']), int(u['seq'])) for u in got_units
+                    if got.get((int(u['leg']), int(u['seq'])), {}).get('kind') not in ('pull', 'boss')})
+    if stray:
+        problems.append(f'unit rows sit on non-pull/boss steps: {stray[:8]}')
+    for s, r in _leg0(got):
+        if int(r['flags']) & 8192 and r['kind'] == 'pull':
+            prev = _prev_row(got, s)
+            if prev is None or prev['kind'] != 'move':
+                problems.append(f'leg 0 seq {s} is a stand pull whose row right before it is {prev and prev["kind"]}, not a move')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or sorted(map(str, again_units)) != sorted(map(str, got_units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_scholomance_malicia_step8_mop_up_1220():
+    """Step 8 (run step 8, the lane guard 10489 32.4 yd out): no row change. The row is a plain pull of 10489 at its own
+    spawn, and the run's pack mop-up pull covers a lone straggler: PackMopUp is on by default in the code and the conf,
+    and the patrol wait calls it before the 'pack not cleared' pause."""
+    problems = []
+    before, _bu, got, _gu, _text, err = _malicia_plans()
+    if err:
+        return [err]
+    for rows, tag in ((before, 'committed'), (got, 'after')):
+        row = rows.get((0, 8))
+        if row is None or row['kind'] != 'pull' or str(row['entries']) != '10489' or int(row['flags']) != 0 or \
+                abs(float(row['x']) - 200.35) > 0.05 or abs(float(row['y']) - 54.19) > 0.05:
+            problems.append(f'{tag} leg 0 seq 8 is not the plain pull of 10489 at 200.35 54.19: {row and (row["kind"], row["entries"], row["flags"])}')
+    tuning = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunTuning.h'), encoding='utf-8').read()
+    if not re.search(r'bool packMopUp = true;', tuning):
+        problems.append('DungeonRunTuning.h: packMopUp is not on by default')
+    conf = open(os.path.join(ROOT, 'conf', 'tortoisebots.conf.dist'), encoding='utf-8').read()
+    if not re.search(r'^TortoiseBots\.Run\.PackMopUp = 1$', conf, re.M):
+        problems.append('tortoisebots.conf.dist: TortoiseBots.Run.PackMopUp is not 1')
+    policy = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunPolicy.h'), encoding='utf-8').read()
+    if not re.search(r'Tuning\(\)\.packMopUp && !f\.stragglerPull && MopUpPull\(', policy):
+        problems.append('DungeonRunPolicy.h: WaitForPatroller no longer calls MopUpPull before the pause')
+    return problems
+
+
+def test_scholomance_malicia_crossing_room_split_1220():
+    """Steps 23-28 (run 23-28): the crossing-room walker row pulled nine units at once and wiped. Groups 12 and 13 are
+    pulled first and alone (stand pull + no walk, three unit rows each) from the 261.790 69.580 stand, which sits north of
+    the sight edge at y 65.5 and 17.9-22.4 yd from every group 12/13 unit; the walker row then holds only the three walkers
+    and each of its three pulls has a move row right before it."""
+    problems = []
+    before, _bu, got, got_units, _text, err = _malicia_plans()
+    if err:
+        return [err]
+    walker = '10489,11551,10476,11258,11582'
+    if len(_malicia_find(before, 'pull', 261.5, 91.7, walker)) != 3:
+        problems.append('committed plan: want three walker pulls at 261.5 91.7')
+    # the committed walker pulls: the second one follows a rest row, not a move row
+    bad_before = [s for s in _malicia_find(before, 'pull', 261.5, 91.7, walker)
+                  if _prev_row(before, s)['kind'] != 'move']
+    if not bad_before:
+        problems.append('committed plan: expected a walker pull right after a rest row (the red case)')
+    walkers = _malicia_find(got, 'pull', 261.5, 91.7, walker)
+    if len(walkers) != 3:
+        problems.append(f'after: want three walker pulls, got {walkers}')
+    for s in walkers:
+        prev = _prev_row(got, s)
+        if prev['kind'] != 'move' or abs(float(prev['x']) - 261.0) > 0.05 or abs(float(prev['y']) - 67.0) > 0.05:
+            problems.append(f'walker pull {s} is not right after the 261.0 67.0 move row')
+    g12 = _malicia_find(got, 'pull', 278.33, 79.41, '10476,11258,11582', 16785408)
+    g13 = _malicia_find(got, 'pull', 244.62, 81.37, '11258,11582,10476', 16785408)
+    if len(g12) != 1 or len(g13) != 1:
+        problems.append(f'want one no-walk stand pull each for group 12 and 13, got {g12} and {g13}')
+        return problems
+    if not (g12[0] < g13[0] < walkers[0]):
+        problems.append(f'order is not group 12 ({g12}), group 13 ({g13}), then the walker row ({walkers})')
+    for pull_seq, units_want in ((g12[0], 3), (g13[0], 3)):
+        n = sum(1 for u in got_units if int(u['leg']) == 0 and int(u['seq']) == pull_seq)
+        if n != units_want:
+            problems.append(f'leg 0 seq {pull_seq} has {n} unit rows, want {units_want}')
+        stand = _prev_row(got, pull_seq)
+        if stand['kind'] != 'move' or abs(float(stand['x']) - 261.79) > 0.05 or abs(float(stand['y']) - 69.58) > 0.05:
+            problems.append(f'leg 0 seq {pull_seq} stand is {stand["kind"]} {stand["x"]} {stand["y"]}, want the move at 261.790 69.580')
+        if float(stand['y']) < 66.5:
+            problems.append('the stand is south of the sight edge (y 65.5) plus the 1 yd margin')
+        for u in got_units:
+            if int(u['leg']) == 0 and int(u['seq']) == pull_seq:
+                d = math.hypot(float(u['x']) - float(stand['x']), float(u['y']) - float(stand['y']))
+                if not 17.0 <= d <= 23.0:
+                    problems.append(f'unit {u["entry"]} of seq {pull_seq} is {d:.1f} yd from the stand, want 17-23')
+    for a in (g12[0], g13[0]):
+        rest_after = [r for s, r in _leg0(got) if s == a + 1]
+        if not rest_after or rest_after[0]['kind'] != 'rest':
+            problems.append(f'no rest row right after the pull at seq {a}')
+    return problems
+
+
+def test_scholomance_malicia_hall_adept_body_pull_1220():
+    """Step 55 (committed seq 48): the stand 258.133 135.467 has no sight to the hall Adept 10469 at 235.725 141.804 (23.3 yd);
+    the run paused and StandPullBodyAfterLap did not arm because the row was no body row. The row becomes a body pull:
+    stand pull + no walk + fight back + body (a loader-valid set), still from the same stand and fight point."""
+    problems = []
+    before, _bu, got, _gu, _text, err = _malicia_plans()
+    if err:
+        return [err]
+    want_before = 8192 + 16777216 + 67108864
+    row = before.get((0, 48))
+    if row is None or str(row['entries']) != '10469' or int(row['flags']) != want_before:
+        problems.append(f'committed seq 48 is {row and (row["entries"], row["flags"])}, want 10469 / {want_before}')
+    hits = [s for s, r in _leg0(got) if r['kind'] == 'pull' and str(r['entries']) == '10469' and abs(float(r['x']) - 235.725) < 0.05]
+    if len(hits) != 1:
+        return problems + [f'want one 10469 pull at 235.725 141.804, got {hits}']
+    s = hits[0]
+    flags = int(got[(0, s)]['flags'])
+    for bit, label in ((8192, 'stand pull'), (16777216, 'no walk'), (67108864, 'fight back'), (536870912, 'body')):
+        if not flags & bit:
+            problems.append(f'seq {s} lacks the {label} flag ({bit})')
+    stand = _prev_row(got, s)
+    if stand['kind'] != 'move' or abs(float(stand['x']) - 258.133) > 0.05 or abs(float(stand['y']) - 135.467) > 0.05:
+        problems.append('the stand is no longer the move at 258.133 135.467')
+    fight = _prev_row(got, s - 1) if (0, s - 1) in got else None
+    if fight is None or fight['kind'] not in ('move', 'rest') or abs(float(fight['x']) - 261.115) > 0.05 or abs(float(fight['y']) - 119.406) > 0.05:
+        problems.append('the row right before the stand is no longer the fight point 261.115 119.406')
+    return problems
+
+
+def _lane_points(lane):
+    pts = []
+    for line in open(SCHOLO_PATHS, encoding='utf-8'):
+        if line.startswith('#'):
+            continue
+        f = line.split()
+        if f and f[0] == str(lane):
+            pts.append((float(f[2]), float(f[3])))
+    return pts
+
+
+def _seg_seg_min(a, b, c, d):
+    def pt(p, q, r):
+        dx, dy = r[0] - q[0], r[1] - q[1]
+        t = max(0.0, min(1.0, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / ((dx * dx + dy * dy) or 1.0)))
+        return math.hypot(p[0] - (q[0] + t * dx), p[1] - (q[1] + t * dy))
+    return min(pt((a[0] + i / 100.0 * (b[0] - a[0]), a[1] + i / 100.0 * (b[1] - a[1])), c, d) for i in range(101))
+
+
+def test_scholomance_malicia_group30_way_clearance_1220():
+    """Step 72 (committed seq 67, group 30 10477/10469): the hall Adept lane 800487840 stayed inside the stand pull's 30 yd
+    way clearance for 102 s and paused the row; it passed after one more lap. Flag 128 turns the row's param 12 into the
+    way clearance, and the lane is 21 yd or more from the way (stand 205.0 143.0 to the pull centre), so nothing waits."""
+    problems = []
+    before, _bu, got, _gu, _text, err = _malicia_plans()
+    if err:
+        return [err]
+    row = before.get((0, 67))
+    if row is None or str(row['entries']) != '10477,10469' or int(row['flags']) != 16785408 or int(row['param']) != 12:
+        problems.append(f'committed seq 67 is {row and (row["entries"], row["flags"], row["param"])}, want 10477,10469 / 16785408 / 12')
+    hits = [s for s, r in _leg0(got) if r['kind'] == 'pull' and str(r['entries']) == '10477,10469' and abs(float(r['x']) - 219.35) < 0.05]
+    if len(hits) != 1:
+        return problems + [f'want one group 30 pull, got {hits}']
+    r = got[(0, hits[0])]
+    if int(r['flags']) != 16785408 + 128 or int(r['param']) != 12:
+        problems.append(f'group 30 pull flags {r["flags"]} param {r["param"]}, want 16785536 / 12')
+    stand = _prev_row(got, hits[0])
+    way = ((float(stand['x']), float(stand['y'])), (float(r['x']), float(r['y'])))
+    lane = _lane_points(800487840)
+    if len(lane) != 4:
+        problems.append(f'lane 800487840 has {len(lane)} nodes, want 4')
+    else:
+        d = min(_seg_seg_min(way[0], way[1], lane[i], lane[i + 1]) for i in range(3))
+        if d <= 12.0 + 5.0:
+            problems.append(f'the lane is {d:.1f} yd from the way, want more than 17 (12 + the 5 yd pull radius)')
+    return problems
+
+
+def test_scholomance_malicia_spectral_tutor_rests_1220():
+    """Step 76 (committed seq 71, group 31 with the Spectral Tutor 10498): the party met it at 80% with no rest row since seq 33
+    and wiped. A rest row to the full lines sits at the hall stand right before the group 31 stand move, and another at the
+    group 31 stand right before the group 32 stand move."""
+    problems = []
+    before, _bu, got, _gu, _text, err = _malicia_plans()
+    if err:
+        return [err]
+    if any(r['kind'] == 'rest' for s, r in _leg0(before) if 34 <= s <= 73):
+        problems.append('committed plan: a rest row between seq 34 and 73 (this fix expected none)')
+    g31 = [s for s, r in _leg0(got) if r['kind'] == 'pull' and str(r['entries']) == '10477,10487,10498,10469']
+    g32 = [s for s, r in _leg0(got) if r['kind'] == 'pull' and str(r['entries']) == '10469,10477,10498' and abs(float(r['x']) - 183.33) < 0.05]
+    if len(g31) != 1 or len(g32) != 1:
+        return problems + [f'want one group 31 pull and one group 32 pull, got {g31} {g32}']
+    for pull, at, label in ((g31[0], (205.0, 143.0), 'group 31'), (g32[0], (199.305, 129.775), 'group 32')):
+        stand = _prev_row(got, pull)
+        rest = _prev_row(got, pull - 1)
+        if stand['kind'] != 'move' or rest is None or rest['kind'] != 'rest':
+            problems.append(f'{label}: want rest, move (stand), pull; got {rest and rest["kind"]}, {stand["kind"]}')
+        elif int(rest['flags']) != 1048576 or abs(float(rest['x']) - at[0]) > 0.05 or abs(float(rest['y']) - at[1]) > 0.05:
+            problems.append(f'{label}: the rest row is not the full-lines rest at {at}: {rest["flags"]} {rest["x"]} {rest["y"]}')
+    return problems
+
+
+def test_scholomance_malicia_ghoul_room_rests_1220():
+    """Steps 81-83 (committed seq 74-79, the Necrofiend pull and group 33): the Necrofiend loop crosses the ghoul pack, the
+    first pull ran with the tank at 44% and four members died; the replay after a rest killed three and passed. A rest row to
+    the full lines sits at the hall stand right before the Necrofiend stand and right before the group 33 stand; the group 33
+    pull gets flag 128 with param 12 (the Necrofiend loop held its 30 yd way clearance for 158 s)."""
+    problems = []
+    before, _bu, got, _gu, _text, err = _malicia_plans()
+    if err:
+        return [err]
+    row = before.get((0, 79))
+    if row is None or str(row['entries']) != '10495,10485,10481' or int(row['flags']) != 67117056 or int(row['param']) != 30:
+        problems.append(f'committed seq 79 is {row and (row["entries"], row["flags"], row["param"])}, want group 33 / 67117056 / 30')
+    neco = [s for s, r in _leg0(got) if r['kind'] == 'pull' and str(r['entries']) == '11551' and abs(float(r['x']) - 201.77) < 0.05]
+    g33 = [s for s, r in _leg0(got) if r['kind'] == 'pull' and str(r['entries']) == '10495,10485,10481' and abs(float(r['x']) - 200.73) < 0.05]
+    if len(neco) != 1 or len(g33) != 1:
+        return problems + [f'want one Necrofiend pull and one group 33 pull, got {neco} {g33}']
+    for pull, label in ((neco[0], 'Necrofiend pull'), (g33[0], 'group 33 pull')):
+        stand = _prev_row(got, pull)
+        rest = _prev_row(got, pull - 1)
+        if stand['kind'] != 'move' or rest is None or rest['kind'] != 'rest' or int(rest['flags']) != 1048576 or \
+                abs(float(rest['x']) - 205.0) > 0.05 or abs(float(rest['y']) - 143.0) > 0.05:
+            problems.append(f'{label}: want the full-lines rest at the hall stand 205.0 143.0, then the stand move, then the pull')
+    r = got[(0, g33[0])]
+    if int(r['flags']) != 67117056 + 128 or int(r['param']) != 12:
+        problems.append(f'group 33 pull flags {r["flags"]} param {r["param"]}, want 67117184 / 12')
+    if not neco[0] < g33[0]:
+        problems.append('the Necrofiend pull no longer comes before group 33')
+    return problems
+
 
 
 TDC_ROUTE_MIG = os.path.join(
@@ -30355,6 +30658,41 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_ghoul_packs_146_155_207_1220()
     print('scholomance ghoul packs 146 155 207 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_malicia_leg0_migration_1220()
+    print('scholomance malicia leg0 migration 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_malicia_step8_mop_up_1220()
+    print('scholomance malicia step8 mop up 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_malicia_crossing_room_split_1220()
+    print('scholomance malicia crossing room split 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_malicia_hall_adept_body_pull_1220()
+    print('scholomance malicia hall adept body pull 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_malicia_group30_way_clearance_1220()
+    print('scholomance malicia group30 way clearance 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_malicia_spectral_tutor_rests_1220()
+    print('scholomance malicia spectral tutor rests 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_malicia_ghoul_room_rests_1220()
+    print('scholomance malicia ghoul room rests 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
