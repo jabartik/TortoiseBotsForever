@@ -28928,6 +28928,103 @@ def test_scholomance_pull_10469_before_48_1219():
     return problems
 
 
+SCHOLO_GHOUL_434_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_20_08_tortoisebots_plan_scholomance_ghoul_pack_434_step_629.sql')
+
+
+def _scholo_linked_ghoul_pull_problems(rows, units):
+    """Two Diseased Ghoul pull rows of leg 4 whose unit rows stand within 8 yd of each other are one fight: the first
+    pull drags the second pack in.  Scout scholoscout-d-1220-0057 step 434 (leg 4 seq 51/52, 5.9 yd apart)
+    lost five members, tank first, at 250 123 / 233 118."""
+    problems = []
+    ghoul = (10481, 10485, 10495)
+    by_step = {}
+    for u in units:
+        if int(u['leg']) == 4 and int(u['entry']) in ghoul and u.get('role') != 'patrol':
+            by_step.setdefault(int(u['seq']), []).append(u)
+    seqs = sorted(by_step)
+    for i, a in enumerate(seqs):
+        for b in seqs[i + 1:]:
+            if not (51 <= a <= 52 and 51 <= b <= 52):
+                continue
+            near = min(math.dist((float(p['x']), float(p['y'])), (float(q['x']), float(q['y'])))
+                       for p in by_step[a] for q in by_step[b])
+            if near < 8.0:
+                problems.append(f'leg 4 seq {a} and seq {b} ghoul packs stand {near:.1f} yd apart but are two pulls')
+    return problems
+
+
+def test_scholomance_ghoul_pack_434_and_step_629_1220():
+    """TBF #1265: scout scholoscout-d-1220-0057 step 434 (five deaths in the leg 4 ghoul corridor: seq 51 and seq 52
+    stand 5.9 yd apart, so pulling seq 51 dragged seq 52 in) and scout scholoscout-e-1220-0233 step 629 (leg 9 seq 2
+    at z 83.114 hovers 7.5 yd over the 75.6 floor: `forever path-check` map 289 from leg 9 seq 1 is partial, 'stall:partial').
+    The migration makes leg 4 seq 51 the one pull of all six ghouls (radius 12.5, entries 10485,10495,10481, the
+    four seq 52 unit rows move to seq 51 idx 2-5) and puts leg 9 seq 2 on the floor (z 75.600; probed complete
+    49.4 yd from seq 1 and 29.0 yd on to seq 3).  Guards compare old values (ABS < 0.05), idempotent."""
+    problems = []
+    if not os.path.exists(SCHOLO_GHOUL_434_MIG):
+        return [f'{os.path.basename(SCHOLO_GHOUL_434_MIG)} is missing']
+    text = open(SCHOLO_GHOUL_434_MIG, encoding='utf-8').read()
+    for where in re.findall(r"WHERE\b(.*?);", text, re.S):
+        if re.search(r"`(?:x|y|z)`\s*=\s*[-\d]", where):
+            problems.append('the migration compares a coordinate with = in a guard instead of the ABS guard')
+            break
+    updates = re.findall(r"UPDATE\s+`ai_dungeon_step(?:_unit)?`[^;]*;", text, re.S)
+    if not updates or any('ABS(`x` -' not in u or '< 0.05' not in u for u in updates):
+        problems.append('an UPDATE touches a row without an ABS(x - v) < 0.05 guard')
+    if not re.search(r"START TRANSACTION;.*?COMMIT;", text, re.S):
+        problems.append('the migration is not in one transaction')
+    m = re.search(r"-- scholomance: .*?(\d+) steps, (\d+) pull groups, (\d+) unit rows", text)
+    before_rows, before_units = final_plan('scholomance', skip='2026_12_20_08')
+    after_rows, after_units = final_plan('scholomance')
+    if not m or (int(m.group(1)), int(m.group(2)), int(m.group(3))) != (
+            len(after_rows), sum(1 for s in after_rows.values() if s['kind'] == 'pull'), len(after_units)):
+        problems.append('the header counts line is missing or differs from the plan after the migration')
+    if not _scholo_linked_ghoul_pull_problems(before_rows, before_units):
+        problems.append('the unfixed plan shows no linked ghoul pull (the check is blind)')
+    problems.extend(_scholo_linked_ghoul_pull_problems(after_rows, after_units))
+    if (len(after_rows), len(after_units)) != (len(before_rows), len(before_units)):
+        problems.append('the migration changed the step or unit counts')
+    s51 = after_rows[(4, 51)]
+    if abs(float(s51['radius']) - 12.5) > 0.001 or str(s51['entries']) != '10485,10495,10481':
+        problems.append('leg 4 seq 51 is not radius 12.5 with entries 10485,10495,10481')
+    if abs(float(s51['x']) - 237.31) > 0.001 or abs(float(s51['y']) - 123.6) > 0.001:
+        problems.append('leg 4 seq 51 moved its stand')
+    owned = sorted(int(u['idx']) for u in after_units if (int(u['leg']), int(u['seq'])) == (4, 51))
+    if owned != list(range(6)):
+        problems.append(f'leg 4 seq 51 unit indexes are {owned}, not 0-5')
+    if any((int(u['leg']), int(u['seq'])) == (4, 52) for u in after_units):
+        problems.append('leg 4 seq 52 still owns unit rows')
+    for u in after_units:
+        if (int(u['leg']), int(u['seq'])) == (4, 51):
+            d = math.dist((float(u['x']), float(u['y']), float(u['z'])), (237.31, 123.6, 95.91))
+            if d > 12.5 + 1e-6:
+                problems.append(f'leg 4 seq 51 unit idx {u["idx"]} is {d:.2f} yd from the centre, over 12.5')
+    # no other leg 4 ghoul spawn lies inside the widened radius (it would be pulled with the six)
+    spawns, _paths = P.read_spawns(289)
+    for sp in spawns:
+        if sp['entry'] in (10481, 10485, 10495) and math.dist((sp['x'], sp['y'], sp['z']), (237.31, 123.6, 95.91)) <= 12.5:
+            if not any(abs(float(u['x']) - sp['x']) < 0.01 and abs(float(u['y']) - sp['y']) < 0.01
+                       and (int(u['leg']), int(u['seq'])) == (4, 51) for u in after_units):
+                problems.append(f'ghoul spawn {sp["guid"]} is inside leg 4 seq 51 radius 12.5 but not one of its units')
+    z2 = after_rows[(9, 2)]
+    if abs(float(z2['z']) - 75.6) > 0.001 or abs(float(z2['x']) - 182.616) > 0.001 or abs(float(z2['y']) + 8.443) > 0.001:
+        problems.append('leg 9 seq 2 is not 182.616 -8.443 75.600')
+    if abs(float(before_rows[(9, 2)]['z']) - 83.114) > 0.001:
+        problems.append('the plan before the migration does not hold leg 9 seq 2 at z 83.114')
+    got_rows, got_units = apply_migration(before_rows, before_units, text, 'scholomance',
+                                          source=os.path.basename(SCHOLO_GHOUL_434_MIG))
+    unit_view = lambda u: (int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                           round(float(u['y']), 3), round(float(u['z']), 3), u.get('role'), u.get('comment'))
+    if got_rows != after_rows or sorted(map(unit_view, got_units)) != sorted(map(unit_view, after_units)):
+        problems.append('the migration applied to the pre-migration plan is not the final plan')
+    again_rows, again_units = apply_migration(got_rows, got_units, text, 'scholomance',
+                                              source=os.path.basename(SCHOLO_GHOUL_434_MIG))
+    if again_rows != got_rows or sorted(map(unit_view, again_units)) != sorted(map(unit_view, got_units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -29846,6 +29943,11 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_hatchlings_stand_pull_450()
     print('scholomance hatchlings stand pull 450:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_ghoul_pack_434_and_step_629_1220()
+    print('scholomance ghoul pack 434 and step 629 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
