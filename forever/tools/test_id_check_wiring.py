@@ -31,6 +31,7 @@ HOST_H = ROOT / "forever/src/host/TbIdCheck.h"
 HOST_CPP = ROOT / "forever/src/host/TbIdCheck.cpp"
 PURE_TEST = ROOT / "forever/tools/test_id_check_summary.cpp"
 SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
+ENGINE_CPP = ROOT / "forever/src/host/TbEngineBrain.cpp"
 MOUNT_VALUES = ROOT / "ai/playerbot/strategy/values/MountValues.cpp"
 
 PORTALS = ROOT / "ai/playerbot/MagePortalPolicy.h"
@@ -82,11 +83,32 @@ class IdCheckWiring(unittest.TestCase):
         self.assertIn("sAreaTableStore.LookupEntry", source)
         self.assertIn("IsolatedZonesMissing", source)
         self.assertIn('TC_LOG_ERROR("server.loading"', source)
-        log_at = source.find("void LogBootCheck()")
-        self.assertNotEqual(log_at, -1)
-        self.assertIn("LogIsolatedStartZones();", source[log_at:log_at + 200])
         pure = PURE.read_text(encoding="utf-8")
         self.assertIn("IsolatedZonesMissing(std::vector<std::uint32_t> ids, Exists exists)", pure)
+        self.assertIn("void LogIsolatedStartZones();", HOST_H.read_text(encoding="utf-8"))
+
+    def test_isolated_start_zones_are_checked_after_the_config_loads(self):
+        # The set is filled only by PlayerbotAIConfig::Initialize (inside EnsureConfig), so the check must run after a
+        # successful Initialize. It is not in the boot block (before LoadEngineConfig) nor in LogBootCheck, where the set is empty.
+        boot = SCRIPTS.read_text(encoding="utf-8")
+        self.assertNotIn("LogIsolatedStartZones", boot)
+        log_boot = HOST_CPP.read_text(encoding="utf-8")
+        log_boot_at = log_boot.find("void LogBootCheck()")
+        self.assertNotEqual(log_boot_at, -1)
+        log_boot_end = log_boot.find("\n}\n", log_boot_at)
+        self.assertNotIn("LogIsolatedStartZones", log_boot[log_boot_at:log_boot_end])
+        engine = ENGINE_CPP.read_text(encoding="utf-8")
+        ensure_at = engine.find("std::string EnsureConfig()\n{")
+        self.assertNotEqual(ensure_at, -1, "EnsureConfig is gone")
+        ensure_end = engine.find("\nbool ConfigReady()", ensure_at)
+        body = engine[ensure_at:ensure_end]
+        initialize_at = body.find("sPlayerbotAIConfig.Initialize()")
+        check_at = body.find("TortoiseBots::idcheck::LogIsolatedStartZones();")
+        self.assertNotEqual(initialize_at, -1, "EnsureConfig no longer calls Initialize")
+        self.assertNotEqual(check_at, -1, "EnsureConfig does not run the isolated start zone check")
+        self.assertGreater(check_at, initialize_at, "the check must run after Initialize has filled the set")
+        self.assertLess(check_at, body.find("g_configReady = result.empty();"),
+                        "the check must run only when the config load succeeded")
 
     def test_accessors_live_in_the_policy_headers(self):
         self.assertIn("AllPortalSpellIds", PORTALS.read_text(encoding="utf-8"))

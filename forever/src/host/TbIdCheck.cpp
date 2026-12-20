@@ -85,8 +85,7 @@ bool CampExists()
 
 // #1250: each configured AiPlayerbot.IsolatedStartZones id must name a row of the area table (a zone or an area).
 // An id that names none does nothing, so it is logged as an error and the config is left as it is.
-namespace
-{
+// The set is filled by PlayerbotAIConfig::Initialize, so the caller runs this after a successful config load (EnsureConfig).
 void LogIsolatedStartZones()
 {
     std::vector<std::uint32_t> const configured(sPlayerbotAIConfig.isolatedStartZones.begin(),
@@ -95,11 +94,9 @@ void LogIsolatedStartZones()
         { return sAreaTableStore.LookupEntry(areaId) != nullptr; }))
         TC_LOG_ERROR("server.loading", "{}", IsolatedZoneMissingLine(id));
 }
-} // namespace
 
 void LogBootCheck()
 {
-    LogIsolatedStartZones();
     std::vector<std::uint32_t> mountItems = MountShopPolicy::AllMountItemIds();
     SortUnique(mountItems);
 

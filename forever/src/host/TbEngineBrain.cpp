@@ -8,6 +8,7 @@
 //   Destroy = PlayerbotAIAdapter::Shutdown         (runtime/PlayerbotAIAdapter.cpp:149-158)
 // See forever/docs/SLICE1-R5-NOTES.md.
 #include "host/TbCoreGlue.h"
+#include "host/TbIdCheck.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
 #include "host/TbAutoCc.h"
@@ -357,6 +358,10 @@ std::string EnsureConfig()
         result = "PlayerbotAIConfig::Initialize failed (no aiplayerbot.conf or AiPlayerbot.Enabled = 0; see the server log)";
     else if (!sPlayerbotAIConfig.enabled)
         result = "AiPlayerbot.Enabled is 0";
+    // #1250: the isolated start zone ids are checked here, once the set is filled. Only a successful load reaches it, and
+    // g_configReady is remembered, so it runs once per process; nothing re-reads the set after that, so a reload cannot change it.
+    if (result.empty())
+        TortoiseBots::idcheck::LogIsolatedStartZones();
     g_configReady = result.empty();
     return result;
 }

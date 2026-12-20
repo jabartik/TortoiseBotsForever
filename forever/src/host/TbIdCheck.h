@@ -21,5 +21,9 @@ bool CampExists();
 // stores and log one summary line.
 void LogBootCheck();
 
+// #1250: log an error for each AiPlayerbot.IsolatedStartZones id that names no area table row. Call it only
+// after PlayerbotAIConfig::Initialize has filled the set (engine EnsureConfig, after a successful load).
+void LogIsolatedStartZones();
+
 } // namespace idcheck
 } // namespace TortoiseBots
