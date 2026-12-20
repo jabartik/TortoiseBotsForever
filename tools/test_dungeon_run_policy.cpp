@@ -101748,6 +101748,34 @@ static void TestBodyPullAfterLapArmsOutsideBand()
     CHECK(r.bodyWalkGuid == 9 && r.bodyScanGuid == 0 && CountEvents(r, "body-pull-walk") == 1);
 }
 
+// Regression (#1265, Stratholme 180): later same-GUID step-off reads must not replace the lap's cached point (the arm used the
+// latest read, whose sight describes the lead, not the first qualified point).
+static void TestBodyPullAfterLapKeepsFirstCachedPoint()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    Run r = Start(&plan, 2);
+    Facts f = BodyPullLapFacts();
+    f.units.front().stepOffX = kBodyStandX + 16.0f;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.bodyLapGuid == 9 && r.bodyLapX == kBodyStandX + 16.0f && CountEvents(r, "body-lap-cache") == 1);
+    for (float const offYd : {12.0f, 14.0f, 8.0f})
+    {
+        f.units.front().stepOffX = kBodyStandX + offYd;
+        for (int i = 0; i < 3; ++i)
+            (void)Tick(r, f);
+        CHECK(r.bodyLapX == kBodyStandX + 16.0f && r.bodyLapY == kBodyStandY && r.bodyLapZ == kBodyStandZ);
+    }
+    for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+        (void)Tick(r, f);
+    CHECK(r.state == State::Running && r.bodyLapArmed && r.bodyScanGuid == 9);
+    CHECK(r.bodyLapX == kBodyStandX + 16.0f && r.bodyScanX == kBodyStandX + 16.0f && CountEvents(r, "body-lap-cache") == 1);
+}
+
 // TortoiseBots.Run.StandPullBodyAfterLap with TortoiseBots.Run.StandPullShotLosAhead: a walker the stand sees now but
 // not at its stand-side sample 1500 ms ahead caches the step-off point and starts the same one-lap clock; the shot gate
 // stays shut (not in shot) and the tank does not walk while the unit is visible from the stand.
@@ -108577,6 +108605,7 @@ int main()
     TestBodyPullLosPauseGateStillPausesBodyRow();
     TestBodyPullAfterLapBlockedAheadNeedsQualifier();
     TestBodyPullAfterLapBlockedAheadWalker();
+    TestBodyPullAfterLapKeepsFirstCachedPoint();
     TestBodyPullLapSurvivesPatrollerShotGate();
     TestStepOffProbeTurnsWhenStraightRayIsBlocked();
     TestBodyPullLapArmedClearSightWithoutLeadShotWalks();

@@ -33967,14 +33967,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             r.bodyLapMs = u.cycleMs ? u.cycleMs : Tuning().patrolPullCycleMs;
             r.bodyLapSeenMs = r.runMs;
         }
-        else
-        {
-            r.bodyLapX = u.stepOffX;
-            r.bodyLapY = u.stepOffY;
-            r.bodyLapZ = u.stepOffZ;
-            if (u.cycleMs)
-                r.bodyLapMs = u.cycleMs;
-        }
+        else if (u.cycleMs)
+            r.bodyLapMs = u.cycleMs; // the cached step-off point stays the lap's first: a later read's sight describes the lead
         return true;
     };
     if (!pick && bodyRow)
