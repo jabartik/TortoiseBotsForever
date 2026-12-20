@@ -28573,6 +28573,87 @@ SCHOLO_FOLD_MIG = os.path.join(
     ROOT, 'sql', 'world', '2026_12_20_00_tortoisebots_plan_scholomance_live_chain_fold.sql')
 
 
+DAL_RUN5_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_10_tortoisebots_plan_city_of_dalaran_run5_route_fold.sql')
+
+
+def test_city_of_dalaran_run5_route_fold_1220():
+    """City of Dalaran legs 1 and 2 (TBF #1265, run 5): the four live fixes (step 21 pit, step 36 Lyn circle, step 41 mirror
+    pit, steps 47/48 ramp move_direct) are one generated delete-and-insert of legs 1 and 2. 160 -> 167 steps, nothing else
+    moves; the straight hops that crossed the water are gone; the run's own dry points and the ramp are on the route."""
+    problems = []
+    name = 'city_of_dalaran'
+    if not os.path.exists(DAL_RUN5_MIG):
+        return [f'{os.path.basename(DAL_RUN5_MIG)} is missing']
+    text = open(DAL_RUN5_MIG, encoding='utf-8').read()
+    base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_RUN5_MIG))
+    got, got_units = final_plan(name)
+    pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
+    if header_counts(DAL_RUN5_MIG, name) != (8, 167, pulls, len(got_units)):
+        problems.append(f'header counts {header_counts(DAL_RUN5_MIG, name)}, rows {(8, 167, pulls, len(got_units))}')
+    if len(base_rows) != 160 or len(got) != 167:
+        problems.append(f'steps before {len(base_rows)} (want 160), after {len(got)} (want 167)')
+    for leg in (1, 2):
+        for table in ('ai_dungeon_step_unit', 'ai_dungeon_step'):
+            if f"DELETE FROM `{table}` WHERE `plan` = 'city_of_dalaran' AND `leg` = {leg};" not in text:
+                problems.append(f'no delete of {table} leg {leg}')
+    if 'leg` = 0' in text or 'leg` = 3' in text:
+        problems.append('the migration touches a leg other than 1 and 2')
+    for key in base_rows:
+        if key[0] not in (1, 2) and got.get(key) != base_rows[key]:
+            problems.append(f'step {key} changed outside legs 1 and 2')
+    if [u for u in base_units if u['leg'] not in (1, 2)] != [u for u in got_units if u['leg'] not in (1, 2)]:
+        problems.append('unit rows outside legs 1 and 2 changed')
+    again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(DAL_RUN5_MIG))
+    if again != got or sorted(map(str, again_units)) != sorted(map(str, got_units)):
+        problems.append('the migration is not idempotent')
+
+    def at(key):
+        r = got.get(key)
+        return None if r is None else (r['kind'], round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+
+    want = {
+        # spot 21: east of the pit (dry), then the ramp up to the circle
+        (1, 5): ('move', 238.5, 299.0, 58.8), (1, 6): ('move', 258.1, 291.7, 58.4), (1, 7): ('move', 250.0, 278.0, 62.7),
+        # spot 36: the Lyn stand and the dry bank before the climb
+        (2, 0): ('move', 226.93, 175.73, 59.3), (2, 1): ('move', 228.3, 177.6, 59.8),
+        (2, 2): ('move', 231.689, 204.644, 63.201),
+        # spot 41: the mirror of the pit hop
+        (2, 6): ('move', 252.0, 280.0, 61.5), (2, 7): ('move', 254.0, 284.8, 58.2), (2, 8): ('move', 258.1, 291.7, 58.4),
+        (2, 9): ('move', 238.5, 299.0, 58.8), (2, 10): ('move', 236.0, 323.0, 58.8),
+        # spots 47/48: the island, one move_direct up the ramp, the west lane
+        (2, 11): ('move', 227.0, 312.4, 58.6), (2, 12): ('move_direct', 214.8, 333.0, 60.0),
+        (2, 13): ('move', 205.7, 321.0, 59.0), (2, 14): ('move', 214.733, 347.467, 65.19),
+    }
+    for key, row in want.items():
+        if at(key) != row:
+            problems.append(f'leg {key[0]} seq {key[1]} is {at(key)}, want {row}')
+    # the old straight hops through the pits and the liquid are not consecutive rows any more
+    for leg in (1, 2):
+        seqs = sorted(k[1] for k in got if k[0] == leg)
+        if seqs != list(range(len(seqs))):
+            problems.append(f'leg {leg} is not numbered 0..{len(seqs) - 1}')
+        for a, b in zip(seqs, seqs[1:]):
+            ra, rb = got[leg, a], got[leg, b]
+            pair = ((float(ra['x']), float(ra['y'])), (float(rb['x']), float(rb['y'])))
+            for p0, p1 in (((238.5, 299.0), (250.0, 278.0)), ((252.0, 280.0), (238.5, 299.0)),
+                           ((236.0, 323.0), (214.0, 325.0))):
+                if pair == (p0, p1):
+                    problems.append(f'leg {leg} seq {a}-{b} is the straight hop {p0} -> {p1} through the water')
+    if any(abs(float(r['x']) - 214.0) < 0.05 and abs(float(r['y']) - 325.0) < 0.05 for r in got.values() if r['leg'] == 2):
+        problems.append('the row 214.0 325.0 (liquid) is still in leg 2')
+    if any(abs(float(r['x']) - 215.0) < 0.05 and abs(float(r['y']) - 312.2) < 0.05 and r['leg'] == 2 for r in got.values()):
+        problems.append('the dead waypoint 215.0 312.2 is still in leg 2')
+    # pulls and units follow their rows
+    for u in got_units:
+        s = got.get((int(u['leg']), int(u['seq'])))
+        if s is None or s['kind'] not in ('pull', 'boss'):
+            problems.append(f"unit row leg {u['leg']} seq {u['seq']} is not on a pull or boss step")
+    if sum(1 for u in got_units if u['leg'] in (1, 2)) != sum(1 for u in base_units if u['leg'] in (1, 2)):
+        problems.append('unit rows were added or removed')
+    return problems
+
+
+
 def test_scholomance_live_chain_fold_1220():
     """Scholomance (TBF #1265): the live-edit chain (r8..r23, bp-scholo47, r26, r27-a/b, r28c-b, r28-b,
     r28s-b2-fix2, g32, flag-renumber, scholo-48-10469, flag-renumber) is folded into one generated migration. It
@@ -30034,6 +30115,11 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_g32_stand_pull_1219()
     print('scholomance group 32 stand pull 1219:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_city_of_dalaran_run5_route_fold_1220()
+    print('city_of_dalaran run 5 route fold 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
