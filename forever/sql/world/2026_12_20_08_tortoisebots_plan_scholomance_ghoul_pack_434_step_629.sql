@@ -19,7 +19,7 @@
 -- Step 625 (Sxmag killed by a Diseased Ghoul at 186.7 -38.2 89.0) needs no row: that point is 26.4 yd from the
 -- nearest 10495 spawn and leg 8 seq 67 covers its own two units.
 -- Idempotent: every UPDATE matches the old values (coordinates with ABS(x - v) < 0.05) and a second run writes nothing.
--- scholomance: map 289, 11 legs, 663 steps, 129 pull groups, 377 unit rows
+-- scholomance: map 289, 11 legs, 664 steps, 129 pull groups, 377 unit rows
 START TRANSACTION;
 UPDATE `ai_dungeon_step` SET `radius` = 12.500, `entries` = '10485,10495,10481'
   WHERE `plan` = 'scholomance' AND `leg` = 4 AND `seq` = 51 AND `kind` = 'pull' AND `entry` = 0

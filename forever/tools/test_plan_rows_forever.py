@@ -28703,7 +28703,7 @@ def test_scholomance_hatchlings_stand_pull_450():
     if max((len(s) for s in strings), default=0) > 255:
         problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
 
-    before, before_units = final_plan('scholomance', skip=name)
+    before, before_units = final_plan('scholomance', skip=name, upto=name)
     got, got_units = apply_migration(before, before_units, text, 'scholomance', source=name)
     if (len(got), len(got_units)) != (664, 377):
         problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 664 and 377')
@@ -29095,8 +29095,8 @@ def test_scholomance_ghoul_packs_146_155_207_1220():
     after = _scholo_ghoul_pack_problems(after_rows, after_units, spawns)
     if after:
         problems.extend(after)
-    if (len(after_rows), len(after_units)) != (663, 378):
-        problems.append(f'the fixed plan has {len(after_rows)} steps and {len(after_units)} units, not 663 and 378')
+    if (len(after_rows), len(after_units)) != (664, 378):
+        problems.append(f'the fixed plan has {len(after_rows)} steps and {len(after_units)} units, not 664 and 378')
     if len(after_rows) != len(before_rows) or sum(1 for s in after_rows.values() if s['kind'] == 'pull') != 129:
         problems.append('the migration changed the step or pull counts')
     # targeted rows and unit indexes

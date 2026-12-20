@@ -20,9 +20,9 @@
 -- Re-applied on the plan after the live-chain fold (2026_12_20_00), the patrol-11551 shift (2026_12_20_03: the group 33 pull
 -- is leg 0 seq 79 now, it was 76) and the step-434 fix (2026_12_20_08): the earlier 2026_12_20_02 version was undone by
 -- the fold, which rewrites leg 0 wholesale.
--- scholomance: map 289, 11 legs, 663 steps, 129 pull groups, 378 unit rows
+-- scholomance: map 289, 11 legs, 664 steps, 129 pull groups, 378 unit rows
 -- Idempotent: every UPDATE matches the old values (coordinates with ABS(x - v) < 0.05), the new unit row uses
--- INSERT IGNORE, and a second run writes nothing.  Counts after this file: 663 steps, 129 pull groups, 378 unit rows.
+-- INSERT IGNORE, and a second run writes nothing.  Counts after this file: 664 steps, 129 pull groups, 378 unit rows.
 START TRANSACTION;
 UPDATE `ai_dungeon_step` SET `radius` = 7.000
   WHERE `plan` = 'scholomance' AND `leg` = 0 AND `seq` = 79 AND `kind` = 'pull' AND `entry` = 0
