@@ -1323,7 +1323,7 @@ def plan_policy_kinds():
     if not m:
         return None
     kinds = set(re.findall(r'\{"([^"]+)",', m.group(1)))
-    for name in ('kPlanKindMoveHopExact', 'kPlanKindOpenProof'):
+    for name in ('kPlanKindMoveHopExact', 'kPlanKindOpenProof', 'kPlanKindUseItemAt'):
         cm = re.search(rf'\b{name}\s*=\s*"([^"]+)"', header)
         if cm:
             kinds.add(cm.group(1))
