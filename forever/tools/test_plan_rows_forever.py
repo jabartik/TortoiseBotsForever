@@ -30533,6 +30533,169 @@ def test_scholomance_ghoul_lower_floor_96_1265():
 
 
 
+LBRS_FULL1_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_20_23_tortoisebots_plan_lower_blackrock_spire_full_run1_live_fixes.sql')
+LBRS_STAND_PULL = 83894272   # stand pull 8192 + no walk 16777216 + fight back 67108864
+LBRS_KILL_FIRST = '9217,9045,9198,9239,9717,9266,9098,9257'
+
+
+def _lbrs_full1_plans():
+    """(rows, units, text, error): the lower_blackrock_spire plan as the full run 1 migration leaves it."""
+    name = os.path.basename(LBRS_FULL1_MIG)
+    if not os.path.exists(LBRS_FULL1_MIG):
+        return None, None, '', f'{name} is missing'
+    text = open(LBRS_FULL1_MIG, encoding='utf-8').read()
+    before, before_units = final_plan('lower_blackrock_spire', skip=name, upto=name)
+    got, got_units = apply_migration(before, before_units, text, 'lower_blackrock_spire', source=name)
+    return got, got_units, text, None
+
+
+def _lbrs_row(rows, seq):
+    return rows.get((0, seq)) or {}
+
+
+def _lbrs_at(row, x, y, z=None):
+    return bool(row) and abs(float(row['x']) - x) < 0.01 and abs(float(row['y']) - y) < 0.01 and \
+        (z is None or abs(float(row['z']) - z) < 0.01)
+
+
+def test_lbrs_full1_file_1265():
+    """The migration is one generated delete-and-insert of legs 0 and 1 plus the kill_first update; counts 8 / 401 / 112 / 358;
+    legs 2-7 stay; every unit row sits on a pull or boss step; idempotent."""
+    rows, units, text, err = _lbrs_full1_plans()
+    if err:
+        return [err]
+    problems = []
+    name = os.path.basename(LBRS_FULL1_MIG)
+    if header_counts(LBRS_FULL1_MIG, 'lower_blackrock_spire') != (8, 401, 112, 358):
+        problems.append(f'header counts are {header_counts(LBRS_FULL1_MIG, "lower_blackrock_spire")}, not (8, 401, 112, 358)')
+    got_pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    legs = sorted({l for (l, _s) in rows})
+    if (len(legs), len(rows), got_pulls, len(units)) != (8, 401, 112, 358):
+        problems.append(f'plan after the migration is {(len(legs), len(rows), got_pulls, len(units))}, not (8, 401, 112, 358)')
+    by_leg = {l: sum(1 for (ll, _s) in rows if ll == l) for l in legs}
+    if by_leg.get(0) != 100 or by_leg.get(1) != 77:
+        problems.append(f'leg 0 / leg 1 steps are {by_leg.get(0)} / {by_leg.get(1)}, not 100 / 77')
+    if sum(1 for u in units if int(u['leg']) == 0) != 91:
+        problems.append('leg 0 does not hold 91 unit rows')
+    for leg in legs:
+        seqs = sorted(s for (l, s) in rows if l == leg)
+        if seqs != list(range(len(seqs))):
+            problems.append(f'leg {leg} seqs are not 0..{len(seqs) - 1}')
+    for u in units:
+        if (int(u['leg']), int(u['seq'])) not in rows:
+            problems.append(f"unit row leg {u['leg']} seq {u['seq']} has no step")
+    code = re.sub(r'^--.*$', '', text, flags=re.M)
+    deletes = re.findall(r"DELETE FROM `(\w+)` WHERE `plan` = '(\w+)' AND `leg` = (\d)", code)
+    if sorted(deletes) != sorted([(t, 'lower_blackrock_spire', str(l))
+                                  for t in ('ai_dungeon_step', 'ai_dungeon_step_unit') for l in (0, 1)]):
+        problems.append(f'deletes are {deletes}, not the step and unit rows of legs 0 and 1')
+    if re.search(r'UPDATE `ai_dungeon_step', code):
+        problems.append('an UPDATE of step rows (rows are deleted and inserted, never updated by seq)')
+    if f"`kill_first` = '{LBRS_KILL_FIRST}'" not in code:
+        problems.append('the plan row kill_first update is missing')
+    before, before_units = final_plan('lower_blackrock_spire', skip=name, upto=name)
+    for key, row in before.items():
+        if key[0] >= 2 and rows.get(key) != row:
+            problems.append(f'leg {key[0]} seq {key[1]} changed')
+    again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
+    view = lambda u: (int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), u['role'])
+    if again != rows or sorted(map(view, again_units)) != sorted(map(view, units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
+def test_lbrs_fix1_55_stand_kill_first_1265():
+    """Full run 1 fix 1 (steps 55-58): the casters 9098 and 9257 are kill-first so the chase west has no target."""
+    rows, units, text, err = _lbrs_full1_plans()
+    if err:
+        return [err]
+    problems = []
+    if f"UPDATE `ai_dungeon_plan` SET `kill_first` = '{LBRS_KILL_FIRST}' WHERE `plan` = 'lower_blackrock_spire'" not in text:
+        problems.append('kill_first is not 9217,9045,9198,9239,9717,9266,9098,9257')
+    r55, r54, r53 = _lbrs_row(rows, 55), _lbrs_row(rows, 54), _lbrs_row(rows, 53)
+    if not (r55.get('kind') == 'pull' and int(r55.get('flags', 0)) == LBRS_STAND_PULL and r55.get('entries') == '9097'):
+        problems.append('seq 55 is not the 9097 stand pull (flags 83894272)')
+    if not (_lbrs_at(r54, 33.4, -580.9, 27.9) and r54.get('kind') == 'move'):
+        problems.append('seq 54 is not the 55 stand 33.4 -580.9 27.9')
+    if not (_lbrs_at(r53, 37.367, -577.73, 31.234) and r53.get('kind') == 'move'):
+        problems.append('seq 53 is not the 55 fight point 37.367 -577.73 31.234')
+    return problems
+
+
+def test_lbrs_fix2_via_before_59_1265():
+    """Full run 1 fix 2: a via move on the meshed stand 29.4 -581.2 27.0 (exact walk) before the 18.55 -576.48 sag move:
+    the y -589 deck is off the mesh and every routed walk from it to the sag is partial."""
+    rows, units, text, err = _lbrs_full1_plans()
+    if err:
+        return [err]
+    problems = []
+    r58, r59, r60, r61 = (_lbrs_row(rows, s) for s in (58, 59, 60, 61))
+    if r58.get('kind') != 'pull' or int(r58.get('flags', 0)) != LBRS_STAND_PULL:
+        problems.append('seq 58 is not the stand pull')
+    if not (r59.get('kind') == 'move' and _lbrs_at(r59, 29.4, -581.2, 27.0) and int(r59['flags']) == 64):
+        problems.append('seq 59 is not the exact via move 29.4 -581.2 27.0 (flags 64)')
+    if not (r60.get('kind') == 'move' and _lbrs_at(r60, 18.55, -576.48, 26.75) and int(r60['flags']) == 64):
+        problems.append('seq 60 is not the exact sag move 18.55 -576.48 (flags 64)')
+    if not (r61.get('kind') == 'move_hop_exact' and _lbrs_at(r61, 5.0, -576.1, 29.4)):
+        problems.append('seq 61 is not the hop to 5.0 -576.1 29.4')
+    return problems
+
+
+def test_lbrs_fix3_group18_split_62_1265():
+    """Full run 1 fix 3: pull group 18 is a fight-back stand pull: a fight point move, a stand move, then the pull."""
+    rows, units, text, err = _lbrs_full1_plans()
+    if err:
+        return [err]
+    problems = []
+    r62, r63, r64, r65 = (_lbrs_row(rows, s) for s in (62, 63, 64, 65))
+    if not (r62.get('kind') == 'move' and _lbrs_at(r62, -1.45, -575.96, 29.37) and int(r62['flags']) == 0):
+        problems.append('seq 62 is not the fight point move -1.45 -575.96 29.37')
+    if not (r63.get('kind') == 'move' and int(r63.get('flags', 0)) == 64):
+        problems.append('seq 63 is not an exact stand move')
+    if not (r64.get('kind') == 'pull' and int(r64['flags']) == LBRS_STAND_PULL and r64['entries'] == '9257,9097,9098'
+            and _lbrs_at(r64, -28.6, -563.31)):
+        problems.append('seq 64 is not the group 18 stand pull (flags 83894272, 9257,9097,9098 at -28.6 -563.31)')
+    if sum(1 for u in units if int(u['leg']) == 0 and int(u['seq']) == 64) != 3:
+        problems.append('seq 64 does not own its three unit rows')
+    if not (r65.get('kind') == 'pull' and r65['entries'] == '9098,9097' and int(r65['flags']) == 0):
+        problems.append('seq 65 is not the plain group 17 pull')
+    return problems
+
+
+def test_lbrs_fix4_stand_with_sight_64_1265():
+    """Full run 1 fix 4: the group 18 firing stand is -18 -586 29.37 (sight past the alcove wall at x ~ -20.7), not -4 -572."""
+    rows, units, text, err = _lbrs_full1_plans()
+    if err:
+        return [err]
+    r63 = _lbrs_row(rows, 63)
+    if not (r63.get('kind') == 'move' and _lbrs_at(r63, -18.0, -586.0, 29.37) and int(r63['flags']) == 64):
+        return ['seq 63 is not the sighted stand -18 -586 29.37 (flags 64)']
+    return []
+
+
+def test_lbrs_58_fight_point_on_mesh_1265():
+    """Step 58 (not live-proved): the stand pull's fight point (the row before its stand, seq 56) is the east landing
+    37.367 -577.73 31.234, the proven fight point of seq 53, not the deck axis 30 -576.4 whose chase ended on the y -589 deck.
+    forever path-check (map 229, server filter) from it to the seq 59 via 29.4 -581.2 27.0: complete, 4 points, 9.8 yd."""
+    rows, units, text, err = _lbrs_full1_plans()
+    if err:
+        return [err]
+    problems = []
+    r53, r56, r57, r58 = (_lbrs_row(rows, s) for s in (53, 56, 57, 58))
+    if not (r56.get('kind') == 'rest' and _lbrs_at(r56, 37.367, -577.73, 31.234)):
+        problems.append('seq 56 is not a rest at 37.367 -577.73 31.234')
+    if r56 and r53 and not _lbrs_at(r53, float(r56['x']), float(r56['y']), float(r56['z'])):
+        problems.append('seq 56 is not the seq 53 point')
+    if not (r57.get('kind') == 'move' and _lbrs_at(r57, 21.5, -576.0) and int(r57['flags']) == 64):
+        problems.append('seq 57 is not the exact stand 21.5 -576')
+    if not (r58.get('kind') == 'pull' and int(r58['flags']) == LBRS_STAND_PULL and r58['entries'] == '9257,9097,9098'):
+        problems.append('seq 58 is not the group 19 part 2 stand pull')
+    if r56 and float(r56['y']) <= -585.0:
+        problems.append('seq 56 is on the y -589 deck strip (off the mesh)')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -31582,6 +31745,36 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_ghoul_lower_floor_96_1265()
     print('scholomance ghoul room lower floor step 96 1265:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_lbrs_full1_file_1265()
+    print('lbrs full run 1 file 1265:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_lbrs_fix1_55_stand_kill_first_1265()
+    print('lbrs fix 1 step 55 stand kill_first 1265:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_lbrs_fix2_via_before_59_1265()
+    print('lbrs fix 2 via before step 59 1265:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_lbrs_fix3_group18_split_62_1265()
+    print('lbrs fix 3 group 18 split 62 1265:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_lbrs_fix4_stand_with_sight_64_1265()
+    print('lbrs fix 4 stand with sight step 64 1265:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_lbrs_58_fight_point_on_mesh_1265()
+    print('lbrs step 58 fight point on the mesh 1265:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
