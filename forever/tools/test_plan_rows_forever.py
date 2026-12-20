@@ -32084,7 +32084,8 @@ def main():
                       ('scholomance first halls step 246 1265', test_scholomance_first_halls_246_1265),
                       ('scholomance Polkelt corpses step 277 1265', test_scholomance_polkelt_corpses_277_1265),
                       ('scholomance patrol steps 335/339 1265', test_scholomance_patrol_335_339_1265),
-                      ('scholomance Barov packs steps 433-446 1265', test_scholomance_barov_packs_433_446_1265)):
+                      ('scholomance Barov packs steps 433-446 1265', test_scholomance_barov_packs_433_446_1265),
+                      ('scholomance lap guard 10489 own pull step 23 1265', test_scholomance_lap_guard_10489_own_pull_1265)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
         for problem in problems:
@@ -32092,6 +32093,73 @@ def main():
         bad += bool(problems)
     print('PASS' if not bad else f'FAIL ({bad} plans/checks)')
     return 1 if bad else 0
+
+
+SCHOLO_LAPGUARD_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_25_tortoisebots_plan_scholomance_lap_guard_10489_own_pull.sql')
+
+
+def test_scholomance_lap_guard_10489_own_pull_1265():
+    """Full run 4 step 23: the lap guard 10489 (20091339, lane 800913390) cannot be shot from the group 12 stand. After the stand move
+    (seq 22) leg 0 gets its own stand pull of '10489' (flags stand pull + no walk, one unit row at the spawn 240.676 76.3 110.122,
+    pull point on the lane 6 yd from the stand 261.79 69.58), a wait_clear, a rest and the stand move again; group 12 (old seq 23)
+    follows at seq 27 and every old leg 0 row from seq 23 sits +4 with its unit rows. Header counts match, no UPDATE, strings fit
+    255 characters, no conflict marker, other legs unchanged, replay is a no-op."""
+    name = os.path.basename(SCHOLO_LAPGUARD_MIG)
+    if not os.path.exists(SCHOLO_LAPGUARD_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_LAPGUARD_MIG, encoding='utf-8').read()
+    b_rows, b_units = final_plan('scholomance', skip=name)
+    got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts:
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    if counts != (len(b_rows) + 4, sum(1 for s in b_rows.values() if s['kind'] == 'pull') + 1, len(b_units) + 1):
+        problems.append(f'the plan grows by {counts}, not 4 steps, 1 pull and 1 unit row')
+    if 'design, not live-proved' not in text.lower().replace('designs', 'design'):
+        problems.append("the header does not say 'design, not live-proved'")
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file UPDATEs a step table: leg 0 must be replaced by delete and insert')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    move = got.get((0, 22))
+    if not move or move['kind'] != 'move' or abs(float(move['x']) - 261.79) > 0.01 or abs(float(move['y']) - 69.58) > 0.01:
+        problems.append('leg 0 seq 22 is not the group 12 stand move 261.79 69.58')
+    pull = got.get((0, 23))
+    if not pull or pull['kind'] != 'pull' or str(pull['entries']) != '10489' or int(pull['flags']) != (_SP | _NOWALK):
+        problems.append(f'leg 0 seq 23 is not the stand pull (no walk) of 10489: {pull and (pull["kind"], pull["entries"], pull["flags"])}')
+    else:
+        # the pull point is on lane 800913390 (y 75-76) and in shot of the stand (6 yd), the unit row is the spawn
+        if math.hypot(float(pull['x']) - 261.79, float(pull['y']) - 69.58) > 10.0 or not 74.5 <= float(pull['y']) <= 77.0:
+            problems.append('the pull point of seq 23 is not on the lane 6 yd from the stand')
+    if _scholo_run3_units(got_units, 23) != [(0, 10489, 240.676, 76.3, 110.122)]:
+        problems.append('leg 0 seq 23 has not the one unit row at the spawn 240.676 76.3 110.122')
+    if [got.get((0, s), {}).get('kind') for s in (24, 25, 26)] != ['wait_clear', 'rest', 'move']:
+        problems.append('leg 0 seq 24-26 are not wait_clear, rest, move')
+    g12 = got.get((0, 27))
+    if not g12 or g12['kind'] != 'pull' or str(g12['entries']) != '10476,11258,11582':
+        problems.append('group 12 is not at leg 0 seq 27')
+    for (leg, seq), o in b_rows.items():
+        n = got.get((leg, seq if leg != 0 or seq < 23 else seq + 4))
+        if n != {**o, 'seq': n['seq']} if n else True:
+            problems.append(f'row {(leg, seq)} is not kept (shifted +4 from leg 0 seq 23)')
+            break
+    for u in b_units:
+        s = int(u['seq']) + (4 if int(u['leg']) == 0 and int(u['seq']) >= 23 else 0)
+        if not any(int(v['leg']) == int(u['leg']) and int(v['seq']) == s and int(v['idx']) == int(u['idx']) and int(v['entry']) == int(u['entry'])
+                   for v in got_units if int(v['leg']) == int(u['leg']) and int(v['seq']) == s):
+            problems.append(f'unit row {(u["leg"], u["seq"], u["idx"])} is lost')
+            break
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
 
 
 if __name__ == '__main__':
