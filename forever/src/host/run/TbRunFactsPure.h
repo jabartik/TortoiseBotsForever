@@ -23,7 +23,9 @@
 #include <functional>
 #include <list>
 #if __cplusplus >= 202002L
+#if __cplusplus >= 202002L
 #include <span>
+#endif
 #endif
 #include <map>
 #include <string>
@@ -1603,12 +1605,12 @@ struct WalkerAheadInput
 // The ahead sample offsets: cast end 1.5 s + order lag 0.1 s + tick slack, both sides.
 inline constexpr std::int32_t kWalkerAheadOffsetsMs[] = {500, 1000, 1250, 1500, 1750, 2000, 2250};
 
-#if __cplusplus >= 202002L
-inline std::vector<AheadSightSample> WalkerAheadPoints(WalkerAheadInput const& in, std::span<std::int32_t const> offsetsMs)
+inline std::vector<AheadSightSample> WalkerAheadPoints(WalkerAheadInput const& in, std::int32_t const* offsetsMs,
+    std::size_t offsetCount)
 {
     std::vector<AheadSightSample> out;
-    out.reserve(offsetsMs.size());
-    if (offsetsMs.empty())
+    out.reserve(offsetCount);
+    if (offsetsMs == nullptr || offsetCount == 0)
         return out;
     auto push = [&out](AheadSightSample const& p)
     {
@@ -1624,8 +1626,8 @@ inline std::vector<AheadSightSample> WalkerAheadPoints(WalkerAheadInput const& i
         // ExactSpline paths keep today's ComputePosition samples (their spline IS the merged path); a live spline whose
         // end is not a path node (no path, or a generated endpoint off the nodes) keeps them too.
         if (haveCallback)
-            for (std::int32_t const t : offsetsMs)
-                push(in.computePosition(t));
+            for (std::size_t k = 0; k < offsetCount; ++k)
+                push(in.computePosition(offsetsMs[k]));
         return out;
     }
     auto nodePos = [&](std::int32_t i) -> AheadSightSample
@@ -1755,8 +1757,9 @@ inline std::vector<AheadSightSample> WalkerAheadPoints(WalkerAheadInput const& i
             return in.computePosition(static_cast<std::int32_t>(std::llround(t)));
         return AheadSightSample{in.x, in.y, in.z};
     };
-    for (std::int32_t const t : offsetsMs)
+    for (std::size_t k = 0; k < offsetCount; ++k)
     {
+        std::int32_t const t = offsetsMs[k];
         if (!live)
         {
             if (double(t) <= fallbackT)
@@ -1791,6 +1794,11 @@ inline std::vector<AheadSightSample> WalkerAheadPoints(WalkerAheadInput const& i
         push(walkFrom(holdEnd, endPos, nextTarget, dir, double(t)));
     }
     return out;
+}
+#if __cplusplus >= 202002L
+inline std::vector<AheadSightSample> WalkerAheadPoints(WalkerAheadInput const& in, std::span<std::int32_t const> offsetsMs)
+{
+    return WalkerAheadPoints(in, offsetsMs.data(), offsetsMs.size());
 }
 #endif
 

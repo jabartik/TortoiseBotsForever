@@ -64904,7 +64904,7 @@ static void TestStandPullShotLosAheadWalkedPath()
             n3.z + (n4.z - n3.z) * f};
     };
     std::vector<fx::AheadSightSample> const pts =
-        fx::WalkerAheadPoints(in, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+        fx::WalkerAheadPoints(in, fx::kWalkerAheadOffsetsMs, std::size(fx::kWalkerAheadOffsetsMs));
     CHECK(pts.size() == 7);
     float const leg45 = AheadDist3(n4.x, n4.y, n4.z, n5.x, n5.y, n5.z);
     float const along = 2.5f * float(2510 + 1500 - 2670) / 1000.0f; // 3.35 yd
@@ -64944,7 +64944,7 @@ static void TestStandPullShotLosAheadCornerCut()
             n5.z + (n6.z - n5.z) * f};
     };
     std::vector<fx::AheadSightSample> const pts =
-        fx::WalkerAheadPoints(in, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+        fx::WalkerAheadPoints(in, fx::kWalkerAheadOffsetsMs, std::size(fx::kWalkerAheadOffsetsMs));
     CHECK(pts.size() == 7);
     auto cross2 = [](float ax, float ay, float bx, float by) { return ax * by - ay * bx; };
     float const ex = n6.x - n5.x, ey = n6.y - n5.y;
@@ -65002,7 +65002,7 @@ static void TestStandPullShotLosAheadDelayAndExactSpline()
             n3.z + (n4.z - n3.z) * f};
     };
     std::vector<fx::AheadSightSample> const pts =
-        fx::WalkerAheadPoints(in, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+        fx::WalkerAheadPoints(in, fx::kWalkerAheadOffsetsMs, std::size(fx::kWalkerAheadOffsetsMs));
     CHECK(pts.size() == 7);
     for (fx::AheadSightSample const& p : pts)
         CHECK(AheadDist3(p.x, p.y, p.z, n4.x, n4.y, n4.z) <= 0.01f);
@@ -65015,7 +65015,7 @@ static void TestStandPullShotLosAheadDelayAndExactSpline()
         return fx::AheadSightSample{static_cast<float>(t), 12.0f, 34.0f};
     };
     std::vector<fx::AheadSightSample> const epts =
-        fx::WalkerAheadPoints(exact, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+        fx::WalkerAheadPoints(exact, fx::kWalkerAheadOffsetsMs, std::size(fx::kWalkerAheadOffsetsMs));
     CHECK(epts.size() == 7);
     for (std::size_t i = 0; i < epts.size(); ++i)
         CHECK(epts[i].x == static_cast<float>(fx::kWalkerAheadOffsetsMs[i]) && epts[i].y == 12.0f && epts[i].z == 34.0f);
@@ -65051,7 +65051,7 @@ static void TestStandPullShotLosAheadBackwardsAndFallback()
             n6.z + (n7.z - n6.z) * f};
     };
     std::vector<fx::AheadSightSample> const pts =
-        fx::WalkerAheadPoints(in, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+        fx::WalkerAheadPoints(in, fx::kWalkerAheadOffsetsMs, std::size(fx::kWalkerAheadOffsetsMs));
     CHECK(pts.size() == 7);
     float const arrivalMs = float(in.durationMs - in.passedMs);
     float const backYd = 2.5f * (500.0f - arrivalMs) / 1000.0f; // after arrival at node 7, back toward node 6
@@ -65064,7 +65064,7 @@ static void TestStandPullShotLosAheadBackwardsAndFallback()
     fx::WalkerAheadInput empty;
     empty.computePosition = [](std::int32_t t) { return fx::AheadSightSample{static_cast<float>(t), 1.0f, 2.0f}; };
     std::vector<fx::AheadSightSample> const epts =
-        fx::WalkerAheadPoints(empty, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+        fx::WalkerAheadPoints(empty, fx::kWalkerAheadOffsetsMs, std::size(fx::kWalkerAheadOffsetsMs));
     CHECK(epts.size() == 7);
     for (std::size_t i = 0; i < epts.size(); ++i)
         CHECK(epts[i].x == static_cast<float>(fx::kWalkerAheadOffsetsMs[i]) && epts[i].y == 1.0f && epts[i].z == 2.0f);
@@ -65074,7 +65074,7 @@ static void TestStandPullShotLosAheadBackwardsAndFallback()
     noMatch.backwards = false;
     noMatch.computePosition = [](std::int32_t t) { return fx::AheadSightSample{static_cast<float>(t), 3.0f, 4.0f}; };
     std::vector<fx::AheadSightSample> const npts =
-        fx::WalkerAheadPoints(noMatch, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+        fx::WalkerAheadPoints(noMatch, fx::kWalkerAheadOffsetsMs, std::size(fx::kWalkerAheadOffsetsMs));
     CHECK(npts.size() == 7);
     for (std::size_t i = 0; i < npts.size(); ++i)
         CHECK(npts[i].x == static_cast<float>(fx::kWalkerAheadOffsetsMs[i]) && npts[i].y == 3.0f && npts[i].z == 4.0f);
@@ -65093,7 +65093,7 @@ static void TestStandPullShotLosAheadBackwardsAndFallback()
     fb.y = f4.y;
     fb.z = f4.z;
     std::vector<fx::AheadSightSample> const fpts =
-        fx::WalkerAheadPoints(fb, std::span<std::int32_t const>(fx::kWalkerAheadOffsetsMs));
+        fx::WalkerAheadPoints(fb, fx::kWalkerAheadOffsetsMs, std::size(fx::kWalkerAheadOffsetsMs));
     CHECK(fpts.size() == 7);
     float const leg45 = AheadDist3(f4.x, f4.y, f4.z, f5.x, f5.y, f5.z);
     float const fw = 1.25f / leg45; // 0.5 s at 2.5 yd/s
