@@ -131,6 +131,7 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         # that helper's answer, with every candidate judged inside it, so the compiled test covers the real transition.
         fn = body(MOVEMENT, "bool MovementAction::HoldOutsideKeepout(")
         self.assertIn("return ScanKeepoutHold(candidates, engaged, [&](ObjectGuid const& guid) -> bool", fn)
+        self.assertRegex(fn, r"stopNative\(\);\s+return true;\s+\}\);\s*\Z")
         self.assertNotIn("engaged = ObjectGuid();", fn)
         self.assertNotIn("engaged = guid;", fn)
         self.assertNotIn("continue;", fn)
