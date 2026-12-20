@@ -29777,6 +29777,74 @@ def test_scholomance_polkelt_room_group9_split_1220():
     return problems
 
 
+SCHOLO_G26_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_20_17_tortoisebots_plan_scholomance_group26_before_10469_body_pull.sql')
+
+
+def test_scholomance_group26_before_10469_body_pull_1220():
+    """Scholomance leg 0, full run 2 step 55: the 10469 body pull's way to the step-off point 246.6 138.7 passes the group 26
+    10477 at 232.765 140.263 (13.9 yd, reach 14.5; the guard is reach + 3), and 10469 stands 3 yd from that pack, so no way
+    keeps 10477 out. Group 26 (10469, 10477, 10498, 10477: all four engaged from the stand 260.5 140.0 in r13a2) is pulled
+    first from that stand; the lone 10469 body pull and the old group 26 rows (seq 65-66) go. Checks: header counts, only
+    leg 0 seq 54, 55, 65, 66 touched, no UPDATE of seq, the new rows and unit rows, no pull of 10469 alone, idempotency."""
+    problems = []
+    name = os.path.basename(SCHOLO_G26_MIG)
+    if not os.path.exists(SCHOLO_G26_MIG):
+        return [f'{name} is missing']
+    text = open(SCHOLO_G26_MIG, encoding='utf-8').read()
+    code = '\n'.join(l for l in text.splitlines() if not l.startswith('--'))
+    before, bu, got, gu = None, None, None, None
+    before, bu = final_plan('scholomance', skip=name, upto=os.path.basename(SCHOLO_POLKELT_MIG))
+    got, gu = apply_migration(before, bu, text, 'scholomance', source=name)
+    if header_counts(SCHOLO_G26_MIG, 'scholomance') != (11, 672, 131, 384):
+        problems.append(f'header counts {header_counts(SCHOLO_G26_MIG, "scholomance")}, want (11, 672, 131, 384)')
+    pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
+    if (len(before), len(got), pulls, len(gu)) != (674, 672, 131, 384):
+        problems.append(f'steps before/after {len(before)}/{len(got)}, pulls {pulls}, units {len(gu)}, want 674/672/131/384')
+    if re.search(r"UPDATE `ai_dungeon_step(_unit)?` SET `seq`", code):
+        problems.append('the migration updates a seq')
+    if re.search(r"`leg` = [1-9]|, [1-9], \d+, '", code):
+        problems.append('the migration touches a leg other than 0')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", code)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the migration is longer than 255 characters')
+    changed = sorted(k for k in set(before) | set(got) if before.get(k) != got.get(k))
+    if changed != [(0, 54), (0, 55), (0, 65), (0, 66)]:
+        problems.append(f'changed steps {changed}, want leg 0 seq 54, 55, 65, 66 only')
+    r54, r55 = got.get((0, 54)), got.get((0, 55))
+    if not r54 or r54['kind'] != 'move' or abs(float(r54['x']) - 260.5) > 0.05 or abs(float(r54['y']) - 140.0) > 0.05:
+        problems.append('seq 54 is not the move to the group 26 stand 260.5 140.0')
+    if (not r55 or r55['kind'] != 'pull' or str(r55['entries']) != '10469,10477,10498' or int(r55['flags']) != 8192
+            or abs(float(r55['x']) - 232.44) > 0.05 or abs(float(r55['y']) - 141.41) > 0.05):
+        problems.append(f'seq 55 is not the plain stand pull of group 26 (10469,10477,10498): {r55 and (r55["kind"], r55["entries"], r55["flags"])}')
+    if (0, 65) in got or (0, 66) in got:
+        problems.append('the old group 26 rows (seq 65, 66) are still there')
+    want_units = [(0, 10469, 235.725, 141.804), (1, 10477, 232.765, 140.263), (2, 10498, 231.218, 143.303), (3, 10477, 230.069, 140.256)]
+    have = sorted((int(u['idx']), int(u['entry']), float(u['x']), float(u['y'])) for u in gu if int(u['leg']) == 0 and int(u['seq']) == 55)
+    if len(have) != 4 or any(h[0] != w[0] or h[1] != w[1] or abs(h[2] - w[2]) > 0.05 or abs(h[3] - w[3]) > 0.05 for h, w in zip(have, want_units)):
+        problems.append(f'seq 55 unit rows {have}, want {want_units}')
+    if any(int(u['leg']) == 0 and int(u['seq']) == 66 for u in gu):
+        problems.append('unit rows are left on seq 66')
+    for s, r in _leg0(got):
+        if r['kind'] == 'pull' and str(r['entries']) == '10469' and abs(float(r['x']) - 235.725) < 0.05:
+            problems.append(f'leg 0 seq {s} pulls the 20091333 10469 alone')
+    body = [s for s, r in _leg0(got) if r['kind'] == 'pull' and int(r['flags']) & 536870912]
+    if body and not body[0] > 55:
+        problems.append(f'a body pull (seq {body[0]}) comes before group 26 at seq 55: 10477 would veto its way')
+    # the geometry the rows rest on: the 10477 at 232.765 140.263 is inside reach + 3 of the old step-off way
+    if not math.hypot(232.765 - 246.6, 140.263 - 138.7) < 14.5 + 3.0:
+        problems.append('geometry: 10477 is not inside reach + 3 of the old step-off point')
+    for s, r in _leg0(got):
+        if int(r['flags']) & 8192 and r['kind'] == 'pull':
+            prev = _prev_row(got, s)
+            if prev is None or prev['kind'] != 'move':
+                problems.append(f'leg 0 seq {s} is a stand pull whose row right before it is {prev and prev["kind"]}, not a move')
+    again, again_units = apply_migration(got, gu, text, 'scholomance', source=name)
+    if again != got or sorted(map(str, again_units)) != sorted(map(str, gu)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
 TDC_ROUTE_MIG = os.path.join(
     ROOT, 'sql', 'world', '2026_12_20_12_tortoisebots_plan_the_drowned_city_route_fold.sql')
 
@@ -30970,6 +31038,11 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_polkelt_room_group9_split_1220()
     print('scholomance polkelt room group 9 split 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_group26_before_10469_body_pull_1220()
+    print('scholomance group 26 before the 10469 body pull 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
