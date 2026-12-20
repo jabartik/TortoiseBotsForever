@@ -1134,8 +1134,14 @@ bool TravelPath::UpcommingSpecialMovement(WorldPosition startPos, float maxDist,
     //We are moving towards a teleport. Move to portal an activate area trigger
     if (startP->type == PathNodeType::NODE_AREA_TRIGGER)
     {
-        // ForeverCore has no static zone test for a DBC AreaTriggerEntry: the path keeps walking and the core teleports the
-        // bot when it crosses the trigger. The trigger is no special movement point here.
+        // The core never sees a headless bot cross the trigger (no client packet): at the entry point the walk hands the
+        // trigger to HandleSpecialMovement, which steps in through the core's handler. The exit point is where it lands.
+        bool const entryPoint = nextP != startP && nextP->type == PathNodeType::NODE_AREA_TRIGGER && nextP->entry == startP->entry;
+        if (entryPoint && startP->entry && startPos.distance(startP->point) < INTERACTION_DISTANCE)
+        {
+            cutTo(*startP, false);
+            return true;
+        }
         return false;
     }
 
