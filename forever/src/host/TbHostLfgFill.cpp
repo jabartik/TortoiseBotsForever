@@ -131,36 +131,6 @@ bool CarryXpBlockOn()
     return S().carryXpBlock;
 }
 
-lfgfill::XpBand DungeonMobBand(std::uint32_t mapId)
-{
-    if (!mapId)
-        return lfgfill::XpBand{};
-    static std::map<std::uint32_t, lfgfill::XpBand> cache;
-    if (auto const it = cache.find(mapId); it != cache.end())
-        return it->second;
-    lfgfill::XpBand band;
-    for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
-    {
-        (void)spawnId;
-        if (data.mapId != mapId)
-            continue;
-        CreatureTemplate const* tmpl = sObjectMgr->GetCreatureTemplate(data.id);
-        if (!tmpl || CreatureIsCivilianCompat(tmpl) || CreatureNeverAggrosCompat(tmpl))
-            continue;
-        auto const* classic = ObjectMgr::instance()->GetCreatureClassicLevel(data.id);
-        if (!classic || !classic->first || !classic->second)
-            continue;
-        std::uint32_t const floor = classic->first;
-        std::uint32_t const ceiling = classic->second;
-        if (!band.floor || floor < band.floor)
-            band.floor = floor;
-        if (ceiling > band.ceiling)
-            band.ceiling = ceiling;
-    }
-    cache.emplace(mapId, band);
-    return band;
-}
-
 namespace
 {
 // Builds every five-player dungeon's mob band in one spawn-store pass, joining the encounter-script creatures that have

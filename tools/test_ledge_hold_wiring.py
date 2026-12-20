@@ -62,7 +62,7 @@ class PlanColumn(unittest.TestCase):
             self.assertIn(needle, sql)
         mgr = text("ai/playerbot/DungeonPlanMgr.cpp")
         for needle in ('WorldSchemaHasCompat("ai_dungeon_step", {"ledge"})', 'stepQuery += ", `ledge`";',
-                       'if (haveLedge)\n                step.ledge = fields[20].GetString();',
+                       'if (haveLedge)\n                step.ledge = fields[28].GetString();',
                        'stepColumns += ", `ledge`";', '{"ai_dungeon_step", stepColumns}'):
             self.assertIn(needle, mgr)
         policy = text("ai/playerbot/DungeonPlanPolicy.h")

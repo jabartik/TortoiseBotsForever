@@ -54,8 +54,8 @@ class FightTetherWiringTest(unittest.TestCase):
         # the rules themselves (the tank, a player-led run, the revive bring, the running back, the LOS hold, a tactic's or a
         # breath's move, a real player in the party, no lead on the map, the fight): FightTetherRunApplies, and its cases.
         # The host reads the facts and hands them to run::facts::FightTetherRead, which the compiled policy test drives.
-        self.assertIn("return run::facts::FightTetherRead(limit, facts, rec->run,", fn)
-        self.assertIn("sPlayerbotAIConfig.dungeonRunStandPullLeash, out);", fn)
+        self.assertIn("if (!run::facts::FightTetherRead(limit, facts, rec->run,", fn)
+        self.assertIn("sPlayerbotAIConfig.dungeonRunStandPullLeash, out))", fn)
 
     def test_run_read_checks_cheap_exclusions_before_movement_ownership(self):
         # A member the run already holds off (the tank, a player-led run, the revive bring, a running back, a LOS pull's hold) is

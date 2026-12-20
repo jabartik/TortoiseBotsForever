@@ -1738,8 +1738,8 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         # MoveSplineInit::Launch overwrites the first supplied vertex with the mover's position; the guard must read the
         # actual geometry bot -> pointPath[1] -> ..., not the shortcut-missing bot -> pointPath[0] -> pointPath[1].
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)", "\n}\n")
-        loop = dispatch.index("for (std::size_t i = 1; i < pointPath.size(); ++i)")
-        self.assertGreater(loop, dispatch.index("walkedRoute.push_back(botPos);"))
+        # The turn smoothing's own length loop comes first; the route loop is the one after the start point is pushed.
+        loop = dispatch.index("for (std::size_t i = 1; i < pointPath.size(); ++i)", dispatch.index("walkedRoute.push_back(botPos);"))
         self.assertLess(loop, dispatch.index("if (leashFallbackLandingTarget && ai::StandPullWalkRouteEntersMineRing(bot, walkedRoute))"))
         self.assertNotIn("for (G3D::Vector3 const& p : pointPath)", dispatch)
 
