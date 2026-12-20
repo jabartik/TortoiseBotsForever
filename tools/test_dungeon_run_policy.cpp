@@ -16113,7 +16113,7 @@ static void TestWipeReturnLandingFoughtOffThePointIsLanded()
     DungeonPlan plan;
     plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 50), Step(PlanStepKind::Move, 90),
         PullStep(130, {1})};
-    auto armed = [&](Run& r, float startX = 0.0f)
+    auto armed = [&](Run& r, float startX = 0.0f, std::string* leadOrder = nullptr)
     {
         Facts dead = Party(130);
         dead.dead = 5;
@@ -16147,6 +16147,8 @@ static void TestWipeReturnLandingFoughtOffThePointIsLanded()
                 sent.push_back(o);
         }
         CHECK(sent.size() == 5 && r.strandOn);
+        if (leadOrder)
+            *leadOrder = sent.back();
         return gather;
     };
     auto settle = [&](Run& r, Facts f)
@@ -16225,6 +16227,77 @@ static void TestWipeReturnLandingFoughtOffThePointIsLanded()
     Facts stuck = armed(stayed);
     settle(stayed, stuck);
     CHECK(!stayed.strandOn && stayed.strandStep != stayed.step && stayed.strandTries == 1);
+    // #1248: the lead bot stood at the spot on the first settle tick (no teleport landed) and walked the 22 yd to the
+    // point by the settle's end: no landing, a failed try.
+    Run walked = Start(&plan, 3);
+    Facts walkedBase = armed(walked, 64.0f);
+    Facts walkedFirst = walkedBase;
+    walkedFirst.leadX = 64.0f;
+    Facts walkedEnd = walkedFirst;
+    walkedEnd.leadX = 86.0f; // 22 yd from the spot, 4 yd off the point
+    Tick(walked, walkedFirst);
+    CHECK(walked.strandOn);
+    Tick(walked, walkedEnd);
+    CHECK(!walked.strandOn && walked.strandStep != walked.step && walked.strandTries == 1);
+    // #1248 positive twin: the lead bot was seen beyond kGatherYd from the spot on the first settle tick (the teleport
+    // moved it), then drifted to 12.2 yd off the point by the settle's end: landed, as #1037.
+    Run movedThen = Start(&plan, 3);
+    Facts movedBase = armed(movedThen);
+    Facts movedFirst = movedBase;
+    movedFirst.leadX = 70.0f; // 70 yd from the spot on the first settle tick
+    Facts movedEnd = movedFirst;
+    movedEnd.leadX = 90.0f - 12.2f;
+    Tick(movedThen, movedFirst);
+    CHECK(movedThen.strandOn);
+    Tick(movedThen, movedEnd);
+    CHECK(!movedThen.strandOn && movedThen.strandStep == movedThen.step && movedThen.strandTries == 0);
+    // #1248: a refused send leaves no stale latch for the next try. The return is sent from 0; the lead bot walks to
+    // 65 (seen beyond kGatherYd of that origin), the lead send is refused, and the retry is sent from the fresh origin
+    // 65. The first post-send observation is 65 (near the fresh origin), and the lead walks to 86 by the settle's end:
+    // not landed (a stale moved latch would have landed it).
+    Run refused = Start(&plan, 3);
+    std::string refusedLeadOrder;
+    Facts refusedBase = armed(refused, 0.0f, &refusedLeadOrder);
+    Facts refusedAway = refusedBase;
+    refusedAway.leadX = 65.0f;
+    Tick(refused, refusedAway);
+    CHECK(refused.strandOn && refused.strandSeen == Run::StrandSeen::Moved);
+    OrderRefused(refused, refusedLeadOrder, "wait: the lead bot moved since the facts were read", &refusedAway);
+    CHECK(!refused.strandOn && refused.strandSeen == Run::StrandSeen::Unseen);
+    Facts retry = refusedBase;
+    retry.leadX = 65.0f;
+    RescueReadClear(retry, refused);
+    CHECK(Tick(refused, retry).compare(0, 7, "rescue ") == 0);
+    CHECK(refused.strandOn && refused.strandSeen == Run::StrandSeen::Unseen);
+    Tick(refused, retry);
+    CHECK(refused.strandOn && refused.strandSeen == Run::StrandSeen::Near);
+    Facts retryEnd = retry;
+    retryEnd.leadX = 86.0f;
+    Tick(refused, retryEnd);
+    CHECK(!refused.strandOn && refused.strandStep != refused.step && refused.strandTries == 1);
+    // #1248 combat first: the first post-send lead facts are read in a fight (the settle is held), with the lead bot 10
+    // yd from the send origin 0 (near). The fight ends and the lead stands 12.2 yd off the point (77.8, beyond
+    // kGatherYd from the origin) at the settle's end: the latch came from the combat observation (near), so the walk is
+    // no landing and the fight-held landing counts no failed try.
+    Run combatFirst = Start(&plan, 3);
+    Facts combatBase = armed(combatFirst);
+    Facts earlyFight = combatBase;
+    earlyFight.leadX = 10.0f;
+    earlyFight.leadInCombat = true;
+    earlyFight.anyInCombat = true;
+    earlyFight.engagedRead = true;
+    earlyFight.engagedUnits = {Unit(501, 9999, 5)};
+    for (int i = 0; i < 3; ++i)
+        Tick(combatFirst, earlyFight);
+    CHECK(combatFirst.strandOn && combatFirst.strandLandFightHeld);
+    CHECK(combatFirst.strandSeen == Run::StrandSeen::Near);
+    Facts combatWalked = combatBase;
+    combatWalked.leadX = 90.0f - 12.2f;
+    for (int i = 0; i < 4 && combatFirst.strandOn; ++i)
+        Tick(combatFirst, combatWalked);
+    CHECK(!combatFirst.strandOn && combatFirst.strandStep != combatFirst.step && combatFirst.strandDue);
+    CHECK(combatFirst.strandTries == 0 && combatFirst.strandCombatSettles == 1);
+    CHECK(combatFirst.strandSeen == Run::StrandSeen::Unseen);
 }
 
 // A full wipe at the run's pull row, the party revived, gathered at `startX`, and the wipe return's teleports sent
