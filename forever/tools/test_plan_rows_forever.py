@@ -32085,7 +32085,8 @@ def main():
                       ('scholomance Polkelt corpses step 277 1265', test_scholomance_polkelt_corpses_277_1265),
                       ('scholomance patrol steps 335/339 1265', test_scholomance_patrol_335_339_1265),
                       ('scholomance Barov packs steps 433-446 1265', test_scholomance_barov_packs_433_446_1265),
-                      ('scholomance lap guard 10489 own pull step 23 1265', test_scholomance_lap_guard_10489_own_pull_1265)):
+                      ('scholomance lap guard 10489 own pull step 23 1265', test_scholomance_lap_guard_10489_own_pull_1265),
+                      ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
         for problem in problems:
@@ -32109,7 +32110,7 @@ def test_scholomance_lap_guard_10489_own_pull_1265():
         return [f'{name} is missing']
     problems = []
     text = open(SCHOLO_LAPGUARD_MIG, encoding='utf-8').read()
-    b_rows, b_units = final_plan('scholomance', skip=name)
+    b_rows, b_units = final_plan('scholomance', skip=name, upto=name)
     got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
     m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
     counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
@@ -32153,6 +32154,138 @@ def test_scholomance_lap_guard_10489_own_pull_1265():
         if not any(int(v['leg']) == int(u['leg']) and int(v['seq']) == s and int(v['idx']) == int(u['idx']) and int(v['entry']) == int(u['entry'])
                    for v in got_units if int(v['leg']) == int(u['leg']) and int(v['seq']) == s):
             problems.append(f'unit row {(u["leg"], u["seq"], u["idx"])} is lost')
+            break
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+SCHOLO_470_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_27_tortoisebots_plan_scholomance_scout_470_471_558.sql')
+
+
+def test_scholomance_scout_470_471_558_1265():
+    """Scout-447 stops 470 (leg 5 seq 8, no sight to the hatchlings), 471 (groups 9 and 10, the hatchling wipe loop) and 558 (leg 6 boss step,
+    Vectus + Marduk + adds wipe). Leg 5: the group 8 stand moves to 166.0 154.0 and every unit of the pack is in shot of it; groups 9 and 10 are
+    stand pulls with fight-back (rest, move, pull) and every later leg 5 row sits +4. Leg 6: three adds stand pulls from 113.0 92.0 (31+ yd from
+    Vectus), then Marduk alone from 127.0 112.0 with fight-back, then the old boss approach and boss rows at seq 74-75. Header counts match, no UPDATE,
+    strings fit 255 characters, no conflict marker, other legs unchanged, replay is a no-op."""
+    name = os.path.basename(SCHOLO_470_MIG)
+    if not os.path.exists(SCHOLO_470_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_470_MIG, encoding='utf-8').read()
+    b_rows, b_units = final_plan('scholomance', skip=name)
+    got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts:
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    if counts != (len(b_rows) + 16, sum(1 for s in b_rows.values() if s['kind'] == 'pull') + 4, len(b_units) + 9):
+        problems.append(f'the plan grows by {counts}, not 16 steps, 4 pulls and 9 unit rows')
+    if 'designs, not live-proved' not in text.lower():
+        problems.append("the header does not say 'designs, not live-proved'")
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file UPDATEs a step table: legs 5 and 6 must be replaced by delete and insert')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    SPB, FB, RF = 8192, 67108864, 1048576
+
+    def at(leg, seq):
+        return got.get((leg, seq)) or {'kind': None, 'entries': '', 'flags': -1, 'x': 0, 'y': 0, 'radius': 0}
+
+    def dist(a, bx, by):
+        return math.hypot(float(a['x']) - bx, float(a['y']) - by)
+
+    def units_of(leg, seq):
+        return [u for u in got_units if int(u['leg']) == leg and int(u['seq']) == seq]
+
+    # 470: the stand and every unit of group 8 in shot (28.5 yd, 6 yd of slack for the party spread)
+    st = at(5, 7)
+    if st['kind'] != 'move' or abs(float(st['x']) - 166.0) > 0.01 or abs(float(st['y']) - 154.0) > 0.01:
+        problems.append('leg 5 seq 7 is not the group 8 stand move 166.0 154.0')
+    g8 = at(5, 8)
+    if g8['kind'] != 'pull' or str(g8['entries']) != '10678,11257' or not int(g8['flags']) & SPB:
+        problems.append('leg 5 seq 8 is not the group 8 stand pull')
+    far = max((dist(u, 166.0, 154.0) for u in units_of(5, 8)), default=99.0)
+    if len(units_of(5, 8)) != 5 or far + 6.0 > 28.5:
+        problems.append(f'group 8 has {len(units_of(5, 8))} units, the farthest {far:.1f} yd + 6 yd of spread is out of the 28.5 yd shot')
+    # 471: groups 9 and 10 as stand pulls with fight-back, Handler first
+    if [at(5, s)['kind'] for s in (9, 10, 11, 12, 13, 14)] != ['rest', 'move', 'pull', 'rest', 'move', 'pull']:
+        problems.append('leg 5 seq 9-14 are not rest, move, pull, rest, move, pull')
+    for s, ent, n in ((11, '11257,10678', 3), (14, '10678', 2)):
+        r = at(5, s)
+        if str(r['entries']) != ent or int(r['flags']) != (SPB | FB) or len(units_of(5, s)) != n:
+            problems.append(f'leg 5 seq {s} is not the stand pull with fight-back of {ent} with {n} unit rows')
+        mv = at(5, s - 1)
+        far = max((dist(u, float(mv['x']), float(mv['y'])) for u in units_of(5, s)), default=99.0)
+        if far + 6.0 > 28.5:
+            problems.append(f'leg 5 seq {s}: the farthest unit {far:.1f} yd + 6 yd is out of the 28.5 yd shot')
+        for u in got_units:
+            if int(u['leg']) == 5 and int(u['seq']) in (12, 13, 14, 15, 16) and int(u['entry']) in (10678, 11257) and \
+                    int(u['seq']) != s and int(u['seq']) > s - 1 and int(u['seq']) < s:
+                pass
+    # groups 11-14 (old seq 11-14) now at 15-18, unchanged
+    for old in range(11, 15):
+        if at(5, old + 4) != {**b_rows[(5, old)], 'seq': old + 4}:
+            problems.append(f'leg 5 old seq {old} is not kept at seq {old + 4}')
+    # 558: adds first, Marduk alone, then the old boss rows
+    if [at(6, s)['kind'] for s in range(62, 76)] != ['move', 'pull', 'rest', 'move', 'pull', 'rest', 'move', 'pull', 'rest', 'move', 'pull', 'rest', 'move', 'boss']:
+        problems.append('leg 6 seq 62-75 are not the adds, Marduk and boss rows')
+    vectus = (143.481, 99.096)
+    marduk = (150.368, 116.220)
+    for s, ent, n in ((63, '10475', 3), (66, '10475', 2), (69, '10475', 3), (72, '10433', 1)):
+        r = at(6, s)
+        want = (SPB | 16777216) if s != 72 else (SPB | FB)
+        if str(r['entries']) != ent or int(r['flags']) != want or len(units_of(6, s)) != n:
+            problems.append(f'leg 6 seq {s} is not the stand pull of {ent} with {n} unit rows and flags {want}: {r["entries"]} {r["flags"]}')
+        mv = at(6, s - 1)
+        if mv['kind'] != 'move':
+            problems.append(f'leg 6 seq {s} has no move row right before it')
+            continue
+        far = max((dist(u, float(mv['x']), float(mv['y'])) for u in units_of(6, s)), default=99.0)
+        if far + 4.0 > 28.5:
+            problems.append(f'leg 6 seq {s}: the farthest unit {far:.1f} yd + 4 yd is out of the 28.5 yd shot')
+        if s != 72 and dist(mv, *vectus) < 30.0:
+            problems.append(f'leg 6 seq {s}: the adds stand is {dist(mv, *vectus):.1f} yd from Vectus, under 30')
+    ms = at(6, 71)
+    if not 20.5 <= dist(ms, *vectus) or dist(ms, *marduk) > 28.5 - 4.0:
+        problems.append(f'the Marduk stand is {dist(ms, *vectus):.1f} yd from Vectus and {dist(ms, *marduk):.1f} yd from Marduk')
+    fp = at(6, 70)
+    if fp['kind'] != 'rest' or not int(fp['flags']) & RF or dist(fp, *vectus) < 28.0:
+        problems.append('leg 6 seq 70 is not a rest fight point 28 yd or more from Vectus')
+    boss = at(6, 75)
+    if boss['kind'] != 'boss' or int(boss['entry']) != 10432 or [int(u['entry']) for u in units_of(6, 75)] != [10432, 10433, 10475]:
+        problems.append('leg 6 seq 75 is not the Vectus boss row with its three unit rows')
+    # nothing else moved
+    def shifted(leg, seq):
+        if leg == 5 and seq >= 9:
+            return seq + 4 if seq >= 11 else None
+        if leg == 6 and seq >= 62:
+            return seq + 12
+        return seq
+    for (leg, seq), o in b_rows.items():
+        ns = shifted(leg, seq)
+        if ns is None or (leg, seq) in ((5, 7), (5, 8)):
+            continue
+        n = got.get((leg, ns))
+        if n is None or n != {**o, 'seq': ns}:
+            problems.append(f'row {(leg, seq)} is not kept at seq {ns}')
+            break
+    for u in b_units:
+        leg, seq = int(u['leg']), int(u['seq'])
+        if leg == 5 and seq in (9, 10):
+            ns = 11 if seq == 9 else 14
+        else:
+            ns = shifted(leg, seq)
+        if not any(int(v['leg']) == leg and int(v['seq']) == ns and int(v['idx']) == int(u['idx']) and int(v['entry']) == int(u['entry'])
+                   for v in got_units):
+            problems.append(f'unit row {(leg, seq, u["idx"])} is lost')
             break
     if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
         problems.append('a unit row sits on a missing or non-pull/boss step')
