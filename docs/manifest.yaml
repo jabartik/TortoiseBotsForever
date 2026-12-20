@@ -193,6 +193,10 @@ nodes:
     path: play/dungeons/alcaz-prison.md
     category: play
     summary: The drafted Alcaz Prison route for the run leader on map 2994, with its level, four legs, 33 pulls, five boss steps including the Tidemistress Ca'zass step, the route in plain words, the bosses' data rows and its known limits; not yet live-checked.
+  - id: play-dungeons-the-shapers-terrace
+    path: play/dungeons/the-shapers-terrace.md
+    category: play
+    summary: The proven Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full-run and segment proofs, the stops it hit and their fixes, and its limits.
   # END generated: dungeon-guides
   - id: play-dungeon-run-leader
     path: play/dungeon-run-leader.md

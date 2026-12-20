@@ -356,6 +356,19 @@ class ChangedRows(unittest.TestCase):
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:0-1'), 1)   # unwaived errors
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:2-3'), 0)   # warnings only / clean
 
+    def test_cli_applies_custom_map_spawn_policy(self):
+        # Map 3001's live spawns all carry high guids: the CLI must keep them and apply its neutral entries exactly as
+        # the plan test does, instead of dropping all 445 spawns and approving the route unchecked.
+        import subprocess
+        self.assertIn(3001, PC.MAP_OPTIONS)
+        self.assertTrue(PC.MAP_OPTIONS[3001].get('pool_twins_only'))
+        self.assertTrue(PC.MAP_OPTIONS[3001].get('neutral'))
+        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
+        res = subprocess.run([sys.executable, cli, 'the_shapers_terrace', '--scope', '3:0-1'],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertNotIn(': 0 errors, 0 warnings', res.stdout)
+
     def test_cli_reports_an_unterminated_transaction(self):
         import subprocess
         import tempfile
@@ -411,6 +424,19 @@ class Scope(unittest.TestCase):
             f.write('0\t1\tpack\t1\t4.0\tdeferred\t\n')
         self.assertRaises(ValueError, PC.load_pins, f.name)
         os.unlink(f.name)
+
+    def test_real_high_guid_spawns_are_kept_and_pool_twins_are_left_out(self):
+        # A custom map's live spawns all carry high guids and have no low-guid twin: they must stay in the check.
+        steps = {(0, 0): row('move', -50.0, 5.0), (0, 1): row('move', 50.0, 5.0)}
+        real = [dict(guid=48141001, entry=101, x=0.0, y=0.0, z=0.0, move=0, path=0)]
+        errs, _ = PC.clearance(steps, [], 0, spawn_data=(real, {}), walk_yd=10.0, pool_twins_only=True)
+        self.assertTrue(any('living 101 48141001' in e for e in errs), errs)
+        # A high-guid pool alternate beside its low-guid twin at the same point is the only one left out.
+        twin = [dict(guid=1, entry=102, x=0.0, y=0.0, z=0.0, move=0, path=0),
+                dict(guid=25000001, entry=101, x=0.0, y=0.0, z=0.0, move=0, path=0)]
+        errs, _ = PC.clearance(steps, [], 0, spawn_data=(twin, {}), walk_yd=10.0, pool_twins_only=True)
+        self.assertTrue(any('living 102 1 ' in e for e in errs), errs)
+        self.assertFalse(any('25000001' in e for e in errs), errs)
 
     def test_joiner_pin(self):
         spawns = [dict(guid=1, entry=101, x=100.0, y=0.0, z=0.0, move=0, path=0), dict(guid=2, entry=102, x=100.0, y=14.0, z=0.0, move=0, path=0)]
