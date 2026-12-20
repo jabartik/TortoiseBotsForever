@@ -2117,6 +2117,7 @@ struct PlayerFact
     float yd = 0.0f;             // from the lead bot (1000 off its map)
     std::uint32_t healthPct = 100;
     std::uint64_t portalGuid = 0;
+    bool portalPending = false; // connected player awaiting teleport acknowledgement
     bool portalAtSource = false;
     bool portalLanded = false;
     // A same-copy portal transfer in progress (the player is being teleported, so he is in no map read yet): he keeps his
@@ -3501,6 +3502,7 @@ struct Run
     // roster and clock until the landing is resolved or the row changes.
     std::vector<std::uint64_t> portalMembers;
     std::vector<std::uint64_t> portalPlayers; // manual crossings only
+    bool portalDispatched = false; // a manual crossing can pin the roster before any bot clicks
     bool caveBringPending = false; // the crossing roster survives a refused order, the dispatch does not
     std::uint32_t portalGatherMs = 0;
     std::size_t portalRow = static_cast<std::size_t>(-1);
@@ -10954,11 +10956,14 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     if (r.untilHit || r.escortWait)
         return;
     r.portalMembers.clear();
+    r.portalDispatched = false;
     r.portalPlayers.clear();
     r.caveBringPending = false;
     r.portalGatherMs = 0;
     r.portalWaitMs = 0;
-    r.itemProofStep = static_cast<std::size_t>(-1);
+    // A wipe return replays earlier rows. Only advancing past the item spends its receipt.
+    if (r.itemProofStep <= r.step)
+        r.itemProofStep = static_cast<std::size_t>(-1);
     // A jump leaves the wipe's step: a return that step's wipe still owed is no return for the step the run goes to
     // (a skip out of a wipe loop, an optional leg skipped before the regroup ran). Kept, it would claim the next
     // regroup — the resume's or the next partial wipe's — as a full wipe's and skip its resurrection hold. Cleared
@@ -14707,13 +14712,11 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     }
     if (order == "portal" && r.portalRow == r.step)
     {
+        r.portalDispatched = false;
         if (r.caveBringPending)
             r.caveBringPending = false; // retry only with the original identities
-        else
-        {
+        else if (r.portalPlayers.empty())
             r.portalMembers.clear();
-            r.portalPlayers.clear();
-        }
         r.portalWaitMs = 0;
         Pause(r, "portal: " + answer);
         return;
@@ -28155,6 +28158,14 @@ inline std::size_t WipeReturnReached(const Run& r)
     std::size_t last = LastReachedBefore(r, r.step);
     if (r.startStep > 0 && r.startStep <= r.step && (last == static_cast<std::size_t>(-1) || last < r.startStep))
         last = r.startStep;
+    // Until a placed portal row completes, its coordinates describe an unreached landing.
+    if (last == r.step && last == r.startStep && Current(r) && Current(r)->kind == PlanStepKind::Portal)
+    {
+        if (!last)
+            return static_cast<std::size_t>(-1);
+        auto const kind = r.plan->steps[last - 1].kind;
+        return kind == PlanStepKind::Move || kind == PlanStepKind::Rest ? last - 1 : static_cast<std::size_t>(-1);
+    }
     return StandRowReturnPoint(r, last); // #1104: a stand-row return's own stand, a placed run's included
 }
 
@@ -38107,6 +38118,7 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
         PinCheckpointRoster(r, legacy ? members : f.checkpointRoster);
     }
     std::vector<std::uint64_t> players;
+    bool pending = false;
     bool playersLanded = true;
     bool transferring = false;
     for (PlayerFact const& player : f.players)
@@ -38119,12 +38131,13 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
             transferring = true;
             continue;
         }
-        if (!player.portalGuid || !player.online || !player.onMap || !player.alive || player.ghost ||
-            (!player.portalAtSource && !player.portalLanded))
+        if (!player.portalGuid || !player.online || !player.alive || player.ghost ||
+            (!player.portalPending && (!player.onMap || (!player.portalAtSource && !player.portalLanded))))
         {
             Pause(r, "portal: gather each live player at the portal or destination before resuming");
             return;
         }
+        pending = pending || player.portalPending;
         players.push_back(player.portalGuid);
         playersLanded = playersLanded && player.portalLanded;
     }
@@ -38142,12 +38155,26 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
         Pause(r, "portal: restore the original live party before resuming");
         return;
     }
+    if ((landed || !players.empty()) && r.portalMembers.empty())
+    {
+        r.portalMembers = members;
+        r.portalPlayers = players;
+        r.portalRow = r.step;
+    }
     if (transferring && !(s.flags & ai::kPlanFlagPartyBring))
     {
         // A player's transfer is in flight: the party waits for its landing proof, and the window (5 s) decides.
         r.portalWaitMs += dt;
         if (r.portalWaitMs >= 5000)
             Pause(r, "portal: a transferring player did not land. Check the gate and gather before resuming");
+        return;
+    }
+    if (pending)
+    {
+        r.portalWaitMs += dt;
+        r.note = "portal: waiting for a player to finish teleporting";
+        if (r.portalWaitMs >= 5000)
+            Pause(r, "portal: check the player's landing before resuming");
         return;
     }
     bool const bring = (s.flags & ai::kPlanFlagPartyBring) != 0;
@@ -38189,13 +38216,9 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
             " " + Num(s.z) + " before resuming");
         return;
     }
-    if (landed && r.portalMembers.empty())
-    {
-        r.portalMembers = members;
-        r.portalPlayers = players;
-        r.portalRow = r.step;
-    }
-    if (!bring && !r.portalMembers.empty())
+    if (landed)
+        r.portalDispatched = true;
+    if (!bring && r.portalDispatched)
     {
         // Outside the landing radius is not proof of being downstairs.
         // After timeout and resume, retry only if every original member
@@ -38211,8 +38234,7 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
                         ai::PlanDistance(m.x, m.y, m.z, from.x, from.y, from.z) <= 5;
                 }))
             {
-                r.portalMembers.clear();
-                r.portalPlayers.clear();
+                r.portalDispatched = false;
                 r.portalWaitMs = 0;
                 return;
             }
@@ -38244,6 +38266,7 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
     }
     r.portalGatherMs = 0;
     r.caveBringPending = bring;
+    r.portalDispatched = true;
     if (!bring)
     {
         r.portalMembers = members;
@@ -51617,11 +51640,15 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (r.portalRow != r.step)
     {
         r.portalMembers.clear();
+        r.portalPlayers.clear();
+        r.portalDispatched = false;
         r.caveBringPending = false;
+        r.portalWaitMs = 0;
     }
     // Resolve an outstanding crossing before regroup or walk-back can send
     // anyone across disconnected floors. This also handles a manual crossing.
     if (s->kind == PlanStepKind::Portal && ((s->flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)) || !r.portalMembers.empty() ||
+        std::any_of(f.players.begin(), f.players.end(), [](const PlayerFact& p) { return p.portalPending || p.portalLanded; }) ||
         std::any_of(f.members.begin(), f.members.end(), [&](const MemberFact& m) { return OnPortalLanding(m, *s); })))
     {
         PortalStep(r, f, *s, order, dt);
