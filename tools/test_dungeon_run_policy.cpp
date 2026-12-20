@@ -43465,6 +43465,325 @@ static void TestUnengagedSpawnHoldIsBounded()
     CHECK(Has(r.note, "6212 spawn 513") && Has(r.note, "never engaged"));
 }
 
+// #1265: a pull row whose packed keeper entry has a needed later loot row (9956 -> torch 11885 before open 174744)
+// keeps the source honest. A confirmed live spawn out of the read is re-pulled within the pack-clear limits and
+// pauses naming its spawn id at the cap; an unread selected slot is re-read each tick and pauses with its spawn id
+// instead of expiring into a clear; an inactive pool slot clears at once; a fought evader still holds; ordinary packs
+// keep TestUnengagedSpawnHoldIsBounded's 60 s expiry.
+static PlanStep RequiredOpenStep(std::uint32_t entry, float x, float y, float z)
+{
+    PlanStep open = Step(PlanStepKind::Open, x, y, z);
+    open.entry = entry;
+    open.item = 11885;
+    ai::NormalizePlanStep(open);
+    return open;
+}
+
+static PlanStep RequiredLootStep(float x, float y, float z)
+{
+    PlanStep loot = Step(PlanStepKind::Loot, x, y, z);
+    loot.entry = 9956;
+    loot.item = 11885;
+    ai::NormalizePlanStep(loot);
+    return loot;
+}
+
+static DungeonPlan RequiredLootSourcePlan()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {9956}), RequiredLootStep(1331.28f, -462.23f, -91.935f),
+        RequiredOpenStep(174744, 1305.0f, -426.387f, -91.953f)};
+    return plan;
+}
+
+static void TestRequiredLootSourceLiveSpawnRePullsThenPauses()
+{
+    DungeonPlan plan = RequiredLootSourcePlan();
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        PackSpawnFact live = Spawn(20052021, 9956);
+        live.x = 50.0f;
+        f.stepPackSpawns = { live };
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 9, "pullback ") == 0);
+        CHECK(r.step == 0 && r.state == State::Running && r.packRepulls == 1);
+        CHECK(Has(r.note, "9956 spawn 20052021") && Has(r.note, "re-pull 1 of 3"));
+    }
+    {
+        Run r = Start(&plan);
+        r.packRepulls = 3;
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        PackSpawnFact live = Spawn(20052021, 9956);
+        live.x = 50.0f;
+        f.stepPackSpawns = { live };
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(Has(r.note, "pack left alive") && Has(r.note, "9956 spawn 20052021") && Has(r.note, "3 re-pulls"));
+    }
+}
+
+static void TestRequiredLootSourceUnreadReReadsThenPauses()
+{
+    DungeonPlan plan = RequiredLootSourcePlan();
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    PackSpawnFact unread;
+    unread.spawnId = 20052021;
+    unread.entry = 9956;
+    unread.role = "pack";
+    unread.unread = true;
+    f.stepPackSpawns = { unread };
+    for (int i = 0; i < 59; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.step == 0 && r.state == State::Running);
+    }
+    CHECK(Has(r.note, "9956 spawn 20052021") && Has(r.note, "not read"));
+    // The selected slot resolves live on the re-read: it is a confirmed live owner and is re-pulled, never cleared.
+    PackSpawnFact live = unread;
+    live.unread = false;
+    live.alive = true;
+    live.guid = 20052021;
+    live.hostile = true;
+    live.attackable = true;
+    live.x = 50.0f;
+    f.stepPackSpawns = { live };
+    std::string const order = Tick(r, f);
+    CHECK(order.compare(0, 9, "pullback ") == 0);
+    CHECK(r.step == 0 && r.state == State::Running && r.packRepulls == 1);
+    // Unread through the whole bound: pause with the spawn id instead of expiring into a clear.
+    Run q = Start(&plan);
+    Facts g = Party(0);
+    g.packClearRepulls = 3;
+    g.stepPackSpawns = { unread };
+    for (int i = 0; i < 60; ++i)
+        Tick(q, g);
+    CHECK(q.state == State::Paused && q.step == 0);
+    CHECK(Has(q.note, "pack left alive") && Has(q.note, "9956 spawn 20052021"));
+}
+
+static void TestRequiredLootSourceInactiveClears()
+{
+    DungeonPlan plan = RequiredLootSourcePlan();
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    PackSpawnFact inactive = Spawn(20052021, 9956, false);
+    inactive.guid = 0;
+    inactive.attackable = false;
+    inactive.hostile = false;
+    inactive.poolInactive = true;
+    f.stepPackSpawns = { inactive };
+    Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Running && Has(r.note, "pack cleared"));
+}
+
+static void TestRequiredLootSourceFoughtEvaderHolds()
+{
+    DungeonPlan plan = RequiredLootSourcePlan();
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.stepFightRead = true;
+    OwnUnitFact evader = Held(20052021, 9956, 50);
+    evader.evading = true;
+    f.stepFightUnits = { evader };
+    PackSpawnFact live = Spawn(20052021, 9956);
+    live.x = 50.0f;
+    live.evading = true;
+    f.stepPackSpawns = { live };
+    for (int i = 0; i < 70; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.step == 0 && r.state == State::Running);
+    }
+    CHECK(Has(r.note, "evade mode"));
+}
+
+static void TestRequiredLootSourceDeathClears()
+{
+    DungeonPlan plan = RequiredLootSourcePlan();
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        PackSpawnFact dead = Spawn(20052021, 9956, false);
+        dead.guid = 0;
+        dead.hostile = false;
+        dead.attackable = false;
+        f.stepPackSpawns = { dead };
+        Tick(r, f);
+        CHECK(r.step == 1 && r.state == State::Running && Has(r.note, "pack cleared"));
+    }
+    // Live, then death with a pending respawn: the live owner stops holding the row.
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    PackSpawnFact live = Spawn(20052021, 9956);
+    live.x = 50.0f;
+    f.stepPackSpawns = { live };
+    Tick(r, f);
+    CHECK(r.step == 0 && r.packRepulls == 1);
+    f.stepPackSpawns[0].alive = false;
+    f.stepPackSpawns[0].guid = 0;
+    f.stepPackSpawns[0].hostile = false;
+    f.stepPackSpawns[0].attackable = false;
+    for (int i = 0; i < 60 && r.step == 0; ++i)
+        Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Running);
+}
+
+// #1265: A empty -> last A loot hands over past the deferrable stand+open pair, continues through the later keeper
+// pulls, returns to the deferred stand/open once 11885 is secured, opens A, then resumes and requires a separate torch
+// for B: both opens run with two torches. With one torch only, B's open pauses missing the item.
+static void TestDeferredBrazierOpenReturnAndSeparateTorch()
+{
+    auto makePlan = [](bool secondChance) -> DungeonPlan
+    {
+        PlanStep pullA = PullStep(1305.0f, {9956});
+        PlanStep lootA = RequiredLootStep(1305.0f, -426.387f, -91.953f);
+        PlanStep standA = Step(PlanStepKind::Move, 1330.14f, -505.0f, -91.94f);
+        PlanStep openA = RequiredOpenStep(174744, 1330.14f, -508.858f, -88.871f);
+        PlanStep pullB1 = PullStep(1431.0f, {9956});
+        PlanStep lootB1 = RequiredLootStep(1431.38f, -462.24f, -91.935f);
+        PlanStep pullB2 = PullStep(1383.0f, {9956});
+        PlanStep lootB2 = RequiredLootStep(1383.41f, -491.50f, -91.952f);
+        PlanStep standB = Step(PlanStepKind::Move, 1431.13f, -505.0f, -91.93f);
+        PlanStep openB = RequiredOpenStep(174745, 1431.13f, -508.938f, -88.871f);
+        DungeonPlan plan;
+        plan.steps = { pullA, lootA, standA, openA, pullB1, lootB1 };
+        if (secondChance)
+            plan.steps.push_back(pullB2);
+        if (secondChance)
+            plan.steps.push_back(lootB2);
+        plan.steps.push_back(standB);
+        plan.steps.push_back(openB);
+        return plan;
+    };
+    auto factsAt = [](const PlanStep& s)
+    {
+        Facts f = Party(s.x);
+        f.leadY = s.y; f.leadZ = s.z;
+        f.members = { MemberAt("Tanky", s.x, s.y, s.z, 0.0f) };
+        return f;
+    };
+    auto inactiveSpawn = []()
+    {
+        PackSpawnFact p = Spawn(20052021, 9956, false);
+        p.guid = 0; p.hostile = false; p.attackable = false; p.poolInactive = true;
+        return p;
+    };
+    std::string const goneByEntry =
+        "invalid-target: No spawned game object or corpse of entry 9956 lies within 5 yd of the plan's point.";
+    for (bool secondChance : { false, true })
+    {
+        DungeonPlan plan = makePlan(secondChance);
+        std::size_t const lootB1Idx = 5;
+        std::size_t const standAIdx = 2;
+        Run r = Start(&plan);
+        // Pull A: its keeper slot is inactive in the pool -> no source, clears at once.
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        f.stepPackSpawns = { inactiveSpawn() };
+        Tick(r, f);
+        CHECK(r.step == 2 || r.step == 1);
+        // Loot A has no corpse: the hand-over crosses the deferred stand + open pair and jumps past open A.
+        r.step = 1;
+        ResetStep(r);
+        f = factsAt(plan.steps[1]);
+        std::string const lootOrder = Tick(r, f);
+        CHECK(lootOrder.compare(0, 5, "loot ") == 0);
+        f.taskReply = 2;
+        f.taskText = goneByEntry;
+        Tick(r, f);
+        CHECK(r.step == 4 && r.state == State::Running);
+        CHECK(r.deferredOpen.active && !r.deferredOpen.returning && r.deferredOpen.standStep == standAIdx &&
+            r.deferredOpen.openStep == 3 && r.deferredOpen.item == 11885);
+        CHECK(Has(r.note, "deferred") && Has(r.note, "open 174744"));
+        // Pull B1 has no active keeper either; it clears and the run goes on to loot B1.
+        f = Party(plan.steps[4].x);
+        f.leadY = plan.steps[4].y; f.leadZ = plan.steps[4].z;
+        f.members = { MemberAt("Tanky", plan.steps[4].x, plan.steps[4].y, plan.steps[4].z, 0.0f) };
+        f.packClearRepulls = 3;
+        f.stepPackSpawns = { inactiveSpawn() };
+        Tick(r, f);
+        CHECK(r.step == lootB1Idx);
+        // Loot B1 secures the torch: the run returns to the deferred stand A, not to open B.
+        f = factsAt(plan.steps[lootB1Idx]);
+        std::string const lootBOrder = Tick(r, f);
+        CHECK(lootBOrder.compare(0, 5, "loot ") == 0);
+        f.taskReply = 1;
+        f.carrierHasItem = true;
+        f.partyHasItem = true;
+        f.itemHolder = "Tanky";
+        Tick(r, f);
+        CHECK(r.step == standAIdx && r.deferredOpen.returning && r.state == State::Running);
+        CHECK(Has(r.note, "returning to the deferred") && Has(r.note, "open 174744"));
+        // Walk the deferred stand and open A, then verify the open order and that the open consumes the torch.
+        f = factsAt(plan.steps[standAIdx]);
+        Tick(r, f);
+        CHECK(r.step == 3);
+        f = factsAt(plan.steps[3]);
+        f.carrierHasItem = true;
+        std::string const openA = Tick(r, f);
+        CHECK(openA.compare(0, 5, "open ") == 0 && Has(openA, "174744"));
+        f.taskReply = 1;
+        f.carrierHasItem = false;
+        f.partyHasItem = false;
+        f.itemHolder.clear();
+        Tick(r, f);
+        // Resume at the step after the deferred open's return point: with a second chance that is pull B2; without
+        // one it is stand B and open B, which then pauses for its own torch.
+        if (secondChance)
+        {
+            CHECK(r.step == lootB1Idx + 1 && !r.deferredOpen.active);
+            // Pull B2 (inactive) and loot B2: the second torch is a separate one for B.
+            f = Party(plan.steps[6].x);
+            f.leadY = plan.steps[6].y; f.leadZ = plan.steps[6].z;
+            f.members = { MemberAt("Tanky", plan.steps[6].x, plan.steps[6].y, plan.steps[6].z, 0.0f) };
+            f.packClearRepulls = 3;
+            f.stepPackSpawns = { inactiveSpawn() };
+            Tick(r, f);
+            CHECK(r.step == 7);
+            f = factsAt(plan.steps[7]);
+            std::string const loot2 = Tick(r, f);
+            CHECK(loot2.compare(0, 5, "loot ") == 0);
+            f.taskReply = 1;
+            f.carrierHasItem = true;
+            f.partyHasItem = true;
+            f.itemHolder = "Tanky";
+            Tick(r, f);
+            CHECK(r.step == 8);
+            f = factsAt(plan.steps[8]);
+            Tick(r, f);
+            CHECK(r.step == 9);
+            f = factsAt(plan.steps[9]);
+            f.carrierHasItem = true;
+            std::string const openB = Tick(r, f);
+            CHECK(openB.compare(0, 5, "open ") == 0 && Has(openB, "174745"));
+            f.taskReply = 1;
+            f.carrierHasItem = false;
+            Tick(r, f);
+            CHECK(r.state == State::Done);
+        }
+        else
+        {
+            CHECK(r.step == lootB1Idx + 1 && !r.deferredOpen.active);
+            // Stand B then open B with no torch: the consumer is never skipped; it pauses requiring a separate torch.
+            f = factsAt(plan.steps[6]);
+            Tick(r, f);
+            CHECK(r.step == 7);
+            f = factsAt(plan.steps[7]);
+            Tick(r, f);
+            CHECK(r.state == State::Paused && Has(r.note, "does not carry item 11885"));
+        }
+    }
+}
+
 // An unfought spawn must not keep the party in a fight against unrelated enemies: the own-fight exit reads the row's
 // end without the spawn hold, so the fight ends and the bounded spawn hold then runs in the pull path.
 static void TestUnfoughtSpawnDoesNotBlockTheFightExit()
@@ -95029,8 +95348,8 @@ static void TestLootAheadHandover()
 }
 
 // Shipped BRD route + 2026_12_15_10 migration: pull 37 drops the torch at seq 38, and if seq 38's
-// corpse is missing/decayed, handover passes to seq 45 without crossing open 174744 (seq 47), while
-// seq 45 still pauses because seq 47 needs item 11885.
+// corpse is missing/decayed, handover passes to seq 45 without crossing open 174744 (seq 47). If seq 45's
+// corpse is missing too, the stand and open 174744 are deferred until a later keeper loot (seq 66) supplies 11885.
 static void TestBrdLyceumTorchMigrationHandover()
 {
     std::string root;
@@ -95111,16 +95430,19 @@ static void TestBrdLyceumTorchMigrationHandover()
     std::size_t idx38 = static_cast<std::size_t>(-1);
     std::size_t idx45 = static_cast<std::size_t>(-1);
     std::size_t idx47 = static_cast<std::size_t>(-1);
+    std::size_t idx66 = static_cast<std::size_t>(-1);
     for (const auto& kv : leg8BySeq)
     {
         if (kv.first == 37) idx37 = brdLeg8.steps.size();
         else if (kv.first == 38) idx38 = brdLeg8.steps.size();
         else if (kv.first == 45) idx45 = brdLeg8.steps.size();
         else if (kv.first == 47) idx47 = brdLeg8.steps.size();
+        else if (kv.first == 66) idx66 = brdLeg8.steps.size();
         brdLeg8.steps.push_back(kv.second);
     }
     CHECK(idx37 != static_cast<std::size_t>(-1) && idx38 == idx37 + 1);
     CHECK(idx45 != static_cast<std::size_t>(-1) && idx47 != static_cast<std::size_t>(-1) && idx45 < idx47);
+    CHECK(idx66 != static_cast<std::size_t>(-1) && idx47 < idx66);
     CHECK(brdLeg8.steps[idx37].kind == PlanStepKind::Pull);
     CHECK(std::find(brdLeg8.steps[idx37].entries.begin(), brdLeg8.steps[idx37].entries.end(), 9956u)
         != brdLeg8.steps[idx37].entries.end());
@@ -95156,7 +95478,8 @@ static void TestBrdLyceumTorchMigrationHandover()
         CHECK(r.state == State::Running && r.step == idx38 + 1);
         CHECK(r.note == "loot 9956: no corpse left (it died away from its post or decayed); item 11885 left to the loot row at step " + std::to_string(idx45));
     }
-    // Missing/decayed corpse at seq 45 cannot hand over because open 174744 (seq 47) needs 11885.
+    // Missing/decayed corpse at seq 45 hands over to the later keeper loot at seq 66 and defers the stand and open
+    // 174744 (seq 47) with it, instead of pausing at the brazier or skipping the open.
     {
         Run r = Start(&brdLeg8);
         r.step = idx45;
@@ -95170,8 +95493,12 @@ static void TestBrdLyceumTorchMigrationHandover()
         std::string const order = Tick(r, f);
         CHECK(order == "loot " + EntryArg(9956, s45.x, s45.y, s45.z) + " Tanky 11885");
         OrderRefused(r, order, goneByEntry, &f);
-        CHECK(r.state == State::Paused && r.step == idx45);
-        CHECK(r.note == LootDecayedPauseText(s45));
+        CHECK(r.state == State::Running && r.step == idx47 + 1);
+        CHECK(r.deferredOpen.active && !r.deferredOpen.returning && r.deferredOpen.standStep == idx47 - 1 &&
+            r.deferredOpen.openStep == idx47 && r.deferredOpen.item == 11885);
+        CHECK(r.note == "loot 9956: no corpse left (it died away from its post or decayed); item 11885 left to the loot "
+            "row at step " + std::to_string(idx66) + "; its stand " + std::to_string(idx47) + " and open 174744 at step " +
+            std::to_string(idx47 + 1) + " are deferred until the item is secured, then it returns");
     }
 }
 
@@ -106241,6 +106568,12 @@ int main()
     TestResidueOutOfReachUnitNeverHolds();
     TestHoldPullRefusedUnreachableLeavesItForTheStep();
     TestUnengagedSpawnHoldIsBounded();
+    TestRequiredLootSourceLiveSpawnRePullsThenPauses();
+    TestRequiredLootSourceUnreadReReadsThenPauses();
+    TestRequiredLootSourceInactiveClears();
+    TestRequiredLootSourceFoughtEvaderHolds();
+    TestRequiredLootSourceDeathClears();
+    TestDeferredBrazierOpenReturnAndSeparateTorch();
     TestCutReadSurvivorIsRecordedAndPulledAgain();
     TestStepFightRecordKeepsLaterRowsAndTrapsOut();
     TestFleeingOwnEntryUnitIsNotLeft();

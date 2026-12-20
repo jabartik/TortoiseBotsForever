@@ -48,6 +48,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
+#include "Pools/PoolMgr.h"
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -2684,28 +2685,39 @@ public:
 
     fx::PathObs PathFromLead(float x, float y, float z) override { return QueryPath(_c, _c.lead, x, y, z); }
 
-    // One spawn of a row, resolved by spawn id with its creature. False: the map does not know it (unloaded, never
-    // spawned): unread, never dead.
-    bool ReadSpawnFact(StepPackSpawn const& row, DungeonRun::PackSpawnFact& fact)
+    // One spawn of a row, resolved by spawn id and its pool slot: live, dead (body dead or respawn pending), an
+    // inactive pool slot, or a selected/ordinary spawn the map cannot read (unread). True: the slot was classified.
+    bool ReadSpawnFact(StepPackSpawn const& row, DungeonRun::PackSpawnFact& fact, bool withSpot = false)
     {
+        if (!_c.map)
+            return false;
         fact.spawnId = row.spawnId;
         fact.entry = row.entry;
         fact.role = row.role;
+        fx::SpawnSlotRead read;
         if (Creature* creature = _c.map->GetCreatureBySpawnId(row.spawnId))
         {
+            read.bodyFound = true;
+            read.alive = creature->IsAlive();
             fact.guid = _c.H(creature->GetGUID());
-            fact.alive = creature->IsAlive();
+            fact.alive = read.alive;
             fact.hostile = !sServerFacade.IsFriendlyTo(creature, _c.lead);
             fact.attackable = !_c.judge || _c.judge->IsValidAttackTarget(creature);
             fact.evading = creature->IsInEvadeMode();
-            return true;
+            if (withSpot)
+            {
+                fact.posRead = true;
+                fact.x = creature->GetPositionX();
+                fact.y = creature->GetPositionY();
+                fact.z = creature->GetPositionZ();
+            }
         }
-        if (_c.map->GetCreatureRespawnTime(row.spawnId) > GameTime::GetGameTime())
-        {
-            fact.alive = false; // dead, its body gone: the respawn is pending
-            return true;
-        }
-        return false;
+        else
+            read.respawnPending = _c.map->GetCreatureRespawnTime(row.spawnId) > GameTime::GetGameTime();
+        read.pooled = sPoolMgr->IsPartOfAPool<Creature>(row.spawnId) != 0;
+        read.poolSelected = !read.pooled || _c.map->GetPoolData().IsSpawnedObject<Creature>(row.spawnId);
+        fx::FillPackSpawnSlot(fact, read);
+        return true;
     }
 
     bool PackSpawns(std::vector<DungeonRun::PackSpawnFact>& out) override
@@ -2717,7 +2729,7 @@ public:
             // wait_clear names it, not its spawn.
             CreatureAddon const* const addon = sObjectMgr->GetCreatureAddon(row.spawnId);
             DungeonRun::PackSpawnFact fact;
-            if (ReadSpawnFact(row, fact))
+            if (ReadSpawnFact(row, fact, true))
             {
                 fact.walksPath = addon && addon->PathId;
                 out.push_back(fact);
@@ -3153,6 +3165,10 @@ public:
             DungeonRun::PackSpawnFact fact;
             if (ReadSpawnFact(row, fact))
             {
+                // A known inactive pool slot is no guard; an unread selected guard was never listed before, only
+                // the pull row's own walker was (unread, so the wait cannot call it cleared).
+                if (fact.poolInactive || (fact.unread && !(row.role == "pack" && addon && addon->PathId)))
+                    continue;
                 fact.walksPath = addon && addon->PathId;
                 // #1043 f3: the walker's own spot, whether the lead bot sees it, its fight state and the glue's count of
                 // other living hostiles beside it (RescueHostileNear: alive, not evading, hostile to the lead), read only

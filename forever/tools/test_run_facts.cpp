@@ -151,6 +151,8 @@ struct Mob
     bool inCombat = false;  // the creature itself is in combat
     bool spawnLoaded = true; // false: no creature stands on the spawn (its body is gone)
     bool respawnPending = false; // ... and the map says it is waiting to respawn
+    bool pooled = false;      // belongs to a spawn pool (spawns are selected per pool)
+    bool poolSelected = false; // ... and the pool has selected this slot (ignored when !pooled)
     // a wait_clear guard: the creature's own DB spawn (the row guards that spawn wherever the creature has walked)
     bool clearGuard = false;
     float clearSpawnX = 0, clearSpawnY = 0, clearSpawnZ = 0;
@@ -381,17 +383,20 @@ public:
         {
             if (!m.packSpawn)
                 continue;
-            if (!m.spawnLoaded && !m.respawnPending)
-                continue; // the map does not know this spawn: unread, never dead
             fx::PackSpawnFact s;
             s.spawnId = std::uint32_t(m.handle);
             s.entry = m.entry;
             s.role = m.ownWaypoint ? "patrol" : "pack";
-            s.alive = m.spawnLoaded && m.alive;
-            s.guid = m.spawnLoaded ? m.handle : 0;
-            s.hostile = m.spawnLoaded;
-            s.attackable = m.spawnLoaded;
+            if (m.spawnLoaded)
+            {
+                s.guid = m.handle;
+                s.hostile = true;
+                s.attackable = true;
+            }
             s.walksPath = m.walksPath;
+            fx::SpawnSlotRead const read{ m.spawnLoaded, m.alive, m.respawnPending, m.pooled,
+                !m.pooled || m.poolSelected };
+            fx::FillPackSpawnSlot(s, read);
             out.push_back(s);
         }
         return !out.empty();
@@ -1090,17 +1095,90 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         DungeonRun::MoveProbeCache probe;
         fx::ReadStepFacts(f, r, lead, probe, w);
         NoteChanged(f);
-        bool ok = f.stepPackSpawns.size() == 2;
+        bool ok = f.stepPackSpawns.size() == 3;
         if (ok)
         {
             PackSpawnFact const& a = f.stepPackSpawns[0];
             PackSpawnFact const& b = f.stepPackSpawns[1];
-            ok = a.alive && a.guid == 5001 && a.entry == entry && !b.alive && b.guid == 0 && b.entry == entry;
+            PackSpawnFact const& c = f.stepPackSpawns[2];
+            ok = a.alive && a.guid == 5001 && a.entry == entry && !a.unread && !a.poolInactive &&
+                !b.alive && b.guid == 0 && b.entry == entry && !b.unread && !b.poolInactive &&
+                !c.alive && c.guid == 0 && c.entry == entry && c.unread && !c.poolInactive;
         }
         if (!ok)
-            failures.push_back("pack spawns: a respawn-pending spawn reads dead, an unloaded spawn stays unread");
+            failures.push_back("pack spawns: a respawn-pending spawn reads dead, an unloaded selected spawn reads unread");
         else
-            std::printf("pack spawns: alive read, respawn pending read dead, unloaded spawn unread: ok\n");
+            std::printf("pack spawns: alive read, respawn pending read dead, unloaded selected spawn unread: ok\n");
+    }
+    // pool slots (#1265): the reader distinguishes an inactive pool slot (20052021, not selected) from a live pool
+    // mate (20052015), a selected unread slot (20052020) and a death followed by a pool reroll.
+    {
+        ScriptWorld w;
+        Run r = Start(plan);
+        r.step = firstPull;
+        w.Prepare(r);
+        w.x = plan->steps[firstPull].x; w.y = plan->steps[firstPull].y; w.z = plan->steps[firstPull].z;
+        auto slot = [&](std::uint64_t handle, bool body, bool alive, bool pending, bool pooled, bool selected)
+        {
+            Mob m;
+            m.handle = handle; m.entry = 9956;
+            m.x = w.x; m.y = w.y; m.z = w.z;
+            m.packSpawn = true;
+            m.spawnLoaded = body; m.alive = alive; m.respawnPending = pending;
+            m.pooled = pooled; m.poolSelected = selected;
+            return m;
+        };
+        Mob inactive = slot(20052021, false, false, false, true, false);
+        Mob live = slot(20052015, true, true, false, true, true);
+        Mob unread = slot(20052020, false, false, false, true, true);
+        auto read = [&](std::vector<Mob> mobs, Facts& f)
+        {
+            w.mobs = std::move(mobs);
+            fx::LeadView lead; lead.x = w.x; lead.y = w.y; lead.z = w.z; lead.alive = true; lead.mapId = plan->map;
+            DungeonRun::MoveProbeCache probe;
+            fx::ReadStepFacts(f, r, lead, probe, w);
+            NoteChanged(f);
+        };
+        auto find = [](Facts const& f, std::uint32_t id) -> PackSpawnFact const*
+        {
+            for (PackSpawnFact const& s : f.stepPackSpawns)
+                if (s.spawnId == id)
+                    return &s;
+            return nullptr;
+        };
+        Facts f;
+        read({ inactive, live, unread }, f);
+        PackSpawnFact const* a = find(f, 20052021);
+        PackSpawnFact const* b = find(f, 20052015);
+        PackSpawnFact const* c = find(f, 20052020);
+        bool ok = a && b && c &&
+            a->poolInactive && !a->unread && !a->alive && a->guid == 0 &&
+            b->alive && b->guid == 20052015 && !b->poolInactive && !b->unread &&
+            c->unread && !c->poolInactive && !c->alive && c->guid == 0;
+        if (!ok)
+            failures.push_back("pack spawns: inactive pool slot 20052021, live mate 20052015 and selected unread 20052020 are not distinguished");
+        // death then pool reroll: live -> dead with a pending respawn -> inactive after the roll picks 20052015 instead
+        Mob rolling = slot(20052021, true, true, false, true, true);
+        Facts g;
+        read({ rolling }, g);
+        PackSpawnFact const* liveFirst = find(g, 20052021);
+        rolling.alive = false; rolling.spawnLoaded = false; rolling.respawnPending = true;
+        Facts h;
+        read({ rolling }, h);
+        PackSpawnFact const* dead = find(h, 20052021);
+        rolling.respawnPending = false; rolling.poolSelected = false;
+        Facts i;
+        read({ rolling, live }, i);
+        PackSpawnFact const* inactiveAfter = find(i, 20052021);
+        PackSpawnFact const* rerolled = find(i, 20052015);
+        ok = liveFirst && liveFirst->alive && liveFirst->guid == 20052021 &&
+            dead && !dead->alive && dead->guid == 0 && !dead->unread && !dead->poolInactive &&
+            inactiveAfter && inactiveAfter->poolInactive && !inactiveAfter->unread && !inactiveAfter->alive &&
+            rerolled && rerolled->alive && rerolled->guid == 20052015;
+        if (!ok)
+            failures.push_back("pack spawns: death then pool reroll does not read live -> dead -> inactive + live mate");
+        if (failures.empty())
+            std::printf("pack spawns pool slots: inactive, live mate, selected unread, death then reroll: ok\n");
     }
     // the pull read's verdicts on the row's own spawns: a spawn the read classifies as Left is flagged (the pack hold
     // must not wait on a row dev clears at once), and a patrol-role spawn keeps its role for the hold's exclusion
