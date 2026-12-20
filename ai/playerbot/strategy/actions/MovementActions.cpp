@@ -4829,23 +4829,23 @@ bool MovementAction::StandLeashGuardedChase(WorldObject* obj, float distance, St
             WorldPosition chosen = route.back();
             for (std::size_t i = route.size(); i > 1; --i)
             {
-                WorldPosition const& near = route[i - 1];
-                WorldPosition const& far = route[i - 2];
-                float const nearD = near.distance(to);
+                WorldPosition const& nearPoint = route[i - 1];
+                WorldPosition const& farPoint = route[i - 2];
+                float const nearD = nearPoint.distance(to);
                 if (nearD >= standoff)
                 {
-                    chosen = near;
+                    chosen = nearPoint;
                     break;
                 }
-                float const farD = far.distance(to);
+                float const farD = farPoint.distance(to);
                 if (farD >= standoff)
                 {
                     float crossX = 0.0f, crossY = 0.0f, crossZ = 0.0f;
-                    if (ai::StandLeashStandoffCrossing(far.getX(), far.getY(), far.getZ(),
-                            near.getX(), near.getY(), near.getZ(),
+                    if (ai::StandLeashStandoffCrossing(farPoint.getX(), farPoint.getY(), farPoint.getZ(),
+                            nearPoint.getX(), nearPoint.getY(), nearPoint.getZ(),
                             to.getX(), to.getY(), to.getZ(), standoff, crossX, crossY, crossZ))
                     {
-                        chosen = WorldPosition(far.GetMapId(), crossX, crossY, crossZ);
+                        chosen = WorldPosition(farPoint.GetMapId(), crossX, crossY, crossZ);
                         break;
                     }
                 }
