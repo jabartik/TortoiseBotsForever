@@ -64697,6 +64697,30 @@ static void TestStandPullShotLosAheadKeepsWaitingForThePatroller()
     CHECK(Tick(r, f) == "pullback 9");
 }
 
+// The shot-gate wait walks the tank back to the stand only past the row's own step-off (step_off_yd), not a fixed 8 yd.
+static void TestShotGateWaitUsesTheRowStepOff()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    SetTuning(tuned);
+    DungeonPlan plan = PatrolPullPlan();
+    Facts f = WalkingPatrollerFacts(22.0f);
+    f.leadX += 10.0f; // 10 yd off the stand: past the default 8 yd, inside a 15 yd row
+    {
+        Run r = Start(&plan, 1);
+        Tick(r, f);
+        CHECK(Has(r.note, "back to the stand for the patrol pull"));
+    }
+    {
+        plan.steps[1].stepOffYd = 15.0f;
+        Run r = Start(&plan, 1);
+        Tick(r, f);
+        CHECK(!Has(r.note, "back to the stand for the patrol pull"));
+        CHECK(Has(r.note, "waiting for the patroller"));
+    }
+}
+
 static void TestStandPullShotLosAheadEndsAPullWhoseCastFailed()
 {
     DungeonPlan plan = PatrolPullPlan();
@@ -108821,6 +108845,7 @@ int main()
     TestStandPullShotLosAheadHoldsTheGateShot();
     TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();
     TestStandPullShotLosAheadKeepsWaitingForThePatroller();
+    TestShotGateWaitUsesTheRowStepOff();
     TestStandPullShotLosAheadEndsAPullWhoseCastFailed();
     TestStandPullShotLosAheadFillsTheUnitFact();
     TestAheadSightHoldsUsesTheWalkedPath();

@@ -32191,7 +32191,7 @@ inline bool WaitForPatroller(Run& r, const Facts& f, const PlanStep& s, std::uin
         const PlanStep* const st = StandPullRowStand(r);
         bool const bodyRow = StandPullBody(r, s);
         if (st && !BodyPullWalkActive(r) &&
-            ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) > kHoldReturnYd)
+            ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) > RowStepOffYd(s))
         {
             r.standPullShotGuid = 0;
             if (!WalkTo(r, f, st->x, st->y, st->z, false, dt, order, kArriveYd, bodyRow) && r.state == State::Running)
@@ -33377,7 +33377,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         {
             if (!Pullable(r, f, u) || r.standPullStatic.count(u.guid))
                 continue;
-            if (fromStand <= kHoldReturnYd && !u.patrols && !inShotOf(u) && !BodyPullStepOffEligible(r, f, s, u))
+            if (fromStand <= RowStepOffYd(s) && !u.patrols && !inShotOf(u) && !BodyPullStepOffEligible(r, f, s, u))
                 continue;
             considerAlt(u);
         }
@@ -34911,7 +34911,7 @@ inline bool StandPullOwnSpawnsDead(const Run& r, const Facts& f, const PlanStep&
     if (st && f.leadAlive)
     {
         float const fromStand = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z);
-        if (fromStand <= kHoldReturnYd)
+        if (fromStand <= RowStepOffYd(*cur))
             scanOk = true;
         else
         {
@@ -35708,7 +35708,7 @@ inline WanderRead ReadWanderHold(const Run& r, const Facts& f, const PlanStep& s
     if (!st || s.kind != PlanStepKind::Pull || !StandPullNoWalk(s) || !StandPullPullRow(r) || !ai::StepForTeam(s, f.team) ||
         !f.seen || !f.leadAlive || f.anyInCombat || r.standPullNoWalkAsked || r.stragglerGuid || r.bodyPullGuid ||
         BodyPullWalkActive(r) || r.standStepOffGuid || r.phase == Phase::AwaitPull || f.leadShotYd <= kShotMarginYd ||
-        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) > kHoldReturnYd)
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) > RowStepOffYd(s))
         return out;
     // A fight-back row whose party stands off the firing side (at its fight point): the gate walks the party back first, so the
     // wait starts once it is back there, never from the fight point.
