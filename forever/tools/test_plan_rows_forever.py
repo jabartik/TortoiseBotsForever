@@ -28483,6 +28483,96 @@ def test_scholomance_live_chain_fold_1220():
     return problems
 
 
+SCHOLO_HATCHLINGS_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_20_05_tortoisebots_plan_scholomance_hatchlings_stand_pull.sql')
+
+
+def test_scholomance_hatchlings_stand_pull_450():
+    """Scholomance step 450 (TBF #1265, Waterys SPEC 2): leg 5 pull group 8 (Handler 20091296 with four hatchlings, five
+    unit bindings, r6.9) gets a move to the cleared patrol point (177.948, 152.809, 109.523) right before it and becomes a
+    stand + no-walk pull (flags 16785408). Every leg 5 step and unit row from the old seq 7 on shifts by +1 together;
+    the other legs are untouched; header counts; idempotent."""
+    problems = []
+    if not os.path.exists(SCHOLO_HATCHLINGS_MIG):
+        return [f'{os.path.basename(SCHOLO_HATCHLINGS_MIG)} is missing']
+    text = open(SCHOLO_HATCHLINGS_MIG, encoding='utf-8').read()
+    name = os.path.basename(SCHOLO_HATCHLINGS_MIG)
+    if '-- scholomance: map 289, 11 legs, 664 steps, 129 pull groups, 377 unit rows' not in text:
+        problems.append('the header line lacks the 664 steps / 129 pull groups / 377 unit rows counts')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
+
+    before, before_units = final_plan('scholomance', skip=name)
+    got, got_units = apply_migration(before, before_units, text, 'scholomance', source=name)
+    if (len(got), len(got_units)) != (664, 377):
+        problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 664 and 377')
+    if sum(1 for s in got.values() if s['kind'] == 'pull') != 129:
+        problems.append('the plan does not have 129 pull rows')
+
+    mv = got.get((5, 7))
+    if mv is None or mv['kind'] != 'move' or any(abs(float(mv[c]) - w) > 0.001 for c, w in
+                                                  zip(('x', 'y', 'z'), (177.948, 152.809, 109.523))):
+        problems.append(f'leg 5 seq 7 is not the move to (177.948, 152.809, 109.523): {mv and (mv["kind"], mv["x"], mv["y"], mv["z"])}')
+    pull = got.get((5, 8))
+    if pull is None:
+        problems.append('leg 5 seq 8 is missing')
+    else:
+        if pull['kind'] != 'pull' or str(pull['entries']) != '10678,11257':
+            problems.append(f'leg 5 seq 8 is not the group 8 pull: {pull["kind"]} {pull["entries"]!r}')
+        if int(pull['flags']) != 16785408:
+            problems.append(f'leg 5 seq 8 flags are {pull["flags"]}, not 16785408 (stand + no walk)')
+        if abs(float(pull['radius']) - 6.9) > 0.001:
+            problems.append(f'leg 5 seq 8 radius is {pull["radius"]}, not 6.9')
+        if any(abs(float(pull[c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), (150.65, 153.53, 109.62))):
+            problems.append('leg 5 seq 8 moved: the pull centre must stay (150.65, 153.53, 109.62)')
+    prev = got.get((5, 6))
+    if prev is None or prev['kind'] != 'pull' or str(prev['entries']) != '10487':
+        problems.append('leg 5 seq 6 (group 7, 10487) must stay the pull right before the move')
+
+    want = [(0, 10678, 149.884, 149.281, 109.646), (1, 10678, 155.987, 149.970, 109.592),
+            (2, 10678, 153.062, 163.835, 109.625), (3, 11257, 149.615, 156.854, 109.651),
+            (4, 10678, 144.941, 153.085, 109.687)]
+    have = sorted((int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3),
+                   round(float(u['z']), 3)) for u in got_units if int(u['leg']) == 5 and int(u['seq']) == 8)
+    if have != want:
+        problems.append(f'leg 5 seq 8 units are {have}, not the five group 8 bindings')
+    if any(int(u['leg']) == 5 and int(u['seq']) == 7 for u in got_units):
+        problems.append('leg 5 seq 7 (a move) has unit rows')
+
+    # leg 5 from the old seq 7 on shifts by +1 with its units; everything else is unchanged
+    def step_view(s):
+        return tuple(s[c] for c in ('kind', 'x', 'y', 'z', 'radius', 'param', 'flags', 'entries'))
+    for (leg, seq), s in before.items():
+        if leg != 5:
+            if got.get((leg, seq)) != s:
+                problems.append(f'leg {leg} seq {seq} changed')
+                break
+        elif seq < 7:
+            if got.get((leg, seq)) != s:
+                problems.append(f'leg 5 seq {seq} changed')
+        elif seq > 7 and step_view(got[(5, seq + 1)]) != step_view(s):
+            problems.append(f'leg 5 seq {seq} did not shift to {seq + 1}')
+    def ukey(u, shift=0):
+        return (int(u['leg']), int(u['seq']) + shift, int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                round(float(u['y']), 3), round(float(u['z']), 3))
+    want_units = sorted(ukey(u, 1 if int(u['leg']) == 5 and int(u['seq']) >= 7 else 0) for u in before_units)
+    if sorted(ukey(u) for u in got_units) != want_units:
+        problems.append('the unit rows are not the old ones with leg 5 seq 7 and later shifted by +1')
+    stray = [(int(u['leg']), int(u['seq'])) for u in got_units
+             if got.get((int(u['leg']), int(u['seq'])), {}).get('kind') not in ('pull', 'boss')]
+    if stray:
+        problems.append(f'unit rows sit on non-pull/boss steps: {sorted(set(stray))[:8]}')
+    seqs = sorted(s for (l, s) in got if l == 5)
+    if seqs != list(range(len(seqs))):
+        problems.append('leg 5 seqs are not contiguous from 0')
+
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or sorted(ukey(u) for u in again_units) != sorted(ukey(u) for u in got_units):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
 SCHOLO_PULL_10469_MIG = os.path.join(
     ROOT, 'sql', 'world', '2026_12_19_05_tortoisebots_plan_scholomance_pull_10469_before_48.sql')
 
@@ -29541,6 +29631,11 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_pull_10469_before_48_1219()
     print('scholomance pull 10469 before 48 1219:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_hatchlings_stand_pull_450()
+    print('scholomance hatchlings stand pull 450:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
