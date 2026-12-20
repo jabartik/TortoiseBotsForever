@@ -396,7 +396,8 @@ struct StandPackReach
     bool patrols = false;                // it walks a patrol: its spot may move off the stand
     float x = 0.0f, y = 0.0f, z = 0.0f; // where it stands now
     float reachYd = 0.0f;                // its aggro reach (the aggro estimate's rule, the party's level)
-    bool reachable = true;               // a direct sight line or navmesh route reaches it from the tank (TortoiseBots.Run.BodyPullFloorFilter's floor read)
+    bool reachable = true;               // a direct sight line or navmesh route reaches it from the tank (TortoiseBots.Run.BodyPullFloorFilter's floor read)    std::uint32_t spawnId = 0;           // its DB spawn id (the body scan's expected-patroller wait); 0: not read
+    std::uint32_t spawnId = 0;           // its DB spawn id (the body scan's expected-patroller wait); 0: not read
 };
 
 // A dead member's body and the live units the glue read around it (Facts::rezBodies): no revive and no resurrection
@@ -20857,8 +20858,38 @@ TB_RUN_FN bool BodyPullScanOtherFloor(float unitZ, float scanZ, bool reachable)
     return std::fabs(unitZ - scanZ) > kBodyPullFloorDz && !reachable;
 }
 
+// #1265: the body pull's expected joiners. The plan already expects these units to join the fight (stratholme_live fold_chain
+// plan migration), so the join latch logs them and does not pause for them. Exact (plan key, leg, seq, entry, spawn) rows only;
+// any other outsider, or the same pair on another plan or seq, still pauses. Nothing else reads this table.
+struct BodyPullExpectedJoiner
+{
+    const char* plan;
+    std::uint8_t leg;
+    std::uint16_t seq;
+    std::uint32_t entry;
+    std::uint32_t spawnId;
+};
+
+inline constexpr BodyPullExpectedJoiner kBodyPullExpectedJoiners[] = {
+    {"stratholme_live", 0, 181, 10419, 20054083},
+    {"stratholme_live", 0, 181, 10418, 20054067},
+    {"stratholme_live", 0, 181, 10420, 20054115},
+};
+
+// The exact table lookup, shared by the join latch and the way scan's veto.
+inline bool BodyPullExpectedSpawn(const Run& r, const PlanStep& s, std::uint32_t entry, std::uint32_t spawnId)
+{
+    if (!r.plan || !spawnId)
+        return false;
+    for (const BodyPullExpectedJoiner& e : kBodyPullExpectedJoiners)
+        if (r.plan->name == e.plan && s.leg == e.leg && s.seq == e.seq && entry == e.entry && spawnId == e.spawnId)
+            return true;
+    return false;
+}
+
 // The way scan's veto (kPlanFlagStandPullBody): an idle unit outside the row within its reach of the way to the step-off point
-// pauses the row. True: the row paused.
+// pauses the row, except the expected patroller of the Stratholme 180 table, which the scan waits for (held, running). True: the row
+// paused or the scan is held.
 // The point is the step-off point the walk goes to (the claim's stored point, Run::bodyScanX/Y/Z).
 inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float pz)
 {
@@ -20867,6 +20898,8 @@ inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float p
         return false;
     ai::StandPullWalkPoint const from{ f.leadX, f.leadY, f.leadZ };
     ai::StandPullWalkPoint const to{ px, py, pz };
+    bool held = false;
+    std::string heldWhy;
     for (const StandPackReach& e : f.bodyPullReach)
     {
         if (e.guid && BodyPullRowOwnGuid(r, f, e.guid))
@@ -20879,6 +20912,14 @@ inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float p
         float const d = std::min(segYd, pointYd);
         if (d <= e.reachYd + kBodyPullIdleMarginYd)
         {
+            // #1265 Stratholme 180: the expected patroller (10419, spawn 20054083) walks on: the scan waits for it.
+            const PlanStep* const cur = Current(r);
+            if (e.entry == 10419 && cur && BodyPullExpectedSpawn(r, *cur, e.entry, e.spawnId))
+            {
+                held = true;
+                heldWhy = std::to_string(e.entry) + " " + GuidArg(e.guid) + " (" + Num(d) + " yd)";
+                continue;
+            }
             r.bodyScanGuid = 0;
             r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
             r.bodyScanMs = 0;
@@ -20892,6 +20933,13 @@ inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float p
                 " (its reach " + Num(e.reachYd) + "): pull it yourself, then .bot run resume, or .bot run skip");
             return true;
         }
+    }
+    if (held)
+    {
+        if (r.state == State::Running)
+            r.note = "body pull: waiting for the expected patroller " + heldWhy + " to clear the way to the step-off point " +
+                StandHoldPoint(px, py, pz);
+        return true;
     }
     return false;
 }
@@ -23813,24 +23861,6 @@ inline std::string BodyPullUnitText(const Facts& f, std::uint64_t guid)
     return GuidArg(guid);
 }
 
-// #1265: the body pull's expected joiners. The plan already expects these units to join the fight (stratholme_live fold_chain
-// plan migration), so the join latch logs them and does not pause for them. Exact (plan key, leg, seq, entry, spawn) rows only;
-// any other outsider, or the same pair on another plan or seq, still pauses. Nothing else reads this table.
-struct BodyPullExpectedJoiner
-{
-    const char* plan;
-    std::uint8_t leg;
-    std::uint16_t seq;
-    std::uint32_t entry;
-    std::uint32_t spawnId;
-};
-
-inline constexpr BodyPullExpectedJoiner kBodyPullExpectedJoiners[] = {
-    {"stratholme_live", 0, 181, 10419, 20054083},
-    {"stratholme_live", 0, 181, 10418, 20054067},
-    {"stratholme_live", 0, 181, 10420, 20054115},
-};
-
 inline bool BodyPullJoinerExpected(const Run& r, const PlanStep& s, const UnitFact& u)
 {
     if (!r.plan)
@@ -23842,12 +23872,7 @@ inline bool BodyPullJoinerExpected(const Run& r, const PlanStep& s, const UnitFa
         if (kept != r.stepFightLast.end())
             spawnId = kept->second.spawnId;
     }
-    if (!spawnId)
-        return false;
-    for (const BodyPullExpectedJoiner& e : kBodyPullExpectedJoiners)
-        if (r.plan->name == e.plan && s.leg == e.leg && s.seq == e.seq && u.entry == e.entry && spawnId == e.spawnId)
-            return true;
-    return false;
+    return BodyPullExpectedSpawn(r, s, u.entry, spawnId);
 }
 
 // kPlanFlagStandPullBody: a unit outside the row joined the body pull's fight. The pause waits for the fight to end.

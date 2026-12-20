@@ -467,6 +467,7 @@ struct RunnerPackObs
 {
     ObjectGuid guid;
     uint32 entry = 0;
+    uint32 spawnId = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float reachYd = 0.0f;
     bool inert = false;
@@ -499,6 +500,7 @@ bool ReadRunnerPacksImpl(Player* lead, ObjectGuid skip, float x, float y, float 
         RunnerPackObs pack;
         pack.guid = creature->GetGUID();
         pack.entry = creature->GetEntry();
+        pack.spawnId = creature->GetSpawnId();
         pack.x = creature->GetPositionX();
         pack.y = creature->GetPositionY();
         pack.z = creature->GetPositionZ();
@@ -4947,6 +4949,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 DungeonRun::StandPackReach reach;
                 reach.guid = c.H(p.guid);
                 reach.entry = p.entry;
+                reach.spawnId = p.spawnId;
                 reach.x = p.x;
                 reach.y = p.y;
                 reach.z = p.z;
