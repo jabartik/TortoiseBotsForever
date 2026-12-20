@@ -2838,16 +2838,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         lastMove.routePending = routePending;
         if (routePending)
         {
-            // The long route is being searched off the world thread; the bot asks again on its next turn and nothing
-            // failed. A walk toward this same destination goes on; a walk toward another one stops, so the bot does not
-            // head the wrong way (or drift from where it asked) while it waits.
-            if (bot->isMoving() && (lastMove.lastPath.empty() || lastMove.lastPath.GetBack().distance(endPos) > maxDistChange))
-            {
-                if (mover == bot)
-                    ai->StopMoving();
-                else
-                    mover->StopMoving();
-            }
+            // The long route is being searched off the world thread; the bot keeps what it is doing (a walk in progress
+            // goes on), asks again on its next turn, and nothing failed.
             SetDuration(sPlayerbotAIConfig.reactDelay);
             return true;
         }
