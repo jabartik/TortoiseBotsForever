@@ -28351,6 +28351,161 @@ def test_scholomance_live_chain_fold_1220():
     return problems
 
 
+SCHOLO_PULL_10469_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_19_05_tortoisebots_plan_scholomance_pull_10469_before_48.sql')
+
+
+def _scholo_step(seq, kind, x, y, z, radius=0.0, param=0, flags=0, entries='', comment=''):
+    return {'plan': 'scholomance', 'leg': 0, 'seq': seq, 'kind': kind, 'entry': 0, 'x': x, 'y': y, 'z': z,
+            'radius': radius, 'item': 0, 'param': param, 'flags': flags, 'timeout_s': 0, 'entries': entries,
+            'comment': comment, 'door': 0, 'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0}
+
+
+def _scholo_unit(seq, idx, entry, x, y, z, role='pack', comment=''):
+    return {'plan': 'scholomance', 'leg': 0, 'seq': seq, 'idx': idx, 'entry': entry, 'x': x, 'y': y, 'z': z,
+            'role': role, 'comment': comment}
+
+
+def test_scholomance_pull_10469_before_48_1219():
+    """Scholomance leg 0 (TBF #1265): round 31 copy A paused at step 48 (seq 48, the 10487 body pull) on the body-pull
+    scan veto "10469 0x94 stands 18.3 yd from the way to the step-off point 253.9 139.7 109.7 (its reach 15.5)".
+    10469 0x94 is the static spawn 20091333 (235.725 141.804 109.728), the first unit row of the group 26 pull (seq 56).
+    The migration adds a stand pull of 10469 at leg 0 seq 48 (stand seq 47, no walk, fought back at the seq 46 corridor
+    fight point) before the 10487 body pull, which gets a new fight point/stand at seq 51-52 and moves to seq 53; the
+    rest of leg 0 shifts, and group 26 loses 10469's entry and unit row. The shipped 640-row chain is untouched; the
+    migration is idempotent on the live chain."""
+    problems = []
+    if not os.path.exists(SCHOLO_PULL_10469_MIG):
+        return [f'{os.path.basename(SCHOLO_PULL_10469_MIG)} is missing']
+    text = open(SCHOLO_PULL_10469_MIG, encoding='utf-8').read()
+    if text.splitlines()[0] != '-- scholomance: map 289, 11 legs, 663 steps, 131 pull groups, 377 unit rows':
+        problems.append(f'header line is not the 663/131/377 count: {text.splitlines()[0]!r}')
+
+    spawns, _paths = P.read_spawns(289)
+    spawn = next((s for s in spawns if s['guid'] == 20091333), None)
+    if spawn is None or spawn['entry'] != 10469 or spawn['move'] != 0 or spawn['path'] != 0:
+        problems.append(f'spawn 20091333 is not the static 10469 spawn: {spawn!r}')
+    else:
+        print(f"   scholo pull 10469: spawn 20091333 is static at {spawn['x']:.3f} {spawn['y']:.3f} {spawn['z']:.3f}")
+        d_off = math.hypot(spawn['x'] - 253.9, spawn['y'] - 139.7)
+        d_stand = math.hypot(spawn['x'] - 258.133, spawn['y'] - 135.467)
+        if not (18.2 <= d_off <= 18.4) or not (23.2 <= d_stand <= 23.4):
+            problems.append(f'spawn 20091333 is {d_off:.2f} yd from the step-off point and {d_stand:.2f} yd from '
+                            f'the stand, not 18.3 and 23.3')
+
+    base_rows, base_units = final_plan('scholomance')
+    # applying the migration to the shipped 640-row chain changes nothing (guards match only the live chain)
+    got_base, got_base_units = apply_migration(base_rows, base_units, text, 'scholomance',
+                                               source=os.path.basename(SCHOLO_PULL_10469_MIG))
+    if got_base != base_rows or sorted(map(str, got_base_units)) != sorted(map(str, base_units)):
+        problems.append('the migration changes the shipped (640-row) chain although its guards should match nothing')
+
+    # the live-chain window around step 48 (r31-a: 660 steps, 377 units, 130 pull groups)
+    rows = {(leg, seq): dict(r) for (leg, seq), r in base_rows.items() if not (leg == 0 and seq >= 44)}
+    units = [dict(u) for u in base_units if not (int(u['leg']) == 0 and int(u['seq']) >= 44)]
+    live_steps = {
+        44: _scholo_step(44, 'move', 261.115, 119.406, 109.971),
+        45: _scholo_step(45, 'pull', 260.890, 130.610, 110.060, 5.0, 0, 0, '10489'),
+        46: _scholo_step(46, 'move', 261.115, 119.406, 109.971),
+        47: _scholo_step(47, 'move', 258.133, 135.467, 110.073),
+        48: _scholo_step(48, 'pull', 255.193, 154.582, 109.749, 5.0, 12, 620765312, '10487',
+                         'pull the hall patroller 20048781 (10487, lane 800487810) first: stand pull from seq 47, '
+                         'no walk, fought back at 261.1 119.4 (scholo-r22b: the plain pull at its east node drew group '
+                         '25, then Tutors; wipe)'),
+        49: _scholo_step(49, 'move', 255.000, 140.000, 110.000),
+        50: _scholo_step(50, 'pull', 275.088, 153.447, 109.868, 5.0, 30, 8192, '10477,10469,10498'),
+        53: _scholo_step(53, 'move', 260.500, 140.000, 109.900, comment='pull group 24 stand'),
+        54: _scholo_step(54, 'pull', 259.830, 164.620, 109.850, 5.0, 30, 8192, '10487'),
+        55: _scholo_step(55, 'move', 260.500, 140.000, 109.900),
+        56: _scholo_step(56, 'pull', 232.440, 141.410, 109.720, 5.0, 30, 8192, '10469,10477,10498',
+                         'pull group 26; stand pull from seq 53'),
+        57: _scholo_step(57, 'move', 259.834, 164.623, 109.848),
+        58: _scholo_step(58, 'pull', 241.210, 165.530, 109.740, 5.0, 30, 8192, '10477,10469'),
+        59: _scholo_step(59, 'move', 240.000, 148.000, 109.690),
+        60: _scholo_step(60, 'pull', 213.266, 143.690, 109.723, 12.0, 12, 8320, '11551,10469,10477'),
+    }
+    rows.update({(0, seq): r for seq, r in live_steps.items()})
+    units += [
+        _scholo_unit(48, 0, 10487, 177.948, 152.809, 109.523),
+        _scholo_unit(50, 0, 10477, 276.195, 150.866, 109.868),
+        _scholo_unit(50, 1, 10469, 272.357, 155.600, 109.865),
+        _scholo_unit(50, 2, 10498, 276.712, 153.875, 109.869),
+        _scholo_unit(54, 0, 10487, 259.834, 164.623, 109.848),
+        _scholo_unit(56, 0, 10469, 235.725, 141.804, 109.728),
+        _scholo_unit(56, 1, 10477, 232.765, 140.263, 109.724),
+        _scholo_unit(56, 2, 10498, 231.218, 143.303, 109.723),
+        _scholo_unit(56, 3, 10477, 230.069, 140.256, 109.723),
+        _scholo_unit(58, 0, 10477, 243.902, 164.119, 109.742),
+        _scholo_unit(58, 1, 10469, 242.655, 165.943, 109.739),
+        _scholo_unit(58, 2, 10469, 237.077, 166.516, 109.729),
+        _scholo_unit(60, 0, 11551, 219.244, 134.258, 109.723),
+        _scholo_unit(60, 1, 10469, 213.422, 145.911, 109.723),
+        _scholo_unit(60, 2, 10477, 210.077, 145.658, 109.817),
+        _scholo_unit(60, 3, 10469, 210.321, 148.933, 109.807),
+    ]
+    got, got_units = apply_migration(rows, units, text, 'scholomance',
+                                     source=os.path.basename(SCHOLO_PULL_10469_MIG))
+    # the new pull row at seq 48 (step 48): stand pull + no walk + fight back, one static 10469 unit row
+    p48 = got.get((0, 48))
+    if p48 is None:
+        problems.append('leg 0 seq 48 (the new 10469 pull) is missing')
+    else:
+        want_flags = 8192 | 16777216 | 67108864
+        if (p48['kind'] != 'pull' or int(p48['flags']) != want_flags or str(p48['entries']) != '10469'
+                or abs(float(p48['radius']) - 5.0) > 0.001 or int(p48['param']) != 30):
+            problems.append(f'leg 0 seq 48 is {p48["kind"]!r} flags {p48["flags"]!r} entries {p48["entries"]!r} '
+                            f'radius {p48["radius"]!r} param {p48["param"]!r}')
+        if any(abs(float(p48[c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), (235.725, 141.804, 109.728))):
+            problems.append(f'leg 0 seq 48 is at {p48["x"]} {p48["y"]} {p48["z"]}, not the 10469 spawn 235.725 141.804')
+        s47, s46, s51, s52 = (got.get((0, q)) for q in (47, 46, 51, 52))
+        if not s47 or s47['kind'] != 'move' or any(abs(float(s47[c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), (258.133, 135.467, 110.073))):
+            problems.append('leg 0 seq 47 is not the 258.133 135.467 110.073 stand before the new pull')
+        if not s46 or s46['kind'] != 'move' or any(abs(float(s46[c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), (261.115, 119.406, 109.971))):
+            problems.append('leg 0 seq 46 is not the corridor fight point before the new pull')
+        for q, s, xyz in ((51, s51, (261.115, 119.406, 109.971)), (52, s52, (258.133, 135.467, 110.073))):
+            if not s or s['kind'] != 'move' or any(abs(float(s[c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), xyz)):
+                problems.append(f'leg 0 seq {q} is not the {xyz} move for the 10487 body pull')
+    own48 = [u for u in got_units if int(u['leg']) == 0 and int(u['seq']) == 48]
+    if len(own48) != 1 or (int(own48[0]['idx']), int(own48[0]['entry'])) != (0, 10469) or any(
+            abs(float(own48[0][c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), (235.725, 141.804, 109.728))):
+        problems.append(f'leg 0 seq 48 does not own its one 10469 spawn unit row: {own48!r}')
+    # the 10487 body pull moves from seq 48 to seq 53, keeping its flags and unit row
+    b53 = got.get((0, 53))
+    if not b53 or b53['kind'] != 'pull' or int(b53['flags']) != 620765312 or str(b53['entries']) != '10487':
+        problems.append(f'leg 0 seq 53 is not the moved 10487 body pull: {b53!r}')
+    body_units = [u for u in got_units if int(u['leg']) == 0 and int(u['seq']) == 53]
+    if len(body_units) != 1 or (int(body_units[0]['idx']), int(body_units[0]['entry'])) != (0, 10487):
+        problems.append(f'leg 0 seq 53 does not own the 10487 unit row: {body_units!r}')
+    # group 26 keeps 10477/10498 only, reindexed idx 0-2, at its shifted seq 59
+    g26 = got.get((0, 59))
+    if not g26 or g26['kind'] != 'pull' or str(g26['entries']) != '10477,10498':
+        problems.append(f'leg 0 seq 59 is not group 26 with entries 10477,10498: {g26!r}')
+    g26_units = sorted([u for u in got_units if int(u['leg']) == 0 and int(u['seq']) == 59],
+                       key=lambda u: int(u['idx']))
+    if [(int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3)) for u in g26_units] != [
+            (0, 10477, 232.765, 140.263), (1, 10498, 231.218, 143.303), (2, 10477, 230.069, 140.256)]:
+        problems.append(f'leg 0 seq 59 unit rows are not the reindexed group 26 rows: {g26_units!r}')
+    # the other rows shift: old 48->53, 49->54, 50->55, 53..60 -> +3
+    for old_seq, new_seq in ((49, 54), (50, 55), (53, 56), (54, 57), (55, 58), (56, 59), (57, 60),
+                             (58, 61), (59, 62), (60, 63)):
+        old = rows[(0, old_seq)]
+        got_row = got.get((0, new_seq))
+        ok = got_row is not None and all(got_row[c] == old[c] for c in old if c not in ('seq', 'entries', 'comment'))
+        if old_seq == 56:
+            ok = ok and str(got_row['entries']) == '10477,10498'
+        if not ok:
+            problems.append(f'leg 0 seq {new_seq} is not old seq {old_seq} moved')
+    # idempotent on the live chain
+    again, again_units = apply_migration(got, got_units, text, 'scholomance',
+                                         source=os.path.basename(SCHOLO_PULL_10469_MIG))
+    if again != got or sorted(map(str, again_units)) != sorted(map(str, got_units)):
+        problems.append('the migration is not idempotent on the live chain')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -29244,6 +29399,11 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_live_chain_fold_1220()
     print('scholomance live chain fold 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_scholomance_pull_10469_before_48_1219()
+    print('scholomance pull 10469 before 48 1219:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
