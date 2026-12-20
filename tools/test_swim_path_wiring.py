@@ -373,7 +373,7 @@ class BreathWatchWiringTest(unittest.TestCase):
         # The queue is held, not popped-with-ok: the order stays pending and is executed after the surfacing ends.
         empty = ORDERS.index("if (rec->second.queue.empty())\n        return;")
         hold = ORDERS.index("if (ai::SurfacingForBreath(ai))")
-        run = ORDERS.index("while (!rec->second.queue.empty())")
+        run = ORDERS.index("run::DrainQueues(Recs(), guid, [&](BotRec& queued)")
         self.assertLess(empty, hold)
         self.assertLess(hold, run)
         block = ORDERS[hold:run]

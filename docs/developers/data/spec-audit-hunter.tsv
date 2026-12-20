@@ -14,8 +14,9 @@ beastmastery	spell	counterattack	no-talent	talent node the build does not take	a
 beastmastery	spell	cower	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterStrategy.cpp:684
 beastmastery	spell	deterrence	no-talent	talent node the build does not take	ai/playerbot/strategy/hunter/HunterStrategy.cpp:348
 beastmastery	spell	disengage	yes	trainer level 20	ai/playerbot/strategy/hunter/HunterStrategy.cpp:89
+beastmastery	spell	dismiss pet	yes	trainer	ai/playerbot/strategy/hunter/HunterStrategy.cpp:706
 beastmastery	spell	explosive trap	yes	trainer level 34	ai/playerbot/strategy/hunter/HunterStrategy.cpp:291
-beastmastery	spell	feed pet	yes	trainer	ai/playerbot/strategy/hunter/HunterStrategy.cpp:706
+beastmastery	spell	feed pet	yes	trainer	ai/playerbot/strategy/hunter/HunterStrategy.cpp:710
 beastmastery	spell	flare	yes	trainer level 32	ai/playerbot/strategy/hunter/HunterStrategy.cpp:119
 beastmastery	spell	freezing trap	yes	trainer level 20	ai/playerbot/strategy/hunter/HunterStrategy.cpp:449
 beastmastery	spell	frost trap	yes	trainer level 28	ai/playerbot/strategy/hunter/HunterStrategy.cpp:454
@@ -51,8 +52,9 @@ marksmanship	spell	counterattack	no-talent	talent node the build does not take	a
 marksmanship	spell	cower	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterStrategy.cpp:684
 marksmanship	spell	deterrence	no-talent	talent node the build does not take	ai/playerbot/strategy/hunter/HunterStrategy.cpp:348
 marksmanship	spell	disengage	yes	trainer level 20	ai/playerbot/strategy/hunter/HunterStrategy.cpp:89
+marksmanship	spell	dismiss pet	yes	trainer	ai/playerbot/strategy/hunter/HunterStrategy.cpp:706
 marksmanship	spell	explosive trap	yes	trainer level 34	ai/playerbot/strategy/hunter/HunterStrategy.cpp:291
-marksmanship	spell	feed pet	yes	trainer	ai/playerbot/strategy/hunter/HunterStrategy.cpp:706
+marksmanship	spell	feed pet	yes	trainer	ai/playerbot/strategy/hunter/HunterStrategy.cpp:710
 marksmanship	spell	flare	yes	trainer level 32	ai/playerbot/strategy/hunter/HunterStrategy.cpp:119
 marksmanship	spell	freezing trap	yes	trainer level 20	ai/playerbot/strategy/hunter/HunterStrategy.cpp:449
 marksmanship	spell	frost trap	yes	trainer level 28	ai/playerbot/strategy/hunter/HunterStrategy.cpp:454
@@ -88,8 +90,9 @@ survival	spell	counterattack	no-talent	talent node the build does not take	ai/pl
 survival	spell	cower	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterStrategy.cpp:684
 survival	spell	deterrence	no-talent	talent node the build does not take	ai/playerbot/strategy/hunter/HunterStrategy.cpp:348
 survival	spell	disengage	yes	trainer level 20	ai/playerbot/strategy/hunter/HunterStrategy.cpp:89
+survival	spell	dismiss pet	yes	trainer	ai/playerbot/strategy/hunter/HunterStrategy.cpp:706
 survival	spell	explosive trap	yes	trainer level 34	ai/playerbot/strategy/hunter/HunterStrategy.cpp:291
-survival	spell	feed pet	yes	trainer	ai/playerbot/strategy/hunter/HunterStrategy.cpp:706
+survival	spell	feed pet	yes	trainer	ai/playerbot/strategy/hunter/HunterStrategy.cpp:710
 survival	spell	flare	yes	trainer level 32	ai/playerbot/strategy/hunter/HunterStrategy.cpp:119
 survival	spell	freezing trap	yes	trainer level 20	ai/playerbot/strategy/hunter/HunterStrategy.cpp:449
 survival	spell	frost trap	yes	trainer level 28	ai/playerbot/strategy/hunter/HunterStrategy.cpp:454
@@ -197,54 +200,57 @@ beastmastery	condition	HasSpell(want)	unread	the regex cannot read want	ai/playe
 beastmastery	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:489
 beastmastery	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:497
 beastmastery	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:349
-beastmastery	condition	HasAura("aspect of the viper", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterTriggers.cpp:38
-beastmastery	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:47
-beastmastery	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:50
-beastmastery	condition	HasSpell("feign death")	live	trainer level 30	ai/playerbot/strategy/hunter/HunterTriggers.cpp:114
-beastmastery	condition	HasAura("aspect of the cheetah", bot)	live	trainer level 20	ai/playerbot/strategy/hunter/HunterTriggers.cpp:182
-beastmastery	condition	HasAura("aspect of the pack", bot)	live	trainer level 40	ai/playerbot/strategy/hunter/HunterTriggers.cpp:182
-beastmastery	condition	HasSpell("serpent sting")	live	trainer level 4	ai/playerbot/strategy/hunter/HunterTriggers.cpp:189
-beastmastery	condition	HasSpell("scorpid sting")	live	trainer level 22	ai/playerbot/strategy/hunter/HunterTriggers.cpp:189
-beastmastery	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterTriggers.cpp:189
+beastmastery	condition	HasSpell(TortoiseBots::kHunterLoneWolfSpellId)	unread	the regex cannot read TortoiseBots::kHunterLoneWolfSpellId	ai/playerbot/strategy/hunter/HunterTriggers.cpp:45
+beastmastery	condition	HasAura("aspect of the viper", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterTriggers.cpp:70
+beastmastery	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:79
+beastmastery	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:82
+beastmastery	condition	HasSpell("feign death")	live	trainer level 30	ai/playerbot/strategy/hunter/HunterTriggers.cpp:146
+beastmastery	condition	HasAura("aspect of the cheetah", bot)	live	trainer level 20	ai/playerbot/strategy/hunter/HunterTriggers.cpp:214
+beastmastery	condition	HasAura("aspect of the pack", bot)	live	trainer level 40	ai/playerbot/strategy/hunter/HunterTriggers.cpp:214
+beastmastery	condition	HasSpell("serpent sting")	live	trainer level 4	ai/playerbot/strategy/hunter/HunterTriggers.cpp:221
+beastmastery	condition	HasSpell("scorpid sting")	live	trainer level 22	ai/playerbot/strategy/hunter/HunterTriggers.cpp:221
+beastmastery	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterTriggers.cpp:221
 beastmastery	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:653
 beastmastery	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:696
-beastmastery	condition	HasSpell(1543)	live	spell id 1543 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:765
+beastmastery	condition	HasSpell(1543)	live	spell id 1543 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:772
 marksmanship	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/hunter/HunterActions.cpp:82
 marksmanship	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterActions.cpp:99
 marksmanship	condition	HasSpell(want)	unread	the regex cannot read want	ai/playerbot/strategy/hunter/HunterActions.cpp:478
 marksmanship	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:489
 marksmanship	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:497
 marksmanship	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:349
-marksmanship	condition	HasAura("aspect of the viper", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterTriggers.cpp:38
-marksmanship	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:47
-marksmanship	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:50
-marksmanship	condition	HasSpell("feign death")	live	trainer level 30	ai/playerbot/strategy/hunter/HunterTriggers.cpp:114
-marksmanship	condition	HasAura("aspect of the cheetah", bot)	live	trainer level 20	ai/playerbot/strategy/hunter/HunterTriggers.cpp:182
-marksmanship	condition	HasAura("aspect of the pack", bot)	live	trainer level 40	ai/playerbot/strategy/hunter/HunterTriggers.cpp:182
-marksmanship	condition	HasSpell("serpent sting")	live	trainer level 4	ai/playerbot/strategy/hunter/HunterTriggers.cpp:189
-marksmanship	condition	HasSpell("scorpid sting")	live	trainer level 22	ai/playerbot/strategy/hunter/HunterTriggers.cpp:189
-marksmanship	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterTriggers.cpp:189
+marksmanship	condition	HasSpell(TortoiseBots::kHunterLoneWolfSpellId)	unread	the regex cannot read TortoiseBots::kHunterLoneWolfSpellId	ai/playerbot/strategy/hunter/HunterTriggers.cpp:45
+marksmanship	condition	HasAura("aspect of the viper", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterTriggers.cpp:70
+marksmanship	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:79
+marksmanship	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:82
+marksmanship	condition	HasSpell("feign death")	live	trainer level 30	ai/playerbot/strategy/hunter/HunterTriggers.cpp:146
+marksmanship	condition	HasAura("aspect of the cheetah", bot)	live	trainer level 20	ai/playerbot/strategy/hunter/HunterTriggers.cpp:214
+marksmanship	condition	HasAura("aspect of the pack", bot)	live	trainer level 40	ai/playerbot/strategy/hunter/HunterTriggers.cpp:214
+marksmanship	condition	HasSpell("serpent sting")	live	trainer level 4	ai/playerbot/strategy/hunter/HunterTriggers.cpp:221
+marksmanship	condition	HasSpell("scorpid sting")	live	trainer level 22	ai/playerbot/strategy/hunter/HunterTriggers.cpp:221
+marksmanship	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterTriggers.cpp:221
 marksmanship	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:653
 marksmanship	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:696
-marksmanship	condition	HasSpell(1543)	live	spell id 1543 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:765
+marksmanship	condition	HasSpell(1543)	live	spell id 1543 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:772
 survival	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/hunter/HunterActions.cpp:82
 survival	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterActions.cpp:99
 survival	condition	HasSpell(want)	unread	the regex cannot read want	ai/playerbot/strategy/hunter/HunterActions.cpp:478
 survival	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:489
 survival	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:497
 survival	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:349
-survival	condition	HasAura("aspect of the viper", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterTriggers.cpp:38
-survival	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:47
-survival	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:50
-survival	condition	HasSpell("feign death")	live	trainer level 30	ai/playerbot/strategy/hunter/HunterTriggers.cpp:114
-survival	condition	HasAura("aspect of the cheetah", bot)	live	trainer level 20	ai/playerbot/strategy/hunter/HunterTriggers.cpp:182
-survival	condition	HasAura("aspect of the pack", bot)	live	trainer level 40	ai/playerbot/strategy/hunter/HunterTriggers.cpp:182
-survival	condition	HasSpell("serpent sting")	live	trainer level 4	ai/playerbot/strategy/hunter/HunterTriggers.cpp:189
-survival	condition	HasSpell("scorpid sting")	live	trainer level 22	ai/playerbot/strategy/hunter/HunterTriggers.cpp:189
-survival	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterTriggers.cpp:189
+survival	condition	HasSpell(TortoiseBots::kHunterLoneWolfSpellId)	unread	the regex cannot read TortoiseBots::kHunterLoneWolfSpellId	ai/playerbot/strategy/hunter/HunterTriggers.cpp:45
+survival	condition	HasAura("aspect of the viper", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterTriggers.cpp:70
+survival	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:79
+survival	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:82
+survival	condition	HasSpell("feign death")	live	trainer level 30	ai/playerbot/strategy/hunter/HunterTriggers.cpp:146
+survival	condition	HasAura("aspect of the cheetah", bot)	live	trainer level 20	ai/playerbot/strategy/hunter/HunterTriggers.cpp:214
+survival	condition	HasAura("aspect of the pack", bot)	live	trainer level 40	ai/playerbot/strategy/hunter/HunterTriggers.cpp:214
+survival	condition	HasSpell("serpent sting")	live	trainer level 4	ai/playerbot/strategy/hunter/HunterTriggers.cpp:221
+survival	condition	HasSpell("scorpid sting")	live	trainer level 22	ai/playerbot/strategy/hunter/HunterTriggers.cpp:221
+survival	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterTriggers.cpp:221
 survival	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:653
 survival	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:696
-survival	condition	HasSpell(1543)	live	spell id 1543 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:765
+survival	condition	HasSpell(1543)	live	spell id 1543 is in a known row	ai/playerbot/strategy/hunter/HunterTriggers.h:772
 -	forever-only	arcane resistance	not-cast	sources line,trainer; ids 24495;24508;24509;24510	forever/data/spell-audit/class-spells.csv:189
 -	forever-only	aspect of the falcon	not-cast	sources line; ids 469145	forever/data/spell-audit/class-spells.csv:193
 -	forever-only	barrage	not-cast	sources line,talent; ids 19461;19462;24691	forever/data/spell-audit/class-spells.csv:200

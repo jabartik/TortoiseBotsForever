@@ -13,6 +13,11 @@ namespace tuning
 // Re-reads every key, clamps each to its documented range (out of range: clamped, named in one log line) and sets the
 // run's tuning. World thread only (the config load runs there, as do the runs).
 void LoadConfig();
+// TortoiseBots.Run.CorruptAbort (default on, read by LoadConfig): a run record whose death containers fail their check aborts the
+// world server (a core of the first corrupt sight); off, the record is stopped and never ticked again.
+bool CorruptAbortOn();
+// TortoiseBots.Run.LedgeHold (default off, read by LoadConfig): plan rows' ledge lines bound the party during that row's fight.
+bool LedgeHoldOn();
 } // namespace tuning
 } // namespace run
 } // namespace TortoiseBots

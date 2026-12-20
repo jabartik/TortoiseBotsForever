@@ -66,6 +66,7 @@ namespace ai
         bool tankReleased = false; // no unit came to the stand for kStandPullTankGiveUpMs (DungeonRun::StandLeashTick): the tank goes to it
         bool packArrived = false;  // dmn-r10: a unit of the pulled pack stands within kStandPullChaseYd of the stand (DungeonRun::StandLeashAwayTick), latched for the fight
         std::uint32_t giveUpMs = 0; // the give-up's clock (Run::standLeashAwayMs, DungeonRun::StandLeashAwayTick): how long no engaged unit lost hp (running at the stand too, for the stall read), capped at kStandPullTankGiveUpMs
+        bool awayPull = false;     // TortoiseBots.Run.StandPullAwayLocate: the lead bot's off-lap pull is in flight; its actual walk is route-guarded
     };
 
     // One walk the member's reach would make toward a hostile.
@@ -240,6 +241,14 @@ namespace ai
         return target != 0 && explicitTarget == target && explicitTarget != automatedTarget;
     }
 
+    // A player's or GM's own pull order (not the run's or an automatic pull) keeps its target while that pull is active, like an
+    // explicit attack order: player control comes first. The pull strategy carries the order's provenance; only its own target
+    // is exempt.
+    inline bool StandPullPlayerPullOrder(std::uint64_t pullTarget, bool pullPlayerOrdered, std::uint64_t target)
+    {
+        return pullPlayerOrdered && target != 0 && pullTarget == target;
+    }
+
     // How far from the stand the member may stand: kStandPullHoldYd, or kStandPullChaseYd for melee once the fight has
     // run kStandPullComeMs.
     inline float StandPullLeashLimitYd(StandPullLeash const& l, bool melee)
@@ -260,7 +269,218 @@ namespace ai
     // this slack: only a pack near that route holds the core chase; one elsewhere in the 60 yd read does not.
     constexpr float kStandLeashChaseSlackYd = 6.0f;
     constexpr std::uint32_t kStandLeashChaseReadMs = 250; // the supervision reads a running chase's route (a navmesh walk) this often per member
+    constexpr std::uint32_t kStandLeashChasePathCacheMs = 250; // TortoiseBots.Run.ChasePathCache: the chase gate's route read cache window
+    constexpr float kStandLeashChasePathCacheOriginYd = 0.5f; // a member displaced off the cached route geometry beyond this reads it again
     constexpr float kStandLeashFollowSlotYd = 1.0f;       // a member this close to its formation slot stands in it: no guarded walk
+    constexpr float kStandLeashFollowSettleSlotYd = 0.5f; // a settled follow drops settlement when the slot moves farther than this
+    constexpr float kStandLeashWalkEndYd = 1.0f;          // a stopped walk this close to the endpoint it launched reached it
+    constexpr float kStandLeashWalkRouteEndYd = 0.25f;    // a launched walk this close (flat) to the full route's end is no clipped leg
+    constexpr std::uint32_t kStandLeashChaseFallbackRetryMs = 500; // a fallback that could not move retries after this long
+    constexpr float kStandLeashChaseFallbackRetryYd = 1.0f;        // ... or sooner after a meaningful position change
+    // TortoiseBots.Run.ChasePathCache: the core-chase gate's navmesh route read for one member, target and requested end point is
+    // reused for this window; another target, any moved end point (the cached tail still ends at the old goal, so a small slot or
+    // offset move can change which side of an idle pack the last segment passes), an expired window or the key off reads the route
+    // again.
+    inline bool StandLeashChasePathCacheHit(bool cacheOn, std::uint64_t targetKey, std::uint64_t cachedTargetKey,
+        float endX, float endY, float endZ, float cachedX, float cachedY, float cachedZ,
+        std::uint32_t nowMs, std::uint32_t readMs)
+    {
+        if (!cacheOn || targetKey != cachedTargetKey || nowMs - readMs >= kStandLeashChasePathCacheMs)
+            return false;
+        return endX == cachedX && endY == cachedY && endZ == cachedZ;
+    }
+
+    // TortoiseBots.Run.ChasePathCache: the cached route was read from the member's earlier position. The remaining tail starts at
+    // the member's current position and keeps only the vertices ahead of the segment it stands on, so a traversed prefix never
+    // supplies the escape distance the idle-pack guard measures from the current spot. False: the member left the route geometry,
+    // or it stands on the last vertex of a cached partial route that still falls short of the requested goal: the tail then has no
+    // movement and would hide the straight segment to that goal a fresh read checks.
+    template <typename PointAt, typename Append>
+    inline bool StandLeashChasePathCacheRemainingTail(float originX, float originY, float originZ,
+        float goalX, float goalY, float goalZ,
+        std::size_t routeCount, PointAt const& pointAt, Append const& append)
+    {
+        if (routeCount < 2)
+            return false;
+        StandPullWalkPoint const here{originX, originY, originZ};
+        int firstMatch = -1;
+        int lastMatch = -1;
+        int matchCount = 0;
+        for (std::size_t i = 1; i < routeCount; ++i)
+        {
+            float const d = StandPullSegmentDistanceYd(pointAt(i - 1), pointAt(i), here);
+            if (d <= kStandLeashChasePathCacheOriginYd)
+            {
+                if (firstMatch < 0)
+                    firstMatch = static_cast<int>(i - 1);
+                lastMatch = static_cast<int>(i - 1);
+                ++matchCount;
+            }
+        }
+        if (firstMatch < 0)
+            return false;
+        int segment = firstMatch;
+        if (matchCount > 1)
+        {
+            // More than one segment within the origin tolerance is ambiguous: nonconsecutive or overlapping geometry can drop
+            // an untraversed leg. Only two consecutive segments meeting at their shared vertex without backtracking over the
+            // same line establish progress; anything else is a cache miss (a fresh read from the current spot).
+            if (matchCount != 2 || lastMatch != firstMatch + 1)
+                return false;
+            StandPullWalkPoint const v = pointAt(static_cast<std::size_t>(lastMatch));
+            float const vx = v.x - originX, vy = v.y - originY, vz = v.z - originZ;
+            if (vx * vx + vy * vy + vz * vz >
+                kStandLeashChasePathCacheOriginYd * kStandLeashChasePathCacheOriginYd)
+                return false;
+            StandPullWalkPoint const a = pointAt(static_cast<std::size_t>(firstMatch));
+            StandPullWalkPoint const c = pointAt(static_cast<std::size_t>(lastMatch) + 1);
+            float const d1x = v.x - a.x, d1y = v.y - a.y, d1z = v.z - a.z;
+            float const d2x = c.x - v.x, d2y = c.y - v.y, d2z = c.z - v.z;
+            float const crossX = d1y * d2z - d1z * d2y;
+            float const crossY = d1z * d2x - d1x * d2z;
+            float const crossZ = d1x * d2y - d1y * d2x;
+            float const crossSq = crossX * crossX + crossY * crossY + crossZ * crossZ;
+            float const lenSq = (d1x * d1x + d1y * d1y + d1z * d1z) * (d2x * d2x + d2y * d2y + d2z * d2z);
+            float const dot = d1x * d2x + d1y * d2y + d1z * d2z;
+            // Segments that backtrack over the same line overlap; only the member standing on their shared vertex itself has
+            // clear progress (a spot along the overlap could belong to either leg).
+            if (crossSq <= 1e-6f * lenSq && dot < 0.0f && vx * vx + vy * vy + vz * vz > 1e-4f)
+                return false;
+            segment = lastMatch;
+        }
+        if (segment == static_cast<int>(routeCount) - 2)
+        {
+            StandPullWalkPoint const last = pointAt(routeCount - 1);
+            float const ex = last.x - originX, ey = last.y - originY, ez = last.z - originZ;
+            if (ex * ex + ey * ey + ez * ez <= kStandLeashChasePathCacheOriginYd * kStandLeashChasePathCacheOriginYd &&
+                (last.x != goalX || last.y != goalY || last.z != goalZ))
+                return false;
+        }
+        append(originX, originY, originZ);
+        for (std::size_t i = static_cast<std::size_t>(segment) + 1; i < routeCount; ++i)
+        {
+            StandPullWalkPoint const p = pointAt(i);
+            append(p.x, p.y, p.z);
+        }
+        return true;
+    }
+
+    // A guarded walk settles at the mesh-snapped end of its route only when it stopped where that route ended: a walk stopped short
+    // (a patrol crossing it, another move) is retried.
+    inline bool StandLeashWalkEndReached(float x, float y, float z, float endX, float endY, float endZ)
+    {
+        float const dx = x - endX, dy = y - endY, dz = z - endZ;
+        return dx * dx + dy * dy + dz * dz <= kStandLeashWalkEndYd * kStandLeashWalkEndYd;
+    }
+
+    // TortoiseBots.Run.ChasePathCache: a guarded walk's end belongs only to the spline the dispatch successfully launched:
+    // the recorded launch id must be the spline the member holds, and its endpoint must have been recorded with it (a failed
+    // launch leaves the previous, possibly completed spline in place).
+    inline bool StandLeashLaunchedWalkMatches(std::uint32_t currentSplineId, std::uint32_t launchedSplineId, bool launchEndSet)
+    {
+        return launchedSplineId != 0 && launchEndSet && currentSplineId == launchedSplineId;
+    }
+
+    // TortoiseBots.Run.ChasePathCache: a guarded fallback point move stays the same walk when the core's point generator replaces
+    // the spline the dispatch launched with its own path to the same destination (the generator initializes on the next motion
+    // update and re-launches a spline with a new id). A finished walk, a different destination or a non-point generator is not it.
+    inline bool StandLeashChaseFallbackWalkRuns(bool splineFinalized, std::uint32_t splineId, std::uint32_t launchedSplineId,
+        bool pointGenerator, float splineEndX, float splineEndY, float splineEndZ,
+        float walkEndX, float walkEndY, float walkEndZ)
+    {
+        if (splineFinalized)
+            return false;
+        if (splineId == launchedSplineId)
+            return true;
+        return pointGenerator && StandLeashWalkEndReached(splineEndX, splineEndY, splineEndZ, walkEndX, walkEndY, walkEndZ);
+    }
+
+    // A fallback chase walk that could not launch (no route progress or a refused move) is not asked for its route again every tick.
+    inline bool StandLeashChaseFallbackWaiting(bool cacheOn, bool blocked, std::uint32_t nowMs, std::uint32_t blockedMs,
+        float botX, float botY, float botZ, float blockedX, float blockedY, float blockedZ)
+    {
+        if (!cacheOn || !blocked || nowMs - blockedMs >= kStandLeashChaseFallbackRetryMs)
+            return false;
+        float const dx = botX - blockedX, dy = botY - blockedY, dz = botZ - blockedZ;
+        return dx * dx + dy * dy + dz * dz < kStandLeashChaseFallbackRetryYd * kStandLeashChaseFallbackRetryYd;
+    }
+
+    // TortoiseBots.Run.ChasePathCache: a settled fallback walk stays settled only for the target's own position: the running
+    // walk's two-yard tolerance must not keep a chase settled after the target steps onto reachable ground.
+    inline bool StandLeashChaseFallbackSettled(bool sameGuid, float targetX, float targetY, float targetZ,
+        float settledX, float settledY, float settledZ)
+    {
+        return sameGuid && targetX == settledX && targetY == settledY && targetZ == settledZ;
+    }
+
+    // TortoiseBots.Run.ChasePathCache: ClipPath removes the traversed origin prefix before it cuts the tail; a route keeps its
+    // full length when the original endpoint survived, even when only the origin point was removed.
+    inline bool StandLeashRouteEndKept(bool keptNonEmpty, float keptX, float keptY, float keptZ,
+        float routeX, float routeY, float routeZ)
+    {
+        return keptNonEmpty && keptX == routeX && keptY == routeY && keptZ == routeZ;
+    }
+
+    // TortoiseBots.Run.ChasePathCache: the pre-height-clamp dispatched route end is the planned route's own end only when
+    // ClipPath and DispatchMovement kept its tail (they can shorten a leg at a hazard, an enemy, an airborne point or a shaft,
+    // including a vertical drop at the same x/y); the height clamp itself only moves z afterwards.
+    inline bool StandLeashWalkEndIsRouteEnd(float endX, float endY, float endZ, float routeEndX, float routeEndY, float routeEndZ)
+    {
+        float const dx = endX - routeEndX, dy = endY - routeEndY, dz = endZ - routeEndZ;
+        return dx * dx + dy * dy + dz * dz <= kStandLeashWalkRouteEndYd * kStandLeashWalkRouteEndYd;
+    }
+
+    // TortoiseBots.Run.ChasePathCache: where the route segment far->near enters the target-centered standoff sphere. The
+    // segment's actual crossing keeps the standoff on a bending route; blending the endpoint distances can stop closer.
+    inline bool StandLeashStandoffCrossing(float farX, float farY, float farZ,
+        float nearX, float nearY, float nearZ, float targetX, float targetY, float targetZ,
+        float standoff, float& outX, float& outY, float& outZ)
+    {
+        float const dx = nearX - farX, dy = nearY - farY, dz = nearZ - farZ;
+        float const fx = farX - targetX, fy = farY - targetY, fz = farZ - targetZ;
+        float const a = dx * dx + dy * dy + dz * dz;
+        if (a <= 0.0f)
+            return false;
+        float const b = 2.0f * (fx * dx + fy * dy + fz * dz);
+        float const c = fx * fx + fy * fy + fz * fz - standoff * standoff;
+        float const disc = b * b - 4.0f * a * c;
+        if (disc < 0.0f)
+            return false;
+        float const root = std::sqrt(disc);
+        float const t1 = (-b - root) / (2.0f * a);
+        float const t2 = (-b + root) / (2.0f * a);
+        float t = -1.0f;
+        if (t1 >= 0.0f && t1 <= 1.0f)
+            t = t1;
+        else if (t2 >= 0.0f && t2 <= 1.0f)
+            t = t2;
+        if (t < 0.0f)
+            return false;
+        outX = farX + dx * t;
+        outY = farY + dy * t;
+        outZ = farZ + dz * t;
+        return true;
+    }
+
+    // TortoiseBots.Run.ChasePathCache: the off-mesh chase fallback may run when the ordinary guarded walk either arrived at its
+    // own end (the mesh snapped the ordinary goal off itself) or a fallback walk is being retried; a walk stopped short by
+    // supervision or another move retries the ordinary guard instead. A retry stays pending while a replacement movement runs.
+    inline bool StandLeashChaseFallbackAllowed(bool cacheOn, bool sameGoal, bool fallback, bool retryFallback,
+        bool stopped, bool stoppedAtOrdinaryWalkEnd)
+    {
+        if (!cacheOn || !sameGoal || fallback)
+            return false;
+        return stopped && (retryFallback || stoppedAtOrdinaryWalkEnd);
+    }
+
+    // TortoiseBots.Run.ChasePathCache: a stopped guarded follow settles only for the same (tightly matched) slot, at the full
+    // route's own end, with the walk's end genuinely off the slot: a moved slot, a clipped leg, an interrupted walk or a
+    // reachable slot retries the walk.
+    inline bool StandLeashFollowWalkSettles(bool cacheOn, bool walkOn, bool stopped, bool sameSlotSettled,
+        bool fullRouteEnd, bool atWalkEnd, bool walkEndOffSlot)
+    {
+        return cacheOn && walkOn && stopped && sameSlotSettled && fullRouteEnd && atWalkEnd && walkEndOffSlot;
+    }
 
     // dmn-r11 (Codex r11 high 2): a launched guarded route is read again against the live idle packs this often, spline id or not (a
     // patrol walks into a later segment after the launch).
@@ -478,6 +698,7 @@ namespace ai
     {
         StandLeashSource source = StandLeashSource::PointMove;
         bool isLead = false;                  // the run's lead bot (the leash's tank): never leashed
+        bool offLapPull = false;              // the lead bot's own off-lap pull in flight: only its route is guarded
         bool playerOrdered = false;           // the move serves the player-issued attack target: player control first
         bool tankFighting = true;             // StandPullTankHolds
         bool melee = false;                   // a melee member: the limit widens to kStandPullChaseYd after kStandPullComeMs
@@ -513,8 +734,11 @@ namespace ai
     // while an idle pack is in the read is no walk (it could be anywhere). Asked alone by the dispatch on the route it launches.
     inline bool StandLeashRouteHeld(StandPullLeash const& l, StandLeashMoveFacts const& f)
     {
-        if (StandLeashPhaseOf(l, f.tankFighting) == StandLeashPhase::Off || f.isLead || f.playerOrdered ||
-            f.source == StandLeashSource::Hazard || !StandLeashSourceWalksRoute(f.source))
+        bool const offLap = f.offLapPull && !f.playerOrdered && f.source != StandLeashSource::Hazard &&
+            StandLeashSourceWalksRoute(f.source);
+        if (!offLap && (StandLeashPhaseOf(l, f.tankFighting) == StandLeashPhase::Off || f.isLead))
+            return false;
+        if (f.playerOrdered || f.source == StandLeashSource::Hazard || !StandLeashSourceWalksRoute(f.source))
             return false;
         return f.routeCrossesIdlePack || (f.idlePackInRead && !f.routeStated);
     }
@@ -601,6 +825,91 @@ namespace ai
         return StandLeashJudgeMove(l, withRings);
     }
 
+    // fu-pet-stays-at-stand-1215: the party pet is kept at the stand during a stand-pull leash (key AiPlayerbot.DungeonRunStandPullPetStay).
+    // A pet that is out (its victim past kStandPullChaseYd, or itself past kStandPullPetStrayYd) is parked: passive, stopped and called
+    // back to its owner; a parked pet within kStandPullPetBackYd of the stand gets its stance back. Read from the member's own leash
+    // (StandLeashOfMember), never the phase-gated facts: membersSuspended, tankReleased, packArrived and phase are not read here (H1).
+    constexpr float kStandPullPetStrayYd = 12.0f; // a pet farther than this from the stand is parked and called back
+    constexpr float kStandPullPetBackYd = 8.0f;   // a parked pet this close to the stand gets its stance back
+
+    struct StandLeashPetFacts
+    {
+        bool keyOn = false;          // AiPlayerbot.DungeonRunStandPullPetStay
+        bool leashRead = false;      // TortoiseBots::run::StandLeashOfMember returned true
+        bool ownerIsLead = false;    // TortoiseBots::run::StandLeashLeadOfMember(owner)
+        bool ownerAlive = true;
+        bool petAlive = true;
+        bool playerOrdered = false;  // the pet's victim is the player-ordered attack target (ai::StandPullPlayerOrdered)
+        bool parked = false;         // this hold parked the pet already (saved stance present for this pet guid)
+        float petDistYd = 0.0f;      // pet to stand, StandPullLeashDistance
+        bool petBesideOwner = false; // pet within kStandPullPetBackYd of its owner (the pet is back with its owner)
+        float ownerDistYd = 0.0f;    // owner to stand, StandPullLeashDistance
+        bool hasVictim = false;
+        float victimDistYd = 0.0f;   // pet's victim to stand
+    };
+
+    // None: nothing to do (no hold of ours, nothing wrong). Release: restore the saved stance (only if parked). Park: save the stance once,
+    // set passive, AttackStop, COMMAND_FOLLOW (throttled). Keep: parked and not back yet: stay passive, resend FOLLOW (throttled).
+    enum class StandLeashPetStay : std::uint8_t { None, Release, Park, Keep };
+
+    inline StandLeashPetStay StandLeashPetStayJudge(StandPullLeash const& l, bool tankFighting, StandLeashPetFacts const& f)
+    {
+        if (!f.keyOn || !f.leashRead || !l.on || !tankFighting || f.ownerIsLead || !f.ownerAlive || !f.petAlive || f.playerOrdered)
+            return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
+        // An owner past the release radius cannot be followed back to it (FOLLOW is the owner's spot): nothing is parked for it, and a
+        // parked pet is released. Checked before the park too: a pet parked and released each tick cut its own attacks (Codex r3 medium).
+        if (f.ownerDistYd > kStandPullPetBackYd)
+            return f.parked ? StandLeashPetStay::Release : StandLeashPetStay::None;
+        if (f.parked)
+        {
+            bool const victimOut = f.hasVictim && f.victimDistYd > kStandPullChaseYd;
+            if (f.petDistYd <= kStandPullPetBackYd && !victimOut)
+                return StandLeashPetStay::Release;
+            // A pet settled beside its owner at the stand cannot step closer (the formation slot may sit outside the radius): released,
+            // unless it or its victim is still past the park edge (the park rule would park it again, so it stays parked: no cycle).
+            return f.petBesideOwner && !victimOut && f.petDistYd <= kStandPullPetStrayYd
+                ? StandLeashPetStay::Release : StandLeashPetStay::Keep;
+        }
+        if (f.hasVictim && f.victimDistYd > kStandPullChaseYd)
+            return StandLeashPetStay::Park;
+        if (f.petDistYd > kStandPullPetStrayYd)
+            return StandLeashPetStay::Park;
+        return StandLeashPetStay::None;
+    }
+
+    // During Keep, a newly acquired victim or non-passive stance must be stopped at once regardless of the follow throttle; only
+    // redundant follow commands (already passive, no victim, no pending CommandAttack) are throttled.
+    inline bool StandLeashPetShouldStopNow(StandLeashPetStay verdict, bool petPassive, bool hasVictim)
+    {
+        return verdict == StandLeashPetStay::Park || !petPassive || hasVictim;
+    }
+
+    inline bool StandLeashPetShouldThrottleFollow(StandLeashPetStay verdict, bool hasVictim, bool cmdAttack, bool ownerMounted)
+    {
+        return verdict != StandLeashPetStay::Park && !hasVictim && !(cmdAttack && !ownerMounted);
+    }
+
+    // The stance a pet is parked with is saved once. A pet already passive (the pull hold's or the charm hold's park) keeps THEIR saved
+    // stance, never PASSIVE from another hold; a pet that is not passive keeps its own; passive with no other hold is the player's PASSIVE.
+    inline int StandLeashSavedStanceToKeep(int current, bool currentPassive, int pullSaved, int charmSaved, int noSaved)
+    {
+        if (!currentPassive)
+            return current;
+        if (pullSaved != noSaved)
+            return pullSaved;
+        if (charmSaved != noSaved)
+            return charmSaved;
+        return current;
+    }
+
+    // An autosave (the core's save hook) keeps a live pull or charm hold: it writes no stance over a passive pet they own, since that
+    // write releases the pet until the hold's own end. The save then keeps the passive stance it has. False: the save may write the
+    // held stance (a logout or a death, which the brain's drop and the owner's death write first, or a pet the leash alone parked).
+    inline bool StandLeashSaveKeepsLiveHold(bool keepLiveHold, bool pullHeld, bool charmHeld)
+    {
+        return keepLiveHold && (pullHeld || charmHeld);
+    }
+
     // The one guarded route object (MovementActions.cpp: dispatched unchanged): the spline a guarded move launched is recorded with its
     // id; every tick the member's running spline is asked against it. The same spline: Keep. Another one (the point generator's
     // re-path after a speed change or a root, a later move): Judge, and the new route walks on only if it passes the same guard.
@@ -619,6 +928,28 @@ namespace ai
         if (splineFinalized)
             return moveAlive ? StandLeashRouteCheck::Keep : StandLeashRouteCheck::Forget;
         return sameSpline ? StandLeashRouteCheck::Keep : StandLeashRouteCheck::Judge;
+    }
+
+    // TortoiseBots.Run.LeashLivePath: a point spline running while the leash holds the member but with no guarded-route record
+    // (a move launched before the leash took hold) is read from its live spline before it walks on. The supervisor reads its
+    // remaining route and destination, records it only after both pass the same guard, and stops one that fails.
+    inline bool StandLeashLivePointPathRead(StandLeashPhase phase, bool keyOn, bool pointMoveAlive, bool splineFinalized,
+        bool spellCharge = false)
+    {
+        return keyOn && phase != StandLeashPhase::Off && pointMoveAlive && !splineFinalized && !spellCharge;
+    }
+
+    // TortoiseBots.Run.LeashLivePath: an exempt movement is followed through the point generator that owns it (its
+    // initialization and re-paths launch new splines under the same generator) or, for a raw spline with no generator, while that
+    // spline stands. A different generator, or a point generator taking over a raw spline, is a replacement: retire the exemption.
+    inline bool StandLeashExemptMoveStillOwns(bool recordedGenerator, bool sameGenerator, bool recordedSpline, bool sameSpline,
+        bool pointGeneratorAlive)
+    {
+        if (recordedGenerator)
+            return sameGenerator;
+        if (pointGeneratorAlive)
+            return false;
+        return recordedSpline && sameSpline;
     }
 
     // The swim hand-off's route: the core replaces the spline's first vertex with the swimmer's actual position, so the route the guard
@@ -703,6 +1034,30 @@ namespace ai
         if (StandPullLeashDistance(r.bx, r.by, r.bz, wx, wy, wz) <= kStandPullEdgeMarginYd)
             return StandPullReach::Hold; // already on its edge point
         return StandPullReach::EdgeMove;
+    }
+
+    // Whether a hostile reach may land at (x, y, z): inside the member's stand limit (the chase edge for a melee defence),
+    // or beyond it when a defence target stands where the edge point cannot reach or see it (the reach's Free defence).
+    // A route bending around a ledge must not put the landing past the edge the reach holds.
+    inline bool StandPullReachPointAllowed(StandPullLeash const& l, StandPullReachFacts const& r, float x, float y, float z)
+    {
+        if (!l.on || !r.tankFighting || l.membersSuspended)
+            return true;
+        bool const defence = r.targetHitsParty || (r.melee && r.tanksTarget);
+        float const limit = defence && r.melee ? kStandPullChaseYd : StandPullLeashLimitYd(l, r.melee);
+        if (StandPullLeashDistance(x, y, z, l.x, l.y, l.z) <= limit)
+            return true;
+        float const target = StandPullLeashDistance(r.tx, r.ty, r.tz, l.x, l.y, l.z);
+        return defence && (!StandPullReachableFromEdge(limit, r.reachYd, target) || !r.pointSees);
+    }
+
+    // TortoiseBots.Run.ChasePathCache: the fallback landing's reach is the one the reach action made its verdict with (a
+    // qualified spell's own range), not the role's generic spell range; an unset range keeps the melee/spell defaults.
+    inline float StandLeashFallbackReachYd(float reachYd, bool melee, float meleeDistanceYd, float spellRangeYd)
+    {
+        if (reachYd > 0.0f)
+            return reachYd;
+        return melee ? meleeDistanceYd : spellRangeYd;
     }
 
     // The release's hold on a chase ALREADY under way, for the per-tick supervision: StandPullLeashReach holds a new reach to a unit

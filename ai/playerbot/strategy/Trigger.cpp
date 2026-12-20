@@ -4,6 +4,7 @@
 #include "Action.h"
 #include "Unit.h"
 #include "Value.h"
+#include "host/TbPerfGuard.h"
 
 using namespace ai;
 
@@ -34,6 +35,13 @@ Event Trigger::Check()
 		else
 			return Event(getName());
 	}
+
+    if (TortoiseBots::perfguard::Recording())
+    {
+        Engine* e = ai ? ai->GetCurrentEngine() : nullptr;
+        TortoiseBots::perfguard::Work("engine", "triggers.isactive", getName().c_str(),
+            e ? e->GetQueueSize() : -1, e ? e->GetTriggerCheckCount() : -1);
+    }
 
 	if (IsActive())
 	{

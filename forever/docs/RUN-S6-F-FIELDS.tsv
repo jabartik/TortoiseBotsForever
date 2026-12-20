@@ -126,9 +126,9 @@ patrollers	1790	A	filled	11	grid search of the step's entries, classified by the
 standPatrols	1794	no	filled	1	on a stand-pull pull row with a shot, out of combat (fx::StandPatrolsWanted, #943): one grid scan of unfriendly units (AnyUnfriendlyUnitInObjectRangeCheck) out to max(kStandPullClearMaxYd, shot + kStandPullPathClearYd); hostile, alive, out of combat, WAYPOINT or a living WAYPOINT leader's follower, on the row's floor (lead/row z band +-kPackResidueZYd), not the row's own, the 16 nearest (fx::FillStandPatrols)
 standPullOwnRead	1798	no	filled	1	on a stand-pull pull row, the lead alive (fx::StandPullOwnWanted, #942): the formations (FormationOf) of the row's own spawns (fx::StandPullOwnSpawnIds: its matched spawns; of an entry no unit row names, the spawns in radius + kSpawnOwnTolYd no later step owns), resolved by spawn id (Map::GetCreatureBySpawnId), each once (fx::FillStandPullOwn)
 standPullOwnAlive	1799	no	filled	1	the standPullOwnRead formations with a member alive (CreatureGroup::HasAliveMembers; no group: the creature), each once (fx::FillStandPullOwn, #942)
+standPullOwnUnread	2677	no	filled	1	an own observation was unresolved (a despawned spawn or a loaded dead body whose formation has a visible or unloaded member, or an unloaded spawn: fx::StandPullOwnObs::unread), read into Facts::standPullOwnUnread by fx::FillStandPullOwn; the unseen stand-pull completion holds the row
 standPullOwnStealthed	2447	no	filled	1	the standPullOwnAlive formations whose every alive body of the row's own spawns and every other alive loaded member of the group (Map::GetCreatureBySpawnIdStore, Creature::GetFormation) carries a stealth or invisibility aura (IsStealthed) and none is in combat (Creature::IsInCombat), each once (fx::FillStandPullOwn); DungeonRun::StandPullStealthedPass passes the row
 standPullOwnNearestYd	2624	no	filled	2	the nearest alive own body distance from the row's point, read by the host per own body and per formation member (TbRunFacts.cpp CoreStepWorld::StandPullOwn; fx::FillStandPullOwn); the stealth bait's timeout note names it (DungeonRunPolicy.h StealthBaitTick)
-standPullOwnUnread	2633	no	filled	2	the stealth bait's unread flag: FillStandPullOwn (forever/src/host/run/TbRunFactsPure.h) sets it when an own spawn of the stand-pull row is not read this tick; the bait's death clock then keeps running and the stand-pull all-dead check does not read the formation dead (DungeonRunPolicy.h, the two standPullOwnUnread reads)
 standPullOwnSpawns	2172	check	filled	1	the stand-pull read's own units and their formations (ScopeStandPullFacts / FillStandPullUnits, forever/src/host/run/TbRunFactsPure.h), read by the map threads' chase veto (DungeonRun::StandChaseVetoOwnUnit, runtime/DungeonRunPolicy.h)
 standPullOwnFormations	2173	check	filled	1	the stand-pull read's own units and their formations (ScopeStandPullFacts / FillStandPullUnits, forever/src/host/run/TbRunFactsPure.h), read by the map threads' chase veto (DungeonRun::StandChaseVetoOwnUnit, runtime/DungeonRunPolicy.h)
 packResidue	1802	A	filled	13	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942) and cycleMs (one lap of the patrol's waypoint path, #1028)
@@ -180,6 +180,8 @@ lootAheadItemHeld	2747	yes	filled	1	some party bot carries the loot-ahead row it
 lootAheadHolder	2748	yes	filled	1	the first party bot whose bags hold the loot-ahead item
 lootAheadCarrier	2749	yes	filled	1	the default bot for the loot-ahead order (the lead bot), or the bot the order went to
 lootAheadTurn	2750	yes	filled	1	the party bot whose round-robin turn the loot-ahead corpse is (CorpseObs::turn from the corpse's loot view)
+lootAheadLootersRead	2859	yes	filled	1	the loot-ahead corpse read which party bots may loot the wanted item (CorpseObs::lootersRead)
+lootAheadLooters	2860	yes	filled	1	the party bots that may loot the wanted item (CorpseObs::looters, Creature::GetLootForPlayer + LootItem::GetUiTypeForPlayer)
 lootAheadReply	2751	yes	filled	1	the loot-ahead task answer from StateOf once the order is out (0 none, 1 ACK, 2 ERR)
 lootAheadText	2752	yes	filled	1	the loot-ahead task answer text
 lootAheadLost	2753	yes	filled	1	true when the ordered loot-ahead carrier departed or its matching host task is gone
@@ -188,6 +190,10 @@ lootAheadBodyRemainSec	2773	yes	filled	1	the marked loot-ahead dead body's Corps
 lootAheadPackUnits	2767	yes	filled	0	the plan unit rows near a point for the loot-ahead pack veto (TbRunFacts.cpp ReadLead): UnitsOfPlan + CheckPlanOnMap matched spawns + SpawnAliveOnMap, read while a loot-ahead death is pending or active
 lootAheadPackRowsRead	2803	yes	filled	1	true when serializable nearby plan unit rows (lootAheadPackRows) were read for the active loot-ahead corpse or loot step target
 lootAheadPackRows	2804	yes	filled	1	serializable plan unit rows near the active loot-ahead corpse or loot step target for decision capture and replay
+lootAheadOnDeath	2867	A	config	6	TortoiseBots.Run.LootAheadOnDeath (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig); the key that turns loot-ahead on death on
+lootAheadDeadRead	2868	yes	filled	3	the dead bodies of the wanted entries within 80 yd of the lead read (StepWorld::LootAheadBodies, TbRunFacts.cpp CoreStepWorld) while a fight, its grace or a death record needs them (ReadLootAheadDeadFacts)
+lootAheadDead	2869	yes	filled	3	the dead bodies listed by that read, each with its entry, place, corpse time left and the party's loot view of the wanted item (dead bodies only)
+wipeReturnOwnStand	2584	A	config	2	TortoiseBots.Run.WipeReturnOwnStand (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that lets a wipe's return pass its own pull's firing stand (WipeOwnStandExempt)
 bossPatrolCycleMs	1960	yes	filled	1	the boss step own spawn waypoint path (sWaypointMgr, creature_addon or creature_template_addon PathId): one full round at the path speed, its node delays and a script's waypoint pause included
 bossGateStacks	1878	A	forced	2	no pull gate: ai_boss_tactic has no row for map 389 and boss tactics are not ported (stacks -1, rest 0/empty)
 bossGateSpell	1879	yes	forced	1	no pull gate: ai_boss_tactic has no row for map 389 and boss tactics are not ported (stacks -1, rest 0/empty)
@@ -310,6 +316,7 @@ holdAheadZ	2041	no	skipped	2	not read by an RFC run (firing stand, shot, stand-p
 autoCc	2045	A	config	13	PlayerbotAIConfig (DungeonRunAutoCc/Above/Risky), copied once per read; the risky families only with DungeonRunAutoCc on
 autoCcRisky	2046	no	config	1	PlayerbotAIConfig (DungeonRunAutoCc/Above/Risky), copied once per read; the risky families only with DungeonRunAutoCc on
 autoCcAbove	2047	no	config	2	PlayerbotAIConfig (DungeonRunAutoCc/Above/Risky), copied once per read; the risky families only with DungeonRunAutoCc on
+lowKillFirstPct	2973	no	config	1	PlayerbotAIConfig (AiPlayerbot.DungeonRunLowKillFirstPct), copied once per read; 0 off
 leadTargetGuid	2048	no	filled	3	the lead bot's selected target as a guid handle, read when the automatic crowd control is on
 totemFocus	2052	A	forced	6	forced off whatever the conf says: the readers of these features (aggro estimate, firing stand, totems, nests, straggler pull) are not ported
 auraGatedTargets	2053	yes	forced	1	forced off whatever the conf says: the readers of these features (aggro estimate, firing stand, totems, nests, straggler pull) are not ported
@@ -354,3 +361,21 @@ standPullLeash	2585	A	config	1	PlayerbotAIConfig DungeonRunStandPullLeash (defau
 leadPullRead	2560	A	filled	1	PullStrategy::Get(lead ai): the guard read asked the lead bot pull strategy (#1016; read in fights, with leadPullActive)
 leadPullActive	2561	A	filled	1	PullStrategy::HasPullStarted() || IsCommandActive() of the lead bot (TbRunFacts.cpp ReadGuard): the pullback is still running; the stand pull tank walk back waits for its end (DungeonRunPolicy.h StandHoldPartyJoined)
 standPullPlainFallback	2679	A	config	2	PlayerbotAIConfig (AiPlayerbot.DungeonRunStandPullPlainFallback, #1028), copied once per read
+standPullShotAbortYd	3111	A	config	2	TortoiseBots.Run.StandPullShotAbortYd (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that bounds a no-walk stand-pull row's shot walk before the abort
+pullCastLosFailed	3164	A	filled	1	the lead bot's failed pull cast read from its BotSession (TortoiseBots.Run.StandPullShotLosAhead): a newer SPELL_FAILED_LINE_OF_SIGHT failure while AwaitPull; the policy ends the pull at once
+bodyPullReach	3051	A	filled	2	the body pull's way scan around the step-off point (Run::bodyScanX/Y/Z, claimed by Run::bodyScanGuid): live hostiles neither inert nor evading (ReadRunnerPacksImpl in TbRunFacts.cpp ReadFacts), read only on a body-pull step; the policy's way scan reads each entry's place and reach
+bodyPullReachFor	3052	A	filled	2	the unit handle (Facts::bodyPullReach) the body-pull way scan answered for (Run::bodyScanGuid), 0 until read or when the read gave up
+standPullOwnBodies	2698	no	filled	1	a living body of each own formation (StandPullOwnObs bodyGuid/entry/x/y/z/attackable/bodyStealthed/evading/health/maxHealth, the row's own read in TbRunFacts.cpp StandPullOwn), filled by FillStandPullOwn (forever/src/host/run/TbRunFactsPure.h); the off-lap locate pulls it where it stands
+standPullAwayLocateRead	2701	no	filled	1	Run::standPullAwayLocateWanted (TortoiseBots.Run.StandPullAwayLocate): CoreStepWorld::AwayRoute (TbRunFacts.cpp) resolves the body by guid, QueryPath from the lead bot, ReadRunnerPacksImpl along the route (reach + kLiveHostileMarginYd), read once per request
+standPullAwayLocateFor	2702	no	filled	1	the own formation the off-lap locate answer is for (Run::standPullAwayLocateWanted)
+standPullAwayLocatePathOk	2703	no	filled	1	the off-lap body's route from the lead bot is complete (QueryPath, NavPathReaches)
+standPullAwayLocateBlocked	2704	no	filled	1	another live pack's reach plus kLiveHostileMarginYd lies along the off-lap body's route (ReadRunnerPacksImpl along the route)
+standPullAwayLocateBlockEntry	2705	no	filled	1	the blocking pack unit's entry
+standPullAwayLocateBlockGuid	2706	no	filled	1	the blocking pack unit's guid key
+standPullAwayLocateBlockYd	2707	no	filled	1	the blocking pack unit's distance from the route
+standPullAwayLocateBlockReachYd	2708	no	filled	1	the blocking pack unit's aggro reach
+taskBagsComplete	2971	no	filled	1	set by ReadTaskFacts / ReadStepFacts from the task bag read completeness
+taskBagsRow	2972	no	filled	1	set by ReadTaskFacts / ReadStepFacts to the step the bags were read for
+taskBagsUnresolved	2973	no	filled	1	member guid keys the task bag read could not resolve
+taskCarrierPinned	2974	no	filled	1	an outstanding task order pinned the carrier
+taskItemHolders	2975	no	filled	1	holders of the task row item with guid, remaining lifetime and eligibility

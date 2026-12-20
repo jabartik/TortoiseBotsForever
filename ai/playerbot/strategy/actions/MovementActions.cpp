@@ -1570,7 +1570,57 @@ void MovementAction::UpdateFlyingState(
 {
 }
 
-bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch)
+// The last point of the bot's current spline, when it holds points.
+static bool StandLeashSplineEnd(Player* bot, float& x, float& y, float& z)
+{
+    if (!bot || !bot->movespline)
+        return false;
+    auto const& spline = bot->movespline->_Spline();
+    int32 last = -1;
+    for (int32 i = 0; i <= spline.last() && i < spline.getPointCount(); ++i)
+        last = i;
+    if (last < 0)
+        return false;
+    G3D::Vector3 const& p = spline.getPoint(last);
+    x = p.x;
+    y = p.y;
+    z = p.z;
+    return true;
+}
+
+// The end of the spline the dispatch launched for this walk: its recorded id must still be the member's spline, and
+// its endpoint is the one recorded with that launch (a failed launch leaves the previous, possibly completed spline).
+static bool StandLeashLaunchedWalkEnd(Player* bot, LastMovement const& lastMove, float& x, float& y, float& z)
+{
+    uint32 const current = bot && bot->movespline ? bot->movespline->GetId() : 0;
+    if (!ai::StandLeashLaunchedWalkMatches(current, lastMove.plannedRouteSplineId, lastMove.plannedRouteSplineEndSet))
+        return false;
+    x = lastMove.plannedRouteSplineEnd.getX();
+    y = lastMove.plannedRouteSplineEnd.getY();
+    z = lastMove.plannedRouteSplineEnd.getZ();
+    return true;
+}
+
+// TortoiseBots.Run.ChasePathCache: a successful swim hand-off launch is the guarded fallback's walk too: record the spline
+// it launched and where that spline ends, and mark the route full only when the hand-off walked its whole route (a clipped
+// or substituted leg is not a settleable route end).
+static void StandLeashRecordHandoffLaunch(Player* bot, LastMovement& lastMove, const WorldPosition& routeEnd, bool fullRoute)
+{
+    if (!bot || !bot->movespline)
+        return;
+    float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
+    if (!StandLeashSplineEnd(bot, endX, endY, endZ))
+        return;
+    lastMove.plannedRouteSplineId = bot->movespline->GetId();
+    lastMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), endX, endY, endZ);
+    lastMove.plannedRouteSplineEndSet = true;
+    lastMove.plannedRouteEnd = routeEnd;
+    lastMove.plannedRouteEndSet = true;
+    lastMove.plannedRouteEndFull = fullRoute && ai::StandLeashWalkEndIsRouteEnd(endX, endY, endZ,
+        routeEnd.getX(), routeEnd.getY(), routeEnd.getZ());
+}
+
+bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)
 {
     MotionMaster& mm = *bot->GetMotionMaster();
     LastMovement& dispatchMove = AI_VALUE(LastMovement&, "last movement");
@@ -1601,6 +1651,10 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     }
 
     mm.Clear();
+    dispatchMove.plannedRouteEndFull = false;
+    dispatchMove.plannedRouteSplineId = 0;
+    dispatchMove.plannedRouteSplineEnd = WorldPosition();
+    dispatchMove.plannedRouteSplineEndSet = false;
 
     // A walk flag an action has just set (MoveToRpgTargetAction) must ride this
     // same dispatch, and a walking bot is never flipped to run here: the core
@@ -1702,6 +1756,13 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             return false;
         }
         movePosition = WorldPosition(movePosition.GetMapId(), checkedX, checkedY, checkedZ);
+        if (leashFallbackLandingTarget && !ai::StandLeashFallbackLandingAllowed(ai, bot, leashFallbackLandingTarget,
+                movePosition.getX(), movePosition.getY(), movePosition.getZ(), leashReachYd))
+        {
+            dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+            dispatchMove.setPath(TravelPath());
+            return false;
+        }
         if (!generatePath)
         {
             // A noPath/fly/swim leg keeps its plain launch (a MovePoint with
@@ -1722,6 +1783,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
                 ai::StandLeashRouteForget(bot);
             else if (supportWalkRouteGuard)
                 ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);
+            if ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard)
+                ai::StandLeashRouteExempt(bot);
             return true;
         }
         if (!WalkChecked(movePosition, moveMode == FORCED_MOVEMENT_WALK))
@@ -1733,6 +1796,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             ai::StandLeashRouteForget(bot);
         else if (supportWalkRouteGuard)
             ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);
+        if ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard)
+            ai::StandLeashRouteExempt(bot);
         return true;
     }
 
@@ -1844,6 +1909,10 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
                 path.back().getX(), path.back().getY(), path.back().getZ());
         }
     }
+
+    bool const routeEndFull = dispatchMove.plannedRouteEndSet &&
+        ai::StandLeashWalkEndIsRouteEnd(path.back().getX(), path.back().getY(), path.back().getZ(),
+            dispatchMove.plannedRouteEnd.getX(), dispatchMove.plannedRouteEnd.getY(), dispatchMove.plannedRouteEnd.getZ());
 
     std::vector<G3D::Vector3> pointPath = WorldPosition().toPointsArray(path);
     float size = WorldPosition().GetPathLength(path);
@@ -2030,13 +2099,41 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // into an idle unit's reach its unclamped height cleared), behind the bot's own 3D start, whose floor can differ from the
     // first waypoint's. A route too short to read is no walk either (the start alone states where the member stands, nothing
     // about where it goes).
+    // TortoiseBots.Run.ChasePathCache: the fallback landing is judged on the point the dispatch actually launches after every
+    // rewrite (ClipPath, stored-leg replay, air/shaft trim and the height clamp can move it off the chosen point).
+    if (leashFallbackLandingTarget && !ai::StandLeashFallbackLandingAllowed(ai, bot, leashFallbackLandingTarget,
+            pointPath.back().x, pointPath.back().y, pointPath.back().z, leashReachYd))
+    {
+        dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+        dispatchMove.setPath(TravelPath());
+        return false;
+    }
+    if (walkStartRestored &&
+        ai::StandLeashJudgeDestination(ai, bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource,
+            pointPath.back().x, pointPath.back().y, pointPath.back().z, leashOrderedTarget).move != ai::StandLeashMove::Allow)
+    {
+        dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+        dispatchMove.setPath(TravelPath());
+        return false;
+    }
     if (supportWalkRouteGuard)
     {
         std::vector<WorldPosition> walkedRoute;
-        walkedRoute.reserve(pointPath.size() + 1);
+        walkedRoute.reserve(pointPath.size());
         walkedRoute.push_back(botPos);
-        for (G3D::Vector3 const& p : pointPath)
+        // MoveSplineInit::Launch corrects the first supplied vertex to the mover's position: the spline walks bot ->
+        // pointPath[1] -> ..., never the supplied pointPath[0]. Read the launched geometry, not a shortcut it does not walk.
+        for (std::size_t i = 1; i < pointPath.size(); ++i)
+        {
+            G3D::Vector3 const& p = pointPath[i];
             walkedRoute.push_back(WorldPosition(bot->GetMapId(), p.x, p.y, p.z));
+        }
+        if (leashFallbackLandingTarget && ai::StandPullWalkRouteEntersMineRing(bot, walkedRoute))
+        {
+            dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+            dispatchMove.setPath(TravelPath());
+            return false;
+        }
         if (walkedRoute.size() < 2 ||
             ai::StandLeashRouteVetoed(ai, bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource, walkedRoute))
         {
@@ -2059,7 +2156,18 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(pointPath);
     init.SetWalk(moveMode == FORCED_MOVEMENT_WALK);
-    init.Launch();
+    int32 const launchMs = init.Launch();
+    if (launchMs > 0 && bot->movespline)
+    {
+        dispatchMove.plannedRouteSplineId = bot->movespline->GetId();
+        float launchEndX = 0.0f, launchEndY = 0.0f, launchEndZ = 0.0f;
+        if (StandLeashSplineEnd(bot, launchEndX, launchEndY, launchEndZ))
+        {
+            dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);
+            dispatchMove.plannedRouteSplineEndSet = true;
+            dispatchMove.plannedRouteEndFull = routeEndFull;
+        }
+    }
     // dmn-r10: the guarded route is the spline just launched, dispatched unchanged. The point generator left under it re-paths in the core
     // after a speed change or a root; the supervision (StandLeashRouteSupervise, every engine tick) judges any other spline that takes its
     // place with the same guard and stops one that fails it.
@@ -2077,6 +2185,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     dispatchMove.splineWalk = moveMode == FORCED_MOVEMENT_WALK;
     if (ai::StandPullPlayerOrdered(ai, leashOrderedTarget))
         ai::StandLeashRouteForget(bot);
+    if ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard)
+        ai::StandLeashRouteExempt(bot);
     // The spline keeps walking server-side; wake the next turn a margin
     // BEFORE this leg ends so the travel action can chain the next leg in
     // the same Execute instead of standing still until a fresh turn.
@@ -2447,6 +2557,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     // path.getPath()[0] is the bot's own spot, so it is kept once, not duplicated (a zero-length
     // first leg would freeze the spline: Launch overwrites legs[0] with the live position).
     std::vector<WorldPosition> coreRoute;
+    bool handoffClipped = false;
     if (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal)
     {
         for (G3D::Vector3 const& p : path.GetPath())
@@ -2465,6 +2576,14 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         std::vector<WorldPosition> const kept = clipped.GetPointPath();
         if (kept.size() < coreRoute.size())
         {
+            // ClipPath removes the traversed origin prefix before it cuts the tail: the route is still full-length when its
+            // original endpoint survived, even if the origin point alone was removed.
+            bool const keptNonEmpty = !kept.empty();
+            bool const endpointKept = keptNonEmpty && ai::StandLeashRouteEndKept(keptNonEmpty, kept.back().getX(),
+                kept.back().getY(), kept.back().getZ(), coreRoute.back().getX(), coreRoute.back().getY(),
+                coreRoute.back().getZ());
+            if (!endpointKept)
+                handoffClipped = true;
             if (kept.size() < 2)
             {
                 // The clip cut the core's route to nothing (an enemy or a hazard near the follower, which starts behind the lead).
@@ -2502,12 +2621,23 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
                                 f.coreType, route.size(), f.routeEndFromBot);
                             return SwimHandoffResult::Refused;
                         }
+                        if (leashFallbackLandingTarget &&
+                            (ai::StandPullWalkRouteEntersMineRing(bot, leadLine) ||
+                             !ai::StandLeashFallbackLandingAllowed(ai, bot, leashFallbackLandingTarget,
+                                 leadPos.getX(), leadPos.getY(), leadPos.getZ(), leashReachYd)))
+                        {
+                            lastMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+                            lastMove.setPath(TravelPath());
+                            return SwimHandoffResult::Refused;
+                        }
                         std::vector<G3D::Vector3> const pointPath = WorldPosition().toPointsArray(leadLine);
                         bot->GetMotionMaster()->Clear();
                         Movement::MoveSplineInit init(bot);
                         init.MovebyPath(pointPath);
                         init.SetWalk(false);
-                        init.Launch();
+                        int32 const launchMs = init.Launch();
+                        if (launchMs > 0)
+                            StandLeashRecordHandoffLaunch(bot, lastMove, leadPos, false);
                         if (supportWalkRouteGuard)
                             ai::StandLeashRouteRemember(bot, leashSource);
                         lastMove.setPath(TravelPath());
@@ -2635,6 +2765,20 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         return SwimHandoffResult::Refused;
     }
 
+    // TortoiseBots.Run.ChasePathCache: the fallback landing is judged on the point the swim hand-off launches, and a
+    // launched line's mines are judged on the points it swims, not only on a fresh path to its endpoint.
+    bool const lineLaunched = kind == ai::SwimHandoff::SwimOut ||
+        (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal);
+    WorldPosition const fallbackEnd = lineLaunched ? linePoints.back() : endPos;
+    if (leashFallbackLandingTarget &&
+        ((lineLaunched && ai::StandPullWalkRouteEntersMineRing(bot, linePoints)) ||
+         !ai::StandLeashFallbackLandingAllowed(ai, bot, leashFallbackLandingTarget,
+             fallbackEnd.getX(), fallbackEnd.getY(), fallbackEnd.getZ(), leashReachYd)))
+    {
+        lastMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+        lastMove.setPath(TravelPath());
+        return SwimHandoffResult::Refused;
+    }
     // The taken line only: a 0x11 that fell to SwimOut logs the swim-out line, never the refused shortcut.
     std::string const why = kind == ai::SwimHandoff::CoreLine && swimShortcut
         ? WorldPosition::SwimLineWhy({ startPos, linePoints.back() }, bot) : std::string("-");
@@ -2650,12 +2794,15 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         Movement::MoveSplineInit init(bot);
         init.MovebyPath(pointPath);
         init.SetWalk(false);
-        init.Launch();
+        int32 const launchMs = init.Launch();
+        if (launchMs > 0)
+            StandLeashRecordHandoffLaunch(bot, lastMove, linePoints.back(), !handoffClipped);
     }
     else if (kind == ai::SwimHandoff::CoreLine)
     {
         mm.MovePoint(endPos.GetMapId(), endPos.getX(), endPos.getY(), endPos.getZ(), true, {}, {},
             MovementWalkRunSpeedSelectionMode::ForceRun);
+        StandLeashRecordHandoffLaunch(bot, lastMove, endPos, !handoffClipped);
         length = !path.GetPath().empty() ? path.GetPathLength() : f.endFromBot;
     }
     else
@@ -2668,10 +2815,14 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         Movement::MoveSplineInit init(bot);
         init.MovebyPath(points);
         init.SetWalk(false);
-        init.Launch();
+        int32 const launchMs = init.Launch();
+        if (launchMs > 0)
+            StandLeashRecordHandoffLaunch(bot, lastMove, linePoints.back(), !handoffClipped);
     }
     if (supportWalkRouteGuard)
         ai::StandLeashRouteRemember(bot, leashSource); // the guarded hand-off's spline is its checked route (a core re-path with an idle pack in the read was refused above)
+    if (leashSource == ai::StandLeashSource::Hazard)
+        ai::StandLeashRouteExempt(bot);
     lastMove.setPath(TravelPath()); // not reused: the next try asks again
     lastMove.movePathType = f.coreType;
     lastMove.moveFailReason = MOVE_FAIL_NONE;
@@ -2682,9 +2833,14 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 }
 
  
- bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite, std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard)
+ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite, std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    lastMove.plannedRouteEndSet = false;
+    lastMove.plannedRouteEndFull = false;
+    lastMove.plannedRouteSplineId = 0;
+    lastMove.plannedRouteSplineEnd = WorldPosition();
+    lastMove.plannedRouteSplineEndSet = false;
     // A new try: its own fail reason and path type only (the FAILED line's note).
     ++lastMove.moveTries;
     lastMove.moveFailReason = MOVE_FAIL_NONE;
@@ -2936,10 +3092,18 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     {
         lastMove.moveEvent = ai->GetLastEvent();
         lastMove.setPath(movePath);
+        // Record the full route end before ClipPath shortens the walked leg (or DispatchMovement trims it).
+        lastMove.plannedRouteEnd = movePath.GetBack();
+        lastMove.plannedRouteEndSet = true;
     }
 
+    std::size_t const pathSizeBeforeClip = movePath.getPath().size();
     if (!exactPath)
         movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold);
+
+    bool const walkStartRestored = keepWalkStart && supportWalkRouteGuard && pathSizeBeforeClip == 2 && movePath.getPath().size() == 1;
+    if (walkStartRestored)
+        movePath.getPath().insert(movePath.getPath().begin(), PathNodePoint{startPos, PathNodeType::NODE_PATH, 0});
 
     WorldPosition magmaAt;
     if (magmaGuard && !movePath.empty() && RouteEntersMagma(bot, startPos, movePath, magmaAt))
@@ -3140,7 +3304,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     bool const prevShaftSet = lastMove.shaftRefusal.set;
     uint32 const prevShaftSinceMs = lastMove.shaftRefusal.sinceMs;
     if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
-            castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0))
+            castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0, walkStartRestored))
     {
         // DispatchMovement stamps its own site (dispatch-short / hazard-short).
         // If it refused at a shaft, index the refusal by the requested endPos
@@ -3467,9 +3631,14 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
     return moved;
 }
 
-bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite, bool supportWalkRouteGuard)
+bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite, bool supportWalkRouteGuard, bool keepWalkStart)
 {
     TortoiseBots::perfguard::ScopedStep perfWork("movement");
+    AI_VALUE(LastMovement&, "last movement").plannedRouteEndSet = false;
+    AI_VALUE(LastMovement&, "last movement").plannedRouteEndFull = false;
+    AI_VALUE(LastMovement&, "last movement").plannedRouteSplineId = 0;
+    AI_VALUE(LastMovement&, "last movement").plannedRouteSplineEnd = WorldPosition();
+    AI_VALUE(LastMovement&, "last movement").plannedRouteSplineEndSet = false;
     // A point on the other level of a lift place (the Undercity floor under the Ruins, a mesa
     // top) is reached by lift, whatever moves the bot there (rpg, grind, loot, travel): a plain
     // walk followed the mesh down the shaft. The lift's own walk to its stop stays on one level.
@@ -3502,7 +3671,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, 
             }
         }
     }
-    return MoveTo2(endPos, idle, react, noPath, ignoreEnemyTargets, nullptr, castCancelSite, nullptr, supportWalkRouteGuard);
+    return MoveTo2(endPos, idle, react, noPath, ignoreEnemyTargets, nullptr, castCancelSite, nullptr, supportWalkRouteGuard, keepWalkStart);
 }
 
 
@@ -3820,7 +3989,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
             return false;
         if (followVerdict.move == StandLeashMove::ToEdge)
             return MoveTo(bot->GetMapId(), followVerdict.x, followVerdict.y, followVerdict.z);
-        if (ai::StandLeashCoreChaseHeld(ai, bot, slotX, slotY, slotZ))
+        if (ai::StandLeashCoreChaseHeld(ai, bot, target->GetGUID(), slotX, slotY, slotZ))
             return StandLeashGuardedFollow(slotX, slotY, slotZ);
     }
 
@@ -4599,6 +4768,11 @@ bool MovementAction::StandLeashGuardedChase(WorldObject* obj, float distance, St
     if (inReach)
     {
         leashChaseGoalOn = false;
+        leashChaseGoalFallback = false;
+        leashChaseFallbackRetry = false;
+        leashChaseFallbackBlocked = false;
+        leashChaseGoalWalkFullEnd = false;
+        leashChaseGoalEndFull = false;
         return true; // in reach (3D): nothing to walk, and nothing to start
     }
     // The goal stands `standoff` from the target's centre toward the bot (the direction from the centres, not from the edge distance).
@@ -4613,18 +4787,173 @@ bool MovementAction::StandLeashGuardedChase(WorldObject* obj, float distance, St
         goalY += centreDy / centre2d * standoff;
     }
     float const goalZ = obj->GetPositionZ();
-    if (leashChaseGoalOn && !bot->IsStopped())
+    bool const cacheOn = ai::StandLeashChasePathCacheOn();
+    if (cacheOn && leashChaseGoalOn && obj->GetGUID() != leashChaseGoalTargetGuid)
+    {
+        // Another enemy near the previous one is its own guarded walk: no inherited progress, fallback or wait.
+        leashChaseGoalOn = false;
+        leashChaseGoalFallback = false;
+        leashChaseFallbackRetry = false;
+        leashChaseFallbackBlocked = false;
+        leashChaseGoalWalkFullEnd = false;
+        leashChaseGoalEndFull = false;
+    }
+    if (cacheOn && leashChaseGoalOn && leashChaseGoalFallback)
+    {
+        float const tx = obj->GetPositionX() - leashChaseGoalTargetX;
+        float const ty = obj->GetPositionY() - leashChaseGoalTargetY;
+        float const tz = obj->GetPositionZ() - leashChaseGoalTargetZ;
+        bool const sameGuid = obj->GetGUID() == leashChaseGoalTargetGuid;
+        bool const sameTarget = sameGuid && tx * tx + ty * ty + tz * tz < 4.0f;
+        bool const sameTargetSettled = ai::StandLeashChaseFallbackSettled(sameGuid, obj->GetPositionX(), obj->GetPositionY(),
+            obj->GetPositionZ(), leashChaseGoalTargetX, leashChaseGoalTargetY, leashChaseGoalTargetZ);
+        if (sameTarget)
+        {
+            bool running = false;
+            if (bot->movespline)
+            {
+                float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
+                bool const haveEnd = StandLeashSplineEnd(bot, endX, endY, endZ);
+                running = ai::StandLeashChaseFallbackWalkRuns(bot->movespline->Finalized(), bot->movespline->GetId(),
+                    leashChaseGoalFallbackSpline,
+                    bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE,
+                    haveEnd ? endX : 0.0f, haveEnd ? endY : 0.0f, haveEnd ? endZ : 0.0f,
+                    leashChaseGoalEndX, leashChaseGoalEndY, leashChaseGoalEndZ);
+            }
+            bool const reached = leashChaseGoalEndFull &&
+                ai::StandLeashWalkEndReached(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    leashChaseGoalEndX, leashChaseGoalEndY, leashChaseGoalEndZ);
+            if (running || (reached && sameTargetSettled))
+                return true; // the route-to-target walk runs, or ended as close as the mesh allows; re-evaluate when the target moves
+        }
+        leashChaseGoalFallback = false; // the fallback walk ended short, another move replaced it, or the target moved: retry below
+        leashChaseFallbackRetry = true;
+    }
+    bool const retryFallback = cacheOn && leashChaseFallbackRetry;
+    bool sameGoal = false;
+    if (leashChaseGoalOn)
     {
         float const mx = goalX - leashChaseGoalX, my = goalY - leashChaseGoalY, mz = goalZ - leashChaseGoalZ;
-        if (mx * mx + my * my + mz * mz < 4.0f)
-            return true; // the guarded walk to this goal is running and its route is supervised
+        sameGoal = mx * mx + my * my + mz * mz < 4.0f;
     }
+    bool const stoppedAtWalkEnd = cacheOn && sameGoal && leashChaseGoalWalkFullEnd &&
+        ai::StandLeashWalkEndReached(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            leashChaseGoalWalkEndX, leashChaseGoalWalkEndY, leashChaseGoalWalkEndZ);
+    if (ai::StandLeashChaseFallbackAllowed(cacheOn, sameGoal, leashChaseGoalFallback, retryFallback, bot->IsStopped(), stoppedAtWalkEnd))
+    {
+        uint32 const nowMs = WorldTimer::getMSTime();
+        if (ai::StandLeashChaseFallbackWaiting(cacheOn, leashChaseFallbackBlocked, nowMs, leashChaseFallbackBlockedMs,
+            bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            leashChaseFallbackBlockedX, leashChaseFallbackBlockedY, leashChaseFallbackBlockedZ))
+            return false;
+        // The guarded walk to the ordinary goal ended out of reach: the mesh snapped that point off itself. Walk the route to the
+        // target and pick the point on it at the ordinary standoff (the route's end when the mesh ends closer), so a ledge or a
+        // unit in geometry no longer sticks the chase re-sending the same off-mesh goal.
+        WorldPosition const from(bot);
+        WorldPosition const to(obj->GetMapId(), obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ());
+        std::vector<WorldPosition> route = from.GetPathTo(to, bot);
+        if (route.size() < 2)
+        {
+            // No next step from the mesh boundary: bound the read and do not resend the off-mesh goal every tick.
+            leashChaseFallbackBlocked = true;
+            leashChaseFallbackBlockedMs = nowMs;
+            leashChaseFallbackBlockedX = bot->GetPositionX();
+            leashChaseFallbackBlockedY = bot->GetPositionY();
+            leashChaseFallbackBlockedZ = bot->GetPositionZ();
+            return false;
+        }
+        {
+            WorldPosition chosen = route.back();
+            for (std::size_t i = route.size(); i > 1; --i)
+            {
+                WorldPosition const& nearPoint = route[i - 1];
+                WorldPosition const& farPoint = route[i - 2];
+                float const nearD = nearPoint.distance(to);
+                if (nearD >= standoff)
+                {
+                    chosen = nearPoint;
+                    break;
+                }
+                float const farD = farPoint.distance(to);
+                if (farD >= standoff)
+                {
+                    float crossX = 0.0f, crossY = 0.0f, crossZ = 0.0f;
+                    if (ai::StandLeashStandoffCrossing(farPoint.getX(), farPoint.getY(), farPoint.getZ(),
+                            nearPoint.getX(), nearPoint.getY(), nearPoint.getZ(),
+                            to.getX(), to.getY(), to.getZ(), standoff, crossX, crossY, crossZ))
+                    {
+                        chosen = WorldPosition(farPoint.GetMapId(), crossX, crossY, crossZ);
+                        break;
+                    }
+                }
+            }
+            if (!ai::StandLeashFallbackLandingAllowed(ai, bot, obj, chosen.getX(), chosen.getY(), chosen.getZ(), leashReachYd))
+            {
+                leashChaseFallbackBlocked = true;
+                leashChaseFallbackBlockedMs = nowMs;
+                leashChaseFallbackBlockedX = bot->GetPositionX();
+                leashChaseFallbackBlockedY = bot->GetPositionY();
+                leashChaseFallbackBlockedZ = bot->GetPositionZ();
+                return false;
+            }
+            LeashSourceScope const leashScope(*this, source);
+            LeashFallbackLandingScope const fallbackLandingScope(*this, obj);
+            bool const moved = MoveTo(obj->GetMapId(), chosen.getX(), chosen.getY(), chosen.getZ(),
+                false, false, false, false, nullptr, true, true);
+            if (moved)
+            {
+                LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+                leashChaseGoalEndX = chosen.getX();
+                leashChaseGoalEndY = chosen.getY();
+                leashChaseGoalEndZ = chosen.getZ();
+                bool const launched = StandLeashLaunchedWalkEnd(bot, lastMove, leashChaseGoalEndX, leashChaseGoalEndY, leashChaseGoalEndZ);
+                if (launched)
+                {
+                    leashChaseFallbackBlocked = false;
+                    leashChaseGoalOn = true;
+                    leashChaseGoalFallback = true;
+                    leashChaseFallbackRetry = false;
+                    leashChaseGoalEndFull = lastMove.plannedRouteEndSet && lastMove.plannedRouteEndFull;
+                    leashChaseGoalFallbackSpline = bot->movespline ? bot->movespline->GetId() : 0;
+                    leashChaseGoalTargetGuid = obj->GetGUID();
+                    leashChaseGoalTargetX = obj->GetPositionX();
+                    leashChaseGoalTargetY = obj->GetPositionY();
+                    leashChaseGoalTargetZ = obj->GetPositionZ();
+                    return true;
+                }
+            }
+            leashChaseFallbackBlocked = true;
+            leashChaseFallbackBlockedMs = nowMs;
+            leashChaseFallbackBlockedX = bot->GetPositionX();
+            leashChaseFallbackBlockedY = bot->GetPositionY();
+            leashChaseFallbackBlockedZ = bot->GetPositionZ();
+            return false;
+        }
+    }
+    if (leashChaseGoalOn && !bot->IsStopped() && sameGoal)
+        return true; // the guarded walk to this goal is running and its route is supervised
     LeashSourceScope const leashScope(*this, source);
-    bool const moved = MoveTo(obj->GetMapId(), goalX, goalY, goalZ, false, false, false, false, nullptr, true);
+    LeashFallbackLandingScope const chaseLandingScope(*this, cacheOn ? obj : nullptr);
+    bool const moved = MoveTo(obj->GetMapId(), goalX, goalY, goalZ, false, false, false, false, nullptr, true, cacheOn);
     leashChaseGoalOn = moved;
+    leashChaseGoalFallback = false;
+    leashChaseFallbackRetry = false;
+    leashChaseFallbackBlocked = false;
     leashChaseGoalX = goalX;
     leashChaseGoalY = goalY;
     leashChaseGoalZ = goalZ;
+    leashChaseGoalTargetGuid = obj->GetGUID();
+    if (moved)
+    {
+        leashChaseGoalWalkEndX = goalX;
+        leashChaseGoalWalkEndY = goalY;
+        leashChaseGoalWalkEndZ = goalZ;
+        LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+        bool const launched = StandLeashLaunchedWalkEnd(bot, lastMove, leashChaseGoalWalkEndX, leashChaseGoalWalkEndY, leashChaseGoalWalkEndZ);
+        leashChaseGoalWalkFullEnd = launched && lastMove.plannedRouteEndSet && lastMove.plannedRouteEndFull;
+    }
+    else
+        leashChaseGoalWalkFullEnd = false;
     return moved;
 }
 
@@ -4642,24 +4971,63 @@ bool MovementAction::StandLeashGuardedFollow(float slotX, float slotY, float slo
         mm.Clear(MOTION_SLOT_DEFAULT);
         mm.MoveIdle(); // only the generator ends; the guarded walk below starts its own spline
     }
+    bool const cacheOn = ai::StandLeashChasePathCacheOn();
     float const dx = bot->GetPositionX() - slotX, dy = bot->GetPositionY() - slotY, dz = bot->GetPositionZ() - slotZ;
     if (dx * dx + dy * dy + dz * dz <= ai::kStandLeashFollowSlotYd * ai::kStandLeashFollowSlotYd)
     {
         leashFollowGoalOn = false;
+        leashFollowGoalSettled = false;
         return true; // at its slot: nothing to walk
     }
-    if (leashFollowGoalOn && !bot->IsStopped())
+    bool sameSlot = false;
+    bool sameSlotSettled = false;
+    if (leashFollowGoalOn || leashFollowGoalSettled)
     {
         float const mx = slotX - leashFollowGoalX, my = slotY - leashFollowGoalY, mz = slotZ - leashFollowGoalZ;
-        if (mx * mx + my * my + mz * mz < 4.0f)
-            return true; // the walk to this slot is running and its route is supervised
+        float const slotDistSq = mx * mx + my * my + mz * mz;
+        sameSlot = slotDistSq < 4.0f;
+        sameSlotSettled = slotDistSq <= ai::kStandLeashFollowSettleSlotYd * ai::kStandLeashFollowSettleSlotYd;
+    }
+    if (!cacheOn)
+        leashFollowGoalSettled = false;
+    bool const stopped = bot->IsStopped();
+    bool const atWalkEnd = ai::StandLeashWalkEndReached(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+        leashFollowEndX, leashFollowEndY, leashFollowEndZ);
+    if (cacheOn && leashFollowGoalSettled && sameSlotSettled && atWalkEnd)
+        return true; // stopped as close to the off-mesh slot as the mesh allows; re-evaluate when the slot moves
+    if (cacheOn && leashFollowGoalSettled && (!sameSlotSettled || !atWalkEnd))
+        leashFollowGoalSettled = false; // moved away or the slot changed: walk again
+    if (leashFollowGoalOn && !stopped && sameSlot)
+        return true; // the walk to this slot is running and its route is supervised
+    bool const walkEndOffSlot = !ai::StandLeashWalkEndReached(leashFollowEndX, leashFollowEndY, leashFollowEndZ,
+        leashFollowGoalX, leashFollowGoalY, leashFollowGoalZ);
+    if (ai::StandLeashFollowWalkSettles(cacheOn, leashFollowGoalOn, stopped, sameSlotSettled,
+        leashFollowEndFull, atWalkEnd, walkEndOffSlot))
+    {
+        // The guarded walk ended at its navigable endpoint short of the slot (the mesh snapped it off itself): settle here instead
+        // of re-sending it every tick. A walk stopped short by supervision or a clipped leg is not settled: the walk retries it.
+        leashFollowGoalOn = false;
+        leashFollowGoalSettled = true;
+        return true;
     }
     LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
-    bool const moved = MoveTo(bot->GetMapId(), slotX, slotY, slotZ, false, false, false, false, nullptr, true);
+    bool const moved = MoveTo(bot->GetMapId(), slotX, slotY, slotZ, false, false, false, false, nullptr, true, cacheOn);
     leashFollowGoalOn = moved;
+    leashFollowGoalSettled = false;
     leashFollowGoalX = slotX;
     leashFollowGoalY = slotY;
     leashFollowGoalZ = slotZ;
+    if (moved)
+    {
+        LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+        leashFollowEndX = slotX;
+        leashFollowEndY = slotY;
+        leashFollowEndZ = slotZ;
+        bool const launched = StandLeashLaunchedWalkEnd(bot, lastMove, leashFollowEndX, leashFollowEndY, leashFollowEndZ);
+        leashFollowEndFull = launched && lastMove.plannedRouteEndSet && lastMove.plannedRouteEndFull;
+    }
+    else
+        leashFollowEndFull = false;
     return true; // the slot is this member's goal: a refused route holds it here
 }
 
@@ -4760,7 +5128,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         float chaseX = obj->GetPositionX(), chaseY = obj->GetPositionY(), chaseZ = obj->GetPositionZ();
         if (distance > 0.0f)
             obj->GetNearPoint(bot, chaseX, chaseY, chaseZ, distance, obj->ToAbsoluteAngle(angle));
-        if (!playerOrdered && ai::StandLeashCoreChaseHeld(ai, bot, chaseX, chaseY, chaseZ))
+        if (!playerOrdered && ai::StandLeashCoreChaseHeld(ai, bot, obj->GetGUID(), chaseX, chaseY, chaseZ))
             return StandLeashGuardedChase(obj, distance);
     }
 
@@ -5920,6 +6288,8 @@ bool MovementAction::StepDownOffLedge(Unit* target)
         ai::StandLeashRouteForget(bot);
     else if (ai::StandLeashRouteGuardOn(ai, bot, leashSource))
         ai::StandLeashRouteRemember(bot, leashSource);
+    if (leashSource == ai::StandLeashSource::Hazard)
+        ai::StandLeashRouteExempt(bot);
 
     WaitForReach(std::sqrt(ex * ex + ey * ey) + std::sqrt(lx * lx + ly * ly + lz * lz));
 

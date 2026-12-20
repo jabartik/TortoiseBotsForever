@@ -258,9 +258,12 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     dungeonRunStandDiscipline = config.GetBoolDefault("AiPlayerbot.DungeonRunStandDiscipline", false);
     dungeonRunStandPullLosPause = config.GetBoolDefault("AiPlayerbot.DungeonRunStandPullLosPause", false);
     dungeonRunStandPullLeash = config.GetBoolDefault("AiPlayerbot.DungeonRunStandPullLeash", true);
+    dungeonRunStandPullPetStay = config.GetBoolDefault("AiPlayerbot.DungeonRunStandPullPetStay", false);
     dungeonRunAutoCc = config.GetBoolDefault("AiPlayerbot.DungeonRunAutoCc", true);   // #1296: on by default in dungeons
     dungeonRunAutoCcAbove = static_cast<uint32>(std::min(40, std::max(2,
         config.GetIntDefault("AiPlayerbot.DungeonRunAutoCcAbove", 2))));
+    dungeonRunLowKillFirstPct = static_cast<uint32>(std::min(60, std::max(0,
+        config.GetIntDefault("AiPlayerbot.DungeonRunLowKillFirstPct", 0))));
     dungeonRunAutoCcRisky = config.GetBoolDefault("AiPlayerbot.DungeonRunAutoCcRisky", false);
     dungeonRunWalkBackAfterWonFight = config.GetBoolDefault("AiPlayerbot.DungeonRunWalkBackAfterWonFight", false);
     dungeonRunRetreatAt2Dead = config.GetBoolDefault("AiPlayerbot.DungeonRunRetreatAt2Dead", false);
@@ -272,6 +275,7 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     dungeonReviveHoldYd = std::max(0.0f, config.GetFloatDefault("AiPlayerbot.DungeonReviveHoldYd", 0.0f));
     dungeonRunFightForward = config.GetBoolDefault("AiPlayerbot.DungeonRunFightForward", true);
     dungeonRunLightRest = config.GetBoolDefault("AiPlayerbot.DungeonRunLightRest", true);
+    dungeonRunAmmoRefill = config.GetBoolDefault("AiPlayerbot.DungeonRunAmmoRefill", true);
     dungeonRunPullHoldHealer = config.GetBoolDefault("AiPlayerbot.DungeonRunPullHoldHealer", true);
     dungeonRunPullHealerMana = static_cast<uint32>(std::min(100, std::max(0,
         config.GetIntDefault("AiPlayerbot.DungeonRunPullHealerMana", 40))));

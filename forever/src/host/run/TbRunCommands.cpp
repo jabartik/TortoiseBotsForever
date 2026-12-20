@@ -945,6 +945,9 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             if (stopped.pending)
                 return Fail(handler, args, "run", "in-combat", "the stop's party release is waiting for the fight: replan again once it is over");
         }
+        // Codex follow-up (1215): a corrupt record is never replanned or copied: its containers are cyclic and the copy below walks them.
+        if (rec->corrupt)
+            return Fail(handler, args, "run", "corrupt-run", "the run's record failed its integrity check and stays stopped: nothing to replan");
         // The swap installs the one unit table every run reads: with another live run it may only install the rows already in place (`may.unitKeeper`).
         PlanSwap const swap = ReloadPlansNow(may.unitKeeper);
         if (!swap.swapped)
@@ -992,6 +995,8 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         StartPreflight const check = PreflightStart(handler, leader, rec->leaderName, rec->planName, from, fromValue, untilArgs);
         if (!check.code.empty())
             return notRestarted(check.code.c_str(), check.detail, *rec);
+        if (rec->corrupt)
+            return Fail(handler, args, "run", "corrupt-run", "the run's record failed its integrity check and stays stopped: nothing to replan");
         RunRec const replyRec = *rec;
         StartOutcome const started = StartRun(leader, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText);
         if (!started.code.empty())

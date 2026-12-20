@@ -1,6 +1,6 @@
 -- Maraudon (orange) leg 2 after live run maro-full14-0001 (2026-12-14, level 50): the four Creeping Sludges 12222 of formation
 --   20054587 are pulled plain, not from a stand.
--- Step 286 of 868 (leg 2 seq 200, "pull sludges approach", pull 69 of 139) is the furthest a run has come: a stand pull (flag
+-- Step 286 of 869 (leg 2 seq 200, "pull sludges approach", pull 69 of 139) is the furthest a run has come: a stand pull (flag
 --   8192) of the four sludges (778.7 -145.5, 771.6 -140.8, 783.5 -140.1, 777.3 -136.8, one wake group) from the stand 772.8
 --   -170.7 -56.7, after the full rest on it. The stand is on the ramp crest, so the gather held the pull ("the healer has no line
 --   of sight to the tank") and let the stand go at about 49 % tank hp (kStandHoldTankHurtPct, runtime/DungeonRunPolicy.h). The tank

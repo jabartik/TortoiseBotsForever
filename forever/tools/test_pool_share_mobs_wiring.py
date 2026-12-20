@@ -209,7 +209,11 @@ def check_drop_spots_after_crowded(src):
 def check_given_up_in_is_active(src):
     text = src[TRAVEL]
     body = func(text, "bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) const {")
-    assert "tbhost::sharemobs::GivenUp(bot, GetQuestTemplate()->GetQuestId(), GetObjective())" in body, \
+    expected = (
+        "tbhost::sharemobs::GivenUp(bot, GetQuestTemplate()->GetQuestId(), GetObjective())",
+        "tbhost::sharemobs::GivenUp(bot, GetQuestId(), GetObjective())",
+    )
+    assert any(call in body for call in expected), \
         "the objective a pool bot gave up stays inactive"
     given = body.index("tbhost::sharemobs::GivenUp(")
     assert body.index("if (!IsPossible(info))") < given, "asked only for a destination that is possible at all"

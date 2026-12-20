@@ -1545,6 +1545,10 @@ AiPlayerbot.DungeonRunAutoCc = 0
 # generic bot behaviour/timing/threshold; ports unchanged
 AiPlayerbot.DungeonRunAutoCcAbove = 6
 
+# --- DungeonRunLowKillFirstPct ---
+# generic bot behaviour/timing/threshold; ports unchanged
+AiPlayerbot.DungeonRunLowKillFirstPct = 0
+
 # --- DungeonRunAutoCcRisky ---
 # generic bot behaviour/timing/threshold; ports unchanged
 AiPlayerbot.DungeonRunAutoCcRisky = 0

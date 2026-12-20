@@ -207,11 +207,17 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
     }
 
     std::uint32_t& skippedSteps = counts.skippedSteps;
-    if (auto result = WorldQueryCompat(
-        "SELECT `plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, "
+    // `ledge` is an optional column: a database that has not applied the migration still loads its plans (the field
+    // stays empty, the row's ledge hold off) instead of losing every step to the schema guard.
+    bool const haveLedge = WorldSchemaHasCompat("ai_dungeon_step", {"ledge"});
+    std::string stepQuery = "SELECT `plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, "
         "`timeout_s`, `entries`, `comment`, `door`, `vendor`, `vendor_item`, `vendor_count`, `object_state`, "
         "`stand_leash_yd`, `step_off_yd`, `patrol_wait_s`, `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, "
-        "`rest_mana_pct`, `hook` FROM `ai_dungeon_step`"))
+        "`rest_mana_pct`, `hook`";
+    if (haveLedge)
+        stepQuery += ", `ledge`";
+    stepQuery += " FROM `ai_dungeon_step`";
+    if (auto result = WorldQueryCompat(stepQuery.c_str()))
     {
         do
         {
@@ -253,6 +259,8 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
                 step.restManaPct = fields[26].GetUInt8();
             if (!fields[27].IsNull())
                 step.hook = fields[27].GetString();
+            if (haveLedge)
+                step.ledge = fields[28].GetString();
             std::string detail;
             PlanStepRefusal refusal = ParsePlanEntries(fields[13].GetString(), step.entries)
                 ? table.AddStep(plan, step, &detail) : PlanStepRefusal::BadEntries;
@@ -402,13 +410,16 @@ PlanReloadReport ai::ReloadDungeonPlans(std::vector<DungeonPlan const*> const& i
     std::string planColumns = "`plan`, `map`, `cc_priority`, `cc_always`, `kill_first`, `cc_never`";
     if (WorldSchemaHasCompat("ai_dungeon_plan", {"interrupt_spells"}))
         planColumns += ", `interrupt_spells`";
+    std::string stepColumns = "`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, "
+        "`timeout_s`, `entries`, `comment`, `door`, `vendor`, `vendor_item`, `vendor_count`, `object_state`, "
+        "`stand_leash_yd`, `step_off_yd`, `patrol_wait_s`, `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, "
+        "`rest_mana_pct`, `hook`";
+    if (WorldSchemaHasCompat("ai_dungeon_step", {"ledge"}))
+        stepColumns += ", `ledge`";
     ReloadTable const reloadTables[] = {
         {"ai_dungeon_plan", planColumns},
         {"ai_dungeon_leg", "`plan`, `leg`, `name`"},
-        {"ai_dungeon_step", "`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, "
-            "`timeout_s`, `entries`, `comment`, `door`, `vendor`, `vendor_item`, `vendor_count`, `object_state`, "
-            "`stand_leash_yd`, `step_off_yd`, `patrol_wait_s`, `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, "
-            "`rest_mana_pct`, `hook`"},
+        {"ai_dungeon_step", stepColumns},
         {"ai_dungeon_leg_need", "`plan`, `leg`, `item`, `mode`, `pick`, `object`, `name`, `how`"},
         {"ai_dungeon_boss", "`map`, `entry`"},
         {"ai_boss_tactic", "`map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, `priority`, `param`, `burn_order`, "

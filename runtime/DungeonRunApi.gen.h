@@ -39,6 +39,8 @@ std::string WipeCounts(const Run& r);
 
 std::string UntilLabel(const Run& r);
 
+bool IsWalkBackPoint(const Run& r, std::size_t i);
+
 bool DirectJoinWanted(const Run& r, float& x, float& y, float& z);
 
 bool DirectJoinWanted(const Run& r);
@@ -100,6 +102,10 @@ FromResult ResolveStartStep(const DungeonPlan& plan, StartFrom from, const std::
 UntilResult ResolveUntilStep(const DungeonPlan& plan, UntilKind kind, const std::string& value, std::size_t startStep,
     const std::function<bool(std::uint32_t)>& isBossEntry, std::size_t& stop);
 
+float StandPullStepOffAllowanceYd(const Run& r);
+
+bool StandReturnBodyRow(const Run& r);
+
 bool Resume(Run& r, ResumeKind kind = ResumeKind::Player);
 
 bool ResumeChecked(Run& r, const LeadSpot& lead, std::string& refusal, DoorRead door = DoorRead::Closed);
@@ -152,6 +158,8 @@ bool WipeSkip(const Run& r);
 
 bool WipeSkip(const Run& r);
 
+void ClearPlayerLedWalkCover(Run& r);
+
 void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr);
 
 const PlanStep* EventHoldAhead(const Run& r);
@@ -171,7 +179,7 @@ bool MoveMayWade(bool runIssued, bool liveStep);
 bool MoveMaySwim(bool runIssued, bool liveStep, bool swimOn);
 
 bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool direct, std::uint32_t dt,
-    std::string& order, float arriveYd = kArriveYd);
+    std::string& order, float arriveYd = kArriveYd, bool tankOnly = false);
 
 std::uint32_t LiveHealthPct(float pct);
 
@@ -183,6 +191,8 @@ bool OwnSpawnIsTheBoss(std::uint32_t currentEntry, std::uint32_t changedFrom, st
 std::vector<std::pair<int, std::uint64_t>> CcIconsToClear(const Run& r);
 
 const PlanStep* StandPullStand(const Run& r, const PlanStep& s);
+
+const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s);
 
 const PlanStep* StandPullRowStand(const Run& r);
 
@@ -215,7 +225,11 @@ bool StandReturnMoveLive(const Run& r, std::uint32_t token);
 
 bool IsStandReturnOrder(const Run& r, const std::string& order);
 
+bool BodyPullScanOtherFloor(float unitZ, float scanZ, bool reachable);
+
 ai::StandPullLeash StandLeashFor(const Run& r);
+
+ai::PostClearTether PostClearTetherFor(const Run& r);
 
 bool StandLeashFightBack(const Run& r);
 
@@ -225,6 +239,8 @@ ai::StandChaseVeto StandChaseVetoFor(const Run& r);
 
 bool StandChaseVetoedUnit(const ai::StandChaseVeto& v, const Run& r, std::uint32_t spawnId,
     std::uint32_t formationSpawnId, bool rowSurvivor, float tx, float ty, float tz);
+
+bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId);
 
 bool AuthoredStandStep(const Run& r);
 
@@ -264,6 +280,8 @@ bool TooFarLegPick(const Run& r, const Facts& f, const std::vector<PathPoint>& p
 
 int PickApproachStand(const Run& r, const PlanStep& s, const std::vector<StandCandidate>& candidates,
     const std::vector<StandHostile>& hostiles, std::uint32_t team);
+
+void ArmPlacedReplay(Run& r, std::size_t from);
 
 bool PathWalkable(bool noPath, bool incomplete, float sx, float sy, float sz, float endX, float endY, float endZ,
     float x, float y, float z);
@@ -309,6 +327,10 @@ void KeepChaseFightStarted(Run& r, const Facts& f);
 
 void ScopeStandPullFacts(Run& r, Facts& f);
 
+const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t formation);
+
+bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);
+
 bool StepFightUnitHolds(Run const& r, OwnUnitFact const& u);
 
 bool StepFightUnitRan(Run const& r, std::uint64_t guid);
@@ -336,6 +358,8 @@ bool CaveBringGate(const Run& r, const PlanStep& s);
 bool AtBehemothRoom(float x, float y, float z);
 
 void PinCheckpointRoster(Run& r, const std::vector<std::uint64_t>& slots);
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>> LootAheadDeathWants(const Run& r);
 
 bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::uint32_t dt = kTickMs);
 
@@ -368,6 +392,8 @@ bool CombatLetGo(const Run& r);
 bool CombatLetGoAllowsSkip(const Run& r, bool fighting);
 
 std::vector<std::string> HeldCombatSweepNames(const Run& r, const Facts& f);
+
+void FinalizePlayerLedWalkCover(Run& r, const Facts& f, const std::string& order);
 
 Run::CombatDropKind DropKindOf(const Run& r, const std::string& name);
 
