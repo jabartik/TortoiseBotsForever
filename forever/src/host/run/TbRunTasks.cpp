@@ -132,6 +132,7 @@ struct RitualTask
 struct RunTasks
 {
     std::map<ObjectGuid, Task> byBot;
+    std::vector<Task> portalWalks;
     std::map<ObjectGuid, BotTaskState> lastByBot;
     uint32 accumulatedMs = 0;
     uint32 queuedOrders = 0;        // `come` orders queued by tasks since TakeQueuedOrders
@@ -888,7 +889,7 @@ bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 
 // Queues the walk to the stand. False (with the task failed by the caller) when the host refuses the order.
 bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::string& code, std::string& detail,
-    std::uint64_t combatLootGuid = 0)
+    std::uint64_t combatLootGuid = 0, bool deferred = true)
 {
     h3::OrderSpec spec;
     spec.verb = "come";
@@ -920,7 +921,9 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
     task.walkY = spec.y;
     task.walkZ = spec.z;
     task.walkMap = spec.map;
-    ++rt.queuedOrders;
+    // Executor calls baseline immediately. Only background tasks need a later baseline.
+    if (deferred)
+        ++rt.queuedOrders;
     return true;
 }
 
@@ -1728,6 +1731,17 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     return Accepted("party", sent);
 }
 
+void ReleasePortalWalks(ObjectGuid leader)
+{
+    auto found = Table().find(leader);
+    if (found == Table().end())
+        return;
+    for (Task const& walk : found->second.portalWalks)
+        if (!h3::CancelRunOrders(walk.bot, walk.walkSeq))
+            ReleaseItemWalk(walk);
+    found->second.portalWalks.clear();
+}
+
 OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bots, bool gather)
 {
     ai::PlanStep const* step = DungeonRun::Current(rec.run);
@@ -1780,22 +1794,29 @@ OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bot
         for (Player* bot : bots)
             if (bot->GetExactDist(stand->x, stand->y, stand->z) > 40.0f)
                 return Refuse("unavailable", "Gather on the departure floor first.");
-        uint32 queued = 0;
+        ReleasePortalWalks(rec.leader);
+        auto& queued = Table()[rec.leader].portalWalks;
+        queued.reserve(bots.size());
         for (Player* bot : bots)
         {
             if (bot->GetGameObjectIfCanInteractWith(guid) == portal)
                 continue;
             Task walk;
+            walk.bot = bot->GetGUID();
             walk.useAtPoint = true;
             walk.walkX = stand->x;
             walk.walkY = stand->y;
             walk.walkZ = stand->z;
             std::string code, detail;
-            if (!OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail))
+            if (!OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail, 0, false))
+            {
+                // OrderWalk enqueues immediately. Undo this gather before the next engine tick.
+                ReleasePortalWalks(rec.leader);
                 return Refuse(code.c_str(), detail);
-            ++queued;
+            }
+            queued.push_back(std::move(walk));
         }
-        return Accepted("party", queued);
+        return Accepted("party", uint32(queued.size()));
     }
     auto identify = [](Player* bot) { return GuidKeyCompat(bot->GetGUID()); };
     auto click = [&](Player* bot)
@@ -2011,6 +2032,7 @@ bool TakeQueuedOrders(ObjectGuid leader)
 
 void Cancel(ObjectGuid leader)
 {
+    ReleasePortalWalks(leader);
     auto found = Table().find(leader);
     if (found == Table().end())
         return;
