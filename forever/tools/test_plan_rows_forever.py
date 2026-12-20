@@ -32246,7 +32246,13 @@ def main():
                       ('scholomance Barov packs steps 433-446 1265', test_scholomance_barov_packs_433_446_1265),
                       ('scholomance lap guard 10489 own pull step 23 1265', test_scholomance_lap_guard_10489_own_pull_1265),
                       ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265),
-                      ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265)):
+                      ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265),
+                      ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
+                      ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
+                      ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
+                      ('lbrs scout 209 approach point 1265', test_lbrs_scout_209_approach_point_1265),
+                      ('lbrs scout 383 group 16 split 1265', test_lbrs_scout_383_group16_split_1265),
+                      ('lbrs scout 389 Halycon rest and adds 1265', test_lbrs_scout_389_halycon_rest_adds_1265)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
         for problem in problems:
@@ -32545,6 +32551,201 @@ def test_scholomance_full_run5_live_fixes_1265():
     again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
     if again != got or again_units != got_units:
         problems.append('a replay of the file changes the plan')
+    return problems
+
+
+LBRS_SCOUT_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_02_tortoisebots_plan_lower_blackrock_spire_scout_rows.sql')
+_LBRS_SCOUT_START = {0: 75, 1: 0, 2: 32, 5: 34}
+
+
+def _lbrs_scout_plan():
+    """(error list, plan before the file, steps and units after it, file text, file name)."""
+    name = os.path.basename(LBRS_SCOUT_MIG)
+    if not os.path.exists(LBRS_SCOUT_MIG):
+        return [f'{name} is missing'], None, None, None, '', name
+    text = open(LBRS_SCOUT_MIG, encoding='utf-8').read()
+    before = final_plan('lower_blackrock_spire', skip=name, upto=name)
+    got = apply_migration(before[0], before[1], text, 'lower_blackrock_spire', source=name)
+    return [], before, got[0], got[1], text, name
+
+
+def _lbrs_units_at(got_units, leg, seq):
+    return sorted((int(u['idx']), int(u['entry'])) for u in got_units if int(u['leg']) == leg and int(u['seq']) == seq)
+
+
+def test_lbrs_scout_rows_file_1265():
+    """The scout rows file (TBF #1265): header counts match the plan, legs 0 (from seq 75), 1, 2 (from seq 32) and 5 (from seq 34) are
+    replaced by delete and insert (no UPDATE), every other row stays, strings fit 255 characters, no conflict marker, no orphan unit
+    row, a replay is a no-op, and the file says it is designs, not live-proved."""
+    problems, before, got, got_units, text, name = _lbrs_scout_plan()
+    if problems:
+        return problems
+    hc = header_counts(LBRS_SCOUT_MIG, 'lower_blackrock_spire')
+    pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
+    if hc is None or (hc[1], hc[2], hc[3]) != (len(got), pulls, len(got_units)) or hc[0] != 8:
+        problems.append(f'the header says {hc} but the plan has {(len(got), pulls, len(got_units))}')
+    if 'designs, not live-proved' not in text.lower():
+        problems.append("the header does not say 'designs, not live-proved'")
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file UPDATEs a step table: it must replace rows by delete and insert')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text or '=======' in text:
+        problems.append('the file holds a merge conflict marker')
+    for key, row in before[0].items():
+        if key[0] not in _LBRS_SCOUT_START or key[1] < _LBRS_SCOUT_START[key[0]]:
+            if got.get(key) != row:
+                problems.append(f'row {key} below the replaced range changed')
+                break
+    for leg in {l for (l, _s) in got}:
+        seqs = sorted(s for (l, s) in got if l == leg)
+        if seqs != list(range(len(seqs))):
+            problems.append(f'leg {leg} seqs are not 0..{len(seqs) - 1}')
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step')
+    again, again_units = apply_migration(got, got_units, text, 'lower_blackrock_spire', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+def test_lbrs_scout_75_76_exact_point_1265():
+    """Step 75/76 (leg 0 seq 75): the lane south end keeps its point -38.77 -486.71 30.17 but is a plain move (flags 0), the hop
+    on seq 76 and the rows after it are unchanged."""
+    problems, before, got, got_units, text, name = _lbrs_scout_plan()
+    if problems:
+        return problems
+    r, b = got[(0, 75)], before[0][(0, 75)]
+    if r['kind'] != 'move' or int(r['flags']) != 0 or int(b['flags']) != 64:
+        problems.append(f'leg 0 seq 75 is {(r["kind"], r["flags"])}, not a plain move (was flags {b["flags"]})')
+    if any(abs(float(r[k]) - float(b[k])) > 0.001 for k in ('x', 'y', 'z')):
+        problems.append('leg 0 seq 75 moved: the point stays, only the exactness goes')
+    for seq in range(76, 100):
+        if got[(0, seq)] != before[0][(0, seq)]:
+            problems.append(f'leg 0 seq {seq} changed')
+            break
+    return problems
+
+
+def test_lbrs_scout_firebrand_camp_100_108_1265():
+    """Steps 100-108 (leg 1 seq 0-24): the camp is cleared in small stand pulls (flags fight back + stand pull), each after a rest and
+    a stand move, none holds more than three units, casters 9261/9262 come before the Grunts they stand with, the old pull group 0 is two
+    pulls (east casters, west pair), every unit of the old camp rows is kept and the rows after it are kept shifted."""
+    problems, before, got, got_units, text, name = _lbrs_scout_plan()
+    if problems:
+        return problems
+    head = [(s, got[(1, s)]) for s in range(0, 25)]
+    pulls = [(s, r) for s, r in head if r['kind'] == 'pull']
+    if len(pulls) != 8:
+        return [f'leg 1 seq 0-24 hold {len(pulls)} pulls, not 8']
+    for s, r in pulls:
+        if int(r['flags']) != _FB | _SP or int(r['param']) != 30:
+            problems.append(f'leg 1 seq {s} is not a stand pull fought back (flags {r["flags"]} param {r["param"]})')
+        if not 1 <= len(_lbrs_units_at(got_units, 1, s)) <= 3:
+            problems.append(f'leg 1 seq {s} holds {len(_lbrs_units_at(got_units, 1, s))} units, not 1-3')
+        if got[(1, s - 1)]['kind'] != 'move' or got[(1, s - 2)]['kind'] != 'rest' or int(got[(1, s - 2)]['flags']) != _RESTF:
+            problems.append(f'leg 1 seq {s} is not preceded by a full rest and a stand move')
+    entries = [str(r['entries']) for _s, r in pulls]
+    if entries[0] != '9262,9261,9259':
+        problems.append(f'the first camp pull is {entries[0]}, not the caster-first trio 9262,9261,9259')
+    if entries[2] != '9262,9261' or entries[4] != '9262,9261' or entries[6] != '9262,9261' or entries[7] != '9259,9261':
+        problems.append(f'the caster pulls are {entries}')
+    camp_units = sorted(int(u['entry']) for s, _r in pulls for u in got_units if int(u['leg']) == 1 and int(u['seq']) == s)
+    if camp_units.count(9259) != 6 or camp_units.count(9261) != 6 or camp_units.count(9262) != 4 or len(camp_units) != 16:
+        problems.append(f'the camp pulls hold {camp_units}')
+    old_g0 = sorted((int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3)) for u in before[1]
+                    if int(u['leg']) == 1 and int(u['seq']) == 9)
+    new_g0 = sorted((int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3)) for s in (21, 24) for u in got_units
+                    if int(u['leg']) == 1 and int(u['seq']) == s)
+    if old_g0 != new_g0:
+        problems.append(f'pull group 0 units {old_g0} are not the units of its two halves {new_g0}')
+    for seq in range(10, 77):
+        o, n = before[0][(1, seq)], got.get((1, seq + 15))
+        if n is None or {k: v for k, v in n.items() if k != 'seq'} != {k: v for k, v in o.items() if k != 'seq'}:
+            problems.append(f'old leg 1 seq {seq} is not kept at seq {seq + 15}')
+            break
+    return problems
+
+
+def test_lbrs_scout_209_approach_point_1265():
+    """Step 209 (leg 2 seq 32): the approach move before pull group 9 is the floor point -4.43 -556.25 -18.59 (the group 7 pull
+    point), not the off-floor -0.66 -546.67 -13.51; the pull of group 9 right after it is unchanged."""
+    problems, before, got, got_units, text, name = _lbrs_scout_plan()
+    if problems:
+        return problems
+    r = got[(2, 32)]
+    if not (r['kind'] == 'move' and _lbrs_at(r, -4.43, -556.25, -18.59)):
+        problems.append('leg 2 seq 32 is not the move to -4.43 -556.25 -18.59')
+    if _lbrs_at(r, -0.66, -546.67):
+        problems.append('leg 2 seq 32 is still the off-floor point')
+    if got[(2, 33)] != before[0][(2, 33)] or _lbrs_units_at(got_units, 2, 33) != [(0, 9268)]:
+        problems.append('the pull of group 9 changed')
+    g7 = got[(2, 28)]
+    if not (g7['kind'] == 'pull' and _lbrs_at(g7, -4.43, -556.25, -18.59)):
+        problems.append('leg 2 seq 28 (group 7) no longer owns the point the approach uses')
+    return problems
+
+
+def test_lbrs_scout_383_group16_split_1265():
+    """Step 383 (leg 5 seq 34): pull group 16 (9718, 9692, two pups 10221, two 9696) is three stand pulls from the group 15 point
+    -109.55 -292.67 after a rest at the group 14 point: the pups first, then the 9696, then 9718 with 9692; the six unit rows are kept."""
+    problems, before, got, got_units, text, name = _lbrs_scout_plan()
+    if problems:
+        return problems
+    want = [(36, '10221,10221'), (39, '9696,9696'), (42, '9718,9692')]
+    for seq, entries in want:
+        r = got.get((5, seq))
+        if r is None or r['kind'] != 'pull' or str(r['entries']) != entries or int(r['flags']) != _FB | _SP or int(r['param']) != 30:
+            problems.append(f'leg 5 seq {seq} is not the stand pull of {entries}')
+            continue
+        st, rs = got[(5, seq - 1)], got[(5, seq - 2)]
+        if not (st['kind'] == 'move' and _lbrs_at(st, -109.55, -292.67, 70.95)):
+            problems.append(f'leg 5 seq {seq - 1} is not the stand -109.55 -292.67')
+        if not (rs['kind'] == 'rest' and int(rs['flags']) == _RESTF and _lbrs_at(rs, -131.38, -295.68, 71.06)):
+            problems.append(f'leg 5 seq {seq - 2} is not the full rest at -131.38 -295.68')
+    if problems:
+        return problems
+    mine = sorted(e for s, _ in want for _i, e in _lbrs_units_at(got_units, 5, s))
+    old = sorted(e for _i, e in _lbrs_units_at(before[1], 5, 34))
+    if mine != old or len(mine) != 6:
+        problems.append(f'the three pulls hold {mine}, the old group 16 held {old}')
+    if len(_lbrs_units_at(got_units, 5, 36)) != 2:
+        problems.append('the first pull is not the two pups')
+    for seq in range(35, 40):
+        if got[(5, seq + 8)] != {**before[0][(5, seq)], 'seq': seq + 8} and {k: v for k, v in got[(5, seq + 8)].items() if k != 'seq'} != \
+                {k: v for k, v in before[0][(5, seq)].items() if k != 'seq'}:
+            problems.append(f'old leg 5 seq {seq} is not kept at seq {seq + 8}')
+            break
+    return problems
+
+
+def test_lbrs_scout_389_halycon_rest_adds_1265():
+    """Step 389 (leg 5, the Halycon boss row): a full rest, a stand at the group 12 point, a stand pull of the three pups around the
+    boss and a second full rest come before the boss row, which stays the last row of leg 5 with its unit row 10220."""
+    problems, before, got, got_units, text, name = _lbrs_scout_plan()
+    if problems:
+        return problems
+    last = max(s for (l, s) in got if l == 5)
+    boss = got[(5, last)]
+    if boss['kind'] != 'boss' or _lbrs_units_at(got_units, 5, last) != [(0, 10220)] or int(boss['flags']) != 262144:
+        return ['the last row of leg 5 is not the Halycon boss row with its unit row']
+    rest2, adds, stand, rest1 = (got[(5, last - i)] for i in (1, 2, 3, 4))
+    if not (rest2['kind'] == 'rest' and int(rest2['flags']) == _RESTF and _lbrs_at(rest2, -155.04, -343.8, 64.45)):
+        problems.append('no full rest right before the boss')
+    if not (adds['kind'] == 'pull' and str(adds['entries']) == '10221,10221,10221' and int(adds['flags']) == _FB | _SP):
+        problems.append('no stand pull of the pups right before the second rest')
+    elif len(_lbrs_units_at(got_units, 5, last - 2)) != 3:
+        problems.append('the Halycon adds pull does not hold three pups')
+    if not (stand['kind'] == 'move' and _lbrs_at(stand, -166.17, -322.46, 64.4)):
+        problems.append('the adds stand is not the group 12 point -166.17 -322.46')
+    if not (rest1['kind'] == 'rest' and int(rest1['flags']) == _RESTF and _lbrs_at(rest1, -155.04, -343.8, 64.45)):
+        problems.append('no full rest before the adds stand')
+    for leg in (6, 7):
+        for key, row in before[0].items():
+            if key[0] == leg and got.get(key) != row:
+                problems.append(f'leg {leg} changed')
+                break
     return problems
 
 
