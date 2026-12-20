@@ -143,7 +143,13 @@ void RunJob(Pool& pool, std::shared_ptr<Job> const& job)
         job->doneMs = getMSTime();
         job->state = finished && !job->cancel.load() ? JobState::Done : JobState::Dropped;
         if (job->state == JobState::Done)
+        {
             ++pool.stats.finished;
+            uint64_t const ms = getMSTimeDiff(job->askedMs, job->doneMs);
+            pool.stats.searchMsSum += ms;
+            pool.stats.maxSearchMs = std::max(pool.stats.maxSearchMs, ms);
+            pool.stats.searchOver5s += ms > 5000 ? 1 : 0;
+        }
         else
             ++pool.stats.dropped;
         pool.byId.erase(job->id);

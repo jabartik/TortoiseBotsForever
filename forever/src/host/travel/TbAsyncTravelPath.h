@@ -59,6 +59,9 @@ struct Stats
     uint64_t maxSliceUs = 0;
     uint64_t maxCloseWaitUs = 0;
     uint64_t maxAnswerMs = 0;   // longest queue-to-route time
+    uint64_t searchMsSum = 0;   // queue-to-search-end, summed over the searches that ran out
+    uint64_t maxSearchMs = 0;
+    uint64_t searchOver5s = 0;  // searches that took longer than 5 s from the ask
     uint64_t maxStepUs = 0;     // longest single navmesh search on a worker
     uint64_t maxLogicUs = 0;    // longest stretch between two checkpoints under the logic token
 };

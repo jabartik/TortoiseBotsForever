@@ -2255,7 +2255,7 @@ public:
         if (paths.workers)
             handler->PSendSysMessage("TortoiseBots: travel paths: %u worker(s); %llu queued, %llu searched, %llu delivered, %llu dropped; "
                 "(moved %llu, other end %llu, stale %llu, bot changed %llu); "
-                "%llu slice(s) avg %llu us, max %llu us, close wait max %llu us; longest ask-to-route %llu ms; longest step %llu us, logic %llu us.",
+                "%llu slice(s) avg %llu us, max %llu us, close wait max %llu us; longest ask-to-route %llu ms; search avg %llu ms, max %llu ms, over 5 s %llu; longest step %llu us, logic %llu us.",
                 paths.workers, (unsigned long long)paths.queued, (unsigned long long)paths.finished,
                 (unsigned long long)paths.delivered, (unsigned long long)paths.dropped,
                 (unsigned long long)paths.droppedMoved, (unsigned long long)paths.droppedOtherEnd,
@@ -2263,6 +2263,8 @@ public:
                 (unsigned long long)paths.slices,
                 (unsigned long long)(paths.slices ? paths.sliceUs / paths.slices : 0), (unsigned long long)paths.maxSliceUs,
                 (unsigned long long)paths.maxCloseWaitUs, (unsigned long long)paths.maxAnswerMs,
+                (unsigned long long)(paths.finished ? paths.searchMsSum / paths.finished : 0), (unsigned long long)paths.maxSearchMs,
+                (unsigned long long)paths.searchOver5s,
                 (unsigned long long)paths.maxStepUs, (unsigned long long)paths.maxLogicUs);
         else
             handler->PSendSysMessage("TortoiseBots: travel paths: built in the bot's own turn (AiPlayerbot.TravelPathWorkers = 0).");
