@@ -1,0 +1,11 @@
+# the_drowned_city clearance pins (forever/tools/plan_clearance.py load_pins): the walk findings of the leg 1 ramp route that the runs
+# tdc-full1 (steps 51-139, 0 deaths) and tdc-full2 (steps 0-64, 0 deaths) walked as the rows are now; a pin holds only while the
+# distance stays at floor_yd or more, and a pin no finding needs fails the plan test. Class route = the live-walked fix route passes the
+# packs of the deck landing (group 26, 268462 48100079) and the Undying Offerings (263899 48100094) sleeping; the packs were not woken.
+leg	seq	kind	id	floor_yd	class	reason
+1	35	pack	48100094	13.5	route	the ramp via -13479.9 2614.0 passes 13.6 yd from the Undying Offering 263899 48100094 (pulled at seq 45); walked by two full runs without waking it
+1	36	pack	48100079	14.2	route	the ramp via -13490.9 2625.3 passes 14.3 yd from the deck landing pack 268462 48100079 (group 26, pulled at seq 43); walked by two full runs without waking it
+1	37	pack	48100079	5.1	route	the deck landing -13495.7 2633.3 is 5.2 yd from group 26's 268462 48100079 (pulled at seq 43): the landing is the only way onto the deck; walked by two full runs without waking it
+1	38	pack	48100079	5.1	route	the walk from the deck landing to group 22 starts 5.2 yd from group 26's 268462 48100079 (pulled at seq 43); walked by two full runs without waking it
+1	41	pack	48100079	11.6	route	the island-edge via -13504.0 2649.6 is 11.7 yd from group 26's 268462 48100079 (pulled at seq 43); walked by the first full run without waking it
+1	44	pack	48100094	13.2	route	the stand -13469.07 2602.67 is 13.3 yd from the Undying Offering 263899 48100094, which seq 45 pulls from that stand; the stand is the point of the pull

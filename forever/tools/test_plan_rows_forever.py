@@ -548,6 +548,7 @@ def check_city_of_dalaran(steps, units, spawns, paths, raised_circle=False):
 
 
 DROWNED_CITY_HOPS = os.path.join(ROOT, 'data', 'the-drowned-city-hops.tsv')
+DROWNED_CITY_PINS = os.path.join(ROOT, 'data', 'plans', 'the-drowned-city-clearance-pins.tsv')
 
 
 def _drowned_city_hops():
@@ -699,7 +700,9 @@ def check_the_drowned_city(steps, units, spawns, paths):
         flagged = sorted((k, r['kind']) for k, r in steps.items() if int(r['flags']) & swim_flag)
         if any(kind not in ('move', 'pull', 'boss') for _, kind in flagged):
             problems.append('the swim flag is only valid on a move, pull or boss row')
-        if any(k != swim_key for k, _ in flagged):
+        # the swim via right before the deep pack (the island edge, route fold) carries it too: it is the way into the water
+        swim_via = (swim_key[0], swim_key[1] - 1)
+        if any(k != swim_key and not (k == swim_via and kind == 'move') for k, kind in flagged):
             problems.append(f'rows carry the swim flag without deep water: {flagged}')
         conf = open(os.path.join(ROOT, 'conf', 'aiplayerbot.conf.dist'), encoding='utf-8').read()
         if not re.search(r'^AiPlayerbot\.DungeonRunSwim\s*=\s*0\b', conf, re.M):
@@ -718,10 +721,15 @@ def check_the_drowned_city(steps, units, spawns, paths):
             hop = all_hops.get(key)
             if hop is not None and hop[0] != 'complete':
                 problems.append(f'leg {key[0]} seq {key[1]} navmesh hop is {hop[0]}, not complete')
-    findings = PC.clearance_findings(steps, units, 2970, spawn_data=(spawns, paths), hops=hop_map,
-                                     **PC.MAP_OPTIONS[2970])
+    pins = PC.load_pins(DROWNED_CITY_PINS) if os.path.exists(DROWNED_CITY_PINS) else {}
+    used = set()
+    findings = PC.clearance_findings(steps, units, 2970, spawn_data=(spawns, paths), hops=hop_map, waive=pins,
+                                     used_pins=used, **PC.MAP_OPTIONS[2970])
     problems.extend(f.text for f in findings
                     if f.level == 'error' or f.what in ('walk', 'rest', 'stand'))
+    stale = sorted(set(pins) - used)
+    if stale:
+        problems.append(f'the clearance pins in {os.path.basename(DROWNED_CITY_PINS)} are stale: {stale[:3]}')
     return ['the_drowned_city: ' + msg for msg in problems]
 
 
@@ -28624,7 +28632,7 @@ def test_city_of_dalaran_run5_route_fold_1220():
         return [f'{os.path.basename(DAL_RUN5_MIG)} is missing']
     text = open(DAL_RUN5_MIG, encoding='utf-8').read()
     base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_RUN5_MIG))
-    got, got_units = final_plan(name)
+    got, got_units = final_plan(name, upto=DAL_RUN5_MIG)  # the plan as this migration leaves it
     pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
     if header_counts(DAL_RUN5_MIG, name) != (8, 167, pulls, len(got_units)):
         problems.append(f'header counts {header_counts(DAL_RUN5_MIG, name)}, rows {(8, 167, pulls, len(got_units))}')
@@ -28688,6 +28696,49 @@ def test_city_of_dalaran_run5_route_fold_1220():
             problems.append(f"unit row leg {u['leg']} seq {u['seq']} is not on a pull or boss step")
     if sum(1 for u in got_units if u['leg'] in (1, 2)) != sum(1 for u in base_units if u['leg'] in (1, 2)):
         problems.append('unit rows were added or removed')
+    return problems
+
+
+
+DAL_PIT30_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_13_tortoisebots_plan_city_of_dalaran_circle_stand_pull_1220.sql')
+
+
+def test_city_of_dalaran_circle_stand_pull_1220():
+    """City of Dalaran step 30 (leg 1 seq 15, proof segment dalseg-1220-0620): the pull beside the sewer pit became a stand pull,
+    so the party holds the dry stand row before it (leg 1 seq 14, 228.43 190.75) and the pack walks up. Only that row's flags and
+    comment change; the stand is at least 20 yd from every point where the tank was seen in the pit."""
+    name = 'city_of_dalaran'
+    if not os.path.exists(DAL_PIT30_MIG):
+        return [f'{os.path.basename(DAL_PIT30_MIG)} is missing']
+    text = open(DAL_PIT30_MIG, encoding='utf-8').read()
+    problems = []
+    base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_PIT30_MIG))
+    got, got_units = final_plan(name)
+    pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
+    if header_counts(DAL_PIT30_MIG, name) != (8, 167, pulls, len(got_units)):
+        problems.append(f'header counts {header_counts(DAL_PIT30_MIG, name)}, rows {(8, 167, pulls, len(got_units))}')
+    if 'seq` =' not in text or 'SET `seq`' in text:
+        problems.append('the migration must not UPDATE seq')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('conflict markers in the migration')
+    pull, stand = got.get((1, 15)), got.get((1, 14))
+    if not pull or pull['kind'] != 'pull' or int(pull['flags']) != 8192:
+        problems.append(f"leg 1 seq 15 must be the pull with flags 8192, is {pull and (pull['kind'], pull['flags'])}")
+    if not stand or stand['kind'] != 'move' or (round(float(stand['x']), 2), round(float(stand['y']), 2)) != (228.43, 190.75):
+        problems.append('leg 1 seq 14 must stay the move stand 228.43 190.75')
+    for pit in ((213.3, 166.9), (218.3, 162.8), (224.3, 162.4)):
+        if stand and math.dist((float(stand['x']), float(stand['y'])), pit) < 20:
+            problems.append(f'the stand is under 20 yd from the pit point {pit}')
+    if base_rows.get((1, 15)) and int(base_rows[1, 15]['flags']) != 0:
+        problems.append('the base pull row already had flags')
+    for key in base_rows:
+        if key != (1, 15) and got.get(key) != base_rows[key]:
+            problems.append(f'step {key} changed')
+    if got_units != base_units:
+        problems.append('unit rows changed')
+    again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(DAL_PIT30_MIG))
+    if again != got:
+        problems.append('the migration is not idempotent')
     return problems
 
 
@@ -29551,6 +29602,116 @@ def test_scholomance_malicia_ghoul_room_rests_1220():
         problems.append('the Necrofiend pull no longer comes before group 33')
     return problems
 
+
+
+TDC_ROUTE_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_20_12_tortoisebots_plan_the_drowned_city_route_fold.sql')
+
+
+def test_the_drowned_city_route_fold_1220():
+    """The Drowned City (TBF #1265): the two live fixes of the first full runs (leg 1 ramp route up to the deck packs, leg 3
+    shaft-bottom way down from the group 13 ledge) are committed as whole-leg rows, plus the step-65 stand: the Undying
+    Offerings (263899) sit on a platform the mesh does not reach, so the pull walked the party toward it and a member fell
+    through a seam of the ramp (run tdc-full2). The pull now shoots from a stand on the ramp walkway and never falls back
+    to a plain pull. Checks: header counts, no UPDATE of seq, the final rows of legs 1 and 3, the unit rows, idempotency."""
+    problems = []
+    if not os.path.exists(TDC_ROUTE_MIG):
+        return [f'{os.path.basename(TDC_ROUTE_MIG)} is missing']
+    text = open(TDC_ROUTE_MIG, encoding='utf-8').read()
+    if '-- the_drowned_city: map 2970, 5 legs, 166 steps, 66 pull groups, 237 unit rows' not in text:
+        problems.append('the header line lacks the 5 legs / 166 steps / 66 pull groups / 237 unit rows counts')
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the migration UPDATEs step rows (never UPDATE seq: rewrite the legs whole)')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
+
+    base_rows, base_units = final_plan('the_drowned_city', skip=os.path.basename(TDC_ROUTE_MIG))
+    got, got_units = apply_migration(base_rows, base_units, text, 'the_drowned_city',
+                                     source=os.path.basename(TDC_ROUTE_MIG))
+    if (len(got), len(got_units)) != (166, 237):
+        problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 237')
+    if sum(1 for s in got.values() if s['kind'] == 'pull') != 66:
+        problems.append('the plan does not have 66 pull rows')
+    if {int(s['leg']) for s in got.values()} != set(range(5)):
+        problems.append('the plan does not have legs 0..4')
+    for leg in range(5):
+        seqs = sorted(s for (l, s) in got if l == leg)
+        if seqs != list(range(len(seqs))):
+            problems.append(f'leg {leg} seqs are not 0..{len(seqs) - 1}')
+
+    def step_check(key, kind, entries, x, y, z, radius=0.0, param=0, flags=0):
+        s = got.get(key)
+        if s is None:
+            problems.append(f'leg {key[0]} seq {key[1]} is missing')
+            return
+        bad = []
+        if s['kind'] != kind:
+            bad.append(f'kind {s["kind"]!r}')
+        if str(s['entries']) != entries:
+            bad.append(f'entries {s["entries"]!r}')
+        for c, w in zip(('x', 'y', 'z'), (x, y, z)):
+            if abs(float(s[c]) - w) > 0.001:
+                bad.append(f'{c} {s[c]}')
+        if abs(float(s['radius']) - radius) > 0.001:
+            bad.append(f'radius {s["radius"]}')
+        if int(s['param']) != param:
+            bad.append(f'param {s["param"]}')
+        if int(s['flags']) != flags:
+            bad.append(f'flags {s["flags"]}')
+        if bad:
+            problems.append(f'leg {key[0]} seq {key[1]} is wrong: {", ".join(bad)}')
+
+    # fix1: the start-area ramp up to the deck landing, then the island edge before group 25.
+    ramp = [(-13393.9, 2567.2, -12.5), (-13394.4, 2558.9, -6.35), (-13409.3, 2555.7, -7.68), (-13429.9, 2564.1, -7.68),
+            (-13446.9, 2581.0, -7.68), (-13463.9, 2598.0, -7.68), (-13479.9, 2614.0, -7.68), (-13490.9, 2625.3, -6.62),
+            (-13495.7, 2633.3, 0.05)]
+    for i, (x, y, z) in enumerate(ramp):
+        step_check((1, 29 + i), 'move', '', x, y, z)
+    step_check((1, 38), 'pull', '250187,258799,268462,258804', -13601.771, 2623.9, 6.159, 18.0)
+    step_check((1, 41), 'move', '', -13504.0, 2649.6, 0.05, flags=524288)
+    step_check((1, 42), 'pull', '250187,258799,258804', -13523.7, 2671.722, 0.18, 10.0, flags=524288)
+    step_check((1, 43), 'pull', '268462', -13500.0, 2636.27, 0.39, 10.0)
+    # step 65: the stand on the ramp walkway, then the Offerings pulled from it (stand pull, never a plain fallback).
+    step_check((1, 44), 'move', '', -13469.07, 2602.67, -7.42)
+    step_check((1, 45), 'pull', '263899', -13478.933, 2601.97, 1.893, 11.2, flags=8192 | 16777216)
+    step_check((1, 46), 'pull', '258849', -13487.2, 2755.983, -10.993, 10.0)
+    step_check((1, 51), 'boss', '260096', -13506.6, 2787.71, -10.75)
+    # fix2: leg 3 goes down the shaft from the group 13 ledge.
+    s22, s24 = got.get((3, 22)), got.get((3, 24))
+    if not s22 or s22['kind'] != 'pull':
+        problems.append('leg 3 seq 22 is not the group 13 pull')
+    step_check((3, 23), 'move', '', -13333.1, 2904.0, -31.9)
+    if not s24 or abs(float(s24['x']) + 13323.51) > 0.01 or abs(float(s24['y']) - 2961.16) > 0.01:
+        problems.append('leg 3 seq 24 is not the old seq 23 move at -13323.51 2961.16')
+    boss3 = [k for k, v in got.items() if k[0] == 3 and v['kind'] == 'boss']
+    if boss3 != [(3, 28)]:
+        problems.append(f'the leg 3 boss is at {boss3}, not seq 28')
+
+    def units_at(leg, seq):
+        return sorted((int(u['idx']), int(u['entry'])) for u in got_units
+                      if int(u['leg']) == leg and int(u['seq']) == seq)
+
+    if units_at(1, 45) != [(0, 263899), (1, 263899), (2, 263899)]:
+        problems.append(f'leg 1 seq 45 units are {units_at(1, 45)}, not the three Undying Offerings')
+    if units_at(1, 44):
+        problems.append('leg 1 seq 44 (the stand) must have no unit rows')
+    if not units_at(1, 42):
+        problems.append('leg 1 seq 42 (group 25) lost its unit rows')
+    stray = [(int(u['leg']), int(u['seq'])) for u in got_units
+             if got.get((int(u['leg']), int(u['seq'])), {}).get('kind') not in ('pull', 'boss')]
+    if stray:
+        problems.append(f'unit rows sit on non-pull/boss steps: {sorted(set(stray))[:8]}')
+    # The stand walks the mesh: it is reachable from the pull before it (one complete hop).
+    hop = _drowned_city_hops().get((1, 44))
+    if hop is None or hop[0] != 'complete':
+        problems.append('leg 1 seq 44 (the stand) has no complete navmesh hop')
+
+    again, again_units = apply_migration(got, got_units, text, 'the_drowned_city',
+                                         source=os.path.basename(TDC_ROUTE_MIG))
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent')
+    return problems
 
 
 def main():
@@ -30470,6 +30631,11 @@ def main():
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
+    problems = test_city_of_dalaran_circle_stand_pull_1220()
+    print('city_of_dalaran circle stand pull 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
     problems = test_scholomance_live_chain_fold_1220()
     print('scholomance live chain fold 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
@@ -30527,6 +30693,11 @@ def main():
     bad += bool(problems)
     problems = test_scholomance_malicia_ghoul_room_rests_1220()
     print('scholomance malicia ghoul room rests 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_drowned_city_route_fold_1220()
+    print('the_drowned_city route fold 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
