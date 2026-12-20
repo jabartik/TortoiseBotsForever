@@ -31228,7 +31228,8 @@ def test_the_drowned_city_leg3_lower_stand_1220():
     if '<<<<<<<' in text or '>>>>>>>' in text:
         problems.append('conflict markers in the migration')
 
-    base_rows, base_units = final_plan(name, skip=os.path.basename(TDC_LOWER_STAND_MIG))
+    # the plan before this migration: the later bypass migration (group 27) is left out too
+    base_rows, base_units = final_plan(name, skip=(os.path.basename(TDC_LOWER_STAND_MIG), os.path.basename(TDC_BYPASS_MIG)))
     got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(TDC_LOWER_STAND_MIG))
     if (len(got), len(got_units)) != (166, 237):
         problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 237')
@@ -31279,10 +31280,93 @@ def test_the_drowned_city_leg3_lower_stand_1220():
             map(repr, [u for u in got_units if int(u['leg']) == 3 and int(u['seq']) != 23])):
         problems.append('leg 3 unit rows other than the group 13 pair changed')
 
-    committed, committed_units = final_plan(name)
+    committed, committed_units = final_plan(name, upto=TDC_LOWER_STAND_MIG)
     if committed != got or sorted(map(repr, committed_units)) != sorted(map(repr, got_units)):
         problems.append('the committed plan is not the plan this migration leaves')
     again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(TDC_LOWER_STAND_MIG))
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
+TDC_BYPASS_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_20_18_tortoisebots_plan_the_drowned_city_bypass_group27.sql')
+
+
+def test_the_drowned_city_bypass_group27_1220():
+    """The Drowned City (TBF #1265, Waterys's bypass, design waterys-4531331725): group 27 (the three Undying Offerings
+    263899) is bypassed for the boss run. Leg 1 seq 45 (the pull from the ramp stand at seq 44) becomes a move back along the
+    ramp point of seq 34 (-13463.900 2598.000 -7.680), and its three unit rows go. Seq 44 (the stand) and seq 46 stay as they
+    are. Proof: segment tdcseg60-1220-1117 (60 to Var'Taka) passed with it: 0 pauses, 0 wipes, 0 deaths. Written as a
+    leg-scoped DELETE + INSERT (never an UPDATE of seq). Checks: header counts, no UPDATE, the changed step, the unit rows,
+    nothing else changed, idempotency."""
+    problems = []
+    name = 'the_drowned_city'
+    mig = TDC_BYPASS_MIG
+    if not os.path.exists(mig):
+        return [f'{os.path.basename(mig)} is missing']
+    text = open(mig, encoding='utf-8').read()
+    if header_counts(mig, name) != (5, 166, 65, 234):
+        problems.append(f'header counts {header_counts(mig, name)}, want (5, 166, 65, 234)')
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the migration UPDATEs step rows (never UPDATE seq: rewrite the leg whole)')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('conflict markers in the migration')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
+
+    base_rows, base_units = final_plan(name, skip=os.path.basename(mig))
+    got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(mig))
+    if (len(got), len(got_units)) != (166, 234):
+        problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 234')
+    if sum(1 for s in got.values() if s['kind'] == 'pull') != 65:
+        problems.append('the plan does not have 65 pull rows')
+
+    s = got.get((1, 45))
+    if s is None:
+        problems.append('leg 1 seq 45 is missing')
+    else:
+        bad = []
+        if s['kind'] != 'move':
+            bad.append(f'kind {s["kind"]!r}')
+        if str(s['entries']) != '' or int(s['entry']) != 0:
+            bad.append(f'entries {s["entries"]!r} entry {s["entry"]}')
+        for c, w in zip(('x', 'y', 'z'), (-13463.9, 2598.0, -7.68)):
+            if abs(float(s[c]) - w) > 0.001:
+                bad.append(f'{c} {s[c]}')
+        if abs(float(s['radius'])) > 0.001:
+            bad.append(f'radius {s["radius"]}')
+        if int(s['flags']) != 0 or int(s['param']) != 0:
+            bad.append(f'flags {s["flags"]} param {s["param"]}')
+        if bad:
+            problems.append(f'leg 1 seq 45 is wrong: {", ".join(bad)}')
+    changed = sorted(k for k in base_rows if base_rows[k] != got.get(k))
+    if changed != [(1, 45)]:
+        problems.append(f'steps changed besides leg 1 seq 45: {changed}')
+    if set(got) != set(base_rows):
+        problems.append('the step keys differ from the plan before the migration')
+
+    def units_in(units, leg, seq):
+        return sorted((int(u['idx']), int(u['entry'])) for u in units
+                      if int(u['leg']) == leg and int(u['seq']) == seq)
+
+    if units_in(base_units, 1, 45) != [(0, 263899), (1, 263899), (2, 263899)]:
+        problems.append(f'the plan before the migration has leg 1 seq 45 units {units_in(base_units, 1, 45)}')
+    if units_in(got_units, 1, 45):
+        problems.append(f'leg 1 seq 45 still has unit rows {units_in(got_units, 1, 45)}')
+    if any(int(u['leg']) == 1 and int(u['entry']) == 263899 for u in got_units):
+        problems.append('group 27 (263899) still has unit rows in leg 1')
+    if len(base_units) - len(got_units) != 3:
+        problems.append(f'{len(base_units) - len(got_units)} unit rows removed, want 3')
+    if sorted(map(repr, [u for u in base_units if (int(u['leg']), int(u['seq'])) != (1, 45)])) != sorted(
+            map(repr, [u for u in got_units if (int(u['leg']), int(u['seq'])) != (1, 45)])):
+        problems.append('unit rows other than the three group 27 rows changed')
+
+    committed, committed_units = final_plan(name)
+    if committed != got or sorted(map(repr, committed_units)) != sorted(map(repr, got_units)):
+        problems.append('the committed plan is not the plan this migration leaves')
+    again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(mig))
     if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
         problems.append('the migration is not idempotent')
     return problems
@@ -32231,6 +32315,11 @@ def main():
     bad += bool(problems)
     problems = test_the_drowned_city_leg3_lower_stand_1220()
     print('the_drowned_city leg 3 lower stand 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_drowned_city_bypass_group27_1220()
+    print('the_drowned_city bypass group 27 1220:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
