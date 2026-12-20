@@ -9231,6 +9231,8 @@ SL_239_NAME = 'stratholme_live_strat_239_wipe'
 SL_180_NAME = 'stratholme_live_step180_rows'
 SL_180 = '2026_12_20_19_tortoisebots_plan_stratholme_live_step180_rows.sql'
 SL_239 = '2026_12_20_06_tortoisebots_plan_stratholme_live_strat_239_wipe.sql'
+SL_236_NAME = 'stratholme_live_strat_236_pair'
+SL_236 = '2026_12_20_21_tortoisebots_plan_stratholme_live_strat_236_pair.sql'
 SL_MESH = os.path.join(ROOT, 'data', 'stratholme-live-mesh-points.tsv')
 SL_HOPS = os.path.join(ROOT, 'data', 'stratholme-live-hops.tsv')
 SL_FORMATIONS = os.path.join(ROOT, 'data', 'plans', 'formations-map329.tsv')
@@ -16476,7 +16478,8 @@ SL_PAIR24 = '2026_12_10_42_tortoisebots_plan_stratholme_live_pair_24.sql'
 # The live-layout files from other branches after the mouth stand: the tests below pin their own migration's rows.
 SL_LATER_SKIP = ('stratholme_live_patrol_first', 'stratholme_live_north_stand', 'stratholme_live_trio_stand_c3',
                  'stratholme_live_pause_stands_r14', 'stratholme_live_seam_r15', 'stratholme_live_east_skel_r16',
-                 'stratholme_live_ghoul_first_r17', 'stratholme_live_east_mouth_nowalk_r18', SL_180_NAME, SL_239_NAME)
+                 'stratholme_live_ghoul_first_r17', 'stratholme_live_east_mouth_nowalk_r18', SL_236_NAME,
+                 SL_180_NAME, SL_239_NAME)
 
 
 def test_stratholme_live_malor():
@@ -17552,8 +17555,8 @@ def test_stratholme_live_step180_rows():
     if not os.path.exists(mig):
         return [f'{SL_180} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_180_NAME,))
-    rows, units = final_plan('stratholme_live')
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_180_NAME, SL_236_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_236_NAME,))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_180)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -17614,6 +17617,71 @@ def test_stratholme_live_step180_rows():
     a_units = sorted(map(str, (u for u in units if not (int(u['leg']) == 0 and int(u['seq']) == 171))))
     if a_units != b_units:
         problems.append('a unit row other than the 171 pull\'s changed')
+    return problems
+
+
+def _sl_migration_hygiene(text, problems, counts):
+    head = next((line for line in text.splitlines() if line.startswith('-- stratholme_live: map ')), '')
+    want_head = '-- stratholme_live: map 329, 3 legs, %d steps, %d pull groups, %d unit rows' % counts
+    if head != want_head:
+        problems.append(f'the header {head!r} is not {want_head!r}')
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(2) not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+            problems.append(f'the migration writes {m.group(1)} {m.group(2)}, not only step and unit rows')
+    if re.search(r'\bUPDATE\b', text):
+        problems.append('the migration uses UPDATE (generated DELETE + INSERT only, never UPDATE seq)')
+    if '<<<<<<<' in text or '>>>>>>>' in text or '=======' in text:
+        problems.append('the migration holds merge conflict markers')
+
+
+def test_stratholme_live_strat_236_pair():
+    """TBF #1265, step 236 (live, proved by run 5 of the full run 1): the Defender-side pair 10425 + 10424 (leg 2 seq 21) is a plain
+    pull on the Gallant lane's south end 3551.15 -3022.98 125 r6.5 (flags 0), not the no-walk stand pull of the 238/239 migration whose
+    centre (the Gallant's home) its lap never returns to: the stand gate paused after 60 s. Only seq 21 differs from that migration."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_236)
+    if not os.path.exists(mig):
+        return [f'{SL_236} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_236_NAME,))
+    rows, units = final_plan('stratholme_live', skip=())
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_236)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (257, 58, 221):
+        problems.append(f'the plan counts are {counts}, not (257, 58, 221)')
+    _sl_migration_hygiene(text, problems, counts)
+    r = rows.get((2, 21))
+    got = (r['kind'], round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3), float(r['radius']), int(r['flags']),
+           r['entries']) if r else None
+    want = ('pull', 3551.15, -3022.98, 125.0, 6.5, 0, '10425,10424')
+    if got != want:
+        problems.append(f'leg 2 seq 21 is {got}, not {want}')
+    b = before_rows.get((2, 21))
+    if not b or int(b['flags']) != 16785408:
+        problems.append('the 238/239 stand pull is not the row this migration replaces')
+    for k, v in before_rows.items():
+        if k != (2, 21) and rows.get(k) != v:
+            problems.append(f'row {k} changed (only leg 2 seq 21 may)')
+    if set(rows) != set(before_rows):
+        problems.append('the migration adds or removes step rows')
+    if sorted(map(str, units)) != sorted(map(str, before_units)):
+        problems.append('a unit row changed (the pair keeps its two unit rows)')
+    # the plain pull covers the pair's homes and the lane's south nodes (spawn list and lane nodes), and stays clear of group 4's sorcerer
+    spawns = {}
+    for line in open(SL_SPAWNS, encoding='utf-8'):
+        if not line.startswith('#') and line.strip():
+            f = line.rstrip('\n').split('\t')
+            spawns[int(f[0])] = (int(f[1]), float(f[2]), float(f[3]), float(f[4]))
+    centre = (3551.15, -3022.98)
+    for g in (20054205, 20300965):
+        d = math.dist(centre, spawns[g][1:3])
+        if d > 6.5:
+            problems.append(f'spawn {g} is {d:.1f} yd from the pull centre, outside its radius 6.5')
+    sorc = spawns[20054168]
+    if math.dist(centre, sorc[1:3]) <= 6.5 + 25.0:
+        problems.append('the pull sits within 31.5 yd of the group 4 sorcerer 20054168')
     return problems
 
 
@@ -31400,6 +31468,11 @@ def main():
     bad += bool(problems)
     problems = test_the_drowned_city_bypass_group27_1220()
     print('the_drowned_city bypass group 27 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_strat_236_pair()
+    print('stratholme_live step 236 pair (proved):', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
