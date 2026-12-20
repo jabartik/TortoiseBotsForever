@@ -34,7 +34,7 @@ python3 forever/tools/forever_instances.py --core <core checkout> --bosses forev
 | instance | map | present | script | bosses | boss_spawns | entry | enter_cmd | mmaps | pull_event | kill_data | plan | verdict | aotc_pct | note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | City of Dalaran | 2959 | yes | classic_instance_city_of_dalaran | 8 | 247126=1;247032=0;245999=1;246016=1;246017=1;246008=1;246003=1;246020=1 | object | yes | 2959.mmap | 1 | 0/8 cpp | city_of_dalaran | untested | 26 | INFERRED, No sniff |
-| The Drowned City | 2970 | yes | classic_instance_the_drowned_city | 6 | 258905=1;258924=1;260042=1;260202=1;263886=0;260243=1 | server-at | yes | 2970.mmap | 1 | 0/6 cpp | - | no | - | INFERRED, No sniff |
+| The Drowned City | 2970 | yes | classic_instance_the_drowned_city | 6 | 258905=1;258924=1;260042=1;260202=1;263886=0;260243=1 | server-at | yes | 2970.mmap | 1 | 5/6 cpp | the_drowned_city | untested | - | INFERRED, No sniff |
 | Blackmaw Hold | 2974 | yes | classic_instance_blackmaw_hold | 8 | 247195=1;247206=1;247209=1;247198=1;247234=1;247207=1;247996=1;247231=1 | server-at | yes | 2974.mmap | 0 | 0/8 cpp | blackmaw_hold | untested | - | INFERRED, No sniff |
 | the two raids live opened on 9 Dec 2026, Hyjal Summit | 2981 | yes | classic_instance_hyjal_summit | 16 | 249790=0;250070=0;263564=0;257638=0;8387004=1;249787=0;253861=0;250074=0;250076=0;250075=0;250077=0;8387011=1;8387012=1;8387013=1;250078=0;8387015=1 | server-at | yes | no | 11 | 0/16 none,smart | - | no | - | INFERRED, No sniff |
 | Alcaz Prison | 2994 | yes | classic_instance_alcaz_prison | 5 | 255391=2;255997=2;257016=2;256236=2;255702=2 | server-at | yes | 2994.mmap | 0 | 5/5 cpp | alcaz_prison | untested | 6 | INFERRED, No sniff |
@@ -66,12 +66,12 @@ python3 forever/tools/forever_instances.py --core <core checkout> --bosses forev
 
 | boss | entry | spawns on the map | pull | ability rows | AI |
 | --- | --- | --- | --- | --- | --- |
-| Zul Alai | 258905 | 1 | spawn | no | cpp |
-| Var Taka | 258924 | 1 | spawn | no | cpp |
-| Dreadrise | 260042 | 1 | spawn | no | cpp |
-| Marrow | 260202 | 1 | spawn | no | cpp |
+| Zul Alai | 258905 | 1 | spawn | yes | cpp |
+| Var Taka | 258924 | 1 | spawn | yes | cpp |
+| Dreadrise | 260042 | 1 | spawn | yes | cpp |
+| Marrow | 260202 | 1 | spawn | yes | cpp |
 | Primeval | 263886 | 0 | event | no | cpp |
-| Min Loth | 260243 | 1 | spawn | no | cpp |
+| Min Loth | 260243 | 1 | spawn | yes | cpp |
 
 ### Blackmaw Hold (map 2974)
 

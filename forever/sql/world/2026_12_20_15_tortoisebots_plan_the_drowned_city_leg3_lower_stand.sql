@@ -1,0 +1,88 @@
+-- The Drowned City (TBF #1265, note 4530990312, Waterys's lower-floor design): the group 13 pull moves off the shaft.
+-- Leg 3 seq 22 is the stand on the lower floor (-13331.5 2901.0 -31.818, 0 yd radius); seq 23 is the group 13 pull (263229 x2)
+-- as a no-walk stand pull shot from that stand (flags 8192 + 16777216, the step-65 pattern), 10 yd radius from -13331.2 2898.38 -6.94.
+-- The two group 13 unit rows move from seq 22 to seq 23. The party stays on the lower floor before the pull and never climbs the
+-- shaft; seq 24 and later are unchanged. Leg 3 is rewritten whole (units first), idempotent: no UPDATE of seq.
+--
+-- the_drowned_city: map 2970, 5 legs, 166 steps, 66 pull groups, 237 unit rows
+
+START TRANSACTION;
+DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'the_drowned_city' AND `leg` = 3;
+DELETE FROM `ai_dungeon_step` WHERE `plan` = 'the_drowned_city' AND `leg` = 3;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, `timeout_s`, `entries`, `comment`) VALUES
+('the_drowned_city', 3, 0, 'move', 0, -13109.760, 2748.960, -33.090, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 1, 'move', 0, -13130.670, 2752.710, -33.150, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 2, 'move', 0, -13152.210, 2758.400, -33.560, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 3, 'move', 0, -13170.930, 2770.190, -33.360, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 4, 'move', 0, -13171.520, 2805.760, -32.890, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 5, 'pull', 0, -13173.100, 2814.000, -32.750, 10.000, 0, 0, 0, 0, '258792,263196', 'pull group 0'),
+('the_drowned_city', 3, 6, 'move', 0, -13173.330, 2826.670, -32.080, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 7, 'move', 0, -13185.800, 2840.130, -33.140, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 8, 'move', 0, -13203.670, 2853.800, -33.420, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 9, 'move', 0, -13217.640, 2867.910, -33.050, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 10, 'pull', 0, -13216.400, 2888.585, -33.275, 10.000, 0, 0, 0, 0, '268300', 'pull group 1'),
+('the_drowned_city', 3, 11, 'pull', 0, -13186.060, 2895.312, -33.090, 16.300, 0, 0, 0, 0, '263229,258792,263196,258797,268321', 'pull group 2'),
+('the_drowned_city', 3, 12, 'pull', 0, -13210.580, 2919.288, -32.644, 15.700, 0, 0, 0, 0, '268300,258797,268321', 'pull group 3'),
+('the_drowned_city', 3, 13, 'pull', 0, -13197.500, 2947.825, -31.955, 10.000, 0, 0, 0, 0, '268321,258797', 'pull group 4'),
+('the_drowned_city', 3, 14, 'pull', 0, -13246.300, 2933.870, -29.680, 10.000, 0, 0, 0, 0, '258797', 'pull group 5'),
+('the_drowned_city', 3, 15, 'pull', 0, -13264.400, 2916.880, -32.380, 10.000, 0, 0, 0, 0, '268300', 'pull group 6'),
+('the_drowned_city', 3, 16, 'pull', 0, -13284.440, 2939.042, -30.910, 11.900, 0, 0, 0, 0, '268300', 'pull group 7'),
+('the_drowned_city', 3, 17, 'pull', 0, -13302.500, 2914.770, -32.650, 10.000, 0, 0, 0, 0, '268300', 'pull group 8'),
+('the_drowned_city', 3, 18, 'pull', 0, -13322.125, 2936.365, -29.929, 17.100, 0, 0, 0, 0, '258792,258797,263196,268300,263229', 'pull group 9'),
+('the_drowned_city', 3, 19, 'pull', 0, -13333.500, 2900.122, -31.925, 10.000, 0, 0, 0, 0, '263229,263196,268300', 'pull group 10'),
+('the_drowned_city', 3, 20, 'pull', 0, -13318.300, 2874.810, -34.550, 10.000, 0, 0, 0, 0, '258792', 'pull group 11'),
+('the_drowned_city', 3, 21, 'pull', 0, -13374.000, 2910.680, -30.970, 10.000, 0, 0, 0, 0, '258797,263196', 'pull group 12'),
+('the_drowned_city', 3, 22, 'move', 0, -13331.500, 2901.000, -31.818, 0.000, 0, 0, 0, 0, '', 'via: group 13 lower stand'),
+('the_drowned_city', 3, 23, 'pull', 0, -13331.200, 2898.380, -6.940, 10.000, 0, 0, 16785408, 0, '263229', 'pull group 13'),
+('the_drowned_city', 3, 24, 'move', 0, -13323.510, 2961.160, -13.330, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 25, 'move', 0, -13320.320, 2979.250, -7.260, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 26, 'move', 0, -13320.800, 3018.670, -7.680, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 27, 'move', 0, -13320.550, 3030.000, -7.680, 0.000, 0, 0, 0, 0, '', 'via'),
+('the_drowned_city', 3, 28, 'boss', 260202, -13323.000, 3073.150, -6.070, 0.000, 0, 0, 0, 0, '268476,268477,268478', 'boss');
+INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`) VALUES
+('the_drowned_city', 3, 5, 0, 258792, -13175.400, 2811.420, -33.070, 'pack', ''),
+('the_drowned_city', 3, 5, 1, 263196, -13170.800, 2816.580, -32.430, 'pack', ''),
+('the_drowned_city', 3, 10, 0, 268300, -13214.200, 2886.350, -33.130, 'pack', ''),
+('the_drowned_city', 3, 10, 1, 268300, -13218.600, 2890.820, -33.420, 'pack', ''),
+('the_drowned_city', 3, 11, 0, 268321, -13174.000, 2885.220, -33.420, 'pack', ''),
+('the_drowned_city', 3, 11, 1, 258797, -13176.000, 2890.450, -33.420, 'pack', ''),
+('the_drowned_city', 3, 11, 2, 258792, -13190.800, 2894.930, -32.930, 'pack', ''),
+('the_drowned_city', 3, 11, 3, 263229, -13198.800, 2902.910, -32.990, 'pack', ''),
+('the_drowned_city', 3, 11, 4, 263196, -13190.700, 2903.050, -32.690, 'pack', ''),
+('the_drowned_city', 3, 12, 0, 268300, -13221.300, 2908.550, -31.800, 'pack', ''),
+('the_drowned_city', 3, 12, 1, 268300, -13223.800, 2915.260, -31.810, 'pack', ''),
+('the_drowned_city', 3, 12, 2, 258797, -13210.900, 2921.230, -32.770, 'pack', ''),
+('the_drowned_city', 3, 12, 3, 268321, -13197.500, 2922.990, -33.420, 'pack', ''),
+('the_drowned_city', 3, 12, 4, 258797, -13199.400, 2928.410, -33.420, 'pack', ''),
+('the_drowned_city', 3, 13, 0, 258797, -13195.700, 2944.610, -32.200, 'pack', ''),
+('the_drowned_city', 3, 13, 1, 268321, -13199.300, 2951.040, -31.710, 'pack', ''),
+('the_drowned_city', 3, 14, 0, 258797, -13246.300, 2933.870, -29.680, 'pack', ''),
+('the_drowned_city', 3, 15, 0, 268300, -13264.400, 2916.880, -32.380, 'pack', ''),
+('the_drowned_city', 3, 16, 0, 268300, -13287.400, 2932.590, -31.320, 'pack', ''),
+('the_drowned_city', 3, 16, 1, 268300, -13287.200, 2937.680, -31.010, 'pack', ''),
+('the_drowned_city', 3, 16, 2, 268300, -13273.100, 2939.140, -30.970, 'pack', ''),
+('the_drowned_city', 3, 16, 3, 268300, -13292.200, 2940.060, -30.770, 'pack', ''),
+('the_drowned_city', 3, 16, 4, 268300, -13282.300, 2945.740, -30.480, 'pack', ''),
+('the_drowned_city', 3, 17, 0, 268300, -13302.500, 2914.770, -32.650, 'pack', ''),
+('the_drowned_city', 3, 18, 0, 258797, -13330.900, 2932.610, -30.760, 'pack', ''),
+('the_drowned_city', 3, 18, 1, 268300, -13311.100, 2933.280, -31.980, 'pack', ''),
+('the_drowned_city', 3, 18, 2, 268300, -13316.300, 2935.910, -29.950, 'pack', ''),
+('the_drowned_city', 3, 18, 3, 258792, -13338.700, 2936.150, -30.660, 'pack', ''),
+('the_drowned_city', 3, 18, 4, 258792, -13320.800, 2936.220, -30.030, 'pack', ''),
+('the_drowned_city', 3, 18, 5, 263196, -13327.300, 2936.300, -30.190, 'pack', ''),
+('the_drowned_city', 3, 18, 6, 263229, -13315.900, 2938.560, -29.070, 'pack', ''),
+('the_drowned_city', 3, 18, 7, 268300, -13316.000, 2941.890, -26.790, 'pack', ''),
+('the_drowned_city', 3, 19, 0, 263229, -13340.900, 2897.950, -32.090, 'pack', ''),
+('the_drowned_city', 3, 19, 1, 263229, -13338.000, 2899.930, -31.970, 'pack', ''),
+('the_drowned_city', 3, 19, 2, 268300, -13326.400, 2901.250, -31.820, 'pack', ''),
+('the_drowned_city', 3, 19, 3, 263196, -13328.700, 2901.360, -31.820, 'pack', ''),
+('the_drowned_city', 3, 20, 0, 258792, -13318.300, 2874.810, -34.550, 'pack', ''),
+('the_drowned_city', 3, 21, 0, 263196, -13373.700, 2909.150, -30.970, 'pack', ''),
+('the_drowned_city', 3, 21, 1, 258797, -13374.300, 2912.210, -30.970, 'pack', ''),
+('the_drowned_city', 3, 23, 0, 263229, -13330.500, 2896.780, -6.320, 'pack', ''),
+('the_drowned_city', 3, 23, 1, 263229, -13331.900, 2899.980, -7.560, 'pack', ''),
+('the_drowned_city', 3, 28, 0, 260202, -13323.000, 3073.150, -6.070, 'boss', ''),
+('the_drowned_city', 3, 28, 1, 268476, -13323.400, 3067.930, -7.810, 'first', ''),
+('the_drowned_city', 3, 28, 2, 268477, -13327.200, 3072.080, -7.820, 'first', ''),
+('the_drowned_city', 3, 28, 3, 268478, -13320.200, 3069.540, -7.710, 'first', '');
+COMMIT;

@@ -110,6 +110,10 @@ MAP_OPTIONS = {
                     263461, 263462, 263714, 263715, 263716, 263717, 263878, 272457, 272458, 272459, 272460),
         'pool_twins_only': True,
     },
+    2970: {
+        'neutral': (263055, 263061, 263064),
+        'pool_twins_only': True,
+    },
 }
 DEFAULT_DZ = 8.0
 # Stacked-floor plans whose geometry needs more than the default one-storey band: Scholomance's first-room patrol lane runs

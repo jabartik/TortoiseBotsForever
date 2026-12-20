@@ -715,6 +715,18 @@
       ]
     },
     {
+      "key": "the_drowned_city",
+      "mapId": 2970,
+      "name": "The Drowned City",
+      "bosses": [
+        258905,
+        258924,
+        260042,
+        260202,
+        260243
+      ]
+    },
+    {
       "key": "the_shapers_terrace",
       "mapId": 3001,
       "name": "The Shaper's Terrace",
@@ -42775,11 +42787,505 @@
       "aliases": [],
       "notes": []
     },
+    "258905": {
+      "entry": 258905,
+      "name": "Zul'Alai",
+      "map": "the_drowned_city",
+      "order": 408,
+      "abilities": [
+        {
+          "sid": 1282504,
+          "name": "Monstrous Slam",
+          "castMs": 0,
+          "a": 12000,
+          "b": 35000,
+          "c": 40000,
+          "phase": "",
+          "target": "aoe",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 1282519,
+          "name": "Rotted Strike",
+          "castMs": 0,
+          "a": 20000,
+          "b": 40000,
+          "c": 50000,
+          "phase": "",
+          "target": "aoe",
+          "aura": true,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 1282511,
+          "name": "Undying Oath",
+          "castMs": 0,
+          "a": 0,
+          "b": 0,
+          "c": 0,
+          "phase": "low",
+          "target": "self",
+          "aura": false,
+          "self": true,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        }
+      ],
+      "phases": [
+        {
+          "name": "low",
+          "order": 1,
+          "rule": {
+            "kind": "hp",
+            "hp": 35
+          }
+        }
+      ],
+      "adds": [],
+      "aliases": [],
+      "notes": [
+        "Monstrous Slam around him and Rotted Strike around him (slowing everyone within 10 yd; magic-dispellable); at 35 percent he casts Undying Oath. Timers are INFERRED."
+      ]
+    },
+    "258924": {
+      "entry": 258924,
+      "name": "Var'Taka",
+      "map": "the_drowned_city",
+      "order": 409,
+      "abilities": [
+        {
+          "sid": 15284,
+          "name": "Cleave",
+          "castMs": 0,
+          "a": 6000,
+          "b": 7000,
+          "c": 10000,
+          "phase": "",
+          "target": "victim",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 1282615,
+          "name": "Harpoon",
+          "castMs": 0,
+          "a": 12000,
+          "b": 15000,
+          "c": 20000,
+          "phase": "",
+          "target": "random",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        }
+      ],
+      "phases": [],
+      "adds": [
+        {
+          "entry": 260096,
+          "name": "Brinescale Priestess",
+          "role": "linked",
+          "priority": 0
+        }
+      ],
+      "aliases": [],
+      "notes": [
+        "She cleaves the tank and harpoons a random non-tank standing at least 8 yd away; her two Brinescale Priestesses join the fight. Timers are INFERRED."
+      ]
+    },
+    "260042": {
+      "entry": 260042,
+      "name": "Captain Dreadrise",
+      "map": "the_drowned_city",
+      "order": 410,
+      "abilities": [
+        {
+          "sid": 1282860,
+          "name": "Waterbolt Volley",
+          "castMs": 0,
+          "a": 10000,
+          "b": 18000,
+          "c": 22000,
+          "phase": "",
+          "target": "aoe",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 1282842,
+          "name": "Embrine",
+          "castMs": 0,
+          "a": 15000,
+          "b": 20000,
+          "c": 25000,
+          "phase": "",
+          "target": "random",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        }
+      ],
+      "phases": [],
+      "adds": [],
+      "aliases": [],
+      "notes": [
+        "Waterbolt Volley hits everyone; Embrine is cast on a random non-tank, its implemented spell 1282842 has only a dummy effect (the bubble belongs to 1282843, which the core does not trigger). Timers are INFERRED."
+      ]
+    },
+    "260202": {
+      "entry": 260202,
+      "name": "Deathless Marrow",
+      "map": "the_drowned_city",
+      "order": 411,
+      "abilities": [
+        {
+          "sid": 1283034,
+          "name": "Bloodbolt",
+          "castMs": 0,
+          "a": 8000,
+          "b": 18000,
+          "c": 24000,
+          "phase": "",
+          "target": "aoe",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 1283027,
+          "name": "Poisoned Blood",
+          "castMs": 0,
+          "a": 12000,
+          "b": 28000,
+          "c": 34000,
+          "phase": "",
+          "target": "self",
+          "aura": false,
+          "self": true,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 1283033,
+          "name": "Blood Rite",
+          "castMs": 0,
+          "a": 15000,
+          "b": 25000,
+          "c": 30000,
+          "phase": "",
+          "target": "self",
+          "aura": false,
+          "self": true,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "script",
+          "okNeeds": {},
+          "radius": null
+        }
+      ],
+      "phases": [],
+      "adds": [
+        {
+          "entry": 260205,
+          "name": "Deathless Watcher",
+          "role": "summon",
+          "priority": 0
+        },
+        {
+          "entry": 260213,
+          "name": "Deathless Guardian",
+          "role": "summon",
+          "priority": 0
+        },
+        {
+          "entry": 260214,
+          "name": "Deathless Sorcerer",
+          "role": "summon",
+          "priority": 0
+        },
+        {
+          "entry": 268477,
+          "name": "Deathless Watcher",
+          "role": "linked",
+          "priority": 0
+        },
+        {
+          "entry": 268478,
+          "name": "Deathless Guardian",
+          "role": "linked",
+          "priority": 0
+        },
+        {
+          "entry": 268476,
+          "name": "Deathless Sorcerer",
+          "role": "linked",
+          "priority": 0
+        }
+      ],
+      "aliases": [],
+      "notes": [
+        "Bloodbolt hits everyone, Poisoned Blood slows Marrow herself (the spell targets the caster, not the random player the script selects) and Blood Rite raises Deathless Watchers, Guardians and Sorcerers (up to nine in a fight; they despawn when she dies). A Deathless Watcher, Guardian and Sorcerer (268477, 268478, 268476) also stand at her side from the start. Timers are INFERRED."
+      ]
+    },
+    "260243": {
+      "entry": 260243,
+      "name": "Min'loth the Serpent",
+      "map": "the_drowned_city",
+      "order": 412,
+      "abilities": [
+        {
+          "sid": 1283250,
+          "name": "Drench",
+          "castMs": 0,
+          "a": 8000,
+          "b": 20000,
+          "c": 25000,
+          "phase": "naga",
+          "target": "random",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 1283233,
+          "name": "Deluge",
+          "castMs": 0,
+          "a": 20000,
+          "b": 40000,
+          "c": 45000,
+          "phase": "naga",
+          "target": "self",
+          "aura": false,
+          "self": true,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 1283295,
+          "name": "Transform",
+          "castMs": 0,
+          "a": 0,
+          "b": 0,
+          "c": 0,
+          "phase": "",
+          "target": "self",
+          "aura": false,
+          "self": true,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "phase",
+          "okNeeds": {},
+          "radius": null
+        },
+        {
+          "sid": 1283313,
+          "name": "Poison Bolt Volley",
+          "castMs": 0,
+          "a": 6000,
+          "b": 20000,
+          "c": 25000,
+          "phase": "serpent",
+          "target": "aoe",
+          "aura": true,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "from": "serpent",
+          "radius": null
+        },
+        {
+          "sid": 1283327,
+          "name": "Fatal Bite",
+          "castMs": 0,
+          "a": 18000,
+          "b": 40000,
+          "c": 50000,
+          "phase": "serpent",
+          "target": "victim",
+          "aura": false,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "from": "serpent",
+          "radius": null
+        },
+        {
+          "sid": 1313471,
+          "name": "Fear",
+          "castMs": 0,
+          "a": 12000,
+          "b": 25000,
+          "c": 30000,
+          "phase": "serpent",
+          "target": "random",
+          "aura": true,
+          "self": false,
+          "mark": false,
+          "ground": false,
+          "cone": false,
+          "tail": false,
+          "int": false,
+          "summon": 0,
+          "hp": 0,
+          "ok": "",
+          "okNeeds": {},
+          "from": "serpent",
+          "radius": null
+        }
+      ],
+      "phases": [
+        {
+          "name": "serpent",
+          "order": 1,
+          "rule": {
+            "kind": "aura",
+            "aura": 1283295
+          }
+        },
+        {
+          "name": "naga",
+          "order": 2,
+          "rule": {
+            "kind": "start"
+          }
+        }
+      ],
+      "adds": [],
+      "aliases": [],
+      "notes": [
+        "Naga form: Drench on a random player and Deluge, four waves of Drench on everyone within 30 yd. At 0 percent she transforms with full health into the serpent; serpent form: Poison Bolt Volley, Fatal Bite on the tank and Fear on a random non-tank. Timers are INFERRED."
+      ]
+    },
     "261811": {
       "entry": 261811,
       "name": "Tor'Rel",
       "map": "the_shapers_terrace",
-      "order": 408,
+      "order": 413,
       "abilities": [
         {
           "sid": 1287756,
@@ -42844,7 +43350,7 @@
       "entry": 253218,
       "name": "Izha'Rel",
       "map": "the_shapers_terrace",
-      "order": 409,
+      "order": 414,
       "abilities": [
         {
           "sid": 15089,
@@ -42902,7 +43408,7 @@
       "entry": 261813,
       "name": "Venomridge",
       "map": "the_shapers_terrace",
-      "order": 410,
+      "order": 415,
       "abilities": [
         {
           "sid": 1310365,
@@ -42960,7 +43466,7 @@
       "entry": 261812,
       "name": "Thunderhoof",
       "map": "the_shapers_terrace",
-      "order": 411,
+      "order": 416,
       "abilities": [
         {
           "sid": 8078,
@@ -43062,7 +43568,7 @@
       "entry": 261993,
       "name": "King Op",
       "map": "the_shapers_terrace",
-      "order": 412,
+      "order": 417,
       "abilities": [
         {
           "sid": 12553,
@@ -43117,7 +43623,7 @@
       "entry": 262127,
       "name": "Direhorn Matriarch",
       "map": "the_shapers_terrace",
-      "order": 413,
+      "order": 418,
       "abilities": [
         {
           "sid": 1287886,
@@ -43197,7 +43703,7 @@
       "entry": 261809,
       "name": "Nanaya",
       "map": "the_shapers_terrace",
-      "order": 414,
+      "order": 419,
       "abilities": [
         {
           "sid": 1290463,
@@ -43497,7 +44003,7 @@
       "entry": 255391,
       "name": "Overseer Wrex",
       "map": "alcaz_prison",
-      "order": 415,
+      "order": 420,
       "abilities": [
         {
           "sid": 9128,
@@ -43555,7 +44061,7 @@
       "entry": 255997,
       "name": "Tidemistress Ca'zass",
       "map": "alcaz_prison",
-      "order": 416,
+      "order": 421,
       "abilities": [
         {
           "sid": 8398,
@@ -43635,7 +44141,7 @@
       "entry": 257016,
       "name": "Katerina the Cleaner",
       "map": "alcaz_prison",
-      "order": 417,
+      "order": 422,
       "abilities": [
         {
           "sid": 3583,
@@ -43693,7 +44199,7 @@
       "entry": 256236,
       "name": "The Questioner",
       "map": "alcaz_prison",
-      "order": 418,
+      "order": 423,
       "abilities": [
         {
           "sid": 12054,
@@ -43751,7 +44257,7 @@
       "entry": 255702,
       "name": "Blazeroar",
       "map": "alcaz_prison",
-      "order": 419,
+      "order": 424,
       "abilities": [
         {
           "sid": 12466,

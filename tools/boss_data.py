@@ -75,7 +75,7 @@ is a boss of the boss table is an error, an entry that is a boss's add is not.
 Checks:
     1. Every ability row cites the line that defines its spell (id or constant)
        and every timer value (or the sum of its `+` derived timer lines); phase hp/aura/flag rules and add entries likewise.
-       A value of N is also accepted as N//1000 on a line using IN_MILLISECONDS.
+       A value of N is also accepted as N//1000 on a line using IN_MILLISECONDS, or as a C++ duration literal (12s = 12000).
     2. Ability spell ids, summon= entries and add entries are unique per boss;
        every summon= entry has an add row; every p= phase exists; every map slug
        has a raids.csv row and every raids.csv row has a boss.

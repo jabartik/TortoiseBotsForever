@@ -935,6 +935,15 @@ class Tbf1061(unittest.TestCase):
         self.assertIn('ahead', str(dep[0].message))
         self.assertIn('mate_yd', str(dep[0].message))
 
+    def test_map_2970_spawns_keep_their_guids(self):
+        import plan_rows_forever as P
+        spawns, paths = P.read_spawns(2970)
+        sp = next(s for s in spawns if s['entry'] == 263229)
+        steps = {(0, 0): row('move', sp['x'] - 30.0, sp['y'], z=sp['z']),
+                 (0, 1): row('move', sp['x'], sp['y'], z=sp['z'])}
+        errs = PC.clearance_errors(steps, [], 2970, spawn_data=(spawns, paths), **PC.MAP_OPTIONS.get(2970, {}))
+        self.assertTrue(any(f'living 263229 {sp["guid"]}' in e for e in errs), errs)
+
     def test_clearance_findings_api(self):
         lane = {7: [(50.0, -30.0, 0.0), (50.0, 30.0, 0.0)]}
         spawns = [self.PACK, dict(guid=2, entry=102, x=100.0, y=0.0, z=0.0, move=0, path=0),
