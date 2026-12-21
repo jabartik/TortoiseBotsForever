@@ -54,6 +54,12 @@ class RescueDestinations(unittest.TestCase):
         lookup = region(HOST, "bool CachedStartZoneArea(", "// The terrain answer for a point")
         self.assertIn("StartZoneAreaCache().find(StartZoneKey(race, playerClass))", lookup)
 
+    def test_start_zones_are_cached_again_on_a_config_reload(self):
+        scripts = read(ROOT / "forever/src/TbScripts.cpp")
+        hook = region(scripts, "void OnConfigLoad(bool reload) override", "// `reload all` is the operator's")
+        engine_reload = hook.index("LoadEngineConfig();")
+        self.assertIn("TortoiseBots::relocate::LoadStartZones();", hook[engine_reload:])
+
     def test_a_destination_is_judged_on_stored_answers_and_a_loaded_grid(self):
         # A validated spot carries its row zone and landed area, the bind its stored area, and the terrain is read
         # only where its grid is already loaded, so a rescue never puts a tile load on the world thread and a cold
