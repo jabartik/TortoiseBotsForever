@@ -2207,7 +2207,7 @@ void TravelMgr::RefreshQuestDestinations()
             Value<FutureDestinations*>* futureHolder = context->GetValue<FutureDestinations*>("future travel destinations");
             FutureDestinations* future = futureHolder ? futureHolder->Get() : nullptr;
             if (future)
-                *future = FutureDestinations();
+                future->InvalidateForReload();
         }
     }
     InvalidateTravelPickResumes();
