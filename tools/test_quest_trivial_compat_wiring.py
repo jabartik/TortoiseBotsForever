@@ -39,6 +39,7 @@ class QuestTrivialCompatWiring(unittest.TestCase):
         source = read("ai/playerbot/strategy/values/QuestValues.cpp")
         self.assertIn('#include "host/TbCore0143Compat.h"', source)
         self.assertIn("::tbhost::core0143::IsQuestTrivial(bot, pQuest, LegacyQuestTrivialForDialog)", source)
+        self.assertIn("::tbhost::core0143::ApplyLowLevelHideDiff(", source)
         self.assertNotIn("bot->IsQuestTrivial", source)
         legacy = source[source.index("bool LegacyQuestTrivialForDialog"):]
         legacy = legacy[:legacy.index("\n\t}")]
