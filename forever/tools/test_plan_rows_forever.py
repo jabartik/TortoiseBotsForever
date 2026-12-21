@@ -32756,6 +32756,7 @@ def main():
                       ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265),
                       ('scholomance Polkelt room Waterys 1265', test_scholomance_polkelt_room_waterys_1265),
                       ('scholomance step 103 Necrofiend stand 1265', test_scholomance_step103_stand_1265),
+                      ('scholomance step 278 patrols 14861 10499 first 1265', test_scholomance_step_278_patrol_10499_first_1265),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
@@ -33251,6 +33252,171 @@ def test_scholomance_step103_stand_1265():
             break
     if len(got) != len(b_rows) or sorted(map(str, got_units)) != sorted(map(str, b_units)):
         problems.append('the migration adds, removes or edits a step or unit row other than the two stands')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+SCHOLO_278_PATROL_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_06_tortoisebots_plan_scholomance_patrol_10499_first.sql')
+
+
+def test_scholomance_step_278_patrol_10499_first_1265():
+    """Step 278 (leg 2 group 0): the Spectral Researcher 10499 20091351 on lane 800913510 stayed within 30 yd of the group 0 pull's way
+    for 128 s (scout 150). The plan now pulls both patrollers first: leg 2 seq 57 NoWalk stand pull of 14861 (way clearance 8 yd, below
+    the 9.68 yd its way keeps from the crossing lane 800913510), wait_clear, rest, stand 226.0 15.0, seq 61 NoWalk fight-back stand
+    pull of 10499 (lane 800913510), wait_clear, rest, move and group 0 at seq 65; the old leg 3 seq 48 10499 pull and both leg 3
+    patrol unit rows are gone. Header counts, delete-and-insert, replay no-op."""
+    name = os.path.basename(SCHOLO_278_PATROL_MIG)
+    if not os.path.exists(SCHOLO_278_PATROL_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_278_PATROL_MIG, encoding='utf-8').read()
+    b_rows, b_units = final_plan('scholomance', skip=name, upto=name)
+    got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts:
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    if counts != (len(b_rows) + 7, sum(1 for s in b_rows.values() if s['kind'] == 'pull') + 1, len(b_units)):
+        problems.append(f'the plan grows by {counts} from {(len(b_rows), sum(1 for s in b_rows.values() if s["kind"] == "pull"), len(b_units))}, not 7 steps, 1 pull and 0 unit rows')
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file UPDATEs a step table: legs 2 and 3 must be replaced by delete and insert')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step')
+
+    spawns, paths = P.read_spawns(289)
+    segs104 = PC._segments(paths[800913510], closed=True)
+    segs148 = PC._segments(paths[800913740], closed=True)
+
+    def at(leg, seq):
+        return got.get((leg, seq))
+
+    def units_at(leg, seq):
+        return sorted((int(u['idx']), int(u['entry'])) for u in got_units if int(u['leg']) == leg and int(u['seq']) == seq)
+
+    # Red on the old plan: group 0 at leg 2 seq 57 had no 10499 pull before it, and lane 800913510 stayed within 30 yd of its way.
+    old_g0 = b_rows.get((2, 57))
+    old_stand = b_rows.get((2, 56))
+    if old_g0 is None or old_stand is None or old_g0['kind'] != 'pull' or str(old_g0['entries']) != '10471,10470':
+        problems.append('the plan before the file is not step 278 group 0 at leg 2 seq 57')
+    else:
+        old_way = min(PC._seg_seg((float(u['x']), float(u['y']), float(u['z'])),
+                                  (float(old_stand['x']), float(old_stand['y']), float(old_stand['z'])), a, b, 8.0)
+                      for u in b_units if int(u['leg']) == 2 and int(u['seq']) == 57 for a, b in segs104)
+        if not (old_way < 30.0):
+            problems.append(f'lane 800913510 is {old_way:.1f} yd from the old group 0 way, not within the 30 yd way clearance')
+        if any(r['kind'] == 'pull' and '10499' in str(r['entries']).split(',') and
+               (math.dist((float(r['x']), float(r['y']), float(r['z'])), (192.673, -7.899, 115.703)) <= 15.0 or
+                any(math.hypot(float(r['x']) - p[0], float(r['y']) - p[1]) <= float(r['radius'])
+                    for p in paths[800913510]))
+               for (l, s), r in b_rows.items() if l == 2 and s < 57):
+            problems.append('before the fix a pull of patroller 10499 already preceded group 0')
+
+    SP, NW, FB, PATH, RESTF = 8192, 16777216, 67108864, 128, 1048576
+    p148 = at(2, 57)
+    if p148 is None or (p148['kind'], str(p148['entries']), int(p148['flags']), int(p148['param']), float(p148['radius'])) != \
+            ('pull', '14861', SP | NW | PATH, 8, 5.0):
+        problems.append(f'leg 2 seq 57 is not the 14861 NoWalk stand pull with way clearance 8 yd: {p148 and (p148["kind"], p148["entries"], p148["flags"], p148["param"])}')
+    elif abs(float(p148['x']) - 216.4) > 0.01 or abs(float(p148['y']) - 2.1) > 0.01:
+        problems.append('leg 2 seq 57 is not at lane 800913740 node 216.4 2.1')
+    stand = at(2, 56)
+    if stand is None or stand['kind'] != 'move' or abs(float(stand['x']) - 234.4) > 0.01 or abs(float(stand['y']) - 21.333) > 0.01:
+        problems.append('leg 2 seq 56 is not the stand 234.4 21.333 for the 14861 pull')
+    if units_at(2, 57) != [(0, 14861)]:
+        problems.append(f'leg 2 seq 57 unit rows are {units_at(2, 57)}, not the one 14861 row')
+    wc = at(2, 58)
+    if wc is None or (wc['kind'], int(wc['timeout_s'])) != ('wait_clear', 300):
+        problems.append('leg 2 seq 58 is not the 300 s wait_clear for 14861')
+    if at(2, 59) is None or at(2, 59)['kind'] != 'rest' or int(at(2, 59)['flags']) != RESTF:
+        problems.append('leg 2 seq 59 is not a full rest before the Researcher')
+    if p148 is not None and stand is not None:
+        center = (216.4, 2.1)
+        stand148 = (float(stand['x']), float(stand['y']), float(stand['z']))
+        min_way = 1e9
+        for a, b in segs148:
+            for k in range(41):
+                t = k / 40
+                p = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]))
+                if math.hypot(p[0] - center[0], p[1] - center[1]) <= 5.0 and math.dist(p, stand148) <= 27.5:
+                    min_way = min(min_way, min(PC._seg_seg(p, stand148, c, d, 8.0) for c, d in segs104))
+        way_clear = min(float(p148['param']), 30.0) if (int(p148['flags']) & PATH) else 30.0
+        if not (int(p148['flags']) & PATH) or way_clear > min_way - 1.0:
+            problems.append(f'the 14861 pull way clearance {way_clear} yd does not stay clear of lane 800913510 at {min_way:.2f} yd')
+    move = at(2, 60)
+    if move is None or (move['kind'], round(float(move['x']), 3), round(float(move['y']), 3)) != ('move', 226.0, 15.0):
+        problems.append('leg 2 seq 60 is not the move to the 226.0 15.0 stand')
+    p104 = at(2, 61)
+    if p104 is None or (p104['kind'], str(p104['entries']), int(p104['flags']), int(p104['param']), float(p104['radius'])) != \
+            ('pull', '10499', SP | NW | FB, 30, 5.0):
+        problems.append(f'leg 2 seq 61 is not the 10499 NoWalk fight-back stand pull: {p104 and (p104["kind"], p104["entries"], p104["flags"], p104["param"])}')
+    else:
+        if (round(float(p104['x']), 3), round(float(p104['y']), 3), round(float(p104['z']), 3)) != (205.732, -0.726, 115.708):
+            problems.append('leg 2 seq 61 is not on lane 800913510 node 5 (205.732 -0.726)')
+        min_lane = min(PC._seg_point_z((float(p104['x']), float(p104['y']), float(p104['z'])), a, b, 8.0) for a, b in segs104)
+        if min_lane > 0.1:
+            problems.append(f'leg 2 seq 61 is {min_lane:.2f} yd from lane 800913510, not on it')
+        if move is not None:
+            stand104 = (float(move['x']), float(move['y']), float(move['z']))
+            shot = min(PC._seg_point_z(stand104, a, b, 8.0) for a, b in segs104)
+            if shot > 27.5:
+                problems.append(f'the 10499 stand is {shot:.1f} yd from lane 800913510, outside the tank shot')
+    if units_at(2, 61) != [(0, 10499)]:
+        problems.append(f'leg 2 seq 61 unit rows are {units_at(2, 61)}, not the one 10499 row')
+    u104 = next((u for u in got_units if int(u['leg']) == 2 and int(u['seq']) == 61 and int(u['entry']) == 10499), None)
+    if u104 is None or (round(float(u104['x']), 3), round(float(u104['y']), 3), round(float(u104['z']), 3)) != (192.673, -7.899, 115.703):
+        problems.append('the 10499 unit row is not spawn 20091351 192.673 -7.899 115.703')
+    wc2 = at(2, 62)
+    if wc2 is None or (wc2['kind'], int(wc2['timeout_s'])) != ('wait_clear', 300):
+        problems.append('leg 2 seq 62 is not the 300 s wait_clear for 10499')
+    if at(2, 63) is None or at(2, 63)['kind'] != 'rest' or int(at(2, 63)['flags']) != RESTF:
+        problems.append('leg 2 seq 63 is not a full rest before group 0')
+    back = at(2, 64)
+    if back is None or (back['kind'], round(float(back['x']), 3), round(float(back['y']), 3)) != ('move', 234.4, 21.333):
+        problems.append('leg 2 seq 64 is not the move back to the group 0 stand 234.4 21.333')
+    p0 = at(2, 65)
+    if p0 is None or (p0['kind'], str(p0['entries']), int(p0['flags'])) != ('pull', '10471,10470', SP) or \
+            abs(float(p0['x']) - 231.41) > 0.01 or abs(float(p0['y']) + 0.61) > 0.01:
+        problems.append('group 0 is not the stand pull at leg 2 seq 65 on 231.41 -0.61')
+    if units_at(2, 65) != [(0, 10471), (1, 10470)]:
+        problems.append(f'leg 2 seq 65 unit rows are {units_at(2, 65)}, not the group 0 pair')
+
+    # Leg 3: the old seq 48 10499 pull is gone and the 14861 unit row moved; old seq 49 group 1 is now at seq 48.
+    if any(r['kind'] == 'pull' and '10499' in str(r['entries']).split(',') and abs(float(r['x']) - 192.67) < 1.0
+           for (l, s), r in got.items() if l == 3):
+        problems.append('leg 3 still has the old 10499 pull at 192.67 -7.9')
+    if any(int(u['leg']) == 3 and int(u['seq']) == 37 and int(u['entry']) == 14861 for u in got_units):
+        problems.append('leg 3 seq 37 still holds the moved 14861 unit row')
+    g1 = at(3, 48)
+    if g1 is None or g1['kind'] != 'pull' or str(g1['entries']) != '10470,10471':
+        problems.append('leg 3 seq 48 is not the old group 1 pull at 199.48 -7.71')
+    if units_at(3, 48) != [(0, 10470), (1, 10471), (2, 10470), (3, 10471), (4, 10470)]:
+        problems.append(f'leg 3 seq 48 unit rows are {units_at(3, 48)}, not the five group 1 units')
+
+    # Every old row is kept (leg 2 seq >= 57 shifted +8, leg 3 seq >= 49 shifted -1); only the old leg 3 seq 48 is dropped.
+    def norm(step):
+        return (step['kind'], int(step['entry']), round(float(step['x']), 3), round(float(step['y']), 3),
+                round(float(step['z']), 3), round(float(step['radius']), 3), int(step['item']), int(step['param']),
+                int(step['flags']), int(step['timeout_s']), str(step['entries']), str(step['comment']))
+
+    for (leg, seq), old in b_rows.items():
+        if leg == 2:
+            nk = (2, seq + 8 if seq >= 57 else seq)
+        elif leg == 3:
+            if seq == 48:
+                continue
+            nk = (3, seq - 1 if seq >= 49 else seq)
+        else:
+            nk = (leg, seq)
+        new = got.get(nk)
+        if new is None or norm(new) != norm(old):
+            problems.append(f'row {(leg, seq)} is not kept at {nk}')
+            break
     again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
     if again != got or again_units != got_units:
         problems.append('a replay of the file changes the plan')
