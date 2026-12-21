@@ -17,9 +17,6 @@ namespace idcheck
 // True only after LogBootCheck found both the Turtle spell (30174) and item (23720).
 bool RidingTurtleExists();
 
-// True only after LogBootCheck found both camp's tent item and spell on this core.
-bool CampExists();
-
 // Resolve the portal, mount, pet-rank and AH-group tables through the live core
 // stores and log one summary line.
 void LogBootCheck();

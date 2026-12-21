@@ -539,6 +539,38 @@ The work is bounded per server tick: at most 512 online players have their row r
 
 This is never self-defence: a mob already fighting the bot or its group is answered as before. Dungeons, raids, battlegrounds and arenas are never affected, and neither are quest givers, turn-ins, gathering nodes or a bot walking through a camp (it still fights what attacks it).
 
+## Camps (`aiplayerbot.conf`)
+
+Free bots camp the WoW Forever way. A bot that comes near a camp spot may walk there, light a campfire and sit by it; a bot
+that passes any campfire (one a bot or a player lit, or a fire of the world such as the adventurer camps) may sit down at
+it for a while. Sitting by a fire gives the core's own camp rest, so a bot gets the same "Camp Benefits" as a player from
+the camp features standing round it. Nothing of the TortoiseBots (Turtle) camp kit is used: no tent, no Survival skill.
+
+- **Who lights a fire:** a free bot at or above `CampMinLevel` with Cooking. It lights the best fire its Cooking rank allows
+  (Basic 1, Journeyman 90, Expert 220, read from the client data) and learns that fire's recipe if it did not know it. The
+  fire's item is made for that one use and spent by it, as ammunition is: the bot keeps nothing and is given no gold or gear.
+- **Fires follow the game's rules:** a 10 second cast, about 15 minutes of fire, the fire's own cooldown, the placer as its
+  owner. A bot that lit a fire stays at it (the pool does not log it out meanwhile, because the fire would go out with it),
+  for `CampSitDurationSec` at most and never longer than the fire burns.
+- **Spots:** the scenic spots of `ai_playerbot_camp_spot` (world database, `forever/sql/world/2026_12_21_10_tortoisebots_camp_spots.sql`).
+  A spot whose ground fails the bot's check (no floor, indoors, water, too steep, a capital) is set aside until the next
+  restart with one log line. A spot with a fire already there is a camp to sit at, not to light another.
+- **Never** in a party with a real player, a hired bot, a battleground or an instance; combat ends a camp at once.
+
+| Key | Default | Meaning |
+| :--- | :--- | :--- |
+| `AiPlayerbot.CampEnabled` | `1` | Free bots light and join campfires. |
+| `AiPlayerbot.CampChancePct` / `CampNightChancePct` | `15` / `30` | Chance to light a fire when a bot comes within 40 yd of a free spot, by day / from 21:00 to 06:00 server time. Rolled again after 30 s. |
+| `AiPlayerbot.CampMinLevel` | `10` | Lowest level that camps. |
+| `AiPlayerbot.CampSitDurationSec` | `900` | Longest stay at a fire the bot lit (cut to the fire's remaining time). |
+| `AiPlayerbot.CampCooldownMin` | `60` | Minutes before the same bot lights another fire. `0` = no pause. Sitting at others' fires is not limited by it. |
+| `AiPlayerbot.CampRoadsideEnabled` | `0` | Also light a fire where the bot sat down to eat or drink on the road: outdoors, out of towns, no hostile creature within 40 yd. |
+| `AiPlayerbot.CampJoinChancePct` | `30` | Chance to sit down at a fire within 30 yd that someone else lit. Not while the bot still has Camp Benefits, and only when the fire has a full minute left. |
+| `AiPlayerbot.CampJoinMinSec` / `CampJoinMaxSec` | `60` / `180` | How long a bot sits at another's fire (never under 60 s, one full rest). |
+| `AiPlayerbot.CampGreetChancePct` / `CampGreetCooldownSec` | `15` / `120` | A camping bot waves at a real player within 10 yd, and says a line by this chance. |
+
+GameMasters manage the spots with `.tb camp` (see [Admin commands](../admin-commands.md)).
+
 ## Keys the Forever build does not act on
 
 The generated [key census](../config-keys.md) lists every advertised key and whether a compiled part of the build reads it. The keys below are shipped in the Forever template or were carried over from the Turtle version, but nothing acts on them here, so setting one changes nothing. The table names what to use instead.
@@ -572,16 +604,5 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomGearTabards` / `RandomGearTabardsChance` / `RandomGearTabardsReplaceGuild` | Replaced: the spawn kit never seeds a tabard. |
 | `AiPlayerbot.RandomGearLoweringChance` | Replaced: the spawn kit's quality follows the level band and is never lowered by a roll. |
 | `AiPlayerbot.AutoPickTalents` | Talents are `TortoiseBots.AutoTalentsOnLevel`. |
-| `AiPlayerbot.CampEnabled` | Nothing acts on it: the camp action is not part of the build. The "stay at an inn hub" leisure trip still exists. |
-| `AiPlayerbot.CampChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampNightChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampMinLevel` | See `CampEnabled`. |
-| `AiPlayerbot.CampSitDurationSec` | See `CampEnabled`. |
-| `AiPlayerbot.CampKeepRestedXp` | See `CampEnabled`. |
-| `AiPlayerbot.CampJoinChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampJoinMinSec` | See `CampEnabled`. |
-| `AiPlayerbot.CampJoinMaxSec` | See `CampEnabled`. |
-| `AiPlayerbot.CampGreetChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampGreetCooldownSec` | See `CampEnabled`. |
 | `AiPlayerbot.AllowIsolatedCustomStartingZones` | Lets bots use the zones listed in `IsolatedStartZones`. The default list is empty, so it changes nothing here. |
 | `AiPlayerbot.IsolatedStartZones` | Comma-separated zone or area ids treated as isolated starting zones: the pool scatter and travel destination selection skip them unless `AllowIsolatedCustomStartingZones` is on, and a bot found standing in one triggers the death-relocation rule. That rule's own recovery destinations (the racial start, the home bind, and the validated level-fitting spot an older bot is moved to) are checked against the same list, by the destination's own zone and area ids where it has them and by the terrain of an already-loaded grid: a listed one is skipped, a destination nothing can place is skipped too, and the bot is not moved when none is usable, so a rescue never lands it back in the zone it is leaving. Character creation still uses the race's core start position. An id that names no row of the area table is logged as an error at boot and does nothing. Empty by default. |

@@ -1547,11 +1547,9 @@ public:
         Idle = 0,
         MovingToSpot = 1,
         SettingUp = 2,
-        WaitingTentCast = 3,
-        MovingToFire = 4,
-        WaitingFireCast = 5,
-        MovingToSeat = 6,
-        Camping = 7
+        WaitingFireCast = 3,
+        MovingToSeat = 4,
+        Camping = 5
     };
 
     struct CampSessionState
@@ -1565,6 +1563,9 @@ public:
         float z = 0.0f;
         float orientation = 0.0f;
         std::string spotName;
+        ObjectGuid fireGuid;            // the fire the bot sits at (its own once lit, or the one it joined)
+        int fireKit = -1;               // CampMgr::GetFireKits() index of the fire it lights
+        float seatAngle = 0.0f;
         uint32 startedMs = 0;
         uint32 moveStartedMs = 0;
         uint32 stayCapMs = 0;
@@ -1572,10 +1573,9 @@ public:
         uint32 lastScanMs = 0;
         uint32 cooldownUntilMs = 0;
         uint32 lastGreetMs = 0;
-        uint8 emoteStep = 0;
+        uint32 lastCampEndMs = 0;       // when the last camp it lit ended: AiPlayerbot.CampCooldownMin counts from here
         bool isJoiner = false;
-        float savedRestBonus = 0.0f;
-        bool hasSavedRestBonus = false;
+        bool forced = false;            // `.tb camp now`: no chance roll and no cooldown
     };
 
     CampSessionState& GetCampState() { return m_campState; }

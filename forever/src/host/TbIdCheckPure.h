@@ -28,13 +28,6 @@ inline bool RidingTurtleAllowed(bool spellExists, bool itemExists)
     return spellExists && itemExists;
 }
 
-// Camp needs both its tent item and its spell; when either is missing on this core
-// the host keeps camp off and IsAutonomousCampEligible refuses it.
-inline bool CampAllowed(bool itemExists, bool spellExists)
-{
-    return itemExists && spellExists;
-}
-
 // The configured isolated start zone ids (AiPlayerbot.IsolatedStartZones) that `exists` says name no
 // area table row: ascending, without repeats. A missing id is harmless but does nothing, so the host
 // logs each one at boot (#1250). `exists` is the host's area table lookup for one id.

@@ -26,8 +26,6 @@ namespace
 
 // Set by LogBootCheck only: both the Turtle spell and item exist on this core.
 bool g_ridingTurtleExists = false;
-// Set by LogBootCheck only: both camp's tent item and spell exist on this core.
-bool g_campExists = false;
 
 void SortUnique(std::vector<std::uint32_t>& ids)
 {
@@ -76,11 +74,6 @@ bool RidingTurtleExists()
     return g_ridingTurtleExists;
 }
 
-bool CampExists()
-{
-    return g_campExists;
-}
-
 // #1250: each configured AiPlayerbot.IsolatedStartZones id must name a row of the area table (a zone or an area).
 // An id that names none does nothing, so it is logged as an error and the config is left as it is.
 // The caller passes the set PlayerbotAIConfig::Initialize filled, after a successful config load (EnsureConfig).
@@ -112,23 +105,13 @@ void LogBootCheck()
     std::vector<std::uint32_t> const warlockIds = WarlockPetRankSpellIds();
     petIds.insert(petIds.end(), warlockIds.begin(), warlockIds.end());
 
-    bool const campSpell = SpellExists(CAMP_TENT_SPELL_ID);
-    bool const campItem = ItemExists(CAMP_TENT_ITEM_ID);
-    g_campExists = CampAllowed(campItem, campSpell);
-    TableResult camp;
-    camp.name = "camp";
-    camp.checked = 2;
-    if (!campItem)
-        camp.missing.push_back(CAMP_TENT_ITEM_ID);
-    if (!campSpell)
-        camp.missing.push_back(CAMP_TENT_SPELL_ID);
-
     std::vector<TableResult> tables;
     tables.push_back(CheckSpells("portals", ai::AllPortalSpellIds()));
     tables.push_back(mounts);
     tables.push_back(CheckSpells("petranks", petIds));
     tables.push_back(CheckItems("ahgroups", ai::DefaultVanillaAdvancedGroupItemIds()));
-    tables.push_back(camp);
+    tables.push_back(CheckSpells("camp", { CAMP_FIRE_SPELL_BASIC, CAMP_FIRE_SPELL_JOURNEYMAN, CAMP_FIRE_SPELL_EXPERT,
+        CAMP_SPELL_REST, CAMP_SPELL_BENEFITS }));
 
     TC_LOG_INFO("server.loading", "TortoiseBots: {}", IdCheckSummary(tables));
 }

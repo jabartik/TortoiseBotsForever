@@ -81,10 +81,6 @@ int main()
     Check(!TortoiseBots::idcheck::RidingTurtleAllowed(true, false), "turtle: item missing");
     Check(!TortoiseBots::idcheck::RidingTurtleAllowed(false, true), "turtle: spell missing");
     Check(TortoiseBots::idcheck::RidingTurtleAllowed(true, true), "turtle: both ids");
-    Check(!TortoiseBots::idcheck::CampAllowed(false, false), "camp: neither id");
-    Check(!TortoiseBots::idcheck::CampAllowed(true, false), "camp: spell missing");
-    Check(!TortoiseBots::idcheck::CampAllowed(false, true), "camp: item missing");
-    Check(TortoiseBots::idcheck::CampAllowed(true, true), "camp: both ids");
 
     {
         auto const exists = [](std::uint32_t id) { return id == 2040 || id == 5225; };

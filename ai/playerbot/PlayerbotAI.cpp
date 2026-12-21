@@ -2165,30 +2165,6 @@ void PlayerbotAI::EnsureAutoToolsKit()
             bot->LearnSpell(TortoiseBots::PICK_LOCK_SPELL_ID, false);
         EnsureCheatItem(TortoiseBots::THIEVES_TOOLS_ITEM_ID, 1);
     }
-    if (TortoiseBots::BotWantsCampKit(
-            sPlayerbotAIConfig.campEnabled,
-            sRandomBotFacade.IsFreeBot(bot),
-            HasRealPlayerMaster(),
-            TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
-            false,
-            bot->GetLevel(),
-            sPlayerbotAIConfig.campMinLevel) &&
-        IsAutonomousCampEligible())
-    {
-        // The bag walk stops at two free slots: that is all the check needs, and
-        // it keeps the scan off the 30 s kit pass's normal path otherwise.
-        uint32 freeSlots = 0;
-        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot) && freeSlots < 2; ++slot)
-            if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-                ++freeSlots;
-        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END && freeSlots < 2; ++bagSlot)
-            if (Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot))
-                if (ItemTemplate const* bagTpl = bag->GetTemplate())
-                    if (bagTpl->GetBagFamily() == 0)
-                        freeSlots += bag->GetFreeSlots();
-        if (TortoiseBots::CampTentFitsBags(freeSlots))
-            EnsureCheatItem(TortoiseBots::CAMP_TENT_ITEM_ID, 1);
-    }
     // MC rune douse: map gate first so open-world bots skip the bag counts;
     // one Quintessence while inside Molten Core so the rune actions never
     // silently skip for lack of the item.
@@ -2265,9 +2241,8 @@ bool PlayerbotAI::IsAutonomousCampEligible()
         }
     }
 
-    bool const campEnabled = sPlayerbotAIConfig.campEnabled && TortoiseBots::idcheck::CampExists();
     return TortoiseBots::IsBotEligibleForCamp(
-        campEnabled,
+        sPlayerbotAIConfig.campEnabled,
         sRandomBotFacade.IsFreeBot(bot),
         HasRealPlayerMaster(),
         TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
@@ -2283,9 +2258,10 @@ void PlayerbotAI::AbandonCamp(char const* reason)
     if (m_campState.phase == CampPhase::Idle)
         return;
 
+    bool const litOwnFire = !m_campState.isJoiner && !m_campState.fireGuid.IsEmpty();
     if (bot)
     {
-        sLog.outDetail("TortoiseBots: [Camp] %s: abandoned (%s) at spot %u (%s).",
+        sLog.outDetail("TortoiseBots: [Camp] %s: camp ended (%s) at spot %u (%s).",
             bot->GetName().c_str(),
             reason ? reason : "unknown",
             m_campState.spotId,
@@ -2294,36 +2270,23 @@ void PlayerbotAI::AbandonCamp(char const* reason)
         if (m_campState.phase == CampPhase::Camping)
         {
             bot->HandleEmoteCommand(EMOTE_ONESHOT_NONE);
-            if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
+            if (bot->IsAlive() && bot->GetStandState() != UNIT_STAND_STATE_STAND)
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
-            if (Pet* pet = bot->GetPet())
-            {
-                if (pet->IsAlive() && pet->GetStandState() != UNIT_STAND_STATE_STAND)
-                    pet->SetStandState(UNIT_STAND_STATE_STAND);
-            }
         }
 
-        if (!m_campState.isJoiner)
-            sCampMgr.ClearActiveCamp(bot->GetGUID().GetCounter());
+        sCampMgr.ClearActiveCamp(bot->GetGUID().GetCounter());
+        sCampMgr.SetLastEndReason(bot->GetGUID().GetCounter(), reason);
     }
 
-    m_campState.phase = CampPhase::Idle;
-    m_campState.spotId = 0;
-    m_campState.mapId = 0;
-    m_campState.zoneId = 0;
-    m_campState.x = 0.0f;
-    m_campState.y = 0.0f;
-    m_campState.z = 0.0f;
-    m_campState.orientation = 0.0f;
-    m_campState.spotName.clear();
-    m_campState.startedMs = 0;
-    m_campState.moveStartedMs = 0;
-    m_campState.stayCapMs = 0;
-    m_campState.nextEmoteMs = 0;
-    m_campState.emoteStep = 0;
-    m_campState.isJoiner = false;
-    m_campState.savedRestBonus = 0.0f;
-    m_campState.hasSavedRestBonus = false;
+    uint32 const lastCampEndMs = litOwnFire ? std::max<uint32>(1, WorldTimer::getMSTime()) : m_campState.lastCampEndMs;
+    uint32 const lastScanMs = m_campState.lastScanMs;
+    uint32 const cooldownUntilMs = m_campState.cooldownUntilMs;
+    uint32 const lastGreetMs = m_campState.lastGreetMs;
+    m_campState = CampSessionState();
+    m_campState.lastCampEndMs = lastCampEndMs;
+    m_campState.lastScanMs = lastScanMs;
+    m_campState.cooldownUntilMs = cooldownUntilMs;
+    m_campState.lastGreetMs = lastGreetMs;
 }
 
 void PlayerbotAI::RefreshPublicNote()
@@ -3275,6 +3238,19 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     {
         SetAIInternalUpdateDelay(sPlayerbotAIConfig.reactDelay);
         return;
+    }
+
+    // A free bot lighting its fire (a ten second cast) or sitting at one does nothing else: any other action would move it, change
+    // its form or cast over the fire. Combat ends the camp first (OnCombatStarted), and only free bots camp, so no order waits here.
+    if ((m_campState.phase == CampPhase::SettingUp || m_campState.phase == CampPhase::WaitingFireCast ||
+            m_campState.phase == CampPhase::Camping) && !sServerFacade.IsInCombat(bot))
+    {
+        DoSpecificAction("rpg camp", Event("camp hold"), true);
+        if (m_campState.phase != CampPhase::Idle)
+        {
+            SetAIInternalUpdateDelay(500);
+            return;
+        }
     }
 
     SC_PHASE("UpdateAIInternal.DoNextAction", bot ? bot->GetName().c_str() : "(null)");
