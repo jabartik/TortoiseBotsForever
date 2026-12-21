@@ -37680,17 +37680,46 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     }
     if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && FallenFirst(r, f))
         return;
+    bool exactPartyLanded = false;
     // A move_hop_exact takes one bot's line: every living bot within 6 yd of the lead bot before it goes out
     // (live 12-21: the rogue 11.8 yd off launched alone and fell). A bounded gather on the lead bot; once close, the
-    // direct step's own join checks go on as before.
+    // direct step's own join checks go on as before. A member already on the landing (within the hop's kArriveYd
+    // of its point, on its floor) is never recalled across: a split party pauses naming who is where, and when
+    // every member has landed the join checks go on without a gather.
     if (!f.raid.on && s.exactLaunch && !directUnderWay && !crossed && f.maxMemberYd > 6.0f)
     {
-        if (r.gatherWaived)
+        bool landed = false, notLanded = false;
+        std::string landedWho, notLandedWho;
+        for (const MemberFact& m : f.members)
+        {
+            if (m.name.empty() || m.name == f.carrier)
+                continue;
+            if (!m.offPlanMap && !m.otherCopy &&
+                ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= kArriveYd)
+            {
+                landed = true;
+                landedWho += (landedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z);
+            }
+            else
+            {
+                notLanded = true;
+                notLandedWho += (notLandedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z);
+            }
+        }
+        if (landed && notLanded)
+        {
+            Pause(r, "the party is split before the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) + ": " +
+                landedWho + " on the landing, " + notLandedWho + " not");
+            return;
+        }
+        if (landed)
+            exactPartyLanded = true; // every member is on the landing: no gather, the direct step's join checks go on
+        else if (r.gatherWaived)
         {
             Pause(r, "the party did not gather within 6 yd before the exact hop (" + FarBotText(f) + ")");
             return;
         }
-        if (r.phase != Phase::Gather)
+        else if (r.phase != Phase::Gather)
         {
             EnterPhase(r, Phase::Gather);
             note("gathering the party within 6 yd before the exact hop");
@@ -37698,17 +37727,19 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
             SampleMembers(r, f);
             return;
         }
-        if (r.phaseMs >= kGatherCapMs)
+        else if (r.phaseMs >= kGatherCapMs)
         {
             Pause(r, "the party did not gather within 6 yd before the exact hop after " +
                 std::to_string(kGatherCapMs / 1000) + " s (" + FarBotText(f) + ")");
             return;
         }
-        return;
+        else
+            return;
     }
     // A direct step takes the lead bot's line: the party gathers on it first
     // (`cmd move ... direct` refuses while a bot has no way to the lead's spot).
-    if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && !DirectGathered(f) && !r.gatherWaived)
+    if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && !DirectGathered(f) && !r.gatherWaived &&
+        !exactPartyLanded)
     {
         if (r.phase != Phase::Gather)
         {
