@@ -32755,6 +32755,7 @@ def main():
                       ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265),
                       ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265),
                       ('scholomance Polkelt room Waterys 1265', test_scholomance_polkelt_room_waterys_1265),
+                      ('scholomance step 103 Necrofiend stand 1265', test_scholomance_step103_stand_1265),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
@@ -33174,6 +33175,82 @@ def test_scholomance_polkelt_room_waterys_1265():
     if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss')
            for u in got_units):
         problems.append('a unit row sits on a missing or non-pull/boss step')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+SCHOLO_STEP103_STAND_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_05_tortoisebots_plan_scholomance_step103_stand.sql')
+SCHOLO_STEP103_OLD = (200.0, 121.5, 109.8)
+SCHOLO_STEP103_NEW = (200.0, 119.5, 109.8)
+SCHOLO_STEP103_SHOT_YD = 26.0
+SCHOLO_STEP103_WINDOWS = ((203.4, 94.1), (208.4, 95.0))
+
+
+def test_scholomance_step103_stand_1265():
+    """Full run 6 pause #90 at step 103: 'stand pull: patroller 11551 0x0000000000000008 never came into shot (28.5 yd)
+    after 95 s [patrol wait 95 s (2 x lap 36 s)]'. The Necrofiend pull's stand (leg 0 seq 102, and its leg 4 seq 42 copy)
+    stood at 200 121.5 109.8, 27.6 and 27.8 yd from the lane 800914200 / 800484690 shot windows the row comment names,
+    outside the stand's shot; it moves 2 yd toward the lane to 200 119.5 109.8 (25.6 and 25.9 yd from the same windows,
+    same floor). The pull rows 103/43 and their two 11551 unit rows stay, every other row and unit row is unchanged,
+    replay is a no-op."""
+    name = os.path.basename(SCHOLO_STEP103_STAND_MIG)
+    if not os.path.exists(SCHOLO_STEP103_STAND_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_STEP103_STAND_MIG, encoding='utf-8').read()
+    b_rows, b_units = final_plan('scholomance', skip=name)
+    got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts:
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    if counts != (751, 151, 416) or (len(b_rows), len(b_units)) != (751, 416):
+        problems.append(f'counts changed: before {len(b_rows)}/{len(b_units)}, after {counts}')
+    if re.search(r"INSERT\s+INTO\s+`?ai_dungeon_step", text, re.I) or re.search(r"DELETE\s+FROM\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file inserts or deletes step rows: only the two stand rows move')
+    for wx, wy in SCHOLO_STEP103_WINDOWS:
+        d_old = math.hypot(wx - SCHOLO_STEP103_OLD[0], wy - SCHOLO_STEP103_OLD[1])
+        d_new = math.hypot(wx - SCHOLO_STEP103_NEW[0], wy - SCHOLO_STEP103_NEW[1])
+        if d_old <= SCHOLO_STEP103_SHOT_YD:
+            problems.append(f'the old stand {SCHOLO_STEP103_OLD[:2]} already reaches the {wx} {wy} window ({d_old:.1f} yd)')
+        if d_new > SCHOLO_STEP103_SHOT_YD:
+            problems.append(f'the new stand {SCHOLO_STEP103_NEW[:2]} is {d_new:.1f} yd from the {wx} {wy} window '
+                            f'(want {SCHOLO_STEP103_SHOT_YD})')
+    moved = ((0, 102, 103), (4, 42, 43))
+    for leg, stand_seq, pull_seq in moved:
+        a = b_rows.get((leg, stand_seq))
+        if not a or a['kind'] != 'move' or (round(float(a['x']), 2), round(float(a['y']), 2), round(float(a['z']), 2)) != SCHOLO_STEP103_OLD:
+            problems.append(f'before the fix leg {leg} seq {stand_seq} is not the old stand 200 121.5 109.8: '
+                            f'{a and (a["kind"], a["x"], a["y"], a["z"])}')
+        s = got.get((leg, stand_seq))
+        if not s or s['kind'] != 'move' or (round(float(s['x']), 2), round(float(s['y']), 2), round(float(s['z']), 2)) != SCHOLO_STEP103_NEW:
+            problems.append(f'leg {leg} seq {stand_seq} is not the new stand 200 119.5 109.8: '
+                            f'{s and (s["kind"], s["x"], s["y"], s["z"])}')
+        p = got.get((leg, pull_seq))
+        if not p or p['kind'] != 'pull' or str(p['entries']) != '11551' or int(p['flags']) != (_SP | _FB) or \
+                (round(float(p['x']), 3), round(float(p['y']), 3), round(float(p['z']), 3)) != (201.77, 96.024, 104.244):
+            problems.append(f'leg {leg} seq {pull_seq} is not the untouched 11551 stand pull at 201.77 96.024 104.244: '
+                            f'{p and (p["kind"], p["entries"], p["flags"], p["x"], p["y"], p["z"])}')
+        units = [u for u in got_units if int(u['leg']) == leg and int(u['seq']) == pull_seq]
+        if sorted(int(u['entry']) for u in units) != [11551, 11551]:
+            problems.append(f'leg {leg} seq {pull_seq} lost its two 11551 unit rows')
+    keys = {(leg, stand_seq) for leg, stand_seq, _pull_seq in moved}
+    for key, o in b_rows.items():
+        n = got.get(key)
+        if key in keys:
+            if n is None or any(n[k] != o[k] for k in o if k not in ('y', 'comment')):
+                problems.append(f'row {key} changed beyond the stand y and comment')
+                break
+            if abs(float(o['y']) - SCHOLO_STEP103_OLD[1]) > 0.01 or abs(float(n['y']) - SCHOLO_STEP103_NEW[1]) > 0.01:
+                problems.append(f'row {key} y is not 121.5 -> 119.5')
+                break
+        elif n != o:
+            problems.append(f'row {key} changed')
+            break
+    if len(got) != len(b_rows) or sorted(map(str, got_units)) != sorted(map(str, b_units)):
+        problems.append('the migration adds, removes or edits a step or unit row other than the two stands')
     again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
     if again != got or again_units != got_units:
         problems.append('a replay of the file changes the plan')
