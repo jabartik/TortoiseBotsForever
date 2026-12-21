@@ -33327,6 +33327,26 @@ def main():
     for problem in problems[:20]:
         print('   ', problem)
     bad += bool(problems)
+    problems = test_stratholme_live_fold_chain()
+    print('stratholme_live fold chain:', 'PASS' if not problems else 'FAIL')
+    for problem in problems[:20]:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_strat_239_wipe()
+    print('stratholme_live strat 239 wipe:', 'PASS' if not problems else 'FAIL')
+    for problem in problems[:20]:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_step180_rows()
+    print('stratholme_live step 180 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems[:20]:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_strat180_circle()
+    print('stratholme_live strat180 circle:', 'PASS' if not problems else 'FAIL')
+    for problem in problems[:20]:
+        print('   ', problem)
+    bad += bool(problems)
     problems = test_sunken_temple_leg1_stands()
     print('sunken_temple leg 1 stands:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
@@ -33835,6 +33855,46 @@ def main():
     bad += bool(problems)
     problems = test_the_drowned_city_bypass_group27_1220()
     print('the_drowned_city bypass group 27 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_strat_236_pair()
+    print('stratholme_live step 236 pair (proved):', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_full3_fixes()
+    print('stratholme_live full run 3 fixes:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_full4b_fix1()
+    print('stratholme_live full4b fix1 (proved):', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_185_patroller_wait()
+    print('stratholme_live 185 patroller wait:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_full6b_fix1_patroller()
+    print('stratholme_live full6b fix1 patroller (proved):', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_full6b_fix2_rest()
+    print('stratholme_live full6b fix2 rest (proved):', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_full6b_fix3_group26_first()
+    print('stratholme_live full6b fix3 group 26 first (proved):', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_stratholme_live_wipe_spots_166_207()
+    print('stratholme_live wipe spots 166/207 (not live-proved):', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
