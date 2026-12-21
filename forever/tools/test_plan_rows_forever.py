@@ -15056,13 +15056,13 @@ SFK_MAP2999_CADAVER_GUIDS = [f'2506210{i}' for i in range(6)]   # entry 250621 s
 SFK_MAP2999_PATROLS = {'21300100': '213001000', '21300209': '213002090'}
 
 
-def test_shadowfang_keep_applied_input_excludes_map2999():
+def test_shadowfang_keep_applied_input_excludes_map2999(files=None):
     """The shadowfang_keep applied-input migration carries only its own plan (map 33). The map 2999 spawn and path updates
     from the live world DB in the same change belong to the Ruins of Lordaeron reference data: they must not leak into the
     shadowfang_keep migration, and their committed rows must stay in the map 2999 lists."""
     problems = []
     applied = os.path.join(ROOT, 'sql', 'world', '2026_11_23_27_tortoisebots_plan_shadowfang_keep.sql')
-    shipped_path = shipped()['shadowfang_keep'][0]
+    shipped_path = (files or shipped())['shadowfang_keep'][0]
     for path in (applied, shipped_path):
         name = os.path.basename(path)
         text = open(path, encoding='utf-8').read()
@@ -27456,7 +27456,7 @@ def main():
     for problem in deleted_problems:
         print('   ', problem)
     bad += bool(deleted_problems)
-    map2999_problems = test_shadowfang_keep_applied_input_excludes_map2999()
+    map2999_problems = test_shadowfang_keep_applied_input_excludes_map2999(files)
     print('shadowfang_keep applied input excludes map 2999:', 'PASS' if not map2999_problems else 'FAIL')
     for problem in map2999_problems:
         print('   ', problem)
