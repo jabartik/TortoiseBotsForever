@@ -28,7 +28,7 @@ CREATE TEMPORARY TABLE pklt_old0 (
   `vendor_count` smallint unsigned NOT NULL DEFAULT 0,
   `object_state` tinyint unsigned NOT NULL DEFAULT 0,
   `ledge` varchar(64) DEFAULT NULL
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 INSERT INTO pklt_old0 (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`item`,`param`,`flags`,`timeout_s`,`entries`,`comment`) VALUES
 ('scholomance', 2, 89, 'rest', 0, 207.733, 2.133, 89.006, 0.000, 0, 0, 1048576, 0, '', 'rest to the full lines before the pull (no fight forward past the stand)'),
 ('scholomance', 2, 90, 'move', 0, 207.733, 2.133, 89.006, 0.000, 0, 0, 0, 0, '', 'pull stand'),
@@ -74,7 +74,7 @@ CREATE TEMPORARY TABLE pklt_old1 (
   `role` varchar(8) NOT NULL DEFAULT 'pack',
   `comment` varchar(255) NOT NULL DEFAULT '',
   PRIMARY KEY (`plan`, `leg`, `seq`, `idx`)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 INSERT INTO pklt_old1 (`plan`,`leg`,`seq`,`idx`,`entry`,`x`,`y`,`z`,`role`,`comment`) VALUES
 ('scholomance', 2, 91, 0, 10480, 228.171, 9.475, 85.312, 'pack', ''),
 ('scholomance', 2, 91, 1, 10480, 234.723, 5.203, 84.924, 'pack', ''),
