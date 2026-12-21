@@ -22,6 +22,7 @@ usage: python3 forever/tools/test_plan_rows_forever.py        (exit 0 = PASS)"""
 import collections
 import glob
 import csv
+import hashlib
 import io
 import math
 import os
@@ -9260,6 +9261,26 @@ def test_blackfathom_serrakis_swim_route():
 # replayed rows against the pinned spawn list, its formations and the offline navmesh probe (stratholme-live-*.tsv).
 SL_BASE = '2026_12_03_91_tortoisebots_plan_stratholme_live.sql'
 SL_MIG = '2026_12_08_01_tortoisebots_plan_stratholme_live_pulls_fix.sql'
+SL_FOLD = '2026_12_19_06_tortoisebots_plan_stratholme_live_fold_chain.sql'
+SL_FOLD_DIGEST = '5eb9acb64647d8f0c8bf9046434882bf'
+SL_239_NAME = 'stratholme_live_strat_239_wipe'
+SL_180_NAME = 'stratholme_live_step180_rows'
+SL_180 = '2026_12_20_19_tortoisebots_plan_stratholme_live_step180_rows.sql'
+SL_239 = '2026_12_20_06_tortoisebots_plan_stratholme_live_strat_239_wipe.sql'
+SL_236_NAME = 'stratholme_live_strat_236_pair'
+SL_236 = '2026_12_20_21_tortoisebots_plan_stratholme_live_strat_236_pair.sql'
+SL_WIPE_NAME = 'stratholme_live_wipe_spots_166_207'
+SL_WIPE = '2026_12_20_22_tortoisebots_plan_stratholme_live_wipe_spots_166_207.sql'
+SL_CIRCLE_NAME = 'stratholme_live_strat180_circle'
+SL_CIRCLE = '2026_12_20_28_tortoisebots_plan_stratholme_live_strat180_circle.sql'
+SL_FULL3_NAME = 'stratholme_live_full3_fixes'
+SL_FULL3 = '2026_12_21_02_tortoisebots_plan_stratholme_live_full3_fixes.sql'
+SL_FULL4B_NAME = 'stratholme_live_full4b_fix1'
+SL_FULL4B = '2026_12_21_05_tortoisebots_plan_stratholme_live_full4b_fix1.sql'
+SL_185_NAME = 'stratholme_live_185_patroller_wait'
+SL_185 = '2026_12_21_06_tortoisebots_plan_stratholme_live_185_patroller_wait.sql'
+SL_FULL6B_NAME = 'stratholme_live_full6b_fixes'
+SL_FULL6B = '2026_12_21_08_tortoisebots_plan_stratholme_live_full6b_fixes.sql'
 SL_MESH = os.path.join(ROOT, 'data', 'stratholme-live-mesh-points.tsv')
 SL_HOPS = os.path.join(ROOT, 'data', 'stratholme-live-hops.tsv')
 SL_FORMATIONS = os.path.join(ROOT, 'data', 'plans', 'formations-map329.tsv')
@@ -16502,6 +16523,11 @@ SL_MALOR = '2026_12_10_13_tortoisebots_plan_stratholme_live_malor.sql'
 # The hall's last pull was a patrol pull whose centre sat on the north node of the patroller's lane, so the party waited on its
 # stand for the pack to come into sight; the 10420 pair of it never moves and never came (the run lost 10 min there).
 SL_PAIR24 = '2026_12_10_42_tortoisebots_plan_stratholme_live_pair_24.sql'
+# The live-layout files from other branches after the mouth stand: the tests below pin their own migration's rows.
+SL_LATER_SKIP = ('stratholme_live_patrol_first', 'stratholme_live_north_stand', 'stratholme_live_trio_stand_c3',
+                 'stratholme_live_pause_stands_r14', 'stratholme_live_seam_r15', 'stratholme_live_east_skel_r16',
+                 'stratholme_live_ghoul_first_r17', 'stratholme_live_east_mouth_nowalk_r18', SL_236_NAME, SL_WIPE_NAME,
+                 SL_180_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_239_NAME)
 
 
 def test_stratholme_live_malor():
@@ -16513,8 +16539,8 @@ def test_stratholme_live_malor():
     if not os.path.exists(mig):
         return [f'{SL_MALOR} is missing']
     # the horror-first file (TBF #2209) moves seq 33-45, 67 and 199 too: this file's own rows are checked on the plan without it
-    rows, units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand'))
-    old_rows, old_units = final_plan('stratholme_live', skip=('live_malor', 'horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand'))
+    rows, units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('live_malor', 'horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
     malor = (0, 159)
     if malor not in old_rows or old_rows[malor]['kind'] != 'pull' or str(old_rows[malor]['entries']) != '11032':
         problems.append(f'the plan without the file has no leg 0 seq 159 pull of 11032: {old_rows.get(malor)}')
@@ -16566,8 +16592,8 @@ def test_stratholme_live_pair_24():
     problems = []
     mig = os.path.join(ROOT, 'sql', 'world', SL_PAIR24)
     # the horror-first file (TBF #2209) moves seq 33-45, 67 and 199 too: this file's own rows are checked on the plan without it
-    rows, units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand'))
-    old_rows, old_units = final_plan('stratholme_live', skip=('live_pair_24', 'horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand'))
+    rows, units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('live_pair_24', 'horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
     moved = ((0, 172), (0, 173), (0, 174))
     pull = (0, 175)
     stand = (3646.000, -3114.000, 134.940)
@@ -16730,8 +16756,8 @@ def test_stratholme_live_horror_first():
     seq 199 becomes a plain pull (its stand had no sight of the 20054227 lap end). Every other row is the plan without the file,
     the counts stay 255/57/221, and the file is idempotent (also on the plan without it)."""
     problems = []
-    rows, units = final_plan('stratholme_live', skip=('group37_rest_stand', 'timmy_summoned', 'mouth_stand'))
-    old_rows, old_units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand'))
+    rows, units = final_plan('stratholme_live', skip=('group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('horror_first', 'group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
 
     def shape(r):
         return (r['kind'], int(r['entry']), round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3),
@@ -16914,8 +16940,8 @@ def test_stratholme_live_group37_rest_stand():
     the file, the counts stay 255/57/221, plan_clearance finds no new error on seq 103-112, and the file is idempotent (also on the
     plan without it)."""
     problems = []
-    rows, units = final_plan('stratholme_live', skip=('timmy_summoned', 'mouth_stand'))
-    old_rows, old_units = final_plan('stratholme_live', skip=('group37_rest_stand', 'timmy_summoned', 'mouth_stand'))
+    rows, units = final_plan('stratholme_live', skip=('timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('group37_rest_stand', 'timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
 
     def shape(r):
         return (r['kind'], int(r['entry']), round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3),
@@ -17091,8 +17117,8 @@ def test_stratholme_live_timmy_summoned():
     NoSkip back; the spawner is owned by seq 142; plan_clearance finds the same errors as before, whole plan and leg 0 seq
     109-175 (this file moves no row); and the file is idempotent, also on the plan without it."""
     problems = []
-    rows, units = final_plan('stratholme_live', skip='mouth_stand')
-    old_rows, old_units = final_plan('stratholme_live', skip=('timmy_summoned', 'mouth_stand'))
+    rows, units = final_plan('stratholme_live', skip=('mouth_stand',) + SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('timmy_summoned', 'mouth_stand') + SL_LATER_SKIP + (SL_FOLD,))
     counts = (len({k[0] for k in rows}), len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
 
     def shape(s):
@@ -17228,8 +17254,8 @@ def test_stratholme_live_mouth_stand():
     row is the plan without the file (counts stay 255/57/221); plan_clearance finds no new error on seq 164-167 (whole plan and
     leg 0 seq 160-176); and the file is three UPDATEs by plan, leg and seq, idempotent, also on the plan without it."""
     problems = []
-    rows, units = final_plan('stratholme_live')
-    old_rows, old_units = final_plan('stratholme_live', skip='mouth_stand')
+    rows, units = final_plan('stratholme_live', skip=SL_LATER_SKIP + (SL_FOLD,))
+    old_rows, old_units = final_plan('stratholme_live', skip=('mouth_stand',) + SL_LATER_SKIP + (SL_FOLD,))
     counts = (len({k[0] for k in rows}), len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
     if counts != (3, 255, 57, 221):
         problems.append(f'the plan counts are {counts}, not (3, 255, 57, 221)')
@@ -17368,6 +17394,876 @@ def test_stratholme_live_mouth_stand():
     again_rows, again_units = apply_migration(box_rows, box_units, text, 'stratholme_live', source=STRAT_LIVE_MOUTH_STAND_FIX)
     if again_rows != box_rows or again_units != box_units:
         problems.append(f'{STRAT_LIVE_MOUTH_STAND_FIX} is not idempotent on the plan without it (the box state)')
+    return problems
+
+
+def test_stratholme_live_fold_chain():
+    """2026_12_19_06 folds the 18-file live-edit chain (flag-renumber-db-1218, strat-r17, r21, r22, r23, r24, r28,
+    bp-stratlive180, stratlive180-r5-vara-1218, r7-varb-1218, r8-1218, r8-w1-1218, r10-1218, r11-1218, r13-rest-1219,
+    r13-start-1219, r13-a-1219-fix1, r14-a-1219-fix1) into one committed stratholme_live migration: the rows are the
+    post-chain rows (3 legs, 256 steps, 57 pull groups, 220 unit rows), it only deletes and inserts that plan's step and
+    unit rows, it transforms the pre-fold plan exactly, and it is idempotent."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_FOLD)
+    if not os.path.exists(mig):
+        return [f'{SL_FOLD} is missing']
+    text = open(mig, encoding='utf-8').read()
+    rows, units = final_plan('stratholme_live', skip=SL_LATER_SKIP)
+    before_rows, before_units = final_plan('stratholme_live', skip=SL_LATER_SKIP + (SL_FOLD,))
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    before_counts = (len({k[0] for k in before_rows}), len(before_rows),
+                     sum(1 for v in before_rows.values() if v['kind'] == 'pull'), len(before_units))
+    if counts != (3, 256, 57, 220):
+        problems.append(f'the folded plan counts are {counts}, not (3, 256, 57, 220)')
+    if before_counts != (3, 255, 57, 221):
+        problems.append(f'the plan before the fold counts are {before_counts}, not (3, 255, 57, 221)')
+    head = next((line for line in text.splitlines() if line.startswith('-- stratholme_live: map ')), None)
+    mm = re.match(r'-- stratholme_live: map 329, (\d+) legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', head or '')
+    if not mm or tuple(int(x) for x in mm.groups()) != counts:
+        problems.append(f'the header {head!r} does not say the folded plan counts {counts}')
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(2) not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+            problems.append(f'the fold migration writes {m.group(1)} {m.group(2)}, not only step and unit rows')
+    for table in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+        if not re.search(r"DELETE FROM `%s` WHERE `plan` = 'stratholme_live';" % table, text):
+            problems.append(f'the fold migration does not delete the plan\'s {table} rows first')
+    if not re.search(r"INSERT INTO `ai_dungeon_step_unit` .*?COMMIT;", text, re.S):
+        problems.append('the fold migration has no step_unit INSERT before COMMIT')
+    first_rows, first_units = apply_migration(before_rows, before_units, text, 'stratholme_live', source=SL_FOLD)
+
+    def ukey(us):
+        return sorted((int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                       round(float(u['y']), 3), round(float(u['z']), 3), u['role'], u['comment']) for u in us)
+
+    if first_rows != rows or ukey(first_units) != ukey(units):
+        problems.append('the fold migration does not turn the pre-fold plan into the final rows')
+    again_rows, again_units = apply_migration(first_rows, first_units, text, 'stratholme_live', source=SL_FOLD)
+    if again_rows != first_rows or ukey(again_units) != ukey(first_units):
+        problems.append('the fold migration is not idempotent: a second run writes other rows')
+    for key, want in (
+            ((0, 0), ('move', 3392.8, -3364.4, 143.0, 0)),
+            ((0, 177), ('rest', 3620.174, -3079.261, 135.74, 1048576)),
+            ((0, 180), ('move', 3620.17, -3079.26, 135.74, 0)),
+            ((0, 181), ('pull', 3600.3, -3095.1, 135.2, 83894400)),
+            ((0, 184), ('move', 3603.5, -3087.5, 135.9, 0)),
+            ((0, 185), ('pull', 3594.18, -3068.27, 135.986, 83894400)),
+            ((0, 188), ('move', 3603.5, -3087.5, 135.9, 0)),
+            ((0, 189), ('pull', 3594.69, -3069.605, 136.07, 83894272)),
+            ((0, 211), ('rest', 3467.43, -3070.42, 135.06, 1048576)),
+            ((0, 212), ('pull', 3439.0, -3089.58, 135.09, 0)),
+            ((0, 213), ('boss', 3455.96, -3103.41, 136.545, 0))):
+        r = rows.get(key)
+        got = (r['kind'], round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3), int(r['flags'])) if r else None
+        if got != want:
+            problems.append(f'leg {key[0]} seq {key[1]} is {got}, not {want}')
+    scols = ['plan', 'leg', 'seq', 'kind', 'entry', 'x', 'y', 'z', 'radius', 'item', 'param', 'door', 'flags',
+             'timeout_s', 'entries', 'comment']
+    ucols = ['plan', 'leg', 'seq', 'idx', 'entry', 'x', 'y', 'z', 'role', 'comment']
+
+    def digest_val(col, v):
+        if col in ('x', 'y', 'z', 'radius'):
+            return '%.3f' % float(v)
+        if col in ('plan', 'kind', 'entries', 'comment', 'role'):
+            return str(v)
+        return str(int(v))
+
+    lines = ['S\t' + '\t'.join(digest_val(c, rows[k][c]) for c in scols) for k in sorted(rows)]
+    lines += ['U\t' + '\t'.join(digest_val(c, u[c]) for c in ucols)
+              for u in sorted(units, key=lambda u: (int(u['leg']), int(u['seq']), int(u['idx'])))]
+    digest = hashlib.md5('\n'.join(lines).encode()).hexdigest()
+    if digest != SL_FOLD_DIGEST:
+        problems.append(f'the folded rows digest {digest}, not {SL_FOLD_DIGEST}')
+    return problems
+
+
+SL_SPAWNS = os.path.join(ROOT, 'data', 'plans', 'spawns-map329.tsv')
+SL_PATHS = os.path.join(ROOT, 'data', 'plans', 'paths-map329.tsv')
+
+
+def test_stratholme_live_strat_239_wipe():
+    """Steps 238/239 (live): the group 0 plain pull took the Gallant 20054205 and its mate (10424/10425) with the Defender, and the
+    Gallant's lane passes 8.7 and 5.7 yd from the group 4 Sorcerer 20054168 (formation 20054146, which assists): the party wiped
+    at step 239. The pair is a no-walk stand pull from the ramp stand (seq 20), right before the descent, centred on its home;
+    group 0 keeps the rest, the static trio then group 4 follow, and the Sorcerer is not engaged before group 4. Replays the
+    first engagement of every lane phase in shot of the stand."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_239)
+    if not os.path.exists(mig):
+        return [f'{SL_239} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=SL_LATER_SKIP)
+    rows, units = final_plan('stratholme_live', skip=SL_LATER_SKIP[:-1])
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_239)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (3, 257, 58, 220):
+        problems.append(f'the plan counts are {counts}, not (3, 257, 58, 220)')
+    head = next((line for line in text.splitlines() if line.startswith('-- stratholme_live: map ')), '')
+    if head != '-- stratholme_live: map 329, 3 legs, 257 steps, 58 pull groups, 220 unit rows':
+        problems.append(f'the header {head!r} does not say the plan counts {counts}')
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(2) not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+            problems.append(f'the migration writes {m.group(1)} {m.group(2)}, not only step and unit rows')
+    # the pair's stand pull: right after seq 20 (the ramp stand), before every descent row
+    stand, pull = rows.get((2, 20)), rows.get((2, 21))
+    if not stand or stand['kind'] != 'move':
+        return problems + ['leg 2 seq 20 is not the ramp stand move']
+    want_pull = ('pull', 3552.18, -3028.45, 125.0, 3.0, 16785408, '10425,10424')
+    got_pull = (pull['kind'], round(float(pull['x']), 3), round(float(pull['y']), 3), round(float(pull['z']), 3),
+                float(pull['radius']), int(pull['flags']), pull['entries']) if pull else None
+    if got_pull != want_pull:
+        problems.append(f'leg 2 seq 21 is {got_pull}, not {want_pull}')
+    for k in range(0, 21):
+        if rows.get((2, k)) != before_rows.get((2, k)):
+            problems.append(f'leg 2 seq {k} changed (only seq 21 on may)')
+    for k, r in before_rows.items():
+        if k[0] == 2 and k[1] >= 21:
+            n = rows.get((2, k[1] + 1))
+            if not n or any(n[c] != r[c] for c in r if c not in ('seq', 'entries', 'comment')):
+                problems.append(f'old leg 2 seq {k[1]} is not seq {k[1] + 1} unchanged')
+    g0 = rows.get((2, 25))
+    if not g0 or g0['kind'] != 'pull' or g0['entries'] != '10421,10423,10390,10391' or int(g0['flags']) != 0:
+        problems.append(f'group 0 (leg 2 seq 25) is {g0 and (g0["kind"], g0["entries"], g0["flags"])}')
+    # unique unit ownership: no unit row (entry, x, y, z) of leg 2 sits under two pull rows, the pair only under seq 21
+    owner = collections.defaultdict(list)
+    for u in units:
+        if int(u['leg']) == 2:
+            owner[(int(u['entry']), round(float(u['x']), 2), round(float(u['y']), 2))].append(int(u['seq']))
+    for key, seqs in owner.items():
+        if len(seqs) != 1:
+            problems.append(f'unit {key} sits under pull rows {seqs}: one owner each')
+    for key in ((10425, 3551.27, -3029.28), (10424, 3552.18, -3028.45)):
+        if owner.get(key) != [21]:
+            problems.append(f'the pair unit {key} is owned by {owner.get(key)}, not [21]')
+    pulls = sorted(k[1] for k, v in rows.items() if k[0] == 2 and v['kind'] == 'pull')
+    # order: the pair, group 0, the static trio / group 4 ... the pair before every walk row after seq 20
+    if pulls[:3] != [21, 25, 26]:
+        problems.append(f'leg 2 pull order starts {pulls[:3]}, not [21, 25, 26] (the pair, group 0, group 4)')
+    if (2, 26) in rows and rows[(2, 26)]['entries'] != '10422,10423,10421':
+        problems.append('leg 2 seq 26 is not group 4')
+    # first-engagement replay: the pair is pulled from the stand; the join ring (SL_JOIN_YD) closes over every unit in the
+    # lane phase the Gallant is in shot at; the Sorcerer 20054168 and its formation 20054146 are never in that set
+    spawns, paths = {}, collections.defaultdict(list)
+    for line in open(SL_SPAWNS, encoding='utf-8'):
+        if line.startswith('#') or not line.strip():
+            continue
+        g, e, x, y, z, mt, _k, pth = line.split()
+        spawns[int(g)] = (int(e), float(x), float(y), float(z), int(mt), int(pth))
+    for line in open(SL_PATHS, encoding='utf-8'):
+        if line.startswith('#') or not line.strip():
+            continue
+        pth, node, x, y, z = line.split()
+        paths[int(pth)].append((int(node), float(x), float(y), float(z)))
+    form = _sl_formations()
+    gallant, mate, sorcerer = 20054205, 20300965, 20054168
+    sx, sy, sz = float(stand['x']), float(stand['y']), float(stand['z'])
+    lane = [(n[1], n[2], n[3]) for n in sorted(paths[800542050])]
+    home = spawns[gallant][1:4]
+    phases = [('home',) + tuple(home)] + [('node %d' % (i + 1),) + p for i, p in enumerate(lane)]
+    in_shot = [ph for ph in phases if math.dist((sx, sy, sz), ph[1:]) <= SL_IN_SHOT]
+    if not in_shot:
+        problems.append('the Gallant is never in shot of the ramp stand')
+    sorc_group = {g for g, ldr in form.items() if ldr == 20054146} | {20054146}
+    log = []
+    for name, px, py, pz in in_shot:
+        pos = {g: (v[1], v[2], v[3]) for g, v in spawns.items() if v[5] == 0 or g in (gallant, mate)}
+        pos[gallant] = (px, py, pz)
+        engaged, todo = {gallant, mate}, [gallant, mate]
+        while todo:
+            a = todo.pop()
+            for g, q in pos.items():
+                if g not in engaged and math.dist(pos[a], q) <= SL_JOIN_YD:
+                    engaged.add(g)
+                    todo.append(g)
+            for g, ldr in form.items():
+                if (ldr == form.get(a, a) or g == form.get(a, a)) and g not in engaged:
+                    engaged.add(g)
+                    todo.append(g)
+        log.append((name, 'seq 21', sorted(engaged)))
+        if engaged & (sorc_group | {sorcerer}):
+            problems.append(f'the pair pulled at lane phase {name} engages the Sorcerer/group 4 formation: {sorted(engaged & (sorc_group | {sorcerer}))}')
+    d_home = math.dist((sx, sy, sz), (3552.18, -3028.45, 125.0))
+    if not (SL_SHOT[0] <= d_home <= SL_SHOT[1]):
+        problems.append(f'the ramp stand is {d_home:.1f} yd from the pair, outside the {SL_SHOT} shot window')
+    # no pull before group 4 owns the Sorcerer (10422 at its home), and no row before seq 26 holds its formation
+    sorc_home = spawns[sorcerer][1:4]
+    for k in sorted(k for k in rows if k[0] == 2 and k[1] < 26 and rows[k]['kind'] == 'pull'):
+        if math.dist(sorc_home, (float(rows[k]['x']), float(rows[k]['y']), float(rows[k]['z']))) <= float(rows[k]['radius']) + 10.0:
+            problems.append(f'pull seq {k[1]} (radius {rows[k]["radius"]}) reaches the Sorcerer 20054168 before group 4')
+    return problems
+
+
+def test_stratholme_live_step180_rows():
+    """TBF #1265, step 180 (live): the three edits proven by segment stratseg180e-1220-1204 (the body pull drew the fight, 20054066
+    died, no pause), kept as one migration of leg 0: the 181 pull carries the body-pull flags, 180 is the S4 move (3603 -3107
+    134.2), 179 the fight-point move (3621 -3101 134.62), and the four missing middle formations are bound on the 171 pull."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_180)
+    if not os.path.exists(mig):
+        return [f'{SL_180} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_180_NAME, SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_180)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    head = next((line for line in text.splitlines() if line.startswith('-- stratholme_live: map ')), '')
+    want_head = '-- stratholme_live: map 329, %d legs, %d steps, %d pull groups, %d unit rows' % counts
+    if head != want_head:
+        problems.append(f'the header {head!r} is not {want_head!r}')
+    if counts != (3, 257, 58, 221):
+        problems.append(f'the plan counts are {counts}, not (3, 257, 58, 221)')
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(2) not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+            problems.append(f'the migration writes {m.group(1)} {m.group(2)}, not only step and unit rows')
+    if re.search(r'\bUPDATE\b.*\bseq\b', text):
+        problems.append('the migration updates seq (generated DELETE + INSERT only)')
+    if '<<<<<<<' in text or '>>>>>>>' in text or '=======' in text:
+        problems.append('the migration holds merge conflict markers')
+
+    def xyz(r):
+        return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+
+    p181 = rows.get((0, 181))
+    if not p181 or p181['kind'] != 'pull':
+        problems.append('leg 0 seq 181 is not the pull')
+    else:
+        for name, bit in (('stand', 8192), ('no-walk', 16777216), ('fight-back', 67108864), ('body', 536870912)):
+            if not int(p181['flags']) & bit:
+                problems.append(f'the 181 pull lacks the {name} flag {bit} (flags {p181["flags"]})')
+        if int(p181['flags']) != 620765312 or xyz(p181) != (3600.3, -3095.1, 135.2) or abs(float(p181['radius']) - 2.5) > 1e-6:
+            problems.append(f'the 181 pull is {xyz(p181)} r{p181["radius"]} flags {p181["flags"]}, not 3600.3 -3095.1 135.2 r2.5 flags 620765312')
+    if rows.get((0, 179)) is None or (rows[(0, 179)]['kind'], xyz(rows[(0, 179)]), int(rows[(0, 179)]['flags'])) != ('move', (3621.0, -3101.0, 134.62), 0):
+        problems.append(f'leg 0 seq 179 is not the move 3621 -3101 134.62: {rows.get((0, 179))}')
+    if rows.get((0, 180)) is None or (rows[(0, 180)]['kind'], xyz(rows[(0, 180)])) != ('move', (3603.0, -3107.0, 134.2)):
+        problems.append(f'leg 0 seq 180 is not the move 3603 -3107 134.2: {rows.get((0, 180))}')
+    # the four middle formations are bound on the 171 pull and owned by no other pull row
+    middle = {(10418, 3623.2, -3100.3), (10418, 3622.81, -3092.95), (10419, 3616.1, -3091.5), (10419, 3619.75, -3095.13)}
+    owner = collections.defaultdict(list)
+    for u in units:
+        if int(u['leg']) == 0:
+            owner[(int(u['entry']), round(float(u['x']), 2), round(float(u['y']), 2))].append(int(u['seq']))
+    for key in sorted(middle):
+        if owner.get(key) != [171]:
+            problems.append(f'the middle formation unit {key} is owned by {owner.get(key)}, not [171]')
+    p171 = rows.get((0, 171))
+    if not p171 or p171['kind'] != 'pull' or p171['entries'] != '10418,10419' or int(p171['flags']) != 0 or xyz(p171) != (3620.465, -3094.97, 134.165):
+        problems.append(f'the 171 pull is {p171 and (p171["kind"], xyz(p171), p171["entries"], p171["flags"])}')
+    if sorted(u['idx'] for u in units if int(u['leg']) == 0 and int(u['seq']) == 171) != [0, 1, 2, 3]:
+        problems.append('the 171 pull does not hold exactly the unit rows 0-3')
+    # nothing else moved: legs 1 and 2 and every leg 0 row but 171, 179, 180, 181 are the rows before the migration
+    for k, r in before_rows.items():
+        if k[0] == 0 and k[1] in (171, 179, 180, 181):
+            continue
+        if rows.get(k) != r:
+            problems.append(f'row {k} changed (only 171, 179, 180, 181 of leg 0 may)')
+    if set(rows) != set(before_rows):
+        problems.append('the migration adds or removes step rows')
+    b_units = sorted(map(str, (u for u in before_units if not (int(u['leg']) == 0 and int(u['seq']) == 171))))
+    a_units = sorted(map(str, (u for u in units if not (int(u['leg']) == 0 and int(u['seq']) == 171))))
+    if a_units != b_units:
+        problems.append('a unit row other than the 171 pull\'s changed')
+    return problems
+
+
+def _sl_migration_hygiene(text, problems, counts):
+    head = next((line for line in text.splitlines() if line.startswith('-- stratholme_live: map ')), '')
+    want_head = '-- stratholme_live: map 329, 3 legs, %d steps, %d pull groups, %d unit rows' % counts
+    if head != want_head:
+        problems.append(f'the header {head!r} is not {want_head!r}')
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(2) not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+            problems.append(f'the migration writes {m.group(1)} {m.group(2)}, not only step and unit rows')
+    if re.search(r'\bUPDATE\b', text):
+        problems.append('the migration uses UPDATE (generated DELETE + INSERT only, never UPDATE seq)')
+    if '<<<<<<<' in text or '>>>>>>>' in text or '=======' in text:
+        problems.append('the migration holds merge conflict markers')
+
+
+def test_stratholme_live_strat180_circle():
+    """TBF #1265, Codex design 12-21: the seq 181 pull circle (hall patroller 20054066, entry 10418) moves onto the patrol
+    path. x 3600.300 -> 3594.550, y -3095.100 -> -3083.020, z 135.200 -> 135.759, radius 2.500 -> 3.000 (the midpoint of path
+    800540660 nodes 4 and 5). Only those four columns of seq 181 change; the migration is one guarded UPDATE (seq does not
+    change). Seq 179, 180, 185 and 189 and every unit row are unchanged."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_CIRCLE)
+    if not os.path.exists(mig):
+        return [f'{SL_CIRCLE} is missing']
+    text = open(mig, encoding='utf-8').read()
+    if '<<<<<<<' in text or '>>>>>>>' in text or re.search(r'^=======$', text, re.M):
+        problems.append('the migration holds merge conflict markers')
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(1) != 'UPDATE' or m.group(2) != 'ai_dungeon_step':
+            problems.append(f'the migration does more than UPDATE ai_dungeon_step: {m.group(1)} {m.group(2)}')
+    statements = re.findall(r"UPDATE `ai_dungeon_step` SET (.*?);", text, re.S)
+    if len(statements) != 1:
+        problems.append(f'the migration has {len(statements)} UPDATE statements, not 1')
+    for stmt in statements:
+        set_part = stmt.split(' WHERE ')[0]
+        cols = re.findall(r"`(\w+)`\s*=", set_part)
+        if sorted(cols) != ['radius', 'x', 'y', 'z']:
+            problems.append(f'the UPDATE sets {cols}, not x, y, z, radius')
+        if re.search(r'`seq`\s*=', set_part):
+            problems.append('the UPDATE assigns seq')
+
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+
+    def xyz(r):
+        return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+
+    p181 = rows.get((0, 181))
+    if not p181 or p181['kind'] != 'pull':
+        problems.append(f'leg 0 seq 181 is not the pull: {p181}')
+    else:
+        if xyz(p181) != (3594.55, -3083.02, 135.759) or abs(float(p181['radius']) - 3.0) > 1e-6:
+            problems.append(f'the 181 circle is {xyz(p181)} r{p181["radius"]}, not 3594.55 -3083.02 135.759 r3.0')
+        if p181['entries'] != '10418' or int(p181['param']) != 12 or int(p181['flags']) != 620765312:
+            problems.append(f'the 181 keys changed: entries {p181["entries"]}, param {p181["param"]}, flags {p181["flags"]}')
+    for k in ((0, 179), (0, 180), (0, 185), (0, 189)):
+        if rows.get(k) != before_rows.get(k):
+            problems.append(f'seq {k[1]} changed (it must stay as it was)')
+    for k, r in before_rows.items():
+        if k != (0, 181) and rows.get(k) != r:
+            problems.append(f'row {k} changed (only leg 0 seq 181 may)')
+    if set(rows) != set(before_rows):
+        problems.append('the migration adds or removes step rows')
+    if sorted(map(str, units)) != sorted(map(str, before_units)):
+        problems.append('a unit row changed (the migration binds none)')
+    # the migration on the plan before it gives the plan with it, and a second run changes nothing
+    mb_rows, mb_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    applied_rows, applied_units = apply_migration(mb_rows, mb_units, text, 'stratholme_live', source=SL_CIRCLE)
+    if applied_rows != rows or sorted(map(str, applied_units)) != sorted(map(str, units)):
+        problems.append('applying the migration to the plan before it does not give the plan with it')
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_CIRCLE)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_stratholme_live_strat_236_pair():
+    """TBF #1265, step 236 (live, proved by run 5 of the full run 1): the Defender-side pair 10425 + 10424 (leg 2 seq 21) is a plain
+    pull on the Gallant lane's south end 3551.15 -3022.98 125 r6.5 (flags 0), not the no-walk stand pull of the 238/239 migration whose
+    centre (the Gallant's home) its lap never returns to: the stand gate paused after 60 s. Only seq 21 differs from that migration."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_236)
+    if not os.path.exists(mig):
+        return [f'{SL_236} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_236)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (257, 58, 221):
+        problems.append(f'the plan counts are {counts}, not (257, 58, 221)')
+    _sl_migration_hygiene(text, problems, counts)
+    r = rows.get((2, 21))
+    got = (r['kind'], round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3), float(r['radius']), int(r['flags']),
+           r['entries']) if r else None
+    want = ('pull', 3551.15, -3022.98, 125.0, 6.5, 0, '10425,10424')
+    if got != want:
+        problems.append(f'leg 2 seq 21 is {got}, not {want}')
+    b = before_rows.get((2, 21))
+    if not b or int(b['flags']) != 16785408:
+        problems.append('the 238/239 stand pull is not the row this migration replaces')
+    for k, v in before_rows.items():
+        if k != (2, 21) and rows.get(k) != v:
+            problems.append(f'row {k} changed (only leg 2 seq 21 may)')
+    if set(rows) != set(before_rows):
+        problems.append('the migration adds or removes step rows')
+    if sorted(map(str, units)) != sorted(map(str, before_units)):
+        problems.append('a unit row changed (the pair keeps its two unit rows)')
+    # the plain pull covers the pair's homes and the lane's south nodes (spawn list and lane nodes), and stays clear of group 4's sorcerer
+    spawns = {}
+    for line in open(SL_SPAWNS, encoding='utf-8'):
+        if not line.startswith('#') and line.strip():
+            f = line.rstrip('\n').split('\t')
+            spawns[int(f[0])] = (int(f[1]), float(f[2]), float(f[3]), float(f[4]))
+    centre = (3551.15, -3022.98)
+    for g in (20054205, 20300965):
+        d = math.dist(centre, spawns[g][1:3])
+        if d > 6.5:
+            problems.append(f'spawn {g} is {d:.1f} yd from the pull centre, outside its radius 6.5')
+    sorc = spawns[20054168]
+    if math.dist(centre, sorc[1:3]) <= 6.5 + 25.0:
+        problems.append('the pull sits within 31.5 yd of the group 4 sorcerer 20054168')
+    return problems
+
+
+def test_stratholme_live_full3_fixes():
+    """TBF #1265, full run 3 (live, reached the plan end with every boss dead): leg 0 seq 208 (group 30, the Crimson Gallant trio)
+    is the plain stand pull 8192 again (the no-walk flags could not shoot the trio from the stand), and leg 0 seq 214 is a new rest
+    row after the 212 boss (seq 213) so the party is full before the Crimson Monks. Generated DELETE + INSERT of leg 0; seq 214 was
+    free, so no seq changes and legs 1 and 2 are untouched."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_FULL3)
+    if not os.path.exists(mig):
+        return [f'{SL_FULL3} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL3)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (258, 58, 221):
+        problems.append(f'the plan counts are {counts}, not (258, 58, 221)')
+    _sl_migration_hygiene(text, problems, counts)
+    r208 = rows.get((0, 208))
+    if not r208 or r208['kind'] != 'pull' or r208['entries'] != '10424,10426' or int(r208['flags']) != 8192:
+        problems.append(f'leg 0 seq 208 is not the plain stand pull 8192 of group 30: {r208}')
+    elif (round(float(r208['x']), 3), round(float(r208['y']), 3), round(float(r208['z']), 3), float(r208['radius'])) != (3503.82, -3094.523, 135.751, 5.0):
+        problems.append('the group 30 pull moved or changed its radius')
+    r213, r214 = rows.get((0, 213)), rows.get((0, 214))
+    if not r213 or r213['kind'] != 'boss' or int(r213['entry']) != 10811:
+        problems.append(f'leg 0 seq 213 is not the 10811 boss: {r213}')
+    if not r214 or r214['kind'] != 'rest' or int(r214['flags']) != 1048576:
+        problems.append(f'leg 0 seq 214 is not a rest-full row: {r214}')
+    elif r213 and (r214['x'], r214['y'], r214['z']) != (r213['x'], r213['y'], r213['z']):
+        problems.append('the rest row is not at the 212 boss fight point')
+    if max(s for (leg, s) in rows if leg == 0) != 214:
+        problems.append('leg 0 does not end at the rest row seq 214')
+    if before_rows.get((0, 214)) is not None:
+        problems.append('seq 214 was not free before the migration')
+    for k, v in before_rows.items():
+        if k == (0, 208):
+            if {**rows[k], 'flags': v['flags'], 'comment': v['comment']} != v:
+                problems.append('seq 208 changed more than flags and comment')
+        elif rows.get(k) != v:
+            problems.append(f'row {k} changed (only leg 0 seq 208 and the new seq 214 may)')
+    if set(rows) - set(before_rows) != {(0, 214)}:
+        problems.append('the migration adds other rows than leg 0 seq 214')
+    if sorted(map(str, units)) != sorted(map(str, before_units)):
+        problems.append('a unit row changed')
+    return problems
+
+
+def test_stratholme_live_full4b_fix1():
+    """TBF #1265, run stratlive-full4b-1221-0023 (live, proved by fix1): leg 0 seq 181-184 pull the east patroller 10419
+    20054081 (path 800540810 node 1, 3604.93 -3108.86 134.121, flags 83894400, param 12, radius 3) first from S4 before the
+    10418 body pull, wait until no Gallant stands at the summon spot, rest to full and walk back to S4; old leg 0 seq >= 181
+    shift +4 with their unit rows. Fix2 (the W1 stand rows) is not included. Generated DELETE + INSERT of leg 0."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_FULL4B)
+    if not os.path.exists(mig):
+        return [f'{SL_FULL4B} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME))
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL4B)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (262, 59, 222):
+        problems.append(f'the plan counts are {counts}, not (262, 59, 222)')
+    _sl_migration_hygiene(text, problems, counts)
+
+    def xyz(r):
+        return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+
+    want = {
+        180: ('move', (3603.0, -3107.0, 134.2), 0, '', 0.0, 0),
+        181: ('pull', (3604.93, -3108.86, 134.121), 83894400, '10419', 3.0, 12),
+        182: ('wait_clear', (3592.46, -3086.99, 135.748), 0, '', 5.0, 0),
+        183: ('rest', (3620.17, -3079.26, 135.74), 1048576, '', 0.0, 0),
+        184: ('move', (3603.0, -3107.0, 134.2), 0, '', 0.0, 0),
+    }
+    for seq, (kind, pos, flags, entries, radius, param) in want.items():
+        r = rows.get((0, seq))
+        got = (r['kind'], xyz(r), int(r['flags']), r['entries'], float(r['radius']), int(r['param'])) if r else None
+        if got != (kind, pos, flags, entries, radius, param):
+            problems.append(f'leg 0 seq {seq} is {got}, not {(kind, pos, flags, entries, radius, param)}')
+    r182 = rows.get((0, 182))
+    if r182 is not None and int(r182['timeout_s']) != 120:
+        problems.append('leg 0 seq 182 wait_clear is not 120 s')
+    u181 = sorted((int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3),
+                   round(float(u['z']), 3), u['role'])
+                  for u in units if int(u['leg']) == 0 and int(u['seq']) == 181)
+    if u181 != [(0, 10419, 3604.93, -3108.86, 134.121, 'pack')]:
+        problems.append(f'leg 0 seq 181 unit rows are {u181}')
+    # old seq >= 181 shifts +4 with its unit rows; fix2's W1 stand rows are not added
+    for (leg, seq), r in before_rows.items():
+        if leg == 0 and seq >= 181:
+            got = rows.get((0, seq + 4))
+            if got is None or {k: v for k, v in got.items() if k != 'seq'} != {k: v for k, v in r.items() if k != 'seq'}:
+                problems.append(f'old leg 0 seq {seq} is not kept at seq {seq + 4}')
+                break
+        elif rows.get((leg, seq)) != r:
+            problems.append(f'row {(leg, seq)} changed (only leg 0 seq >= 181 may shift)')
+            break
+    expected_keys = {(leg, seq + 4 if leg == 0 and seq >= 181 else seq) for leg, seq in before_rows}
+    expected_keys |= {(0, 181), (0, 182), (0, 183), (0, 184)}
+    if set(rows) != expected_keys:
+        problems.append('the migration adds or removes another row than leg 0 seq 181-184 and the +4 shift')
+
+    def ukey(u, seq):
+        return (int(u['leg']), seq, int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3),
+                round(float(u['z']), 3), u['role'], u['comment'])
+
+    before_shifted = sorted(ukey(u, int(u['seq']) + 4 if int(u['leg']) == 0 and int(u['seq']) >= 181 else int(u['seq']))
+                            for u in before_units)
+    after_other = sorted(ukey(u, int(u['seq'])) for u in units if not (int(u['leg']) == 0 and int(u['seq']) == 181))
+    if before_shifted != after_other:
+        problems.append('a unit row other than the new 181 row did not shift with its step')
+    return problems
+
+
+def test_stratholme_live_185_patroller_wait():
+    """TBF #1265, step 185 (live): the hall patroller 20054066 (10418) never came into shot from S4 because S4 sees only a
+    short stretch of path 800540660 and no 2.25 s ahead window (Run.StandPullShotLosAhead). The party stands at the midpoint
+    of S4 and S5 3604.5 -3105.5 134.2 (22.3 yd from the lane, 27.4 yd from the living hall packs) and the pull circle is the
+    midpoint of path nodes 19 and 20 3589.99 -3087.315 135.832 r3, flags 83894400 (stand pull, no-walk, fight-back, way
+    clearance 12), entries 10418. Guarded UPDATEs of leg 0 seq 184 and 185 only; every other row and unit is unchanged."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_185)
+    if not os.path.exists(mig):
+        return [f'{SL_185} is missing']
+    text = open(mig, encoding='utf-8').read()
+    head = next((line for line in text.splitlines() if line.startswith('-- stratholme_live: map ')), '')
+    if head != '-- stratholme_live: map 329, 3 legs, 262 steps, 59 pull groups, 222 unit rows':
+        problems.append(f'the header {head!r} does not say 262 steps, 59 pull groups, 222 unit rows')
+    if '<<<<<<<' in text or '>>>>>>>' in text or re.search(r'^=======$', text, re.M):
+        problems.append('the migration holds merge conflict markers')
+    if 'START TRANSACTION;' not in text or 'COMMIT;' not in text:
+        problems.append('the migration is not one transaction')
+    statements = re.findall(r'UPDATE `ai_dungeon_step` SET (.*?) WHERE (.*?);', text, re.S)
+    if len(statements) != 2:
+        problems.append(f'the migration has {len(statements)} UPDATE statements, not 2')
+    for set_part, where_part in statements:
+        if re.search(r'`seq`\s*=', set_part):
+            problems.append('the migration updates seq')
+        if not re.search(r"`plan` = 'stratholme_live' AND `leg` = 0 AND `seq` = (184|185)", where_part):
+            problems.append(f'a guarded UPDATE does not key leg 0 seq 184/185: {where_part[:100]}')
+    for m in re.finditer(r"\b(DELETE FROM|INSERT INTO|UPDATE)\s+`(\w+)`", text):
+        if m.group(2) != 'ai_dungeon_step':
+            problems.append(f'the migration writes {m.group(1)} {m.group(2)}')
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_185)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (262, 59, 222):
+        problems.append(f'the plan counts are {counts}, not (262, 59, 222)')
+    if set(rows) != set(before_rows):
+        problems.append('the migration adds or removes step rows')
+    for k, r in before_rows.items():
+        if k in ((0, 184), (0, 185)):
+            continue
+        if rows.get(k) != r:
+            problems.append(f'row {k} changed (only leg 0 seq 184/185 may)')
+            break
+    if sorted(map(str, units)) != sorted(map(str, before_units)):
+        problems.append('a unit row changed (the migration binds none)')
+    def xyz(r):
+        return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+    r184, r185 = rows.get((0, 184)), rows.get((0, 185))
+    got184 = (r184['kind'], xyz(r184), int(r184['flags']), r184['entries']) if r184 else None
+    if got184 != ('move', (3604.5, -3105.5, 134.2), 0, ''):
+        problems.append(f'leg 0 seq 184 is {got184}, not the stand move 3604.5 -3105.5 134.2')
+    got185 = (r185['kind'], xyz(r185), float(r185['radius']), int(r185['param']), int(r185['flags']), r185['entries']) if r185 else None
+    want185 = ('pull', (3589.99, -3087.315, 135.832), 3.0, 12, 83894400, '10418')
+    if got185 != want185:
+        problems.append(f'leg 0 seq 185 is {got185}, not {want185}')
+    paths = {}
+    for line in open(SL_PATHS, encoding='utf-8'):
+        if line.startswith('#') or not line.strip():
+            continue
+        pid, node, x, y, z = line.split()
+        paths.setdefault(int(pid), []).append((int(node), float(x), float(y), float(z)))
+    def seg_dist(px, py, ax, ay, bx, by):
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        if l2 == 0:
+            return math.hypot(px - ax, py - ay)
+        t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2))
+        return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+    def lane_dist(px, py, pid):
+        ns = sorted(paths[pid])
+        return min(seg_dist(px, py, ns[i][1], ns[i][2], ns[(i + 1) % len(ns)][1], ns[(i + 1) % len(ns)][2]) for i in range(len(ns)))
+    l660 = sorted(paths[800540660])
+    n19, n20 = next(n for n in l660 if n[0] == 19), next(n for n in l660 if n[0] == 20)
+    mid = ((n19[1] + n20[1]) / 2.0, (n19[2] + n20[2]) / 2.0, (n19[3] + n20[3]) / 2.0)
+    if max(abs(mid[i] - want185[1][i]) for i in range(3)) > 0.002:
+        problems.append(f'the pull point {want185[1]} is not the midpoint of nodes 19/20 {tuple(round(v, 3) for v in mid)}')
+    sx, sy, sz = 3604.5, -3105.5, 134.2
+    for pid in (800540660, 800540830):
+        d = lane_dist(sx, sy, pid)
+        if d < 22.0:
+            problems.append(f'the stand is {d:.1f} yd from lane {pid} (want 22 or more)')
+    spawns = {}
+    for line in open(SL_SPAWNS, encoding='utf-8'):
+        if line.startswith('#') or not line.strip():
+            continue
+        g, e, x, y, z, mt, k, pth = line.split()
+        spawns[int(g)] = (int(e), float(x), float(y), float(z))
+    for g in (20054067, 20054115, 20054072, 20054086, 20054137):
+        d = math.dist((sx, sy, sz), spawns[g][1:])
+        if d < 25.0:
+            problems.append(f'the stand is {d:.1f} yd from the hall pack {g} (want 25 or more)')
+    if not (SL_SHOT[0] <= math.dist((sx, sy, sz), want185[1]) <= SL_SHOT[1]):
+        problems.append('the stand is outside the shot window from the pull point')
+    return problems
+
+
+def test_stratholme_live_full6b_fix1_patroller():
+    """TBF #1265, full run stratlive-full6b-1221-0707 fix 1 (proved live at step 58): the patroller 10405 spawn 20053674
+    (path 800536740) never came to the 3563 -3351 stand. Leg 0 seq 58 is a move to the 3537 -3337 130.262 stand, seq 59
+    pulls 10405 at its loop node 5 3534.63 -3325.34 129.766 (r8, param 12, flags 8192, unit row = spawn), seq 60 wait_clear
+    moves to the same stand (120 s), and old leg 0 seq >= 58 shift +2 with their unit rows. Generated DELETE + INSERT of leg 0."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_FULL6B)
+    if not os.path.exists(mig):
+        return [f'{SL_FULL6B} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
+    rows, units = final_plan('stratholme_live')
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (269, 61, 226):
+        problems.append(f'the plan counts are {counts}, not (269, 61, 226)')
+    _sl_migration_hygiene(text, problems, counts)
+
+    def xyz(r):
+        return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+
+    want = {
+        57: ('pull', (3550.54, -3329.76, 129.357), 8.0, 12, 8192, '10405'),
+        58: ('move', (3537.0, -3337.0, 130.262), 0.0, 0, 0, ''),
+        59: ('pull', (3534.63, -3325.34, 129.766), 8.0, 12, 8192, '10405'),
+        60: ('wait_clear', (3537.0, -3337.0, 130.262), 8.0, 0, 0, ''),
+    }
+    for seq, (kind, pos, radius, param, flags, entries) in want.items():
+        r = rows.get((0, seq))
+        got = (r['kind'], xyz(r), float(r['radius']), int(r['param']), int(r['flags']), r['entries']) if r else None
+        if got != (kind, pos, radius, param, flags, entries):
+            problems.append(f'leg 0 seq {seq} is {got}, not {(kind, pos, radius, param, flags, entries)}')
+    if rows.get((0, 57)) != before_rows.get((0, 57)):
+        problems.append('leg 0 seq 57 (the 10405 pull) changed')
+    if rows.get((0, 60)) is not None and int(rows[(0, 60)]['timeout_s']) != 120:
+        problems.append('leg 0 seq 60 wait_clear is not 120 s')
+    u59 = sorted((int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3),
+                  round(float(u['z']), 3), u['role'])
+                 for u in units if int(u['leg']) == 0 and int(u['seq']) == 59)
+    if u59 != [(0, 10405, 3503.71, -3314.55, 130.348, 'pack')]:
+        problems.append(f'leg 0 seq 59 unit rows are {u59}')
+    for (leg, seq), r in before_rows.items():
+        if leg == 0 and 59 <= seq <= 165:
+            got = rows.get((0, seq + 2))
+            if got is None or {k: v for k, v in got.items() if k != 'seq'} != {k: v for k, v in r.items() if k != 'seq'}:
+                problems.append(f'old leg 0 seq {seq} is not kept at seq {seq + 2}')
+                break
+    return problems
+
+
+def test_stratholme_live_full6b_fix2_rest():
+    """TBF #1265, full run stratlive-full6b-1221-0707 fix 2 (proved live at step 168, old 166 + 2): after the step-168 death
+    round the party restarts at the 3652 -3106.4 stand at low health. Leg 0 gets a new rest row at seq 168 (same point and
+    flags 1048576 as seq 167), so the middle-formation pull moves to seq 170 with its four unit rows, and old leg 0 seq >= 168
+    shift +1 (in the run numbering; later fixes shift further). Generated DELETE + INSERT of leg 0."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_FULL6B)
+    if not os.path.exists(mig):
+        return [f'{SL_FULL6B} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
+    rows, units = final_plan('stratholme_live')
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (269, 61, 226):
+        problems.append(f'the plan counts are {counts}, not (269, 61, 226)')
+    _sl_migration_hygiene(text, problems, counts)
+
+    def xyz(r):
+        return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+
+    want = {
+        165: ('pull', (3660.93, -3093.673, 134.2), 5.0, 25, 16785408, '10418,10420'),
+        166: ('move', (3652.0, -3106.4, 134.14), 0.0, 0, 0, ''),
+        167: ('rest', (3652.0, -3106.4, 134.14), 0.0, 0, 1048576, ''),
+        168: ('rest', (3652.0, -3106.4, 134.14), 0.0, 0, 1048576, ''),
+        169: ('move', (3652.0, -3106.4, 134.14), 0.0, 0, 0, ''),
+        170: ('pull', (3620.465, -3094.97, 134.165), 6.5, 0, 0, '10418,10419'),
+    }
+    for seq, (kind, pos, radius, param, flags, entries) in want.items():
+        r = rows.get((0, seq))
+        got = (r['kind'], xyz(r), float(r['radius']), int(r['param']), int(r['flags']), r['entries']) if r else None
+        if got != (kind, pos, radius, param, flags, entries):
+            problems.append(f'leg 0 seq {seq} is {got}, not {(kind, pos, radius, param, flags, entries)}')
+    r167, r168 = rows.get((0, 167)), rows.get((0, 168))
+    if r167 and r168 and {k: v for k, v in r168.items() if k not in ('seq', 'comment')} != \
+            {k: v for k, v in r167.items() if k not in ('seq', 'comment')}:
+        problems.append('the new seq 168 rest does not copy the seq 167 rest row')
+    ukey = lambda u, seq: (int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3),
+                           round(float(u['z']), 3), u['role'])
+    before_u170 = sorted(ukey(u, int(u['seq'])) for u in before_units if int(u['leg']) == 0 and int(u['seq']) == 167)
+    got_u170 = sorted(ukey(u, int(u['seq'])) for u in units if int(u['leg']) == 0 and int(u['seq']) == 170)
+    if got_u170 != before_u170:
+        problems.append(f'leg 0 seq 170 unit rows are {got_u170}, not the old 167 units {before_u170}')
+    for old_seq, new_seq in ((168, 171), (171, 174), (183, 186)):
+        r, old = rows.get((0, new_seq)), before_rows.get((0, old_seq))
+        if old is not None and (r is None or {k: v for k, v in r.items() if k != 'seq'} !=
+                                {k: v for k, v in old.items() if k != 'seq'}):
+            problems.append(f'old leg 0 seq {old_seq} is not kept at seq {new_seq}')
+    return problems
+
+
+def test_stratholme_live_full6b_fix3_group26_first():
+    """TBF #1265, full run stratlive-full6b-1221-0707 fix 3 (proved live at step 187): the 10419 stander 20054086 stands
+    15.1 yd off the 10418 body-pull way. Group 26 (rows move W2 3606 -3084, pull 10418,10419,10420 at 3579.453 -3088.353
+    r5.2 flags 83894272, wait_clear, rest) is copied first at leg 0 seq 187-190 with its three unit rows, and old leg 0
+    seq >= 187 (post-fix2 numbering) shift +4. Generated DELETE + INSERT of leg 0; the old group 26 rows stay later."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_FULL6B)
+    if not os.path.exists(mig):
+        return [f'{SL_FULL6B} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
+    rows, units = final_plan('stratholme_live')
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (269, 61, 226):
+        problems.append(f'the plan counts are {counts}, not (269, 61, 226)')
+    _sl_migration_hygiene(text, problems, counts)
+
+    def xyz(r):
+        return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+
+    want = {
+        187: ('move', (3606.0, -3084.0, 135.9), 0.0, 0, 0, ''),
+        188: ('pull', (3579.453, -3088.353, 136.072), 5.2, 0, 83894272, '10418,10419,10420'),
+        189: ('wait_clear', (3592.455, -3086.985, 135.748), 5.0, 0, 0, ''),
+        190: ('rest', (3620.174, -3079.261, 135.74), 0.0, 0, 1048576, ''),
+    }
+    for seq, (kind, pos, radius, param, flags, entries) in want.items():
+        r = rows.get((0, seq))
+        got = (r['kind'], xyz(r), float(r['radius']), int(r['param']), int(r['flags']), r['entries']) if r else None
+        if got != (kind, pos, radius, param, flags, entries):
+            problems.append(f'leg 0 seq {seq} is {got}, not {(kind, pos, radius, param, flags, entries)}')
+    if rows.get((0, 189)) is not None and int(rows[(0, 189)]['timeout_s']) != 120:
+        problems.append('leg 0 seq 189 wait_clear is not 120 s')
+    ukey = lambda u, seq: (int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3),
+                           round(float(u['z']), 3), u['role'])
+    u188 = sorted(ukey(u, int(u['seq'])) for u in units if int(u['leg']) == 0 and int(u['seq']) == 188)
+    if u188 != [(0, 10418, 3580.16, -3092.94, 136.073, 'pack'),
+                (1, 10419, 3581.43, -3086.79, 136.075, 'pack'),
+                (2, 10420, 3576.77, -3085.33, 136.068, 'pack')]:
+        problems.append(f'leg 0 seq 188 unit rows are {u188}')
+    for old_seq, new_seq in ((184, 191), (185, 192), (196, 203), (197, 204), (198, 205)):
+        r, old = rows.get((0, new_seq)), before_rows.get((0, old_seq))
+        if old is not None and (r is None or {k: v for k, v in r.items() if k != 'seq'} !=
+                                {k: v for k, v in old.items() if k != 'seq'}):
+            problems.append(f'old leg 0 seq {old_seq} is not kept at seq {new_seq}')
+    if rows.get((0, 191)) is not None and xyz(rows[(0, 191)]) != (3604.5, -3105.5, 134.2):
+        problems.append('leg 0 seq 191 lost the 185 stand move 3604.5 -3105.5 134.2')
+    if rows.get((0, 192)) is not None and xyz(rows[(0, 192)]) != (3589.99, -3087.315, 135.832):
+        problems.append('leg 0 seq 192 lost the 185 patroller pull 3589.99 -3087.315 135.832')
+    for (leg, seq), r in before_rows.items():
+        if leg != 0 or seq == 58:
+            continue
+        exp = seq + 7 if seq >= 184 else seq + 3 if seq >= 166 else seq + 2 if seq >= 58 else seq
+        got = rows.get((0, exp))
+        if got is None or {k: v for k, v in got.items() if k != 'seq'} != {k: v for k, v in r.items() if k != 'seq'}:
+            problems.append(f'old leg 0 seq {seq} is not kept at seq {exp}')
+            break
+    before_shifted = sorted(ukey(u, int(u['seq']) + (7 if int(u['seq']) >= 184 else 3 if int(u['seq']) >= 166 else 2 if int(u['seq']) >= 58 else 0))
+                            for u in before_units if int(u['leg']) == 0)
+    after_other = sorted(ukey(u, int(u['seq'])) for u in units
+                         if int(u['leg']) == 0 and int(u['seq']) not in (59, 188))
+    if before_shifted != after_other:
+        problems.append('a unit row did not shift with its step')
+    return problems
+
+
+def test_stratholme_live_wipe_spots_166_207():
+    """TBF #1265, full run 1 (live): two wipe spots, design NOT live-proved. (1) leg 0 seq 167/171: the middle formations (four units
+    at 3616-3623 -3091..-3100) are pulled BEFORE the north trio (3639-3646 -3075), because the trio fight at 3630 -3091 drew them
+    (three wipes); (2) leg 0 seq 205-208: group 30's stand pull fights back at the 3543 -3070 rest point instead of on the stand.
+    Rows 176-186 and everything else stay as the step 236 migration leaves them."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_WIPE)
+    if not os.path.exists(mig):
+        return [f'{SL_WIPE} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_WIPE)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if counts != (257, 58, 221):
+        problems.append(f'the plan counts are {counts}, not (257, 58, 221)')
+    _sl_migration_hygiene(text, problems, counts)
+    if 'not live-proved' not in text.lower() and 'not live proved' not in text.lower():
+        problems.append('the header does not say the design is not live-proved')
+
+    def xyz(r):
+        return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+
+    def unit_set(us, leg, seq):
+        return sorted((int(u['entry']), round(float(u['x']), 2), round(float(u['y']), 2)) for u in us
+                      if int(u['leg']) == leg and int(u['seq']) == seq)
+
+    middle = [(10418, 3622.81, -3092.95), (10418, 3623.2, -3100.3), (10419, 3616.1, -3091.5), (10419, 3619.75, -3095.13)]
+    trio = [(10418, 3638.98, -3075.01), (10419, 3646.46, -3076.75), (10420, 3646.49, -3072.84)]
+    p_mid, p_trio = rows.get((0, 167)), rows.get((0, 171))
+    if not p_mid or p_mid['kind'] != 'pull' or p_mid['entries'] != '10418,10419' or int(p_mid['flags']) != 0 or xyz(p_mid) != (3620.465, -3094.97, 134.165):
+        problems.append(f'leg 0 seq 167 is not the plain middle-formation pull: {p_mid}')
+    if not p_trio or p_trio['kind'] != 'pull' or p_trio['entries'] != '10418,10419,10420' or int(p_trio['flags']) != 0 or xyz(p_trio) != (3643.977, -3074.867, 134.206):
+        problems.append(f'leg 0 seq 171 is not the plain trio pull: {p_trio}')
+    if unit_set(units, 0, 167) != sorted(middle):
+        problems.append('seq 167 does not own exactly the four middle formation units')
+    if unit_set(units, 0, 171) != sorted(trio):
+        problems.append('seq 171 does not own exactly the three trio units')
+    if not (rows[(0, 167)]['seq'] < rows[(0, 171)]['seq']):
+        problems.append('the middle formations are not pulled before the trio')
+    # the middle pull and the trio stay out of each other's fight: no unit of one within the join distance of a unit of the other
+    near = min(math.dist(a[1:], b[1:]) for a in middle for b in trio)
+    if near <= SL_JOIN_YD:
+        problems.append(f'the middle formations and the trio are {near:.1f} yd apart, within the join distance {SL_JOIN_YD}')
+    # spot 2: group 30 fights back at the 3543 -3070 rest point (the rest row 206 and the group 27 rest at 202)
+    want_rows = {
+        205: ('move', (3543.0, -3070.0, 135.495), 0),
+        206: ('rest', (3543.0, -3070.0, 135.495), 1048576),
+        207: ('move', (3518.574, -3069.514, 135.74), 0),
+        208: ('pull', (3503.82, -3094.523, 135.751), 83894272)}
+    for seq, (kind, pos, flags) in want_rows.items():
+        r = rows.get((0, seq))
+        if not r or (r['kind'], xyz(r), int(r['flags'])) != (kind, pos, flags):
+            problems.append(f'leg 0 seq {seq} is not {kind} {pos} flags {flags}: {r}')
+    if rows[(0, 208)]['entries'] != '10424,10426' or float(rows[(0, 208)]['radius']) != 5.0:
+        problems.append('the group 30 pull lost its entries or radius')
+    if 83894272 != 8192 | 16777216 | 67108864:
+        problems.append('83894272 is not stand + no-walk + fight-back')
+    if rows[(0, 202)]['kind'] != 'rest' or xyz(rows[(0, 202)]) != (3543.0, -3070.0, 135.495):
+        problems.append('seq 202 is not the 3543 -3070 rest point the fight-back targets')
+    # nothing else moved: rows 176-186 and every other row are the rows before the migration, unit rows of other pulls too
+    touched = {(0, k) for k in (167, 168, 169, 170, 171, 205, 206, 207, 208)}
+    for k, v in before_rows.items():
+        if k not in touched and rows.get(k) != v:
+            problems.append(f'row {k} changed (only leg 0 seq 167-171 and 205-208 may)')
+    for k in range(176, 187):
+        if rows.get((0, k)) != before_rows.get((0, k)):
+            problems.append(f'leg 0 seq {k} (step 180 rows) changed')
+    if set(rows) != set(before_rows):
+        problems.append('the migration adds or removes step rows')
+    for k in (168, 169, 170):
+        if rows.get((0, k)) != before_rows.get((0, k)):
+            problems.append(f'stand row seq {k} changed')
+    def other(us):
+        return sorted(map(str, (u for u in us if not (int(u['leg']) == 0 and int(u['seq']) in (167, 171)))))
+    if other(units) != other(before_units):
+        problems.append('a unit row outside seq 167 and 171 changed')
     return problems
 
 

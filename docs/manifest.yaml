@@ -201,6 +201,10 @@ nodes:
     path: play/dungeons/the-shapers-terrace.md
     category: play
     summary: The proven Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full-run and segment proofs, the stops it hit and their fixes, and its limits.
+  - id: play-dungeons-stratholme-live
+    path: play/dungeons/stratholme-live.md
+    category: play
+    summary: The proven Stratholme live-side route for the run leader on map 329, with its level-60 party, three legs, 269 steps, 61 pulls, four boss steps (Timmy the Cruel, Archivist Galford, Balnazzar, Cannon Master Willey), the run keys, the route in plain words, the known stops and their fixes, and the full-run proof.
   # END generated: dungeon-guides
   - id: play-dungeon-run-leader
     path: play/dungeon-run-leader.md
