@@ -31,6 +31,7 @@
 #include "host/TbAutoFoodPure.h"
 #include "host/TbTalents.h"   // #927: a spec word re-spends the talents (talents::RespecForSpec)
 #include "host/TbOrdersApi.h"
+#include "host/TbOrderDispatchPure.h"
 #include "host/TbLuaBotsOrdersPure.h"
 #include "host/TbOrderQueuePure.h"
 #include "host/TbOrderRingPure.h"
@@ -2473,20 +2474,13 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         ai->SetRunHoldActive(false);
         RunHolds().erase(bot->GetGUID());
     }
-    uint32 directSleepMs = 0;
-    std::string const result = RunVerb(bot, ai, o, directSleepMs);
-    // A player's order always wins: the AI may sleep on downtime (a meal, a failed cast's back-off), the order acts now.
-    // Standing ends a meal; the calm orders let it go on.
-    bool const woke = ai::OrderWakesBot(o.verb) && (result == "ok" || result.compare(0, 7, "pending") == 0);
-    if (woke)
-    {
-        if (ai::OrderStandsBot(o.verb) && bot->IsSitState() && !bot->IsInCombat())
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
-        ai->ClearActionClock();
-    }
-    // The direct step's sleep is applied after the wake cleanup above: ClearActionClock erases a sleep set before it.
-    if (uint32 const sleepMs = RemoteCommander::DirectMoveClockAfterWake(woke, 0, directSleepMs, bot->IsInCombat()))
-        ai->SetActionDuration(sleepMs);
+    std::string const result = RunOrderDispatch(o.verb,
+        [&](uint32& directSleepMs) { return RunVerb(bot, ai, o, directSleepMs); },
+        [&] { return bot->IsInCombat(); },
+        [&] { return bot->IsSitState(); },
+        [&] { bot->SetStandState(UNIT_STAND_STATE_STAND); },
+        [&] { ai->ClearActionClock(); },
+        [&](uint32 sleepMs) { ai->SetActionDuration(sleepMs); });
     // A hold order installed its own hold (or refreshed this one): the record is its own now, never a stale sight claim. Any other order that took
     // the movement (its stay is gone, a mode the hold had taken came back, or the flag changed hands) ends the hold here, before a later pull end
     // could give the hold's follow back over the order. An unrelated order leaves both the stay and the record with the pull.

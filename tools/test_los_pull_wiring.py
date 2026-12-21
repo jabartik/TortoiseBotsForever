@@ -318,7 +318,7 @@ class LosPullWiringTest(unittest.TestCase):
         run = body(ORDERS, "std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)")
         self.assertIn("(ai->RunHoldActive() || ai->SightHoldActive() || sightHeld->second.lifted);", run)   # a deferred hold still belongs to the pull
         self.assertIn("if (!holdOrder && !sightOwned)", run)              # an ordinary hold's claim still ends before the order
-        self.assertIn("std::string const result = RunVerb(bot, ai, o, directSleepMs);", run)
+        self.assertIn("std::string const result = RunOrderDispatch(o.verb,", run)
         settle = run.index("if (sightOwned && !holdOrder)")
         self.assertIn("DungeonRun::SightHoldExit::NewerMovementOrder", run[settle:])
         self.assertLess(settle, run.index("return result;"))

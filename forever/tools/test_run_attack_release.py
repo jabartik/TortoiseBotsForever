@@ -29,7 +29,7 @@ class AttackRelease(unittest.TestCase):
         attack_target = ('bool RunAttackTarget(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, bool fromRun, bool autonomous = false) '
                          + block(orders, 'bool RunAttackTarget('))
         # The Run wrapper clears an ordinary order's hold before the verb runs (RunVerb).
-        ownership = orders[orders.index('bool const holdOrder ='):orders.index('std::string const result = RunVerb(', orders.index('bool const holdOrder ='))]
+        ownership = orders[orders.index('bool const holdOrder ='):orders.index('std::string const result = RunOrderDispatch(', orders.index('bool const holdOrder ='))]
         release = block(player, 'void PlayerbotAI::EndStayForOrder()')
         active = block(player, 'bool PlayerbotAI::HasActiveMovementStrategy()')
         park = 'if (RunLeads().count(bot->GetGUID())) ' + block(orders, 'if (RunLeads().count(guid))')

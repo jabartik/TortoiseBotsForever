@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+DISPATCH = (ROOT / "forever/src/host/TbOrderDispatchPure.h").read_text()
 POLICY = (ROOT / "runtime/RemoteCommanderPolicy.h").read_text()
 
 
@@ -32,12 +33,18 @@ def function_body(source, signature_regex):
 class DirectMoveSleepWiring(unittest.TestCase):
     def test_direct_sleep_is_applied_after_the_wake_cleanup(self):
         run = function_body(ORDERS, r"std::string Run\(Player\* bot, PlayerbotAI\* ai, Order const& o\)\s*\{")
-        self.assertIn("uint32 directSleepMs = 0;", run)
-        self.assertIn("std::string const result = RunVerb(bot, ai, o, directSleepMs);", run)
-        wake = run.index("ai->ClearActionClock();")
-        apply_sleep = run.index("DirectMoveClockAfterWake(")
+        self.assertIn("std::string const result = RunOrderDispatch(o.verb,", run)
+        self.assertIn("[&](uint32& directSleepMs) { return RunVerb(bot, ai, o, directSleepMs); },", run)
+        self.assertIn("[&] { ai->ClearActionClock(); },", run)
+        self.assertIn("[&](uint32 sleepMs) { ai->SetActionDuration(sleepMs); });", run)
+        # The shared dispatch runs the wake cleanup before applying the direct sleep.
+        self.assertIn("std::string const result = runVerb(directSleepMs);", DISPATCH)
+        self.assertIn("bool const woke = ai::OrderWakesBot(verb) && (result == \"ok\" || result.compare(0, 7, \"pending\") == 0);", DISPATCH)
+        wake = DISPATCH.index("clearActionClock();")
+        apply_sleep = DISPATCH.index("DirectMoveClockAfterWake(")
         self.assertLess(wake, apply_sleep)
-        self.assertIn("ai->SetActionDuration(sleepMs);", run[apply_sleep:])
+        self.assertIn("DirectMoveClockAfterWake(woke, 0, directSleepMs, inCombat())", DISPATCH)
+        self.assertIn("setActionDuration(sleepMs);", DISPATCH[apply_sleep:])
         # RunVerb records the wanted sleep; it does not set the clock before Run wipes it.
         fn = function_body(ORDERS, r"std::string RunVerb\(Player\* bot, PlayerbotAI\* ai, Order const& o, uint32& directSleepMs\)\s*\{")
         move = fn[fn.index('if (o.verb == "move-direct")'):fn.index('if (o.verb == "pullback")')]
