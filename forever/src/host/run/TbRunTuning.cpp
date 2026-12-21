@@ -184,6 +184,7 @@ void LoadConfig()
     tuning.bodyPullFloorFilter = sConfigMgr->GetBoolDefault("TortoiseBots.Run.BodyPullFloorFilter", defaults.bodyPullFloorFilter);
     tuning.bodyPullAfterLap = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullBodyAfterLap", defaults.bodyPullAfterLap);
     tuning.packMopUp = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PackMopUp", defaults.packMopUp);
+    tuning.crewSweepInsideRadius = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CrewSweepInsideRadius", defaults.crewSweepInsideRadius);
     tuning.ammoFreeSlotReserve = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.AmmoFreeSlotReserve",
         sConfigMgr->GetIntDefault("TortoiseBots.Run.AmmoFreeSlotReserve", std::int32_t(defaults.ammoFreeSlotReserve)), 0, 16,
         clamped));
