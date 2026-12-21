@@ -614,6 +614,95 @@ static void TestDirectLandedFollowerHeldOut()
     CHECK(!crosses.hold && crosses.join == RC::DirectJoin::Straight && crosses.walk.ok && crosses.walk.launch);
 }
 
+// Round 4 (review): the policy's landing check and the executor's parsed-order check must agree at the one-decimal boundary.
+// Landing X=14.06 serialises as 14.1: Roguey at 11.07 is 2.99 yd authored but 3.03 yd parsed, so both must say not landed.
+// Landing X=14.04 serialises as 14.0: Roguey at 11.01 is 3.03 yd authored but 2.99 yd parsed, so both must say landed.
+static ai::DungeonPlan HopPlan(float landX, float landY, float landZ)
+{
+    ai::DungeonPlan plan;
+    plan.name = "lbrs";
+    ai::PlanStep exact;
+    exact.kind = ai::PlanStepKind::Move;
+    exact.x = 0; exact.y = 1; exact.z = 5;
+    exact.flags = ai::kPlanFlagExact;
+    ai::NormalizePlanStep(exact);
+    ai::PlanStep hop;
+    hop.kind = ai::PlanStepKind::MoveDirect;
+    hop.x = landX; hop.y = landY; hop.z = landZ;
+    ai::NormalizePlanStep(hop);
+    hop.exactLaunch = true;
+    ai::PlanStep rest;
+    rest.kind = ai::PlanStepKind::Rest;
+    ai::NormalizePlanStep(rest);
+    plan.steps = {exact, hop, rest};
+    return plan;
+}
+
+static DR::Facts PartyAtHop()
+{
+    DR::Facts f;
+    f.total = 5;
+    f.alive = 5;
+    f.leadX = 0; f.leadY = 1; f.leadZ = 5;
+    f.carrier = "Tanky";
+    f.seen = true;
+    f.holdUnitsRead = true;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    return f;
+}
+
+static DR::Run ProvedAtHop(const ai::DungeonPlan& plan, DR::Facts& f)
+{
+    f = PartyAtHop();
+    DR::Run r = DR::Start(&plan, 0);
+    for (int i = 0; i < 8 && r.step == 0; ++i)
+        CHECK(DR::Tick(r, f).empty());
+    CHECK(r.step == 1 && r.exactProved == 0);
+    return r;
+}
+
+static DR::MemberFact HopMember(const char* name, float x, float y, float z, float yd)
+{
+    DR::MemberFact m;
+    m.name = name;
+    m.x = x; m.y = y; m.z = z;
+    m.yd = yd;
+    return m;
+}
+
+static void TestExactHopLandingBoundaryRoundTrip()
+{
+    float const arrive = DR::kArriveYd;
+    {
+        ai::DungeonPlan plan = HopPlan(14.06f, 1, 5);
+        DR::Facts f;
+        DR::Run r = ProvedAtHop(plan, f);
+        DR::MemberFact roguey = HopMember("Roguey", 11.07f, 1, 5, 11.07f);
+        roguey.withLead = false;
+        f.members = {HopMember("Tanky", 0, 1, 5, 0), roguey};
+        f.maxMemberYd = 11.07f;
+        std::string const order = DR::Tick(r, f);
+        CHECK(order == "move 0.0 1.0 5.0"); // not landed: no direct order with a 3.03 yd parsed follower
+        od::Parsed const hop = Parse(DR::MoveOrder(plan.steps[1].x, plan.steps[1].y, plan.steps[1].z, true));
+        CHECK(hop.verb == od::Verb::Move && hop.direct);
+        CHECK(std::fabs(hop.x - 14.1f) < 0.001f);
+        CHECK(!od::DirectFollowerLanded(11.07f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive));
+    }
+    {
+        ai::DungeonPlan plan = HopPlan(14.04f, 1, 5);
+        DR::Facts f;
+        DR::Run r = ProvedAtHop(plan, f);
+        f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 11.01f, 1, 5, 11.01f)};
+        f.maxMemberYd = 11.01f;
+        std::string const order = DR::Tick(r, f);
+        CHECK(order == "move 14.0 1.0 5.0 direct"); // landed on the order's 14.0
+        od::Parsed const hop = Parse(order);
+        CHECK(hop.verb == od::Verb::Move && hop.direct);
+        CHECK(od::DirectFollowerLanded(11.01f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive));
+    }
+}
+
 // Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
 // tank's roam bound of the firing stand. Body-walk arrival tolerance: DungeonRun::kStandPullStepOffArriveYd (1 yd, round 6); roam bound: ai::kStandPullTankRoamYd.
 static void TestBodyWalkRoute()
@@ -726,6 +815,7 @@ int main()
     TestSettle();
     TestCommanderP3();
     TestDirectLandedFollowerHeldOut();
+    TestExactHopLandingBoundaryRoundTrip();
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();

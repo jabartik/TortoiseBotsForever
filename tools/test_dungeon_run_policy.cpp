@@ -37311,6 +37311,73 @@ static void TestExactHopShortSplitPausesInsteadOfGathering()
     CHECK(s.note.find("Roguey") != std::string::npos && s.note.find("Nearby") != std::string::npos);
 }
 
+// Her round-4 repro: the lead and Nearby displaced to (-4,1,5), Roguey landed at (13,1,5), launch (0,1,5),
+// landing (14,1,5). Launch recovery must not send a party move before the split is classified: the split pauses
+// with no order.
+static void TestExactHopSplitWithDisplacedLeadPausesBeforeRecovery()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.leadX = -4; f.leadY = 1; f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    MemberFact roguey = MemberAt("Roguey", 13, 1, 5, 17);
+    roguey.withLead = false;
+    f.members = {MemberAt("Tanky", -4, 1, 5, 0), roguey, MemberAt("Nearby", -4, 1, 5, 0)};
+    f.maxMemberYd = 17;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1 && r.gatherOrder.empty());
+    CHECK(r.note.find("split") != std::string::npos && r.note.find("landing") != std::string::npos);
+    CHECK(r.note.find("Roguey") != std::string::npos && r.note.find("Nearby") != std::string::npos);
+}
+
+// Every follower landed with the lead displaced off the launch: the recovery must not walk the party back to the
+// launch; it pauses with no order.
+static void TestExactHopAllLandedWithDisplacedLeadPausesBeforeRecovery()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.leadX = -4; f.leadY = 1; f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", -4, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 17)};
+    f.maxMemberYd = 17;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1 && r.gatherOrder.empty());
+    CHECK(r.note.find("launch") != std::string::npos && r.note.find("landing") != std::string::npos);
+}
+
+// The landing check uses the point the direct order carries (one decimal), the same point the executor parses:
+// authored 14.06 serialises as 14.1 (11.07 is 2.99 yd authored but 3.03 yd parsed: not landed), authored 14.04
+// serialises as 14.0 (11.01 is 3.03 yd authored but 2.99 yd parsed: landed).
+static void TestExactHopLandingBoundaryMatchesSerialisedPoint()
+{
+    {
+        DungeonPlan plan = HopPlan(14.06f, 1, 5);
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        MemberFact roguey = MemberAt("Roguey", 11.07f, 1, 5, 11.07f);
+        roguey.withLead = false;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), roguey};
+        f.maxMemberYd = 11.07f;
+        CHECK(Tick(r, f) == "move 0.0 1.0 5.0"); // not landed: no direct order with a 3.03 yd follower
+    }
+    {
+        DungeonPlan plan = HopPlan(14.04f, 1, 5);
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 11.01f, 1, 5, 11.01f)};
+        f.maxMemberYd = 11.01f;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct"); // landed on the order's 14.0
+    }
+}
+
 // A moving lead bot mid-hop (directUnderWay) is never interrupted by a gather when the party spreads behind it.
 static void TestExactHopMidHopDoesNotGather()
 {
@@ -108363,6 +108430,9 @@ int main()
     TestExactHopGatherUnchangedForRaidNonExactAndCrossed();
     TestExactHopFollowerAlreadyLandedIsNotRecalled();
     TestExactHopShortSplitPausesInsteadOfGathering();
+    TestExactHopSplitWithDisplacedLeadPausesBeforeRecovery();
+    TestExactHopAllLandedWithDisplacedLeadPausesBeforeRecovery();
+    TestExactHopLandingBoundaryMatchesSerialisedPoint();
     TestExactHopMidHopDoesNotGather();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();

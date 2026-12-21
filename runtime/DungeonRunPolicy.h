@@ -6596,6 +6596,15 @@ inline float OrderedCoord(float v)
     return std::strtof(Num(v).c_str(), nullptr);
 }
 
+// Whether member `m` stands on the landing of exact hop `s`: the point the direct move order carries (one decimal,
+// Num/MoveOrder) is the point the executor parses and checks, so the policy judges on the same coordinates (a member
+// at 2.99 yd authored / 3.03 yd parsed is not landed, and one at 3.03 yd authored / 2.99 yd parsed is).
+inline bool ExactHopMemberLanded(const MemberFact& m, const PlanStep& s)
+{
+    return !m.offPlanMap && !m.otherCopy &&
+        ai::PlanDistance(m.x, m.y, m.z, OrderedCoord(s.x), OrderedCoord(s.y), OrderedCoord(s.z)) <= kArriveYd;
+}
+
 // THE landing judgement, pure: the policy calls it with the facts' reads, the executor with its own on the order's
 // coordinates. `z` is the point's (rounded) z; the floor must lie inside kSkipFloorBelowYd / kSkipFloorAboveYd of it. With
 // the swim mode on an approach skip may land in non-damaging liquid (TeleportLandingLiquidOk); an ordinary rescue is dry.
@@ -37652,12 +37661,54 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     std::size_t const launch = ExactLaunch(r.plan, r.step);
     bool const directUnderWay = r.phase == Phase::Walk && r.walkX == s.x && r.walkY == s.y && r.walkZ == s.z;
     bool const crossed = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kArriveYd;
+    bool exactPartyLanded = false;
+    // A move_hop_exact takes one bot's line: every living bot within 6 yd of the lead bot before it goes out
+    // (live 12-21: the rogue 11.8 yd off launched alone and fell). Classify the party BEFORE any launch recovery or
+    // gather move: a member already on the landing (within the hop's kArriveYd of the point the order carries, on its
+    // floor) is never recalled across. A split party pauses naming who is where at any spread; when every member has
+    // landed the join checks go on without a gather. The 6 yd threshold is only for starting the gather when nobody
+    // has landed yet.
+    if (!f.raid.on && s.exactLaunch && !directUnderWay && !crossed)
+    {
+        bool landed = false, notLanded = false;
+        std::string landedWho, notLandedWho;
+        for (const MemberFact& m : f.members)
+        {
+            if (m.name.empty() || m.name == f.carrier)
+                continue;
+            if (ExactHopMemberLanded(m, s))
+            {
+                landed = true;
+                landedWho += (landedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z);
+            }
+            else
+            {
+                notLanded = true;
+                notLandedWho += (notLandedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z);
+            }
+        }
+        if (landed && notLanded)
+        {
+            Pause(r, "the party is split before the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) + ": " +
+                landedWho + " on the landing, " + notLandedWho + " not");
+            return;
+        }
+        if (landed)
+            exactPartyLanded = true; // every member is on the landing: no gather, the direct step's join checks go on
+    }
     if (launch != static_cast<std::size_t>(-1) && !directUnderWay && !crossed)
     {
         const PlanStep& l = r.plan->steps[launch];
-        if (r.exactProved != launch ||
-            ai::PlanDistance(f.leadX, f.leadY, f.leadZ, l.x, l.y, l.z) > kExactArriveYd)
+        float const launchYd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, l.x, l.y, l.z);
+        if (r.exactProved != launch || launchYd > kExactArriveYd)
         {
+            if (exactPartyLanded && launchYd > kExactArriveYd)
+            {
+                Pause(r, "the party is on the landing before the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) +
+                    ": the lead bot is " + Num(launchYd) + " yd from the launch " + Num(l.x) + " " + Num(l.y) + " " + Num(l.z) +
+                    "; not walking the party back");
+                return;
+            }
             r.exactProved = static_cast<std::size_t>(-1);
             if (ExactWalkTo(r, f, launch, dt, order))
                 EnterPhase(r, Phase::Begin); // proved: the next tick gathers and sends the direct step
@@ -37680,64 +37731,31 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     }
     if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && FallenFirst(r, f))
         return;
-    bool exactPartyLanded = false;
-    // A move_hop_exact takes one bot's line: every living bot within 6 yd of the lead bot before it goes out
-    // (live 12-21: the rogue 11.8 yd off launched alone and fell). A bounded gather on the lead bot; once close, the
-    // direct step's own join checks go on as before. A member already on the landing (within the hop's kArriveYd
-    // of its point, on its floor) is never recalled across: classify the party whatever the spread (a split under
-    // 6 yd still pauses and never gathers), and when every member has landed the join checks go on without a gather.
-    if (!f.raid.on && s.exactLaunch && !directUnderWay && !crossed)
+    // The pre-hop gather: nobody has landed yet and the party is spread more than 6 yd from the lead bot. A bounded
+    // gather on the lead bot; once close, the direct step's own join checks go on as before.
+    if (!f.raid.on && s.exactLaunch && !directUnderWay && !crossed && !exactPartyLanded && f.maxMemberYd > 6.0f)
     {
-        bool landed = false, notLanded = false;
-        std::string landedWho, notLandedWho;
-        for (const MemberFact& m : f.members)
+        if (r.gatherWaived)
         {
-            if (m.name.empty() || m.name == f.carrier)
-                continue;
-            if (!m.offPlanMap && !m.otherCopy &&
-                ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= kArriveYd)
-            {
-                landed = true;
-                landedWho += (landedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z);
-            }
-            else
-            {
-                notLanded = true;
-                notLandedWho += (notLandedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z);
-            }
-        }
-        if (landed && notLanded)
-        {
-            Pause(r, "the party is split before the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) + ": " +
-                landedWho + " on the landing, " + notLandedWho + " not");
+            Pause(r, "the party did not gather within 6 yd before the exact hop (" + FarBotText(f) + ")");
             return;
         }
-        if (landed)
-            exactPartyLanded = true; // every member is on the landing: no gather, the direct step's join checks go on
-        else if (f.maxMemberYd > 6.0f)
+        else if (r.phase != Phase::Gather)
         {
-            if (r.gatherWaived)
-            {
-                Pause(r, "the party did not gather within 6 yd before the exact hop (" + FarBotText(f) + ")");
-                return;
-            }
-            else if (r.phase != Phase::Gather)
-            {
-                EnterPhase(r, Phase::Gather);
-                note("gathering the party within 6 yd before the exact hop");
-                r.gatherOrder = order = MoveOrder(f.leadX, f.leadY, f.leadZ, false);
-                SampleMembers(r, f);
-                return;
-            }
-            else if (r.phaseMs >= kGatherCapMs)
-            {
-                Pause(r, "the party did not gather within 6 yd before the exact hop after " +
-                    std::to_string(kGatherCapMs / 1000) + " s (" + FarBotText(f) + ")");
-                return;
-            }
-            else
-                return;
+            EnterPhase(r, Phase::Gather);
+            note("gathering the party within 6 yd before the exact hop");
+            r.gatherOrder = order = MoveOrder(f.leadX, f.leadY, f.leadZ, false);
+            SampleMembers(r, f);
+            return;
         }
+        else if (r.phaseMs >= kGatherCapMs)
+        {
+            Pause(r, "the party did not gather within 6 yd before the exact hop after " +
+                std::to_string(kGatherCapMs / 1000) + " s (" + FarBotText(f) + ")");
+            return;
+        }
+        else
+            return;
     }
     // A direct step takes the lead bot's line: the party gathers on it first
     // (`cmd move ... direct` refuses while a bot has no way to the lead's spot).
