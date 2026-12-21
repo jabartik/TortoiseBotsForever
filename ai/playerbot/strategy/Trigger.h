@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <initializer_list>
 #include "Event.h"
 #include "Value.h"
@@ -104,6 +105,10 @@ namespace ai
         Trigger* getTrigger() { return trigger; }
         Trigger* GetTrigger() { return getTrigger(); }
         void setTrigger(Trigger* trigger) { this->trigger = trigger; }
+        // The bot's contexts had no trigger by this name: the engine does not ask again every turn (each miss walked every
+        // context and took the missing-key log's mutex) until a trigger context is added (generation changes).
+        bool isMissing(uint32_t generation) const { return missing && missingGeneration == generation; }
+        void setMissing(uint32_t generation) { missing = true; missingGeneration = generation; }
         std::string getName() { return name; }
         std::string GetName() { return getName(); }
 
@@ -119,6 +124,8 @@ namespace ai
         std::string name;
         Trigger* trigger;
         NextAction** handlers;
+        bool missing = false;
+        uint32_t missingGeneration = 0;
     };
 }
 

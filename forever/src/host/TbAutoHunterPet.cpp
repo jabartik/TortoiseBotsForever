@@ -11,6 +11,7 @@
 #include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "runtime/PetRevivePolicy.h"
 
 #include <atomic>
 #include <string>
@@ -85,6 +86,10 @@ bool Sync(Player* bot, char const* why)
     in.teleportingFar = bot->IsBeingTeleportedFar();
     in.hasLivePet = bot->GetPet() != nullptr || !bot->GetPetGUID().IsEmpty();
     ReadStableState(bot, in.hasActivePet, in.hasStabledPet);
+    in.loneWolfKeepsPetAway = in.isHunter &&
+        TortoiseBots::HunterLoneWolfKeepsPetAway(
+            sConfigMgr->GetBoolDefault("TortoiseBots.Run.HunterLoneWolf", false, true),
+            bot->HasSpell(TortoiseBots::kHunterLoneWolfSpellId));
 
     bool grantedPet = false;
     if (Decide(in) == Verdict::Grant)

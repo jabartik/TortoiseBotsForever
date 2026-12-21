@@ -30,6 +30,7 @@
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
 #include "playerbot/policy/travel/TravelErrandPolicy.h"
 #include "playerbot/policy/quest/QuestFilterPolicy.h"
+#include "playerbot/policy/quest/QuestTravelReloadPolicy.h"
 
 using namespace ai;
 
@@ -414,8 +415,7 @@ void RebuildQuestRelations()
 
 void RefreshQuestTravel()
 {
-    RebuildQuestRelations();
-    sTravelMgr.RefreshQuestDestinations();
+    ai::RefreshQuestTravelStages([] { RebuildQuestRelations(); }, [] { sTravelMgr.RefreshQuestDestinations(); });
 }
 
 EntryGuidps const& SpawnIndex()

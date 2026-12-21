@@ -640,6 +640,13 @@ bool MoveToTravelTargetAction::TravelMoveMadeNoProgress()
         if (point.type == PathNodeType::NODE_TRANSPORT)
             return false;
 
+    // Waiting for its long route from the travel path workers: no move was made, and the wait does not start a stand.
+    if (lastMove.routePending)
+    {
+        noProgressArmed = false;
+        return false;
+    }
+
     float const x = bot->GetPositionX();
     float const y = bot->GetPositionY();
     float const dx = x - noProgressX;
@@ -662,6 +669,12 @@ bool MoveToTravelTargetAction::TravelMoveMadeNoProgress()
     // reporting success: count it and start a new window, so a continued
     // stand keeps filling the failure budget below.
     noProgressSince = now;
+    // The stored route is reused while its end still matches the destination, wherever it was planned from, and
+    // the spline it launched can circle back to where the bot stands (live: Ironforge, bots standing at King Magni
+    // on a route planned 100 yd behind them). Forget the route and stop the walk: the next move plans from here.
+    lastMove.ClearRoute();
+    if (bot->isMoving())
+        ai->StopMoving();
     return true;
 }
 
@@ -2015,6 +2028,20 @@ bool MoveToTravelTargetAction::Execute(Event& event)
 
     if (!canMove || noProgress)
     {
+        // The boarding master is the nearest one as the crow flies, which can be one the bot cannot walk to: from
+        // Darnassus and Teldrassil it is the Rut'theran master at the foot of the tree, and the walk ends at the edge
+        // of the canopy every time. A failed walk to the master drops the plan once (it is decided once per target),
+        // so the next move takes the ground route to the destination with a fresh budget.
+        float const toMasterYd = botLocation.distance(WorldPosition(uint32(mapId), x, y, z));
+        if (hasFlightPlan && !canMove && toMasterYd > 2.0f * INTERACTION_DISTANCE)
+        {
+            ai::ClearFlightPlanForBot(ai);
+            sPlayerbotAIConfig.logEvent(ai, "FlightPlanDropped", std::to_string(planFrom),
+                std::to_string((int32)toMasterYd));
+            target->SetRetry(true, 0);
+            return false;
+        }
+
         target->IncRetry(true);
 
         // One line per travel target rather than per attempt: a wedged bot

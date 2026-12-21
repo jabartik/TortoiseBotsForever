@@ -10,6 +10,7 @@
 //       forever/src/host/TbHostGuildOrderDisenchantStore.cpp -o /tmp/guild_disenchant_store_check
 #include "DatabaseEnv.h"
 
+#include "host/TbCharStore.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 
 #include <cstdio>
@@ -39,6 +40,7 @@ void Reset()
 {
     CharacterDatabase.rows.clear();
     CharacterDatabase.columns = 8;
+    TbCharStore::ForgetColumnCounts();
     CharacterDatabase.failWrites = false;
     CharacterDatabase.selects = 0;
     CharacterDatabase.writes = 0;
@@ -60,6 +62,7 @@ int main()
     //    throw and not attempt a write.
     Reset();
     CharacterDatabase.columns = 7;   // one of the eight required columns is gone
+    TbCharStore::ForgetColumnCounts();   // Reset's own load cached the full table: the shape change must be asked afresh
     G::LoadDisenchantQueue();
     CHECK(!G::IsDisenchantStoreAvailable());
     CHECK(!G::NoteDisenchantQueued(Make(10, 20, 30, 40)));

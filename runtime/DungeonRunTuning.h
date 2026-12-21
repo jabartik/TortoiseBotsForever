@@ -92,29 +92,63 @@ struct RunTuning
     RestLines lightRestLines{60, 35, 25, 75, 60, 45};    // TortoiseBots.Run.LightRestLines
     std::uint32_t walkFloorHealthPct = 50;               // TortoiseBots.Run.WalkFloorHealthPct
     std::uint32_t restCapMs = 60000;                     // TortoiseBots.Run.RestCapSec
+    std::uint32_t selfAdjustMode = 0;                    // TortoiseBots.Run.SelfAdjust (0 off, 1 on, 2 dry)
+    std::uint32_t selfAdjustMaxPerRun = 6;               // TortoiseBots.Run.SelfAdjustMaxPerRun (0-20)
+    std::uint32_t selfAdjustMaxKills = 3;                // TortoiseBots.Run.SelfAdjustMaxKills (0-10)
     std::uint32_t patrolWaitMs = 60000;                  // TortoiseBots.Run.PatrolWaitSec
     std::uint32_t patrolPullCycleMs = 90000;             // TortoiseBots.Run.PatrolLapSec
     std::uint32_t patrolLapMaxWaitMs = 1800000;          // TortoiseBots.Run.PatrolWaitCapSec
+    bool twoLapRowTimeout = false;                       // TortoiseBots.Run.TwoLapRowTimeout (off: an unread lap wait is not capped by the row's timeout_s)
+    bool fightBackRangedFollow = false;                  // TortoiseBots.Run.FightBackRangedFollow (off: after a stand hold release nothing walks ranged members to the fight-back point)
     std::uint32_t pullStallMs = 180000;                  // TortoiseBots.Run.PullStallSec
     std::uint32_t idleStallMs = 90000;                   // TortoiseBots.Run.IdleStallSec
     std::uint32_t walkMovingCapMs = 120000;              // TortoiseBots.Run.WalkMovingCapSec
     float deepUnitYd = 5.0f;                             // TortoiseBots.Run.DeepUnitYd
     float wadeDepthYd = 2.03128f;                        // TortoiseBots.Run.WadeDepthYd
     std::uint32_t standHoldRecallMs = 0;                 // TortoiseBots.Run.StandHoldRecallSec (0: off)
+    bool standHoldRangedHitKeep = false;                 // TortoiseBots.Run.StandHoldRangedHitKeep (off: a ranged attacker on a member releases the tank)
+    bool ammoForeverCrafted = false;                     // TortoiseBots.Run.AmmoForeverCrafted
+    std::uint32_t ammoFreeSlotReserve = 0;               // TortoiseBots.Run.AmmoFreeSlotReserve (0-16)
+    std::uint32_t standPullWanderWaitMs = 0;             // TortoiseBots.Run.StandPullWanderWaitSec (0: off)
+    bool standPullAdoptArrival = false;                  // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
+    bool standPullAwayLocate = false;                    // TortoiseBots.Run.StandPullAwayLocate (off: an unlocated off-lap formation pauses at the wait's end)
+    bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
+    bool restFightIdleMates = false;                     // TortoiseBots.Run.RestFightIdleMates (off: one fighting unit engages its plan row)
+    bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
     bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
+    bool patrolGateDirection = false;                    // TortoiseBots.Run.PatrolGateDirection (off: a patrol past the clearance is clear whatever way it walks)
+    bool patrollerShotGate = false;                      // TortoiseBots.Run.PatrollerShotGate (off: a stand pull shoots a walking patroller in the lead's shot at once)
+    bool standPullShotLosAhead = false;                  // TortoiseBots.Run.StandPullShotLosAhead (off: shoot on the tick the walker is in shot and sight)
+    bool stallShortStepOff = false;                      // TortoiseBots.Run.StallShortStepOff (off: a goal needs 3 yd of motion)
+    bool ignoreUnattackable = false;                     // TortoiseBots.Run.IgnoreUnattackable (off: none of a run walk's unattackable-only combat is let go)
+    bool bodyPullFloorFilter = false;                    // TortoiseBots.Run.BodyPullFloorFilter (off: every scanned unit vetoes; on: another floor's unreached unit is not counted)
+    bool bodyPullAfterLap = false;                       // TortoiseBots.Run.StandPullBodyAfterLap (off: a body pull only arms inside the no-LOS band)
+    float postClearTetherYd = 0.0f;                      // TortoiseBots.Run.PostClearTetherYd (0: off)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
 {
     return a.restLines == b.restLines && a.lightRestLines == b.lightRestLines &&
         a.walkFloorHealthPct == b.walkFloorHealthPct && a.restCapMs == b.restCapMs &&
+        a.selfAdjustMode == b.selfAdjustMode && a.selfAdjustMaxPerRun == b.selfAdjustMaxPerRun &&
+        a.selfAdjustMaxKills == b.selfAdjustMaxKills &&
         a.patrolWaitMs == b.patrolWaitMs && a.patrolPullCycleMs == b.patrolPullCycleMs &&
-        a.patrolLapMaxWaitMs == b.patrolLapMaxWaitMs && a.pullStallMs == b.pullStallMs &&
+        a.patrolLapMaxWaitMs == b.patrolLapMaxWaitMs && a.twoLapRowTimeout == b.twoLapRowTimeout &&
+        a.fightBackRangedFollow == b.fightBackRangedFollow && a.pullStallMs == b.pullStallMs &&
         a.idleStallMs == b.idleStallMs && a.walkMovingCapMs == b.walkMovingCapMs &&
         a.deepUnitYd == b.deepUnitYd && a.wadeDepthYd == b.wadeDepthYd &&
-        a.standHoldRecallMs == b.standHoldRecallMs && a.stealthPassedDeadClear == b.stealthPassedDeadClear &&
-        a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow;
+        a.standHoldRecallMs == b.standHoldRecallMs && a.standHoldRangedHitKeep == b.standHoldRangedHitKeep &&
+        a.ammoForeverCrafted == b.ammoForeverCrafted &&
+        a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
+        a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
+        a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
+        a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
+        a.patrolGateDirection == b.patrolGateDirection && a.patrollerShotGate == b.patrollerShotGate &&
+        a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
+        a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
+        a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
+        a.postClearTetherYd == b.postClearTetherYd;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

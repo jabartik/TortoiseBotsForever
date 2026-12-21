@@ -35,6 +35,28 @@ inline bool CampAllowed(bool itemExists, bool spellExists)
     return itemExists && spellExists;
 }
 
+// The configured isolated start zone ids (AiPlayerbot.IsolatedStartZones) that `exists` says name no
+// area table row: ascending, without repeats. A missing id is harmless but does nothing, so the host
+// logs each one at boot (#1250). `exists` is the host's area table lookup for one id.
+template <typename Exists>
+inline std::vector<std::uint32_t> IsolatedZonesMissing(std::vector<std::uint32_t> ids, Exists exists)
+{
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    std::vector<std::uint32_t> missing;
+    for (std::uint32_t id : ids)
+        if (!exists(id))
+            missing.push_back(id);
+    return missing;
+}
+
+// The error line for one such id (logged at ERROR on "server.loading").
+inline std::string IsolatedZoneMissingLine(std::uint32_t id)
+{
+    return "AiPlayerbot.IsolatedStartZones: id " + std::to_string(id) +
+        " is not in the area table (no zone or area has it); the entry does nothing";
+}
+
 // `id check: <N> tables, <M> ids missing`, then ` (<table>:<id>,<id> <table>:<id>)`
 // when M > 0: tables in input order, ids ascending, at most 20 ids per table and
 // ` +<k> more` for the rest.

@@ -246,7 +246,7 @@ static void TestNormalize()
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::None && (talk.flags & kPlanFlagSkipUnreachable));
     talk.flags = kPlanFlagDeadNpcIsDone | kPlanFlagGoneIsDone;
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::BadParam);
-    talk.flags = 128; // reserved
+    talk.flags = kPlanFlagStandPullPathParam; // a pull-only flag is refused on gossip
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::BadParam);
     talk.flags = 0;
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::None && talk.timeoutS == kPlanDefaultTimeoutS);
@@ -496,6 +496,12 @@ static void TestOtherOwner()
     // The step itself is skipped.
     CHECK(!OwnedByOtherStep(plan, 0, 100, 0, 0, 0));
     CHECK(!OwnedByOtherStep(plan, 2, 101, 60, 0, 0));
+    // Own-row ownership wins over another step's: a point the current step itself owns is not owned by another step,
+    // even when a later step's radius covers it too.
+    plan.steps[0].radius = 70;
+    CHECK(!OwnedByOtherStep(plan, 0, 100, 62, 0, 0));
+    CHECK(!OwnedByOtherStep(plan, 2, 100, 62, 0, 0));
+    plan.steps[0].radius = 10;
     // A step for the other team owns nothing for this party (an unknown team sees every step).
     plan.steps[2].flags = kPlanFlagHorde;
     CHECK(OwnedByOtherStep(plan, 0, 100, 62, 0, 0));
@@ -810,7 +816,7 @@ static void TestOpenProofNormalize()
     badFlag.flags = 256;
     CHECK(NormalizePlanStep(badFlag) == PlanStepRefusal::BadParam);
     PlanStep reserved = StatueProofStep();
-    reserved.flags = 128;
+    reserved.flags = kPlanFlagStandPullPathParam;
     CHECK(NormalizePlanStep(reserved) == PlanStepRefusal::BadParam);
     PlanStep itself = StatueProofStep();
     itself.entries = {148830};
@@ -1616,8 +1622,30 @@ static void TestPlanStepOverrides()
     refused(hook, "hook needs kind lua");
 }
 
+static void TestPlanFlagsAreDistinctSingleBits()
+{
+    std::uint32_t const flags[] = {
+        kPlanFlagAmbush, kPlanFlagAlliance, kPlanFlagHorde, kPlanFlagDoneData, kPlanFlagDoneObject,
+        kPlanFlagEncounter, kPlanFlagExact, kPlanFlagStandPullPathParam, kPlanFlagGoneIsDone,
+        kPlanFlagDeadNpcIsDone, kPlanFlagNoDefer, kPlanFlagProofCreature, kPlanFlagSkipUnreachable,
+        kPlanFlagStandPull, kPlanFlagResetToGossip, kPlanFlagDeadGossipOk, kPlanFlagEscortNpc,
+        kPlanFlagWadeOk, kPlanFlagNoSkip, kPlanFlagSwimOk, kPlanFlagRestFull, kPlanFlagDoneDataAtLeast,
+        kPlanFlagWaitForNpc, kPlanFlagQuestOnlyOk, kPlanFlagStandPullNoWalk, kPlanFlagCrewGuard,
+        kPlanFlagStandPullFightBack, kPlanFlagLandingOnly, kPlanFlagPartyBring, kPlanFlagStandPullBody,
+        kPlanFlagDoneAttackable, kPlanFlagStealthBait,
+    };
+    CHECK(sizeof(flags) / sizeof(flags[0]) == 32);
+    for (std::size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); ++i)
+    {
+        CHECK(flags[i] != 0 && (flags[i] & (flags[i] - 1)) == 0);
+        for (std::size_t j = i + 1; j < sizeof(flags) / sizeof(flags[0]); ++j)
+            CHECK((flags[i] & flags[j]) == 0);
+    }
+}
+
 int main()
 {
+    TestPlanFlagsAreDistinctSingleBits();
     TestPullRowItemIsTheBodiesCeiling();
     TestQuestOnlyOkFlag();
     TestWaitForNpcFlag();

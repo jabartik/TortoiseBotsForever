@@ -150,6 +150,31 @@ inline std::uint32_t HighestDungeonCeiling(std::uint32_t mapId)
     return highest ? highest->maxLevel : 0;
 }
 
+// Whether the map's five-player dungeon activities carry more than one recommended level band (wings sharing one map,
+// e.g. Scarlet Monastery's four wings): one map-wide mob band cannot represent an advertised wing, so that listing
+// keeps the activity's own band; a map with one band (even several activity rows at it) can use the map-wide band.
+inline bool MapHasSeparateDungeonBands(std::uint32_t mapId)
+{
+    bool found = false;
+    std::uint8_t minLevel = 0;
+    std::uint8_t maxLevel = 0;
+    for (Activity const& activity : kActivities)
+    {
+        if (activity.kind != ActivityKind::Dungeon || activity.size != 5 || activity.mapId != mapId)
+            continue;
+        if (!found)
+        {
+            found = true;
+            minLevel = activity.minLevel;
+            maxLevel = activity.maxLevel;
+            continue;
+        }
+        if (activity.minLevel != minLevel || activity.maxLevel != maxLevel)
+            return true;
+    }
+    return false;
+}
+
 // The lowest floor among the five-player dungeons whose band holds `level`. A bot-led listing carries every such dungeon,
 // so its crew must fit the lowest of their floors (#1079: a bot above one dungeon's line would deny that party its kill
 // XP). 0 = no five-player dungeon holds the level.

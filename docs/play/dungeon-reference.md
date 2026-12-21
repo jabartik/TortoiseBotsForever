@@ -41,6 +41,7 @@ For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon 
 | Krol'dok Stronghold | 3039 | `kroldok_stronghold` | Slavecrusher Grox (258966), Twilight Commander Zarmok (258972), Nar'gurk (258964), War Handler Ashka (259281, with Snarlfang 259283 and Terrorhowl 259285 as first adds), Bossman Toof (264773), Overlord Mugg (258968) | Proven: full run, level 45, 2026-12-14 |
 | The Hall of Thanes | 3065 | `hall_of_thanes` | Faldrim Anvilmar (261306), Magmatus (261316), Plunder (261311), Durgen Dirgehammer (261319) | Proven: full run, level 16, 2026-12-15 |
 | Lower Blackrock Spire | 229 | `lower_blackrock_spire` | Highlord Omokk (9196), Shadow Hunter Vosh'gajin (9236), War Master Voone (9237), Mother Smolderweb (10596), Quartermaster Zigris (9736), Halycon (10220), Gizrul the Slavener (10268), Overlord Wyrmthalak (9568) | Draft (not mapped, not live-checked) |
+| The Shaper's Terrace | 3001 | `the_shapers_terrace` | Tor'Rel (261811), Venomridge (261813), Thunderhoof (261812), King Op (261993), Direhorn Matriarch (262127), Nanaya (261809) | Proven: full run, level 60, 2026-12-19 (three live fixes, 0 deaths; the last fix re-proved on 2026-12-20) |
 | Maraudon (orange side) | 349 | `maraudon_orange` | Noxxion (13282), Razorlash (12258), Celebras the Cursed (12225), Landslide (12203), Tinkerer Gizlock (13601), Princess Theradras (12201) | Proven: full run, level 52, 2026-12-14 (Rotgrip left alone) |
 | Maraudon (purple side) | 349 | `maraudon_purple` | Lord Vyletongue (12236), Celebras the Cursed (12225), Landslide (12203), Tinkerer Gizlock (13601), Princess Theradras (12201) | Proven: full run, level 50, 2026-12-15 (Rotgrip left alone) |
 | Razorfen Downs | 129 | `razorfen_downs` | Mordresh Fire Eye (7357), Glutton (8567), Amnennar the Coldbringer (7358) | Proven: full run, level 40, 2026-12-09 |
@@ -60,6 +61,7 @@ For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon 
 | Zul'Farrak | 209 | `zulfarrak` | Antu'sul (8127), Theka the Martyr (7272), Hydromancer Velratha (7795), Gahz'rilla (7273), Witch Doctor Zum'rah (7271), Sandfury Executioner (7274), Shadowpriest Sezz'ziz (7275), Chief Ukorz Sandscalp (7267) | Proven: full run, level 48, 2026-12-10 (Gahz'rilla waived) |
 | Ruins of Lordaeron | 2999 | `ruins_of_lordaeron` | Witherfang (250483), The Baron (250660), Rath'mael (250657), The Abandoned (250631, event hold), Bjork (256097) | Draft (not live-checked) |
 | Alcaz Prison | 2994 | `alcaz_prison` | Tidemistress Ca'zass (255997), The Questioner (256236), Overseer Wrex (255391), Katerina the Cleaner (257016), Blazeroar (255702) | Draft (not live-checked) |
+| The Drowned City | 2970 | `the_drowned_city` | Zul'Alai (258905), Var'Taka (258924, with two Brinescale Priestess 260096 as first adds), Captain Dreadrise (260042), Deathless Marrow (260202), Min'loth the Serpent (260243) | Proven: full run, level 40, 2026-12-20 (also full run 4 at level 60) |
 <!-- END generated: shipped-plans -->
 
 A plan also carries its own walk points, pull groups, doors, loot, object use and waits. The [dungeon run leader](dungeon-run-leader.md) explains which steps the run can perform.

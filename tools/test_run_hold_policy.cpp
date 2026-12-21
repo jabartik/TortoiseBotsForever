@@ -157,6 +157,29 @@ int main()
     CHECK(SuperviseRetreatHold(true, false, false, false, true, true, false) == RetreatHoldFate::Ignore);
     CHECK(SuperviseRetreatHold(false, false, true, false, true, true, false) == RetreatHoldFate::Ignore);
 
+    // Round 5 (review, finding 1): a vetoed firing-stand return walk keeps its claim while the bot fights (the core's combat flag
+    // may say "fighting" while the policy's fight is over), and the claim goes only with the stay that replaces the walk (or
+    // when no hold stands). A live walk is never touched.
+    using TortoiseBots::run::StandReturnHoldFate;
+    using TortoiseBots::run::SuperviseStandReturnHold;
+    CHECK(SuperviseStandReturnHold(true, true, true, false) == StandReturnHoldFate::Ignore);
+    CHECK(SuperviseStandReturnHold(true, true, true, true) == StandReturnHoldFate::Ignore);
+    CHECK(SuperviseStandReturnHold(false, true, true, true) == StandReturnHoldFate::KeepForCombat);
+    CHECK(SuperviseStandReturnHold(false, true, true, false) == StandReturnHoldFate::ReplaceStay);
+    CHECK(SuperviseStandReturnHold(false, true, false, false) == StandReturnHoldFate::Release);
+    CHECK(SuperviseStandReturnHold(false, true, false, true) == StandReturnHoldFate::Release);
+    // Rows without the body-pull flag: exactly the release they had before the round (in combat: released, no stay).
+    CHECK(SuperviseStandReturnHold(false, false, true, true) == StandReturnHoldFate::Release);
+    CHECK(SuperviseStandReturnHold(false, false, true, false) == StandReturnHoldFate::ReplaceStay);
+    CHECK(SuperviseStandReturnHold(false, false, false, false) == StandReturnHoldFate::Release);
+    CHECK(SuperviseStandReturnHold(false, false, false, true) == StandReturnHoldFate::Release);
+
+    // Round 6 (review, finding 1): a lifted hold replays its stand-return token only on a body-pull row; any other row replays without it.
+    using TortoiseBots::run::LiftedHoldReplayToken;
+    CHECK(LiftedHoldReplayToken(true, 7) == 7);
+    CHECK(LiftedHoldReplayToken(true, 0) == 0);
+    CHECK(LiftedHoldReplayToken(false, 7) == 0);
+
     std::printf("ok: %d checks\n", checks);
     return 0;
 }

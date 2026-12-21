@@ -250,5 +250,47 @@ class LootCorpseGuidWiring(unittest.TestCase):
         self.assertIn("spawn.spawnId < best", body, "equal distances keep the lowest spawn id (deterministic)")
 
 
+class CorpseLootPathCacheWiring(unittest.TestCase):
+    KEY = "TortoiseBots.Run.CorpseLootPathCache"
+
+    def test_the_glue_reads_the_key_default_off(self):
+        body = function_body(FACTS_GLUE, r"bool LootCorpses\(ai::PlanStep const& step, std::vector<DungeonRun::LootCandFact>& out\) override")
+        self.assertIn(f'bool const pathCache = sConfigMgr->GetBoolDefault("{self.KEY}", false);', body)
+
+    def test_key_off_queries_every_path_and_clears_the_cache(self):
+        body = function_body(FACTS_GLUE, r"bool LootCorpses\(ai::PlanStep const& step, std::vector<DungeonRun::LootCandFact>& out\) override")
+        off = body.index("if (!pathCache)")
+        self.assertIn("_c.state->lootPath.reads.clear()", body[off:body.index("std::vector<Player*> members")])
+        self.assertIn("if (!withinRange && pathCache)", body)
+
+    def test_the_cache_is_read_before_the_path_query_and_stored_after(self):
+        body = function_body(FACTS_GLUE, r"bool LootCorpses\(ai::PlanStep const& step, std::vector<DungeonRun::LootCandFact>& out\) override")
+        hit = body.index("DungeonRun::LootPathCacheHit(")
+        query = body.index("QueryPath(_c, member, sx, sy, sz)")
+        store = body.index("DungeonRun::StoreLootPathCache(")
+        self.assertLess(body.index("if (!cached)"), query)
+        self.assertLess(query, store)
+        self.assertIn("GuidKeyCompat(member->GetGUID())", body[hit:body.index("out.push_back(c);")])
+        self.assertIn("GuidKeyCompat(body->GetGUID())", body)
+        self.assertIn("if (!withinRange && pathCache)", body[store - 200:store])
+
+    def test_the_cache_is_per_run_host_state_not_facts(self):
+        self.assertIn("DungeonRun::LootPathCache lootPath;", FACTS_GLUE)
+        self.assertNotIn("LootPathCache", FACTS_PURE, "the reach cache stays in host state, out of the replayable facts")
+
+    def test_shipped_conf_default_is_zero_and_reloadable(self):
+        conf = (ROOT / "forever" / "conf" / "tortoisebots.conf.dist").read_text()
+        self.assertRegex(conf, rf"(?m)^{re.escape(self.KEY)} = 0$")
+        block = re.search(rf"(?:^#.*\n|\n)+^{re.escape(self.KEY)}\s*=", conf, re.M)
+        self.assertIsNotNone(block, "the key has no commented block above its line")
+        self.assertIn(".reload config", block.group(0))
+        self.assertIn("next tick", block.group(0))
+
+    def test_docs_row_present(self):
+        docs = (ROOT / "docs" / "server" / "configuration.md").read_text()
+        self.assertIn(f"| `{self.KEY}` | `0` |", docs)
+        self.assertIn(".reload config", docs[docs.index(f"| `{self.KEY}`"):][:600])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -22,7 +22,19 @@ namespace ai
     // Whether a landing spot of a kite or a flee is inside the tether's bound (true when the bot is not tethered).
     bool FightTetherAllowsPoint(PlayerbotAI* ai, Player* bot, float x, float y, float z);
 
+    // The same for a landing that serves `target`: a melee member chasing a runner keeps the runner fact (the tether applies).
+    bool FightTetherAllowsPointForTarget(PlayerbotAI* ai, Player* bot, Unit* target, float x, float y, float z);
+
     // The per-tick supervision: true with the point (wx, wy, wz) inside the bound when the member stands past it (the caller walks it
     // there, once per kFightTetherWalkBackMs a member).
     bool FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz);
+
+    // TortoiseBots.Run.TetherHoldAfterChecks: the target hold for a walk the host checks let through; nothing is held with the key off.
+    void FightTetherHoldCurrentTarget(PlayerbotAI* ai, Player* bot);
+
+    // TortoiseBots.Run.TetherIdleGuard's running walk: remember the guarded point move; supervise its own generator and the spline it
+    // launches every engine tick (a patrol moving onto it or a re-path after a root or speed change is judged, and an unsafe walk is
+    // stopped; a pending launch is never judged on the previous movement's spline).
+    bool FightTetherIdleGuardRemember(PlayerbotAI* ai, Player* bot, float wx, float wy, float wz);
+    void FightTetherIdleGuardSupervise(PlayerbotAI* ai, Player* bot);
 }

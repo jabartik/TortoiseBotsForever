@@ -15,7 +15,7 @@ SRC = ROOT / "forever" / "src"
 HOST = SRC / "host"
 PLAYER = HOST / "player"
 
-REGISTERED = ["add", "armory", "autogear", "cc", "command", "corpse", "corpserun", "downtime", "focus", "formation", "hire",
+REGISTERED = ["add", "armory", "autogear", "cc", "command", "corpse", "corpserun", "downtime", "dungeon", "focus", "formation", "hire",
               "invite", "learn", "lease", "logout", "loot", "maintenance", "ready", "release", "remove", "revive", "role",
               "stats", "status", "strategy", "summon", "talents", "who"]
 NOT_REGISTERED = ["roster", "list", "alts", "action", "uninvite",

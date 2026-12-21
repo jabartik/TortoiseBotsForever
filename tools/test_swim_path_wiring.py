@@ -35,7 +35,7 @@ def body(text, start, end):
 
 class SwimPathWiringTest(unittest.TestCase):
     def setUp(self):
-        self.step = body(WORLDPOS, "std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder",
+        self.step = body(WORLDPOS, "std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder",
                          "\n}\n")
         self.fits = body(WORLDPOS, "bool SwimPathFits(", "\n    }\n}\n")
 
@@ -166,7 +166,7 @@ class SwimHandoffWiringTest(unittest.TestCase):
         self.hand = body(MOVES, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(", "\n}\n")
 
     def test_moveto2_asks_after_the_route_and_in_the_collapse(self):
-        resolve = self.move2.index("movePath = ResolveMovePath(startPos, endPos, mover, lastMove);")
+        resolve = self.move2.index("movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);")
         first = self.move2.index("switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))")
         empty = self.move2.index("lastMove.moveFailReason = MOVE_FAIL_EMPTY_ROUTE;")
         self.assertLess(resolve, first)
@@ -373,7 +373,7 @@ class BreathWatchWiringTest(unittest.TestCase):
         # The queue is held, not popped-with-ok: the order stays pending and is executed after the surfacing ends.
         empty = ORDERS.index("if (rec->second.queue.empty())\n        return;")
         hold = ORDERS.index("if (ai::SurfacingForBreath(ai))")
-        run = ORDERS.index("while (!rec->second.queue.empty())")
+        run = ORDERS.index("run::DrainQueues(Recs(), guid, [&](BotRec& queued)")
         self.assertLess(empty, hold)
         self.assertLess(hold, run)
         block = ORDERS[hold:run]

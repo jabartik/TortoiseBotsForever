@@ -11,6 +11,7 @@ REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read
 REACH_H = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/combat/FightTetherPolicy.h").read_text()
 RUN = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+RUN_FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
 DPS = (ROOT / "ai/playerbot/strategy/values/DpsTargetValue.cpp").read_text()
 HUNTER = (ROOT / "ai/playerbot/strategy/hunter/HunterActions.cpp").read_text()
 MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
@@ -23,6 +24,26 @@ def body(text, start, end="\n}\n"):
 
 
 class FightTetherWiringTest(unittest.TestCase):
+    def test_live_member_ranged_fact_is_the_bot_role(self):
+        # MemberFact::ranged is the bot's own ranged role or a healer (HoldStands and the fight-back ranged follow filter).
+        self.assertIn("m.ranged = e.healer || (memberAi && memberAi->IsRanged(bot));", RUN_FACTS)
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+        self.assertIn("if (!(m.ranged || m.healer) || m.tank)", policy)
+        # kPlanFlagStandPullFightBack: the healer follow needs the fight point in sight of the tank, read by the glue.
+        self.assertIn("m.healPointSight = IsInLineOfSightCompat(lead->GetMap(), healPoint->x, healPoint->y, healPoint->z + 2.0f,", RUN_FACTS)
+        self.assertIn("!m.healPointSight", policy)
+        self.assertIn("StandFightBackRangedFollowSync(r, f);", policy)
+
+    def test_fight_point_is_exported_to_the_host_facts_read(self):
+        # TbRunFacts.cpp reads the fight point in the split build (slice1-ON): the policy body function the glue calls
+        # must be TB_RUN_FN and declared in the generated API header.
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+        self.assertIn("TB_RUN_FN const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s)", policy)
+        self.assertNotIn("inline const PlanStep* StandPullFightPoint(", policy)
+        api = (ROOT / "runtime/DungeonRunApi.gen.h").read_text()
+        self.assertIn("const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s);", api)
+        self.assertIn("DungeonRun::StandPullFightPoint(c.rec->run, *row)", RUN_FACTS)
+
     def test_key_is_read_and_defaults_to_30(self):
         self.assertIn('config.GetFloatDefault("AiPlayerbot.DungeonRunFightTetherYd", 30.0f)', CONFIG)
 
@@ -32,8 +53,9 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("run.state != State::Running", fn)
         # the rules themselves (the tank, a player-led run, the revive bring, the running back, the LOS hold, a tactic's or a
         # breath's move, a real player in the party, no lead on the map, the fight): FightTetherRunApplies, and its cases.
-        self.assertIn("ai::FightTetherRunApplies(facts)", fn)
-        self.assertIn("DungeonRun::StandLeashFor(rec->run)", fn)
+        # The host reads the facts and hands them to run::facts::FightTetherRead, which the compiled policy test drives.
+        self.assertIn("if (!run::facts::FightTetherRead(limit, facts, rec->run,", fn)
+        self.assertIn("sPlayerbotAIConfig.dungeonRunStandPullLeash, out))", fn)
 
     def test_run_read_checks_cheap_exclusions_before_movement_ownership(self):
         # A member the run already holds off (the tank, a player-led run, the revive bring, a running back, a LOS pull's hold) is
@@ -66,6 +88,24 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("FightTetherSuperviseGate(", fn)
         self.assertNotIn("lastWalk", fn)
 
+    def test_target_hold_is_committed_only_after_the_walk_checks_pass(self):
+        tether = body(ORDERS, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
+        move = tether.index("MovePointCompat(")
+        for check in ("PartyWalkAllowed(ai, wx, wy, wz)", "ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)"):
+            self.assertLess(tether.index(check), move)
+        remember = tether.index("ai::StandLeashWalkBackRemember(ai, bot)")
+        guard = tether.index("ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz)")
+        hold = tether.index("ai::FightTetherHoldCurrentTarget(ai, bot);")
+        self.assertLess(move, remember)
+        self.assertLess(remember, guard)
+        self.assertLess(guard, hold)
+        self.assertLess(tether.index("RecordGuardedPartyWalk("), hold)
+        sup = body(REACH_CPP, "bool ai::FightTetherSupervise(")
+        gate = sup.index("if (!FightTetherHoldAwaitsWalk(tether))")
+        self.assertLess(gate, sup.index("FightTetherHoldTarget("))
+        note = body(REACH_CPP, "void ai::FightTetherHoldCurrentTarget(")
+        self.assertIn("FightTetherHoldTarget(", note)
+
     def test_reach_actions_ask_the_tether_after_the_leash(self):
         self.assertEqual(REACH_H.count("FightTetherReachHeld(ai, bot, GetTarget(),"), 2)
         for call in ("sPlayerbotAIConfig.meleeDistance))", "range))"):
@@ -97,16 +137,18 @@ class FightTetherWiringTest(unittest.TestCase):
         fn = body(RUN, "bool FightTetherOfMember(Player* member, ai::FightTether& out)")
         # a released hold or a fight-back emergency split past the roam edge: the tank goes to the pack, the ranged follow it
         # (the rule and its cases: FightTetherAnchorIsStand).
+        # The read moved into run::facts::FightTetherRead (the host calls it; the compiled policy test drives it).
+        fn = body((ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text(), "inline bool FightTetherRead(")
         self.assertIn("ai::FightTetherAnchorIsStand(leash.on, leash.tankReleased, leash.fightBackSplit)", fn)
         run_policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
         self.assertIn("l.fightBackSplit = fightBackSplit;", body(run_policy, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
         # a fight-back stand pull holds the healer to the fight point only while its hold is live on the leash's step and the
         # tank is still on the stand's side (the rule and its cases: FightTetherHealerToAnchor).
-        self.assertIn("DungeonRun::StandLeashFightBack(rec->run)", fn)
+        self.assertIn("DungeonRun::StandLeashFightBack(run)", fn)
         self.assertIn("ai::FightTetherHealerToAnchor(leash.on, leash.membersSuspended, leash.tankReleased,", fn)
-        self.assertIn("rec->run.standHoldReleased", fn)
-        self.assertIn("sPlayerbotAIConfig.dungeonRunStandPullLeash && rec->run.standHoldStep == rec->run.standLeashStep", fn)
-        self.assertIn("DungeonRun::StandLeashTankOnStandSide(rec->run,", fn)
+        self.assertIn("run.standHoldReleased", fn)
+        self.assertIn("standLeashKeyOn && run.standHoldStep == run.standLeashStep", fn)
+        self.assertIn("DungeonRun::StandLeashTankOnStandSide(run,", fn)
         # kPlanFlagStandPullFightBack: the member retreat keeps combat state in the fight (placement come: no AI reset) and
         # keeps combat `stay` so the stay trigger executes the walk mid-fight; the run's hold lift leaves it in the fight.
         walk = body(RUN_ORDERS, "OrderAnswer DoWalk(")
@@ -130,6 +172,12 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("ai->LiftRunHold(true);", sup)
         ret = body(ORDERS, "void SuperviseStandReturnHold(Player* bot, PlayerbotAI* ai)")
         self.assertIn("StandReturnMoveLiveFor(bot, found->second.standReturnToken)", ret)
+        # Round 5 (review, finding 1): the claim is given up only when the stay replaces the walk; a bot in combat keeps it.
+        self.assertIn("DungeonRun::StandReturnBodyRow(standRec->run)", ret)
+        self.assertIn("run::SuperviseStandReturnHold(false, bodyRow, ai->RunHoldActive(), bot->IsInCombat())", ret)
+        self.assertIn("StandReturnHoldFate::KeepForCombat", ret)
+        self.assertLess(ret.index("StandReturnHoldFate::KeepForCombat"), ret.index("found->second.standReturnToken = 0;"))
+        self.assertLess(ret.index("found->second.standReturnToken = 0;"), ret.index("ai->StopMoving();"))
         self.assertIn("ai->StopMoving();", ret)
         self.assertIn("ai->SetRunHoldActive(true);", ret)
         self.assertIn("DungeonRun::StandReturnMoveToken", RUN_ORDERS)
@@ -189,9 +237,8 @@ class FightTetherWiringTest(unittest.TestCase):
         for fn in (verdict, walk):
             for word in ("backoff", "retryMs", "RingBackoff"):
                 self.assertNotIn(word, fn)
-        # The tether's ring veto comes after the point is known and the headway is counted, and before the target hold: a blocked
-        # point is a walk that makes no headway (the direct walk and the backoff still engage), but it must not hold a target for a
-        # move that never happens.
+        # The tether's ring veto comes after the point is known and the headway is counted, and before the gated (key-off)
+        # target hold; with TetherHoldAfterChecks the host commits it only after the walk checks and launch guard accept the walk.
         sup = body(REACH_CPP, "bool ai::FightTetherSupervise(")
         ring = sup.index("ai::StandLeashEndKeepout(ai, wx, wy, wz)")
         self.assertLess(sup.index("FightTetherNoteWalkHeadway("), ring)
@@ -226,7 +273,8 @@ class FightTetherWiringTest(unittest.TestCase):
     def test_walk_back_waits_for_hazard_avoidance(self):
         sup = body(REACH_CPP, "bool ai::FightTetherSupervise(")
         self.assertLess(sup.index("FightTetherWalkBack("), sup.index("FightTetherHazardNear(ai, bot, wx, wy, wz"))
-        self.assertLess(sup.index("bool const hazardNear = FightTetherHazardNear("), sup.index("FightTetherNoteWalkHeadway("))
+        # TetherIdleGuard (brd-r23-1217) made the flag non-const: the read still comes before the headway note, and the guard re-reads it.
+        self.assertLess(sup.index("bool hazardNear = FightTetherHazardNear("), sup.index("FightTetherNoteWalkHeadway("))
         helper = body(REACH_CPP, "bool FightTetherHazardNear(")
         self.assertIn('"hazards"', helper)
         self.assertIn("here.distance(hazard.first) <= hazard.second", helper)      # the member's own feet ...
@@ -234,7 +282,7 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("atMember = true;", helper)                                 # the two are told apart
         self.assertNotIn("sPlayerbotAIConfig", helper)                            # no key of its own: the tether's read gates it
         # A hazard-blocked point still counts in the headway (the direct walk and the backoff engage): the veto comes after the
-        # count, like the ring's, and before the target hold.
+        # count, like the ring's, and before the gated (key-off) target hold.
         self.assertLess(sup.index("FightTetherNoteWalkHeadway("), sup.index("if (hazardNear)"))
         self.assertLess(sup.index("if (hazardNear)"), sup.index("FightTetherHoldTarget("))
 
@@ -278,7 +326,7 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertLess(sup.index("if (!ReadFightTether(ai, bot, tether, m))"), sup.index("ShortenOutOfHazards("))
         self.assertIn("if (hazardAtMember || !ShortenOutOfHazards(ai, bot, tether, m, wx, wy, wz)", sup)
         shorten = sup.index("ShortenOutOfHazards(ai, bot, tether, m, wx, wy, wz")
-        # The ring and live-mine veto runs on the shortened point, and the target hold only after a walk is really made.
+        # The ring and live-mine veto runs on the shortened point, and the gated (key-off) target hold only after them.
         for later in ("ai::StandLeashEndKeepout(ai, wx, wy, wz)", "StandPullWalkEntersMineRing(bot, wx, wy, wz)",
                       "FightTetherHoldTarget("):
             self.assertLess(shorten, sup.index(later))

@@ -22,6 +22,7 @@
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunOrdersPure.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
@@ -31,6 +32,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <unordered_set>
 #include "StringConvert.h"
 
 #include "GridDefines.h"
@@ -58,6 +60,10 @@ namespace run
 {
 namespace
 {
+// The body pull's route read: a pack read reaches DungeonRun::kFleeScanYd (60 yd) round its centre, and a creature's aggro reach plus the
+// idle margin is up to ~48 yd, so read centres at most 10 yd apart cover every point of the route with the full reach round it.
+constexpr float kRouteReadStepYd = 10.0f;
+
 namespace od = orders;
 using RemoteCommander::MoveFacts;
 using RemoteCommander::MovePoint;
@@ -935,7 +941,12 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     // checked along the route it really walks against the read of live, unpulled packs: the policy's straight-line
     // test cannot see a stair's detour, and a snapshot left behind by an earlier tick must not jail another walk.
     bool const corpseWalk = ctx.runRec && order == ctx.runRec->run.leadCorpseOrder;
-    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk);
+    DungeonRun::Run const* const walkRun = ctx.runRec ? &ctx.runRec->run : nullptr;
+    bool const bodyWalk = ctx.fromRun && walkRun && bot == party.lead &&
+        walkRun->bodyWalkGuid != 0 && walkRun->bodyWalkStep == walkRun->step &&
+        std::fabs(p.x - walkRun->walkX) <= 0.5f && std::fabs(p.y - walkRun->walkY) <= 0.5f &&
+        (std::fabs(p.z - walkRun->walkZ) <= 0.5f || std::fabs(p.z - walkRun->walkGoalZ) <= 0.5f);
+    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk);
     od::Judged const judged = od::JudgeMove(check.facts);
     if (!judged.ok)
         return Refuse(judged);
@@ -951,6 +962,116 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                        ? NameOf(bot) + "'s swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
                        : NameOf(bot) + "'s way to that point crosses or ends in liquid (lava or water)") +
             ": no walkable path avoids it.");
+    }
+    if (bodyWalk)
+    {
+        // The body pull's outbound walk is checked along the navmesh route it really walks against a live pack read:
+        // the policy's straight-line scan cannot see a stair or corridor detour, and the target/row units are not
+        // idle packs. A read that gives up refuses the move rather than taking the risk.
+        if (!check.pathRead)
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point was not read.");
+        // Round 5 (review, finding 3): the pack check judges only a COMPLETE route: two vertices or more, its last vertex within the
+        // body-walk arrival tolerance of the step-off point. An empty or prefix way is refused, not replaced by a straight segment.
+        // Round 6 (review, finding 2): only a plain navmesh path counts (a shortcut or an incomplete one is refused), and its end must meet the
+        // walk's own arrival tolerance (kStandPullStepOffArriveYd, 1 yd: the walk does not arrive farther out), not the plain 3 yd.
+        if (!od::BodyWalkPathUsable(check.facts.pathType))
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point is not a complete navmesh route.");
+        G3D::Vector3 const wayEnd = check.way.empty() ? G3D::Vector3(0.0f, 0.0f, 0.0f) : check.way.back();
+        if (!od::BodyWalkRouteComplete(check.way.size(), wayEnd.x, wayEnd.y, wayEnd.z, check.point.x, check.point.y,
+                check.point.z, DungeonRun::kStandPullStepOffArriveYd))
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point is not read in full" +
+                od::BodyWalkUnreadTail(check.way.size(), wayEnd.x, wayEnd.y, wayEnd.z, check.point.x, check.point.y, check.point.z));
+        std::vector<G3D::Vector3> const route = check.way;
+        // Round 5 (review, finding 4): the tank's roam bound from the firing stand. A route with ANY vertex beyond it is a detour the
+        // leash and the tank hold do not cover, even when its end is inside the bound: refused.
+        ai::PlanStep const* const bodyStep = DungeonRun::Current(*walkRun);
+        ai::PlanStep const* const firingStand = bodyStep ? DungeonRun::StandPullStand(*walkRun, *bodyStep) : nullptr;
+        if (!firingStand)
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point has no firing stand to bound it.");
+        for (G3D::Vector3 const& q : route)
+            if (!od::BodyWalkVertexInRoam(q.x, q.y, q.z, firingStand->x, firingStand->y, firingStand->z,
+                    ai::kStandPullTankRoamYd))
+                return Refuse("unreachable", NameOf(bot) + "'s way to its body-pull step-off point leaves the tank's roam reach of the firing stand.");
+        std::vector<RunnerPackFact> active;
+        // The row's OWN creatures (the policy's handles of the row's units and patrollers, Run::bodyRowGuids) are no idle pack to
+        // avoid; a pack of another formation that shares one of the row's entries is. Keyed as the pack read keys a guid.
+        std::unordered_set<uint64> rowKeys;
+        for (std::uint64_t const handle : walkRun->bodyRowGuids)
+        {
+            ObjectGuid ownGuid;
+            if (ResolveHandle(ctx.runRec->leader, handle, ownGuid))
+                rowKeys.insert(GuidKeyCompat(ownGuid));
+        }
+        auto const rowOwn = [&rowKeys](uint64 guid) { return guid != 0 && rowKeys.count(guid) != 0; };
+        std::vector<G3D::Vector3> centers;
+        auto const readAt = [&](G3D::Vector3 const& c)
+        {
+            if (!centers.empty())
+            {
+                float const lastDx = centers.back().x - c.x, lastDy = centers.back().y - c.y;
+                float const lastDz = centers.back().z - c.z;
+                if (lastDx * lastDx + lastDy * lastDy + lastDz * lastDz <= kRouteReadStepYd * kRouteReadStepYd)
+                    return true;
+            }
+            centers.push_back(c);
+            std::vector<RunnerPackFact> packs;
+            if (!ReadRunnerPacks(bot, ObjectGuid(), c.x, c.y, c.z, packs))
+                return false;
+            for (RunnerPackFact const& pack : packs)
+                if (!pack.inert && !pack.evading && !rowOwn(pack.guid))
+                    active.push_back(pack);
+            return true;
+        };
+        if (!readAt(route.front()) || !readAt(route.back()))
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point was not read.");
+        for (std::size_t i = 1; i < route.size(); ++i)
+        {
+            G3D::Vector3 const& q = route[i];
+            G3D::Vector3 const& prev = route[i - 1];
+            float const dx = q.x - prev.x, dy = q.y - prev.y, dz = q.z - prev.z;
+            float const leg = std::sqrt(dx * dx + dy * dy + dz * dz);
+            std::uint32_t const steps = leg > 0.0f ? static_cast<std::uint32_t>(std::ceil(leg / kRouteReadStepYd)) : 0;
+            for (std::uint32_t s = 0; s <= steps; ++s)
+            {
+                float const t = steps == 0 ? 1.0f : static_cast<float>(s) / static_cast<float>(steps);
+                G3D::Vector3 const at(prev.x + dx * t, prev.y + dy * t, prev.z + dz * t);
+                if (!readAt(at))
+                    return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point was not read.");
+            }
+        }
+        // The whole line of every leg against every idle pack, not sample points along it: a pack between two samples
+        // of a long leg is still inside its aggro reach of the line. TortoiseBots.Run.BodyPullFloorFilter drops a pack
+        // more than kBodyPullFloorDz off the scanned step-off point that neither a direct sight line nor a navmesh route
+        // from the tank reaches (another floor, the policy's own floor filter), never a reachable pack on a detour.
+        bool const floorFilter = DungeonRun::Tuning().bodyPullFloorFilter;
+        std::map<uint64, bool> floorReach;
+        std::vector<od::BodyWalkPack> packs;
+        packs.reserve(active.size());
+        for (RunnerPackFact const& pack : active)
+        {
+            od::BodyWalkPack p;
+            p.x = pack.x;
+            p.y = pack.y;
+            p.z = pack.z;
+            p.reachYd = pack.reachYd;
+            if (floorFilter && DungeonRun::BodyPullScanOtherFloor(pack.z, walkRun->bodyWalkZ, false))
+            {
+                auto const seen = pack.guid ? floorReach.find(pack.guid) : floorReach.end();
+                if (seen != floorReach.end())
+                    p.otherFloor = seen->second;
+                else
+                {
+                    bool const reachable = BodyPullPackReachable(bot, walkRun->bodyWalkX, walkRun->bodyWalkY,
+                        walkRun->bodyWalkZ, pack.x, pack.y, pack.z);
+                    p.otherFloor = DungeonRun::BodyPullScanOtherFloor(pack.z, walkRun->bodyWalkZ, reachable);
+                    if (pack.guid)
+                        floorReach.emplace(pack.guid, p.otherFloor);
+                }
+            }
+            packs.push_back(p);
+        }
+        if (od::BodyWalkRoutePackVeto(route, packs, DungeonRun::kBodyPullIdleMarginYd))
+            return Refuse("pack", NameOf(bot) + "'s way to its body-pull step-off point passes a live, unpulled pack.");
     }
     if (corpseWalk)
     {
@@ -995,6 +1116,9 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         LogSwimLiquid(ctx, NameOf(bot), check.pointProbe, check.point.x, check.point.y, check.pointProbeZ, "swum");
     Batch batch(ctx.fromRun);
     batch.Add(bot, "come", true, true);
+    // The firing-stand return's token, as DoMove stamps it: a tank-only return is a `walk`, and a walk without the token could
+    // not be cancelled when a patrol blocks the lane (TbOrders.cpp drops a come/follow whose token is no longer live).
+    batch.Back().standReturnToken = ctx.standReturnToken;
     batch.Back().x = check.point.x;
     batch.Back().y = check.point.y;
     batch.Back().z = check.point.z;
@@ -1152,15 +1276,13 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     // stacked landing) is refused instead of teleporting onto ground the policy never checked. A plain rescue never
     // re-derives its height: another floor of the same column (a platform, a lower level) was then never read.
     float const floor = p.skip ? GetHeightCompat(map, p.x, p.y, p.z, true, 4.0f) : INVALID_HEIGHT;
-    float const ground = floor > INVALID_HEIGHT ? floor : p.z;
     bool const swim = SwimOrder(ctx);
-    float const landingZ = p.skip ? ground + DungeonRun::kSkipFloorAboveYd : p.z + 0.5f;
-    bool const wetPoint = liquid::PointRefusedOnMap(map, p.x, p.y, p.z);
-    bool const wetLanding = liquid::PointRefusedOnMap(map, p.x, p.y, landingZ);
-    bool const swimPoint = swim && liquid::SwimPointOnMap(map, p.x, p.y, p.z) != liquid::SwimWay::Refused;
-    bool const swimLanding = swim && liquid::SwimPointOnMap(map, p.x, p.y, landingZ) != liquid::SwimWay::Refused;
-    if (DungeonRun::RescueSpotJudge(p.skip ? floor > INVALID_HEIGHT : true, p.skip ? floor : p.z, p.z, wetPoint, wetLanding, swim,
-            swimPoint, swimLanding) != DungeonRun::RescueSpotVerdict::Ok)
+    // The landing and its judgement are run::facts::RescueLanding, shared with the tests; this glue only reads the liquid.
+    float ground = p.z, landingZ = p.z;
+    if (run::facts::RescueLanding(p.skip, floor > INVALID_HEIGHT, floor, p.x, p.y, p.z, swim,
+            [map](float x, float y, float z) { return liquid::PointRefusedOnMap(map, x, y, z); },
+            [map](float x, float y, float z) { return liquid::SwimPointOnMap(map, x, y, z) != liquid::SwimWay::Refused; }, ground,
+            landingZ) != DungeonRun::RescueSpotVerdict::Ok)
         return Refuse("landing", p.skip ? "The approach skip's landing is off its floor band or in liquid."
                                         : "The rescue's landing is in liquid.");
     lead->NearTeleportTo(p.x, p.y, ground + 0.5f, lead->GetOrientation());

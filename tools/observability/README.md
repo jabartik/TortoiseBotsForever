@@ -264,6 +264,8 @@ Run `node tools/observability/scripts/view3d_bench.mjs` for the idle, visibility
 
 The viewer pauses drawing in hidden tabs. Active animation runs at display speed and idle updates are limited to about ten per second. Auto quality uses a rolling window of active frames. Two slow seconds reduce resolution first, then disable SSAO and bloom, then reduce shadow resolution. Ten fast seconds restore one step. Selecting High, Medium or Low locks the preset. The scene worker prepares map geometry and the viewer installs it in small batches. Collision outlines are requested when the selected view needs them.
 
+Boss panel phase cycles: a phase re-entered after another records its new entry and marks that phase repeated, restarting its `from=` timers (the repeated-phase exception to the first-entry behavior), while the first report showing a phase keeps casts already observed in that cycle; the panel's previous phase is remembered apart from the map's latch and both use fight-relative milliseconds (`bosspanel_check.js`, `bossui_check.js`).
+
 No host Go toolchain is assumed: `docker run --rm -v "$PWD/tools/observability:/src" -w /src golang:1.22-alpine sh -c 'go vet ./... && go test ./...'`. Live check: the server logs `Observability telemetry active`, and `/metrics` (default port 8095) shows `mangos_server_online 1` and a rising `tortoisebots_snapshots_total`.
 
 Operators without Go use the prebuilt binaries instead of building: every

@@ -39,6 +39,7 @@ namespace ai
         int takeBackBelowPct = 35;          // AiPlayerbot.TankTakesFromPetBelowPct; 0 = never on health
         bool mobIsBoss = false;             // a world boss or a dungeon plan's boss (IsBossEntry), as the other boss checks
         bool planLeavesMobToPet = false;    // a `tank_ignore` row has the tanks leave this creature while its boss fights
+        bool petParkedByStandLeash = false; // the pet's owner's stand-pull leash parked it: called back to the stand, it holds nothing
         bool mobIsElite = false;
         bool inRaidInstance = false;
         bool takeRaidElites = true;
@@ -58,6 +59,8 @@ namespace ai
     inline bool PetHoldStandsTankDown(PetHoldFacts const& in)
     {
         if (!in.friendlyPet)
+            return false;
+        if (in.petParkedByStandLeash)
             return false;
         if (in.planLeavesMobToPet)
             return true;
