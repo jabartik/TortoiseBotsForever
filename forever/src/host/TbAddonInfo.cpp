@@ -11,6 +11,7 @@
 #include "host/TbCc.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostCamp.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/run/TbRun.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -120,6 +121,7 @@ void HandleFeatures(Player* requester, std::string_view args)
         // Same file: the two alt-bot switches.
         for (std::string const& line : tbhost::altbots::FeatureLines())
             addon::Send(requester, line);
+        addon::Send(requester, tbhost::camp::FeatureLine());
 #endif
         return;
     }

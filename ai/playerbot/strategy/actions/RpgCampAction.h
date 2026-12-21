@@ -1,6 +1,9 @@
 #pragma once
 
 #include "MovementActions.h"
+#include "playerbot/policy/rpg/CampPolicy.h"
+#include <string>
+#include <vector>
 
 class GameObject;
 
@@ -30,5 +33,25 @@ namespace ai
         void StartJoin(PlayerbotAI* ai, Player* bot, GameObject* fire, bool forced);
         void StartLight(PlayerbotAI* ai, Player* bot, int fireKit, uint32 spotId, uint32 mapId, uint32 zoneId,
             float x, float y, float z, float o, std::string const& name, bool forced);
+
+        // The features at a fire (within the core's 20 yd), how many count against its limit and the limit.
+        TortoiseBots::CampFeatureFacts ReadFireFeatures(GameObject* fire);
+        TortoiseBots::CampFeaturePick PickFeatureFor(Player* bot, GameObject* fire);
+        // Milliseconds left of the bot's camp feature (or fire) cooldown; 0 when it may place one.
+        uint32 FeatureCooldownMs(Player* bot, int featureKit);
+        uint32 FireCooldownMs(Player* bot, int fireKit);
+
+        // A placement (CampMgr::CampPlaceJob): walk to the spot, then the cast. Running until the object stands or it fails.
+        enum class PlaceStep : uint8 { Running = 0, Done = 1, Failed = 2 };
+        bool BeginFeatureJob(Player* bot, GameObject* fire, int featureKit, float angle, bool byOrder);
+        void BeginFireJob(Player* bot, Player* master, int fireKit);
+        PlaceStep TickPlaceJob(PlayerbotAI* ai, Player* bot);
+        // A pool bot at a fire puts down the best feature the camp lacks, once per fire. True when it started one.
+        bool TryStartPoolFeature(Player* bot, GameObject* fire);
+
+        // The party `campfire` order: the bot with the highest Cooking lights a fire next to the player unless one burns within
+        // 15 yd, then each bot adds one missing feature, one after another. False with a refusal code and text. World thread.
+        bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::string& code, std::string& detail);
+        void TickPartyOrders();
     }
 }

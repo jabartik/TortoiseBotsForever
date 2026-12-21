@@ -595,6 +595,15 @@ bool HandleReady(Player* player, std::string_view tail)
     return RunActionForPlayer(player, "ready", "ready", request.bot);
 }
 
+bool HandleCampfire(Player* player, std::string_view tail)
+{
+    std::string args = "campfire";
+    std::string const names(tail);
+    if (names.find_first_not_of(" \t") != std::string::npos)
+        args += " " + names;
+    return RunActionForPlayer(player, "campfire", args, std::string());
+}
+
 bool HandleLoot(Player* player, std::string_view tail)
 {
     playercmd::LootRequest const request = playercmd::ParseLoot(tail);

@@ -2276,6 +2276,8 @@ void PlayerbotAI::AbandonCamp(char const* reason)
 
         sCampMgr.ClearActiveCamp(bot->GetGUID().GetCounter());
         sCampMgr.SetLastEndReason(bot->GetGUID().GetCounter(), reason);
+        if (!sCampMgr.HasOrderPlaceJob(uint32(bot->GetGUID().GetCounter())))
+            sCampMgr.ClearPlaceJob(uint32(bot->GetGUID().GetCounter()));
     }
 
     uint32 const lastCampEndMs = litOwnFire ? std::max<uint32>(1, WorldTimer::getMSTime()) : m_campState.lastCampEndMs;
@@ -3237,6 +3239,14 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     if (TortoiseBots::RemoteCommander::RitualHolds().Holds(tbhost::GuidKey(bot->GetGUID())))
     {
         SetAIInternalUpdateDelay(sPlayerbotAIConfig.reactDelay);
+        return;
+    }
+
+    // A bot placing a fire or a camp feature for its player's `campfire` order (the world tick drives the walk and the cast) waits
+    // for it; a fight or a newer order from the player ends the placement (ai::camp::TickPartyOrders).
+    if (bot && sCampMgr.HasOrderPlaceJob(uint32(bot->GetGUID().GetCounter())) && !sServerFacade.IsInCombat(bot))
+    {
+        SetAIInternalUpdateDelay(500);
         return;
     }
 
@@ -4387,10 +4397,23 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         if (master->GetStandState() == UNIT_STAND_STATE_SIT && aiInternalUpdateDelay < 1000 && !bot->IsInCombat())
         {
             if (!sServerFacade.isMoving(bot) && sServerFacade.GetDistance2d(bot, master) < 10.0f)
+            {
+                bool const wasSitting = bot->GetStandState() == UNIT_STAND_STATE_SIT;
                 bot->SetStandState(UNIT_STAND_STATE_SIT);
+                // The core starts the camp rest only from a sit it is told about: a master resting at a fire rests the
+                // party that sits with it (checked on the sit and whenever the master rests and the bot does not).
+                if ((!wasSitting || master->HasAura(TortoiseBots::CAMP_SPELL_REST)) && !bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+                    if (WorldSession* session = bot->GetSession())
+                        session->UpdateCampfireRest(UNIT_STAND_STATE_SIT);
+            }
         }
         else if (aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping)
+        {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
+            if (bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+                if (WorldSession* session = bot->GetSession())
+                    session->UpdateCampfireRest(UNIT_STAND_STATE_STAND);
+        }
 
         // A live bot-led run's lead never follows its master: no summon into the dungeon with it, no mage-portal walk and
         // no party flight. The binding's commander only gives the run's orders; the run's plan map is where the lead belongs.

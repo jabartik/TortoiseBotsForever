@@ -10,6 +10,7 @@
 #include "playerbot/strategy/actions/RpgCampAction.h"
 #include "PlayerbotAIStorage.h"
 #include "TbBotMgr.h"
+#include "host/TbAddonInfoPure.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbWorldQueryHelpers.h"
 
@@ -18,6 +19,7 @@
 #include "DB2Stores.h"
 #include "DatabaseEnv.h"
 #include "GameObject.h"
+#include "Group.h"
 #include "Map.h"
 #include "MapManager.h"
 #include "ObjectAccessor.h"
@@ -25,6 +27,8 @@
 #include "Timer.h"
 
 #include <algorithm>
+#include <list>
+#include <optional>
 #include <cctype>
 #include <cstdlib>
 #include <sstream>
@@ -323,10 +327,41 @@ bool HandleStatus(ChatHandler* handler, std::vector<std::string> const& words)
         out << ", stand " << uint32(bot->GetStandState()) << ", rest " << (bot->HasAura(TortoiseBots::CAMP_SPELL_REST) ? "on" : "off")
             << ", camp benefits " << (bot->HasAura(TortoiseBots::CAMP_SPELL_BENEFITS) ? "on" : "off")
             << ", cooking " << (sCampMgr.HasFireKits() ? bot->GetSkillValue(sCampMgr.GetFireKits().front().skillId) : 0)
-            << ", eligible " << (ai->IsAutonomousCampEligible() ? "yes" : "no")
+            << ", eligible " << (ai->IsAutonomousCampEligible() ? "yes" : "no");
+        if (std::optional<TortoiseBots::CampPlaceJob> job = sCampMgr.GetPlaceJob(bot->GetGUID().GetCounter()))
+            out << ", placing " << (job->isFire ? "fire" : "feature") << " kit " << job->kit << " ("
+                << (job->phase == TortoiseBots::CampPlaceJob::Phase::Moving ? "walking" : "casting") << ", "
+                << (now - job->startedMs) / 1000 << " s" << (job->byOrder ? ", party order" : "") << ")";
+        std::string objectsLine;
+        GameObject* atFire = state.fireGuid.IsEmpty() ? nullptr : ai->GetGameObject(state.fireGuid);
+        if (!atFire)
+            atFire = ai::camp::FindCampfireNear(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                TortoiseBots::CAMP_ORDER_FIRE_RANGE_YD);
+        if (atFire)
+        {
+            TortoiseBots::CampFeatureFacts const facts = ai::camp::ReadFireFeatures(atFire);
+            TortoiseBots::CampFeaturePick const pick = ai::camp::PickFeatureFor(bot, atFire);
+            static char const* const kVerdicts[] = { "place", "no camp skill", "nothing new", "no free slot" };
+            out << ", features " << facts.placed << "/" << (facts.limit ? std::to_string(facts.limit) : std::string("no limit"))
+                << ", next feature: " << kVerdicts[uint32(pick.verdict) & 3];
+            if (pick.index >= 0)
+                out << " " << sCampMgr.GetFeatureKits()[size_t(pick.index)].placementSpell << (pick.replaces ? " (replaces)" : "")
+                    << ", feature cooldown " << ai::camp::FeatureCooldownMs(bot, pick.index) / 1000 << " s";
+            std::list<GameObject*> objects;
+            atFire->GetGameObjectListWithEntryInGrid(objects, 0, TortoiseBots::CAMP_FEATURE_RANGE_YD);
+            std::string seen;
+            for (GameObject* go : objects)
+                if (go && go != atFire && go->GetSpellId())
+                    seen += " " + std::to_string(go->GetEntry()) + "/" + std::to_string(go->GetSpellId()) +
+                        (go->isSpawned() ? "" : "/unspawned") + (sCampMgr.IsFeatureEntry(go->GetEntry(), false) ? "" : "/unknown");
+            objectsLine = bot->GetName() + " objects at the fire:" + (seen.empty() ? std::string(" none") : seen);
+        }
+        out
             << (*sCampMgr.GetLastEndReason(bot->GetGUID().GetCounter())
                     ? std::string(", last end: ") + sCampMgr.GetLastEndReason(bot->GetGUID().GetCounter()) : std::string());
         Say(handler, out.str());
+        if (!objectsLine.empty())
+            Say(handler, objectsLine);
         return true;
     }
 
@@ -341,11 +376,52 @@ bool HandleStatus(ChatHandler* handler, std::vector<std::string> const& words)
             ZoneLabel(camp.zoneId) + " (map " + std::to_string(camp.mapId) + " " + std::to_string(int(camp.x)) + " " +
             std::to_string(int(camp.y)) + ")");
     }
+    Say(handler, std::to_string(sCampMgr.GetFeatureKits().size()) + " camp features bots can place.");
     Say(handler, std::to_string(sCampMgr.GetSpotCount()) + " spots, " + std::to_string(camps.size()) + " active bot camps, camps " +
         (sPlayerbotAIConfig.campEnabled ? "on" : "off") + ".");
     return true;
 }
+// The party `campfire` order for a player and its group's bots, as the addon button sends it (tests).
+bool HandleParty(ChatHandler* handler, std::vector<std::string> const& words)
+{
+    if (words.size() < 2)
+        return Fail(handler, "usage: .tb camp party <player>");
+    Player* master = ObjectAccessor::FindPlayerByName(words[1]);
+    if (!master)
+        return Fail(handler, "player '" + words[1] + "' is not online.");
+    std::vector<Player*> bots;
+    if (Group* group = master->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                if (member != master && GET_PLAYERBOT_AI(member))
+                    bots.push_back(member);
+    std::string code, detail;
+    if (!ai::camp::StartPartyOrder(master, bots, code, detail))
+        return Fail(handler, "campfire refused (" + code + "): " + detail);
+    Say(handler, "campfire: " + detail + " (" + std::to_string(bots.size()) + " party bots).");
+    return true;
+}
 }  // namespace
+
+bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::string& code, std::string& detail)
+{
+    return ai::camp::StartPartyOrder(master, bots, code, detail);
+}
+
+void TickPartyOrders()
+{
+    ai::camp::TickPartyOrders();
+}
+
+bool Enabled()
+{
+    return sPlayerbotAIConfig.campEnabled;
+}
+
+std::string FeatureLine()
+{
+    return TortoiseBots::addoninfo::FeatureLine("campfire", sPlayerbotAIConfig.campEnabled ? "on" : "off", "Bot camps");
+}
 
 bool HandleCommand(ChatHandler* handler, std::string const& args)
 {
@@ -363,7 +439,9 @@ bool HandleCommand(ChatHandler* handler, std::string const& args)
         return HandleNow(handler, words);
     if (verb == "status")
         return HandleStatus(handler, words);
-    Say(handler, ".tb camp add [name] | show [range|all] | remove <id> | check | now <bot> [spotId|join] | status [bot]");
+    if (verb == "party")
+        return HandleParty(handler, words);
+    Say(handler, ".tb camp add [name] | show [range|all] | remove <id> | check | now <bot> [spotId|join] | status [bot] | party <player>");
     return true;
 }
 }  // namespace camp

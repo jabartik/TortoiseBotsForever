@@ -556,6 +556,13 @@ the camp features standing round it. Nothing of the TortoiseBots (Turtle) camp k
   A spot whose ground fails the bot's check (no floor, indoors, water, too steep, a capital) is set aside until the next
   restart with one log line. A spot with a fire already there is a camp to sit at, not to light another.
 - **Never** in a party with a real player, a hired bot, a battleground or an instance; combat ends a camp at once.
+- **Camp features:** a bot at a fire (its own or one it joined) puts down one camp feature the camp lacks before it sits:
+  the best its professions reach (the features and their items come from the core's own list and the client data, so a
+  feature the core adds needs no change here; the higher tier at rank 140 and 300, placed over its lower tier). Only when
+  its one-hour feature cooldown is over and the fire has a free slot (Basic 3, Journeyman 5, Expert 10; a fire of the world
+  has no limit). Like the fire, the item is made for that one cast.
+- **Party `campfire` order:** the player's Campfire button or `.bot campfire` (see [Party Actions](../../play/commands/party-actions.md#campfire)).
+  Party bots sit with their player at a fire and rest with them.
 
 | Key | Default | Meaning |
 | :--- | :--- | :--- |

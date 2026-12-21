@@ -19,6 +19,7 @@ inline constexpr uint32_t CAMP_FIRE_SPELLS[] = { CAMP_FIRE_SPELL_BASIC, CAMP_FIR
 inline constexpr uint32_t CAMP_SPELL_REST = 1289723;
 inline constexpr uint32_t CAMP_SPELL_BENEFITS = 1229741;
 inline constexpr uint32_t CAMP_SPELL_FOCUS_CAMPFIRE = 4;
+inline constexpr uint32_t CAMP_SPELL_FOCUS_FEATURE = 2341;
 
 inline constexpr float CAMP_SPOT_DETECT_RANGE_YD = 40.0f;
 inline constexpr float CAMP_SPOT_OCCUPIED_RANGE_YD = 20.0f;   // a fire this close to a spot already is the spot's camp
@@ -27,6 +28,10 @@ inline constexpr float CAMP_REST_RANGE_YD = 15.0f;            // the core's reac
 inline constexpr float CAMP_SEAT_MIN_YD = 2.5f;
 inline constexpr float CAMP_SEAT_MAX_YD = 4.5f;
 inline constexpr float CAMP_FIRE_FIND_RANGE_YD = 8.0f;        // where a bot looks for the fire it just placed
+inline constexpr float CAMP_FEATURE_RANGE_YD = 20.0f;         // a feature this close to a fire is that fire's (the core's reach)
+inline constexpr float CAMP_FEATURE_RING_YD = 6.0f;           // where a bot stands to put its feature down (at its feet)
+inline constexpr float CAMP_ORDER_FIRE_RANGE_YD = 15.0f;      // a fire this close to the player is the party's fire
+inline constexpr float CAMP_ORDER_BOT_RANGE_YD = 30.0f;       // party bots this close to the player take part
 inline constexpr float CAMP_ROADSIDE_HOSTILE_CLEAR_YD = 40.0f;
 inline constexpr float CAMP_ARRIVAL_RANGE_YD = 1.5f;
 inline constexpr float CAMP_PLAYER_GREET_RANGE_YD = 10.0f;
@@ -35,6 +40,7 @@ inline constexpr float CAMP_MAX_SLOPE_Z_DIFF_YD = 3.0f;
 inline constexpr uint32_t CAMP_SCAN_COOLDOWN_MS = 10000;
 inline constexpr uint32_t CAMP_ROLL_RETRY_COOLDOWN_MS = 30000;
 inline constexpr uint32_t CAMP_FIRE_CAST_TIMEOUT_MS = 15000;
+inline constexpr uint32_t CAMP_ORDER_STEP_TIMEOUT_MS = 30000; // one party bot's walk and 10 s cast
 inline constexpr uint32_t CAMP_MOVE_TIMEOUT_MS = 20000;
 inline constexpr uint32_t CAMP_EMOTE_ROTATE_MS = 15000;
 inline constexpr uint32_t CAMP_JOIN_MIN_FIRE_LEFT_SEC = 60;   // a joiner needs one full rest before the fire goes out
@@ -62,6 +68,162 @@ inline int PickBestFireKit(std::vector<CampFireKit> const& kits, uint32_t skillI
         if (best < 0 || kit.requiredRank > kits[size_t(best)].requiredRank)
             best = int(i);
     }
+    return best;
+}
+
+// One camp feature a bot can place, read from the core's placement list and the client data at load: the placement spell,
+// the item whose use casts it, the skill and rank the item asks for, the object (or creature) it puts down, and what it may
+// be placed over to replace it.
+struct CampFeatureKit
+{
+    uint32_t placementSpell = 0;
+    uint32_t itemId = 0;
+    uint32_t skillId = 0;
+    uint32_t requiredRank = 0;
+    uint64_t raceMask = 0;              // the item's allowed races (RaceMask bits); 0 = every race
+    uint32_t entry = 0;                 // the gameobject or creature the spell puts down
+    bool isCreature = false;
+    uint32_t replaces[2] = { 0, 0 };    // gameobject entries it may be placed over
+    uint32_t replacesNpc = 0;           // or the creature entry
+};
+
+inline bool CampFeatureReplacesEntry(CampFeatureKit const& kit, uint32_t entry, bool isCreature)
+{
+    if (!entry)
+        return false;
+    if (isCreature)
+        return kit.replacesNpc == entry;
+    return kit.replaces[0] == entry || kit.replaces[1] == entry;
+}
+
+// What stands at the fire: the feature entries within reach (gameobjects and creatures apart), how many count against the
+// fire's limit, and the limit (0: a fire of the world, no limit).
+struct CampFeatureFacts
+{
+    std::vector<uint32_t> objects;
+    std::vector<uint32_t> creatures;
+    uint32_t placed = 0;
+    uint32_t limit = 0;
+};
+
+enum class CampFeatureVerdict : uint8_t
+{
+    Place = 0,
+    NoSkill = 1,       // no feature the bot's skills reach
+    NothingNew = 2,    // every feature it could place is there already (or an upgrade of it is)
+    NoFreeSlot = 3,    // something new, but the fire is full and nothing of it can be replaced
+};
+
+struct CampFeaturePick
+{
+    CampFeatureVerdict verdict = CampFeatureVerdict::NoSkill;
+    int index = -1;
+    bool replaces = false;
+};
+
+inline bool CampFeatureHas(std::vector<uint32_t> const& entries, uint32_t entry)
+{
+    for (uint32_t e : entries)
+        if (e == entry)
+            return true;
+    return false;
+}
+
+inline bool CampFeaturePresent(CampFeatureFacts const& facts, uint32_t entry, bool isCreature)
+{
+    return CampFeatureHas(isCreature ? facts.creatures : facts.objects, entry);
+}
+
+// The feature a bot adds to the camp: the highest rank it reaches among those missing there. A feature already standing
+// adds nothing, nor does one that a standing feature was placed over (its upgrade gives the buff). One that replaces a
+// standing feature needs no free slot; any other needs the fire's limit not reached. `skillRank(skillId)` answers the
+// bot's rank (0 = not learned).
+template <typename SkillRankFn>
+inline CampFeaturePick PickCampFeature(std::vector<CampFeatureKit> const& kits, SkillRankFn skillRank, uint64_t raceBit,
+    CampFeatureFacts const& facts)
+{
+    CampFeaturePick out;
+    bool anyReachable = false;
+    bool anyNew = false;
+    for (size_t i = 0; i < kits.size(); ++i)
+    {
+        CampFeatureKit const& kit = kits[i];
+        if (!kit.placementSpell || !kit.itemId || !kit.entry || !kit.skillId)
+            continue;
+        if (kit.raceMask && raceBit && !(kit.raceMask & raceBit))
+            continue;
+        uint32_t const rank = skillRank(kit.skillId);
+        if (rank == 0 || rank < kit.requiredRank)
+            continue;
+        anyReachable = true;
+        if (CampFeaturePresent(facts, kit.entry, kit.isCreature))
+            continue;
+        bool upgradeStands = false;
+        for (CampFeatureKit const& other : kits)
+            if (&other != &kit && CampFeatureReplacesEntry(other, kit.entry, kit.isCreature) &&
+                CampFeaturePresent(facts, other.entry, other.isCreature))
+                upgradeStands = true;
+        if (upgradeStands)
+            continue;
+        anyNew = true;
+        bool const replaces = CampFeaturePresent(facts, kit.replaces[0], false) ||
+            CampFeaturePresent(facts, kit.replaces[1], false) || CampFeaturePresent(facts, kit.replacesNpc, true);
+        if (!replaces && facts.limit && facts.placed >= facts.limit)
+            continue;
+        bool better = out.index < 0 || kit.requiredRank > kits[size_t(out.index)].requiredRank ||
+            (kit.requiredRank == kits[size_t(out.index)].requiredRank && replaces && !out.replaces);
+        if (better)
+        {
+            out.index = int(i);
+            out.replaces = replaces;
+        }
+    }
+    if (out.index >= 0)
+        out.verdict = CampFeatureVerdict::Place;
+    else if (!anyReachable)
+        out.verdict = CampFeatureVerdict::NoSkill;
+    else if (!anyNew)
+        out.verdict = CampFeatureVerdict::NothingNew;
+    else
+        out.verdict = CampFeatureVerdict::NoFreeSlot;
+    return out;
+}
+
+// Picks a horizontal distance in front of the caster so the 3D distance to (fx, fy, groundZ) fits inside [minRange, maxRange].
+// When the height step alone would push the target outside maxRange, keeps the caster's Z and uses the midpoint of the range.
+inline void AdjustFirePlaceOffset(float minRange, float maxRange, float dz, float& outHorizDist, float& outDz)
+{
+    float const mid = maxRange > 0.0f ? (minRange + maxRange) * 0.5f : 0.0f;
+    outHorizDist = mid;
+    outDz = dz;
+    if (maxRange <= 0.0f)
+        return;
+    float const distSq = outHorizDist * outHorizDist + dz * dz;
+    if (distSq <= maxRange * maxRange && distSq >= minRange * minRange)
+        return;
+    float const absDz = std::fabs(dz);
+    if (absDz < maxRange - 0.1f && mid > absDz)
+    {
+        outHorizDist = std::sqrt(mid * mid - dz * dz);
+        return;
+    }
+    outDz = 0.0f;
+}
+
+// Whole minutes left of a cooldown, rounded up, for the bot's short reply.
+inline uint32_t CampCooldownMinutes(uint32_t leftMs)
+{
+    return (leftMs + 59999u) / 60000u;
+}
+
+// The bot that lights the party's fire: the highest Cooking rank among those that have a fire kit and no fire cooldown.
+// -1 when none.
+inline int PickPartyFireLighter(std::vector<uint32_t> const& cookingRanks, std::vector<bool> const& canLight)
+{
+    int best = -1;
+    for (size_t i = 0; i < cookingRanks.size() && i < canLight.size(); ++i)
+        if (canLight[i] && (best < 0 || cookingRanks[i] > cookingRanks[size_t(best)]))
+            best = int(i);
     return best;
 }
 

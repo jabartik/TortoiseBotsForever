@@ -61,9 +61,9 @@ TRAVEL_SAVE_CALLS = 2
 # (NodeExecute, only reached after the passing WorldSchemaHasCompat probe of NodeStoreWritable) and the first-start CREATE TABLE IF NOT EXISTS.
 TRAVEL_NODE_FILE = "forever/src/host/travel/TbTravelNodeCore.h"
 TRAVEL_NODE_CALLS = 2
-# The module's one world write: it runs only after the same schema check the reads use.
+# The module's guarded world writes (`ExecuteIfSchema` and `DirectExecuteIfSchema`): each runs only after the same schema check the reads use.
 WORLD_WRITE_FILE = "forever/src/host/TbWorldWrite.h"
-WORLD_WRITE_CALLS = 1
+WORLD_WRITE_CALLS = 2
 
 
 def strip_comments(text: str) -> str:

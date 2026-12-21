@@ -19,6 +19,7 @@
 #include "host/TbAddonPure.h"
 #include "host/TbAddonTrade.h"
 #include "host/TbCc.h"
+#include "host/TbHostCamp.h"
 #include "host/TbHostRaidTactics.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbRaidTacticsPure.h"
@@ -740,6 +741,44 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
             return;
         }
         ReplyAck(requester, intent, ScopeName(single && scope.size() == 1, scope.front()->GetName()), asked, "");
+        return;
+    }
+
+    if (Classify(intent) == ExecKind::Campfire)
+    {
+        // The names the player left ticked; none = every scoped bot.
+        std::vector<std::string> wanted;
+        {
+            std::string word;
+            for (char c : parsed.option + " ")
+            {
+                if (c == ' ' || c == '\t' || c == ',')
+                {
+                    if (!word.empty())
+                        wanted.push_back(LowerName(word));
+                    word.clear();
+                }
+                else
+                    word.push_back(c);
+            }
+        }
+        std::vector<Player*> picked;
+        for (Player* bot : scope)
+            if (wanted.empty() || std::find(wanted.begin(), wanted.end(), LowerName(bot->GetName())) != wanted.end())
+                picked.push_back(bot);
+        if (picked.empty())
+        {
+            ReplyEmptyScope(requester, intent, sawInRun, sawNotAllowed);
+            return;
+        }
+        std::string code, detail;
+        if (!tbhost::camp::StartPartyOrder(requester, picked, code, detail))
+        {
+            ReplyErr(requester, intent, code.empty() ? "failed" : code, detail);
+            return;
+        }
+        ReplyAck(requester, intent, ScopeName(single && picked.size() == 1, picked.front()->GetName()),
+            static_cast<uint32>(picked.size()), detail);
         return;
     }
 
