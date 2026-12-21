@@ -648,6 +648,7 @@ namespace ai
 		uint32 GetTaxiNodeZoneId(uint32 taxiNodeId) const;
 	private:
 		void Clear();
+		void DrainRetiredTravelFutures();
 		DestinationList GetDestinationsLocked(const PlayerTravelInfo& info, uint32 purposeFlag,
 			const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const;
 		void SetNullTravelTarget(Player* player) const;
@@ -707,6 +708,9 @@ namespace ai
 		// destinations on the world thread; async partition readers take it
 		// shared while they read the map and its points.
 		mutable std::shared_mutex destinationReloadMutex;
+		// Async searches retired by a quest reload: never waited on there; swept
+		// once finished, drained before the map goes at shutdown.
+		std::vector<std::future<PartitionedTravelList>> retiredTravelFutures;
 
 		std::vector<std::tuple<uint32, int, int>> badMmap;
 

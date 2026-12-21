@@ -7,6 +7,7 @@
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/policy/pull/PullRegenPolicy.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
+#include "playerbot/policy/travel/TravelFutureRetirePolicy.h"
 // Zone migration exclusion for the leave-outgrown-zone grind errand.
 // Pure travel re-pick decisions (cooldown park, kind give-up, trap streak).
 #include "playerbot/policy/rpg/ZoneMigratePolicy.h"
@@ -1969,6 +1970,7 @@ TravelState TravelTarget::GetTravelState() {
 
 void TravelMgr::Clear()
 {
+    DrainRetiredTravelFutures();
     for (auto const& entry : ObjectAccessor::GetPlayers())
         TravelMgr::SetNullTravelTarget(entry.second);
     for (auto& [purpose, entries] : destinationMap)
@@ -1979,6 +1981,11 @@ void TravelMgr::Clear()
     pointsMap.clear();
     fishPoints.clear();
     taxiNodeZones.Clear();
+}
+
+void TravelMgr::DrainRetiredTravelFutures()
+{
+    ai::DrainRetiredFutures(retiredTravelFutures);
 }
 
 int32 TravelMgr::GetAreaLevel(uint32 area_id)
@@ -2161,6 +2168,8 @@ void TravelMgr::RefreshQuestDestinations()
     if (destinationMap.empty())
         return;
 
+    ai::SweepRetiredFutures(retiredTravelFutures);
+
     // The quest destinations are about to be replaced: every result or pick
     // that was built from the old map is stale from this point on.
     AdvanceTravelDestinationGeneration();
@@ -2187,8 +2196,9 @@ void TravelMgr::RefreshQuestDestinations()
     }
 
     // Retire in-flight targets and pending travel results while their
-    // destination pointers are still valid. Resetting an async future waits
-    // for its worker to finish before the map below is reclaimed.
+    // destination pointers are still valid. A pending async search is not
+    // waited for here: the generation advance above made its result stale, so
+    // its future moves to the retired list and is swept once it finishes.
     if (!retired.empty())
     {
         for (auto const& entry : ObjectAccessor::GetPlayers())
@@ -2207,7 +2217,7 @@ void TravelMgr::RefreshQuestDestinations()
             Value<FutureDestinations*>* futureHolder = context->GetValue<FutureDestinations*>("future travel destinations");
             FutureDestinations* future = futureHolder ? futureHolder->Get() : nullptr;
             if (future)
-                *future = FutureDestinations();
+                ai::RetirePendingFuture(future->TakeFuture(), retiredTravelFutures);
         }
     }
     InvalidateTravelPickResumes();
@@ -3605,8 +3615,10 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
 
 PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance, int32 grindZoneFloor, uint32 excludeZoneId) const
 {
-    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
+    // Take the worker permit before the map read lock: a search queued behind the
+    // permit limit must not hold the shared lock across a quest reload's write lock.
     sTravelMgr.GetPartitionsLock();
+    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
 
     PartitionedTravelList pointMap;
     DestinationList destinations = GetDestinationsLocked(info, purposeFlag, entries, onlyPossible, maxDistance, false);
@@ -3692,8 +3704,9 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
 
 PartitionedTravelList TravelMgr::GetOrderZonePartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, uint32 zoneId, bool onlyPossible, float maxDistance) const
 {
-    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
+    // Same order as GetPartitions: queueing for a worker must not hold the map lock.
     sTravelMgr.GetPartitionsLock();
+    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
 
     PartitionedTravelList pointMap;
     if (zoneId == 0 || distancePartitions.empty() || entries.empty())

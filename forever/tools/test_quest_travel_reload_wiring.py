@@ -68,14 +68,15 @@ class QuestTravelReload(unittest.TestCase):
 
     def test_refresh_invalidates_pending_results_and_saved_scans_before_delete(self):
         body = function(MGR, "void TravelMgr::RefreshQuestDestinations()")
-        # A reload advances the destination generation, resets every bot's pending/ready future result and
-        # clears the saved sliced-pick resumes before the old destinations are freed.
+        # A reload advances the destination generation, retires every bot's pending future result without
+        # waiting for its worker, and clears the saved sliced-pick resumes before the old destinations are freed.
         self.assertIn("AdvanceTravelDestinationGeneration();", body)
         self.assertIn('GetValue<FutureDestinations*>("future travel destinations")', body)
-        self.assertIn("*future = FutureDestinations();", body)
+        self.assertIn("ai::RetirePendingFuture(future->TakeFuture(), retiredTravelFutures);", body)
+        self.assertNotIn("*future = FutureDestinations();", body)
         self.assertIn("InvalidateTravelPickResumes();", body)
         self.assertLess(body.index("AdvanceTravelDestinationGeneration();"), body.index("delete dest;"))
-        self.assertLess(body.index("*future = FutureDestinations();"), body.index("delete dest;"))
+        self.assertLess(body.index("ai::RetirePendingFuture(future->TakeFuture(), retiredTravelFutures);"), body.index("delete dest;"))
         self.assertLess(body.index("InvalidateTravelPickResumes();"), body.index("delete dest;"))
         # The map rebuild takes the exclusive destination lock; async readers take it shared.
         self.assertIn("std::unique_lock<std::shared_mutex> writeLock(destinationReloadMutex);", body)
@@ -84,6 +85,17 @@ class QuestTravelReload(unittest.TestCase):
         self.assertIn("DestinationList TravelMgr::GetDestinationsLocked(", MGR)
         self.assertIn("DestinationList destinations = GetDestinationsLocked(", MGR)
         self.assertIn("std::shared_mutex destinationReloadMutex;", MGR_H)
+        # A search queued for a worker permit must not hold the map read lock: a reload's write lock would
+        # otherwise wait for every queued search, not just the active ones.
+        parts = function(MGR, "PartitionedTravelList TravelMgr::GetPartitions(")
+        self.assertIn("sTravelMgr.GetPartitionsLock();", parts)
+        self.assertLess(parts.index("sTravelMgr.GetPartitionsLock();"), parts.index("readLock(destinationReloadMutex)"))
+        order = function(MGR, "PartitionedTravelList TravelMgr::GetOrderZonePartitions(")
+        self.assertLess(order.index("sTravelMgr.GetPartitionsLock();"), order.index("readLock(destinationReloadMutex)"))
+        # Retired futures are swept on reload and drained before the map is cleared.
+        clear = function(MGR, "void TravelMgr::Clear()")
+        self.assertLess(clear.index("DrainRetiredTravelFutures();"), clear.index("delete dest;"))
+        self.assertIn("SweepRetiredFutures(retiredTravelFutures)", body)
 
     def test_chooser_rejects_scans_and_futures_from_a_previous_generation(self):
         chooser = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
