@@ -49772,7 +49772,7 @@ static void TestStragglerPullBothTanksFailPauses()
 
 // TortoiseBots.Run.PackMopUp (#1265, Blackrock Depths step 480: 8892 spawned 2.0 yd from the centre stood 40.3 yd out of
 // combat, alive, and the step paused "did not come within 60 s" with the straggler pull off): the fight is over, the
-// only living unit of the pack is that straggler and it is within 45 yd, so the tank pulls it once before the pause.
+// only living unit of the pack is that straggler and it is within 50 yd, so the tank pulls it once before the pause.
 static Facts MopUpFacts()
 {
     Facts f = StragglerFacts();
@@ -49838,18 +49838,40 @@ static void TestPackMopUpOffPausesLikeBefore()
     CHECK(Has(r.note, "pack not cleared: 8892 0x000000000000014c of this pack (spawned 2.0 yd from the centre) is 40.3 yd out"));
 }
 
-static void TestPackMopUpLeavesAUnitBeyondFortyFiveYards()
+static void TestPackMopUpPullsUnitsUpToFiftyYards()
+{
+    MopUpTuningGuard guard(true);
+    for (float const yd : {46.0f, 47.4f, 50.0f})
+    {
+        DungeonPlan plan = StragglerPlan();
+        Run r = Start(&plan);
+        Facts f = MopUpFacts();
+        f.patrollers.front().x = yd;
+        f.patrollers.front().distSpot = yd;
+        f.patrollers.front().distLead = yd;
+        for (int i = 0; i < 60; ++i)
+            CHECK(Tick(r, f).empty());
+        std::string const order = Tick(r, f); // the wait is over: the mop-up pull goes out, no pause
+        CHECK(!order.empty());
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(Has(r.note, "mop-up"));
+        CHECK(r.pulls == 1 && r.mopUpTried.count(0x14c) == 1);
+    }
+}
+
+static void TestPackMopUpLeavesAUnitBeyondFiftyYards()
 {
     MopUpTuningGuard guard(true);
     DungeonPlan plan = StragglerPlan();
     Run r = Start(&plan);
     Facts f = MopUpFacts();
-    f.patrollers.front().distSpot = 46.0f;
-    f.patrollers.front().distLead = 46.0f;
+    f.patrollers.front().x = 50.1f;
+    f.patrollers.front().distSpot = 50.1f;
+    f.patrollers.front().distLead = 50.1f;
     for (int i = 0; i < 60; ++i)
         CHECK(Tick(r, f).empty());
     CHECK(Tick(r, f).empty());
-    CHECK(r.state == State::Paused && r.pulls == 0);
+    CHECK(r.state == State::Paused && r.pulls == 0 && r.mopUpTried.count(0x14c) == 0);
 }
 
 // A pack that comes into the tank's remaining way after the first read aborts that try at the 2 s recheck and sends
@@ -108107,7 +108129,8 @@ int main()
     TestPackMopUpPullsTheFarStragglerBeforeThePause();
     TestPackMopUpPullsAUnitOnlyOncePerStep();
     TestPackMopUpOffPausesLikeBefore();
-    TestPackMopUpLeavesAUnitBeyondFortyFiveYards();
+    TestPackMopUpPullsUnitsUpToFiftyYards();
+    TestPackMopUpLeavesAUnitBeyondFiftyYards();
     TestStragglerPullRecheckAbortsOnANewBlocker();
     TestStragglerPullNeverTakesABossKillFirstOrLinkedDeathUnit();
     TestStragglerPullWaitsOnePatrolCycleThenPullsAtItsLoopPoint();
