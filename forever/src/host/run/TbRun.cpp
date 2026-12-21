@@ -57,10 +57,12 @@
 #include "DB2Stores.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "host/TbGuidKey.h"
 #include "Pet.h"
 #include "Player.h"
@@ -668,12 +670,13 @@ bool PartyFighting(RunRec const& rec)
 }
 
 // Run::ghostRescues (the policy's WipeGhostReturn and FarGhostRaise): the released members of a full wipe's return that
-// did not run back on their own within the bound (raised where the ghost stands, then teleported), and a dead member, its
-// body lying or released, whose body is far from the lead bot (#1045: revived on the spot it would be alive in the pack that
-// killed it): raised BY the teleport that puts it beside the lead bot, so a refused teleport leaves the body where it lay.
-// One teleport path (`h4::TeleportBotNextTo`, the same rules as `.tb tele <bot> to <lead>`), bots only: a run never
-// raises a real player. The lead bot itself is only raised, it is the teleport's own destination. The run's event
-// ring says what was done with each.
+// did not run back on their own within the bound (revived by the entrance teleport at the script's instance entrance,
+// never raised where their ghost stood beside the pack that killed them), and a dead member, its body lying or released,
+// whose body is far from the lead bot (#1045: revived on the spot it would be alive in the pack that killed it): raised BY
+// the teleport that puts it beside the lead bot, so a refused teleport leaves the body where it lay.
+// One teleport path (`h4::TeleportBotNextTo`, the same rules as `.tb tele <bot> to <lead>`) for the far body, the
+// entrance's own `TeleportTo(..., TELE_REVIVE_AT_TELEPORT)` for a wipe ghost, bots only: a run never raises a real player.
+// The run's event ring says what was done with each.
 void Note(RunRec& rec, uint32 nowMs, char const* kind, int32 step, std::string why); // defined below (the ring and the log)
 void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
 {
@@ -705,29 +708,55 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
                     (moved.code.empty() ? std::string("no answer") : moved.code) + ")");
             continue;
         }
-        bot->ResurrectPlayer(1.0f, false);
-        bot->SpawnCorpseBones();
-        if (!bot->IsAlive())
+        // #1265: a full wipe's ghost is revived BY the teleport at the script's own instance entrance
+        // (TELE_REVIVE_AT_TELEPORT: the core raises it at the landing), in the run's map and copy only and only after a
+        // successful clear live read of the entrance point. Never raised where its ghost stood, beside the pack that
+        // killed it. Missing, unread, held or refused keeps the ghost and its corpse for the policy's bounded retry/pause.
+        bool const runCopy = rec.run.plan && rec.instanceId &&
+            ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId);
+        WorldSafeLocsEntry const* entrance = nullptr;
+        if (runCopy)
         {
-            Note(rec, nowMs, "revive", int32(at), name + ": the raise of the full wipe's return left it dead");
+            InstanceScript const* const script = bot->GetInstanceScript();
+            if (script)
+                entrance = sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation());
+            if (entrance && entrance->Loc.GetMapId() != rec.run.plan->map)
+                entrance = nullptr;
+        }
+        if (!entrance)
+        {
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": still a ghost, its corpse kept (no instance entrance on the run's map and copy for the full wipe's return)");
             continue;
         }
-        if (bot == lead || !lead || !lead->IsAlive())
+        bool read = false;
+        PointHostileFact unit;
+        bool const held = lead && lead->IsInWorld() && lead->GetMapId() == rec.run.plan->map &&
+                lead->GetInstanceId() == rec.instanceId
+            ? NearestPointHostile(lead, entrance->Loc.GetPositionX(), entrance->Loc.GetPositionY(),
+                  entrance->Loc.GetPositionZ(), unit, &read, rec.run.plan, /*loneTrashGate=*/false)
+            : false;
+        if (!read)
         {
-            Note(rec, nowMs, "revive", int32(at), name + ": raised where its ghost stood (the full wipe's return)");
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": still a ghost, its corpse kept (the instance entrance was not read for the full wipe's return)");
             continue;
         }
-        h3::Rec line("teleport");
-        h4::TeleportResult const moved = h4::TeleportBotNextTo(bot, lead, false, line, nullptr, false, false, true);
-        if (!moved)
+        if (held)
         {
-            // The raise stands where the ghost stood; the event must not say it reached the lead when the host refused
-            // the teleport (in combat, another instance, a failed core teleport). The party's own return carries it on.
-            Note(rec, nowMs, "revive", int32(at), name + ": raised where its ghost stood (the teleport to the lead bot was refused: " +
-                (moved.code.empty() ? std::string("no answer") : moved.code) + ")");
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": still a ghost, its corpse kept (the instance entrance is held by hostile " +
+                    std::to_string(unit.entry) + " for the full wipe's return)");
             continue;
         }
-        Note(rec, nowMs, "revive", int32(at), name + ": raised and teleported to the lead bot (the full wipe's return)");
+        if (!bot->TeleportTo(entrance->Loc, TELE_REVIVE_AT_TELEPORT))
+        {
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": still a ghost, its corpse kept (the entrance teleport was refused for the full wipe's return)");
+            continue;
+        }
+        Note(rec, nowMs, "revive", int32(at),
+            name + ": revived at the instance entrance by the teleport (the full wipe's return)");
     }
 }
 
