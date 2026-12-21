@@ -159,7 +159,7 @@ These are the party orders both the `.tb order` command and the addon's `action`
 | Free bots travel to a guild meeting announced in the guild message of the day | Yes | — | [Living world](../world/living-world.md) |
 | Free bots travel to their own race's mount vendor when they want a mount | Yes | — (arises with `AiPlayerbot.LevelUpMounts = 0`) | [Living world](../world/living-world.md) |
 | Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
-| Free bots light WoW Forever campfires at camp spots and sit at the campfires they pass, getting the camp's rest buffs | Yes | `AiPlayerbot.CampEnabled = 0` | [Settings](../server/settings/world-population.md#camps-aiplayerbotconf) |
+| Free bots light WoW Forever campfires at camp spots and sit at the campfires they pass, getting the camp's rest buffs; a bot at a fire adds the camp feature its professions make (higher tiers from rank 140/300); the party `campfire` order lights a fire next to the player and the party adds its features | Yes | `AiPlayerbot.CampEnabled = 0` | [Settings](../server/settings/world-population.md#camps-aiplayerbotconf) |
 
 ## Levelling, Spells and Gear
 

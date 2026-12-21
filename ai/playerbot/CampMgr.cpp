@@ -4,10 +4,14 @@
 #include "playerbot/policy/rpg/CampSpotLoaderPolicy.h"
 #include "host/TbWorldQueryHelpers.h"
 
+#include "ClassicCampPlacements.h"
 #include "DB2Stores.h"
 #include "Map.h"
 #include "MapManager.h"
+#include "ObjectMgr.h"
 #include "PhasingHandler.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 
 #include <algorithm>
 #include <cmath>
@@ -108,9 +112,145 @@ void CampMgr::LoadFireKits()
     m_fireKits.swap(kits);
 }
 
+// The features come from the core's own list, so a feature the core adds or fixes needs no change here. Each needs an item
+// whose use casts it (the item names the skill and rank) and an object or creature the server can make: a feature without
+// one would spend the cast and put nothing down.
+void CampMgr::LoadFeatureKits()
+{
+    std::vector<CampFeatureKit> kits;
+    std::unordered_set<uint32> objectEntries;
+    std::unordered_set<uint32> creatureEntries;
+
+    std::unordered_map<uint32, uint32> effectToSpell;
+    for (ItemEffectEntry const* effect : sItemEffectStore)
+        if (effect && ClassicCamp::FindCampPlacement(uint32(effect->SpellID)))
+            effectToSpell[effect->ID] = uint32(effect->SpellID);
+
+    std::unordered_map<uint32, uint32> spellToItem;
+    for (ItemXItemEffectEntry const* link : sItemXItemEffectStore)
+    {
+        if (!link)
+            continue;
+        auto it = effectToSpell.find(uint32(link->ItemEffectID));
+        if (it != effectToSpell.end() && !spellToItem.count(it->second))
+            spellToItem[it->second] = link->ItemID;
+    }
+
+    uint32 skipped = 0;
+    for (ClassicCamp::CampPlacement const& placement : ClassicCamp::CampPlacements)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(placement.SpellId, DIFFICULTY_NONE);
+        auto it = spellToItem.find(placement.SpellId);
+        ItemTemplate const* proto = it != spellToItem.end() ? sObjectMgr->GetItemTemplate(it->second) : nullptr;
+        if (!info || !proto || !proto->GetRequiredSkill())
+        {
+            sLog.outDetail("Bot camps: feature spell %u has no item a skill uses; bots will not place it.", placement.SpellId);
+            ++skipped;
+            continue;
+        }
+
+        CampFeatureKit kit;
+        kit.placementSpell = placement.SpellId;
+        kit.itemId = proto->GetId();
+        kit.skillId = proto->GetRequiredSkill();
+        kit.requiredRank = std::max<uint32>(1, proto->GetRequiredSkillRank());
+        Trinity::RaceMask<int32, 2> const races = proto->GetAllowableRace();
+        kit.raceMask = uint64(uint32(races.RawValue[0])) | (uint64(uint32(races.RawValue[1])) << 32);
+        if (kit.raceMask == ~uint64(0))
+            kit.raceMask = 0;
+        for (size_t i = 0; i < placement.Replaces.size() && i < 2; ++i)
+            kit.replaces[i] = placement.Replaces[i];
+        kit.replacesNpc = placement.ReplacesNpc;
+
+        for (SpellEffectInfo const& effect : info->GetEffects())
+        {
+            if (effect.IsEffect(SPELL_EFFECT_TRANS_DOOR) || effect.IsEffect(SPELL_EFFECT_SUMMON_OBJECT_WILD))
+            {
+                if (sObjectMgr->GetGameObjectTemplate(uint32(effect.MiscValue)))
+                    kit.entry = uint32(effect.MiscValue);
+                break;
+            }
+            if (effect.IsEffect(SPELL_EFFECT_SUMMON))
+            {
+                CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(uint32(effect.MiscValue));
+                bool makeable = creature && creature->GetFirstValidModel();
+                if (makeable)
+                    for (CreatureModel const& model : creature->Models)
+                        if (model.CreatureDisplayID && !sObjectMgr->GetCreatureModelInfo(model.CreatureDisplayID))
+                            makeable = false;
+                if (makeable)
+                {
+                    kit.entry = uint32(effect.MiscValue);
+                    kit.isCreature = true;
+                }
+                break;
+            }
+        }
+        if (!kit.entry)
+        {
+            sLog.outDetail("Bot camps: feature spell %u puts down nothing the server can make; bots will not place it.",
+                placement.SpellId);
+            ++skipped;
+            continue;
+        }
+        (kit.isCreature ? creatureEntries : objectEntries).insert(kit.entry);
+        kits.push_back(kit);
+    }
+
+    sLog.outString("Bot camps: %u camp features bots can place (%u of the core's list left out).",
+        uint32(kits.size()), skipped);
+    m_featureKits.swap(kits);
+    m_featureObjectEntries.swap(objectEntries);
+    m_featureCreatureEntries.swap(creatureEntries);
+}
+
+bool CampMgr::IsFeatureEntry(uint32 entry, bool isCreature) const
+{
+    return isCreature ? m_featureCreatureEntries.count(entry) != 0 : m_featureObjectEntries.count(entry) != 0;
+}
+
+void CampMgr::SetPlaceJob(uint32 botGuid, CampPlaceJob const& job)
+{
+    std::lock_guard<std::mutex> lock(m_jobMutex);
+    m_placeJobs[botGuid] = job;
+}
+
+std::optional<CampPlaceJob> CampMgr::GetPlaceJob(uint32 botGuid) const
+{
+    std::lock_guard<std::mutex> lock(m_jobMutex);
+    auto const it = m_placeJobs.find(botGuid);
+    if (it == m_placeJobs.end())
+        return std::nullopt;
+    return it->second;
+}
+
+bool CampMgr::HasOrderPlaceJob(uint32 botGuid) const
+{
+    std::lock_guard<std::mutex> lock(m_jobMutex);
+    auto const it = m_placeJobs.find(botGuid);
+    return it != m_placeJobs.end() && it->second.byOrder;
+}
+
+void CampMgr::ClearPlaceJob(uint32 botGuid)
+{
+    std::lock_guard<std::mutex> lock(m_jobMutex);
+    m_placeJobs.erase(botGuid);
+}
+
+bool CampMgr::MarkFeatureTried(uint32 botGuid, uint64 fireGuidRaw)
+{
+    std::lock_guard<std::mutex> lock(m_jobMutex);
+    uint64& tried = m_featureTriedFire[botGuid];
+    if (tried == fireGuidRaw)
+        return false;
+    tried = fireGuidRaw;
+    return true;
+}
+
 void CampMgr::Load()
 {
     LoadFireKits();
+    LoadFeatureKits();
 
     std::vector<CampSpot> loaded;
 

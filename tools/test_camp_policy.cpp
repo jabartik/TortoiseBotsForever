@@ -189,5 +189,67 @@ int main()
     assert(PickNearestCampSpotIndex(1, 0.0f, 0.0f, 0.0f, 10.0f, spots) == 2);
     assert(PickNearestCampSpotIndex(2, 0.0f, 0.0f, 0.0f, 1000.0f, spots) == -1);
 
+        // Camp features: the best missing one the bot's skills reach
+    {
+        CampFeatureKit chair;   chair.placementSpell = 1307229; chair.itemId = 279979; chair.skillId = 393; chair.requiredRank = 20; chair.entry = 612275;
+        CampFeatureKit guide;   guide.placementSpell = 1307243; guide.itemId = 279969; guide.skillId = 393; guide.requiredRank = 140; guide.entry = 612088; guide.replaces[0] = 612275;
+        CampFeatureKit kit;     kit.placementSpell = 1307244; kit.itemId = 279968; kit.skillId = 129; kit.requiredRank = 20; kit.entry = 651953;
+        CampFeatureKit rbot;    rbot.placementSpell = 1307266; rbot.itemId = 279950; rbot.skillId = 202; rbot.requiredRank = 20; rbot.entry = 242498; rbot.isCreature = true;
+        CampFeatureKit banner;  banner.placementSpell = 1307239; banner.itemId = 279973; banner.skillId = 197; banner.requiredRank = 20; banner.entry = 612350; banner.raceMask = 0x1;
+        std::vector<CampFeatureKit> fk = { chair, guide, kit, rbot, banner };
+        auto ranks = [](uint32_t skinning, uint32_t firstAid, uint32_t eng, uint32_t tailor)
+        {
+            return [=](uint32_t skill) -> uint32_t
+            {
+                return skill == 393 ? skinning : skill == 129 ? firstAid : skill == 202 ? eng : skill == 197 ? tailor : 0;
+            };
+        };
+        CampFeatureFacts empty; empty.limit = 3;
+
+        assert(PickCampFeature(fk, ranks(0, 0, 0, 0), 1, empty).verdict == CampFeatureVerdict::NoSkill);
+        assert(PickCampFeature(fk, ranks(19, 0, 0, 0), 1, empty).verdict == CampFeatureVerdict::NoSkill);
+        CampFeaturePick p = PickCampFeature(fk, ranks(20, 0, 0, 0), 1, empty);
+        assert(p.verdict == CampFeatureVerdict::Place && p.index == 0 && !p.replaces);
+        // 140 skinning: the Field Guide, the higher tier
+        p = PickCampFeature(fk, ranks(140, 0, 0, 0), 1, empty);
+        assert(p.verdict == CampFeatureVerdict::Place && p.index == 1);
+        // a chair stands: the guide replaces it, even with the fire full
+        CampFeatureFacts full; full.limit = 3; full.placed = 3; full.objects = { 612275, 1, 2 };
+        p = PickCampFeature(fk, ranks(140, 0, 0, 0), 1, full);
+        assert(p.verdict == CampFeatureVerdict::Place && p.index == 1 && p.replaces);
+        // the guide stands: a 20 skinner adds nothing (its chair's upgrade is there)
+        CampFeatureFacts withGuide; withGuide.limit = 3; withGuide.placed = 1; withGuide.objects = { 612088 };
+        assert(PickCampFeature(fk, ranks(20, 0, 0, 0), 1, withGuide).verdict == CampFeatureVerdict::NothingNew);
+        // a full fire and only new features: no free slot
+        CampFeatureFacts fullOther; fullOther.limit = 3; fullOther.placed = 3; fullOther.objects = { 9, 8, 7 };
+        assert(PickCampFeature(fk, ranks(20, 20, 0, 0), 1, fullOther).verdict == CampFeatureVerdict::NoFreeSlot);
+        // a world fire has no limit
+        CampFeatureFacts world; world.limit = 0; world.placed = 12;
+        assert(PickCampFeature(fk, ranks(0, 20, 0, 0), 1, world).verdict == CampFeatureVerdict::Place);
+        // two professions: the one missing at the camp
+        CampFeatureFacts haveKit; haveKit.limit = 3; haveKit.placed = 1; haveKit.objects = { 651953 };
+        p = PickCampFeature(fk, ranks(20, 20, 0, 0), 1, haveKit);
+        assert(p.verdict == CampFeatureVerdict::Place && p.index == 0);
+        // a creature feature counts as present only among creatures
+        CampFeatureFacts botThere; botThere.limit = 5; botThere.placed = 1; botThere.creatures = { 242498 };
+        assert(PickCampFeature(fk, ranks(0, 0, 20, 0), 1, botThere).verdict == CampFeatureVerdict::NothingNew);
+        CampFeatureFacts goSameId; goSameId.limit = 5; goSameId.objects = { 242498 };
+        assert(PickCampFeature(fk, ranks(0, 0, 20, 0), 1, goSameId).verdict == CampFeatureVerdict::Place);
+        // the race-bound banner: only for its races
+        assert(PickCampFeature(fk, ranks(0, 0, 0, 20), 0x1, empty).index == 4);
+        assert(PickCampFeature(fk, ranks(0, 0, 0, 20), 0x2, empty).verdict == CampFeatureVerdict::NoSkill);
+
+        assert(CampCooldownMinutes(0) == 0);
+        assert(CampCooldownMinutes(1) == 1);
+        assert(CampCooldownMinutes(60000) == 1);
+        assert(CampCooldownMinutes(60001) == 2);
+        assert(CampCooldownMinutes(37 * 60000) == 37);
+
+        assert(PickPartyFireLighter({ 50, 220, 90 }, { true, true, true }) == 1);
+        assert(PickPartyFireLighter({ 50, 220, 90 }, { true, false, true }) == 2);
+        assert(PickPartyFireLighter({ 50 }, { false }) == -1);
+        assert(PickPartyFireLighter({}, {}) == -1);
+    }
+
     return 0;
 }

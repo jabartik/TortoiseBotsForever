@@ -168,6 +168,14 @@ inline ParsedAction ParseAction(std::string_view args)
         out.intent = first + " " + mark;
         return out;
     }
+    // `campfire [Bot ...]`: the party's fire and features; the names (case kept) pick the bots, none = every party bot.
+    if (first == "campfire")
+    {
+        out.ok = true;
+        out.intent = "campfire";
+        out.option = remainder;
+        return out;
+    }
     if (first == "corpse")
     {
         if (Lower(remainder) != "run")
@@ -391,6 +399,7 @@ enum class ExecKind
     UseObject,   // the nearest usable object to the requester, used by one scoped bot (the object task engine)
     TradeWindow, // the trade window with the selected (or named) bot
     ReadyCheck,  // the engine's own "ready check" action per scoped bot: report readiness and answer the party's check
+    Campfire,    // the party campfire order (ai::camp::StartPartyOrder): one fire, then each bot's camp feature
     Unsupported,
 };
 
@@ -416,6 +425,8 @@ inline ExecKind Classify(std::string_view intent)
         return ExecKind::TradeWindow;
     if (intent == "ready")
         return ExecKind::ReadyCheck;
+    if (intent == "campfire")
+        return ExecKind::Campfire;
     if (intent == "attack" || intent == "stop" || intent == "follow" || intent == "stay" || intent == "flee" ||
         intent == "guard" || intent == "stance" || intent == "engage" || intent == "rebuff" || intent == "pull" ||
         intent == "pullback" || intent == "end pull" || intent == "free" || intent == "release" || intent == "repair" ||
@@ -478,7 +489,7 @@ inline std::vector<std::string> const& SupportedIntents()
         "attack", "stop", "follow", "stay", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "pull",
         "pullback", "end pull", "come", "hold", "comestay", "free", "focus skull", "cc clear", "release", "repair",
         "sell", "learn", "rest", "drink", "eat", "aoe", "loot", "auto cc", "sap", "corpse run", "trade", "use",
-        "ready", "raid status", "raid tankface", "raid douse",
+        "ready", "raid status", "raid tankface", "raid douse", "campfire",
     };
     return intents;
 }
