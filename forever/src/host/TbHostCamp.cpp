@@ -10,6 +10,7 @@
 #include "TbBotMgr.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbWorldQueryHelpers.h"
+#include "host/TbWorldWrite.h"
 
 #include "CharacterCache.h"
 #include "Chat.h"
@@ -132,7 +133,9 @@ bool HandleAdd(ChatHandler* handler, std::vector<std::string> const& words)
     insert << "INSERT INTO `ai_playerbot_camp_spot` (`map`, `x`, `y`, `z`, `orientation`, `zone_id`, `name`, `note`, `source`) "
            << "VALUES (" << mapId << ", " << x << ", " << y << ", " << check.floorZ << ", " << o << ", " << check.zoneId
            << ", '" << safeName << "', 'Added by GM', 1)";
-    WorldDatabase.DirectExecute(insert.str().c_str());
+    if (!TbSqlNames::DirectExecuteIfSchema("ai_playerbot_camp_spot",
+            { "map", "x", "y", "z", "orientation", "zone_id", "name", "note", "source" }, insert.str()))
+        return Fail(handler, "the ai_playerbot_camp_spot table is not installed (apply the world migration).");
 
     uint32 newId = 0;
     std::string const idQuery = "SELECT `id` FROM `ai_playerbot_camp_spot` WHERE `map` = " + std::to_string(mapId) +
@@ -191,7 +194,8 @@ bool HandleRemove(ChatHandler* handler, std::vector<std::string> const& words)
     uint32 const id = uint32(std::strtoul(words[1].c_str(), nullptr, 10));
     if (!id || !sCampMgr.RemoveSpotById(id))
         return Fail(handler, "no loaded spot #" + words[1] + ".");
-    WorldDatabase.DirectExecute(("DELETE FROM `ai_playerbot_camp_spot` WHERE `id` = " + std::to_string(id)).c_str());
+    TbSqlNames::DirectExecuteIfSchema("ai_playerbot_camp_spot", { "id" },
+        "DELETE FROM `ai_playerbot_camp_spot` WHERE `id` = " + std::to_string(id));
     Say(handler, "removed #" + std::to_string(id) + ".");
     return true;
 }
