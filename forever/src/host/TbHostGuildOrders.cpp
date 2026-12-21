@@ -2009,8 +2009,11 @@ public:
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
             return false;
+        // A `.tb travel` pin owns the tick: hold the auction leg (as a banker
+        // leg does) so the ladder does not drop to a non-auction source; the
+        // step below stands down with "walking" while pinned.
         if (TortoiseBots::engine::HasPinnedTravelTarget(bot))
-            return false;
+            return true;
         // A surplus ready to relist needs the counter, not a listing: the trip
         // posts the stack the order already owns.
         AuctionMemory const* mem = FindMemory(botGuidLow);
