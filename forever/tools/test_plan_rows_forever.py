@@ -15052,6 +15052,53 @@ def test_shadowfang_keep_regenerates_from_applied_input():
     return []
 
 
+SFK_MAP2999_CADAVER_GUIDS = [f'2506210{i}' for i in range(6)]   # entry 250621 spawns of 2026_11_05_99 on map 2999
+SFK_MAP2999_PATROLS = {'21300100': '213001000', '21300209': '213002090'}
+
+
+def test_shadowfang_keep_applied_input_excludes_map2999():
+    """The shadowfang_keep applied-input migration carries only its own plan (map 33). The map 2999 spawn and path updates
+    from the live world DB in the same change belong to the Ruins of Lordaeron reference data: they must not leak into the
+    shadowfang_keep migration, and their committed rows must stay in the map 2999 lists."""
+    problems = []
+    applied = os.path.join(ROOT, 'sql', 'world', '2026_11_23_27_tortoisebots_plan_shadowfang_keep.sql')
+    shipped_path = shipped()['shadowfang_keep'][0]
+    for path in (applied, shipped_path):
+        name = os.path.basename(path)
+        text = open(path, encoding='utf-8').read()
+        table = P.parse_sql(text)
+        for row in table.get('ai_dungeon_plan', (None, []))[1]:
+            if row['plan'] != 'shadowfang_keep' or int(row['map']) != 33:
+                problems.append(f'{name}: plan row {row["plan"]} is not shadowfang_keep on map 33')
+        if 'ruins_of_lordaeron' in text:
+            problems.append(f'{name} carries a ruins_of_lordaeron row')
+        for tname, (_cols, rows) in table.items():
+            for row in rows:
+                if row.get('plan') not in (None, 'shadowfang_keep'):
+                    problems.append(f'{name}: {tname} carries plan {row["plan"]}')
+                if tname == 'ai_dungeon_boss' and int(row.get('map', 0)) != 33:
+                    problems.append(f'{name}: ai_dungeon_boss carries map {row["map"]}')
+    spawns, paths = P.read_spawns(2999)
+    by_guid = {str(s['guid']): s for s in spawns}
+    for guid in SFK_MAP2999_CADAVER_GUIDS:
+        sp = by_guid.get(guid)
+        if sp is None or sp['entry'] != 250621 or sp['path'] != 0:
+            problems.append(f'spawns-map2999.tsv: Cadaver spawn {guid} (entry 250621) is missing or altered')
+    for guid, pid in SFK_MAP2999_PATROLS.items():
+        sp = by_guid.get(guid)
+        if sp is None:
+            problems.append(f'spawns-map2999.tsv: spawn {guid} is missing')
+            continue
+        if sp['move'] != 2 or sp['path'] != int(pid):
+            problems.append(f'spawns-map2999.tsv: spawn {guid} does not walk path {pid}')
+        if not paths.get(int(pid)):
+            problems.append(f'paths-map2999.tsv: path {pid} is missing')
+    for pid, nodes in ((213001000, 5), (213002090, 2)):
+        if len(paths.get(pid, ())) != nodes:
+            problems.append(f'paths-map2999.tsv: path {pid} has {len(paths.get(pid, ()))} nodes, want {nodes}')
+    return problems
+
+
 def test_applied_input_is_limited_to_its_plan():
     """TBF #1078 (Codex medium): --applied-input re-anchors an applied migration and prunes its pulls without units, so it is
     only allowed for the plans in APPLIED_INPUT_PLANS. Stratholme Undead keeps its scripted wave pull (leg 4 step 32)."""
@@ -27409,6 +27456,11 @@ def main():
     for problem in deleted_problems:
         print('   ', problem)
     bad += bool(deleted_problems)
+    map2999_problems = test_shadowfang_keep_applied_input_excludes_map2999()
+    print('shadowfang_keep applied input excludes map 2999:', 'PASS' if not map2999_problems else 'FAIL')
+    for problem in map2999_problems:
+        print('   ', problem)
+    bad += bool(map2999_problems)
     problems = test_maraudon_purple_approach_stands()
     print('maraudon_purple approach stands:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
