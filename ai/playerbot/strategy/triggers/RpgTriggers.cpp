@@ -18,6 +18,7 @@
 #include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/CampMgr.h"
 #include "playerbot/policy/rpg/CampPolicy.h"
+#include "playerbot/strategy/actions/RpgCampAction.h"
 #include "playerbot/policy/travel/TravelInstancePolicy.h"
 #include "Timer.h"
 #include "RestMgr.h"
@@ -27,17 +28,6 @@ using namespace ai;
 
 namespace
 {
-    // Height of the ground at a point: searched from z + 2 (the floor is looked for above the point, as the camp scan wants),
-    // and once more with an unlimited range when the vmap search finds none.
-    float GroundHeight(Map* map, float x, float y, float z, bool vmap = true, float maxSearchDist = DEFAULT_HEIGHT_SEARCH)
-    {
-        PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
-        float height = map->GetHeight(phaseShift, x, y, z + 2.0f, vmap, maxSearchDist);
-        if (vmap && height <= INVALID_HEIGHT)
-            height = map->GetHeight(phaseShift, x, y, z + 2.0f, vmap, 10000.0f);
-        return height;
-    }
-
     // Does the creature have gossip options at all? A script-set menu id and every id of the template are asked.
     bool GossipMenuIdHasItems(uint32 menuId)
     {
@@ -935,93 +925,52 @@ bool RpgCampTrigger::IsActive()
     if (state.phase != PlayerbotAI::CampPhase::Idle)
         return true;
 
-    if (sServerFacade.IsInCombat(bot) || !ai->IsAutonomousCampEligible())
+    if (sServerFacade.IsInCombat(bot) || bot->IsInFlight() || !ai->IsAutonomousCampEligible())
         return false;
 
     uint32 const now = WorldTimer::getMSTime();
-    if (state.cooldownUntilMs && now < state.cooldownUntilMs)
+    if (state.cooldownUntilMs && int32(now - state.cooldownUntilMs) < 0)
         return false;
     if (state.lastScanMs && (now - state.lastScanMs) < TortoiseBots::CAMP_SCAN_COOLDOWN_MS)
         return false;
     state.lastScanMs = now;
 
+    TortoiseBots::CampPlaceFacts place;
+    place.eligible = true;
+    place.inWater = bot->IsInWater();
+    place.outdoors = IsOutdoors(bot);
+    place.blockedZone = TortoiseBots::IsCampBlockedZone(bot->GetZoneId());
+    if (!TortoiseBots::CampPlaceOk(place))
+        return false;
+
     std::optional<TortoiseBots::CampSpot> spot = sCampMgr.FindNearestSpot(
-        bot->GetMapId(),
-        bot->GetPositionX(),
-        bot->GetPositionY(),
-        bot->GetPositionZ(),
+        bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
         TortoiseBots::CAMP_SPOT_DETECT_RANGE_YD);
-    if (!spot)
-        return false;
+    GameObject* const spotFire = spot
+        ? ai::camp::FindCampfireNear(bot, spot->x, spot->y, spot->z, TortoiseBots::CAMP_SPOT_OCCUPIED_RANGE_YD)
+        : nullptr;
 
-    static uint32 const tentEntries[] = {
-        TortoiseBots::CAMP_TENT_GO_ALLIANCE,
-        TortoiseBots::CAMP_TENT_GO_HORDE,
-        TortoiseBots::CAMP_TENT_GO_ALT_1,
-        TortoiseBots::CAMP_TENT_GO_ALT_2
-    };
-    float const searchRange = TortoiseBots::CAMP_SPOT_DETECT_RANGE_YD + TortoiseBots::CAMP_TENT_EXCLUSION_RANGE_YD;
-    bool tentNearby = false;
-    for (uint32 entry : tentEntries)
+    // A fire close by, whoever lit it: sit down at it for a while.
+    if (GameObject* fire = ai::camp::FindCampfireNear(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            TortoiseBots::CAMP_JOIN_SCAN_RANGE_YD, bot->GetGUID()))
     {
-        if (GameObject* go = bot->FindNearestGameObject(entry, searchRange))
+        uint32 leftSec = 0;
+        bool const unlimited = ai::camp::CampfireUnlimited(fire, leftSec);
+        if (TortoiseBots::ShouldJoinCamp(place, bot->HasAura(TortoiseBots::CAMP_SPELL_BENEFITS), unlimited, leftSec,
+                sPlayerbotAIConfig.campJoinChancePct, urand(0, 99)))
         {
-            if (go->isSpawned() && go->GetDistance(spot->x, spot->y, spot->z) <= TortoiseBots::CAMP_TENT_EXCLUSION_RANGE_YD)
-            {
-                tentNearby = true;
-                break;
-            }
+            ai::camp::StartJoin(ai, bot, fire, false);
+            return true;
         }
+        // Never a second fire next to one that burns already.
+        state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
+        return false;
     }
 
-    // The spot is inside the camp scan radius (40 yd), so the unit's own outdoor flag answers for it: ForeverCore
-    // keeps no point query (Object::IsOutdoors is updated from the vmaps per unit).
-    bool const outdoors = IsOutdoors(bot);
-    bool const blockedZone = TortoiseBots::IsCampBlockedZone(spot->zoneId ? spot->zoneId : bot->GetZoneId());
-
-    if (tentNearby)
-    {
-        if (!TortoiseBots::ShouldJoinExistingCamp(
-                true,
-                true,
-                bot->IsInWater(),
-                outdoors,
-                blockedZone,
-                sPlayerbotAIConfig.campJoinChancePct,
-                urand(0, 99)))
-        {
-            state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
-            return false;
-        }
-
-        state.phase = PlayerbotAI::CampPhase::MovingToSpot;
-        state.isJoiner = true;
-        state.moveStartedMs = now;
-        if (!state.hasSavedRestBonus)
-        {
-            state.savedRestBonus = bot->GetRestMgr().GetRestBonus(REST_TYPE_XP);
-            state.hasSavedRestBonus = true;
-        }
-        state.stayCapMs = TortoiseBots::ComputeJoinSitDurationMs(
-            sPlayerbotAIConfig.campJoinMinSec,
-            sPlayerbotAIConfig.campJoinMaxSec,
-            urand(0, 10000));
-        state.spotId = spot->id;
-        state.mapId = spot->map;
-        state.zoneId = spot->zoneId ? spot->zoneId : bot->GetZoneId();
-        state.x = spot->x;
-        state.y = spot->y;
-        state.z = spot->z;
-        state.orientation = spot->orientation;
-        state.spotName = spot->name;
-        sLog.outDetail("TortoiseBots: [Camp] %s: join -> MovingToSpot (spot %u: %s).",
-            bot->GetName().c_str(), state.spotId, state.spotName.c_str());
-        return true;
-    }
-
-    if (bot->GetSpellHistory()->HasCooldown(TortoiseBots::CAMP_TENT_SPELL_ID) ||
-        !bot->HasItemCount(TortoiseBots::CAMP_TENT_ITEM_ID, 1))
-        return false;
+    int const fireKit = ai::camp::PickFireKitFor(bot);
+    bool const fireReady = fireKit >= 0 &&
+        !bot->GetSpellHistory()->HasCooldown(sCampMgr.GetFireKits()[size_t(fireKit)].placementSpell);
+    bool const cooldownOver = TortoiseBots::IsCampCooldownOver(now, state.lastCampEndMs, sPlayerbotAIConfig.campCooldownMin);
 
     time_t const gameTime = GameTime::GetGameTime();
     std::tm tmBuf{};
@@ -1030,70 +979,42 @@ bool RpgCampTrigger::IsActive()
 #else
     localtime_r(&gameTime, &tmBuf);
 #endif
-    bool const isNight = TortoiseBots::IsCampNightHour(static_cast<uint32_t>(tmBuf.tm_hour));
-    uint32_t const chancePct = TortoiseBots::EffectiveCampChancePct(
-        sPlayerbotAIConfig.campChancePct,
-        sPlayerbotAIConfig.campNightChancePct,
-        isNight);
+    uint32_t const chancePct = TortoiseBots::EffectiveCampChancePct(sPlayerbotAIConfig.campChancePct,
+        sPlayerbotAIConfig.campNightChancePct, TortoiseBots::IsCampNightHour(uint32_t(tmBuf.tm_hour)));
 
-    if (!TortoiseBots::ShouldStartCampAtSpot(
-            true,
-            false,
-            true,
-            true,
-            bot->IsInWater(),
-            outdoors,
-            blockedZone,
-            chancePct,
-            urand(0, 99)))
+    if (spot)
     {
-        state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
-        return false;
-    }
-
-    auto snapGroundZ = [player = bot](float x, float y, float z) -> float
-    {
-        if (Map* map = player->GetMap())
+        if (!TortoiseBots::ShouldLightCampAtSpot(place, spotFire != nullptr, fireKit >= 0, fireReady, cooldownOver,
+                chancePct, urand(0, 99)))
         {
-            float const floor = GroundHeight(map, x, y, z + 5.0f);
-            if (floor > INVALID_HEIGHT)
-                return floor;
+            state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
+            return false;
         }
-        return z;
-    };
-
-    TortoiseBots::CampPoint const castPt = TortoiseBots::ComputeTentCastPoint(spot->x, spot->y, spot->z, spot->orientation);
-    TortoiseBots::CampPoint const firePt = TortoiseBots::ComputeFireCastPoint(spot->x, spot->y, spot->z, spot->orientation);
-    TortoiseBots::CampPoint const seatPt = TortoiseBots::ComputeOwnerSeatPoint(spot->x, spot->y, spot->z, spot->orientation);
-    float const castZ = snapGroundZ(castPt.x, castPt.y, castPt.z);
-    float const fireZ = snapGroundZ(firePt.x, firePt.y, firePt.z);
-    float const seatZ = snapGroundZ(seatPt.x, seatPt.y, seatPt.z);
-    if (!TortoiseBots::IsCampTerrainLevel(castZ, fireZ, seatZ))
-    {
-        state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
-        sLog.outDetail("TortoiseBots: [Camp] %s: skipped spot %u (%s) due to slope (castZ=%.1f fireZ=%.1f seatZ=%.1f).",
-            bot->GetName().c_str(), spot->id, spot->name.c_str(), castZ, fireZ, seatZ);
-        return false;
+        TortoiseBots::CampSpotCheck const check = sCampMgr.CheckSpot(spot->map, spot->x, spot->y, spot->z, spot->id);
+        if (!check.ok)
+        {
+            if (!check.mapUnavailable)
+                sCampMgr.DisableSpot(spot->id, check.reason);
+            return false;
+        }
+        ai::camp::StartLight(ai, bot, fireKit, spot->id, spot->map, spot->zoneId, spot->x, spot->y, check.floorZ,
+            spot->orientation, spot->name, false);
+        return true;
     }
 
-    state.phase = PlayerbotAI::CampPhase::MovingToSpot;
-    state.isJoiner = false;
-    state.moveStartedMs = now;
-    if (!state.hasSavedRestBonus)
+    if (sPlayerbotAIConfig.campRoadsideEnabled)
     {
-        state.savedRestBonus = bot->GetRestMgr().GetRestBonus(REST_TYPE_XP);
-        state.hasSavedRestBonus = true;
+        bool const sitting = bot->GetStandState() == UNIT_STAND_STATE_SIT;
+        bool const inRestArea = bot->GetRestMgr().HasRestFlag(REST_FLAG_IN_CITY) ||
+            bot->GetRestMgr().HasRestFlag(REST_FLAG_IN_TAVERN);
+        if (TortoiseBots::ShouldStartRoadsideCamp(true, place, sitting, inRestArea,
+                sitting && ai::camp::HostileCreatureNear(bot, TortoiseBots::CAMP_ROADSIDE_HOSTILE_CLEAR_YD),
+                fireKit >= 0, fireReady, cooldownOver, chancePct, urand(0, 99)))
+        {
+            ai::camp::StartLight(ai, bot, fireKit, 0, bot->GetMapId(), bot->GetZoneId(), bot->GetPositionX(),
+                bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation(), "roadside", false);
+            return true;
+        }
     }
-    state.stayCapMs = sPlayerbotAIConfig.campSitDurationSec * 1000;
-    state.spotId = spot->id;
-    state.mapId = spot->map;
-    state.zoneId = spot->zoneId ? spot->zoneId : bot->GetZoneId();
-    state.x = spot->x;
-    state.y = spot->y;
-    state.z = spot->z;
-    state.orientation = spot->orientation;
-    state.spotName = spot->name;
-    sLog.outDetail("TortoiseBots: [Camp] %s: start -> MovingToSpot (spot %u: %s).",
-        bot->GetName().c_str(), state.spotId, state.spotName.c_str());
-    return true;
+    return false;
 }

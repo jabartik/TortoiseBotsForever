@@ -2,6 +2,7 @@
 #include "policy/loot/CorpseLootPolicy.h"
 #include "policy/loot/CorpseRefusalReasonPolicy.h"
 #include "playerbot.h"
+#include "playerbot/CampMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -362,6 +363,13 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
         {
             if (debug)
                 ai->TellDebug(ai->GetMaster(), "Go is a Bone Chew Toy pile.", "debug loot");
+            return;
+        }
+        // Placed camp features (Fishing Rack, Toxin Study, Trapper's Workbench, ...) are buff stations, not chests to gather.
+        if (!playerOrder && sCampMgr.IsFeatureEntry(goId, false))
+        {
+            if (debug)
+                ai->TellDebug(ai->GetMaster(), "Go is a camp feature.", "debug loot");
             return;
         }
         std::set<uint32>& skipGoLootList = ai->GetAiObjectContext()->GetValue<std::set<uint32>&>("skip go loot list")->Get();

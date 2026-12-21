@@ -54,6 +54,7 @@
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
+#include "playerbot/strategy/actions/RpgCampAction.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ReactionMetricsPolicy.h"
@@ -802,6 +803,25 @@ std::string ServerBotsJson()
     return ss.str();
 }
 
+bool CampEnabled()
+{
+    return g_configReady && sPlayerbotAIConfig.campEnabled;
+}
+
+std::string CampSummary(Player* bot)
+{
+    if (!CampEnabled() || !bot)
+        return {};
+    return ai::camp::CampSummaryFor(bot);
+}
+
+uint32 CampCooldownSec(Player* bot)
+{
+    if (!CampEnabled() || !bot)
+        return 0;
+    return ai::camp::CampCooldownSec(bot);
+}
+
 std::string ServerDiagnosticsJson()
 {
     if (!g_configReady)
@@ -1505,6 +1525,9 @@ bool ConfigReady() { return false; }
 bool ReloadIsolatedStartZones() { return false; }
 std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
+bool CampEnabled() { return false; }
+std::string CampSummary(Player*) { return {}; }
+uint32 CampCooldownSec(Player*) { return 0; }
 float BotXpRate() { return 1.0f; }
 LootBoostRates BotLootBoostRates() { return LootBoostRates(); }
 void NoteBotSelfKill(Player*) {}

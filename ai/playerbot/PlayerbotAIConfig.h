@@ -621,14 +621,15 @@ public:
     // the recruiter spec menu, `.bot hire`, raid hire and the random pool roll.
     bool shamanTankEnabled = false;
 
-    // Autonomous bots setting up Traveler's Tent + campfire at camp spots.
+    // Free bots lighting WoW Forever campfires at camp spots and sitting at the fires they pass.
     bool campEnabled = true;
     uint32 campChancePct = 15;
     uint32 campNightChancePct = 30;
     uint32 campMinLevel = 10;
-    uint32 campSitDurationSec = 1200;
-    bool campKeepRestedXp = false;
-    uint32 campJoinChancePct = 10;
+    uint32 campSitDurationSec = 900;
+    uint32 campCooldownMin = 60;
+    bool campRoadsideEnabled = false;
+    uint32 campJoinChancePct = 30;
     uint32 campJoinMinSec = 60;
     uint32 campJoinMaxSec = 180;
     uint32 campGreetChancePct = 15;

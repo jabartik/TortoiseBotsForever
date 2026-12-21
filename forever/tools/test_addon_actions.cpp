@@ -149,6 +149,9 @@ static void TestClassify()
     CHECK(act::Classify("use") == K::UseObject);
     CHECK(act::Classify("trade") == K::TradeWindow);
     CHECK(act::Classify("ready") == K::ReadyCheck);
+    CHECK(act::Classify("campfire") == K::Campfire);
+    CHECK(Parse("campfire").ok && Parse("campfire").intent == "campfire" && Parse("campfire").option.empty());
+    CHECK(Parse("Campfire Thrall Jaina").ok && Parse("Campfire Thrall Jaina").option == "Thrall Jaina");
     CHECK(act::Classify("corpse run") == K::Order);
     CHECK(act::Classify("cc moon") == K::CcMark);
     CHECK(act::Classify("cc moon Bob") == K::CcMark);
@@ -212,6 +215,7 @@ static void TestSupport()
     CHECK(act::IsSupported("auto cc"));
     CHECK(act::IsSupported("sap"));
     CHECK(act::IsSupported("ready"));
+    CHECK(act::IsSupported("campfire"));
     CHECK(act::IsSupported("use"));
     CHECK(act::IsSupported("trade"));
     CHECK(act::IsSupported("raid status") && act::IsSupported("raid tankface") && act::IsSupported("raid douse"));

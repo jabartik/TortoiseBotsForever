@@ -35,7 +35,7 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
 
-The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc clear`, `ready`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, party CC picks and behaviour toggles are named there).
+The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc clear`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, party CC picks and behaviour toggles are named there).
 
 ## Player commands (`.bot`)
 
@@ -81,6 +81,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot command <bot> <words>` | Hands the words to that bot through the same path as a whisper, so a macro can route an order without addressing the bot. | [Whisper Commands](whispers.md#the-bot-command-proxy) |
 | `.bot cc <mark> [bot]` / `.bot cc clear [bot]` | Puts a crowd-control mark on your target, through the named bot, your selected bot or the best-suited party bot; `clear` removes it. | [Party Actions](party-actions.md#direct-bot-verbs) |
 | `.bot ready <bot>` | That one bot runs its readiness check and answers it. | [Party Actions](party-actions.md#direct-bot-verbs) |
+| `.bot campfire [bot ...]` | With no fire within 15 yd, the party bot with the highest Cooking lights one next to you; then each bot within 30 yd (all, or the named ones) adds one camp feature the camp lacks. Sit by the fire and the party sits and rests with you. Needs bot camps on. | [Party Actions](party-actions.md#campfire) |
 | `.bot loot [on\|off]` | The corpse-looting toggle over the scope; a bare word flips it. | [Party Actions](party-actions.md#direct-bot-verbs) |
 | `.bot focus <bot\|party> <mark\|clear\|status>` | The raid mark that bot attacks first (`clear` restores Skull), or the mark it holds now. | [Party Actions](party-actions.md#direct-bot-verbs) |
 | `.bot release [bot]` / `.bot corpse run [bot]` (also `.bot corpserun [bot]`) / `.bot learn [bot]` | Releases a dead bot's spirit, sends it back to its corpse, or trains it at a nearby trainer; no name keeps the current scope. | [Party Actions](party-actions.md#direct-bot-verbs) |

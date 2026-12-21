@@ -13,6 +13,7 @@
 
 #include "host/TbAddonChannel.h"
 #include "host/TbAutogear.h"
+#include "host/TbHostCamp.h"
 #include "host/TbHostDowntime.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbPlayerDungeonTele.h"
@@ -127,6 +128,8 @@ void AppendDynamicVerbCaps(std::vector<std::string>& caps)
     AppendFeatureCaps(caps, tbhost::downtime::Enabled(), autogear::IsEnabled(), upkeep::IsEnabled());
     if (player::dungeontele::Enabled())
         caps.push_back("dungeon-teleport");
+    if (tbhost::camp::Enabled())
+        caps.push_back("campfire");
 }
 
 } // namespace addonverbs
