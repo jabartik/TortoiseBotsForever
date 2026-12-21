@@ -27,6 +27,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Your own bot, or a guild bot you control, joins your party. |
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
+| [`.bot dungeon`](#dungeon) | any player with a full group; GM for the rest | Teleports you to a dungeon's meeting stone, then summons the party bots. |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, potions, food and drink, bandages, ammo and thrown weapons, repairs and saves. |
 | [`.bot role`](#roles-and-specs) | owner, hirer, guild bot controller or self | Sets the combat role or a class spec; the kit and gear follow. |
 | [`.bot talents`](#roles-and-specs) | owner, hirer or guild bot controller | Spends free talent points, or resets and re-spends the build. |
@@ -218,6 +219,36 @@ raid needs the bot to be in your group and the instance's own entry rule to pass
   `teleporting`, `trip-pending`, `battleground`, `on-cooldown`, `poor`, plus the shared teleport's. A trip that started and then
   failed to land answers `arrival-refused`.
 - The addon's "Go to" menu entry is not part of this build yet: type the command in chat.
+
+## Dungeon
+
+```text
+.bot dungeon list
+.bot dungeon <dungeon>
+```
+
+`.bot dungeon` takes your group to a dungeon: you are teleported to the dungeon's meeting stone, and once you have landed the
+bots of your group follow you there (the ones left behind that `.bot summon` would bring are summoned through the same bot
+teleport path).
+
+- `list` (or no word) prints one row per dungeon and raid: `TortoiseBots: dungeon list: <key> <min> <max> <dungeon|raid> <stone|entrance> <Name>`.
+- `<dungeon>` matches a key, an alias, the display name with punctuation and spaces folded (`Zul'Farrak` or `zul farrak`), the
+  map id, or a unique prefix. An unknown or ambiguous name answers `unknown-dungeon` and points at the list.
+- You land a few yards in front of the meeting stone, facing it. A dungeon with no usable stone lands outside its entrance (the
+  exit outside the map, or a fixed outside point when it has neither).
+- The bots of your group follow you. Once you have landed, the ones still more than 40 yards away that `.bot summon` would bring
+  are summoned to you. A landing on another map tells you your bots stay where they are. A pending trip that
+  has not landed after 60 seconds is dropped, and logging out drops yours.
+- Rules, each with its code in this order: `disabled` (the switch is off and you are not a GameMaster), `in-combat`, `dead`,
+  `in-flight` (you ride a taxi), `teleporting` (you are being teleported or a dungeon trip of yours is in flight), `in-battleground`
+  (you stand in a battleground or arena), `group-too-small` (fewer than `TortoiseBots.Player.DungeonTeleportMinGroup` online group
+  members, default 5; a player with no party counts as one), `group-roles` (with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`,
+  default 1: at least 1 tank, 1 healer and 3 damage dealers), `on-cooldown` (`TortoiseBots.Player.DungeonTeleportCooldown`, default
+  60 s, 0 to 3600, per character). A GameMaster skips the switch, the group rules and the wait, never the state rules (combat, dead,
+  taxi, teleporting, battleground).
+- The switch is `TortoiseBots.Player.DungeonTeleport` (`0` by default): off leaves the command to GameMasters. Other refusals are
+  `no-destination` when the world data has no stone or entrance for the dungeon, and `teleport-refused` when the server refuses the
+  teleport. The addon advertises the `dungeon-teleport` capability only when the switch is on.
 
 ## Maintenance
 
