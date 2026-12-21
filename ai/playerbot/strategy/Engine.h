@@ -243,6 +243,7 @@ namespace ai
         std::vector<QueuePushInfo>* pushedEntries = nullptr; // set while a lent entry's requeue pushes (loan hand-over)
         float pushedFallbackRelevance = 0.0f;                // the chain's own rank those pushes stand for
         const Event* pushedFallbackEvent = nullptr;          // and its own event
+        bool pushedKeepsRelevance = false;                   // each push stands for its own rank (a continuer)
         Action* lastExecutedAction;
         std::string lastExecutedTrigger; // event source of lastExecutedAction
         bool inDoNextAction = false;
