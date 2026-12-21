@@ -356,6 +356,19 @@ void CampMgr::ClearActiveCamp(uint32 botGuid)
     m_activeCamps.erase(botGuid);
 }
 
+void CampMgr::SetLastEndReason(uint32 botGuid, char const* reason)
+{
+    std::lock_guard<std::mutex> lock(m_activeMutex);
+    m_lastEndReasons[botGuid] = reason ? reason : "unknown";
+}
+
+char const* CampMgr::GetLastEndReason(uint32 botGuid) const
+{
+    std::lock_guard<std::mutex> lock(m_activeMutex);
+    auto const it = m_lastEndReasons.find(botGuid);
+    return it == m_lastEndReasons.end() ? "" : it->second;
+}
+
 bool CampMgr::IsActiveCampOwner(uint32 botGuid) const
 {
     std::lock_guard<std::mutex> lock(m_activeMutex);

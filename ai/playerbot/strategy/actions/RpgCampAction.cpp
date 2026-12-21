@@ -9,12 +9,16 @@
 #include "GameTime.h"
 #include "PlayerbotAIStorage.h"
 #include "Random.h"
+#include "Spell.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "Timer.h"
 #include "World.h"
 #include "WorldSession.h"
 #include <list>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -51,8 +55,21 @@ namespace
 
     // Down by the fire: the core starts its rest only from a sit it is told about (the client's packet calls the same
     // session function), so a bot that only changes its stand state would never rest.
+    // A camp is made on foot and in the bot's own shape: the fire refuses a mounted caster, and a sit needs both.
+    void ReadyOnFoot(Player* bot)
+    {
+        if (bot->IsMounted())
+        {
+            bot->Dismount();
+            bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
+        }
+        if (bot->GetShapeshiftForm() != FORM_NONE)
+            bot->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
+    }
+
     void SitAtFire(Player* bot)
     {
+        ReadyOnFoot(bot);
         if (bot->GetStandState() != UNIT_STAND_STATE_SIT)
             bot->SetStandState(UNIT_STAND_STATE_SIT);
         if (!bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
@@ -219,6 +236,16 @@ bool RpgCampAction::Execute(Event& /*event*/)
     PlayerbotAI::CampSessionState& state = ai->GetCampState();
     uint32 const now = WorldTimer::getMSTime();
 
+    // A `.tb camp now` teleport is still under way: the bot is between places, not off its camp.
+    if (bot->IsBeingTeleported() || !bot->IsInWorld())
+        return false;
+
+    if (bot->IsInFlight())
+    {
+        ai->AbandonCamp("on a flight");
+        return false;
+    }
+
     if (!ai->IsAutonomousCampEligible() || bot->GetMapId() != state.mapId)
     {
         ai->AbandonCamp(bot->GetMapId() != state.mapId ? "map changed" : "no longer free");
@@ -293,11 +320,29 @@ bool RpgCampAction::Execute(Event& /*event*/)
             return false;
         }
 
-        float const fx = bot->GetPositionX() + 2.0f * std::cos(bot->GetOrientation());
-        float const fy = bot->GetPositionY() + 2.0f * std::sin(bot->GetOrientation());
+        ReadyOnFoot(bot);
+        // The fire is placed in front of the caster in the middle of the spell's range (2-3 yd for the three fires): the check
+        // at the end of the cast has no tolerance, so the edge of the range would be refused.
+        float placeDist = 0.0f;
+        if (SpellInfo const* info = sSpellMgr->GetSpellInfo(kit.placementSpell, DIFFICULTY_NONE))
+        {
+            SpellRange const range = Spell::CalcMinMaxRange(bot, nullptr, false, info, true);
+            placeDist = range.Max > 0.0f ? (range.Min + range.Max) / 2.0f : 0.0f;
+        }
+        float const fx = bot->GetPositionX() + placeDist * std::cos(bot->GetOrientation());
+        float const fy = bot->GetPositionY() + placeDist * std::sin(bot->GetOrientation());
         SpellCastTargets targets;
         targets.SetDst(fx, fy, SnapGroundZ(bot, fx, fy, bot->GetPositionZ()), bot->GetOrientation(), bot->GetMapId());
-        bot->CastItemUseSpell(item, kit.placementSpell, targets, ObjectGuid::Empty, { 0, 0, 0 });
+        SpellCastResult const castResult = bot->CastSpell(std::move(targets), kit.placementSpell,
+            CastSpellExtraArgs(TRIGGERED_NONE).SetCastItem(item));
+        if (castResult != SPELL_CAST_OK)
+        {
+            sLog.outString("TortoiseBots: [Camp] %s: fire spell %u refused (cast result %u, placed %.1f yd ahead).",
+                bot->GetName().c_str(), kit.placementSpell, uint32(castResult), placeDist);
+            ai->AbandonCamp("fire spell refused");
+            state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
+            return false;
+        }
 
         state.startedMs = now;
         state.phase = PlayerbotAI::CampPhase::WaitingFireCast;
@@ -319,6 +364,15 @@ bool RpgCampAction::Execute(Event& /*event*/)
         }
         if (result == TortoiseBots::CampCastWaitResult::Failed)
         {
+            std::list<GameObject*> near;
+            bot->GetGameObjectListWithEntryInGrid(near, 0, TortoiseBots::CAMP_FIRE_FIND_RANGE_YD);
+            std::string seen;
+            for (GameObject* go : near)
+                if (go)
+                    seen += " " + std::to_string(go->GetEntry()) + "/focus" + std::to_string(go->GetGOInfo()->GetSpellFocusType()) +
+                        (go->GetOwnerGUID() == bot->GetGUID() ? "/own" : go->GetOwnerGUID().IsEmpty() ? "/world" : "/other");
+            sLog.outString("TortoiseBots: [Camp] %s: no own campfire after the cast (casting %u, objects within %.0f yd:%s).",
+                bot->GetName().c_str(), uint32(isCasting), TortoiseBots::CAMP_FIRE_FIND_RANGE_YD, seen.empty() ? " none" : seen.c_str());
             ai->AbandonCamp("fire not lit");
             state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
             return false;
@@ -398,12 +452,13 @@ bool RpgCampAction::Execute(Event& /*event*/)
     if (state.phase == PlayerbotAI::CampPhase::Camping)
     {
         GameObject* fire = ai->GetGameObject(state.fireGuid);
-        bool const fireGone = !fire || !fire->isSpawned();
+        // Another action walked the bot off: sitting down again where it now stands would rest at nothing.
+        bool const fireGone = !fire || !fire->isSpawned() || bot->GetDistance(fire) > TortoiseBots::CAMP_REST_RANGE_YD;
         uint64_t const elapsedMs = uint64_t(now - state.startedMs);
         bool const inCombat = sServerFacade.IsInCombat(bot);
         if (TortoiseBots::ShouldAbandonCamp(inCombat, bot->IsAlive(), true, true, elapsedMs, state.stayCapMs, fireGone))
         {
-            char const* reason = inCombat ? "combat" : !bot->IsAlive() ? "dead" : fireGone ? "fire out" : "stay over";
+            char const* reason = inCombat ? "combat" : !bot->IsAlive() ? "dead" : fireGone ? "fire out or left" : "stay over";
             if (state.isJoiner && bot->IsAlive() && !inCombat)
                 bot->HandleEmoteCommand(EMOTE_ONESHOT_WAVE);
             ai->AbandonCamp(reason);
@@ -415,7 +470,7 @@ bool RpgCampAction::Execute(Event& /*event*/)
         if (now >= state.nextEmoteMs)
         {
             if (urand(0, 2) == 0)
-                bot->HandleEmoteCommand(TortoiseBots::PickSeatedCampEmote(urand(0, 999)));
+                bot->HandleEmoteCommand(static_cast<Emote>(TortoiseBots::PickSeatedCampEmote(urand(0, 999))));
             state.nextEmoteMs = now + TortoiseBots::CAMP_EMOTE_ROTATE_MS;
         }
 

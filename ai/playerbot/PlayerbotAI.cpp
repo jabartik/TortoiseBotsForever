@@ -2275,6 +2275,7 @@ void PlayerbotAI::AbandonCamp(char const* reason)
         }
 
         sCampMgr.ClearActiveCamp(bot->GetGUID().GetCounter());
+        sCampMgr.SetLastEndReason(bot->GetGUID().GetCounter(), reason);
     }
 
     uint32 const lastCampEndMs = litOwnFire ? std::max<uint32>(1, WorldTimer::getMSTime()) : m_campState.lastCampEndMs;
@@ -3237,6 +3238,19 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     {
         SetAIInternalUpdateDelay(sPlayerbotAIConfig.reactDelay);
         return;
+    }
+
+    // A free bot lighting its fire (a ten second cast) or sitting at one does nothing else: any other action would move it, change
+    // its form or cast over the fire. Combat ends the camp first (OnCombatStarted), and only free bots camp, so no order waits here.
+    if ((m_campState.phase == CampPhase::SettingUp || m_campState.phase == CampPhase::WaitingFireCast ||
+            m_campState.phase == CampPhase::Camping) && !sServerFacade.IsInCombat(bot))
+    {
+        DoSpecificAction("rpg camp", Event("camp hold"), true);
+        if (m_campState.phase != CampPhase::Idle)
+        {
+            SetAIInternalUpdateDelay(500);
+            return;
+        }
     }
 
     SC_PHASE("UpdateAIInternal.DoNextAction", bot ? bot->GetName().c_str() : "(null)");

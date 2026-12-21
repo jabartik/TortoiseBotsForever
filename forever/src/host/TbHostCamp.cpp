@@ -231,6 +231,8 @@ bool HandleNow(ChatHandler* handler, std::vector<std::string> const& words)
     if (!ai->IsAutonomousCampEligible())
         return Fail(handler, bot->GetName() + " may not camp now (camps off, not a free bot, a player's party, below the "
             "minimum level, or in an instance).");
+    if (bot->IsInFlight())
+        return Fail(handler, bot->GetName() + " is on a flight; try again when it lands.");
     ai->AbandonCamp("replaced by .tb camp now");
 
     std::string const mode = words.size() >= 3 ? Lower(words[2]) : "";
@@ -306,12 +308,19 @@ bool HandleStatus(ChatHandler* handler, std::vector<std::string> const& words)
             out << ", fire " << fire->GetEntry() << " " << (unlimited ? std::string("(world)") : std::to_string(leftSec) + " s left")
                 << ", " << int(bot->GetDistance(fire)) << " yd";
         }
+        if (state.phase == PlayerbotAI::CampPhase::MovingToSpot || state.phase == PlayerbotAI::CampPhase::MovingToSeat)
+            out << ", " << int(bot->GetDistance2d(state.x, state.y)) << " yd to go, moving " << (now - state.moveStartedMs) / 1000 << " s"
+                << (bot->IsBeingTeleported() ? ", teleporting" : "");
+        if (Engine* engine = ai->GetCurrentEngine())
+            out << ", last action " << engine->GetLastOutcomeName() << "/" << engine->GetLastOutcomeResult();
         if (state.phase == PlayerbotAI::CampPhase::Camping)
             out << ", sat " << (now - state.startedMs) / 1000 << " of " << state.stayCapMs / 1000 << " s";
         out << ", stand " << uint32(bot->GetStandState()) << ", rest " << (bot->HasAura(TortoiseBots::CAMP_SPELL_REST) ? "on" : "off")
             << ", camp benefits " << (bot->HasAura(TortoiseBots::CAMP_SPELL_BENEFITS) ? "on" : "off")
             << ", cooking " << (sCampMgr.HasFireKits() ? bot->GetSkillValue(sCampMgr.GetFireKits().front().skillId) : 0)
-            << ", eligible " << (ai->IsAutonomousCampEligible() ? "yes" : "no");
+            << ", eligible " << (ai->IsAutonomousCampEligible() ? "yes" : "no")
+            << (*sCampMgr.GetLastEndReason(bot->GetGUID().GetCounter())
+                    ? std::string(", last end: ") + sCampMgr.GetLastEndReason(bot->GetGUID().GetCounter()) : std::string());
         Say(handler, out.str());
         return true;
     }

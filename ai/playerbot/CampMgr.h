@@ -81,6 +81,10 @@ public:
     bool IsActiveCampOwner(uint32 botGuid) const;
     std::vector<ActiveCampInfo> GetActiveCamps() const;
 
+    // Why each bot's last camp ended (a string literal), for `.tb camp status`.
+    void SetLastEndReason(uint32 botGuid, char const* reason);
+    char const* GetLastEndReason(uint32 botGuid) const;
+
 private:
     CampMgr() = default;
     void LoadFireKits();
@@ -93,6 +97,7 @@ private:
 
     mutable std::mutex m_activeMutex;
     std::unordered_map<uint32, ActiveCampInfo> m_activeCamps;
+    std::unordered_map<uint32, char const*> m_lastEndReasons;
 };
 
 }  // namespace TortoiseBots

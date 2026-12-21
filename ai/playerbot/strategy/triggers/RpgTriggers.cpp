@@ -925,7 +925,7 @@ bool RpgCampTrigger::IsActive()
     if (state.phase != PlayerbotAI::CampPhase::Idle)
         return true;
 
-    if (sServerFacade.IsInCombat(bot) || !ai->IsAutonomousCampEligible())
+    if (sServerFacade.IsInCombat(bot) || bot->IsInFlight() || !ai->IsAutonomousCampEligible())
         return false;
 
     uint32 const now = WorldTimer::getMSTime();
@@ -962,11 +962,9 @@ bool RpgCampTrigger::IsActive()
             ai::camp::StartJoin(ai, bot, fire, false);
             return true;
         }
-        if (!spot || spotFire)
-        {
-            state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
-            return false;
-        }
+        // Never a second fire next to one that burns already.
+        state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
+        return false;
     }
 
     int const fireKit = ai::camp::PickFireKitFor(bot);

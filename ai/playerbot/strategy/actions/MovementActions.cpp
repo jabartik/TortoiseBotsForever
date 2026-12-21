@@ -3633,6 +3633,9 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
 
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite, bool supportWalkRouteGuard, bool keepWalkStart)
 {
+    // A free bot sitting at its campfire stays there: only the camp's own end (its time, combat, the fire going out) stands it up.
+    if (ai->GetCampState().phase == PlayerbotAI::CampPhase::Camping)
+        return false;
     TortoiseBots::perfguard::ScopedStep perfWork("movement");
     AI_VALUE(LastMovement&, "last movement").plannedRouteEndSet = false;
     AI_VALUE(LastMovement&, "last movement").plannedRouteEndFull = false;
@@ -3677,6 +3680,8 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, 
 
 bool MovementAction::MoveTo(Unit* target, float distance, const char* castCancelSite)
 {
+    if (ai->GetCampState().phase == PlayerbotAI::CampPhase::Camping)
+        return false;
     LastMovement& unitMove = AI_VALUE(LastMovement&, "last movement");
     ++unitMove.moveTries;
     unitMove.moveFailReason = MOVE_FAIL_NONE;
