@@ -72,10 +72,10 @@ class QuestTravelReload(unittest.TestCase):
         # clears the saved sliced-pick resumes before the old destinations are freed.
         self.assertIn("AdvanceTravelDestinationGeneration();", body)
         self.assertIn('GetValue<FutureDestinations*>("future travel destinations")', body)
-        self.assertIn("*future = FutureDestinations();", body)
+        self.assertIn("future->InvalidateForReload();", body)
         self.assertIn("InvalidateTravelPickResumes();", body)
         self.assertLess(body.index("AdvanceTravelDestinationGeneration();"), body.index("delete dest;"))
-        self.assertLess(body.index("*future = FutureDestinations();"), body.index("delete dest;"))
+        self.assertLess(body.index("future->InvalidateForReload();"), body.index("delete dest;"))
         self.assertLess(body.index("InvalidateTravelPickResumes();"), body.index("delete dest;"))
         # The map rebuild takes the exclusive destination lock; async readers take it shared.
         self.assertIn("std::unique_lock<std::shared_mutex> writeLock(destinationReloadMutex);", body)
@@ -94,6 +94,10 @@ class QuestTravelReload(unittest.TestCase):
         self.assertIn("sTravelPickScans.clear();", chooser)
         self.assertIn("generation_ = TravelDestinationGeneration();", values)
         self.assertIn("generation_ == TravelDestinationGeneration()", values)
+        self.assertIn("futureDestinations->reloaded()", chooser)
+        self.assertIn("TravelInvalidFutureReason(", chooser)
+        self.assertIn("reloaded_ = true;", values)
+        self.assertIn("reloaded_ = false;", values)
 
 
 if __name__ == "__main__":

@@ -124,10 +124,19 @@ namespace ai
         {
             future_ = std::move(future);
             generation_ = TravelDestinationGeneration();
+            reloaded_ = false;
             return *this;
         }
 
+        void InvalidateForReload()
+        {
+            future_ = std::future<PartitionedTravelList>();
+            generation_ = 0;
+            reloaded_ = true;
+        }
+
         bool valid() const { return future_.valid() && generation_ == TravelDestinationGeneration(); }
+        bool reloaded() const { return reloaded_; }
         std::future_status wait_for(std::chrono::seconds const& timeout) const { return future_.wait_for(timeout); }
         PartitionedTravelList get() { return future_.get(); }
         std::uint64_t generation() const { return generation_; }
@@ -135,6 +144,7 @@ namespace ai
     private:
         std::future<PartitionedTravelList> future_;
         std::uint64_t generation_ = 0;
+        bool reloaded_ = false;
     };
 
     typedef std::set<uint32> focusQuestTravelList;
