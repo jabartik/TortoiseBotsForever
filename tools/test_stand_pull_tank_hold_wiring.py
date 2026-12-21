@@ -314,6 +314,11 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("DungeonRun::kBodyPullScanYd", block)
         self.assertIn("if (p.inert || p.evading)", block)
         self.assertIn("f.bodyPullReachFor = rec.run.bodyScanGuid;", block)
+        # Both patrol sources feed reach.patrols (the stand rule): its own waypoint path or a distinct living waypoint leader.
+        self.assertIn("ObjectAccessor::GetCreature(*c.lead, p.guid)", block)
+        self.assertIn("WalksWaypointPath(creature)", block)
+        self.assertIn("leader != creature && leader->IsAlive() && WalksWaypointPath(leader)", block)
+        self.assertIn("reach.patrols = ownWaypoint || followsWaypointLeader;", block)
         self.assertIn("TankWalkOrder", POLICY)
         self.assertIn("StandFightBackPartyNotAtFight", POLICY)
         self.assertIn("BodyPullPartyAtFight", POLICY)

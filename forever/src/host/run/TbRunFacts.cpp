@@ -4954,6 +4954,18 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 reach.y = p.y;
                 reach.z = p.z;
                 reach.reachYd = p.reachYd;
+                // #1265: a walking patrol on the way is waited for, not paused on (the stand rule's two reads). Left false
+                // when the creature cannot be resolved.
+                Creature* const creature = ObjectAccessor::GetCreature(*c.lead, p.guid);
+                if (creature)
+                {
+                    bool const ownWaypoint = WalksWaypointPath(creature);
+                    bool followsWaypointLeader = false;
+                    if (CreatureGroup* group = creature->GetFormation())
+                        if (Creature* leader = group->GetLeader())
+                            followsWaypointLeader = leader != creature && leader->IsAlive() && WalksWaypointPath(leader);
+                    reach.patrols = ownWaypoint || followsWaypointLeader;
+                }
                 // TortoiseBots.Run.BodyPullFloorFilter: a unit more than kBodyPullFloorDz off the scanned point's height
                 // is counted only while a direct sight line or a navmesh route from the tank reaches it (another floor
                 // below or above the way cannot wake on it).
