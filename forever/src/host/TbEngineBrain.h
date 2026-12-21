@@ -180,6 +180,11 @@ bool ConfigReady();
 std::string ServerBotsJson();
 std::string ServerDiagnosticsJson();
 
+// Bot camping summary & remaining shared Camping cooldown (empty / 0 when camps are off or the engine is not built in).
+bool CampEnabled();
+std::string CampSummary(Player* bot);
+uint32 CampCooldownSec(Player* bot);
+
 // The engine's XP multiplier for bots (rates.bot_xp_mult). 1.0 before the engine config is loaded.
 float BotXpRate();
 

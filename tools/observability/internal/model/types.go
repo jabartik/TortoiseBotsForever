@@ -85,6 +85,10 @@ type BotSnapshot struct {
 	// "cooldown", ...); TravelDist the yards left (-1 when idle).
 	TravelStatus string `json:"travel_status,omitempty"`
 	TravelDist   int32  `json:"travel_dist,omitempty"`
+	// Camp is the bot's best campfire and placeable camp features (e.g.
+	// "Journeyman fire · Molten Foundry T3"); omitted when camps are off.
+	Camp            string `json:"camp,omitempty"`
+	CampCooldownSec uint32 `json:"camp_cd_s,omitempty"`
 	// AiVisits counts AI updates since login; AiAgeMs is ms since the last.
 	AiVisits uint32 `json:"ai_visits,omitempty"`
 	AiAgeMs  uint32 `json:"ai_age_ms,omitempty"`

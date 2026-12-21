@@ -471,6 +471,33 @@ uint32 FireCooldownMs(Player* bot, int fireKit)
     return left > 0 ? uint32(left) : 1;
 }
 
+uint32 CampCooldownSec(Player* bot)
+{
+    if (!bot || !sPlayerbotAIConfig.campEnabled)
+        return 0;
+    uint32 maxMs = 0;
+    std::vector<TortoiseBots::CampFeatureKit> const& features = sCampMgr.GetFeatureKits();
+    if (!features.empty())
+        maxMs = std::max(maxMs, FeatureCooldownMs(bot, 0));
+    int const fireKit = PickFireKitFor(bot);
+    if (fireKit >= 0)
+        maxMs = std::max(maxMs, FireCooldownMs(bot, fireKit));
+    return maxMs ? (maxMs + 999) / 1000 : 0;
+}
+
+std::string CampSummaryFor(Player* bot)
+{
+    if (!bot || !sPlayerbotAIConfig.campEnabled)
+        return {};
+    uint8 const race = bot->GetRace();
+    uint64_t const raceBit = race > 0 && race <= 64 ? (uint64_t(1) << (race - 1)) : 0;
+    return TortoiseBots::FormatBotCampSummary(
+        sCampMgr.GetFireKits(),
+        sCampMgr.GetFeatureKits(),
+        [bot](uint32_t skillId) { return uint32_t(bot->GetSkillValue(skillId)); },
+        raceBit);
+}
+
 bool BeginFeatureJob(Player* bot, GameObject* fire, int featureKit, float angle, bool byOrder)
 {
     std::vector<TortoiseBots::CampFeatureKit> const& kits = sCampMgr.GetFeatureKits();

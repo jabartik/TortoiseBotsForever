@@ -20,6 +20,7 @@
 #include "runtime/HireLifecycle.h"
 #include "runtime/policy/provision/ProfessionSnapshotPolicy.h"
 #include "TbBotMgr.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbHostAltBots.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
@@ -195,6 +196,11 @@ RosterRow ToRosterRow(Player* bot, bool grouped)
     row.grouped = grouped;
     row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
     row.className = ClassName(bot->GetClass());
+    if (TortoiseBots::engine::CampEnabled())
+    {
+        row.camp = TortoiseBots::engine::CampSummary(bot);
+        row.campCdSec = TortoiseBots::engine::CampCooldownSec(bot);
+    }
     return row;
 }
 
@@ -214,6 +220,11 @@ ClaimedRow ToClaimedRow(Player* requester, std::uint32_t guidLow, bool isAlt)
         row.grouped = InRequesterGroup(requester, bot);
         row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
         row.profs = ClaimedProfsOf(bot);
+        if (TortoiseBots::engine::CampEnabled())
+        {
+            row.camp = TortoiseBots::engine::CampSummary(bot);
+            row.campCdSec = TortoiseBots::engine::CampCooldownSec(bot);
+        }
     }
     else if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid))
     {

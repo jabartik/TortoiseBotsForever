@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace TortoiseBots
@@ -85,7 +87,161 @@ struct CampFeatureKit
     bool isCreature = false;
     uint32_t replaces[2] = { 0, 0 };    // gameobject entries it may be placed over
     uint32_t replacesNpc = 0;           // or the creature entry
+    std::string name;                   // gameobject or creature display name
 };
+
+inline char const* CampFireLabel(uint32_t placementSpell)
+{
+    if (placementSpell == CAMP_FIRE_SPELL_BASIC)
+        return "Basic fire";
+    if (placementSpell == CAMP_FIRE_SPELL_JOURNEYMAN)
+        return "Journeyman fire";
+    if (placementSpell == CAMP_FIRE_SPELL_EXPERT)
+        return "Expert fire";
+    return "";
+}
+
+inline uint8_t CampFeatureTier(std::vector<CampFeatureKit> const& kits, size_t index, uint8_t depth = 0)
+{
+    if (index >= kits.size() || depth >= 8)
+        return 1;
+    CampFeatureKit const& kit = kits[index];
+    uint8_t bestPrev = 0;
+    for (size_t i = 0; i < kits.size(); ++i)
+    {
+        if (i == index)
+            continue;
+        CampFeatureKit const& prev = kits[i];
+        bool const replacesPrev = prev.isCreature
+            ? (kit.replacesNpc != 0 && kit.replacesNpc == prev.entry)
+            : (prev.entry != 0 && (kit.replaces[0] == prev.entry || kit.replaces[1] == prev.entry));
+        if (replacesPrev)
+        {
+            uint8_t const t = CampFeatureTier(kits, i, uint8_t(depth + 1));
+            if (t > bestPrev)
+                bestPrev = t;
+        }
+    }
+    return uint8_t(bestPrev + 1);
+}
+
+inline bool CampFeatureInChain(std::vector<CampFeatureKit> const& kits, size_t index)
+{
+    if (index >= kits.size())
+        return false;
+    CampFeatureKit const& kit = kits[index];
+    if (kit.replaces[0] || kit.replaces[1] || kit.replacesNpc)
+        return true;
+    for (size_t i = 0; i < kits.size(); ++i)
+    {
+        if (i == index)
+            continue;
+        CampFeatureKit const& other = kits[i];
+        bool const replacedByOther = kit.isCreature
+            ? (other.replacesNpc != 0 && other.replacesNpc == kit.entry)
+            : (kit.entry != 0 && (other.replaces[0] == kit.entry || other.replaces[1] == kit.entry));
+        if (replacedByOther)
+            return true;
+    }
+    return false;
+}
+
+inline bool CampFeatureTransitivelyReplacedBy(std::vector<CampFeatureKit> const& kits, size_t lowerIdx, size_t upperIdx,
+    uint8_t depth = 0)
+{
+    if (lowerIdx == upperIdx || lowerIdx >= kits.size() || upperIdx >= kits.size() || depth >= 8)
+        return false;
+    CampFeatureKit const& lower = kits[lowerIdx];
+    CampFeatureKit const& upper = kits[upperIdx];
+    bool const direct = lower.isCreature
+        ? (upper.replacesNpc != 0 && upper.replacesNpc == lower.entry)
+        : (lower.entry != 0 && (upper.replaces[0] == lower.entry || upper.replaces[1] == lower.entry));
+    if (direct)
+        return true;
+    for (size_t mid = 0; mid < kits.size(); ++mid)
+    {
+        if (mid == lowerIdx || mid == upperIdx)
+            continue;
+        CampFeatureKit const& m = kits[mid];
+        bool const upperReplacesMid = m.isCreature
+            ? (upper.replacesNpc != 0 && upper.replacesNpc == m.entry)
+            : (m.entry != 0 && (upper.replaces[0] == m.entry || upper.replaces[1] == m.entry));
+        if (upperReplacesMid && CampFeatureTransitivelyReplacedBy(kits, lowerIdx, mid, uint8_t(depth + 1)))
+            return true;
+    }
+    return false;
+}
+
+// One-line summary of what a bot brings to a camp: best campfire (from Cooking) and the highest-tier camp feature(s) it
+// can place in each upgrade chain, e.g. "Journeyman fire · Molten Foundry T3". Empty when the bot has neither.
+template <typename SkillRankFn>
+inline std::string FormatBotCampSummary(std::vector<CampFireKit> const& fireKits,
+    std::vector<CampFeatureKit> const& featureKits, SkillRankFn skillRank, uint64_t raceBit)
+{
+    std::string fireLabel;
+    if (!fireKits.empty())
+    {
+        uint32_t const cookingSkill = fireKits.front().skillId;
+        int const bestFire = PickBestFireKit(fireKits, cookingSkill, skillRank(cookingSkill));
+        if (bestFire >= 0)
+            fireLabel = CampFireLabel(fireKits[size_t(bestFire)].placementSpell);
+    }
+
+    std::vector<size_t> qualified;
+    for (size_t i = 0; i < featureKits.size(); ++i)
+    {
+        CampFeatureKit const& kit = featureKits[i];
+        if (!kit.placementSpell || !kit.itemId || !kit.entry || !kit.skillId || kit.name.empty())
+            continue;
+        if (kit.raceMask && raceBit && !(kit.raceMask & raceBit))
+            continue;
+        uint32_t const rank = skillRank(kit.skillId);
+        if (rank == 0 || rank < kit.requiredRank)
+            continue;
+        qualified.push_back(i);
+    }
+
+    std::vector<size_t> top;
+    for (size_t i : qualified)
+    {
+        bool superseded = false;
+        for (size_t j : qualified)
+        {
+            if (CampFeatureTransitivelyReplacedBy(featureKits, i, j))
+            {
+                superseded = true;
+                break;
+            }
+        }
+        if (!superseded)
+            top.push_back(i);
+    }
+
+    std::sort(top.begin(), top.end(), [&](size_t a, size_t b)
+    {
+        if (featureKits[a].skillId != featureKits[b].skillId)
+            return featureKits[a].skillId < featureKits[b].skillId;
+        if (featureKits[a].requiredRank != featureKits[b].requiredRank)
+            return featureKits[a].requiredRank > featureKits[b].requiredRank;
+        return featureKits[a].name < featureKits[b].name;
+    });
+
+    std::string features;
+    for (size_t idx : top)
+    {
+        if (!features.empty())
+            features += " / ";
+        features += featureKits[idx].name;
+        if (CampFeatureInChain(featureKits, idx))
+            features += " T" + std::to_string(CampFeatureTier(featureKits, idx));
+    }
+
+    if (fireLabel.empty())
+        return features;
+    if (features.empty())
+        return fireLabel;
+    return fireLabel + " \xC2\xB7 " + features;
+}
 
 inline bool CampFeatureReplacesEntry(CampFeatureKit const& kit, uint32_t entry, bool isCreature)
 {

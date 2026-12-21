@@ -67,6 +67,8 @@ struct RosterRow
     bool grouped = false;
     std::string location;
     std::string className;
+    std::string camp;
+    std::uint32_t campCdSec = 0;
 };
 
 // One guild-tab row (TB's TBM:CLAIMED shape): a guild bot or an own alt playing
@@ -85,6 +87,8 @@ struct ClaimedRow
     std::string profs = "-";
     std::uint32_t isAlt = 0;
     std::string className;
+    std::string camp;
+    std::uint32_t campCdSec = 0;
 };
 
 // TB's claimed-row professions field (runtime/policy/hire/ClaimedProfsPolicy.h):
@@ -146,11 +150,22 @@ inline std::string RosterBegin(std::size_t count)
 
 inline std::string RosterLine(RosterRow const& row)
 {
-    // TB's field order exactly (Info.cpp HandleRoster); older addons read the
-    // first six fields and ignore the class-name tail.
-    return "TBM:ROSTER|" + std::to_string(row.guidLow) + "|" + addon::pure::Safe(row.name) + "|" +
+    // TB's field order (Info.cpp HandleRoster): older addons read the first six
+    // fields and ignore the tail. When camp info is appended, field 7 carries
+    // "-" for ccMark so TBFM's f7/f8 split keeps className in field 8.
+    std::string line = "TBM:ROSTER|" + std::to_string(row.guidLow) + "|" + addon::pure::Safe(row.name) + "|" +
         std::to_string(row.classId) + "|" + addon::pure::Safe(row.state) + "|" + (row.grouped ? "1" : "0") + "|" +
-        addon::pure::Safe(row.location) + "|" + addon::pure::Safe(row.className);
+        addon::pure::Safe(row.location) + "|";
+    if (!row.camp.empty() || row.campCdSec > 0)
+    {
+        line += "-|" + addon::pure::Safe(row.className) + "|" +
+            (row.camp.empty() ? "-" : addon::pure::Safe(row.camp)) + "|" + std::to_string(row.campCdSec);
+    }
+    else
+    {
+        line += addon::pure::Safe(row.className);
+    }
+    return line;
 }
 
 inline std::string AltBotsLine(std::vector<std::string> const& names)
@@ -176,11 +191,14 @@ inline std::string ClaimedBegin(std::size_t count)
 
 inline std::string ClaimedLine(ClaimedRow const& row)
 {
-    return "TBM:CLAIMED|" + std::to_string(row.guidLow) + "|" + addon::pure::Safe(row.name) + "|" +
+    std::string line = "TBM:CLAIMED|" + std::to_string(row.guidLow) + "|" + addon::pure::Safe(row.name) + "|" +
         std::to_string(row.classId) + "|" + std::to_string(row.level) + "|" + addon::pure::Safe(row.state) + "|" +
         (row.grouped ? "1" : "0") + "|" + addon::pure::Safe(row.location) + "|" + std::to_string(row.gearLocked) +
         "|" + addon::pure::Safe(row.profs) + "|" + std::to_string(row.isAlt) + "|" +
         addon::pure::Safe(row.className);
+    if (!row.camp.empty() || row.campCdSec > 0)
+        line += "|" + (row.camp.empty() ? "-" : addon::pure::Safe(row.camp)) + "|" + std::to_string(row.campCdSec);
+    return line;
 }
 
 inline std::string BotStateBegin(std::size_t count)

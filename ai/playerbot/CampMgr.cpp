@@ -166,9 +166,10 @@ void CampMgr::LoadFeatureKits()
         {
             if (effect.IsEffect(SPELL_EFFECT_TRANS_DOOR) || effect.IsEffect(SPELL_EFFECT_SUMMON_OBJECT_WILD))
             {
-                if (sObjectMgr->GetGameObjectTemplate(uint32(effect.MiscValue)))
+                if (GameObjectTemplate const* go = sObjectMgr->GetGameObjectTemplate(uint32(effect.MiscValue)))
                 {
                     kit.entry = uint32(effect.MiscValue);
+                    kit.name = go->name;
                     break;
                 }
             }
@@ -189,6 +190,7 @@ void CampMgr::LoadFeatureKits()
                     {
                         kit.entry = uint32(effect.MiscValue);
                         kit.isCreature = true;
+                        kit.name = creature->Name;
                         break;
                     }
                 }
