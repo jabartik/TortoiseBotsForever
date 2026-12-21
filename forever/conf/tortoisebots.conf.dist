@@ -1546,6 +1546,30 @@ TortoiseBots.Run.PatrollerShotGate = 0
 TortoiseBots.Run.StandPullShotLosAhead = 0
 
 #
+#    TortoiseBots.Run.StandPullAssistClear
+#        Description: On a stand-pull pull row carrying flag 1048576 (a pull with 8192 and 16777216, never 536870912 or
+#                     2147483648), hold the shot while another eligible creature outside the authored pack (not an exact
+#                     row member) can assist the target now or at its 0-2.25 s predicted positions, within the core's
+#                     10 yd assistance radius plus StandPullAssistMarginYd. The hold logs stand-assist-hold, repeats
+#                     every 5 s, logs stand-assist-clear once on clearance and pauses after 120 s with
+#                     stand-assist-timeout naming the blockers. 0 keeps today's shot. Re-read by .reload config; a
+#                     running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullAssistClear = 0
+
+#
+#    TortoiseBots.Run.StandPullAssistMarginYd
+#        Description: Extra distance (0-5 yd, clamped; default 0.5) over the core's 10 yd assistance radius within which
+#                     another eligible creature blocks an assist-clear stand-pull shot. Read at load and on .reload
+#                     config; a running run uses the new value on its next tick.
+#        Default:     0.5
+#
+
+TortoiseBots.Run.StandPullAssistMarginYd = 0.5
+
+#
 #    TortoiseBots.Run.StallShortStepOff
 #        Description: Only with AiPlayerbot.DungeonRunStallGuards on: a walk goal closer than 3.75 yd needs only 80% of
 #                     its distance in motion, not 3 yd, so a short step-off (line of sight) is not abandoned as a stall.
