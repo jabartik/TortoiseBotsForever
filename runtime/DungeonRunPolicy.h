@@ -14828,6 +14828,8 @@ inline void NoteTaskBagsLog(Run& r, Facts const& f, PlanStep const& s, std::stri
 inline bool TorchChainRow(PlanStep const& s);
 inline bool CurrentVerifiedHolder(Run const& r, Facts const& f, PlanStep const& s, std::string& holder);
 inline void TorchChainUnreadable(Run& r, Facts const& f, PlanStep const& s);
+inline bool TorchChainGoneHandled(Run& r, Facts const& f, PlanStep const& s, const std::string& answer,
+    const char* logEvent);
 
 TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr)
 {
@@ -15774,23 +15776,9 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     }
     // The torch chain row's gone reply (#1265 step 843): a party bot that holds the item now credits the row, and an unclean
     // read is retried once, before the missing-item and decay verdicts below. Never on a historic hold alone.
-    if (s && facts && TorchChainRow(*s) && order.compare(0, 5, "loot ") == 0 && LootBodyGoneText(answer))
-    {
-        std::string holder;
-        if (CurrentVerifiedHolder(r, *facts, *s, holder))
-        {
-            r.corpses.erase(s->entry);
-            NoteTaskBagsLog(r, *facts, *s, "loot credit (refusal)");
-            NextStep(r, "loot " + std::to_string(s->entry) + ": the corpse is gone, but " + holder + " already carries item " +
-                std::to_string(s->item));
-            return;
-        }
-        if (TaskBagsUnclean(*facts, r))
-        {
-            TorchChainUnreadable(r, *facts, *s);
-            return;
-        }
-    }
+    if (s && facts && order.compare(0, 5, "loot ") == 0 &&
+        TorchChainGoneHandled(r, *facts, *s, answer, "loot credit (refusal)"))
+        return;
     // A loot order that named the row's own unit's corpse and was refused because that body is gone (its guid no longer
     // resolves) or empty: the plan's own entry@point target is tried before gone-is-done counts the row or it pauses.
     // (`open` orders never carry the fact guid.)
@@ -40067,6 +40055,31 @@ inline void TorchChainUnreadable(Run& r, Facts const& f, PlanStep const& s)
         " is incomplete or for another row: retrying once next tick";
 }
 
+// The torch chain row's gone answer (an immediate refusal or a delayed task failure): a party bot that holds the item
+// now credits the row, and an unclean bag read is retried once; a clean empty read and a historic hold alone fall
+// through to the missing-item and decay verdicts.
+inline bool TorchChainGoneHandled(Run& r, Facts const& f, PlanStep const& s, const std::string& answer,
+    const char* logEvent)
+{
+    if (!TorchChainRow(s) || !LootBodyGoneText(answer))
+        return false;
+    std::string holder;
+    if (CurrentVerifiedHolder(r, f, s, holder))
+    {
+        r.corpses.erase(s.entry);
+        NoteTaskBagsLog(r, f, s, logEvent);
+        NextStep(r, "loot " + std::to_string(s.entry) + ": the corpse is gone, but " + holder +
+            " already carries item " + std::to_string(s.item));
+        return true;
+    }
+    if (TaskBagsUnclean(f, r))
+    {
+        TorchChainUnreadable(r, f, s);
+        return true;
+    }
+    return false;
+}
+
 inline void UpdateItemSighting(Run& r, Facts const& f, PlanStep const& s)
 {
     if (!s.item || (f.taskBagsRow != static_cast<std::size_t>(-1) && f.taskBagsRow != r.step))
@@ -40297,6 +40310,13 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             openCarrier = chosen;
             openHasItem = true;
         }
+    }
+    // An unsent torch chain row with an unclean bag read waits for a fresh read before a stale positive flag can credit
+    // the row, record the hold or send a fresh pickup (#1265 step 843).
+    if (TorchChainRow(s) && !r.orderSent && TaskBagsUnclean(f, r))
+    {
+        TorchChainUnreadable(r, f, s);
+        return;
     }
     if (s.kind == PlanStepKind::Loot && s.item && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
         r.heldItems.insert(s.item);
@@ -40683,6 +40703,10 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
                 std::to_string(s.item) + " is noted missing too");
             return;
         }
+        // The torch chain row's delayed gone reply (#1265 step 843): a party bot that holds the item now credits the
+        // row, and an unclean read is retried once, before the missing-item and decay verdicts below.
+        if (TorchChainGoneHandled(r, f, s, f.taskText, "loot credit (failure)"))
+            return;
         // The order named the row's own unit's corpse and the answer says that body is gone or empty (it despawned on the
         // walk, or its loot was taken): the plan's own entry@point target is tried before gone-is-done counts the row, the
         // item is counted missing or the row given up. A gone-is-done row is done when that search finds nothing.
