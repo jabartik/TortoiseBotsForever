@@ -1,4 +1,6 @@
 #include "host/TbHostCamp.h"
+// Before the engine headers: their sLog would replace the core logger this header logs with.
+#include "host/TbWorldWrite.h"
 
 #include "playerbot/playerbot.h"
 #include "playerbot/CampMgr.h"
@@ -10,7 +12,6 @@
 #include "TbBotMgr.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbWorldQueryHelpers.h"
-#include "host/TbWorldWrite.h"
 
 #include "CharacterCache.h"
 #include "Chat.h"
