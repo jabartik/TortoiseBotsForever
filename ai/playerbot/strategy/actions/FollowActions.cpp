@@ -7,6 +7,7 @@
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "../../../../runtime/RemoteCommanderPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/LootObjectStack.h"
@@ -44,6 +45,16 @@ namespace
 bool FollowAction::Execute(Event& event)
 {
     SetDuration(sPlayerbotAIConfig.reactDelay);
+    // A direct step's follower crosses on one spline across the hole: the
+    // follow that wakes after the order's sleep must not clear it before the
+    // follower lands (Follow() would clear the spline and plan a navmesh route).
+    LastMovement const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    if (TortoiseBots::RemoteCommander::DirectFollowerSplineRunning(
+            bot->movespline && bot->movespline->Initialized(),
+            !bot->movespline || bot->movespline->Finalized(),
+            bot->movespline ? bot->movespline->GetId() : 0,
+            lastMove.directFollowerSplineId))
+        return true;
     bool moved = false;
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
     Formation* formation = AI_VALUE(Formation*, "formation");

@@ -626,6 +626,19 @@ static void TestDirectVerdict()
     CHECK(ChooseDirectJoin(std::nanf(""), 0.0f, true, false, -1.0f) == DirectJoin::None);
     CHECK(ChooseDirectJoin(10.0f, 0.0f, false, true, std::nanf("")) == DirectJoin::None);
     CHECK(kDirectMaxSleepMs == 4000);
+
+    // A direct step's sleep covers the whole straight spline: a 9 s follower
+    // crossing (63 yd at 7 yd/s) keeps the follower on its spline until it
+    // lands, capped at 10 s; the lead's walk still caps at 4 s.
+    CHECK(kDirectFollowerMaxSleepMs == 10000);
+    CHECK(DirectMoveSleepMs(63.0f, 7.0f, 100, true) == 9100);
+    CHECK(DirectMoveSleepMs(63.0f, 7.0f, 100, false) == 4000);
+    CHECK(DirectMoveSleepMs(80.0f, 7.0f, 100, true) == 10000);
+    // The woken follow stays off the spline the follower's direct step launched.
+    CHECK(DirectFollowerSplineRunning(true, false, 42, 42));
+    CHECK(!DirectFollowerSplineRunning(true, true, 42, 42));   // landed
+    CHECK(!DirectFollowerSplineRunning(true, false, 43, 42));  // another spline
+    CHECK(!DirectFollowerSplineRunning(true, false, 42, 0));   // not a direct follower
 }
 
 static void TestMoveVerdict()

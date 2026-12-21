@@ -2196,8 +2196,9 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
     if (o.verb == "move-direct")
     {
         // CommanderMoveDirect for the lead (Commander.cpp:3810): a straight walk (no path) to the point; the AI would re-plan it on the navmesh at its next
-        // step (the stay spot is ahead), so it sleeps for the walk, at most 4 s (RemoteCommander::kDirectMaxSleepMs), and not in a fight. The point's z is
-        // the floor the judge read under it.
+        // step (the stay spot is ahead), so it sleeps for the walk, at most 4 s (RemoteCommander::kDirectMaxSleepMs), and not in a fight. A follower's
+        // crossing is one spline across the hole: its sleep covers the whole spline, capped at 10 s (kDirectFollowerMaxSleepMs), and a woken follow
+        // stays off that spline until it lands. The point's z is the floor the judge read under it.
         // R6 (review item 7, round 2): the straight line is read again where it is walked (the judge read it when the order was made; the bot may have moved since),
         // with the same move rule as the judge (TbRunLiquid.h): wet samples only as the contiguous prefix that holds the bot's own spot, the end dry.
         // Review fix 4: the order was queued up to 15 s ago for a bot on map `o.map`. A bot that is teleporting (GetMap() asserts with no map) or stands on another
@@ -2268,14 +2269,16 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
             init.MovebyPath(route);
             init.SetWalk(false);
             init.Launch();
+            // The crossing is one spline: record it so a woken follow does not clear it before the follower lands (FollowAction::Execute).
+            ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().directFollowerSplineId =
+                bot->movespline ? bot->movespline->GetId() : 0;
             if (!bot->IsInCombat())
             {
                 float length = 0.0f;
                 for (std::size_t i = 1; i < route.size(); ++i)
                     length += (route[i] - route[i - 1]).length();
-                float const speed = bot->GetSpeed(MOVE_RUN) > 1.0f ? bot->GetSpeed(MOVE_RUN) : 7.0f;
-                ai->SetActionDuration(std::min<uint32>(uint32(length / speed * 1000.0f) + sPlayerbotAIConfig.reactDelay,
-                    RemoteCommander::kDirectMaxSleepMs));
+                float const speed = bot->GetSpeed(MOVE_RUN);
+                ai->SetActionDuration(RemoteCommander::DirectMoveSleepMs(length, speed, sPlayerbotAIConfig.reactDelay, true));
             }
             // A follower crossing ends on the follow shortcut: that is not a hold.
             ai->SetRunHoldActive(false);
@@ -2294,8 +2297,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
         {
             float const dx = o.x - bot->GetPositionX(), dy = o.y - bot->GetPositionY(), dz = o.z - bot->GetPositionZ();
             float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
-            float const speed = bot->GetSpeed(MOVE_RUN) > 1.0f ? bot->GetSpeed(MOVE_RUN) : 7.0f;
-            ai->SetActionDuration(std::min<uint32>(uint32(length / speed * 1000.0f) + sPlayerbotAIConfig.reactDelay, 4000u));
+            float const speed = bot->GetSpeed(MOVE_RUN);
+            ai->SetActionDuration(RemoteCommander::DirectMoveSleepMs(length, speed, sPlayerbotAIConfig.reactDelay, false));
         }
         bool const staying = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
         if (staying)

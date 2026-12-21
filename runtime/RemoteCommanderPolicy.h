@@ -2052,11 +2052,32 @@ constexpr float kDirectLosHeight = 2.0f;
 // behind a corner thus never walks its own straight line through it (Uldaman's
 // scorpid pit: the followers stood on the pit floor, a 2.5 yd ledge below the
 // ramp, and saw the point over it). Its AI sleeps for the walk, at most
-// kDirectMaxSleepMs, so a bot attacked on the way still reacts.
+// kDirectMaxSleepMs (the lead's cap: a bot attacked on the way still reacts);
+// a follower's crossing is one spline across the hole, so its sleep covers the
+// whole spline up to kDirectFollowerMaxSleepMs and the follow does not wake
+// mid-crossing to plan a navmesh route along the break.
 constexpr float kDirectNearLead = 5.0f;
 constexpr float kDirectNearLeadVertical = 1.0f;
 constexpr uint32_t kDirectMaxSleepMs = 4000;
+constexpr uint32_t kDirectFollowerMaxSleepMs = 10000;
 constexpr float kDirectMaxGatherPath = 40.0f;
+
+// How long a direct step's action sleeps for its straight walk: the whole
+// spline at the bot's run speed plus the reaction delay, capped at the lead's
+// 4 s or a follower's 10 s. A speed below 1 yd/s falls back to 7 yd/s.
+inline uint32_t DirectMoveSleepMs(float lengthYd, float speedYdPerSec, uint32_t reactDelayMs, bool follower)
+{
+    float const speed = speedYdPerSec > 1.0f ? speedYdPerSec : 7.0f;
+    uint32_t const whole = static_cast<uint32_t>(lengthYd / speed * 1000.0f) + reactDelayMs;
+    return std::min<uint32_t>(whole, follower ? kDirectFollowerMaxSleepMs : kDirectMaxSleepMs);
+}
+
+// True while the spline a direct follower launched is still the one running:
+// a woken follow must not clear it before the follower lands.
+inline bool DirectFollowerSplineRunning(bool splineInitialized, bool splineFinalized, uint32_t splineId, uint32_t directFollowerSplineId)
+{
+    return directFollowerSplineId != 0 && splineInitialized && !splineFinalized && splineId == directFollowerSplineId;
+}
 
 struct MoveOrder
 {
