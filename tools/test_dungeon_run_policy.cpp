@@ -44240,6 +44240,79 @@ static void TestDeferredBrazierOpenReturnAndSeparateTorch()
     }
 }
 
+// #1265: an expired torch (historical heldItems only, no current holder) at brazier 174745 can still use the existing
+// deferred-open return: the open defers, drops the stale hold, the later keeper loot secures a fresh torch, the run
+// returns to the stand and clicks the brazier, then resumes after the refill loot row.
+static void TestExpiredTorchOpenDefersToLaterLoot()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 1431.13f, -505.0f, -91.93f);
+    PlanStep open = RequiredOpenStep(174745, 1431.13f, -508.938f, -88.871f);
+    PlanStep pull = PullStep(1406.03f, {9956});
+    PlanStep loot = RequiredLootStep(1396.89f, -343.453f, -91.957f);
+    PlanStep tail = Step(PlanStepKind::Move, 1450.0f, -350.0f, -91.9f);
+    plan.steps = { stand, open, pull, loot, tail };
+    auto factsAt = [](const PlanStep& s)
+    {
+        Facts f = Party(s.x);
+        f.leadY = s.y; f.leadZ = s.z;
+        f.members = { MemberAt("Tanky", s.x, s.y, s.z, 0.0f) };
+        return f;
+    };
+    auto inactiveSpawn = []()
+    {
+        PackSpawnFact p = Spawn(20052021, 9956, false);
+        p.guid = 0; p.hostile = false; p.attackable = false; p.poolInactive = true;
+        return p;
+    };
+    Run r = Start(&plan);
+    r.heldItems.insert(11885);
+    Facts f = factsAt(plan.steps[0]);
+    Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Running);
+    // No current holder: the torch is gone, only the historical hold names it.
+    f = factsAt(plan.steps[1]);
+    Tick(r, f);
+    CHECK(r.state == State::Running);
+    CHECK(r.step == 2);
+    CHECK(r.deferredOpen.active && !r.deferredOpen.returning && r.deferredOpen.standStep == 0 &&
+        r.deferredOpen.openStep == 1 && r.deferredOpen.item == 11885);
+    CHECK(!r.heldItems.count(11885));
+    CHECK(Has(r.note, "deferred") && Has(r.note, "open 174745"));
+    // The later keeper pull clears with no source and its loot row secures the fresh torch.
+    f = Party(plan.steps[2].x);
+    f.leadY = plan.steps[2].y; f.leadZ = plan.steps[2].z;
+    f.members = { MemberAt("Tanky", plan.steps[2].x, plan.steps[2].y, plan.steps[2].z, 0.0f) };
+    f.packClearRepulls = 3;
+    f.stepPackSpawns = { inactiveSpawn() };
+    Tick(r, f);
+    CHECK(r.step == 3 && r.state == State::Running);
+    f = factsAt(plan.steps[3]);
+    std::string const lootOrder = Tick(r, f);
+    CHECK(lootOrder.compare(0, 5, "loot ") == 0);
+    f.taskReply = 1;
+    f.carrierHasItem = true;
+    f.partyHasItem = true;
+    f.itemHolder = "Tanky";
+    Tick(r, f);
+    CHECK(r.step == 0 && r.deferredOpen.returning && r.state == State::Running);
+    CHECK(Has(r.note, "returning to the deferred") && Has(r.note, "open 174745"));
+    // Walk to the deferred stand, click 174745, and resume after the refill loot row.
+    f = factsAt(plan.steps[0]);
+    Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Running);
+    f = factsAt(plan.steps[1]);
+    f.carrierHasItem = true;
+    std::string const openOrder = Tick(r, f);
+    CHECK(openOrder.compare(0, 5, "open ") == 0 && Has(openOrder, "174745"));
+    f.taskReply = 1;
+    f.carrierHasItem = false;
+    f.partyHasItem = false;
+    f.itemHolder.clear();
+    Tick(r, f);
+    CHECK(r.step == 4 && r.state == State::Running && !r.deferredOpen.active);
+}
+
 // An unfought spawn must not keep the party in a fight against unrelated enemies: the own-fight exit reads the row's
 // end without the spawn hold, so the fight ends and the bounded spawn hold then runs in the pull path.
 static void TestUnfoughtSpawnDoesNotBlockTheFightExit()
@@ -108054,6 +108127,7 @@ int main()
     TestRequiredLootSourceFoughtEvaderHolds();
     TestRequiredLootSourceDeathClears();
     TestDeferredBrazierOpenReturnAndSeparateTorch();
+    TestExpiredTorchOpenDefersToLaterLoot();
     TestCutReadSurvivorIsRecordedAndPulledAgain();
     TestStepFightRecordKeepsLaterRowsAndTrapsOut();
     TestFleeingOwnEntryUnitIsNotLeft();
