@@ -1,4 +1,4 @@
--- blackrock_depths: map 230, 10 legs, 938 steps, 248 pull groups, 937 unit rows
+-- blackrock_depths: map 230, 10 legs, 942 steps, 250 pull groups, 947 unit rows
 -- Blackrock Depths leg 8 (TBF #1265, run brd-full44-1221-1855 step 872): the group 39 Flame Keeper torch loot row
 -- paused "blocked by nearby hostiles (unpulled pack: 8901 5.1 yd from the body)". The 5.1 yd unit is the group 42
 -- Anvilrage Reservist pack spawn 20053364 at 1456.720 -422.978, pulled only at old seq 91 after the loot; the four
@@ -7,8 +7,9 @@
 -- at seq 89 from the stand move at seq 88 (1452.500 -392.500 -91.950, on the group 38 -> group 39 walk line),
 -- before the loot row (now seq 90). All ten units are 27.6-37.9 yd from the stand (outside aggro, the nearest in the
 -- 28.5 yd shot) and the stand is 25.8+ yd from every other living pack. Leg 8 from seq 88 is rewritten whole (units
--- first): old seq 88 -> 90, 89 -> 91, 90 -> 92, 92..145 -> 93..146; old seq 91 group 42 pull is dropped. Steps
--- 937 -> 938, pull groups 248, unit rows 933 -> 937. Idempotent; never edit once applied.
+-- first): old seq 88 -> 90, 89 -> 91, 90 -> 92, 92..145 -> 93..146; old seq 91 group 42 pull is dropped. On the
+-- committed plan here (after the 04 fix3 leg 7 file): steps 941 -> 942, pull groups 250, unit rows 943 -> 947.
+-- Idempotent; never edit once applied.
 START TRANSACTION;
 DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 8 AND `seq` >= 88;
 DELETE FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths' AND `leg` = 8 AND `seq` >= 88;

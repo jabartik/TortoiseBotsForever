@@ -7647,7 +7647,7 @@ def test_blackrock_depths_brd325_officer_pack_1221():
     if not os.path.exists(BRD_BRD325):
         return [f'{os.path.basename(BRD_BRD325)} is missing']
     text = open(BRD_BRD325, encoding='utf-8').read()
-    base, base_units = final_plan('blackrock_depths', upto=BRD_FULL44_FIXES)
+    base, base_units = final_plan('blackrock_depths', upto=BRD_LEG8_CHAINB_PULL)
     rows, units = final_plan('blackrock_depths', upto=BRD_BRD325)
     _spawns, paths = P.read_spawns(230)
     lane = [(float(x), float(y)) for x, y, _z in paths[800458750]]
@@ -7732,10 +7732,10 @@ def test_blackrock_depths_brd325_officer_pack_1221():
         if bu.get(key) != nu.get(key):
             problems.append(f'unit row leg {key[0]} seq {key[1]} idx {key[2]} changed outside the rewritten rows')
             break
-    if len(rows) != 937 or len(units) != 933 or sum(1 for r in rows.values() if r['kind'] == 'pull') != 248:
+    if len(rows) != 942 or len(units) != 947 or sum(1 for r in rows.values() if r['kind'] == 'pull') != 250:
         problems.append(f'counts changed: {len(rows)} steps, {len(units)} units, '
                         f'{sum(1 for r in rows.values() if r["kind"] == "pull")} pulls')
-    if header_counts(BRD_BRD325, 'blackrock_depths') != (10, len(rows), 248, len(units)):
+    if header_counts(BRD_BRD325, 'blackrock_depths') != (10, len(rows), 250, len(units)):
         problems.append('the migration header counts are not the plan counts')
     # idempotent, one transaction, no UPDATE of seq
     again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=os.path.basename(BRD_BRD325))
@@ -7986,8 +7986,8 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
     # 5. counts, header, replay and clearance
     pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
     counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
-    if counts != (10, 938, 248, 937):
-        problems.append(f'plan counts are {counts}, not (10, 938, 248, 937)')
+    if counts != (10, 942, 250, 947):
+        problems.append(f'plan counts are {counts}, not (10, 942, 250, 947)')
     if len(before) + 1 != len(rows) or len(before_units) + 4 != len(units) \
             or sum(1 for r in before.values() if r['kind'] == 'pull') != pulls:
         problems.append('steps/units/pulls did not change by +1/+4/0')
@@ -33598,7 +33598,7 @@ def test_scholomance_step103_stand_1265():
         return [f'{name} is missing']
     problems = []
     text = open(SCHOLO_STEP103_STAND_MIG, encoding='utf-8').read()
-    b_rows, b_units = final_plan('scholomance', skip=name)
+    b_rows, b_units = final_plan('scholomance', skip=name, upto=name)
     got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
     m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
     counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
@@ -33655,7 +33655,7 @@ def test_scholomance_step103_stand_1265():
     return problems
 
 
-SCHOLO_278_PATROL_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_06_tortoisebots_plan_scholomance_patrol_10499_first.sql')
+SCHOLO_278_PATROL_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_07_tortoisebots_plan_scholomance_patrol_10499_first.sql')
 
 
 def test_scholomance_step_278_patrol_10499_first_1265():

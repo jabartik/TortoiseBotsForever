@@ -1,4 +1,4 @@
--- blackrock_depths: map 230, 10 legs, 937 steps, 248 pull groups, 933 unit rows
+-- blackrock_depths: map 230, 10 legs, 942 steps, 250 pull groups, 947 unit rows
 -- Blackrock Depths leg 1 (TBF #1265, run brd-full44-1221-1855 WIPE #1, step 325): the group 46 patrol 20045875
 --   (Anvilrage Officer 8895 + 8893/8894/8892, lane 800458750, W end 660.885 -51.949) passed 7.4 yd from the
 --   leg 1 walk at 661.333 -64.000 and 14.3 yd from 647.711 -46.438, so the pack walked into the party before
@@ -6,7 +6,7 @@
 --   right after the group 8 (8921) pull, as a stand pull from 637.966 -53.186 -73.870 (23.0 yd from lane
 --   800458750, its W end 22.9 yd in shot; group 10 35.6 yd, group 11 lane 40.3 yd), then walk the old route
 --   with group 46 dead. The old route/pull seq 244-251 are replaced whole (seq 252+ unchanged); counts
---   unchanged (937 steps, 248 pull groups, 933 unit rows); one transaction; idempotent.
+--   unchanged by this file (942 steps, 250 pull groups, 947 unit rows); one transaction; idempotent.
 START TRANSACTION;
 DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 1 AND `seq` BETWEEN 244 AND 251;
 DELETE FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths' AND `leg` = 1 AND `seq` BETWEEN 244 AND 251;
