@@ -27,6 +27,7 @@
 #include "RandomItemMgr.h"
 #include "playerbot/PlayerbotHelpMgr.h"
 #include "playerbot/strategy/ValueRefreshPolicy.h"
+#include "playerbot/policy/travel/IsolatedStartZonesPolicy.h"
 #include "playerbot/strategy/actions/CheatAction.h"
 // Issue #265: the managed-account registry is the authority for random-pool
 // account identity (prefix matching never authorizes ownership).
@@ -320,6 +321,26 @@ void PlayerbotAIConfig::LoadObservabilityRaids()
 {
     observabilityRaids = config.GetBoolDefault("AiPlayerbot.ObservabilityRaids", false);
     observabilityRaidsDetail = config.GetBoolDefault("AiPlayerbot.ObservabilityRaidsDetail", false);
+}
+
+bool PlayerbotAIConfig::ReloadIsolatedStartZones()
+{
+    std::string const filename = config.GetFilename();
+    Config fresh;
+    bool const readOk = !filename.empty() && fresh.SetSource(filename.c_str());
+    std::string value;
+    if (readOk)
+        value = fresh.GetStringDefault("AiPlayerbot.IsolatedStartZones", "");
+    std::vector<std::string> invalid;
+    if (!ai::isolated_start_zones::ApplyIsolatedStartZonesReload(readOk, value, isolatedStartZones, invalid))
+    {
+        sLog.outError("TortoiseBots: AiPlayerbot.IsolatedStartZones reload: %s could not be read again; the loaded list stays.",
+            filename.empty() ? "(no config file)" : filename.c_str());
+        return false;
+    }
+    for (std::string const& token : invalid)
+        sLog.outError("AiPlayerbot.IsolatedStartZones entry '%s' is not a zone id; ignored", token.c_str());
+    return true;
 }
 
 bool PlayerbotAIConfig::ReloadDungeonRunKeys()
@@ -1037,22 +1058,12 @@ bool PlayerbotAIConfig::Initialize()
             nameWeights.c_str(), randomBotNameStyleWeights[0], randomBotNameStyleWeights[1], randomBotNameStyleWeights[2]);
     randomBotNamesFile = config.GetStringDefault("AiPlayerbot.RandomBotNamesFile", "");
     allowIsolatedCustomStartingZones = config.GetBoolDefault("AiPlayerbot.AllowIsolatedCustomStartingZones", false);
-    isolatedStartZones.clear();
-    for (std::string const& token : split(config.GetStringDefault("AiPlayerbot.IsolatedStartZones", ""), ','))
     {
-        size_t const first = token.find_first_not_of(" \t");
-        if (first == std::string::npos)
-            continue;
-        size_t const last = token.find_last_not_of(" \t");
-        std::string const text = token.substr(first, last - first + 1);
-        char* end = nullptr;
-        unsigned long long const value = std::strtoull(text.c_str(), &end, 10);
-        if (!end || *end != '\0' || text[0] == '-' || value == 0 || value > 0xFFFFFFFFull)
-        {
+        ai::isolated_start_zones::ParseResult const parsed = ai::isolated_start_zones::ParseIsolatedStartZones(
+            config.GetStringDefault("AiPlayerbot.IsolatedStartZones", ""));
+        isolatedStartZones = parsed.zones;
+        for (std::string const& token : parsed.invalid)
             sLog.outError("AiPlayerbot.IsolatedStartZones entry '%s' is not a zone id; ignored", token.c_str());
-            continue;
-        }
-        isolatedStartZones.insert(static_cast<uint32>(value));
     }
     relocateHopelessDeaths = config.GetBoolDefault("AiPlayerbot.RelocateHopelessDeaths", true);
     deathReleasePauseMinSec = static_cast<uint32>(std::max(0, config.GetIntDefault("AiPlayerbot.DeathReleasePauseMinSec", 3)));

@@ -91,6 +91,9 @@ public:
     // The two-file gate's aiplayerbot.conf half (AiPlayerbot.ObservabilityRaids): read by Initialize, and again by
     // ReloadDungeonRunKeys, so the file that turned the feed on can turn it off on a `.reload config`.
     void LoadObservabilityRaids();
+    // Re-reads AiPlayerbot.IsolatedStartZones from the loaded aiplayerbot.conf after a `.reload config`,
+    // through a fresh reader so a failed read leaves the loaded config and zone set alone. World thread.
+    bool ReloadIsolatedStartZones();
     // Reads aiplayerbot.conf again and only the keys that follow a `.reload config` (the run leader's, the raids
     // observability flag; the rest of the settings keep their start values). World thread only
     // (BotHostAdapter::OnUpdate). False when the AI is disabled or the file could not be read; the keys are then

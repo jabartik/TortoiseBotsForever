@@ -2,10 +2,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/AiObjectContext.h"
-#include "playerbot/policy/travel/TravelPickSlicePolicy.h"
-
-#include <chrono>
-#include <future>
+#include "playerbot/policy/travel/TravelFutureDestinations.h"
 
 namespace ai
 {
@@ -100,52 +97,7 @@ namespace ai
     using EntryDestinationMap = std::unordered_map<int32, DestinationList>;
     using PurposeDestinationMap = std::unordered_map<TravelDestinationPurpose, EntryDestinationMap>;
 
-    //Usage
-
-    //TravelPoint[point, destination, distance]
-    using TravelPoint = std::tuple<TravelDestination*, WorldPosition*, float>;
-    using TravelPointList = std::vector<TravelPoint>;
-    using PartitionedTravelList = std::map<uint32, TravelPointList>;
-
-    // A pending or completed travel search tagged with the destination
-    // generation it was requested at. A quest destination reload advances the
-    // generation before reclaiming the old destinations, so a ready or pending
-    // result from an older generation is stale and must not be used.
-    class FutureDestinations
-    {
-    public:
-        FutureDestinations() = default;
-        FutureDestinations(FutureDestinations&&) = default;
-        FutureDestinations& operator=(FutureDestinations&&) = default;
-        FutureDestinations(FutureDestinations const&) = delete;
-        FutureDestinations& operator=(FutureDestinations const&) = delete;
-
-        FutureDestinations& operator=(std::future<PartitionedTravelList>&& future)
-        {
-            future_ = std::move(future);
-            generation_ = TravelDestinationGeneration();
-            reloaded_ = false;
-            return *this;
-        }
-
-        void InvalidateForReload()
-        {
-            future_ = std::future<PartitionedTravelList>();
-            generation_ = 0;
-            reloaded_ = true;
-        }
-
-        bool valid() const { return future_.valid() && generation_ == TravelDestinationGeneration(); }
-        bool reloaded() const { return reloaded_; }
-        std::future_status wait_for(std::chrono::seconds const& timeout) const { return future_.wait_for(timeout); }
-        PartitionedTravelList get() { return future_.get(); }
-        std::uint64_t generation() const { return generation_; }
-
-    private:
-        std::future<PartitionedTravelList> future_;
-        std::uint64_t generation_ = 0;
-        bool reloaded_ = false;
-    };
+    //Usage: TravelPoint / PartitionedTravelList and FutureDestinations live in TravelFutureDestinations.h.
 
     typedef std::set<uint32> focusQuestTravelList;
 

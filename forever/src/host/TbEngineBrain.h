@@ -175,6 +175,11 @@ bool ReadTelemetry(Player* bot, Telemetry& out, bool withStrategies = false);
 // getters, so a build or a failed config load reports no engine settings.
 bool ConfigReady();
 
+// A `.reload config` after a good boot: EnsureConfig keeps its success and no longer reads aiplayerbot.conf, so
+// re-read AiPlayerbot.IsolatedStartZones through the engine's own parser and re-check the ids. On a failed read the
+// loaded list stays. False without a ready config or when the read failed.
+bool ReloadIsolatedStartZones();
+
 // The engine settings for the Server panel, as JSON object members without braces. Empty when the engine config is
 // not loaded. `ServerBotsJson` feeds SERVER_INFO's `bots` object, `ServerDiagnosticsJson` its `diagnostics` object.
 std::string ServerBotsJson();

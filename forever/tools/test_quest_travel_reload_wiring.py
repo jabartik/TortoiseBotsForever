@@ -7,6 +7,9 @@ quest destinations, retiring an in-flight travel target before its destination i
 Run: python3 -m unittest forever/tools/test_quest_travel_reload_wiring.py
 """
 import pathlib
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -17,6 +20,7 @@ HOST_H = (ROOT / "forever/src/host/TbHostTravelPurposes.h").read_text(encoding="
 POLICY = (ROOT / "ai/playerbot/policy/quest/QuestTravelReloadPolicy.h").read_text(encoding="utf-8")
 MGR = (ROOT / "ai/playerbot/TravelMgr.cpp").read_text(encoding="utf-8")
 MGR_H = (ROOT / "ai/playerbot/TravelMgr.h").read_text(encoding="utf-8")
+FUTURE_TEST = ROOT / "tools/test_travel_future_reload.cpp"
 
 
 def function(text, signature):
@@ -88,16 +92,32 @@ class QuestTravelReload(unittest.TestCase):
     def test_chooser_rejects_scans_and_futures_from_a_previous_generation(self):
         chooser = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
         values = (ROOT / "ai/playerbot/strategy/values/TravelValues.h").read_text(encoding="utf-8")
+        future = (ROOT / "ai/playerbot/policy/travel/TravelFutureDestinations.h").read_text(encoding="utf-8")
         self.assertIn("TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration())", chooser)
         self.assertIn("resume.destinationGeneration = TravelDestinationGeneration();", chooser)
         self.assertIn("void InvalidateTravelPickResumes();", (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.h").read_text(encoding="utf-8"))
         self.assertIn("sTravelPickScans.clear();", chooser)
-        self.assertIn("generation_ = TravelDestinationGeneration();", values)
-        self.assertIn("generation_ == TravelDestinationGeneration()", values)
-        self.assertIn("futureDestinations->reloaded()", chooser)
-        self.assertIn("TravelInvalidFutureReason(", chooser)
-        self.assertIn("reloaded_ = true;", values)
-        self.assertIn("reloaded_ = false;", values)
+        self.assertIn('#include "playerbot/policy/travel/TravelFutureDestinations.h"', values)
+        self.assertIn("generation_ = TravelDestinationGeneration();", future)
+        self.assertIn("generation_ == TravelDestinationGeneration()", future)
+        self.assertIn("TravelInvalidFutureReason(futureDestinations->reloaded())", chooser)
+        self.assertIn("reloaded_ = true;", future)
+        self.assertIn("reloaded_ = false;", future)
+
+    def test_future_destinations_reload_state_drives_the_reason(self):
+        # Compiled and run so forcing FutureDestinations::reloaded() false fails this test: the probe drives
+        # assign -> invalidate -> reassign and the generation-only reload with the real reason helper.
+        gxx = shutil.which("g++")
+        if gxx is None:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "test_travel_future_reload"
+            build = subprocess.run(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra",
+                f"-I{ROOT}", str(FUTURE_TEST), "-o", str(exe)], capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            ran = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            self.assertIn("PASS test_travel_future_reload", ran.stdout)
 
 
 if __name__ == "__main__":

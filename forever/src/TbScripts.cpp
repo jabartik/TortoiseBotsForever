@@ -351,9 +351,13 @@ public:
         {
             LoadEngineConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-            // Keep the isolated-start rescue's cached race/class start zones in step with the loaded list.
+            // A successful boot makes EnsureConfig return early without reading the file again; re-read the
+            // isolated start zone list so a reload can turn the rescue on or off, then rebuild the cached starts.
             if (TortoiseBots::engine::ConfigReady())
+            {
+                TortoiseBots::engine::ReloadIsolatedStartZones();
                 TortoiseBots::relocate::LoadStartZones();
+            }
 #endif
         }
         if (reload)

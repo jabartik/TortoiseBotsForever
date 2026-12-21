@@ -334,7 +334,7 @@ relates_to:
 | `AiPlayerbot.AhBot.ListProportion.ListMultipliedItemIDs` | `2589:10,2592:10,4306:10,4338:10,14047:10,2318:10,2319:10,4234:10,4304:10,8170:10,2770:10,2771:10,2772:10,2775:10,2776:10,3858:10,7911:10,10620:10,2835:10,2836:10,2838:10,12365:10,7912:10,765:10,785:10,2447:10,2449:10,2450:10,2452:10,2453:10,3355:10,3356:10,3357:10,3358:10,3369:10,3818:10,3819:10,3820:10,3821:10,4625:10,8153:10,8831:10,8836:10,8838:10,8839:10,8845:10,8846:10,13463:10,13464:10,13465:10,13466:10,13467:10,13468:10,10938:10,10939:10,10940:10,10978:10,10998:10,11082:10,11084:10,11128:10,11134:10,11135:10,11138:10,11139:10,11174:10,11175:10,11177:10,11178:10,14343:10,16202:10,16203:10,16204:10,774:10,818:10,1206:10,1210:10,1529:10,1705:10,3864:10,7909:10,7910:10,12361:10,12364:10,12799:10,12800:10,118:5,858:5,929:5,2455:5,2456:5,3827:5,3928:5,6149:5,13443:5,13446:5,18253:5` | string | yes | `forever/src/host/TbHostAhBotPool.cpp` |
 | `AiPlayerbot.AhBot.RespectContentPhase` | `1` | bool | yes | `forever/src/host/TbHostAhBotPool.cpp` |
 | `AiPlayerbot.Enabled` | `1` | bool | yes | `ai/playerbot/BotInstantFlightPolicy.h`, `ai/playerbot/DungeonFollowHoldPolicy.h`, `ai/playerbot/MovementReasonLogPolicy.h` +85 more |
-| `AiPlayerbot.ShowProgressBars` | `1` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:737`) |
+| `AiPlayerbot.ShowProgressBars` | `1` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:758`) |
 | `AiPlayerbot.GlobalCooldown` | `1500` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +9 more |
 | `AiPlayerbot.MaxWaitForMove` | `3000` | int | yes | `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` +1 more |
 | `AiPlayerbot.ExpireActionTime` | `5000` | int | yes | `ai/playerbot/strategy/Queue.cpp` |
@@ -467,7 +467,7 @@ relates_to:
 | `AiPlayerbot.RandomBotStallRelogMinutes` | `45` | int | yes | `forever/src/host/pool/TbPoolScheduler.cpp` |
 | `AiPlayerbot.MinRandomBotRandomizeTime` | `21600` | int | yes | `forever/src/host/pool/TbPoolScheduler.cpp` |
 | `AiPlayerbot.MaxRandomBotRandomizeTime` | `config.GetIntDefault("AiPlayerbot.MaxRandomRandomizeTime", 24 * 3600)` | int | yes | `forever/src/host/pool/TbPoolScheduler.cpp` |
-| `AiPlayerbot.MaxRandomRandomizeTime` | `86400` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:918`) |
+| `AiPlayerbot.MaxRandomRandomizeTime` | `86400` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:939`) |
 | `AiPlayerbot.MinRandomBotChangeStrategyTime` | `1800` | int | yes | `forever/src/host/pool/TbPoolScheduler.cpp` |
 | `AiPlayerbot.MaxRandomBotChangeStrategyTime` | `7200` | int | yes | `forever/src/host/pool/TbPoolScheduler.cpp` |
 | `AiPlayerbot.PinnedBots` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/pool/TbPoolValues.cpp` |
@@ -511,12 +511,12 @@ relates_to:
 | `AiPlayerbot.RandomBotAutoCreate` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.EnableRandomTeleports` | `1` | bool | yes | `forever/src/host/pool/TbPoolScatter.cpp`, `forever/src/host/pool/TbPoolScheduler.cpp` |
 | `AiPlayerbot.RandomBotEvenStartZones` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.RandomBotFactionRatio` | `50` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1016`) |
+| `AiPlayerbot.RandomBotFactionRatio` | `50` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1037`) |
 | `AiPlayerbot.RandomBotStartZoneWeights` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.RandomBotNameStyleWeights` | `55,20,25` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `runtime/BotNameService.cpp` |
 | `AiPlayerbot.RandomBotNamesFile` | *(empty)* | string | yes | `runtime/BotNameService.cpp` |
 | `AiPlayerbot.AllowIsolatedCustomStartingZones` | `0` | bool | yes | `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp`, `forever/src/host/TbHostRelocate.cpp` +1 more |
-| `AiPlayerbot.IsolatedStartZones` | *(empty)* | string | yes | the config accessor (`PlayerbotAIConfig.cpp:1041`) |
+| `AiPlayerbot.IsolatedStartZones` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbEngineBrain.cpp`, `forever/src/host/TbHostRelocate.cpp` |
 | `AiPlayerbot.RelocateHopelessDeaths` | `1` | bool | yes | `forever/src/host/TbHostRelocate.cpp` |
 | `AiPlayerbot.DeathReleasePauseMinSec` | `3` | int | yes | `ai/playerbot/strategy/actions/ReleaseSpiritAction.h` |
 | `AiPlayerbot.DeathReleasePauseMaxSec` | `10` | int | yes | `ai/playerbot/strategy/actions/ReleaseSpiritAction.h` |
@@ -663,7 +663,7 @@ relates_to:
 | `AiPlayerbot.CastEvents` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.CastEventWindowSeconds` | `60` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.ReactionMetrics` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAISpells.cpp`, `forever/src/host/TbEngineBrain.cpp` |
-| `AiPlayerbot.AllowedLogFiles` | `bot_events.csv,deaths.csv` | string | yes | the config accessor (`PlayerbotAIConfig.cpp:1452`) |
+| `AiPlayerbot.AllowedLogFiles` | `bot_events.csv,deaths.csv` | string | yes | the config accessor (`PlayerbotAIConfig.cpp:1463`) |
 | `AiPlayerbot.LogRetentionDays` | `3` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.UpdateCheck` | `1` | bool | yes | `forever/src/host/TbUpdateCheck.cpp` |
 | `AiPlayerbot.DebugFilter` | `add gathering loot,check values,emote,check mount state,jump` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
@@ -686,7 +686,7 @@ relates_to:
 | `AiPlayerbot.GuildOrderPlayerBuy` | `0` | bool | yes | `forever/src/host/TbAddonOrders.cpp` |
 | `AiPlayerbot.GuildOrderPlayerFarm` | `1` | int | yes | `forever/src/host/TbAddonOrders.cpp`, `forever/src/host/TbHostGuildOrderRead.cpp` |
 | `AiPlayerbot.GuildOrderSubOrders` | `1` | bool | yes | `forever/src/host/TbHostGuildOrders.cpp` |
-| `AiPlayerbot.GuildOrderSubOrderDepth` | `3` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1508`) |
+| `AiPlayerbot.GuildOrderSubOrderDepth` | `3` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1519`) |
 | `AiPlayerbot.botActiveAlone` | `10` | int | yes | `ai/playerbot/PlayerbotAIActivity.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.RandombotsWalkingRPG` | `0` | bool | yes | `ai/playerbot/strategy/actions/MoveToRpgTargetAction.cpp` |
 | `AiPlayerbot.minEnchantingBotLevel` | `10` | int | yes | `forever/src/host/gear/TbGearEnchantPure.h`, `forever/src/host/gear/TbGearGen.cpp` |
@@ -717,7 +717,7 @@ relates_to:
 | `AiPlayerbot.MovementReasonLog` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/values/LastMovementValue.h` |
 | `AiPlayerbot.HealerDiagnostics` | `0` | bool | yes | `ai/playerbot/HealerDiagnostics.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAI.h` |
 | `AiPlayerbot.BotLogFile` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1552`) |
+| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1563`) |
 | `AiPlayerbot.EnableOffSpecStrategies` | `1` | bool | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.UseWanderAsDefaultFollowStrategy` | `1` | bool | yes | `ai/playerbot/MovementModePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.DefaultFormation` | `chaos` | string | yes | `ai/playerbot/strategy/values/Formations.cpp` |
@@ -783,7 +783,7 @@ relates_to:
 | `AiPlayerbot.ToggleAlwaysOnlineAccounts` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.ToggleAlwaysOnlineChars` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.TargetPosRecalcDistance` | `0.1` | float | yes | `ai/playerbot/ServerFacade.cpp`, `ai/playerbot/TravelNode.cpp`, `ai/playerbot/WorldPosition.cpp` +3 more |
-| `AiPlayerbot.FarTeleportAcksPerPass` | `0` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1726`) |
+| `AiPlayerbot.FarTeleportAcksPerPass` | `0` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1737`) |
 | `AiPlayerbot.DungeonRunFightTetherYd` | `30.0` | float | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `forever/src/host/run/TbRun.cpp` |
 | `AiPlayerbot.PoolStartingPurseCurve` | `1:0,10:2,20:8,30:25,40:60,50:120,60:220` | string | yes | `forever/src/host/pool/TbPoolPurse.cpp`, `forever/src/host/pool/TbPoolSpawn.cpp` |
 | `AiPlayerbot.PoolStartingPurseSpreadPercent` | `50` | int | yes | `forever/src/host/pool/TbPoolPurse.cpp`, `forever/src/host/pool/TbPoolSpawn.cpp` |
