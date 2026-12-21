@@ -130,14 +130,21 @@ class TbTravelWiringTests(unittest.TestCase):
     def test_travel_policy_refuses_instance_destinations(self) -> None:
         policy = read("ai/playerbot/policy/travel/TbTravelPolicy.h")
         brain = read("forever/src/host/TbEngineBrain.cpp")
+        move = read("ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp")
         self.assertIn("bool instanceDestination = false;", policy)
+        self.assertIn("if (in.instanceDestination && !in.sameMap)", policy)
         self.assertIn('"instance", "the destination is inside an instance"', policy)
         start = function_body(
             brain,
             r"TbTravelOutcome StartPinnedTravel\(Player\* bot, uint32 mapId, float x, float y, float z\)\s*\{",
         )
         self.assertIn("in.instanceDestination = targetEntry != nullptr && targetEntry->Instanceable();", start)
+        self.assertIn("in.validCoords && (!in.instanceDestination || in.sameMap)", start)
         self.assertLess(start.index("in.instanceDestination ="), start.index("ai::DecideTbTravelStart(in)"))
+        useful = function_body(move, r"bool MoveToTravelTargetAction::isUseful\(\)\s*\{")
+        self.assertIn("if (TravelBlockedInsideInstance(ai))", useful)
+        self.assertIn('TravelTarget* pinned = AI_VALUE(TravelTarget*, "travel target");', useful)
+        self.assertIn("if (!pinned || !pinned->IsTbPinned())", useful)
 
 
 if __name__ == "__main__":
