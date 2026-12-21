@@ -2605,6 +2605,50 @@ def _where_clauses(where):
     return out
 
 
+def _parse_guard_clause(clause, tbl, source, stmt):
+    """One AND clause of a guarded migration: a column equals a literal, an ABS tolerance guard, or a session variable."""
+    text = clause.strip()
+    if (mc := re.fullmatch(r"@(\w+)\s*=\s*(\d+)", text, re.I)):
+        return ('var', mc.group(1), int(mc.group(2)))
+    if (mc := re.fullmatch(
+            r"ABS\(\s*(?:CAST\(\s*`?(\w+)`?\s+AS\s+SIGNED\s*\)|`?(\w+)`?)\s*-\s*\(?\s*([-\d.]+)\s*\)?\s*\)\s*<\s*([-\d.]+)",
+            text, re.I)):
+        cols = STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS
+        col = _canonical_col(mc.group(1) or mc.group(2), cols, source, stmt)
+        return ('abs', col, float(mc.group(3)), float(mc.group(4)), bool(mc.group(1)))
+    if (mc := re.fullmatch(r"`?(\w+)`?\s*=\s*('[^']*'|[-\d.]+)", text, re.I)):
+        cols = STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS
+        col = _canonical_col(mc.group(1), cols, source, stmt)
+        return ('eq', col, _parse_sql_literal(mc.group(2)))
+    raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
+
+
+def _guards_match(tbl, row, guards, vars_map, source):
+    for guard in guards:
+        if guard[0] == 'var':
+            if vars_map.get(guard[1], None) != guard[2]:
+                return False
+        elif guard[0] == 'abs':
+            _, col, av, atol, cast = guard
+            diff = float(row[col]) - av
+            if diff < 0 and not cast and col in UNSIGNED_COLUMNS[tbl]:
+                raise ValueError(f"{source}: `{col}` - {av:g} underflows on the row with `{col}` = {row[col]}: the "
+                                 f"server aborts the statement (error 1690), so the guard must cast the column")
+            if abs(diff) >= atol:
+                return False
+        else:
+            _, col, val = guard
+            if isinstance(val, (int, float)):
+                try:
+                    if float(row[col]) != val:
+                        return False
+                except (TypeError, ValueError):
+                    return False
+            elif row[col] != val:
+                return False
+    return True
+
+
 def apply_migration(rows, units, text, name, source='<migration>'):
     """Apply every DELETE, INSERT and UPDATE of `ai_dungeon_step` / `ai_dungeon_step_unit` for plan `name`.
 
@@ -2615,6 +2659,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
     transaction, so none of its writes load."""
     rows = {k: dict(v) for k, v in rows.items()}
     units = [dict(u) for u in units]
+    vars_map = {}   # session variables set by `SET @name := (SELECT COUNT(*) FROM ...)` guards
     snapshot = None   # the rows at BEGIN: a ROLLBACK restores them (MySQL keeps a rolled-back transaction's writes nowhere)
     for stmt in _split_sql_statements(text):
         if re.match(r"^(?:START\s+TRANSACTION|BEGIN)\b", stmt, re.I):
@@ -2631,6 +2676,19 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                 rows, units = snapshot
                 snapshot = None
             continue
+        m_set = re.match(r"^SET\s+@(\w+)\s*:?=\s*\(\s*SELECT\s+COUNT\(\*\)\s+FROM\s+`?(\w+)`?\s+WHERE\s+(.+?)\s*\)$",
+                         stmt, re.I | re.S)
+        if m_set:
+            var, tbl, where = m_set.group(1), m_set.group(2), m_set.group(3)
+            if tbl not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+                raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
+            guards = [_parse_guard_clause(c, tbl, source, stmt) for c in _split_outside(where, r"\s+AND\s+")]
+            if tbl == 'ai_dungeon_step':
+                count = sum(1 for row in rows.values() if _guards_match(tbl, row, guards, vars_map, source))
+            else:
+                count = sum(1 for u in units if _guards_match(tbl, u, guards, vars_map, source))
+            vars_map[var] = count
+            continue
         if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
             continue
         m_del = re.match(r"^DELETE\s+FROM\s+`?(\w+)`?\s+WHERE\s+(.+)$", stmt, re.I | re.S)
@@ -2640,6 +2698,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                 continue
             plan_val = leg = leg_in = seq_eq = seq_ge = seq_lt = seq_le = seq_gt = seq_between = idx_eq = None
             idx_ge = idx_gt = idx_lt = idx_le = None
+            extras = []
             for clause in _where_clauses(where):
                 if (mc := re.fullmatch(r"`?plan`?\s*=\s*'([^']*)'", clause, re.I)):
                     plan_val = mc.group(1)
@@ -2670,7 +2729,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                 elif (mc := re.fullmatch(r"`?idx`?\s*>\s*(\d+)", clause, re.I)):
                     idx_gt = int(mc.group(1))
                 else:
-                    raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
+                    extras.append(_parse_guard_clause(clause, tbl, source, stmt))
             if plan_val is None:
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             if plan_val != name:
@@ -2698,7 +2757,8 @@ def apply_migration(rows, units, text, name, source='<migration>'):
             if tbl == 'ai_dungeon_step':
                 if idx_eq is not None:
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")   # idx is a unit column
-                rows = {k: v for k, v in rows.items() if not _match_del(k[0], k[1])}
+                rows = {k: v for k, v in rows.items() if not (_match_del(k[0], k[1])
+                                                              and _guards_match(tbl, v, extras, vars_map, source))}
             else:
                 def _match_idx(i):
                     if idx_eq is not None and i != idx_eq:
@@ -2714,7 +2774,8 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     return True
 
                 units = [u for u in units
-                         if not (_match_del(int(u['leg']), int(u['seq'])) and _match_idx(int(u['idx'])))]
+                         if not (_match_del(int(u['leg']), int(u['seq'])) and _match_idx(int(u['idx']))
+                                 and _guards_match(tbl, u, extras, vars_map, source))]
             continue
 
         m_ins = re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(\w+)`?\s*\(([^)]*)\)\s*VALUES\s+(.+)$", stmt, re.I | re.S)
@@ -2786,7 +2847,7 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             set_part, where_part = parts[0], " WHERE ".join(parts[1:])
             plan_val = leg = leg_in = seq = seq_in = kind = None
-            abs_guards, col_guards = [], []
+            abs_guards, col_guards, var_guards = [], [], []
             for clause in _split_outside(where_part, r"\s+AND\s+"):
                 if (mc := re.fullmatch(r"`?plan`?\s*=\s*'([^']*)'", clause, re.I)):
                     plan_val = mc.group(1)
@@ -2810,6 +2871,8 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                         'plan', 'leg', 'seq', 'kind'):
                     col_guards.append((_canonical_col(mc.group(1), STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS,
                                                       source, stmt), _parse_sql_literal(mc.group(2))))
+                elif (mc := re.fullmatch(r"@(\w+)\s*=\s*(\d+)", clause, re.I)):
+                    var_guards.append((mc.group(1), int(mc.group(2))))
                 else:
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             if plan_val is None or (seq is None and seq_in is None) or (leg is None and leg_in is None):
@@ -2853,6 +2916,9 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                         except (TypeError, ValueError):
                             return False
                     elif row[gc] != gv:
+                        return False
+                for vn, vv in var_guards:
+                    if vars_map.get(vn, None) != vv:
                         return False
                 for col, op, val in assigns:
                     if op == 'bitor':
@@ -29508,6 +29574,35 @@ def test_city_of_dalaran_full7_stand_pull_1221():
     again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(DAL_FULL7_STAND_MIG))
     if again != got or sorted(map(str, again_units)) != sorted(map(str, got_units)):
         problems.append('the migration is not idempotent')
+
+    # Both writes are gated on one preimage (the step row and idx 5 = 255068): a mismatch changes nothing.
+    base_step = base_rows[1, 19]
+    if (base_step['kind'] != 'pull' or base_step['flags'] != 83894272
+            or base_step['entries'] != '255066,255068,255072,269134'):
+        problems.append(f'the preimage step is not the expected pull row: {base_step}')
+    pre_unit = [u for u in base_units if int(u['leg']) == 1 and int(u['seq']) == 19 and int(u['idx']) == 5]
+    if len(pre_unit) != 1 or int(pre_unit[0]['entry']) != 255068:
+        problems.append(f'the preimage idx 5 unit is not 255068: {pre_unit}')
+
+    def _mismatch_noop(label, edit_step=None, edit_units=None):
+        rows2 = {k: dict(v) for k, v in base_rows.items()}
+        units2 = [dict(u) for u in base_units]
+        if edit_step is not None:
+            edit_step(rows2[1, 19])
+        if edit_units is not None:
+            edit_units(units2)
+        new_rows, new_units = apply_migration(rows2, units2, text, name, source=os.path.basename(DAL_FULL7_STAND_MIG))
+        if new_rows != rows2 or sorted(map(str, new_units)) != sorted(map(str, units2)):
+            problems.append(f'{label} changed the rows on a preimage mismatch')
+
+    _mismatch_noop('different flags', lambda r: r.__setitem__('flags', 83894273))
+    _mismatch_noop('different entries', lambda r: r.__setitem__('entries', '255066,255072,269134'))
+    _mismatch_noop('different unit entry at idx 5',
+                   edit_units=lambda us: [u.__setitem__('entry', 269134)
+                                          for u in us if int(u['leg']) == 1 and int(u['seq']) == 19 and int(u['idx']) == 5])
+    _mismatch_noop('missing unit at idx 5',
+                   edit_units=lambda us: us.remove(next(u for u in us if int(u['leg']) == 1 and int(u['seq']) == 19
+                                                         and int(u['idx']) == 5)))
     return problems
 
 
