@@ -1857,6 +1857,20 @@ TortoiseBots.Run.StandPullBodyAfterLap = 0
 TortoiseBots.Run.PackMopUp = 1
 
 #
+#    TortoiseBots.Run.QuestLootTooFarNext
+#        Description: On a loot row the plan marks quest-only (flag 8388608, no item), after a quest-only or bags-full answer
+#                     is in, a bot whose loot order the host refuses too-far (farther than AiPlayerbot.ReactDistance from the
+#                     chest point or object, or not close enough to open it) leaves its need for the contents unread: the bot
+#                     is recorded apart and the next untried bot nearest the chest row's point is asked. The row pauses at
+#                     the end naming the bots it tried instead of counting the chest as looted. A first bot refused too-far
+#                     with no such answer in yet still pauses, as a walk problem of the step. Off keeps today's pause at once.
+#                     Read at load and on `.reload config`; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.QuestLootTooFarNext = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Run.LedgeHold

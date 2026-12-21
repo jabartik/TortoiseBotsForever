@@ -125,6 +125,7 @@ struct RunTuning
     bool bodyPullFloorFilter = false;                    // TortoiseBots.Run.BodyPullFloorFilter (off: every scanned unit vetoes; on: another floor's unreached unit is not counted)
     bool bodyPullAfterLap = false;                       // TortoiseBots.Run.StandPullBodyAfterLap (off: a body pull only arms inside the no-LOS band)
     bool packMopUp = true;                               // TortoiseBots.Run.PackMopUp (off: a far living pack unit the wait gave up on pauses the step)
+    bool questLootTooFarNext = false;                    // TortoiseBots.Run.QuestLootTooFarNext (off: a too-far refusal on a quest-only row pauses the step)
     float postClearTetherYd = 0.0f;                      // TortoiseBots.Run.PostClearTetherYd (0: off)
 };
 
@@ -149,7 +150,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
-        a.packMopUp == b.packMopUp &&
+        a.packMopUp == b.packMopUp && a.questLootTooFarNext == b.questLootTooFarNext &&
         a.postClearTetherYd == b.postClearTetherYd;
 }
 
