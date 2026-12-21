@@ -1001,10 +1001,10 @@ bool RpgCampAction::Execute(Event& /*event*/)
         }
         if (result == TortoiseBots::CampCastWaitResult::Failed)
         {
-            std::list<GameObject*> near;
-            bot->GetGameObjectListWithEntryInGrid(near, 0, TortoiseBots::CAMP_FIRE_FIND_RANGE_YD);
+            std::list<GameObject*> nearby;
+            bot->GetGameObjectListWithEntryInGrid(nearby, 0, TortoiseBots::CAMP_FIRE_FIND_RANGE_YD);
             std::string seen;
-            for (GameObject* go : near)
+            for (GameObject* go : nearby)
                 if (go)
                     seen += " " + std::to_string(go->GetEntry()) + "/focus" + std::to_string(go->GetGOInfo()->GetSpellFocusType()) +
                         (go->GetOwnerGUID() == bot->GetGUID() ? "/own" : go->GetOwnerGUID().IsEmpty() ? "/world" : "/other");
