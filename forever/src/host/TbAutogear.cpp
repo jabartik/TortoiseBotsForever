@@ -17,6 +17,7 @@
 #include "host/hire/TbHire.h"
 #include "host/run/TbRunHooks.h"
 #include "runtime/HireLifecycle.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "runtime/ReplacedGear.h"
 
 #include "Bag.h"
@@ -45,9 +46,11 @@ inline void LogPlayerAutogear(std::string const& line)
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
 #include "World.h"
+#include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "runtime/GearItemLevelCapPolicy.h"
 
 #include <algorithm>
@@ -243,6 +246,24 @@ void RunAutogearPass(Player* target,
         ItemTemplate const* curTpl = existing ? existing->GetTemplate() : nullptr;
         uint32 const currentScore = ScoreEquippedSlot(target, playerClass, specId, slot);
         RangedAmmoKind const currentRanged = curTpl ? RangedKindOf(curTpl->GetClass(), curTpl->GetSubClass()) : RangedAmmoKind::Empty;
+
+        bool const isRangedSlot = (slot == EQUIPMENT_SLOT_RANGED);
+        if (ammoAwareRanged && !variety.regear && isRangedSlot)
+        {
+            bool const warriorTank = playerClass == CLASS_WARRIOR && PlayerbotAI::IsTank(target);
+            bool const wornWeapon = existing && curTpl && curTpl->GetClass() == ITEM_CLASS_WEAPON;
+            bool const withinCap = curTpl && (ilvlCap == 0 || curTpl->GetBaseItemLevel() <= ilvlCap);
+            float openingRangeYd = 0.0f;
+            if (warriorTank && wornWeapon && withinCap)
+            {
+                PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(target);
+                ai::PullStrategy* const pull = ai ? ai::PullStrategy::Get(ai) : nullptr;
+                openingRangeYd = pull ? pull->GetRangedOpeningRange() : 0.0f;
+            }
+            if (ShouldPreserveTankRangedSlot(ammoAwareRanged, variety.regear, isRangedSlot, warriorTank,
+                    wornWeapon, withinCap, openingRangeYd))
+                continue;
+        }
 
         std::vector<ai::GearItemCandidate> candidates;
         for (ai::GearItemCandidate const& c : gear::SlotCandidates(slot))
