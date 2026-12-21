@@ -167,23 +167,31 @@ void CampMgr::LoadFeatureKits()
             if (effect.IsEffect(SPELL_EFFECT_TRANS_DOOR) || effect.IsEffect(SPELL_EFFECT_SUMMON_OBJECT_WILD))
             {
                 if (sObjectMgr->GetGameObjectTemplate(uint32(effect.MiscValue)))
-                    kit.entry = uint32(effect.MiscValue);
-                break;
-            }
-            if (effect.IsEffect(SPELL_EFFECT_SUMMON))
-            {
-                CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(uint32(effect.MiscValue));
-                bool makeable = creature && creature->GetFirstValidModel();
-                if (makeable)
-                    for (CreatureModel const& model : creature->Models)
-                        if (model.CreatureDisplayID && !sObjectMgr->GetCreatureModelInfo(model.CreatureDisplayID))
-                            makeable = false;
-                if (makeable)
                 {
                     kit.entry = uint32(effect.MiscValue);
-                    kit.isCreature = true;
+                    break;
                 }
-                break;
+            }
+        }
+        if (!kit.entry)
+        {
+            for (SpellEffectInfo const& effect : info->GetEffects())
+            {
+                if (effect.IsEffect(SPELL_EFFECT_SUMMON))
+                {
+                    CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(uint32(effect.MiscValue));
+                    bool makeable = creature && creature->GetFirstValidModel();
+                    if (makeable)
+                        for (CreatureModel const& model : creature->Models)
+                            if (model.CreatureDisplayID && !sObjectMgr->GetCreatureModelInfo(model.CreatureDisplayID))
+                                makeable = false;
+                    if (makeable)
+                    {
+                        kit.entry = uint32(effect.MiscValue);
+                        kit.isCreature = true;
+                        break;
+                    }
+                }
             }
         }
         if (!kit.entry)

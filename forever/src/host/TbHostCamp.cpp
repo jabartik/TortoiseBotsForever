@@ -332,6 +332,7 @@ bool HandleStatus(ChatHandler* handler, std::vector<std::string> const& words)
             out << ", placing " << (job->isFire ? "fire" : "feature") << " kit " << job->kit << " ("
                 << (job->phase == TortoiseBots::CampPlaceJob::Phase::Moving ? "walking" : "casting") << ", "
                 << (now - job->startedMs) / 1000 << " s" << (job->byOrder ? ", party order" : "") << ")";
+        std::string objectsLine;
         GameObject* atFire = state.fireGuid.IsEmpty() ? nullptr : ai->GetGameObject(state.fireGuid);
         if (!atFire)
             atFire = ai::camp::FindCampfireNear(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
@@ -353,12 +354,14 @@ bool HandleStatus(ChatHandler* handler, std::vector<std::string> const& words)
                 if (go && go != atFire && go->GetSpellId())
                     seen += " " + std::to_string(go->GetEntry()) + "/" + std::to_string(go->GetSpellId()) +
                         (go->isSpawned() ? "" : "/unspawned") + (sCampMgr.IsFeatureEntry(go->GetEntry(), false) ? "" : "/unknown");
-            out << ", objects at the fire:" << (seen.empty() ? std::string(" none") : seen);
+            objectsLine = bot->GetName() + " objects at the fire:" + (seen.empty() ? std::string(" none") : seen);
         }
         out
             << (*sCampMgr.GetLastEndReason(bot->GetGUID().GetCounter())
                     ? std::string(", last end: ") + sCampMgr.GetLastEndReason(bot->GetGUID().GetCounter()) : std::string());
         Say(handler, out.str());
+        if (!objectsLine.empty())
+            Say(handler, objectsLine);
         return true;
     }
 

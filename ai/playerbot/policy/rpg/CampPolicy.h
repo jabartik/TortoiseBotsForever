@@ -19,6 +19,7 @@ inline constexpr uint32_t CAMP_FIRE_SPELLS[] = { CAMP_FIRE_SPELL_BASIC, CAMP_FIR
 inline constexpr uint32_t CAMP_SPELL_REST = 1289723;
 inline constexpr uint32_t CAMP_SPELL_BENEFITS = 1229741;
 inline constexpr uint32_t CAMP_SPELL_FOCUS_CAMPFIRE = 4;
+inline constexpr uint32_t CAMP_SPELL_FOCUS_FEATURE = 2341;
 
 inline constexpr float CAMP_SPOT_DETECT_RANGE_YD = 40.0f;
 inline constexpr float CAMP_SPOT_OCCUPIED_RANGE_YD = 20.0f;   // a fire this close to a spot already is the spot's camp
@@ -186,6 +187,27 @@ inline CampFeaturePick PickCampFeature(std::vector<CampFeatureKit> const& kits, 
     else
         out.verdict = CampFeatureVerdict::NoFreeSlot;
     return out;
+}
+
+// Picks a horizontal distance in front of the caster so the 3D distance to (fx, fy, groundZ) fits inside [minRange, maxRange].
+// When the height step alone would push the target outside maxRange, keeps the caster's Z and uses the midpoint of the range.
+inline void AdjustFirePlaceOffset(float minRange, float maxRange, float dz, float& outHorizDist, float& outDz)
+{
+    float const mid = maxRange > 0.0f ? (minRange + maxRange) * 0.5f : 0.0f;
+    outHorizDist = mid;
+    outDz = dz;
+    if (maxRange <= 0.0f)
+        return;
+    float const distSq = outHorizDist * outHorizDist + dz * dz;
+    if (distSq <= maxRange * maxRange && distSq >= minRange * minRange)
+        return;
+    float const absDz = std::fabs(dz);
+    if (absDz < maxRange - 0.1f && mid > absDz)
+    {
+        outHorizDist = std::sqrt(mid * mid - dz * dz);
+        return;
+    }
+    outDz = 0.0f;
 }
 
 // Whole minutes left of a cooldown, rounded up, for the bot's short reply.

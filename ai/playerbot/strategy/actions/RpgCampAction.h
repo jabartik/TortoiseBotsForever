@@ -43,7 +43,7 @@ namespace ai
 
         // A placement (CampMgr::CampPlaceJob): walk to the spot, then the cast. Running until the object stands or it fails.
         enum class PlaceStep : uint8 { Running = 0, Done = 1, Failed = 2 };
-        void BeginFeatureJob(Player* bot, GameObject* fire, int featureKit, float angle, bool byOrder);
+        bool BeginFeatureJob(Player* bot, GameObject* fire, int featureKit, float angle, bool byOrder);
         void BeginFireJob(Player* bot, Player* master, int fireKit);
         PlaceStep TickPlaceJob(PlayerbotAI* ai, Player* bot);
         // A pool bot at a fire puts down the best feature the camp lacks, once per fire. True when it started one.

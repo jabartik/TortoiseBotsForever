@@ -9,6 +9,7 @@
 #include "Creature.h"
 #include "GameObject.h"
 #include "Group.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "GameTime.h"
 #include "PlayerbotAIStorage.h"
@@ -21,6 +22,7 @@
 #include "World.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cmath>
 #include <list>
 #include <mutex>
 #include <string>
@@ -145,7 +147,8 @@ namespace
     }
 
     // The fire goes down in front of the caster in the middle of the spell's range (2-3 yd for the three fires): the check at
-    // the end of the cast has no tolerance, so the edge of the range would be refused.
+    // the end of the cast has no tolerance, so the edge of the range would be refused. On sloped ground, clamp the horizontal
+    // offset (and Z if needed) so the 3D distance stays inside [Min, Max].
     SpellCastResult CastFireKit(PlayerbotAI* ai, Player* bot, TortoiseBots::CampFireKit const& kit, float facing, float& placeDist,
         char const*& why)
     {
@@ -158,15 +161,41 @@ namespace
 
         ReadyOnFoot(bot);
         StandUp(bot);
+        SpellRange range{};
         if (SpellInfo const* info = sSpellMgr->GetSpellInfo(kit.placementSpell, DIFFICULTY_NONE))
         {
-            SpellRange const range = Spell::CalcMinMaxRange(bot, nullptr, false, info, true);
+            range = Spell::CalcMinMaxRange(bot, nullptr, false, info, true);
             placeDist = range.Max > 0.0f ? (range.Min + range.Max) / 2.0f : 0.0f;
         }
-        float const fx = bot->GetPositionX() + placeDist * std::cos(facing);
-        float const fy = bot->GetPositionY() + placeDist * std::sin(facing);
+        float fx = bot->GetPositionX() + placeDist * std::cos(facing);
+        float fy = bot->GetPositionY() + placeDist * std::sin(facing);
+        float fz = SnapGroundZ(bot, fx, fy, bot->GetPositionZ());
+        if (range.Max > 0.0f)
+        {
+            float adjDist = placeDist;
+            float adjDz = 0.0f;
+            TortoiseBots::AdjustFirePlaceOffset(range.Min, range.Max, fz - bot->GetPositionZ(), adjDist, adjDz);
+            if (adjDz == 0.0f)
+                fz = bot->GetPositionZ();
+            else if (std::fabs(adjDist - placeDist) > 0.01f)
+            {
+                float const nx = bot->GetPositionX() + adjDist * std::cos(facing);
+                float const ny = bot->GetPositionY() + adjDist * std::sin(facing);
+                float const nz = SnapGroundZ(bot, nx, ny, bot->GetPositionZ());
+                float const d2 = adjDist * adjDist + (nz - bot->GetPositionZ()) * (nz - bot->GetPositionZ());
+                if (d2 >= range.Min * range.Min && d2 <= range.Max * range.Max)
+                {
+                    placeDist = adjDist;
+                    fx = nx;
+                    fy = ny;
+                    fz = nz;
+                }
+                else
+                    fz = bot->GetPositionZ();
+            }
+        }
         SpellCastTargets targets;
-        targets.SetDst(fx, fy, SnapGroundZ(bot, fx, fy, bot->GetPositionZ()), facing, bot->GetMapId());
+        targets.SetDst(fx, fy, fz, facing, bot->GetMapId());
         SpellCastResult const result = bot->CastSpell(std::move(targets), kit.placementSpell,
             CastSpellExtraArgs(TRIGGERED_NONE).SetCastItem(item));
         if (result != SPELL_CAST_OK)
@@ -177,7 +206,37 @@ namespace
         return result;
     }
 
-    // A feature goes down where its caster stands.
+    bool IsPointOutdoorsAndDry(Player* bot, float x, float y, float z)
+    {
+        Map* map = bot ? bot->GetMap() : nullptr;
+        if (!map || !map->IsGridLoaded(x, y))
+            return false;
+        PositionFullTerrainStatus status;
+        map->GetFullTerrainStatusForPosition(bot->GetPhaseShift(), x, y, z + 1.0f, status);
+        return status.outdoors && status.liquidStatus == LIQUID_MAP_NO_WATER;
+    }
+
+    bool HasSpellFocusForSpell(Player* bot, uint32 spellId, float x, float y, float z)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!info)
+            return false;
+        if (!info->RequiresSpellFocus)
+            return true;
+        std::list<GameObject*> objects;
+        bot->GetGameObjectListWithEntryInGrid(objects, 0, 40.0f);
+        for (GameObject* go : objects)
+        {
+            if (!go || !go->isSpawned() || go->GetGOInfo()->GetSpellFocusType() != info->RequiresSpellFocus)
+                continue;
+            float const radius = float(go->GetGOInfo()->GetSpellFocusRadius());
+            if (go->IsWithinDist3d(x, y, z, radius))
+                return true;
+        }
+        return false;
+    }
+
+    // A feature goes down where its caster stands. T2/T3 spells use TARGET_DEST_DEST (87), so pass an explicit Dst too.
     SpellCastResult CastFeatureKit(PlayerbotAI* ai, Player* bot, TortoiseBots::CampFeatureKit const& kit, char const*& why)
     {
         Item* item = MakeCampItem(ai, bot, kit.itemId, why);
@@ -185,7 +244,11 @@ namespace
             return SPELL_FAILED_ERROR;
         ReadyOnFoot(bot);
         StandUp(bot);
-        SpellCastResult const result = bot->CastSpell(bot, kit.placementSpell, CastSpellExtraArgs(TRIGGERED_NONE).SetCastItem(item));
+        SpellCastTargets targets;
+        targets.SetUnitTarget(bot);
+        targets.SetDst(*bot);
+        SpellCastResult const result = bot->CastSpell(std::move(targets), kit.placementSpell,
+            CastSpellExtraArgs(TRIGGERED_NONE).SetCastItem(item));
         if (result != SPELL_CAST_OK)
         {
             bot->DestroyItemCount(kit.itemId, 1, true);
@@ -408,25 +471,56 @@ uint32 FireCooldownMs(Player* bot, int fireKit)
     return left > 0 ? uint32(left) : 1;
 }
 
-void BeginFeatureJob(Player* bot, GameObject* fire, int featureKit, float angle, bool byOrder)
+bool BeginFeatureJob(Player* bot, GameObject* fire, int featureKit, float angle, bool byOrder)
 {
+    std::vector<TortoiseBots::CampFeatureKit> const& kits = sCampMgr.GetFeatureKits();
+    if (!fire || featureKit < 0 || size_t(featureKit) >= kits.size())
+        return false;
+    uint32 const spellId = kits[size_t(featureKit)].placementSpell;
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    bool const needsOutdoors = info && info->HasAttribute(SPELL_ATTR0_ONLY_OUTDOORS);
+
+    // Try the preferred angle on the feature ring first, then other angles and a closer ring if indoors or near a focus edge.
+    static constexpr float kRadii[] = { TortoiseBots::CAMP_FEATURE_RING_YD, 3.0f };
+    TortoiseBots::CampPoint chosen;
+    bool found = false;
+    for (float radius : kRadii)
+    {
+        for (uint32 step = 0; step < 8; ++step)
+        {
+            float const candidateAngle = angle + float(step) * 0.7853981633974483f;
+            TortoiseBots::CampPoint at = TortoiseBots::ComputeSeatPoint(fire->GetPositionX(), fire->GetPositionY(),
+                fire->GetPositionZ(), candidateAngle, radius);
+            at.z = SnapGroundZ(bot, at.x, at.y, at.z);
+            if (!HasSpellFocusForSpell(bot, spellId, at.x, at.y, at.z))
+                continue;
+            if (needsOutdoors && !IsPointOutdoorsAndDry(bot, at.x, at.y, at.z))
+                continue;
+            chosen = at;
+            found = true;
+            break;
+        }
+        if (found)
+            break;
+    }
+    if (!found)
+        return false;
+
     uint32 const now = WorldTimer::getMSTime();
-    TortoiseBots::CampPoint const at = TortoiseBots::ComputeSeatPoint(fire->GetPositionX(), fire->GetPositionY(),
-        fire->GetPositionZ(), angle, TortoiseBots::CAMP_FEATURE_RING_YD);
     TortoiseBots::CampPlaceJob job;
     job.isFire = false;
     job.byOrder = byOrder;
     job.kit = featureKit;
     job.mapId = bot->GetMapId();
-    job.x = at.x;
-    job.y = at.y;
-    job.z = SnapGroundZ(bot, at.x, at.y, at.z);
-    job.facing = at.o;
+    job.x = chosen.x;
+    job.y = chosen.y;
+    job.z = chosen.z;
+    job.facing = chosen.o;
     job.startedMs = now;
     job.phaseStartedMs = now;
     sCampMgr.SetPlaceJob(GuidKey(bot), job);
-    sLog.outDetail("TortoiseBots: [Camp] %s: goes to place feature %u.", bot->GetName().c_str(),
-        sCampMgr.GetFeatureKits()[size_t(featureKit)].placementSpell);
+    sLog.outDetail("TortoiseBots: [Camp] %s: goes to place feature %u.", bot->GetName().c_str(), spellId);
+    return true;
 }
 
 void BeginFireJob(Player* bot, Player* master, int fireKit)
@@ -516,10 +610,17 @@ PlaceStep TickPlaceJob(PlayerbotAI* ai, Player* bot)
             if (job.kit < 0 || size_t(job.kit) >= kits.size())
                 return fail("no feature kit");
             spellId = kits[size_t(job.kit)].placementSpell;
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+            if (info && info->HasAttribute(SPELL_ATTR0_ONLY_OUTDOORS) && !bot->IsOutdoors())
+                return fail("indoors");
+            if (!HasSpellFocusForSpell(bot, spellId, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+                return fail("no campfire focus");
             result = CastFeatureKit(ai, bot, kits[size_t(job.kit)], why);
         }
         if (result != SPELL_CAST_OK)
         {
+            if (result == SPELL_FAILED_ONLY_OUTDOORS)
+                return fail("indoors");
             GameObject* nearFire = FindCampfireNear(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
                 TortoiseBots::CAMP_FEATURE_RANGE_YD);
             sLog.outString("TortoiseBots: [Camp] %s: %s %u refused (cast result %u: %s; nearest fire %.1f yd, %s).",
@@ -564,8 +665,7 @@ bool TryStartPoolFeature(Player* bot, GameObject* fire)
     TortoiseBots::CampFeaturePick const pick = PickFeatureFor(bot, fire);
     if (pick.verdict != TortoiseBots::CampFeatureVerdict::Place || FeatureCooldownMs(bot, pick.index))
         return false;
-    BeginFeatureJob(bot, fire, pick.index, fire->GetAbsoluteAngle(bot), false);
-    return true;
+    return BeginFeatureJob(bot, fire, pick.index, fire->GetAbsoluteAngle(bot), false);
 }
 
 namespace
@@ -663,7 +763,8 @@ namespace
                 continue;
             }
             float const angle = fire->GetAbsoluteAngle(bot) + 0.9f * float(order.slot++);
-            BeginFeatureJob(bot, fire, pick.index, angle, true);
+            if (!BeginFeatureJob(bot, fire, pick.index, angle, true))
+                continue;
             order.active = bot->GetGUID();
             order.activeCommandSeq = TortoiseBots::h3::LastCommandSeq(bot->GetGUID());
             return true;

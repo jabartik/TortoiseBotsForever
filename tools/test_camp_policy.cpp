@@ -249,6 +249,15 @@ int main()
         assert(PickPartyFireLighter({ 50, 220, 90 }, { true, false, true }) == 2);
         assert(PickPartyFireLighter({ 50 }, { false }) == -1);
         assert(PickPartyFireLighter({}, {}) == -1);
+
+        // 3D fire placement range clamp on sloped ground
+        float h = 0.0f, dz = 0.0f;
+        AdjustFirePlaceOffset(2.0f, 3.0f, 0.5f, h, dz);
+        assert(std::fabs(h - 2.5f) < 0.001f && std::fabs(dz - 0.5f) < 0.001f);
+        AdjustFirePlaceOffset(2.0f, 3.0f, 1.8f, h, dz);
+        assert(std::fabs(dz - 1.8f) < 0.001f && std::sqrt(h * h + dz * dz) >= 2.0f && std::sqrt(h * h + dz * dz) <= 3.0f);
+        AdjustFirePlaceOffset(2.0f, 3.0f, 2.7f, h, dz);
+        assert(std::fabs(h - 2.5f) < 0.001f && dz == 0.0f);
     }
 
     return 0;
