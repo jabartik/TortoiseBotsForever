@@ -17427,6 +17427,47 @@ static void TestWipeReturnStartsWithinSixtySeconds()
     CHECK(stuck.note.find("Ann (running back)") != std::string::npos);
 }
 
+// Issue #1265 (Scholomance 558, Vectus): a full wipe revives a bot 30 yd from the lead bot on the same floor; the bot
+// stays in Run::waitFor, so the survivor bring skips it, the revive bring only takes members past 40 yd and the route
+// return is off during the wipe return. The regroup then sits on the gather until the 60 s pause names it. After the
+// gather was sent and the bot stood still kStuckSummonMs, the near-wipe survivor bring must queue it for FarBringTick.
+static void TestWipeReturnBringsAStuckWaitForMember()
+{
+    DungeonPlan plan;
+    Run r;
+    Facts back = WipedDeepIn(plan, r, {Mem("Tanky", 0), Mem("Ann", 30), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)});
+    back.maxMemberYd = 30;
+    std::string brought;
+    int at = 0;
+    for (int i = 1; i <= static_cast<int>(kWipeReturnStartMs / kTickMs) && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, back);
+        if (o == "bring Ann")
+        {
+            brought = o;
+            at = i;
+            break;
+        }
+    }
+    CHECK(brought == "bring Ann");
+    CHECK(at == 16);
+    CHECK(r.state == State::Running);
+    // It lands beside the lead bot: the regroup ends with the whole-party rescue armed and inside the 60 s bound.
+    back.members[1] = Mem("Ann", 5);
+    back.maxMemberYd = 5;
+    CHECK(Tick(r, back).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe);
+    RescueReadClear(back, r);
+    std::vector<std::string> sent;
+    for (int i = 0; i < 8 && sent.size() < 5; ++i)
+    {
+        std::string const o = Tick(r, back);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    CHECK(sent.size() == 5);
+}
+
 // Issue #828 live replay (Shadowfang Keep step 66, last death 22:20:47): after the full wipe the bots released and
 // ran back to their corpse as ghosts; the party was pulling again about 10 min later, by itself, with no pause. The
 // old 60 s pause counted those ghosts as blockers (f.dead > 0) and would have paused the return for help. Now the
@@ -108444,6 +108485,7 @@ int main()
     TestWipeReturnRetryKeepsItsLanding_krom1();
     TestWipeReturnMemberRefusedPauses();
     TestWipeReturnStartsWithinSixtySeconds();
+    TestWipeReturnBringsAStuckWaitForMember();
     TestWipeReturnWaitsForGhosts();
     TestFarGhostIsRaisedAndBroughtNotLeftToRunBack();
     TestWipeReturnDoesNotWaitOnLeftOverCombat();

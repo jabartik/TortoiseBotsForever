@@ -50624,15 +50624,42 @@ inline bool NearWipeLeadLost(const Facts& f)
 // on the way, both tries). Bot-only, never a raid, only with the revive's route return on; the far bring keeps its own
 // gates (out of combat, no attackers, a living lead bot on its floor) and caps. A member that died this wipe is the
 // revive bring's or the route return's (Run::waitFor), never this.
+// #1265 (Scholomance 558, Vectus): a bot revived 30 yd away on the lead bot's floor stays in Run::waitFor (the summon
+// and the revive bring take a member past 40 yd, and the route return is off during the wipe return's regroup), so the
+// gather waited out its 60 s and paused naming it. Once the gather went out, with a complete living roster and no
+// fight, a still waitFor member past kGatherYd and within kReviveBringOutYd is the far bring's once both clocks have
+// reached kStuckSummonMs. A member resting, airborne or in water is no bring.
 inline void NearWipeSurvivorBring(Run& r, const Facts& f)
 {
     if (!r.regroup || !WipeReturnDecided(r) || r.state != State::Running || !f.players.empty() || f.raid.on ||
         !f.reviveRouteReturn || !f.leadAlive)
         return;
+    bool const wipeWaitFor = r.wipeReturnOwed && !r.wipeReturnStandRow && WipeReturnApplies(f) &&
+        r.regroupGatherSent && r.wipeUpMs >= kStuckSummonMs && !f.dead && f.alive == f.total && f.total > 0 &&
+        !f.unreadMemberSlots && f.members.size() == f.total && MemberNamed(f, f.carrier) &&
+        !f.anyInCombat && !f.leadInCombat && !f.leadOffFloor && !f.leadFalling &&
+        !PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ);
+    bool rosterSafe = wipeWaitFor;
+    if (rosterSafe)
+        for (const MemberFact& m : f.members)
+            if (m.offPlanMap || m.otherCopy || m.inCombat || m.attackers > 0)
+            {
+                rosterSafe = false;
+                break;
+            }
     for (const MemberFact& m : f.members)
-        if (!m.name.empty() && m.name != f.carrier && OutOfGather(m) && !m.offPlanMap && !m.otherCopy &&
-            !r.waitFor.count(m.name) && !r.reviveBring.count(m.name) && !r.routeReturn.count(m.name))
+    {
+        if (m.name.empty() || m.name == f.carrier || !OutOfGather(m) || m.offPlanMap || m.otherCopy ||
+            r.reviveBring.count(m.name) || r.routeReturn.count(m.name))
+            continue;
+        auto const still = r.still.find(m.name);
+        bool const stuckWaitFor = rosterSafe && r.waitFor.count(m.name) &&
+            m.yd > kGatherYd && m.yd <= kReviveBringOutYd && !m.resting && !m.airborne && !m.inWater &&
+            !MemberInWater(f, m) && still != r.still.end() && still->second.ms >= kStuckSummonMs &&
+            !MemberMovedByAnotherRule(r, m.name) && !HasActiveSummonWalk(r, m.name) && !r.returnHold.count(m.name);
+        if (!r.waitFor.count(m.name) || stuckWaitFor)
             r.farBringDue.insert(m.name);
+    }
 }
 
 inline bool WipePartyCollapsed(const Facts& f)
