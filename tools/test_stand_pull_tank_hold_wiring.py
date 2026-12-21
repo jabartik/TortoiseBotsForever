@@ -84,7 +84,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("order == ctx.runRec->run.standHoldSentWalk", walk)
         self.assertIn("batch.Back().standHoldToken = DungeonRun::StandHoldWalkToken(ctx.runRec->run);", walk)
         # ... and the host drops it at execution when the hold is no longer the run's live one, before it resets anything
-        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)")
+        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)")
         self.assertIn("StandHoldWalkLiveFor(bot, o)", run)
         self.assertIn('return "fail:cancelled";', run[run.index("o.standHoldToken"):])
         self.assertLess(run.index("StandHoldWalkLiveFor(bot, o)"), run.index("ai->Reset();"))
@@ -120,7 +120,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         # it runs nothing and keeps the word the run's answer relies on
         self.assertIn('staleHoldWalk ? "fail:cancelled"', loop)
         # the verb dispatch itself still answers a stale walk through the same check
-        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)")
+        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)")
         self.assertIn("StandHoldWalkLiveFor(bot, o)", run)
         self.assertIn('return "fail:cancelled";', run[run.index("o.standHoldToken"):])
 

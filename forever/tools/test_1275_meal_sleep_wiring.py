@@ -19,6 +19,7 @@ ENGINE_H = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()
 USE_CPP = (ROOT / "ai/playerbot/strategy/actions/UseItemAction.cpp").read_text()
 USE_H = (ROOT / "ai/playerbot/strategy/actions/UseItemAction.h").read_text()
 ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+DISPATCH = (ROOT / "forever/src/host/TbOrderDispatchPure.h").read_text()
 DRUID = (ROOT / "ai/playerbot/strategy/druid/DruidTriggers.cpp").read_text()
 PULL = (ROOT / "ai/playerbot/strategy/actions/PullActions.cpp").read_text()
 
@@ -65,9 +66,11 @@ class MealSleepWiring(unittest.TestCase):
         self.assertIn("void ClearActionClock() { ResetAIInternalUpdateDelay(); mealSleepSinceMs = 0; }", ENGINE_H)
 
     def test_movement_order_wakes_the_bot(self):
-        self.assertIn("if (ai::OrderWakesBot(o.verb) && (result == \"ok\" || result.compare(0, 7, \"pending\") == 0))", ORDERS)
-        self.assertIn("if (ai::OrderStandsBot(o.verb) && bot->IsSitState() && !bot->IsInCombat())", ORDERS)
-        self.assertIn("ai->ClearActionClock();\n    }", ORDERS)
+        self.assertIn("bool const woke = ai::OrderWakesBot(verb) && (result == \"ok\" || result.compare(0, 7, \"pending\") == 0);", DISPATCH)
+        self.assertIn("if (woke)", DISPATCH)
+        self.assertIn("if (ai::OrderStandsBot(verb) && sitting() && !inCombat())", DISPATCH)
+        self.assertIn("clearActionClock();", DISPATCH)
+        self.assertIn("[&] { ai->ClearActionClock(); },", ORDERS)
 
     def test_a_players_chat_command_wakes_the_bot(self):
         self.assertIn("if (&fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() && !isWaiting)", ENGINE)
