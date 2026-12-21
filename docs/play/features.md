@@ -43,6 +43,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | A meeting stone or innkeeper you use moves your bot to you, or you to a bot at one | Yes | `AiPlayerbot.SummonAtInnkeepersEnabled = 1`; `AiPlayerbot.NonGmFreeSummon = 0` for the stoneless instant summon | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
 | `.bot revive <bot\|all> [here]` raises a dead bot, or all your dead bots, with full health and mana | Yes | `TortoiseBots.Player.Revive = 1` (and the same per-bot wait) | [Revive](commands/roster-and-hiring.md#revive) |
 | `.bot goto <bot>` takes you to one of your own bots | No | `AiPlayerbot.PlayerGotoOwnBot = 0`, `PlayerGotoOwnBotCooldown = 0`, `PlayerGotoOwnBotCostCopper = 0` | [Go to](commands/roster-and-hiring.md#go-to) |
+| `.bot dungeon list\|<dungeon>` takes your group to a dungeon's meeting stone and summons the party bots | Yes | `TortoiseBots.Player.DungeonTeleport = 1`, `DungeonTeleportCooldown = 60`, `DungeonTeleportMinGroup = 5`, `DungeonTeleportRequireRoles = 1` | [Dungeon](commands/roster-and-hiring.md#dungeon) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |

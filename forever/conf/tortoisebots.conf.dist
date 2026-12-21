@@ -2069,6 +2069,46 @@ TortoiseBots.Player.Revive = 1
 
 TortoiseBots.Player.ReviveTestMode = 0
 
+#
+#    TortoiseBots.Player.DungeonTeleport
+#        Description: The player `.bot dungeon list|<dungeon>` verb: teleport the caller to a dungeon's meeting stone (or
+#                     outside its entrance when it has none), then summon the party bots that `.bot summon` would bring once
+#                     the caller has landed. 1 = players may use it; 0 = only GameMasters may (a player is told `disabled`).
+#                     It needs at least DungeonTeleportMinGroup online group members and, when
+#                     DungeonTeleportRequireRoles = 1, at least 1 tank, 1 healer and 3 damage dealers. Only the engine
+#                     build has it.
+#        Default:     1
+#
+
+TortoiseBots.Player.DungeonTeleport = 1
+
+#
+#    TortoiseBots.Player.DungeonTeleportCooldown
+#        Description: Seconds a character waits between dungeon teleports, 0 to 3600 (a higher value is clamped to 3600).
+#                     GameMasters are not held by it.
+#        Default:     60
+#
+
+TortoiseBots.Player.DungeonTeleportCooldown = 60
+
+#
+#    TortoiseBots.Player.DungeonTeleportMinGroup
+#        Description: Minimum online members in the caller's group (a caller with no party counts as one), 0 to 40. A higher
+#                     value is clamped to 40. GameMasters skip it.
+#        Default:     5
+#
+
+TortoiseBots.Player.DungeonTeleportMinGroup = 5
+
+#
+#    TortoiseBots.Player.DungeonTeleportRequireRoles
+#        Description: When 1, a dungeon teleport also needs at least 1 tank, 1 healer and 3 damage dealers in the caller's
+#                     group (each member counts once, as tank, then healer, then damage). GameMasters skip it.
+#        Default:     1
+#
+
+TortoiseBots.Player.DungeonTeleportRequireRoles = 1
+
 #    --- Multi-user objects: bots fill them (#14) ---
 #
 #    TortoiseBots.RitualFill.Enable

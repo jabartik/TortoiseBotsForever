@@ -80,6 +80,7 @@ Feature const kFeatures[] = {
     { "world-pickpocket", "TortoiseBots.World.Pickpocket", true, 1, "Rogue pickpocket" },
     { "world-lockboxes", "TortoiseBots.World.Lockboxes", true, 1, "Rogue lockbox opening" },
     { "world-lockbox-mail", "TortoiseBots.World.LockboxMail", true, 1, "Lockbox by guild mail" },
+    { "dungeon-teleport", "TortoiseBots.Player.DungeonTeleport", true, 1, "Dungeon teleport" },
     { "rest-health", "TortoiseBots.Slice.RestHealthPct", false, 90, "Rest at health %" },
     { "rest-mana", "TortoiseBots.Slice.RestManaPct", false, 80, "Rest at mana %" },
 };
