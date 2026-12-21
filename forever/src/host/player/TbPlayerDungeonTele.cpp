@@ -116,7 +116,24 @@ struct Destination
     bool stone = false;
 };
 
-std::optional<Destination> Resolve(Dungeon const& d)
+// A landing under water would drown the group on arrival (a dungeon entered from a pool): it is lifted to the water's surface.
+Destination Surfaced(Destination dest)
+{
+    if (Map* map = sMapMgr->FindMap(dest.loc.GetMapId(), 0))
+    {
+        PhaseShift const& phase = PhasingHandler::GetEmptyPhaseShift();
+        float const x = dest.loc.GetPositionX(), y = dest.loc.GetPositionY(), z = dest.loc.GetPositionZ();
+        if (map->IsUnderWater(phase, x, y, z))
+        {
+            float const surface = map->GetWaterLevel(phase, x, y);
+            if (surface > INVALID_HEIGHT && surface > z)
+                dest.loc.Relocate(x, y, surface + 0.5f, dest.loc.GetOrientation());
+        }
+    }
+    return dest;
+}
+
+std::optional<Destination> ResolveRaw(Dungeon const& d)
 {
     if (d.stone)
         if (GameObjectData const* data = StoneSpawn(d.stone); data && IsOpenWorld(data->mapId))
@@ -147,6 +164,14 @@ std::optional<Destination> Resolve(Dungeon const& d)
             return Destination{ exit->Loc, false };
     }
     return std::nullopt;
+}
+
+std::optional<Destination> Resolve(Dungeon const& d)
+{
+    std::optional<Destination> dest = ResolveRaw(d);
+    if (dest)
+        dest = Surfaced(*dest);
+    return dest;
 }
 
 bool InBattleground(Player* player)
