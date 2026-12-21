@@ -107,6 +107,9 @@ sys.exit(0)
 import pathlib, sys, time
 if pathlib.Path(".fail-regen").exists():
     sys.exit(1)
+if pathlib.Path(".fail-regen-after-write").exists():
+    pathlib.Path("runtime/DecisionCaptureFields.gen.h").write_text("partial header\\n")
+    sys.exit(1)
 if pathlib.Path(".edit-readme-early").exists():
     path = pathlib.Path("docs/README.md")
     path.write_text(path.read_text() + "Saved paragraph early.\\n")
@@ -567,6 +570,17 @@ class MergeDriverTest(unittest.TestCase):
         self.git("commit", "-q", "--no-edit")
         self.assertEqual(self.git("show", "HEAD:forever/conf/aiplayerbot.conf.dist"),
                          "merged conf input\n")
+
+    def test_failed_generator_rolls_back_its_partial_output(self):
+        self.conflict_generated()
+        (self.root / ".fail-regen-after-write").write_text("fail\n", encoding="utf-8")
+        regen = self.run_script("regen-after-merge.sh", check=False)
+        self.assertNotEqual(regen.returncode, 0, regen.stdout)
+        self.assertEqual((self.root / GENERATED).read_text(encoding="utf-8"), "ours version\n")
+
+        (self.root / ".fail-regen-after-write").unlink()
+        regen = self.run_script("regen-after-merge.sh")
+        self.assertIn("generated files rebuilt, checked and staged", regen.stdout)
 
     def test_failed_check_rolls_back_knob_citations(self):
         self.git("checkout", "-q", "-b", "theirs")

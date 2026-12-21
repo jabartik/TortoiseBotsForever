@@ -319,6 +319,7 @@ generate() {
     active_outputs=""
     active_trace=""
     if [ "$rc" -ne 0 ]; then
+        record_produced_from_trace "$outputs" "$trace"
         rm -f "$trace"
         exit "$rc"
     fi
