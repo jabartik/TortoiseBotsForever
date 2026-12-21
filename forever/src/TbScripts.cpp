@@ -198,6 +198,7 @@
 #include "host/claim/TbClaim.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbHostAltLevelZone.h"
+#include "host/TbHostCamp.h"
 #endif
 
 using namespace Trinity::ChatCommands;
@@ -1296,6 +1297,7 @@ public:
             { "knock",  TortoiseBots::kb::HandleKnock, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S3: `.tb knock <bot> <speedXY> <speedZ>`
             { "speed",  TortoiseBots::kb::HandleSpeed, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S3: `.tb speed <bot> run|walk|swim <rate>`
             { "setskill", HandleSetSkill, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "camp",   HandleCamp,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // camp spots and the camp test hook (host/TbHostCamp.h)
             { "guildorder", TortoiseBots::h3::HandleGuildOrder, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "craftorder", TortoiseBots::h3::HandleCraftOrder, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "spec",   TortoiseBots::h3::HandleSpec,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -2764,6 +2766,16 @@ public:
     }
 
     // W7 test helper ONLY: .tb setskill <bot> <skill> <value> [max]
+    static bool HandleCamp(ChatHandler* handler, Tail args)
+    {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        return tbhost::camp::HandleCommand(handler, std::string(std::string_view(args)));
+#else
+        (void)args;
+        return RequireEngine(handler);
+#endif
+    }
+
     static bool HandleSetSkill(ChatHandler* handler, Tail args)
     {
         std::vector<std::string> const words = WordsOf(args);

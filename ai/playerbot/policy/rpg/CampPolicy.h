@@ -7,123 +7,71 @@
 namespace TortoiseBots
 {
 
-inline constexpr uint32_t CAMP_TENT_ITEM_ID = 51283;
-inline constexpr uint32_t CAMP_TENT_SPELL_ID = 46058;
-inline constexpr uint32_t CAMP_TENT_GO_ALLIANCE = 1000001;
-inline constexpr uint32_t CAMP_TENT_GO_HORDE = 1000236;
-inline constexpr uint32_t CAMP_TENT_GO_ALT_1 = 1100000;
-inline constexpr uint32_t CAMP_TENT_GO_ALT_2 = 1100001;
+// WoW Forever camping. A campfire is a game object with spell focus 4, placed by a 10 s cast from a consumed item; it lasts
+// about 15 min and belongs to whoever placed it (the core removes it when that character logs out or leaves the map).
+// Sitting near it starts the core's 60 s rest, renewed while the sitter stays down, and each rest gives the buffs of the camp
+// features around the sitter. A fire that is part of the world (the adventurer camps) has no owner and never runs out.
+inline constexpr uint32_t CAMP_FIRE_SPELL_BASIC = 1307227;
+inline constexpr uint32_t CAMP_FIRE_SPELL_JOURNEYMAN = 1307252;
+inline constexpr uint32_t CAMP_FIRE_SPELL_EXPERT = 1307237;
+inline constexpr uint32_t CAMP_FIRE_SPELLS[] = { CAMP_FIRE_SPELL_BASIC, CAMP_FIRE_SPELL_JOURNEYMAN, CAMP_FIRE_SPELL_EXPERT };
 
-inline constexpr uint32_t CAMP_FIRE_SPELL_ID = 818;
-inline constexpr uint32_t CAMP_SIMPLE_WOOD_ITEM_ID = 4470;
-
-inline constexpr uint32_t CAMP_SURVIVAL_SKILL_ID = 142;
-inline constexpr uint32_t CAMP_SURVIVAL_SKILL_CAP = 300;
+inline constexpr uint32_t CAMP_SPELL_REST = 1289723;
+inline constexpr uint32_t CAMP_SPELL_BENEFITS = 1229741;
+inline constexpr uint32_t CAMP_SPELL_FOCUS_CAMPFIRE = 4;
 
 inline constexpr float CAMP_SPOT_DETECT_RANGE_YD = 40.0f;
-inline constexpr float CAMP_TENT_EXCLUSION_RANGE_YD = 25.0f;
+inline constexpr float CAMP_SPOT_OCCUPIED_RANGE_YD = 20.0f;   // a fire this close to a spot already is the spot's camp
+inline constexpr float CAMP_JOIN_SCAN_RANGE_YD = 30.0f;
+inline constexpr float CAMP_REST_RANGE_YD = 15.0f;            // the core's reach from the sitter to the fire
+inline constexpr float CAMP_SEAT_MIN_YD = 2.5f;
+inline constexpr float CAMP_SEAT_MAX_YD = 4.5f;
+inline constexpr float CAMP_FIRE_FIND_RANGE_YD = 8.0f;        // where a bot looks for the fire it just placed
+inline constexpr float CAMP_ROADSIDE_HOSTILE_CLEAR_YD = 40.0f;
 inline constexpr float CAMP_ARRIVAL_RANGE_YD = 1.5f;
 inline constexpr float CAMP_PLAYER_GREET_RANGE_YD = 10.0f;
-inline constexpr float CAMP_TENT_SUMMON_OFFSET_YD = 4.0f;
-inline constexpr float CAMP_FIRE_OFFSET_YD = 3.0f;
-inline constexpr float CAMP_OWNER_SEAT_OFFSET_YD = 2.5f;
-inline constexpr float CAMP_JOINER_SEAT_OFFSET_YD = 4.8f;
-inline constexpr float CAMP_QUARTER_PI = 0.7853981633974483f;
 inline constexpr float CAMP_MAX_SLOPE_Z_DIFF_YD = 3.0f;
 
 inline constexpr uint32_t CAMP_SCAN_COOLDOWN_MS = 10000;
 inline constexpr uint32_t CAMP_ROLL_RETRY_COOLDOWN_MS = 30000;
-inline constexpr uint32_t CAMP_TENT_SPAWN_GRACE_MS = 5000;
-inline constexpr uint32_t CAMP_TENT_CAST_TIMEOUT_MS = 13000;
-inline constexpr uint32_t CAMP_FIRE_CAST_TIMEOUT_MS = 5000;
-inline constexpr uint32_t CAMP_MOVE_TIMEOUT_MS = 15000;
-inline constexpr uint32_t CAMP_EMOTE_ROTATE_MS = 12000;
+inline constexpr uint32_t CAMP_FIRE_CAST_TIMEOUT_MS = 15000;
+inline constexpr uint32_t CAMP_MOVE_TIMEOUT_MS = 20000;
+inline constexpr uint32_t CAMP_EMOTE_ROTATE_MS = 15000;
+inline constexpr uint32_t CAMP_JOIN_MIN_FIRE_LEFT_SEC = 60;   // a joiner needs one full rest before the fire goes out
 
-inline bool HasCampMoveTimedOut(uint64_t elapsedMs, uint64_t timeoutMs)
+// What one fire costs and asks for, read from the client data at load: the placement spell, the item whose use casts it,
+// the recipe that makes the item, and the skill and rank the item requires.
+struct CampFireKit
 {
-    return elapsedMs >= timeoutMs;
-}
-
-inline bool ShouldFinishCampMove(float dist2d,
-                                 float arrivalRangeYd,
-                                 uint64_t elapsedMs,
-                                 uint64_t timeoutMs)
-{
-    return dist2d <= arrivalRangeYd || HasCampMoveTimedOut(elapsedMs, timeoutMs);
-}
-
-inline bool IsCampTerrainLevel(float castZ,
-                               float fireZ,
-                               float seatZ,
-                               float maxDiffYd = CAMP_MAX_SLOPE_Z_DIFF_YD)
-{
-    float minZ = castZ;
-    if (fireZ < minZ) minZ = fireZ;
-    if (seatZ < minZ) minZ = seatZ;
-
-    float maxZ = castZ;
-    if (fireZ > maxZ) maxZ = fireZ;
-    if (seatZ > maxZ) maxZ = seatZ;
-
-    return (maxZ - minZ) <= maxDiffYd;
-}
-
-enum class CampCastWaitResult : uint8_t
-{
-    Wait = 0,
-    Complete = 1,
-    Failed = 2
+    uint32_t placementSpell = 0;
+    uint32_t itemId = 0;
+    uint32_t recipeSpell = 0;
+    uint32_t skillId = 0;
+    uint32_t requiredRank = 0;
 };
 
-inline CampCastWaitResult EvaluateTentCastWait(bool isCasting,
-                                                 bool tentSpawned,
-                                                 uint64_t elapsedMs,
-                                                 uint64_t timeoutMs)
+// The best fire a bot can light: the highest required rank its skill reaches. -1 when none.
+inline int PickBestFireKit(std::vector<CampFireKit> const& kits, uint32_t skillId, uint32_t skillRank)
 {
-    if (tentSpawned)
-        return CampCastWaitResult::Complete;
-    if (elapsedMs >= timeoutMs)
-        return CampCastWaitResult::Failed;
-    if (isCasting)
-        return CampCastWaitResult::Wait;
-    return CampCastWaitResult::Failed;
+    int best = -1;
+    for (size_t i = 0; i < kits.size(); ++i)
+    {
+        CampFireKit const& kit = kits[i];
+        if (!kit.itemId || !kit.placementSpell || kit.skillId != skillId || skillRank == 0 || skillRank < kit.requiredRank)
+            continue;
+        if (best < 0 || kit.requiredRank > kits[size_t(best)].requiredRank)
+            best = int(i);
+    }
+    return best;
 }
 
-inline CampCastWaitResult EvaluateSpellCastWait(bool isCasting,
-                                                  uint64_t elapsedMs,
-                                                  uint64_t timeoutMs)
+inline bool IsCampFireSpell(uint32_t spellId)
 {
-    if (!isCasting)
-        return CampCastWaitResult::Complete;
-    if (elapsedMs >= timeoutMs)
-        return CampCastWaitResult::Failed;
-    return CampCastWaitResult::Wait;
+    for (uint32_t id : CAMP_FIRE_SPELLS)
+        if (id == spellId)
+            return true;
+    return false;
 }
-
-enum class CampEmoteStep : uint8_t
-{
-    SitEat = 0,
-    Cook = 1,
-    ClassFlavour = 2,
-    Dance = 3,
-    Sleep = 4
-};
-
-struct CampFlavourSpec
-{
-    uint32_t spellId = 0;
-    uint32_t emoteId = 0;
-    bool petRest = false;
-};
-
-struct CampSpotCoord
-{
-    uint32_t id = 0;
-    uint32_t map = 0;
-    float x = 0.0f;
-    float y = 0.0f;
-    float z = 0.0f;
-};
 
 inline bool IsCampBlockedZone(uint32_t zoneId)
 {
@@ -141,14 +89,6 @@ inline bool IsCampBlockedZone(uint32_t zoneId)
     }
 }
 
-inline bool IsTentGameObjectEntry(uint32_t entry)
-{
-    return entry == CAMP_TENT_GO_ALLIANCE ||
-           entry == CAMP_TENT_GO_HORDE ||
-           entry == CAMP_TENT_GO_ALT_1 ||
-           entry == CAMP_TENT_GO_ALT_2;
-}
-
 inline bool IsCampNightHour(uint32_t hour0To23)
 {
     return hour0To23 >= 21 || hour0To23 < 6;
@@ -157,6 +97,15 @@ inline bool IsCampNightHour(uint32_t hour0To23)
 inline uint32_t EffectiveCampChancePct(uint32_t dayChancePct, uint32_t nightChancePct, bool isNight)
 {
     return isNight ? nightChancePct : dayChancePct;
+}
+
+inline bool CampRollPasses(uint32_t chancePct, uint32_t roll0To99)
+{
+    if (chancePct == 0)
+        return false;
+    if (chancePct >= 100)
+        return true;
+    return roll0To99 < chancePct;
 }
 
 inline bool IsBotEligibleForCamp(bool campEnabled,
@@ -180,69 +129,124 @@ inline bool IsBotEligibleForCamp(bool campEnabled,
     return true;
 }
 
-inline bool BotWantsCampKit(bool campEnabled,
-                            bool isAutonomousFreeBot,
-                            bool hasRealPlayerMaster,
-                            bool isHired,
-                            bool hasRealPlayerInGroup,
-                            uint32_t level,
-                            uint32_t minLevel)
+// The per-bot pause between two camps it lit. Millisecond clocks wrap, so the gap is taken as an unsigned difference.
+inline bool IsCampCooldownOver(uint32_t nowMs, uint32_t lastCampEndMs, uint32_t cooldownMin)
 {
-    return IsBotEligibleForCamp(campEnabled, isAutonomousFreeBot, hasRealPlayerMaster,
-                                isHired, hasRealPlayerInGroup, level, minLevel, false, false);
+    if (cooldownMin == 0 || lastCampEndMs == 0)
+        return true;
+    return uint32_t(nowMs - lastCampEndMs) >= cooldownMin * 60u * 1000u;
 }
 
-// The kit's tent never takes the last free slot: a bot that just threw out
-// junk to make room for an order would lose that room to the tent.
-inline bool CampTentFitsBags(uint32_t freeBagSlots)
+struct CampPlaceFacts
 {
-    return freeBagSlots >= 2;
+    bool eligible = false;
+    bool inWater = false;
+    bool outdoors = true;
+    bool blockedZone = false;
+};
+
+inline bool CampPlaceOk(CampPlaceFacts const& place)
+{
+    return place.eligible && !place.inWater && place.outdoors && !place.blockedZone;
 }
 
-inline bool ShouldStartCampAtSpot(bool eligible,
-                                  bool tentNearby,
-                                  bool spellReady,
-                                  bool hasTentItem,
-                                  bool inWater,
-                                  bool outdoors,
-                                  bool blockedZone,
+// Light a fire at a spot: nobody's fire there yet, the bot can light one now and the roll passes.
+inline bool ShouldLightCampAtSpot(CampPlaceFacts const& place,
+                                  bool fireNearSpot,
+                                  bool hasFireKit,
+                                  bool fireSpellReady,
+                                  bool cooldownOver,
                                   uint32_t chancePct,
                                   uint32_t roll0To99)
 {
-    if (!eligible || tentNearby || !spellReady || !hasTentItem)
+    if (!CampPlaceOk(place) || fireNearSpot || !hasFireKit || !fireSpellReady || !cooldownOver)
         return false;
-    if (inWater || !outdoors || blockedZone)
-        return false;
-    if (chancePct == 0)
-        return false;
-    if (chancePct >= 100)
-        return true;
-    return roll0To99 < chancePct;
+    return CampRollPasses(chancePct, roll0To99);
 }
 
-inline bool ShouldJoinExistingCamp(bool eligible,
-                                   bool tentNearby,
-                                   bool inWater,
-                                   bool outdoors,
-                                   bool blockedZone,
-                                   uint32_t joinChancePct,
-                                   uint32_t roll0To99)
+// Sit down at a fire someone else lit (a bot, a player or the world): one full rest must fit before it goes out, and a
+// bot that still carries the last camp's buffs walks on.
+inline bool ShouldJoinCamp(CampPlaceFacts const& place,
+                           bool hasCampBenefits,
+                           bool fireUnlimited,
+                           uint32_t fireLeftSec,
+                           uint32_t joinChancePct,
+                           uint32_t roll0To99)
 {
-    if (!eligible || !tentNearby || inWater || !outdoors || blockedZone)
+    if (!CampPlaceOk(place) || hasCampBenefits)
         return false;
-    if (joinChancePct == 0)
+    if (!fireUnlimited && fireLeftSec < CAMP_JOIN_MIN_FIRE_LEFT_SEC)
         return false;
-    if (joinChancePct >= 100)
-        return true;
-    return roll0To99 < joinChancePct;
+    return CampRollPasses(joinChancePct, roll0To99);
+}
+
+// A fire on the road: only with the switch on, for a bot that already sat down to eat or drink, outdoors, away from towns
+// and hostile creatures.
+inline bool ShouldStartRoadsideCamp(bool roadsideEnabled,
+                                    CampPlaceFacts const& place,
+                                    bool sitting,
+                                    bool inRestArea,
+                                    bool hostileNear,
+                                    bool hasFireKit,
+                                    bool fireSpellReady,
+                                    bool cooldownOver,
+                                    uint32_t chancePct,
+                                    uint32_t roll0To99)
+{
+    if (!roadsideEnabled || !CampPlaceOk(place) || !sitting || inRestArea || hostileNear)
+        return false;
+    if (!hasFireKit || !fireSpellReady || !cooldownOver)
+        return false;
+    return CampRollPasses(chancePct, roll0To99);
 }
 
 inline uint32_t ComputeJoinSitDurationMs(uint32_t minSec, uint32_t maxSec, uint32_t roll)
 {
+    if (minSec < CAMP_JOIN_MIN_FIRE_LEFT_SEC)
+        minSec = CAMP_JOIN_MIN_FIRE_LEFT_SEC;
     if (maxSec <= minSec)
         return minSec * 1000;
     uint32_t const span = maxSec - minSec + 1;
     return (minSec + (roll % span)) * 1000;
+}
+
+// A camp lasts no longer than its fire.
+inline uint32_t ClampStayToFireMs(uint32_t stayMs, bool fireUnlimited, uint32_t fireLeftSec)
+{
+    if (fireUnlimited)
+        return stayMs;
+    uint64_t const fireLeftMs = uint64_t(fireLeftSec) * 1000u;
+    return stayMs < fireLeftMs ? stayMs : uint32_t(fireLeftMs);
+}
+
+inline bool HasCampMoveTimedOut(uint64_t elapsedMs, uint64_t timeoutMs)
+{
+    return elapsedMs >= timeoutMs;
+}
+
+inline bool ShouldFinishCampMove(float dist2d, float arrivalRangeYd, uint64_t elapsedMs, uint64_t timeoutMs)
+{
+    return dist2d <= arrivalRangeYd || HasCampMoveTimedOut(elapsedMs, timeoutMs);
+}
+
+enum class CampCastWaitResult : uint8_t
+{
+    Wait = 0,
+    Complete = 1,
+    Failed = 2
+};
+
+// After the cast: the fire is there (done), the cast still runs (wait), or neither (failed, or timed out).
+inline CampCastWaitResult EvaluateFireCastWait(bool isCasting, bool fireFound, uint64_t elapsedMs, uint64_t timeoutMs)
+{
+    if (fireFound)
+        return CampCastWaitResult::Complete;
+    if (elapsedMs >= timeoutMs)
+        return CampCastWaitResult::Failed;
+    if (isCasting)
+        return CampCastWaitResult::Wait;
+    // The object can appear a tick after the cast ends.
+    return elapsedMs < 1500 ? CampCastWaitResult::Wait : CampCastWaitResult::Failed;
 }
 
 struct CampPoint
@@ -253,48 +257,17 @@ struct CampPoint
     float o = 0.0f;
 };
 
-// Tent spell summons 4 yd in front of the caster, so the caster stands 4 yd
-// behind the tent's (x, y, z) facing orientation o.
-inline CampPoint ComputeTentCastPoint(float tentX, float tentY, float tentZ, float o)
+// A seat on a ring round the fire at `angle`, facing it.
+inline CampPoint ComputeSeatPoint(float fireX, float fireY, float fireZ, float angle, float radiusYd)
 {
-    return {
-        tentX - CAMP_TENT_SUMMON_OFFSET_YD * std::cos(o),
-        tentY - CAMP_TENT_SUMMON_OFFSET_YD * std::sin(o),
-        tentZ,
-        o
-    };
+    float const sx = fireX + radiusYd * std::cos(angle);
+    float const sy = fireY + radiusYd * std::sin(angle);
+    return { sx, sy, fireZ, std::atan2(fireY - sy, fireX - sx) };
 }
 
-// Campfire sits at a fixed offset 3 yd in front-right of the tent.
-inline CampPoint ComputeFireCastPoint(float tentX, float tentY, float tentZ, float o)
+inline bool IsCampTerrainLevel(float aZ, float bZ, float maxDiffYd = CAMP_MAX_SLOPE_Z_DIFF_YD)
 {
-    float const angle = o - CAMP_QUARTER_PI;
-    return {
-        tentX + CAMP_FIRE_OFFSET_YD * std::cos(angle),
-        tentY + CAMP_FIRE_OFFSET_YD * std::sin(angle),
-        tentZ,
-        angle
-    };
-}
-
-// Owner sits at a fixed seat 2.5 yd in front-left of the tent, facing the fire.
-inline CampPoint ComputeOwnerSeatPoint(float tentX, float tentY, float tentZ, float o)
-{
-    CampPoint const fire = ComputeFireCastPoint(tentX, tentY, tentZ, o);
-    float const angle = o + CAMP_QUARTER_PI;
-    float const sx = tentX + CAMP_OWNER_SEAT_OFFSET_YD * std::cos(angle);
-    float const sy = tentY + CAMP_OWNER_SEAT_OFFSET_YD * std::sin(angle);
-    return { sx, sy, tentZ, std::atan2(fire.y - sy, fire.x - sx) };
-}
-
-// Joiner sits at a fixed seat on the opposite side of the fire, facing the fire.
-inline CampPoint ComputeJoinerSeatPoint(float tentX, float tentY, float tentZ, float o)
-{
-    CampPoint const fire = ComputeFireCastPoint(tentX, tentY, tentZ, o);
-    float const angle = o - CAMP_QUARTER_PI;
-    float const sx = tentX + CAMP_JOINER_SEAT_OFFSET_YD * std::cos(angle);
-    float const sy = tentY + CAMP_JOINER_SEAT_OFFSET_YD * std::sin(angle);
-    return { sx, sy, tentZ, std::atan2(fire.y - sy, fire.x - sx) };
+    return std::fabs(aZ - bZ) <= maxDiffYd;
 }
 
 inline bool ShouldAbandonCamp(bool inCombat,
@@ -302,93 +275,25 @@ inline bool ShouldAbandonCamp(bool inCombat,
                               bool eligible,
                               bool sameMap,
                               uint64_t elapsedMs,
-                              uint64_t sitCapMs,
-                              bool tentStillStanding,
-                              bool pastSpawnGrace)
+                              uint64_t stayCapMs,
+                              bool fireGone)
 {
-    if (inCombat || !isAlive || !eligible || !sameMap)
+    if (inCombat || !isAlive || !eligible || !sameMap || fireGone)
         return true;
-    if (sitCapMs > 0 && elapsedMs >= sitCapMs)
-        return true;
-    if (pastSpawnGrace && !tentStillStanding)
-        return true;
-    return false;
+    return stayCapMs > 0 && elapsedMs >= stayCapMs;
 }
 
-inline CampEmoteStep NextCampEmoteStep(CampEmoteStep current, bool canCook, bool isNight)
+// One-shot emotes a seated bot can play without standing up (standing would end the core's rest).
+inline uint32_t PickSeatedCampEmote(uint32_t roll)
 {
-    if (isNight)
-    {
-        switch (current)
-        {
-            case CampEmoteStep::SitEat:
-                return CampEmoteStep::Sleep;
-            case CampEmoteStep::Sleep:
-                return canCook ? CampEmoteStep::Cook : CampEmoteStep::ClassFlavour;
-            case CampEmoteStep::Cook:
-                return CampEmoteStep::ClassFlavour;
-            case CampEmoteStep::ClassFlavour:
-            case CampEmoteStep::Dance:
-            default:
-                return CampEmoteStep::SitEat;
-        }
-    }
-
-    switch (current)
-    {
-        case CampEmoteStep::SitEat:
-            return canCook ? CampEmoteStep::Cook : CampEmoteStep::ClassFlavour;
-        case CampEmoteStep::Cook:
-            return CampEmoteStep::ClassFlavour;
-        case CampEmoteStep::ClassFlavour:
-            return CampEmoteStep::Dance;
-        case CampEmoteStep::Dance:
-        case CampEmoteStep::Sleep:
-        default:
-            return CampEmoteStep::SitEat;
-    }
-}
-
-inline CampFlavourSpec PickCampFlavourAction(uint32_t classId,
-                                             uint32_t healthPct,
-                                             bool hasPet,
-                                             uint32_t roll)
-{
-    // Hurt bot bandages itself for free (triggered cast)
-    if (healthPct < 90)
-        return { 746, 0, false };
-
-    switch (classId)
-    {
-        case 1: // Warrior: sharpen weapon / work animation
-            return { 0, 173, false }; // EMOTE_ONESHOT_WORK
-        case 2: // Paladin: kneel / Blessing of Might
-            return (roll % 2 == 0) ? CampFlavourSpec{ 19740, 0, false } : CampFlavourSpec{ 0, 16, false };
-        case 3: // Hunter: feed pet & pet lies by the fire
-            if (hasPet)
-                return { 6991, 0, true };
-            return { 0, 173, false };
-        case 4: // Rogue: sharpen weapon / work animation
-            return { 0, 173, false };
-        case 5: // Priest: Power Word: Fortitude / kneel
-            return (roll % 2 == 0) ? CampFlavourSpec{ 1243, 0, false } : CampFlavourSpec{ 0, 16, false };
-        case 7: // Shaman: Lightning Shield / kneel
-            return (roll % 2 == 0) ? CampFlavourSpec{ 324, 0, false } : CampFlavourSpec{ 0, 16, false };
-        case 8: // Mage: conjure water or food
-            return (roll % 2 == 0) ? CampFlavourSpec{ 5504, 0, false } : CampFlavourSpec{ 587, 0, false };
-        case 9: // Warlock: create healthstone
-            return { 6201, 0, false };
-        case 11: // Druid: Mark of the Wild / kneel
-            return (roll % 2 == 0) ? CampFlavourSpec{ 1126, 0, false } : CampFlavourSpec{ 0, 16, false };
-        default:
-            return { 0, 0, false };
-    }
+    static constexpr uint32_t kEmotes[] = { 1 /*talk*/, 7 /*eat*/, 11 /*laugh*/, 7 /*eat*/, 6 /*question*/ };
+    return kEmotes[roll % (sizeof(kEmotes) / sizeof(kEmotes[0]))];
 }
 
 inline bool ShouldGreetPlayerAtCamp(uint32_t nowMs,
-                                      uint32_t lastBotGreetMs,
-                                      uint32_t lastPlayerGreetMs,
-                                      uint32_t cooldownMs)
+                                    uint32_t lastBotGreetMs,
+                                    uint32_t lastPlayerGreetMs,
+                                    uint32_t cooldownMs)
 {
     if (lastBotGreetMs != 0 && (nowMs - lastBotGreetMs) < cooldownMs)
         return false;
@@ -399,11 +304,7 @@ inline bool ShouldGreetPlayerAtCamp(uint32_t nowMs,
 
 inline bool ShouldSayCampLine(uint32_t greetChancePct, uint32_t roll0To99)
 {
-    if (greetChancePct == 0)
-        return false;
-    if (greetChancePct >= 100)
-        return true;
-    return roll0To99 < greetChancePct;
+    return CampRollPasses(greetChancePct, roll0To99);
 }
 
 inline char const* PickCampGreetingLine(uint32_t roll)
@@ -412,17 +313,21 @@ inline char const* PickCampGreetingLine(uint32_t roll)
         "Sit down, the fire's still warm.",
         "Care to share the campfire, traveler?",
         "Long road ahead. Good spot to catch your breath.",
-        "Pull up a spot by the tent if you need a rest.",
-        "Quiet night out here. Stay a while."
+        "Pull up a spot by the fire if you need a rest.",
+        "Quiet out here. Stay a while."
     };
     constexpr uint32_t count = sizeof(kLines) / sizeof(kLines[0]);
     return kLines[roll % count];
 }
 
-inline bool ShouldRestoreRestBonus(bool keepRestedXp, bool hasSavedRestBonus)
+struct CampSpotCoord
 {
-    return !keepRestedXp && hasSavedRestBonus;
-}
+    uint32_t id = 0;
+    uint32_t map = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
 
 inline int PickNearestCampSpotIndex(uint32_t mapId,
                                     float botX,
