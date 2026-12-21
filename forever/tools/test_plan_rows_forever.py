@@ -6994,6 +6994,7 @@ BRD_LEG8_R38 = os.path.join(ROOT, 'sql', 'world', '2026_12_19_04_tortoisebots_pl
 BRD_R6_R7_SKIP = ('blackrock_depths_r6_hub_bael', 'blackrock_depths_r7_rocknot')
 BRD_LEG2_GROUP5_FIRST = os.path.join(ROOT, 'sql', 'world', '2026_12_21_01_tortoisebots_plan_blackrock_depths_leg2_group5_first.sql')
 BRD_FULL44_FIXES = os.path.join(ROOT, 'sql', 'world', '2026_12_21_03_tortoisebots_plan_blackrock_depths_brd_full44_fixes.sql')
+BRD_FULL44_FIX3 = os.path.join(ROOT, 'sql', 'world', '2026_12_21_04_tortoisebots_plan_blackrock_depths_brd_full44_fix3_leg7_patrol_pulls.sql')
 
 
 def test_blackrock_depths_leg8_keeper_loot_1217():
@@ -7423,6 +7424,144 @@ def test_blackrock_depths_brd_full44_fixes_1221():
         problems.append('the migration UPDATEs a seq: moved steps are DELETE + INSERT')
     if len(re.findall(r'\bUPDATE\b', code)) != 1 or 'ABS(`x` - 647.200) < 0.05' not in code:
         problems.append('the one UPDATE (fix 1) is missing or not guarded on the old point')
+    return problems
+
+
+def test_blackrock_depths_brd_full44_fix3_patrol47_684_1221():
+    """Blackrock Depths leg 7 (TBF #1265, run brd-full44-1221-1855 fix3): the walk from the leg 7 start passes the two
+    respawned Anvilrage patrols pulled in leg 1 (group 47 = leg 1 seq 251, group 46 = leg 1 seq 250). Leg 7 seq 6
+    becomes the NoWalk stand pull of group 47 from the seq 5 via point 750.711 -132.029, followed by a rest at that
+    point (seq 7). Red first: before the migration seq 6 is the move 720.533 -104; after it the pull has flags
+    16785408 (8192 + 16777216), param 0, radius 12 and the five unit rows of leg 1 seq 251. Proved live in
+    brd-full44-1221-1855 (run 4 walked 684-872 with 0 wipes)."""
+    problems = []
+    if not os.path.exists(BRD_FULL44_FIX3):
+        return [f'{os.path.basename(BRD_FULL44_FIX3)} is missing']
+    base, base_units = final_plan('blackrock_depths', upto=BRD_FULL44_FIXES)
+    rows, units = final_plan('blackrock_depths', upto=BRD_FULL44_FIX3)
+    near = lambda r, x, y, z=None: r is not None and abs(float(r['x']) - x) < 0.001 and abs(float(r['y']) - y) < 0.001 \
+        and (z is None or abs(float(r['z']) - z) < 0.001)
+    # red before: seq 5 and 6 are plain moves, no patrol pull on the leg 7 walk
+    if base.get((7, 5), {}).get('kind') != 'move' or not near(base.get((7, 5)), 750.711, -132.029, -72.308) \
+            or base.get((7, 6), {}).get('kind') != 'move' or not near(base.get((7, 6)), 720.533, -104.0, -71.722):
+        problems.append('before the migration leg 7 seq 5-6 are not the two via moves')
+    if any(r['kind'] == 'pull' and str(r['entries']) == '8893,8895,8894,8892'
+           for (leg, seq), r in base.items() if leg == 7 and seq <= 10):
+        problems.append('before the migration leg 7 already pulls group 47')
+    # seq 5 stays the stand; seq 6 pulls group 47 from it; seq 7 rests there
+    r5 = rows.get((7, 5))
+    if r5 is None or r5['kind'] != 'move' or not near(r5, 750.711, -132.029, -72.308) or r5 != base[(7, 5)]:
+        problems.append(f'leg 7 seq 5 changed: {r5!r}')
+    pull = rows.get((7, 6))
+    if pull is None or pull['kind'] != 'pull' or not near(pull, 735.52, -114.78, -71.89) \
+            or abs(float(pull['radius']) - 12.0) > 0.001 or int(pull['param']) != 0 \
+            or int(pull['flags']) != 16785408 or str(pull['entries']) != '8893,8895,8894,8892':
+        problems.append(f'leg 7 seq 6 is {pull!r}, not the group 47 NoWalk stand pull at 735.52 -114.78 r12')
+    rest = rows.get((7, 7))
+    if rest is None or rest['kind'] != 'rest' or not near(rest, 750.711, -132.029, -72.308) \
+            or int(rest['flags']) != 1048576:
+        problems.append(f'leg 7 seq 7 is {rest!r}, not a rest at the seq 5 stand')
+    src = sorted((int(u['idx']), int(u['entry']), float(u['x']), float(u['y']), float(u['z']), u['role'])
+                 for u in base_units if int(u['leg']) == 1 and int(u['seq']) == 251)
+    own = sorted((int(u['idx']), int(u['entry']), float(u['x']), float(u['y']), float(u['z']), u['role'])
+                 for u in units if int(u['leg']) == 7 and int(u['seq']) == 6)
+    if len(src) != 5 or own != src:
+        problems.append(f'leg 7 seq 6 unit rows are {own}, not the five of leg 1 seq 251 {src}')
+    if [int(u['idx']) for u in units if int(u['leg']) == 7 and int(u['seq']) == 6] != list(range(5)):
+        problems.append('leg 7 seq 6 unit idx are not 0..4')
+    return problems
+
+
+def test_blackrock_depths_brd_full44_fix3_patrol46_686_1221():
+    """Blackrock Depths leg 7 (TBF #1265, run brd-full44-1221-1855 fix3): after the group 47 pull, the old seq 6
+    via move 720.533 -104 becomes seq 8, seq 9 is the NoWalk stand pull of group 46 (leg 1 seq 250) from it, seq 10
+    rests there, and old seq 7.. shift +4 (steps and unit rows). Leg 7 grows 101 -> 105 rows, the plan 937 -> 941
+    (pull groups 248 -> 250, unit rows 933 -> 943); the migration is one transaction of DELETE + INSERT of leg 7
+    from seq 5, idempotent, with no UPDATE. Proved live in brd-full44-1221-1855 (run 4 walked 684-872 with 0
+    wipes)."""
+    problems = []
+    if not os.path.exists(BRD_FULL44_FIX3):
+        return [f'{os.path.basename(BRD_FULL44_FIX3)} is missing']
+    text = open(BRD_FULL44_FIX3, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', upto=BRD_FULL44_FIXES)
+    rows, units = final_plan('blackrock_depths', upto=BRD_FULL44_FIX3)
+    near = lambda r, x, y, z=None: r is not None and abs(float(r['x']) - x) < 0.001 and abs(float(r['y']) - y) < 0.001 \
+        and (z is None or abs(float(r['z']) - z) < 0.001)
+    # red before: the old seq 6 move and no group 46 pull on the leg 7 walk
+    if base.get((7, 6), {}).get('kind') != 'move' or not near(base.get((7, 6)), 720.533, -104.0, -71.722):
+        problems.append('before the migration leg 7 seq 6 is not the via move 720.533 -104')
+    if any(r['kind'] == 'pull' and str(r['entries']) == '8892,8894,8895,8893'
+           for (leg, seq), r in base.items() if leg == 7 and seq <= 10):
+        problems.append('before the migration leg 7 already pulls group 46')
+    # after: seq 8 keeps the via move, seq 9 pulls group 46 from it, seq 10 rests there
+    r8 = rows.get((7, 8))
+    if r8 is None or r8['kind'] != 'move' or not near(r8, 720.533, -104.0, -71.722) \
+            or {k: v for k, v in r8.items() if k != 'seq'} != {k: v for k, v in base[(7, 6)].items() if k != 'seq'}:
+        problems.append(f'leg 7 seq 8 is {r8!r}, not the old seq 6 via move')
+    pull = rows.get((7, 9))
+    if pull is None or pull['kind'] != 'pull' or not near(pull, 695.89, -93.97, -71.39) \
+            or abs(float(pull['radius']) - 9.0) > 0.001 or int(pull['param']) != 0 \
+            or int(pull['flags']) != 16785408 or str(pull['entries']) != '8892,8894,8895,8893':
+        problems.append(f'leg 7 seq 9 is {pull!r}, not the group 46 NoWalk stand pull at 695.89 -93.97 r9')
+    rest = rows.get((7, 10))
+    if rest is None or rest['kind'] != 'rest' or not near(rest, 720.533, -104.0, -71.722) \
+            or int(rest['flags']) != 1048576:
+        problems.append(f'leg 7 seq 10 is {rest!r}, not a rest at the seq 8 stand')
+    src = sorted((int(u['idx']), int(u['entry']), float(u['x']), float(u['y']), float(u['z']), u['role'])
+                 for u in base_units if int(u['leg']) == 1 and int(u['seq']) == 250)
+    own = sorted((int(u['idx']), int(u['entry']), float(u['x']), float(u['y']), float(u['z']), u['role'])
+                 for u in units if int(u['leg']) == 7 and int(u['seq']) == 9)
+    if len(src) != 5 or own != src:
+        problems.append(f'leg 7 seq 9 unit rows are {own}, not the five of leg 1 seq 250 {src}')
+    if [int(u['idx']) for u in units if int(u['leg']) == 7 and int(u['seq']) == 9] != list(range(5)):
+        problems.append('leg 7 seq 9 unit idx are not 0..4')
+    # old seq 7..100 and their unit rows shifted by +4, otherwise identical
+    for old in range(7, 101):
+        got, want = rows.get((7, old + 4)), base.get((7, old))
+        if got is None or want is None or {k: v for k, v in got.items() if k != 'seq'} \
+                != {k: v for k, v in want.items() if k != 'seq'}:
+            problems.append(f'old leg 7 seq {old} is not at seq {old + 4}')
+            break
+    base_u = {(int(u['seq']), int(u['idx'])): u for u in base_units if int(u['leg']) == 7}
+    new_u = {(int(u['seq']), int(u['idx'])): u for u in units if int(u['leg']) == 7}
+    for (seq, idx), u in base_u.items():
+        got = new_u.get((seq + 4, idx))
+        if seq >= 30 and (got is None or {k: v for k, v in got.items() if k != 'seq'}
+                          != {k: v for k, v in u.items() if k != 'seq'}):
+            problems.append(f'old leg 7 unit seq {seq} idx {idx} is not at seq {seq + 4}')
+            break
+    if sorted(new_u) != sorted([(s, i) for (s, i) in base_u if s < 30] + [(6, i) for i in range(5)]
+                               + [(9, i) for i in range(5)] + [(s + 4, i) for (s, i) in base_u if s >= 30]):
+        problems.append('leg 7 unit rows are not the old rows shifted +4 plus the two new packs')
+    if [s for l, s in sorted(rows) if l == 7] != list(range(105)):
+        problems.append('leg 7 seqs are not 0..104')
+    # counts and header
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    if len(rows) != len(base) + 4 or pulls != sum(1 for r in base.values() if r['kind'] == 'pull') + 2 \
+            or len(units) != len(base_units) + 10:
+        problems.append(f'counts are steps {len(base)}->{len(rows)}, pulls {pulls}, units {len(base_units)}->{len(units)}')
+    head = header_counts(BRD_FULL44_FIX3, 'blackrock_depths')
+    if head != (10, len(rows), pulls, len(units)):
+        problems.append(f'header counts {head} != (10, {len(rows)}, {pulls}, {len(units)})')
+    # one transaction of DELETE + INSERT of leg 7, no UPDATE, idempotent
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'\bUPDATE\b', code, re.I):
+        problems.append('the migration UPDATEs a row: leg 7 from seq 5 is written whole (DELETE + INSERT)')
+    if "DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 7 AND `seq` >= 5;" not in code \
+            or "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths' AND `leg` = 7 AND `seq` >= 5;" not in code:
+        problems.append('the migration does not delete leg 7 from seq 5 (units and steps) before inserting')
+    if code.find('DELETE FROM `ai_dungeon_step_unit`') > code.find('DELETE FROM `ai_dungeon_step` '):
+        problems.append('the unit rows are not deleted before the step rows')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source='again')
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('applying the migration twice changes the plan: not idempotent')
+    # the plan keeps its clearance: no new leg 7 error
+    base_errs = [e for e in PC.clearance_errors(base, base_units, 230) if re.match(r'leg 7 ', e)]
+    errs = [e for e in PC.clearance_errors(rows, units, 230) if re.match(r'leg 7 ', e)]
+    if len(errs) > len(base_errs):
+        problems.append(f'plan_clearance reports {len(errs)} leg 7 errors, more than the {len(base_errs)} before')
     return problems
 
 
@@ -31669,6 +31808,18 @@ def main():
 
     problems = test_blackrock_depths_brd_full44_fixes_1221()
     print('blackrock_depths brd-full44 fixes 1221:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+
+    problems = test_blackrock_depths_brd_full44_fix3_patrol47_684_1221()
+    print('blackrock_depths brd-full44 fix3 patrol47 684 1221:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+
+    problems = test_blackrock_depths_brd_full44_fix3_patrol46_686_1221()
+    print('blackrock_depths brd-full44 fix3 patrol46 686 1221:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
