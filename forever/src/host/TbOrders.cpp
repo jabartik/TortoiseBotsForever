@@ -1776,8 +1776,9 @@ bool PlaceLosStragglerHold(Player* bot, PlayerbotAI* ai, Order const& o)
     return true;
 }
 
-std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
+std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)
 {
+    directSleepMs = 0;
     Player* owner = ObjectAccessor::FindPlayer(o.owner);
     if (!owner || !owner->IsInWorld())
         owner = bot;
@@ -2268,18 +2269,16 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
             MoveSplineInitCompat init(*bot, "move-direct");
             init.MovebyPath(route);
             init.SetWalk(false);
-            init.Launch();
+            int32 const launchMs = init.Launch();
+            float length = 0.0f;
+            for (std::size_t i = 1; i < route.size(); ++i)
+                length += (route[i] - route[i - 1]).length();
             // The crossing is one spline: record it so a woken follow does not clear it before the follower lands (FollowAction::Execute).
-            ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().directFollowerSplineId =
-                bot->movespline ? bot->movespline->GetId() : 0;
-            if (!bot->IsInCombat())
-            {
-                float length = 0.0f;
-                for (std::size_t i = 1; i < route.size(); ++i)
-                    length += (route[i] - route[i - 1]).length();
-                float const speed = bot->GetSpeed(MOVE_RUN);
-                ai->SetActionDuration(RemoteCommander::DirectMoveSleepMs(length, speed, sPlayerbotAIConfig.reactDelay, true));
-            }
+            RemoteCommander::DirectFollowerLaunch const launched = RemoteCommander::DirectFollowerLaunchResult(
+                launchMs, bot->movespline ? bot->movespline->GetId() : 0,
+                RemoteCommander::DirectMoveSleepMs(length, bot->GetSpeed(MOVE_RUN), sPlayerbotAIConfig.reactDelay, true));
+            ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().directFollowerSplineId = launched.splineId;
+            directSleepMs = launched.sleepMs;
             // A follower crossing ends on the follow shortcut: that is not a hold.
             ai->SetRunHoldActive(false);
             return "ok";
@@ -2293,12 +2292,11 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
         TortoiseBots::StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
         bot->GetMotionMaster()->Clear();
         bot->GetMotionMaster()->MovePoint(0, o.x, o.y, o.z, false);
-        if (!bot->IsInCombat())
         {
             float const dx = o.x - bot->GetPositionX(), dy = o.y - bot->GetPositionY(), dz = o.z - bot->GetPositionZ();
             float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
             float const speed = bot->GetSpeed(MOVE_RUN);
-            ai->SetActionDuration(RemoteCommander::DirectMoveSleepMs(length, speed, sPlayerbotAIConfig.reactDelay, false));
+            directSleepMs = RemoteCommander::DirectMoveSleepMs(length, speed, sPlayerbotAIConfig.reactDelay, false);
         }
         bool const staying = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
         if (staying)
@@ -2475,15 +2473,20 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         ai->SetRunHoldActive(false);
         RunHolds().erase(bot->GetGUID());
     }
-    std::string const result = RunVerb(bot, ai, o);
+    uint32 directSleepMs = 0;
+    std::string const result = RunVerb(bot, ai, o, directSleepMs);
     // A player's order always wins: the AI may sleep on downtime (a meal, a failed cast's back-off), the order acts now.
     // Standing ends a meal; the calm orders let it go on.
-    if (ai::OrderWakesBot(o.verb) && (result == "ok" || result.compare(0, 7, "pending") == 0))
+    bool const woke = ai::OrderWakesBot(o.verb) && (result == "ok" || result.compare(0, 7, "pending") == 0);
+    if (woke)
     {
         if (ai::OrderStandsBot(o.verb) && bot->IsSitState() && !bot->IsInCombat())
             bot->SetStandState(UNIT_STAND_STATE_STAND);
         ai->ClearActionClock();
     }
+    // The direct step's sleep is applied after the wake cleanup above: ClearActionClock erases a sleep set before it.
+    if (uint32 const sleepMs = RemoteCommander::DirectMoveClockAfterWake(woke, 0, directSleepMs, bot->IsInCombat()))
+        ai->SetActionDuration(sleepMs);
     // A hold order installed its own hold (or refreshed this one): the record is its own now, never a stale sight claim. Any other order that took
     // the movement (its stay is gone, a mode the hold had taken came back, or the flag changed hands) ends the hold here, before a later pull end
     // could give the hold's follow back over the order. An unrelated order leaves both the stay and the record with the pull.

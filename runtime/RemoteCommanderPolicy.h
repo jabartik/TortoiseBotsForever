@@ -2079,6 +2079,32 @@ inline bool DirectFollowerSplineRunning(bool splineInitialized, bool splineFinal
     return directFollowerSplineId != 0 && splineInitialized && !splineFinalized && splineId == directFollowerSplineId;
 }
 
+// The action clock Run leaves after an order's wake cleanup: ClearActionClock
+// erases a sleep set before the wake (OrderWakesBot accepts every nonempty
+// verb), so the direct step's sleep is applied after it. Combat keeps none.
+inline uint32_t DirectMoveClockAfterWake(bool woke, uint32_t sleepBeforeWakeMs, uint32_t directSleepMs, bool inCombat)
+{
+    uint32_t const surviving = woke ? 0u : sleepBeforeWakeMs;
+    uint32_t const clock = directSleepMs != 0 ? directSleepMs : surviving;
+    return inCombat ? 0u : clock;
+}
+
+// A direct follower's crossing starts only on a positive launch duration: a
+// zero launch left the old spline in place, so it claims no spline id and
+// starts no crossing sleep.
+struct DirectFollowerLaunch
+{
+    uint32_t splineId = 0;
+    uint32_t sleepMs = 0;
+};
+
+inline DirectFollowerLaunch DirectFollowerLaunchResult(int32_t launchDurationMs, uint32_t splineId, uint32_t wantedSleepMs)
+{
+    if (launchDurationMs <= 0)
+        return {};
+    return { splineId, wantedSleepMs };
+}
+
 struct MoveOrder
 {
     MovePoint point;

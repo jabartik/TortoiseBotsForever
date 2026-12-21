@@ -639,6 +639,19 @@ static void TestDirectVerdict()
     CHECK(!DirectFollowerSplineRunning(true, true, 42, 42));   // landed
     CHECK(!DirectFollowerSplineRunning(true, false, 43, 42));  // another spline
     CHECK(!DirectFollowerSplineRunning(true, false, 42, 0));   // not a direct follower
+    // The direct step's sleep must survive Run's wake cleanup: a sleep set before the wake
+    // is erased (OrderWakesBot accepts every nonempty verb), so the direct sleep is applied
+    // after it. The follower keeps 9100 ms, the lead 4000 ms, and combat keeps zero.
+    CHECK(DirectMoveClockAfterWake(true, 9100, 0, false) == 0);
+    CHECK(DirectMoveClockAfterWake(true, 0, DirectMoveSleepMs(63.0f, 7.0f, 100, true), false) == 9100);
+    CHECK(DirectMoveClockAfterWake(true, 0, DirectMoveSleepMs(63.0f, 7.0f, 100, false), false) == 4000);
+    CHECK(DirectMoveClockAfterWake(true, 0, DirectMoveSleepMs(63.0f, 7.0f, 100, true), true) == 0);
+    CHECK(DirectMoveClockAfterWake(true, 0, DirectMoveSleepMs(63.0f, 7.0f, 100, false), true) == 0);
+    // A zero launch did not replace the old spline: it is not tagged and starts no crossing sleep.
+    DirectFollowerLaunch const launched = DirectFollowerLaunchResult(1000, 42, 9100);
+    CHECK(launched.splineId == 42 && launched.sleepMs == 9100);
+    DirectFollowerLaunch const refused = DirectFollowerLaunchResult(0, 42, 9100);
+    CHECK(refused.splineId == 0 && refused.sleepMs == 0);
 }
 
 static void TestMoveVerdict()
