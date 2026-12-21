@@ -32754,6 +32754,7 @@ def main():
                       ('scholomance lap guard 10489 own pull step 23 1265', test_scholomance_lap_guard_10489_own_pull_1265),
                       ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265),
                       ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265),
+                      ('scholomance Polkelt room Waterys 1265', test_scholomance_polkelt_room_waterys_1265),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
@@ -32981,7 +32982,7 @@ def test_scholomance_full_run5_live_fixes_1265():
         return [f'{name} is missing']
     problems = []
     text = open(SCHOLO_FULL5_MIG, encoding='utf-8').read()
-    b_rows, b_units = final_plan('scholomance', skip=name)
+    b_rows, b_units = final_plan('scholomance', skip=name, upto=name)
     got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
     m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
     counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
@@ -33054,6 +33055,124 @@ def test_scholomance_full_run5_live_fixes_1265():
             problems.append(f'unit row {(leg, seq, u["idx"])} is lost')
             break
     if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+SCHOLO_POLKELT_312_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_06_tortoisebots_plan_scholomance_polkelt_room_waterys.sql')
+
+
+def test_scholomance_polkelt_room_waterys_1265():
+    """WaterysAI's Polkelt-room design, proved live in scholoseg312-1221-0401 (steps 300-365: 0 pauses, 0 wipes, 0 deaths, 0 helps; stopped at
+    365). Leg 2 seq 89-177 replace the old tail 89-120: 27 single-home pulls, each a full rest, an exact move to its firing stand and a 2 yd
+    pull (flags 83894272, param 30), then the 10480 clearance wait, the last home 20048939, and Polkelt 10901 alone at seq 177 (270336).
+    Guards on the committed old tail (pklt_old0/pklt_old1 joins), generated DELETE + INSERT, counts 808 / 168 / 416, replay is a no-op."""
+    name = os.path.basename(SCHOLO_POLKELT_312_MIG)
+    if not os.path.exists(SCHOLO_POLKELT_312_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_POLKELT_312_MIG, encoding='utf-8').read()
+    b_rows, b_units = final_plan('scholomance', skip=name, upto=name)
+    got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts:
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    if counts != (808, 168, 416):
+        problems.append(f'the plan counts are {counts}, not (808, 168, 416)')
+    if counts != (len(b_rows) + 57, sum(1 for s in b_rows.values() if s['kind'] == 'pull') + 17, len(b_units)):
+        problems.append(f'the plan grows by {counts}, not 57 steps, 17 pulls and 0 unit rows')
+    if 'WaterysAI' not in text:
+        problems.append('the migration header does not credit WaterysAI')
+    if 'proved live in scholoseg312-1221-0401' not in text.lower():
+        problems.append("the header does not say 'proved live in scholoseg312-1221-0401'")
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file UPDATEs a step table: leg 2 is replaced by delete and insert')
+    if 'JOIN pklt_old0' not in text or 'JOIN pklt_old1' not in text or '@pklt_ok' not in text:
+        problems.append('the file does not guard the committed old tail through @pklt_ok and pklt_old0/pklt_old1')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+
+    def at(leg, seq):
+        return got.get((leg, seq)) or {'kind': None, 'entries': '', 'flags': -1, 'x': 0, 'y': 0, 'z': 0,
+                                       'param': -1, 'radius': -1, 'timeout_s': -1, 'entry': -1}
+
+    def units_of(leg, seq):
+        return sorted((int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3),
+                       round(float(u['z']), 3)) for u in got_units if int(u['leg']) == leg and int(u['seq']) == seq)
+
+    leg2 = sorted((seq, r) for (leg, seq), r in got.items() if leg == 2)
+    if [seq for seq, _ in leg2] != list(range(178)):
+        problems.append(f'leg 2 is not 178 rows 0..177: {len(leg2)} rows')
+    for (leg, seq), r in b_rows.items():
+        if leg != 2 or seq < 89:
+            if got.get((leg, seq)) != {**r, 'seq': seq}:
+                problems.append(f'row {(leg, seq)} changed (only leg 2 seq >= 89 may change)')
+                break
+    # The 27 single-home shots: rest, move to firing stand, 2 yd pull, each with one unit row.
+    shots = [
+        (89, 90, 91, '10480', (212.5, -1.5, 89.223), [(0, 10480, 228.171, 9.475, 85.312)]),
+        (92, 93, 94, '10480', (212.0, 1.5, 89.051), [(0, 10480, 230.05, -9.946, 85.312)]),
+        (95, 96, 97, '10480', (212.0, 1.5, 89.051), [(0, 10480, 233.106, 0.344, 84.924)]),
+        (98, 99, 100, '10481', (212.0, 1.5, 89.051), [(0, 10481, 233.743, -4.854, 84.924)]),
+        (101, 102, 103, '10480', (212.0, 1.5, 89.051), [(0, 10480, 234.723, 5.203, 84.924)]),
+        (104, 105, 106, '10481', (216.5, 1.5, 89.006), [(0, 10481, 235.624, -16.692, 85.312)]),
+        (107, 108, 109, '10480', (216.5, 1.5, 89.006), [(0, 10480, 237.612, -10.239, 85.312)]),
+        (110, 111, 112, '10480', (216.5, 1.5, 89.006), [(0, 10480, 238.547, -0.144, 84.924)]),
+        (113, 114, 115, '10480', (216.5, 1.5, 89.006), [(0, 10480, 240.238, -5.239, 84.924)]),
+        (116, 117, 118, '10480', (218.5, -2.0, 89.226), [(0, 10480, 240.676, 11.152, 85.312)]),
+        (119, 120, 121, '10481', (218.5, -2.0, 89.226), [(0, 10481, 241.345, 4.231, 84.924)]),
+        (122, 123, 124, '10480', (219.0, 1.0, 89.019), [(0, 10480, 243.638, 8.328, 85.312)]),
+        (125, 126, 127, '10480', (219.0, 1.0, 89.019), [(0, 10480, 245.009, -2.318, 84.924)]),
+        (128, 129, 130, '10480', (220.0, 1.5, 89.083), [(0, 10480, 246.748, 3.52, 84.924)]),
+        (134, 135, 136, '10480', (228.0, 2.0, 85.201), [(0, 10480, 249.715, -5.978, 85.106)]),
+        (137, 138, 139, '10480', (228.0, 2.0, 85.201), [(0, 10480, 250.387, -0.47, 84.924)]),
+        (140, 141, 142, '10481', (228.0, 2.0, 85.201), [(0, 10481, 251.031, 7.456, 85.125)]),
+        (143, 144, 145, '10480', (232.0, 2.0, 85.116), [(0, 10480, 255.595, 10.376, 85.312)]),
+        (146, 147, 148, '10480', (232.0, 2.0, 85.116), [(0, 10480, 256.289, 0.652, 84.924)]),
+        (149, 150, 151, '10480', (233.0, 2.0, 85.094), [(0, 10480, 256.567, -8.361, 85.312)]),
+        (152, 153, 154, '10480', (233.0, 2.0, 85.094), [(0, 10480, 257.6, 4.961, 84.924)]),
+        (156, 157, 158, '10480', (235.0, 2.0, 85.058), [(0, 10480, 259.328, -5.06, 84.924)]),
+        (159, 160, 161, '10480', (237.5, 2.0, 85.053), [(0, 10480, 262.456, 5.077, 84.924)]),
+        (162, 163, 164, '10481', (239.0, 2.0, 85.053), [(0, 10481, 263.733, -4.29, 84.924)]),
+        (165, 166, 167, '10480', (244.0, 2.0, 85.053), [(0, 10480, 267.49, -8.149, 85.228)]),
+        (168, 169, 170, '10481', (244.0, 2.0, 85.053), [(0, 10481, 267.646, 8.465, 85.312)]),
+        (172, 173, 174, '10480', (245.0, 2.0, 85.053), [(0, 10480, 270.093, 2.269, 85.312)]),
+    ]
+    for rest_s, move_s, pull_s, entries, stand, units in shots:
+        rr, mv, pr = at(2, rest_s), at(2, move_s), at(2, pull_s)
+        if rr['kind'] != 'rest' or int(rr['flags']) != 1048576:
+            problems.append(f'leg 2 seq {rest_s} is not a full rest')
+        if mv['kind'] != 'move' or (round(float(mv['x']), 3), round(float(mv['y']), 3), round(float(mv['z']), 3)) != stand:
+            problems.append(f'leg 2 seq {move_s} is not the firing stand {stand}')
+        if pr['kind'] != 'pull' or str(pr['entries']) != entries or int(pr['flags']) != 83894272 or int(pr['param']) != 30 \
+                or abs(float(pr['radius']) - 2.0) > 0.001:
+            problems.append(f'leg 2 seq {pull_s} is not the 2 yd single-home pull of {entries}')
+        if units_of(2, pull_s) != units:
+            problems.append(f'leg 2 seq {pull_s} unit rows are {units_of(2, pull_s)}, not {units}')
+    if [at(2, s)['kind'] for s in (131, 132, 133)] != ['move', 'move', 'move']:
+        problems.append('leg 2 seq 131-133 are not the three cleared-stairs moves')
+    wc, last = at(2, 171), at(2, 174)
+    if wc['kind'] != 'wait_clear' or int(wc['timeout_s']) != 60 or wc['entries'] != '':
+        problems.append('leg 2 seq 171 is not the 60 s wait_clear before the last home')
+    if last['kind'] != 'pull' or str(last['entries']) != '10480' or abs(float(last['x']) - 270.093) > 0.01:
+        problems.append('leg 2 seq 174 is not the last-home 20048939 pull')
+    boss = at(2, 177)
+    if boss['kind'] != 'boss' or int(boss['entry']) != 10901 or int(boss['flags']) != 270336 \
+            or (round(float(boss['x']), 3), round(float(boss['y']), 3), round(float(boss['z']), 3)) != (274.877, 1.334, 85.312):
+        problems.append('leg 2 seq 177 is not Polkelt 10901 alone with flags 270336')
+    if units_of(2, 177) != [(0, 10901, 274.877, 1.334, 85.312)]:
+        problems.append('leg 2 seq 177 does not have its one Polkelt unit row')
+    if len([u for u in got_units if int(u['leg']) == 2 and int(u['seq']) >= 89]) != 28:
+        problems.append('leg 2 seq >= 89 does not hold 28 unit rows')
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss')
+           for u in got_units):
         problems.append('a unit row sits on a missing or non-pull/boss step')
     again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
     if again != got or again_units != got_units:
