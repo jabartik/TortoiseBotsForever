@@ -29116,6 +29116,8 @@ SCHOLO_FOLD_MIG = os.path.join(
 
 
 DAL_FULL6_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_30_tortoisebots_plan_city_of_dalaran_full6_rows_1221.sql')
+DAL_FULL7_STAND_MIG = os.path.join(ROOT, 'sql', 'world',
+                                    '2026_12_21_04_tortoisebots_plan_city_of_dalaran_full7_stand_pull.sql')
 DAL_RUN5_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_20_10_tortoisebots_plan_city_of_dalaran_run5_route_fold.sql')
 
 
@@ -29322,6 +29324,51 @@ def test_city_of_dalaran_full6_rows_1221():
         s = got.get((int(u['leg']), int(u['seq'])))
         if s is None or s['kind'] not in ('pull', 'boss'):
             problems.append(f"unit row leg {u['leg']} seq {u['seq']} is not on a pull or boss step")
+    return problems
+
+
+def test_city_of_dalaran_full7_stand_pull_1221():
+    """City of Dalaran (TBF #1265, run dal-full7-1221-0010, step 35): the first Circle stand pull (leg 1 seq 19) drops the
+    Mindless Horror 255068 and its unit row (it cannot be shot from the stand; PROVED LIVE in the full run, which reached
+    the plan end with every boss dead). The second stand pull (seq 22) keeps 255068 and all six unit rows."""
+    name = 'city_of_dalaran'
+    if not os.path.exists(DAL_FULL7_STAND_MIG):
+        return [f'{os.path.basename(DAL_FULL7_STAND_MIG)} is missing']
+    text = open(DAL_FULL7_STAND_MIG, encoding='utf-8').read()
+    problems = []
+    base_rows, base_units = final_plan(name, skip=os.path.basename(DAL_FULL7_STAND_MIG))
+    got, got_units = final_plan(name, upto=DAL_FULL7_STAND_MIG)
+    pulls = sum(1 for s in got.values() if s['kind'] == 'pull')
+    if header_counts(DAL_FULL7_STAND_MIG, name) != (8, 175, pulls, len(got_units)):
+        problems.append(f'header counts {header_counts(DAL_FULL7_STAND_MIG, name)}, rows {(8, 175, pulls, len(got_units))}')
+    if (len(base_rows), len(got), len(base_units), len(got_units)) != (175, 175, 138, 137):
+        problems.append(f'steps/units {len(base_rows)}/{len(base_units)} -> {len(got)}/{len(got_units)}, want 175/138 -> 175/137')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('conflict markers in the migration')
+    if any('SET `seq`' in l for l in text.splitlines() if not l.startswith('--')):
+        problems.append('the migration must not UPDATE seq')
+    want19 = dict(base_rows[1, 19])
+    want19['entries'] = '255066,255072,269134'
+    if got.get((1, 19)) != want19:
+        problems.append(f'leg 1 seq 19 is {got.get((1, 19))}, want {want19}')
+    for key in base_rows:
+        if key != (1, 19) and got.get(key) != base_rows[key]:
+            problems.append(f'step {key} changed')
+    u19 = sorted((int(u['idx']), int(u['entry'])) for u in got_units if int(u['leg']) == 1 and int(u['seq']) == 19)
+    if u19 != [(0, 255072), (1, 269134), (2, 269134), (3, 255066), (4, 269134)]:
+        problems.append(f'leg 1 seq 19 units are {u19}; 255068 must be gone, 255066/255072/269134 kept')
+    u22 = sorted((int(u['idx']), int(u['entry'])) for u in got_units if int(u['leg']) == 1 and int(u['seq']) == 22)
+    if u22 != [(0, 255072), (1, 269134), (2, 269134), (3, 255066), (4, 269134), (5, 255068)]:
+        problems.append(f'leg 1 seq 22 units are {u22}; the second stand pull must keep 255068 and all six units')
+    if str(got[1, 22]['entries']) != '255066,255068,255072,269134':
+        problems.append('leg 1 seq 22 entries changed with the first pull')
+    want_units = [u for u in base_units
+                  if not (int(u['leg']) == 1 and int(u['seq']) == 19 and int(u['idx']) == 5)]
+    if sorted(map(str, got_units)) != sorted(map(str, want_units)):
+        problems.append('unit rows other than leg 1 seq 19 idx 5 changed')
+    again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(DAL_FULL7_STAND_MIG))
+    if again != got or sorted(map(str, again_units)) != sorted(map(str, got_units)):
+        problems.append('the migration is not idempotent')
     return problems
 
 
@@ -32207,6 +32254,11 @@ def main():
     bad += bool(problems)
     problems = test_city_of_dalaran_full6_rows_1221()
     print('city_of_dalaran full6 rows 1221:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_city_of_dalaran_full7_stand_pull_1221()
+    print('city_of_dalaran full7 stand pull 1221:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
