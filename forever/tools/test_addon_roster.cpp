@@ -254,6 +254,40 @@ int main()
         CHECK(!roster::RosterVisible(nobody, unknown));
     }
 
+    // Camp summary and cooldown fields in TBM:ROSTER and TBM:CLAIMED (#1311).
+    // case: camp_fields
+    {
+        roster::RosterRow row;
+        row.guidLow = 42;
+        row.name = "Aelindra";
+        row.classId = 3;
+        row.state = "online";
+        row.grouped = true;
+        row.location = "Elwynn Forest";
+        row.className = "Hunter";
+        row.camp = "Journeyman fire \xC2\xB7 Molten Foundry T3";
+        row.campCdSec = 1800;
+        CHECK(roster::RosterLine(row) ==
+            "TBM:ROSTER|42|Aelindra|3|online|1|Elwynn Forest|-|Hunter|Journeyman fire \xC2\xB7 Molten Foundry T3|1800");
+
+        roster::ClaimedRow claimed;
+        claimed.guidLow = 42;
+        claimed.name = "Aelindra";
+        claimed.classId = 3;
+        claimed.level = 60;
+        claimed.state = "online";
+        claimed.grouped = false;
+        claimed.location = "Ironforge";
+        claimed.gearLocked = 1;
+        claimed.profs = "185:120;186:300";
+        claimed.isAlt = 0;
+        claimed.className = "Hunter";
+        claimed.camp = "Journeyman fire \xC2\xB7 Molten Foundry T3";
+        claimed.campCdSec = 0;
+        CHECK(roster::ClaimedLine(claimed) ==
+            "TBM:CLAIMED|42|Aelindra|3|60|online|0|Ironforge|1|185:120;186:300|0|Hunter|Journeyman fire \xC2\xB7 Molten Foundry T3|0");
+    }
+
     if (g_fail == 0)
         std::printf("OK addon roster pure: %d checks\n", g_checks);
     return g_fail == 0 ? 0 : 1;

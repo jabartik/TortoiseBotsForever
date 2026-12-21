@@ -258,6 +258,32 @@ int main()
         assert(std::fabs(dz - 1.8f) < 0.001f && std::sqrt(h * h + dz * dz) >= 2.0f && std::sqrt(h * h + dz * dz) <= 3.0f);
         AdjustFirePlaceOffset(2.0f, 3.0f, 2.7f, h, dz);
         assert(std::fabs(h - 2.5f) < 0.001f && dz == 0.0f);
+
+        // Camp summary formatting (#1311): Mining 300 + Cooking 120 -> "Journeyman fire · Molten Foundry T3"
+        std::vector<CampFireKit> fkits = {
+            { CAMP_FIRE_SPELL_BASIC, 1001, 0, 185, 1 },
+            { CAMP_FIRE_SPELL_JOURNEYMAN, 1002, 0, 185, 90 },
+            { CAMP_FIRE_SPELL_EXPERT, 1003, 0, 185, 220 },
+        };
+        std::vector<CampFeatureKit> ckits = {
+            { 1, 2001, 186, 1, 0, 100, false, { 0, 0 }, 0, "Lodestone" },
+            { 2, 2002, 186, 150, 0, 101, false, { 100, 0 }, 0, "Smelting Brazier" },
+            { 3, 2003, 186, 250, 0, 102, false, { 101, 0 }, 0, "Molten Foundry" },
+            { 4, 2004, 182, 1, 0, 200, false, { 0, 0 }, 0, "Rock Garden" },
+        };
+        auto sk = [](uint32_t cook, uint32_t mine, uint32_t herb) {
+            return [=](uint32_t id) -> uint32_t {
+                if (id == 185) return cook;
+                if (id == 186) return mine;
+                if (id == 182) return herb;
+                return 0;
+            };
+        };
+        assert(FormatBotCampSummary(fkits, ckits, sk(120, 300, 0), 1) == "Journeyman fire \xC2\xB7 Molten Foundry T3");
+        assert(FormatBotCampSummary(fkits, ckits, sk(120, 50, 50), 1) == "Journeyman fire \xC2\xB7 Rock Garden / Lodestone T1");
+        assert(FormatBotCampSummary(fkits, ckits, sk(220, 0, 0), 1) == "Expert fire");
+        assert(FormatBotCampSummary(fkits, ckits, sk(0, 300, 0), 1) == "Molten Foundry T3");
+        assert(FormatBotCampSummary(fkits, ckits, sk(0, 0, 0), 1).empty());
     }
 
     return 0;

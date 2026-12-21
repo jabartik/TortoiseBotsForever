@@ -1411,7 +1411,16 @@ void SendCycle()
                << "\",\"travel_status\":\"" << Escape(engineState.travelStatus) << "\",\"travel_dist\":" << engineState.travelDist
                << ",\"xp\":" << bot->GetXP() << ",\"next_xp\":" << bot->GetXPForNextLevel()
                << ",\"guild\":\"" << Escape(bot->GetGuildName()) << "\"" << UiMapFields(bot)
-               << DriverFields(bot, s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].since : now, now) << "}";
+               << DriverFields(bot, s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].since : now, now);
+            if (TortoiseBots::engine::CampEnabled())
+            {
+                std::string const camp = TortoiseBots::engine::CampSummary(bot);
+                if (!camp.empty())
+                    ss << ",\"camp\":\"" << Escape(camp) << "\"";
+                if (uint32 const campCd = TortoiseBots::engine::CampCooldownSec(bot))
+                    ss << ",\"camp_cd_s\":" << campCd;
+            }
+            ss << "}";
         }
         ss << "]}";
         Send(ss.str());

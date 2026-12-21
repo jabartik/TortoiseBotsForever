@@ -40,6 +40,9 @@ namespace ai
         // Milliseconds left of the bot's camp feature (or fire) cooldown; 0 when it may place one.
         uint32 FeatureCooldownMs(Player* bot, int featureKit);
         uint32 FireCooldownMs(Player* bot, int fireKit);
+        // Remaining shared Camping cooldown in seconds (0 when ready or camps are off), and one-line camp summary.
+        uint32 CampCooldownSec(Player* bot);
+        std::string CampSummaryFor(Player* bot);
 
         // A placement (CampMgr::CampPlaceJob): walk to the spot, then the cast. Running until the object stands or it fails.
         enum class PlaceStep : uint8 { Running = 0, Done = 1, Failed = 2 };

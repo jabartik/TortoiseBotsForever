@@ -3175,6 +3175,19 @@
       sort: r => r.profs.map(p => skillNameById(p.skill)).join(' ').toLowerCase(),
       cell: profCell
     },
+    camp: {
+      label: 'Camp',
+      title: 'Best campfire, placeable camp features, and remaining Camping cooldown',
+      sort: r => (r.live && r.live.camp ? r.live.camp : '').toLowerCase(),
+      cell: r => {
+        const camp = r.live && r.live.camp ? r.live.camp : '';
+        const cd = r.live && r.live.camp_cd_s ? r.live.camp_cd_s : 0;
+        if (!camp && !cd) return DASH;
+        const cdBadge = cd > 0 ? ` <span class="badge badge-warn" title="Shared Camping cooldown">CD ${esc(fmtDuration(cd))}</span>` : '';
+        const title = camp + (cd > 0 ? ` (Camping cooldown ${fmtDuration(cd)})` : '');
+        return `<span title="${esc(title)}">${camp ? esc(camp) : ''}${cdBadge}</span>`;
+      }
+    },
     level: { label: 'Lvl', sort: r => r.level || 0, cell: r => esc(r.level) },
     state: {
       label: 'Status',
@@ -3284,8 +3297,8 @@
   };
 
   const BOT_VIEWS = {
-    live: ['name', 'race', 'class', 'level', 'state', 'hp', 'power', 'target', 'zone', 'guild', 'prof'],
-    progress: ['name', 'race', 'class', 'level', 'xp', 'gear', 'gold', 'prof'],
+    live: ['name', 'race', 'class', 'level', 'state', 'hp', 'power', 'target', 'zone', 'guild', 'prof', 'camp'],
+    progress: ['name', 'race', 'class', 'level', 'xp', 'gear', 'gold', 'prof', 'camp'],
     activity: ['name', 'race', 'class', 'level', 'quests', 'loot', 'notable', 'kills', 'deaths', 'money', 'vendors', 'repairs', 'giveups', 'gather', 'ah']
   };
 
@@ -3437,7 +3450,8 @@
     renderKindChips(base);
     const list = base.filter(r => kindOk(r) && stateOk(r) && classOk(r) && specOk(r) && issueOk(r) && pvpOk(r));
 
-    const cols = BOT_VIEWS[state.botsView] || BOT_VIEWS.live;
+    const campsOn = !!(state.serverInfo && state.serverInfo.bots && String(state.serverInfo.bots.camps_enabled) === '1');
+    const cols = (BOT_VIEWS[state.botsView] || BOT_VIEWS.live).filter(k => k !== 'camp' || campsOn);
     const sortKey = cols.includes(state.botsSort.key) ? state.botsSort.key : null;
     const dir = state.botsSort.dir;
     const sortFn = sortKey ? BOT_COLS[sortKey].sort : r => 0;
