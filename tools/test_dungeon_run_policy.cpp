@@ -37275,6 +37275,42 @@ static void TestExactHopFollowerAlreadyLandedIsNotRecalled()
     CHECK(s.note.find("Roguey") != std::string::npos && s.note.find("Nearby") != std::string::npos);
 }
 
+// A split under 6 yd still classifies the member already on the landing and pauses, never gathering on the lead: a
+// landed follower is never recalled across the exact hop (denied join or not). The 6 yd threshold is only for
+// starting the new pre-hop gather when nobody has landed yet.
+static void TestExactHopShortSplitPausesInsteadOfGathering()
+{
+    // Her repro: landing (8,1,5), Roguey (6,1,5) on the landing with a denied join, Nearby (2,1,5), spread 6 yd.
+    DungeonPlan plan = HopPlan(8, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    MemberFact roguey = MemberAt("Roguey", 6, 1, 5, 6);
+    roguey.withLead = false;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), roguey, MemberAt("Nearby", 2, 1, 5, 2)};
+    f.maxMemberYd = 6;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1 && r.gatherOrder.empty());
+    CHECK(r.note.find("split") != std::string::npos && r.note.find("landing") != std::string::npos);
+    CHECK(r.note.find("Roguey") != std::string::npos && r.note.find("Nearby") != std::string::npos);
+
+    // Split at 5 yd: also a pause and no recall gather.
+    DungeonPlan shortPlan = HopPlan(7, 1, 5);
+    Facts g;
+    Run s = ProvedAtHop(shortPlan, g);
+    g.directJoinRead = true;
+    g.directJoinSupported = true;
+    MemberFact landed = MemberAt("Roguey", 5, 1, 5, 5);
+    landed.withLead = false;
+    g.members = {MemberAt("Tanky", 0, 1, 5, 0), landed, MemberAt("Nearby", 1, 1, 5, 1)};
+    g.maxMemberYd = 5;
+    CHECK(Tick(s, g).empty());
+    CHECK(s.state == State::Paused && s.step == 1 && s.gatherOrder.empty());
+    CHECK(s.note.find("split") != std::string::npos && s.note.find("landing") != std::string::npos);
+    CHECK(s.note.find("Roguey") != std::string::npos && s.note.find("Nearby") != std::string::npos);
+}
+
 // A moving lead bot mid-hop (directUnderWay) is never interrupted by a gather when the party spreads behind it.
 static void TestExactHopMidHopDoesNotGather()
 {
@@ -108326,6 +108362,7 @@ int main()
     TestExactHopGatherTimeoutPausesWithText();
     TestExactHopGatherUnchangedForRaidNonExactAndCrossed();
     TestExactHopFollowerAlreadyLandedIsNotRecalled();
+    TestExactHopShortSplitPausesInsteadOfGathering();
     TestExactHopMidHopDoesNotGather();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();

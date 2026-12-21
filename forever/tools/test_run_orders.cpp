@@ -4,6 +4,7 @@
 #include "forever/src/host/run/TbRunOrdersPure.h"
 #include "runtime/DungeonRunPolicy.h"
 
+#include <cmath>
 #include <cstdio>
 #include <map>
 
@@ -561,6 +562,58 @@ static void TestCommanderP3()
     }
 }
 
+// A landed follower is held on the landing: never judged for a join (a denied one included) and never given a crossing route back
+// to the lead bot's spot and across (the all-landed exact hop).
+static void TestDirectLandedFollowerHeldOut()
+{
+    float const arrive = DR::kArriveYd;
+    CHECK(od::DirectFollowerLanded(13.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+    CHECK(od::DirectFollowerLanded(11.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));  // on the 3 yd tolerance
+    CHECK(!od::DirectFollowerLanded(10.9f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+    CHECK(!od::DirectFollowerLanded(std::nanf(""), 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+
+    // The old route for the landed rogue: ChooseDirectJoin(13,0,true,true,18,true) picks Path (to the launch, then across).
+    od::DirectFollower landed;
+    landed.name = "Roguey";
+    landed.landed = true;
+    landed.horizontalToLead = 13.0f;
+    landed.seesLead = true;
+    landed.pathComplete = true;
+    landed.pathLength = 18.0f;
+    landed.ownLine = true;
+    CHECK(RC::ChooseDirectJoin(landed.horizontalToLead, landed.verticalToLead, landed.seesLead, landed.pathComplete,
+        landed.pathLength, landed.ownLine) == RC::DirectJoin::Path);
+    od::DirectFollowerPlan const held = od::PlanDirectFollower(true, landed.landed, landed, 0.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f);
+    CHECK(held.hold && !held.walk.ok && !held.walk.launch); // held on the landing: no move-direct back to the launch
+
+    // A denied join on a landed follower is skipped by the judge too: it never refuses the step.
+    od::DirectFollower denied;
+    denied.name = "Roguey";
+    denied.landed = true;
+    CHECK(RC::ChooseDirectJoin(denied.horizontalToLead, denied.verticalToLead, denied.seesLead, denied.pathComplete,
+        denied.pathLength, denied.ownLine) == RC::DirectJoin::None);
+    std::vector<od::DirectFollower> party = {denied};
+    CHECK(od::JudgeDirect("Tanky", 14.0f, 0.0f, true, 5.0f, 5.0f, true, party).ok);
+
+    // All landed: every follower holds; no plan has a crossing route.
+    od::DirectFollower landed2 = landed;
+    landed2.name = "Nearby";
+    std::vector<od::DirectFollower> all = {landed, landed2};
+    for (od::DirectFollower const& f : all)
+    {
+        od::DirectFollowerPlan const p = od::PlanDirectFollower(f.alive, f.landed, f, 0.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f);
+        CHECK(p.hold && !p.walk.ok && !p.walk.launch && p.join == RC::DirectJoin::None);
+    }
+
+    // A follower behind the lead still takes the lead bot's line.
+    od::DirectFollower behind;
+    behind.name = "Behind";
+    behind.horizontalToLead = 2.0f;
+    behind.seesLead = true;
+    od::DirectFollowerPlan const crosses = od::PlanDirectFollower(true, false, behind, 0.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f);
+    CHECK(!crosses.hold && crosses.join == RC::DirectJoin::Straight && crosses.walk.ok && crosses.walk.launch);
+}
+
 // Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
 // tank's roam bound of the firing stand. Body-walk arrival tolerance: DungeonRun::kStandPullStepOffArriveYd (1 yd, round 6); roam bound: ai::kStandPullTankRoamYd.
 static void TestBodyWalkRoute()
@@ -672,6 +725,7 @@ int main()
     TestTexts();
     TestSettle();
     TestCommanderP3();
+    TestDirectLandedFollowerHeldOut();
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();
