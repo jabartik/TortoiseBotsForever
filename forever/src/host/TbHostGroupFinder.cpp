@@ -266,13 +266,11 @@ void DropForcedRole(Owner const& owner, ObjectGuid member)
     if (botGroup && !botGroup->isBGGroup() && !botGroup->isBFGroup() && botGroup->GetGUID() == owner.group)
     {
         std::string code, detail;
-        h3::SetBotRole(bot, 0, code, detail);
+        if (h3::SetBotRole(bot, 0, code, detail))
+            return;
     }
-    else
-    {
-        std::string how;
-        h3::RestoreBotRole(member, 0, how);
-    }
+    std::string how;
+    h3::RestoreBotRole(member, 0, how);
 }
 
 // Returns one bot of an ended listing to the free pool: ownership is checked first and a bot another party or master holds is
@@ -346,6 +344,21 @@ void RetryPendingReleases()
         });
         itr = used ? std::next(itr) : s.keptParties.erase(itr);
     }
+}
+
+// A release still waiting at shutdown (a battleground match, a bot between worlds) cannot be retried after the world goes
+// down: put back the role it still holds and clear the master the listing owns instead of dropping the record.
+void FinishPendingAtShutdown()
+{
+    State& s = S();
+    for (auto const& [key, pending] : s.pending)
+    {
+        DropForcedRole(pending.owner, pending.member);
+        ObjectGuid const master = BotMgr::Instance().MasterOf(pending.member);
+        if (OwnsMaster(pending.owner, master))
+            BotMgr::Instance().SetMaster(pending.member, ObjectGuid::Empty);
+    }
+    s.pending.clear();
 }
 
 // Followers first: removing the leader first would make the core promote one of them and the release would work on the
@@ -491,25 +504,37 @@ void PruneListed(std::map<std::uint64_t, Listing>::iterator& itr)
     ListedFacts facts;
     facts.leader = PresenceOf(leader != nullptr, leader && leader->IsInWorld());
     Group* group = facts.leader == Presence::Present ? leader->GetGroup() : nullptr;
-    facts.leaderLeadsGroup = group && group->GetGUID() == listing.group && group->IsLeader(listing.leader);
+    bool const listingGroup = group && group->GetGUID() == listing.group;
+    facts.leaderLeadsGroup = listingGroup && group->IsLeader(listing.leader);
     ObjectGuid player;
-    if (facts.leader == Presence::Present && facts.leaderLeadsGroup)
+    if (facts.leader == Presence::Present && listingGroup)
     {
-        for (ObjectGuid const& member : listing.members)
-        {
-            Player* bot = ObjectAccessor::FindConnectedPlayer(member);
-            if (!bot || !group->IsMember(member) || (bot->IsInWorld() && bot->GetGroup() != group))
-                facts.memberLost = true;
-            else if (!bot->IsInWorld())
-                facts.memberInTransit = true;
-        }
-        // A player who joined through a path the hook did not take over leads the party now.
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (!BotMgr::Instance().IsBot(slot.guid))
-                player = slot.guid;
+        // A real player may lead the listing's group through another feature (a quest offer, a hire) before a pass sees
+        // him; otherwise a real player joined through a path the join hook did not take.
+        if (!BotMgr::Instance().IsBot(group->GetLeaderGUID()))
+            player = group->GetLeaderGUID();
+        else
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (!BotMgr::Instance().IsBot(slot.guid))
+                {
+                    player = slot.guid;
+                    break;
+                }
         facts.playerInGroup = !player.IsEmpty();
-        facts.seatCountOff = group->GetMembersCount() != listing.members.size();
-        facts.inInstance = leader->GetMap() && (leader->GetMap()->IsDungeon() || leader->GetMap()->IsRaid());
+        facts.playerLeadsGroup = facts.playerInGroup && group->IsLeader(player);
+        if (facts.leaderLeadsGroup)
+        {
+            for (ObjectGuid const& member : listing.members)
+            {
+                Player* bot = ObjectAccessor::FindConnectedPlayer(member);
+                if (!bot || !group->IsMember(member) || (bot->IsInWorld() && bot->GetGroup() != group))
+                    facts.memberLost = true;
+                else if (!bot->IsInWorld())
+                    facts.memberInTransit = true;
+            }
+            facts.seatCountOff = group->GetMembersCount() != listing.members.size();
+            facts.inInstance = leader->GetMap() && (leader->GetMap()->IsDungeon() || leader->GetMap()->IsRaid());
+        }
     }
     Event const event = ClassifyListed(facts);
     Transition const step = Step(Phase::Listed, event);
@@ -802,7 +827,7 @@ public:
             EndByTable(listing, Phase::TakenOver, Event::ServerShutdown);
         S().listings.clear();
         S().takenOver.clear();
-        S().pending.clear();
+        FinishPendingAtShutdown();
         S().keptParties.clear();
     }
 };
@@ -924,7 +949,10 @@ public:
         if (!TakeOverParty(itr, group, applicant))
         {
             // He is in the group but does not lead it: the listing stays Listed and the next prune pass takes him over.
+            // The full group admits no one else, so take the board entry down at once instead of leaving it up for the pass.
             LogLine(who + " joined the bot-led activity " + std::to_string(activity) + " but the leadership did not pass");
+            if (Player* leader = ObjectAccessor::FindConnectedPlayer(itr->second.leader))
+                GroupFinderListings::RemoveBotListing(leader);
             return true;
         }
         LogLine(who + " joined the bot-led activity " + std::to_string(activity) + " and leads it");

@@ -165,7 +165,55 @@ class Wiring(unittest.TestCase):
                             self.hooks.index("class GroupFinderWorldScript")]
         self.assertEqual(update.count("Prune();"), 1)   # the queue drains with the fill switched off too
         shutdown = self.hooks[self.hooks.index("void OnShutdown() override"):]
-        self.assertIn("S().pending.clear();", shutdown)
+        self.assertIn("FinishPendingAtShutdown();", shutdown)
+
+    def test_shutdown_releases_pending_roles_and_masters(self):
+        # A release still waiting at shutdown (a battleground match, a bot between worlds) cannot be retried after the
+        # world goes down: put back the role it holds and clear the master the listing owns instead of dropping the record.
+        finish = self.hooks.index("void FinishPendingAtShutdown()")
+        body = self.hooks[finish:self.hooks.index("// Followers first", finish)]
+        self.assertIn("DropForcedRole(pending.owner, pending.member);", body)
+        self.assertLess(body.index("DropForcedRole("), body.index("BotMgr::Instance().MasterOf(pending.member)"))
+        self.assertIn("if (OwnsMaster(pending.owner, master))", body)
+        self.assertIn("BotMgr::Instance().SetMaster(pending.member, ObjectGuid::Empty);", body)
+        self.assertIn("s.pending.clear();", body)
+        shutdown = self.hooks[self.hooks.index("void OnShutdown() override"):]
+        self.assertIn("FinishPendingAtShutdown();", shutdown)
+        self.assertIn("S().keptParties.clear();", shutdown)
+
+    def test_a_role_release_falls_back_to_the_stored_write(self):
+        # SetBotRole needs a running engine; at shutdown or on a bot whose engine is not up the role must still go back
+        # through the stored write and role map (RestoreBotRole), or the forced role outlives the listing.
+        start = self.hooks.index("void DropForcedRole(Owner const& owner, ObjectGuid member)")
+        body = self.hooks[start:self.hooks.index("bool ReleaseMember(", start)]
+        set_at = body.index("h3::SetBotRole(bot, 0, code, detail)")
+        restore_at = body.index("h3::RestoreBotRole(member, 0, how);")
+        self.assertLess(set_at, restore_at)
+        self.assertIn("if (h3::SetBotRole(bot, 0, code, detail))\n            return;", body)
+
+    def test_a_real_player_leader_without_the_hook_takes_the_listing_over(self):
+        # A real player handed the lead of a bot-led party by another feature is a takeover, not LeaderGone: the pass reads
+        # the group leader as the player and retries the shared takeover with him.
+        listed = self.listed_pass()
+        self.assertIn("bool const listingGroup = group && group->GetGUID() == listing.group;", listed)
+        self.assertIn("facts.leaderLeadsGroup = listingGroup && group->IsLeader(listing.leader);", listed)
+        self.assertIn("if (!BotMgr::Instance().IsBot(group->GetLeaderGUID()))", listed)
+        self.assertIn("player = group->GetLeaderGUID();", listed)
+        self.assertIn("facts.playerLeadsGroup = facts.playerInGroup && group->IsLeader(player);", listed)
+        self.assertLess(listed.index("if (facts.leaderLeadsGroup)"), listed.index("facts.seatCountOff ="))
+        self.assertIn("TakeOverParty(itr, group, ObjectAccessor::FindPlayer(player))", listed)
+        self.assertIn("bool playerLeadsGroup = false;", self.pure)
+        self.assertIn("if (f.playerLeadsGroup)", self.pure)
+
+    def test_a_failed_join_takeover_takes_the_board_entry_down(self):
+        # The applied player is already in the group, so the full group admits no one else: a takeover that did not stick
+        # must not leave the entry on the board until the 5 s pass. The next pass still retries the takeover.
+        join = self.hooks[self.hooks.index("bool OnGroupFinderJoinRequest"):]
+        fail = join[join.index("if (!TakeOverParty(itr, group, applicant))"):]
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(itr->second.leader)", fail)
+        self.assertIn("GroupFinderListings::RemoveBotListing(leader);", fail)
+        removed = fail.index("GroupFinderListings::RemoveBotListing(leader);")
+        self.assertLess(removed, fail.index("return true;"))
 
     def test_a_release_survives_a_far_transfer(self):
         # ObjectAccessor::FindPlayer hides a player between worlds, so a prune pass during the battleground exit worldport

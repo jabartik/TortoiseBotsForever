@@ -344,6 +344,19 @@ int main()
         CHECK(gf::ClassifyListed(listed) == Event::LeaderInTransit);
         listed.leader = gf::Presence::Gone;
         CHECK(gf::ClassifyListed(listed) == Event::LeaderGone);
+
+        // A real player who leads the listing group (leadership moved by another feature before a pass) is a takeover,
+        // not a lost leader; only an automatic bot leader that lost the lead ends the listing.
+        gf::ListedFacts realPlayerLeads;
+        realPlayerLeads.leaderLeadsGroup = false;
+        realPlayerLeads.playerInGroup = true;
+        realPlayerLeads.playerLeadsGroup = true;
+        CHECK(gf::ClassifyListed(realPlayerLeads) == Event::PlayerInGroup);
+        realPlayerLeads.memberLost = true;
+        realPlayerLeads.seatCountOff = true;
+        CHECK(gf::ClassifyListed(realPlayerLeads) == Event::PlayerInGroup);
+        realPlayerLeads.playerLeadsGroup = false;
+        CHECK(gf::ClassifyListed(realPlayerLeads) == Event::LeaderGone);
     }
 
     // ---- a player may join only a live, in-band, same-faction module group with a seat ----

@@ -430,8 +430,9 @@ inline Transition Step(Phase phase, Event event)
     return { Phase::Ended, Act::Keep };
 }
 
-// The board entry lives exactly as long as the Listed phase: any transition out of it (ended or taken over) takes it down, in
-// that same transition, whatever the leader's presence (a leader between worlds still has an entry the board shows).
+// The board entry lives as long as the Listed phase: any transition out of it (ended or taken over) takes it down, in that
+// same transition, whatever the leader's presence (a leader between worlds still has an entry the board shows). A join whose
+// takeover did not stick also takes the entry down at once (the group is full); the next pass retries the takeover.
 inline bool TakesBoardDown(Phase from, Transition const& t)
 {
     return from == Phase::Listed && t.next != Phase::Listed;
@@ -460,16 +461,19 @@ struct ListedFacts
     bool memberLost = false;
     bool memberInTransit = false;
     bool playerInGroup = false;
+    bool playerLeadsGroup = false;    // a real player leads the listing's group (the bot leader lost the lead outside the hook)
     bool seatCountOff = false;
     bool inInstance = false;
 };
 
 inline Event ClassifyListed(ListedFacts const& f)
 {
-    if (f.leader == Presence::Gone || (f.leader == Presence::Present && !f.leaderLeadsGroup))
+    if (f.leader == Presence::Gone || (f.leader == Presence::Present && !f.leaderLeadsGroup && !f.playerLeadsGroup))
         return Event::LeaderGone;
     if (f.leader == Presence::Transit)
         return Event::LeaderInTransit;
+    if (f.playerLeadsGroup)
+        return Event::PlayerInGroup;
     if (f.memberLost)
         return Event::MemberLost;
     if (f.playerInGroup)
