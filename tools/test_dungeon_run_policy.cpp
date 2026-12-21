@@ -71892,6 +71892,46 @@ static void TestFightWithNoHpLossPastTheCeilingPauses()
         Tick(fl, g);
     }
     CHECK(fl.state == State::Paused && flt == 212 && fl.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
+    // Scholomance leg 8 seq 67 (#1265): a flat fight with two 10495 units at full hp; the second leaves the read for one
+    // tick at 150, 180, 210, ... s. Each leaving used to grant another inferred death, refreshing the 60 s window and
+    // holding the flat fight past 480 s; now the inferred death counts once per guid per fight, so the ceiling pauses
+    // 60 s after the first (at 212 s). Continuous reads pause at 181 s.
+    DungeonPlan scholo;
+    PlanStep scholoPull = PullStep(10, {10495});
+    scholoPull.leg = 8;
+    scholoPull.seq = 67;
+    scholo.steps = {scholoPull};
+    auto blinkFacts = [&](std::uint32_t t, std::uint32_t dropAt)
+    {
+        std::uint32_t const firstHp = dropAt && t >= dropAt ? maxHp - maxHp * 4 / 100 : maxHp;
+        Facts g = FightFacts({HpUnit(0xF130001836000001ull, 10495, firstHp, maxHp),
+            HpUnit(0xF130001836000002ull, 10495, maxHp, maxHp)});
+        if (t >= 150 && (t - 150) % 30 == 0)
+            g.engagedUnits.erase(g.engagedUnits.begin() + 1);
+        return g;
+    };
+    Run blinkRun = Start(&scholo);
+    std::uint32_t bt = 0;
+    for (; bt < 1000 && blinkRun.state == State::Running; ++bt)
+        Tick(blinkRun, blinkFacts(bt, 0));
+    CHECK(blinkRun.state == State::Paused && bt == 212 &&
+        blinkRun.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
+    Run steady = Start(&scholo);
+    std::uint32_t st = 0;
+    for (; st < 1000 && steady.state == State::Running; ++st)
+    {
+        Facts g = FightFacts({HpUnit(0xF130001836000001ull, 10495, maxHp, maxHp),
+            HpUnit(0xF130001836000002ull, 10495, maxHp, maxHp)});
+        Tick(steady, g);
+    }
+    CHECK(steady.state == State::Paused && st == kFightCapMs / kTickMs + 1);
+    // A real 4 % drop at index 205 is a new low: the pause waits 60 s from it (267 s).
+    Run dropped = Start(&scholo);
+    std::uint32_t dt = 0;
+    for (; dt < 1000 && dropped.state == State::Running; ++dt)
+        Tick(dropped, blinkFacts(dt, 205));
+    CHECK(dropped.state == State::Paused && dt == 267 &&
+        dropped.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
     // ... a unit the party could not hit on its last read leaving it is no death of the fight's.
     Run gone = Start(&plan);
     std::uint32_t gt = 0;

@@ -5899,6 +5899,8 @@ struct Run
         bool hittable = false; // ... on its last read: attackable or a party member's victim
         bool inRead = false;   // ... and it was in the last tick's read
         std::uint32_t entry = 0; // its entry (the raid boss fight's death exemption counts a plan boss's loss only)
+        // Its one inferred death for leaving the read was granted in this fight (a return to the read does not rearm it).
+        bool missingCredited = false;
     };
     std::unordered_map<std::uint64_t, HpLow> fightHp;
     std::uint32_t fightHpMs = 0;
@@ -50384,7 +50386,8 @@ enum class FightProgress
 // never counts later (Codex review of b466e9ad), though the mark still moves down. A unit's death counts as a new
 // low on the tick it shows: its hp read at 0, or a unit that was hittable on its last read leaving the read (the
 // glue lists living units only; Opus re-review of b466e9ad: a flat boss with an add killed every 30 s paused at
-// 181 s on the tick an add died). The fight is losing hp while any mark of the fight, read this tick or not, set a
+// 181 s on the tick an add died), granted at most once per guid per fight (a unit that blinks out of the read and
+// back at unchanged hp is no fresh death). The fight is losing hp while any mark of the fight, read this tick or not, set a
 // new low within the window. Net loss only, per unit: hp that swings (a healer healing two adds in turn, 60 -> 50
 // -> 60 % out of phase) sets no new low after its first trough (Opus cold review of fa482263), and a fresh add at
 // full hp hides no other unit's loss. A unit keeps its mark for the whole fight, also when it comes back to the
@@ -50469,7 +50472,8 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
             mark.hittable = hittable;
             mark.inRead = true;
         }
-    // A unit hittable on its last read that left the read: dead (or gone from the fight) on this tick.
+    // A unit hittable on its last read that left the read: dead (or gone from the fight) on this tick, counted once per
+    // guid in the fight (a return to the read does not rearm it).
     bool losing = false;
     bool bossLosing = false; // ... a plan boss's mark among them (RaidBossRulesFight's death exemption)
     for (auto& [guid, mark] : r.fightHp)
@@ -50477,8 +50481,11 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
         if (mark.inRead && !seen.count(guid))
         {
             mark.inRead = false;
-            if (mark.hittable && f.engagedRead)
+            if (mark.hittable && f.engagedRead && !mark.missingCredited)
+            {
+                mark.missingCredited = true;
                 newLow(mark);
+            }
         }
         if (mark.fell && now - mark.at <= kFightProgressWindowMs)
         {
