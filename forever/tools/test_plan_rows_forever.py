@@ -7065,6 +7065,8 @@ BRD_FULL44_FIX3 = os.path.join(ROOT, 'sql', 'world', '2026_12_21_04_tortoisebots
 BRD_BRD325 = os.path.join(ROOT, 'sql', 'world', '2026_12_21_05_tortoisebots_plan_blackrock_depths_brd325_officer_pack.sql')
 
 BRD_LEG8_CHAINB_PULL = os.path.join(ROOT, 'sql', 'world', '2026_12_21_04_tortoisebots_plan_blackrock_depths_leg8_chainb_8901_pull.sql')
+BRD_LEG8_RESERVIST_REPULL = os.path.join(ROOT, 'sql', 'world', '2026_12_21_09_tortoisebots_plan_blackrock_depths_leg8_brazier_reservist_repull.sql')
+
 
 
 def test_blackrock_depths_leg8_keeper_loot_1217():
@@ -7883,9 +7885,12 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
     if not os.path.exists(BRD_LEG8_CHAINB_PULL):
         return [f'{os.path.basename(BRD_LEG8_CHAINB_PULL)} is missing']
     name = os.path.basename(BRD_LEG8_CHAINB_PULL)
+    repull_name = os.path.basename(BRD_LEG8_RESERVIST_REPULL)
     text = open(BRD_LEG8_CHAINB_PULL, encoding='utf-8').read()
-    before, before_units = final_plan('blackrock_depths', skip=name)
+    before, before_units = final_plan('blackrock_depths', skip=(name, repull_name, 'leg8_chainb_refills'))
+    after_chainb, after_chainb_units = final_plan('blackrock_depths', skip=(repull_name, 'leg8_chainb_refills'))
     rows, units = final_plan('blackrock_depths')
+
     point = lambda r: (float(r['x']), float(r['y']), float(r['z']))
     strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
     as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
@@ -7910,14 +7915,29 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
             or any(abs(float(loot[c]) - w) > 0.001 for c, w in zip(('x', 'y', 'z'), (1457.02, -417.885, -91.955))):
         problems.append('leg 8 seq 90 is not the group 39 9956/11885 loot row at 1457.020 -417.885 -91.955')
 
-    # 2. the rest of leg 8 is the old plan: old 88 -> 90, 89 -> 91, 90 -> 92, 92..145 -> 93..146; old 91 (group 42) is gone
+    # 2. the rest of leg 8 is the old plan through the chainb migration: old 88 -> 90, 89 -> 91, 90 -> 92, 92..145 -> 93..146
+    # (chainb, in after_chainb); the reservist re-pull (2026_12_21_09) adds two rows at 97-98, shifting old 96..145 to 99..148
+    # in the final plan rows; old 91 (group 42) is gone
     for old_seq, new_seq in ((88, 90), (89, 91), (90, 92)):
         if strip(rows.get((8, new_seq), {})) != strip(before[(8, old_seq)]):
             problems.append(f'leg 8 seq {new_seq} is not old seq {old_seq}')
-    for old_seq in range(92, 146):
+        if strip(after_chainb.get((8, new_seq), {})) != strip(before[(8, old_seq)]):
+            problems.append(f'leg 8 seq {new_seq} after chainb is not old seq {old_seq}')
+    for old_seq in range(92, 96):
+        if strip(after_chainb.get((8, old_seq + 1), {})) != strip(before[(8, old_seq)]):
+            problems.append(f'leg 8 seq {old_seq + 1} after chainb is not old seq {old_seq}')
+            break
         if strip(rows.get((8, old_seq + 1), {})) != strip(before[(8, old_seq)]):
             problems.append(f'leg 8 seq {old_seq + 1} is not old seq {old_seq}')
             break
+    for old_seq in range(96, 146):
+        if strip(after_chainb.get((8, old_seq + 1), {})) != strip(before[(8, old_seq)]):
+            problems.append(f'leg 8 seq {old_seq + 1} after chainb is not old seq {old_seq}')
+            break
+        if strip(rows.get((8, old_seq + 3), {})) != strip(before[(8, old_seq)]):
+            problems.append(f'leg 8 seq {old_seq + 3} is not old seq {old_seq}')
+            break
+
     for key in sorted(set(rows) | set(before)):
         if key[0] != 8 and rows.get(key) != before.get(key):
             problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 8 seq 88 on moves')
@@ -7934,8 +7954,11 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
             want = (8, 92, idx)
         elif seq == 91:
             want = (8, 89, idx)
-        else:
+        elif seq <= 95:
             want = (8, seq + 1, idx)
+        else:
+            want = (8, seq + 3, idx)
+
         now = u_map.get(want)
         if now is None or strip(now) != strip(old):
             problems.append(f'unit row {(leg, seq, idx)} did not move to {want}')
@@ -7983,17 +8006,23 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
         if min(ds) > 28.5:
             problems.append(f'the seq 88 stand is {min(ds):.1f} yd from its nearest unit (want 28.5 or less: in shot)')
 
-    # 5. counts, header, replay and clearance
+    # 5. counts, header, replay and clearance (after_chainb is this migration's own state; rows also carries the later
+    # reservist re-pull: +2 rows, +1 pull, same units)
     pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
     counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
-    if counts != (10, 942, 250, 947):
-        problems.append(f'plan counts are {counts}, not (10, 942, 250, 947)')
-    if len(before) + 1 != len(rows) or len(before_units) + 4 != len(units) \
-            or sum(1 for r in before.values() if r['kind'] == 'pull') != pulls:
+    if counts != (10, 944, 251, 947):
+        problems.append(f'plan counts are {counts}, not (10, 944, 251, 947)')
+    after_counts = (len({k[0] for k in after_chainb}), len(after_chainb),
+                    sum(1 for r in after_chainb.values() if r['kind'] == 'pull'), len(after_chainb_units))
+    if after_counts != (10, 942, 250, 947):
+        problems.append(f'plan counts after chainb are {after_counts}, not (10, 942, 250, 947)')
+    if len(before) + 1 != len(after_chainb) or len(before_units) + 4 != len(after_chainb_units) \
+            or sum(1 for r in before.values() if r['kind'] == 'pull') != 250:
         problems.append('steps/units/pulls did not change by +1/+4/0')
     head = header_counts(BRD_LEG8_CHAINB_PULL, 'blackrock_depths')
-    if head != counts:
-        problems.append(f'the file header counts {head} are not the plan {counts}')
+    if head != after_counts:
+        problems.append(f'the file header counts {head} are not the plan after chainb {after_counts}')
+
     code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
     if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
         problems.append('the migration is not one transaction')
@@ -8011,10 +8040,10 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
     if max((len(s) for s in strings), default=0) > 255:
         problems.append('a string in the file is longer than 255 characters')
     got, got_units = apply_migration(before, before_units, text, 'blackrock_depths', source=name)
-    if got != rows or as_map(got_units) != u_map:
-        problems.append('the migration run on the before plan does not give the final plan')
-    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
-    if again != rows or as_map(again_units) != u_map:
+    if got != after_chainb or as_map(got_units) != as_map(after_chainb_units):
+        problems.append('the migration run on the before plan does not give the plan after chainb')
+    again, again_units = apply_migration(after_chainb, after_chainb_units, text, 'blackrock_depths', source=name)
+    if again != after_chainb or as_map(again_units) != as_map(after_chainb_units):
         problems.append('the migration is not idempotent: a second run changes rows')
     base_errs = [e for e in PC.clearance_errors(before, before_units, 230) if e.startswith('leg 8 ')]
     errs = [e for e in PC.clearance_errors(rows, units, 230) if e.startswith('leg 8 ')]
@@ -8023,6 +8052,159 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
         problems.append(f'plan_clearance reports {len(errs)} leg 8 errors, more than the {len(base_errs)} before')
     if any(e.startswith('leg 8 seq 88 stand:') for e in errs):
         problems.append('the new seq 88 stand carries a plan_clearance stand error')
+    return problems
+
+
+def test_blackrock_depths_leg8_brazier_reservist_repull_1221():
+    """Blackrock Depths leg 8 (TBF #1265, run brd-full45-1221-0110 step 878): the Anvilrage Reservists 8901 respawn
+    every 30 s (spawntimesecs 30, 240 map-230 spawns), so the packs 18-45 are alive again by brazier 174745 and the walk
+    from group 45 to the stand crosses the group 23 spawn 20053310 at 7.6 yd; the open failed with the carrier away
+    fighting and a resume at 878 always gates on live 8901 at the stand 1431.13 -505. The fix inserts a NoWalk stand
+    pull (flags 16785408, entries 8901, centre 1438 -503, radius 27) at seq 97 from the seq 96 stand and a plain move
+    at the same stand at seq 98 (so the open keeps a stand row directly before it for the deferred-open return), then
+    the old seq 97 open 174745 at 99; old seq 98..146 shift +2 with their unit rows. The row has no unit rows (the 13
+    spawns of groups 21/22/23 keep their seq 63/64/65 rows; the radius + 1 yd own-spawn rule selects exactly those 13).
+    Counts 942 -> 944 steps, 250 -> 251 pull groups, 947 unit rows; idempotent, one transaction."""
+    problems = []
+    if not os.path.exists(BRD_LEG8_RESERVIST_REPULL):
+        return [f'{os.path.basename(BRD_LEG8_RESERVIST_REPULL)} is missing']
+    name = os.path.basename(BRD_LEG8_RESERVIST_REPULL)
+    text = open(BRD_LEG8_RESERVIST_REPULL, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', skip=(name, 'leg8_chainb_refills'))
+    rows, units = final_plan('blackrock_depths')
+    point = lambda r: (float(r['x']), float(r['y']), float(r['z']))
+    strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
+    as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
+    b_u, u_map = as_map(base_units), as_map(units)
+
+    # red before this migration: the stand move at 96 leads straight to the 174745 open at 97
+    stand0, open0 = base.get((8, 96)), base.get((8, 97))
+    if not stand0 or stand0['kind'] != 'move' or not open0 \
+            or (open0['kind'], int(open0['entry']), int(open0['item'])) != ('open', 174745, 11885):
+        problems.append('before the migration leg 8 seq 96/97 are not the stand move and the 174745 open')
+    if any(int(u['leg']) == 8 and int(u['seq']) in (97, 98) for u in base_units):
+        problems.append('before the migration leg 8 seq 97/98 carry unit rows')
+
+    # 1. the stand at 96, the NoWalk stand pull at 97, the no-walk move at 98 and the open at 99
+    stand, pull, move, open_row = rows.get((8, 96)), rows.get((8, 97)), rows.get((8, 98)), rows.get((8, 99))
+    stand_pt = (1431.13, -505.0, -91.93)
+    if stand is None or stand['kind'] != 'move' or any(abs(float(stand[c]) - v) > 0.001
+                                                       for c, v in zip(('x', 'y', 'z'), stand_pt)) \
+            or strip(stand) != strip(stand0):
+        problems.append(f'leg 8 seq 96 is not the old stand move {stand_pt}: {stand!r}')
+    if pull is None or pull['kind'] != 'pull' or int(pull['flags']) != 16785408 or str(pull['entries']) != '8901' \
+            or int(pull['entry']) != 0 or int(pull['item']) != 0 or int(pull['param']) != 0 or int(pull['timeout_s']) != 0 \
+            or abs(float(pull['radius']) - 27.0) > 0.001 \
+            or any(abs(float(pull[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (1438.0, -503.0, -91.93))):
+        problems.append(f'leg 8 seq 97 is not the 8901 NoWalk stand pull 1438 -503 r27 flags 16785408: {pull!r}')
+    if move is None or move['kind'] != 'move' or int(move['flags']) != 0 \
+            or any(abs(float(move[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), stand_pt)):
+        problems.append(f'leg 8 seq 98 is not the same-point stand move for the open: {move!r}')
+    if open_row is None or (open_row['kind'], int(open_row['entry']), int(open_row['item'])) != ('open', 174745, 11885) \
+            or strip(open_row) != strip(open0):
+        problems.append('leg 8 seq 99 is not the old seq 97 174745 open')
+    if any(int(u['leg']) == 8 and int(u['seq']) in (97, 98) for u in units):
+        problems.append('leg 8 seq 97/98 (pull and stand move) must carry no unit rows')
+    if any(int(u['leg']) == 8 and int(u['seq']) == 99 for u in units):
+        problems.append('leg 8 seq 99 (open) must carry no unit rows')
+
+    # 2. old leg 8 seq 98..146 -> 99..? old 97 open -> 99; old 98..146 -> 100..148 (steps and unit rows)
+    if strip(rows.get((8, 99), {})) != strip(base[(8, 97)]):
+        problems.append('leg 8 seq 99 is not old seq 97')
+    for old_seq in range(98, 147):
+        if (8, old_seq) not in base:
+            break
+        if strip(rows.get((8, old_seq + 2), {})) != strip(base[(8, old_seq)]):
+            problems.append(f'leg 8 seq {old_seq + 2} is not old seq {old_seq}')
+            break
+    for key in sorted(set(rows) | set(base)):
+        if key[0] != 8 and rows.get(key) != base.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 8 was rewritten')
+            break
+    for key, old in sorted(b_u.items()):
+        leg, seq, idx = key
+        want = key if leg != 8 or seq <= 96 else (8, seq + 2, idx)
+        now = u_map.get(want)
+        if now is None or strip(now) != strip(old):
+            problems.append(f'unit row {(leg, seq, idx)} did not move to {want}')
+            break
+
+    # 3. the pull's own spawns under StandPullOwnSpawnIds (no unit rows, no authored entry): entry 8901 spawns within
+    # radius + kSpawnOwnTolYd 1 no later step owns = the 13 spawns of groups 21/22/23
+    spawns, _paths = P.read_spawns(230)
+    r8901 = [s for s in spawns if int(s['entry']) == 8901]
+    pull_pt = (1438.0, -503.0, -91.93)
+    own_spawns = [s for s in r8901 if math.dist(point(s)[:2], pull_pt[:2]) <= 27.0 + 1.0]
+    if len(own_spawns) != 13:
+        problems.append(f'the seq 97 pull owns {len(own_spawns)} 8901 spawns within radius 27 + 1, want 13')
+    next_out = sorted((math.dist(point(s)[:2], pull_pt[:2]), s['guid']) for s in r8901
+                      if math.dist(point(s)[:2], pull_pt[:2]) > 27.0 + 1.0)[:1]
+    if next_out and next_out[0][0] <= 27.0 + 1.0 + 0.3:
+        problems.append(f'the next 8901 spawn {next_out[0][1]} is {next_out[0][0]:.2f} yd from the centre, no margin')
+    # all 13 are owned by earlier unit rows (groups 21/22/23) and by no later step
+    earlier_pts = [point(u) for k, u in u_map.items() if k[0] == 8 and k[1] <= 95 and int(u['entry']) == 8901]
+    later_pts = [point(u) for k, u in u_map.items() if k[1] > 97 and int(u['entry']) == 8901 and k[0] == 8]
+    for s in own_spawns:
+        if not any(math.dist(point(s), p) <= 0.6 for p in earlier_pts):
+            problems.append(f'8901 spawn {s["guid"]} of the seq 97 pull is not owned by an earlier unit row')
+            break
+        if any(math.dist(point(s), p) <= 0.6 for p in later_pts):
+            problems.append(f'8901 spawn {s["guid"]} of the seq 97 pull is owned by a later unit row')
+            break
+    ds = [math.dist(point(s), stand_pt) for s in own_spawns]
+    if ds:
+        if min(ds) < 10.0:
+            problems.append(f'the seq 96 stand is {min(ds):.1f} yd from its nearest own spawn (want 10+: outside the level 54/55 aggro)')
+        if max(ds) > 28.5:
+            problems.append(f'the seq 96 stand is {max(ds):.1f} yd from its farthest own spawn (want <= 28.5: in shot)')
+
+    # 4. the open keeps its stand row directly before it (OpenHasStandBefore) and the pull has its stand row directly before
+    if not (rows.get((8, 96), {}).get('kind') == 'move' and rows.get((8, 97), {}).get('kind') == 'pull'
+            and rows.get((8, 98), {}).get('kind') == 'move' and rows.get((8, 99), {}).get('kind') == 'open'):
+        problems.append('leg 8 seq 96-99 are not move, pull, move, open')
+    if stand and move and any(abs(float(stand[c]) - float(move[c])) > 0.001 for c in ('x', 'y', 'z')):
+        problems.append('seq 98 is not the same stand point as seq 96')
+
+    # 5. counts, header, replay and clearance
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 944, 251, 947):
+        problems.append(f'plan counts are {counts}, not (10, 944, 251, 947)')
+    if len(rows) != len(base) + 2 or pulls != sum(1 for r in base.values() if r['kind'] == 'pull') + 1 \
+            or len(units) != len(base_units):
+        problems.append('steps/pulls/units did not change by +2/+1/0')
+    head = header_counts(BRD_LEG8_RESERVIST_REPULL, 'blackrock_depths')
+    if head != counts:
+        problems.append(f'the file header counts {head} are not the plan {counts}')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'\bUPDATE\b', code, re.I):
+        problems.append('the migration UPDATEs a row: leg 8 from seq 97 is rewritten with DELETE + INSERT')
+    for want in ("DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 8 AND `seq` >= 97;",
+                 "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths' AND `leg` = 8 AND `seq` >= 97;"):
+        if want not in code:
+            problems.append(f'the migration misses {want}')
+    if code.find('DELETE FROM `ai_dungeon_step_unit`') > code.find('DELETE FROM `ai_dungeon_step` '):
+        problems.append('the unit rows are not deleted before the step rows')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+    if got != rows or as_map(got_units) != u_map:
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or as_map(again_units) != u_map:
+        problems.append('the migration is not idempotent: a second run changes rows')
+    errs = PC.clearance_errors(rows, units, 230, scope=PC.scope_rows((8, 96, 99)))
+    if errs:
+        problems.append(f'plan_clearance reports errors on leg 8 seq 96-99: {errs[:2]}')
+    base_errs = [e for e in PC.clearance_errors(base, base_units, 230) if e.startswith('leg 8 ')]
+    new_errs = [e for e in PC.clearance_errors(rows, units, 230) if e.startswith('leg 8 ')]
+    if len(new_errs) > len(base_errs):
+        problems.append(f'plan_clearance reports {len(new_errs)} leg 8 errors, more than the {len(base_errs)} before')
     return problems
 
 
@@ -32385,6 +32567,11 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_leg8_chainb_8901_pull_1221()
     print('blackrock_depths leg 8 chain B 8901 pull 1221:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackrock_depths_leg8_brazier_reservist_repull_1221()
+    print('blackrock_depths leg 8 brazier reservist re-pull 1221:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
