@@ -409,7 +409,7 @@ void LoadStartZones()
             ++cached;
         }
     }
-    TC_LOG_INFO("tortoisebots", "TortoiseBots: cached %u race/class start zones for the isolated-zone rescue", cached);
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: cached {} race/class start zones for the isolated-zone rescue", cached);
 }
 
 bool PostRevive(Player* bot)

@@ -47,6 +47,8 @@ class RescueDestinations(unittest.TestCase):
         self.assertIn("sObjectMgr->GetPlayerInfo(race->ID, playerClass)", body)
         self.assertIn("sTerrainMgr.GetZoneAndAreaId(phaseShift, zoneId, areaId", body)
         self.assertIn("cache[StartZoneKey(uint8(race->ID), uint8(playerClass))]", body)
+        self.assertIn('TC_LOG_INFO("tortoisebots", "TortoiseBots: cached {} race/class start zones for the isolated-zone rescue", cached)', body)
+        self.assertNotIn("%u", body)
         scripts = read(ROOT / "forever/src/TbScripts.cpp")
         self.assertIn("TortoiseBots::relocate::LoadStartZones();", scripts)
         lookup = region(HOST, "bool CachedStartZoneArea(", "// The terrain answer for a point")
