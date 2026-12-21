@@ -45,6 +45,15 @@ class QuestTrivialCompatWiring(unittest.TestCase):
         self.assertIn("CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF", legacy)
         self.assertIn("lowLevelDiff >= 0", legacy)
 
+    def test_pin_move_notes_match_the_retained_helpers(self):
+        notes = read("forever/docs/PIN-MOVE-0143-NOTES.md")
+        self.assertNotIn("`QuestLevelForPlayer` helper is removed", notes,
+                         "QuestLevelForPlayer is still LegacyQuestTrivialForDialog's fallback")
+        self.assertIn("`QuestLevelForPlayer` helper stays", notes)
+        self.assertIn("LegacyQuestTrivialForDialog", notes)
+        self.assertIn("do not apply to this core", notes,
+                      "the vmangos local-core-patches inputs are not ForeverCore patches")
+
 
 if __name__ == "__main__":
     unittest.main()
