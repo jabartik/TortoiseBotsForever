@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Run: a wait-for-NPC gossip row's real-time clock also counts fight ticks behind `TortoiseBots.Run.GossipWaitCountsFight` (default off; Zul'Farrak Weegli's wait, #1230)
 - Run: a pull step whose only living pack unit stands out of combat 40 yd out is pulled once by the tank before the pause, behind `TortoiseBots.Run.PackMopUp` (default on; Blackrock Depths step 480)
 - Run: a stand-pull body pull arms after one lap out of sight behind `TortoiseBots.Run.StandPullBodyAfterLap` (default off); with `TortoiseBots.Run.StandPullShotLosAhead` also on, a walker the stand sees now but not at its stand-side ahead sample caches the step-off point and starts the same lap
 - Run: the stand-pull patrol gate holds a patrol that turns back toward the stand behind `TortoiseBots.Run.PatrolGateDirection` (default off)
