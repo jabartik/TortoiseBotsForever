@@ -348,7 +348,14 @@ public:
         // A reload gives a failed engine config load (a missing aiplayerbot.conf, now present) another try at once; the first load is
         // made by OnWorldInitialized, when the stores the engine reads are there.
         if (reload && BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
+        {
             LoadEngineConfig();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // Keep the isolated-start rescue's cached race/class start zones in step with the loaded list.
+            if (TortoiseBots::engine::ConfigReady())
+                TortoiseBots::relocate::LoadStartZones();
+#endif
+        }
         if (reload)
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
@@ -536,8 +543,8 @@ public:
                 // The alt level-zone spots, after the engine's config read has loaded the world's area levels: each
                 // row's zone is rated by that same data, and its point is checked against the core's terrain.
                 tbhost::altlevelzone::BuildIndex();
-                // The isolated-start rescue filter's cached race/class start zones: resolved once here, off the
-                // world tick, when a list is configured.
+                // The isolated-start rescue filter's cached race/class start zones: resolved here at boot and on a
+                // config reload, off the world tick, when a list is configured.
                 TortoiseBots::relocate::LoadStartZones();
                 // Every herb and ore spawn's area, once, now (review of b7b5392f0): before any map or bot update, and never
                 // on a reload. Only with the gather index on.
