@@ -37120,6 +37120,99 @@ static void TestBrokenHopPausesAndSkippedHopRowHasNoDirectOrder()
         CHECK(!IsDirectOrder(Tick(o, g)));
 }
 
+// A move_hop_exact (exactLaunch) is launched only with every living bot within 6 yd of the lead bot: a member
+// 11.8 yd away holds the hop, the party gathers on the lead bot, and the hop goes out once they are within 6 yd.
+// The gather is bounded (kGatherCapMs) and pauses with a text; a waived gather pauses at once.
+static void TestExactHopGathersThePartyWithinSixYd()
+{
+    DungeonPlan plan = SerpentisPlan();
+    Facts f;
+    Run r = ProvedAtTheFoot(plan, f);
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    f.maxMemberYd = 11.8f;
+    std::string const gather = Tick(r, f);
+    CHECK(gather == "move -293.2 0.4 -58.4");
+    CHECK(!IsDirectOrder(gather));
+    CHECK(r.phase == Phase::Gather && r.gatherOrder == gather);
+    CHECK(r.state == State::Running && r.step == 4);
+    for (int i = 0; i < 5; ++i)
+        CHECK(Tick(r, f).empty()); // still spread: keep waiting, no repeat order and no launch
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 6.0f)};
+    f.maxMemberYd = 6.0f;
+    CHECK(Tick(r, f) == "move -287.5 5.0 -63.6 direct"); // within 6 yd: the existing join checks go on
+}
+
+// All within 6 yd: the exact hop launches at once, as before.
+static void TestExactHopLaunchesWhenAllWithinSixYd()
+{
+    DungeonPlan plan = SerpentisPlan();
+    Facts f;
+    Run r = ProvedAtTheFoot(plan, f);
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 6.0f)};
+    f.maxMemberYd = 6.0f;
+    CHECK(Tick(r, f) == "move -287.5 5.0 -63.6 direct");
+    CHECK(r.phase != Phase::Gather);
+}
+
+// Still spread after kGatherCapMs: a pause with the text. A waived gather pauses at once.
+static void TestExactHopGatherTimeoutPausesWithText()
+{
+    DungeonPlan plan = SerpentisPlan();
+    Facts f;
+    Run r = ProvedAtTheFoot(plan, f);
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    f.maxMemberYd = 11.8f;
+    CHECK(Tick(r, f) == "move -293.2 0.4 -58.4");
+    int ticks = 0;
+    for (; ticks < static_cast<int>(kGatherCapMs / kTickMs) + 5 && r.state == State::Running; ++ticks)
+        CHECK(!IsDirectOrder(Tick(r, f)));
+    CHECK(r.state == State::Paused && r.step == 4);
+    CHECK(r.note.find("6 yd") != std::string::npos);
+    CHECK(r.note.find("exact hop") != std::string::npos);
+    CHECK(r.note.find("Roguey") != std::string::npos);
+    CHECK(ticks <= static_cast<int>(kGatherCapMs / kTickMs) + 2);
+
+    Facts g;
+    Run w = ProvedAtTheFoot(plan, g);
+    w.gatherWaived = true;
+    g.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    g.maxMemberYd = 11.8f;
+    CHECK(!IsDirectOrder(Tick(w, g)));
+    CHECK(w.state == State::Paused && w.note.find("6 yd") != std::string::npos);
+}
+
+// Raid, non-exact direct step, and a lead bot already crossed: no new gather gate (the existing rules stay).
+static void TestExactHopGatherUnchangedForRaidNonExactAndCrossed()
+{
+    DungeonPlan plan = SerpentisPlan();
+    // Raid: unchanged (the existing direct-step gather rules only).
+    Facts f;
+    Run raid = ProvedAtTheFoot(plan, f);
+    f.raid.on = true;
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    f.maxMemberYd = 11.8f;
+    CHECK(Tick(raid, f) == "move -287.5 5.0 -63.6 direct");
+    // Non-exact direct step: unchanged.
+    DungeonPlan plain;
+    plain.steps = {Step(PlanStepKind::MoveDirect, 5)};
+    Run m = Start(&plain);
+    Facts p = Party(0);
+    p.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    p.maxMemberYd = 11.8f;
+    CHECK(Tick(m, p) == "move 5.0 0.0 0.0 direct");
+    // Already crossed (the lead bot stands on the hop's landing): unchanged.
+    Run c = Start(&plan, 4);
+    Facts q = Party(0);
+    q.leadX = -287.5f;
+    q.leadY = 5.0f;
+    q.leadZ = -63.6f;
+    q.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    q.maxMemberYd = 11.8f;
+    std::string const crossedOrder = Tick(c, q);
+    CHECK(crossedOrder.empty()); // the lead bot is already on the landing: the step is arrived, no gather
+    CHECK(c.phase != Phase::Gather && c.step == 5 && c.note == "arrived");
+}
+
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
 // than the ceiling waits once, on the rest wait, for the party to be rested.
 static UnitFact Joiners(std::uint64_t guid, std::uint32_t entry, float dist, std::uint32_t joiners, bool patrol = false)
@@ -108148,6 +108241,10 @@ int main()
     TestProofIsRetakenAfterAFightAndAResume();
     TestBackPointStopsAtADirectStep();
     TestBrokenHopPausesAndSkippedHopRowHasNoDirectOrder();
+    TestExactHopGathersThePartyWithinSixYd();
+    TestExactHopLaunchesWhenAllWithinSixYd();
+    TestExactHopGatherTimeoutPausesWithText();
+    TestExactHopGatherUnchangedForRaidNonExactAndCrossed();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();

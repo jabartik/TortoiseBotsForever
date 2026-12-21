@@ -37680,6 +37680,32 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     }
     if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && FallenFirst(r, f))
         return;
+    // A move_hop_exact takes one bot's line: every living bot within 6 yd of the lead bot before it goes out
+    // (live 12-21: the rogue 11.8 yd off launched alone and fell). A bounded gather on the lead bot; once close, the
+    // direct step's own join checks go on as before.
+    if (!f.raid.on && s.exactLaunch && !directUnderWay && !crossed && f.maxMemberYd > 6.0f)
+    {
+        if (r.gatherWaived)
+        {
+            Pause(r, "the party did not gather within 6 yd before the exact hop (" + FarBotText(f) + ")");
+            return;
+        }
+        if (r.phase != Phase::Gather)
+        {
+            EnterPhase(r, Phase::Gather);
+            note("gathering the party within 6 yd before the exact hop");
+            r.gatherOrder = order = MoveOrder(f.leadX, f.leadY, f.leadZ, false);
+            SampleMembers(r, f);
+            return;
+        }
+        if (r.phaseMs >= kGatherCapMs)
+        {
+            Pause(r, "the party did not gather within 6 yd before the exact hop after " +
+                std::to_string(kGatherCapMs / 1000) + " s (" + FarBotText(f) + ")");
+            return;
+        }
+        return;
+    }
     // A direct step takes the lead bot's line: the party gathers on it first
     // (`cmd move ... direct` refuses while a bot has no way to the lead's spot).
     if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && !DirectGathered(f) && !r.gatherWaived)
