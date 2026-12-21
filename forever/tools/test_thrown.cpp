@@ -553,6 +553,30 @@ static void TestRethrowCarriesApex()
     CHECK(!kb::RethrowCarriesApex(true, false, false, false)); // not flying: nothing to carry
 }
 
+// A replacement knockback that starts and finishes between watcher updates: the bot is already out of the fall's column on
+// the same instance without a teleport, so the watcher lands it from the carried apex at where it is now. A teleport,
+// another map or instance, the fall itself, and a flight still in the air are not this case.
+static void TestFinishedReplacementSeenAsLanding()
+{
+    CHECK(kb::FinishedReplacement(true, false, false, false, true));
+    CHECK(!kb::FinishedReplacement(true, false, false, false, false));  // still on the fall's column: no move to charge
+    CHECK(!kb::FinishedReplacement(true, true, false, false, true));    // a teleport never carries
+    CHECK(!kb::FinishedReplacement(false, false, false, false, true));  // another map or instance is not this throw
+    CHECK(!kb::FinishedReplacement(true, false, true, false, true));    // still flying: the Start path carries it
+    CHECK(!kb::FinishedReplacement(true, false, false, true, true));    // the grounding fall is not a re-throw
+    kb::Sample ground = Ground(1, 429, 18.0f, 10.0f, -3.4f, 2500);
+    kb::State state;
+    kb::SeedFinishedReplacement(state, ground, 20.0f);
+    kb::Step land = kb::Observe(state, ground, Dry);
+    CHECK(land.kind == kb::Kind::Land && land.chargesFall);
+    CHECK(land.apexZ > 19.9f && land.landZ < -3.3f);
+    CHECK(kb::Observe(state, ground, Dry).kind == kb::Kind::None);      // reported once
+    kb::State wet;
+    kb::SeedFinishedReplacement(wet, ground, 20.0f);
+    kb::Step wetLand = kb::Observe(wet, ground, Wet);
+    CHECK(wetLand.kind == kb::Kind::Land && !wetLand.chargesFall && wetLand.apexZ > 19.9f);
+}
+
 // The probe-only floor (the map lookup failed): the missing test for the review LOW, with the floor at 0 and a 10 yd drop.
 static void TestProbeOnlyFloorAtZero()
 {
@@ -645,6 +669,7 @@ int main()
     TestTeleportOntoTheFallsColumnIsNotTheFall();
     TestWaterOverAnUnmeshedBed();
     TestRethrowCarriesApex();
+    TestFinishedReplacementSeenAsLanding();
     TestProbeOnlyFloorAtZero();
     TestSpentFallBlocksMove();
     TestSpentFallRelease();

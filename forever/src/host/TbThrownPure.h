@@ -339,6 +339,29 @@ inline bool RethrowCarriesApex(bool sameInstance, bool teleporting, bool flyingN
     return sameInstance && !teleporting && flyingNow && !fallSpline;
 }
 
+// A replacement knockback that started and finished between two watcher updates: the bot is no longer flying and no falling spline
+// is running, but it left the fall's column on the same map and instance without a teleport. The carried apex still applies to
+// its landing. A teleport, another map or instance, the fall itself, and a flight still in the air never take this path.
+inline bool FinishedReplacement(bool sameInstance, bool teleporting, bool flyingNow, bool fallSpline, bool moved)
+{
+    return moved && sameInstance && !teleporting && !flyingNow && !fallSpline;
+}
+
+// Turn a replacement that finished between watcher updates into one landing sample at where the bot is: the state starts a flight
+// there with the carried apex, so Observe reports Land once and the normal landing path charges or grounds it. The flight is over,
+// so no jump wait is set.
+inline void SeedFinishedReplacement(State& state, Sample const& s, float apexZ)
+{
+    state = State();
+    state.flying = true;
+    state.landed = false;
+    state.apexZ = apexZ;
+    state.mapId = s.mapId;
+    state.instanceId = s.instanceId;
+    state.x = s.x;
+    state.y = s.y;
+}
+
 // A finished spline that still reads Falling (the core's DisableSpline only sets Done) keeps Unit::IsFalling() true, and the
 // engine's CanMove refuses every walk: retire it once nothing of the watcher's own grounding is still to fly.
 inline bool SpentFallBlocksMove(bool splineDone, bool splineFalling, bool groundPending, bool snapPending)
