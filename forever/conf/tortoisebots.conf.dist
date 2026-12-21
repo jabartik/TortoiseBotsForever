@@ -2077,10 +2077,10 @@ TortoiseBots.Player.ReviveTestMode = 0
 #                     It needs at least DungeonTeleportMinGroup online group members and, when
 #                     DungeonTeleportRequireRoles = 1, at least 1 tank, 1 healer and 3 damage dealers. Only the engine
 #                     build has it.
-#        Default:     0
+#        Default:     1
 #
 
-TortoiseBots.Player.DungeonTeleport = 0
+TortoiseBots.Player.DungeonTeleport = 1
 
 #
 #    TortoiseBots.Player.DungeonTeleportCooldown

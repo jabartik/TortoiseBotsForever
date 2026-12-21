@@ -246,7 +246,7 @@ teleport path).
   default 1: at least 1 tank, 1 healer and 3 damage dealers), `on-cooldown` (`TortoiseBots.Player.DungeonTeleportCooldown`, default
   60 s, 0 to 3600, per character). A GameMaster skips the switch, the group rules and the wait, never the state rules (combat, dead,
   taxi, teleporting, battleground).
-- The switch is `TortoiseBots.Player.DungeonTeleport` (`0` by default): off leaves the command to GameMasters. Other refusals are
+- The switch is `TortoiseBots.Player.DungeonTeleport` (`1` by default): off leaves the command to GameMasters. Other refusals are
   `no-destination` when the world data has no stone or entrance for the dungeon, and `teleport-refused` when the server refuses the
   teleport. The addon advertises the `dungeon-teleport` capability only when the switch is on.
 

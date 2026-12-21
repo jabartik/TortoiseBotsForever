@@ -47,7 +47,7 @@ using dtele::kDungeons;
 namespace
 {
 
-bool s_enabled = false;
+bool s_enabled = true;
 std::uint32_t s_cooldownS = 60;
 std::uint32_t s_minGroup = 5;
 bool s_requireRoles = true;
@@ -282,7 +282,7 @@ void SummonBots(Player* player, Trip const& trip)
 
 void LoadConfig()
 {
-    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleport", false);
+    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true);
     s_cooldownS = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60), 0,
         int32(dtele::kCooldownCapS)));
     s_minGroup = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5), 0, 40));
