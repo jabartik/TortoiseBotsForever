@@ -605,8 +605,7 @@ TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, f
         std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
         Trinity::IsValidMapCoord(x, y, z);
     // Travel destinations are open-world places: an instance has no travel node
-    // route in. A bot already inside the instance can still walk to a point on
-    // its own map.
+    // route in, and the move action stands down in one.
     in.instanceDestination = targetEntry != nullptr && targetEntry->Instanceable();
     in.sameMap = bot && bot->GetMapId() == mapId;
 
@@ -614,7 +613,7 @@ TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, f
     ai::WorldPosition const targetPos(mapId, x, y, z);
 
     if (in.isBot && in.hasEngine && in.alive && !in.beingTeleported && !in.inFlight &&
-        in.validCoords && (!in.instanceDestination || in.sameMap))
+        in.validCoords && !in.instanceDestination)
     {
         if (!in.sameMap)
         {
