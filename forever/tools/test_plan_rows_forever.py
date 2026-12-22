@@ -7092,6 +7092,7 @@ BRD_BRDSEG470 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_00_tortoisebots_p
 BRD_BRDSEG470_RESTORE = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdseg470_s473_restore.sql')
 BRD47_MERGED = os.path.join(ROOT, 'sql', 'world', '2026_12_22_02_tortoisebots_plan_blackrock_depths_brd47_merged_plan.sql')
 BRD_BRDSCOUT500 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_03_tortoisebots_plan_blackrock_depths_brdscout500_live_fixes.sql')
+BRD_MOIRA_OWNER = os.path.join(ROOT, 'sql', 'world', '2026_12_22_10_tortoisebots_plan_blackrock_depths_brdfull47_moira_owner.sql')
 BRD_BRDSEG310 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_06_tortoisebots_plan_blackrock_depths_brdseg310_stand_pulls.sql')
 
 BRD_BRDSCOUT330_FULL47 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdscout330_full47.sql')
@@ -33447,6 +33448,55 @@ def test_lbrs_58_fight_point_on_mesh_1265():
     return problems
 
 
+def test_blackrock_depths_moira_owner_1222():
+    """Blackrock Depths leg 9 seq 17 (run brd-full47-1222-0709, WORKED LIVE ONCE on 2026-12-22 from step 940, party helped
+    before): a pull row owning Princess Moira 8929 (radius 35, one unit row at her spawn) after the Emperor's boss row, so
+    the group 4 pull (seq 10) no longer owns her. Red first: before the migration leg 9 has 17 rows and no row names 8929.
+    Nothing else changes; counts 973 steps, 258 pull groups, 970 unit rows; a second run changes nothing; a changed leg 9
+    row refuses it."""
+    problems = []
+    if not os.path.exists(BRD_MOIRA_OWNER):
+        problems.append(f'{os.path.basename(BRD_MOIRA_OWNER)} is missing')
+    name = os.path.basename(BRD_MOIRA_OWNER)
+    text = open(BRD_MOIRA_OWNER, encoding='utf-8').read() if os.path.exists(BRD_MOIRA_OWNER) else ''
+    base, base_units = final_plan('blackrock_depths', upto=BRD_BRDSEG310)
+    rows, units = final_plan('blackrock_depths', upto=BRD_MOIRA_OWNER)   # without the file this is the plan before it: red
+    if (9, 17) in base or any('8929' in str(r['entries']).split(',') for r in base.values()):
+        problems.append('red-first: before the migration leg 9 already has a seq 17 or a row naming 8929')
+    r = rows.get((9, 17))
+    if r is None or r['kind'] != 'pull' or str(r['entries']) != '8929' or abs(float(r['radius']) - 35.0) > 0.001 \
+            or int(r['flags']) != 0 or abs(float(r['x']) - 1380.33) > 0.001 or abs(float(r['y']) + 818.66) > 0.001:
+        problems.append(f'leg 9 seq 17 is {r!r}, not the pull of 8929 r35 at 1380.33 -818.66')
+    if rows.get((9, 16), {}).get('kind') != 'boss' or rows.get((9, 16), {}).get('entry') != 9019:
+        problems.append('the Emperor boss row is no longer leg 9 seq 16 (the owner row must come after it)')
+    mine = [u for u in units if int(u['leg']) == 9 and int(u['seq']) == 17]
+    if len(mine) != 1 or str(mine[0]['entry']) != '8929' or abs(float(mine[0]['x']) - 1384.64) > 0.001:
+        problems.append(f'leg 9 seq 17 holds {mine!r}, not the one 8929 unit row at her spawn')
+    pulls = sum(1 for x in rows.values() if x['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 973, 258, 970):
+        problems.append(f'plan counts are {counts}, not (10, 973, 258, 970)')
+    if os.path.exists(BRD_MOIRA_OWNER) and header_counts(BRD_MOIRA_OWNER, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    if {k: v for k, v in rows.items() if k != (9, 17)} != base:
+        problems.append('a row other than leg 9 seq 17 changed')
+    if sorted(map(repr, [u for u in units if not (int(u['leg']) == 9 and int(u['seq']) == 17)])) != sorted(map(repr, base_units)):
+        problems.append('a unit row other than leg 9 seq 17 changed')
+    if text:
+        got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+        if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+            problems.append('the migration run on the base plan does not give the final plan')
+        again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+        if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+            problems.append('the migration is not idempotent: a second run changes rows')
+        wrong = {k: dict(v) for k, v in base.items()}
+        wrong[(9, 10)]['entries'] = '8899'
+        none, _ = apply_migration(wrong, base_units, text, 'blackrock_depths', source=name)
+        if (9, 17) in none:
+            problems.append('the migration is not guarded: it applied on a changed leg 9 row')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -34699,6 +34749,7 @@ def main():
                       ('blackrock_depths brdscout500 step 620 pull order 1222', test_blackrock_depths_brdscout500_s620_pull_order_1222),
                       ('blackrock_depths brdseg310 stand pulls 1222', test_blackrock_depths_brdseg310_stand_pulls_1222),
                       ('blackrock_depths brdseg310 shape 1222', test_blackrock_depths_brdseg310_shape_1222),
+                      ('blackrock_depths moira owner 1222', test_blackrock_depths_moira_owner_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
