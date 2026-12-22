@@ -313,7 +313,9 @@ private:
             // below level 10 this is what hands the ranged kit back after a melee
             // trade - once the target is off the bot (pet or tank holds it, at
             // any distance) or immobilized (HunterSwitchPolicy.h).
-            bool hasAmmo = ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo");
+            // A loaded ranged weapon, not bare ammo: the item cheat waives the ammo, never the bow or gun (#1282: a cheat
+            // hunter with an empty ranged slot kept the ranged kit and shot nothing).
+            bool hasAmmo = HunterHasLoadedRangedWeapon(ai);
             if (!hasAmmo)
                 return false;
 
@@ -522,7 +524,9 @@ private:
             // hunter now trades into melee instead. SwitchToRangedTrigger gives the
             // ranged kit back once the target is off the bot or out of melee
             // (10+ yd, the hysteresis edge in HunterSwitchPolicy.h).
-            bool hasAmmo = ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo");
+            // A loaded ranged weapon, not bare ammo: the item cheat waives the ammo, never the bow or gun (#1282: a cheat
+            // hunter with an empty ranged slot kept the ranged kit and shot nothing).
+            bool hasAmmo = HunterHasLoadedRangedWeapon(ai);
             if (!hasAmmo)
                 return true;
 
