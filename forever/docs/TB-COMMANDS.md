@@ -922,8 +922,9 @@ re-grounded once and then snapped, with no damage until it arrives. Only dungeon
 open-world floor can lie under decks the height lookup misses). A move during the fall (a summon, a new throw) drops the
 grounding, and so does a teleport: one seen on the bot since the grounding started, or a descent faster than free fall from the launch
 height (gravity 19.2911 yd/s², terminal 60.148 yd/s), so a same-instance teleport that lands on the fall's own column is never
-charged the knockback's fall; a re-throw that replaces the fall in the air keeps the interrupted height, so its landing is never
-charged from mid-air. A fall that ran between two bot turns is still charged once. Water between the feet and the floor is fallen into
+charged the knockback's fall; a re-throw that replaces the fall in the air keeps the interrupted height (also when the
+replacement starts and finishes between watcher updates), so its landing is never charged from mid-air. A fall that ran between two
+bot turns is still charged once. Water between the feet and the floor is fallen into
 (to 1 yd under the surface) with no fall damage, also where the bed under it has no navmesh; magma or slime there refuses. If the queued fall never starts, the host re-reads the floor where the bot is and moves it with a near teleport
 (clients see it) only when it has not moved. A finished fall spline that still reads falling (the core only marks it Done) is retired with
 the core's own stop spline when the collision floor is within 2 yd below its feet, it is swimming, or its spline ran out and the bot is
