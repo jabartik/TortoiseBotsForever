@@ -2324,6 +2324,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
                 launchMs, bot->movespline ? bot->movespline->GetId() : 0,
                 RemoteCommander::DirectMoveSleepMs(length, bot->GetSpeed(MOVE_RUN), sPlayerbotAIConfig.reactDelay, true));
             ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().directFollowerSplineId = launched.splineId;
+            // #1265: the run's own crossing is an ordered one: the ledge hold's net leaves exactly this spline alone until the member has landed.
+            ai::StandLeashRouteExempt(bot);
             directSleepMs = launched.sleepMs;
             // A follower crossing ends on the follow shortcut: that is not a hold.
             ai->SetRunHoldActive(false);
@@ -2338,6 +2340,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         TortoiseBots::StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
         bot->GetMotionMaster()->Clear();
         bot->GetMotionMaster()->MovePoint(0, o.x, o.y, o.z, false);
+        // #1265: the run's own direct walk is an ordered one: the ledge hold's net leaves exactly this movement alone until it ends.
+        ai::StandLeashRouteExempt(bot);
         {
             float const dx = o.x - bot->GetPositionX(), dy = o.y - bot->GetPositionY(), dz = o.z - bot->GetPositionZ();
             float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
