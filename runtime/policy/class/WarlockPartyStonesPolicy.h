@@ -43,6 +43,13 @@ inline std::uint32_t WarlockShardKeep(bool partyStones, std::uint32_t groupSize)
     return std::clamp<std::uint32_t>(1 + groupSize, WARLOCK_SHARD_BASE_KEEP, WARLOCK_SHARD_MAX_KEEP);
 }
 
+// In a party the last two shards belong to the Healthstones and the Soulstone that is up; a stone nobody waits for takes a
+// shard only above that.
+inline bool OptionalStoneMayUseShard(bool partyStones, std::uint32_t soulShards)
+{
+    return !partyStones || soulShards > 2;
+}
+
 struct HealthstoneUpkeepFacts
 {
     bool inCombat = false;

@@ -1,3 +1,4 @@
+#include "playerbot/GroupMembers.h"
 
 #include "playerbot/playerbot.h"
 #include "host/TbSpellHelpers.h"
@@ -844,8 +845,6 @@ uint32 SoulstoneTrigger::GetItemId()
 // or a core that lists no reagent never blocks the make; a spell not resolved counts as needing one.
 static bool CreateHealthstoneNeedsShard(PlayerbotAI* ai)
 {
-    if (ai->HasCheat(BotCheatMask::item))
-        return false;
     uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", "create healthstone")->Get();
     SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
     if (!info)
@@ -856,10 +855,42 @@ static bool CreateHealthstoneNeedsShard(PlayerbotAI* ai)
     return false;
 }
 
-// A Soulstone is due (none of any rank held, level for the spell): its create row takes the first shard.
-static bool SoulstoneDue(Player* bot)
+// The warlock's Soulstone is up on itself or a group member.
+static bool OwnSoulstoneUp(PlayerbotAI* ai, Player* bot)
+{
+    if (ai->HasAura("soulstone resurrection", bot, false, false, -1, true))
+        return true;
+    if (Group* group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member && member != bot && member->IsAlive() && member->GetMapId() == bot->GetMapId() &&
+                ai->HasAura("soulstone resurrection", member, false, false, -1, true))
+                return true;
+    return false;
+}
+
+// A stone the party can wait for (a spare Soulstone, a Spellstone, a Firestone) leaves the last shards to the Healthstones.
+static bool OptionalStoneAllowed(Player* bot)
+{
+    return TortoiseBots::OptionalStoneMayUseShard(sPlayerbotAIConfig.partyHealthstones && bot->GetGroup(),
+        bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM));
+}
+
+bool HasSpellstoneTrigger::IsActive()
+{
+    return WarlockConjuredItemTrigger::IsActive() && OptionalStoneAllowed(bot);
+}
+
+bool HasFirestoneTrigger::IsActive()
+{
+    return WarlockConjuredItemTrigger::IsActive() && OptionalStoneAllowed(bot);
+}
+
+// A Soulstone is due (none of any rank held or up, level for the spell): its create row takes the first shard.
+static bool SoulstoneDue(PlayerbotAI* ai, Player* bot)
 {
     if (bot->GetLevel() < TortoiseBots::WARLOCK_SOULSTONE_MIN_LEVEL)
+        return false;
+    if (OwnSoulstoneUp(ai, bot))
         return false;
     for (uint32 itemId : TortoiseBots::WARLOCK_SOULSTONE_ITEMS)
         if (bot->GetItemCount(itemId) > 0)
@@ -877,7 +908,7 @@ bool HasHealthstoneTrigger::IsActive()
     facts.healthstonesHeld = 0; // the count check above already found none
     facts.soulShards = bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM);
     facts.createNeedsShard = CreateHealthstoneNeedsShard(ai);
-    facts.soulstoneWanted = SoulstoneDue(bot);
+    facts.soulstoneWanted = SoulstoneDue(ai, bot);
     return TortoiseBots::ShouldCreateHealthstone(facts);
 }
 
@@ -943,7 +974,7 @@ bool GiveHealthstoneTrigger::IsActive()
     facts.recipientWaiting = true;
     facts.soulShards = bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM);
     facts.createNeedsShard = CreateHealthstoneNeedsShard(ai);
-    facts.soulstoneWanted = SoulstoneDue(bot);
+    facts.soulstoneWanted = SoulstoneDue(ai, bot);
     if (!TortoiseBots::ShouldHandOutHealthstone(facts))
         return false;
     return AI_VALUE(Unit*, "party member without healthstone") != nullptr;
@@ -961,7 +992,9 @@ bool HasSoulstoneTrigger::IsActive()
     facts.soulShards = bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM);
     facts.soulstonesHeld = 0; // the count check above already found none
     facts.inCombat = bot->IsInCombat();
-    return TortoiseBots::ShouldCreateSoulstone(facts);
+    if (!TortoiseBots::ShouldCreateSoulstone(facts))
+        return false;
+    return OptionalStoneAllowed(bot) || !OwnSoulstoneUp(ai, bot);
 }
 
 bool RainOfFireChannelCheckTrigger::IsActive()

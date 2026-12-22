@@ -316,10 +316,8 @@ Item* FindHeldHealthstoneFor(Player* bot, Player* trader)
     return best;
 }
 
-bool CreateHealthstoneTakesShard(PlayerbotAI* botAi, std::uint32_t spellId)
+bool CreateHealthstoneTakesShard(std::uint32_t spellId)
 {
-    if (botAi->HasCheat(BotCheatMask::item))
-        return false;
     SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!info)
         return true;
@@ -393,7 +391,7 @@ void ServeWarlockTrade(Player* bot, Player* trader, TradeData const* trade, std:
     std::uint32_t const spellId = ai::PickHealthstoneSpell(
         [bot](std::uint32_t id) { return bot->HasSpell(id); }, trader->GetLevel());
     facts.canMake = spellId != 0;
-    facts.createNeedsShard = spellId && CreateHealthstoneTakesShard(botAi, spellId);
+    facts.createNeedsShard = spellId && CreateHealthstoneTakesShard(spellId);
     facts.soulShards = bot->GetItemCount(WARLOCK_SOUL_SHARD_ITEM);
     facts.makeStarted = state.makeStarted;
     facts.waitedMs = getMSTimeDiff(state.startedMs, getMSTime());
