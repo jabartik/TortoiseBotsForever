@@ -132,6 +132,7 @@ struct RunTuning
     bool gossipWaitCountsFight = false;                  // TortoiseBots.Run.GossipWaitCountsFight (off: fight ticks spend none of the wait-for-NPC timeout)
     bool questLootTooFarNext = false;                    // TortoiseBots.Run.QuestLootTooFarNext (off: a too-far refusal on a quest-only row pauses the step)
     float postClearTetherYd = 0.0f;                      // TortoiseBots.Run.PostClearTetherYd (0: off)
+    bool hazardRest = false;                             // TortoiseBots.Run.HazardRest (off: a rest starts and runs inside a hostile ground effect)
     bool deferredOpenAnyStep = false;                    // TortoiseBots.Run.DeferredOpenAnyStep (off: a deferred open returns only at a later loot row, one at a time, and a stale hold blocks the torch hand-over)
     float torchBodyMarginYd = 8.0f;                      // TortoiseBots.Run.TorchBodyMarginYd (8 = kLiveHostileMarginYd: the old veto; only loot rows a later open needs read it)
     bool respawnedPackClears = false;                    // TortoiseBots.Run.RespawnedPackClears (off: a respawned unit of the row holds it again)
@@ -162,7 +163,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullAssistMarginYd == b.standPullAssistMarginYd && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
-        a.packMopUp == b.packMopUp && a.crewSweepInsideRadius == b.crewSweepInsideRadius && a.gossipWaitCountsFight == b.gossipWaitCountsFight && a.questLootTooFarNext == b.questLootTooFarNext &&
+        a.packMopUp == b.packMopUp && a.hazardRest == b.hazardRest && a.crewSweepInsideRadius == b.crewSweepInsideRadius &&
+        a.gossipWaitCountsFight == b.gossipWaitCountsFight && a.questLootTooFarNext == b.questLootTooFarNext &&
         a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
         a.pullStepCapMs == b.pullStepCapMs;

@@ -63,6 +63,7 @@ DEFAULTS = {
     "BodyPullFloorFilter": "0",
     "StandPullBodyAfterLap": "0",
     "PackMopUp": "1",
+    "HazardRest": "0",
     "CrewSweepInsideRadius": "0",
     "GossipWaitCountsFight": "0",
     "QuestLootTooFarNext": "0",

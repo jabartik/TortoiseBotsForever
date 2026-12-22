@@ -126,6 +126,21 @@ int main()
     CHECK(!TriggerSpellMarksGroundHazard(0, false, false));  // empty effect
     std::cout << "  [PASS] periodic trigger to a persistent area aura marks a ground hazard\n";
 
+    // #1265 Scholomance Diseased Ghoul 10495 (its data, read from the client tables): on death it casts 17742 "Cloud of Disease" on itself,
+    // effect 27 (persistent area aura, a dynamic object) with a periodic damage aura of 350 every 1 s, radius 5 yd (SpellRadius 8), 20 s
+    // (SpellDuration 18): the dynamic-object sensor's cloud, a hazard whoever laid it. On spawn it carries 12627 "Disease Cloud" (aura 23,
+    // periodic trigger of 12626: school damage, no ground radius) around the LIVING ghoul, a selectable mob's own fight: no hazard.
+    CHECK(DynObjIsHostileHazard(false, false, false, 5.0f));   // 17742's cloud, laid by a creature: hostile
+    CHECK(!DynObjIsHostileHazard(false, true, true, 5.0f));    // a friendly player's own cloud: never
+    CHECK(!TriggerSpellMarksSpinHazard(2, 22, 15, true));      // 12626 under 12627 on the selectable living ghoul
+    CHECK(!TriggerSpellMarksGroundHazard(2, false, true));
+    CHECK(!IsAvoidableAoeRadius(0.0f));                        // 12626 names no ground radius
+    {
+        AoeHazardCircle c;
+        CHECK(!c.friendlyCaster);                              // the circle says whose cloud it is, a friend's is told apart
+    }
+    std::cout << "  [PASS] Diseased Ghoul 17742 cloud is a hazard, 12627 on the living ghoul is not\n";
+
     // Inside a hostile dynamic object -> step out (the AvoidAuraWithDynamicObj
     // decision: DynObjIsHostileHazard gate, then the centre test). Failing
     // case before the sensor was real: the value was a stub, so this decision

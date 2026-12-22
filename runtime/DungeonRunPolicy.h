@@ -107,6 +107,26 @@ using ai::PlanStep;
 using ai::PlanStepKind;
 
 constexpr std::uint32_t kTickMs = 1000;           // the glue ticks every run this often
+// TortoiseBots.Run.HazardRest: a member within kHazardRestEdgeYd of a hostile ground effect's edge counts as in it; its walk-out point is
+// kHazardRestClearYd outside the edge; the hold gives up after kHazardRestCapMs; the walk order goes out again every kHazardRestOrderMs.
+constexpr float kHazardRestEdgeYd = 3.0f;
+constexpr float kHazardRestClearYd = 8.0f;
+constexpr std::uint32_t kHazardRestCapMs = 25000;
+constexpr std::uint32_t kHazardRestOrderMs = 4000;
+// The walk-out point (HazardRestPickPoint): clear of EVERY effect by more than the 3 yd that flags a member (no shuttling), over a walk of
+// at most kHazardRestMaxWalkYd, outside every unpulled hostile's real reach by kHazardRestAggroMarginYd (or at least by a yard in the
+// fallback), and a hostile more than kHazardRestFloorDzYd above or below the point stands on another floor.
+constexpr float kHazardRestLandYd = 4.0f;
+constexpr float kHazardRestMaxWalkYd = 45.0f;
+constexpr float kHazardRestAggroMarginYd = 2.0f;
+constexpr float kHazardRestFloorDzYd = 6.0f;
+// A member is walked out only when it stands idle: still for kHazardRestIdleMs, with no run order of its own younger than
+// kHazardRestQuietMs (a moving member, a hop or a walk back, a fresh task order are the run's own business).
+constexpr std::uint32_t kHazardRestIdleMs = 1000;
+constexpr std::uint32_t kHazardRestQuietMs = 3000;
+// The 25 s clocks (the walks, the rest's wait) start over once no member has stood in an effect for this long: a third cloud in the same step is walked out of again.
+constexpr std::uint32_t kHazardRestClearResetMs = 3000;
+constexpr float kHazardRestShortWalkYd = 15.0f; // a walk this short is preferred to any longer one that is as clean
 // The test speed (`.bot run start ... speed=<x>`, owner request 2026-10-25): bot-only test runs only; a clear is 1.0.
 constexpr float kTestSpeedMax = 3.0f;
 constexpr std::uint32_t kSpeedSettleMs = 2000; // the walking rule holds this long without a break before the rate goes up
@@ -1560,6 +1580,7 @@ static_assert(RunTuning{}.stallShortStepOff == false, "TortoiseBots.Run.StallSho
 static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreUnattackable default is off");
 static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
 static_assert(RunTuning{}.postClearTetherYd == 0.0f, "TortoiseBots.Run.PostClearTetherYd default is off");
+static_assert(RunTuning{}.hazardRest == false, "TortoiseBots.Run.HazardRest default is off");
 static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
 static_assert(RunTuning{}.gossipWaitCountsFight == false, "TortoiseBots.Run.GossipWaitCountsFight default is off");
 static_assert(RunTuning{}.ledgeHold == false, "TortoiseBots.Run.LedgeHold default is off");
@@ -2240,6 +2261,18 @@ struct MemberFact
     std::uint32_t summonCancels = 0;
     bool portalReady = false; // the core permits interaction with the shared portal this tick
     std::uint64_t portalGuid = 0; // stable player identity, independent of slot and display name
+    // TortoiseBots.Run.HazardRest (read only with the key on, out of combat): the bot stands in, or within kHazardRestEdgeYd of, a
+    // hostile damaging ground effect (a creature's dynamic object or ring; a friendly or own one never counts). hazardSpell and
+    // hazardDistYd name the nearest such effect (its spell, the bot's distance from its centre). hazardOutKnown: the glue found a
+    // point at least kHazardRestClearYd outside the effect's edge, away from its centre, on the bot's floor, over a complete
+    // path and clear of any other pack (hazardOutX/Y/Z). Unread: false.
+    bool hazard = false;
+    std::uint32_t hazardSpell = 0;
+    float hazardDistYd = 0.0f;
+    bool hazardOutKnown = false;
+    bool hazardInside = false;     // it stands INSIDE the effect's radius (not only within kHazardRestEdgeYd of it): 350 a second, no waiting
+    bool hazardOutPending = false; // no point yet, the glue is still reading its walks (one a tick): the rest is held, no walk goes out
+    float hazardOutX = 0.0f, hazardOutY = 0.0f, hazardOutZ = 0.0f;
 };
 
 // An instance door: where an area trigger into the plan's map puts a player
@@ -3660,7 +3693,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -4397,6 +4430,24 @@ struct Run
     float postClearX = 0.0f, postClearY = 0.0f, postClearZ = 0.0f;
     float postClearYd = 0.0f;
     std::uint32_t postClearMs = 0;
+    // TortoiseBots.Run.HazardRest (HazardRestTick): how long a member has stood in a hostile ground effect with a rest owed or running,
+    // the walk-out orders sent this stint (member -> ms since the last), and whether the hold gave up (the rest then goes on as before).
+    // All clear when no member stands in an effect.
+    std::uint32_t hazardRestMs = 0;
+    bool hazardRestGaveUp = false;
+    std::unordered_map<std::string, std::uint32_t> hazardRestSent;
+    std::uint32_t hazardClearMs = 0;    // ms since a member last stood in an effect: the two 25 s clocks start over after kHazardRestClearResetMs
+    std::uint32_t hazardRestWaitMs = 0; // ms a rest waited for a member that is stuck inside an effect (no walk out of it): per step
+    std::size_t hazardRestStep = static_cast<std::size_t>(-1); // the plan step the walk-out clock (hazardRestMs) counts for
+    std::unordered_map<std::string, std::uint32_t> hazardOrderAge; // ms since the run's last order addressed to a member (HazardNoteOrder)
+    std::unordered_set<std::string> hazardRestNoPoint; // members whose "no clear point" event is out this stint
+    // A rest the hold suspended (HazardRestTick): the step it belonged to and the end lines it ran to, so it goes on to them (not only
+    // to the start lines the gate asks) once the member stands clear, with the flags it ran with.
+    bool hazardRestResume = false;
+    std::size_t hazardRestResumeStep = static_cast<std::size_t>(-1);
+    RestLines hazardRestEnd{};
+    bool hazardRestLight = false, hazardRestFloor = false, hazardRestForEating = false, hazardRestForPullMana = false,
+        hazardRestForJoiners = false;
     std::uint32_t standLeashFightMs = 0;
     bool standLeashFought = false;
     std::uint32_t standLeashWaitMs = 0;
@@ -16679,6 +16730,8 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             {
                 r.notLandedRow = row;
                 r.notLandedMs = 0;
+                r.landingRound = 0; // a hop after another: the resend rounds the first one used are not this one's
+                r.landingWalked.clear();
             }
             r.note = "direct step: " + answer + ": the walk goes on, the row ends when the party is on the landing";
             return;
@@ -53432,6 +53485,8 @@ inline std::string EscortWaitTick(Run& r, const Facts& f, std::uint32_t dt)
 }
 
 inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds);
+inline std::string TickBodyGuarded(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds);
+inline void HazardNoteOrder(Run& r, const Facts& f, const std::string& order, std::uint32_t dt);
 inline void EndRetreat(Run& r);
 TB_RUN_FN void EndLosPull(Run& r);
 inline std::string JoinerReport(const Run& r);
@@ -54271,13 +54326,13 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
                     r.note = "waiting for the summoned " + pending;
                 }
                 else
-                    order = TickBody(r, HoldView(r, f), dt, lines, combatForRounds);
+                    order = TickBodyGuarded(r, HoldView(r, f), dt, lines, combatForRounds);
             }
             held = true;
         }
     }
     if (!held)
-        order = TickBody(r, f, dt, lines, combatForRounds);
+        order = TickBodyGuarded(r, f, dt, lines, combatForRounds);
     StandFightBackRangedFollowSync(r, f); // #1265: the post-release follow anchor state for the host's order and hold checks
     StandHoldWalkCommit(r, order); // #1016: the stand hold's walk back, when nothing else of the tick sent an order
     StandHoldRecallCommit(r, order); // the hit member's walk back to the stand, when the tank's walk did not take the slot
@@ -54320,6 +54375,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     }
     ForgetLosMoveOnOrdinarySend(r, order); // #1130: an ordinary order equal to the sight pull's old move is not its late refusal
     WalkUnattackableDropTick(r, raw, order);
+    HazardNoteOrder(r, f, order, dt);
     return HopStayFollow(r, std::move(order));
 }
 
@@ -55291,6 +55347,393 @@ inline void JoinersTick(Run& r, const Facts& f, std::uint32_t dt)
     }
 }
 
+// A hostile's slack at a point: its distance to the point (3D) less its real aggro reach, 1000 when it cannot reach it: it has no sight to
+// the point, or it stands more than kHazardRestFloorDzYd above or below it (another floor).
+TB_RUN_FN float HazardRestHostileSlack(float reachYd, float dist2dYd, float dzYd, bool sight)
+{
+    if (!sight || std::fabs(dzYd) > kHazardRestFloorDzYd)
+        return 1000.0f;
+    return std::sqrt(dist2dYd * dist2dYd + dzYd * dzYd) - reachYd;
+}
+
+// The point to walk to. Clean: clears every effect by kHazardRestLandYd and every hostile's reach by kHazardRestAggroMarginYd, at its end
+// and along its whole walk (the smaller of hostileSlackYd and routeSlackYd). A clean point whose walk is at most kHazardRestShortWalkYd comes
+// first (the first in the glue's order, the member's own bearing first), then a clean one with a longer walk; failing both the one with the
+// most slack that is still outside every effect's edge and every reach; -1 when none (the party then rests where it stands).
+TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points)
+{
+    int shortClean = -1;
+    int longClean = -1;
+    int fallback = -1;
+    float best = 0.0f;
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        const HazardRestCandidate& c = points[i];
+        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd)
+            continue;
+        float const slack = std::min(c.hostileSlackYd, c.routeSlackYd);
+        if (c.cloudClearYd >= kHazardRestLandYd && slack >= kHazardRestAggroMarginYd)
+        {
+            int& slot = c.pathLenYd <= kHazardRestShortWalkYd ? shortClean : longClean;
+            if (slot < 0)
+                slot = static_cast<int>(i);
+        }
+        else if (c.cloudClearYd > kHazardRestEdgeYd && slack > 0.0f && (fallback < 0 || slack > best))
+        {
+            fallback = static_cast<int>(i);
+            best = slack;
+        }
+    }
+    return shortClean >= 0 ? shortClean : (longClean >= 0 ? longClean : fallback);
+}
+
+// The shortest way out of an effect the member stands IN, when no point is clean (HazardRestPickPoint -1): the point with a complete
+// walk that is farthest past kHazardRestEdgeYd of every effect and whose walk is the shortest, whatever the hostiles; -1 when none.
+TB_RUN_FN int HazardRestShortestOut(const std::vector<HazardRestCandidate>& points)
+{
+    int best = -1;
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        const HazardRestCandidate& c = points[i];
+        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd <= kHazardRestEdgeYd)
+            continue;
+        if (best < 0 || c.pathLenYd < points[static_cast<std::size_t>(best)].pathLenYd)
+            best = static_cast<int>(i);
+    }
+    return best;
+}
+
+// The point the glue orders: the clean or fallback point (HazardRestPickPoint); with none, the shortest way out
+// (HazardRestShortestOut) only for a member standing IN the effect and only once EVERY point has been read (`complete`): a route read
+// early may bend past an idle pack that a cleaner point, not read yet, would have avoided. -1: no point.
+TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool inside, bool complete)
+{
+    int const pick = HazardRestPickPoint(points);
+    if (pick >= 0 || !inside || !complete)
+        return pick;
+    return HazardRestShortestOut(points);
+}
+
+// TortoiseBots.Run.HazardRest, the phases a walk-out may go out in: the run waits or rests (begin, regroup, rest, wait, a task's wait),
+// never a walk, a pull that is out, a hold spot or fight-point stay, a hop or crossing, or a walk back.
+inline bool HazardWalkPhaseOk(const Run& r)
+{
+    bool const phase = r.phase == Phase::Begin || r.phase == Phase::Gather || r.phase == Phase::Rest || r.phase == Phase::Wait ||
+        r.phase == Phase::AwaitTask;
+    return phase && !r.walkBack && !r.hopWalk && !r.pullHop;
+}
+
+// TortoiseBots.Run.HazardRest, who holds the run this tick: 0 nobody ("not mine": the normal rules go on); 1 a member is being walked out
+// of the effect (a walk is under way or ordered); 2 a member stands INSIDE an effect with no walk out of it (the 25 s spent or no way
+// found): the one exception, the rest waits for the effect to end (HazardRestTick, 25 s at most). A member INSIDE an effect holds in every
+// phase (a walk back, a hop, a pull too); one only near it only while the run waits or rests (HazardWalkPhaseOk); never in a player-led run.
+inline int HazardRestHolder(const Run& r, const Facts& f)
+{
+    if (!Tuning().hazardRest || r.state != State::Running || r.playerLed)
+        return 0;
+    bool const phaseOk = !f.anyInCombat && HazardWalkPhaseOk(r);
+    bool walking = false;
+    bool trapped = false;
+    for (const MemberFact& m : f.members)
+    {
+        if (!m.hazard || m.inCombat)
+            continue;
+        bool const way = !r.hazardRestGaveUp && (m.hazardOutKnown || m.hazardOutPending);
+        if (m.hazardInside)
+        {
+            // INSIDE an effect, in any phase (a walk back, a hop, a pull too): the walk-out is ordered, nobody rests there.
+            if (way)
+                walking = true;
+            else
+                trapped = true;
+        }
+        else if (phaseOk && way)
+            walking = true;
+    }
+    return walking ? 1 : (trapped ? 2 : 0);
+}
+
+// The run's last order, noted at the end of every tick: a member-addressed order resets that member's age, any other order but the
+// party-wide `rest` resets everyone's (a regroup, a follow, a task order is a move the walk-out must not cut across).
+inline void HazardNoteOrder(Run& r, const Facts& f, const std::string& order, std::uint32_t dt)
+{
+    for (auto& age : r.hazardOrderAge)
+        age.second = age.second > 0xFFFFFFFFu - dt ? 0xFFFFFFFFu : age.second + dt;
+    if (order.empty() || order == "rest")
+        return;
+    std::size_t const sp = order.find(' ');
+    std::string const word = sp == std::string::npos ? std::string() : order.substr(sp + 1, order.find(' ', sp + 1) - sp - 1);
+    bool single = false;
+    for (const MemberFact& m : f.members)
+        if (!m.name.empty() && m.name == word)
+        {
+            r.hazardOrderAge[m.name] = 0;
+            single = true;
+        }
+    if (!single)
+        for (const MemberFact& m : f.members)
+            r.hazardOrderAge[m.name] = 0;
+}
+
+// TortoiseBots.Run.HazardRest, the walk: a member that stands in (or within kHazardRestEdgeYd of) a hostile damaging ground effect and is
+// not itself in combat is walked to the point the glue read for it while the run waits or rests (HazardWalkPhaseOk), whoever else
+// fights, when it stands idle (HazardRestIdleMs) and no run order of its own is younger than kHazardRestQuietMs. One order a tick, to
+// the flagged member whose last walk-out order is the oldest (a member without one first: none is starved), again every
+// kHazardRestOrderMs. The 25 s (kHazardRestCapMs) count walk-out time per plan STEP and a clear does not reset them
+// (hazardRestGaveUp). A member the glue found no point for gets one event and no walk. A player-led run keeps its own walk (the player
+// moves the party): not held, not helped. True when an order went.
+inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    if (r.hazardRestStep != r.step)
+    {
+        r.hazardRestStep = r.step;
+        r.hazardRestMs = 0;
+        r.hazardRestGaveUp = false;
+        r.hazardRestSent.clear();
+        r.hazardRestNoPoint.clear();
+        r.hazardRestWaitMs = 0;
+    }
+    bool anyPoint = false;
+    bool anyFlag = false;
+    if (Tuning().hazardRest && r.state == State::Running && !r.playerLed)
+        for (const MemberFact& m : f.members)
+            if (m.hazard && !m.inCombat)
+            {
+                anyFlag = true;
+                anyPoint = anyPoint || m.hazardOutKnown;
+            }
+    if (!anyFlag)
+    {
+        r.hazardClearMs += dt;
+        if (r.hazardClearMs >= kHazardRestClearResetMs)
+        {
+            r.hazardRestMs = 0;
+            r.hazardRestGaveUp = false;
+            r.hazardRestWaitMs = 0;
+        }
+        if (!r.hazardRestSent.empty() && !r.hazardRestGaveUp)
+        {
+            Run::EventNote event;
+            event.name = "hazard-rest-end";
+            event.why = "hazard rest: clear after " + std::to_string(r.hazardRestMs / 1000) + " s";
+            r.runEvents.push_back(event);
+        }
+        r.hazardRestSent.clear();
+        r.hazardRestNoPoint.clear();
+        return false;
+    }
+    for (const MemberFact& m : f.members)
+        if (m.hazard && !m.inCombat && !m.hazardOutKnown && !m.hazardOutPending && r.hazardRestNoPoint.insert(m.name).second)
+        {
+            Run::EventNote event;
+            event.name = "hazard-rest";
+            event.why = "hazard rest: " + m.name + " in effect " + std::to_string(m.hazardSpell) + ", " + Num(m.hazardDistYd) +
+                " yd from its centre: no clear point found" + std::string(m.hazardInside ? ", the rest waits for the effect to end" : ", it rests where it stands");
+            r.runEvents.push_back(event);
+        }
+    // The 25 s count on every tick a member stands in an effect, whatever the phase (a walk back that stands in the cloud spends them too).
+    r.hazardClearMs = 0;
+    if (!r.hazardRestGaveUp)
+        r.hazardRestMs += dt;
+    if (!r.hazardRestGaveUp && r.hazardRestMs >= kHazardRestCapMs)
+    {
+        r.hazardRestGaveUp = true;
+        Run::EventNote event;
+        event.name = "hazard-rest-end";
+        event.why = "hazard rest: still in the effect after " + std::to_string(kHazardRestCapMs / 1000) + " s, the walks stop";
+        r.runEvents.push_back(event);
+    }
+    if (!anyPoint || r.hazardRestGaveUp)
+        return false;
+    for (auto& sent : r.hazardRestSent)
+        sent.second += dt;
+    if (!order.empty())
+        return false;
+    const MemberFact* pick = nullptr;
+    std::uint32_t pickAge = 0;
+    for (const MemberFact& m : f.members)
+    {
+        if (!m.hazard || m.inCombat || !m.hazardOutKnown)
+            continue;
+        if (!m.hazardInside)
+        {
+            if (!HazardWalkPhaseOk(r))
+                continue; // near it, not in it: only while the run waits or rests (a member INSIDE walks in every phase)
+            // Only a member that is NOT inside the effect waits for idleness and quiet (350 a second leaves no time to wait).
+            auto const still = r.still.find(m.name);
+            if (still == r.still.end() || still->second.ms < kHazardRestIdleMs)
+                continue; // it is moving: the walk is the run's, or its own way out
+            auto const quiet = r.hazardOrderAge.find(m.name);
+            if (quiet != r.hazardOrderAge.end() && quiet->second < kHazardRestQuietMs)
+                continue;
+        }
+        auto const it = r.hazardRestSent.find(m.name);
+        std::uint32_t const age = it == r.hazardRestSent.end() ? 0xFFFFFFFFu : it->second;
+        if (age < kHazardRestOrderMs || (pick && age <= pickAge))
+            continue;
+        pick = &m;
+        pickAge = age;
+    }
+    if (!pick)
+        return false;
+    if (r.hazardRestSent.find(pick->name) == r.hazardRestSent.end())
+    {
+        Run::EventNote event;
+        event.name = "hazard-rest";
+        event.why = "hazard rest: " + pick->name + " in effect " + std::to_string(pick->hazardSpell) + ", " + Num(pick->hazardDistYd) +
+            " yd from its centre: walking to " + Num(pick->hazardOutX) + " " + Num(pick->hazardOutY) + " " + Num(pick->hazardOutZ);
+        r.runEvents.push_back(event);
+    }
+    r.hazardRestSent[pick->name] = 0;
+    order = WalkOrder(pick->name, pick->hazardOutX, pick->hazardOutY, pick->hazardOutZ);
+    r.note = "walking " + pick->name + " out of a hostile ground effect (" + std::to_string(pick->hazardSpell) + ")";
+    return true;
+}
+
+// The suspension of a running rest (TortoiseBots.Run.HazardRest): a member with a walk-out point stands in an effect, so the rest it
+// started is ended for now, still owed, and recorded to go on to the end lines it ran to (HazardRestTick). At the tick's top, with the
+// member's walk, so no rest order goes out in between.
+inline void HazardRestSuspend(Run& r, const Facts& f, const RestLines& lines)
+{
+    const PlanStep* const s = Current(r);
+    if (!s || r.phase != Phase::Rest || HazardRestHolder(r, f) == 0)
+        return;
+    bool const fullRow = s->kind == PlanStepKind::Rest && (s->flags & ai::kPlanFlagRestFull);
+    RestLines end = fullRow ? kFullRestLines : lines;
+    if (r.restLight)
+        end = LightLines(end);
+    r.hazardRestResume = true;
+    r.hazardRestResumeStep = r.step;
+    r.hazardRestEnd = end;
+    r.hazardRestLight = r.restLight;
+    r.hazardRestFloor = r.restFloor;
+    r.hazardRestForEating = r.restForEating;
+    r.hazardRestForPullMana = r.restForPullMana;
+    r.hazardRestForJoiners = r.restForJoiners;
+    if (s->kind == PlanStepKind::Rest)
+        r.stepRested = false; // the row's rest was cut short: it is owed again, and taken up to its end lines (HazardRestTick)
+    r.restDue = true;
+    r.restForEating = false;
+    r.restForPullMana = false;
+    r.restForJoiners = false;
+    r.restLight = false;
+    EnterPhase(r, Phase::Begin);
+}
+
+// The rest gate's own wipe-return condition (wipeReturnComing in TickBody): a full wipe's return armed and waiting, a retreat to an earlier
+// safe point still being walked, or a stand arrival still owed. No rest is taken before it, so none is held for either.
+inline bool HazardRestReturnOwed(const Run& run, const Facts& facts)
+{
+    return (run.strandDue && run.strandWipe) || run.wipeReturnSettleIdx != static_cast<std::size_t>(-1) ||
+        StandArrivalPending(run, facts);
+}
+
+// TortoiseBots.Run.HazardRest, the hold: while a member with a walk-out point stands in an effect, no rest starts and a running one is
+// suspended (the rest is a party-wide order: it would sit the walker down in the cloud), only with a rest the gate owes (the same
+// conditions it asks: not in an event or an escort's wait, no wipe return coming). A suspended rest goes on to the end lines it ran to
+// once the member stands clear, even from over the start lines. After kHazardRestCapMs (hazardRestGaveUp) the rest goes on as before. A
+// player-led run is never held. True when the hold owns this tick (the caller returns).
+inline bool HazardRestTick(Run& r, const Facts& f, const RestLines& lines, std::string& order)
+{
+    const PlanStep* const s = Current(r);
+    bool const phaseOk = r.phase == Phase::Begin || r.phase == Phase::Rest || r.phase == Phase::Gather;
+    int const holder = s && phaseOk && order.empty() ? HazardRestHolder(r, f) : 0;
+    if (holder == 0)
+    {
+        // Not mine (clear, the key off, a fight, a walk back): a rest the hold suspended goes on from here when the party is still short
+        // of its end lines. Nothing is held here, whatever the rest owes: the run's own rules go on.
+        if (r.hazardRestResume)
+        {
+            bool const ours = Tuning().hazardRest && s && r.state == State::Running && r.phase == Phase::Begin &&
+                r.step == r.hazardRestResumeStep && !f.anyInCombat && HazardRestHolder(r, f) == 0;
+            r.hazardRestResume = false;
+            if (ours && !Rested(f, r.hazardRestEnd))
+            {
+                EnterPhase(r, Phase::Rest);
+                ResetRestCapExtend(r);
+                r.restDue = false;
+                r.restLight = r.hazardRestLight;
+                r.restFloor = r.hazardRestFloor;
+                r.restForEating = r.hazardRestForEating;
+                r.restForPullMana = r.hazardRestForPullMana;
+                r.restForJoiners = r.hazardRestForJoiners;
+                r.restRepeatMs = 0;
+                r.stepRested = r.stepRested || s->kind == PlanStepKind::Rest;
+                r.note = "resting: goes on to the end lines after the walk out of the ground effect";
+                order = "rest";
+                return true;
+            }
+            if (ours && s->kind == PlanStepKind::Rest)
+                r.stepRested = true; // already at the row's end lines: the row is done
+        }
+        return false;
+    }
+    bool const wipeReturnComing = HazardRestReturnOwed(r, f);
+    bool const forcedRow = s->kind == PlanStepKind::Rest && !r.stepRested;
+    bool const owed = r.phase == Phase::Rest || r.hazardRestResume ||
+        (!InEvent(r) && !EventRestHolds(r, f) && !wipeReturnComing &&
+            (forcedRow || (NeedsRest(f, lines) && (r.restDue || r.wipeFullRestDue || r.joinerRest || f.eating > 0 ||
+                f.minHealthPct < Tuning().walkFloorHealthPct))));
+    if (!owed)
+        return false;
+    const MemberFact* who = nullptr;
+    for (const MemberFact& m : f.members)
+        if (m.hazard && !m.inCombat && (holder == 1 ? (m.hazardOutKnown || m.hazardOutPending) : m.hazardInside))
+        {
+            who = &m;
+            break;
+        }
+    if (!who)
+        return false;
+    if (holder == 2)
+    {
+        // Stuck inside an effect with no walk out of it: nobody sits down in it. The rest waits for the effect to end, 25 s at most,
+        // then the run pauses naming the member, the effect and the place (the cloud outlasts its 20 s only by a fault).
+        r.hazardRestWaitMs += kTickMs;
+        if (r.hazardRestWaitMs >= kHazardRestCapMs)
+        {
+            Run::EventNote event;
+            event.name = "hazard-rest-end";
+            event.why = "hazard rest: " + who->name + " still inside effect " + std::to_string(who->hazardSpell) + " after " +
+                std::to_string(kHazardRestCapMs / 1000) + " s";
+            r.runEvents.push_back(event);
+            Pause(r, "hazard rest: " + who->name + " stands inside a hostile ground effect (spell " + std::to_string(who->hazardSpell) +
+                ") at " + Num(who->x) + " " + Num(who->y) + " " + Num(who->z) + " and no walk out of it was possible in " +
+                std::to_string(kHazardRestCapMs / 1000) + " s: no rest was taken there");
+            return true;
+        }
+        r.note = "resting waits: " + who->name + " stands inside a hostile ground effect (" + std::to_string(who->hazardSpell) +
+            ") with no walk out of it, " + std::to_string(r.hazardRestWaitMs / 1000) + " s of " + std::to_string(kHazardRestCapMs / 1000);
+        return true;
+    }
+    r.note = "resting held: " + who->name + " stands in a hostile ground effect (" + std::to_string(who->hazardSpell) + "), " +
+        std::to_string(r.hazardRestMs / 1000) + " s of " + std::to_string(kHazardRestCapMs / 1000);
+    return true;
+}
+
+// TortoiseBots.Run.HazardRest, the one place a rest order is really sent from: whatever kind of rest the tick body chose (ordinary, light,
+// a forced full-rest row, before a boss, a regroup, a joiner or big-pack rest, the walk floor's), none goes out while a member with a
+// walk-out point stands in an effect. The tick is run on a copy: a rest the body started (its one-shot flags, the row's rested mark, the
+// phase) is taken back whole, the walk of the flagged members goes out instead, and the rest stays owed.
+inline std::string TickBodyGuarded(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)
+{
+    bool const hold = HazardRestHolder(r, f) != 0;
+    if (!hold)
+        return TickBody(r, f, dt, lines, combatForRounds);
+    // The rest gate's one veto: a rest that is running does not go on, and none starts, while a member stands inside an effect.
+    HazardRestSuspend(r, f, lines);
+    Run saved = r;
+    std::string order = TickBody(r, f, dt, lines, combatForRounds);
+    if (order != "rest" || HazardRestHolder(r, f) == 0) // not a rest, or the tick itself let go of the hold (the 25 s are spent, not inside)
+        return order;
+    r = std::move(saved);
+    r.restDue = true;
+    std::string walk;
+    if (!HazardWalkOutTick(r, f, dt, walk))
+        HazardRestTick(r, f, lines, walk); // the hold's own note, its wait clock and its pause
+    return walk;
+}
+
 // TortoiseBots.Run.RespawnedPackClears, every tick: the DB spawns this step's fight record saw dead (they outlive the record's
 // own reset on a deferred return), and one event for each respawned spawn the key lets go of.
 inline void RespawnedPackTick(Run& r, const Facts& f)
@@ -55378,6 +55821,10 @@ inline bool PullStepCapTick(Run& r, const Facts& f, const PlanStep& s)
 inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)
 {
     std::string order;
+    // TortoiseBots.Run.HazardRest: a member standing in a hostile ground effect is walked out of it, in every phase.
+    HazardRestSuspend(r, f, lines);
+    if (HazardWalkOutTick(r, f, dt, order))
+        return order;
     // The corpse regroup is a fight rule (LeadCorpseTick): out of combat its read is not asked for any more, and no
     // request may outlive the fight that armed it.
     if (!f.anyInCombat)
@@ -57711,6 +58158,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // A rest holds fight forward's ask (FightForwardTick): no navmesh read on a rest tick; it asks again after it.
     if (r.phase == Phase::Rest)
         r.fightForwardWanted = static_cast<std::size_t>(-1);
+    // TortoiseBots.Run.HazardRest: a member in a hostile ground effect holds every rest below (its walk went out at the tick's top).
+    if (HazardRestTick(r, f, lines, order))
+        return order;
     // Rest gate. The lines of the next fight (LightRestAhead): the full ones before a boss, an event or a big pull.
     bool const stepOver = (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss) &&
         FightStepEnd(r, f, *s) != FightEnd::NotYet;

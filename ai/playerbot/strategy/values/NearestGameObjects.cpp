@@ -273,6 +273,8 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     hazard.y = dyn->GetPositionY();
     hazard.z = dyn->GetPositionZ();
     hazard.radius = radius;
+    hazard.spellId = dyn->GetSpellId();
+    hazard.friendlyCaster = casterFriendly;
     out.push_back(hazard);
 }
 // A live ground ring that marks a hazard (a hurting, non-positive spell effect,
@@ -322,6 +324,8 @@ void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::
     hazard.y = info.y;
     hazard.z = info.z;
     hazard.radius = hazardRadius;
+    hazard.spellId = info.spellId;
+    hazard.friendlyCaster = casterFriendly;
     out.push_back(hazard);
 }
 

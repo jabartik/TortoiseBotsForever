@@ -1994,6 +1994,32 @@ TortoiseBots.Run.StandPullBodyAfterLap = 0
 TortoiseBots.Run.PackMopUp = 1
 
 #
+#    TortoiseBots.Run.HazardRest
+#        Description: A member that is not itself in combat and stands in, or within 3 yd of, a hostile damaging ground
+#                     effect (a creature's cloud or ring on the floor, such as the poison cloud a dead Diseased Ghoul
+#                     leaves, or a creature's periodic ground aura; a friend's or player's effect never counts) is walked
+#                     out of it while the run waits or rests (begin, regroup, rest, wait, a task's wait; never during a
+#                     walk, a pull that is out, a hold spot, a hop or a walk back), when it stands idle and has had no run
+#                     order for 3 s. It goes to the nearest point at least 4 yd clear of every such effect, on its own
+#                     floor, over a complete walk of at most 45 yd (up to 15 yd first), whose whole route stays outside the
+#                     real aggro reach (with sight, same floor) of every unpulled hostile; with none, the farthest point
+#                     still outside every effect and every reach, and for a member standing IN the effect the shortest way
+#                     out (only once every point has been read). A member standing INSIDE the effect is walked on the first tick in every phase
+#                     (a walk back, a hop and a pull too), without the idle and quiet waits, and no rest starts or goes on while
+#                     one stands inside.
+#                     Meanwhile no rest starts and a running rest is suspended (it goes on to its end lines once the
+#                     member stands clear), when the rest is owed. A member that only stands near the effect and has no way out rests where it
+#                     stands; one INSIDE it with no walk out (the 25 s spent, or no way) keeps the rest waiting, 25 s at most,
+#                     then the run pauses naming the member, the spell and the place. The walks stop after 25 s per plan step,
+#                     counted on every tick a member stands in an effect; they start over once nobody stood in an effect for 3 s. Event "hazard-rest" (member, spell,
+#                     distance, or "no clear point"). A player-led run is neither held nor helped. Re-read by
+#                     .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HazardRest = 0
+
+#
 #    TortoiseBots.Run.CrewSweepInsideRadius
 #        Description: On a crew-guard hold's 120 s first sweep tier, a unit is pulled only inside the hold's
 #                     radius (the same idle pull as any unit inside it), not out to radius + 8 yd: a

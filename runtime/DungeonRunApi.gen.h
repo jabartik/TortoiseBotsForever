@@ -469,6 +469,14 @@ void LosSightAnswered(Run& r, const std::vector<std::string>& exposed);
 
 std::uint32_t NearWipeStopCount(bool raidOn, bool partyOn, std::uint32_t key);
 
+float HazardRestHostileSlack(float reachYd, float dist2dYd, float dzYd, bool sight);
+
+int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points);
+
+int HazardRestShortestOut(const std::vector<HazardRestCandidate>& points);
+
+int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool inside, bool complete);
+
 std::string PhaseText(const Run& r);
 
 StatusFields StatusParts(const Run& r);

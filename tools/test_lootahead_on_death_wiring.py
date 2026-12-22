@@ -144,7 +144,7 @@ class PolicyWiring(unittest.TestCase):
         tick = function_body(self.policy, r"TB_RUN_FN std::string Tick\(Run& r, const Facts& raw,")
         self.assertIn("RetireLootAheadOnDeathState(r);", tick)
         self.assertIn("HasLootAheadOnDeathState(r)", tick)
-        self.assertLess(tick.index("RetireLootAheadOnDeathState(r);"), tick.index("TickBody(r,"))
+        self.assertLess(tick.index("RetireLootAheadOnDeathState(r);"), tick.index("TickBodyGuarded(r,"))
 
     def test_death_mark_is_held_by_a_regroup_before_the_loot_tick(self):
         self.assertIn("bool const deathHeld = r.lootAhead.fromDeath && !r.lootAhead.ordered && (r.regroup || r.walkBack);",
