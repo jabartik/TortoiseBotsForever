@@ -506,18 +506,6 @@ bool ConfigReady()
     return g_configReady;
 }
 
-bool ReloadIsolatedStartZones()
-{
-    if (!g_configReady)
-        return false;
-    if (!sPlayerbotAIConfig.ReloadIsolatedStartZones())
-        return false;
-    std::vector<std::uint32_t> const configured(sPlayerbotAIConfig.isolatedStartZones.begin(),
-        sPlayerbotAIConfig.isolatedStartZones.end());
-    TortoiseBots::idcheck::LogIsolatedStartZones(configured);
-    return true;
-}
-
 float BotXpRate()
 {
     return g_configReady ? sPlayerbotAIConfig.playerbotsXPrate : 1.0f;
@@ -1529,7 +1517,6 @@ std::string InjectSpellDelay(Player*, uint32) { return "this build has no engine
 std::vector<std::string> Describe(Brain const*) { return { "engine: not built with the slice" }; }
 bool ReadTelemetry(Player*, Telemetry& out, bool /*withStrategies*/) { out = Telemetry{}; return false; }
 bool ConfigReady() { return false; }
-bool ReloadIsolatedStartZones() { return false; }
 std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
 bool CampEnabled() { return false; }

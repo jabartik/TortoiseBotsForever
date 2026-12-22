@@ -8,9 +8,6 @@ filtered, a live farm order's map bounds both of them too, and a refused rescue 
 Run: python3 -m unittest forever/tools/test_relocate_wiring.py
 """
 import pathlib
-import shutil
-import subprocess
-import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -61,41 +58,7 @@ class RescueDestinations(unittest.TestCase):
         scripts = read(ROOT / "forever/src/TbScripts.cpp")
         hook = region(scripts, "void OnConfigLoad(bool reload) override", "// `reload all` is the operator's")
         engine_reload = hook.index("LoadEngineConfig();")
-        reread = hook.index("TortoiseBots::engine::ReloadIsolatedStartZones();", engine_reload)
-        rebuild = hook.index("TortoiseBots::relocate::LoadStartZones();", engine_reload)
-        # A ready engine keeps EnsureConfig from reading the file again, so the reload rereads the zone list first.
-        self.assertLess(reread, rebuild)
-
-    def test_start_zone_reload_rereads_the_file_through_the_engine_parser(self):
-        header = read(ROOT / "forever/src/host/TbEngineBrain.h")
-        self.assertIn("bool ReloadIsolatedStartZones();", header)
-        engine = read(ROOT / "forever/src/host/TbEngineBrain.cpp")
-        body = region(engine, "bool ReloadIsolatedStartZones()\n{", "\n}\n")
-        self.assertIn("if (!g_configReady)", body)
-        self.assertIn("sPlayerbotAIConfig.ReloadIsolatedStartZones()", body)
-        self.assertIn("TortoiseBots::idcheck::LogIsolatedStartZones(configured);", body)
-        self.assertIn("bool ReloadIsolatedStartZones() { return false; }", engine)
-        config = read(ROOT / "ai/playerbot/PlayerbotAIConfig.cpp")
-        self.assertIn("bool PlayerbotAIConfig::ReloadIsolatedStartZones()", config)
-        reload_body = region(config, "bool PlayerbotAIConfig::ReloadIsolatedStartZones()", "\n}\n")
-        self.assertIn("Config fresh;", reload_body)
-        self.assertIn("fresh.SetSource(filename.c_str())", reload_body)
-        self.assertIn("ApplyIsolatedStartZonesReload(", reload_body)
-        self.assertIn("ParseIsolatedStartZones(", config)
-
-    def test_start_zone_reload_policy_runs(self):
-        gxx = shutil.which("g++")
-        if gxx is None:
-            self.skipTest("no g++")
-        source = ROOT / "tools/test_isolated_start_zones_policy.cpp"
-        with tempfile.TemporaryDirectory() as tmp:
-            exe = pathlib.Path(tmp) / "test_isolated_start_zones_policy"
-            build = subprocess.run(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra",
-                f"-I{ROOT}", str(source), "-o", str(exe)], capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-            ran = subprocess.run([str(exe)], capture_output=True, text=True)
-            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("PASS test_isolated_start_zones_policy", ran.stdout)
+        self.assertIn("TortoiseBots::relocate::LoadStartZones();", hook[engine_reload:])
 
     def test_a_destination_is_judged_on_stored_answers_and_a_loaded_grid(self):
         # A validated spot carries its row zone and landed area, the bind its stored area, and the terrain is read
