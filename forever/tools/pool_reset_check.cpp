@@ -331,6 +331,86 @@ void TestAnEmptyPoolStillRecordsTheGeneration()
     CHECK(HasCoreCharacter(900));
 }
 
+// The reset runs at server start, when nobody is online: the saved groups say who plays with whom.
+void SeedGroup(uint32 group, std::initializer_list<uint64> members)
+{
+    for (uint64 const member : members)
+        CharacterDatabase.groupMembers.push_back(FakePoolDatabase::GroupMemberRow{ group, member });
+}
+
+bool ResetCompleted()
+{
+    return pool::Reset::StatusLine().find("phase=complete") != std::string::npos;
+}
+
+void TestASavedGroupWithAnOfflinePlayerKeepsTheBot()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedGroup(7, { 101, 900 });                   // the player is offline: only the saved party says so
+
+    pool::Reset::PlanAtStartup("once:t-saved");
+    CHECK(pool::Reset::StatusLine().find("targets=1") != std::string::npos);
+    RunToCompletion();
+    CHECK(ResetCompleted());
+    CHECK(HasCoreCharacter(101));
+    CHECK(!HasCoreCharacter(102));
+    CHECK(HasCoreCharacter(900));
+    CHECK(fakeDeletes.size() == 1);
+}
+
+void TestABotOnlySavedGroupIsReset()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedGroup(7, { 101, 102 });
+
+    pool::Reset::PlanAtStartup("once:t-bots");
+    RunToCompletion();
+    CHECK(ResetCompleted());
+    CHECK(!HasCoreCharacter(101) && !HasCoreCharacter(102));
+}
+
+void TestAHireInTheSavedGroupIsNotAPlayer()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedRealPlayer(950, "TBHIRE", "Hired", 950);
+    TortoiseBots::hire::fakeHireAccounts.insert(950);
+    SeedGroup(7, { 101, 950 });
+
+    pool::Reset::PlanAtStartup("once:t-hire");
+    RunToCompletion();
+    CHECK(!HasCoreCharacter(101));
+    TortoiseBots::hire::fakeHireAccounts.clear();
+}
+
+void TestAFailedGroupReadKeepsEveryGroupedBot()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedPoolCharacter("TBPOOL0003", 3, "Poolthree", 103, kStampOne);
+    SeedGroup(7, { 101, 102 });                   // only bots, but who they are cannot be read
+    CharacterDatabase.failGroupJoin = true;
+
+    pool::Reset::PlanAtStartup("once:t-nojoin");
+    RunToCompletion();
+    CHECK(ResetCompleted());
+    CHECK(HasCoreCharacter(101) && HasCoreCharacter(102));
+    CHECK(!HasCoreCharacter(103));                // in no group
+
+    // Nothing of the groups answers: it is unknown who is grouped, so nothing at all is deleted.
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedGroup(7, { 101, 900 });
+    CharacterDatabase.failGroupReads = true;
+    pool::Reset::PlanAtStartup("once:t-noread");
+    RunToCompletion();
+    CHECK(fakeDeletes.empty());
+    CHECK(CharacterDatabase.stateRows.empty());
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+}
+
 // A lineage claim written before the character, a crash before its lineage row: the reconciliation finishes the character
 // and writes the row from the claim's intent.
 void TestAReconciledLineageClaimRecordsItsLineageRow()
@@ -768,6 +848,10 @@ int main()
     TestHumanSessionRefuses();
     TestMovedAccountRefuses();
     TestOnceResetRunsOnceAndKeepsUntrackedCharacters();
+    TestASavedGroupWithAnOfflinePlayerKeepsTheBot();
+    TestABotOnlySavedGroupIsReset();
+    TestAHireInTheSavedGroupIsNotAPlayer();
+    TestAFailedGroupReadKeepsEveryGroupedBot();
     TestAGuildBotSurvivesTheReset();
     TestPurgePreviewIsReadOnly();
     TestPurgePreviewShowsGuildClaimedBotsAndBlocks();

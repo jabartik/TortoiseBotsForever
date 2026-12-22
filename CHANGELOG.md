@@ -6,6 +6,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Warrior: the Protection tank casts Battle Shout on itself for threat, only with 3 or more enemies within 10 yards, 40 or more rage and 10 seconds apart (it was aimed at the enemy and always refused)
 - Hunter: Flare is thrown at the ground where a stealthed or invisible enemy was last seen, only when such an enemy fights the group or was seen in the last 10 seconds within 30 yards, and never without one
+- Bots: replacing an equipped bag, quiver or pouch that still holds items is refused when its contents have no room in the new one or elsewhere; nothing is destroyed any more and the bot says it once (#1314)
+- Hire: `.bot logout` on a hire reports whether the dismissal was queued; with the database unreadable the hire stays and the answer says to try again, and the help line and the manual name what it does to a hire (#1314)
+- Pool: the startup reset leaves out a pool bot whose saved group holds a player (online or not) or that has a real master, logs it, and checks again right before the delete (#1314)
+- Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
+
 - Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
 
 ## Unreleased

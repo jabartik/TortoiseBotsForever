@@ -38,8 +38,10 @@ public:
 
     // End a hire now, without a grace period. `.bot remove`/`.bot logout` on a
     // companion and any other explicit release go through here; a bot that is
-    // not a hire is left alone.
-    void DismissNow(ObjectGuid botGuid, char const* reason);
+    // not a hire is left alone. True when the dismissal was queued: the hire's ledger row was read and the character's
+    // deletion is recorded. False for a bot that is not a hire, and for a hire whose ledger row could not be read:
+    // that hire is left as it was, so the caller can say so and the owner can try again.
+    bool DismissNow(ObjectGuid botGuid, char const* reason);
     // C6, a cancelled hire that refunds its fee: DismissNow, and true only when the character's deletion is
     // recorded: its ledger row found and marked 'dismissed', the deletion queued (a restart's ledger recovery
     // deletes any row left). False for a bot that is not a hire. The caller refunds only on true
@@ -55,6 +57,13 @@ public:
     void Forget(ObjectGuid botGuid);
 
     bool IsHired(ObjectGuid botGuid) const;
+    // The hire has been seen in its master's group at least once (false while it is still mustering, and for a bot
+    // that is not a hire).
+    bool HasJoinedGroup(ObjectGuid botGuid) const
+    {
+        auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+        return it != m_hired.end() && it->second.everGrouped;
+    }
     ObjectGuid GetMaster(ObjectGuid botGuid) const;
 
     // The hire has ended although its character may still exist: every dismissal and every restart's ledger
