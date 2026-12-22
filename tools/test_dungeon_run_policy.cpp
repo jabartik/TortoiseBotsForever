@@ -14447,6 +14447,28 @@ static void TestPortalLanding()
         Facts substitute = arrived;
         substitute.players.back().portalGuid = 78;
         CHECK(Tick(changed, substitute).empty() && changed.state == State::Paused && changed.step == 2);
+        // landingOnly together with portalPending (the merge of the manual landing rule with the pending-teleport wait): a
+        // player still loading (off the map, at neither the source nor the pool) is waited for, then the run pauses on the
+        // window; a player on the map who is not flagged at the source is no gather pause on a landing-only row.
+        Run waiting = Start(&mixedPlan, 2);
+        Facts loadingHuman = source;
+        loadingHuman.players.back().portalAtSource = false;
+        loadingHuman.players.back().onMap = false;
+        loadingHuman.players.back().portalPending = true;
+        CHECK(Tick(waiting, loadingHuman).empty() && waiting.state == State::Running && waiting.step == 2);
+        for (int i = 0; i < 8 && waiting.state == State::Running; ++i)
+            CHECK(Tick(waiting, loadingHuman).empty());
+        CHECK(waiting.state == State::Paused && waiting.step == 2);
+        Run bare = Start(&mixedPlan, 2);
+        Facts onMapHuman = source;
+        onMapHuman.players.back().portalAtSource = false;
+        // past the gather check: the roster is pinned (the pause that follows is the manual crossing's own)
+        CHECK(Tick(bare, onMapHuman).empty() && bare.portalMembers == std::vector<std::uint64_t>({11, 22, 77}));
+        Run offMap = Start(&mixedPlan, 2);
+        Facts goneHuman = source;
+        goneHuman.players.back().portalAtSource = false;
+        goneHuman.players.back().onMap = false;
+        CHECK(Tick(offMap, goneHuman).empty() && offMap.state == State::Paused && offMap.step == 2);
     }
     Run before = r;
     Pause(before, "before dispatch");
@@ -71375,6 +71397,38 @@ static void TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint()
     }
 }
 
+// 1a2. Fight-back row with step_off_yd set (the core 0.1.43 merge keeps both: the recall measures from the fight point, the
+// off-stand bound is the row's own step_off_yd, not the 8 yd default): a member 15 yd from the fight point is inside a 25 yd
+// bound and is not recalled; one 30 yd off is, and is walked to the fight point.
+static void TestStandHoldRecallFightBackRowUsesTheRowStepOffYd()
+{
+    for (float const offYd : {15.0f, 30.0f})
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRecallSec(6);
+        DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+        plan.steps[2].stepOffYd = 25.0f;
+        Run r = Start(&plan, 2);
+        Facts calm = DmnEdgeFacts();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = DmnEdgeFightFacts(kDmnS2bX, kDmnS2bY);
+        fight.members[1] = DmnMember("Prist", kDmnS2bX - 2.0f, kDmnS2bY);
+        fight.members[1].healer = true;
+        fight.members[1].inCombat = true;
+        MemberFact mage = DmnMember("Magee", kDmnS2bX + offYd, kDmnS2bY);
+        mage.inCombat = true;
+        mage.attackers = 1;
+        fight.members.push_back(mage);
+        Tick(r, fight);
+        Tick(r, fight);
+        std::string const order = Tick(r, fight);
+        if (offYd < 25.0f)
+            CHECK(order != WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ) && CountEvents(r, "stand-pull-member-recall") == 0);
+        else
+            CHECK(order == WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ) && CountEvents(r, "stand-pull-member-recall") == 1);
+    }
+}
+
 // 1b. The recall walk's token is live while the recall it was sent for is on, so the host keeps Gamag's hold (its stay executes the walk
 // in the fight). A token of 0, or one from an earlier walk, is never live; once Gamag is back on the stand the recall has ended.
 static void TestStandHoldRecallWalkStaysLiveUntilRecallEnds()
@@ -113754,6 +113808,7 @@ int main()
     TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid();
     TestStandHoldRecallDefersForAMageOffTheStand();
     TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint();
+    TestStandHoldRecallFightBackRowUsesTheRowStepOffYd();
     TestStandHoldRecallWalkStaysLiveUntilRecallEnds();
     TestStandHoldRecallReleasesWhenTheDeferralRunsOut();
     TestStandHoldRecallRestartsWhenTheMemberReturns();
