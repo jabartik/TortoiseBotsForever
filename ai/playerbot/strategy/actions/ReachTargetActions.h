@@ -1350,7 +1350,7 @@ namespace ai
 
 		virtual bool isUseful() override
 		{
-            if (LedgeHoldBeyondFor(ai, bot, GetTarget()))
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell"))
                 return false;
 
             // Do not move if stay strategy is set

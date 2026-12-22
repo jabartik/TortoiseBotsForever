@@ -81,7 +81,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         # #949 review H1: the run's give-up (tankReleased) and the members' suspension are fields of the leash the run builds
         # (StandLeashFor); the bridge hands the leash whole to every reader, never field by field (a copy of x/y/z/fightMs alone
         # left the release in the run: it logged `hold released` while the tank kept holding).
-        self.assertIn("l.tankReleased = r.standLeashReleased;", body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
+        self.assertIn("l.tankReleased = released;", body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
         self.assertIn("l.membersSuspended =", body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
         bridge = body(RUN, "bool StandLeashOfMember(")
         self.assertIn("out = leash;", bridge)
@@ -131,7 +131,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         # ... and the release is not the give-up alone: the stand hold's routine release suspends the members too (tankReleased is
         # false there), so StandLeashFor tells which suspension it is (the roam and a sight pull free every member).
         bridge_for = body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor(", "\n}\n")
-        self.assertIn("l.suspendedByRelease = l.membersSuspended && (routineRelease || fightBackSplit || r.standLeashReleased);", bridge_for)
+        self.assertIn("l.suspendedByRelease = l.membersSuspended && (routineRelease || fightBackSplit || released);", bridge_for)
         self.assertIn("bool const routineRelease = holdReleased && !r.standHoldEmergency;", bridge_for)
         # the read is the support walk's own list and asks every unit but the target itself
         self.assertIn('GetValue<std::list<ObjectGuid>>("possible targets no los")',
@@ -1022,7 +1022,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # Maraudon orange step 286: members keep the stand-edge leash when the tank hold is lifted by an emergency.
         leash = body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor(const Run& r)")
         self.assertIn("bool const holdReleased = r.standHoldReleased && r.standHoldStep == r.standLeashStep;", leash)
-        self.assertIn("routineRelease || fightBackSplit || ((r.standLeashRoamMs > 0 || r.standLeashReleased) && !tankFreedByEmergency)", leash)
+        self.assertIn("routineRelease || fightBackSplit || ((r.standLeashRoamMs > 0 || released) && !tankFreedByEmergency)", leash)
         self.assertIn("LosPullKeepsHold(r);", leash)
         # dmn-full2b: only a fight-back row past the roam edge is split off the leash by an emergency release
         self.assertIn("bool const fightBackSplit = tankFreedByEmergency && r.standLeashRoamMs > 0 && leashRow &&", leash)

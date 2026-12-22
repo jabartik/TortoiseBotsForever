@@ -62,6 +62,7 @@
 #include "../ai/playerbot/policy/combat/RangedApproachPolicy.h"
 #include "../ai/playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "../ai/playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "../ai/playerbot/policy/combat/LedgeHoldPolicy.h" // #1265 ledge hold v3: LedgeRow, the calm-fight pause
 #include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
 #include "../ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h" // StandHoldTargetPoint: the keep-out rows
 #include "../ai/playerbot/policy/combat/RunnerLiquidPolicy.h"
@@ -1528,6 +1529,7 @@ static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandP
 static_assert(RunTuning{}.postClearTetherYd == 0.0f, "TortoiseBots.Run.PostClearTetherYd default is off");
 static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
 static_assert(RunTuning{}.gossipWaitCountsFight == false, "TortoiseBots.Run.GossipWaitCountsFight default is off");
+static_assert(RunTuning{}.ledgeHold == false, "TortoiseBots.Run.LedgeHold default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -4302,6 +4304,16 @@ struct Run
     std::uint32_t standLeashWaitMs = 0;
     std::uint32_t standLeashAwayMs = 0;   // how long no engaged unit lost hp, capped at the give-up; it runs at the stand too and past the release, answering the stall read and the give-up (the leash's giveUpMs)
     bool standLeashReleased = false;      // the tank's hold is released (ai::kStandPullTankGiveUpMs of that)
+    // #1265 ledge hold v3 (TortoiseBots.Run.LedgeHold): a ledge row's fight with nothing hurt on either side (StandLeashAwayTick):
+    // ledgeHoldCalmMs its clock (ai::kLedgeHoldCalmPauseMs pauses the run once), ledgeHoldEnemyHp each hostile unit's health and
+    // ledgeHoldMemberPct each member's health percent at the last sample (a drop of any ONE of them is damage: a heal on one member
+    // never hides a hit on another), ledgeHoldPauseWhy the pause the tick owes. ClearStandLeash, ResetStep and EndRunEarly clear all
+    // of it. ledgeHoldPlayers: a real player leads or is in the party (set each leash tick): the hold is off then, as the host's read is.
+    std::uint32_t ledgeHoldCalmMs = 0;
+    std::map<std::uint64_t, std::uint32_t> ledgeHoldEnemyHp;
+    std::map<std::string, std::uint32_t> ledgeHoldMemberPct;
+    bool ledgeHoldPlayers = false;
+    std::string ledgeHoldPauseWhy;
     bool standLeashArrived = false;       // dmn-r10: a unit of the pulled pack came within ai::kStandPullChaseYd of the stand (StandLeashAwayTick); ends the leash's pull window
     std::uint64_t standLeashHpSum = 0;    // the engaged units' hp last tick, to see party damage
     bool standLeashHpKnown = false;
@@ -6283,6 +6295,15 @@ struct Run
     std::uint32_t runBacks = 0;  // run backs this run (the report)
 };
 
+// #1265 ledge hold v3: the calm-fight clock (Run::ledgeHoldCalmMs and its party read) starts over.
+inline void ClearLedgeHoldClock(Run& r)
+{
+    r.ledgeHoldCalmMs = 0;
+    r.ledgeHoldEnemyHp.clear();
+    r.ledgeHoldMemberPct.clear();
+    r.ledgeHoldPauseWhy.clear();
+}
+
 // Start and until words of `.bot run start` (the parse functions are below, with the body): types only.
 enum class StartFrom : std::uint8_t
 {
@@ -7989,6 +8010,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standLeashHpSum = 0;
     r.standLeashHpKnown = false;
     r.standLeashProgress.clear();
+    ClearLedgeHoldClock(r);
     r.standHoldStep = static_cast<std::size_t>(-1);
     r.standHoldFought = false;
     r.standHoldWaitMs = 0;
@@ -11327,6 +11349,7 @@ TB_RUN_FN void EndRunEarly(Run& r, const std::string& note)
     if (Tuning().standHoldRecallMs > 0)
         ClearStandTankHold(r);
     ClearPostClearTether(r);
+    ClearLedgeHoldClock(r);
     r.wanderHold = WanderHold{};
     RescueLifeDisarm(r);
     ForgetLootAhead(r);
@@ -20200,8 +20223,21 @@ inline bool StandPullCcFromStand(const Run& r, const Facts& f, const std::string
 // (PullUnit, `fromStand`), for the fight that pull opens (StandLeashTick; ResetStep, a pause or the run's end let it go). A later pull
 // of the row that does not go out from the stand (a body pull, a hop, the lead bot off it) lets it go: that fight is
 // not at the stand.
+// #1265 ledge hold v3 (TortoiseBots.Run.LedgeHold): the armed leash's row names a ledge line the hold reads (the same parse the
+// host's LedgeHoldOfMember makes). On such a row the stand pull's give-up releases nothing (StandLeashFor), and a fight with nothing
+// hurt on either side pauses the run (LedgeHoldCalmTick). False with the key off, no leash, or a row without a (good) line.
+inline bool LedgeRow(const Run& r)
+{
+    // The host's read is off with a player leading or a real player in the party (TbRun.cpp LedgeHoldOfMember): so is this one.
+    if (!Tuning().ledgeHold || r.playerLed || r.ledgeHoldPlayers || !r.plan || r.standLeashStep >= r.plan->steps.size())
+        return false;
+    ai::LedgeHold line;
+    return ai::LedgeHoldFromText(r.plan->steps[r.standLeashStep].ledge, line);
+}
+
 inline void ClearStandLeash(Run& r)
 {
+    ClearLedgeHoldClock(r);
     r.standLeashOn = false;
     r.standLeashFightMs = 0;
     r.standLeashFought = false;
@@ -20239,6 +20275,7 @@ inline void ArmStandLeash(Run& r, const Facts& f, bool fromStand)
     r.standLeashX = fight ? fight->x : atLead ? f.leadX : st->x;
     r.standLeashY = fight ? fight->y : atLead ? f.leadY : st->y;
     r.standLeashZ = fight ? fight->z : atLead ? f.leadZ : st->z;
+    ClearLedgeHoldClock(r);
     r.standLeashFightMs = 0;
     r.standLeashFought = false;
     r.standLeashWaitMs = 0;
@@ -20249,6 +20286,130 @@ inline void ArmStandLeash(Run& r, const Facts& f, bool fromStand)
     r.standLeashHpSum = 0;
     r.standLeashHpKnown = false;
     r.standLeashProgress.clear();
+}
+
+// #1265 ledge hold v3: the 90 s bound. The hold keeps the party at a ledge row's stand (LedgeRow) and the stand pull's release is
+// off for the whole row, so a unit that nobody hurts, beyond the line or on the near side, would be waited for until the run's own
+// stall caps. Every tick of a fight on a ledge row (StandLeashAwayTick with the leash armed, Tick without it: the fight of a unit
+// that engaged before the stand shot armed it has no leash): the clock runs while a hostile unit is in the fight and nothing was
+// hurt since the last sample: ANY ONE engaged unit's health or ANY ONE member's health percent below its last sample is damage
+// (sums would let a heal on one member hide a hit on another, or a new unit hide a hurt one). Damage, or no hostile unit read, starts
+// it over. At ai::kLedgeHoldCalmPauseMs the tick owes ONE pause (Run::ledgeHoldPauseWhy, taken by Tick), naming the unit (the nearest
+// one BEYOND the line when any stands there, else the nearest one), its yards from the row's anchor and the side it is on. Off with a
+// player leading or a real player in the party, as the host's read is.
+inline const PlanStep* LedgeHoldCalmRow(const Run& r, float& ax, float& ay, float& az)
+{
+    if (!r.plan)
+        return nullptr;
+    ai::LedgeHold line;
+    if (r.step < r.plan->steps.size() && ai::LedgeHoldFromText(r.plan->steps[r.step].ledge, line))
+    {
+        const PlanStep& s = r.plan->steps[r.step];
+        bool const leash = r.standLeashOn && r.standLeashStep == r.step;
+        ax = leash ? r.standLeashX : s.x;
+        ay = leash ? r.standLeashY : s.y;
+        az = leash ? r.standLeashZ : s.z;
+        return &s;
+    }
+    if (r.standLeashOn && r.standLeashStep < r.plan->steps.size() &&
+        ai::LedgeHoldFromText(r.plan->steps[r.standLeashStep].ledge, line))
+    {
+        ax = r.standLeashX;
+        ay = r.standLeashY;
+        az = r.standLeashZ;
+        return &r.plan->steps[r.standLeashStep];
+    }
+    return nullptr;
+}
+
+inline void LedgeHoldCalmTick(Run& r, const Facts& f, std::uint32_t dt)
+{
+    if (!Tuning().ledgeHold)
+        return; // key off: nothing is sampled, nothing changes
+    // The samples: each member's health percent and each hostile unit's health, compared one by one against the last tick's.
+    bool hurt = false;
+    std::map<std::string, std::uint32_t> members;
+    for (const MemberFact& m : f.members)
+    {
+        members[m.name] = m.healthPct;
+        auto const old = r.ledgeHoldMemberPct.find(m.name);
+        if (old != r.ledgeHoldMemberPct.end() && m.healthPct < old->second)
+            hurt = true;
+    }
+    r.ledgeHoldMemberPct.swap(members);
+    std::map<std::uint64_t, std::uint32_t> enemies;
+    bool anyHostile = false;
+    auto sample = [&](const UnitFact& u)
+    {
+        if (!u.guid || !u.hostile)
+            return;
+        anyHostile = true;
+        if (enemies.count(u.guid))
+            return;
+        enemies[u.guid] = u.health;
+        auto const old = r.ledgeHoldEnemyHp.find(u.guid);
+        if (old != r.ledgeHoldEnemyHp.end() && u.health < old->second)
+            hurt = true;
+    };
+    for (const UnitFact& u : f.engagedUnits)
+        sample(u);
+    for (const UnitFact& u : f.partyAttackers)
+        sample(u);
+    for (const MemberFact& m : f.members)
+        for (const UnitFact& u : m.engaged)
+            sample(u);
+    r.ledgeHoldEnemyHp.swap(enemies);
+    float anchorX = 0.0f, anchorY = 0.0f, anchorZ = 0.0f;
+    const PlanStep* row = nullptr;
+    if (Tuning().ledgeHold && !r.playerLed && !r.ledgeHoldPlayers && f.players.empty() && (r.standLeashOn || f.anyInCombat))
+        row = LedgeHoldCalmRow(r, anchorX, anchorY, anchorZ);
+    ai::LedgeHold line;
+    if (!row || !anyHostile || hurt || !ai::LedgeHoldFromText(row->ledge, line))
+    {
+        r.ledgeHoldCalmMs = 0;
+        return;
+    }
+    std::uint32_t beyondEntry = 0, nearEntry = 0;
+    float beyondYd = -1.0f, nearYd = -1.0f;
+    auto consider = [&](const UnitFact& u)
+    {
+        if (!u.guid || !u.hostile)
+            return;
+        float const d = ai::PlanDistance(u.x, u.y, u.z, anchorX, anchorY, anchorZ);
+        if (ai::LedgeHoldBeyond(line, u.x, u.y))
+        {
+            if (beyondYd < 0.0f || d < beyondYd)
+            {
+                beyondYd = d;
+                beyondEntry = u.entry;
+            }
+        }
+        else if (nearYd < 0.0f || d < nearYd)
+        {
+            nearYd = d;
+            nearEntry = u.entry;
+        }
+    };
+    for (const UnitFact& u : f.engagedUnits)
+        consider(u);
+    for (const UnitFact& u : f.partyAttackers)
+        consider(u);
+    for (const MemberFact& m : f.members)
+        for (const UnitFact& u : m.engaged)
+            consider(u);
+    if (beyondYd < 0.0f && nearYd < 0.0f)
+    {
+        r.ledgeHoldCalmMs = 0;
+        return;
+    }
+    r.ledgeHoldCalmMs = std::min(r.ledgeHoldCalmMs + dt, ai::kLedgeHoldCalmPauseMs);
+    if (r.ledgeHoldCalmMs >= ai::kLedgeHoldCalmPauseMs && r.ledgeHoldPauseWhy.empty())
+    {
+        if (beyondYd >= 0.0f)
+            r.ledgeHoldPauseWhy = "held: " + std::to_string(beyondEntry) + " stays beyond the ledge, " + Num(beyondYd) + " yd from the stand";
+        else
+            r.ledgeHoldPauseWhy = "held: " + std::to_string(nearEntry) + " stays on the near side of the ledge, " + Num(nearYd) + " yd from the stand";
+    }
 }
 
 // The tank's give-up (lead 12-06, after dme-10b): its hold at the stand (ai::StandPullTankReach) waits for the pulled units to
@@ -20313,6 +20474,8 @@ inline void StandLeashAwayTick(Run& r, const Facts& f, std::uint32_t dt)
     bool const hurt = r.standLeashHpKnown && hp < r.standLeashHpSum;
     r.standLeashHpSum = hp;
     r.standLeashHpKnown = any;
+    r.ledgeHoldPlayers = r.playerLed || !f.players.empty(); // #1265: the policy side of the host's bot-only read
+    LedgeHoldCalmTick(r, f, dt); // #1265: before the early return: no unit read is no calm fight
     if (!any)
         return;
     bool const atEdge = nearest <= ai::kStandPullChaseYd;
@@ -22188,7 +22351,10 @@ TB_RUN_FN ai::StandPullLeash StandLeashFor(const Run& r)
     l.fightMs = r.standLeashFightMs;
     if (const PlanStep* const row = Current(r))
         l.holdYd = RowStandLeashYd(*row);
-    l.tankReleased = r.standLeashReleased;
+    // #1265 ledge hold v3: a ledge row's hold is never released by the 20 s give-up (the unit beyond the line stays where the
+    // party can shoot it, and a release sent the tank and the members after it over the bridge): the tether's anchor stays the stand.
+    bool const released = r.standLeashReleased && !LedgeRow(r);
+    l.tankReleased = released;
     l.packArrived = r.standLeashArrived;
     l.giveUpMs = r.standLeashAwayMs;
     // The lead bot more than kStandPullTankRoamYd from the anchor (the roam grace, or after a release) is where the stand's fight is
@@ -22209,11 +22375,11 @@ TB_RUN_FN ai::StandPullLeash StandLeashFor(const Run& r)
     const PlanStep* const leashRow = Current(r);
     bool const fightBackSplit = tankFreedByEmergency && r.standLeashRoamMs > 0 && leashRow && StandPullFightPoint(r, *leashRow) != nullptr;
     l.fightBackSplit = fightBackSplit;
-    l.membersSuspended = routineRelease || fightBackSplit || ((r.standLeashRoamMs > 0 || r.standLeashReleased) && !tankFreedByEmergency) ||
+    l.membersSuspended = routineRelease || fightBackSplit || ((r.standLeashRoamMs > 0 || released) && !tankFreedByEmergency) ||
         LosPullKeepsHold(r);
     // Which suspension it is: a release lets the members follow the tank off the stand, except a melee member whose target an idle pack
     // still wakes (StandPullLeashReach). The lead bot's roam and a sight pull are deliberate: every member is free.
-    l.suspendedByRelease = l.membersSuspended && (routineRelease || fightBackSplit || r.standLeashReleased);
+    l.suspendedByRelease = l.membersSuspended && (routineRelease || fightBackSplit || released);
     return l;
 }
 
@@ -22297,7 +22463,7 @@ inline bool StandFightBackRetreatActive(const Run& r)
         return false;
     if (r.standHoldReleased && r.standHoldStep == r.step)
         return false;
-    if (r.standLeashReleased || LosPullKeepsHold(r))
+    if ((r.standLeashReleased && !LedgeRow(r)) || LosPullKeepsHold(r))
         return false;
     return true;
 }
@@ -54143,6 +54309,19 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     }
     StandLeashTick(r, f, dt); // #945
     PostClearTetherTick(r, f, dt); // #1265: the stand's post-clear tether
+    if (!r.standLeashOn)
+    {
+        r.ledgeHoldPlayers = r.playerLed || !f.players.empty();
+        LedgeHoldCalmTick(r, f, dt); // #1265: a ledge row's fight with no leash armed (a far-side unit engaged before the stand shot)
+    }
+    // #1265 ledge hold v3: the 90 s calm fight of a ledge row asks for its one pause (LedgeHoldCalmTick).
+    if (!r.ledgeHoldPauseWhy.empty())
+    {
+        std::string const why = r.ledgeHoldPauseWhy;
+        ClearLedgeHoldClock(r);
+        Pause(r, why);
+        return order;
+    }
     StandTankHoldTick(r, f, dt); // #1016: the tank walks back to the stand once the pack is engaged (the walk goes out in Tick)
     // An escort's NPC read dead or gone stops the run on this tick, wherever the event's steps stand: its holds, its
     // walk legs between them, and a fight on either (not only the hold's own read).
