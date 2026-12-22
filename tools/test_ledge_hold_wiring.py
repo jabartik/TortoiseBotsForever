@@ -400,6 +400,13 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertIn("pet->StopMoving()", recall)
         self.assertIn("COMMAND_FOLLOW", recall)
 
+    def test_r5_a_chasing_pet_is_ended_between_two_recalls(self):
+        # Inside the 2 s pause a stopped pet that still chases paths again on the target's next step and creeps over the line.
+        pet = body(text("ai/playerbot/strategy/actions/GenericActions.cpp"), r"void ai::LedgeHoldNetPetRecall\(")
+        pause = pet[pet.index("now - last->second < 2000"):pet.index("lastNetRecall.size() > 4096")]
+        order = [pause.index(n) for n in ("CHASE_MOTION_TYPE", "pet->AttackStop();", "Clear();", "MoveIdle();", "return;")]
+        self.assertEqual(order, sorted(order))
+
     def test_r4_the_lone_point_test_serves_the_no_path_caller_too(self):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")

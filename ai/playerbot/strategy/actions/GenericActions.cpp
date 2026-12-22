@@ -791,7 +791,16 @@ void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet, bool foll
     uint32 const now = WorldTimer::getMSTime();
     auto const last = lastNetRecall.find(bot->GetGUID().GetCounter());
     if (last != lastNetRecall.end() && now - last->second < 2000)
+    {
+        // A chase paths again on the target's next step: between two recalls it is ended, not only stopped, or the pet creeps over.
+        if (pet->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+        {
+            pet->AttackStop();
+            pet->GetMotionMaster()->Clear();
+            pet->GetMotionMaster()->MoveIdle();
+        }
         return;
+    }
     if (lastNetRecall.size() > 4096)
         lastNetRecall.clear();
     lastNetRecall[bot->GetGUID().GetCounter()] = now;
