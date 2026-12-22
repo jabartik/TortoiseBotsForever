@@ -59,12 +59,13 @@ bool TickGiven(RunRec& rec, Player* lead, bool realPlayer);
 // PlayerScript::OnLogin calls it; a live run that still owns them keeps them).
 void CleanupGivenOnLogin(Player* player);
 
-// The run's potion stacks (TbRunPotions.cpp) use the same ledger. GiveRunStack stores a stack of `count` in an empty
-// slot of its own, its ledger row first; 0 = nothing given (no table, no empty slot, an unknown item). TakeRunStack
-// destroys it when the bot (in the world) still holds it and drops the row. ForgetRunStack drops only the row of a
-// stack that was drunk up.
+// The run's potion stacks (TbRunPotions.cpp) use the same ledger, with `left_count` = how many of the stack are still
+// the run's. Every call writes the bot's inventory and the row in one transaction.
+// GiveRunStack stores a stack of `count` in an empty slot of its own; 0 = nothing given (no table or column, no empty
+// slot, an unknown item). RecordRunStackLeft notes what was drunk. TakeRunStack takes the run's `left` out of the stack
+// (loot that joined it stays) and drops the row; a drunk-up stack only loses its rows.
 uint32 GiveRunStack(Player* bot, uint32 item, uint32 count);
-void TakeRunStack(Player* bot, uint32 itemGuidLow);
-void ForgetRunStack(uint32 itemGuidLow);
+void RecordRunStackLeft(Player* bot, uint32 itemGuidLow, uint32 left);
+void TakeRunStack(Player* bot, uint32 itemGuidLow, uint32 left);
 }
 }

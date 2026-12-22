@@ -73,7 +73,7 @@ struct FakeDb
 {
     std::map<uint32, DbItem> items;      // item_instance with character_inventory, by item guid
     std::map<uint32, LedgerRow> ledger;  // ai_run_given_item, by item guid
-    bool countColumn = true;
+    bool leftColumn = true;
 };
 inline FakeDb gDb;
 
@@ -116,7 +116,7 @@ inline QueryResult RunSql(std::string const& sql)
         std::map<std::string, uint32> row;
         for (std::size_t i = 0; i < names.size(); ++i)
             row[names[i]] = uint32(std::stoul(values[i]));
-        gDb.ledger[row["item_guid"]] = LedgerRow{ row["guid"], row["item"], row["count"] };
+        gDb.ledger[row["item_guid"]] = LedgerRow{ row["guid"], row["item"], row["left_count"] };
         return nullptr;
     }
     if (std::regex_match(sql, m, std::regex(R"(DELETE FROM `ai_run_given_item` WHERE `item_guid` = (\d+))")))
@@ -124,7 +124,7 @@ inline QueryResult RunSql(std::string const& sql)
         gDb.ledger.erase(uint32(std::stoul(m[1])));
         return nullptr;
     }
-    if (std::regex_match(sql, m, std::regex(R"(UPDATE `ai_run_given_item` SET `count` = (\d+) WHERE `item_guid` = (\d+))")))
+    if (std::regex_match(sql, m, std::regex(R"(UPDATE `ai_run_given_item` SET `left_count` = (\d+) WHERE `item_guid` = (\d+))")))
     {
         auto const it = gDb.ledger.find(uint32(std::stoul(m[2])));
         if (it != gDb.ledger.end())
@@ -140,7 +140,7 @@ inline QueryResult RunSql(std::string const& sql)
             {
                 std::vector<Field> fields;
                 for (std::string const& name : names)
-                    fields.push_back(Field{ name == "item_guid" ? guid : name == "item" ? row.item : name == "count" ? row.count : row.bot });
+                    fields.push_back(Field{ name == "item_guid" ? guid : name == "item" ? row.item : name == "left_count" ? row.count : row.bot });
                 result->rows.push_back(fields);
             }
         return result->rows.empty() ? nullptr : result;
@@ -176,7 +176,7 @@ inline bool HasColumns(std::string const&, std::set<std::string> const& columns,
 {
     if (answered)
         *answered = true;
-    return gDb.countColumn || !columns.count("count");
+    return gDb.leftColumn || !columns.count("left_count");
 }
 inline QueryResult Query(std::string const& sql) { return RunSql(sql); }
 inline void Execute(std::string const& sql) { RunSql(sql); }

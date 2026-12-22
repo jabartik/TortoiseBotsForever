@@ -57,7 +57,7 @@ class SkipCancelsQueuedWork(unittest.TestCase):
 class CleanupIsOneTransaction(unittest.TestCase):
     def test_instance_rows_and_ledger_row_commit_together(self):
         give = text("run/TbRunGiveItems.cpp")
-        drop = function_body(give, r"void DropGivenItem\(uint32 itemGuidLow\)\s*\{")
+        drop = function_body(give, r"void DropGivenItem\(uint32 itemGuidLow[^)]*\)\s*\{")
         self.assertIn("CharacterDatabase.BeginTransaction()", drop)
         self.assertIn("Item::DeleteFromDB(trans, itemGuidLow)", drop)
         self.assertIn("Item::DeleteFromInventoryDB(trans, itemGuidLow)", drop)
@@ -76,7 +76,7 @@ class CleanupIsOneTransaction(unittest.TestCase):
         cleanup = function_body(give, r"void CleanupGivenOnLogin\(Player\* player\)\s*\{")
         self.assertIn("DropGivenItem(itemGuidLow)", cleanup)
         # the row alone goes only when this bot does not hold that guid as that entry: a guid is handed out again after a crash
-        guard = cleanup.index("if (!item || item->GetEntry() != entry)")
+        guard = cleanup.index("if (!item || item->GetEntry() != ")
         row_only = cleanup.index("RunGivenRowDelete(itemGuidLow)")
         self.assertLess(guard, row_only)
         self.assertLess(row_only, cleanup.index("continue;", guard))

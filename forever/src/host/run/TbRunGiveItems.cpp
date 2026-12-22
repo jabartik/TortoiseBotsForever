@@ -8,6 +8,7 @@
 #include "TbBotMgr.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbCharStore.h"
+#include "host/run/TbRunPotions.h"
 #include "runtime/RunGivenItemRegistry.h"
 #include "runtime/RunItemNeedFacts.h"
 #include "runtime/RunItemNeedPolicy.h"
@@ -112,6 +113,22 @@ bool RunGivenTableReady()
     return state > 0;
 }
 
+// The potion stacks' column (characters migration 2026_12_23_00): without it the run gives no potions, the needed items
+// work as before. Asked like the table above.
+bool RunGivenLeftReady()
+{
+    static int state = 0;
+    if (state == 0)
+    {
+        bool answered = false;
+        bool const there = TbCharStore::HasColumns("ai_run_given_item", { "left_count" }, &answered);
+        if (answered)
+            state = there ? 1 : -1;
+        return there;
+    }
+    return state > 0;
+}
+
 // The crash ledger's row: the row is written before the item is stored, so a crash mid-give leaves it for the bot's
 // login cleanup. A failed statement is the pool's own error line (the item then sits without a row and a later restart
 // leaves it unclaimed).
@@ -145,9 +162,14 @@ bool OnRoster(RunRec const& rec, ObjectGuid guid)
 // (CHAR_DEL_ITEM_INSTANCE and CHAR_DEL_CHAR_INVENTORY_BY_ITEM are CONNECTION_ASYNC), and a direct commit executes the
 // transaction on the synchronous one, where those statements do not exist (Execute asserts on m_mStmt). Both
 // statements and the ledger delete are queued as one transaction, so the database still has both or neither.
-void DropGivenItem(uint32 itemGuidLow)
+//
+// `holder` (in the world): its inventory is saved in the same transaction, so a destroyed or changed stack and the row
+// cannot part in a crash.
+void DropGivenItem(uint32 itemGuidLow, Player* holder = nullptr)
 {
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    if (holder)
+        holder->SaveInventoryAndGoldToDB(trans);
     Item::DeleteFromDB(trans, itemGuidLow);
     Item::DeleteFromInventoryDB(trans, itemGuidLow);
     if (RunGivenTableReady())
@@ -157,6 +179,36 @@ void DropGivenItem(uint32 itemGuidLow)
     }
     CharacterDatabase.CommitTransaction(trans);
     RunGivenItems::Erase(itemGuidLow);
+}
+
+// The row goes and what is left of the stack stays the bot's, in one transaction with its inventory.
+void DropRowKeepItem(uint32 itemGuidLow, Player* holder)
+{
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    holder->SaveInventoryAndGoldToDB(trans);
+    if (RunGivenTableReady())
+    {
+        std::string const sql = "DELETE FROM `ai_run_given_item` WHERE `item_guid` = " + std::to_string(itemGuidLow);
+        trans->Append(sql.c_str());
+    }
+    CharacterDatabase.CommitTransaction(trans);
+    RunGivenItems::Erase(itemGuidLow);
+}
+
+// Takes the run's share of `item` (`left` potions; 0 = the whole item is the run's) off `holder` and drops the row.
+// Loot that joined the stack stays.
+void TakeRunShare(Player* holder, Item* item, uint32 left)
+{
+    uint32 const itemGuidLow = item->GetGUID().GetCounter();
+    if (left && item->GetCount() > left)
+    {
+        uint32 take = left;
+        holder->DestroyItemCount(item, take, true);
+        DropRowKeepItem(itemGuidLow, holder);
+        return;
+    }
+    holder->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+    DropGivenItem(itemGuidLow, holder);
 }
 
 Player* PartyBotNamed(Player* lead, std::string const& name)
@@ -385,29 +437,47 @@ void CleanupGivenOnLogin(Player* player)
     if (!InWorldPlayer(player))
         return;
     ObjectGuid const guid = player->GetGUID();
+    bool itemsOwned = false, potionsOwned = false;      // a live run still owns this bot's items, its potion stacks
     for (RunRec* rec : All())
-        if (!Ended(*rec) && (rec->given.count(guid) || rec->potions.count(guid)))
-            return;     // a live run still owns this bot's items
+        if (!Ended(*rec))
+        {
+            itemsOwned = itemsOwned || rec->given.count(guid) != 0;
+            potionsOwned = potionsOwned || rec->potions.count(guid) != 0;
+        }
     if (!RunGivenTableReady())
         return;
-    std::string const sql = "SELECT `item_guid`, `item` FROM `ai_run_given_item` WHERE `guid` = " + std::to_string(guid.GetCounter());
+    if (!potionsOwned)
+        ForgetRunPotions(guid);     // the rows speak for this bot now: a take-back still waiting would take its own
+    bool const counted = RunGivenLeftReady();
+    std::string const sql = std::string("SELECT `item_guid`, `item`") + (counted ? ", `left_count`" : "") +
+        " FROM `ai_run_given_item` WHERE `guid` = " + std::to_string(guid.GetCounter());
     QueryResult rows = TbCharStore::Query(sql);
     if (!rows)
         return;
-    std::vector<std::pair<uint32, uint32>> given;   // item guid, item entry
+    struct Row { uint32 itemGuid = 0, entry = 0, left = 0; };
+    std::vector<Row> given;
     do
     {
-        given.emplace_back(rows->Fetch()[0].GetUInt32(), rows->Fetch()[1].GetUInt32());
+        given.push_back(Row{ rows->Fetch()[0].GetUInt32(), rows->Fetch()[1].GetUInt32(),
+            counted ? rows->Fetch()[2].GetUInt32() : 0 });
     } while (rows->NextRow());
-    for (auto const& [itemGuidLow, entry] : given)
+    for (Row const& row : given)
     {
+        if (row.left ? potionsOwned : itemsOwned)
+            continue;
+        uint32 const itemGuidLow = row.itemGuid;
         // The row is written at once, the item only at the bot's next save: after a crash the core hands that guid out
         // again (MAX(guid) + 1), to anybody's item. Only an item this bot holds, of the row's entry, is the run's;
         // for any other row the row alone goes.
         Item* item = player->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidLow));
-        if (!item || item->GetEntry() != entry)
+        if (!item || item->GetEntry() != row.entry)
         {
             RunGivenRowDelete(itemGuidLow);
+            continue;
+        }
+        if (row.left)
+        {
+            TakeRunShare(player, item, row.left);
             continue;
         }
         player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
@@ -417,7 +487,7 @@ void CleanupGivenOnLogin(Player* player)
 
 uint32 GiveRunStack(Player* bot, uint32 item, uint32 count)
 {
-    if (!InWorldPlayer(bot) || !count || !RunGivenTableReady())
+    if (!InWorldPlayer(bot) || !count || !RunGivenTableReady() || !RunGivenLeftReady())
         return 0;
     ItemPosCountVec dest;
     if (!EmptySlotFor(bot, item, count, dest))
@@ -427,30 +497,44 @@ uint32 GiveRunStack(Player* bot, uint32 item, uint32 count)
         return 0;
     given->SetBinding(true);
     uint32 const itemGuidLow = given->GetGUID().GetCounter();
-    RunGivenRowInsert(itemGuidLow, bot->GetGUID().GetCounter(), item);
     Item* stored = bot->StoreItem(dest, given, true);
     if (!stored || stored->GetGUID().GetCounter() != itemGuidLow)
-    {
-        RunGivenRowDelete(itemGuidLow);
         return 0;
-    }
+    // The row and the stack reach the database together.
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    bot->SaveInventoryAndGoldToDB(trans);
+    std::string const sql = "INSERT INTO `ai_run_given_item` (`item_guid`, `guid`, `item`, `left_count`) VALUES (" +
+        std::to_string(itemGuidLow) + ", " + std::to_string(bot->GetGUID().GetCounter()) + ", " + std::to_string(item) +
+        ", " + std::to_string(count) + ")";
+    trans->Append(sql.c_str());
+    CharacterDatabase.CommitTransaction(trans);
     RunGivenItems::Add(itemGuidLow);
     return itemGuidLow;
 }
 
-void TakeRunStack(Player* bot, uint32 itemGuidLow)
+void RecordRunStackLeft(Player* bot, uint32 itemGuidLow, uint32 left)
 {
-    if (!InWorldPlayer(bot))
-        return;     // the ledger row stays for the bot's login cleanup
-    if (Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidLow)))
-        bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
-    DropGivenItem(itemGuidLow);
+    if (!InWorldPlayer(bot) || !RunGivenTableReady() || !RunGivenLeftReady())
+        return;
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    bot->SaveInventoryAndGoldToDB(trans);
+    std::string const sql = "UPDATE `ai_run_given_item` SET `left_count` = " + std::to_string(left) +
+        " WHERE `item_guid` = " + std::to_string(itemGuidLow);
+    trans->Append(sql.c_str());
+    CharacterDatabase.CommitTransaction(trans);
 }
 
-void ForgetRunStack(uint32 itemGuidLow)
+void TakeRunStack(Player* bot, uint32 itemGuidLow, uint32 left)
 {
-    RunGivenRowDelete(itemGuidLow);
-    RunGivenItems::Erase(itemGuidLow);
+    if (!InWorldPlayer(bot))
+        return;
+    Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidLow));
+    if (!item)
+        DropGivenItem(itemGuidLow, bot);        // drunk up: the guid is this process's own, not handed out again
+    else if (!left)
+        DropRowKeepItem(itemGuidLow, bot);      // what is left in it is the bot's own loot
+    else
+        TakeRunShare(bot, item, left);
 }
 }
 }

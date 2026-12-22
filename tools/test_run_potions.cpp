@@ -85,6 +85,19 @@ static void NothingTwice()
     CHECK(PlanStock(true, false, true, { some }).size() == 2);
 }
 
+static void TankAndBags()
+{
+    // A tank gets no mana potions, whatever its class.
+    Member tank = Bot(60, true);
+    tank.tank = true;
+    std::vector<Order> const out = PlanStock(true, false, true, { tank });
+    CHECK(out.size() == 1 && out[0].item == 13446);
+    // A stack never takes one of the last 4 free bag slots.
+    CHECK(BagsTakeAStack(5));
+    CHECK(!BagsTakeAStack(4));
+    CHECK(!BagsTakeAStack(0));
+}
+
 static void TakeBack()
 {
     CHECK(!TakesBack(false, true));
@@ -94,7 +107,7 @@ static void TakeBack()
 
 static void DrinkLines()
 {
-    // The tank: below 30 % health, only inside a run with the key on.
+    // The tank: below 30 % health, only in a run the server leads, with the key on.
     CHECK(TankPotionDue(true, true, true, 29));
     CHECK(!TankPotionDue(true, true, true, 30));
     CHECK(!TankPotionDue(false, true, true, 10));
@@ -109,6 +122,7 @@ int main()
     WhoGetsWhat();
     NotForTheseAndNotWithAPlayer();
     NothingTwice();
+    TankAndBags();
     TakeBack();
     DrinkLines();
     std::printf("test_run_potions: %d checks passed\n", checks);
