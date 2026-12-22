@@ -95,7 +95,8 @@ player::BotFacts FactsFor(Player* requester, Player* bot, std::uint32_t bnet)
     return facts;
 }
 
-player::Verdict CheckOwnerVerdict(Player* requester, Player* bot)
+// Who may trade with `bot`: its owner, and on a hire the player who hired it, until its dismissal begins (#1314).
+player::Verdict CheckTradeVerdict(Player* requester, Player* bot)
 {
     WorldSession* const session = requester ? requester->GetSession() : nullptr;
     if (!session)
@@ -104,7 +105,25 @@ player::Verdict CheckOwnerVerdict(Player* requester, Player* bot)
     caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
     caller.account = CallerBnet(requester);
     caller.guid = requester->GetGUID().GetCounter();
-    return player::Decide(caller, FactsFor(requester, bot, caller.account), player::Tier::Owner);
+    player::BotFacts facts = FactsFor(requester, bot, caller.account);
+    if (bot)
+    {
+        HireLifecycle const& life = HireLifecycle::Instance();
+        ObjectGuid const guid = bot->GetGUID();
+        facts.hirer = hiretrade::TradingHirer(life.IsHired(guid), life.IsDismissalPending(guid), !session->IsBot(),
+            life.GetMaster(guid).GetCounter());
+    }
+    return player::DecideOwnerOrHirer(caller, facts);
+}
+
+// Asked again at the settle, on the window as it is now: every item and coin on the bot's side may leave it.
+bool BotSideMayLeave(Player* bot, TradeData const* trade)
+{
+    for (std::size_t i = 0; i < kTradedSlotCount; ++i)
+        if (Item* item = trade->GetItem(TradeSlots(i)))
+            if (!poolbags::HireItemMayLeave(bot, item))
+                return false;
+    return poolbags::HireMoneyMayLeave(bot, trade->GetMoney());
 }
 
 bool BotSideIsEmpty(TradeData const* trade)
@@ -196,7 +215,7 @@ Item* CreateFullStack(Player* bot, std::uint32_t itemId, std::uint32_t count)
 bool PlaceInTrade(Player* bot, Item* item)
 {
     TradeData* trade = bot->GetTradeData();
-    if (!item || !trade || item->IsInTrade())
+    if (!item || !trade || item->IsInTrade() || !poolbags::HireItemMayLeave(bot, item))
         return false;
 
     std::array<bool, kTradedSlotCount> occupied{};
@@ -554,7 +573,7 @@ public:
             if (hisTrade)
                 for (std::uint8_t offered = 0; offered < TRADE_SLOT_TRADED_COUNT; ++offered)
                     TortoiseBots::poolbags::NoteHireReceived(bot, hisTrade->GetItem(TradeSlots(offered)));
-            player::Verdict const ownerVerdict = trader ? CheckOwnerVerdict(trader, bot) : player::Verdict::NotYours;
+            player::Verdict const ownerVerdict = trader ? CheckTradeVerdict(trader, bot) : player::Verdict::NotYours;
             bool const traderTrusted = ownerVerdict == player::Verdict::Allowed;
             // Only a real player's window is a stranger's to open: bot-to-bot
             // trade life stays on the engine's own path. A running dungeon
@@ -564,6 +583,9 @@ public:
             bool const poolModeApplies = traderIsRealPlayer && IsMasterlessPoolBot(bot) &&
                 ownerVerdict == player::Verdict::NotYours;
             bool const traderInGroup = TraderInBotGroup(trader, bot);
+            // A hire on its way out trades with nobody (#1314).
+            HireLifecycle const& hires = HireLifecycle::Instance();
+            bool const hireLeaving = hires.HireEnded(guid) || hires.IsDismissalPending(guid);
             // The conjured service fills the bot's side of the window, so it
             // may only run when the mode lets the bot give to this trader.
             bool const botMayGive = PoolBotTradeCompletionAllowed(tradeMode, poolModeApplies, traderTrusted,
@@ -574,7 +596,7 @@ public:
             in.hasPartnerTrade = hisTrade && hisTrade->GetTrader() == bot;
             in.serial = myTrade->GetSerial();
             in.awaitingProposerBusy = myTrade->IsAwaitingProposerBusy();
-            in.traderAllowed = trader &&
+            in.traderAllowed = trader && !hireLeaving &&
                 PoolBotTradeWindowAllowed(tradeMode, poolModeApplies, traderTrusted, traderInGroup);
 
             // A locked box the player parks in the Do Not Trade slot is
@@ -590,7 +612,7 @@ public:
             {
                 TradeValue const value = ValueInTrade(myTrade, hisTrade);
                 in.settleAllowed = PoolBotTradeCompletionAllowed(tradeMode, poolModeApplies, traderTrusted,
-                    traderInGroup, value.botGives, value.playerGives);
+                    traderInGroup, value.botGives, value.playerGives) && BotSideMayLeave(bot, myTrade);
                 in.hisAccepted = hisTrade->IsAccepted();
                 in.myAccepted = myTrade->IsAccepted();
                 in.hisServerStateIndex = hisTrade->GetServerStateIndex();
@@ -725,7 +747,7 @@ bool Request(Player* requester, Player* bot, std::string& code, std::string& det
         detail = "Target an alive companion bot to trade.";
         return false;
     }
-    player::Verdict const verdict = CheckOwnerVerdict(requester, bot);
+    player::Verdict const verdict = CheckTradeVerdict(requester, bot);
     if (verdict != player::Verdict::Allowed)
     {
         code = player::CodeOf(verdict);
@@ -755,6 +777,12 @@ bool PlaceGold(Player* bot, Player* requester, std::uint64_t copper, std::string
     {
         code = plan.code;
         detail = plan.text;
+        return false;
+    }
+    if (!poolbags::HireMoneyMayLeave(bot, copper))
+    {
+        code = "kit-money";
+        detail = "I can only give gold I was handed or looted.";
         return false;
     }
 
@@ -790,7 +818,7 @@ bool HandleItemTrade(Player* requester, std::string_view botName)
         return true;
     }
 
-    player::Verdict const verdict = CheckOwnerVerdict(requester, bot);
+    player::Verdict const verdict = CheckTradeVerdict(requester, bot);
     if (verdict != player::Verdict::Allowed)
     {
         addon::Err(requester, "item trade", player::CodeOf(verdict), "Unknown or uncontrollable bot name.");

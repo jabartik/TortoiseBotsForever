@@ -39,6 +39,20 @@ def check(mutate: bool = False) -> None:
     ):
         assert token in cpp, f"TbAddonTrade.cpp missing {token}"
 
+    # A hire: the player who hired it may trade, nobody once it is leaving, and the bot's side is asked again at the settle.
+    for token in (
+        "hiretrade::TradingHirer(",
+        "player::DecideOwnerOrHirer(caller, facts)",
+        "in.traderAllowed = trader && !hireLeaving &&",
+        "value.botGives, value.playerGives) && BotSideMayLeave(bot, myTrade);",
+        "poolbags::HireMoneyMayLeave(bot, copper)",
+        "item->IsInTrade() || !poolbags::HireItemMayLeave(bot, item)",
+    ):
+        assert token in cpp, f"TbAddonTrade.cpp missing {token}"
+    provision = (HOST / "hire/TbHireProvision.cpp").read_text()
+    assert provision.index("BindHireInventory(bot)") < provision.index("SetStartMoney(bot->GetGUID(), bot->GetMoney())"), (
+        "the hire's start money is recorded after it is provisioned")
+
     assert '#include "host/TbAddonTrade.h"' in scripts, "TbScripts.cpp missing TbAddonTrade.h include"
     assert "TortoiseBots::trade::RegisterAddonVerbsTrade();" in scripts, "TbScripts.cpp missing RegisterAddonVerbsTrade()"
     print("OK test_addon_trade_wiring")
