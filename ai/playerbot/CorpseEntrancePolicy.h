@@ -139,63 +139,115 @@ namespace ai
     }
 
     // #1265: after a wipe in a dungeon with two entrances every bot of the group comes back at the SAME door. The first bot of a
-    // group that releases in an instance fixes the door for that group and that instance for kRepopGroupDoorSec; every other
-    // bot of the group (normal release and late rescue alike) uses it. The door is the one nearest the LEADER's body: a living
-    // leader's own position, a dead leader's corpse (its death place before the corpse exists). A leader that is the releasing
-    // bot itself, or is not on the instance's map, gives the bot's own body. Only the numbers live here; the callers own the
-    // core lookups and the clock.
-    constexpr std::int64_t kRepopGroupDoorSec = 300;
+    // group that releases in an instance fixes the door for that group and that instance, for ONE wipe: kRepopGroupDoorSec, and
+    // it is dropped earlier when a member of the group is alive in the instance and out of combat for kRepopDoorCalmMs (the wipe
+    // is over), when the group disbands, or when the instance is another map or another creation than when the door was fixed.
+    // Every other bot of the group (normal release and late rescue alike) uses it. The door is the one nearest the LEADER's
+    // body: a living leader's own position, a dead leader's corpse (its death place before the corpse exists). When the leader
+    // cannot be found, is on another map or is being teleported, the bot uses its own body and fixes NOTHING for the group: the
+    // next releaser tries again. Only the numbers live here; the callers own the core lookups and the clock.
+    constexpr std::int64_t kRepopGroupDoorSec = 90;
+    constexpr std::uint32_t kRepopDoorCalmMs = 10000;
 
-    enum class RepopRef { Self, LeaderCorpse, LeaderPosition };
+    enum class RepopRef { Self, LeaderCorpse, LeaderPosition, OwnBodyNoMemo };
 
     // Where the door search stands for this release. leaderHasCorpseHere: the leader is dead and his corpse is on the instance's map.
-    inline RepopRef RepopDoorReference(bool leaderIsSelf, bool leaderOnInstanceMap, bool leaderHasCorpseHere)
+    inline RepopRef RepopDoorReference(bool leaderFound, bool leaderIsSelf, bool leaderOnInstanceMap, bool leaderTeleporting,
+        bool leaderHasCorpseHere)
     {
-        if (leaderIsSelf || !leaderOnInstanceMap)
+        if (leaderIsSelf)
             return RepopRef::Self;
+        if (!leaderFound || !leaderOnInstanceMap || leaderTeleporting)
+            return RepopRef::OwnBodyNoMemo;
         return leaderHasCorpseHere ? RepopRef::LeaderCorpse : RepopRef::LeaderPosition;
     }
+
+    // How long a bot has been alive and out of combat inside a group's instance (0: dead, in combat, or not in one).
+    inline std::uint32_t RepopDoorCalmAdvance(std::uint32_t calmMs, bool aliveInGroupInstance, bool inCombat, std::uint32_t stepMs)
+    {
+        return aliveInGroupInstance && !inCombat ? calmMs + stepMs : 0;
+    }
+
+    inline bool RepopDoorCalmReached(std::uint32_t calmMs) { return calmMs >= kRepopDoorCalmMs; }
 
     struct RepopDoorMemo
     {
         std::uint32_t instanceId = 0;
+        std::uint32_t mapId = 0;           // the instance's map when the door was fixed
+        std::uintptr_t identity = 0;       // the instance's Map object when the door was fixed (another creation: another value)
         std::uint64_t group = 0;
-        std::uint32_t door = 0;          // world_safe_locs id
+        std::uint32_t door = 0;            // world_safe_locs id
         std::int64_t untilSec = 0;
     };
 
-    // The door fixed for this group in this instance, 0 when none or expired. Expired memos are dropped.
-    inline std::uint32_t RepopDoorMemoLookup(std::vector<RepopDoorMemo>& memos, std::uint32_t instanceId, std::uint64_t group,
-        std::int64_t nowSec)
+    // The door fixed for this group in this instance, 0 when none. Expired memos are dropped, and so is every memo of this
+    // instance id that belongs to another map or another creation of the instance.
+    inline std::uint32_t RepopDoorMemoLookup(std::vector<RepopDoorMemo>& memos, std::uint32_t instanceId, std::uint32_t mapId,
+        std::uintptr_t identity, std::uint64_t group, std::int64_t nowSec)
     {
         std::uint32_t found = 0;
         for (std::size_t i = 0; i < memos.size();)
         {
-            if (memos[i].untilSec <= nowSec)
+            RepopDoorMemo const& m = memos[i];
+            bool const stale = m.untilSec <= nowSec ||
+                (m.instanceId == instanceId && (m.mapId != mapId || m.identity != identity));
+            if (stale)
             {
                 memos[i] = memos.back();
                 memos.pop_back();
                 continue;
             }
-            if (memos[i].instanceId == instanceId && memos[i].group == group)
-                found = memos[i].door;
+            if (m.instanceId == instanceId && m.group == group)
+                found = m.door;
             ++i;
         }
         return found;
     }
 
     // Fixes the door for kRepopGroupDoorSec. A memo that is still live is never replaced (the first release wins).
-    inline void RepopDoorMemoStore(std::vector<RepopDoorMemo>& memos, std::uint32_t instanceId, std::uint64_t group,
-        std::uint32_t door, std::int64_t nowSec)
+    inline void RepopDoorMemoStore(std::vector<RepopDoorMemo>& memos, std::uint32_t instanceId, std::uint32_t mapId,
+        std::uintptr_t identity, std::uint64_t group, std::uint32_t door, std::int64_t nowSec)
     {
-        if (!door || RepopDoorMemoLookup(memos, instanceId, group, nowSec))
+        if (!door || RepopDoorMemoLookup(memos, instanceId, mapId, identity, group, nowSec))
             return;
         RepopDoorMemo m;
         m.instanceId = instanceId;
+        m.mapId = mapId;
+        m.identity = identity;
         m.group = group;
         m.door = door;
         m.untilSec = nowSec + kRepopGroupDoorSec;
         memos.push_back(m);
+    }
+
+    // The wipe is over (a member is calm again in the instance): the group's memo in that instance goes.
+    inline void RepopDoorMemoDrop(std::vector<RepopDoorMemo>& memos, std::uint32_t instanceId, std::uint64_t group)
+    {
+        for (std::size_t i = 0; i < memos.size();)
+        {
+            if (memos[i].instanceId == instanceId && memos[i].group == group)
+            {
+                memos[i] = memos.back();
+                memos.pop_back();
+            }
+            else
+                ++i;
+        }
+    }
+
+    // The group is gone: every memo of it, in any instance.
+    inline void RepopDoorMemoDropGroup(std::vector<RepopDoorMemo>& memos, std::uint64_t group)
+    {
+        for (std::size_t i = 0; i < memos.size();)
+        {
+            if (memos[i].group == group)
+            {
+                memos[i] = memos.back();
+                memos.pop_back();
+            }
+            else
+                ++i;
+        }
     }
 
     // The index of the eligible door to take, or -1 when there is none.
