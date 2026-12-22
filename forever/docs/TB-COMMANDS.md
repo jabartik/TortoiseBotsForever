@@ -1690,3 +1690,37 @@ everywhere).
   change); with `0` (default) nothing is read: every lookup answers empty, the placeholder lookup included (an internal
   key is never whispered), so those reply lines are not sent. These lines stay English: localizing them is the separate
   receiver-aware lookup the catalog above would need, not this switch.
+
+## 27. Plan scout probe: `.tb probe <character> <x,y,z> [<x,y,z>]`
+
+The offline plan scout (`forever/tools/plan_scout.py`) needs the server's floor, liquid and navmesh route at a plan
+point, which no other command answers for a position. This command is READ ONLY: no movement, no target change, no
+combat state is touched.
+
+`<character>` is a GM's character or a host bot parked on the map: the same rule as `.tb plan <plan> check <character>`
+(`FindOnline`, then `MayLeadBots`; the console may name a host bot). The first point is checked for its floor and
+liquid; when a second point is given, the path is read from the first to the second with `PathGenerator` on that
+character (`PathCalculateCompat`, the start/dest overload).
+
+ONE line, whatever happened (this format is a stable interface for tools):
+
+```
+probe map=<id> a=<x,y,z> floor_z=<z|none> liquid=<none|water|deep|magma|slime> [b=<x,y,z> path=<normal|incomplete|nopath|shortcut> path_len=<yd> end=<x,y,z> end_gap=<yd> points=<n>] [reason=<code>]
+```
+
+| Key | Meaning |
+|---|---|
+| `map` | the character's map id |
+| `a`, `b` | the points as `x,y,z` with two decimals |
+| `floor_z` | the floor under `a` from `GetHeightCompat` with a 4 yd search, two decimals; `none` when there is no floor |
+| `liquid` | at `a`: `none`, `water` (above, walking or in shallow water), `deep` (under water), `magma` or `slime` |
+| `path` | from `a` to `b`: `normal`, `incomplete`, `nopath` or `shortcut` (a straight-line fallback, including `NOT_USING_PATH`) |
+| `path_len` | the path's length in yards, one decimal |
+| `end` | the path's actual end point, `x,y,z` with two decimals |
+| `end_gap` | the three-dimensional distance from `end` to `b`, one decimal yard |
+| `points` | the number of points in the path |
+| `reason` | present only on a refusal: `bad-argument`, `unknown-unit` (the character is not in the world), `no-access` (the character is neither a host bot nor the caller's own character), `not-in-world` or `rate`; on a refusal the facts not read print empty (`map=`, `floor_z=`, `liquid=`), the typed point is echoed, and no path fields are printed |
+
+A refusal does not print `error`: the `probe` line is the answer, so a tool reads the same record either way. The rate
+limit is the same as `.tb los`: five queries a second per caller (console and SOAP callers share one bucket), the sixth
+in a window answers `reason=rate` and still costs its token.

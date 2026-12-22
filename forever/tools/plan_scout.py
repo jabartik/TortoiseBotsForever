@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Offline pre-run scout for TBF dungeon plans (phase 1: MySQL / data only).
+"""Offline pre-run scout for TBF dungeon plans.
 
-Checks that need no map data are implemented here:
+Checks:
   C1 one-to-one spawn match parity with TbPlanMatch.h (missing, near, contested);
-  C3 rest/stand reach of a not-dead hostile (straight line, no storey skip);
+  C2 point floor, path, liquid and held hostile (mesh checks need --console and --character);
+  C3 rest/stand reach of a not-dead hostile (storey skip needs line of sight);
   C4 patrol lanes from waypoint paths, landmarks and formations;
-  C6 a pull/boss target within the assist radius of another uncleared pack.
+  C5 stand-pull shot: line of sight, shot range and dead zone;
+  C6 a pull/boss target within the assist radius of another uncleared pack;
+  C7 floor changes between consecutive points (path detour or no path).
 
-C2, C5 and C7 need the map mesh / line of sight and print `skipped: phase 2`.
-
-Inputs: committed forever/data/plans/{spawns,paths,formations}-mapN.tsv
-(`--tsv DIR` overrides the directory), and plan rows from the migrations
-(replayed with test_plan_rows_forever.final_plan) or from `--mysql` / `--dump-plan`.
+Inputs: the box's world DB via `--mysql`, or the committed
+forever/data/plans/{spawns,paths,formations}-mapN.tsv (`--tsv DIR` overrides),
+and plan rows from the migrations (replayed with test_plan_rows_forever.final_plan)
+or from `--mysql` / `--dump-plan`.
 
 Output per plan: DIR/<plan>-scout.tsv and DIR/<plan>-scout.txt (summary).
 Thresholds are flags; assist defaults to CreatureFamilyAssistanceRadius from
@@ -28,6 +30,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -53,6 +56,11 @@ UNIT_FLAG_NOT_SELECTABLE = 0x02000000
 
 MOVE_KINDS = ('move', 'move_direct', 'move_hop_exact')
 STAND_POINT_KINDS = ('rest', 'hold')
+POINT_KINDS = MOVE_KINDS + STAND_POINT_KINDS + ('portal',)
+
+# Output ranking: C6 and C1 first, then the mesh checks and the rest.
+CHECK_RANK = {'C6': 0, 'C1': 1, 'C2': 2, 'C5': 3, 'C7': 4, 'C3': 5, 'C4': 6}
+SEVERITIES = ('hit', 'info', 'warn', 'unproved', 'pooled')
 
 # Default thresholds (spec): the brief's flags.
 DEFAULTS = dict(
@@ -157,7 +165,7 @@ def _mysql_query(command, query):
     args = shlex.split(command) + ['-B', '-N', '-e', query]
     proc = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if proc.returncode != 0:
-        raise SystemExit('mysql query failed (exit %d): %s' % (proc.returncode, proc.stderr.strip()[:300]))
+        raise SystemExit('mysql query failed (exit %d)' % proc.returncode)
     rows = []
     for line in proc.stdout.splitlines():
         rows.append(line.split('\t'))
@@ -282,6 +290,168 @@ def read_conf_assist_radius(path):
         raise SystemExit(f'cannot read conf: {path}')
     m = re.search(r'^\s*CreatureFamilyAssistanceRadius\s*=\s*([0-9.]+)', text, re.M)
     return parse_float(m.group(1), 10.0) if m else 10.0
+
+
+def _require_columns(command, table, cols):
+    have = _mysql_columns(command, table)
+    for col in cols:
+        if col not in have:
+            raise SystemExit(f'{table} is missing column: {col}')
+
+
+def load_spawns_mysql(command, map_id, difficulty=1):
+    """Spawns, waypoint paths, formations and pools from the box world DB (map and difficulty filtered)."""
+    if not re.fullmatch(r'[0-9]+', str(difficulty)):
+        raise SystemExit(f'bad difficulty: {difficulty}')
+    diff = int(difficulty)
+    _require_columns(command, 'creature', ['guid', 'id', 'map', 'position_x', 'position_y', 'position_z',
+                                           'MovementType', 'wander_distance', 'spawnDifficulties', 'npcflag',
+                                           'unit_flags'])
+    _require_columns(command, 'creature_template', ['entry', 'npcflag', 'unit_flags'])
+    _require_columns(command, 'creature_addon', ['guid', 'PathId'])
+    _require_columns(command, 'creature_template_addon', ['entry', 'PathId'])
+    _require_columns(command, 'waypoint_path_node', ['PathId', 'NodeId', 'PositionX', 'PositionY', 'PositionZ'])
+    _require_columns(command, 'creature_formations', ['leaderGUID', 'memberGUID', 'groupAI'])
+    _require_columns(command, 'pool_members', ['type', 'spawnId', 'poolSpawnId'])
+
+    normal = f"FIND_IN_SET('{diff}', REPLACE(c.spawnDifficulties, ' ', '')) > 0"
+    rows = _mysql_query(command,
+        "SELECT c.guid, c.id, c.position_x, c.position_y, c.position_z, c.MovementType, c.wander_distance, "
+        "COALESCE(c.npcflag, t.npcflag, 0), COALESCE(c.unit_flags, t.unit_flags, 0) "
+        "FROM `creature` c LEFT JOIN `creature_template` t ON t.entry = c.id "
+        f"WHERE c.map = {int(map_id)} AND {normal} ORDER BY c.guid")
+    spawns = []
+    spawn_by_guid = {}
+    for row in rows:
+        if len(row) < 9:
+            continue
+        s = dict(guid=parse_int(row[0]), entry=parse_int(row[1]), x=parse_float(row[2]),
+                 y=parse_float(row[3]), z=parse_float(row[4]), move=parse_int(row[5]),
+                 wander=parse_float(row[6], 0.0), kind='creature', path=0,
+                 npcflag=parse_int(row[7]), unit_flags=parse_int(row[8]), pooled=False)
+        spawns.append(s)
+        spawn_by_guid[s['guid']] = s
+
+    path_rows = _mysql_query(command,
+        "SELECT c.guid, CASE WHEN a.guid IS NOT NULL THEN COALESCE(a.PathId, 0) ELSE COALESCE(ta.PathId, 0) END "
+        "FROM `creature` c "
+        "LEFT JOIN `creature_addon` a ON a.guid = c.guid "
+        "LEFT JOIN `creature_template_addon` ta ON ta.entry = c.id "
+        f"WHERE c.map = {int(map_id)} AND {normal} ORDER BY c.guid")
+    path_ids = set()
+    for row in path_rows:
+        if len(row) < 2:
+            continue
+        guid = parse_int(row[0])
+        pid = parse_int(row[1])
+        if guid in spawn_by_guid:
+            spawn_by_guid[guid]['path'] = pid
+        if pid:
+            path_ids.add(pid)
+    paths = collections.defaultdict(list)
+    if path_ids:
+        ids = ','.join(str(p) for p in sorted(path_ids))
+        node_rows = _mysql_query(command,
+            "SELECT n.PathId, n.NodeId, n.PositionX, n.PositionY, n.PositionZ FROM `waypoint_path_node` n "
+            f"WHERE n.PathId IN ({ids}) ORDER BY n.PathId, n.NodeId")
+        for row in node_rows:
+            if len(row) < 5:
+                continue
+            paths[parse_int(row[0])].append((parse_int(row[1]), parse_float(row[2]),
+                                             parse_float(row[3]), parse_float(row[4])))
+    for pid in paths:
+        paths[pid].sort(key=lambda n: n[0])
+
+    formation_rows = _mysql_query(command,
+        "SELECT f.leaderGUID, f.memberGUID, f.groupAI FROM `creature_formations` f "
+        "JOIN `creature` c ON c.guid = f.memberGUID "
+        f"WHERE c.map = {int(map_id)} AND {normal} ORDER BY f.leaderGUID, f.memberGUID")
+    formations = []
+    for row in formation_rows:
+        if len(row) < 3:
+            continue
+        formations.append((parse_int(row[0]), parse_int(row[1]), parse_int(row[2])))
+
+    pool_rows = _mysql_query(command,
+        "SELECT DISTINCT p.spawnId FROM `pool_members` p "
+        "JOIN `creature` c ON c.guid = p.spawnId "
+        f"WHERE p.type = 0 AND c.map = {int(map_id)} AND {normal} ORDER BY p.spawnId")
+    for row in pool_rows:
+        if row:
+            guid = parse_int(row[0])
+            if guid in spawn_by_guid:
+                spawn_by_guid[guid]['pooled'] = True
+    return spawns, dict(paths), formations
+
+
+class Console:
+    """One box console helper: sends one `.tb` line (with a #token) and reads its reply line."""
+
+    def __init__(self, command, character, map_id, interval=0.25, timeout=15.0):
+        self.argv = shlex.split(command)
+        self.character = character
+        self.map_id = int(map_id)
+        self.interval = max(0.0, float(interval))
+        self.timeout = float(timeout)
+        self._last = 0.0
+        self._seq = 0
+        self._cache = {}
+
+    @staticmethod
+    def _parse_reply(output, token, kind):
+        found = None
+        for raw in (output or '').splitlines():
+            line = raw.strip()
+            if token not in line:
+                continue
+            idx = line.find(f'{kind} ')
+            if idx < 0:
+                continue
+            body = line[idx:].strip()
+            if body.endswith(token):
+                body = body[:-len(token)].rstrip()
+            found = body
+        if found is None:
+            return None
+        reply = {'_line': found}
+        for word in found.split():
+            if '=' in word:
+                key, value = word.split('=', 1)
+                reply[key] = value
+        return reply
+
+    def _query(self, line):
+        if line in self._cache:
+            return self._cache[line]
+        if self._last:
+            wait = self.interval - (time.monotonic() - self._last)
+            if wait > 0:
+                time.sleep(wait)
+        self._seq += 1
+        token = f'#sc{self._seq}'
+        try:
+            proc = subprocess.run(self.argv + [f'{line} {token}'], stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, timeout=self.timeout)
+            output = proc.stdout
+        except (OSError, subprocess.TimeoutExpired):
+            output = ''
+        self._last = time.monotonic()
+        reply = self._parse_reply(output, token, line.split()[1])
+        self._cache[line] = reply
+        return reply
+
+    @staticmethod
+    def _coord(point):
+        return '%.2f,%.2f,%.2f' % (float(point[0]), float(point[1]), float(point[2]))
+
+    def probe(self, a, b=None):
+        words = ['.tb', 'probe', self.character, self._coord(a)]
+        if b is not None:
+            words.append(self._coord(b))
+        return self._query(' '.join(words))
+
+    def los(self, a, b):
+        return self._query(f'.tb los {self._coord(a)} {self._coord(b)} map={self.map_id}')
 
 
 # ------------------------------------------------------------------------------------------------------------- C1 match
@@ -626,6 +796,8 @@ def check_c3(plan, steps, units, spawns, dead_before, step_index, t, ignore_entr
     spread = t['spread_yd']
     hit_limit = aggro + spread
     warn_limit = aggro + t['assist_eff']
+    console = t.get('console')
+    eye_z = t['eye_z']
     by_step_units = collections.defaultdict(list)
     for u in units:
         by_step_units[(int(u['leg']), int(u['seq']))].append(u)
@@ -643,7 +815,13 @@ def check_c3(plan, steps, units, spawns, dead_before, step_index, t, ignore_entr
         alive_hostiles = [s for s in spawns if int(s['guid']) in alive and is_hostile(s, ignore_entries)]
         us = _fmt_units(by_step_units.get(key, []))
         for h in alive_hostiles:
-            d = _dist(point, _spawn_xyz(h))
+            hp = _spawn_xyz(h)
+            if abs(point[2] - hp[2]) > t['storey_yd'] and console is not None:
+                sight = console.los((point[0], point[1], point[2] + eye_z),
+                                    (hp[0], hp[1], hp[2] + eye_z))
+                if sight and not sight.get('reason') and sight.get('los') == '0':
+                    continue
+            d = _dist(point, hp)
             if d <= hit_limit:
                 sev = 'hit'
                 margin = hit_limit - d
@@ -851,7 +1029,7 @@ def check_c4(plan, steps, units, spawns, paths, formations, dead_before, kill_st
                 else:
                     sd = _point_seg_dist(_spawn_xyz(sp), data[0], data[1])
                 sp_items.append((sp, sd))
-            sev = 'pooled' if is_pooled else 'hit'
+            sev = 'pooled' if is_pooled else 'info'
             findings.append(Finding(plan, key[0], key[1], step_index[key], steps[key].get('kind', ''),
                                     'C4', sev, d, dz, detail, _fmt_units(by_step_units.get(key, [])),
                                     _fmt_spawns(sp_items), max(0.0, limit - d)))
@@ -909,6 +1087,214 @@ def check_c6(plan, steps, units, spawns, formations, dead_before, matched_by_ste
     return findings
 
 
+# ------------------------------------------------------------------------------------------------------------- C2 / C5 / C7
+
+def point_rows(steps, order, faction):
+    """The point-check rows in plan order: move/rest/hold/portal rows and a stand-pull stand not already a plain move."""
+    out = []
+    prev_by_leg = {}
+    for key in order:
+        row = steps[key]
+        if not row_allowed(row, faction):
+            continue
+        kind = row.get('kind')
+        flags = int(row.get('flags') or 0)
+        is_stand = kind in ('pull', 'boss') and (flags & FLAG_STAND_PULL)
+        if kind not in POINT_KINDS and not is_stand:
+            continue
+        point = (float(row['x']), float(row['y']), float(row['z']))
+        if is_stand:
+            prev_row = steps.get((key[0], key[1] - 1))
+            if prev_row is not None and prev_row.get('kind') == 'move':
+                continue  # the stand is that plain move row, checked in its own right
+            stand = stand_point_for(steps, key)
+            if stand is not None:
+                point = stand
+        out.append(dict(key=key, row=row, kind=kind, flags=flags, is_stand=is_stand,
+                        point=point, prev=prev_by_leg.get(key[0])))
+        prev_by_leg[key[0]] = point
+    return out
+
+
+def check_c2(plan, steps, units, spawns, dead_before, step_index, order, t, ignore_entries):
+    findings = []
+    console = t.get('console')
+    by_step_units = collections.defaultdict(list)
+    for u in units:
+        by_step_units[(int(u['leg']), int(u['seq']))].append(u)
+    for item in point_rows(steps, order, t['faction']):
+        key = item['key']
+        row = item['row']
+        kind = item['kind']
+        flags = item['flags']
+        point = item['point']
+        us = _fmt_units(by_step_units.get(key, []))
+        dead = dead_before.get(key, frozenset())
+        for s in spawns:
+            if int(s['guid']) in dead or not is_hostile(s, ignore_entries):
+                continue
+            d = _dist(point, _spawn_xyz(s))
+            if d > t['held_yd']:
+                continue
+            sev = 'pooled' if s.get('pooled') else 'hit'
+            detail = (f"{kind} point at ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}) "
+                      f"held: not-dead hostile {s['guid']}:{s['entry']} at {d:.1f} yd "
+                      f"(limit {t['held_yd']:g})")
+            findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C2', sev,
+                                    d, abs(point[2] - float(s['z'])), detail, us,
+                                    _fmt_spawns([(s, d)]), max(0.0, t['held_yd'] - d)))
+        if console is None:
+            continue
+        rep = console.probe(point)
+        if rep is None or rep.get('reason'):
+            reason = rep.get('reason') if rep else 'no-reply'
+            findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C2', 'unproved', '', '',
+                                    f"probe at ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}) refused: {reason}",
+                                    us, '', 0.0))
+        else:
+            floor = rep.get('floor_z', '')
+            if floor == '':
+                findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C2', 'unproved', '', '',
+                                        f"point ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}): floor unknown",
+                                        us, '', 0.0))
+            elif floor in ('none', None):
+                findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C2', 'hit', '', '',
+                                        f"point ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}): no floor",
+                                        us, '', t['floor_yd']))
+            else:
+                dz = abs(parse_float(floor, point[2]) - point[2])
+                if dz > t['floor_yd']:
+                    findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C2', 'hit', dz, dz,
+                                            f"point ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}) floor_z={floor} "
+                                            f"(limit {t['floor_yd']:g})", us, '', dz - t['floor_yd']))
+            liquid = rep.get('liquid', '')
+            if liquid not in ('', 'none') and not (flags & (FLAG_WADE | FLAG_SWIM)):
+                findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C2', 'hit', '', '',
+                                        f"point ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}) liquid={liquid} "
+                                        f"without wade/swim flag", us, '', 0.0))
+        if item['prev'] is not None:
+            prep = console.probe(item['prev'], point)
+            if prep is None or prep.get('reason'):
+                reason = prep.get('reason') if prep else 'no-reply'
+                findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C2', 'unproved', '', '',
+                                        f"path to ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}) refused: {reason}",
+                                        us, '', 0.0))
+            else:
+                pk = prep.get('path', '')
+                gap = parse_float(prep.get('end_gap'), 0.0)
+                if pk in ('nopath', 'incomplete', 'shortcut') or gap > t['end_gap_yd']:
+                    findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C2', 'hit', gap, '',
+                                            f"path from previous point to ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}) "
+                                            f"path={pk} path_len={prep.get('path_len', '')} end_gap={gap:.1f} "
+                                            f"(limit {t['end_gap_yd']:g})", us, '',
+                                            max(0.0, gap - t['end_gap_yd'])))
+    return findings
+
+
+def check_c5(plan, steps, units, match_units, spawn_by_guid, step_index, t):
+    console = t.get('console')
+    if console is None:
+        return []
+    findings = []
+    eye = t['eye_z']
+    shot_limit = t['shot_yd'] - 5.0
+    dead_zone = t['dead_zone_yd']
+    by_step_units = collections.defaultdict(list)
+    for u in units:
+        by_step_units[(int(u['leg']), int(u['seq']))].append(u)
+    spawn_of_unit = {(u['leg'], u['seq'], u['idx']): u['spawn_id'] for u in match_units}
+    for key in sorted(steps):
+        row = steps[key]
+        if row.get('kind') not in ('pull', 'boss'):
+            continue
+        if not row_allowed(row, t['faction']):
+            continue
+        if not (int(row.get('flags') or 0) & FLAG_STAND_PULL):
+            continue
+        stand = stand_point_for(steps, key)
+        if stand is None:
+            stand = (float(row['x']), float(row['y']), float(row['z']))
+        stand_eye = (stand[0], stand[1], stand[2] + eye)
+        for u in sorted(by_step_units.get(key, []), key=lambda u: int(u['idx'])):
+            point = (float(u['x']), float(u['y']), float(u['z']))
+            d = _dist(stand, point)
+            us = f"{u['idx']}:{u['entry']}"
+            sid = spawn_of_unit.get((u['leg'], u['seq'], u['idx']))
+            sp = spawn_by_guid.get(sid) if sid is not None else None
+            sp_items = [(sp, d)] if sp is not None else []
+            sp_text = _fmt_spawns(sp_items)
+            rep = console.los(stand_eye, (point[0], point[1], point[2] + eye))
+            if rep is None or rep.get('reason'):
+                reason = rep.get('reason') if rep else 'no-reply'
+                findings.append(Finding(plan, key[0], key[1], step_index[key], row.get('kind', ''), 'C5',
+                                        'unproved', d, abs(point[2] - stand[2]),
+                                        f"stand-pull LOS to unit {u['idx']}:{u['entry']} refused: {reason}",
+                                        us, sp_text, 0.0))
+            elif rep.get('los') == '0':
+                findings.append(Finding(plan, key[0], key[1], step_index[key], row.get('kind', ''), 'C5',
+                                        'hit', d, abs(point[2] - stand[2]),
+                                        f"stand-pull unit {u['idx']}:{u['entry']} has no line of sight from stand "
+                                        f"({stand[0]:.1f},{stand[1]:.1f},{stand[2]:.1f}) at {d:.1f} yd",
+                                        us, sp_text, 0.0))
+            if shot_limit > 0 and d > shot_limit:
+                findings.append(Finding(plan, key[0], key[1], step_index[key], row.get('kind', ''), 'C5',
+                                        'hit', d, abs(point[2] - stand[2]),
+                                        f"stand-pull unit {u['idx']}:{u['entry']} at {d:.1f} yd over shot "
+                                        f"{t['shot_yd']:g}-5={shot_limit:g}",
+                                        us, sp_text, d - shot_limit))
+            if dead_zone > 0:
+                lower = dead_zone + 5.0
+                if d < lower:
+                    findings.append(Finding(plan, key[0], key[1], step_index[key], row.get('kind', ''), 'C5',
+                                            'hit', d, abs(point[2] - stand[2]),
+                                            f"stand-pull unit {u['idx']}:{u['entry']} at {d:.1f} yd under dead zone "
+                                            f"{dead_zone:g}+5={lower:g}", us, sp_text, lower - d))
+    return findings
+
+
+def check_c7(plan, steps, step_index, order, t):
+    findings = []
+    console = t.get('console')
+    prev = None
+    for item in point_rows(steps, order, t['faction']):
+        if prev is not None and prev['key'][0] == item['key'][0]:
+            a = prev['point']
+            b = item['point']
+            zgap = abs(b[2] - a[2])
+            if zgap > t['floor_gap_yd']:
+                key = item['key']
+                row = item['row']
+                kind = item['kind']
+                straight = _dist(a, b)
+                base = (f"floor change {prev['key'][0]}:{prev['key'][1]} "
+                        f"({a[0]:.1f},{a[1]:.1f},{a[2]:.1f}) -> {key[0]}:{key[1]} "
+                        f"({b[0]:.1f},{b[1]:.1f},{b[2]:.1f}) z_gap={zgap:.1f} straight={straight:.1f}")
+                if console is None:
+                    findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C7', 'unproved', '',
+                                            zgap, base + ' (no probe: offline)', '', '',
+                                            max(0.0, zgap - t['floor_gap_yd'])))
+                else:
+                    rep = console.probe(a, b)
+                    if rep is None or rep.get('reason'):
+                        reason = rep.get('reason') if rep else 'no-reply'
+                        findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C7', 'unproved', '',
+                                                zgap, base + f" (probe refused: {reason})", '', '',
+                                                max(0.0, zgap - t['floor_gap_yd'])))
+                    else:
+                        pk = rep.get('path', '')
+                        plen = parse_float(rep.get('path_len'), 0.0)
+                        gap = parse_float(rep.get('end_gap'), 0.0)
+                        over = straight > 0 and plen > t['detour_x'] * straight
+                        if pk in ('nopath', 'incomplete', 'shortcut') or over:
+                            margin = max(0.0, plen - t['detour_x'] * straight) if straight > 0 else max(0.0, gap)
+                            detail = (f"{base} path={pk} path_len={plen:.1f} end_gap={gap:.1f} "
+                                      f"detour_x={t['detour_x']:g}")
+                            findings.append(Finding(plan, key[0], key[1], step_index[key], kind, 'C7', 'hit',
+                                                    plen, zgap, detail, '', '', margin))
+        prev = item
+    return findings
+
+
 # ------------------------------------------------------------------------------------------------------------- run
 
 def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
@@ -929,12 +1315,17 @@ def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
     dead_before, kill_step, matched_by_step, step_index, order = simulate_plan(
         steps, spawns, formations, match_units, t['assist_eff'], t['faction'],
         radius_kills=bool(t.get('radius_kills')), ignore_entries=ignore)
+    findings += check_c2(plan, steps, units, spawns, dead_before, step_index, order, t, ignore)
     findings += check_c3(plan, steps, units, spawns, dead_before, step_index, t, ignore)
     findings += check_c4(plan, steps, units, spawns, paths, formations, dead_before, kill_step,
                          step_index, order, t, ignore)
+    findings += check_c5(plan, steps, units, match_units, spawn_by_guid, step_index, t)
     findings += check_c6(plan, steps, units, spawns, formations, dead_before, matched_by_step,
                          step_index, t, ignore)
-    findings.sort(key=lambda f: (f.step, f.check, f.seq, f.severity, f.value_yd if isinstance(f.value_yd, (int, float)) else 0))
+    findings += check_c7(plan, steps, step_index, order, t)
+    findings.sort(key=lambda f: (CHECK_RANK.get(f.check, 9), f.step, f.check, f.seq, f.severity,
+                                 f.value_yd if isinstance(f.value_yd, (int, float)) and f.value_yd != '' else 0))
+    t['console_present'] = t.get('console') is not None
     return findings, dict(t, matched=tally['matched'], near=tally['near'], missing=tally['missing'],
                           optional=tally['optional'], step_count=len(steps), match_tally=tally)
 
@@ -953,32 +1344,50 @@ def write_tsv(path, findings):
 
 
 def summary_text(plan, findings, steps, thresholds, meta=None):
-    checks = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7']
-    counts = collections.Counter(f.check for f in findings)
+    checks = ['C6', 'C1', 'C2', 'C5', 'C7', 'C3', 'C4']
+    by_check = collections.defaultdict(collections.Counter)
+    for f in findings:
+        by_check[f.check][f.severity] += 1
+    console_present = bool(thresholds.get('console_present',
+                                          thresholds.get('console') is not None))
     L = [f'# Plan scout: {plan}', '']
     if meta:
         L.append(f"map {meta.get('map_id', '')}; steps {meta.get('step_count', 0)}; "
                  f"matched {meta.get('matched', 0)}, near {meta.get('near', 0)}, "
-                 f"missing {meta.get('missing', 0)}, optional {meta.get('optional', 0)}")
+                 f"missing {meta.get('missing', 0)}, optional {meta.get('optional', 0)}; "
+                 f"console {'yes' if console_present else 'no'}")
         L.append('')
     L.append('## Findings per check')
+    warn_total = 0
     for c in checks:
-        if c in ('C2', 'C5', 'C7'):
-            L.append(f'- {c}: skipped: phase 2')
-        else:
-            L.append(f'- {c}: {counts.get(c, 0)}')
+        sev = by_check.get(c, collections.Counter())
+        total = sum(sev.values())
+        warn_total += sev.get('warn', 0)
+        note = ''
+        if not console_present and c == 'C2':
+            note = '; mesh skipped: no console (held checked)'
+        elif not console_present and c == 'C5':
+            note = '; skipped: no console'
+        elif not console_present and c == 'C7':
+            note = '; paths unproved: no console'
+        L.append(f"- {c}: {total} (hit {sev.get('hit', 0)}, info {sev.get('info', 0)}, "
+                 f"warn {sev.get('warn', 0)}, unproved {sev.get('unproved', 0)}, "
+                 f"pooled {sev.get('pooled', 0)}){note}")
+    L.append(f'- warn total: {warn_total}')
     L.append('')
     L.append('## Thresholds')
-    L.append(f"- shot_yd {thresholds['shot_yd']:g}, aggro_yd {thresholds['aggro_yd']:g}, spread_yd {thresholds['spread_yd']:g}, "
-             f"held_yd {thresholds['held_yd']:g}, floor_yd {thresholds['floor_yd']:g}, end_gap_yd {thresholds['end_gap_yd']:g}, "
+    L.append(f"- shot_yd {thresholds['shot_yd']:g} (-5 margin = {thresholds['shot_yd'] - 5.0:g}), "
+             f"dead_zone_yd {thresholds['dead_zone_yd']:g} (+5 margin), aggro_yd {thresholds['aggro_yd']:g}, "
+             f"spread_yd {thresholds['spread_yd']:g}, held_yd {thresholds['held_yd']:g}, "
+             f"floor_yd {thresholds['floor_yd']:g}, end_gap_yd {thresholds['end_gap_yd']:g}, "
              f"storey_yd {thresholds['storey_yd']:g}, assist_radius {thresholds['assist_radius']:g} "
              f"(+ {thresholds['assist_margin_yd']:g} margin = {thresholds['assist_radius'] + thresholds['assist_margin_yd']:g}), "
              f"assist_eff {thresholds['assist_eff']:g}, radius_kills {bool(thresholds.get('radius_kills'))}, "
              f"faction {thresholds['faction']}, floor_gap_yd {thresholds['floor_gap_yd']:g}, detour_x {thresholds['detour_x']:g}, "
-             f"eye_z {thresholds['eye_z']:g}")
+             f"eye_z {thresholds['eye_z']:g}, character {thresholds.get('character', '') or '(none)'}")
     L.append('')
-    L.append('## 20 findings with the smallest margin')
-    ranked = sorted(findings, key=lambda f: (f.margin, f.step, f.check, f.seq))
+    L.append('## 20 findings ranked (C6 and C1 first, then smallest margin)')
+    ranked = sorted(findings, key=lambda f: (CHECK_RANK.get(f.check, 9), f.margin, f.step, f.check, f.seq))
     if not ranked:
         L.append('(none)')
     for f in ranked[:20]:
@@ -1035,13 +1444,17 @@ def thresholds_from_args(args):
 
 
 def make_parser():
-    ap = argparse.ArgumentParser(description='TBF plan scout phase 1 (data-only checks C1, C3, C4, C6)')
+    ap = argparse.ArgumentParser(description='TBF plan scout (checks C1..C7)')
     ap.add_argument('--plan', required=True)
     ap.add_argument('--mysql', default='', help='the box normal mysql command and world db (run with -B -N -e)')
     ap.add_argument('--dump-plan', default='', help='offline plan SQL dump (ai_dungeon_step / _unit)')
-    ap.add_argument('--tsv', default=DATA, help='directory of spawns/paths/formations-mapN.tsv')
+    ap.add_argument('--tsv', default=DATA, help='directory of spawns/paths/formations-mapN.tsv (offline input)')
     ap.add_argument('--conf', default='', help='worldserver.conf for CreatureFamilyAssistanceRadius')
-    ap.add_argument('--console', default='', help='command sending one .tb line (mesh checks skipped in phase 1)')
+    ap.add_argument('--console', default='', help='command sending one .tb line (the full line is its last argument)')
+    ap.add_argument('--character', default='', help='a GM character or host bot parked on the plan map (for .tb probe / .tb los)')
+    ap.add_argument('--query-interval', type=float, default=0.25,
+                    help='seconds between console queries (default 0.25, under the 5/s bucket)')
+    ap.add_argument('--difficulty', type=int, default=1, help='creature spawnDifficulties filter for --mysql (default 1)')
     ap.add_argument('--out', required=True)
     ap.add_argument('--assist-radius', type=float, default=None)
     ap.add_argument('--shot-yd', type=float, default=None)
@@ -1073,9 +1486,20 @@ def main(argv=None):
         plan, map_id, steps, units = load_plan_migrations(args.plan)
     if not map_id:
         raise SystemExit('could not determine the plan map id')
-    spawns = read_spawns_tsv(args.tsv, map_id)
-    paths = read_paths_tsv(args.tsv, map_id)
-    formations = read_formations_tsv(args.tsv, map_id)
+    if args.mysql:
+        spawns, paths, formations = load_spawns_mysql(args.mysql, map_id, args.difficulty)
+    else:
+        spawns = read_spawns_tsv(args.tsv, map_id)
+        paths = read_paths_tsv(args.tsv, map_id)
+        formations = read_formations_tsv(args.tsv, map_id)
+    console = None
+    if args.console:
+        if not args.character:
+            print('mesh checks skipped: --console needs --character', file=sys.stderr)
+        else:
+            console = Console(args.console, args.character, map_id, interval=args.query_interval)
+    thresholds['console'] = console
+    thresholds['character'] = args.character
     findings, meta = scout(plan, map_id, steps, units, spawns, paths, formations, thresholds)
     os.makedirs(args.out, exist_ok=True)
     tsv_path = os.path.join(args.out, f'{plan}-scout.tsv')
