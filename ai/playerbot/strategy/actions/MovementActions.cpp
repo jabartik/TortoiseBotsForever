@@ -695,7 +695,7 @@ bool LeaveMagmaAction::Execute(Event& event)
             if (next == 0)
                 leaveRejects.Clear();                       // every candidate has been seen: the next search starts over, the rejects too
             ai::DryExitCacheHoldNone(dryExit, nowMs);
-            leaveHoldMs = ai::kLeaveMagmaRetryMs;       // half a second, then a new search from wherever the bot stands by then
+            leaveHoldMs = ai::kLeaveMagmaRetryMs;           // two seconds, then a new search from wherever the bot stands by then
             if (!leaveLogMs || nowMs - leaveLogMs >= 5000)
             {
                 leaveLogMs = nowMs;
@@ -4883,7 +4883,7 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
         magmaChaseRouteMemo.y = chased->GetPositionY();
         magmaChaseRouteMemo.atMs = nowMs;
         TerrainInfo const* terrain = bot->GetMap()->GetTerrain();
-        bool const botDry = !LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        bool const botDry = terrain && !LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         if (botDry)
         {
             std::vector<ai::MagmaPoint> const route =
