@@ -296,6 +296,14 @@ constexpr std::uint32_t kPullTriesPerUnit = 2;    // a unit two pulls could not 
 constexpr std::uint32_t kStandPullShotRecallsMax = kPullTriesPerUnit; // a no-walk stand pull's shot walk past the stand this many times pauses
 constexpr std::uint32_t kStandPullShotAbortsMax = 8; // a no-walk stand pull's shot walk past StandPullShotAbortYd this many times pauses
 constexpr std::uint32_t kMaxPullsPerTarget = 3;  // a unit three fought pulls did not kill is out of reach
+// TortoiseBots.Run.DeferredOpenAnyStep: the holder must have this long left on the item (an item with no duration counts) and a
+// deferred open gets at most this many returns before the old behaviour (go on, return at a later loot row) is all it has.
+constexpr std::int32_t kDeferredOpenMinRemainSec = 90;
+constexpr std::uint32_t kDeferredOpenMaxReturns = 2;
+constexpr float kDeferredOpenWalkYdPerSec = 7.0f;      // the walk back is timed at this speed
+constexpr std::int32_t kDeferredOpenGuardSec = 20;     // ... plus this for the guards on the way (and the open itself)
+// TortoiseBots.Run.RespawnedPackClears: a spawn the run saw dead this step is no hold again when it is back and its respawn time is this or less.
+constexpr std::uint32_t kRespawnClearMaxSec = 60;
 constexpr std::uint32_t kFruitlessPulls = 3;      // three pulls in a row that kill nothing: the rest of the pack is out of reach
 // Fights at one pull or boss step that killed nothing: the pull/rest/fight-end loop (a pack that leashes home and wakes
 // again, a party split from its tank, a pack that wakes the rest). Most of those fights start without a pull of the
@@ -1520,6 +1528,10 @@ static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.Ste
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == false, "TortoiseBots.Run.PatrolGateDirection default is off");
 static_assert(RunTuning{}.repullSharedSpawns == false, "TortoiseBots.Run.RepullSharedSpawns default is off");
+static_assert(RunTuning{}.deferredOpenAnyStep == false, "TortoiseBots.Run.DeferredOpenAnyStep default is off");
+static_assert(RunTuning{}.torchBodyMarginYd == 8.0f, "TortoiseBots.Run.TorchBodyMarginYd default is 8 (kLiveHostileMarginYd)");
+static_assert(RunTuning{}.respawnedPackClears == false, "TortoiseBots.Run.RespawnedPackClears default is off");
+static_assert(RunTuning{}.pullStepCapMs == 0, "TortoiseBots.Run.PullStepCapSec default is off");
 static_assert(RunTuning{}.patrollerShotGate == false, "TortoiseBots.Run.PatrollerShotGate default is off");
 static_assert(RunTuning{}.standPullShotLosAhead == false, "TortoiseBots.Run.StandPullShotLosAhead default is off");
 static_assert(RunTuning{}.standPullAssistClear == false, "TortoiseBots.Run.StandPullAssistClear default is off");
@@ -1635,6 +1647,10 @@ struct UnitFact
     // spawn of its own or a read that did not fill it. A unit back within kRunCcMinRespawnSec is no crowd control
     // target and no body of the pull the order is for (RespawnsQuickly).
     std::uint32_t respawnSec = 0;
+    // The DB spawn's respawn delay in seconds, read only while TortoiseBots.Run.RespawnedPackClears is on (0: not read): apart from
+    // respawnSec so the respawn-nest and crowd-control rules never see it. A spawn the step saw dead that is back within
+    // kRespawnClearMaxSec holds the row no more (RespawnedUnitClears).
+    std::uint32_t spawnRespawnSec = 0;
     // How far it stands from its own spawn point (Creature::GetRespawnCoord): -1 not read, or a unit with no static
     // spawn of its own. With respawnSec it makes a respawn nest (InRespawnNest).
     float homeYd = -1.0f;
@@ -2033,6 +2049,20 @@ struct ItemHolderFact
     bool eligible = true;            // available to take the task (alive, in the instance)
     std::string away;                // why not ("dead", "not in the instance"); "" when eligible
     bool holdsAll = false;           // carries every input the step needs (open/use_item)
+};
+
+// One deferred open entry's read (Facts::deferredOpenReads), taken on any step while TortoiseBots.Run.DeferredOpenAnyStep is on.
+struct DeferredOpenRead
+{
+    std::size_t openStep = static_cast<std::size_t>(-1); // the plan index of the open row the entry belongs to
+    bool bagsRead = false;       // the party's bags were read for the open's inputs this tick
+    bool bagsComplete = false;   // ... and every group member was resolved and read
+    std::vector<ItemHolderFact> holders; // each bot carrying the open's item (dead ones too), holdsAll: carries every input
+    bool objectReadable = false; // the open's object could be looked for (the lead near it, its grid loaded)
+    bool objectOpen = false;     // ... and it reads open (a door in the active state)
+    bool pathRead = false;       // a path from the lead bot to the entry's stand (or the open's point) was asked
+    bool pathOk = false;         // ... and it is a COMPLETE path that ends at it
+    float pathLengthYd = 0.0f;   // ... its length (the walk back is timed against the torch's life)
 };
 
 // A living bot of the party other than the lead bot.
@@ -2448,6 +2478,9 @@ struct PackSpawnFact
     bool engaged = false;   // in combat with a party member or pet
     bool fleeing = false;
     bool evading = false;
+    // The spawn's respawn delay in seconds (Creature::GetRespawnDelay of its living creature; 0: no creature or not read).
+    // TortoiseBots.Run.RespawnedPackClears reads it: a spawn the step saw dead that is back within 60 s does not hold the row.
+    std::uint32_t respawnSec = 0;
 };
 
 // One plan unit row (ai_dungeon_step_unit) the loot-ahead pack veto reads: where the row stands and whether its
@@ -3130,6 +3163,10 @@ struct Facts
     // row within the asked range of (x, y, z), with whether its matched spawn lives now. Null/unfilled: no unit rows
     // are known, so the plan-row half of the veto sees none.
     std::function<void(float, float, float, float, std::vector<LootAheadPackUnit>&)> lootAheadPackUnits;
+    // TortoiseBots.Run.DeferredOpenAnyStep: the host's read of every deferred open entry (Run::deferredOpen first, then
+    // Run::deferredMore), on any step: the bags for the open's item, whether its object reads open, and a path to its stand.
+    // Empty with the key off or no deferral.
+    std::vector<DeferredOpenRead> deferredOpenReads;
     // Loot-ahead on death (TortoiseBots.Run.LootAheadOnDeath, off by default): the key; the glue's read of the dead bodies of
     // the wanted entries within kLootAheadDeathScanYd of the lead (dead bodies only, alive ones are not listed).
     bool lootAheadOnDeath = false;
@@ -4871,8 +4908,37 @@ struct Run
         std::size_t resumeStep = static_cast<std::size_t>(-1);
         std::uint32_t item = 0;
         std::uint32_t openEntry = 0;
+        // TortoiseBots.Run.DeferredOpenAnyStep: returns started for this entry (kDeferredOpenMaxReturns at most), whether the
+        // return now under way is the any-step one, and the counters of the step it came from (kept, restored on the resume).
+        std::uint32_t returns = 0;
+        bool anyStep = false;
+        bool hasSaved = false;
+        std::uint32_t wipesAtReturn = 0; // Run::wipes when the return began: a later count is a wipe on the way back
+        std::uint32_t savedPulls = 0, savedFruitlessPulls = 0, savedFruitlessFights = 0, savedPackRepulls = 0, savedOpenAtLastPull = 0;
+        std::unordered_map<std::uint64_t, std::uint32_t> savedPullTries;
+        std::unordered_set<std::uint64_t> savedPassed;
+        std::unordered_map<std::uint32_t, std::uint32_t> savedDeadSpawns;
+        std::uint64_t savedCapElapsedMs = 0;
+        bool savedCapOn = false;
     };
     DeferredOpen deferredOpen;
+    // TortoiseBots.Run.DeferredOpenAnyStep: the later deferrals, in the order they were made: a second deferred open waits
+    // here instead of overwriting the first (it takes the first's place once that one is opened or its object reads open).
+    std::vector<DeferredOpen> deferredMore;
+    // TortoiseBots.Run.RespawnedPackClears: the DB spawns the run saw dead during the step `stepDeadSpawnsStep` (spawn id ->
+    // the run clock at the sighting), and the spawn ids whose clear was already written as an event. Both start over with the step.
+    std::unordered_map<std::uint32_t, std::uint32_t> stepDeadSpawns;
+    std::size_t stepDeadSpawnsStep = static_cast<std::size_t>(-1);
+    std::unordered_set<std::uint32_t> respawnClearNoted;
+    // The guids RespawnedPackTick put into `passed` for the step (a respawned guard of the row): out of every pull pick and hold,
+    // taken back out when the guard fights the party.
+    std::unordered_set<std::uint64_t> respawnPassed;
+    // The dead bodies of the step's fight record a ResetStep (a wipe, a resume, a skip) has already let go of: the record outlives
+    // them, and RespawnedPackTick must not take their spawns as seen dead again.
+    std::unordered_set<std::uint64_t> stepDeadIgnored;
+    // TortoiseBots.Run.PullStepCapSec: the run clock + 1 at the row's first pull (0: no pull yet or the key is off), and the
+    // step the cap pause was written for. ResetStep clears the first; a resume, skip, wipe or step change all go through it.
+    std::uint64_t pullCapStartMs = 0;
     // Regroup after a resume (revive the dead, gather), before the step.
     bool regroup = false;
     bool reviveSent = false;
@@ -7675,6 +7741,14 @@ inline bool StepWithinUntilStop(const Run& r, std::size_t step)
 
 inline bool LootRowEligible(const Run& r, std::size_t i);
 
+// TortoiseBots.Run.PullStepCapSec: the first pull of the row starts the clock (ResetStep clears it, so any step change, resume,
+// skip or wipe starts it over).
+inline void NotePullCapStart(Run& r)
+{
+    if (Tuning().pullStepCapMs && !r.pullCapStartMs)
+        r.pullCapStartMs = r.runMs + 1;
+}
+
 TB_RUN_FN void ResetStep(Run& r)
 {
     // The stealth bait is the step's own: a fresh step, a resume or a skip starts its walk and clock over (StealthBaitClear).
@@ -7832,9 +7906,18 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullLosFailedGuid = 0;
     r.pullEntry = 0;
     r.pulls = 0;
+    r.pullCapStartMs = 0;
     r.pullTries.clear();
     r.mopUpTried.clear();
     r.passed.clear();
+    // TortoiseBots.Run.RespawnedPackClears: the spawns seen dead belong to the step pass (a step change, a resume, a skip, a wipe's regroup).
+    for (auto const& kept : r.stepFightLast)
+        if (kept.second.state == OwnUnitState::Dead)
+            r.stepDeadIgnored.insert(kept.first);
+    r.stepDeadSpawns.clear();
+    r.respawnClearNoted.clear();
+    r.respawnPassed.clear();
+    r.stepDeadSpawnsStep = static_cast<std::size_t>(-1);
     r.bodyPullStep = static_cast<std::size_t>(-1);
     r.bodyPullGuid = 0;
     r.bodyPullOrder.clear();
@@ -11418,6 +11501,10 @@ inline bool StopAtUntil(Run& r)
     return true;
 }
 
+inline Run::DeferredOpen EndDeferredOpen(Run& r, const char* how); // defined with DeferOpenPair
+inline void RestoreDeferredCounters(Run& r, const Run::DeferredOpen& d);
+inline void ForgetDeferredOpens(Run& r, std::uint32_t openEntry, std::size_t exceptStep);
+
 TB_RUN_FN void NextStep(Run& r, const std::string& note)
 {
     // A run holding in escort mode past its plan has no step to move to: a late caller must not end the wait as `done`.
@@ -11455,11 +11542,19 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     std::size_t const prevStep = r.step;
     // A deferred stand + open pair: the open is the deferred consumer, so its success returns the run to the step it
     // had reached while waiting for the later keeper loot (never skipping the open: this is that open being done).
+    Run::DeferredOpen endedDeferral;
+    bool restoreDeferral = false;
+    // TortoiseBots.Run.DeferredOpenAnyStep: an open row done here (the run met it again, or a replay did it) is that object
+    // opened: no other deferral of the same open waits for it any more.
+    if (Tuning().deferredOpenAnyStep && r.plan && r.step < r.plan->steps.size() && r.plan->steps[r.step].kind == PlanStepKind::Open)
+        ForgetDeferredOpens(r, r.plan->steps[r.step].entry, r.step);
     if (r.deferredOpen.active && r.deferredOpen.returning && r.deferredOpen.openStep == r.step &&
         r.deferredOpen.resumeStep != static_cast<std::size_t>(-1))
     {
-        r.step = r.deferredOpen.resumeStep;
-        r.deferredOpen = Run::DeferredOpen{};
+        std::size_t const resume = r.deferredOpen.resumeStep;
+        endedDeferral = EndDeferredOpen(r, r.skippedOpenStep == r.step ? "skipped" : "open done");
+        restoreDeferral = endedDeferral.hasSaved;
+        r.step = resume;
     }
     else
         r.step = StepAfter(r, full);
@@ -11496,6 +11591,8 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     bool const shapeReady = r.fightShapeReady;
     std::size_t const keptFightBackStandStep = r.standFightBackStandStep;
     ResetStep(r);
+    if (restoreDeferral)
+        RestoreDeferredCounters(r, endedDeferral);
     if (keptFightBackStandStep != static_cast<std::size_t>(-1) && r.step <= keptFightBackStandStep)
         r.standFightBackStandStep = keptFightBackStandStep;
     if (keepShape)
@@ -13581,8 +13678,9 @@ inline bool LootBotRejected(const Run& r, const std::string& bot, std::uint64_t 
 // or empty; this bot's failed walks) and the reach rules applied. A displaced unit corpse beyond kLootCorpsePartyYd of the lead
 // bot, or beyond the looter's own reach (the host refuses a target farther than AiPlayerbot.ReactDistance of that bot,
 // Facts::moveReachYd, unread: no limit), is listed unreachable for that bot (a bot that stands near it is asked, not the plan point).
+inline float LootRowBodyMarginYd(const Run& r, std::size_t row); // defined with StepNeedsItemLater
 inline bool UnpulledPackNearCorpse(const Run& r, const Facts& f, float x, float y, float z,
-    std::string* why = nullptr);
+    std::string* why = nullptr, float marginYd = kLiveHostileMarginYd);
 
 inline std::vector<LootCandidate> LootCandidatesOf(const Run& r, const Facts& f, const std::string& bot)
 {
@@ -13617,7 +13715,7 @@ inline std::vector<LootCandidate> LootCandidatesOf(const Run& r, const Facts& f,
         k.reachable = inReach && std::find(c.unreachableFor.begin(), c.unreachableFor.end(), bot) == c.unreachableFor.end() &&
             !LootBotRejected(r, bot, c.guid);
         k.rejected = std::find(r.lootRejected.begin(), r.lootRejected.end(), c.guid) != r.lootRejected.end() ||
-            (!f.lootObjectAtPoint && UnpulledPackNearCorpse(r, f, c.x, c.y, c.z));
+            (!f.lootObjectAtPoint && UnpulledPackNearCorpse(r, f, c.x, c.y, c.z, nullptr, LootRowBodyMarginYd(r, r.step)));
         std::size_t askedOnIt = 0;
         for (const auto& p : r.lootAsked)
         {
@@ -14194,6 +14292,20 @@ inline bool StepNeedsItemLater(const DungeonPlan& plan, std::size_t idx, std::ui
     return false;
 }
 
+// TortoiseBots.Run.TorchBodyMarginYd: the margin over a live hostile's aggro reach that vetoes the body of loot row `row`.
+// Only a loot row whose item a LATER row of the plan consumes (an open the torch lights) takes the key; every other row, and the
+// key at its default, keep kLiveHostileMarginYd.
+inline float LootRowBodyMarginYd(const Run& r, std::size_t row)
+{
+    float const key = Tuning().torchBodyMarginYd;
+    if (!(key < kLiveHostileMarginYd) || !r.plan || row >= r.plan->steps.size())
+        return kLiveHostileMarginYd;
+    const PlanStep& p = r.plan->steps[row];
+    if (p.kind != PlanStepKind::Loot || !p.item || !StepNeedsItemLater(*r.plan, row, p.item))
+        return kLiveHostileMarginYd;
+    return key < 0.0f ? 0.0f : key;
+}
+
 inline bool LootRowEligible(const Run& r, std::size_t i)
 {
     if (!r.plan || i >= r.plan->steps.size())
@@ -14303,39 +14415,273 @@ inline bool FindDeferrableOpenBetween(const Run& r, std::size_t fromStep, std::s
     return false;
 }
 
-// Defer the stand + open pair and go on with the step after the open.
+// TortoiseBots.Run.DeferredOpenAnyStep: an event line of the deferred-open decisions (name = the event, why = its text).
+inline void DeferredOpenEvent(Run& r, const char* name, const Run::DeferredOpen& d, const std::string& detail)
+{
+    Run::EventNote event;
+    event.name = name;
+    event.why = std::string(name) + " step=" + std::to_string(r.step) + " open=" + std::to_string(d.openEntry) + " open-step=" +
+        std::to_string(d.openStep) + " item=" + std::to_string(d.item) + " returns=" + std::to_string(d.returns) +
+        (detail.empty() ? std::string() : " " + detail);
+    r.runEvents.push_back(event);
+}
+
+// The deferred entry of open row `openStep`: the current one or one of the list; null for none.
+inline Run::DeferredOpen* DeferredEntryAt(Run& r, std::size_t openStep)
+{
+    if (r.deferredOpen.active && r.deferredOpen.openStep == openStep)
+        return &r.deferredOpen;
+    for (Run::DeferredOpen& d : r.deferredMore)
+        if (d.openStep == openStep)
+            return &d;
+    return nullptr;
+}
+
+// Take the next deferral of the list as the current one (the entry that just ended is gone).
+inline void PromoteDeferredOpen(Run& r)
+{
+    if (r.deferredOpen.active || r.deferredMore.empty())
+        return;
+    r.deferredOpen = r.deferredMore.front();
+    r.deferredMore.erase(r.deferredMore.begin());
+    r.deferredOpen.returning = false;
+    r.deferredOpen.anyStep = false;
+    r.deferredOpen.resumeStep = static_cast<std::size_t>(-1);
+}
+
+// Defer the stand + open pair and go on with the step after the open. With TortoiseBots.Run.DeferredOpenAnyStep a deferral
+// already under way is kept: the new pair joins the list (never overwriting it, never twice for the same open row).
 inline void DeferOpenPair(Run& r, std::size_t openIdx, std::uint32_t item, const std::string& note)
 {
     if (!r.plan || openIdx >= r.plan->steps.size())
         return;
-    r.deferredOpen = Run::DeferredOpen{};
-    r.deferredOpen.active = true;
-    r.deferredOpen.returning = false;
-    r.deferredOpen.standStep = OpenHasStandBefore(r, openIdx) ? openIdx - 1 : static_cast<std::size_t>(-1);
-    r.deferredOpen.openStep = openIdx;
-    r.deferredOpen.resumeStep = static_cast<std::size_t>(-1);
-    r.deferredOpen.item = item;
-    r.deferredOpen.openEntry = r.plan->steps[openIdx].entry;
+    Run::DeferredOpen d;
+    d.active = true;
+    d.returning = false;
+    d.standStep = OpenHasStandBefore(r, openIdx) ? openIdx - 1 : static_cast<std::size_t>(-1);
+    d.openStep = openIdx;
+    d.resumeStep = static_cast<std::size_t>(-1);
+    d.item = item;
+    d.openEntry = r.plan->steps[openIdx].entry;
+    if (Tuning().deferredOpenAnyStep && r.deferredOpen.active)
+    {
+        if (!DeferredEntryAt(r, openIdx))
+            r.deferredMore.push_back(d);
+    }
+    else
+        r.deferredOpen = d;
     r.step = openIdx + 1;
     ResetStep(r);
     r.note = note;
 }
 
+// The counters of the step a return leaves (its fight and re-pull counts, the spawns seen dead, the pull clock), kept on the
+// entry and given back when the step is resumed (RestoreDeferredCounters). A return never restarts the step it came from.
+inline void SaveDeferredCounters(Run& r, Run::DeferredOpen& d)
+{
+    d.hasSaved = true;
+    d.savedPulls = r.pulls;
+    d.savedFruitlessPulls = r.fruitlessPulls;
+    d.savedFruitlessFights = r.fruitlessFights;
+    d.savedPackRepulls = r.packRepulls;
+    d.savedOpenAtLastPull = static_cast<std::uint32_t>(r.openAtLastPull);
+    d.savedPullTries = r.pullTries;
+    d.savedPassed = r.passed;
+    d.savedDeadSpawns = r.stepDeadSpawnsStep == r.step ? r.stepDeadSpawns : std::unordered_map<std::uint32_t, std::uint32_t>();
+    d.savedCapOn = r.pullCapStartMs != 0;
+    d.savedCapElapsedMs = d.savedCapOn && r.runMs + 1 >= r.pullCapStartMs ? r.runMs + 1 - r.pullCapStartMs : 0;
+}
+
+inline void RestoreDeferredCounters(Run& r, const Run::DeferredOpen& d)
+{
+    if (!d.hasSaved)
+        return;
+    r.pulls = d.savedPulls;
+    r.fruitlessPulls = d.savedFruitlessPulls;
+    r.fruitlessFights = d.savedFruitlessFights;
+    r.packRepulls = d.savedPackRepulls;
+    r.openAtLastPull = d.savedOpenAtLastPull;
+    r.pullTries = d.savedPullTries;
+    r.passed = d.savedPassed;
+    r.stepDeadSpawns = d.savedDeadSpawns;
+    r.stepDeadSpawnsStep = r.step;
+    r.pullCapStartMs = d.savedCapOn ? r.runMs + 1 - std::min<std::uint64_t>(d.savedCapElapsedMs, r.runMs) : 0;
+}
+
 // Return from the later steps to the deferred stand + open once the item is secured; opening it resumes at resumeStep.
-inline void ReturnToDeferredOpen(Run& r, std::size_t resumeStep, const std::string& why)
+// `anyStep`: the return TortoiseBots.Run.DeferredOpenAnyStep starts on any step, which counts toward the entry's two returns
+// and keeps the counters of the step it leaves.
+inline void ReturnToDeferredOpen(Run& r, std::size_t resumeStep, const std::string& why, bool anyStep = false)
 {
     if (!r.deferredOpen.active || r.deferredOpen.returning || !r.plan)
         return;
     r.deferredOpen.returning = true;
     r.deferredOpen.resumeStep = resumeStep;
+    r.deferredOpen.anyStep = anyStep;
+    r.deferredOpen.hasSaved = false;
+    r.deferredOpen.wipesAtReturn = r.wipes;
+    if (anyStep)
+    {
+        ++r.deferredOpen.returns;
+        SaveDeferredCounters(r, r.deferredOpen);
+    }
     std::size_t const target = r.deferredOpen.standStep != static_cast<std::size_t>(-1)
         ? r.deferredOpen.standStep : r.deferredOpen.openStep;
+    if (anyStep)
+        DeferredOpenEvent(r, "deferred-open-return", r.deferredOpen, "resume-step=" + std::to_string(resumeStep) + " target=" +
+            std::to_string(target));
     r.step = target;
     ResetStep(r);
     r.note = why + " (returning to the deferred " +
         (r.deferredOpen.standStep != static_cast<std::size_t>(-1) ? "stand and " : "") + "open " +
         std::to_string(r.deferredOpen.openEntry) + " at step " + std::to_string(r.deferredOpen.openStep + 1) +
         ", then resuming at step " + std::to_string(resumeStep + 1) + ")";
+}
+
+// The entry under way is over (its open was done, or its object reads open from somewhere else): the step it came from is
+// resumed with its counters (the caller moves r.step and restores them after the step's own reset), the next deferral takes its
+// place. Returns a copy of the ended entry.
+inline Run::DeferredOpen EndDeferredOpen(Run& r, const char* how)
+{
+    Run::DeferredOpen const done = r.deferredOpen;
+    if (done.anyStep || Tuning().deferredOpenAnyStep)
+    {
+        // A skipped open is no lit brazier: it is logged as given up, never as done.
+        bool const skipped = std::string(how) == "skipped";
+        DeferredOpenEvent(r, skipped ? "deferred-open-given-up" : "deferred-open-done", done,
+            skipped ? std::string("why=the open was skipped") : std::string("how=") + how);
+    }
+    r.deferredOpen = Run::DeferredOpen{};
+    PromoteDeferredOpen(r);
+    return done;
+}
+
+// A return under way ends with the brazier NOT lit (the item is gone, the open is skipped): the entry stays deferred, the return
+// is used up (it was counted when it began), and the run is straight back on the step it left, with its counters. `wipe`: the
+// seen-dead spawns are not given back.
+inline void EndDeferredReturnNotLit(Run& r, const std::string& why, bool wipe = false)
+{
+    Run::DeferredOpen given = r.deferredOpen;
+    r.deferredOpen.returning = false;
+    r.deferredOpen.anyStep = false;
+    r.deferredOpen.hasSaved = false;
+    r.deferredOpen.resumeStep = static_cast<std::size_t>(-1);
+    DeferredOpenEvent(r, "deferred-open-given-up", r.deferredOpen, "why=" + why);
+    if (given.resumeStep >= r.plan->steps.size())
+        return;
+    r.step = given.resumeStep;
+    r.fighting = false;
+    ResetStep(r);
+    if (wipe)
+        given.savedDeadSpawns.clear();
+    RestoreDeferredCounters(r, given);
+    r.note = "deferred open " + std::to_string(given.openEntry) + ": " + why + "; resuming at step " +
+        std::to_string(given.resumeStep + 1);
+}
+
+// Drop every deferral for the object `openEntry`, except the entry whose open row is `exceptStep` (the one being done now):
+// an entry goes when its object is open, wherever it was opened from.
+inline void ForgetDeferredOpens(Run& r, std::uint32_t openEntry, std::size_t exceptStep)
+{
+    if (!openEntry)
+        return;
+    for (std::size_t i = 0; i < r.deferredMore.size();)
+        if (r.deferredMore[i].openEntry == openEntry && r.deferredMore[i].openStep != exceptStep)
+        {
+            DeferredOpenEvent(r, "deferred-open-done", r.deferredMore[i], "how=object open");
+            r.deferredMore.erase(r.deferredMore.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+        else
+            ++i;
+    if (r.deferredOpen.active && !r.deferredOpen.returning && r.deferredOpen.openEntry == openEntry &&
+        r.deferredOpen.openStep != exceptStep)
+    {
+        EndDeferredOpen(r, "object open");
+    }
+}
+
+inline const DeferredOpenRead* DeferredReadFor(const Facts& f, std::size_t openStep)
+{
+    for (const DeferredOpenRead& d : f.deferredOpenReads)
+        if (d.openStep == openStep)
+            return &d;
+    return nullptr;
+}
+
+// TortoiseBots.Run.DeferredOpenAnyStep, every tick (in a fight too): an entry whose object reads open leaves the list, and a
+// return under way ends cleanly on a death or wipe (the step it came from again, the entry kept, the return counted).
+inline void DeferredOpenWatchTick(Run& r, const Facts& f)
+{
+    if (!Tuning().deferredOpenAnyStep || !r.plan)
+        return;
+    if (!r.deferredOpen.active && r.deferredMore.empty())
+        return;
+    for (const DeferredOpenRead& d : f.deferredOpenReads)
+    {
+        if (!d.objectReadable || !d.objectOpen)
+            continue;
+        if (Run::DeferredOpen* const e = DeferredEntryAt(r, d.openStep))
+        {
+            if (e == &r.deferredOpen && e->returning)
+            {
+                // Opened by someone else on the way back: the step it came from is resumed.
+                Run::DeferredOpen const done = EndDeferredOpen(r, "object open");
+                if (done.resumeStep != static_cast<std::size_t>(-1) && done.resumeStep < r.plan->steps.size())
+                {
+                    r.step = done.resumeStep;
+                    ResetStep(r);
+                    RestoreDeferredCounters(r, done);
+                    r.note = "deferred open " + std::to_string(done.openEntry) + ": its object reads open; resuming at step " +
+                        std::to_string(done.resumeStep + 1);
+                }
+            }
+            else if (e == &r.deferredOpen)
+                EndDeferredOpen(r, "object open");
+            else
+            {
+                DeferredOpenEvent(r, "deferred-open-done", *e, "how=object open");
+                r.deferredMore.erase(r.deferredMore.begin() + (e - r.deferredMore.data()));
+            }
+        }
+    }
+    if (r.deferredOpen.active && r.deferredOpen.returning && r.deferredOpen.anyStep &&
+        (f.dead > 0 || r.wipes > r.deferredOpen.wipesAtReturn) && r.deferredOpen.resumeStep < r.plan->steps.size())
+    {
+        // A pause and resume on the way back (the resume's own regroup walk) is no wipe and no death: only these end the return.
+        bool const wipe = f.alive == 0 || !f.leadAlive || r.wipes > r.deferredOpen.wipesAtReturn;
+        EndDeferredReturnNotLit(r, std::string(wipe ? "a wipe" : "a death") + " on the way back", wipe);
+    }
+}
+
+// Out of combat, on any step past the deferred open: go back to it once the party carries its item (a complete bag read, a
+// living holder with kDeferredOpenMinRemainSec left or no duration, its object still shut, a path to its stand), at most
+// kDeferredOpenMaxReturns times per entry. True when the return began (the tick is spent).
+inline bool DeferredOpenReturnTick(Run& r, const Facts& f)
+{
+    if (!Tuning().deferredOpenAnyStep || !r.plan || !r.deferredOpen.active || r.deferredOpen.returning || r.untilHit)
+        return false;
+    if (f.anyInCombat || f.leadInCombat || r.fighting || r.regroup || r.walkBack || f.dead > 0 || !f.leadAlive ||
+        r.phase == Phase::AwaitPull || r.phase == Phase::AwaitTask || InEvent(r))
+        return false;
+    Run::DeferredOpen const& e = r.deferredOpen;
+    if (e.returns >= kDeferredOpenMaxReturns || e.openStep >= r.plan->steps.size() || r.step <= e.openStep)
+        return false;
+    const DeferredOpenRead* const d = DeferredReadFor(f, e.openStep);
+    if (!d || !d->bagsRead || !d->bagsComplete || (d->objectReadable && d->objectOpen) || !d->pathRead || !d->pathOk)
+        return false;
+    const ItemHolderFact* holder = nullptr;
+    for (const ItemHolderFact& h : d->holders)
+        if (h.eligible && h.holdsAll && (h.remainSec < 0 || h.remainSec >= kDeferredOpenMinRemainSec) &&
+            (h.remainSec < 0 ||
+             h.remainSec >= static_cast<std::int32_t>(std::ceil(d->pathLengthYd / kDeferredOpenWalkYdPerSec)) + kDeferredOpenGuardSec))
+        {
+            holder = &h;
+            break;
+        }
+    if (!holder)
+        return false;
+    ReturnToDeferredOpen(r, r.step, "item " + std::to_string(e.item) + " is in " + holder->name + "'s bags", true);
+    return true;
 }
 
 // The later loot row of the same leg that can take `s`'s item over after its body is gone: same entry and item,
@@ -14366,12 +14712,21 @@ inline std::size_t LootHandoverLater(const Run& r, const PlanStep& s)
 
 // A loot row's gone answer with no bag holding the item: the item is left to the later loot row of the same leg and
 // the run goes on, instead of pausing on the missing corpse.
+inline bool TaskBagsUnclean(Facts const& f, Run const& r);
 inline bool TryLootHandover(Run& r, const Facts* f, const PlanStep& s, const std::string& answer)
 {
     if (!f || s.kind != PlanStepKind::Loot || !s.item || !LootBodyGoneText(answer))
         return false;
-    if (f->partyHasItem || !f->itemHolder.empty() || r.heldItems.count(s.item))
+    if (f->partyHasItem || !f->itemHolder.empty())
         return false;
+    // The run's remembered hold blocks the hand-over, except under TortoiseBots.Run.DeferredOpenAnyStep with a complete bag
+    // read of this row that shows no holder: the torch the run once saw has expired (or left), and the hold is stale.
+    if (r.heldItems.count(s.item))
+    {
+        if (!Tuning().deferredOpenAnyStep || TaskBagsUnclean(*f, r))
+            return false;
+        r.heldItems.erase(s.item);
+    }
     // A pending loot-ahead mark for a later row of this entry blocks the hand-over on purpose: the mark is tried first.
     if ((r.lootAhead.pending || r.lootAhead.active) && r.lootAhead.entry == s.entry)
         return false;
@@ -16383,6 +16738,8 @@ TB_RUN_FN bool InEvent(const Run& r);
 inline bool EscortFollowTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order);
 inline bool EscortFollowWanted(const Run& r, const Facts& f);
 inline std::size_t OpenUnits(const Run& r, const Facts& f);
+inline bool KillFirstEntry(const Run& r, std::uint32_t entry);
+inline bool RespawnedUnitClears(const Run& r, const Facts& f, const UnitFact& u);
 // The runner leash's rules, read by the pull guards too (their definitions sit with the step's fight record).
 inline float StepFightLeashYd(const Run& r, const Facts& f, float x, float y, float z);
 inline bool UnitRunnerBeyondLeash(const Run& r, const Facts& f, const UnitFact& u);
@@ -18247,6 +18604,38 @@ inline const UnitFact* PickPull(const Run& r, const Facts& f, const std::vector<
     return best;
 }
 
+// TortoiseBots.Run.RespawnedPackClears: a unit of the current pull row that is a spawn the run saw dead during THIS step (Run::
+// stepDeadSpawns) and is back (a new creature with a new guid), its respawn time kRespawnClearMaxSec or less, no longer holds the row.
+// Never a boss row, never a kill_first unit, never a unit still in combat with the party. A respawn time not read (0) proves
+// nothing.
+inline bool UnitInCombatWithParty(const Facts& f, const UnitFact& u)
+{
+    if (u.engaged || u.hitsParty)
+        return true;
+    for (const UnitFact& e : f.engagedUnits)
+        if (e.guid == u.guid)
+            return true;
+    for (const UnitFact& e : f.partyAttackers)
+        if (e.guid == u.guid)
+            return true;
+    return false;
+}
+
+inline bool RespawnedSpawnProven(const Run& r, std::uint32_t spawnId, std::uint32_t respawnSec, std::uint32_t entry)
+{
+    if (!Tuning().respawnedPackClears || !spawnId || respawnSec < 1 || respawnSec > kRespawnClearMaxSec)
+        return false;
+    const PlanStep* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull || r.stepDeadSpawnsStep != r.step || !r.stepDeadSpawns.count(spawnId))
+        return false;
+    return !KillFirstEntry(r, entry);
+}
+
+inline bool RespawnedUnitClears(const Run& r, const Facts& f, const UnitFact& u)
+{
+    return RespawnedSpawnProven(r, u.spawnId, u.spawnRespawnSec, u.entry) && !UnitInCombatWithParty(f, u);
+}
+
 // Units the step still has to deal with: hostile, alive (the glue lists only
 // living ones), not passed. Evading ones count (they come back). On any step
 // but a boss step a unit the group cannot attack (UnitFact::attackable) does
@@ -18262,7 +18651,7 @@ inline std::size_t OpenUnits(const Run& r, const Facts& f)
     std::size_t n = 0;
     for (const UnitFact& u : f.units)
         if (u.hostile && (u.attackable || u.evading || boss) && !r.passed.count(u.guid) && !r.unreachable.count(u.guid) &&
-            !RunnerOutOfThisFightsReach(r, f, u))
+            !RunnerOutOfThisFightsReach(r, f, u) && !RespawnedUnitClears(r, f, u))
             ++n;
     return n;
 }
@@ -24378,6 +24767,7 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
         ++(walkBack ? r.walkBackPulls : r.pulls);
     r.pullGuid = u.guid;
     r.pullEntry = u.entry;
+    NotePullCapStart(r); // every pull order the step issues (pullback, stand, body, walk-back) starts the row's cap clock once
     // The pulled pack, recorded by guid now: a unit that dies, evades or leaves
     // the read is still pack, and the joiners are read against this set.
     r.joinerPack = PullPackOf(r, u, cc);
@@ -25050,6 +25440,7 @@ inline void StandPullArrivalAdopt(Run& r, const Facts& f)
         GuidArg(adopted->guid) + ", " + Num(distToLead(*adopted)) + " yd from the lead bot): the fight is the row's pull";
     r.runEvents.push_back(adopt);
     ++r.pulls;
+    NotePullCapStart(r);
     ArmStandLeash(r, f, true);
     ArmStandTankHold(r, f, true);
     // The adoption is this fight's first combat tick: the clocks that already ran before it (BodyPullWalkTick's adoption).
@@ -25219,6 +25610,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         r.pullHop = false;
         r.openAtLastPull = std::max(r.bodyOpenAtWalk, OpenPullUnits(r, f));
         ++r.pulls;
+        NotePullCapStart(r);
         r.pullManaHoldMs = 0;
         r.pullDeathLatch = false;
         r.pullManaGateSpent = false;
@@ -27850,22 +28242,30 @@ inline bool RescueHostileHolds(float dz, float distance2d, float range, bool noA
 // a ramp 5 yd away wakes on the point, while one past kAggroFloorDz has a floor between the two and cannot, however
 // close it stands in 2D (live Shadowfang Keep: a lower-courtyard unit 13 yd under the upper courtyard held every
 // landing of the wipe's return, 3.5 yd away in 2D).
-inline bool LiveHostileHoldsPoint(const StandPackReach& u, float x, float y, float z)
+inline bool LiveHostileHoldsPointMargin(const StandPackReach& u, float x, float y, float z, float marginYd)
 {
     return std::fabs(u.z - z) <= ai::kAggroFloorDz &&
-        ai::PlanDistance(x, y, z, u.x, u.y, u.z) <= u.reachYd + kLiveHostileMarginYd;
+        ai::PlanDistance(x, y, z, u.x, u.y, u.z) <= u.reachYd + marginYd;
+}
+inline bool LiveHostileHoldsPoint(const StandPackReach& u, float x, float y, float z)
+{
+    return LiveHostileHoldsPointMargin(u, x, y, z, kLiveHostileMarginYd);
 }
 
 // A live hostile stands within its own aggro reach plus kLiveHostileMarginYd of (x, y, z) (LiveHostileHoldsPoint):
 // the glue's rescue read (Facts::rescueReach: living, not evading creatures with their aggro reach at the party's
 // lowest level). An empty read holds nothing; a read that never came (Facts::rescueRead false) is the caller's to
 // refuse, not this test's.
-inline bool LiveHostileNearPoint(const std::vector<StandPackReach>& reach, float x, float y, float z)
+inline bool LiveHostileNearPointMargin(const std::vector<StandPackReach>& reach, float x, float y, float z, float marginYd)
 {
     for (const StandPackReach& u : reach)
-        if (LiveHostileHoldsPoint(u, x, y, z))
+        if (LiveHostileHoldsPointMargin(u, x, y, z, marginYd))
             return true;
     return false;
+}
+inline bool LiveHostileNearPoint(const std::vector<StandPackReach>& reach, float x, float y, float z)
+{
+    return LiveHostileNearPointMargin(reach, x, y, z, kLiveHostileMarginYd);
 }
 
 // The units this fight pulled are its own, not another pack's (defined with the corpse walk's read below).
@@ -36183,6 +36583,9 @@ inline bool StepPackSpawnHolds(Run const& r, PackSpawnFact const& s)
     // packs beyond the band and advanced). Every other role marked Left is not the row's to wait on.
     if (s.role == "patrol" || (s.readLeft && s.role != "pack") || r.stepOwnFought.count(s.guid))
         return false;
+    // TortoiseBots.Run.RespawnedPackClears: a spawn the run saw dead this step that is back within 60 s holds nothing.
+    if (s.alive && !s.engaged && RespawnedSpawnProven(r, s.spawnId, s.respawnSec, s.entry))
+        return false;
     return s.alive && s.guid && s.hostile && (s.attackable || s.evading) && !r.passed.count(s.guid) &&
         !r.unreachable.count(s.guid) && !r.residueOutOfReach.count(s.guid) &&
         !r.patrolGaveUp.count(s.guid) && !r.spawnPatrolGaveUp.count(s.guid);
@@ -40028,17 +40431,17 @@ inline bool LootAheadWanted(Run& r, const Facts& f, const OwnUnitFact& u, std::s
 // row of a later pull/boss group (the current step's own pack just died: its footprint is not a reason to skip the body).
 // `why` (optional): the note's reason text when the veto fires.
 inline bool UnpulledPackNearCorpse(const Run& r, const Facts& f, float x, float y, float z,
-    std::string* why)
+    std::string* why, float marginYd)
 {
     if (const std::vector<StandPackReach>* const live = RescueLiveReachFull(f, x, y, z))
-        if (LiveHostileNearPoint(*live, x, y, z))
+        if (LiveHostileNearPointMargin(*live, x, y, z, marginYd))
         {
             const StandPackReach* nearest = nullptr;
             float best = 0.0f;
             for (const StandPackReach& u : *live)
             {
                 float const d = ai::PlanDistance(x, y, z, u.x, u.y, u.z);
-                if (!LiveHostileHoldsPoint(u, x, y, z) || (nearest && d >= best))
+                if (!LiveHostileHoldsPointMargin(u, x, y, z, marginYd) || (nearest && d >= best))
                     continue;
                 nearest = &u;
                 best = d;
@@ -40107,7 +40510,8 @@ inline bool LootAheadMayAct(const Run& r, const Facts& f, std::string* why = nul
     const PlanStep& p = r.plan->steps[r.lootAhead.step];
     if (p.kind != PlanStepKind::Loot || p.entry != r.lootAhead.entry || p.item != r.lootAhead.item)
         return false;
-    if (UnpulledPackNearCorpse(r, f, r.lootAhead.x, r.lootAhead.y, r.lootAhead.z, why))
+    if (UnpulledPackNearCorpse(r, f, r.lootAhead.x, r.lootAhead.y, r.lootAhead.z, why,
+            LootRowBodyMarginYd(r, r.lootAhead.step)))
         return false;
     float const leadYd = ai::PlanDistance(r.lootAhead.x, r.lootAhead.y, r.lootAhead.z, f.leadX, f.leadY, f.leadZ);
     float const leadBound = r.lootAhead.fromDeath ? kLootAheadOnDeathLeadYd : kLootAheadLeadYd;
@@ -40646,7 +41050,8 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
             }
         }
         std::string vetoWhy;
-        if (UnpulledPackNearCorpse(r, f, r.lootAhead.x, r.lootAhead.y, r.lootAhead.z, &vetoWhy))
+        if (UnpulledPackNearCorpse(r, f, r.lootAhead.x, r.lootAhead.y, r.lootAhead.z, &vetoWhy,
+                LootRowBodyMarginYd(r, r.lootAhead.step)))
         {
             r.lootStepVetoed = r.step;
             r.lootStepVetoWhy = vetoWhy;
@@ -41218,7 +41623,7 @@ inline void RejectLiveBlockedLootCands(Run& r, const Facts& f)
     for (const LootCandFact& c : f.lootCands)
     {
         if (c.guid && RescueLiveReachFull(f, c.x, c.y, c.z) != nullptr &&
-            UnpulledPackNearCorpse(r, f, c.x, c.y, c.z) &&
+            UnpulledPackNearCorpse(r, f, c.x, c.y, c.z, nullptr, LootRowBodyMarginYd(r, r.step)) &&
             std::find(r.lootRejected.begin(), r.lootRejected.end(), c.guid) == r.lootRejected.end())
             r.lootRejected.push_back(c.guid);
     }
@@ -41241,7 +41646,7 @@ inline bool LootRowBlockedByPack(Run& r, const Facts& f, const PlanStep& s,
         scanX = corpseIt->second.x;
         scanY = corpseIt->second.y;
         scanZ = corpseIt->second.z;
-        if (UnpulledPackNearCorpse(r, f, scanX, scanY, scanZ, &vetoWhy))
+        if (UnpulledPackNearCorpse(r, f, scanX, scanY, scanZ, &vetoWhy, LootRowBodyMarginYd(r, r.step)))
             return true;
         if (r.lootStepVetoed == r.step && RescueLiveReachFull(f, scanX, scanY, scanZ) == nullptr)
         {
@@ -41260,7 +41665,7 @@ inline bool LootRowBlockedByPack(Run& r, const Facts& f, const PlanStep& s,
             scanX = target.x;
             scanY = target.y;
             scanZ = target.z;
-            if (UnpulledPackNearCorpse(r, f, scanX, scanY, scanZ, &vetoWhy))
+            if (UnpulledPackNearCorpse(r, f, scanX, scanY, scanZ, &vetoWhy, LootRowBodyMarginYd(r, r.step)))
                 return true;
             if (r.lootStepVetoed == r.step && RescueLiveReachFull(f, scanX, scanY, scanZ) == nullptr)
             {
@@ -41275,13 +41680,13 @@ inline bool LootRowBlockedByPack(Run& r, const Facts& f, const PlanStep& s,
         {
             if (!c.guid || !c.lootable || !c.hasItem)
                 continue;
-            if (UnpulledPackNearCorpse(r, f, c.x, c.y, c.z, &candVetoWhy))
+            if (UnpulledPackNearCorpse(r, f, c.x, c.y, c.z, &candVetoWhy, LootRowBodyMarginYd(r, r.step)))
             {
                 candPackBlocked = true;
                 break;
             }
         }
-        if (UnpulledPackNearCorpse(r, f, s.x, s.y, s.z, &vetoWhy))
+        if (UnpulledPackNearCorpse(r, f, s.x, s.y, s.z, &vetoWhy, LootRowBodyMarginYd(r, r.step)))
             return true;
         if (candPackBlocked)
         {
@@ -41301,7 +41706,7 @@ inline bool LootRowBlockedByPack(Run& r, const Facts& f, const PlanStep& s,
         scanX = r.lootStepCorpse.x;
         scanY = r.lootStepCorpse.y;
         scanZ = r.lootStepCorpse.z;
-        if (UnpulledPackNearCorpse(r, f, scanX, scanY, scanZ, &vetoWhy))
+        if (UnpulledPackNearCorpse(r, f, scanX, scanY, scanZ, &vetoWhy, LootRowBodyMarginYd(r, r.step)))
         {
             r.lootRejected.push_back(r.lootStepCorpse.guid);
             return true;
@@ -41313,7 +41718,7 @@ inline bool LootRowBlockedByPack(Run& r, const Facts& f, const PlanStep& s,
         }
         return false;
     }
-    if (UnpulledPackNearCorpse(r, f, s.x, s.y, s.z, &vetoWhy))
+    if (UnpulledPackNearCorpse(r, f, s.x, s.y, s.z, &vetoWhy, LootRowBodyMarginYd(r, r.step)))
         return true;
     if (r.lootStepVetoed == r.step && RescueLiveReachFull(f, s.x, s.y, s.z) == nullptr)
     {
@@ -41812,10 +42217,24 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             Pause(r, kind + ": no bot carries every item it needs: " + f.itemsSplit);
             return;
         }
+        if (s.kind == PlanStepKind::Open && s.item && !openHasItem && Tuning().deferredOpenAnyStep && r.deferredOpen.active &&
+            r.deferredOpen.returning && r.deferredOpen.anyStep && r.deferredOpen.openStep == r.step &&
+            r.deferredOpen.returns < kDeferredOpenMaxReturns && !TaskBagsUnclean(f, r))
+        {
+            // The torch is gone on the way back (a return ends in exactly two ways: the brazier lit, or not): the entry stays deferred,
+            // that return is used up, and the run goes straight back to the step it left, no row in between played or marked.
+            EndDeferredReturnNotLit(r, "the item is not in a bag any more");
+            return;
+        }
         if (s.kind == PlanStepKind::Open && s.item && !openHasItem)
         {
-            if (!r.deferredOpen.active && !r.missing.count(s.item) && f.itemPlayer.empty() &&
-                (!r.heldItems.count(s.item) || s.item == 11885))
+            // TortoiseBots.Run.DeferredOpenAnyStep: a second open may be deferred beside one already deferred, and a remembered
+            // hold does not stop it when this complete bag read shows nobody carries the item now.
+            // A return that is on its last use falls through to the pause below, as with the key off: nothing new is deferred under it.
+            bool const anyStep = Tuning().deferredOpenAnyStep &&
+                !(r.deferredOpen.active && r.deferredOpen.returning && r.deferredOpen.openStep == r.step);
+            if ((!r.deferredOpen.active || anyStep) && !r.missing.count(s.item) && f.itemPlayer.empty() &&
+                (!r.heldItems.count(s.item) || s.item == 11885 || (anyStep && !TaskBagsUnclean(f, r))))
             {
                 std::size_t later = static_cast<std::size_t>(-1);
                 if (DeferrableOpenLaterLoot(r, r.step, s.item, &later))
@@ -54228,6 +54647,90 @@ inline void JoinersTick(Run& r, const Facts& f, std::uint32_t dt)
     }
 }
 
+// TortoiseBots.Run.RespawnedPackClears, every tick: the DB spawns this step's fight record saw dead (they outlive the record's
+// own reset on a deferred return), and one event for each respawned spawn the key lets go of.
+inline void RespawnedPackTick(Run& r, const Facts& f)
+{
+    if (!Tuning().respawnedPackClears)
+        return;
+    if (r.stepDeadSpawnsStep != r.step)
+    {
+        r.stepDeadSpawns.clear();
+        r.respawnClearNoted.clear();
+        r.stepDeadSpawnsStep = r.step;
+    }
+    for (auto const& kept : r.stepFightLast)
+        if (kept.second.state == OwnUnitState::Dead && kept.second.spawnId && !r.stepDeadSpawns.count(kept.second.spawnId) &&
+            !r.stepDeadIgnored.count(kept.first))
+            r.stepDeadSpawns[kept.second.spawnId] = static_cast<std::uint32_t>(r.runMs);
+    auto note = [&](std::uint32_t spawnId, std::uint32_t entry, std::uint64_t guid, std::uint32_t respawnSec)
+    {
+        if (!r.respawnClearNoted.insert(spawnId).second)
+            return;
+        Run::EventNote event;
+        event.name = "respawned-pack-cleared";
+        event.why = "respawned-pack-cleared step=" + std::to_string(r.step) + " spawn=" + std::to_string(spawnId) + " entry=" +
+            std::to_string(entry) + " guid=" + GuidArg(guid) + " respawn=" + std::to_string(respawnSec) + "s dead-seen-at=" +
+            std::to_string(r.stepDeadSpawns[spawnId] / 1000) + "s";
+        r.runEvents.push_back(event);
+    };
+    // A guard that fights the party again is the row's to fight: it comes back out of `passed`.
+    for (const UnitFact& u : f.units)
+        if (r.respawnPassed.count(u.guid) && UnitInCombatWithParty(f, u))
+        {
+            r.respawnPassed.erase(u.guid);
+            r.passed.erase(u.guid);
+        }
+    // `passed` is what every pull pick, residue band, leash-back and hold already skips, so the respawned guard is no candidate
+    // for a new pull and no hold, wherever it stands.
+    auto pass = [&](std::uint64_t guid)
+    {
+        if (guid && r.passed.insert(guid).second)
+            r.respawnPassed.insert(guid);
+    };
+    for (const UnitFact& u : f.units)
+        if (RespawnedUnitClears(r, f, u))
+        {
+            note(u.spawnId, u.entry, u.guid, u.spawnRespawnSec);
+            pass(u.guid);
+        }
+    for (const PackSpawnFact& p : f.stepPackSpawns)
+        if (p.alive && !p.engaged && RespawnedSpawnProven(r, p.spawnId, p.respawnSec, p.entry))
+        {
+            note(p.spawnId, p.entry, p.guid, p.respawnSec);
+            pass(p.guid);
+        }
+}
+
+// TortoiseBots.Run.PullStepCapSec: (the clock's start is NotePullCapStart; the pause is PullStepCapTick.)
+inline bool PullStepCapTick(Run& r, const Facts& f, const PlanStep& s)
+{
+    std::uint32_t const cap = Tuning().pullStepCapMs;
+    if (!cap || !r.pullCapStartMs || s.kind != PlanStepKind::Pull || r.runMs + 1 < r.pullCapStartMs ||
+        r.runMs + 1 - r.pullCapStartMs < cap)
+        return false;
+    std::uint64_t const sinceMs = r.runMs + 1 - r.pullCapStartMs;
+    std::size_t kills = 0;
+    for (auto const& kept : r.stepFightLast)
+        if (kept.second.state == OwnUnitState::Dead)
+            ++kills;
+    std::size_t const open = OpenUnits(r, f);
+    std::string hold = StepFightHolds(r, f) ? StepFightHoldNote(r, f) : std::string();
+    if (hold.empty())
+        hold = open ? std::to_string(open) + " unit" + (open == 1 ? "" : "s") + " of the row still stand in the read"
+                    : std::string("nothing in this read holds it");
+    std::string const text = "step " + std::to_string(r.step + 1) + " (pull) went on " + std::to_string(sinceMs / 1000) +
+        " s since its first pull (the cap is " + std::to_string(cap / 1000) + " s), " + std::to_string(kills) + " kill" +
+        (kills == 1 ? "" : "s") + "; " + hold + "; .bot run resume starts the clock again, .bot run skip goes on";
+    Run::EventNote event;
+    event.name = "pull-step-cap";
+    event.why = "pull-step-cap step=" + std::to_string(r.step) + " since=" + std::to_string(sinceMs / 1000) + "s kills=" +
+        std::to_string(kills) + " open=" + std::to_string(open);
+    r.runEvents.push_back(event);
+    Pause(r, text);
+    return true;
+}
+
 inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)
 {
     std::string order;
@@ -54240,6 +54743,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (r.state != State::Running)
         return order;
     LootAheadInCombatMaintenance(r, f, dt);
+    // TortoiseBots.Run.DeferredOpenAnyStep: an object read open leaves its entry; a death on the way back ends the return.
+    DeferredOpenWatchTick(r, f);
     const PlanStep* s = Current(r);
     if (!s)
     {
@@ -54268,6 +54773,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.stepFightJudged.clear();
         r.stepFightForeign.clear();
         r.stepFightLast.clear();
+        r.stepDeadIgnored.clear();
         r.stepFightUnresolved.clear();
         r.stepFightReleased.clear();
         r.stepFightRouteReplay.clear();
@@ -54328,6 +54834,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     r.runMs += dt;
     r.phaseMs += dt;
     StealthBaitClockTick(r, f, dt);
+    if (PullStepCapTick(r, f, *s))
+        return order;
     if (r.portalRow != r.step)
     {
         r.portalMembers.clear();
@@ -55367,6 +55875,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     r.stepFightFled.insert(u.guid);
             }
         }
+    RespawnedPackTick(r, f);
     // The step's fight record (Run::stepFoughtGuids, Run::stepOwnFought): every hostile unit the fight engaged, whichever
     // read listed it, COMPLETE OR NOT. A cut read (the glue's visit budget ran out, engagedRead false) still lists the
     // units it met, and a survivor first met there is the row's own all the same: Gnomeregan's wall (12-05) read 6234
@@ -56431,6 +56940,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         if (r.phase != Phase::AwaitTask && r.phase != Phase::Wait)
             EnterPhase(r, Phase::Begin);
     }
+
+    // TortoiseBots.Run.DeferredOpenAnyStep: out of combat, the item of a deferred open is in a bag: go back to its stand and open
+    // it, then resume this step. The return spends the tick.
+    if (DeferredOpenReturnTick(r, f))
+        return order;
 
     // Loot-ahead: the later loot row's corpse remembered at this fight's end is looted before the rest and the next
     // row's pull (Run::LootAhead). It holds the tick while the bag read or the task answer is awaited.

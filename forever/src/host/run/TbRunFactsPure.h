@@ -626,6 +626,7 @@ struct CreatureObs
     std::uint64_t handle = 0;
     std::uint32_t entry = 0;
     std::uint32_t spawnId = 0;      // Creature::GetSpawnId (0: none or dynamic); UnitFact::spawnId
+    std::uint32_t respawnSec = 0;   // Creature::GetRespawnDelay in seconds (0: none or not read); UnitFact::respawnSec (TortoiseBots.Run.RespawnedPackClears)
     std::uint32_t formOf = 0;       // the entry a script changed it away from: ForeverCore has no such record, so always 0 (not known)
     bool alive = true;
     float x = 0.0f, y = 0.0f, z = 0.0f;
@@ -1045,6 +1046,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.guid = c.handle;
         u.entry = c.entry;
         u.spawnId = c.spawnId;
+        u.spawnRespawnSec = c.respawnSec;
         u.formOf = c.formOf;
         u.distLead = c.distLead;
         u.x = c.x;              // the side the event comes from (HoldStands), and where the tank is sent
@@ -3543,6 +3545,7 @@ inline void ReadHoldUnits(Facts& f, ai::PlanStep const& step, std::vector<Creatu
         u.guid = c.handle;
         u.entry = c.entry;
         u.spawnId = c.spawnId;
+        u.spawnRespawnSec = c.respawnSec;
         u.formOf = c.formOf;
         u.distLead = c.distLead;
         u.x = c.x;              // the side the event comes from (HoldStands), and where the tank is sent
@@ -3789,6 +3792,7 @@ inline void ReadEscortAttackers(Facts& f, StepWorld& w)
         u.guid = c.handle;
         u.entry = c.entry;
         u.spawnId = c.spawnId;
+        u.spawnRespawnSec = c.respawnSec;
         u.formOf = c.formOf;
         u.distLead = c.distLead;
         u.x = c.x;
@@ -3855,6 +3859,65 @@ inline void ReadLootAheadDeadFacts(Facts& f, DungeonRun::Run const& run, StepWor
         all = all && scanned;
     }
     f.lootAheadDeadRead = all;
+}
+
+// TortoiseBots.Run.DeferredOpenAnyStep: the read of every deferred open entry (Run::deferredOpen, then Run::deferredMore) on any
+// step: the party's bags for the open's inputs, whether its object reads open, and a path from the lead bot to the stand it
+// would return to. Kept apart from the current step's task fields; the policy decides (DeferredOpenReturnTick).
+inline void ReadDeferredOpenFacts(Facts& f, DungeonRun::Run const& run, LeadView const& lead, StepWorld& w)
+{
+    using namespace DungeonRun;
+    if (!Tuning().deferredOpenAnyStep || !run.plan || !lead.alive || lead.mapId != run.plan->map)
+        return;
+    auto read = [&](Run::DeferredOpen const& e)
+    {
+        if (!e.active || e.openStep >= run.plan->steps.size())
+            return;
+        ai::PlanStep const& open = run.plan->steps[e.openStep];
+        DeferredOpenRead d;
+        d.openStep = e.openStep;
+        TaskView view;
+        if (w.TaskBags(open, view))
+        {
+            d.bagsRead = true;
+            d.bagsComplete = view.complete;
+            for (BagObs const& b : view.bags)
+            {
+                if (!b.hasStepItem)
+                    continue;
+                ItemHolderFact h;
+                h.name = b.fact.name;
+                h.botGuid = b.fact.guid;
+                h.itemGuid = b.stepItemGuid;
+                h.remainSec = b.stepItemRemainSec;
+                h.eligible = b.fact.away.empty();
+                h.away = b.fact.away;
+                h.holdsAll = true;
+                for (std::uint32_t item : view.inputs)
+                    if (item && std::find(b.fact.held.begin(), b.fact.held.end(), item) == b.fact.held.end())
+                        h.holdsAll = false;
+                d.holders.push_back(h);
+            }
+        }
+        ObjectObs const o = w.ObjectAt(open);
+        d.objectReadable = o.readable;
+        d.objectOpen = o.readable && o.found && o.door && PlanObjectState(o.coreState) == 1;
+        // The way is asked only when a bot carries the item and the party is out of combat: one path a tick at most per entry.
+        if (!d.holders.empty() && !f.anyInCombat)
+        {
+            ai::PlanStep const& stand = e.standStep < run.plan->steps.size() ? run.plan->steps[e.standStep] : open;
+            PathObs const path = w.PathFromLead(stand.x, stand.y, stand.z);
+            d.pathRead = true;
+            float const offset = Dist3(path.endX, path.endY, path.endZ, stand.x, stand.y, stand.z);
+            // A COMPLETE path only: an incomplete one (the way ends short) is no way to walk back on a torch's clock.
+            d.pathOk = path.valid && !path.noPath && !path.incomplete && offset <= 3.0f;
+            d.pathLengthYd = path.lengthYd;
+        }
+        f.deferredOpenReads.push_back(d);
+    };
+    read(run.deferredOpen);
+    for (Run::DeferredOpen const& e : run.deferredMore)
+        read(e);
 }
 
 inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& lead, DungeonRun::MoveProbeCache& probe, StepWorld& w)
@@ -4324,6 +4387,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
         }
     }
     ReadLootAheadDeadFacts(f, run, w);
+    ReadDeferredOpenFacts(f, run, lead, w);
     // The evidence of an event unit's wait or pause (DungeonRun::HeldProbeTick asked): the hold's units wherever they stand
     // within 250 yd, the instance's event data and, on Scarlet Monastery (map 189), the chapel's doors (#959).
     if (run.heldProbeDue && lead.alive)
