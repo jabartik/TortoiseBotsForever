@@ -289,7 +289,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         for needle in ("ai::LedgeHoldRouteCrosses(hold, route)", 'NoteLedgeHold(bot, "route", 0, vertices.back().x'):
             self.assertIn(needle, verdict[:verdict.index("\n}\n")])
         self.assertNotIn("LedgeHoldOfMember(", refused)  # the combat-armed read is not this one
-        row = body(text("forever/src/host/run/TbRun.cpp"), r"bool LedgeHoldRowOfMember\(Player\* member, ai::LedgeHold& out\)")
+        row = body(text("forever/src/host/run/TbRun.cpp"), r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets\)")
         self.assertLess(row.index("!tuning::LedgeHoldOn()"), row.index("Table()"))
         self.assertIn("ai::LedgeHoldRowActive(", row)
         for combat in ("IsInCombat", "LedgeHoldArmed("):
@@ -330,7 +330,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
     def test_r2_the_hold_stays_armed_while_the_run_is_paused_on_the_row(self):
         host = text("forever/src/host/run/TbRun.cpp")
         for name in (r"bool LedgeHoldOfMember\(Player\* member, ai::LedgeHold& out\)",
-                     r"bool LedgeHoldRowOfMember\(Player\* member, ai::LedgeHold& out\)"):
+                     r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets\)"):
             read = body(host, name)
             self.assertIn("rec->run.state != State::Running && rec->run.state != State::Paused", read)
             self.assertNotIn("rec->run.state == State::Running", read)
@@ -387,9 +387,9 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertLess(net.index("LedgeHoldRowOfMember(bot, hold)"), net.index("mm.GetCurrentMovementGeneratorType()"))
         for banned in ("GetPathTo(", "PathGenerator", "GetHeightCompat"):
             self.assertNotIn(banned, net)
-        for needle in ("ai::LedgeHoldNetStops(hold, bot->GetPositionX()", "ai::LedgeHoldNetStops(hold, pet->GetPositionX()",
+        for needle in ("ai::LedgeHoldNetStops(hold, bot->GetPositionX()", "ai::LedgeHoldPetNetStops(petHold, pet->GetPositionX()",
                        "UNIT_STATE_CHARGING", "EFFECT_MOTION_TYPE", "StandLeashExemptMoves()", "StandPullPlayerOrdered(ai, chased)",
-                       "ai->PlayerPetOrdered(pet->GetGUID())", 'std::string("net:") + name', 'std::string("net:pet-") + petName',
+                       'std::string("net:") + name', 'std::string("net:pet-") + petName',
                        "ai::LedgeHoldNetPetRecall(ai, bot, pet,", "mm.MoveIdle()", "bot->StopMoving()"):
             self.assertIn(needle, net)
         remaining = body(impl, r"bool LedgeHoldNetRemaining\(")
@@ -452,7 +452,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertIn("if (type == CHASE_MOTION_TYPE)", tail)
         self.assertNotIn("type == FOLLOW_MOTION_TYPE", tail)
         net = body(impl, r"void ai::LedgeHoldNet\(PlayerbotAI\* ai, Player\* bot\)")
-        self.assertIn("ai::LedgeHoldPetRecallAllowed(hold, pet->GetPositionX()", net)
+        self.assertIn("ai::LedgeHoldPetRecallAllowed(petHold, pet->GetPositionX()", net)
         pet = body(text("ai/playerbot/strategy/actions/GenericActions.cpp"), r"void ai::LedgeHoldNetPetRecall\(")
         self.assertIn("if (!follow)", pet)
         self.assertLess(pet.index("if (!follow)"), pet.index("COMMAND_FOLLOW"))
@@ -474,6 +474,19 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         policy = text("ai/playerbot/policy/combat/LedgeHoldPolicy.h")
         for symbol in ("kLedgeHoldFloorBelowYd = 3.0f", "LedgeHoldFloorBelow", "kLedgeHoldCalmPauseMs = 90000"):
             self.assertIn(symbol, policy)
+
+    # The fourth live try: `.tb pet order defensive` marked the pet as player-ordered and the net skipped it for good.
+    def test_the_net_reads_every_pet_and_guardian_whatever_ordered_it(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        net = body(impl, r"void ai::LedgeHoldNet\(PlayerbotAI\* ai, Player\* bot\)")
+        self.assertNotIn("PlayerPetOrdered", net)
+        self.assertIn("bot->m_Controlled", net)
+        self.assertIn("LedgeHoldPetRowOfMember(bot, petHold)", net)
+        host = text("forever/src/host/run/TbRun.cpp")
+        self.assertIn("rec->run.ledgeHoldFightStep",
+                      body(host, r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets\)"))
+        calm = body(text("runtime/DungeonRunPolicy.h"), r"inline void LedgeHoldCalmTick\(Run& r, const Facts& f, std::uint32_t dt\)")
+        self.assertIn("ai::LedgeHoldFightStepNext(", calm)
 
     def test_every_refusal_is_named_in_the_ledge_hold_event(self):
         impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
