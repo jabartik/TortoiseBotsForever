@@ -1465,6 +1465,19 @@ namespace ai
             return bossEntries_.count(BossKey(map, entry)) != 0;
         }
 
+        // The boss entries of one map (the same set IsBossEntry answers from), sorted. Empty before the seal.
+        std::vector<std::uint32_t> BossEntriesOf(std::uint32_t map) const
+        {
+            std::vector<std::uint32_t> out;
+            if (!Sealed())
+                return out;
+            for (std::uint64_t key : bossEntries_)
+                if (static_cast<std::uint32_t>(key >> 32) == map)
+                    out.push_back(static_cast<std::uint32_t>(key & 0xFFFFFFFFu));
+            std::sort(out.begin(), out.end());
+            return out;
+        }
+
     private:
         static std::uint64_t BossKey(std::uint32_t map, std::uint32_t entry)
         {
