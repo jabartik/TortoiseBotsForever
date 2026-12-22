@@ -189,6 +189,9 @@ void LoadConfig()
     tuning.bodyPullAfterLap = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullBodyAfterLap", defaults.bodyPullAfterLap);
     tuning.packMopUp = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PackMopUp", defaults.packMopUp);
     tuning.hazardRest = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HazardRest", defaults.hazardRest);
+    tuning.crewSweepInsideRadius = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CrewSweepInsideRadius", defaults.crewSweepInsideRadius);
+    tuning.gossipWaitCountsFight = sConfigMgr->GetBoolDefault("TortoiseBots.Run.GossipWaitCountsFight", defaults.gossipWaitCountsFight);
+    tuning.questLootTooFarNext = sConfigMgr->GetBoolDefault("TortoiseBots.Run.QuestLootTooFarNext", defaults.questLootTooFarNext);
     tuning.ammoFreeSlotReserve = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.AmmoFreeSlotReserve",
         sConfigMgr->GetIntDefault("TortoiseBots.Run.AmmoFreeSlotReserve", std::int32_t(defaults.ammoFreeSlotReserve)), 0, 16,
         clamped));

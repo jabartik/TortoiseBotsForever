@@ -59,6 +59,9 @@ DEFAULTS = {
     "StandPullBodyAfterLap": "0",
     "PackMopUp": "1",
     "HazardRest": "0",
+    "CrewSweepInsideRadius": "0",
+    "GossipWaitCountsFight": "0",
+    "QuestLootTooFarNext": "0",
 }
 
 
@@ -137,6 +140,12 @@ class RunTuningWiring(unittest.TestCase):
         pure = (ROOT / "forever" / "src" / "host" / "run" / "TbRunFactsPure.h").read_text()
         read = function_body(pure, r"inline void ReadStepCreatures\(")
         self.assertIn("            if (Tuning().patrollerShotGate)\n                u.patrols = c.ownWaypoint || c.followsWaypointLeader;", read)
+
+    def test_quest_loot_too_far_next_is_read_by_the_policy(self):
+        policy = POLICY.read_text()
+        self.assertIn("Tuning().questLootTooFarNext", policy)
+        tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
+        self.assertIn("bool questLootTooFarNext = false;", tuning)
 
     def test_fight_back_ranged_follow_is_read_by_the_policy(self):
         policy = POLICY.read_text()

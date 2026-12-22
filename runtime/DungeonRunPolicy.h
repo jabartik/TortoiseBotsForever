@@ -1491,6 +1491,7 @@ constexpr std::uint32_t kRegroupGatherMaxMs = 180000; // ... from the farthest w
 // RestLines is the tunable of DungeonRunTuning.h (TortoiseBots.Run.RestLines); its default lines are the ones below.
 static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines default is the run's own lines");
 static_assert(RunTuning{}.standPullAdoptArrival == false, "TortoiseBots.Run.StandPullAdoptArrival default is off");
+static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
@@ -1504,6 +1505,8 @@ static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreU
 static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
 static_assert(RunTuning{}.postClearTetherYd == 0.0f, "TortoiseBots.Run.PostClearTetherYd default is off");
 static_assert(RunTuning{}.hazardRest == false, "TortoiseBots.Run.HazardRest default is off");
+static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
+static_assert(RunTuning{}.gossipWaitCountsFight == false, "TortoiseBots.Run.GossipWaitCountsFight default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -4664,9 +4667,9 @@ struct Run
     // looted while one is here (the row pauses naming it). Cleared with lootQuestRefused (ResetStep).
     std::vector<std::string> lootBagsFull;
     // #1127: the bots on a quest-only row whose loot walk failed unreachable or timeout after a quest-only (or bags-full)
-    // answer was in: the bot never got to the chest, so its need for the contents was never read. The bots still untried are
-    // asked; the row then pauses at the end (LootQuestOnlyAllAnswered) instead of counting the chest as looted. Cleared with
-    // lootBagsFull.
+    // answer was in, and (TortoiseBots.Run.QuestLootTooFarNext) a bot the host refused too-far: the bot never got to the
+    // chest, so its need for the contents was never read. The bots still untried are asked; the row then pauses at the end
+    // (LootQuestOnlyAllAnswered) instead of counting the chest as looted. Cleared with lootBagsFull.
     std::vector<std::string> lootUnreached;
     // gossip with ai::kPlanFlagWaitForNpc (#1008): the wait for an NPC the by-entry search did not find. gossipNoNpcSince: the clock runs
     // (real elapsed ms, ticked by GossipStep) from the first such refusal of the step until it ends; gossipNoNpcMs: that clock, which
@@ -4677,6 +4680,9 @@ struct Run
     std::uint32_t gossipNoNpcMs = 0;
     std::uint32_t gossipRetryMs = 0;
     bool gossipNoNpcWaiting = false;
+    // TortoiseBots.Run.GossipWaitCountsFight: the one last ask after the clock spent the row's timeout (a fight may have used it
+    // up while the NPC arrived). Once armed it is not armed again; gossipRetryMs bounds how long its answer is waited for.
+    bool gossipLastAsked = false;
     std::string gossipNpcWhere; // #1018: where the module's last no-npc answer says the NPC stands alive (the instance script's words), "" none
     // The quest step's own run (QuestStep): the plan step it belongs to, the turn-ins done, whether the next order is the
     // vendor buy, whether the party's hold (passive: no auto-attack, no AoE, no pull) went out for this row, and whether
@@ -6040,6 +6046,8 @@ struct Run
         bool hittable = false; // ... on its last read: attackable or a party member's victim
         bool inRead = false;   // ... and it was in the last tick's read
         std::uint32_t entry = 0; // its entry (the raid boss fight's death exemption counts a plan boss's loss only)
+        // Its one inferred death for leaving the read was granted in this fight (a return to the read does not rearm it).
+        bool missingCredited = false;
     };
     std::unordered_map<std::uint64_t, HpLow> fightHp;
     std::uint32_t fightHpMs = 0;
@@ -7737,6 +7745,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.gossipNoNpcMs = 0;
     r.gossipRetryMs = 0;
     r.gossipNoNpcWaiting = false;
+    r.gossipLastAsked = false;
     r.gossipNpcWhere.clear();
     r.quest = Run::Quest();
     r.taskBot.clear();
@@ -13307,6 +13316,22 @@ inline bool LootUnreachedRefusal(const Run& r, const PlanStep& s, const std::str
         LootUnreachedText(text);
 }
 
+// The host's too-far refusal of a loot order (TbRunTasks.cpp: farther than AiPlayerbot.ReactDistance from the entry's
+// point or the object, or the opening act's own range refusal). Under TortoiseBots.Run.QuestLootTooFarNext a quest-only
+// row treats it like an unreached bot: the bot never read the chest, so it is recorded apart and the next untried bot
+// nearest the chest point is asked, only once a quest-only or bags-full answer is in.
+constexpr const char* kLootTooFarText = "farther from the bot than AiPlayerbot.ReactDistance";
+constexpr const char* kLootTooFarActText = "not close enough to open it";
+inline bool LootTooFarText(const std::string& text)
+{
+    return text.find(kLootTooFarText) != std::string::npos || text.find(kLootTooFarActText) != std::string::npos;
+}
+inline bool LootTooFarRefusal(const Run& r, const PlanStep& s, const std::string& text)
+{
+    return Tuning().questLootTooFarNext && s.kind == PlanStepKind::Loot && (s.flags & ai::kPlanFlagQuestOnlyOk) &&
+        !s.item && r.lootQuestOnly && LootTooFarText(text);
+}
+
 // A quest-only answer is one bot's. LootRefused asks the next living bot (NextLootBot, lootTried); the step is done, with a
 // note, only when every one of them answered quest-only and the step names no item (a step that needs an item pauses naming
 // it as before, after every bot was asked). A bot whose loot walk never reached the chest (#1127) or whose bags were full
@@ -13365,13 +13390,14 @@ inline std::string LootAlreadyOpenNote(const Run& r, const PlanStep& s)
 // the chest. A bot whose loot walk failed unreachable/timeout after such an
 // answer (#1127) is recorded apart as one that never read the chest: the rest
 // are asked, and the row pauses at the end instead of counting it looted.
+// A too-far refusal under TortoiseBots.Run.QuestLootTooFarNext is the same.
 inline void LootRefused(Run& r, const PlanStep& s, const std::string& text)
 {
     r.lootRefusal = text;
     r.lootRights = text.find(kLootRightsText) != std::string::npos || LootWindowEmptyText(text) ||
         (r.lootOrderCorpseGuid && text.find(kLootItemAbsentText) != std::string::npos);
     bool const bagsFull = LootBagsFullRefusal(s, text);
-    bool const unreached = LootUnreachedRefusal(r, s, text); // #1127: read before lootQuestOnly is reassigned
+    bool const unreached = LootUnreachedRefusal(r, s, text) || LootTooFarRefusal(r, s, text); // read before lootQuestOnly is reassigned
     r.lootQuestOnly = LootQuestOnlyText(text) || bagsFull || unreached;
     if (r.lootQuestOnly && !r.lootTried.empty())
     {
@@ -13399,7 +13425,6 @@ constexpr const char* kLootGuidGoneText = "with that GUID is on the bot's map";
 constexpr const char* kLootHandleGoneText = "with that handle is on the group's map";
 constexpr const char* kLootActNoCorpseText = "The object cannot be looted by this bot (on its skip list";
 constexpr const char* kLootWalkGoneText = "invalid-target: The object is gone";
-constexpr const char* kLootTooFarText = "farther from the bot than AiPlayerbot.ReactDistance";
 // "timeout: The bot did not reach the object in time." is the walk stage's budget running out (RemoteCommanderTasks kCodeTimeout): that bot did
 // not get there, which says nothing about the corpse. The act stage's own timeouts ("Loot timed out: ...") are not in this list.
 constexpr const char* kLootWalkFailedTexts[] = {"unreachable", "could not be sent to the object", "not within the object's interaction range",
@@ -16178,7 +16203,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     }
     if (s && s->kind == PlanStepKind::Loot && order.compare(0, 5, "loot ") == 0 &&
         (LootRefusalOpen(answer) || LootQuestOnlyRefusal(*s, answer) || LootBagsFullRefusal(*s, answer) ||
-            LootUnreachedRefusal(r, *s, answer)))
+            LootUnreachedRefusal(r, *s, answer) || LootTooFarRefusal(r, *s, answer)))
     {
         LootRefused(r, *s, "cmd " + order + " refused: " + answer);
         return;
@@ -16284,6 +16309,30 @@ inline std::string RestCapWhyNote(const Run& r)
     if (why.empty())
         return "; the party did not recover";
     return "; it did not wait on: " + why;
+}
+
+// The members under the ordinary end lines at a rest cap pause, so the note names who is short.
+inline std::string RestShortMembers(const Facts& f, const RestLines& lines)
+{
+    std::string out;
+    auto add = [&out](const std::string& name, std::uint32_t value, char const* unit)
+    {
+        if (name.empty())
+            return;
+        if (!out.empty())
+            out += ", ";
+        out += name + " " + std::to_string(value) + " % " + unit;
+    };
+    for (auto const& m : f.members)
+    {
+        if (m.manaPct < (m.healer ? lines.endHealerMana : lines.endMana))
+            add(m.name, m.manaPct, "mana");
+        if (m.healthPct < lines.endHealth)
+            add(m.name, m.healthPct, "health");
+    }
+    if (out.empty())
+        return "";
+    return "; short now: " + out;
 }
 
 TB_RUN_FN const PlanStep* EventHoldAhead(const Run& r);
@@ -38388,8 +38437,6 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
             " for live hostiles before walking to it";
         return true;
     }
-    r.rescueScanMs = 0;
-    r.rescueScanWanted = false;
     float returnPathYd = -1.0f;
     bool returnNearPath = false;
     bool const exempt = WipeOwnStandExempt(r, f, r.standFightBackStandStep);
@@ -38401,10 +38448,52 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     std::vector<StandPackReach> const& standRead = exempt ? standOthers : *read;
     if (exempt ? OwnStandStillHeld(f, pull, s, *read) : StandPointRefused(f, s))
     {
-        Pause(r, "fight-back move clear: a unit still fights at the firing stand of step " + std::to_string(r.step + 1) +
-            " (the party does not walk back into it)");
-        return true;
+        const StandPackReach* blocker = nullptr;
+        const StandPackReach* directBlocker = nullptr;
+        for (const StandPackReach& u : standRead)
+        {
+            if (!LiveHostileHoldsPoint(u, s.x, s.y, s.z))
+                continue;
+            if (!blocker)
+                blocker = &u;
+            if (ai::PlanDistance(s.x, s.y, s.z, u.x, u.y, u.z) <= u.reachYd)
+            {
+                directBlocker = &u;
+                break;
+            }
+        }
+        // A unit inside its own reach holds the stand outright. One only inside the margin is re-read once the full scan
+        // answers; the read may have been stale or the unit may have moved out of reach + margin, and the run only pauses
+        // after kRescueScanWaitMs names the unit that stayed.
+        if (blocker != nullptr && directBlocker == nullptr)
+        {
+            if (r.rescueScanMs < kRescueScanWaitMs)
+            {
+                r.rescueScanMs += dt;
+                if (r.rescueScanMs < kRescueScanWaitMs)
+                {
+                    RequestRescueScan(r, r.step);
+                    r.note = "walk back: reading the firing stand of step " + std::to_string(r.step + 1) +
+                        " for live hostiles before walking to it";
+                    return true;
+                }
+            }
+        }
+        if (blocker != nullptr)
+        {
+            const StandPackReach& held = directBlocker ? *directBlocker : *blocker;
+            float const dist = ai::PlanDistance(s.x, s.y, s.z, held.x, held.y, held.z);
+            Pause(r, "fight-back move clear: the firing stand of step " + std::to_string(r.step + 1) +
+                " is held by entry " + std::to_string(held.entry) + " (handle " + GuidArg(held.guid) + ") at " +
+                Num(held.x) + " " + Num(held.y) + " " + Num(held.z) + ", " + Num(dist) +
+                " yd from the stand (reach " + Num(held.reachYd) + " + margin " + Num(kLiveHostileMarginYd) +
+                " yd): the party does not walk back into it");
+            r.rescueScanWanted = false;
+            return true;
+        }
     }
+    r.rescueScanMs = 0;
+    r.rescueScanWanted = false;
     if (PackOnTheWay(r, f, standRead, f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z))
     {
         Pause(r, "fight-back move clear: a pack holds the way to the firing stand of step " + std::to_string(r.step + 1) +
@@ -41718,7 +41807,8 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             r.pendingMissing = s.item;
         if (s.kind == PlanStepKind::Loot &&
             (LootRefusalOpen(f.taskText) || LootQuestOnlyRefusal(s, f.taskText) || LootBagsFullRefusal(s, f.taskText) ||
-                LootUnreachedRefusal(r, s, f.taskText) || LootWindowEmptyText(f.taskText) ||
+                LootUnreachedRefusal(r, s, f.taskText) || LootTooFarRefusal(r, s, f.taskText) ||
+                LootWindowEmptyText(f.taskText) ||
                 (r.lootOrderCorpseGuid && f.taskText.find(kLootItemAbsentText) != std::string::npos)))
         {
             LootRefused(r, s, kind + " failed: " + f.taskText);
@@ -41975,6 +42065,20 @@ inline void RitualStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t 
         Pause(r, what + ": the bots are free again but the ritual gave no answer (.bot run resume tries it again)");
 }
 
+// The wait-for-NPC clock (#1008): real elapsed time since the first refusal, while the lead bot stands within
+// kGossipWalkYd of the step's point and no approach walk is under way (#1064: an approach walk, or the walk back after a
+// wipe, does not spend the row's timeout). Fight ticks return before GossipStep, so off (today) only GossipStep ticks it;
+// with TortoiseBots.Run.GossipWaitCountsFight on TickBody ticks every running tick (a fight spends it too, and a fight
+// that interrupts an approach is no longer that walk) and GossipStep leaves the tick to TickBody.
+inline void GossipNoNpcClockTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt)
+{
+    if (!r.gossipNoNpcSince)
+        return;
+    bool const walking = r.phase == Phase::Walk && !(Tuning().gossipWaitCountsFight && f.anyInCombat);
+    if (!walking && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kGossipWalkYd)
+        r.gossipNoNpcMs += dt;
+}
+
 // gossip: the lead bot talks to creature `entry` and picks option `param` (the
 // commander's `cmd gossip <entry> <bot> <option>`: the bot walks to the nearest
 // living NPC of the entry within 40 yd of itself, talks to it and picks the
@@ -41999,13 +42103,34 @@ inline void GossipStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t 
     // stands within kGossipWalkYd of the step's point and no approach is under way (#1064): an approach walk (also a hop: a walk
     // whose point is an intermediate hop, continued by ApproachHop), or the walk back after a wipe, does not spend the row's
     // timeout. A walk or hop that arrives leaves the Walk phase (ApproachHop and the walk below), so a busy carrier cannot freeze
-    // the clock on a stale phase.
-    bool const walking = r.phase == Phase::Walk;
-    if (r.gossipNoNpcSince && !walking && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kGossipWalkYd)
-        r.gossipNoNpcMs += dt;
+    // the clock on a stale phase. With TortoiseBots.Run.GossipWaitCountsFight on, TickBody ticks the clock every running tick
+    // (fight ticks reach no step rule), so it is not ticked a second time here.
+    if (!Tuning().gossipWaitCountsFight)
+        GossipNoNpcClockTick(r, f, s, dt);
     // One deadline from the first refusal, whatever the step is doing: a retry in flight that nobody answers, a busy carrier and the gaps
     // between orders all run into it (an answer that arrives this tick is read first: a refusal goes through GossipWaitForNpc, an ACK ends the step).
-    if (r.gossipNoNpcSince && f.taskReply == 0 && r.gossipNoNpcMs >= s.timeoutS * 1000)
+    bool timeoutSpent = r.gossipNoNpcSince && f.taskReply == 0 && r.gossipNoNpcMs >= s.timeoutS * 1000;
+    if (timeoutSpent && Tuning().gossipWaitCountsFight)
+    {
+        // TortoiseBots.Run.GossipWaitCountsFight: a fight may have spent the whole timeout while the NPC arrived, so the first quiet tick
+        // asks once more before the pause (exactly once per step; the retry wait is skipped). The ask's answer is waited for
+        // 2 * kGossipNpcRetryMs, a busy carrier included; a refusal then pauses at once (GossipWaitForNpc, the clock is spent).
+        if (!r.gossipLastAsked)
+        {
+            r.gossipLastAsked = true;
+            r.gossipRetryMs = 0;
+            r.gossipNoNpcWaiting = false;
+            timeoutSpent = false;
+        }
+        else if (r.gossipRetryMs < 2 * kGossipNpcRetryMs)
+        {
+            // The window starts when the lead bot stands at the NPC: the walk back to it (a wipe, an approach) spends none of it.
+            if (r.phase != Phase::Walk && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kGossipWalkYd)
+                r.gossipRetryMs += dt;
+            timeoutSpent = false;
+        }
+    }
+    if (timeoutSpent)
     {
         GossipNpcWaitedOut(r, s);
         return;
@@ -42979,10 +43104,13 @@ inline bool HoldUnitInside(const ai::PlanStep& s, const UnitFact& u)
     return ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z) <= s.radius;
 }
 
-// A unit the sweep may pull: inside the radius and the sweep reach (kHoldSweepReachYd).
+// A unit the sweep may pull: inside the radius plus the sweep reach (kHoldSweepReachYd). With
+// TortoiseBots.Run.CrewSweepInsideRadius a crew-guard row's reach tier stays inside its radius (the landing), so a straggler
+// beyond it waits for the shot tier or the last-resort tier.
 inline bool HoldUnitInSweepReach(const ai::PlanStep& s, const UnitFact& u)
 {
-    return ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z) <= s.radius + kHoldSweepReachYd;
+    bool const insideOnly = (s.flags & ai::kPlanFlagCrewGuard) != 0 && Tuning().crewSweepInsideRadius;
+    return ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z) <= s.radius + (insideOnly ? 0.0f : kHoldSweepReachYd);
 }
 
 // The places of the party on a hold spot (kHoldBehindYd): every living ranged
@@ -51398,7 +51526,8 @@ enum class FightProgress
 // never counts later (Codex review of b466e9ad), though the mark still moves down. A unit's death counts as a new
 // low on the tick it shows: its hp read at 0, or a unit that was hittable on its last read leaving the read (the
 // glue lists living units only; Opus re-review of b466e9ad: a flat boss with an add killed every 30 s paused at
-// 181 s on the tick an add died). The fight is losing hp while any mark of the fight, read this tick or not, set a
+// 181 s on the tick an add died), granted at most once per guid per fight (a unit that blinks out of the read and
+// back at unchanged hp is no fresh death). The fight is losing hp while any mark of the fight, read this tick or not, set a
 // new low within the window. Net loss only, per unit: hp that swings (a healer healing two adds in turn, 60 -> 50
 // -> 60 % out of phase) sets no new low after its first trough (Opus cold review of fa482263), and a fresh add at
 // full hp hides no other unit's loss. A unit keeps its mark for the whole fight, also when it comes back to the
@@ -51483,7 +51612,8 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
             mark.hittable = hittable;
             mark.inRead = true;
         }
-    // A unit hittable on its last read that left the read: dead (or gone from the fight) on this tick.
+    // A unit hittable on its last read that left the read: dead (or gone from the fight) on this tick, counted once per
+    // guid in the fight (a return to the read does not rearm it).
     bool losing = false;
     bool bossLosing = false; // ... a plan boss's mark among them (RaidBossRulesFight's death exemption)
     for (auto& [guid, mark] : r.fightHp)
@@ -51491,8 +51621,11 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
         if (mark.inRead && !seen.count(guid))
         {
             mark.inRead = false;
-            if (mark.hittable && f.engagedRead)
+            if (mark.hittable && f.engagedRead && !mark.missingCredited)
+            {
+                mark.missingCredited = true;
                 newLow(mark);
+            }
         }
         if (mark.fell && now - mark.at <= kFightProgressWindowMs)
         {
@@ -51638,15 +51771,42 @@ inline bool NearWipeLeadLost(const Facts& f)
 // on the way, both tries). Bot-only, never a raid, only with the revive's route return on; the far bring keeps its own
 // gates (out of combat, no attackers, a living lead bot on its floor) and caps. A member that died this wipe is the
 // revive bring's or the route return's (Run::waitFor), never this.
+// #1265 (Scholomance 558, Vectus): a bot revived 30 yd away on the lead bot's floor stays in Run::waitFor (the summon
+// and the revive bring take a member past 40 yd, and the route return is off during the wipe return's regroup), so the
+// gather waited out its 60 s and paused naming it. Once the gather went out, with a complete living roster and no
+// fight, a still waitFor member past kGatherYd and within kReviveBringOutYd is the far bring's once both clocks have
+// reached kStuckSummonMs. A member resting, airborne or in water is no bring.
 inline void NearWipeSurvivorBring(Run& r, const Facts& f)
 {
     if (!r.regroup || !WipeReturnDecided(r) || r.state != State::Running || !f.players.empty() || f.raid.on ||
         !f.reviveRouteReturn || !f.leadAlive)
         return;
+    bool const wipeWaitFor = r.wipeReturnOwed && !r.wipeReturnStandRow && WipeReturnApplies(f) &&
+        r.regroupGatherSent && r.wipeUpMs >= kStuckSummonMs && !f.dead && f.alive == f.total && f.total > 0 &&
+        !f.unreadMemberSlots && f.members.size() == f.total && MemberNamed(f, f.carrier) &&
+        !f.anyInCombat && !f.leadInCombat && !f.leadOffFloor && !f.leadFalling &&
+        !PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ);
+    bool rosterSafe = wipeWaitFor;
+    if (rosterSafe)
+        for (const MemberFact& m : f.members)
+            if (m.offPlanMap || m.otherCopy || m.inCombat || m.attackers > 0)
+            {
+                rosterSafe = false;
+                break;
+            }
     for (const MemberFact& m : f.members)
-        if (!m.name.empty() && m.name != f.carrier && OutOfGather(m) && !m.offPlanMap && !m.otherCopy &&
-            !r.waitFor.count(m.name) && !r.reviveBring.count(m.name) && !r.routeReturn.count(m.name))
+    {
+        if (m.name.empty() || m.name == f.carrier || !OutOfGather(m) || m.offPlanMap || m.otherCopy ||
+            r.reviveBring.count(m.name) || r.routeReturn.count(m.name))
+            continue;
+        auto const still = r.still.find(m.name);
+        bool const stuckWaitFor = rosterSafe && r.waitFor.count(m.name) &&
+            m.yd > kGatherYd && m.yd <= kReviveBringOutYd && !m.resting && !m.airborne && !m.inWater &&
+            !MemberInWater(f, m) && still != r.still.end() && still->second.ms >= kStuckSummonMs &&
+            !MemberMovedByAnotherRule(r, m.name) && !HasActiveSummonWalk(r, m.name) && !r.returnHold.count(m.name);
+        if (!r.waitFor.count(m.name) || stuckWaitFor)
             r.farBringDue.insert(m.name);
+    }
 }
 
 inline bool WipePartyCollapsed(const Facts& f)
@@ -54000,6 +54160,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.note = DoneNote(r);
         return order;
     }
+    // TortoiseBots.Run.GossipWaitCountsFight: the wait-for-NPC clock counts a fight's ticks too (they return before
+    // GossipStep); GossipStep leaves its own tick to this one while the key is on.
+    if (Tuning().gossipWaitCountsFight && s->kind == PlanStepKind::Gossip)
+        GossipNoNpcClockTick(r, f, *s, dt);
     if (s->kind == PlanStepKind::Loot &&
         (r.corpses.count(s->entry) ||
             (r.lootStepCorpse.step == r.step && r.lootStepCorpse.entry == s->entry && r.lootStepCorpse.guid) ||
@@ -57088,7 +57252,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     r.wipeFullRestKeepStep = r.step;
                 Pause(r, "rest cap, the party still short (" + partyReadings() + "): the full rest ended at " +
                          std::to_string(r.restRowMs / 1000) + " s under the ordinary rest lines (90 % health, 80 % healer mana, 60 % mana" +
-                         RestCapWhyNote(r) + "); let the party recover, then .bot run resume (rests again), or .bot run skip");
+                         RestCapWhyNote(r) + RestShortMembers(f, lines) + "); let the party recover, then .bot run resume (rests again), or .bot run skip");
                 AskAdjust(r, AdjustKind::RestRetry);
             }
             else
