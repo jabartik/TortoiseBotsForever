@@ -386,6 +386,7 @@ namespace ai
         static bool PermissivePathWalkable(Movement::PointsArray const& path);
         static bool PermissivePathWalkable(std::vector<WorldPosition> const& path);
         std::vector<WorldPosition> getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath = false) const;
+        std::vector<WorldPosition> PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const;
         std::vector<WorldPosition> getPathStepFrom(const WorldPosition& startPos, const Unit* bot, bool forceNormalPath = false) const;
         std::vector<WorldPosition> GetPathStepFrom(const WorldPosition& startPos, const Unit* bot, bool forceNormalPath = false) const { return getPathStepFrom(startPos, bot, forceNormalPath); }
         std::vector<WorldPosition> getPathFromPath(const std::vector<WorldPosition>& startPath, const Unit* bot, const uint8 maxAttempt = 40) const;
@@ -402,7 +403,9 @@ namespace ai
         float getPathLength(const std::vector<WorldPosition>& points) const { float dist = 0.0f; for (auto& p : points) if (&p == &points.front()) dist = 0; else dist += std::prev(&p, 1)->distance(p); return dist; }
         float GetPathLength(const std::vector<WorldPosition>& points) const { return getPathLength(points); }
 
-        bool ClosestCorrectPoint(float maxRange, float maxHeight = 5.0f, uint32 instanceId = 0);
+        // Land navmesh by default; includeWater probes the water polygons instead (swimming path turns and drift).
+        // includeFlagsOverride replaces the default include flags when nonzero (e.g. ground plus road polygons).
+        bool ClosestCorrectPoint(float maxRange, float maxHeight = 5.0f, uint32 instanceId = 0, bool includeWater = false, uint16 includeFlagsOverride = 0);
         bool GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange = true); //Generic terrain.
         std::vector<WorldPosition> ComputePathToRandomPoint(const Player* bot, const float radius, const bool randomRange = true); //For use with transports.
 

@@ -905,6 +905,51 @@ void TestUpgrade()
     CHECK(LoadJson(Variant("upgrade-bad"), unchanged));
     const MiniJson::Value* schema = unchanged.Find("schema");
     CHECK(schema && schema->text == "dddddddddddddddd");
+
+    // A plan-shaped schema change re-encodes the plan under a new hash; the
+    // fixture's tick plan pointers must follow it.
+    std::string oldPlanSchema = RemoveLine(kDecisionSchemaText, "  hook: std::string");
+    CHECK(oldPlanSchema != kDecisionSchemaText);
+    CHECK(WriteText(gRoot / "base" / "schemas" / "ffffffffffffffff.txt", oldPlanSchema));
+    MiniJson::Value oldPlan;
+    CHECK(LoadJson(gPlanPath, oldPlan));
+    for (auto& entry : oldPlan.obj)
+        if (entry.first == "plan")
+            for (auto& planField : entry.second.obj)
+                if (planField.first == "body")
+                    for (auto& bodyField : planField.second.obj)
+                        if (bodyField.first == "steps")
+                            for (auto& step : bodyField.second.arr)
+                                step.obj.erase(std::remove_if(step.obj.begin(), step.obj.end(),
+                                    [](auto const& f) { return f.first == "hook"; }), step.obj.end());
+    std::filesystem::path const planChanged = gRoot / "base" / "plan-changed.json";
+    CHECK(WriteText(planChanged, MiniJson::Raw(oldPlan)));
+    MiniJson::Value planRoot;
+    CHECK(LoadJson(gBaseFixture, planRoot));
+    for (auto& entry : planRoot.obj)
+    {
+        if (entry.first == "schema")
+            entry.second = VString("ffffffffffffffff");
+        else if (entry.first == "plan")
+            entry.second = VString(planChanged.string());
+        else if (entry.first == "planHash")
+            entry.second = VString("1111111111111111");
+        else if (entry.first == "ticks")
+            for (auto& tick : entry.second.arr)
+                for (auto& field : tick.obj)
+                    if (field.first == "run" || field.first == "post")
+                        for (auto& runField : field.second.obj)
+                            if (runField.first == "plan" && runField.second.kind == MiniJson::Value::Object)
+                                for (auto& planField : runField.second.obj)
+                                    if (planField.first == "hash")
+                                        planField.second = VString("1111111111111111");
+    }
+    CHECK(WriteVariant("upgrade-plan", planRoot));
+    CHECK(UpgradeFixture(Variant("upgrade-plan").string(), err, summary));
+    Fixture planUpgraded;
+    CHECK(LoadFixture(Variant("upgrade-plan").string(), planUpgraded, err));
+    planUpgraded.status = "fixed";
+    CHECK(Replay(planUpgraded).pass);
 }
 
 void TestWhy()

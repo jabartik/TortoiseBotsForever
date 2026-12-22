@@ -342,8 +342,9 @@
     }));
   }
 
-  // opts carries what the caller remembers between reports of one fight: priorPhase (the phase this fight last showed) and
-  // phaseAt (the phase-start map, only while it belongs to the same fight).
+  // opts carries what the caller remembers between reports of one fight: priorPhase (the phase this fight last showed),
+  // phaseAt (the phase-start map, only while it belongs to the same fight), phaseRepeats (phases re-entered) and
+  // phaseSince (each repeated phase's current-cycle evidence bound: the last confirmed intervening phase's time).
   function model(table, mob, events, fightStartMs, nowMs, opts) {
     const t = table === undefined ? cache : table;
     if (!t || !mob) return null;
@@ -353,7 +354,8 @@
     const evs = eventList(events);
     const start = num(fightStartMs) || 0, now = num(nowMs) == null ? start : num(nowMs);
     const elapsed = Math.max(0, now - start);
-    const ph = phaseOf(b, mob, priorPhase);
+    // A ghost row is a boss the reports no longer carry: it says nothing about the phase, so keep the last observed one.
+    const ph = mob.ghost ? { phase: priorPhase == null ? null : priorPhase, latched: false } : phaseOf(b, mob, priorPhase);
     const countsFor = (e, sid) => {
       if (e.sid !== sid) return false;
       if (e.sid === null || e.t === null) return false;
@@ -362,13 +364,31 @@
       if (!slots || slots.length <= 1) return true;
       return e.e === null || e.e === b.entry || !slots.some((s) => s.boss.entry === e.e);
     };
-    // The first fight-relative moment each phase was seen. A caller that keeps the map across reports gets the phase's
-    // start; the first report that showed the phase records it, so a from= window starts up to one report late. A ghost
-    // row (a boss the reports no longer carry) says nothing about the phase and records no start.
+    // The fight-relative moment each phase was entered: the first report that shows a phase records it, and a phase
+    // re-entered after another (priorPhase differs) records the new entry and marks the phase repeated, so a from= timer
+    // starts over on a repeat cycle. That is the exception to the first-entry behavior: the first observation's time is
+    // only when the dashboard saw the phase, not its true entry, so casts or sightings already recorded before it stay in
+    // that first cycle. A ghost row (a boss the reports no longer carry) says nothing about the phase and records no start.
     let phaseTimes = opts && opts.phaseAt && typeof opts.phaseAt === "object" ? opts.phaseAt : null;
-    if (phaseTimes && !mob.ghost && ph.phase && !Object.prototype.hasOwnProperty.call(phaseTimes, ph.phase)) {
-      phaseTimes = Object.assign({}, phaseTimes);
-      phaseTimes[ph.phase] = elapsed;
+    let phaseRepeats = opts && opts.phaseRepeats && typeof opts.phaseRepeats === "object" ? opts.phaseRepeats : null;
+    let phaseSince = opts && opts.phaseSince && typeof opts.phaseSince === "object" ? opts.phaseSince : null;
+    if (phaseTimes && !mob.ghost && ph.phase) {
+      const hadPhase = Object.prototype.hasOwnProperty.call(phaseTimes, ph.phase);
+      const reentered = priorPhase != null && priorPhase !== ph.phase;
+      const priorAt = priorPhase != null && Object.prototype.hasOwnProperty.call(phaseTimes, priorPhase)
+        ? phaseTimes[priorPhase] : null;
+      if (!hadPhase || reentered) {
+        phaseTimes = Object.assign({}, phaseTimes);
+        phaseTimes[ph.phase] = elapsed;
+        if (hadPhase && reentered) {
+          phaseRepeats = Object.assign({}, phaseRepeats || {});
+          phaseRepeats[ph.phase] = true;
+          // The new cycle's casts can arrive before the first report that shows the phase: the last confirmed
+          // intervening phase (observed before the transition) is the evidence bound, not this report's clock.
+          phaseSince = Object.assign({}, phaseSince || {});
+          phaseSince[ph.phase] = priorAt != null ? priorAt : elapsed;
+        }
+      }
     }
     const seenAt = {}, castAt = {};
     evs.forEach((e) => {
@@ -395,17 +415,28 @@
       const lastMs = seen ? Math.max(0, now - (start + at)) : null;
       let next = null;
       if (!flags.hpBelow) {
-        if (seen) {
+        const fromStart = flags.from && phaseTimes && Object.prototype.hasOwnProperty.call(phaseTimes, flags.from)
+          ? phaseTimes[flags.from] : null;
+        // Only a repeated phase has a previous cycle to shut out: the core resets that ability's first timer on every
+        // entry into the phase, while a first observation records the observation time and any already-observed cast
+        // or sighting before it belongs to the current cycle. A repeated phase uses the last confirmed intervening
+        // phase's time when known, so a cast received before the new phase's first report still anchors its cycle.
+        const cycleStart = flags.from && phaseRepeats && phaseRepeats[flags.from]
+          ? (phaseSince && Object.prototype.hasOwnProperty.call(phaseSince, flags.from) ? phaseSince[flags.from] : fromStart)
+          : null;
+        const seenInPhase = seen && (cycleStart === null || at >= cycleStart);
+        if (seenInPhase) {
           if (a.repeatMax > 0) {
             // A dur= row's aura ends with the cast, so the window counts from the latest cast; a later ab/da/dr
             // sighting is a fade or refresh, not a new cast. Without any cast event the sighting is the best anchor.
             const dur = flags.dur || 0;
-            const anchor = dur && a.sid in castAt ? castAt[a.sid] : at;
+            const cast = dur && a.sid in castAt && (cycleStart === null || castAt[a.sid] >= cycleStart) ? castAt[a.sid] : null;
+            const anchor = cast !== null ? cast : at;
             next = { lo: anchor + dur + a.repeatMin, hi: anchor + dur + a.repeatMax, at: elapsed };
           }
         } else if (flags.from) {
-          next = phaseTimes && Object.prototype.hasOwnProperty.call(phaseTimes, flags.from) && a.first > 0
-            ? { lo: phaseTimes[flags.from] + a.first, hi: phaseTimes[flags.from] + a.first, at: elapsed }
+          next = fromStart !== null && a.first > 0
+            ? { lo: fromStart + a.first, hi: fromStart + a.first, at: elapsed }
             : null;
         } else if (a.first > 0) next = { lo: a.first, hi: a.first, at: elapsed };
       }
@@ -441,6 +472,8 @@
       phase: ph.phase,
       phaseLatched: !!ph.latched,
       phaseAt: phaseTimes,
+      phaseRepeats: phaseRepeats,
+      phaseSince: phaseSince,
       auras: auraList(mob),
       flags: str(mob.uf),
       flagWords: flagText(mob.uf),

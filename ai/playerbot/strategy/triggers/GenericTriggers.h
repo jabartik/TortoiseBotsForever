@@ -1493,6 +1493,15 @@ namespace ai
         virtual bool IsActive() override;
     };
 
+    // #1265: the bot stands in magma (or a liquid that names a damage spell) and nothing in the leave-the-magma rule's yield list holds it
+    // (ai::LeaveMagmaWantedNow). The first read of a dry bot is the core's cached liquid status: no terrain query.
+    class StandingInMagmaTrigger : public Trigger
+    {
+    public:
+        StandingInMagmaTrigger(PlayerbotAI* ai) : Trigger(ai, "standing in magma", 1) {}
+        virtual bool IsActive() override;
+    };
+
     // racials
 
     class BerserkingTrigger : public BoostTrigger
@@ -1515,6 +1524,11 @@ namespace ai
         virtual bool IsActive() override
         {
             if (AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.almostFullHealth)
+                return false;
+
+            // Any action or hit cancels Cannibalize: in a fight it only costs the bot its turn (a tank stood
+            // channelling instead of holding threat), so it is a rest between pulls only.
+            if (bot->IsInCombat())
                 return false;
 
             std::list<ObjectGuid> corpses = context->GetValue<std::list<ObjectGuid> >("nearest corpses")->Get();

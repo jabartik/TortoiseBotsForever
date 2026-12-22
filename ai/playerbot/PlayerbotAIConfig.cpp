@@ -259,7 +259,7 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     dungeonRunStandPullLosPause = config.GetBoolDefault("AiPlayerbot.DungeonRunStandPullLosPause", false);
     dungeonRunStandPullLeash = config.GetBoolDefault("AiPlayerbot.DungeonRunStandPullLeash", true);
     dungeonRunStandPullPetStay = config.GetBoolDefault("AiPlayerbot.DungeonRunStandPullPetStay", false);
-    dungeonRunAutoCc = config.GetBoolDefault("AiPlayerbot.DungeonRunAutoCc", false);
+    dungeonRunAutoCc = config.GetBoolDefault("AiPlayerbot.DungeonRunAutoCc", true);   // #1296: on by default in dungeons
     dungeonRunAutoCcAbove = static_cast<uint32>(std::min(40, std::max(2,
         config.GetIntDefault("AiPlayerbot.DungeonRunAutoCcAbove", 2))));
     dungeonRunLowKillFirstPct = static_cast<uint32>(std::min(60, std::max(0,
@@ -853,6 +853,8 @@ bool PlayerbotAIConfig::Initialize()
     combatTickBudgetUs = (uint32)config.GetIntDefault("AiPlayerbot.CombatTickBudgetUs", 15000);
     if (combatTickBudgetUs > 0 && combatTickBudgetUs < 1000) combatTickBudgetUs = 1000;
     if (combatTickBudgetUs > 100000) combatTickBudgetUs = 100000;
+    tickBudgetMaxUs = (uint32)config.GetIntDefault("AiPlayerbot.TickBudgetMaxUs", 60000);
+    if (tickBudgetMaxUs > 200000) tickBudgetMaxUs = 200000;
     targetWorldTickMs = (uint32)config.GetIntDefault("AiPlayerbot.TargetWorldTickMs", 100);
     if (targetWorldTickMs > 1000) targetWorldTickMs = 1000;
 
@@ -1110,9 +1112,10 @@ bool PlayerbotAIConfig::Initialize()
     campChancePct = (uint32) config.GetIntDefault("AiPlayerbot.CampChancePct", 15);
     campNightChancePct = (uint32) config.GetIntDefault("AiPlayerbot.CampNightChancePct", 30);
     campMinLevel = (uint32) config.GetIntDefault("AiPlayerbot.CampMinLevel", 10);
-    campSitDurationSec = (uint32) config.GetIntDefault("AiPlayerbot.CampSitDurationSec", 1200);
-    campKeepRestedXp = config.GetBoolDefault("AiPlayerbot.CampKeepRestedXp", false);
-    campJoinChancePct = (uint32) config.GetIntDefault("AiPlayerbot.CampJoinChancePct", 10);
+    campSitDurationSec = (uint32) config.GetIntDefault("AiPlayerbot.CampSitDurationSec", 900);
+    campCooldownMin = (uint32) config.GetIntDefault("AiPlayerbot.CampCooldownMin", 60);
+    campRoadsideEnabled = config.GetBoolDefault("AiPlayerbot.CampRoadsideEnabled", false);
+    campJoinChancePct = (uint32) config.GetIntDefault("AiPlayerbot.CampJoinChancePct", 30);
     campJoinMinSec = (uint32) config.GetIntDefault("AiPlayerbot.CampJoinMinSec", 60);
     campJoinMaxSec = (uint32) config.GetIntDefault("AiPlayerbot.CampJoinMaxSec", 180);
     campGreetChancePct = (uint32) config.GetIntDefault("AiPlayerbot.CampGreetChancePct", 15);
@@ -1581,6 +1584,7 @@ bool PlayerbotAIConfig::Initialize()
     // Startup-only on purpose (not in LoadDungeonRunKeys): the key shapes the reaction engine's trigger list, which
     // is built when an engine inits, so `.reload config` must not change it under live engines; a restart applies it.
     raidReactions = config.GetBoolDefault("AiPlayerbot.RaidReactions", false);
+    magmaChaseRouteGuard = config.GetBoolDefault("AiPlayerbot.MagmaChaseRouteGuard", false);
     LoadDungeonRunKeys();
     avoidCreatureAuras = config.GetBoolDefault("AiPlayerbot.AvoidCreatureAuras", true);
     allowRepairedTaxiPaths = config.GetBoolDefault("AiPlayerbot.AllowRepairedTaxiPaths", false);
@@ -1609,10 +1613,13 @@ bool PlayerbotAIConfig::Initialize()
     petAutoTrainAlts = config.GetBoolDefault("AiPlayerbot.PetAutoTrainAlts", false);
     autoDoQuests = config.GetBoolDefault("AiPlayerbot.AutoDoQuests", true);
     autoShareConjuredOnTrade = config.GetBoolDefault("AiPlayerbot.AutoShareConjuredOnTrade", true);
+    partyHealthstones = config.GetBoolDefault("AiPlayerbot.PartyHealthstones", true);
     generateTravelNodes = config.GetBoolDefault("AiPlayerbot.GenerateTravelNodes", true);
     travelGraphBuildPause = static_cast<uint32>(std::min(1000, std::max(0, config.GetIntDefault("AiPlayerbot.TravelGraphBuildPause", 5))));
     generateFishLocations = config.GetBoolDefault("AiPlayerbot.GenerateFishLocations", false);
     asyncTravelPartitions = config.GetBoolDefault("AiPlayerbot.AsyncTravelPartitions", false); // false = travel/terrain lookups on main thread only (crash-safe on cores without concurrent terrain load)
+    travelPathWorkers = std::min(16, std::max(-1, config.GetIntDefault("AiPlayerbot.TravelPathWorkers", -1)));
+    travelPathSliceUs = static_cast<uint32>(std::min(50000, std::max(1000, config.GetIntDefault("AiPlayerbot.TravelPathSliceUs", 8000))));
     if (generateFishLocations)
     {
         sLog.outError("TortoiseBots: fish-location generation is disabled because the pinned core PathInfo has no area query; use persisted locations or direct fishing.");

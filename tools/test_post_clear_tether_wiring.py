@@ -96,12 +96,13 @@ class PolicyAndGlue(unittest.TestCase):
         self.assertLess(body.index("ArmPostClearTether(r, f, s);"), body.index("NextStep(r,"))
 
     def test_tether_glue_reads_post_clear_inside_no_leash(self):
-        glue = text("forever/src/host/run/TbRun.cpp")
-        body = function_body(glue, "bool FightTetherOfMember(Player* member, ai::FightTether& out)")
+        # The read lives in run::facts::FightTetherRead (the host calls it); the post-clear override sits inside its no-leash branch.
+        glue = text("forever/src/host/run/TbRunFactsPure.h")
+        body = function_body(glue, "inline bool FightTetherRead(")
         anchor = body.index("if (!leash.on)")
-        self.assertIn("DungeonRun::PostClearTetherFor(rec->run)", body[anchor:])
+        self.assertIn("DungeonRun::PostClearTetherFor(run)", body[anchor:])
         self.assertIn("ai::FightTetherApplyPostClear(", body[anchor:])
-        self.assertLess(body.index("if (!leash.on)"), body.index("DungeonRun::PostClearTetherFor(rec->run)"))
+        self.assertLess(body.index("if (!leash.on)"), body.index("DungeonRun::PostClearTetherFor(run)"))
 
     def test_reset_step_does_not_touch_post_clear(self):
         policy = text("runtime/DungeonRunPolicy.h")

@@ -32,7 +32,8 @@ class Events(unittest.TestCase):
     def test_all_five_rows_spawns_references_widths(self):
         for name in H.PLANS:
             with self.subTest(plan=name):
-                _, _, errors = T.check(*self.files[name])
+                file_path, map_id = self.files[name]
+                _, _, errors = T.check(file_path, map_id, name)
                 self.assertEqual(errors, [])
 
     def test_regeneration_bytes(self):

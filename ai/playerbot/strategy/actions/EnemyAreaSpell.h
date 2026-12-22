@@ -3,8 +3,16 @@
 
 #include <algorithm>
 
+class PlayerbotAI;
+
 namespace ai
 {
+    // The ground point an area spell is cast at (the densest cluster, else the target), the one place both the cast
+    // (PlayerbotAISpells.cpp) and the cast-start crowd-control guard (GenericSpellActions.cpp BreaksCcInArea) read, so the
+    // guard judges the point the spell lands on. False for a spell with no destination or when there is no point.
+    // Defined in TargetValue.cpp.
+    bool AreaSpellGroundPoint(PlayerbotAI* ai, SpellInfo const* spellInfo, Unit* target, float& x, float& y, float& z);
+
     // Whether `spellInfo` damages enemies in an area. The ACTION_THREAT_AOE mark covers almost no real area spell in
     // this tree (only blizzard carries it), so keying a veto on the mark alone lets flamestrike, volley, hurricane and
     // the like through: detect area damage from the spell data instead, any effect enumerating enemy units in an area.

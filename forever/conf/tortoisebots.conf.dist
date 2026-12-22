@@ -646,7 +646,8 @@ TortoiseBots.World.PoolShareMobs.GiveUpSeconds = 600
 #                     and challenge/accept bot-vs-bot duels in dueling areas (city gates), except while the bot is in a
 #                     player's party or a `.tb run`. Also lets a free bot within
 #                     150 yd of a riding trainer or its race's mount vendor learn riding and buy the mount with its own
-#                     gold (normal at 40, epic at 60); nothing is granted.
+#                     gold (normal at 40, epic at 60), and a warlock buy the Grimoire its demon is missing from a demon trainer within 150 yd;
+#                     nothing is granted.
 #        Default:     1
 #
 
@@ -1007,6 +1008,17 @@ TortoiseBots.Pool.TargetOnline = 20
 #
 
 TortoiseBots.Pool.LoginsPerMinute = 1800
+
+#
+#    TortoiseBots.LoginsPerPass
+#        Description: At most this many loaded bot characters enter the world per world tick (pool, hired and alt bots). The
+#                     character load runs in the background, so logins started together finish together; each entry costs
+#                     20-50 ms of world-thread work, and several in one tick stall the world. The others wait a tick or two.
+#                     0 = no limit. 0 to 100.
+#        Default:     1
+#
+
+TortoiseBots.LoginsPerPass = 1
 
 #
 #    TortoiseBots.Pool.SessionMinutes.Min / .Max
@@ -1479,7 +1491,9 @@ TortoiseBots.Run.RefusedTeleportRetry = 0
 #        Description: A pull or boss row the run walked past while its pack was stealthed stays a live unpulled pack
 #                     (the held lead's target bounds refuse its camp) until the pack dies in a later fight. On, the row
 #                     leaves that set once the glue proves the pack dead: a unit of the row's entries in its camp read
-#                     dead, with no live unit of its entries in the fight. Off, the row stays counted as unpulled.
+#                     dead, with no live unit of its entries in the fight, a complete combat read while the party fights,
+#                     and no other pull or boss row listing that unit's entry at that place. Off, the row stays counted
+#                     as unpulled.
 #                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
@@ -1797,6 +1811,76 @@ TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 
 TortoiseBots.Run.PatrolGateDirection = 0
 
+#
+#    TortoiseBots.Run.RepullSharedSpawns
+#        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns
+#                     (a copied row, a second try at a pack) owns those spawns and is an ordinary pull row: the pack is pulled when
+#                     its units are alive and counted cleared when they are dead, by the same rules as any row, with three
+#                     differences: a fresh target must be one of its spawns (or of their formation); a row whose whole pack reads dead
+#                     is done before any approach; a row that ends with a spawn alive or not read leaves as not cleared. Off keeps today's
+#                     skip of every such row as not-cleared. The start event `zero-match` names these rows either way, and a
+#                     `repull` event says when the run reaches one that owns spawns. Re-read on .reload config, but a run takes the
+#                     value when it starts and keeps it: a running run is not changed, the next run started uses the new value from
+#                     its next tick on. A plan reload during a run takes the binding again.
+#        Default:     0
+#
+
+TortoiseBots.Run.RepullSharedSpawns = 0
+
+#
+#    TortoiseBots.Run.DeferredOpenAnyStep
+#        Description: A deferred stand + open pair (the open's item is missing and a later keeper loot row can supply it) is
+#                     kept in a list, so a second deferred open never overwrites the first, and it is returned to at ANY step,
+#                     not only at a later loot row: out of combat, with a complete bag read that shows a living bot holding
+#                     the item with at least 90 s left on it (an item with no duration always counts), the open's object still
+#                     unopened and a path to its stand, the run walks back, opens, and resumes the step it came from (its
+#                     fight and re-pull counters kept). At most two such returns are made per deferred open; a death or wipe
+#                     on the way back ends the return and the old behaviour applies. An entry goes when its object reads open,
+#                     wherever it was opened from. The torch hand-over to a later loot row also reads the current complete
+#                     bag read instead of the run's remembered hold, so an expired torch no longer blocks it. Events
+#                     deferred-open-return, deferred-open-done and deferred-open-given-up say each decision. Off keeps today's
+#                     single deferral, the loot-row return and the remembered hold. Re-read on .reload config; a running run
+#                     uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.DeferredOpenAnyStep = 0
+
+#
+#    TortoiseBots.Run.TorchBodyMarginYd
+#        Description: The margin (yd) added to a live hostile's aggro reach when it vetoes the body of a loot row whose item a
+#                     LATER open row of the plan needs (the Lyceum torch). 8 is the old veto (kLiveHostileMarginYd); a smaller
+#                     value lets the keeper's body be looted with another pack standing just outside its reach. 0 to 8, other
+#                     loot rows keep 8. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     8
+#
+
+TortoiseBots.Run.TorchBodyMarginYd = 8
+
+#
+#    TortoiseBots.Run.RespawnedPackClears
+#        Description: A pull or kill row does not hold again on a spawn that came back (a new creature of a spawn the run saw
+#                     dead during THIS step) when that spawn's respawn time is 60 s or less. Never for a unit still in combat
+#                     with the party, a boss row, or a kill_first unit. A unit of another row that joined and went home alive is
+#                     not part of this key. An event respawned-pack-cleared names each spawn. Off keeps today's hold on every
+#                     living unit of the row. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RespawnedPackClears = 0
+
+#
+#    TortoiseBots.Run.PullStepCapSec
+#        Description: A pull row that has run this many seconds since its first pull (kills included, not restarted by a
+#                     fight) pauses with a text naming the row, the seconds, the kills and what still holds it. 0 is off (an
+#                     hour at most). Re-read on .reload config; a running run uses the new value on its next tick. The
+#                     clock starts over at a resume, skip, wipe or step change.
+#        Default:     0
+#
+
+TortoiseBots.Run.PullStepCapSec = 0
+
+#
 #    TortoiseBots.Run.IgnoreUnattackable
 #        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
 #                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once
@@ -2191,6 +2275,57 @@ TortoiseBots.Player.Revive = 1
 
 TortoiseBots.Player.ReviveTestMode = 0
 
+#
+#    TortoiseBots.Player.DungeonTeleport
+#        Description: The player `.bot dungeon list|<dungeon>` verb: teleport the caller to a dungeon's meeting stone (or
+#                     outside its entrance when it has none), then summon the party bots that `.bot summon` would bring once
+#                     the caller has landed. 1 = players may use it; 0 = only GameMasters may (a player is told `disabled`).
+#                     It needs at least DungeonTeleportMinGroup online group members and, when
+#                     DungeonTeleportRequireRoles = 1, at least 1 tank, 1 healer and 3 damage dealers. Only the engine
+#                     build has it.
+#        Default:     1
+#
+
+TortoiseBots.Player.DungeonTeleport = 1
+
+#
+#    TortoiseBots.Player.DungeonTeleportCooldown
+#        Description: Seconds a character waits between dungeon teleports, 0 to 3600 (a higher value is clamped to 3600).
+#                     GameMasters are not held by it.
+#        Default:     60
+#
+
+TortoiseBots.Player.DungeonTeleportCooldown = 60
+
+#
+#    TortoiseBots.Player.DungeonTeleportMinGroup
+#        Description: Minimum online members in the caller's group (a caller with no party counts as one), 0 to 40. A higher
+#                     value is clamped to 40. GameMasters skip it.
+#        Default:     5
+#
+
+TortoiseBots.Player.DungeonTeleportMinGroup = 5
+
+#
+#    TortoiseBots.Player.DungeonTeleportRequireRoles
+#        Description: When 1, a dungeon teleport also needs at least 1 tank, 1 healer and 3 damage dealers in the caller's
+#                     group (each member counts once, as tank, then healer, then damage). GameMasters skip it.
+#        Default:     1
+#
+
+TortoiseBots.Player.DungeonTeleportRequireRoles = 1
+
+#
+#    TortoiseBots.Player.BossPlans
+#        Description: Players may set how the bots play a boss (kill order, area spells, fear, other crowd control, the
+#                     tank's position), in the addon's Boss plans view or with `.bot tactics`. The leader's plan counts for
+#                     the whole group. 1 = plans are applied; 0 = no plan is applied and the Boss plans entry is hidden, the
+#                     stored plans are kept. Reloadable: a change works at once, also in combat.
+#        Default:     1
+#
+
+TortoiseBots.Player.BossPlans = 1
+
 #    --- Multi-user objects: bots fill them (#14) ---
 #
 #    TortoiseBots.RitualFill.Enable
@@ -2332,16 +2467,18 @@ TortoiseBots.AutoFood = 1
 
 #
 #    TortoiseBots.RaidConsumables
-#        Description: Raid consumables for bots (issue #22): 0 off (default), 1 items, 2 free. With 1 a bot keeps up a flask
-#                     (or a battle and a guardian elixir), a food buff and a weapon stone or oil for its role, using only
-#                     items already in its bags: nothing is bought, mailed or created. With 2 the same buffs are a triggered
+#        Description: Raid consumables for bots (issue #22): 0 off (default), 1 items, 2 free. With 1 a bot keeps up a flask,
+#                     both elixirs, a food buff and a weapon stone or oil for its role, using only items already in its bags:
+#                     nothing is bought, mailed or created. With 2 the same buffs are a triggered
 #                     cast of the table's spell on the bot (no item), for owners who only want the result. Raid maps only
 #                     (see .Dungeons), never a battleground, out of combat, at or above the row's level; the food category
 #                     is also due in the open world while .LevellingFood is on and the bot is below the maximum level.
-#                     A held flask covers
-#                     both elixir slots, a held elixir keeps the flask away, and the core's spell groups decide the
-#                     stacking, so only a category that is actually missing is applied. A weapon stone or oil goes only on
-#                     the weapon family its row names (sharpen stones on bladed weapons, oils on any) and is used on the
+#                     Forever stacks a flask with the elixirs, so a held flask does not keep them away; the core's spell
+#                     groups decide the rest (one flask at a time, each stat at its highest amount), so a category that is
+#                     actually missing is the only one applied, and a row whose buff would add nothing on the bot (a weaker
+#                     elixir than the one already up, an elixir whose stat a raid buff covers) is skipped for the next row or
+#                     category. A weapon stone or oil goes only on the weapon family its
+#                     row names (sharpen stones on bladed weapons, oils on any) and is used on the
 #                     equipped main-hand weapon, refused when that weapon does not fit; a use the game refuses waits 30
 #                     seconds before it is tried again. A temporary enchantment counts as the slot being kept only when it
 #                     is one of the table's own (a rogue poison or a shaman imbue does not). Roles: tank, melee, ranged,

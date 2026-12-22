@@ -2,22 +2,32 @@
 id: play-dungeons-sunken-temple
 title: Sunken Temple Guide
 category: play
-summary: The cleared Sunken Temple route for the run leader, with its eight legs, 101 pull groups, six boss steps, the Jammal'an room and Hakkar patroller holds, the Eranikus sweep, the level-54 full-run proof, its keys, its known spots and its limits.
+summary: "The Sunken Temple route for the run leader, with its eight legs, 101 pull groups, six boss steps, the Jammal'an room and Hakkar patroller holds, the Eranikus sweep, the level-54 full run, its keys, its known spots and its limits."
 tags: [guide, dungeon, sunken-temple, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
   - play-dungeons-and-raids
   - play-dungeon-run-leader
   - play-known-limitations
+plan: sunken_temple
+map: 109
+dungeon: Sunken Temple
+order: 3
+reference_order: 26
+level: 54
+status: "Full run to the end on 2026-12-18 (started 2026-12-17) at level 54: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+players_blurb: "The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits."
+guide_blurb: "the eight legs, 101 pull groups and six bosses, run to the end at level 54"
+reference_bosses: "Atal'alarion (8580, statue event hold), Jammal'an the Prophet (5710), Weaver (5720), Dreamscythe (5721), Morphaz (5719), Shade of Eranikus (5709)"
 ---
 
 # Sunken Temple Guide
 
-Status: cleared — a bot run finished the whole plan with every boss dead (level 54); the tank never died, and one member died at the Shade of Eranikus.
+Status: full run to the end on 2026-12-18 (started 2026-12-17) at level 54: 0 wipes, 0 pauses, 0 helps, 0 deaths.
 
-Sunken Temple is a five-man dungeon of map 109. The `sunken_temple` plan is cleared end to end: a full self-driven run
+Sunken Temple is a five-man dungeon of map 109. The `sunken_temple` plan has been run end to end: a full self-driven run
 finished all 4357 steps and all 101 pull groups, with every boss dead, 0 wipes, 0 pauses, 0 helps and 0 assertions.
-The tank survived the whole run; one member died, at the Shade of Eranikus (step 4356).
+Nobody died, the tank included (the Shade of Eranikus was killed without a death).
 
 - **Recommended level:** 54 (the proof ran a level-54 party).
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank, a priest, a
@@ -93,7 +103,7 @@ run. A pause is not a wipe: the proof had none.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-16 | level 54 | CLEARED: plan done end to end, 4357 of 4357 steps, every boss dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, the tank never died, 1 member death at the Shade of Eranikus (step 4356). |
+| Full run, 2026-12-18 (started 2026-12-17) | level 54 | Plan done end to end, 4357 of 4357 steps, every boss dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, the tank never died, 0 member deaths. |
 
 ## The keys the proof used
 
@@ -108,7 +118,7 @@ command set and the [dungeon reference](../dungeon-reference.md) for the plan ta
 
 ## Known limits
 
-- **One member death.** The proof lost one member, at the Shade of Eranikus at step 4356. The tank did not die.
+- **No member death.** Nobody died in the proof run, the tank included.
 - **The Shade's first pull is the hard step.** The sweep and the rest before it are what keep his pull safe; a run that
   skips the sweep can meet respawned dragonkin during his fight.
 - **Kill order is the party's own.** The plan carries no per-boss tactic rows for these bosses, so interrupts, add

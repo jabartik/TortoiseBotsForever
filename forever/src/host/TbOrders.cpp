@@ -36,6 +36,9 @@
 #include "host/TbOrderQueuePure.h"
 #include "host/TbOrderRingPure.h"
 #include "host/TbOrderOutcomePure.h"
+#include "host/TbOrderFailTextPure.h"   // #1300: the player is told why an order failed
+#include "host/TbAddonChannel.h"
+#include "Chat.h"
 #include "host/TbPullJoinPure.h"
 #include "host/TbTactics.h"
 #include "host/TbTacticsPure.h"
@@ -96,6 +99,7 @@
 #include "playerbot/strategy/actions/PullActions.h"
 #include "playerbot/strategy/values/RtiTargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 
 // #945 r5: ReachTargetActions.cpp (the stand-pull leash's per-tick supervision, SuperviseStandLeash below).
@@ -113,6 +117,7 @@ namespace TortoiseBots
 {
 namespace h3
 {
+void TellOrderFailure(Player* bot, ObjectGuid owner, std::string const& verb, std::string const& result);   // #1300
 namespace
 {
 constexpr uint32 OrderMaxAgeMs = 15000;     // an order the engine could not run within this long (no tick: the bot is teleporting, away) expires
@@ -369,6 +374,7 @@ bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid u
     ObjectGuid saved[8];
     for (uint8 i = 0; i < 8; ++i)
         saved[i] = group->GetTargetIcon(i);
+    bossplan::NoteMark(group, unit, runIssued);
 
     std::string rti = "skull";
     if (ai::Value<std::string>* value = ai->GetAiObjectContext()->GetValue<std::string>("rti"))
@@ -688,6 +694,7 @@ struct PartyAttacker
 DungeonRun::UnitFact LeadEngageUnitFact(Player* bot, Player* victim, Unit* unit)
 {
     DungeonRun::UnitFact u;
+    u.guid = TortoiseBots::guid::Key(unit->GetGUID());
     u.entry = unit->GetEntry();
     u.x = unit->GetPositionX();
     u.y = unit->GetPositionY();
@@ -1787,6 +1794,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         owner = bot;
     auto const act = [&](char const* key, Event event) { return ai->DoSpecificAction(key, event, true); };
 
+    // #1265: a player's explicit movement order (not the run's own) is not turned back by the leave-the-magma rule for ai::kLeaveMagmaPlayerOrderMs.
+    if (!o.fromRun && (o.verb == "follow" || o.verb == "stay" || o.verb == "come" || o.verb == "move-direct"))
+        ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().playerOrderMs = WorldTimer::getMSTime();
+
     // A sight pull's move that outlived its pull: reported as carried out (a late refusal would pause the run over an order only the sight
     // pull itself dropped), and it changes nothing.
     if (o.losSerial != 0 && !LosPullMoveLive(bot, o))
@@ -1957,6 +1968,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         }
         if (!bot->GetGroup())
             return "fail:no-party";
+        if (o.fromRun && bossplan::OverridesRunOrder(ai, bot, unit))
+            return "ok";
         // I13: an explicit order wins over `.tb ignore`: the mob leaves the commander's list before the attack runs.
         if (!RunAttackTarget(bot, ai, owner, unit, o.fromRun))
             return "fail:attack";
@@ -2315,6 +2328,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
                 launchMs, bot->movespline ? bot->movespline->GetId() : 0,
                 RemoteCommander::DirectMoveSleepMs(length, bot->GetSpeed(MOVE_RUN), sPlayerbotAIConfig.reactDelay, true));
             ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().directFollowerSplineId = launched.splineId;
+            // #1265: the run's own crossing is an ordered one: the ledge hold's net leaves exactly this spline alone until the member has landed.
+            ai::StandLeashRouteExempt(bot);
             directSleepMs = launched.sleepMs;
             // A follower crossing ends on the follow shortcut: that is not a hold.
             ai->SetRunHoldActive(false);
@@ -2329,6 +2344,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         TortoiseBots::StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
         bot->GetMotionMaster()->Clear();
         bot->GetMotionMaster()->MovePoint(0, o.x, o.y, o.z, false);
+        // #1265: the run's own direct walk is an ordered one: the ledge hold's net leaves exactly this movement alone until it ends.
+        ai::StandLeashRouteExempt(bot);
         {
             float const dx = o.x - bot->GetPositionX(), dy = o.y - bot->GetPositionY(), dz = o.z - bot->GetPositionZ();
             float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
@@ -2406,6 +2423,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             return "fail:no-party";
         // I13: a focus is an explicit order too: it takes the mob off the commander's ignore list before the mark goes on.
         TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
+        bossplan::NoteMark(group, o.unit, o.fromRun);
+        bool const planned = o.fromRun && bossplan::OverridesRunOrder(ai, bot, o.unit);
         group->SetTargetIcon(uint8(MarkIndex("skull")), o.unit, owner->GetGUID());
         ai->DropQueuedMovementOrders();
         ai->EndStayForOrder();
@@ -2416,6 +2435,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             return "fail:focus-rti";
         if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
             value->Reset();
+        if (planned)
+            return "ok";
         if (act("attack rti target", Event(o.fromRun ? "tb run focus" : "focus skull", std::string(), owner)))
         {
             MarkRunAttackTarget(ai, o.fromRun, o.unit);
@@ -2682,7 +2703,7 @@ void ApplyMaster(Player* commander, std::vector<Player*> const& bots, Player* le
 
 // H4 (slice 4, spec section 2): who offered the dead bot a resurrection, when that is a member of its party or its commander (a stranger's offer is
 // DECLINED: the bot does nothing, the offer lapses by itself; the legacy action would accept any). The core keeps the pending offer on the Player
-// (Player::SetResurrectRequestData, Player.cpp:26007); `IsResurrectRequestedBy` is the public question. Reading the Player's own state replaces a capture
+// (Player::SetResurrectRequestData, Player.cpp:26237); `IsResurrectRequestedBy` is the public question. Reading the Player's own state replaces a capture
 // of SMSG_RESURRECT_REQUEST in the session: the same fact, on the world thread, with no packet to parse.
 Player* ResurrectOffererOf(Player* bot)
 {
@@ -2757,7 +2778,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     ai::LedgeHoldNet(ai, bot);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's
-    // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:507-534)
+    // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:553-584)
     // is what the engine side turns the action into.
     if (!bot->IsAlive() && bot->IsResurrectRequested() && ActionRegistered(ai, "accept resurrect"))
         if (Player* offerer = ResurrectOffererOf(bot))
@@ -2800,9 +2821,9 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         }
 
     // N7 (package N): a resurrection request that is NOT from the bot's party or its commander (a GM or a player outside) is DECLINED, not left pending: the core
-    // keeps one request per player and refuses a second caster's while one is stored (Spell::EffectResurrect, SpellEffects.cpp:3833), so a stranger's request
+    // keeps one request per player and refuses a second caster's while one is stored (Spell::EffectResurrect, SpellEffects.cpp:3865), so a stranger's request
     // would block the party priest and the body would wait. The core's own decline: ResurrectResponse with Response != 0 clears the request whoever sent it
-    // (WorldSession::HandleResurrectResponse, MiscHandler.cpp:511-515).
+    // (WorldSession::HandleResurrectResponse, MiscHandler.cpp:558-562).
     if (!bot->IsAlive() && bot->IsResurrectRequested() && !ResurrectOffererOf(bot) && bot->GetSession())
     {
         WorldPackets::Misc::ResurrectResponse decline{ WorldPacket(CMSG_RESURRECT_RESPONSE) };
@@ -2898,6 +2919,20 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             pending.queuedAt = now;
         return;
     }
+    // #1265: a run's movement order (a walk, a come) does not interrupt the bot's own way out of a damaging liquid: it waits here until the bot stands
+    // dry (the exit ends at the latest after RunnerLiquidPolicy.h kExitLatchMaxMs), refreshed like the breath wait so it never expires, and is then issued.
+    if (!rec->second.queue.empty() && ai::ExitLatchBlocks(ai, bot))
+    {
+        bool delayed = false;
+        for (Order& pending : rec->second.queue)
+            if (pending.fromRun && (pending.verb == "move-direct" || pending.verb == "come"))
+            {
+                pending.queuedAt = now;
+                delayed = true;
+            }
+        if (delayed)
+            return;
+    }
     // The record is found again before every order (1215): an order's action can drop it (a logout inside an engine action), and
     // nothing here touches the old record after that. Each order's own terminal word is still pushed once.
     run::DrainQueues(Recs(), guid, [&](BotRec& queued)
@@ -2948,10 +2983,48 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             live->result = result;
         if (result != "ok" && result.compare(0, 7, "pending") != 0)
             sLog.outString("TortoiseBots order: %s seq %u (%s) -> %s", bot->GetName().c_str(), order.seq, order.verb.c_str(), result.c_str());
+        if (result.compare(0, 5, "fail:") == 0 && !order.placeMaintenance && !order.fromRun && !staleHoldWalk)
+            TellOrderFailure(bot, order.owner, order.verb, result);
         if (droppedInterrupt)
             sLog.outString("TortoiseBots order: %s seq %u (interrupt) -> %s", bot->GetName().c_str(), droppedInterrupt,
                 luabots::DroppedInterruptResult(order.verb == "interrupt").c_str());
     });
+}
+
+// #1300: the player who gave an order that failed is told why, once per bot+verb+code every 8 s: a line in chat and
+// TBM:ORDER_FAIL for the addon. Only the player's own orders (not the run's, not a walk-back or release the host places).
+void TellOrderFailure(Player* bot, ObjectGuid owner, std::string const& verb, std::string const& result)
+{
+    if (!bot || owner.IsEmpty() || owner == bot->GetGUID())
+        return;
+    Player* const player = ObjectAccessor::FindPlayer(owner);
+    if (!player || !player->IsInWorld() || !player->GetSession())
+        return;
+    std::string const code = orderfail::CodeOf(result);
+    if (code.empty() || code == "cancelled")
+        return;
+    static std::map<std::string, uint32> lastTold;
+    uint32 const now = NowMs();
+    std::string const key = std::to_string(bot->GetGUID().GetCounter()) + "|" + verb + "|" + code;
+    auto const it = lastTold.find(key);
+    if (!orderfail::ShouldTell(it != lastTold.end(), it != lastTold.end() ? it->second : 0, now))
+        return;
+    if (lastTold.size() > 4096)
+        lastTold.clear();
+    lastTold[key] = now;
+    std::string blocker;
+    if (code == "rest-in-combat")
+        for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
+            if (Unit* other = ref ? ref->GetOther(bot) : nullptr; other && other->IsAlive())
+            {
+                blocker = other->GetName();
+                if (!other->GetVictim())
+                    blocker += " (it attacks nobody)";
+                break;
+            }
+    std::string const text = orderfail::Sentence(bot->GetName(), verb, code, orderfail::DetailOf(result), blocker);
+    addon::Send(player, orderfail::AddonLine(bot->GetName(), verb, code, text));
+    ChatHandler(player->GetSession()).SendSysMessage(text);
 }
 
 bool IsCommandedBot(Player* bot)
@@ -3683,7 +3756,7 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
 }
 
 // R6 (review item 1): see TbOrdersApi.h. The queue part is the pure CancelFromRun (TbOrderQueuePure.h, tools/test_run_cancel.cpp).
-uint32 CancelRunOrders(ObjectGuid bot)
+uint32 CancelRunOrders(ObjectGuid bot, std::optional<uint32> onlySeq)
 {
     auto rec = Recs().find(bot);
     if (rec == Recs().end())
@@ -3694,7 +3767,7 @@ uint32 CancelRunOrders(ObjectGuid bot)
     size_t const removed = CancelFromRun(rec->second.queue, [&lastCancelled, bot](Order const& order) {
         lastCancelled = std::max(lastCancelled, order.seq);
         PushOrderOutcome(bot, order.seq, order.verb, "fail:cancelled");
-    });
+    }, onlySeq);
     // The bot's last order was one of them: its result must not read "queued" (nothing is going to run it), and the run's late-failure read hears the truth.
     if (removed && rec->second.seq == lastCancelled)
         rec->second.result = "fail:cancelled";
@@ -4059,7 +4132,7 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         else if (verb == "release")
         {
             needAction[0] = "release";
-            // D2: no entrance on the instance = the core would revive the bot at a graveyard OUTSIDE (Player::RepopAtGraveyard, Player.cpp:5366-5367): refused.
+            // D2: no entrance on the instance = the core would revive the bot at a graveyard OUTSIDE (Player::RepopAtGraveyard, Player.cpp:5392-5393): refused.
             if (!BotMgr::Instance().ReleaseHasEntrance(bot))
             {
                 refuse("no-entrance", "the instance has no entrance point (no script or no trigger target): a release would revive the bot outside, so it is held");

@@ -334,6 +334,8 @@ struct StepPackSpawn
     std::uint32_t spawnId = 0;
     std::uint32_t entry = 0;
     std::string role;
+    std::uint8_t ownerLeg = 0;   // SharedSpawnsOfStep only: the earlier row that claimed this spawn
+    std::uint16_t ownerSeq = 0;
 };
 
 // The spawns a step's rows bound exactly (UnitResult::Matched, one fact per spawn: the exporter's pack and patrol rows
@@ -351,6 +353,251 @@ inline std::vector<StepPackSpawn> MatchedSpawnsOfStep(PlanCheck const& check, st
             out.push_back(StepPackSpawn{ u.spawnId, u.entry, u.role });
         else if (found->role == "patrol" && u.role != "patrol")
             found->role = u.role;
+    }
+    return out;
+}
+
+// The spawns a zero-match step shares with earlier rows (#1265): only when the step has unit rows and none of its
+// units is Matched or Near. One-to-one over the spawns an earlier row owns, each within kMatchYd of its unit.
+inline std::vector<StepPackSpawn> SharedSpawnsOfStep(PlanCheck const& check, std::vector<StepUnit> const& rows,
+    SpawnLookup const& spawnsOf, std::uint8_t leg, std::uint16_t seq)
+{
+    bool hasRows = false;
+    for (StepUnit const& row : rows)
+        if (row.leg == leg && row.seq == seq)
+        {
+            hasRows = true;
+            break;
+        }
+    if (!hasRows)
+        return {};
+    for (UnitCheck const& u : check.units)
+        if (u.leg == leg && u.seq == seq && (u.result == UnitResult::Matched || u.result == UnitResult::Near))
+            return {};
+    struct Owner
+    {
+        std::uint8_t leg = 0;
+        std::uint16_t seq = 0;
+    };
+    auto const keyLess = [](std::uint8_t aLeg, std::uint16_t aSeq, std::uint8_t bLeg, std::uint16_t bSeq)
+    {
+        return aLeg < bLeg || (aLeg == bLeg && aSeq < bSeq);
+    };
+    std::map<std::uint32_t, Owner> ownerOf;
+    for (UnitCheck const& u : check.units)
+    {
+        if (u.result == UnitResult::Missing || !u.spawnId)
+            continue;
+        auto const found = ownerOf.find(u.spawnId);
+        if (found == ownerOf.end() || keyLess(u.leg, u.seq, found->second.leg, found->second.seq))
+            ownerOf[u.spawnId] = Owner{ u.leg, u.seq };
+    }
+    // One-to-one over the spawns an earlier row owns (the matcher's own passes: the non-patrol rows first, then the patrol rows
+    // on the spawns still free), nearest first, ties by row order then spawn id. A spawn serves one unit; the patrol row that
+    // is the exporter's second row of a pack member (MatchPlanUnits' third pass) adds no spawn of its own: it is that member's.
+    struct Mine
+    {
+        StepUnit const* row;
+        std::uint32_t spawnId = 0;
+        bool bound = false;
+    };
+    std::vector<Mine> mine;
+    for (StepUnit const& row : rows)
+    {
+        if (row.leg != leg || row.seq != seq)
+            continue;
+        UnitCheck const* unit = nullptr;
+        for (UnitCheck const& u : check.units)
+            if (u.leg == row.leg && u.seq == row.seq && u.idx == row.idx)
+            {
+                unit = &u;
+                break;
+            }
+        if (!unit || unit->optional)
+            continue;
+        mine.push_back(Mine{ &row });
+    }
+    std::set<std::uint32_t> taken;
+    struct Pair
+    {
+        float yd;
+        std::size_t row;
+        std::uint32_t spawnId;
+    };
+    auto pass = [&](bool patrolRows)
+    {
+        std::vector<Pair> pairs;
+        for (std::size_t i = 0; i < mine.size(); ++i)
+        {
+            StepUnit const& row = *mine[i].row;
+            if (mine[i].bound || (row.role == "patrol") != patrolRows)
+                continue;
+            std::vector<SpawnRef> const* list = spawnsOf ? spawnsOf(row.entry) : nullptr;
+            if (!list)
+                continue;
+            for (SpawnRef const& spawn : *list)
+            {
+                float const yd = Dist3(row.x, row.y, row.z, spawn.x, spawn.y, spawn.z);
+                if (yd > kMatchYd)
+                    continue;
+                auto const owner = ownerOf.find(spawn.spawnId);
+                if (owner == ownerOf.end() || !keyLess(owner->second.leg, owner->second.seq, leg, seq))
+                    continue;
+                pairs.push_back({ yd, i, spawn.spawnId });
+            }
+        }
+        std::sort(pairs.begin(), pairs.end(), [](Pair const& a, Pair const& b)
+        {
+            if (a.yd != b.yd)
+                return a.yd < b.yd;
+            if (a.row != b.row)
+                return a.row < b.row;
+            return a.spawnId < b.spawnId;
+        });
+        for (Pair const& pair : pairs)
+        {
+            if (mine[pair.row].bound || taken.count(pair.spawnId))
+                continue;
+            mine[pair.row].bound = true;
+            mine[pair.row].spawnId = pair.spawnId;
+            taken.insert(pair.spawnId);
+        }
+    };
+    pass(false);
+    pass(true);
+    std::vector<StepPackSpawn> out;
+    for (Mine const& m : mine)
+    {
+        if (!m.bound)
+            continue;
+        Owner const owner = ownerOf[m.spawnId];
+        out.push_back(StepPackSpawn{ m.spawnId, m.row->entry, m.row->role, owner.leg, owner.seq });
+    }
+    return out;
+}
+
+// The spawns an earlier row claimed that a zero-match pull row lists again, per (leg, seq) (#1265). Taken once at the run's
+// start (TortoiseBots.Run.RepullSharedSpawns on) and never changed during the run: from there the row is an ordinary pull row
+// that owns those spawns (BoundSpawnsOfStep, StepMatchedMembers).
+using RepullBinding = std::map<std::pair<std::uint8_t, std::uint16_t>, std::vector<StepPackSpawn>>;
+
+inline std::string SharedOwnersText(std::vector<StepPackSpawn> const& shared)
+{
+    std::set<std::pair<std::uint8_t, std::uint16_t>> owners;
+    for (StepPackSpawn const& sp : shared)
+        owners.insert({ sp.ownerLeg, sp.ownerSeq });
+    std::string out;
+    for (auto const& owner : owners)
+    {
+        if (!out.empty())
+            out += ", ";
+        out += "leg " + std::to_string(int(owner.first)) + " seq " + std::to_string(int(owner.second));
+    }
+    return out;
+}
+
+// The `repull` event's text when such a row is reached.
+inline std::string RepullRowText(std::vector<StepPackSpawn> const& shared)
+{
+    return "owns " + std::to_string(shared.size()) + " spawns pulled by " + SharedOwnersText(shared);
+}
+
+// The binding of a plan: every pull step with unit rows and no Matched or Near unit that shares spawns with earlier rows.
+// Boss and every other kind of row are out.
+inline RepullBinding RepullBindingOfPlan(ai::DungeonPlan const& plan, std::vector<StepUnit> const& rows,
+    PlanCheck const& check, SpawnLookup const& spawnsOf)
+{
+    RepullBinding out;
+    for (ai::PlanStep const& step : plan.steps)
+    {
+        if (step.kind != ai::PlanStepKind::Pull || out.count({ step.leg, step.seq }))
+            continue;
+        std::vector<StepPackSpawn> shared = SharedSpawnsOfStep(check, rows, spawnsOf, step.leg, step.seq);
+        if (!shared.empty())
+            out[{ step.leg, step.seq }] = std::move(shared);
+    }
+    return out;
+}
+
+// A step's bound spawns: its exact matches, or the spawns it owns from the binding.
+inline std::vector<StepPackSpawn> BoundSpawnsFrom(PlanCheck const& check, RepullBinding const* binding, std::uint8_t leg,
+    std::uint16_t seq)
+{
+    std::vector<StepPackSpawn> matched = MatchedSpawnsOfStep(check, leg, seq);
+    if (!matched.empty() || !binding)
+        return matched;
+    auto const found = binding->find({ leg, seq });
+    return found == binding->end() ? matched : found->second;
+}
+
+// The start's `zero-match` event texts (#1265): every pull step with unit rows and no Matched or Near unit, named as
+// "<plan index> (<leg>/<seq>[, spawns of <leg>/<seq>...])". One text per event, split rather than cut when over the
+// event reader's reason cap.
+inline std::vector<std::string> ZeroMatchEventTexts(ai::DungeonPlan const& plan, std::vector<StepUnit> const& rows,
+    PlanCheck const& check, SpawnLookup const& spawnsOf, std::size_t maxBytes = 400)
+{
+    std::vector<std::string> entries;
+    for (std::size_t i = 0; i < plan.steps.size(); ++i)
+    {
+        ai::PlanStep const& step = plan.steps[i];
+        if (step.kind != ai::PlanStepKind::Pull)
+            continue;
+        bool hasRows = false;
+        for (StepUnit const& row : rows)
+            if (row.leg == step.leg && row.seq == step.seq)
+            {
+                hasRows = true;
+                break;
+            }
+        if (!hasRows)
+            continue;
+        bool found = false;
+        for (UnitCheck const& u : check.units)
+            if (u.leg == step.leg && u.seq == step.seq && (u.result == UnitResult::Matched || u.result == UnitResult::Near))
+            {
+                found = true;
+                break;
+            }
+        if (found)
+            continue;
+        std::vector<StepPackSpawn> const shared = SharedSpawnsOfStep(check, rows, spawnsOf, step.leg, step.seq);
+        std::set<std::pair<std::uint8_t, std::uint16_t>> owners;
+        for (StepPackSpawn const& sp : shared)
+            owners.insert({ sp.ownerLeg, sp.ownerSeq });
+        std::string entry = std::to_string(i) + " (" + std::to_string(int(step.leg)) + "/" + std::to_string(int(step.seq));
+        if (!owners.empty())
+        {
+            entry += ", spawns of ";
+            bool first = true;
+            for (auto const& owner : owners)
+            {
+                if (!first)
+                    entry += ", ";
+                first = false;
+                entry += std::to_string(int(owner.first)) + "/" + std::to_string(int(owner.second));
+            }
+        }
+        entry += ")";
+        entries.push_back(std::move(entry));
+    }
+    if (entries.empty())
+        return {};
+    std::string const head = std::to_string(entries.size()) +
+        (entries.size() == 1 ? " pull has no spawn of its own: " : " pulls have no spawn of their own: ");
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < entries.size();)
+    {
+        std::string line = head;
+        std::size_t const first = i;
+        while (i < entries.size())
+        {
+            std::string const piece = (i == first ? "" : ", ") + entries[i];
+            if (i > first && maxBytes && line.size() + piece.size() > maxBytes)
+                break;
+            line += piece;
+            ++i;
+        }
+        out.push_back(std::move(line));
     }
     return out;
 }

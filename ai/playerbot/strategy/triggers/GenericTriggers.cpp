@@ -1821,6 +1821,11 @@ bool HasAreaDebuffTrigger::IsActive()
     return AI_VALUE2(bool, "has area debuff", "self target");
 }
 
+bool StandingInMagmaTrigger::IsActive()
+{
+    return ai::LeaveMagmaWantedNow(ai, bot);
+}
+
 bool AoeThreatNearbyTrigger::IsActive()
 {
     if (!bot->IsInWorld() || bot->IsBeingTeleported() || !sServerFacade.IsAlive(bot))

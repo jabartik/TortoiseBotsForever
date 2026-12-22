@@ -29,6 +29,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostTown.h"
 #include "host/TbText.h"
+#include "host/TbEngineBrain.h"
 #include "host/travel/TbTravelCore.h"
 
 #include "AuctionHouseMgr.h"
@@ -1677,6 +1678,10 @@ bool MayFlyToAuctioneer(Player* bot)
 // when the bot may not move now (the leg then keeps its normal clocks).
 bool TeleportToAuctioneer(Player* bot)
 {
+    // A `.tb travel` pin owns the bot's journey: the order waits instead of
+    // cancelling the pin for a teleport the pinned trip was never part of.
+    if (TortoiseBots::engine::HasPinnedTravelTarget(bot))
+        return false;
     if (!MayFlyToAuctioneer(bot))
         return false;
     AuctionHouseObject* house = sAuctionMgr->GetAuctionsMap(bot->GetFaction());
@@ -1721,6 +1726,8 @@ class HostAuctionBuyProvider final : public IAuctionBuyProvider
         bool open = false;
         bool usedSinceCheck = false;
         bool teleported = false;
+        bool pinned = false;
+        uint32_t pinnedAtMs = 0;
     };
 
     // Per bot, memory only: a restart starts a fresh round. The ledger rows
@@ -1745,6 +1752,22 @@ class HostAuctionBuyProvider final : public IAuctionBuyProvider
     // The reach clock starts once a counter is this close, not the moment the
     // 300 yd visit search finds the city's house.
     static constexpr float kAuctionCityYd = 100.0f;
+
+    static void UpdatePinnedClock(LegVisit& visit, bool pinned, uint32_t nowMs)
+    {
+        TortoiseBots::GuildOrders::AuctionVisitClock clock{ visit.legStartedMs, visit.reachStartedMs,
+            visit.pinned, visit.pinnedAtMs };
+        TortoiseBots::GuildOrders::UpdateAuctionVisitClock(clock, pinned, nowMs);
+        visit.legStartedMs = clock.legStartedMs;
+        visit.reachStartedMs = clock.reachStartedMs;
+        visit.pinned = clock.paused;
+        visit.pinnedAtMs = clock.pausedAtMs;
+    }
+
+    static bool AuctionVisitTravelCapped(LegVisit const& visit, uint32_t nowMs)
+    {
+        return TortoiseBots::GuildOrders::AuctionLegTravelCapped(visit.legStartedMs, nowMs);
+    }
 
     AuctionMemory& MemoryFor(uint32_t botGuidLow)
     {
@@ -1805,41 +1828,60 @@ class HostAuctionBuyProvider final : public IAuctionBuyProvider
         Creature*& auctioneer, std::string& outReason)
     {
         auctioneer = tbhost::ah::FindNearestFactionAuctioneer(bot, kW2MaxVisitDistYd);
-        if (!auctioneer)
+        bool const inReach = auctioneer != nullptr;
+        bool const canInteract = inReach && tbhost::ah::NpcIfCanInteract(bot, auctioneer->GetGUID());
+        bool const pinned = TortoiseBots::engine::HasPinnedTravelTarget(bot);
+        if (!pinned && inReach && !canInteract && bot->GetDistance(auctioneer) <= kAuctionCityYd &&
+            !mem.visit.reachStartedMs)
+            mem.visit.reachStartedMs = nowMs;
+
+        TortoiseBots::GuildOrders::AuctionCounterFacts facts;
+        facts.pinned = pinned;
+        facts.auctioneerInReach = inReach;
+        facts.canInteract = canInteract;
+        facts.teleported = mem.visit.teleported;
+        facts.travelCapped = AuctionVisitTravelCapped(mem.visit, nowMs);
+        facts.reachElapsed = inReach && !canInteract &&
+            AuctionUnreachableElapsed(mem.visit.reachStartedMs, nowMs);
+
+        switch (TortoiseBots::GuildOrders::DecideAuctionCounter(facts))
         {
-            // Nothing in reach: an order bot can be anywhere in the world, so
-            // the leg flies to its house's counter once. Without this the
-            // ladder would hand a reagent that is plainly on the auction
-            // house to a sub-order or the need list without ever trying.
-            if (!mem.visit.teleported && TeleportToAuctioneer(bot))
-            {
-                mem.visit.teleported = true;
-                mem.visit.usedSinceCheck = true;
+            case TortoiseBots::GuildOrders::AuctionCounterAction::Suspended:
+                UpdatePinnedClock(mem.visit, true, nowMs);
                 outReason = "walking";
                 return CounterResult::Walking;
-            }
-            if (AuctionLegTravelCapped(mem.visit.legStartedMs, nowMs))
-            {
+            case TortoiseBots::GuildOrders::AuctionCounterAction::TryTeleport:
+                // Nothing in reach: an order bot can be anywhere in the world, so
+                // the leg flies to its house's counter once. Without this the
+                // ladder would hand a reagent that is plainly on the auction
+                // house to a sub-order or the need list without ever trying.
+                if (!mem.visit.teleported && TeleportToAuctioneer(bot))
+                {
+                    mem.visit.teleported = true;
+                    mem.visit.usedSinceCheck = true;
+                    outReason = "walking";
+                    return CounterResult::Walking;
+                }
+                if (AuctionLegTravelCapped(mem.visit.legStartedMs, nowMs))
+                {
+                    outReason = "noauctioneer";
+                    return CounterResult::Unreachable;
+                }
+                outReason = "cannot: travel";
+                return CounterResult::Walking;
+            case TortoiseBots::GuildOrders::AuctionCounterAction::NoCounter:
                 outReason = "noauctioneer";
                 return CounterResult::Unreachable;
-            }
-            outReason = "cannot: travel";
-            return CounterResult::Walking;
-        }
-        if (!tbhost::ah::NpcIfCanInteract(bot, auctioneer->GetGUID()))
-        {
-            if (bot->GetDistance(auctioneer) <= kAuctionCityYd && !mem.visit.reachStartedMs)
-                mem.visit.reachStartedMs = nowMs;
-            if (AuctionUnreachableElapsed(mem.visit.reachStartedMs, nowMs) ||
-                AuctionLegTravelCapped(mem.visit.legStartedMs, nowMs))
-            {
-                outReason = "noauctioneer";
-                return CounterResult::Unreachable;
-            }
-            bot->GetMotionMaster()->MovePoint(0, auctioneer->GetPositionX(), auctioneer->GetPositionY(),
-                auctioneer->GetPositionZ());
-            outReason = "walking";
-            return CounterResult::Walking;
+            case TortoiseBots::GuildOrders::AuctionCounterAction::CannotTravel:
+                outReason = "cannot: travel";
+                return CounterResult::Walking;
+            case TortoiseBots::GuildOrders::AuctionCounterAction::WalkToCounter:
+                bot->GetMotionMaster()->MovePoint(0, auctioneer->GetPositionX(), auctioneer->GetPositionY(),
+                    auctioneer->GetPositionZ());
+                outReason = "walking";
+                return CounterResult::Walking;
+            case TortoiseBots::GuildOrders::AuctionCounterAction::Reached:
+                break;
         }
         mem.visit.legStartedMs = 0;
         mem.visit.reachStartedMs = 0;
@@ -1967,6 +2009,8 @@ public:
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
             return false;
+        if (TortoiseBots::engine::HasPinnedTravelTarget(bot))
+            return false;
         // A surplus ready to relist needs the counter, not a listing: the trip
         // posts the stack the order already owns.
         AuctionMemory const* mem = FindMemory(botGuidLow);
@@ -2016,6 +2060,17 @@ public:
             return false;
         }
         AuctionMemory& mem = MemoryFor(botGuidLow);
+        {
+            uint32_t const pinNowMs = uint32_t(GameTime::GetGameTimeMS());
+            bool const pinned = TortoiseBots::engine::HasPinnedTravelTarget(bot);
+            if (mem.visit.open)
+                UpdatePinnedClock(mem.visit, pinned, pinNowMs);
+            if (pinned)
+            {
+                outReason = "walking";
+                return false;
+            }
+        }
 
         // The surplus of an oversized purchase is not supply: buy nothing more
         // of the item until the relist trip has posted what the order owns.
@@ -2237,6 +2292,17 @@ public:
             outReason = "no-relist";
             return false;
         }
+        {
+            uint32_t const pinNowMs = uint32_t(GameTime::GetGameTimeMS());
+            bool const pinned = TortoiseBots::engine::HasPinnedTravelTarget(bot);
+            if (mem.visit.open)
+                UpdatePinnedClock(mem.visit, pinned, pinNowMs);
+            if (pinned)
+            {
+                outReason = "walking";
+                return false;
+            }
+        }
         uint32_t const itemId = mem.relistItemId;
 
         // A relist trip is the same purchase's bookkeeping, not a search of
@@ -2323,6 +2389,17 @@ public:
         if (mem.visit.open && !mem.visit.usedSinceCheck)
             CloseVisit(mem);
         mem.visit.usedSinceCheck = false;
+    }
+
+    void SuspendForPinnedTravel(uint32_t botGuidLow, bool pinned, uint32_t nowMs) override
+    {
+        auto const it = _memory.find(botGuidLow);
+        if (it == _memory.end())
+            return;
+        LegVisit& visit = it->second.visit;
+        if (pinned ? !visit.open : !visit.pinned)
+            return;
+        UpdatePinnedClock(visit, pinned, nowMs);
     }
 
     void ForgetBot(uint32_t botGuidLow) override
@@ -4582,6 +4659,8 @@ void TickOrderWorkClock(Player* bot, uint32_t elapsedMs)
 {
     if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->GetGroup() || !elapsedMs)
         return;
+    if (TortoiseBots::engine::HasPinnedTravelTarget(bot))
+        return;
     StoreState& s = State();
     if (!s.workingCount.load(std::memory_order_relaxed))
         return;
@@ -5639,6 +5718,14 @@ void TickBotOrder(Player* bot)
     }
 
     uint64_t const nowMs = GameTime::GetGameTimeMS();
+    // A `.tb travel` pin owns the bot's journey: guild order work and the
+    // auction leg's travel/reach clocks stand down until the pin ends.
+    if (TortoiseBots::engine::HasPinnedTravelTarget(bot))
+    {
+        AuctionBuy().SuspendForPinnedTravel(botGuidLow, true, uint32_t(nowMs));
+        return;
+    }
+    AuctionBuy().SuspendForPinnedTravel(botGuidLow, false, uint32_t(nowMs));
     {
         StoreState& s = State();
         std::lock_guard<std::mutex> lock(s.mutex);

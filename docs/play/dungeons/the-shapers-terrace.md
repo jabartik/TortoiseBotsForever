@@ -1,0 +1,157 @@
+---
+id: play-dungeons-the-shapers-terrace
+title: The Shaper's Terrace Guide
+category: play
+summary: "The Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full run and its three stops."
+tags: [guide, dungeon, shapers-terrace, run-leader, route, bosses]
+relates_to:
+  - play-dungeon-reference
+  - play-dungeons-and-raids
+  - play-dungeon-run-leader
+  - play-known-limitations
+plan: the_shapers_terrace
+map: 3001
+dungeon: The Shaper's Terrace
+reference_name: The Shaper's Terrace
+order: 16
+reference_order: 13
+level: 60
+status: "Full run to the end on 2026-12-19 at level 60: 0 wipes, 3 pauses (steps 3, 95 and 96, each fixed during the run), 0 helps, 0 deaths. Only the fix at step 96 was tested again on its own."
+players_blurb: "The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops."
+guide_blurb: "the six legs, 172 pulls and six boss steps, run to the end at level 60"
+---
+
+# The Shaper's Terrace Guide
+
+The Shaper's Terrace is a Forever-only five-man on map 3001, run at the level-60 cap (its bosses are level 61-62).
+The `the_shapers_terrace` plan has been run end to end: the full run of 2026-12-19 finished steps 0-192
+(the plan then reads done at step 193) with 0 deaths, 0 wipes and 0 helps, using 3 live fixes. The one fix that changed
+a plan row was committed as the step-96 migration and re-proved by the segment run of 2026-12-20 (steps
+94-100: 0 pauses, 0 deaths, no fix file).
+
+- **Recommended level:** 60. The full run and the segment both ran a level-60 party, trained, specced and geared for 60.
+- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GM commander. The proof ran a
+  protection warrior tank, a holy priest, a frost mage, an assassination rogue and a beast-mastery hunter.
+- **Plan:** `the_shapers_terrace` (6 legs, 195 steps, 172 pulls, 6 boss steps, 341 unit rows).
+
+## Before you start
+
+The run leader is a GameMaster tool. The plan has no door, key or item row: its 195 steps are 172 pulls, 6 boss steps
+and 17 moves, so the run needs no key and no player hand. What it does need is the party in the instance, ready:
+
+1. **Enter the instance.** The instance table lists a server-side entrance for map 3001 and no client one, so a GM
+   teleports the party to the plan's start point, the ledge above the landing pool (-5914.0 -977.2 z 64.9):
+   `.tb tele party <LeadBot> 3001 -5914.0 -977.2 64.9`. Teleport the commander too, and check it is in the same instance
+   as the party (`.tb instance <LeadBot> info` should show one instance, map 3001, difficulty 1).
+2. **Ready the party.** Level 60, trained, specced, geared (`gearup 60`), full health and mana, out of combat. Give a
+   hunter a bow and ammunition (the proof used 3200 arrows in a quiver), and give mana users water.
+3. **Free bag slots.** A run refuses to start when a member has fewer than 12 free bag slots (it names the member).
+4. **Bind and start:**
+
+```text
+.tb master party <LeadBot> <Commander>
+.tb run start <LeadBot> the_shapers_terrace
+```
+
+`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The drop into the instance is a walkable ledge move (step 0)
+followed by a move to the landing pool (step 1); step 2 leaves the pool with the swim flag set for the deep water.
+Keep the commander's own engine off during the run: in both proof runs it wandered away from the party onto the high
+ground, and in the segment it pulled packs of its own.
+
+## The route
+
+The plan is six legs, one per boss, and the run plays them in order. Steps, pulls and unit rows are the plan's own.
+
+| Leg | Name | Steps | Pulls | Unit rows | What it covers |
+| :---: | :--- | ---: | ---: | ---: | :--- |
+| 0 | `torrel_and_izharel` | 78 | 74 | 157 | The ledge drop, the landing pool, 74 pulls, then Tor'Rel with Izha'Rel (boss step at seq 77, -5628.3 -1223.8 33.8). |
+| 1 | `venomridge` | 32 | 21 | 48 | The tar-pit walks (dry points only, see below), 21 pulls, then Venomridge (seq 31, -5908.8 -1192.2 6.8). |
+| 2 | `thunderhoof` | 26 | 24 | 38 | 24 pulls, then Thunderhoof (seq 25, -5952.4 -1463.5 8.6). |
+| 3 | `king_op` | 31 | 29 | 62 | 29 pulls, then King Op with his gorillas (seq 30, -6107.1 -1971.4 43.6). |
+| 4 | `direhorn_matriarch` | 5 | 3 | 5 | A short leg: three pulls, then the Direhorn Matriarch (seq 4, -5862.1 -1739.6 13.2). |
+| 5 | `nanaya` | 23 | 21 | 31 | 21 pulls, then Nanaya (seq 22, -5854.2 -1587.5 37.3). |
+
+The plan uses only `move`, `pull` and `boss` rows. The row that leaves the landing pool carries the swim flag.
+
+## The bosses
+
+The instance script lists 12 boss entries; the plan fights the seven that spawn on the map as named creatures (six boss
+steps, with Izha'Rel pulled together with Tor'Rel). The other five (Titanosaur, which has a spawn but no boss step, and
+the event-spawned Cinder, Snowtalon, Bolt and Vitrix) are not fought. Map 3001 has no `ai_boss_tactic` rows: the tank
+picks each boss up and the party fights with its ordinary class AI.
+
+| Encounter | Leg / step | What to watch |
+| :--- | :---: | :--- |
+| Tor'Rel (261811) with Izha'Rel (253218) | 0 / seq 77 | Pulled together. Tor'Rel claws the tank with Fiery Talons and goes Berserk 19.4 s in; Izha'Rel casts Chilled at a non-tank and Frost Shock at the party (Chilled's timing is inferred). |
+| Venomridge (261813) | 1 / seq 31 | Poison Bolt Volley around him and Tendon Rip on the tank; timers from the 1 Dec 2026 live capture. |
+| Thunderhoof (261812) | 2 / seq 25 | Thunderclap, Shock and Chain Lightning at the party; Lightning Cloud at a player's spot. |
+| King Op (261993) | 3 / seq 30 | Shock at the party; the gorillas around him (262299, 262300, 262301) join the fight. Timers are inferred. |
+| Direhorn Matriarch (262127) | 4 / seq 4 | Puncture on the tank, Tail Lash (stun around her) and Trihorn Charge at someone else; timers from the 1 Dec 2026 live capture. |
+| Nanaya (261809) | 5 / seq 22 | Roots herself every 17 s from 18 s and energizes from the next crystal (blue, red, green, yellow), then casts that crystal's ability (Blizzard, Blast Wave, an aura, Chain Lightning) 6 s later, plus Powerful Slam and Sonic Screech. Green and yellow timers are inferred. |
+
+A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it. The full run killed Tor'Rel
+(dead by step 82) and, in its last segment, Nanaya, Thunderhoof, Venomridge, King Op and the Direhorn Matriarch, with 0
+deaths.
+
+## The tar-pit dry points
+
+Leg 1 crosses a tar pool whose computed approach points lie in liquid; a move there is refused (`unreachable: the lead
+bot's way to that point crosses or ends in liquid`). Live runs on 2026-12-19 and 2026-12-20 paused at leg 1 seq 5, 9, 11,
+95 and 96 for this, and the plan now carries the dry points the party walked instead:
+
+- `2026_12_19_00_..._tarpit_dry_points.sql`: seq 5 (the pull of 261779), seq 9 and seq 11-12 (the stand pull of
+  262684) become moves through the dry points -5709.2 -1255.6 -6.4 and -5729.3 -1262.9 -6.4.
+- `2026_12_20_04_..._step96_dry_approach.sql`: the pull of 262027 (pull group 14) takes a dry point west of the pack and
+  two new moves (-5783.0 -1245.0 -6.0 and -5788.0 -1196.0 -6.0) that approach it from the east; leg 1 from seq 18 shifts
+  by two rows (193 to 195 steps).
+
+Do not move these points back toward the pool: the clearance check and the navmesh path check both rely on them.
+
+## Known stops and their fixes
+
+The full run paused three times. Each is quoted from the run notes.
+
+| Step | Pause | Fix |
+| :---: | :--- | :--- |
+| 3 | "the party did not gather within 30 s": one member was stuck on the high ground near the start, about 34 yd above the rest and 95.6 yd from the lead. | Live fix 1, a SELECT-only file (no rows): `.tb strategy <member> co +no blink instance`, a plan reload, then a teleport of the party to the tank's spot. |
+| 95 | `cmd move -5770.8 -1225.4 -6.6 refused: unreachable ... crosses or ends in liquid`. | Live fix 2, a standing SELECT-only fix (no rows), then `.tb run replan <leader> from step 96`. |
+| 96 | The same refusal for the move to the pull of 262027, at the same pool. | Live fix 3, a guarded UPDATE of leg 1 seq 18's point to the dry ground west of the pack, then `replan from step 96`. This is the row change now committed as the step-96 migration (with its two approach moves). |
+
+Fixes 1 and 2 changed no plan row; only fix 3 did.
+
+## Known limits
+
+- **Skipped packs join fights.** Pack 262684 joined the step-93 fight and pack 261779 joined the step-100 and step-118
+  fights; the run took them as ordinary class-AI business and nobody died.
+- **Boss timers are partly inferred.** Chilled, King Op's abilities, Lightning Cloud's gap and Nanaya's green and
+  yellow phases come from the instance script, not a capture.
+- **Only the 6 boss steps are fought.** Titanosaur and the four event bosses have no plan row.
+- **The plan row still reads draft.** The generated `ai_dungeon_plan` comment says `plan v1, draft (not live-checked)`;
+  the proof above supersedes it, but the text is exporter output and is not hand-edited.
+- **The segment proof is partial.** It covered steps 94-100 on the committed plan; the 262027 packs were engaged during
+  the step-96 approach, so the step-98 pull found them dead instead of walking a pull.
+- **The run is long.** The full run's last segment alone took 5487 s; `AiPlayerbot.DungeonRunMaxMinutes` was raised to
+  290 for the proof (shipped default 180).
+- **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
+  step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out, `.tb run replan <leader> from step <n>`
+  restarts the walk at a step after a plan change, and `.tb run stop <leader>` ends the run.
+
+## The proof runs
+
+| Run | Party | Result |
+| :--- | :--- | :--- |
+| Full run, 2026-12-19 | level 60 | Steps 0-192 done (plan done at step 193): 0 deaths, 0 wipes, 3 live fixes, 0 helps. Steps 83-92 (the dry points) passed with no pause. |
+| Segment, 2026-12-20, steps 94-100 on the committed plan | level 60 | 0 pauses, 0 deaths, 0 wipes, no fix file, no help. The step-95 and step-96 moves ended without a liquid refusal; the run stopped at step 100 by design after 127 s. |
+
+## The keys the proof used
+
+| Key | Value | What it does in the run |
+| :--- | :---: | :--- |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The run's time cap, raised from the shipped `180`. |
+| `TortoiseBots.Run.StandPullShotLosAhead` | `1` | On, set in the proof's `tortoisebots.conf`: a stand pull of a walker shoots only when sight holds a moment ahead. This key is read by the live build the proof ran, which is newer than this tree. |
+
+The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

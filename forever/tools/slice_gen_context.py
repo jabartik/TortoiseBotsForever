@@ -317,11 +317,11 @@ W9_KEYS = {
 # Reactions: flee, kite, runaway, avoid aoe, racials, mark rti, focus, spread distance, fear/stun/threat triggers, target values.
 REACTIONS_KEYS = {
     "strategy": "flee, flee from adds, kite, runaway, react, avoid aoe, racials, mark rti, focus, focus heal targets, focus rti targets",
-    "action": "avoid aoe, flee from area, runaway, mark rti, spread distance, "
+    "action": "avoid aoe, leave magma, flee from area, runaway, mark rti, spread distance, "
               "war stomp, berserking, blood fury, cannibalize, escape artist, shadowmeld, stoneform, "
               "perception, will of the forsaken, mana tap, arcane torrent",
     "trigger": "feared, stunned, fear sleep sap, low tank threat, some threat, no threat, "
-               "panic, outnumbered, critical health no master, has nearest adds, aoe threat nearby, has area debuff, no rti target, "
+               "panic, outnumbered, critical health no master, has nearest adds, aoe threat nearby, standing in magma, has area debuff, no rti target, "
                "berserking, blood fury, generic boost, cannibalize, will of the forsaken, stoneform, shadowmeld, "
                "mana tap, arcane torrent, war stomp, perception",
     "value": "least hp target, attacker without aura, attacker without my aura, spread distance",
@@ -547,18 +547,19 @@ STUCK_KEYS = {
 # nearby service, the vendor/repair/mail values). `rpg` is not in the free kit array: the factory adds it on top when
 # AiPlayerbot.AutoDoQuests is on, as the full build does. The town role-play rows (`rpg spell`, `rpg craft`,
 # `rpg gossip talk`) are RPG_TOWN_KEYS below; `rpg item` is here because the rpg step uses a quest item on the rpg
-# target (a world object or unit), the only way the "use X near Y" quest objectives complete. Left unregistered on
-# purpose (each row then does less; a missing trigger reads as null in RpgAction's next-action search): `rpg camp`,
-# `rpg heal`, `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`,
+# target (a world object or unit), the only way the "use X near Y" quest objectives complete. `rpg camp` is the WoW
+# Forever campfire step (CampMgr.cpp, RpgCampAction.cpp). Left unregistered on purpose (each row then does less; a
+# missing trigger reads as null in RpgAction's next-action search): `rpg heal`, `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`,
 # `rpg trade useful`, `rpg enchant`, `rpg duel`, `rpg guild`, `castnc`, `random jump`, `destroy all gray`
 # (no build has a creator for it) and the shared-context values (`vendor map`, `item vendor list`, `entry quest relation`,
 # `quest guidp map`, `quest givers`, `trainable spell map`), which have no LOCAL mapping below.
 LIFE_RPG_KEYS = {
     "strategy": "rpg, rpg quest, rpg vendor, rpg explore, rpg maintenance",
     "action": "rpg, choose rpg target, move to rpg target, service nearby npc, rpg stay, rpg work, rpg emote, "
-              "rpg cancel, rpg use, rpg item, rpg start quest, rpg end quest, rpg sell, rpg buy, rpg repair, rpg train",
+              "rpg cancel, rpg use, rpg item, rpg start quest, rpg end quest, rpg sell, rpg buy, rpg repair, rpg train, "
+              "rpg camp",
     "trigger": "no rpg target, far from rpg target, rpg, rpg wander, rpg start quest, rpg end quest, rpg sell, "
-               "rpg buy, rpg repair, rpg train, rpg use, rpg quest use, rpg item",
+               "rpg buy, rpg repair, rpg train, rpg use, rpg quest use, rpg item, rpg camp",
     "value": "possible rpg targets, next rpg action, can fight equal",
 }
 # The stock quest values (package B): dialog status for a giver/taker, the log slots, the objective rows and the two
@@ -729,7 +730,7 @@ BOSS5_KEYS = {
               "boss tactics object anchor, boss tactics tank swap, boss tactics tank swap hold, boss tactics taunt after, "
               "boss tactics tank post, boss tactics tank post healer, boss tactics burn mana, boss tactics ranged only, "
               "boss tactics seek, boss tactics spread slot, boss tactics step behind, boss tactics avoid cast, "
-              "boss tactics stand, boss protection potion, immune boss victim escape, bop immune boss victim",
+              "boss tactics stand, boss plan tank spot, boss protection potion, immune boss victim escape, bop immune boss victim",
     "trigger": "enter raid dungeon, breath low, charmed ally shoot, charmed ally auto shot, charmed ally melee, leave raid dungeon, raid boss fight start, raid boss fight end, "
                "enter boss tactics, leave boss tactics, boss tactics interrupt, boss tactics dispel sweep, "
                "boss tactics kill first, boss tactics carrier strike, boss tactics hold kill, boss tactics dps hold, "
@@ -737,7 +738,7 @@ BOSS5_KEYS = {
                "boss tactics object anchor, boss tactics tank swap, boss tactics tank swap hold, boss tactics taunt after, "
                "boss tank post, boss tank post healer, boss tactics burn mana, boss tactics ranged only, "
                "boss tactics seek, boss tactics spread slot, boss tactics front, boss tactics avoid cast, "
-               "boss tactics stand, boss row protection potion ready, immune boss victim, immune boss victim protect",
+               "boss tactics stand, boss plan tank spot, boss row protection potion ready, immune boss victim, immune boss victim protect",
     "value": "",
 }
 

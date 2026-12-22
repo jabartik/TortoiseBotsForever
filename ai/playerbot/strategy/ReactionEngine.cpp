@@ -4,6 +4,7 @@
 #include "ReactionEngine.h"
 #include "playerbot/BombRunoutPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "../../../runtime/ReactionWorkPolicy.h"
 #include <iomanip>
 
@@ -44,7 +45,7 @@ bool ReactionEngine::CastBreakAllowed(Action* action) const
     auto const it = castBreakRetries.find(action->getName());
     if (it == castBreakRetries.end())
         return true;
-    return ReactionCastRetryReady(true, it->second, WorldTimer::getMSTime());
+    return ReactionCastRetryReadyFor(true, action->ReactionExemptFromStandDown(), it->second, WorldTimer::getMSTime());
 }
 
 bool ReactionEngine::FindReaction(bool isStunned)
@@ -176,7 +177,8 @@ bool ReactionEngine::StartReaction()
         // off, since arguments evaluate before CountAction's off-check.
         Action* const reactionAction = incomingReaction.GetAction();
         std::string const reactionName = reactionAction ? reactionAction->getName() : std::string();
-        bool const breaksCast = reactionAction && reactionAction->ShouldReactionInterruptCast();
+        bool const breaksCast = reactionAction && ReactionCastStandDownNoted(reactionAction->ShouldReactionInterruptCast(),
+            reactionAction->ReactionExemptFromStandDown());
         // Execute the incoming reaction
         reactionExecuted = ListenAndExecute(reactionAction, incomingReaction.GetEvent());
         if (!reactionName.empty())
@@ -223,7 +225,7 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
     {
         if (IsReacting())
         {
-            if (ongoingReaction.Update(elapsed))
+            if (ongoingReaction.Update(elapsed) || ongoingReaction.EndsEarly())
             {
                 StopReaction();
                 reactionFinished = true;
@@ -384,6 +386,10 @@ bool ReactionEngine::HasReactionWork() const
         return true;
     // "heal target full health" interrupts a preparing single-target heal.
     if (bot->IsNonMeleeSpellCast(true))
+        return true;
+    // #1265: a bot in magma at full health (the first second of a burn) has "standing in magma" to answer. A dry bot costs one cached status
+    // read (ai::LeaveMagmaWantedNow reads nothing else for it).
+    if (ai::LeaveMagmaWantedNow(ai, bot))
         return true;
     // Damaged or low-resource bots may need potions, bandages, dispels.
     if (bot->GetHealth() < bot->GetMaxHealth())

@@ -640,6 +640,13 @@ bool MoveToTravelTargetAction::TravelMoveMadeNoProgress()
         if (point.type == PathNodeType::NODE_TRANSPORT)
             return false;
 
+    // Waiting for its long route from the travel path workers: no move was made, and the wait does not start a stand.
+    if (lastMove.routePending)
+    {
+        noProgressArmed = false;
+        return false;
+    }
+
     float const x = bot->GetPositionX();
     float const y = bot->GetPositionY();
     float const dx = x - noProgressX;
@@ -662,6 +669,12 @@ bool MoveToTravelTargetAction::TravelMoveMadeNoProgress()
     // reporting success: count it and start a new window, so a continued
     // stand keeps filling the failure budget below.
     noProgressSince = now;
+    // The stored route is reused while its end still matches the destination, wherever it was planned from, and
+    // the spline it launched can circle back to where the bot stands (live: Ironforge, bots standing at King Magni
+    // on a route planned 100 yd behind them). Forget the route and stop the walk: the next move plans from here.
+    lastMove.ClearRoute();
+    if (bot->isMoving())
+        ai->StopMoving();
     return true;
 }
 
@@ -681,14 +694,6 @@ static bool ReadFlightPlan(PlayerbotAI* ai, uint32& fromNode, uint32& toNode)
     fromNode = (uint32)from;
     toNode = (uint32)to;
     return true;
-}
-
-static void ClearFlightPlan(PlayerbotAI* ai)
-{
-    AiObjectContext* context = ai->GetAiObjectContext();
-    SET_AI_VALUE2(int32, "manual int", "flight from node", (int32)0);
-    SET_AI_VALUE2(int32, "manual int", "flight to node", (int32)0);
-    SET_AI_VALUE2(int32, "manual int", "flight board fail node", (int32)0);
 }
 
 // One live log line per plan when the staged boarding does not happen: the
@@ -891,7 +896,7 @@ bool ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
     if (!ai)
         return false;
     AiObjectContext* context = ai->GetAiObjectContext();
-    ClearFlightPlan(ai);
+    ai::ClearFlightPlanForBot(ai);
     if (!bot || !target || !target->getPosition())
         return false;
     // An order trip farms where its order says, however low the zone: the
@@ -916,7 +921,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
         return false;
     if (ai->IsFreeBotLeadingBotParty())
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
     if (!bot->IsAlive() || bot->IsInCombat())
@@ -936,12 +941,12 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     TaxiNodesEntry const* toEntry = sTaxiNodesStore.LookupEntry(toNode);
     if (!fromEntry || !toEntry)
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
     if (!bot->m_taxi.IsTaximaskNodeKnown(toNode))
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
     // The plan names the destination; the core builds the complete route
@@ -949,14 +954,14 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     std::vector<uint32_t> const route = tbhost::taxi::NodeRoute(bot, fromNode, toNode);
     if (route.size() < 2 || !ai::BotTaxiRouteAllowed(route))
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
 
     WorldPosition const masterPos(fromEntry->ContinentID, fromEntry->Pos.X, fromEntry->Pos.Y, fromEntry->Pos.Z);
     if (masterPos.GetMapId() != botLocation.GetMapId())
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
 
@@ -1004,7 +1009,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     if (!tbhost::taxi::Fly(bot, flightMaster, toNode, &failCode))
     {
         NoteFlightBoardFail(ai, bot, fromNode, botLocation, true, failCode.c_str());
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         return false;
     }
     ai::BotInstantFlightFinish(bot, route);
@@ -1012,7 +1017,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     sPlayerbotAIConfig.logEvent(ai, "TaxiFlight", fromEntry->Name[LOCALE_enUS], toEntry->Name[LOCALE_enUS]);
     bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
     tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::TFlight);
-    ClearFlightPlan(ai);
+    ai::ClearFlightPlanForBot(ai);
     return true;
 }
 
@@ -1729,7 +1734,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     bool hasFlightPlan = ReadFlightPlan(ai, planFrom, planTo);
     if (hasFlightPlan && ai->IsFreeBotLeadingBotParty())
     {
-        ClearFlightPlan(ai);
+        ai::ClearFlightPlanForBot(ai);
         hasFlightPlan = false;
     }
     if (hasFlightPlan)
@@ -1743,7 +1748,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             // Stale plan (cross-map master): drop it so the walk below resumes
             // toward the final destination. An unlearned boarding node is not
             // stale: the executor learns it at the flight master.
-            ClearFlightPlan(ai);
+            ai::ClearFlightPlanForBot(ai);
         }
         else
         {
@@ -2023,6 +2028,20 @@ bool MoveToTravelTargetAction::Execute(Event& event)
 
     if (!canMove || noProgress)
     {
+        // The boarding master is the nearest one as the crow flies, which can be one the bot cannot walk to: from
+        // Darnassus and Teldrassil it is the Rut'theran master at the foot of the tree, and the walk ends at the edge
+        // of the canopy every time. A failed walk to the master drops the plan once (it is decided once per target),
+        // so the next move takes the ground route to the destination with a fresh budget.
+        float const toMasterYd = botLocation.distance(WorldPosition(uint32(mapId), x, y, z));
+        if (hasFlightPlan && !canMove && toMasterYd > 2.0f * INTERACTION_DISTANCE)
+        {
+            ai::ClearFlightPlanForBot(ai);
+            sPlayerbotAIConfig.logEvent(ai, "FlightPlanDropped", std::to_string(planFrom),
+                std::to_string((int32)toMasterYd));
+            target->SetRetry(true, 0);
+            return false;
+        }
+
         target->IncRetry(true);
 
         // One line per travel target rather than per attempt: a wedged bot

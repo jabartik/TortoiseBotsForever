@@ -177,6 +177,13 @@ void LoadConfig()
     tuning.stealthPassedDeadClear = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StealthPassedDeadClear", defaults.stealthPassedDeadClear);
     tuning.heldLeadJoinsOwnRow = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HeldLeadJoinsOwnRow", defaults.heldLeadJoinsOwnRow);
     tuning.patrolGateDirection = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrolGateDirection", defaults.patrolGateDirection);
+    tuning.repullSharedSpawns = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RepullSharedSpawns", defaults.repullSharedSpawns);
+    tuning.deferredOpenAnyStep = sConfigMgr->GetBoolDefault("TortoiseBots.Run.DeferredOpenAnyStep", defaults.deferredOpenAnyStep);
+    tuning.torchBodyMarginYd = BoundedFloat("TortoiseBots.Run.TorchBodyMarginYd",
+        sConfigMgr->GetFloatDefault("TortoiseBots.Run.TorchBodyMarginYd", defaults.torchBodyMarginYd), 0.0f, 8.0f,
+        defaults.torchBodyMarginYd, clamped);
+    tuning.respawnedPackClears = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RespawnedPackClears", defaults.respawnedPackClears);
+    tuning.pullStepCapMs = SecondsOf("TortoiseBots.Run.PullStepCapSec", defaults.pullStepCapMs, 0, 3600, clamped);
     tuning.patrollerShotGate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrollerShotGate", defaults.patrollerShotGate);
     tuning.standPullShotLosAhead = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullShotLosAhead", defaults.standPullShotLosAhead);
     tuning.standPullAssistClear = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAssistClear", defaults.standPullAssistClear);

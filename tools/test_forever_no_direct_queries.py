@@ -61,9 +61,9 @@ TRAVEL_SAVE_CALLS = 2
 # (NodeExecute, only reached after the passing WorldSchemaHasCompat probe of NodeStoreWritable) and the first-start CREATE TABLE IF NOT EXISTS.
 TRAVEL_NODE_FILE = "forever/src/host/travel/TbTravelNodeCore.h"
 TRAVEL_NODE_CALLS = 2
-# The module's one world write: it runs only after the same schema check the reads use.
+# The module's guarded world writes (`ExecuteIfSchema` and `DirectExecuteIfSchema`): each runs only after the same schema check the reads use.
 WORLD_WRITE_FILE = "forever/src/host/TbWorldWrite.h"
-WORLD_WRITE_CALLS = 1
+WORLD_WRITE_CALLS = 2
 
 
 def strip_comments(text: str) -> str:
@@ -351,7 +351,7 @@ class AsyncStatementsAreNeverDirectCommitted(unittest.TestCase):
         self.assertEqual(flags["CHAR_DEL_CHAR_INVENTORY_BY_ITEM"], {"ASYNC"})
         self.assertEqual(flags["CHAR_INS_MAIL"], {"ASYNC"})
         # a statement the core prepares for the synchronous connection is not async-only
-        self.assertNotEqual(flags["CHAR_UPD_AUCTION_EXPIRATION"], {"ASYNC"})
+        self.assertNotEqual(flags["CHAR_SEL_CHAR_ZONE"], {"ASYNC"})
         self.assertGreater(len(async_only(flags)), 100)
         unparsed = unparsed_core_prepares()
         self.assertEqual(unparsed, {}, f"a PrepareStatement call was not parsed, so the async sets are incomplete: {unparsed}")

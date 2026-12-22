@@ -261,13 +261,14 @@ public:
 
     // PET-8b: deliberate threat drop ordered when the pet holds aggro while
     // taunts are stood down. Pet-cast (range/cooldown resolve against the
-    // pet); autocast stays off via the upkeep denylist. Named apart from the
-    // druid cat-form CastCowerAction (same namespace, different base).
+    // pet) at the mob it holds: Cower is an enemy-target spell, so aiming it at
+    // the pet itself is refused by the core. Autocast stays off via the upkeep
+    // denylist. Named apart from the druid cat-form CastCowerAction (same
+    // namespace, different base).
     class CastPetCowerAction : public CastPetSpellAction
     {
     public:
         CastPetCowerAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "cower") {}
-        std::string GetTargetName() override { return "pet target"; }
     };
 
     // Attack row for the mob the hunter's pet already holds ("pet fighting",
@@ -360,6 +361,9 @@ public:
     {
     public:
         CastDisengageAction(PlayerbotAI* ai) : CastSpellAction(ai, "disengage") {}
+        // A threat drop, like Feint: the party threat back-off vetoes single-target actions at high threat, which is exactly
+        // when it is needed. The spell's cooldown (below) and the trigger's living-tank rule bound it.
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         virtual bool isUseful() override
         {
             uint32 const rankId = AI_VALUE2(uint32, "spell id", "disengage");

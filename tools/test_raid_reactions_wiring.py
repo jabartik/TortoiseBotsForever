@@ -178,5 +178,47 @@ class RaidReactionListenersTest(unittest.TestCase):
         self.assertIn("AvoidAoeAction", includes)
 
 
+class LeaveMagmaRowTest(unittest.TestCase):
+    """#1265: the leave-the-magma row is on every bot's reaction engine, above "avoid aoe", registered where the build reads it."""
+
+    def setUp(self):
+        self.strategy = (ROOT / "ai/playerbot/strategy/generic/CombatStrategy.cpp").read_text()
+        self.slice_ctx = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
+        self.action_ctx = (ROOT / "ai/playerbot/strategy/actions/ActionContext.h").read_text()
+        self.trigger_ctx = (ROOT / "ai/playerbot/strategy/triggers/TriggerContext.h").read_text()
+
+    def test_the_row_is_in_the_reaction_list_above_avoid_aoe(self):
+        reaction = self.strategy[self.strategy.index("void AvoidAoeStrategy::InitReactionTriggers"):]
+        reaction = reaction[:reaction.index("\n}\n")]
+        self.assertIn('"standing in magma"', reaction)
+        self.assertIn('new NextAction("leave magma", ACTION_EMERGENCY + 6)', reaction)
+        # "avoid aoe" is ACTION_EMERGENCY + 5 in InitCombatTriggers, which the reaction list includes: the new row is above it
+        combat = self.strategy[self.strategy.index("void AvoidAoeStrategy::InitCombatTriggers"):]
+        combat = combat[:combat.index("\n}\n")]
+        self.assertIn('new NextAction("avoid aoe", ACTION_EMERGENCY + 5)', combat)
+        self.assertNotIn("standing in magma", combat)   # not the combat engine's list
+
+    def test_the_trigger_and_the_action_have_creators_in_both_contexts(self):
+        for ctx in (self.slice_ctx, self.action_ctx):
+            self.assertIn('creators["leave magma"] = [](PlayerbotAI* ai) { return new LeaveMagmaAction(ai); };', ctx)
+        for ctx in (self.slice_ctx, self.trigger_ctx):
+            self.assertIn('creators["standing in magma"] = [](PlayerbotAI* ai) { return new StandingInMagmaTrigger(ai); };', ctx)
+
+    def test_a_dry_bot_pays_one_cached_status_read(self):
+        movement = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+        want = movement[movement.index("bool ai::LeaveMagmaWantedNow("):]
+        want = want[:want.index("\n}\n")]
+        first_read = want.index("bot->GetLiquidStatus()")
+        self.assertLess(first_read, want.index("GetTerrain()"))
+        self.assertLess(first_read, want.index("LeaveContactAt("))
+
+    def test_the_stay_walk_is_not_due_toward_a_stay_point_in_the_liquid(self):
+        text = (ROOT / "ai/playerbot/strategy/actions/PositionAction.cpp").read_text()
+        due = text[text.index("bool ai::StayWalkDueNow("):]
+        due = due[:due.index("\n}\n")]
+        self.assertIn("backoff.pointWet = DamagingLiquidAtPoint(bot, point.x, point.y, point.z) ? 1 : 0;", due)
+        self.assertIn("if (backoff.pointWet == 1)\n        return false;", due)
+
+
 if __name__ == "__main__":
     unittest.main()

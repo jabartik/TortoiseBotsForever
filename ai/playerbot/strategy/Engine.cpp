@@ -1123,11 +1123,17 @@ void Engine::ProcessTriggers(bool minimal)
         Trigger* trigger = node->getTrigger();
         if (!trigger)
         {
+            uint32 const generation = aiObjectContext->TriggerContextGeneration();
+            if (node->isMissing(generation))
+                continue;
             trigger = aiObjectContext->GetTrigger(node->getName());
             node->setTrigger(trigger);
+            if (!trigger)
+            {
+                node->setMissing(generation);
+                continue;
+            }
         }
-        if (!trigger)
-            continue;
 
         if (TortoiseBots::perfguard::Recording())
             TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),

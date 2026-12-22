@@ -20,6 +20,7 @@
 #include "PullTriggers.h"
 #include "ResistGearTriggers.h"
 #include "DungeonTriggers.h"
+#include "BossPlanTriggers.h"
 #include "playerbot/strategy/generic/TempleOfAhnQirajStrategies.h"
 #include "OnyxiasLairDungeonTriggers.h"
 #include "BossTacticsTriggers.h"
@@ -151,6 +152,7 @@ namespace ai
 
             creators["has area debuff"] = [](PlayerbotAI* ai) { return new HasAreaDebuffTrigger(ai); };
             creators["aoe threat nearby"] = [](PlayerbotAI* ai) { return new AoeThreatNearbyTrigger(ai); };
+            creators["standing in magma"] = [](PlayerbotAI* ai) { return new StandingInMagmaTrigger(ai); };
             creators["has aura"] = [](PlayerbotAI* ai) { return new HasAuraTrigger(ai); };
 
             creators["potion cooldown"] = [](PlayerbotAI* ai) { return new PotionCooldownTrigger(ai); };
@@ -361,6 +363,7 @@ namespace ai
             creators["breath low"] = [](PlayerbotAI* ai) { return new BreathWatchTrigger(ai); };
             creators["charmed ally shoot"] = [](PlayerbotAI* ai) { return new CharmedAllySoleShootTrigger(ai); };
             creators["charmed ally auto shot"] = [](PlayerbotAI* ai) { return new CharmedAllySoleAutoShotTrigger(ai); };
+            creators["boss plan tank spot"] = [](PlayerbotAI* ai) { return new BossPlanTankSpotTrigger(ai); };
             creators["charmed ally melee"] = [](PlayerbotAI* ai) { return new CharmedAllySoleMeleeTrigger(ai); };
             creators["leave raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonLeaveTrigger(ai); };
             creators["raid boss fight start"] = [](PlayerbotAI* ai) { return new RaidBossFightStartTrigger(ai); };

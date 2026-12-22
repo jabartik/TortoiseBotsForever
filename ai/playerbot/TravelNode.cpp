@@ -1,5 +1,6 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
+#include "host/travel/TbAsyncTravelPath.h"
 #include "TravelNode.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <iomanip>
 #include <mutex>
+#include <memory>
 #include <optional>
 #include <thread>
 #include <unordered_map>
@@ -1132,8 +1134,14 @@ bool TravelPath::UpcommingSpecialMovement(WorldPosition startPos, float maxDist,
     //We are moving towards a teleport. Move to portal an activate area trigger
     if (startP->type == PathNodeType::NODE_AREA_TRIGGER)
     {
-        // ForeverCore has no static zone test for a DBC AreaTriggerEntry: the path keeps walking and the core teleports the
-        // bot when it crosses the trigger. The trigger is no special movement point here.
+        // The core never sees a headless bot cross the trigger (no client packet): at the entry point the walk hands the
+        // trigger to HandleSpecialMovement, which steps in through the core's handler. The exit point is where it lands.
+        bool const entryPoint = nextP != startP && nextP->type == PathNodeType::NODE_AREA_TRIGGER && nextP->entry == startP->entry;
+        if (entryPoint && startP->entry && startPos.distance(startP->point) < INTERACTION_DISTANCE)
+        {
+            cutTo(*startP, false);
+            return true;
+        }
         return false;
     }
 
@@ -2254,6 +2262,8 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
         endPath.clear();
         for (auto& startNode : startNodes)
         {
+            // Each combination walks the node graph: on a travel path worker the slice may close between two.
+            tbhost::travel::asyncpath::Yield();
             if (std::find(badStartNodes.begin(), badStartNodes.end(), startNode) != badStartNodes.end())
                 continue;
 
@@ -2434,7 +2444,9 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
         if (AI_VALUE2(bool, "action useful", "hearthstone"))
         {
             startPath.clear();
-            TravelNode* botNode = new TravelNode(startPos, "Bot Pos", false);
+            // Owned until a route takes it: a travel path worker's search can end inside getRoute (its bot left).
+            std::unique_ptr<TravelNode> botNodeOwner = std::make_unique<TravelNode>(startPos, "Bot Pos", false);
+            TravelNode* botNode = botNodeOwner.get();
             botNode->setPoint(startPos);
 
             for (auto& endNode : endNodes)
@@ -2444,7 +2456,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 if (route.isEmpty())
                     continue;
 
-                route.addTempNodes({botNode});
+                route.addTempNodes({botNodeOwner.release()});
 
                 std::vector<WorldPosition> routePoints;
                 for (auto& p : route.GetNodes())
@@ -2452,8 +2464,6 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 testPathToLoop(startPos, endPos, unit, uid, routePoints, "route");
                 return route;
             }
-
-            delete botNode;
         }
     }
 

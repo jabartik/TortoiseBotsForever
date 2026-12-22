@@ -28,6 +28,7 @@
 #include "World.h"
 #include "runtime/BotNameService.h"
 
+#include "host/TbCharStore.h"
 #include "host/pool/TbPoolCreate.h"
 #include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolRegistry.h"
@@ -58,6 +59,7 @@ void Reset()
     for (int i = 0; i < 400 && pool::Creating(); ++i)
         pool::CreateUpdate(1000000);
     CharacterDatabase = FakePoolDatabase();
+    TbCharStore::ForgetColumnCounts();
     fakeAccounts.clear();
     fakeNextAccountId = 1;
     fakeCharacterCache.clear();

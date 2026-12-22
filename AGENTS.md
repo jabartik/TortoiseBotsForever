@@ -19,7 +19,7 @@ Run this before starting work each day, without being asked.
 
 - **Gameplay/AI gold standard: mod-playerbots.** When behaviour can be better, port the modern mod-playerbots behaviour adapted to ForeverCore.
 - **Player-facing controls follow the owner's spec** in the issue for that command; the issue text is the contract for `.bot` and the TBFM addon.
-- **Player control first.** Explicit orders beat automation; a big new feature or system ships behind a toggle, off by default (fixes and smaller behaviour improvements need none).
+- **Player control first.** Explicit orders beat automation; a big new feature or system ships behind a toggle that is on by default, so servers get it at once and can switch it off (fixes and smaller behaviour improvements need none).
 - **Bots are always alive.** Activity throttling (`DisableActivityPriorities = 0`, `botActiveAlone`) is an opt-in kept for other forks' users, not the direction.
 
 ## Docs (OKF) — read and keep in sync

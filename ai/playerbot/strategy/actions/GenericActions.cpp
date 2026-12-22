@@ -17,6 +17,7 @@
 #include "../../../runtime/HunterPetPolicy.h"
 #include "../../../runtime/PetRevivePolicy.h"
 #include "../../../runtime/policy/pet/PetSpellRankPolicy.h"
+#include "../../../runtime/policy/pet/PetGrimoirePolicy.h"
 #include "../../../runtime/policy/pet/WarlockPetPolicy.h"
 #include "../../../runtime/policy/pet/PetTauntPolicy.h"
 #include "../../../runtime/AttackOrderPolicy.h"
@@ -157,6 +158,29 @@ bool UpdateStrategyDependenciesAction::isUseful()
     return !strategiesToAdd.empty() || !strategiesToRemove.empty();
 }
 
+namespace
+{
+// A pool warlock is made at its level with the gear and coin of that level; its demon starts with the books of that level the
+// same way, in the bot's first hour of play. Later ranks are bought (host/TbPetGrimoire.h).
+bool DemonStartsWithBooks(Player* bot)
+{
+    return bot->GetClass() == CLASS_WARLOCK && sRandomBotFacade.IsRandomBot(bot) &&
+        bot->GetTotalPlayedTime() < TortoiseBots::DEMON_STARTER_BOOKS_PLAYED_SEC;
+}
+
+template <typename Fn>
+void ForEachMissingStarterBook(Player* bot, Pet* pet, Fn&& fn)
+{
+    TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(), [&](TortoiseBots::PetWantedSpell wanted)
+    {
+        TortoiseBots::PetGrimoire const* book = TortoiseBots::FindPetGrimoireBySpell(wanted.spellId);
+        if (book && bot->GetLevel() >= book->minLevel && !pet->HasSpell(wanted.spellId) &&
+            sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
+            fn(wanted.spellId);
+    });
+}
+}
+
 bool InitializePetAction::Execute(Event& event)
 {
     (void)event;
@@ -165,8 +189,17 @@ bool InitializePetAction::Execute(Event& event)
     // SetDeathState(JUST_DIED) ("force dismiss to fix missing flags"), so the
     // InitPet path below runs only when no pet is out (a dismissed row still
     // in character_pet is re-called by InitPet without harming anything live).
-    if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) &&
-        (bot->GetClass() == CLASS_HUNTER || bot->GetClass() == CLASS_WARLOCK))
+    if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) && DemonStartsWithBooks(bot))
+    {
+        ForEachMissingStarterBook(bot, pet, [pet](uint32 spellId)
+        {
+            tbhost::pet::LearnSpell(pet, spellId);
+            if (pet->HasSpell(spellId) && !TbSpellHelpers::IsPassive(spellId))
+                tbhost::pet::ToggleAutocast(pet, spellId, TortoiseBots::ShouldPetSpellAutocastDefault(spellId));
+        });
+        return true;
+    }
+    if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) && bot->GetClass() == CLASS_HUNTER)
     {
         // Rank upkeep on a LIVE pet: the same planner drives the check in
         // isUseful, so this changes exactly what the check named.
@@ -180,22 +213,7 @@ bool InitializePetAction::Execute(Event& event)
                 return false;
             return TortoiseBots::ShouldPetSpellAutocastDefault(spellId);
         };
-        if (bot->GetClass() == CLASS_HUNTER)
-            PlayerbotFactory::TrainHunterPet(bot, pet, true, autocastDefault);
-        else
-        {
-            TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
-                [pet, &autocastDefault](TortoiseBots::PetWantedSpell wanted)
-            {
-                if (!sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE) || pet->HasSpell(wanted.spellId))
-                    return;
-                // Only a fresh spell gets the default: a new rank keeps the
-                // autocast state of the one it replaces (a player's choice).
-                tbhost::pet::LearnSpell(pet, wanted.spellId);
-                if (pet->HasSpell(wanted.spellId) && !TbSpellHelpers::IsPassive(wanted.spellId))
-                    tbhost::pet::ToggleAutocast(pet, wanted.spellId, autocastDefault(wanted.spellId));
-            });
-        }
+        PlayerbotFactory::TrainHunterPet(bot, pet, true, autocastDefault);
         return true;
     }
     if (pet)
@@ -235,21 +253,15 @@ bool InitializePetAction::isUseful()
         storedPetLookup.ShouldQuery(true, time(nullptr));
         if (!PlayerbotFactory::PetAutoTrainAllowed(bot))
             return false;
-        if (bot->GetClass() == CLASS_HUNTER)
-            return PlayerbotFactory::TrainHunterPet(bot, pet, false, [](uint32) { return true; });
-        if (bot->GetClass() != CLASS_WARLOCK)
-            return false;
-        // Top rank per demon line + singles, SpellInfo-less ids skipped.
-        bool missing = false;
-        TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
-            [pet, &missing](TortoiseBots::PetWantedSpell wanted)
+        if (DemonStartsWithBooks(bot))
         {
-            if (missing || !sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
-                return;
-            if (!pet->HasSpell(wanted.spellId))
-                missing = true;
-        });
-        return missing;
+            bool missing = false;
+            ForEachMissingStarterBook(bot, pet, [&missing](uint32) { missing = true; });
+            return missing;
+        }
+        // Any other demon learns from Grimoires the bot buys (host/TbPetGrimoire.h).
+        return bot->GetClass() == CLASS_HUNTER &&
+            PlayerbotFactory::TrainHunterPet(bot, pet, false, [](uint32) { return true; });
     }
 
     // Only for random bots with item cheats enabled
@@ -774,11 +786,36 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     return true;
 }
 
-void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet)
+void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet, bool follow)
 {
     if (!ai || !bot || !pet)
         return;
     pet->StopMoving();
+    if (!follow)
+    {
+        // The walk to the owner would cross the line: the pet holds here, and its own motion is cleared so nothing walks it on.
+        pet->GetMotionMaster()->Clear();
+        pet->GetMotionMaster()->MoveIdle();
+        return;
+    }
+    // One follow command per owner per 2 s: the net may look every AI tick, and a recall that repeats gets no more than that.
+    thread_local std::unordered_map<uint64, uint32> lastNetRecall;
+    uint32 const now = WorldTimer::getMSTime();
+    auto const last = lastNetRecall.find(bot->GetGUID().GetCounter());
+    if (last != lastNetRecall.end() && now - last->second < 2000)
+    {
+        // A chase paths again on the target's next step: between two recalls it is ended, not only stopped, or the pet creeps over.
+        if (pet->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+        {
+            pet->AttackStop();
+            pet->GetMotionMaster()->Clear();
+            pet->GetMotionMaster()->MoveIdle();
+        }
+        return;
+    }
+    if (lastNetRecall.size() > 4096)
+        lastNetRecall.clear();
+    lastNetRecall[bot->GetGUID().GetCounter()] = now;
     uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
     tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
 }

@@ -150,7 +150,6 @@ assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbo
 assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:121
 assassination	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:198
 assassination	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:198
-assassination	condition	HasAura(SPELL_AURA_MOD_STEALTH)	unread	the regex cannot read SPELL_AURA_MOD_STEALTH	ai/playerbot/strategy/rogue/RogueActions.h:608
 assassination	condition	HasAura(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/rogue/RogueTriggers.cpp:91
 assassination	condition	HasAura("blade flurry", bot)	dead	talent node the build does not take	ai/playerbot/strategy/rogue/RogueTriggers.cpp:184
 assassination	condition	HasSpell("feint")	live	trainer level 16	ai/playerbot/strategy/rogue/RogueTriggers.cpp:223
@@ -169,7 +168,6 @@ combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strat
 combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:121
 combat	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:198
 combat	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:198
-combat	condition	HasAura(SPELL_AURA_MOD_STEALTH)	unread	the regex cannot read SPELL_AURA_MOD_STEALTH	ai/playerbot/strategy/rogue/RogueActions.h:608
 combat	condition	HasAura(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/rogue/RogueTriggers.cpp:91
 combat	condition	HasAura("blade flurry", bot)	live	talent node is in the build	ai/playerbot/strategy/rogue/RogueTriggers.cpp:184
 combat	condition	HasSpell("feint")	live	trainer level 16	ai/playerbot/strategy/rogue/RogueTriggers.cpp:223
@@ -188,7 +186,6 @@ subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/str
 subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:121
 subtlety	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:198
 subtlety	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:198
-subtlety	condition	HasAura(SPELL_AURA_MOD_STEALTH)	unread	the regex cannot read SPELL_AURA_MOD_STEALTH	ai/playerbot/strategy/rogue/RogueActions.h:608
 subtlety	condition	HasAura(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/rogue/RogueTriggers.cpp:91
 subtlety	condition	HasAura("blade flurry", bot)	dead	talent node the build does not take	ai/playerbot/strategy/rogue/RogueTriggers.cpp:184
 subtlety	condition	HasSpell("feint")	live	trainer level 16	ai/playerbot/strategy/rogue/RogueTriggers.cpp:223
@@ -198,124 +195,124 @@ subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/str
 subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:186
 subtlety	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:233
 subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:267
--	forever-only	aggression	not-cast	sources line,talent; ids 18427;18428;18429	forever/data/spell-audit/class-spells.csv:837
--	forever-only	atrophic poison	not-cast	sources line; ids 439503	forever/data/spell-audit/class-spells.csv:839
--	forever-only	between the eyes	not-cast	sources line; ids 400009	forever/data/spell-audit/class-spells.csv:841
--	forever-only	blade dance	not-cast	sources line; ids 400012	forever/data/spell-audit/class-spells.csv:842
--	forever-only	blinding powder	not-cast	sources line,trainer; ids 6510; level 34	forever/data/spell-audit/class-spells.csv:845
--	forever-only	camouflage	not-cast	sources line,talent; ids 13975;14062;14063;14064;14065	forever/data/spell-audit/class-spells.csv:848
--	forever-only	coup de grace	not-cast	sources line,talent; ids 14162;14163;14164	forever/data/spell-audit/class-spells.csv:852
--	forever-only	crippling poison	not-cast	sources line,trainer; ids 3420; level 20	forever/data/spell-audit/class-spells.csv:853
--	forever-only	crippling poison ii	not-cast	sources line,trainer; ids 3421; level 50	forever/data/spell-audit/class-spells.csv:854
--	forever-only	deadliness	not-cast	sources line; ids 30902	forever/data/spell-audit/class-spells.csv:855
--	forever-only	deadly poison	not-cast	sources line,trainer; ids 2835; level 30	forever/data/spell-audit/class-spells.csv:856
--	forever-only	deadly poison ii	not-cast	sources line,trainer; ids 2837; level 38	forever/data/spell-audit/class-spells.csv:857
--	forever-only	deadly poison iii	not-cast	sources line,trainer; ids 11357; level 46	forever/data/spell-audit/class-spells.csv:858
--	forever-only	deadly poison iv	not-cast	sources line,trainer; ids 11358; level 54	forever/data/spell-audit/class-spells.csv:859
--	forever-only	deadly poison v	not-cast	sources line; ids 25347	forever/data/spell-audit/class-spells.csv:860
--	forever-only	defensive state (dnd)	not-cast	sources line; ids 16092	forever/data/spell-audit/class-spells.csv:862
--	forever-only	deflection	not-cast	sources line,talent; ids 13713;13853;13854;13855;13856	forever/data/spell-audit/class-spells.csv:863
--	forever-only	detect traps	not-cast	sources line,trainer; ids 2836; level 24	forever/data/spell-audit/class-spells.csv:864
--	forever-only	dirty deeds	not-cast	sources line,talent; ids 14082;14083	forever/data/spell-audit/class-spells.csv:865
--	forever-only	disarm trap	not-cast	sources line,trainer; ids 1842; level 30	forever/data/spell-audit/class-spells.csv:867
--	forever-only	dual wield	not-cast	sources trainer; ids 674; level 10	forever/data/spell-audit/class-spells.csv:869
--	forever-only	dual wield specialization	not-cast	sources line,talent; ids 13715;13848;13849;13851;13852	forever/data/spell-audit/class-spells.csv:870
--	forever-only	efficient strikes	not-cast	sources line,talent; ids 13732;13863	forever/data/spell-audit/class-spells.csv:871
--	forever-only	elusiveness	not-cast	sources line,talent; ids 13981;14066	forever/data/spell-audit/class-spells.csv:872
--	forever-only	endurance	not-cast	sources line,talent; ids 13742;13872	forever/data/spell-audit/class-spells.csv:873
--	forever-only	engrave belt - poisoned knife	not-cast	sources line; ids 425102	forever/data/spell-audit/class-spells.csv:874
--	forever-only	engrave belt - shadowstep	not-cast	sources line; ids 400101	forever/data/spell-audit/class-spells.csv:875
--	forever-only	engrave belt - shuriken toss	not-cast	sources line; ids 400096	forever/data/spell-audit/class-spells.csv:876
--	forever-only	engrave boots - master of subtlety	not-cast	sources line; ids 425103	forever/data/spell-audit/class-spells.csv:877
--	forever-only	engrave boots - rolling with the punches	not-cast	sources line; ids 400093	forever/data/spell-audit/class-spells.csv:878
--	forever-only	engrave boots - waylay	not-cast	sources line; ids 415926	forever/data/spell-audit/class-spells.csv:879
--	forever-only	engrave bracers - carnage	not-cast	sources line; ids 432299	forever/data/spell-audit/class-spells.csv:880
--	forever-only	engrave bracers - cut to the chase	not-cast	sources line; ids 432297	forever/data/spell-audit/class-spells.csv:881
--	forever-only	engrave bracers - unfair advantage	not-cast	sources line; ids 432301	forever/data/spell-audit/class-spells.csv:882
--	forever-only	engrave chest - deadly brew	not-cast	sources line; ids 400080	forever/data/spell-audit/class-spells.csv:883
--	forever-only	engrave chest - just a flesh wound	not-cast	sources line; ids 400082	forever/data/spell-audit/class-spells.csv:884
--	forever-only	engrave chest - quick draw	not-cast	sources line; ids 400095	forever/data/spell-audit/class-spells.csv:885
--	forever-only	engrave chest - slaughter from the shadows	not-cast	sources line; ids 424992	forever/data/spell-audit/class-spells.csv:886
--	forever-only	engrave cloak - blunderbuss	not-cast	sources line; ids 415922	forever/data/spell-audit/class-spells.csv:887
--	forever-only	engrave cloak - crimson tempest	not-cast	sources line; ids 415918	forever/data/spell-audit/class-spells.csv:888
--	forever-only	engrave cloak - fan of knives	not-cast	sources line; ids 436609	forever/data/spell-audit/class-spells.csv:889
--	forever-only	engrave gloves - cutthroat	not-cast	sources line; ids 424988	forever/data/spell-audit/class-spells.csv:890
--	forever-only	engrave gloves - main gauche	not-cast	sources line; ids 424990	forever/data/spell-audit/class-spells.csv:891
--	forever-only	engrave gloves - mutilate	not-cast	sources line; ids 400094	forever/data/spell-audit/class-spells.csv:892
--	forever-only	engrave gloves - saber slash	not-cast	sources line; ids 424984	forever/data/spell-audit/class-spells.csv:893
--	forever-only	engrave gloves - shadowstrike	not-cast	sources line; ids 400105	forever/data/spell-audit/class-spells.csv:894
--	forever-only	engrave helm - combat potency	not-cast	sources line; ids 432293	forever/data/spell-audit/class-spells.csv:895
--	forever-only	engrave helm - focused attacks	not-cast	sources line; ids 432291	forever/data/spell-audit/class-spells.csv:896
--	forever-only	engrave helm - honor among thieves	not-cast	sources line; ids 432295	forever/data/spell-audit/class-spells.csv:897
--	forever-only	engrave pants - between the eyes	not-cast	sources line; ids 400081	forever/data/spell-audit/class-spells.csv:898
--	forever-only	engrave pants - blade dance	not-cast	sources line; ids 400099	forever/data/spell-audit/class-spells.csv:899
--	forever-only	engrave pants - envenom	not-cast	sources line; ids 400102	forever/data/spell-audit/class-spells.csv:900
--	forever-only	engrave pants - shadowstep	not-cast	sources line; ids 400104	forever/data/spell-audit/class-spells.csv:901
--	forever-only	eureka!	not-cast	sources line; ids 1259812	forever/data/spell-audit/class-spells.csv:902
--	forever-only	expansive mind	not-cast	sources line; ids 1259803	forever/data/spell-audit/class-spells.csv:905
--	forever-only	fist weapon specialization	not-cast	sources line; ids 13707;13966;13967;13968;13969	forever/data/spell-audit/class-spells.csv:908
--	forever-only	flawless execution	not-cast	sources line,talent; ids 1310711	forever/data/spell-audit/class-spells.csv:910
--	forever-only	hack and slash	not-cast	sources line,talent; ids 13706;13709;13960;13961;13962;13963;13964	forever/data/spell-audit/class-spells.csv:914
--	forever-only	heightened senses	not-cast	sources line,talent; ids 30894;30895	forever/data/spell-audit/class-spells.csv:915
--	forever-only	improved ambush	not-cast	sources line,talent; ids 14079;14080;14081	forever/data/spell-audit/class-spells.csv:917
--	forever-only	improved expose armor	not-cast	sources line,talent; ids 14168;14169	forever/data/spell-audit/class-spells.csv:918
--	forever-only	improved gouge	not-cast	sources line,talent; ids 13741;13792;13793	forever/data/spell-audit/class-spells.csv:919
--	forever-only	improved kick	not-cast	sources line,talent; ids 13754;13867	forever/data/spell-audit/class-spells.csv:920
--	forever-only	improved kidney shot	not-cast	sources line,talent; ids 14174;14175;14176	forever/data/spell-audit/class-spells.csv:921
--	forever-only	improved poisons	not-cast	sources line,talent; ids 14113;14114;14115;14116;14117	forever/data/spell-audit/class-spells.csv:922
--	forever-only	improved sap	not-cast	sources line; ids 14076;14094;14095	forever/data/spell-audit/class-spells.csv:923
--	forever-only	improved slice and dice	not-cast	sources line,talent; ids 14165;14166;14167	forever/data/spell-audit/class-spells.csv:924
--	forever-only	improved sprint	not-cast	sources line,talent; ids 13743;13875	forever/data/spell-audit/class-spells.csv:925
--	forever-only	initiative	not-cast	sources line,talent; ids 13976;13977;13979;13980	forever/data/spell-audit/class-spells.csv:926
--	forever-only	instant poison	not-cast	sources line; ids 8681	forever/data/spell-audit/class-spells.csv:927
--	forever-only	instant poison ii	not-cast	sources line,trainer; ids 8687; level 28	forever/data/spell-audit/class-spells.csv:928
--	forever-only	instant poison iii	not-cast	sources line,trainer; ids 8691; level 36	forever/data/spell-audit/class-spells.csv:929
--	forever-only	instant poison iv	not-cast	sources line,trainer; ids 11341; level 44	forever/data/spell-audit/class-spells.csv:930
--	forever-only	instant poison v	not-cast	sources line,trainer; ids 11342; level 52	forever/data/spell-audit/class-spells.csv:931
--	forever-only	instant poison vi	not-cast	sources line,trainer; ids 11343; level 60	forever/data/spell-audit/class-spells.csv:932
--	forever-only	lethality	not-cast	sources line,talent; ids 14128;14132;14135;14136;14137	forever/data/spell-audit/class-spells.csv:935
--	forever-only	lightning reflexes	not-cast	sources line,talent; ids 13712;13788;13789;13790;13791	forever/data/spell-audit/class-spells.csv:936
--	forever-only	main gauche	not-cast	sources line; ids 424919	forever/data/spell-audit/class-spells.csv:937
--	forever-only	malice	not-cast	sources line,talent; ids 14138;14139;14140;14141;14142	forever/data/spell-audit/class-spells.csv:938
--	forever-only	master of deception	not-cast	sources line,talent; ids 13958;13970;13971;13972;13973	forever/data/spell-audit/class-spells.csv:939
--	forever-only	mind-numbing poison	not-cast	sources line,trainer; ids 5763; level 24	forever/data/spell-audit/class-spells.csv:940
--	forever-only	mind-numbing poison ii	not-cast	sources line,trainer; ids 8694; level 38	forever/data/spell-audit/class-spells.csv:941
--	forever-only	mind-numbing poison iii	not-cast	sources line,trainer; ids 11400; level 52	forever/data/spell-audit/class-spells.csv:942
--	forever-only	murder	not-cast	sources line; ids 14158	forever/data/spell-audit/class-spells.csv:943
--	forever-only	numbing poison	not-cast	sources line; ids 439505	forever/data/spell-audit/class-spells.csv:945
--	forever-only	occult poison i	not-cast	sources line; ids 458822	forever/data/spell-audit/class-spells.csv:946
--	forever-only	occult poison ii	not-cast	sources line; ids 1214168	forever/data/spell-audit/class-spells.csv:947
--	forever-only	opportunity	not-cast	sources line,talent; ids 14057;14072;14073;14074;14075	forever/data/spell-audit/class-spells.csv:948
--	forever-only	parry	not-cast	sources trainer; ids 3127; level 12	forever/data/spell-audit/class-spells.csv:949
--	forever-only	pick lock	not-cast	sources line,trainer; ids 1804; level 16	forever/data/spell-audit/class-spells.csv:950
--	forever-only	pick pocket	not-cast	sources line,trainer; ids 921; level 4	forever/data/spell-audit/class-spells.csv:951
--	forever-only	poised	not-cast	sources line,trainer; ids 1328825; level 18	forever/data/spell-audit/class-spells.csv:952
--	forever-only	poisoned knife	not-cast	sources line; ids 425012;425013	forever/data/spell-audit/class-spells.csv:953
--	forever-only	precision	not-cast	sources line,talent; ids 13705;13832;13843;13844;13845	forever/data/spell-audit/class-spells.csv:955
--	forever-only	puncturing wounds	not-cast	sources line,talent; ids 1224716	forever/data/spell-audit/class-spells.csv:958
--	forever-only	quick draw	not-cast	sources line; ids 398196	forever/data/spell-audit/class-spells.csv:959
--	forever-only	redirect	not-cast	sources line; ids 438040	forever/data/spell-audit/class-spells.csv:961
--	forever-only	relentless strikes	not-cast	sources line,talent; ids 14179	forever/data/spell-audit/class-spells.csv:962
--	forever-only	remorseless attacks	not-cast	sources line,talent; ids 14144;14148	forever/data/spell-audit/class-spells.csv:963
--	forever-only	rogue passive (dnd)	not-cast	sources line; ids 21184	forever/data/spell-audit/class-spells.csv:965
--	forever-only	ruthlessness	not-cast	sources line,talent; ids 14156;14160;14161	forever/data/spell-audit/class-spells.csv:967
--	forever-only	saber slash	not-cast	sources line; ids 424785	forever/data/spell-audit/class-spells.csv:968
--	forever-only	safe fall	not-cast	sources line,trainer; ids 1860; level 40	forever/data/spell-audit/class-spells.csv:969
--	forever-only	seal fate	not-cast	sources line,talent; ids 14186;14190;14193;14194;14195	forever/data/spell-audit/class-spells.csv:971
--	forever-only	sebacious poison	not-cast	sources line; ids 439500	forever/data/spell-audit/class-spells.csv:972
--	forever-only	serrated blades	not-cast	sources line,talent; ids 14171;14172;14173	forever/data/spell-audit/class-spells.csv:973
--	forever-only	setup	not-cast	sources line,talent; ids 13983;14070;14071	forever/data/spell-audit/class-spells.csv:974
--	forever-only	shadowstrike	not-cast	sources line; ids 399985	forever/data/spell-audit/class-spells.csv:975
--	forever-only	shank	not-cast	sources line,trainer; ids 1329283;1329549; level 24	forever/data/spell-audit/class-spells.csv:976
--	forever-only	shiv	not-cast	sources line; ids 424799	forever/data/spell-audit/class-spells.csv:977
--	forever-only	shuriken toss	not-cast	sources line; ids 399986	forever/data/spell-audit/class-spells.csv:978
--	forever-only	sleight of hand	not-cast	sources line; ids 30892	forever/data/spell-audit/class-spells.csv:980
--	forever-only	vanished	not-cast	sources line; ids 14093	forever/data/spell-audit/class-spells.csv:985
--	forever-only	venom	not-cast	sources line,talent; ids 1329328	forever/data/spell-audit/class-spells.csv:986
--	forever-only	vigor	not-cast	sources line,talent; ids 14983	forever/data/spell-audit/class-spells.csv:987
--	forever-only	vile poisons	not-cast	sources line,talent; ids 16513;16514;16515;16719;16720	forever/data/spell-audit/class-spells.csv:988
--	forever-only	weapon expertise	not-cast	sources line,talent; ids 30919;30920	forever/data/spell-audit/class-spells.csv:989
--	forever-only	wound poison	not-cast	sources line,trainer; ids 13220; level 32	forever/data/spell-audit/class-spells.csv:990
--	forever-only	wound poison ii	not-cast	sources line,trainer; ids 13228; level 40	forever/data/spell-audit/class-spells.csv:991
--	forever-only	wound poison iii	not-cast	sources line,trainer; ids 13229; level 48	forever/data/spell-audit/class-spells.csv:992
--	forever-only	wound poison iv	not-cast	sources line,trainer; ids 13230; level 56	forever/data/spell-audit/class-spells.csv:993
+-	forever-only	aggression	not-cast	sources line,talent; ids 18427;18428;18429	forever/data/spell-audit/class-spells.csv:838
+-	forever-only	atrophic poison	not-cast	sources line; ids 439503	forever/data/spell-audit/class-spells.csv:840
+-	forever-only	between the eyes	not-cast	sources line; ids 400009	forever/data/spell-audit/class-spells.csv:842
+-	forever-only	blade dance	not-cast	sources line; ids 400012	forever/data/spell-audit/class-spells.csv:843
+-	forever-only	blinding powder	not-cast	sources line,trainer; ids 6510; level 34	forever/data/spell-audit/class-spells.csv:846
+-	forever-only	camouflage	not-cast	sources line,talent; ids 13975;14062;14063;14064;14065	forever/data/spell-audit/class-spells.csv:849
+-	forever-only	coup de grace	not-cast	sources line,talent; ids 14162;14163;14164	forever/data/spell-audit/class-spells.csv:853
+-	forever-only	crippling poison	not-cast	sources line,trainer; ids 3420; level 20	forever/data/spell-audit/class-spells.csv:854
+-	forever-only	crippling poison ii	not-cast	sources line,trainer; ids 3421; level 50	forever/data/spell-audit/class-spells.csv:855
+-	forever-only	deadliness	not-cast	sources line; ids 30902	forever/data/spell-audit/class-spells.csv:856
+-	forever-only	deadly poison	not-cast	sources line,trainer; ids 2835; level 30	forever/data/spell-audit/class-spells.csv:857
+-	forever-only	deadly poison ii	not-cast	sources line,trainer; ids 2837; level 38	forever/data/spell-audit/class-spells.csv:858
+-	forever-only	deadly poison iii	not-cast	sources line,trainer; ids 11357; level 46	forever/data/spell-audit/class-spells.csv:859
+-	forever-only	deadly poison iv	not-cast	sources line,trainer; ids 11358; level 54	forever/data/spell-audit/class-spells.csv:860
+-	forever-only	deadly poison v	not-cast	sources line; ids 25347	forever/data/spell-audit/class-spells.csv:861
+-	forever-only	defensive state (dnd)	not-cast	sources line; ids 16092	forever/data/spell-audit/class-spells.csv:863
+-	forever-only	deflection	not-cast	sources line,talent; ids 13713;13853;13854;13855;13856	forever/data/spell-audit/class-spells.csv:864
+-	forever-only	detect traps	not-cast	sources line,trainer; ids 2836; level 24	forever/data/spell-audit/class-spells.csv:865
+-	forever-only	dirty deeds	not-cast	sources line,talent; ids 14082;14083	forever/data/spell-audit/class-spells.csv:866
+-	forever-only	disarm trap	not-cast	sources line,trainer; ids 1842; level 30	forever/data/spell-audit/class-spells.csv:868
+-	forever-only	dual wield	not-cast	sources trainer; ids 674; level 10	forever/data/spell-audit/class-spells.csv:870
+-	forever-only	dual wield specialization	not-cast	sources line,talent; ids 13715;13848;13849;13851;13852	forever/data/spell-audit/class-spells.csv:871
+-	forever-only	efficient strikes	not-cast	sources line,talent; ids 13732;13863	forever/data/spell-audit/class-spells.csv:872
+-	forever-only	elusiveness	not-cast	sources line,talent; ids 13981;14066	forever/data/spell-audit/class-spells.csv:873
+-	forever-only	endurance	not-cast	sources line,talent; ids 13742;13872	forever/data/spell-audit/class-spells.csv:874
+-	forever-only	engrave belt - poisoned knife	not-cast	sources line; ids 425102	forever/data/spell-audit/class-spells.csv:875
+-	forever-only	engrave belt - shadowstep	not-cast	sources line; ids 400101	forever/data/spell-audit/class-spells.csv:876
+-	forever-only	engrave belt - shuriken toss	not-cast	sources line; ids 400096	forever/data/spell-audit/class-spells.csv:877
+-	forever-only	engrave boots - master of subtlety	not-cast	sources line; ids 425103	forever/data/spell-audit/class-spells.csv:878
+-	forever-only	engrave boots - rolling with the punches	not-cast	sources line; ids 400093	forever/data/spell-audit/class-spells.csv:879
+-	forever-only	engrave boots - waylay	not-cast	sources line; ids 415926	forever/data/spell-audit/class-spells.csv:880
+-	forever-only	engrave bracers - carnage	not-cast	sources line; ids 432299	forever/data/spell-audit/class-spells.csv:881
+-	forever-only	engrave bracers - cut to the chase	not-cast	sources line; ids 432297	forever/data/spell-audit/class-spells.csv:882
+-	forever-only	engrave bracers - unfair advantage	not-cast	sources line; ids 432301	forever/data/spell-audit/class-spells.csv:883
+-	forever-only	engrave chest - deadly brew	not-cast	sources line; ids 400080	forever/data/spell-audit/class-spells.csv:884
+-	forever-only	engrave chest - just a flesh wound	not-cast	sources line; ids 400082	forever/data/spell-audit/class-spells.csv:885
+-	forever-only	engrave chest - quick draw	not-cast	sources line; ids 400095	forever/data/spell-audit/class-spells.csv:886
+-	forever-only	engrave chest - slaughter from the shadows	not-cast	sources line; ids 424992	forever/data/spell-audit/class-spells.csv:887
+-	forever-only	engrave cloak - blunderbuss	not-cast	sources line; ids 415922	forever/data/spell-audit/class-spells.csv:888
+-	forever-only	engrave cloak - crimson tempest	not-cast	sources line; ids 415918	forever/data/spell-audit/class-spells.csv:889
+-	forever-only	engrave cloak - fan of knives	not-cast	sources line; ids 436609	forever/data/spell-audit/class-spells.csv:890
+-	forever-only	engrave gloves - cutthroat	not-cast	sources line; ids 424988	forever/data/spell-audit/class-spells.csv:891
+-	forever-only	engrave gloves - main gauche	not-cast	sources line; ids 424990	forever/data/spell-audit/class-spells.csv:892
+-	forever-only	engrave gloves - mutilate	not-cast	sources line; ids 400094	forever/data/spell-audit/class-spells.csv:893
+-	forever-only	engrave gloves - saber slash	not-cast	sources line; ids 424984	forever/data/spell-audit/class-spells.csv:894
+-	forever-only	engrave gloves - shadowstrike	not-cast	sources line; ids 400105	forever/data/spell-audit/class-spells.csv:895
+-	forever-only	engrave helm - combat potency	not-cast	sources line; ids 432293	forever/data/spell-audit/class-spells.csv:896
+-	forever-only	engrave helm - focused attacks	not-cast	sources line; ids 432291	forever/data/spell-audit/class-spells.csv:897
+-	forever-only	engrave helm - honor among thieves	not-cast	sources line; ids 432295	forever/data/spell-audit/class-spells.csv:898
+-	forever-only	engrave pants - between the eyes	not-cast	sources line; ids 400081	forever/data/spell-audit/class-spells.csv:899
+-	forever-only	engrave pants - blade dance	not-cast	sources line; ids 400099	forever/data/spell-audit/class-spells.csv:900
+-	forever-only	engrave pants - envenom	not-cast	sources line; ids 400102	forever/data/spell-audit/class-spells.csv:901
+-	forever-only	engrave pants - shadowstep	not-cast	sources line; ids 400104	forever/data/spell-audit/class-spells.csv:902
+-	forever-only	eureka!	not-cast	sources line; ids 1259812	forever/data/spell-audit/class-spells.csv:903
+-	forever-only	expansive mind	not-cast	sources line; ids 1259803	forever/data/spell-audit/class-spells.csv:906
+-	forever-only	fist weapon specialization	not-cast	sources line; ids 13707;13966;13967;13968;13969	forever/data/spell-audit/class-spells.csv:909
+-	forever-only	flawless execution	not-cast	sources line,talent; ids 1310711	forever/data/spell-audit/class-spells.csv:911
+-	forever-only	hack and slash	not-cast	sources line,talent; ids 13706;13709;13960;13961;13962;13963;13964	forever/data/spell-audit/class-spells.csv:915
+-	forever-only	heightened senses	not-cast	sources line,talent; ids 30894;30895	forever/data/spell-audit/class-spells.csv:916
+-	forever-only	improved ambush	not-cast	sources line,talent; ids 14079;14080;14081	forever/data/spell-audit/class-spells.csv:918
+-	forever-only	improved expose armor	not-cast	sources line,talent; ids 14168;14169	forever/data/spell-audit/class-spells.csv:919
+-	forever-only	improved gouge	not-cast	sources line,talent; ids 13741;13792;13793	forever/data/spell-audit/class-spells.csv:920
+-	forever-only	improved kick	not-cast	sources line,talent; ids 13754;13867	forever/data/spell-audit/class-spells.csv:921
+-	forever-only	improved kidney shot	not-cast	sources line,talent; ids 14174;14175;14176	forever/data/spell-audit/class-spells.csv:922
+-	forever-only	improved poisons	not-cast	sources line,talent; ids 14113;14114;14115;14116;14117	forever/data/spell-audit/class-spells.csv:923
+-	forever-only	improved sap	not-cast	sources line; ids 14076;14094;14095	forever/data/spell-audit/class-spells.csv:924
+-	forever-only	improved slice and dice	not-cast	sources line,talent; ids 14165;14166;14167	forever/data/spell-audit/class-spells.csv:925
+-	forever-only	improved sprint	not-cast	sources line,talent; ids 13743;13875	forever/data/spell-audit/class-spells.csv:926
+-	forever-only	initiative	not-cast	sources line,talent; ids 13976;13977;13979;13980	forever/data/spell-audit/class-spells.csv:927
+-	forever-only	instant poison	not-cast	sources line; ids 8681	forever/data/spell-audit/class-spells.csv:928
+-	forever-only	instant poison ii	not-cast	sources line,trainer; ids 8687; level 28	forever/data/spell-audit/class-spells.csv:929
+-	forever-only	instant poison iii	not-cast	sources line,trainer; ids 8691; level 36	forever/data/spell-audit/class-spells.csv:930
+-	forever-only	instant poison iv	not-cast	sources line,trainer; ids 11341; level 44	forever/data/spell-audit/class-spells.csv:931
+-	forever-only	instant poison v	not-cast	sources line,trainer; ids 11342; level 52	forever/data/spell-audit/class-spells.csv:932
+-	forever-only	instant poison vi	not-cast	sources line,trainer; ids 11343; level 60	forever/data/spell-audit/class-spells.csv:933
+-	forever-only	lethality	not-cast	sources line,talent; ids 14128;14132;14135;14136;14137	forever/data/spell-audit/class-spells.csv:936
+-	forever-only	lightning reflexes	not-cast	sources line,talent; ids 13712;13788;13789;13790;13791	forever/data/spell-audit/class-spells.csv:937
+-	forever-only	main gauche	not-cast	sources line; ids 424919	forever/data/spell-audit/class-spells.csv:938
+-	forever-only	malice	not-cast	sources line,talent; ids 14138;14139;14140;14141;14142	forever/data/spell-audit/class-spells.csv:939
+-	forever-only	master of deception	not-cast	sources line,talent; ids 13958;13970;13971;13972;13973	forever/data/spell-audit/class-spells.csv:940
+-	forever-only	mind-numbing poison	not-cast	sources line,trainer; ids 5763; level 24	forever/data/spell-audit/class-spells.csv:941
+-	forever-only	mind-numbing poison ii	not-cast	sources line,trainer; ids 8694; level 38	forever/data/spell-audit/class-spells.csv:942
+-	forever-only	mind-numbing poison iii	not-cast	sources line,trainer; ids 11400; level 52	forever/data/spell-audit/class-spells.csv:943
+-	forever-only	murder	not-cast	sources line; ids 14158	forever/data/spell-audit/class-spells.csv:944
+-	forever-only	numbing poison	not-cast	sources line; ids 439505	forever/data/spell-audit/class-spells.csv:946
+-	forever-only	occult poison i	not-cast	sources line; ids 458822	forever/data/spell-audit/class-spells.csv:947
+-	forever-only	occult poison ii	not-cast	sources line; ids 1214168	forever/data/spell-audit/class-spells.csv:948
+-	forever-only	opportunity	not-cast	sources line,talent; ids 14057;14072;14073;14074;14075	forever/data/spell-audit/class-spells.csv:949
+-	forever-only	parry	not-cast	sources trainer; ids 3127; level 12	forever/data/spell-audit/class-spells.csv:950
+-	forever-only	pick lock	not-cast	sources line,trainer; ids 1804; level 16	forever/data/spell-audit/class-spells.csv:951
+-	forever-only	pick pocket	not-cast	sources line,trainer; ids 921; level 4	forever/data/spell-audit/class-spells.csv:952
+-	forever-only	poised	not-cast	sources line,trainer; ids 1328825; level 18	forever/data/spell-audit/class-spells.csv:953
+-	forever-only	poisoned knife	not-cast	sources line; ids 425012;425013	forever/data/spell-audit/class-spells.csv:954
+-	forever-only	precision	not-cast	sources line,talent; ids 13705;13832;13843;13844;13845	forever/data/spell-audit/class-spells.csv:956
+-	forever-only	puncturing wounds	not-cast	sources line,talent; ids 1224716	forever/data/spell-audit/class-spells.csv:959
+-	forever-only	quick draw	not-cast	sources line; ids 398196	forever/data/spell-audit/class-spells.csv:960
+-	forever-only	redirect	not-cast	sources line; ids 438040	forever/data/spell-audit/class-spells.csv:962
+-	forever-only	relentless strikes	not-cast	sources line,talent; ids 14179	forever/data/spell-audit/class-spells.csv:963
+-	forever-only	remorseless attacks	not-cast	sources line,talent; ids 14144;14148	forever/data/spell-audit/class-spells.csv:964
+-	forever-only	rogue passive (dnd)	not-cast	sources line; ids 21184	forever/data/spell-audit/class-spells.csv:966
+-	forever-only	ruthlessness	not-cast	sources line,talent; ids 14156;14160;14161	forever/data/spell-audit/class-spells.csv:968
+-	forever-only	saber slash	not-cast	sources line; ids 424785	forever/data/spell-audit/class-spells.csv:969
+-	forever-only	safe fall	not-cast	sources line,trainer; ids 1860; level 40	forever/data/spell-audit/class-spells.csv:970
+-	forever-only	seal fate	not-cast	sources line,talent; ids 14186;14190;14193;14194;14195	forever/data/spell-audit/class-spells.csv:972
+-	forever-only	sebacious poison	not-cast	sources line; ids 439500	forever/data/spell-audit/class-spells.csv:973
+-	forever-only	serrated blades	not-cast	sources line,talent; ids 14171;14172;14173	forever/data/spell-audit/class-spells.csv:974
+-	forever-only	setup	not-cast	sources line,talent; ids 13983;14070;14071	forever/data/spell-audit/class-spells.csv:975
+-	forever-only	shadowstrike	not-cast	sources line; ids 399985	forever/data/spell-audit/class-spells.csv:976
+-	forever-only	shank	not-cast	sources line,trainer; ids 1329283;1329549; level 24	forever/data/spell-audit/class-spells.csv:977
+-	forever-only	shiv	not-cast	sources line; ids 424799	forever/data/spell-audit/class-spells.csv:978
+-	forever-only	shuriken toss	not-cast	sources line; ids 399986	forever/data/spell-audit/class-spells.csv:979
+-	forever-only	sleight of hand	not-cast	sources line; ids 30892	forever/data/spell-audit/class-spells.csv:981
+-	forever-only	vanished	not-cast	sources line; ids 14093	forever/data/spell-audit/class-spells.csv:986
+-	forever-only	venom	not-cast	sources line,talent; ids 1329328	forever/data/spell-audit/class-spells.csv:987
+-	forever-only	vigor	not-cast	sources line,talent; ids 14983	forever/data/spell-audit/class-spells.csv:988
+-	forever-only	vile poisons	not-cast	sources line,talent; ids 16513;16514;16515;16719;16720	forever/data/spell-audit/class-spells.csv:989
+-	forever-only	weapon expertise	not-cast	sources line,talent; ids 30919;30920	forever/data/spell-audit/class-spells.csv:990
+-	forever-only	wound poison	not-cast	sources line,trainer; ids 13220; level 32	forever/data/spell-audit/class-spells.csv:991
+-	forever-only	wound poison ii	not-cast	sources line,trainer; ids 13228; level 40	forever/data/spell-audit/class-spells.csv:992
+-	forever-only	wound poison iii	not-cast	sources line,trainer; ids 13229; level 48	forever/data/spell-audit/class-spells.csv:993
+-	forever-only	wound poison iv	not-cast	sources line,trainer; ids 13230; level 56	forever/data/spell-audit/class-spells.csv:994

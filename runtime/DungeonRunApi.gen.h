@@ -162,6 +162,8 @@ bool WipeSkip(const Run& r);
 
 void ClearPlayerLedWalkCover(Run& r);
 
+bool IsLiquidExitOrder(const Run& r, const std::string& order);
+
 void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr);
 
 const PlanStep* EventHoldAhead(const Run& r);
@@ -341,6 +343,8 @@ void FillStepFightFormation(OwnUnitFact& u, bool standPull, bool inGroup, std::u
     std::uint32_t leaderSpawn);
 
 bool StepFightUnitOutOfReach(Run const& r, Facts const& f, OwnUnitFact const& u);
+
+bool SharedRowHasOpenUnits(const Run& r, const Facts& f);
 
 float MoveFallbackYd(const PlanStep& s);
 

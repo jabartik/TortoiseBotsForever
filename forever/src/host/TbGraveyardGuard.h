@@ -1,5 +1,5 @@
 // The core's closest-graveyard lookup asserts the AreaTable row of the zone it resolves
-// (sAreaTableStore.AssertEntry(zoneId), ObjectMgr.cpp:7346). Below the map with no zone (z <= -500) it skips
+// (sAreaTableStore.AssertEntry(zoneId), ObjectMgr.cpp:7374). Below the map with no zone (z <= -500) it skips
 // its default-graveyard answer and asserts row 0 instead, which takes the whole worldserver down; a non-zero
 // zone with no row asserts the same way (a custom zone id without a DB2 row). Every module lookup, and every
 // module release that ends in Player::RepopAtGraveyard, asks here first and keeps its homebind path instead.
@@ -17,7 +17,7 @@
 
 #include "TbPetHelpers.h"
 
-// Would ObjectMgr::GetClosestGraveyard assert on this zone? ObjectMgr.cpp:7340-7346: a zero zone at or below
+// Would ObjectMgr::GetClosestGraveyard assert on this zone? ObjectMgr.cpp:7368-7374: a zero zone at or below
 // -500 is not replaced by the default graveyard, and any zone id without an AreaTableEntry is asserted.
 inline bool GraveyardLookupWouldAssert(uint32 zoneId, float z)
 {
@@ -43,7 +43,7 @@ inline WorldSafeLocsEntry const* ClosestGraveyardSafe(WorldObject* who, uint32 m
 }
 
 // Does Player::RepopAtGraveyard reach the zone lookup for this player? A battlefield or a real instance
-// entrance row is answered before it (Player.cpp:5360-5367).
+// entrance row is answered before it (Player.cpp:5386-5393).
 inline bool RepopNeedsZoneLookup(Player* bot)
 {
     if (!bot)
@@ -67,7 +67,7 @@ inline bool RepopZoneSafe(Player* bot)
 }
 
 // A release the core's handler cannot serve: wake the body as a ghost and go home (the core's own fallback for
-// a ghost under the map teleports to the homebind, Player.cpp:5397-5398). True when the bot is a ghost or alive.
+// a ghost under the map teleports to the homebind, Player.cpp:5423-5424). True when the bot is a ghost or alive.
 inline bool RepopAtHomebind(Player* bot)
 {
     if (!bot || !bot->FindMap())

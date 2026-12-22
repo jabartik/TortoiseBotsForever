@@ -206,8 +206,9 @@ class ShippedCoverage(unittest.TestCase):
                                  "%s/%s is both a row and a not-covered line" % (role, slot))
 
     def test_every_role_resolves_the_elixir_slot(self):
-        # A flask row fills both elixir slots; without one the role needs both elixir rows, and a leg the table cannot
-        # fill is declared. A role holding only its battle elixir must never read ready.
+        # A flask row fulfils the elixir promise on its own (a flask and the elixirs stack on Forever); without one the role
+        # needs both elixir rows, and a leg the table cannot fill is declared. A role holding only its battle elixir must
+        # never read ready.
         text = CONSUMABLES.read_text()
         rows = {(row.role, row.category) for row in consumables(text)}
         declared = {(row.role, row.category) for row in not_covered(text)}

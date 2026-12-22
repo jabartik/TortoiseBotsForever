@@ -199,7 +199,7 @@ float DistanceTo(WorldObject const* object, float x, float y, float z)
 
 bool IsStealthed(Unit const* unit)
 {
-    return unit->HasAuraType(SPELL_AURA_MOD_STEALTH) || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY);
+    return unit->HasStealthAura() || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY);
 }
 
 // The configured members (creature_formations, as the core holds them) of the formation led by `leaderSpawnId`, leader included,
@@ -1296,6 +1296,7 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
     o.handle = c.H(creature->GetGUID());
     o.entry = creature->GetEntry();
     o.spawnId = creature->GetSpawnId();
+    o.respawnSec = DungeonRun::Tuning().respawnedPackClears ? creature->GetRespawnDelay() : 0; // read only for TortoiseBots.Run.RespawnedPackClears
     o.alive = creature->IsAlive();
     o.x = creature->GetPositionX();
     o.y = creature->GetPositionY();
@@ -1433,6 +1434,14 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     for (size_t i = 0; i < order.size(); ++i)
     {
         Player* bot = i == 0 ? lead : ObjectAccessor::FindPlayer(order[i]);
+        // A manual crossing can briefly remove a connected guest from the map.
+        // Keep their identity but never use coordinates before the teleport ACK.
+        if (crossing && i && !bot)
+        {
+            Player* connected = ObjectAccessor::FindConnectedPlayer(order[i]);
+            if (connected && !h3::IsHostBot(connected) && connected->IsBeingTeleported())
+                bot = connected;
+        }
         // The player whose binding the run started on, out of the world (a loading screen or a logout): a player off the plan's map, never an absent
         // bot. The policy holds a pull or a boss for him (PlayerHoldNote: "not in the instance", "offline") and counts nothing as dead.
         if (!bot && i != 0 && order[i] == c.rec->bindingPlayer)
@@ -1474,9 +1483,14 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             p.online = bot->IsInWorld();
             p.inCombat = bot->IsInCombat();
             p.yd = InWorldPlayer(bot) && bot->GetMap() == lead->GetMap() ? bot->GetDistance(lead) : 1000.0f;
-            if (crossing && p.onMap && bot->FindMap() == lead->FindMap() && !bot->IsBeingTeleported())
+            if (crossing)
             {
-                p.portalGuid = GuidKeyCompat(bot->GetGUID());
+                p.portalGuid = GuidKeyCompat(order[i]);
+                p.portalPending = bot->IsBeingTeleported();
+                p.online = p.online || p.portalPending;
+            }
+            if (crossing && p.onMap && bot->FindMap() == lead->FindMap() && !p.portalPending)
+            {
                 p.portalAtSource = stand && DistanceTo(bot, stand->x, stand->y, stand->z) <= 8.0f;
                 p.portalLanded = DistanceTo(bot, crossing->x, crossing->y, crossing->z) <= crossing->radius;
             }
@@ -2923,6 +2937,14 @@ std::uint32_t PatrolLapMs(RunState* state, Creature* creature)
     return cycleMs;
 }
 
+// A step's bound spawns (#1265): its exact matches; a zero-match row with the run's binding owns the spawns it shares with an
+// earlier row. `binding` is the run's (RunRec::repullShared, taken at the start); null: matches only.
+std::vector<StepPackSpawn> BoundSpawnsOfStep(PlanCheck const& check, std::vector<StepUnit> const&, Map const*,
+    std::uint8_t leg, std::uint16_t seq, RepullBinding const* binding = nullptr)
+{
+    return BoundSpawnsFrom(check, binding, leg, seq);
+}
+
 class CoreStepWorld : public fx::StepWorld
 {
 public:
@@ -2937,15 +2959,21 @@ public:
         std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(plan->name, c.map, false);
         if (!held)
             return;
+        std::vector<StepUnit> const& rows = UnitsOfPlan(plan->name);
+        // The pack-clear hold's spawns: exact matches only. A Near match is another pack's or a skipped pack's spawn
+        // within 15 yd, never the row's own.
+        _packSpawnRows = BoundSpawnsOfStep(*held, rows, c.map, step->leg, step->seq, &c.rec->repullShared);
         for (UnitCheck const& u : held->units)
         {
             if (u.leg != step->leg || u.seq != step->seq || u.result == UnitResult::Missing || !u.spawnId)
                 continue;
             _authored[u.entry].insert(u.spawnId);
         }
-        // The pack-clear hold's spawns: exact matches only. A Near match is another pack's or a skipped pack's spawn
-        // within 15 yd, never the row's own.
-        _packSpawnRows = MatchedSpawnsOfStep(*held, step->leg, step->seq);
+        // #1265: a zero-match step's owned (shared) spawns are authored too, or the pull read calls the pack Left and never pulls it.
+        for (StepPackSpawn const& sp : _packSpawnRows)
+            _authored[sp.entry].insert(sp.spawnId);
+        // #1265: a row that owns its pack through the run's binding binds its fresh targets to those spawns, also inside the radius.
+        _sharedStrict = step->kind == ai::PlanStepKind::Pull && c.rec->repullShared.count({ step->leg, step->seq }) != 0;
         // A wait_clear row guards the pack the pull row before it took (its exactly matched spawns, wherever they stand)
         // and every indexed spawn inside its own radius. The spawn bound is by spawn id, not by what a scan near the lead
         // saw (the Gnomeregan wall's 6232: a follower of a waypoint leader, 20 yd off its spawn, read as roaming).
@@ -2959,7 +2987,7 @@ public:
                     ai::PlanStep const& before = plan->steps[i];
                     if (before.kind == ai::PlanStepKind::Pull && before.leg == step->leg)
                     {
-                        _waitRows = MatchedSpawnsOfStep(*held, before.leg, before.seq);
+                        _waitRows = BoundSpawnsOfStep(*held, rows, c.map, before.leg, before.seq, &c.rec->repullShared);
                         break;
                     }
                     if (before.kind != ai::PlanStepKind::WaitClear)
@@ -3007,6 +3035,7 @@ public:
             fact.hostile = !sServerFacade.IsFriendlyTo(creature, _c.lead);
             fact.attackable = !_c.judge || _c.judge->IsValidAttackTarget(creature);
             fact.evading = creature->IsInEvadeMode();
+            fact.respawnSec = DungeonRun::Tuning().respawnedPackClears ? creature->GetRespawnDelay() : 0;
             if (withSpot)
             {
                 fact.posRead = true;
@@ -3539,10 +3568,19 @@ public:
                 o.protectionCleared = _c.lead->IsValidAttackTarget(creature) &&
                     !creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) && (!step->param || !creature->HasAura(step->param));
             auto const authored = _authored.find(o.entry);
-            if (authored != _authored.end())
+            // #1265: the strictness belongs to the ROW: with a binding every entry the row lists is strict, an entry of no bound
+            // spawn too (its creatures are foreign, none is authored).
+            if (authored != _authored.end() || _sharedStrict)
             {
                 o.stepAuthoredSpawn = true;
-                o.authoredSpawn = authored->second.count(creature->GetSpawnId()) != 0;
+                o.authoredSpawn = authored != _authored.end() && authored->second.count(creature->GetSpawnId()) != 0;
+                o.sharedStrict = _sharedStrict;
+                // ... or a formation mate of a bound spawn: counted only when the formation's LEADER is a bound spawn, compared by the
+                // group's leader SPAWN ID (the core nulls the leader pointer when the leader's corpse leaves the world, #1265). A mate
+                // of a leader that is no bound spawn stays foreign, also when a bound spawn follows that leader.
+                if (_sharedStrict && !o.authoredSpawn)
+                    if (CreatureGroup* group = creature->GetFormation())
+                        o.authoredSpawn = fx::LeaderIsBoundSpawn(std::uint32_t(group->GetLeaderSpawnId()), _packSpawnRows);
             }
             out.push_back(o);
         }
@@ -4349,6 +4387,7 @@ private:
     std::map<std::uint32_t, std::unordered_set<std::uint32_t>> _authored;
     // ... and the exact matches alone, with entry and role, for the pack-clear hold.
     std::vector<StepPackSpawn> _packSpawnRows;
+    bool _sharedStrict = false;   // the step owns its pack through the run's RepullBinding
     std::vector<StepPackSpawn> _waitRows;
 };
 
@@ -5106,7 +5145,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         // A body pull's row (kPlanFlagStandPullBody): its step-off point is judged on the navmesh (ReadStepOffPoint). Plain rows are unchanged.
         // The policy's own predicate: a player-led run and a row with no fight point are plain rows here too.
         bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);
-        fx::FillStandPullUnits(f, [&c, sightStand, bodyRow](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
+        fx::FillStandPullUnits(f, [&c, sightStand, bodyRow, row](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
         {
             ObjectGuid guid;
             if (!handle || !c.state || !c.state->handles.Resolve(handle, guid))
@@ -5141,7 +5180,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                         float const leadY = c.lead->GetPositionY();
                         float const leadZ = c.lead->GetPositionZ();
                         bool const fromLead = ai::PlanDistance(leadX, leadY, leadZ, sightStand->x, sightStand->y,
-                            sightStand->z) <= DungeonRun::kHoldReturnYd;
+                            sightStand->z) <= (row ? row->stepOffYd.value_or(DungeonRun::kHoldReturnYd) : DungeonRun::kHoldReturnYd);
                         o.aheadSamples = static_cast<std::uint32_t>(ahead.points.size());
                         if (ahead.points.empty())
                         {
@@ -5350,7 +5389,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 std::vector<std::pair<std::uint32_t, std::uint32_t>> rowMembers;
                 if (rec.run.plan && c.map && c.map->GetId() == rec.run.plan->map)
                     if (std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(rec.run.plan->name, c.map, false))
-                        for (StepPackSpawn const& sp : MatchedSpawnsOfStep(*held, row->leg, row->seq))
+                        for (StepPackSpawn const& sp : BoundSpawnsOfStep(*held, UnitsOfPlan(rec.run.plan->name), c.map, row->leg, row->seq, &rec.repullShared))
                             rowMembers.emplace_back(sp.entry, sp.spawnId);
                 auto resolveCreature = [&c](std::uint64_t handle) -> Creature*
                 {
@@ -5562,6 +5601,8 @@ int StepMatchedMembers(RunRec const& rec, size_t stepIndex)
     for (UnitCheck const& u : check.units)
         if (u.leg == step.leg && u.seq == step.seq && u.result != UnitResult::Missing)
             ++matched;
+    if (!matched)
+        matched = int(BoundSpawnsFrom(check, &rec.repullShared, step.leg, step.seq).size());   // #1265: the spawns it owns from the binding
     return matched;
 }
 

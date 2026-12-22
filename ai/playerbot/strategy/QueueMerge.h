@@ -97,7 +97,7 @@ inline void MergeIntoEntry(Basket* basket, Request* action)
         if (basket->getRankTick() >= action->getCreatedTick())
         {
             float const ownRelevance = action->isBorrowed() ? action->getFallbackRelevance() : action->getRelevance();
-            Event const ownEvent = action->isBorrowed() ? action->getFallbackEvent() : action->getEvent();
+            auto const ownEvent = action->isBorrowed() ? action->getFallbackEvent() : action->getEvent();
             basket->markLoan(ownRelevance, ownEvent, action->getCreatedTick());
         }
         else

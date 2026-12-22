@@ -1895,7 +1895,9 @@ bool LedgeHoldNetRemaining(Unit* mover, char const*& name, std::vector<ai::Ledge
         }
         return !remaining.empty();
     }
-    if (type == CHASE_MOTION_TYPE || type == FOLLOW_MOTION_TYPE)
+    // A chase generator without a spline yet walks to its target. A follow generator without one is not moving (its slot is the formation's,
+    // not the followed unit's centre): no motion, nothing to read; the spline it launches is read on the next check.
+    if (type == CHASE_MOTION_TYPE)
     {
         Unit* const target = sServerFacade.GetChaseTarget(mover);
         if (target && target->IsInWorld() && target->GetMapId() == mover->GetMapId())
@@ -1981,7 +1983,10 @@ void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)
         ai::LedgeHoldNetStops(hold, pet->GetPositionX(), pet->GetPositionY(), LedgeHoldUnitHasFloor(pet),
             ai::LedgeHoldMemberInPit(hold, pet->GetPositionZ()), remaining))
     {
-        ai::LedgeHoldNetPetRecall(ai, bot, pet);
+        // The recall sends the pet to follow its owner: when that walk is itself a way over the line (the owner stands past it) the pet
+        // only stops and holds where it stands.
+        ai::LedgeHoldNetPetRecall(ai, bot, pet,
+            ai::LedgeHoldPetRecallAllowed(hold, pet->GetPositionX(), pet->GetPositionY(), bot->GetPositionX(), bot->GetPositionY()));
         std::string const source = std::string("net:pet-") + petName;
         TortoiseBots::run::NoteLedgeHold(bot, source.c_str(), 0, endX, endY, endZ);
     }

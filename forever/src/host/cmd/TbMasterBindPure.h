@@ -7,7 +7,7 @@
 //
 // Inside ONE battleground the refusal is lifted, and only there: the bot and the human already stand in the same match, on the
 // same team, where nobody outside the instance can reach them and a bind cannot move a bot across sides. Both must be INSIDE
-// the match (GetBattlegroundId() != 0, Player.h:2711-2713) and the ids must be EQUAL: a second match instance, a bot still in
+// the match (GetBattlegroundId() != 0, Player.h:2721-2723) and the ids must be EQUAL: a second match instance, a bot still in
 // the world, or a human on the other team is refused with its own code. Everything the plain rule refused outside a match it
 // still refuses, with the same code and text.
 //

@@ -459,6 +459,53 @@ int main()
     CHECK(!DR::TeleportLandingLiquidOk(true, true, false, false, false));        // a damaging liquid at the point
     CHECK(!DR::TeleportLandingLiquidOk(true, false, true, false, false));        // ... or at the landing height
 
+    // ---- #1265: the run's own walk out of a damaging liquid (ExitPrefix): a 12 yd way out is taken, a step move over it is not ----
+    {
+        // A pool at x 0..12 (the lead bot stands in it), dry from there on: the exit order accepts it, the step rules (kStartPrefixMaxYd 10) refuse it.
+        auto pool = [](float x, float, float) { return x <= 12.0f; };
+        std::vector<P> out12 = { {0, 0, 0}, {30, 0, 0} };
+        CHECK(!L::PathExitRefused(out12, out12.size(), pool));                          // exit order: 12 yd of magma, accepted
+        auto swimPool = [](float x, float, float) { return x <= 12.0f ? L::SwimWay::Refused : L::SwimWay::Dry; };
+        L::SwimState step;
+        step.startPrefixOk = true;
+        CHECK(L::PathSwimRefused(out12, out12.size(), swimPool, &step));               // a step move: refused, as before (kStartPrefixMaxYd stays 10)
+        CHECK(L::kStartPrefixMaxYd == 10.0f && L::kExitPrefixMaxYd == 30.0f);
+        // 31 yd of magma before the dry floor is refused, 28 yd is not.
+        auto pool31 = [](float x, float, float) { return x <= 31.0f; };
+        auto pool28 = [](float x, float, float) { return x <= 28.0f; };
+        std::vector<P> long40 = { {0, 0, 0}, {60, 0, 0} };
+        CHECK(L::PathExitRefused(long40, long40.size(), pool31));
+        CHECK(!L::PathExitRefused(long40, long40.size(), pool28));
+        // wet -> dry -> wet is refused (a second pool on the way), and a wet end is refused, a route that never leaves it too.
+        auto twoPools = [](float x, float, float) { return x <= 5.0f || (x >= 20.0f && x <= 24.0f); };
+        CHECK(L::PathExitRefused(long40, long40.size(), twoPools));
+        auto wetEnd = [](float x, float, float) { return x <= 5.0f || x >= 50.0f; };
+        CHECK(L::PathExitRefused(long40, long40.size(), wetEnd));
+        auto allWet = [](float, float, float) { return true; };
+        CHECK(L::PathExitRefused(out12, out12.size(), allWet));
+        // A dry start is the old rule: any wet sample after it refuses.
+        auto ahead = [](float x, float, float) { return x >= 10.0f && x <= 12.0f; };
+        CHECK(L::PathExitRefused(out12, out12.size(), ahead));
+        // Where it was refused: the first sample past the prefix's length.
+        L::ExitPrefix where;
+        CHECK(L::PathExitRefused(long40, long40.size(), pool31, &where));
+        float wx = 0, wy = 0, wz = 0;
+        where.Where(wx, wy, wz);
+        CHECK(wx > 29.0f && wx < 33.0f);
+        // The point rule: a 0x01 sample (over the surface) 0.7 yd above the surface is dry, 0.5 yd above is wet; contact bits are wet whatever the level.
+        CHECK(!L::ExitPointWet(0x01, 10.0f, 10.7f, L::kWadeTypeMagma, false));
+        CHECK(L::ExitPointWet(0x01, 10.0f, 10.5f, L::kWadeTypeMagma, false));
+        CHECK(L::ExitPointWet(0x02, 10.0f, 10.0f, L::kWadeTypeMagma, false));
+        CHECK(L::ExitPointWet(0x04, 5.0f, 10.0f, L::kWadeTypeMagma, false));
+        CHECK(!L::ExitPointWet(0, 99.0f, 0.0f, L::kWadeTypeMagma, false));
+        // Water and plain slime (no damage spell) are no damage: nothing changes for them, in a pool or a cave (entry 21, flags 0x0).
+        CHECK(!L::ExitPointWet(0x04, 10.0f, 10.0f, L::kWadeTypeWater, false));
+        CHECK(!L::ExitPointWet(0x04, 10.0f, 10.0f, L::kWadeTypeSlime, false));
+        CHECK(!L::ExitPointWet(0x08, 10.0f, 10.0f, 0x0, false));
+        CHECK(L::ExitPointWet(0x04, 10.0f, 10.0f, L::kWadeTypeSlime, true));            // slime with a damage spell
+        CHECK(L::ExitPointWet(0x08, 10.0f, 10.0f, L::kWadeTypeDarkWater, false));       // dark water
+    }
+
     if (failures)
         return 1;
     std::printf("RESULT: PASS (test_run_liquid)\n");

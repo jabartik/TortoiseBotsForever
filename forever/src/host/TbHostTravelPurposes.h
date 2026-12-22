@@ -65,6 +65,10 @@ uint32_t TrainerTripSpendable(PlayerbotAI* ai, uint32_t type);
 // race and tier: the world sells the same mounts to every bot of a race.
 std::vector<int32_t> MountVendorEntries(Player* bot);
 
+// The vendors the "mount" trip walks to: the own-race mount vendors while the bot wants an affordable mount, otherwise
+// the demon trainers that sell the Grimoire its demon is missing (host/TbPetGrimoire.h).
+std::vector<int32_t> MountTripVendorEntries(Player* bot);
+
 // Builds the static trainer catalog and the mount-vendor index at boot (the first named-trainer ask would otherwise scan
 // every creature template on a bot tick). Cheap after the first call.
 void WarmTravelErrandData();
@@ -76,7 +80,8 @@ void WarmTravelErrandData();
 // `reachProbe`, the value's 30 s cache). "trainer mount/trade/pet": the same trip for a trainer of that type, the mount
 // one only while the bot still needs its riding skill. "city": auction business in the first 20 minutes of the hour.
 // "guild meeting": the guild message of the day carries "Meeting: <location> <start> <end>" and the local clock is inside
-// the window. "mount": the bot wants an affordable mount and a vendor of its own race's tier exists. Every other
+// the window. "mount": the bot wants an affordable mount and a vendor of its own race's tier exists, or its demon is missing a
+// Grimoire it can pay for and a demon trainer sells it. Every other
 // qualifier: false. The learnable lists are cached per bot on the level, known spells and required skills.
 bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier, ai::TravelProbeCache& reachProbe);
 
@@ -86,6 +91,10 @@ bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifi
 // budget and is never waited for on the caller's thread; the bot keeps its last answer (30 s) until a new one is in.
 // Every other purpose: false here (the caller falls back to its own answer).
 bool PurposeNeeded(PlayerbotAI* ai, Player* bot, uint32_t purpose);
+
+// Rebuilds the quest relation map and refreshes the quest travel destinations after a quest reload, retiring any
+// in-flight travel target that pointed at a removed destination.
+void RefreshQuestTravel();
 
 // Reads every herb and ore spawn's area once, grid by grid, at boot (OnWorldInitialized, world thread, before any map or
 // bot update). Only when the gather index is on.

@@ -31,9 +31,10 @@ effect is the main hand's temporary enchantment, not a buff, plus the weapon fam
 blunt or any; empty on every other category). The consumable table's second section declares the role/category slots it has
 no item for; every role must resolve a food slot, a weapon slot and the elixir slot with a row or a declaration, so the
 `.tb state` read-out can name an uncovered slot instead of calling the role ready. The elixir slot is a flask row, or both
-elixir rows (a held flask fills both slots), and a leg a role has no row for must be declared: a role with a single battle
-elixir row and no declaration would read ready while the documented loadout is not met. The boss table's school is the same
-client id (1 holy, 2 fire, 3 nature, 4 frost, 5 shadow, 6 arcane).
+elixir rows (a flask row fulfils the elixir promise on its own; on Forever a flask and the elixirs stack), and a leg a role
+has no row for must be declared: a role with a single battle elixir row and no declaration would read ready while the
+documented loadout is not met. The boss table's school is the same client id (1 holy, 2 fire, 3 nature, 4 frost, 5 shadow,
+6 arcane).
 """
 import argparse
 import difflib
@@ -404,9 +405,10 @@ def check_coverage(consumable_rows, not_covered_rows, path="consumables.csv"):
     """The per-role matrix: every role promises a food buff, a weapon stone or oil and the elixir slot, each resolved by a
     row or declared uncovered.
 
-    The elixir slot is one promise with two shapes: a flask row fills both elixir slots, so a role with a flask row needs no
-    battle or guardian row; without one, the table must give the role both elixir rows, and a leg it has no row for must be
-    declared. A role with neither shape and no declaration would read as ready while missing half its elixir slot.
+    The elixir slot is one promise with two shapes: a flask row fulfils it on its own (on Forever a flask and the elixirs
+    stack, so the flask row covers the role's elixir need), so a role with a flask row needs no battle or guardian row;
+    without one, the table must give the role both elixir rows, and a leg it has no row for must be declared. A role with
+    neither shape and no declaration would read as ready while missing half its elixir slot.
 
     A pair is one or the other, never both, so the read-out cannot call a slot covered and uncovered at once.
     """

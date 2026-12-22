@@ -605,6 +605,10 @@ public:
     // `site` names the caller in the CastCancel row (null: the choke point's own "ai"), `movedYd` the distance its
     // cancel moves the bot.
     void InterruptSpell(bool withMeleeAndAuto = true, const char* site = nullptr, float movedYd = 0.0f);
+    // A bot that walks ends its own channel when that channel breaks on movement (Cannibalize, Drain Life, ...): a
+    // player's client move does that through the core, a server-side spline does not, so the channel ran on while
+    // the bot walked. Returns true when a channel was cancelled.
+    bool InterruptMoveBreakingChannel(const char* site = nullptr, float movedYd = 0.0f);
     bool RemoveAura(const std::string& name);
     void RemoveShapeshift();
     void WaitForSpellCast(Spell *spell);
@@ -1331,6 +1335,14 @@ protected:
     bool inCombat = false;
     bool isMoving = false;
     bool isWaiting = false;
+    // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
+    // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
+    uint32 channelWaitSpellId = 0;
+    // #1296 point 9 (StaleCombatMobPolicy.h): the creatures in combat with this bot that have no victim, since when
+    // (getMSTime), and the countdown to the next look.
+    std::unordered_map<ObjectGuid, uint32> staleCombatNoVictimSince;
+    uint32 staleCombatCheckMs = 0;
+    void UpdateStaleCombatMobs(uint32 elapsed);
     BotCheatMask cheatMask = BotCheatMask::none;
     WorldPosition jumpDestination;
     uint32 jumpTime;
@@ -1535,11 +1547,9 @@ public:
         Idle = 0,
         MovingToSpot = 1,
         SettingUp = 2,
-        WaitingTentCast = 3,
-        MovingToFire = 4,
-        WaitingFireCast = 5,
-        MovingToSeat = 6,
-        Camping = 7
+        WaitingFireCast = 3,
+        MovingToSeat = 4,
+        Camping = 5
     };
 
     struct CampSessionState
@@ -1553,6 +1563,9 @@ public:
         float z = 0.0f;
         float orientation = 0.0f;
         std::string spotName;
+        ObjectGuid fireGuid;            // the fire the bot sits at (its own once lit, or the one it joined)
+        int fireKit = -1;               // CampMgr::GetFireKits() index of the fire it lights
+        float seatAngle = 0.0f;
         uint32 startedMs = 0;
         uint32 moveStartedMs = 0;
         uint32 stayCapMs = 0;
@@ -1560,10 +1573,9 @@ public:
         uint32 lastScanMs = 0;
         uint32 cooldownUntilMs = 0;
         uint32 lastGreetMs = 0;
-        uint8 emoteStep = 0;
+        uint32 lastCampEndMs = 0;       // when the last camp it lit ended: AiPlayerbot.CampCooldownMin counts from here
         bool isJoiner = false;
-        float savedRestBonus = 0.0f;
-        bool hasSavedRestBonus = false;
+        bool forced = false;            // `.tb camp now`: no chance roll and no cooldown
     };
 
     CampSessionState& GetCampState() { return m_campState; }

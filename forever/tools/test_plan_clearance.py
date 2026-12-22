@@ -65,6 +65,25 @@ class PlanClearance(unittest.TestCase):
         errs = run(up, units)
         self.assertFalse(any('living 101 1 ' in e for e in errs), errs)
 
+    def test_plan_dz_override(self):
+        self.assertEqual(PC.plan_dz('scholomance'), 10.0)
+        self.assertEqual(PC.plan_dz('gnomeregan'), 22.0)
+        self.assertEqual(PC.plan_dz('ragefire_chasm'), 8.0)
+
+    def test_scholomance_lane_below_stand_is_flagged(self):
+        # Scholomance first room: the stand at 216.9 48.0 124.9 sits 9-10 yd above patrol lane 803008390 (z 115.7),
+        # so the patroller crossed the party on its floor; the default 8 yd band misses it, the plan's band flags it.
+        lane = {803008390: [(186.955, 29.591, 115.708), (216.189, 29.626, 115.709),
+                            (229.519, 30.126, 115.719), (238.317, 30.183, 115.717)]}
+        spawns = [dict(guid=1, entry=10470, x=230.0, y=50.0, z=124.9, move=0, path=0),
+                  dict(guid=3, entry=10471, x=238.317, y=30.183, z=115.717, move=2, path=803008390)]
+        steps = {(0, 0): row('move', 216.9, 48.0, z=124.9), (0, 1): row('pull', 230.0, 50.0, 8192)}
+        units = [unit(1, 0, 10470, 230.0, 50.0, z=124.9)]
+        kw = dict(spawn_data=(spawns, lane), unpulled_lanes=True)
+        self.assertFalse(any('lane 803008390' in e for e in PC.clearance_errors(steps, units, 289, **kw)), kw)
+        errs = PC.clearance_errors(steps, units, 289, dz=PC.plan_dz('scholomance'), **kw)
+        self.assertTrue(any('seq 0 stand' in e and 'lane 803008390' in e for e in errs), errs)
+
     def test_walk_into_plain_pull(self):
         # the party walks from (60, 0) straight to a plain pull of pack 2 at (100, 0); pack 1 is far, the lane 7 at x=50 is crossed
         steps = {(0, 0): row('move', 60.0, 0.0), (0, 1): row('pull', 100.0, 0.0)}
@@ -337,6 +356,40 @@ class ChangedRows(unittest.TestCase):
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:0-1'), 1)   # unwaived errors
         self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:2-3'), 0)   # warnings only / clean
 
+    def test_cli_applies_custom_map_spawn_policy(self):
+        # Map 3001's live spawns all carry high guids: the CLI must keep them and apply its neutral entries exactly as
+        # the plan test does, instead of dropping all 445 spawns and approving the route unchecked.
+        import subprocess
+        self.assertIn(3001, PC.MAP_OPTIONS)
+        self.assertTrue(PC.MAP_OPTIONS[3001].get('pool_twins_only'))
+        self.assertTrue(PC.MAP_OPTIONS[3001].get('neutral'))
+        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
+        res = subprocess.run([sys.executable, cli, 'the_shapers_terrace', '--scope', '3:0-1'],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertNotIn(': 0 errors, 0 warnings', res.stdout)
+
+    def test_cli_reports_an_unterminated_transaction(self):
+        import subprocess
+        import tempfile
+        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
+        with tempfile.TemporaryDirectory() as tmp:
+            wdir = os.path.join(tmp, 'sql', 'world')
+            os.makedirs(wdir)
+            with open(os.path.join(wdir, '2026_11_20_02_tortoisebots_plan_temp_open.sql'), 'w', encoding='utf-8') as f:
+                f.write(
+                    "INSERT INTO `ai_dungeon_plan` (`plan`, `map`, `cc_priority`, `cc_always`, `kill_first`, `source`, `comment`) VALUES\n"
+                    "('temp_open', 389, '', '', '', 'test', '');\n"
+                    "START TRANSACTION;\n"
+                    "INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`) VALUES\n"
+                    "('temp_open', 0, 0, 'move', 0, 0.0, 0.0, 0.0);\n"
+                )
+            env = dict(os.environ, TORTOISEBOTS_ROOT=tmp)
+            res = subprocess.run([sys.executable, cli, 'temp_open'], capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn('unterminated transaction', res.stdout + res.stderr)
+        self.assertNotIn('Traceback', res.stderr)
+
 
 class Scope(unittest.TestCase):
     def test_scope_rows(self):
@@ -371,6 +424,19 @@ class Scope(unittest.TestCase):
             f.write('0\t1\tpack\t1\t4.0\tdeferred\t\n')
         self.assertRaises(ValueError, PC.load_pins, f.name)
         os.unlink(f.name)
+
+    def test_real_high_guid_spawns_are_kept_and_pool_twins_are_left_out(self):
+        # A custom map's live spawns all carry high guids and have no low-guid twin: they must stay in the check.
+        steps = {(0, 0): row('move', -50.0, 5.0), (0, 1): row('move', 50.0, 5.0)}
+        real = [dict(guid=48141001, entry=101, x=0.0, y=0.0, z=0.0, move=0, path=0)]
+        errs, _ = PC.clearance(steps, [], 0, spawn_data=(real, {}), walk_yd=10.0, pool_twins_only=True)
+        self.assertTrue(any('living 101 48141001' in e for e in errs), errs)
+        # A high-guid pool alternate beside its low-guid twin at the same point is the only one left out.
+        twin = [dict(guid=1, entry=102, x=0.0, y=0.0, z=0.0, move=0, path=0),
+                dict(guid=25000001, entry=101, x=0.0, y=0.0, z=0.0, move=0, path=0)]
+        errs, _ = PC.clearance(steps, [], 0, spawn_data=(twin, {}), walk_yd=10.0, pool_twins_only=True)
+        self.assertTrue(any('living 102 1 ' in e for e in errs), errs)
+        self.assertFalse(any('25000001' in e for e in errs), errs)
 
     def test_joiner_pin(self):
         spawns = [dict(guid=1, entry=101, x=100.0, y=0.0, z=0.0, move=0, path=0), dict(guid=2, entry=102, x=100.0, y=14.0, z=0.0, move=0, path=0)]
@@ -868,6 +934,15 @@ class Tbf1061(unittest.TestCase):
         self.assertEqual(len(dep), 1, caught)
         self.assertIn('ahead', str(dep[0].message))
         self.assertIn('mate_yd', str(dep[0].message))
+
+    def test_map_2970_spawns_keep_their_guids(self):
+        import plan_rows_forever as P
+        spawns, paths = P.read_spawns(2970)
+        sp = next(s for s in spawns if s['entry'] == 263229)
+        steps = {(0, 0): row('move', sp['x'] - 30.0, sp['y'], z=sp['z']),
+                 (0, 1): row('move', sp['x'], sp['y'], z=sp['z'])}
+        errs = PC.clearance_errors(steps, [], 2970, spawn_data=(spawns, paths), **PC.MAP_OPTIONS.get(2970, {}))
+        self.assertTrue(any(f'living 263229 {sp["guid"]}' in e for e in errs), errs)
 
     def test_clearance_findings_api(self):
         lane = {7: [(50.0, -30.0, 0.0), (50.0, 30.0, 0.0)]}

@@ -13,8 +13,11 @@
 
 #include "host/TbAddonChannel.h"
 #include "host/TbAutogear.h"
+#include "host/TbBossPlanStore.h"
+#include "host/TbHostCamp.h"
 #include "host/TbHostDowntime.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/player/TbPlayerDungeonTele.h"
 #include "host/player/TbUpkeep.h"
 
 #include <string>
@@ -80,6 +83,7 @@ void HandleRelease(Player* requester, std::string_view args) { RunVerb("release"
 void HandleCorpse(Player* requester, std::string_view args) { RunVerb("corpse", requester, args); }
 void HandleCorpseRun(Player* requester, std::string_view args) { RunVerb("corpserun", requester, args); }
 void HandleLearn(Player* requester, std::string_view args) { RunVerb("learn", requester, args); }
+void HandleDungeon(Player* requester, std::string_view args) { RunVerb("dungeon", requester, args); }
 
 } // namespace
 
@@ -113,6 +117,7 @@ void RegisterAddonVerbsPassthrough()
     addon::RegisterVerb("corpse", &HandleCorpse);
     addon::RegisterVerb("corpserun", &HandleCorpseRun);
     addon::RegisterVerb("learn", &HandleLearn);
+    addon::RegisterVerb("dungeon", &HandleDungeon);
     // The Armory tab lights once this server answers its verb (host/TbArmory.cpp).
     addon::AdvertiseCap("armory");
     // Direct per-bot focus mark (`focus` verb + TBM:BOTSTATE focus= field).
@@ -122,6 +127,15 @@ void RegisterAddonVerbsPassthrough()
 void AppendDynamicVerbCaps(std::vector<std::string>& caps)
 {
     AppendFeatureCaps(caps, tbhost::downtime::Enabled(), autogear::IsEnabled(), upkeep::IsEnabled());
+    if (player::dungeontele::Enabled())
+        caps.push_back("dungeon-teleport");
+    if (bossplan::Enabled())
+        caps.push_back("boss-plans");
+    if (tbhost::camp::Enabled())
+    {
+        caps.push_back("campfire");
+        caps.push_back("campfire-pick");
+    }
 }
 
 } // namespace addonverbs

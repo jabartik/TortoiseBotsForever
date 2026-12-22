@@ -93,7 +93,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb revive <bot>` | Revive a dead bot. |
 | `.tb tele <bot> ...`, `.tb enter <bot\|party> ...` | Teleport a bot, or send it into an instance through its client area trigger or, with `TortoiseBots.Run.EnterServerAreaTriggers = 1`, through its server area trigger (the trigger's own conditions and flags are checked per bot on its map and phase, the bot walks into the spawn's real shape and the core's trigger moves it; the leader goes first, and a party member waits outside the shape and is released only into the instance the core would select for it when that is its leader's). |
 | `.tb enter <bot\|party [leader]> map 2959 object 656283 [key <item>]` | Gather at the Sewer Grate before starting the run. Each bot clicks the same object after the previous bot lands in the expected copy. The leader goes first unless carrying the only shared key. Pass the key item to keep one carrier outside until last. No direct transfer. |
-| `.tb travel <bot\|party [leader]> <map> <x> <y> <z> \| stop` | Walk/ride a bot or party to a real world coordinate using the travel system (including lifts, transports and cross-map routes) until within 5 yd off any transport, or stop an active `.tb travel` trip; logs `TbTravel` events (`started`, `arrived`, `given-up`) in `bot_events.csv`. |
+| `.tb travel <bot\|party [leader]> <map> <x> <y> <z> \| stop` | Walk/ride a bot or party to a real world coordinate using the travel system (including lifts, transports and cross-map routes) until within 5 yd off any transport, or stop an active `.tb travel` trip; open-world destinations only (an instance map is refused `instance`); logs `TbTravel` events (`started`, `arrived`, `given-up`) in `bot_events.csv`. |
 
 ## Dungeon fill and battlegrounds
 
@@ -154,6 +154,7 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 | `.tb onyxia <bot> observe <boss-guid>\|ground <boss-guid> <tank>\|status\|off` | The Onyxia ground/observer test kit. |
 | `.tb los <a> <b> [map=<id>]` | The server's own line of sight between two units, a unit and a position, or two positions, with the distance. Read-only; see [Line of Sight Query](../play/commands/los-query.md). |
 | `.tb snapshot <bot\|party [leader]> [limit=<1-10>] [page=<n>]` | What a bot has, as data: class, spec, level, spent talents, and worn items with level, stats, enchant and source. Read-only; see [Bot Snapshot](../play/commands/bot-snapshot.md). |
+| `.tb camp add [name]`, `.tb camp show [range\|all]`, `.tb camp remove <id>`, `.tb camp check`, `.tb camp now <bot> [spotId\|join]`, `.tb camp status [bot]`, `.tb camp party <player>` | The bots' camp spots: save one where you stand (checked as a bot checks it: floor, outdoors, dry, level ground, not a capital, 50 yd from the next), list, delete, check every spot's ground now (loads its grid; bad ones are set aside until restart). `now` starts a camp at once without the chance roll or the bot's cooldown (a spot id teleports the bot there; `join` sits it at the nearest fire within 30 yd); `status` shows one bot's camp (with the features at its fire, the next feature it would place and its cooldown), or the fire kinds, the number of camp features bots can place and the active bot camps; `party` runs a player's `campfire` order for their group's bots (tests). |
 | `.tb raidchat status` | The party/raid mechanic calls: the master switch, each trigger switch, the bomb spell ids this core knows, the sent and dropped counters per event and per reason, and the groups being tracked. See [Party settings](settings/party.md#raid-and-party-chat-calls). |
 
 ## Configuration reload
@@ -164,4 +165,4 @@ See [Configuration](configuration.md) for the files and their install rules.
 
 ## Commands from the Turtle build that do not exist here
 
-`.bot pool ...`, `.bot camp ...`, `.bot trace ...` and the bare `.ahbot ...` are not registered on ForeverCore. Use the `.tb` commands above; player commands are `.bot` and are listed by `.bot help`, including `.bot ah ...` for the auction house.
+`.bot pool ...`, `.bot camp ...` (now `.tb camp`), `.bot trace ...` and the bare `.ahbot ...` are not registered on ForeverCore. Use the `.tb` commands above; player commands are `.bot` and are listed by `.bot help`, including `.bot ah ...` for the auction house.

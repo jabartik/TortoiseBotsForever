@@ -1,7 +1,9 @@
 ﻿#include "playerbot/playerbot.h"
 #include "host/TbBackpackSlots.h"
+#include "host/TbConsumableStack.h"
 #include "host/TbSpellHelpers.h"
 #include "UseConsumableAction.h"
+#include "playerbot/policy/raid/ConsumableStackPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/AiFactory.h"
@@ -461,6 +463,17 @@ bool UseConsumableAction::HasAnyCandidateAura(const ConsumableCandidate& candida
     return false;
 }
 
+// Forever's own stacking decides whether a consumable adds anything: group 1400920 counts each stat once, at the highest
+// amount, so an elixir or scroll of a stat a raid buff or a stronger elixir already covers is wasted; the rule-1 group
+// (Spirit of Zanza with the Blasted Lands buffs) never replaces a member already held; and a rule-4 group (the exclusive-
+// highest health, healing, mana per 5 and physical damage elixirs) takes only a strictly stronger one, so a weaker held
+// buff never hides an upgrade. A flask and the elixirs are not compared here: on Forever they stack.
+bool UseConsumableAction::StackWasted(const ConsumableCandidate& candidate) const
+{
+    uint32 const auraSpell = ResolveBuffAuraSpellId(candidate.spellId);
+    return tbhost::constack::AuraAddsNothing(bot, auraSpell, candidate.spellId);
+}
+
 BotConsumableRole UseConsumableAction::GetBotRole() const
 {
     const uint8 cls = bot->GetClass();
@@ -848,6 +861,9 @@ bool UseConsumableAction::Execute(Event& event)
         }
         case ConsumableType::Elixir:
         {
+            if (StackWasted(c))
+                continue;
+
             selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
@@ -869,6 +885,9 @@ bool UseConsumableAction::Execute(Event& event)
         }
         case ConsumableType::Scroll:
         {
+            if (StackWasted(c))
+                continue;
+
             selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }

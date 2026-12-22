@@ -710,6 +710,315 @@ static void SqlNames()
     CHECK(!TbSqlNames::SelectNames("SELECT `a` FROM `t", table, cols));
 }
 
+// Run 47 (#1265): two copied rows (leg 1 seq 256 and leg 7 seq 6) list the same five units and spawns. The one-to-one
+// match keeps all five with leg 1 and leaves leg 7 at 0/5; SharedSpawnsOfStep hands leg 7 the same five spawns.
+static void SharedSpawnsOfRun47()
+{
+    Spawns spawns{ { 8892, { { 9002, 8.0f, 0.0f, 0.0f } } },
+                   { 8893, { { 9003, 0.0f, 0.0f, 0.0f }, { 9004, 2.0f, 0.0f, 0.0f } } },
+                   { 8894, { { 9005, 6.0f, 0.0f, 0.0f } } },
+                   { 8895, { { 9006, 4.0f, 0.0f, 0.0f } } } };
+    auto stepRows = [](int leg, int seq)
+    {
+        return std::vector<StepUnit>{ Row(leg, seq, 0, 8893, 0.0f, 0.0f, 0.0f, "pack"),
+            Row(leg, seq, 1, 8893, 2.0f, 0.0f, 0.0f, "pack"),
+            Row(leg, seq, 2, 8895, 4.0f, 0.0f, 0.0f, "pack"),
+            Row(leg, seq, 3, 8894, 6.0f, 0.0f, 0.0f, "pack"),
+            Row(leg, seq, 4, 8892, 8.0f, 0.0f, 0.0f, "pack") };
+    };
+    std::vector<StepUnit> rows = stepRows(1, 256);
+    std::vector<StepUnit> const later = stepRows(7, 6);
+    rows.insert(rows.end(), later.begin(), later.end());
+    SpawnLookup const lookup = Lookup(spawns);
+    PlanCheck const check = MatchPlanUnits(rows, lookup);
+    int earlyMatched = 0, laterMatched = 0;
+    for (UnitCheck const& u : check.units)
+    {
+        if (u.leg == 1 && u.seq == 256 && u.result == UnitResult::Matched)
+            ++earlyMatched;
+        if (u.leg == 7 && u.seq == 6 && u.result != UnitResult::Missing)
+            ++laterMatched;
+    }
+    CHECK(earlyMatched == 5 && laterMatched == 0);
+    CHECK(MatchedSpawnsOfStep(check, 7, 6).empty());
+    std::vector<StepPackSpawn> const shared = SharedSpawnsOfStep(check, rows, lookup, 7, 6);
+    CHECK(shared.size() == 5);
+    if (shared.size() == 5)
+    {
+        CHECK(shared[0].spawnId == 9003 && shared[0].entry == 8893 && shared[0].role == "pack");
+        CHECK(shared[1].spawnId == 9004 && shared[1].entry == 8893);
+        CHECK(shared[2].spawnId == 9006 && shared[2].entry == 8895);
+        CHECK(shared[3].spawnId == 9005 && shared[3].entry == 8894);
+        CHECK(shared[4].spawnId == 9002 && shared[4].entry == 8892);
+        for (StepPackSpawn const& sp : shared)
+            CHECK(sp.ownerLeg == 1 && sp.ownerSeq == 256);
+    }
+    CHECK(SharedSpawnsOfStep(check, rows, lookup, 1, 256).empty());
+    CHECK(SharedSpawnsOfStep(check, rows, lookup, 9, 9).empty());
+}
+
+// A prekill treats the shared spawns as the run does: a row at or after the placed start protects them by position, so a
+// prekill before that start never kills the pack a zero-match later row will pull again.
+static void PrekillProtectsSharedSpawns()
+{
+    ai::DungeonPlan plan;
+    plan.name = "run47-prekill";
+    plan.map = 230;
+    auto add = [&plan](int leg, int seq, ai::PlanStepKind kind)
+    {
+        ai::PlanStep s;
+        s.leg = std::uint8_t(leg);
+        s.seq = std::uint16_t(seq);
+        s.kind = kind;
+        plan.steps.push_back(s);
+    };
+    add(1, 256, ai::PlanStepKind::Pull);
+    add(7, 5, ai::PlanStepKind::Move);
+    add(7, 6, ai::PlanStepKind::Pull);
+    Spawns spawns{ { 8893, { { 9003, 0.0f, 0.0f, 0.0f }, { 9004, 2.0f, 0.0f, 0.0f } } } };
+    auto rowsOf = [](int leg, int seq)
+    {
+        return std::vector<StepUnit>{ Row(leg, seq, 0, 8893, 0.0f, 0.0f, 0.0f, "pack"), Row(leg, seq, 1, 8893, 2.0f, 0.0f, 0.0f, "pack") };
+    };
+    std::vector<StepUnit> rows = rowsOf(1, 256);
+    std::vector<StepUnit> const later = rowsOf(7, 6);
+    rows.insert(rows.end(), later.begin(), later.end());
+    SpawnLookup const lookup = Lookup(spawns);
+    PlanCheck const check = MatchPlanUnits(rows, lookup);
+    std::set<std::uint32_t> const protectedSpawns = PrekillProtectedSpawns(plan, rows, lookup, 1);
+    for (StepPackSpawn const& sp : SharedSpawnsOfStep(check, rows, lookup, 7, 6))
+        CHECK(protectedSpawns.count(sp.spawnId) == 1);
+    CHECK(SharedSpawnsOfStep(check, rows, lookup, 7, 6).size() == 2);
+}
+
+// SharedSpawnsOfStep hands a step spawns only when it matched none of its own: a partly matched step shares nothing,
+// an owner in a later row shares nothing, and a spawn 6 yd off (past kMatchYd) shares nothing.
+static void SharedSpawnsOnlyForZeroMatchEarlierOwnedNear()
+{
+    // A partly matched row (Scholomance 0/33): one own unit matched, one missing unit could share an earlier spawn.
+    {
+        Spawns spawns{ { 1, { { 10, 0.0f, 0.0f, 0.0f }, { 20, 100.0f, 0.0f, 0.0f } } } };
+        std::vector<StepUnit> rows{ Row(0, 1, 0, 1, 0.0f, 0.0f, 0.0f, "pack"),
+            Row(0, 33, 0, 1, 100.0f, 0.0f, 0.0f, "pack"),
+            Row(0, 33, 1, 1, 0.2f, 0.0f, 0.0f, "pack") };
+        SpawnLookup const lookup = Lookup(spawns);
+        PlanCheck const check = MatchPlanUnits(rows, lookup);
+        CHECK(At(check, 0, 33, 0).result == UnitResult::Matched && At(check, 0, 33, 1).result == UnitResult::Missing);
+        CHECK(SharedSpawnsOfStep(check, rows, lookup, 0, 33).empty());
+    }
+    // An owner in a later row: the later row stands nearer the spawn so it binds it, but (2,1) is not smaller than (1,1).
+    {
+        Spawns spawns{ { 7, { { 40, 0.0f, 0.0f, 0.0f } } } };
+        std::vector<StepUnit> rows{ Row(1, 1, 0, 7, 0.1f, 0.0f, 0.0f, "pack"),
+            Row(2, 1, 0, 7, 0.0f, 0.0f, 0.0f, "pack") };
+        SpawnLookup const lookup = Lookup(spawns);
+        PlanCheck const check = MatchPlanUnits(rows, lookup);
+        CHECK(At(check, 1, 1, 0).result == UnitResult::Missing && At(check, 2, 1, 0).spawnId == 40);
+        CHECK(SharedSpawnsOfStep(check, rows, lookup, 1, 1).empty());
+    }
+    // A spawn 6 yd off the row: Near in the check, never a shared match.
+    {
+        Spawns spawns{ { 9, { { 50, 0.0f, 0.0f, 0.0f } } } };
+        std::vector<StepUnit> rows{ Row(1, 1, 0, 9, 0.0f, 0.0f, 0.0f, "pack"),
+            Row(1, 2, 0, 9, 0.0f, 6.0f, 0.0f, "pack") };
+        SpawnLookup const lookup = Lookup(spawns);
+        PlanCheck const check = MatchPlanUnits(rows, lookup);
+        CHECK(At(check, 1, 2, 0).result == UnitResult::Missing);
+        CHECK(SharedSpawnsOfStep(check, rows, lookup, 1, 2).empty());
+    }
+}
+
+// The start's zero-match event texts: names both zero-match pulls with their owners, absent for a clean plan, ignores
+// pulls without unit rows, and splits a long list under the event reason cap without cutting a name.
+static void ZeroMatchStartEventTexts()
+{
+    ai::DungeonPlan plan;
+    plan.name = "start-zero-match";
+    plan.map = 33;
+    auto addStepTo = [](ai::DungeonPlan& p, int leg, int seq, ai::PlanStepKind kind)
+    {
+        ai::PlanStep s;
+        s.leg = std::uint8_t(leg);
+        s.seq = std::uint16_t(seq);
+        s.kind = kind;
+        p.steps.push_back(s);
+    };
+    addStepTo(plan, 1, 1, ai::PlanStepKind::Move);
+    addStepTo(plan, 1, 2, ai::PlanStepKind::Move);
+    addStepTo(plan, 7, 6, ai::PlanStepKind::Pull);
+    addStepTo(plan, 7, 9, ai::PlanStepKind::Pull);
+    addStepTo(plan, 7, 10, ai::PlanStepKind::Pull);   // no unit rows: ignored
+    std::vector<StepUnit> rows{ Row(1, 1, 0, 11, 0.0f, 0.0f, 0.0f, "pack"),
+        Row(1, 2, 0, 12, 100.0f, 0.0f, 0.0f, "pack"),
+        Row(7, 6, 0, 11, 0.0f, 0.0f, 0.0f, "pack"),
+        Row(7, 9, 0, 12, 100.0f, 0.0f, 0.0f, "pack") };
+    Spawns spawns{ { 11, { { 101, 0.0f, 0.0f, 0.0f } } }, { 12, { { 102, 100.0f, 0.0f, 0.0f } } } };
+    SpawnLookup const lookup = Lookup(spawns);
+    PlanCheck const check = MatchPlanUnits(rows, lookup);
+    std::vector<std::string> const texts = ZeroMatchEventTexts(plan, rows, check, lookup);
+    CHECK(texts.size() == 1);
+    if (texts.size() == 1)
+        CHECK(texts[0] == "2 pulls have no spawn of their own: 2 (7/6, spawns of 1/1), 3 (7/9, spawns of 1/2)");
+
+    // A clean plan has no event.
+    ai::DungeonPlan clean;
+    clean.name = "clean";
+    clean.map = 33;
+    ai::PlanStep pull;
+    pull.leg = 1;
+    pull.seq = 1;
+    pull.kind = ai::PlanStepKind::Pull;
+    clean.steps.push_back(pull);
+    std::vector<StepUnit> const cleanRows{ Row(1, 1, 0, 11, 0.0f, 0.0f, 0.0f, "pack") };
+    PlanCheck const cleanCheck = MatchPlanUnits(cleanRows, lookup);
+    CHECK(ZeroMatchEventTexts(clean, cleanRows, cleanCheck, lookup).empty());
+
+    // Scholomance has 20 zero-match pulls: split under the event reason cap, never cut a name.
+    ai::DungeonPlan many;
+    many.name = "many";
+    many.map = 33;
+    addStepTo(many, 1, 1, ai::PlanStepKind::Move);
+    for (int i = 0; i < 20; ++i)
+        addStepTo(many, 7, 6 + i, ai::PlanStepKind::Pull);
+    Spawns manySpawns{ { 21, { { 201, 0.0f, 0.0f, 0.0f } } } };
+    SpawnLookup const manyLookup = Lookup(manySpawns);
+    std::vector<StepUnit> manyRows{ Row(1, 1, 0, 21, 0.0f, 0.0f, 0.0f, "pack") };
+    for (int i = 0; i < 20; ++i)
+        manyRows.push_back(Row(7, 6 + i, 0, 21, 0.0f, 0.0f, 0.0f, "pack"));
+    PlanCheck const manyCheck = MatchPlanUnits(manyRows, manyLookup);
+    std::vector<std::string> const split = ZeroMatchEventTexts(many, manyRows, manyCheck, manyLookup);
+    CHECK(split.size() > 1);
+    std::string all;
+    for (std::string const& text : split)
+    {
+        CHECK(text.size() <= 400);
+        all += text;
+        all += "\n";
+    }
+    for (int i = 1; i <= 20; ++i)
+        CHECK(all.find(std::to_string(i) + " (7/") != std::string::npos);
+}
+
+// Codex 4 (#1265): each unit picks within the one-to-one match, not its own nearest. Two copied same-entry rows at x=0 and x=1
+// against spawns at x=0 and x=3: both spawns are bound (the one-per-unit nearest pick took x=0 twice and lost x=3).
+static void SharedSpawnsAreOneToOne()
+{
+    Spawns spawns{ { 5, { { 70, 0.0f, 0.0f, 0.0f }, { 71, 3.0f, 0.0f, 0.0f } } } };
+    auto stepRows = [](int leg, int seq)
+    {
+        return std::vector<StepUnit>{ Row(leg, seq, 0, 5, 0.0f, 0.0f, 0.0f, "pack"), Row(leg, seq, 1, 5, 1.0f, 0.0f, 0.0f, "pack") };
+    };
+    std::vector<StepUnit> rows = stepRows(1, 1);
+    std::vector<StepUnit> const later = stepRows(2, 1);
+    rows.insert(rows.end(), later.begin(), later.end());
+    SpawnLookup const lookup = Lookup(spawns);
+    PlanCheck const check = MatchPlanUnits(rows, lookup);
+    CHECK(At(check, 1, 1, 0).spawnId == 70 && At(check, 1, 1, 1).spawnId == 71);
+    std::vector<StepPackSpawn> const shared = SharedSpawnsOfStep(check, rows, lookup, 2, 1);
+    CHECK(shared.size() == 2);
+    if (shared.size() == 2)
+        CHECK(shared[0].spawnId == 70 && shared[1].spawnId == 71);
+    // Three units, two spawns: the third has none left (a spawn serves one unit).
+    std::vector<StepUnit> three = rows;
+    three.push_back(Row(2, 1, 2, 5, 1.0f, 0.0f, 0.0f, "pack"));
+    PlanCheck const checkThree = MatchPlanUnits(three, lookup);
+    CHECK(SharedSpawnsOfStep(checkThree, three, lookup, 2, 1).size() == 2);
+    // A patrol row on the spawn a pack row of its own step already took adds no spawn of its own.
+    std::vector<StepUnit> withPatrol = rows;
+    withPatrol.push_back(Row(2, 1, 2, 5, 0.1f, 0.0f, 0.0f, "patrol"));
+    PlanCheck const checkPatrol = MatchPlanUnits(withPatrol, lookup);
+    CHECK(SharedSpawnsOfStep(checkPatrol, withPatrol, lookup, 2, 1).size() == 2);
+}
+
+// The run's binding (#1265): every zero-match pull row owns the spawns it shares, once, from the plan check. A row with its own
+// match, a row with no unit rows and a boss row own nothing; the same plan and check give the same binding (it is a value taken
+// at the start, never read again from a key or a scan).
+static void RepullBindingOfRun47()
+{
+    Spawns spawns{ { 8893, { { 9003, 0.0f, 0.0f, 0.0f }, { 9004, 2.0f, 0.0f, 0.0f } } } };
+    auto rowsOf = [](int leg, int seq)
+    {
+        return std::vector<StepUnit>{ Row(leg, seq, 0, 8893, 0.0f, 0.0f, 0.0f, "pack"), Row(leg, seq, 1, 8893, 2.0f, 0.0f, 0.0f, "pack") };
+    };
+    std::vector<StepUnit> rows = rowsOf(1, 256);
+    for (StepUnit const& u : rowsOf(7, 6))
+        rows.push_back(u);
+    for (StepUnit const& u : rowsOf(8, 1))   // a boss row listing the same spawns
+        rows.push_back(u);
+    ai::DungeonPlan plan;
+    plan.name = "binding";
+    plan.map = 230;
+    auto add = [&plan](int leg, int seq, ai::PlanStepKind kind)
+    {
+        ai::PlanStep s;
+        s.leg = std::uint8_t(leg);
+        s.seq = std::uint16_t(seq);
+        s.kind = kind;
+        plan.steps.push_back(s);
+    };
+    add(1, 256, ai::PlanStepKind::Pull);
+    add(7, 6, ai::PlanStepKind::Pull);
+    add(7, 7, ai::PlanStepKind::Pull);    // no unit rows
+    add(8, 1, ai::PlanStepKind::Boss);
+    SpawnLookup const lookup = Lookup(spawns);
+    PlanCheck const check = MatchPlanUnits(rows, lookup);
+    RepullBinding const binding = RepullBindingOfPlan(plan, rows, check, lookup);
+    CHECK(binding.size() == 1 && binding.count({ 7, 6 }) == 1);
+    CHECK(binding.count({ 1, 256 }) == 0 && binding.count({ 7, 7 }) == 0 && binding.count({ 8, 1 }) == 0);
+    // The ordinary readers: the owner keeps its matches, the sharing row owns the same spawns, others own nothing.
+    CHECK(BoundSpawnsFrom(check, &binding, 1, 256).size() == 2);
+    std::vector<StepPackSpawn> const owned = BoundSpawnsFrom(check, &binding, 7, 6);
+    CHECK(owned.size() == 2 && owned[0].spawnId == 9003 && owned[1].spawnId == 9004);
+    CHECK(BoundSpawnsFrom(check, &binding, 8, 1).empty() && BoundSpawnsFrom(check, &binding, 7, 7).empty());
+    // Key off at the start: no binding, the sharing row owns nothing (as before the feature).
+    CHECK(BoundSpawnsFrom(check, nullptr, 7, 6).empty() && BoundSpawnsFrom(check, nullptr, 1, 256).size() == 2);
+    RepullBinding const none;
+    CHECK(BoundSpawnsFrom(check, &none, 7, 6).empty());
+    CHECK(RepullRowText(owned) == "owns 2 spawns pulled by leg 1 seq 256");
+    // A partly matched row (A matched, B missing) is an ordinary row with its own match: no entry.
+    Spawns partSpawns{ { 5, { { 70, 0.0f, 0.0f, 0.0f }, { 71, 40.0f, 0.0f, 0.0f } } } };
+    std::vector<StepUnit> partRows{ Row(1, 1, 0, 5, 0.0f, 0.0f, 0.0f, "pack"), Row(2, 1, 0, 5, 40.0f, 0.0f, 0.0f, "pack"),
+        Row(2, 1, 1, 5, 0.1f, 0.0f, 0.0f, "pack") };
+    SpawnLookup const partLookup = Lookup(partSpawns);
+    PlanCheck const partCheck = MatchPlanUnits(partRows, partLookup);
+    ai::DungeonPlan partPlan;
+    partPlan.name = "partial";
+    partPlan.map = 1;
+    ai::PlanStep p1, p2;
+    p1.leg = 1; p1.seq = 1; p1.kind = ai::PlanStepKind::Pull;
+    p2.leg = 2; p2.seq = 1; p2.kind = ai::PlanStepKind::Pull;
+    partPlan.steps = { p1, p2 };
+    CHECK(RepullBindingOfPlan(partPlan, partRows, partCheck, partLookup).empty());
+}
+
+// A plan reload during a run (#1265): the unit rows are replaced, the run takes its binding again from the new rows. A revised
+// row that now has an own spawn is no sharing row any more; the old binding kept would own spawns the row no longer lists.
+static void RepullBindingAfterReload()
+{
+    Spawns spawns{ { 8893, { { 9003, 0.0f, 0.0f, 0.0f } } }, { 8894, { { 9010, 60.0f, 0.0f, 0.0f } } } };
+    SpawnLookup const lookup = Lookup(spawns);
+    ai::DungeonPlan plan;
+    plan.name = "reload";
+    plan.map = 230;
+    for (auto const& key : { std::make_pair(1, 1), std::make_pair(7, 6) })
+    {
+        ai::PlanStep s;
+        s.leg = std::uint8_t(key.first);
+        s.seq = std::uint16_t(key.second);
+        s.kind = ai::PlanStepKind::Pull;
+        plan.steps.push_back(s);
+    }
+    std::vector<StepUnit> before{ Row(1, 1, 0, 8893, 0.0f, 0.0f, 0.0f, "pack"), Row(7, 6, 0, 8893, 0.0f, 0.0f, 0.0f, "pack") };
+    PlanCheck const checkBefore = MatchPlanUnits(before, lookup);
+    RepullBinding const bound = RepullBindingOfPlan(plan, before, checkBefore, lookup);
+    CHECK(bound.size() == 1 && bound.count({ 7, 6 }) == 1);
+    // The revised row: the copy now names the other pack's unit (its own spawn).
+    std::vector<StepUnit> revised{ Row(1, 1, 0, 8893, 0.0f, 0.0f, 0.0f, "pack"), Row(7, 6, 0, 8894, 60.0f, 0.0f, 0.0f, "pack") };
+    PlanCheck const checkAfter = MatchPlanUnits(revised, lookup);
+    CHECK(RepullBindingOfPlan(plan, revised, checkAfter, lookup).empty());
+    CHECK(BoundSpawnsFrom(checkAfter, &bound, 7, 6).size() == 1 && BoundSpawnsFrom(checkAfter, &bound, 7, 6)[0].spawnId == 9010);   // a row with its own match owns that match, never the old binding
+}
+
 int main()
 {
     MatcherOrder();
@@ -718,6 +1027,13 @@ int main()
     PatrolOfAnotherStepOrEntryDoesNotShare();
     OptionalAndTally();
     MatchedSpawnsOfAStep();
+    SharedSpawnsOfRun47();
+    SharedSpawnsAreOneToOne();
+    RepullBindingOfRun47();
+    RepullBindingAfterReload();
+    PrekillProtectsSharedSpawns();
+    SharedSpawnsOnlyForZeroMatchEarlierOwnedNear();
+    ZeroMatchStartEventTexts();
     CacheHoldsAcrossReloadAndEviction();
     PrekillSelectsOnlyTheListedEarlierRows();
     PrekillLoadsTheGridsOfItsMissingTargets();

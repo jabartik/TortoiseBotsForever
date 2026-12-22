@@ -80,6 +80,7 @@ struct PlayerbotAI {
 };
 namespace ai { constexpr char const* kMovementModeStrategies[]={"stay","follow","guard","free","passive","wander"}; struct PullStrategy { static PullStrategy* Get(PlayerbotAI*){return nullptr;} bool HasPullStarted(){return false;} bool IsCommandActive(){return false;} }; }
 namespace TortoiseBots { namespace i13 { void NoteExplicitTarget(Player*,int){++ignoreNotes;} } }
+namespace bossplan { template<class G,class U> void NoteMark(G*,U const&,bool){} template<class A,class U> bool OverridesRunOrder(A*,Player*,U const&){return false;} }
 std::set<int> leads{1};
 auto& RunLeads(){return leads;}
 std::map<int,int> holds;

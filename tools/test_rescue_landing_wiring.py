@@ -26,16 +26,16 @@ class RescueLandingWiring(unittest.TestCase):
         body = self.body()
         self.assertIn("float const floor = p.skip ? GetHeightCompat(map, p.x, p.y, p.z, true, 4.0f) : INVALID_HEIGHT;", body)
         self.assertNotIn("GetHeightCompat(map, p.x, p.y, p.z);", body)
-        self.assertIn("float const ground = floor > INVALID_HEIGHT ? floor : p.z;", body)
+        # The landing is run::facts::RescueLanding (driven by the compiled policy test); a plain rescue passes no floor search.
+        self.assertIn("run::facts::RescueLanding(p.skip, floor > INVALID_HEIGHT, floor, p.x, p.y, p.z, swim,", body)
         self.assertIn("lead->NearTeleportTo(p.x, p.y, ground + 0.5f, lead->GetOrientation());", body)
 
     def test_a_plain_rescue_checks_its_own_landing_for_liquid(self):
         body = self.body()
-        # The plain rescue's landing is the order's own height plus 0.5; only an approach skip lands on its floor-adjusted one.
-        self.assertIn("float const landingZ = p.skip ? ground + DungeonRun::kSkipFloorAboveYd : p.z + 0.5f;", body)
-        # Both kinds are judged by the policy's one rescue-spot verdict, on the landing this executor teleports to.
-        self.assertIn("DungeonRun::RescueSpotJudge(p.skip ? floor > INVALID_HEIGHT : true, p.skip ? floor : p.z, p.z, wetPoint, "
-                      "wetLanding, swim,", body)
+        # Liquid is read at the point and at the landing through the host's own reads; the verdict and the landing height are
+        # run::facts::RescueLanding (the order's z + 0.5 for a plain rescue, the floor + kSkipFloorAboveYd for a skip).
+        self.assertIn("liquid::PointRefusedOnMap(map, x, y, z)", body)
+        self.assertIn("liquid::SwimPointOnMap(map, x, y, z) != liquid::SwimWay::Refused", body)
         self.assertIn("!= DungeonRun::RescueSpotVerdict::Ok)", body)
         self.assertIn('Refuse("landing"', body)
 

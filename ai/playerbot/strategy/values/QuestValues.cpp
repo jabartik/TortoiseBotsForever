@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbCore0143Compat.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "QuestValues.h"
 #include "SharedValueContext.h"
@@ -125,6 +126,23 @@ namespace
 	{
 		int32 const ql = bot && quest ? bot->GetQuestLevel(quest) : 0;
 		return ql > 0 ? uint32(ql) : 0u;
+	}
+
+	// The pre-0.1.43 triviality test for dialog status (core 0.1.43's Player::IsQuestTrivial replaced it).
+	bool LegacyQuestTrivialForDialog(Player const* bot, Quest const* quest)
+	{
+		int32 const lowLevelDiff = sWorld->getIntConfig(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF);
+		return lowLevelDiff >= 0 && bot->GetLevel() > QuestLevelForPlayer(bot, quest) + uint32(lowLevelDiff);
+	}
+
+	// The core's triviality test plus the config's -1 ("show all available marks") meaning for non-classic quests;
+	// see ApplyLowLevelHideDiff for why the core member alone gets -1 wrong.
+	bool QuestTrivialForDialog(Player const* bot, Quest const* pQuest)
+	{
+		bool const trivial = ::tbhost::core0143::IsQuestTrivial(bot, pQuest, LegacyQuestTrivialForDialog);
+		return ::tbhost::core0143::ApplyLowLevelHideDiff(trivial,
+			pQuest && pQuest->GetClassicQuestLevel() > 0,
+			int32(sWorld->getIntConfig(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF)));
 	}
 
 	// Calls fn(questId) for every quest the entry starts (starter) or ends. The results skip the quests the pool leaves out of rotation.
@@ -635,12 +653,11 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 			{
 				if (bot->SatisfyQuestLevel(pQuest, false))
 				{
-					int32 lowLevelDiff = sWorld->getIntConfig(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF);
 					if (QuestAutoComplete(pQuest) || (pQuest->IsRepeatable() && bot->IsQuestRewarded(relationQuestId)))
 					{
 						dialogStatusNew = DIALOG_STATUS_REWARD_REP;
 					}
-                    else if (lowLevelDiff < 0 || bot->GetLevel() <= QuestLevelForPlayer(bot, pQuest) + uint32(lowLevelDiff) || pQuest->GetAllowableClasses())
+                    else if (!QuestTrivialForDialog(bot, pQuest) || pQuest->GetAllowableClasses())
 					{
 						dialogStatusNew = DIALOG_STATUS_AVAILABLE;
 					}

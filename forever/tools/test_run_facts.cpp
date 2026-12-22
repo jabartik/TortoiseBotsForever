@@ -1613,6 +1613,58 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
             std::printf("hold read radius: at-least data holds read 50 yd, others their radius: ok\n");
     }
     {
+        // #1265: a row that owns its pack through the run's binding (Dire Maul West leg 2 seq 44: own patrol 20300218, another patrol
+        // 20300213 passes 0.33 yd from its centre). A fresh target must be a bound spawn (or one of its formation, which the host
+        // sets on authoredSpawn); one already in the fight is handled as before; a row without a binding is unchanged.
+        fx::CreatureObs own, foreign, fighting, plain;
+        own.stepAuthoredSpawn = true; own.authoredSpawn = true; own.sharedStrict = true;
+        foreign.stepAuthoredSpawn = true; foreign.authoredSpawn = false; foreign.sharedStrict = true;
+        fighting = foreign;
+        fighting.engaged = true; fighting.inCombat = true;
+        plain = foreign;
+        plain.sharedStrict = false;
+        bool ok = !fx::SharedRowForeign(own, false) && fx::SharedRowForeign(foreign, false) &&
+            !fx::SharedRowForeign(foreign, true) && !fx::SharedRowForeign(fighting, false) && !fx::SharedRowForeign(plain, false);
+        // The bound pack as the pull read lists it: dead own spawn (the foreign patrol is not among them) reads dead; an alive
+        // patrol 186 yd away or an unread spawn is not dead and is named; an inactive pool slot is absent.
+        DungeonRun::PackSpawnFact dead, alive, unread, pooledOut;
+        dead.spawnId = 20300218; dead.entry = 11000;
+        alive.spawnId = 20300219; alive.entry = 11000; alive.alive = true;
+        unread.spawnId = 20300220; unread.entry = 11001; unread.unread = true;
+        pooledOut.spawnId = 20300221; pooledOut.poolInactive = true; pooledOut.unread = true;
+        ok = ok && fx::SharedPackReadsDead({ dead }) && fx::SharedPackReadsDead({ dead, pooledOut }) &&
+            !fx::SharedPackReadsDead({}) && !fx::SharedPackReadsDead({ dead, alive }) && !fx::SharedPackReadsDead({ dead, unread });
+        ok = ok && fx::SharedPackLeftText({ dead, pooledOut }).empty() &&
+            fx::SharedPackLeftText({ dead, alive }) == "11000 spawn 20300219 alive" &&
+            fx::SharedPackLeftText({ dead, unread }) == "11001 spawn 20300220 not read";
+        // The early finish of a dead shared pack (round 5): a wipe's recovery still to run holds it, as does a dead member.
+        ok = ok && fx::SharedPackEarlyDone(false, false, 0, 0, false, false, { dead }) && !fx::SharedPackEarlyDone(false, false, 0, 0, true, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 0, 1, false, false, { dead }) && !fx::SharedPackEarlyDone(false, true, 0, 0, false, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 1, 0, false, false, { dead }) && !fx::SharedPackEarlyDone(true, false, 0, 0, false, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 0, 0, false, false, { dead, alive });
+        if (fx::SharedPackEarlyDone(false, false, 0, 0, false, true, { dead }))   // a living escort of the entry stands in the row
+            failures.push_back("living escort: a dead bound pack with a living unit of the row open must not finish early");
+        // The row is strict as a whole (round 6): an entry of no bound spawn (B) has no authored spawn, so its idle patrol is foreign; the
+        // escort of a bound leader (authoredSpawn set by the host) is the pack's and may be fought.
+        fx::CreatureObs entryB, escort;
+        entryB.stepAuthoredSpawn = true; entryB.authoredSpawn = false; entryB.sharedStrict = true;
+        escort = entryB;
+        escort.authoredSpawn = true;
+        ok = ok && !fx::SharedRowForeign(escort, false);
+        if (!fx::SharedRowForeign(entryB, false))
+            failures.push_back("foreign B patrol: an entry of no bound spawn must be foreign on a binding row");
+        // The leader's body is gone (the core nulls its pointer, only its spawn id stays): the escort still follows a bound spawn.
+        struct Bound { std::uint32_t spawnId; };
+        std::vector<Bound> boundLeaders{ { 20300218 } };
+        ok = ok && !fx::LeaderIsBoundSpawn(20300213, boundLeaders) && !fx::LeaderIsBoundSpawn(0, boundLeaders);
+        if (!fx::LeaderIsBoundSpawn(20300218, boundLeaders))
+            failures.push_back("leader's body gone: a bound leader's spawn id must still bind its escort");
+        if (!ok)
+            failures.push_back("a binding row's fresh targets are its bound spawns, and its pack reads dead only when no bound spawn is alive or unread");
+        else
+            std::printf("binding row foreign target and dead pack: ok\n");
+    }
+    {
         // TBF #1055: a crew-guard hold (Zul'Farrak's pyramid, key NPC Weegli 7607). The glue's unit read keeps whom a unit is on and where
         // that friendly creature stands; the key NPC is searched on every step from the hold to his gossip row (alive, a corpse, nobody).
         ai::PlanStep hold;
@@ -2822,6 +2874,31 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             at.units.front().formation == 0x3e && at.packNearestLeft.guid == 68 && at.packNearestLeft.formation == 0x50 &&
             at.standPullOwnAlive == std::vector<std::uint64_t>{0x3e};
         bool const offNone = !off.seen && off.units.empty() && off.packNearestLeft.guid == 0;
+        // A row with its own step_off_yd (16 yd): the lead bot 12 yd off the stand is inside it, so the unseen read runs
+        // there (the policy's StandPullOwnSpawnsDead trusts the scan within that same bound); at 20 yd it still does not.
+        ai::PlanStep widePull = pull;
+        widePull.stepOffYd = 16.0f;
+        ai::NormalizePlanStep(widePull);
+        ai::DungeonPlan widePlan = farPlan;
+        widePlan.steps = {farStand, widePull, after};
+        Run wideRun = Start(&widePlan, 1);
+        ScriptWorld wideWorld;
+        wideWorld.Prepare(wideRun);
+        auto wideReadAt = [&](float leadX)
+        {
+            wideWorld.mobs = {rider, lone};
+            wideWorld.x = leadX; wideWorld.y = farStand.y; wideWorld.z = farStand.z;
+            fx::LeadView wl; wl.x = leadX; wl.y = farStand.y; wl.z = farStand.z; wl.alive = true;
+            wl.mapId = widePlan.map;
+            DungeonRun::MoveProbeCache wp;
+            Facts wf;
+            fx::ReadStepFacts(wf, wideRun, wl, wp, wideWorld);
+            return wf;
+        };
+        Facts const wideIn = wideReadAt(farStand.x + 12.0f);
+        Facts const wideOut = wideReadAt(farStand.x + 20.0f);
+        bool const wideRead = !wideIn.seen && wideIn.units.size() == 1 && wideIn.units.front().guid == 9 &&
+            wideOut.units.empty();
         // A body pull's walk to a step-off point within its permitted bound keeps the row readable although the lead bot
         // is past kHoldReturnYd off the stand (and the far row point is still out of sight).
         ai::PlanStep bodyPull = pull;
@@ -2856,8 +2933,9 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         std::string const bodyOrder = Tick(bodyRun, bodyFacts, kTickMs);
         bool const bodyPolicyRuns = bodyRun.state == State::Running && bodyRun.step == 2 &&
             bodyFacts.units.size() == beforeTick;
-        if (!unseenRead || !offNone || !bodyRead || !bodyPolicyRuns)
-            failures.push_back("#942 r10: a stand-pull row unseen from its stand must read its creatures at the stand (units, "
+        if (!unseenRead || !offNone || !bodyRead || !bodyPolicyRuns || !wideRead)
+            failures.push_back("#942 r10: (wide row read " + std::to_string(wideRead) + ") "
+                               " a stand-pull row unseen from its stand must read its creatures at the stand (units, "
                                "packNearestLeft), none off it, and a body pull's walk within its bound must keep reading them; "
                                "got seen " + std::to_string(at.seen) + " units " + std::to_string(at.units.size()) + " left " +
                                std::to_string(at.packNearestLeft.guid) + ", off the stand units " +

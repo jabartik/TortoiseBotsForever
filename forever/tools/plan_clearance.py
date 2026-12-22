@@ -11,7 +11,8 @@ map id; an empty error list passes. Callers that inspect findings (e.g. stale-pi
 `load_pins` + `used_pins` / `unused_pins`, never a regex on the formatted text. `scope=lambda q: q[0] == 0` limits the rows checked
 (liveness still follows the whole plan);
 `hops` {(leg, seq): [(x, y, z)]} gives the navmesh walks (else the straight line); `spawn_data` (spawns, paths) replaces the map's
-committed lists (tests). Distances are exact (point-to-segment, segment-to-segment), 2D, on one storey (z within `dz`, 8).
+committed lists (tests). Distances are exact (point-to-segment, segment-to-segment), 2D, on one storey (z within `dz`, 8 by
+default; `PLAN_DZ` holds a plan's own band, read with `plan_dz(plan)` and used by the command line).
 
 Liveness (plan order, legs ascending, seq ascending):
   * a spawn dies at the first pull row whose unit rows stand on it (same entry, within 0.6 yd). A mover (a patroller or wanderer)
@@ -27,7 +28,10 @@ Liveness (plan order, legs ascending, seq ascending):
     (TbRunFactsPure.h), so the add is never in the fight and stays a living joiner;
   * UNOWNED units are ALWAYS alive: a spawn no row owns is alive for the whole plan. A lane no row pulls (a patroller no row owns,
     or a lane with no spawn row) is only ever a WARNING (`UNPULLED lane`, never hidden: dire_maul_north's corridor Brute was such a
-    patrol and wiped a run); `unpulled_lanes=True` makes them errors. Pool alternates (guid >= 25000000) are left out; `neutral`
+    patrol and wiped a run); `unpulled_lanes=True` makes them errors. Pool alternates (guid >= 25000000) are left out;
+  `pool_twins_only=True` drops only a high-guid spawn at the same point as a low-guid twin, keeping a custom map's own
+  high-guid spawns; `MAP_OPTIONS[map_id]` (the CLI applies it too) supplies the per-map neutral entries and this flag.
+  `neutral`
     entries are in no pull and ignored; a wanderer's `wander` (yd, optional 9th column of the spawns lists; the committed lists do not
     carry it yet: 0) is taken off the distance.
 
@@ -55,8 +59,9 @@ Rules, per row inside `scope`:
     row while every member still living at that row belongs to it (a patroller the plan pulls later still walks it and can join),
     and it stays alive for later rows until its last patroller is pulled; an unpulled lane is a warning only;
   * heights: a sloped walk is clipped to the part within `dz` (8) of the unit or lane (not judged at its closest XY point alone),
-    and a unit row owns a spawn only on its own floor (3D). The 8 yd band misses a cross-floor pack 18-21 yd away in 3D (the
-    Gnomeregan round-2 work found it): widening the band is a separate follow-up, deliberately not changed here;
+    and a unit row owns a spawn only on its own floor (3D). A stacked-floor plan may set its own band in `PLAN_DZ` (Scholomance
+    10 yd for a patrol lane 9-10 yd below a stand; Gnomeregan 22 yd for cross-floor packs 18-21 yd below the approach), used by
+    `plan_dz(plan)` and the command line; callers can pass `dz=` for one call.
 `waive` maps (leg, seq, 'pack', 'lane' or 'join', spawn guid or path id) to (floor_yd, reason) (`load_pins` reads it from a per-plan pins file): the finding is accepted while the distance
 stays at `floor_yd` or more (a waiver is a recorded exception with a floor, never a blank cheque).
 
@@ -96,6 +101,33 @@ BOSS_OWN_YD = 15.0
 # A plan's zero boss radius loads as this (DungeonPlanPolicy.h kPlanDefaultBossRadius): the live boss step lists only creatures
 # within its radius (TbRunFactsPure.h:791), so an `entries` add outside it is not in the fight and stays alive.
 BOSS_DEFAULT_RADIUS_YD = 30.0
+# Per-map clearance settings shared by the CLI and the plan tests: custom maps whose live spawns all carry high guids
+# (`pool_twins_only=True` keeps them, dropping only a high-guid pool twin beside a low-guid spawn), and each map's
+# ambient creatures and DNT triggers that are not hostile packs (`neutral`).
+MAP_OPTIONS = {
+    289: {
+        'neutral': (4075,),   # adult rat critter (type 8, not trash; data/sql/world/20261023150200_world.sql)
+    },
+    3001: {
+        'neutral': (1420, 2914, 4953, 13321, 261791, 261866, 261941, 261952, 261980, 263277, 263458, 263460,
+                    263461, 263462, 263714, 263715, 263716, 263717, 263878, 272457, 272458, 272459, 272460),
+        'pool_twins_only': True,
+    },
+    2970: {
+        'neutral': (263055, 263061, 263064),
+        'pool_twins_only': True,
+    },
+}
+DEFAULT_DZ = 8.0
+# Stacked-floor plans whose geometry needs more than the default one-storey band: Scholomance's first-room patrol lane runs
+# 9-10 yd below its stand and Gnomeregan's wall side packs 18-21 yd below the approach.
+PLAN_DZ = {'scholomance': 10.0, 'gnomeregan': 22.0}
+
+
+def plan_dz(plan):
+    """The height band `dz` for `plan`: its override in PLAN_DZ, else DEFAULT_DZ."""
+    return PLAN_DZ.get(plan, DEFAULT_DZ)
+
 
 Finding = collections.namedtuple('Finding', 'leg seq what kind ident yd level text')
 
@@ -229,9 +261,9 @@ def owners_of(units, spawns, paths=None, roam_yd=0.0):
 
 
 def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, stand_yd=25.0, hops=None, waive=None, neutral=(), scope=None,
-                       dz=8.0, spawn_data=None, walk_lane_yd=None, walk_lane_error_yd=None, stand_lane_yd=None, roam_yd=15.0,
+                       dz=DEFAULT_DZ, spawn_data=None, walk_lane_yd=None, walk_lane_error_yd=None, stand_lane_yd=None, roam_yd=15.0,
                        unpulled_lanes=False, rest_yd=None, rest_error_yd=None, pull_walk_yd=None, pull_walk_error_yd=None,
-                       join_error_yd=16.5, join_warn_yd=25.0, used_pins=None, ahead=None, mate_yd=None):
+                       join_error_yd=16.5, join_warn_yd=25.0, used_pins=None, ahead=None, mate_yd=None, pool_twins_only=False):
     """List of `Finding(leg, seq, what, kind, ident, yd, level, text)` (`kind` is 'pack', 'lane' or 'join'; `ident` is spawn guid
     or path id; `level` is 'error' or 'warning'). Accepts and ignores deprecated `ahead` / `mate_yd` with one DeprecationWarning."""
     removed = [k for k, v in (('ahead', ahead), ('mate_yd', mate_yd)) if v is not None]
@@ -246,7 +278,14 @@ def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, s
     pull_walk_error_yd = walk_error_yd if pull_walk_error_yd is None else pull_walk_error_yd
     spawns, paths = spawn_data or P.read_spawns(map_id)
     neutral = set(neutral)
-    spawns = [s for s in spawns if s['guid'] < POOL_GUID and s['entry'] not in neutral]
+    if pool_twins_only:
+        # A custom map's live spawns all carry high guids with no low-guid twin (48140010+): keep them real, dropping
+        # only the high-guid pool alternative beside a low-guid spawn at the same point.
+        low_points = {(s['x'], s['y'], s['z']) for s in spawns if s['guid'] < POOL_GUID}
+        spawns = [s for s in spawns if s['entry'] not in neutral and
+                  (s['guid'] < POOL_GUID or (s['x'], s['y'], s['z']) not in low_points)]
+    else:
+        spawns = [s for s in spawns if s['guid'] < POOL_GUID and s['entry'] not in neutral]
     waive = waive or {}
     hops = hops or {}
     owner, per_row = owners_of(units, spawns, paths, roam_yd)
@@ -498,9 +537,9 @@ def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, s
 
 
 def clearance(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, stand_yd=25.0, hops=None, waive=None, neutral=(), scope=None,
-              dz=8.0, spawn_data=None, walk_lane_yd=None, walk_lane_error_yd=None, stand_lane_yd=None, roam_yd=15.0,
+              dz=DEFAULT_DZ, spawn_data=None, walk_lane_yd=None, walk_lane_error_yd=None, stand_lane_yd=None, roam_yd=15.0,
               unpulled_lanes=False, rest_yd=None, rest_error_yd=None, pull_walk_yd=None, pull_walk_error_yd=None,
-              join_error_yd=16.5, join_warn_yd=25.0, used_pins=None, ahead=None, mate_yd=None):
+              join_error_yd=16.5, join_warn_yd=25.0, used_pins=None, ahead=None, mate_yd=None, pool_twins_only=False):
     """(errors, warnings): lists of strings, see the module text. A walk or rest closer than `walk_error_yd` (10) to a living unit
     or lane is an error, closer than `walk_yd` (15) a warning (`walk_lane_*`, `rest_*`, `pull_walk_*` set other distances); a stand
     closer than `stand_yd` (25) is an error. A joiner (a living unit the pull row does not own) within `join_error_yd` (16.5, 3D) of a
@@ -512,7 +551,7 @@ def clearance(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, stand_yd=2
         walk_lane_error_yd=walk_lane_error_yd, stand_lane_yd=stand_lane_yd, roam_yd=roam_yd,
         unpulled_lanes=unpulled_lanes, rest_yd=rest_yd, rest_error_yd=rest_error_yd, pull_walk_yd=pull_walk_yd,
         pull_walk_error_yd=pull_walk_error_yd, join_error_yd=join_error_yd, join_warn_yd=join_warn_yd,
-        used_pins=used_pins, ahead=ahead, mate_yd=mate_yd)
+        used_pins=used_pins, ahead=ahead, mate_yd=mate_yd, pool_twins_only=pool_twins_only)
     return ([f.text for f in findings if f.level == 'error'],
             [f.text for f in findings if f.level == 'warning'])
 
@@ -565,6 +604,7 @@ USAGE = ('usage: plan_clearance.py <plan>... [--pins FILE] [--scope 0,2:40-73]\n
          'Check the rows of each plan after its migrations: errors and warnings.\n'
          '  --pins FILE    per-plan pins file (load_pins format: waived findings with a floor and a reason)\n'
          '  --scope RANGES comma-separated legs (`2`) or `leg:first-last` seq spans (`2:40-73`)\n'
+         'A stacked-floor plan uses its own height band (PLAN_DZ); the default is 8 yd.\n'
          'Exit status: 0 on warnings only, 1 on an unwaived error.')
 
 
@@ -582,14 +622,24 @@ def main(argv=None):
         if part:
             leg, _, span = part.partition(':')
             ranges.append((int(leg), *map(int, span.split('-'))) if span else int(leg))
-    shipped = T.shipped()
+    try:
+        shipped = T.shipped()
+    except ValueError as e:
+        print(f'ERROR: {e}')
+        return 1
     failed = False
     for name in argv:
         _path, mp = shipped[name]
-        steps, units = T.final_plan(name)
-        errs, warns = clearance(steps, units, mp,
-                                waive=load_pins(opt['--pins']) if '--pins' in opt else None,
-                                scope=scope_rows(*ranges) if ranges else None)
+        try:
+            steps, units = T.final_plan(name)
+            errs, warns = clearance(steps, units, mp, dz=plan_dz(name),
+                                    waive=load_pins(opt['--pins']) if '--pins' in opt else None,
+                                    scope=scope_rows(*ranges) if ranges else None,
+                                    **MAP_OPTIONS.get(mp, {}))
+        except ValueError as e:
+            print(f'ERROR {name}: {e}')
+            failed = True
+            continue
         print(f'{name}: {len(errs)} errors, {len(warns)} warnings')
         for e in errs:
             print('  ERROR', e)
