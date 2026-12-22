@@ -26,5 +26,13 @@ void BuildCatalog();
 // equipped. `why` labels the log line ("login", "level", "audit").
 std::uint32_t Sync(Player* bot, char const* why);
 
+// Binds to the bot (saved with the character) what a HIRE was given by us, so it can be neither sold nor traded,
+// mailed or auctioned for the hirer's gain (#1314). BindHireInventory: everything it holds (the provisioning).
+// BindHireStacks: every stack of one entry it holds, after we created some (restock, food and water, ammunition,
+// reagents): bound stacks then merge only with bound ones, and the count the restock reads stays whole. Both do
+// nothing for a bot that is not a hire.
+void BindHireInventory(Player* bot);
+void BindHireStacks(Player* bot, std::uint32_t entry);
+
 } // namespace poolbags
 } // namespace TortoiseBots

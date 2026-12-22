@@ -484,7 +484,7 @@ bool SellAction::Sell(Player* requester, Item* item, Creature* vendor, uint32 ma
     if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
         return false;
     // A hire sells no bound item (#1314), by himself or by order; what he looted unbound sells as before.
-    if (item && TortoiseBots::hirebags::HireSaleRefused(sPlayerbotAIConfig.hireBagsByLevel,
+    if (item && TortoiseBots::hirebags::HireSaleRefused(
             TortoiseBots::HireLifecycle::Instance().IsHired(ai->GetBot()->GetGUID()), item->IsSoulBound()))
     {
         if (requester && requester->GetSession() && !requester->GetSession()->IsBot())

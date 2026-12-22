@@ -1,4 +1,5 @@
 #include "host/TbFieldKit.h"
+#include "host/TbPoolBags.h"
 
 #include "host/TbAutoFood.h"
 
@@ -91,6 +92,7 @@ std::uint32_t Grant(Player* bot, KitSlot const& slot)
         return 0;
     if (!bot->StoreNewItemInBestSlots(slot.itemId, want, ItemContext::NONE))
         return 0;
+    poolbags::BindHireStacks(bot, slot.itemId);   // a hire's kit is bound to it (nothing for other bots)
     return want;
 }
 

@@ -99,13 +99,24 @@ class HireProvisionWiring(unittest.TestCase):
     def test_provision_binds_everything_it_gave(self):
         i = self.provision.index("void Provision(Player* bot, Pending const& pending)")
         provision = self.provision[i:self.provision.index("void SendParty", i)]
-        self.assertIn("BindProvisionedItems(bot);", provision)
-        self.assertGreater(provision.index("BindProvisionedItems(bot);"), provision.index("fieldkit::Stock(bot);"))
-        self.assertLess(provision.index("BindProvisionedItems(bot);"), provision.index("bot->SaveToDB();"))
-        binder = self.provision[self.provision.index("void BindProvisionedItems("):i]
+        self.assertIn("poolbags::BindHireInventory(bot);", provision)
+        # Whatever the bag key says: the call is not under the key.
+        self.assertNotIn("hireBagsByLevel)\n        poolbags::BindHireInventory", provision)
+        self.assertGreater(provision.index("poolbags::BindHireInventory(bot);"), provision.index("fieldkit::Stock(bot);"))
+        self.assertLess(provision.index("poolbags::BindHireInventory(bot);"), provision.index("bot->SaveToDB();"))
+        host = read(HOST / "TbPoolBags.cpp")
+        binder = host[host.index("void BindOne("):host.index("void BindHireInventory(")]
         self.assertIn("SetBinding(true)", binder)
         self.assertIn("SetState(ITEM_CHANGED, bot)", binder)
         self.assertIn("bag->GetItemByPos(i)", binder)   # the stacks inside the bags too
+        self.assertIn("IsHired(bot->GetGUID())", binder)
+
+    def test_restocks_and_refills_of_a_hire_are_bound(self):
+        for path, needle in (("TbFieldKit.cpp", "BindHireStacks(bot, slot.itemId)"),
+                             ("TbAutoFood.cpp", "BindHireStacks(bot, itemId)"),
+                             ("run/TbRunAmmo.cpp", "BindHireStacks(bot, ammoId)"),
+                             ("TbHostPetFactory.cpp", "BindHireStacks(bot, ammoId)")):
+            self.assertIn(needle, read(HOST / path), path)
 
     def test_role_tree_is_not_a_lasting_forced_tab(self):
         """A role with no spec gives the talent sync a starting tree, never a forced spec tab the kit would read."""

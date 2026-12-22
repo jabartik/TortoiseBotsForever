@@ -1,4 +1,5 @@
 #include "host/TbAutoFood.h"
+#include "host/TbPoolBags.h"
 
 #include "host/TbAutoFoodPure.h"
 
@@ -78,6 +79,7 @@ uint32_t StockItem(Player* bot, uint32_t itemId, std::vector<uint32_t> const& st
     uint32_t const needed = targetCount - have;
     if (!bot->StoreNewItemInBestSlots(itemId, needed, ItemContext::NONE))
         return 0;
+    TortoiseBots::poolbags::BindHireStacks(bot, itemId);
 
     // After the store, never before: a full pack refuses the new stack, and destroying the old tiers first would then leave
     // the bot with neither.

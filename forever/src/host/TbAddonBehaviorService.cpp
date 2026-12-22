@@ -7,6 +7,7 @@
 //   MagePortalPolicy-validated portal cast.
 #include "runtime/ClaimLifecycle.h"
 #include "host/TbCoreGlue.h"
+#include "host/TbPoolBags.h"
 #include "host/TbAddonBehaviorService.h"
 #include "host/TbAddonBehaviorServicePure.h"
 
@@ -521,7 +522,10 @@ void HandleServicePortal(Player* requester, Player* bot, PlayerbotAI* ai, std::u
     }
 
     if (decision.needsRune)
+    {
         bot->StoreNewItemInBestSlots(ai::PortalRuneItemId(), 1, ItemContext::NONE);
+        TortoiseBots::poolbags::BindHireStacks(bot, ai::PortalRuneItemId());
+    }
     if (decision.needsStop)
         ai->StopMoving();
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)

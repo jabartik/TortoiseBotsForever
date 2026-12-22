@@ -238,27 +238,6 @@ void Abort(Pending& pending, std::string const& why)
         (pending.charged ? " Your fee was returned." : " No gold was taken."));
 }
 
-// Everything a freshly created hire holds came from us (gear, bags, quiver, ammunition, consumables): bind it to the
-// bot (#1314), saved with the character, so it can be neither sold nor traded, mailed or auctioned for the hirer's gain.
-void BindProvisionedItems(Player* bot)
-{
-    auto bind = [bot](Item* item)
-    {
-        if (!item || item->IsSoulBound())
-            return;
-        item->SetBinding(true);
-        item->SetState(ITEM_CHANGED, bot);
-    };
-    for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
-    {
-        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        bind(item);
-        if (Bag* bag = item ? item->ToBag() : nullptr)
-            for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
-                bind(bag->GetItemByPos(i));
-    }
-}
-
 void Provision(Player* bot, Pending const& pending)
 {
     if (bot->GetLevel() != pending.level)
@@ -301,8 +280,7 @@ void Provision(Player* bot, Pending const& pending)
     // Field kit after the kit and the tier set: a bag slot the gear pass filled is not taken by a stack, and the
     // reagent/potion/food/bandage/thrown grants are the ones the hourly sweep re-runs.
     fieldkit::Stock(bot);
-    if (sPlayerbotAIConfig.hireBagsByLevel)
-        BindProvisionedItems(bot);
+    poolbags::BindHireInventory(bot);   // everything it holds came from us: bound, whatever the bag key says
     bot->SetFullHealth();
     if (bot->GetMaxPower(POWER_MANA) > 0)
         bot->SetFullPower(POWER_MANA);

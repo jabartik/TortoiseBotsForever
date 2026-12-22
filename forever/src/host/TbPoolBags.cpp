@@ -394,6 +394,34 @@ std::uint32_t SyncHire(Player* bot, char const* why)
     return changed + replacedStarter;
 }
 
+namespace
+{
+void BindOne(Player* bot, Item* item, std::uint32_t entry)
+{
+    if (!item || item->IsSoulBound() || (entry && item->GetEntry() != entry))
+        return;
+    item->SetBinding(true);
+    item->SetState(ITEM_CHANGED, bot);
+}
+
+void BindHireItems(Player* bot, std::uint32_t entry)
+{
+    if (!bot || !HireLifecycle::Instance().IsHired(bot->GetGUID()))
+        return;
+    for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        BindOne(bot, item, entry);
+        if (Bag* bag = item ? item->ToBag() : nullptr)
+            for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
+                BindOne(bot, bag->GetItemByPos(i), entry);
+    }
+}
+} // namespace
+
+void BindHireInventory(Player* bot) { BindHireItems(bot, 0); }
+void BindHireStacks(Player* bot, std::uint32_t entry) { if (entry) BindHireItems(bot, entry); }
+
 std::uint32_t Sync(Player* bot, char const* why)
 {
     if (!Eligible(bot))
@@ -581,6 +609,8 @@ namespace poolbags
 {
 void BuildCatalog() {}
 std::uint32_t Sync(Player* /*bot*/, char const* /*why*/) { return 0; }
+void BindHireInventory(Player* /*bot*/) {}
+void BindHireStacks(Player* /*bot*/, std::uint32_t /*entry*/) {}
 } // namespace poolbags
 } // namespace TortoiseBots
 

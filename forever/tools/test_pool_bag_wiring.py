@@ -133,7 +133,8 @@ class PoolBagWiring(unittest.TestCase):
     def test_a_hire_sells_no_bound_item(self):
         sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor",
             "if (!vendor)")
-        self.assertIn("HireSaleRefused(sPlayerbotAIConfig.hireBagsByLevel", sell)
+        self.assertIn("HireSaleRefused(", sell)
+        self.assertNotIn("hireBagsByLevel", sell)   # every hire, whatever the bag key says
         self.assertIn("item->IsSoulBound()", sell)
         self.assertIn("I cannot sell that: it is bound to me.", sell)
         self.assertIn("HireSaleRefused", HIRE_POLICY)

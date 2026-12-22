@@ -11,6 +11,7 @@
 // Rules this file keeps (forever/docs/SLICE1-FINDINGS.md): a call that cannot be made does LESS (no pet, nothing learned), never something else, and the answer a
 // caller gets is read back from the world after the change.
 #include "host/TbSpellHelpers.h"
+#include "host/TbPoolBags.h"
 
 #include "host/TbPetFactory.h"
 #include "host/TbPetSummonPure.h"
@@ -268,6 +269,7 @@ void EnsureHunterStarterAmmo(Player* bot)
 
     if (bot->GetItemCount(ammoId) == 0)
         bot->StoreNewItemInBestSlots(ammoId, 200, ItemContext::NONE);
+    TortoiseBots::poolbags::BindHireStacks(bot, ammoId);
     bot->AutoSelectAmmo();
 }
 void EnsureShamanStarterTotems(Player* bot)
@@ -283,6 +285,7 @@ void EnsureShamanStarterTotems(Player* bot)
             continue;
         if (bot->GetItemCount(totemId, true) == 0)
             bot->StoreNewItemInBestSlots(totemId, 1, ItemContext::NONE);
+        TortoiseBots::poolbags::BindHireStacks(bot, totemId);
     }
 }
 }

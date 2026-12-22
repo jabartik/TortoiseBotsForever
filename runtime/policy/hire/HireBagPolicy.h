@@ -56,11 +56,12 @@ inline bool MayDropStarterAmmo(bool usableByFinalWeapon)
     return !usableByFinalWeapon;
 }
 
-// What a hire is given at the hire is bound to it when it is given, and a hire sells no bound item, by himself or by
-// order. What he loots unbound (grey, green) sells as before. Pool bots, alts and the key off are asked nothing.
-inline bool HireSaleRefused(bool keyOn, bool hired, bool bound)
+// What a hire is given by us is bound to it when it is given, and a hire sells no bound item, by himself or by order.
+// What he loots unbound (grey, green) sells as before. Pool bots and alts are asked nothing. Holds for every hire,
+// whatever AiPlayerbot.HireBagsByLevel says (the key only decides how bags are given).
+inline bool HireSaleRefused(bool hired, bool bound)
 {
-    return keyOn && hired && bound;
+    return hired && bound;
 }
 
 // The upkeep runs for a hire only while the hire is being provisioned (`why` is "hire") and only with the key on.

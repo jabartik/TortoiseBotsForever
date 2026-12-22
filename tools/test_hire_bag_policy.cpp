@@ -78,11 +78,19 @@ int main()
     CHECK(AuditMaySwapBag(false, true));
     CHECK(AuditMaySwapBag(true, false));
 
-    // Selling: a hire sells no bound item; a looted unbound item sells as before; pool bots, alts, key off as before.
-    CHECK(HireSaleRefused(true, true, true));
-    CHECK(!HireSaleRefused(true, true, false));      // a looted grey item
-    CHECK(!HireSaleRefused(true, false, true));
-    CHECK(!HireSaleRefused(false, true, true));
+    // The path in order, as a pure walk: a bag given at the hire is bound; the bag is swapped out; the sale by link is
+    // refused. The same for a piece of armour that was taken off; the vendor's auto-sale skips it; a looted grey item
+    // sells; a pool bot or alt sells as before. The rule does not read the key.
+    struct Item { bool bound; };
+    Item givenBag{ true };                 // bound when given
+    Item takenOffArmour{ true };           // bound by the core on equip, or at the hire
+    Item lootedGrey{ false };
+    CHECK(HireSaleRefused(true, givenBag.bound));          // sale by link after a swap
+    CHECK(HireSaleRefused(true, takenOffArmour.bound));
+    CHECK(HireSaleRefused(true, givenBag.bound));          // the auto-sale asks the same question per item
+    CHECK(!HireSaleRefused(true, lootedGrey.bound));
+    CHECK(!HireSaleRefused(false, givenBag.bound));        // pool bot or alt
+    CHECK(!HireSaleRefused(false, lootedGrey.bound));
 
     // The upkeep runs only while provisioning, only for a hire, only with the key on, and once.
     CHECK(HireUpkeepRuns(true, true, true, 0));

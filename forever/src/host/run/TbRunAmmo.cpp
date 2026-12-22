@@ -1,4 +1,5 @@
 #include "host/run/TbRunAmmo.h"
+#include "host/TbPoolBags.h"
 
 #include "host/run/TbRun.h"
 
@@ -237,6 +238,7 @@ void FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammo
             if (bot->CanStoreNewItem(bagSlot, slot, dest, ammoId, kAmmoStackSize) != EQUIP_ERR_OK)
                 continue;
             bot->StoreNewItem(dest, ammoId, true, 0, GuidSet(), ItemContext::NONE);
+            TortoiseBots::poolbags::BindHireStacks(bot, ammoId);
             continue;
         }
         bool const topUp = plan[i].action == QuiverFillAction::TopUp ||
@@ -277,6 +279,7 @@ bool StoreFullStack(Player* bot, std::uint8_t bag, std::uint8_t slot, std::uint3
     if (Item* created = bot->StoreNewItem(dest, ammoId, true, 0, GuidSet(), ItemContext::NONE))
     {
         total += created->GetCount();
+        TortoiseBots::poolbags::BindHireStacks(bot, ammoId);
         return true;
     }
     return false;
