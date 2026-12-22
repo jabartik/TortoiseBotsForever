@@ -3185,7 +3185,7 @@
       const tier = f.tier ? ` <span class="camp-tier">T${esc(f.tier)}</span>` : '';
       parts.push(`<span class="badge badge-info camp-badge" title="${esc(f.name + (f.tier ? ' tier ' + f.tier : ''))}">${esc(f.name)}${tier}</span>`);
     });
-    if (p.more) parts.push('<span class="cell-muted" title="The server cut the list; open the bot for the rest">…</span>');
+    if (p.more) parts.push('<span class="cell-muted" title="More upgrades than fit in the line">…</span>');
     if (cd > 0) parts.push(`<span class="camp-cd" title="Shared Camping cooldown">CD ${esc(fmtDuration(cd))}</span>`);
     return `<div class="camp-cell" title="${esc(camp + (cd > 0 ? ` (Camping cooldown ${fmtDuration(cd)})` : ''))}">${parts.join('')}</div>`;
   }
