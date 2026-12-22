@@ -55,7 +55,8 @@ class FlareGroundTest(unittest.TestCase):
     def test_the_policy_numbers(self):
         self.assertIn("kFlareRangeYd = 30.0f;", POLICY)
         self.assertIn("kFlareRecentMs = 10000;", POLICY)
-        self.assertIn("if (!attacker && uint32_t(nowMs - sighting.seenMs) > kFlareRecentMs)", POLICY)
+        self.assertIn("kFlareAttackerMs = 30000;", POLICY)
+        self.assertIn("> (attacker ? kFlareAttackerMs : kFlareRecentMs)", POLICY)
         # only attackers are remembered
         self.assertIn("else if (!view.hidden && view.attacker)", POLICY)
 
