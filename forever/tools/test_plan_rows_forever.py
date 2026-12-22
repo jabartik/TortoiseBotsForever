@@ -34692,6 +34692,8 @@ def main():
                       ('scholomance 420-445 packs 1265', test_scholomance_420_445_packs_1265),
                       ('scholomance scoloscout0 hall patroller stand 1265', test_scholomance_scoloscout0_hall_patroller_stand_1222),
                       ('scholomance scoloscout0 group 26 pull 1265', test_scholomance_scoloscout0_group26_pull_1222),
+                      ('scholomance scholosegtail leg 4 Jandice stand pulls 1222', test_scholomance_scholosegtail_leg4_1222),
+                      ('scholomance scholosegtail leg 5 Rattlegore 1222', test_scholomance_scholosegtail_leg5_1222),
                       ('blackrock_depths brdscout500 step 620 move 24 1222', test_blackrock_depths_brdscout500_s620_move24_1222),
                       ('blackrock_depths brdscout500 step 620 move 25 1222', test_blackrock_depths_brdscout500_s620_move25_1222),
                       ('blackrock_depths brdscout500 step 620 pull order 1222', test_blackrock_depths_brdscout500_s620_pull_order_1222),
@@ -36648,6 +36650,151 @@ def test_blackrock_depths_brdseg310_shape_1222():
             pass
         else:
             problems.append('the migration is not guarded: it applied on a changed committed row')
+    return problems
+
+
+# Scholomance leg 4 seq 49 onward and leg 5 (TBF #1265, run scholosegtail-1222-0842): two migrations from the run's live files.
+SCHOLO_TAIL_LEG4 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_08_tortoisebots_plan_scholomance_scholosegtail_jandice_stand_pulls.sql')
+SCHOLO_TAIL_LEG5 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_09_tortoisebots_plan_scholomance_scholosegtail_rattlegore_leg5.sql')
+
+
+def _scholo_tail(path):
+    """(name, text, plan before the file, plan after it, problems). Without the file both plans are the same: red."""
+    name = os.path.basename(path)
+    text = open(path, encoding='utf-8').read() if os.path.exists(path) else ''
+    problems = [] if text else [f'{name} is missing']
+    before = final_plan('scholomance', skip=name, upto=path)
+    after = final_plan('scholomance', upto=path)
+    return name, text, before, after, problems
+
+
+def _scholo_tail_shape(path, leg, lo, anchor_seq, counts, text, before, after, name, problems):
+    """The checks both migrations share: header counts, only `leg` from seq `lo` changes, one transaction, no seq UPDATE,
+    guards through the four temporary tables (utf8mb4_unicode_ci), no plan-total guard, idempotent, refused on a changed row."""
+    rows, units = after
+    base, base_units = before
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    got = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if got != counts:
+        problems.append(f'plan counts are {got}, not {counts}')
+    if text and header_counts(path, 'scholomance') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    for key in sorted(set(base) | set(rows)):
+        if key[0] == leg and key[1] >= lo:
+            continue
+        if base.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only leg {leg} seq {lo} onward change')
+            break
+    keep = lambda us: sorted(repr(u) for u in us if not (int(u['leg']) == leg and int(u['seq']) >= lo))
+    if keep(base_units) != keep(units):
+        problems.append(f'a unit row outside leg {leg} seq {lo} onward changed')
+    if any(r['kind'] == 'gm' for r in rows.values()):
+        problems.append('the plan holds a GM step')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if text:
+        if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+            problems.append('the migration is not one transaction')
+        if re.search(r'UPDATE\s+`?ai_dungeon_step', code, re.I):
+            problems.append('the migration UPDATEs a step table; the leg is rewritten by delete and insert')
+        if len(re.findall(r'JOIN s\d[a-z]_(?:old|new)[01] ', code)) != 4:
+            problems.append('the migration guard does not join all four temporary tables')
+        if re.search(r"COUNT\(\*\) FROM `ai_dungeon_step(?:_unit)?` WHERE `plan` = 'scholomance'\) =", code):
+            problems.append('the migration guards on the plan total; it must guard on its own leg only')
+        for ddl in re.findall(r'CREATE TEMPORARY TABLE[^;]+;', code, re.S | re.I):
+            if 'utf8mb4_unicode_ci' not in ddl and 'LIKE' not in ddl.upper():
+                problems.append('a temporary table is created without LIKE or utf8mb4_unicode_ci')
+                break
+        if '<<<<<<<' in text or '>>>>>>>' in text:
+            problems.append('the file holds a merge conflict marker')
+        got_rows, got_units = apply_migration(base, base_units, text, 'scholomance', source=name)
+        if got_rows != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+            problems.append('the migration run on the base plan does not give the final plan')
+        again, again_units = apply_migration(rows, units, text, 'scholomance', source=name)
+        if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+            problems.append('the migration is not idempotent: a second run changes rows')
+        wrong = {k: dict(v) for k, v in base.items()}
+        wrong[(leg, anchor_seq)]['x'] = 1.0   # the old row the guard reads first
+        try:
+            apply_migration(wrong, base_units, text, 'scholomance', source=name)
+        except ValueError:
+            pass
+        else:
+            problems.append('the migration is not guarded: it applied on a changed committed row')
+
+
+def test_scholomance_scholosegtail_leg4_1222():
+    """Scholomance leg 4 seq 49 onward (run scholosegtail-1222-0842, steps 557-597 = leg 4 seq + 508; fix2 and fix3 folded, fix1
+    was undone in the run and is not used). Steps 557-571 (seq 49-63): groups 21 and 23 are stand pulls (flags 16785408) from
+    exact stands, group 21 with the formation leader's two unit rows. Steps 572-597 (seq 64-89): groups 31, 29a, 29b, 30, 32a,
+    32b, 35a and 35b are stand pulls (flags 83894272, param 30) after a full rest and an exact stand move, then the boss 10503
+    at seq 89. The run played both with Jandice Barov dead and 0 deaths; groups 29 and 30 were half dead before the try (3 of
+    11 units alive), so that pull is NOT proved as a fresh fight. Red first: before the migration leg 4 has 75 steps and seq 49
+    is the 254.5 143.5 pull of 10481,10495,10485; leg 4 goes to 90 steps and 63 unit rows, the plan to 833 / 168 / 418."""
+    name, text, before, after, problems = _scholo_tail(SCHOLO_TAIL_LEG4)
+    base, base_units = before
+    rows, units = after
+    old = base.get((4, 49))
+    if old is None or old['kind'] != 'pull' or abs(float(old['x']) - 254.5) > 0.01 or len([k for k in base if k[0] == 4]) != 75:
+        problems.append(f'red-first: before the migration leg 4 seq 49 is {old!r} (75 leg 4 steps expected), not the old 254.5 pull')
+    if len([k for k in rows if k[0] == 4]) != 90 or len([u for u in units if int(u['leg']) == 4]) != 63:
+        problems.append('leg 4 does not hold 90 steps and 63 unit rows')
+    for seq, kind, flags, entries in ((49, 'rest', 1048576, ''), (50, 'move', 0, ''), (51, 'pull', 16785408, '10481,10495,10485'),
+                                      (54, 'pull', 16785408, '10481,10495,10485'), (89, 'boss', 0, '')):
+        r = rows.get((4, seq))
+        if r is None or r['kind'] != kind or int(r['flags']) != flags or str(r['entries']) != entries:
+            problems.append(f'leg 4 seq {seq} is {r!r}, not {kind} flags {flags} entries {entries!r}')
+    r = rows.get((4, 89))
+    if r is not None and int(r['entry']) != 10503:
+        problems.append('leg 4 seq 89 is not the boss 10503')
+    for seq in (66, 69, 72, 75, 78, 81, 84, 87):
+        r = rows.get((4, seq))
+        if r is None or r['kind'] != 'pull' or int(r['flags']) != 83894272 or int(r['param']) != 30:
+            problems.append(f'leg 4 seq {seq} is {r!r}, not a stand pull with flags 83894272 and param 30')
+            continue
+        stand, rest = rows.get((4, seq - 1)), rows.get((4, seq - 2))
+        if stand is None or stand['kind'] != 'move' or int(stand['flags']) != 64 or rest is None or rest['kind'] != 'rest' \
+                or int(rest['flags']) != 1048576:
+            problems.append(f'leg 4 seq {seq - 2}/{seq - 1} are not the full rest and the exact stand move')
+        if not any(int(u['leg']) == 4 and int(u['seq']) == seq for u in units):
+            problems.append(f'leg 4 seq {seq} has no unit rows')
+    leader = sorted(int(u['entry']) for u in units if int(u['leg']) == 4 and int(u['seq']) == 51 and int(u['idx']) >= 4)
+    if leader != [10481, 10495]:
+        problems.append(f'leg 4 seq 51 unit rows 4 and 5 are {leader}, not the formation leader 10481 and 10495')
+    _scholo_tail_shape(SCHOLO_TAIL_LEG4, 4, 49, 49, (11, 833, 168, 418), text, before, after, name, problems)
+    return problems
+
+
+def test_scholomance_scholosegtail_leg5_1222():
+    """Scholomance leg 5 (Rattlegore's wing; run scholosegtail-1222-0842, steps 598 + seq). 37 -> 56 steps, 54 -> 41 unit
+    rows; the plan goes to 852 steps, 163 pull groups, 405 unit rows. Seq 3-13 (steps 601-611, groups 4, 5 and 8): one try, 0
+    deaths; one Adept did not come to the fight point and a member who ran to it woke group 5, so both groups were fought in
+    one go. Seq 14-28 (hatchery, steps 612-626): DESIGN, does not pass: tried twice, FAILED both times (all 22 come at once).
+    Seq 35-55 (constructs and Rattlegore, steps 633-653): passed with 0 deaths, the hatchery cleared by hand before. Red first:
+    before the migration leg 5 has 37 steps and seq 3 is the 184.36 172.9 pull of group 4; the Adept 10482 of group 5 is out of
+    the group 4 pull; the leg 0 spawns (old seq 1, 2, 5, 6) keep no unit rows."""
+    name, text, before, after, problems = _scholo_tail(SCHOLO_TAIL_LEG5)
+    base, base_units = before
+    rows, units = after
+    old = base.get((5, 3))
+    if old is None or old['kind'] != 'pull' or abs(float(old['x']) - 184.36) > 0.01 or len([k for k in base if k[0] == 5]) != 37:
+        problems.append(f'red-first: before the migration leg 5 seq 3 is {old!r} (37 leg 5 steps expected), not the old group 4 pull')
+    if len([k for k in rows if k[0] == 5]) != 56 or len([u for u in units if int(u['leg']) == 5]) != 41:
+        problems.append('leg 5 does not hold 56 steps and 41 unit rows')
+    for seq, entries, flags, param in ((5, '10469,10477,10498', 83894400, 12), (8, '10469,10477,10482,10498', 83894400, 12),
+                                       (13, '10678,11257', 16785408, 0), (16, '10678', 83894400, 12),
+                                       (28, '10678,11257', 83894400, 12), (37, '10488', 83894400, 10), (52, '10488', 83894400, 10)):
+        r = rows.get((5, seq))
+        if r is None or r['kind'] != 'pull' or str(r['entries']) != entries or int(r['flags']) != flags or int(r['param']) != param:
+            problems.append(f'leg 5 seq {seq} is {r!r}, not the pull of {entries} flags {flags} param {param}')
+    if any(int(u['leg']) == 5 and int(u['seq']) == 5 and int(u['entry']) == 10482 for u in units):
+        problems.append('the Adept 10482 of group 5 is still in the group 4 pull (leg 5 seq 5)')
+    for seq in (1, 2, 9, 10):
+        if any(int(u['leg']) == 5 and int(u['seq']) == seq for u in units):
+            problems.append(f'leg 5 seq {seq} (a leg 0 spawn) still has unit rows')
+    boss = rows.get((5, 55))
+    if boss is None or boss['kind'] != 'boss' or int(boss['entry']) != 11622 or str(boss['entries']) != '' or int(boss['flags']) != 8192:
+        problems.append(f'leg 5 seq 55 is {boss!r}, not the boss 11622 shot from the stand (entries empty)')
+    _scholo_tail_shape(SCHOLO_TAIL_LEG5, 5, 0, 3, (11, 852, 163, 405), text, before, after, name, problems)
     return problems
 
 
