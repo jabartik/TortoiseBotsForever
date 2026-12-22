@@ -129,6 +129,10 @@ struct RunTuning
     bool bodyPullAfterLap = false;                       // TortoiseBots.Run.StandPullBodyAfterLap (off: a body pull only arms inside the no-LOS band)
     bool packMopUp = true;                               // TortoiseBots.Run.PackMopUp (off: a far living pack unit the wait gave up on pauses the step)
     float postClearTetherYd = 0.0f;                      // TortoiseBots.Run.PostClearTetherYd (0: off)
+    bool deferredOpenAnyStep = false;                    // TortoiseBots.Run.DeferredOpenAnyStep (off: a deferred open returns only at a later loot row, one at a time, and a stale hold blocks the torch hand-over)
+    float torchBodyMarginYd = 8.0f;                      // TortoiseBots.Run.TorchBodyMarginYd (8 = kLiveHostileMarginYd: the old veto; only loot rows a later open needs read it)
+    bool respawnedPackClears = false;                    // TortoiseBots.Run.RespawnedPackClears (off: a respawned unit of the row holds it again)
+    std::uint32_t pullStepCapMs = 0;                     // TortoiseBots.Run.PullStepCapSec (0: off)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -155,7 +159,9 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
         a.packMopUp == b.packMopUp &&
-        a.postClearTetherYd == b.postClearTetherYd;
+        a.postClearTetherYd == b.postClearTetherYd && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
+        a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
+        a.pullStepCapMs == b.pullStepCapMs;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

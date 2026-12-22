@@ -1801,6 +1801,59 @@ TortoiseBots.Run.PatrolGateDirection = 0
 TortoiseBots.Run.RepullSharedSpawns = 0
 
 #
+#    TortoiseBots.Run.DeferredOpenAnyStep
+#        Description: A deferred stand + open pair (the open's item is missing and a later keeper loot row can supply it) is
+#                     kept in a list, so a second deferred open never overwrites the first, and it is returned to at ANY step,
+#                     not only at a later loot row: out of combat, with a complete bag read that shows a living bot holding
+#                     the item with at least 90 s left on it (an item with no duration always counts), the open's object still
+#                     unopened and a path to its stand, the run walks back, opens, and resumes the step it came from (its
+#                     fight and re-pull counters kept). At most two such returns are made per deferred open; a death or wipe
+#                     on the way back ends the return and the old behaviour applies. An entry goes when its object reads open,
+#                     wherever it was opened from. The torch hand-over to a later loot row also reads the current complete
+#                     bag read instead of the run's remembered hold, so an expired torch no longer blocks it. Events
+#                     deferred-open-return, deferred-open-done and deferred-open-given-up say each decision. Off keeps today's
+#                     single deferral, the loot-row return and the remembered hold. Re-read on .reload config; a running run
+#                     uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.DeferredOpenAnyStep = 0
+
+#
+#    TortoiseBots.Run.TorchBodyMarginYd
+#        Description: The margin (yd) added to a live hostile's aggro reach when it vetoes the body of a loot row whose item a
+#                     LATER open row of the plan needs (the Lyceum torch). 8 is the old veto (kLiveHostileMarginYd); a smaller
+#                     value lets the keeper's body be looted with another pack standing just outside its reach. 0 to 8, other
+#                     loot rows keep 8. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     8
+#
+
+TortoiseBots.Run.TorchBodyMarginYd = 8
+
+#
+#    TortoiseBots.Run.RespawnedPackClears
+#        Description: A pull or kill row does not hold again on a spawn that came back (a new creature of a spawn the run saw
+#                     dead during THIS step) when that spawn's respawn time is 60 s or less. Never for a unit still in combat
+#                     with the party, a boss row, or a kill_first unit. A unit of another row that joined and went home alive is
+#                     not part of this key. An event respawned-pack-cleared names each spawn. Off keeps today's hold on every
+#                     living unit of the row. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RespawnedPackClears = 0
+
+#
+#    TortoiseBots.Run.PullStepCapSec
+#        Description: A pull row that has run this many seconds since its first pull (kills included, not restarted by a
+#                     fight) pauses with a text naming the row, the seconds, the kills and what still holds it. 0 is off (an
+#                     hour at most). Re-read on .reload config; a running run uses the new value on its next tick. The
+#                     clock starts over at a resume, skip, wipe or step change.
+#        Default:     0
+#
+
+TortoiseBots.Run.PullStepCapSec = 0
+
+#
 #    TortoiseBots.Run.IgnoreUnattackable
 #        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
 #                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once

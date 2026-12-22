@@ -1010,6 +1010,7 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
     o.handle = c.H(creature->GetGUID());
     o.entry = creature->GetEntry();
     o.spawnId = creature->GetSpawnId();
+    o.respawnSec = DungeonRun::Tuning().respawnedPackClears ? creature->GetRespawnDelay() : 0; // read only for TortoiseBots.Run.RespawnedPackClears
     o.alive = creature->IsAlive();
     o.x = creature->GetPositionX();
     o.y = creature->GetPositionY();
@@ -2734,6 +2735,7 @@ public:
             fact.hostile = !sServerFacade.IsFriendlyTo(creature, _c.lead);
             fact.attackable = !_c.judge || _c.judge->IsValidAttackTarget(creature);
             fact.evading = creature->IsInEvadeMode();
+            fact.respawnSec = DungeonRun::Tuning().respawnedPackClears ? creature->GetRespawnDelay() : 0;
             if (withSpot)
             {
                 fact.posRead = true;
