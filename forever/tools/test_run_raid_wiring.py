@@ -453,7 +453,13 @@ def check_boundaries():
                "ai/playerbot/strategy/warrior/WarriorActions.h",
                "ai/playerbot/strategy/warrior/WarriorGapCloser.cpp",
                "runtime/PetRevivePolicy.h",
-               "runtime/RunAmmoPolicy.h"}
+               "runtime/RunAmmoPolicy.h",
+               # Hire, bag and pool follow-ups (#1314) that are not run code: the bag swap's room rule and its caller,
+               # the pool reset's leave-out answer, and the hire lifecycle's dismissal result.
+               "ai/playerbot/policy/gear/BagSwapRoomPolicy.h",
+               "ai/playerbot/policy/world/PoolResetSafetyPolicy.h",
+               "ai/playerbot/strategy/actions/EquipAction.cpp",
+               "runtime/HireLifecycle.h"}
 
     # TbTravelNodeHelpers.h already held its core travel query before #1075; the removal
     # only deletes the unused high-elf compat, so only added lines are checked.
