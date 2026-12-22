@@ -38412,6 +38412,137 @@ static void TestWalkBackCrossedHopIsNotClassified()
     }
 }
 
+// Issue #1265 (exact hop gather): the follow order is content at the edge-to-edge distance (about 6 yd centre to centre), which
+// is outside the 6 yd ring. After 3 s the gather orders the far member's own walk to the launch point; the hop goes on once
+// everybody is inside the ring.
+static Run HopGatherStart(const DungeonPlan& plan, Facts& f, std::vector<MemberFact> members)
+{
+    Run r = ProvedAtHop(plan, f); // the lead bot on the launch (0 1 5), the proof taken
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    members.insert(members.begin(), MemberAt("Tanky", 0, 1, 5, 0));
+    f.members = members;
+    f.maxMemberYd = 9;
+    return r;
+}
+
+// Ticks until an order starting with `walk ` goes out (at most `ticks`); the last tick's order.
+static std::string HopGatherTickToWalk(Run& r, const Facts& f, int ticks)
+{
+    std::string order;
+    for (int i = 0; i < ticks && r.state == State::Running; ++i)
+    {
+        order = Tick(r, f);
+        if (order.compare(0, 5, "walk ") == 0)
+            break;
+    }
+    return order;
+}
+
+static void TestHopGatherWalksTheContentMemberToTheLaunch()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopGatherStart(plan, f, {MemberAt("Lsrog", 6.07f, 1, 5, 3.1f)});
+    std::string const first = Tick(r, f);
+    CHECK(first == "move 0.0 1.0 5.0" && r.phase == Phase::Gather); // the lead bot's own point, as before
+    // Nothing for 3 s: the follow order gets its chance.
+    for (int i = 0; i < 2; ++i)
+        CHECK(Tick(r, f).compare(0, 5, "walk ") != 0);
+    std::string const walk = HopGatherTickToWalk(r, f, 4);
+    CHECK(walk == "walk Lsrog 0.0 1.0 5.0 range 1.50");
+    // The member is inside the ring: the hop goes on at once, and no walk record is left.
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Lsrog", 1.5f, 1, 5, 1.5f)};
+    f.maxMemberYd = 1.5f;
+    std::string order;
+    for (int i = 0; i < 4 && !IsDirectOrder(order); ++i)
+        order = Tick(r, f);
+    CHECK(order == "move 14.0 1.0 5.0 direct");
+    CHECK(r.hopGatherWalks.empty() && r.state == State::Running);
+}
+
+static void TestHopGatherTwoMembersFarthestFirstOnePerTick()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopGatherStart(plan, f, {MemberAt("Lsrog", 6.5f, 1, 5, 3.5f), MemberAt("Priest", -8.0f, 1, 5, 5.0f)});
+    Tick(r, f);
+    std::string const a = HopGatherTickToWalk(r, f, 6);
+    CHECK(a == "walk Priest 0.0 1.0 5.0 range 1.50"); // the farthest first
+    CHECK(Tick(r, f) == "walk Lsrog 0.0 1.0 5.0 range 1.50"); // one order a tick
+    // Each again only after 4 s.
+    for (int i = 0; i < 2; ++i)
+        CHECK(Tick(r, f).compare(0, 5, "walk ") != 0);
+    CHECK(Tick(r, f).compare(0, 5, "walk ") == 0);
+}
+
+static void TestHopGatherRefusedWalkIsAskedTwice()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopGatherStart(plan, f, {MemberAt("Lsrog", 6.5f, 1, 5, 3.5f)});
+    Tick(r, f);
+    int walks = 0;
+    for (int i = 0; i < 28 && r.state == State::Running; ++i)
+    {
+        std::string const order = Tick(r, f);
+        if (order.compare(0, 5, "walk ") == 0)
+        {
+            ++walks;
+            OrderRefused(r, order, "unreachable: no path to the point", &f);
+        }
+    }
+    CHECK(walks == 2);
+    // The cap and the pause stand, and the text names the launch and the member by the ring's own distance.
+    for (int i = 0; i < 4 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("launch 0.0 1.0 5.0") != std::string::npos && r.note.find("Lsrog is 6.5 yd from the lead bot") != std::string::npos);
+}
+
+static void TestHopGatherMemberInCombatGetsNoWalk()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    MemberFact fighter = MemberAt("Lsrog", 7.0f, 1, 5, 4.0f);
+    fighter.inCombat = true;
+    Run r = HopGatherStart(plan, f, {fighter});
+    for (int i = 0; i < 29 && r.state == State::Running; ++i)
+        CHECK(Tick(r, f).compare(0, 5, "walk ") != 0);
+}
+
+static void TestHopGatherPauseLeavesNobodyWithAStay()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopGatherStart(plan, f, {MemberAt("Lsrog", 7.0f, 1, 5, 4.0f)});
+    std::string last;
+    for (int i = 0; i < 40 && r.state == State::Running; ++i)
+        last = Tick(r, f);
+    CHECK(r.state == State::Paused && last == "follow"); // a walk was ordered: the party follows again
+}
+
+static void TestHopGatherWalkBackWalksTheMember()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Lsrog", 6.2f, 1, 5, 3.0f)};
+    f.maxMemberYd = 6.2f;
+    Run r = Start(&plan, 2);
+    r.walkBack = true;
+    r.walkBackIdx = r.walkBackStart = 0;
+    std::string walk;
+    for (int i = 0; i < 20 && walk.compare(0, 5, "walk ") != 0 && r.state == State::Running; ++i)
+        walk = Tick(r, f);
+    CHECK(walk == "walk Lsrog 0.0 1.0 5.0 range 1.50");
+    CHECK(r.walkBack && r.phase == Phase::Gather);
+}
+
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
 // than the ceiling waits once, on the rest wait, for the party to be rested.
 static UnitFact Joiners(std::uint64_t guid, std::uint32_t entry, float dist, std::uint32_t joiners, bool patrol = false)
@@ -111455,6 +111586,12 @@ int main()
     TestStalledExactHopNeverArrivesShortForward();
     TestStalledExactHopNeverArrivesShortWalkBack();
     TestWalkBackCrossedHopIsNotClassified();
+    TestHopGatherWalksTheContentMemberToTheLaunch();
+    TestHopGatherTwoMembersFarthestFirstOnePerTick();
+    TestHopGatherRefusedWalkIsAskedTwice();
+    TestHopGatherMemberInCombatGetsNoWalk();
+    TestHopGatherPauseLeavesNobodyWithAStay();
+    TestHopGatherWalkBackWalksTheMember();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();

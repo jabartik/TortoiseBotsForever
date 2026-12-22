@@ -176,6 +176,11 @@ constexpr float kDetourEndYd = 5.0f;              // ... whose navmesh path ends
 constexpr float kGatherYd = 20.0f;                // every living bot this close to the lead before a pull
 constexpr float kHopPullYd = 15.0f;               // units this close to the next hop are pulled first
 constexpr std::uint32_t kGatherCapMs = 30000;
+constexpr std::uint32_t kHopGatherWalkAfterMs = 3000;  // the exact hop's gather orders a far member's own walk after this long
+constexpr std::uint32_t kHopGatherWalkEveryMs = 4000;  // ... each member again at most this often
+constexpr std::uint32_t kHopGatherWalkRefusals = 2;    // ... and not again after the host refused it this often
+constexpr float kHopGatherMemberYd = 4.0f;             // ... a member farther than this (centre to centre) from the launch
+constexpr float kHopGatherRangeYd = 1.5f;              // ... walks until it stands this close
 constexpr std::uint32_t kLandingHoldMs = 20000; // a crossing with a refusal on record: every member on the landing within this of the lead bot's arrival
 constexpr std::uint32_t kGatherComingMaxMs = 90000; // a straggler that keeps coming is waited for this long in all
 constexpr float kLeadStrayClusterYd = 10.0f;          // the party stands "together" when every far member is this close to their centre (#1031)
@@ -3858,6 +3863,16 @@ struct Run
     // stopped run is a new Run, and a stale row never matches the crossing row.
     std::size_t notLandedRow = static_cast<std::size_t>(-1);
     std::uint32_t notLandedMs = 0;
+    // Issue #1265 (exact hop gather): the walks the gather before an exact hop ordered members to the launch point (the
+    // member's name -> the order text, when it was sent, how often the host refused it). Cleared when the gather starts and
+    // when the phase leaves Gather (EnterPhase); the hop's own party move releases the holds the walks leave.
+    struct HopGatherWalk
+    {
+        std::string order;
+        std::uint64_t lastMs = 0;
+        std::uint32_t refused = 0;
+    };
+    std::unordered_map<std::string, HopGatherWalk> hopGatherWalks;
     // The core PathFinder's type for the last plain `cmd move` the run sent
     // (CommanderMove's check; NoteMovePathType), for the stuck note. Known:
     // a plain move was acked since the run started.
@@ -7024,6 +7039,8 @@ TB_RUN_FN void EnterPhase(Run& r, Phase p)
         r.legOn = false;
         r.legSwim = false;
     }
+    if (p != Phase::Gather)
+        r.hopGatherWalks.clear(); // Issue #1265: the exact hop's gather is over
     r.phase = p;
     r.phaseMs = 0;
 }
@@ -15111,26 +15128,124 @@ inline bool ExactHopClassify(Run& r, const Facts& f, const PlanStep& s, const st
     return true;
 }
 
+// Issue #1265: the launch point of the exact hop being crossed (CrossingRow); false when it has none.
+inline bool HopGatherLaunch(const Run& r, float& x, float& y, float& z)
+{
+    if (!r.plan)
+        return false;
+    std::size_t const launch = ExactLaunch(r.plan, CrossingRow(r));
+    if (launch == static_cast<std::size_t>(-1))
+        return false;
+    x = r.plan->steps[launch].x;
+    y = r.plan->steps[launch].y;
+    z = r.plan->steps[launch].z;
+    return true;
+}
+
+// The gather pause's text: the launch point, and who stands farther than the ring from the lead bot on it, by the ring's own
+// measure (centre to centre, ExactHopSpreadYd), not the follow range's edge-to-edge distance. A real player is named: he is
+// asked for nothing.
+inline std::string HopGatherFarText(const Run& r, const Facts& f)
+{
+    float lx = f.leadX, ly = f.leadY, lz = f.leadZ;
+    std::string out = "the launch ";
+    if (HopGatherLaunch(r, lx, ly, lz))
+        out += Num(lx) + " " + Num(ly) + " " + Num(lz);
+    else
+        out += "(the lead bot's spot)";
+    out += ": ";
+    std::string who;
+    for (MemberFact const& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier)
+            continue;
+        float const yd = (m.offPlanMap || m.otherCopy || m.yd >= 1000.0f) ? 1000.0f
+            : ai::PlanDistance(m.x, m.y, m.z, f.leadX, f.leadY, f.leadZ);
+        if (yd <= 6.0f)
+            continue;
+        who += (who.empty() ? "" : "; ") + m.name + " is " + Num(yd) + " yd from the lead bot, at " + Num(m.x) + " " +
+            Num(m.y) + " " + Num(m.z);
+    }
+    for (PlayerFact const& p : f.players)
+        if (p.onMap && p.online && p.alive && p.yd > 6.0f)
+            who += (who.empty() ? "" : "; ") + p.name + " (a player, no order) is " + Num(p.yd) + " yd from the lead bot";
+    return out + (who.empty() ? std::string("nobody named") : who);
+}
+
+// Issue #1265: in the gather before an exact hop, after kHopGatherWalkAfterMs, the farthest living member that is not in a
+// fight and stands more than kHopGatherMemberYd (centre to centre) from the launch gets his own walk to it (the follow order
+// is content at the edge-to-edge distance, about 6 yd centre to centre, which is outside the ring). One order a tick, each
+// member again after kHopGatherWalkEveryMs, none after kHopGatherWalkRefusals refusals. Real players get none.
+inline void HopGatherWalks(Run& r, const Facts& f, std::string& order)
+{
+    float lx = 0.0f, ly = 0.0f, lz = 0.0f;
+    if (r.phaseMs < kHopGatherWalkAfterMs || !HopGatherLaunch(r, lx, ly, lz))
+        return;
+    const MemberFact* pick = nullptr;
+    float pickYd = 0.0f;
+    for (MemberFact const& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier || m.inCombat || m.offPlanMap || m.otherCopy || m.yd >= 1000.0f)
+            continue;
+        bool player = false;
+        for (PlayerFact const& p : f.players)
+            player = player || p.name == m.name;
+        if (player)
+            continue;
+        float const yd = ai::PlanDistance(m.x, m.y, m.z, lx, ly, lz);
+        if (yd <= kHopGatherMemberYd)
+            continue;
+        auto const it = r.hopGatherWalks.find(m.name);
+        if (it != r.hopGatherWalks.end() &&
+            (it->second.refused >= kHopGatherWalkRefusals || r.runMs - it->second.lastMs < kHopGatherWalkEveryMs))
+            continue;
+        if (!pick || yd > pickYd)
+        {
+            pick = &m;
+            pickYd = yd;
+        }
+    }
+    if (!pick)
+        return;
+    Run::HopGatherWalk& w = r.hopGatherWalks[pick->name];
+    w.order = order = WithStayRange(WalkOrder(pick->name, lx, ly, lz), kHopGatherRangeYd);
+    w.lastMs = r.runMs;
+    r.note = "gathering the party within 6 yd before the exact hop: " + pick->name + " (" + Num(pickYd) +
+        " yd from the launch) walks to it";
+}
+
 // Review r7: the bounded 6 yd gather before a crossing of an exact hop with nobody landed (MoveStep and WalkBack). The
-// caller ends its tick. True when this call started the gather (its note is the caller's to write).
+// caller ends its tick. True when this call started the gather (its note is the caller's to write). Issue #1265: a far
+// member is walked to the launch (HopGatherWalks); the pause text names the launch and the ring's own distances.
 inline bool ExactHopGather(Run& r, const Facts& f, const std::string& back, std::string& order)
 {
     if (r.gatherWaived)
     {
-        Pause(r, back + "the party did not gather within 6 yd before the exact hop (" + FarBotText(f) + ")");
+        Pause(r, back + "the party did not gather within 6 yd before the exact hop (" + HopGatherFarText(r, f) + ")");
         return false;
     }
     if (r.phase != Phase::Gather)
     {
         EnterPhase(r, Phase::Gather);
+        r.hopGatherWalks.clear();
         r.note = back + "gathering the party within 6 yd before the exact hop";
         r.gatherOrder = order = MoveOrder(f.leadX, f.leadY, f.leadZ, false);
         SampleMembers(r, f);
         return true;
     }
     if (r.phaseMs >= kGatherCapMs)
+    {
+        bool const walked = !r.hopGatherWalks.empty();
         Pause(r, back + "the party did not gather within 6 yd before the exact hop after " +
-            std::to_string(kGatherCapMs / 1000) + " s (" + FarBotText(f) + ")");
+            std::to_string(kGatherCapMs / 1000) + " s (" + HopGatherFarText(r, f) + ")");
+        if (walked)
+            order = "follow"; // the walks left stays: the party follows again
+        return false;
+    }
+    std::string const said = r.note;
+    HopGatherWalks(r, f, order);
+    if (!order.empty() && r.note != said)
+        r.note = back + r.note;
     return false;
 }
 
@@ -15237,6 +15352,15 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         Pause(r, "portal: " + answer);
         return;
     }
+    // Issue #1265: a member's walk to the exact hop's launch (HopGatherWalks) the host refused: counted, and asked again at most
+    // kHopGatherWalkRefusals times; the gather's cap and pause stand.
+    for (auto& [member, walk] : r.hopGatherWalks)
+        if (!walk.order.empty() && walk.order == order)
+        {
+            ++walk.refused;
+            r.note = "the exact hop's gather: " + member + "'s walk to the launch was refused (" + answer + ")";
+            return;
+        }
     // The walk out of a damaging liquid (LiquidExitTick) the host refused: it rests before the next try, and the sends it spent stay
     // counted, so a way the host never takes ends in the step's own rules (the pause names the move), not a loop.
     if (!r.liquidExitOrder.empty() && order == r.liquidExitOrder)
