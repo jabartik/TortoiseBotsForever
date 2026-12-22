@@ -77,6 +77,7 @@
 #include "host/TbHostCosmetic.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostAbandoned.h"
+#include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // RepopDoorDropGroup
 #include "host/TbHostMimic.h"
 #include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
@@ -847,6 +848,7 @@ public:
         TortoiseBots::HireLifecycle::Instance().OnGroupDisband(group);
         tbhost::altbots::QueueGroupDisband(group);
         tbhost::abandoned::NoteGroupDisband(group);
+        ai::RepopDoorDropGroup(group->GetGUID().GetCounter());   // #1265: a gone group leaves no fixed repop door behind
 #endif
         TortoiseBots::cmd::NoteGroupDisband(group);
         TortoiseBots::h3::ForgetLayout(group);

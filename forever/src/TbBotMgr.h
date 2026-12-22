@@ -419,7 +419,7 @@ private:
         TortoiseBots::GhostRescueProgress ghostRescue;
         bool deadEngineFailed = false;  // N2: the dead engine could not be built while the commander is away (logged once per death)
         uint32 calmMs = 0;              // #1265: alive and out of combat in its group's instance for this long (drops the group's fixed repop door at 10 s)
-        uint64 doorGroup = 0;           // #1265: the group this bot was in at its last think (0: none); a bot that left it drops that group's fixed door
+        uint64 doorGroup = 0;           // #1265: the group this bot was in at its last think (0: none); another group restarts calmMs
         uint32 deadMs = 0;              // N2/N3: how long the body has lain (reset when alive): the bound after which a commanded bot releases itself
         bool runBack = false;
         bool practice = false;
