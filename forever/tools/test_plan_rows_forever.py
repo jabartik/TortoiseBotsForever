@@ -34321,7 +34321,9 @@ def main():
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
                       ('lbrs scout 209 approach point 1265', test_lbrs_scout_209_approach_point_1265),
                       ('lbrs scout 383 group 16 split 1265', test_lbrs_scout_383_group16_split_1265),
-                      ('lbrs scout 389 Halycon rest and adds 1265', test_lbrs_scout_389_halycon_rest_adds_1265)):
+                      ('lbrs scout 389 Halycon rest and adds 1265', test_lbrs_scout_389_halycon_rest_adds_1265),
+                      ('lbrs lbrsseg85 step 100 point design 1222', test_lbrs_lbrsseg85_s100_point_design_1222),
+                      ('lbrs lbrsseg85 step 409 groups 19-21 1222', test_lbrs_lbrsseg85_s409_groups19_21_1222)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
         for problem in problems:
@@ -35206,7 +35208,20 @@ def test_scholomance_420_445_packs_1265():
 
 
 LBRS_SCOUT_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_02_tortoisebots_plan_lower_blackrock_spire_scout_rows.sql')
+LBRS_LBRS85_MIG = os.path.join(ROOT, 'sql', 'world',
+                               '2026_12_22_01_tortoisebots_plan_lower_blackrock_spire_lbrsseg85_live_fixes.sql')
 _LBRS_SCOUT_START = {0: 75, 1: 0, 2: 32, 5: 34}
+
+
+def _lbrs_lbrsseg85_plan():
+    """(error list, plan before the file, (steps, units, text, name) after it)."""
+    name = os.path.basename(LBRS_LBRS85_MIG)
+    if not os.path.exists(LBRS_LBRS85_MIG):
+        return [f'{name} is missing'], None, None
+    text = open(LBRS_LBRS85_MIG, encoding='utf-8').read()
+    before = final_plan('lower_blackrock_spire', upto=LBRS_SCOUT_MIG)
+    got = final_plan('lower_blackrock_spire', upto=LBRS_LBRS85_MIG)
+    return [], before, (got[0], got[1], text, name)
 
 
 def _lbrs_scout_plan():
@@ -35368,6 +35383,150 @@ def test_lbrs_scout_383_group16_split_1265():
                 {k: v for k, v in before[0][(5, seq)].items() if k != 'seq'}:
             problems.append(f'old leg 5 seq {seq} is not kept at seq {seq + 8}')
             break
+    return problems
+
+
+def test_lbrs_lbrsseg85_s100_point_design_1222():
+    """Lower Blackrock Spire leg 1 seq 0/1/4 (steps 100/101/104, run lbrsseg85-1222-0625 fix 1): the via move and the two
+    rests move from the held 0 -448 -18.5 to -2 -428 -18.7 (design, not live-proved: the live run reached it by a GM party
+    teleport, so the run's own hop to the new point is still to be shown). Red first: before the migration the three rows
+    stand at 0 -448 -18.5; after it they stand at -2 -428 -18.7, every other row of the two fixes is the only other change,
+    the counts are 428 steps, 119 pull groups, 366 unit rows, the migration is one guarded transaction and idempotent."""
+    problems, before, after = _lbrs_lbrsseg85_plan()
+    if problems:
+        return problems
+    before_rows, before_units = before
+    rows, units, text, name = after
+    # red first: before the migration leg 1 seq 0/1/4 are at the held old point 0 -448 -18.5
+    for seq, kind in ((0, 'move'), (1, 'rest'), (4, 'rest')):
+        b = before_rows.get((1, seq))
+        if b is None or b['kind'] != kind or any(abs(float(b[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (0.0, -448.0, -18.5))):
+            problems.append(f'red-first: before the migration leg 1 seq {seq} is {b!r}, not the {kind} at 0 -448 -18.5')
+    # after: the three rows at -2 -428 -18.7, kinds and the other columns kept
+    for seq, kind in ((0, 'move'), (1, 'rest'), (4, 'rest')):
+        r = rows.get((1, seq))
+        b = before_rows[(1, seq)]
+        if r is None or r['kind'] != kind or any(abs(float(r[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (-2.0, -428.0, -18.7))):
+            problems.append(f'leg 1 seq {seq} is {r!r}, not the {kind} at -2 -428 -18.7')
+        if r is not None and any(r[c] != b[c] for c in ('flags', 'entry', 'radius', 'item', 'param', 'timeout_s', 'entries')):
+            problems.append(f'leg 1 seq {seq} changed a column other than the point and comment')
+        if r is not None and seq in (1, 4) and r['comment'] != b['comment']:
+            problems.append(f'leg 1 seq {seq} comment changed')
+    if not str(rows.get((1, 0), {}).get('comment', '')).startswith('fx-lbrsseg85-s100:'):
+        problems.append('leg 1 seq 0 comment is not marked fx-lbrsseg85-s100')
+    if rows.get((1, 2)) != before_rows.get((1, 2)) or rows.get((1, 3)) != before_rows.get((1, 3)):
+        problems.append('leg 1 seq 2/3 changed')
+    # the only rows besides leg 1 seq 0/1/4 that change are fix 2's leg 5 seq 45-47; units only lose leg 5 seq 45-47
+    for key in sorted(set(before_rows) | set(rows)):
+        if key in ((1, 0), (1, 1), (1, 4), (5, 45), (5, 46), (5, 47)):
+            continue
+        if before_rows.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only the two fixes are committed')
+            break
+    drop = lambda us: sorted(map(repr, [u for u in us if not (int(u['leg']) == 5 and int(u['seq']) in (45, 46, 47))]))
+    if drop(before_units) != drop(units):
+        problems.append('unit rows outside leg 5 seq 45-47 changed')
+    # counts, header, one transaction, guards, no seq UPDATE, idempotence
+    pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (8, 428, 119, 366):
+        problems.append(f'plan counts are {counts}, not (8, 428, 119, 366)')
+    if header_counts(LBRS_LBRS85_MIG, 'lower_blackrock_spire') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    if 'design, not live-proved' not in text.lower():
+        problems.append("the migration does not mark the step 100 point 'design, not live-proved'")
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'SET `seq`', code):
+        problems.append('the migration UPDATEs a seq')
+    for want in ('`kind` = \'move\'', '`comment` = \'via\'', 'ABS(`x` - 0.000) < 0.05',
+                 'ABS(`y` - (-448.000)) < 0.05', '@tb_lbrsseg85_s100 = 1'):
+        if want not in code:
+            problems.append(f'the leg 1 seq 0 guard misses {want}')
+    got, got_units = apply_migration(before_rows, before_units, text, 'lower_blackrock_spire', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_lbrs_lbrsseg85_s409_groups19_21_1222():
+    """Lower Blackrock Spire leg 5 seq 45-47 (steps 409-411, pull groups 19-21, run lbrsseg85-1222-0625 fix 2, proved live):
+    the three packs stand on a navmesh island over the scorpid pit that no path reaches; seq 45 becomes a rest and seq 46-47
+    moves at -90 -294 71.1 on the west platform, and their 7 trash unit rows (no boss) are dropped. Red first: before the
+    migration the three rows are pulls with 2/3/2 unit rows; after it no unit row sits on them, seq 44 and 48 and every
+    other per-fix row keep their values, the counts are 428 steps, 119 pull groups, 366 unit rows, the migration is one
+    guarded transaction and idempotent."""
+    problems, before, after = _lbrs_lbrsseg85_plan()
+    if problems:
+        return problems
+    before_rows, before_units = before
+    rows, units, text, name = after
+    # red first: before the migration leg 5 seq 45/46/47 are the three pulls with their 2/3/2 unit rows
+    want_old = ((45, 'pull group 19', '9583,9716', -52.74, -344.34),
+                (46, 'pull group 20', '9693,9716,9717', -53.38, -315.58),
+                (47, 'pull group 21', '9717,9693', -47.0, -298.5))
+    for seq, comment, entries, x, y in want_old:
+        b = before_rows.get((5, seq))
+        if b is None or b['kind'] != 'pull' or str(b['comment']) != comment or str(b['entries']) != entries \
+                or any(abs(float(b[c]) - v) > 0.001 for c, v in zip(('x', 'y'), (x, y))):
+            problems.append(f'red-first: before the migration leg 5 seq {seq} is {b!r}, not pull {comment}')
+    old_counts = {s: len(_lbrs_units_at(before_units, 5, s)) for s in (45, 46, 47)}
+    if old_counts != {45: 2, 46: 3, 47: 2}:
+        problems.append(f'red-first: before the migration leg 5 seq 45-47 hold {old_counts} unit rows, not 2/3/2')
+    # after: rest, move, move at -90 -294 71.1 with radius/param/entries cleared, no unit rows
+    for seq, kind, flags in ((45, 'rest', _RESTF), (46, 'move', 0), (47, 'move', 0)):
+        r = rows.get((5, seq))
+        if r is None or r['kind'] != kind or any(abs(float(r[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (-90.0, -294.0, 71.1))) \
+                or abs(float(r['radius'])) > 0.001 or int(r['param']) != 0 or int(r['flags']) != flags \
+                or str(r['entries']) != '' or not str(r['comment']).startswith('fx-lbrsseg85-s409:'):
+            problems.append(f'leg 5 seq {seq} is {r!r}, not the {kind} at -90 -294 71.1')
+    for seq in (45, 46, 47):
+        if _lbrs_units_at(units, 5, seq):
+            problems.append(f'leg 5 seq {seq} still has unit rows')
+    if rows.get((5, 44)) != before_rows.get((5, 44)) or rows.get((5, 48)) != before_rows.get((5, 48)):
+        problems.append('leg 5 seq 44 or 48 changed')
+    if _lbrs_units_at(units, 5, 44) != _lbrs_units_at(before_units, 5, 44):
+        problems.append('the leg 5 seq 44 unit rows changed')
+    # the only rows besides leg 5 seq 45-47 that change are fix 1's leg 1 seq 0/1/4; units only lose leg 5 seq 45-47
+    for key in sorted(set(before_rows) | set(rows)):
+        if key in ((1, 0), (1, 1), (1, 4), (5, 45), (5, 46), (5, 47)):
+            continue
+        if before_rows.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only the two fixes are committed')
+            break
+    kept = sorted((int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry'])) for u in units)
+    want_kept = sorted((int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry'])) for u in before_units
+                       if not (int(u['leg']) == 5 and int(u['seq']) in (45, 46, 47)))
+    if kept != want_kept:
+        problems.append('unit rows other than leg 5 seq 45-47 changed')
+    # counts, header, proved marker, one transaction, guards, no seq UPDATE, idempotence
+    pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (8, 428, 119, 366):
+        problems.append(f'plan counts are {counts}, not (8, 428, 119, 366)')
+    if header_counts(LBRS_LBRS85_MIG, 'lower_blackrock_spire') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    if 'proved live in lbrsseg85-1222-0625' not in text.lower().replace('\n-- ', ' '):
+        problems.append('the migration does not mark the leg 5 fix proved live')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'SET `seq`', code):
+        problems.append('the migration UPDATEs a seq')
+    for want in ("`comment` = 'pull group 19'", "`entries` = '9583,9716'", 'ABS(`x` - (-52.740)) < 0.05',
+                 'ABS(`y` - (-344.340)) < 0.05', '@tb_lbrsseg85_s45_units = 2'):
+        if want not in code:
+            problems.append(f'the leg 5 seq 45 guard misses {want}')
+    got, got_units = apply_migration(before_rows, before_units, text, 'lower_blackrock_spire', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
     return problems
 
 
