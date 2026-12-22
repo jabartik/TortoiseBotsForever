@@ -7063,6 +7063,7 @@ BRD_FULL44_FIXES = os.path.join(ROOT, 'sql', 'world', '2026_12_21_03_tortoisebot
 BRD_FULL44_FIX3 = os.path.join(ROOT, 'sql', 'world', '2026_12_21_04_tortoisebots_plan_blackrock_depths_brd_full44_fix3_leg7_patrol_pulls.sql')
 
 BRD_BRD325 = os.path.join(ROOT, 'sql', 'world', '2026_12_21_05_tortoisebots_plan_blackrock_depths_brd325_officer_pack.sql')
+BRD_BRD317 = os.path.join(ROOT, 'sql', 'world', '2026_12_21_09_tortoisebots_plan_blackrock_depths_brd317_fireguard_hold.sql')
 
 BRD_LEG8_CHAINB_PULL = os.path.join(ROOT, 'sql', 'world', '2026_12_21_04_tortoisebots_plan_blackrock_depths_leg8_chainb_8901_pull.sql')
 
@@ -7756,6 +7757,128 @@ def test_blackrock_depths_brd325_officer_pack_1221():
     return problems
 
 
+def test_blackrock_depths_brd317_officer_hold_1221():
+    """Blackrock Depths leg 1 (TBF #1265, run brd-full46b-1221-0740 wipe at step 318): the 317 pull (old leg 1 seq
+    243, group 8 8921) was a plain pull at 639.33 -52.72 with the Officer 8895 patrol lane 800458750 passing 19.8 yd
+    from its units (its W end 660.885 -51.949 is 22.9 yd off), while the committed 325 design pulls group 46 (that
+    Officer pack, patrol 20045875 on that lane) later; the pack can join the 317 fight. The pull is now a NoWalk stand
+    pull (flags 8192) at seq 244 from the new seq 243 stand 620 -30 -73.3 (27.7 yd from the 8921 pack, in shot; 46.4 yd
+    from lane 800458750; 25+ yd from every other living pack/lane): the gate holds until the Officer lap leaves the
+    pack-to-stand way (the lane passes within 30 yd only near its W end), then shoots from the stand away from the lane.
+    Red-first: on the plan before the migration the 317 pull is a plain pull right after seq 242's pull."""
+    problems = []
+    if not os.path.exists(BRD_BRD317):
+        return [f'{os.path.basename(BRD_BRD317)} is missing']
+    text = open(BRD_BRD317, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', upto=BRD_BRD325)
+    rows, units = final_plan('blackrock_depths')
+    name = os.path.basename(BRD_BRD317)
+    _spawns, paths = P.read_spawns(230)
+    lane = [(float(x), float(y)) for x, y, _z in paths[800458750]]
+    strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
+
+    def pt_seg(p, a, b):
+        px, py = p
+        ax, ay = a
+        bx, by = b
+        dx, dy = bx - ax, by - ay
+        L = dx * dx + dy * dy
+        t = 0.0 if L == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / L))
+        return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+    # red-first: base seq 243 is the plain 317 pull, immediately after the seq 242 pull (no stand move before it)
+    old_pull = base.get((1, 243))
+    if old_pull is None or old_pull['kind'] != 'pull' or int(old_pull['flags']) & 8192 \
+            or str(old_pull['entries']) != '8921' \
+            or base.get((1, 242), {}).get('kind') != 'pull':
+        problems.append('red-first: base leg 1 seq 243 is not the plain 8921 pull right after the seq 242 pull')
+    # the new stand and its no-walk stand pull
+    stand = rows.get((1, 243))
+    if stand is None or stand['kind'] != 'move' or int(stand['flags']) != 0 or str(stand['entries']) != '' \
+            or any(abs(float(stand[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (620.0, -30.0, -73.3))):
+        problems.append(f'leg 1 seq 243 is not the new stand move 620 -30 -73.3: {stand!r}')
+    pull = rows.get((1, 244))
+    if pull is None or pull['kind'] != 'pull' or int(pull['flags']) != 8192 or str(pull['entries']) != '8921' \
+            or abs(float(pull['radius']) - 8.0) > 0.001 \
+            or any(abs(float(pull[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (639.33, -52.72, -73.84))):
+        problems.append(f'leg 1 seq 244 is not the 8921 stand pull (flags 8192, r8) at 639.33 -52.72: {pull!r}')
+    own = sorted((float(u['x']), float(u['y']), float(u['z']))
+                 for u in units if int(u['leg']) == 1 and int(u['seq']) == 244)
+    base_own = sorted((float(u['x']), float(u['y']), float(u['z']))
+                      for u in base_units if int(u['leg']) == 1 and int(u['seq']) == 243)
+    if own != base_own or len(own) != 3:
+        problems.append('the three 8921 unit rows did not move with the pull to seq 244')
+    # stand geometry: 22-28.5 yd from the pack (outside aggro, in shot), 25+ yd from lane 800458750 and every other living pack/lane
+    if stand is not None and own:
+        sp = (float(stand['x']), float(stand['y']), float(stand['z']))
+        near = min(own, key=lambda p: math.dist((sp[0], sp[1]), (p[0], p[1])))
+        d_pack = math.dist((sp[0], sp[1]), (near[0], near[1]))
+        d_lane = min(pt_seg((sp[0], sp[1]), lane[i], lane[i + 1]) for i in range(len(lane) - 1))
+        if d_pack < 22.0 or d_pack > 28.5:
+            problems.append(f'the seq 243 stand is {d_pack:.1f} yd from its nearest 8921 unit, want 22-28.5')
+        if d_lane < 25.0:
+            problems.append(f'the seq 243 stand is {d_lane:.1f} yd from lane 800458750, want 25 or more')
+        way = ((near[0], near[1]), (sp[0], sp[1]))
+        w_end = min(pt_seg(p, *way) for p in lane)
+        e_end = max(pt_seg(p, *way) for p in lane)
+        if w_end > 30.0:
+            problems.append(f'the Officer lane closest point is {w_end:.1f} yd from the way, want within the 30 yd hold')
+        if e_end <= 30.0:
+            problems.append(f'the Officer lane farthest point is {e_end:.1f} yd from the way, want past the 30 yd hold')
+    # the old leg 1 seq 244+ rows moved one seq up; old unit rows leg 1 seq 243+ moved one seq up
+    for old_k, r in base.items():
+        if old_k[0] == 1 and old_k[1] >= 244:
+            want = strip(r)
+            have = strip(rows.get((1, old_k[1] + 1), {}))
+            if old_k == (1, 245):  # the group 46 pull comment now names its new stand seq 245
+                want.pop('comment', None)
+                have.pop('comment', None)
+            if have != want:
+                problems.append(f'leg 1 seq {old_k[1]} did not move to seq {old_k[1] + 1}')
+                break
+    unit_map = {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in units}
+    for u in base_units:
+        if int(u['leg']) == 1 and int(u['seq']) >= 243:
+            now = unit_map.get((1, int(u['seq']) + 1, int(u['idx'])))
+            if now is None or any(int(now[c]) != int(u[c]) or abs(float(now[c]) - float(u[c])) > 0.001
+                                  for c in ('entry', 'x', 'y', 'z')):
+                problems.append(f'unit row leg 1 seq {u["seq"]} idx {u["idx"]} did not move to seq {int(u["seq"]) + 1}')
+                break
+    for k in sorted(set(base) | set(rows)):
+        if k[0] == 1 and k[1] >= 243:
+            continue
+        if base.get(k) != rows.get(k):
+            problems.append(f'leg {k[0]} seq {k[1]} changed although only leg 1 seq 243 on is rewritten')
+            break
+    # counts, header, one transaction, idempotent, no UPDATE
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 943, 250, 947):
+        problems.append(f'plan counts are {counts}, not (10, 943, 250, 947)')
+    if header_counts(BRD_BRD317, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'\bUPDATE\b', code, re.I):
+        problems.append('the migration UPDATEs rows; the leg 1 tail is rewritten with DELETE + INSERT')
+    got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    # plan_clearance: the new stand row is clean and the changed window gains no error
+    base_errs = PC.clearance_errors(base, base_units, 230, scope=PC.scope_rows((1, 240, 252)))
+    errs = PC.clearance_errors(rows, units, 230, scope=PC.scope_rows((1, 240, 252)))
+    fs = PC.clearance_findings(rows, units, 230, scope=PC.scope_rows((1, 240, 252)))
+    if any(f.seq in (243, 244) and f.level == 'error' for f in fs):
+        problems.append('plan_clearance reports an error on the new leg 1 seq 243/244')
+    if len(errs) > len(base_errs):
+        problems.append(f'plan_clearance reports {len(errs)} errors in leg 1 seq 240-252, more than the {len(base_errs)} before')
+    return problems
+
+
 def test_blackrock_depths_leg8_r38_reservist_1219():
     """Blackrock Depths leg 8 (TBF #1265): round 37 both copies paused at the group 17 torch loot row (step 839, seq 57):
     "blocked by nearby hostiles (live hostile: 8901 15.9 yd from the body)". The body is the group 17 Flame Keeper 9956
@@ -7986,14 +8109,17 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
     # 5. counts, header, replay and clearance
     pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
     counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
-    if counts != (10, 942, 250, 947):
-        problems.append(f'plan counts are {counts}, not (10, 942, 250, 947)')
+    if counts != (10, 943, 250, 947):
+        problems.append(f'plan counts are {counts}, not (10, 943, 250, 947)')
     if len(before) + 1 != len(rows) or len(before_units) + 4 != len(units) \
             or sum(1 for r in before.values() if r['kind'] == 'pull') != pulls:
         problems.append('steps/units/pulls did not change by +1/+4/0')
+    stage_rows, stage_units = final_plan('blackrock_depths', upto=BRD_LEG8_CHAINB_PULL)
+    stage = (len({k[0] for k in stage_rows}), len(stage_rows),
+             sum(1 for r in stage_rows.values() if r['kind'] == 'pull'), len(stage_units))
     head = header_counts(BRD_LEG8_CHAINB_PULL, 'blackrock_depths')
-    if head != counts:
-        problems.append(f'the file header counts {head} are not the plan {counts}')
+    if head != stage:
+        problems.append(f'the file header counts {head} are not its stage plan {stage}')
     code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
     if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
         problems.append('the migration is not one transaction')
@@ -32552,6 +32678,11 @@ def main():
 
     problems = test_blackrock_depths_brd325_officer_pack_1221()
     print('blackrock_depths brd325 officer pack 1221:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackrock_depths_brd317_officer_hold_1221()
+    print('blackrock_depths brd317 officer hold 1221:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
