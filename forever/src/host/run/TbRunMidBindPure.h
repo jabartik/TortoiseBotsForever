@@ -24,7 +24,7 @@ struct StepObs
     StepState state = StepState::Unknown;
     bool walkPoint = false;
     bool portal = false;
-    bool reached = false;   // the party got here: proven done, or one of its own units is dead
+    bool reached = false;   // one of its own units is dead, or its boss reads done: grids up to here are loaded
     float x = 0.0f, y = 0.0f, z = 0.0f;
 };
 
@@ -69,7 +69,7 @@ inline bool EncounterNamed(std::string const& encounter, std::string const& crea
     return true;
 }
 
-// The furthest step the party is known to have reached, or npos.
+// The furthest step the party is known to have reached, or npos: how far the grids are loaded before the pick.
 inline std::size_t LastReached(std::vector<StepObs> const& steps)
 {
     std::size_t last = static_cast<std::size_t>(-1);
@@ -92,7 +92,11 @@ inline StartPick ChooseStart(std::vector<StepObs> const& steps, bool leadOnPlanM
         out.why = "the lead is not in the plan's instance";
         return out;
     }
-    std::size_t const lastDone = LastReached(steps);
+    // Only a proven step counts here, never one dead unit: a pack killed early must not clear the steps before it.
+    std::size_t lastDone = static_cast<std::size_t>(-1);
+    for (std::size_t i = 0; i < steps.size(); ++i)
+        if (steps[i].state == StepState::Done || steps[i].state == StepState::Ignored)
+            lastDone = i;
     if (lastDone == static_cast<std::size_t>(-1))
     {
         out.why = "no step behind the party is proven cleared";

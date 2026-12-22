@@ -106834,13 +106834,13 @@ static void TestMidBindReadRules()
         CHECK(MB::ChooseStart(v, true, 150, 0, 0).walkFrom == npos);
     }
     {
-        // A pack with a dead unit proves the party got there, even while it still reads live.
+        // A pack with a dead unit loads the grids up to it, but does not clear the unread steps before it.
         std::vector<MB::StepObs> v(3);
         v[0].state = S::Done;
         v[1].state = S::Unknown;
         v[2].state = S::Live; v[2].reached = true;
         CHECK(MB::LastReached(v) == 2);
-        CHECK(MB::ChooseStart(v, true, 0, 0, 0).start == 2);
+        CHECK(MB::ChooseStart(v, true, 0, 0, 0).start == 1);
     }
     CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
 }
