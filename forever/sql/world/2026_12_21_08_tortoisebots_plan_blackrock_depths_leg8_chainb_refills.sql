@@ -1,4 +1,4 @@
--- blackrock_depths: map 230, 10 legs, 944 steps, 250 pull groups, 947 unit rows
+-- blackrock_depths: map 230, 10 legs, 948 steps, 252 pull groups, 959 unit rows
 -- Blackrock Depths leg 8 (TBF #1265, brd-torch-life-chainb): the chain B Flame Keeper torch 11885 lasts 300 s and its
 -- timer keeps running out of combat, so the group 39 torch is gone by the brazier 174745 after the group 40-45 pulls.
 -- The open defers to the existing deferred-open return and the two post-brazier keeper pulls (group 53 seq 108 and

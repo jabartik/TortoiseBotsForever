@@ -1,4 +1,4 @@
--- blackrock_depths: map 230, 10 legs, 943 steps, 250 pull groups, 947 unit rows
+-- blackrock_depths: map 230, 10 legs, 949 steps, 252 pull groups, 959 unit rows
 -- Blackrock Depths leg 1 (TBF #1265, run brd-full46b-1221-0740 wipe at step 318, 4 deaths to Anvilrage Soldiers 8893 and Officer 8895):
 --   the 317 Fireguard pull (old leg 1 seq 243, group 8 8921) is a plain pull at 639.33 -52.72, 19.8 yd from the Officer 8895
 --   pack patrol lane 800458750 (its W end 660.885 -51.949 is 22.9 yd from the pack); the committed 325 design pulls

@@ -7777,8 +7777,8 @@ def test_blackrock_depths_brd317_officer_hold_1221():
     if not os.path.exists(BRD_BRD317):
         return [f'{os.path.basename(BRD_BRD317)} is missing']
     text = open(BRD_BRD317, encoding='utf-8').read()
-    base, base_units = final_plan('blackrock_depths', upto=BRD_BRD325)
-    rows, units = final_plan('blackrock_depths')
+    base, base_units = final_plan('blackrock_depths', upto=BRD_LEG8_CHAINB_REFILLS)
+    rows, units = final_plan('blackrock_depths', upto=BRD_BRD317)
     name = os.path.basename(BRD_BRD317)
     _spawns, paths = P.read_spawns(230)
     lane = [(float(x), float(y)) for x, y, _z in paths[800458750]]
@@ -7860,8 +7860,8 @@ def test_blackrock_depths_brd317_officer_hold_1221():
     # counts, header, one transaction, idempotent, no UPDATE
     pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
     counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
-    if counts != (10, 943, 250, 947):
-        problems.append(f'plan counts are {counts}, not (10, 943, 250, 947)')
+    if counts != (10, 949, 252, 959):
+        problems.append(f'plan counts are {counts}, not (10, 949, 252, 959)')
     if header_counts(BRD_BRD317, 'blackrock_depths') != counts:
         problems.append('the migration header counts are not the final plan counts')
     code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
@@ -8226,8 +8226,8 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
     # 5. counts, header, replay and clearance
     pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
     counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
-    if counts != (10, 943, 250, 947):
-        problems.append(f'plan counts are {counts}, not (10, 943, 250, 947)')
+    if counts != (10, 942, 250, 947):
+        problems.append(f'plan counts are {counts}, not (10, 942, 250, 947)')
     if len(before) + 1 != len(rows) or len(before_units) + 4 != len(units) \
             or sum(1 for r in before.values() if r['kind'] == 'pull') != pulls:
         problems.append('steps/units/pulls did not change by +1/+4/0')
@@ -8284,7 +8284,7 @@ def test_blackrock_depths_leg8_brazier_reservist_repull_1221():
         return [f'{os.path.basename(BRD_LEG8_RESERVIST_REPULL)} is missing']
     name = os.path.basename(BRD_LEG8_RESERVIST_REPULL)
     text = open(BRD_LEG8_RESERVIST_REPULL, encoding='utf-8').read()
-    base, base_units = final_plan('blackrock_depths', skip=(name, 'leg8_chainb_refills'))
+    base, base_units = final_plan('blackrock_depths', skip=name)
     rows, units = final_plan('blackrock_depths')
     point = lambda r: (float(r['x']), float(r['y']), float(r['z']))
     strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
@@ -8322,15 +8322,16 @@ def test_blackrock_depths_leg8_brazier_reservist_repull_1221():
     if any(int(u['leg']) == 8 and int(u['seq']) == 99 for u in units):
         problems.append('leg 8 seq 99 (open) must carry no unit rows')
 
-    # 2. old leg 8 seq 98..146 -> 99..? old 97 open -> 99; old 98..146 -> 100..148 (steps and unit rows)
-    if strip(rows.get((8, 99), {})) != strip(base[(8, 97)]):
-        problems.append('leg 8 seq 99 is not old seq 97')
-    for old_seq in range(98, 147):
-        if (8, old_seq) not in base:
-            break
-        if strip(rows.get((8, old_seq + 2), {})) != strip(base[(8, old_seq)]):
+    # 2. old leg 8 seq 97..148 -> 99..150 (steps; old 97 open -> 99, refill loot rows 109/111 -> 111/113)
+    for (leg, old_seq), old_row in sorted(base.items()):
+        if leg != 8 or old_seq < 97:
+            continue
+        if strip(rows.get((8, old_seq + 2), {})) != strip(old_row):
             problems.append(f'leg 8 seq {old_seq + 2} is not old seq {old_seq}')
             break
+    if (rows.get((8, 111), {}).get('kind'), rows.get((8, 111), {}).get('item')) != ('loot', 11885) \
+            or (rows.get((8, 113), {}).get('kind'), rows.get((8, 113), {}).get('item')) != ('loot', 11885):
+        problems.append('the refill loot rows are not carried at seq 111/113')
     for key in sorted(set(rows) | set(base)):
         if key[0] != 8 and rows.get(key) != base.get(key):
             problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 8 was rewritten')
@@ -8382,8 +8383,8 @@ def test_blackrock_depths_leg8_brazier_reservist_repull_1221():
     # 5. counts, header, replay and clearance
     pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
     counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
-    if counts != (10, 944, 251, 947):
-        problems.append(f'plan counts are {counts}, not (10, 944, 251, 947)')
+    if counts != (10, 951, 253, 959):
+        problems.append(f'plan counts are {counts}, not (10, 951, 253, 959)')
     if len(rows) != len(base) + 2 or pulls != sum(1 for r in base.values() if r['kind'] == 'pull') + 1 \
             or len(units) != len(base_units):
         problems.append('steps/pulls/units did not change by +2/+1/0')
@@ -8433,8 +8434,8 @@ def test_blackrock_depths_leg8_chainb_torch_refills_1221():
         return [f'{os.path.basename(BRD_LEG8_CHAINB_REFILLS)} is missing']
     name = os.path.basename(BRD_LEG8_CHAINB_REFILLS)
     text = open(BRD_LEG8_CHAINB_REFILLS, encoding='utf-8').read()
-    before, before_units = final_plan('blackrock_depths', skip=name)
-    rows, units = final_plan('blackrock_depths')
+    before, before_units = final_plan('blackrock_depths', upto=BRD_LEG5_8900_STRAGGLER)
+    rows, units = final_plan('blackrock_depths', upto=BRD_LEG8_CHAINB_REFILLS)
     point = lambda r: (float(r['x']), float(r['y']), float(r['z']))
     strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
     as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
@@ -8492,8 +8493,8 @@ def test_blackrock_depths_leg8_chainb_torch_refills_1221():
     # counts, header, transaction, replay
     pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
     counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
-    if counts != (10, 944, 250, 947):
-        problems.append(f'plan counts are {counts}, not (10, 944, 250, 947)')
+    if counts != (10, 948, 252, 959):
+        problems.append(f'plan counts are {counts}, not (10, 948, 252, 959)')
     if len(before) + 2 != len(rows) or len(before_units) != len(units) \
             or sum(1 for r in before.values() if r['kind'] == 'pull') != pulls:
         problems.append('steps/units/pulls did not change by +2/0/0')
