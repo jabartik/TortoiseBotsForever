@@ -2005,7 +2005,7 @@ TortoiseBots.Run.PackMopUp = 1
 #                     real aggro reach (with sight, same floor) of every unpulled hostile; with none, the farthest point
 #                     still outside every effect and every reach, and for a member standing IN the effect the shortest way
 #                     out (only once every point has been read). A member standing INSIDE the effect is walked on the first tick in every phase
-#                     (a walk back, a hop and a pull too), without the idle and quiet waits, and no rest starts or goes on while
+#                     (a walk back too), without the idle and quiet waits, and no rest starts or goes on while
 #                     one stands inside.
 #                     Meanwhile no rest starts and a running rest is suspended (it goes on to its end lines once the
 #                     member stands clear), when the rest is owed. A member that only stands near the effect and has no way out rests where it
@@ -2013,6 +2013,11 @@ TortoiseBots.Run.PackMopUp = 1
 #                     then the run pauses naming the member, the spell and the place. The walks stop after 25 s per plan step,
 #                     counted on every tick a member stands in an effect; they start over once nobody stood in an effect for 3 s. Event "hazard-rest" (member, spell,
 #                     distance, or "no clear point"). A player-led run is neither held nor helped. Re-read by
+#                     No walk out for a member in the air, on a hop or ledge row, part of a pull that is out, casting,
+#                     looting or carrying out a click or loot order. Nobody is sent and no pull is ordered into an effect
+#                     (30 s a step at most); a member within 8 yd outside an effect that covers his place counts as in
+#                     place. With no point outside every idle reach a member inside takes the shortest way out only under
+#                     half health.
 #                     .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
