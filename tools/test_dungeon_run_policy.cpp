@@ -87931,6 +87931,114 @@ static void TestRangedStandPullKeepsPlayerControlledTargetHeld()
     }
 }
 
+// #1265 ranged fallback: the stand gate's shot never falls back to a unit that is under crowd control (a player's
+// sap, or the run's own mark) or assigned to a controller; the pull waits and says why once. A unit nobody holds yet
+// stays the pack's fallback.
+static void TestRangedStandPullNeverFallsBackToAControlledUnit()
+{
+    DungeonPlan plan;
+    PlanStep stand = Step(PlanStepKind::Move, 0.0f, 0.0f, 0.0f);
+    stand.leg = 0;
+    PlanStep pull = PullStep(0.0f, {100, 1}, ai::kPlanFlagStandPull);
+    pull.leg = 0;
+    pull.radius = 5.0f;
+    plan.steps = {stand, pull};
+    auto sapped = []
+    {
+        UnitFact u = Typed(11, 1, 15, kCreatureHumanoid);
+        u.losLead = true;
+        u.polymorphed = true;
+        return u;
+    };
+    {
+        // The player's sap is the only unit left: no shot at it, one note; the shot goes out when the sap ends.
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0)};
+        f.units = {sapped()};
+        CHECK(Tick(r, f).empty());
+        CHECK(Has(r.note, "pull waits: 1 ") && Has(r.note, "crowd control"));
+        r.note = "later";
+        CHECK(Tick(r, f).empty());
+        CHECK(r.note == "later"); // said once
+        f.units[0].polymorphed = false;
+        CHECK(Tick(r, f) == "pullback 11");
+    }
+    {
+        // The run's own mark: the other unit is pulled with the mark going out; once it is gone the marked unit,
+        // the only one left, is not shot at either.
+        DungeonPlan marked = plan;
+        marked.ccPriority = {100};
+        Run r = Start(&marked, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+        UnitFact cc = Typed(12, 100, 10, kCreatureHumanoid);
+        cc.losLead = true;
+        UnitFact other = Typed(13, 1, 20, kCreatureHumanoid);
+        other.losLead = true;
+        f.units = {cc, other};
+        CHECK(Tick(r, f) == "cc moon 12 Magey");
+        CcOrderTaken(r, "cc moon 12 Magey", true);
+        CHECK(Tick(r, f) == "pullback 13");
+        f.units = {cc};
+        r.phase = Phase::Begin;
+        CHECK(Tick(r, f).empty());
+        CHECK(Has(r.note, "pull waits: 100 ") && Has(r.note, "assigned to a crowd controller"));
+    }
+    {
+        // A single listed unit nobody holds yet is still pulled (the mark has no other pull to ride on).
+        DungeonPlan listed = plan;
+        listed.ccPriority = {100};
+        Run r = Start(&listed, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+        UnitFact cc = Typed(12, 100, 10, kCreatureHumanoid);
+        cc.losLead = true;
+        f.units = {cc};
+        CHECK(Tick(r, f) == "pullback 12");
+    }
+}
+
+// #1265 refusals: two refusals of one unit within 30 s end the order's retries and say so once; refusals further
+// apart do not add up.
+static void TestCcRefusalsCountWithinThirtySecondsAndSayOnce()
+{
+    DungeonPlan plan = CcPlan({100});
+    auto setup = [&](Facts& f)
+    {
+        f.members = {CcMem("Magey", CcFamily::Polymorph)};
+        f.units = {Typed(1, 1, 10, kCreatureHumanoid), Typed(2, 100, 20, kCreatureHumanoid)};
+    };
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        setup(f);
+        std::string const first = Tick(r, f);
+        CHECK(first == "cc moon 2 Magey");
+        CcOrderTaken(r, first, false);
+        CHECK(!Has(r.note, "refused 2 times"));
+        std::string const second = Tick(r, f);
+        CHECK(second == first);
+        CcOrderTaken(r, second, false);
+        CHECK(Has(r.note, "refused 2 times within 30 s") && Has(r.note, "the pull goes on without it"));
+        CHECK(Tick(r, f) == "pullback 1");
+    }
+    {
+        // The second refusal comes after the window: the first no longer counts, the order is tried again.
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        setup(f);
+        std::string const first = Tick(r, f);
+        CcOrderTaken(r, first, false);
+        r.runMs += kCcRefusalWindowMs + 1000;
+        std::string const second = Tick(r, f);
+        CHECK(second == first);
+        CcOrderTaken(r, second, false);
+        CHECK(!Has(r.note, "refused 2 times"));
+        CHECK(Tick(r, f) == first);
+    }
+}
+
 // The residue re-pull cap binds even with the residue margin key off: a deferred static residue pull past the
 // configured budget goes through PackResidueTick (and pauses) instead of being dispatched again.
 static void TestRangedStandPullStaticResidueCapWithMarginOff()
@@ -114145,6 +114253,8 @@ int main()
     TestRangedStandPullDeferredProspectiveMarkBeatsAnExistingHold();
     TestRangedStandPullStaticResiduePullsCountProgress();
     TestRangedStandPullKeepsPlayerControlledTargetHeld();
+    TestRangedStandPullNeverFallsBackToAControlledUnit();
+    TestCcRefusalsCountWithinThirtySecondsAndSayOnce();
     TestRangedStandPullStaticResidueCapWithMarginOff();
     TestRangedStandPullCeilingPlainReleaseArmsPatrolClearance();
     TestManualCcRefusalKeepsTheRunsExistingIcon();

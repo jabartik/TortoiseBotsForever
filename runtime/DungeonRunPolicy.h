@@ -2040,6 +2040,9 @@ constexpr std::uint32_t kCcLandMs = 8000;
 // A plan or automatic pre-pull cc order refused this many times for one unit a step: the target is left alone and the
 // pull goes on.
 constexpr std::uint32_t kCcRefusalLimit = 2;
+// ... counted within this long: refusals of one unit further apart than that do not add up (a single refusal long ago is no
+// reason to leave the unit alone).
+constexpr std::uint64_t kCcRefusalWindowMs = 30000;
 // The aggro estimate's rest waits (Facts::joinerCeiling) a step: after that a pull goes out without one.
 constexpr std::uint32_t kMaxJoinerRests = 3;
 
@@ -5472,6 +5475,10 @@ struct Run
     // Plan cc orders and automatic pre-pull/joiner orders the host refused on a unit this step (kCcRefusalLimit): the
     // order is tried again while under the limit, then the unit is left alone so the pull can go out.
     std::unordered_map<std::uint64_t, std::uint32_t> ccRefusals;
+    // ... and the run clock of the first refusal that counts (kCcRefusalWindowMs).
+    std::unordered_map<std::uint64_t, std::uint64_t> ccRefusalSinceMs;
+    // The stand-pull gate found only crowd-controlled units left and held the pull (once per step: the note).
+    bool ccOnlyHoldNoted = false;
     // Who holds which unit (issue #1159): one unit per bot and per mark while
     // that unit lives among the step's units; a unit is never given a second bot.
     struct CcHold
@@ -8300,6 +8307,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.ccSent.clear();
     r.ccGaveUp.clear();
     r.ccRefusals.clear();
+    r.ccRefusalSinceMs.clear();
+    r.ccOnlyHoldNoted = false;
     r.joinerHeld.clear();
     r.joinerRest = false;
     r.restForJoiners = false;
@@ -19322,6 +19331,21 @@ inline void RollbackCcIcon(Run& r, std::string const& order, std::uint64_t guid)
         it = it->second == guid ? r.ccIcons.erase(it) : std::next(it);
 }
 
+// One refusal of the host for a crowd-control order on a unit: counted within kCcRefusalWindowMs, and the refusal that
+// reaches kCcRefusalLimit says once that the pull goes on without that control.
+inline void NoteCcRefusal(Run& r, std::uint64_t guid)
+{
+    std::uint32_t& n = r.ccRefusals[guid];
+    auto const since = r.ccRefusalSinceMs.find(guid);
+    if (n < kCcRefusalLimit && since != r.ccRefusalSinceMs.end() && r.runMs - since->second > kCcRefusalWindowMs)
+        n = 0;
+    if (n == 0)
+        r.ccRefusalSinceMs[guid] = r.runMs;
+    if (++n == kCcRefusalLimit)
+        r.note = "crowd control on " + GuidArg(guid) + " was refused " + std::to_string(kCcRefusalLimit) + " times within " +
+            std::to_string(kCcRefusalWindowMs / 1000) + " s: the pull goes on without it";
+}
+
 // The glue's answer to the automatic cc order it sent this tick
 // (Commander, right after IssueRunOrder). Accepted: the registered hold
 // stands. Refused: nothing was assigned, so the unit, its bot, its mark, the
@@ -19365,7 +19389,7 @@ TB_RUN_FN void CcOrderTaken(Run& r, std::string const& order, bool accepted)
             it = it->guid == guid ? r.ccWatch.erase(it) : it + 1;
         SyncCcWatch(r);
         RollbackCcIcon(r, order, guid);
-        ++r.ccRefusals[guid];
+        NoteCcRefusal(r, guid);
         return;
     }
     Run::CcAutoOrder const pending = r.ccAutoPending;
@@ -19385,7 +19409,7 @@ TB_RUN_FN void CcOrderTaken(Run& r, std::string const& order, bool accepted)
         RollbackCcIcon(r, order, pending.guid);
     }
     if (!pending.reapplied)
-        ++r.ccRefusals[pending.guid];
+        NoteCcRefusal(r, pending.guid);
     if (pending.budget && r.ccAutoOrders)
         --r.ccAutoOrders;
     if (pending.reapplied)
@@ -36212,10 +36236,25 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     }
     if (!pick && !deferredPlainPullable() && !deferredProspectivePullable())
     {
+        // A unit the run is about to mark (no order sent yet) stays the fallback: nothing holds it, and it is the pack's only
+        // pullable unit. One that already carries the run's mark or order, is assigned to a crowd controller or is under a
+        // control aura (a player's too) is never the shot's fallback: it would break the control, and no plain pull takes it
+        // from here either. The pull waits for the normal rules (the step's idle clock; the control's end or the order's
+        // give-up frees the unit) and says why once.
         if (prospectivePick)
             pick = prospectivePick;
         else if (heldPick)
-            pick = heldPick;
+        {
+            held = true;
+            r.standPullShotGuid = 0; // the pull never went out
+            if (!r.ccOnlyHoldNoted)
+            {
+                r.ccOnlyHoldNoted = true;
+                r.note = "pull waits: " + std::to_string(heldPick->entry) + " " + GuidArg(heldPick->guid) +
+                    " is the only unit left and is under crowd control or assigned to a crowd controller";
+            }
+            return nullptr;
+        }
     }
     if (!pick)
     {
