@@ -3213,6 +3213,18 @@ bool ReleasePlaceHold(Player* bot, float x, float y, float z)
     return true;
 }
 
+bool ReleaseHopStay(Player* bot, Player* owner)
+{
+    PlayerbotAI* ai = AiOf(bot);
+    if (!ai || !ai->GetAiObjectContext())
+        return false;
+    auto const held = RunHolds().find(bot->GetGUID());
+    if (held != RunHolds().end() && held->second.losSerial == 0)
+        RunHolds().erase(held);
+    ai->SetRunHoldActive(false);
+    return ai->DoSpecificAction("follow chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true);
+}
+
 // ---- O6: the queue as a call (TbOrdersApi.h) ----
 
 namespace

@@ -202,6 +202,11 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
     }
     if (verb == "walk")
     {
+        // Issue #1265: `walk <bot> <x> <y> <z> direct` is that one bot's own direct crossing (the exact hop's landing hold, DungeonRun::NotLandedArrivalHeld):
+        // a straight line to the point, judged for that bot alone. It takes no range.
+        bool const directWalk = plain.size() == 5 && plain.back() == "direct" && stayRangeYd <= 0.0f;
+        if (directWalk)
+            plain.pop_back();
         std::string rest;
         for (size_t i = 1; i < plain.size(); ++i)
             rest += (i > 1 ? " " : "") + plain[i];
@@ -210,6 +215,7 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
             return invalid("walk <bot> <x> <y> <z> [range <yd>]");
         out.stayRangeYd = stayRangeYd;
         out.verb = Verb::Walk;
+        out.direct = directWalk;
         out.bot = plain[0];
         out.x = point.x;
         out.y = point.y;
