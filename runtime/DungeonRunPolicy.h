@@ -41875,7 +41875,9 @@ inline void GossipStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t 
         }
         else if (r.gossipRetryMs < 2 * kGossipNpcRetryMs)
         {
-            r.gossipRetryMs += dt;
+            // The window starts when the lead bot stands at the NPC: the walk back to it (a wipe, an approach) spends none of it.
+            if (r.phase != Phase::Walk && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kGossipWalkYd)
+                r.gossipRetryMs += dt;
             timeoutSpent = false;
         }
     }

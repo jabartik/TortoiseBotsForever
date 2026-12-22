@@ -462,6 +462,8 @@ struct ListedFacts
     bool memberInTransit = false;
     bool playerInGroup = false;
     bool playerLeadsGroup = false;    // a real player leads the listing's group (the bot leader lost the lead outside the hook)
+    bool playerLeaderOffline = false; // ... and that player is no longer connected (he logged out before this pass)
+    bool boardDown = false;           // the board entry went down at a join whose takeover did not stick
     bool seatCountOff = false;
     bool inInstance = false;
 };
@@ -469,6 +471,10 @@ struct ListedFacts
 inline Event ClassifyListed(ListedFacts const& f)
 {
     if (f.leader == Presence::Gone || (f.leader == Presence::Present && !f.leaderLeadsGroup && !f.playerLeadsGroup))
+        return Event::LeaderGone;
+    // A real player got the lead outside the join hook and logged out before this pass: the takeover can never run (he is not
+    // connected), so the listing ends as a gone leader's does instead of holding its bots and its slot until he returns.
+    if (f.playerLeadsGroup && f.playerLeaderOffline)
         return Event::LeaderGone;
     if (f.leader == Presence::Transit)
         return Event::LeaderInTransit;
@@ -478,6 +484,10 @@ inline Event ClassifyListed(ListedFacts const& f)
         return Event::MemberLost;
     if (f.playerInGroup)
         return Event::PlayerInGroup;
+    // A join whose takeover did not stick took the board entry down; the player has left since (he is not in the group any more):
+    // nothing lists the crew and nobody leads it, so it ends in this pass.
+    if (f.boardDown)
+        return Event::LeaderGone;
     if (f.memberInTransit)
         return Event::MemberInTransit;
     if (f.seatCountOff)

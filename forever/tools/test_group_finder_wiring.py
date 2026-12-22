@@ -167,6 +167,17 @@ class Wiring(unittest.TestCase):
         shutdown = self.hooks[self.hooks.index("void OnShutdown() override"):]
         self.assertIn("FinishPendingAtShutdown();", shutdown)
 
+    def test_prune_reads_a_disconnected_player_leader_and_a_boardless_listing(self):
+        # A player who got the lead outside the hook and logged out before the pass ends the listing as a gone leader does; a join
+        # whose takeover failed took the board entry down, and the pass ends that listing once the player has left.
+        start = self.hooks.index("void PruneListed(")
+        body = self.hooks[start:self.hooks.index("Event const event = ClassifyListed(facts);", start)]
+        self.assertIn("facts.playerLeaderOffline = facts.playerLeadsGroup && ObjectAccessor::FindConnectedPlayer(player) == nullptr;", body)
+        self.assertIn("facts.boardDown = listing.boardDown;", body)
+        self.assertIn("itr->second.boardDown = true;", self.hooks)
+        self.assertIn("if (f.playerLeadsGroup && f.playerLeaderOffline)", self.pure)
+        self.assertIn("if (f.boardDown)", self.pure)
+
     def test_shutdown_releases_pending_roles_and_masters(self):
         # A release still waiting at shutdown (a battleground match, a bot between worlds) cannot be retried after the
         # world goes down: put back the role it holds and clear the master the listing owns instead of dropping the record.

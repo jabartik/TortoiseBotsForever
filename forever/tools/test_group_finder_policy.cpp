@@ -357,6 +357,32 @@ int main()
         CHECK(gf::ClassifyListed(realPlayerLeads) == Event::PlayerInGroup);
         realPlayerLeads.playerLeadsGroup = false;
         CHECK(gf::ClassifyListed(realPlayerLeads) == Event::LeaderGone);
+
+        // The player who got the lead outside the hook logs out before the pass: no takeover can run, so the listing ends as a
+        // gone leader's does (it used to stay Listed, its bots and slot held, until he came back).
+        gf::ListedFacts offlinePlayerLeads;
+        offlinePlayerLeads.leaderLeadsGroup = false;
+        offlinePlayerLeads.playerInGroup = true;
+        offlinePlayerLeads.playerLeadsGroup = true;
+        CHECK(gf::ClassifyListed(offlinePlayerLeads) == Event::PlayerInGroup);
+        offlinePlayerLeads.playerLeaderOffline = true;
+        CHECK(gf::ClassifyListed(offlinePlayerLeads) == Event::LeaderGone);
+        CHECK(gf::Step(gf::Phase::Listed, gf::ClassifyListed(offlinePlayerLeads)).act == gf::Act::EndRelease);
+        offlinePlayerLeads.playerLeadsGroup = false;   // a connected member who does not lead is no such case
+        offlinePlayerLeads.playerLeaderOffline = false;
+        offlinePlayerLeads.leaderLeadsGroup = true;
+        CHECK(gf::ClassifyListed(offlinePlayerLeads) == Event::PlayerInGroup);
+
+        // A join whose takeover did not stick took the board entry down: while the player is still in the group the takeover is
+        // retried; once he has left, the board-less listing ends in that pass.
+        gf::ListedFacts boardless;
+        boardless.boardDown = true;
+        boardless.playerInGroup = true;
+        CHECK(gf::ClassifyListed(boardless) == Event::PlayerInGroup);
+        boardless.playerInGroup = false;
+        CHECK(gf::ClassifyListed(boardless) == Event::LeaderGone);
+        boardless.boardDown = false;
+        CHECK(gf::ClassifyListed(boardless) == Event::ListedIntact);
     }
 
     // ---- a player may join only a live, in-band, same-faction module group with a seat ----

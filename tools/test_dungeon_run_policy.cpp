@@ -15602,6 +15602,32 @@ static void TestGossipWaitsForAnNpcOnItsWay()
             CHECK(r.state != State::Paused && r.step == 1);
         }
         {
+            // The 10 s answer window of the last ask starts when the lead bot stands at the NPC: the walk back to it spends none.
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            f.anyInCombat = false;
+            f.taskReply = 0;
+            Tick(r, f); // armed at the point; the carrier is busy, so no ask goes out yet
+            CHECK(r.gossipLastAsked && r.gossipRetryMs == 0u);
+            f.leadX = 100.0f; // knocked back by a wipe: far from the NPC at x=10
+            for (int i = 0; i < 40; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.state == State::Running && r.gossipRetryMs == 0u); // the walk back spent none of the window
+        }
+        {
             // Exactly one last ask: an unanswered one is waited for 10 s, then the run pauses; no second ask goes out.
             FightClockGuard guard(true);
             Run r = Start(&plan);

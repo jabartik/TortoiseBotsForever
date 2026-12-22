@@ -58,6 +58,7 @@ struct Listing
     std::uint8_t team = 0;
     bool live = true;
     std::vector<ObjectGuid> members;   // the four bots, the leader first: the roster the party's cleanup walks
+    bool boardDown = false;            // a join's takeover failed and the board entry was taken down: Listed without an entry
     std::vector<ObjectGuid> reclaimed; // roster members whose forced role was already put back (a bot the player took back
                                        // after a deferred release): they are cleaned up, but no longer hold a role
 };
@@ -524,6 +525,8 @@ void PruneListed(std::map<std::uint64_t, Listing>::iterator& itr)
                 }
         facts.playerInGroup = !player.IsEmpty();
         facts.playerLeadsGroup = facts.playerInGroup && group->IsLeader(player);
+        facts.playerLeaderOffline = facts.playerLeadsGroup && ObjectAccessor::FindConnectedPlayer(player) == nullptr;
+        facts.boardDown = listing.boardDown;
         if (facts.leaderLeadsGroup)
         {
             for (ObjectGuid const& member : listing.members)
@@ -955,6 +958,7 @@ public:
             LogLine(who + " joined the bot-led activity " + std::to_string(activity) + " but the leadership did not pass");
             if (Player* leader = ObjectAccessor::FindConnectedPlayer(itr->second.leader))
                 GroupFinderListings::RemoveBotListing(leader);
+            itr->second.boardDown = true;   // the next pass ends the listing if he has left by then
             return true;
         }
         LogLine(who + " joined the bot-led activity " + std::to_string(activity) + " and leads it");
