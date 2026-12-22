@@ -317,11 +317,11 @@ W9_KEYS = {
 # Reactions: flee, kite, runaway, avoid aoe, racials, mark rti, focus, spread distance, fear/stun/threat triggers, target values.
 REACTIONS_KEYS = {
     "strategy": "flee, flee from adds, kite, runaway, react, avoid aoe, racials, mark rti, focus, focus heal targets, focus rti targets",
-    "action": "avoid aoe, flee from area, runaway, mark rti, spread distance, "
+    "action": "avoid aoe, leave magma, flee from area, runaway, mark rti, spread distance, "
               "war stomp, berserking, blood fury, cannibalize, escape artist, shadowmeld, stoneform, "
               "perception, will of the forsaken, mana tap, arcane torrent",
     "trigger": "feared, stunned, fear sleep sap, low tank threat, some threat, no threat, "
-               "panic, outnumbered, critical health no master, has nearest adds, aoe threat nearby, has area debuff, no rti target, "
+               "panic, outnumbered, critical health no master, has nearest adds, aoe threat nearby, standing in magma, has area debuff, no rti target, "
                "berserking, blood fury, generic boost, cannibalize, will of the forsaken, stoneform, shadowmeld, "
                "mana tap, arcane torrent, war stomp, perception",
     "value": "least hp target, attacker without aura, attacker without my aura, spread distance",

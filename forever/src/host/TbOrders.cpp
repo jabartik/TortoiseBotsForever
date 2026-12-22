@@ -1787,6 +1787,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         owner = bot;
     auto const act = [&](char const* key, Event event) { return ai->DoSpecificAction(key, event, true); };
 
+    // #1265: a player's explicit movement order (not the run's own) is not turned back by the leave-the-magma rule for ai::kLeaveMagmaPlayerOrderMs.
+    if (!o.fromRun && (o.verb == "follow" || o.verb == "stay" || o.verb == "come" || o.verb == "move-direct"))
+        ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().playerOrderMs = WorldTimer::getMSTime();
+
     // A sight pull's move that outlived its pull: reported as carried out (a late refusal would pause the run over an order only the sight
     // pull itself dropped), and it changes nothing.
     if (o.losSerial != 0 && !LosPullMoveLive(bot, o))

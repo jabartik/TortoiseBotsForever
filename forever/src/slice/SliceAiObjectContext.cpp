@@ -458,7 +458,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (205 of its keys)
+    // the registry of ActionContext (206 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -529,6 +529,7 @@ namespace slice
             creators["auto share quest"] = [](PlayerbotAI* ai) { return new AutoShareQuestAction(ai); };
             creators["defend self"] = [](PlayerbotAI* ai) { return new DefendSelfAction(ai); };
             creators["avoid aoe"] = [](PlayerbotAI* ai) { return new AvoidAoeAction(ai); };
+            creators["leave magma"] = [](PlayerbotAI* ai) { return new LeaveMagmaAction(ai); };
             creators["flee from area"] = [](PlayerbotAI* ai) { return new FleeFromAreaAction(ai); };
             creators["runaway"] = [](PlayerbotAI* ai) { return new RunAwayAction(ai); };
             creators["mark rti"] = [](PlayerbotAI* ai) { return new MarkRtiAction(ai); };
@@ -816,7 +817,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (230 of its keys)
+    // the registry of TriggerContext (231 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -945,6 +946,7 @@ namespace slice
             creators["critical health no master"] = [](PlayerbotAI* ai) { return new CriticalHealthNoMasterTrigger(ai); };
             creators["has nearest adds"] = [](PlayerbotAI* ai) { return new HasNearestAddsTrigger(ai); };
             creators["aoe threat nearby"] = [](PlayerbotAI* ai) { return new AoeThreatNearbyTrigger(ai); };
+            creators["standing in magma"] = [](PlayerbotAI* ai) { return new StandingInMagmaTrigger(ai); };
             creators["has area debuff"] = [](PlayerbotAI* ai) { return new HasAreaDebuffTrigger(ai); };
             creators["no rti target"] = [](PlayerbotAI* ai) { return new NoRtiTrigger(ai); };
             creators["berserking"] = [](PlayerbotAI* ai) { return new BerserkingTrigger(ai); };
@@ -1516,7 +1518,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 112, kActions = 331, kTriggers = 365, kValues = 298;
+    constexpr unsigned kStrategies = 112, kActions = 332, kTriggers = 366, kValues = 298;
 }
 }
 

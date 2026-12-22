@@ -115,6 +115,7 @@ namespace ai
             positionMoveFailMs = other.positionMoveFailMs;
             moveTries = other.moveTries;
             magmaLogAt = other.magmaLogAt;
+            playerOrderMs = other.playerOrderMs;
             swimHandoffLogAt = other.swimHandoffLogAt;
             swimSettleWindowMs = other.swimSettleWindowMs;
             swimSettleTries = other.swimSettleTries;
@@ -283,6 +284,9 @@ namespace ai
         // Wall-clock of the last "move refused: magma" log line (one per bot
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;
+        // #1265: WorldTimer ms of the last explicit movement order a player gave this bot (follow, stay, come, move: not the run's own
+        // orders; TbOrders.cpp RunVerb), 0 = none. The leave-the-magma rule does not turn such an order back for 3 s. clear() leaves it alone.
+        uint32 playerOrderMs = 0;
         // Wall-clock of the last "swim hand-off" log line (one per bot per 10 s, MovementActions.cpp);
         // clear() leaves it alone.
         time_t swimHandoffLogAt = 0;

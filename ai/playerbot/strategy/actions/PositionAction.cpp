@@ -289,6 +289,13 @@ bool ai::StayWalkDueNow(PlayerbotAI* ai, Player* bot, PositionEntry const& stayP
             return false;
     }
 
+    // #1265: a stay point in magma (or a liquid that names a damage spell) is no point to walk back to: the return would put the bot back into
+    // the fire the leave-the-magma rule just took it out of. Read once per stay point (StayWalkTrack starts the backoff over with a new point).
+    if (backoff.pointWet < 0)
+        backoff.pointWet = DamagingLiquidAtPoint(bot, point.x, point.y, point.z) ? 1 : 0;
+    if (backoff.pointWet == 1)
+        return false;
+
     float const dx = bot->GetPositionX() - point.x;
     float const dy = bot->GetPositionY() - point.y;
     float const dz = bot->GetPositionZ() - point.z;

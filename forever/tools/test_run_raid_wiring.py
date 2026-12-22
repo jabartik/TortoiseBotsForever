@@ -344,6 +344,9 @@ def check_boundaries():
                # #1075: the Turtle-only removals (raid registrations, the dead map row, the mount and
                # race rows) and the isolated-zone config list; these files hold no run policy.
                "ai/playerbot/MagmaHazardPolicy.h", "ai/playerbot/PlayerbotFactory.h",
+               # #1265: the leave-the-magma rule (every bot, in or out of a run): its exit-point search policy and the reaction
+               # pass that must reach its trigger for a bot at full health; neither holds a run path.
+               "ai/playerbot/policy/combat/RunnerLiquidPolicy.h", "ai/playerbot/strategy/ReactionEngine.cpp",
                "ai/playerbot/TravelNode.cpp", "ai/playerbot/policy/travel/MountShopPolicy.h",
                "ai/playerbot/strategy/StrategyContext.h",
                "ai/playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h",

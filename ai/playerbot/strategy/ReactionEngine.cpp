@@ -4,6 +4,7 @@
 #include "ReactionEngine.h"
 #include "playerbot/BombRunoutPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "../../../runtime/ReactionWorkPolicy.h"
 #include <iomanip>
 
@@ -384,6 +385,10 @@ bool ReactionEngine::HasReactionWork() const
         return true;
     // "heal target full health" interrupts a preparing single-target heal.
     if (bot->IsNonMeleeSpellCast(true))
+        return true;
+    // #1265: a bot in magma at full health (the first second of a burn) has "standing in magma" to answer. A dry bot costs one cached status
+    // read (ai::LeaveMagmaWantedNow reads nothing else for it).
+    if (ai::LeaveMagmaWantedNow(ai, bot))
         return true;
     // Damaged or low-resource bots may need potions, bandages, dispels.
     if (bot->GetHealth() < bot->GetMaxHealth())

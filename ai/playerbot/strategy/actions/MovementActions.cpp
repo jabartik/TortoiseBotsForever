@@ -363,6 +363,188 @@ ai::RunnerChase ai::DecideRunnerChaseAt(Player* bot, Unit* target, bool runner, 
     return decision;
 }
 
+// ---- #1265: one AI rule for every bot: leave the magma ----
+// The liquid of the rule at a point: its CONTACT (the status bits the core's own lava damage reads, no slack above the surface) and its
+// kind: magma, or a liquid whose type record names a damage spell. Water, plain slime and dark water are none of it.
+static bool LeaveContactAt(TerrainInfo const* terrain, float x, float y, float z)
+{
+    LiquidData data{};
+    ZLiquidStatus const status = TerrainLiquidStatus(terrain, x, y, z, &data);
+    uint32 const bits = static_cast<uint32>(status);
+    if (!(bits & ai::kLiquidInBits))
+        return false;
+    LiquidTypeEntry const* type = sLiquidTypeStore.LookupEntry(data.entry);
+    return ai::LeaveLiquidDamaging(bits, data.type_flags.HasFlag(map_liquidHeaderTypeFlags::Magma), type && type->SpellID != 0);
+}
+
+// The same kind, read as the exit search needs it: a floor point within a jump above the surface is not dry (the run liquid rule's slack).
+static bool LeaveLiquidNearAt(TerrainInfo const* terrain, float x, float y, float z)
+{
+    LiquidData data{};
+    ZLiquidStatus const status = TerrainLiquidStatus(terrain, x, y, z, &data);
+    if (!ai::LiquidPresentAt(static_cast<uint32>(status), data.level, z))
+        return false;
+    LiquidTypeEntry const* type = sLiquidTypeStore.LookupEntry(data.entry);
+    return data.type_flags.HasFlag(map_liquidHeaderTypeFlags::Magma) || (type && type->SpellID != 0);
+}
+
+bool ai::DamagingLiquidAtPoint(Player* bot, float x, float y, float z)
+{
+    TerrainInfo const* terrain = bot && bot->GetMap() ? bot->GetMap()->GetTerrain() : nullptr;
+    return terrain && LeaveContactAt(terrain, x, y, z);
+}
+
+bool ai::LeaveMagmaWantedNow(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !sServerFacade.IsAlive(bot) || bot->IsBeingTeleported() || bot->GetTransport() ||
+        bot->IsFlying() || bot->IsInFlight())
+        return false;
+    // The one read a bot that stands dry pays: the core keeps the liquid status of the bot's own position with the position.
+    if (!(static_cast<uint32>(bot->GetLiquidStatus()) & ai::kLiquidInBits))
+        return false;
+    Map* const map = bot->GetMap();
+    TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
+    if (!terrain)
+        return false;
+    ai::LeaveMagmaGate gate;
+    gate.alive = true;
+    gate.damagingContact = LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    if (!gate.damagingContact)
+        return false;
+    gate.canMove = ai->CanMove(true);   // the run's revive hold does not keep a bot in the fire
+    // A move under way is a way out when it ends dry within 30 yd (a follower crossing behind a player, the run's own exit walk): it is not
+    // turned back. It cannot hold a bot that stands still: the yield needs the bot to be moving.
+    bool const moving = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
+    if (moving)
+    {
+        G3D::Vector3 const& fin = bot->movespline->FinalDestination();
+        float const dx = fin.x - bot->GetPositionX(), dy = fin.y - bot->GetPositionY(), dz = fin.z - bot->GetPositionZ();
+        gate.wayOutUnderway = ai::LeaveWayOutUnderway(true, !LeaveContactAt(terrain, fin.x, fin.y, fin.z),
+            std::sqrt(dx * dx + dy * dy + dz * dz));
+        gate.bossMoves = ai::BossMovementOwnedByTactics(ai, bot);
+    }
+    LastMovement const& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    gate.playerOrderRecent = lastMove.playerOrderMs != 0 &&
+        static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs;
+    return ai::LeaveMagmaWanted(gate);
+}
+
+static bool RouteEntersMagma(Player* bot, const WorldPosition& startPos, TravelPath& movePath, WorldPosition& magmaAt);
+
+// A mesh route the exit search accepts: it ends within kLeaveExitEndYd of the point in 3D (a rock in the pool the mesh does not reach is
+// refused: the route ends at the shore) and enters no more liquid than the way out (CutPathBeforeMagma: the bot's leading wet run is no cut).
+static bool LeaveExitRouteOk(Player* bot, float x, float y, float z)
+{
+    PathGenerator path(bot);
+    path.CalculatePath(x, y, z, false);
+    Movement::PointsArray const& meshPoints = path.GetPath();
+    if (meshPoints.size() < 2)
+        return false;
+    G3D::Vector3 const& end = meshPoints.back();
+    float const ex = end.x - x, ey = end.y - y, ez = end.z - z;
+    if (std::sqrt(ex * ex + ey * ey + ez * ez) > ai::kLeaveExitEndYd)
+        return false;
+    std::vector<WorldPosition> points;
+    points.reserve(meshPoints.size());
+    for (G3D::Vector3 const& p : meshPoints)
+        points.push_back(WorldPosition(bot->GetMapId(), p.x, p.y, p.z));
+    TravelPath route(std::move(points));
+    WorldPosition magmaAt;
+    return !RouteEntersMagma(bot, WorldPosition(bot), route, magmaAt);
+}
+
+bool LeaveMagmaAction::isUseful()
+{
+    return ai::LeaveMagmaWantedNow(ai, bot);
+}
+
+// The move toward the party when no exit was found: a bot in the fire is never left standing still without a line saying why.
+bool LeaveMagmaAction::StepTowardsParty()
+{
+    Unit* const target = AI_VALUE(Unit*, "follow target");
+    if (!target || target == bot || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+        return false;
+    if (ai::DamagingLiquidAtPoint(bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()))
+        return false;
+    return MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), false, IsReaction(), false, true);
+}
+
+bool LeaveMagmaAction::Execute(Event& event)
+{
+    (void)event;
+    LeashSourceScope const leashScope(*this, ai::StandLeashSource::Hazard);   // a hazard step wins over the stand, as the AoE step-out does
+    if (!ai::LeaveMagmaWantedNow(ai, bot))
+    {
+        ai::DryExitCacheDrop(dryExit);
+        leaveSkip = 0;
+        return false;
+    }
+    uint32 const nowMs = WorldTimer::getMSTime();
+    float exitX = 0.0f, exitY = 0.0f, exitZ = 0.0f;
+    if (ai::DryExitCacheNoneHeld(dryExit, nowMs))
+        return StepTowardsParty();                          // no exit a moment ago: one second's rest, a step toward the party meanwhile
+    if (dryExit.valid && std::sqrt((dryExit.x - bot->GetPositionX()) * (dryExit.x - bot->GetPositionX()) +
+            (dryExit.y - bot->GetPositionY()) * (dryExit.y - bot->GetPositionY())) <= ai::kDryExitReachedYd)
+    {
+        ++leaveSkip;                                        // standing at the point and still wet: not an exit, the next one
+        ai::DryExitCacheDrop(dryExit);
+    }
+    if (ai::DryExitCacheUsable(dryExit, nowMs, bot->GetPositionX(), bot->GetPositionY()))
+    {
+        exitX = dryExit.x;
+        exitY = dryExit.y;
+        exitZ = dryExit.z;
+    }
+    else
+    {
+        Map* const map = bot->GetMap();
+        TerrainInfo const* const terrain = map->GetTerrain();
+        auto const damagingAt = [terrain](float x, float y, float z) { return LeaveLiquidNearAt(terrain, x, y, z); };
+        auto const floorAt = [map](float x, float y, float zHint)
+        {
+            float const h = GetHeightCompat(map, x, y, zHint, true, 10.0f);
+            return h > INVALID_HEIGHT ? h : std::numeric_limits<float>::quiet_NaN();
+        };
+        float const eyeX = bot->GetPositionX(), eyeY = bot->GetPositionY(), eyeZ = bot->GetPositionZ() + kExitSightHeightYd;
+        auto const visible = [map, eyeX, eyeY, eyeZ](float x, float y, float z)
+        {
+            return MapLineOfSight(map, eyeX, eyeY, eyeZ, x, y, z + kExitSightHeightYd);
+        };
+        auto const accept = [this](float x, float y, float z) { return LeaveExitRouteOk(bot, x, y, z); };
+        ai::DryExitPrefer prefer;
+        if (Unit* const party = AI_VALUE(Unit*, "follow target"))
+            if (party != bot && party->IsInWorld() && party->GetMapId() == bot->GetMapId())
+            {
+                prefer.set = true;
+                prefer.x = party->GetPositionX();
+                prefer.y = party->GetPositionY();
+            }
+        uint32 next = leaveSkip;
+        if (!ai::FindDryExitPointWith(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), floorAt, damagingAt, visible, accept,
+                prefer, leaveSkip, ai::kLeaveExitMaxQueries, exitX, exitY, exitZ, next))
+        {
+            leaveSkip = next;
+            ai::DryExitCacheHoldNone(dryExit, nowMs);       // one second, then a new search from wherever the bot stands by then
+            if (!leaveLogMs || nowMs - leaveLogMs >= 5000)
+            {
+                leaveLogMs = nowMs;
+                TB_LOG_BASIC("TortoiseBots: %s: stands in magma at %.1f %.1f %.1f and no dry floor within 21 yd was accepted: tries again in 1 s",
+                    bot->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+            }
+            return StepTowardsParty();
+        }
+        leaveSkip = next;
+        ai::DryExitCacheSet(dryExit, exitX, exitY, exitZ, nowMs);
+        TB_LOG_BASIC("TortoiseBots: %s: stands in magma at %.1f %.1f %.1f: walks out to %.1f %.1f %.1f", bot->GetName().c_str(),
+            bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), exitX, exitY, exitZ);
+    }
+    if (MoveTo(bot->GetMapId(), exitX, exitY, exitZ, false, IsReaction(), false, true))
+        return true;
+    // The move was refused (a wet waypoint, a path the dispatcher took back): that point rests, the next search takes the next one.
+    ai::DryExitCacheHoldNone(dryExit, nowMs);
+    return StepTowardsParty();
+}
+
 // Crypt stairs (issue #217): how far UpdateAllowedPositionZ may pull a navmesh
 // waypoint down before the rewrite is treated as a missed floor lookup instead
 // of a real ground clamp. A stair step or slope is well under this; the

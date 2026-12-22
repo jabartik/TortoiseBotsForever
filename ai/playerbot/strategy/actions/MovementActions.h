@@ -148,6 +148,13 @@ namespace ai
     bool RunnerNotPicked(PlayerbotAI* ai, Player* bot, Unit* unit);
     RunnerChase DecideRunnerChaseAt(Player* bot, Unit* target, bool runner, float& exitX, float& exitY, float& exitZ, DryExitCache& cache);
 
+    // #1265: the leave-the-magma rule (RunnerLiquidPolicy.h LeaveMagmaWanted): true while the bot stands in magma (or a liquid that names a
+    // damage spell) and nothing in the rule's yield list holds it (a way out under way, a player's order, a boss tactic's move). A bot that
+    // stands dry pays one cached status read. The trigger and the action's isUseful ask this.
+    bool LeaveMagmaWantedNow(PlayerbotAI* ai, Player* bot);
+    // The same liquid at a point (contact only, no slack above the surface): the stay walk is not due toward a stay point in it.
+    bool DamagingLiquidAtPoint(Player* bot, float x, float y, float z);
+
     class MovementAction : public Action
     {
     public:
@@ -584,6 +591,27 @@ namespace ai
         // each: pruned when the mine leaves the trigger list, cleared when the
         // fight ends.
         std::set<ObjectGuid> mineHoldLogged;
+    };
+
+    // #1265: leaves a damaging liquid (magma, or a liquid that names a damage spell) the bot stands in: to the nearest dry floor on the mesh within
+    // 21 yd, never through more liquid than the way out, on the party's side when it can. On every bot's reaction engine (AvoidAoeStrategy), above
+    // "avoid aoe": it beats eating, drinking, resting, loot, follow, stay and return, in a run, behind a player and in the open world, in and
+    // out of combat. It yields to the dead, the rooted and stunned, a way out already under way, a boss tactic's move and a player's order of
+    // the last 3 s (ai::LeaveMagmaWantedNow). Nothing found: one log line, a step toward the party, a new search after 1 s.
+    class LeaveMagmaAction : public MovementAction
+    {
+    public:
+        LeaveMagmaAction(PlayerbotAI* ai) : MovementAction(ai, "leave magma") {}
+        virtual bool Execute(Event& event) override;
+        virtual bool isUseful() override;
+        virtual bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(true); }
+        virtual bool ShouldReactionInterruptCast() const override { return true; }   // the cast and the meal are broken for it
+
+    private:
+        bool StepTowardsParty();
+        ai::DryExitCache dryExit;
+        uint32 leaveSkip = 0;        // exit candidates already turned down: the next search starts after them
+        uint32 leaveLogMs = 0;       // the last "no exit" line
     };
 
     // Steps away from the roaming elite of the "dangerous elite" value.
