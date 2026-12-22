@@ -31,6 +31,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <set>
 #include <mutex>
 #include <unordered_set>
 
@@ -4889,15 +4890,61 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         if (row && fx::StandPatrolsWanted(f, rec.run))
         {
             float const range = fx::StandPatrolScanYd(f, rec.run);
+            // TortoiseBots.Run.StandPullAssistClear: the raw unfriendly creatures of this same scan, before the
+            // waypoint filter and truncation below (roamers, unlisted formation mates and foreign entries included).
+            bool const assistWanted = row && DungeonRun::Tuning().standPullAssistClear && f.standAssistRadiusYd > 0.0f &&
+                row->kind == ai::PlanStepKind::Pull && (row->flags & ai::kPlanFlagStandPullAssistClear);
+            float const limitYd = f.standAssistRadiusYd + DungeonRun::Tuning().standPullAssistMarginYd;
+            auto const assistCellOf = [](float px, float py)
+            {
+                GridCoord const cell = Trinity::ComputeGridCoord(px, py);
+                return std::pair<int, int>{int(cell.x_coord), int(cell.y_coord)};
+            };
+            auto const assistLoadedAt = [map = c.map](float px, float py) { return map->IsGridLoaded(px, py); };
+            if (assistWanted)
+            {
+                // Review r5 M3: load the grids each target's predicted assistance area needs before the scan,
+                // nearest targets first, at most kStandAssistGridLoadCap new grids per read, so a target's read is
+                // never refused by an unrelated far target's unloaded grid.
+                std::vector<std::pair<float, float>> targetAt;
+                auto const addTarget = [&targetAt](float x, float y) { targetAt.emplace_back(x, y); };
+                for (std::vector<UnitFact> const* list : {&f.units, &f.packResidue, &f.patrollers})
+                    for (UnitFact const& u : *list)
+                        if (u.guid)
+                            addTarget(u.x, u.y);
+                if (f.packNearestLeft.guid)
+                    addTarget(f.packNearestLeft.x, f.packNearestLeft.y);
+                for (DungeonRun::OwnUnitFact const& u : f.stepFightUnits)
+                    if (u.guid && u.state == DungeonRun::OwnUnitState::Alive && u.hostile && u.attackable)
+                        addTarget(u.x, u.y);
+                for (DungeonRun::PackSpawnFact const& p : f.stepPackSpawns)
+                    if (p.guid && p.alive && p.hostile && p.attackable)
+                        addTarget(p.x, p.y);
+                for (DungeonRun::StandPullOwnBody const& b : f.standPullOwnBodies)
+                    if (b.guid)
+                        addTarget(b.x, b.y);
+                std::sort(targetAt.begin(), targetAt.end(), [&f](std::pair<float, float> const& a,
+                    std::pair<float, float> const& b)
+                {
+                    return fx::Dist3(f.leadX, f.leadY, f.leadZ, a.first, a.second, f.leadZ) <
+                        fx::Dist3(f.leadX, f.leadY, f.leadZ, b.first, b.second, f.leadZ);
+                });
+                std::set<std::pair<int, int>> seen;
+                std::size_t budget = fx::kStandAssistGridLoadCap;
+                auto const loadAt = [map = c.map](float px, float py) { map->LoadGrid(px, py); };
+                for (std::pair<float, float> const& target : targetAt)
+                {
+                    if (budget == 0)
+                        break;
+                    fx::StandAssistLoadTargetArea(target.first, target.second, limitYd, assistCellOf, seen, budget,
+                        assistLoadedAt, loadAt);
+                }
+            }
             std::list<Unit*> around;
             Trinity::AnyUnfriendlyUnitInObjectRangeCheck check(c.lead, c.lead, range);
             Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(c.lead, around, check);
             ++c.R().gridScans;
             Cell::VisitAllObjects(c.lead, searcher, range);
-            // TortoiseBots.Run.StandPullAssistClear: the raw unfriendly creatures of this same scan, before the
-            // waypoint filter and truncation below (roamers, unlisted formation mates and foreign entries included).
-            bool const assistWanted = row && DungeonRun::Tuning().standPullAssistClear && f.standAssistRadiusYd > 0.0f &&
-                row->kind == ai::PlanStepKind::Pull && (row->flags & ai::kPlanFlagStandPullAssistClear);
             std::vector<fx::StandAssistObs> assistRaw;
             if (assistWanted)
             {
@@ -4978,8 +5025,6 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 f.packNearestLeft.cycleMs = lapOf(f.packNearestLeft.guid);
             if (assistWanted)
             {
-                float const limitYd = f.standAssistRadiusYd + DungeonRun::Tuning().standPullAssistMarginYd;
-                bool const gridsLoaded = GridsLoadedAround(c.map, c.lead->GetPositionX(), c.lead->GetPositionY(), range);
                 std::vector<std::pair<std::uint32_t, std::uint32_t>> rowMembers;
                 if (rec.run.plan && c.map && c.map->GetId() == rec.run.plan->map)
                     if (std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(rec.run.plan->name, c.map, false))
@@ -5010,7 +5055,9 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                             maxLeadDist = std::max(maxLeadDist, ai::PlanDistance(c.lead->GetPositionX(),
                                 c.lead->GetPositionY(), c.lead->GetPositionZ(), p.x, p.y, p.z));
                     }
-                    bool const covered = resolved && gridsLoaded && maxLeadDist + limitYd <= range + 0.01f;
+                    bool const gridsLoaded = resolved && fx::StandAssistAreaLoaded(targetSamples, tc->GetPositionX(),
+                        tc->GetPositionY(), limitYd, assistLoadedAt);
+                    bool const covered = resolved && gridsLoaded && fx::StandAssistCovered(maxLeadDist, limitYd, range);
                     if (!covered)
                     {
                         u.assistRead = false;

@@ -176,6 +176,7 @@ constexpr float kDetourEndYd = 5.0f;              // ... whose navmesh path ends
 constexpr float kGatherYd = 20.0f;                // every living bot this close to the lead before a pull
 constexpr float kHopPullYd = 15.0f;               // units this close to the next hop are pulled first
 constexpr std::uint32_t kGatherCapMs = 30000;
+constexpr std::uint32_t kLandingHoldMs = 20000; // a crossing with a refusal on record: every member on the landing within this of the lead bot's arrival
 constexpr std::uint32_t kGatherComingMaxMs = 90000; // a straggler that keeps coming is waited for this long in all
 constexpr float kLeadStrayClusterYd = 10.0f;          // the party stands "together" when every far member is this close to their centre (#1031)
 constexpr float kSummonYd = 40.0f;                // at a gather's ceiling a bot this far that ...
@@ -874,7 +875,10 @@ constexpr float kStandPullMarginYd = 1.0f;
 constexpr std::uint32_t kStandPullAssistHoldMs = 120000;
 constexpr std::uint32_t kStandPullAssistEventMs = 5000;
 constexpr std::size_t kStandPullAssistBlockers = 3;
-constexpr float kStandPullAssistTravelYd = 16.0f;
+// Review r7: the helper's travel over that 2.25 s is bounded by this speed (a raw helper whose read moves faster is unread),
+// not by the 16 yd the first version assumed.
+constexpr float kStandPullAssistHelperYdS = 14.0f;
+constexpr float kStandPullAssistTravelYd = kStandPullAssistHelperYdS * 2.25f;
 // AiPlayerbot.DungeonRunStandPullPreCc: the move row before an authored stand-pull step (NextStandPull) ends at the
 // last point of its walk that stands outside the next row's pack (Facts::holdAheadReach), and that row's crowd
 // control goes out there: the party is still asleep in the pack's eyes when the sheep land, and only the walk in
@@ -3815,6 +3819,17 @@ struct Run
     float playerLedWalkX = 0.0f, playerLedWalkY = 0.0f, playerLedWalkZ = 0.0f;
     std::uint32_t walkTries = 0;
     std::uint32_t walkStillMs = 0;
+    // Review r5 H1: a direct walk that was interrupted (a resend refused, no order went out) is no longer exempt from the
+    // exact hop's landing, split, spread and launch checks; only movement under way keeps directUnderWay. A fresh walk
+    // clears it, and so does a resend whose order went out (Review r6): the lead bot is walking the gap again.
+    bool walkInterrupted = false;
+    // Review r7/r8: the plan row of a direct crossing a follower's hold refused as not-landed (the record). The row does not
+    // end until every member reads on the landing with a readable floor (NotLandedArrivalHeld), within kLandingHoldMs from
+    // the lead bot's arrival (notLandedMs, set only with a new record). The record ends when that is met, at its pause, and
+    // when a new crossing starts (a fresh WalkTo: every step change, resume, skip, wipe return and replan starts one); a
+    // stopped run is a new Run, and a stale row never matches the crossing row.
+    std::size_t notLandedRow = static_cast<std::size_t>(-1);
+    std::uint32_t notLandedMs = 0;
     // The core PathFinder's type for the last plain `cmd move` the run sent
     // (CommanderMove's check; NoteMovePathType), for the stuck note. Known:
     // a plain move was acked since the run started.
@@ -6717,6 +6732,61 @@ inline bool ExactHopMemberLanded(const MemberFact& m, const ExactHopLanding& h)
     return RemoteCommander::DirectLandedOnGround(m.x, m.y, m.z, h.x, h.y, h.z, kArriveYd, h.groundValid, h.groundZ);
 }
 
+// The exact hop's party state, shared by MoveStep and the direct resend check in WalkTo (review r5 H1): the
+// resolved landing floor and every living member classified landed (on the point the order carries, on its floor)
+// or not. `landedWho` and `notLandedWho` name them for the split pause.
+struct ExactHopPartyState
+{
+    ExactHopLanding hop;
+    bool landed = false;
+    bool notLanded = false;
+    std::string landedWho;
+    std::string notLandedWho;
+};
+
+inline ExactHopPartyState ExactHopPartyOf(const PlanStep& s, const Facts& f)
+{
+    ExactHopPartyState out;
+    out.hop = ExactHopLandingOf(s, f);
+    for (const MemberFact& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier)
+            continue;
+        if (ExactHopMemberLanded(m, out.hop))
+        {
+            out.landed = true;
+            out.landedWho += (out.landedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " +
+                Num(m.z);
+        }
+        else
+        {
+            out.notLanded = true;
+            out.notLandedWho += (out.notLandedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " +
+                Num(m.y) + " " + Num(m.z);
+        }
+    }
+    return out;
+}
+
+inline std::string ExactHopNoFloorNote(const PlanStep& s)
+{
+    return "the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) +
+        " is held: no verified landing floor under the point";
+}
+
+inline std::string ExactHopSplitNote(const PlanStep& s, ExactHopPartyState const& hop)
+{
+    return "the party is split before the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) + ": " +
+        hop.landedWho + " on the landing, " + hop.notLandedWho + " not";
+}
+
+inline std::string ExactHopLeadOffLaunchNote(const PlanStep& s, float launchYd, const PlanStep& l)
+{
+    return "the party is on the landing before the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) +
+        ": the lead bot is " + Num(launchYd) + " yd from the launch " + Num(l.x) + " " + Num(l.y) + " " + Num(l.z) +
+        "; not walking the party back";
+}
+
 // THE landing judgement, pure: the policy calls it with the facts' reads, the executor with its own on the order's
 // coordinates. `z` is the point's (rounded) z; the floor must lie inside kSkipFloorBelowYd / kSkipFloorAboveYd of it. With
 // the swim mode on an approach skip may land in non-damaging liquid (TeleportLandingLiquidOk); an ordinary rescue is dry.
@@ -7622,6 +7692,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.detour = false;
     r.walkTries = 0;
     r.walkStillMs = 0;
+    r.walkInterrupted = false;
     r.walkBestYd = 0.0f;
     r.walkX = r.walkY = r.walkZ = r.walkGoalZ = 0.0f;
     r.legOn = false;
@@ -8905,7 +8976,7 @@ inline bool HoldForDirectJoin(Run& r, const Facts& f)
 
 // The distance from (x,y,z) to the plan's nearest point (a step without a
 // point, 0 0 0, does not count); -1 for a plan without points.
-inline float PlanNearestYd(const Run& r, float x, float y, float z)
+TB_RUN_FN float PlanNearestYd(const Run& r, float x, float y, float z)
 {
     float best = -1.0f;
     if (!r.plan)
@@ -14962,6 +15033,79 @@ inline void TorchChainUnreadable(Run& r, Facts const& f, PlanStep const& s);
 inline bool TorchChainGoneHandled(Run& r, Facts const& f, PlanStep const& s, const std::string& answer,
     const char* logEvent);
 
+// Review r7: a direct crossing belongs to ONE plan row: the current step's, or the replayed row during a walk back.
+// The launch, landing, party check, resend, refusal and arrival of a crossing all read this row.
+inline std::size_t CrossingRow(const Run& r)
+{
+    return r.walkBack && r.plan && r.walkBackIdx < r.plan->steps.size() ? r.walkBackIdx : r.step;
+}
+
+// Review r7: the exact hop's party classification before every crossing (MoveStep, WalkBack and the resend check): the
+// landing floor must be verified, and a party with some members on the landing and some not is split (the pause names
+// who is where). `back` prefixes the walk back's pause texts. False: the run paused. `landed`: every member is on it.
+inline bool ExactHopClassify(Run& r, const Facts& f, const PlanStep& s, const std::string& back, bool& landed)
+{
+    landed = false;
+    ExactHopPartyState const hop = ExactHopPartyOf(s, f);
+    if (!hop.hop.groundValid)
+    {
+        Pause(r, back + ExactHopNoFloorNote(s));
+        return false;
+    }
+    if (hop.landed && hop.notLanded)
+    {
+        Pause(r, back + ExactHopSplitNote(s, hop));
+        return false;
+    }
+    landed = hop.landed;
+    return true;
+}
+
+// Review r7: the bounded 6 yd gather before a crossing of an exact hop with nobody landed (MoveStep and WalkBack). The
+// caller ends its tick. True when this call started the gather (its note is the caller's to write).
+inline bool ExactHopGather(Run& r, const Facts& f, const std::string& back, std::string& order)
+{
+    if (r.gatherWaived)
+    {
+        Pause(r, back + "the party did not gather within 6 yd before the exact hop (" + FarBotText(f) + ")");
+        return false;
+    }
+    if (r.phase != Phase::Gather)
+    {
+        EnterPhase(r, Phase::Gather);
+        r.note = back + "gathering the party within 6 yd before the exact hop";
+        r.gatherOrder = order = MoveOrder(f.leadX, f.leadY, f.leadZ, false);
+        SampleMembers(r, f);
+        return true;
+    }
+    if (r.phaseMs >= kGatherCapMs)
+        Pause(r, back + "the party did not gather within 6 yd before the exact hop after " +
+            std::to_string(kGatherCapMs / 1000) + " s (" + FarBotText(f) + ")");
+    return false;
+}
+
+// Review r6/r7: the lead bot of the direct crossing of row `idx` is over the gap: not yet landed (beyond kArriveYd of the
+// point) and, for an exact hop, off its launch (beyond kExactArriveYd); a plain move_direct has no launch, so its walk under
+// way (phase Walk to this point, not interrupted) that has left its start counts. Without facts: not.
+inline bool DirectLeadOverTheGap(const Run& r, const Facts* f, std::size_t idx)
+{
+    if (!f || !r.plan || idx >= r.plan->steps.size())
+        return false;
+    const PlanStep& s = r.plan->steps[idx];
+    if (ai::PlanDistance(f->leadX, f->leadY, f->leadZ, s.x, s.y, s.z) <= kArriveYd)
+        return false;
+    std::size_t const launch = ExactLaunch(r.plan, idx);
+    if (launch != static_cast<std::size_t>(-1))
+    {
+        const PlanStep& l = r.plan->steps[launch];
+        return ai::PlanDistance(f->leadX, f->leadY, f->leadZ, l.x, l.y, l.z) > kExactArriveYd;
+    }
+    if (r.phase != Phase::Walk || r.walkX != s.x || r.walkY != s.y || r.walkZ != s.z || r.walkInterrupted)
+        return false;
+    float const left = std::sqrt((f->leadX - s.x) * (f->leadX - s.x) + (f->leadY - s.y) * (f->leadY - s.y));
+    return left + kExactArriveYd < r.walkPlannedYd;
+}
+
 TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr)
 {
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
@@ -15697,6 +15841,34 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         return;
     }
     const PlanStep* s = Current(r);
+    // Review r5 H2: a direct step's follower order reported that the landing decision made when it was queued no
+    // longer held where it ran (the stay found the follower off the landing; TbOrders.cpp fail:not-landed). The order
+    // belongs to the crossing's own row (CrossingRow: a walk back's replayed row, whatever the current row is). With the
+    // lead bot over the gap or already arrived (the refusal came late) the refusal is put on record: the walk goes on
+    // (Begin would turn it back to the launch) and the row does not end until the party is verified on the landing
+    // (NotLandedArrivalHeld). On the launch the party is re-read and the crossing starts anew.
+    if (answer.compare(0, 11, "not-landed:") == 0 && order.size() > 7 && order.compare(order.size() - 7, 7, " direct") == 0 &&
+        r.plan && CrossingRow(r) < r.plan->steps.size() && r.plan->steps[CrossingRow(r)].kind == PlanStepKind::MoveDirect)
+    {
+        std::size_t const row = CrossingRow(r);
+        const PlanStep& cs = r.plan->steps[row];
+        if (facts && (ai::PlanDistance(facts->leadX, facts->leadY, facts->leadZ, cs.x, cs.y, cs.z) <= kArriveYd ||
+                DirectLeadOverTheGap(r, facts, row)))
+        {
+            if (r.notLandedRow != row)
+            {
+                r.notLandedRow = row;
+                r.notLandedMs = 0;
+            }
+            r.note = "direct step: " + answer + ": the walk goes on, the row ends when the party is on the landing";
+            return;
+        }
+        EnterPhase(r, Phase::Begin);
+        r.walkStillMs = 0;
+        r.walkInterrupted = true;
+        r.note = "direct step: " + answer + ": re-reading the party";
+        return;
+    }
     // A direct step (the step's own or a walk back's) refused because a
     // follower has no way onto the lead bot's line and no straight line of its
     // own (it stands over the navmesh hole the step before crossed, or was left
@@ -17250,12 +17422,108 @@ inline bool SwimWalkWentAway(const Run& r, const Facts& f, float x, float y, flo
     return dist > r.walkBestYd + kSwimAwayYd && StallDirectFits(f, x, y, z);
 }
 
+// Review r5 H1: before a direct walk's order is sent again (WalkTo's stall retry, a leg, the rest resend or the
+// partial-route resend), re-check the exact hop's landing floor, party split and spread, and the proved launch,
+// exactly as MoveStep does. False means no order goes out (r paused or reset to re-check/gather/launch recovery).
+// Review r6: `idx` is the plan row being walked (the current step, or walkBackIdx during a walk back), so a walk back
+// that replays an earlier hop is checked too; its pauses keep the walk back's own text.
+inline bool DirectResendAllowed(Run& r, const Facts& f, float x, float y, float z, bool direct, std::size_t idx)
+{
+    if (!direct || !r.plan || idx >= r.plan->steps.size())
+        return true;
+    const PlanStep& s = r.plan->steps[idx];
+    if (s.kind != PlanStepKind::MoveDirect || s.x != x || s.y != y || s.z != z)
+        return true;
+    std::string const back = r.walkBack && idx == r.walkBackIdx ? "walk back: " : "";
+    if (ExactLaunchBroken(r.plan, idx))
+    {
+        Pause(r, back + ExactLaunchBrokenNote(idx));
+        return false;
+    }
+    bool const crossed = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kArriveYd;
+    if (crossed)
+        return true;
+    bool exactPartyLanded = false;
+    if (!f.raid.on && s.exactLaunch && !ExactHopClassify(r, f, s, back, exactPartyLanded))
+        return false;
+    std::size_t const launch = ExactLaunch(r.plan, idx);
+    if (launch != static_cast<std::size_t>(-1))
+    {
+        const PlanStep& l = r.plan->steps[launch];
+        float const launchYd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, l.x, l.y, l.z);
+        if (r.exactProved != launch || launchYd > kExactArriveYd)
+        {
+            if (exactPartyLanded && launchYd > kExactArriveYd)
+            {
+                Pause(r, back + ExactHopLeadOffLaunchNote(s, launchYd, l));
+                return false;
+            }
+            r.exactProved = static_cast<std::size_t>(-1);
+            EnterPhase(r, Phase::Begin);
+            r.walkStillMs = 0;
+            r.walkInterrupted = true;
+            return false;
+        }
+    }
+    if (!f.raid.on && s.exactLaunch && !exactPartyLanded && ExactHopSpreadYd(f) > 6.0f)
+    {
+        EnterPhase(r, Phase::Begin);
+        r.walkStillMs = 0;
+        r.walkInterrupted = true;
+        return false;
+    }
+    return true;
+}
+
+// Review r7/r8: a crossing with a refusal on record (Run::notLandedRow) ends only when EVERY living member reads on the
+// landing (ExactHopMemberLanded) with a readable floor, re-read each tick; a member in the air counts as missing. Its own
+// budget, kLandingHoldMs from the lead bot's arrival (Run::notLandedMs), then the run pauses naming all missing members.
+// True: the arrival is held.
+inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt)
+{
+    if (r.notLandedRow == static_cast<std::size_t>(-1))
+        return false;
+    std::size_t const row = r.notLandedRow;
+    if (!r.plan || row != CrossingRow(r) || row >= r.plan->steps.size() ||
+        r.plan->steps[row].kind != PlanStepKind::MoveDirect)
+    {
+        r.notLandedRow = static_cast<std::size_t>(-1);
+        return false;
+    }
+    const PlanStep& s = r.plan->steps[row];
+    ExactHopLanding const hop = ExactHopLandingOf(s, f);
+    std::string missing;
+    for (const MemberFact& m : f.members)
+        if (!m.name.empty() && m.name != f.carrier && (!hop.groundValid || m.airborne || !ExactHopMemberLanded(m, hop)))
+            missing += (missing.empty() ? "" : ", ") + m.name;
+    if (hop.groundValid && missing.empty())
+    {
+        r.notLandedRow = static_cast<std::size_t>(-1);
+        return false;
+    }
+    std::string const what = hop.groundValid ? missing + " not on the landing"
+                                             : std::string("no readable floor under the landing") +
+            (missing.empty() ? std::string() : " (" + missing + ")");
+    r.notLandedMs += dt;
+    if (r.notLandedMs >= kLandingHoldMs)
+    {
+        r.notLandedRow = static_cast<std::size_t>(-1);
+        Pause(r, "direct step to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) + ": " + what + " after " +
+            std::to_string(kLandingHoldMs / 1000) + " s (a follower's hold answered not-landed)");
+        return true;
+    }
+    r.note = "direct step: waiting for the party on the landing: " + what;
+    return true;
+}
+
 // Walks the party to a point. True once the lead bot is there; otherwise
 // `order` may hold the move to send. Pauses after kWalkTries moves without
 // progress.
 TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool direct, std::uint32_t dt,
     std::string& order, float arriveYd = kArriveYd, bool tankOnly = false)
 {
+    // The plan row a direct crossing and its resends belong to: the current step's, or the walk back's row (Review r7).
+    std::size_t const crossRow = CrossingRow(r);
     float const goalZ = WalkGoalZ(f, x, y, z);
     auto const moveOrd = [&](float px, float py, float pz, bool pd)
     {
@@ -17269,6 +17537,8 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
     // or, for a stalled arrival short of it (a point off the mesh), its own spot.
     auto arrived = [&](float ax, float ay, float az)
     {
+        if (direct && NotLandedArrivalHeld(r, f, dt))
+            return false;
         r.speedLeash = false;
         r.speedLeashMs = 0;
         r.legOn = false;
@@ -17296,6 +17566,8 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
         r.walkGoalZ = goalZ;
         r.walkTries = 1;
         r.walkStillMs = 0;
+        r.walkInterrupted = false;
+        r.notLandedRow = static_cast<std::size_t>(-1);
         r.walkBestYd = dist;
         r.walkPlannedYd = std::sqrt((x - f.leadX) * (x - f.leadX) + (y - f.leadY) * (y - f.leadY));
         r.swimDirectTried = false;
@@ -17392,6 +17664,10 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
     }
     if (r.legOn && (toLeg <= kArriveYd || (r.legStartYd - toLeg >= kLegProgressYd && r.walkStillMs >= kShortStallMs)))
     {
+        if (!DirectResendAllowed(r, f, x, y, z, direct, crossRow))
+            return false;
+        if (direct)
+            r.walkInterrupted = false; // the order goes out: the walk is under way (Review r6)
         r.legOn = false;
         r.legSwim = false;
         r.walkStillMs = 0;
@@ -17417,12 +17693,21 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
     float const stallYd = direct ? dist : StandDistance(f.leadX, f.leadY, f.leadZ, x, y, goalZ);
     if (!settleWalk && !direct && r.walkStillMs >= kShortStallMs && stallYd <= stalledArriveYd)
         return arrived(f.leadX, f.leadY, f.leadZ);
-    if (!settleWalk && r.walkStillMs >= kWalkRetryMs && stallYd <= stalledArriveYd)
+    // Review r8: an exact hop, and a crossing with a refusal on record, arrive only by the normal radius: a stall short of
+    // it goes to the guarded retry or pause below, never to an arrival.
+    bool const strictArrival = direct && r.plan && crossRow < r.plan->steps.size() &&
+        r.plan->steps[crossRow].x == x && r.plan->steps[crossRow].y == y && r.plan->steps[crossRow].z == z &&
+        (r.plan->steps[crossRow].exactLaunch || r.notLandedRow == crossRow);
+    if (!settleWalk && !strictArrival && r.walkStillMs >= kWalkRetryMs && stallYd <= stalledArriveYd)
         return arrived(f.leadX, f.leadY, f.leadZ);
     // The first walk after a rest that the lead bot has not started (Run::restWalkDue, RestWalkResendDue): sent
     // again once, the glue standing the lead bot up first (Run::leadWalkReset). Not a try.
     if (RestWalkResendDue(r, f))
     {
+        if (!DirectResendAllowed(r, f, x, y, z, direct, crossRow))
+            return false;
+        if (direct)
+            r.walkInterrupted = false; // the order goes out: the walk is under way (Review r6)
         r.restWalkDue = false;
         r.leadWalkReset = true;
         r.walkStillMs = 0;
@@ -17460,6 +17745,10 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
             if (f.stallGuards && r.walkPathPartial && StallPartialBudgetLeft(r, x, y, goalZ) &&
                 r.walkPartialSeen != r.walkPartialSeenAtLastResend)
             {
+                if (!DirectResendAllowed(r, f, x, y, z, direct, crossRow))
+                    return false;
+                if (direct)
+                    r.walkInterrupted = false; // the order goes out: the walk is under way (Review r6)
                 r.walkPartialSeenAtLastResend = r.walkPartialSeen; // one extra try per answer: a refused resend cannot loop
                 r.walkStillMs = 0;
                 r.legOn = false; // the walk's own point goes out again: no leg is under way
@@ -17486,12 +17775,16 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
                 StuckNote(r, f));
             return false;
         }
+        if (!DirectResendAllowed(r, f, x, y, z, direct, crossRow))
+            return false;
         ++r.walkTries;
         r.walkStillMs = 0;
         // The retry re-sends the walk's own point: a leg that stalled is over (a refusal cuts a new one), so a swim
         // walk's straight move is not held off for the rest of the walk (SwimWalkWentAway gates on legOn).
         r.legOn = false;
         r.legSwim = false;
+        if (direct)
+            r.walkInterrupted = false; // the order goes out: the walk is under way (Review r6)
         order = moveOrd(x, y, goalZ, direct);
     }
     return false;
@@ -29500,6 +29793,18 @@ inline bool ResendBound(Run& r, const Facts& f)
     if (r.resends <= kWalkBackResends)
         return false;
     r.resends = 0;
+    // Review r7: an exact hop the lead bot has not crossed is never passed: the party would go on from the wrong side of the gap.
+    if (r.plan && r.walkBackIdx < r.plan->steps.size())
+    {
+        const PlanStep& hop = r.plan->steps[r.walkBackIdx];
+        if (hop.kind == PlanStepKind::MoveDirect && hop.exactLaunch &&
+            ai::PlanDistance(f.leadX, f.leadY, f.leadZ, hop.x, hop.y, hop.z) > kArriveYd)
+        {
+            Pause(r, "walk back: the exact hop of step " + std::to_string(r.walkBackIdx + 1) + " was tried " +
+                std::to_string(kWalkBackResends) + " times from this spot and is not crossed: it is not passed");
+            return true;
+        }
+    }
     r.note = "walk back: the point of step " + std::to_string(r.walkBackIdx + 1) + " was tried " +
         std::to_string(kWalkBackResends) + " times from this spot: on to the next";
     NextWalkBackPoint(r); // clears the island suspicion too
@@ -31148,7 +31453,8 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
     if (p.kind == PlanStepKind::MoveDirect)
     {
         std::size_t const launch = ExactLaunch(r.plan, r.walkBackIdx);
-        bool const directUnderWay = r.phase == Phase::Walk && r.walkX == p.x && r.walkY == p.y && r.walkZ == p.z;
+        bool const directUnderWay = r.phase == Phase::Walk && r.walkX == p.x && r.walkY == p.y && r.walkZ == p.z &&
+            !r.walkInterrupted;
         bool const crossed = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z) <= kArriveYd;
         if (launch != static_cast<std::size_t>(-1) && !directUnderWay && !crossed)
         {
@@ -31362,14 +31668,30 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
         return true;
     }
     std::size_t const launch = ExactLaunch(r.plan, r.walkBackIdx);
+    // Review r7: every crossing of an exact hop in a walk back is classified and gathered as the forward step's is
+    // (MoveStep): a member already on the landing is never recalled across, a split party pauses naming who is where, and
+    // nobody landed with the party spread more than 6 yd gathers first, bounded. The walk under way is not interrupted.
+    bool const backCrossed = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z) <= kArriveYd;
+    bool const backUnderWay = r.phase == Phase::Walk && r.walkX == p.x && r.walkY == p.y && r.walkZ == p.z &&
+        !r.walkInterrupted;
+    bool const backExact = direct && p.exactLaunch && !f.raid.on && !backUnderWay && !backCrossed &&
+        DirectStillToCross(r, r.walkBackIdx);
+    bool exactPartyLanded = false;
+    if (backExact && !ExactHopClassify(r, f, p, "walk back: ", exactPartyLanded))
+        return true;
     if (launch != static_cast<std::size_t>(-1) &&
         !(r.phase == Phase::Walk && r.walkX == p.x && r.walkY == p.y && r.walkZ == p.z) &&
         ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z) > kArriveYd)
     {
         const PlanStep& l = r.plan->steps[launch];
-        if (r.exactProved != launch ||
-            ai::PlanDistance(f.leadX, f.leadY, f.leadZ, l.x, l.y, l.z) > kExactArriveYd)
+        float const launchYd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, l.x, l.y, l.z);
+        if (r.exactProved != launch || launchYd > kExactArriveYd)
         {
+            if (exactPartyLanded && launchYd > kExactArriveYd)
+            {
+                Pause(r, "walk back: " + ExactHopLeadOffLaunchNote(p, launchYd, l));
+                return true;
+            }
             r.exactProved = static_cast<std::size_t>(-1);
             r.note = "walk back: to the exact point of step " + std::to_string(launch + 1) + " before its direct step";
             if (ExactWalkTo(r, f, launch, dt, order))
@@ -31377,7 +31699,12 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
             return true;
         }
     }
-    if (direct && r.phase != Phase::Walk && !DirectGathered(f) && !r.gatherWaived)
+    if (backExact && !exactPartyLanded && ExactHopSpreadYd(f) > 6.0f)
+    {
+        ExactHopGather(r, f, "walk back: ", order);
+        return true;
+    }
+    if (direct && r.phase != Phase::Walk && !DirectGathered(f) && !r.gatherWaived && !exactPartyLanded)
     {
         if (r.phase != Phase::Gather)
         {
@@ -37910,7 +38237,8 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     if (s.kind == PlanStepKind::MoveDirect)
     {
         std::size_t const launch = ExactLaunch(r.plan, r.step);
-        bool const directUnderWay = r.phase == Phase::Walk && r.walkX == s.x && r.walkY == s.y && r.walkZ == s.z;
+        bool const directUnderWay = r.phase == Phase::Walk && r.walkX == s.x && r.walkY == s.y && r.walkZ == s.z &&
+            !r.walkInterrupted;
         bool const crossed = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kArriveYd;
         if (launch != static_cast<std::size_t>(-1) && !directUnderWay && !crossed)
         {
@@ -38026,7 +38354,8 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
         return;
     }
     std::size_t const launch = ExactLaunch(r.plan, r.step);
-    bool const directUnderWay = r.phase == Phase::Walk && r.walkX == s.x && r.walkY == s.y && r.walkZ == s.z;
+    bool const directUnderWay = r.phase == Phase::Walk && r.walkX == s.x && r.walkY == s.y && r.walkZ == s.z &&
+        !r.walkInterrupted;
     bool const crossed = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kArriveYd;
     bool exactPartyLanded = false;
     // A move_hop_exact takes one bot's line: every living bot within 6 yd of the lead bot before it goes out
@@ -38035,41 +38364,9 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     // floor) is never recalled across. A split party pauses naming who is where at any spread; when every member has
     // landed the join checks go on without a gather. The 6 yd threshold is only for starting the gather when nobody
     // has landed yet.
-    if (!f.raid.on && s.exactLaunch && !directUnderWay && !crossed)
-    {
-        ExactHopLanding const hop = ExactHopLandingOf(s, f);
-        if (!hop.groundValid)
-        {
-            Pause(r, "the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) +
-                " is held: no verified landing floor under the point");
-            return;
-        }
-        bool landed = false, notLanded = false;
-        std::string landedWho, notLandedWho;
-        for (const MemberFact& m : f.members)
-        {
-            if (m.name.empty() || m.name == f.carrier)
-                continue;
-            if (ExactHopMemberLanded(m, hop))
-            {
-                landed = true;
-                landedWho += (landedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z);
-            }
-            else
-            {
-                notLanded = true;
-                notLandedWho += (notLandedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z);
-            }
-        }
-        if (landed && notLanded)
-        {
-            Pause(r, "the party is split before the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) + ": " +
-                landedWho + " on the landing, " + notLandedWho + " not");
-            return;
-        }
-        if (landed)
-            exactPartyLanded = true; // every member is on the landing: no gather, the direct step's join checks go on
-    }
+    if (!f.raid.on && s.exactLaunch && !directUnderWay && !crossed &&
+        !ExactHopClassify(r, f, s, std::string(), exactPartyLanded)) // landed: no gather, the direct step's join checks go on
+        return;
     if (launch != static_cast<std::size_t>(-1) && !directUnderWay && !crossed)
     {
         const PlanStep& l = r.plan->steps[launch];
@@ -38078,9 +38375,7 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
         {
             if (exactPartyLanded && launchYd > kExactArriveYd)
             {
-                Pause(r, "the party is on the landing before the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) +
-                    ": the lead bot is " + Num(launchYd) + " yd from the launch " + Num(l.x) + " " + Num(l.y) + " " + Num(l.z) +
-                    "; not walking the party back");
+                Pause(r, ExactHopLeadOffLaunchNote(s, launchYd, l));
                 return;
             }
             r.exactProved = static_cast<std::size_t>(-1);
@@ -38109,27 +38404,9 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     // gather on the lead bot; once close, the direct step's own join checks go on as before.
     if (!f.raid.on && s.exactLaunch && !directUnderWay && !crossed && !exactPartyLanded && ExactHopSpreadYd(f) > 6.0f)
     {
-        if (r.gatherWaived)
-        {
-            Pause(r, "the party did not gather within 6 yd before the exact hop (" + FarBotText(f) + ")");
-            return;
-        }
-        else if (r.phase != Phase::Gather)
-        {
-            EnterPhase(r, Phase::Gather);
+        if (ExactHopGather(r, f, std::string(), order))
             note("gathering the party within 6 yd before the exact hop");
-            r.gatherOrder = order = MoveOrder(f.leadX, f.leadY, f.leadZ, false);
-            SampleMembers(r, f);
-            return;
-        }
-        else if (r.phaseMs >= kGatherCapMs)
-        {
-            Pause(r, "the party did not gather within 6 yd before the exact hop after " +
-                std::to_string(kGatherCapMs / 1000) + " s (" + FarBotText(f) + ")");
-            return;
-        }
-        else
-            return;
+        return;
     }
     // A direct step takes the lead bot's line: the party gathers on it first
     // (`cmd move ... direct` refuses while a bot has no way to the lead's spot).

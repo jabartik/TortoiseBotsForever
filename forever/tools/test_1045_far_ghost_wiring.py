@@ -80,16 +80,30 @@ class FarGhostWiring(unittest.TestCase):
         self.assertIn("!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue", far)
         self.assertIn("h4::TeleportBotNextTo(bot, lead, true, line, nullptr, false, false, true, false, false)", far)
         self.assertNotIn("TeleportBotNextTo(bot, lead, false", far)
-        # the full wipe's ghost: the run map and copy, the script entrance on that map, a clear live read, then the
-        # ghost teleport; missing, unread, held or refused keeps ghost and corpse
+        # the full wipe's ghost: the run map and copy, the validated corpse-door selection and entrance fallback
+        # checked against the run's wing, a clear live read, then the ghost teleport; missing, unread, held or
+        # refused keeps ghost and corpse
         wipe = requests[requests.index("bool const runCopy ="):]
         self.assertIn("ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId)", requests)
         self.assertIn("bool const runCopy = rec.run.plan && rec.instanceId && t.inRunInstance;", wipe)
         self.assertIn("bot->GetInstanceScript()", wipe)
-        self.assertIn("sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation())", wipe)
+        self.assertIn("Corpse* const corpse = bot->GetCorpse();", wipe)
+        self.assertIn("ai::PickRepopEntrance(bot, rec.run.plan->map,", wipe)
+        self.assertIn("ai::MapEntranceFallbackDoor(bot)", wipe)
+        self.assertIn("ghostrescue::DoorOnRunWing(", wipe)
+        # Review r8: one entrance for the whole party per wipe, from the lead bot's corpse, kept until the regroup ends
+        self.assertIn("uint32 door = rec.ghostRescueDoor;", wipe)
+        self.assertIn("lead->GetCorpse()", wipe)
+        self.assertIn("rec.ghostRescueDoor = ghostrescue::WipeEntranceDoor(rec.ghostRescueDoor, door);", wipe)
+        self.assertIn("DungeonRun::PlanNearestYd(rec.run, entrance->Loc.GetPositionX(),", wipe)
         self.assertIn("entrance->Loc.GetMapId() != rec.run.plan->map", wipe)
         self.assertIn("entrance->Loc.GetPositionX(), entrance->Loc.GetPositionY(),", wipe)
+        self.assertIn("pending.x = entrance->Loc.GetPositionX();", wipe)
+        self.assertIn("pending.y = entrance->Loc.GetPositionY();", wipe)
+        self.assertIn("pending.z = entrance->Loc.GetPositionZ();", wipe)
         self.assertLess(wipe.index("NearestPointHostile(lead,"), wipe.index("bot->TeleportTo(entrance->Loc)"))
+        self.assertIn("NearestPointHostile(lead, pending.x, pending.y, pending.z",
+                      arrivals)
         self.assertIn("if (!read)", wipe)
         self.assertIn("if (held)", wipe)
         self.assertIn("if (!bot->TeleportTo(entrance->Loc))", wipe)
