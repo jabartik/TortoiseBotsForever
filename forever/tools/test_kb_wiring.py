@@ -199,13 +199,13 @@ def check_ground(pure, thrown, brain, brain_h):
         raise AssertionError("the carried apex uses a zero sentinel: an apex at or below 0 is real")
     if "record.carryApex = true;" not in drop:
         raise AssertionError("the grounding drop does not set the carried apex")
-    if ("inline bool FinishedReplacement(bool sameInstance, bool teleporting, bool flyingNow, bool fallSpline, bool moved)" not in pure or
-            "return moved && sameInstance && !teleporting && !flyingNow && !fallSpline;" not in pure):
+    if ("inline bool FinishedReplacement(bool sameInstance, bool teleporting, bool flyingNow, bool fallSpline, bool moved, bool fallWasIntoWater)" not in pure or
+            "return moved && sameInstance && !teleporting && !flyingNow && !fallSpline && !fallWasIntoWater;" not in pure):
         raise AssertionError("TbThrownPure.h misses the replacement that finished between watcher updates")
     if ("inline void SeedFinishedReplacement(State& state, Sample const& s, float apexZ)" not in pure or
             "state.apexZ = apexZ;" not in pure):
         raise AssertionError("TbThrownPure.h misses the landing seed for a finished replacement")
-    if ("kb::FinishedReplacement(sameInstance, teleported, flyingNow, fallSpline, moved)" not in drop or
+    if ("kb::FinishedReplacement(sameInstance, teleported || fellTooFast, flyingNow, fallSpline, moved, record.groundIntoWater)" not in drop or
             "kb::SeedFinishedReplacement(record.flight, sample, finishedApex);" not in drop):
         raise AssertionError("a replacement knockback that finished between watcher updates is not landed from the carried apex")
     if "if (landZ - f.liquidLevel > jumpHeightLimit)" not in pure:
@@ -538,8 +538,14 @@ def mutation_proofs():
         ("ground: finished replacement not landed", lambda: check_ground(
             PURE, THROWN.replace("kb::SeedFinishedReplacement(record.flight, sample, finishedApex);", ""), BRAIN, BRAIN_H)),
         ("ground: finished replacement predicate", lambda: check_ground(
-            PURE.replace("return moved && sameInstance && !teleporting && !flyingNow && !fallSpline;", "return false;"),
+            PURE.replace("return moved && sameInstance && !teleporting && !flyingNow && !fallSpline && !fallWasIntoWater;", "return false;"),
             THROWN, BRAIN, BRAIN_H)),
+        ("ground: finished replacement after a missed teleport flag", lambda: check_ground(
+            PURE, THROWN.replace("kb::FinishedReplacement(sameInstance, teleported || fellTooFast,", "kb::FinishedReplacement(sameInstance, teleported,"),
+            BRAIN, BRAIN_H)),
+        ("ground: finished replacement after a fall into water", lambda: check_ground(
+            PURE, THROWN.replace("flyingNow, fallSpline, moved, record.groundIntoWater)", "flyingNow, fallSpline, moved, false)"),
+            BRAIN, BRAIN_H)),
         ("ground: rethrow apex not taken", lambda: check_ground(
             PURE, THROWN.replace("record.flight.apexZ = std::max(record.flight.apexZ, interruptedApex);", ""), BRAIN, BRAIN_H)),
         ("ground: carry sentinel", lambda: check_ground(

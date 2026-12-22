@@ -353,7 +353,9 @@ void FinishPendingAtShutdown()
     State& s = S();
     for (auto const& [key, pending] : s.pending)
     {
-        DropForcedRole(pending.owner, pending.member);
+        // Ownership first, as in ReleaseMember: a bot another party or master took meanwhile keeps the role that holder set.
+        if (ListingOwns(FactsFor(pending.owner, pending.member)))
+            DropForcedRole(pending.owner, pending.member);
         ObjectGuid const master = BotMgr::Instance().MasterOf(pending.member);
         if (OwnsMaster(pending.owner, master))
             BotMgr::Instance().SetMaster(pending.member, ObjectGuid::Empty);

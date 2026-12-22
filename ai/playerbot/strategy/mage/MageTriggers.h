@@ -392,8 +392,10 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            if (UpkeepWaitsForDrink(
-                    sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true),
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
                     ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
                     AI_VALUE(bool, "rest to full"),
                     bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),
@@ -410,8 +412,10 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            if (UpkeepWaitsForDrink(
-                    sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true),
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
                     ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
                     AI_VALUE(bool, "rest to full"),
                     bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),

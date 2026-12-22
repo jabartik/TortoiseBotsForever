@@ -341,10 +341,12 @@ inline bool RethrowCarriesApex(bool sameInstance, bool teleporting, bool flyingN
 
 // A replacement knockback that started and finished between two watcher updates: the bot is no longer flying and no falling spline
 // is running, but it left the fall's column on the same map and instance without a teleport. The carried apex still applies to
-// its landing. A teleport, another map or instance, the fall itself, and a flight still in the air never take this path.
-inline bool FinishedReplacement(bool sameInstance, bool teleporting, bool flyingNow, bool fallSpline, bool moved)
+// its landing. A teleport, another map or instance, the fall itself, and a flight still in the air never take this path. A fall
+// that was grounded into water ended there unseen (its own landing is not charged): a bot found on dry ground later was moved on by
+// something else, and the old apex is no charge for that move.
+inline bool FinishedReplacement(bool sameInstance, bool teleporting, bool flyingNow, bool fallSpline, bool moved, bool fallWasIntoWater)
 {
-    return moved && sameInstance && !teleporting && !flyingNow && !fallSpline;
+    return moved && sameInstance && !teleporting && !flyingNow && !fallSpline && !fallWasIntoWater;
 }
 
 // Turn a replacement that finished between watcher updates into one landing sample at where the bot is: the state starts a flight

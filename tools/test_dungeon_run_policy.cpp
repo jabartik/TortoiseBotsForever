@@ -15567,10 +15567,65 @@ static void TestGossipWaitsForAnNpcOnItsWay()
             }
             CHECK(r.state == State::Running && r.gossipNoNpcMs == 60000u);
             f.anyInCombat = false;
+            f.carrierBusy = false;
             f.taskReply = 0;
-            Tick(r, f); // the fight-end tick reaches GossipStep and its deadline
+            // The fight-end tick reaches GossipStep with the timeout spent: one last ask goes out before the pause (the NPC may
+            // have arrived during the fight); the pause follows the refusal of that ask.
+            std::string const last = Tick(r, f);
+            CHECK(last == "gossip 7607 Tanky 1");
+            CHECK(r.state == State::Running && r.step == 0 && r.gossipLastAsked);
+            OrderRefused(r, last, nobody);
             CHECK(r.state == State::Paused && r.step == 0);
             CHECK(r.note.find("came within 40 yd in 60 s") != std::string::npos);
+        }
+        {
+            // The last ask finds the NPC: the step ends done, no pause.
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            f.anyInCombat = false;
+            f.carrierBusy = false;
+            f.taskReply = 0;
+            std::string const last = Tick(r, f);
+            CHECK(last == "gossip 7607 Tanky 1" && r.state == State::Running);
+            f.taskReply = 1;
+            Tick(r, f);
+            CHECK(r.state != State::Paused && r.step == 1);
+        }
+        {
+            // Exactly one last ask: an unanswered one is waited for 10 s, then the run pauses; no second ask goes out.
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            f.anyInCombat = false;
+            f.carrierBusy = false;
+            int asks = 0;
+            for (int i = 0; i < 30 && r.state == State::Running; ++i)
+            {
+                f.taskReply = 0;
+                if (!Tick(r, f).empty())
+                    ++asks;
+            }
+            CHECK(asks == 1);
+            CHECK(r.state == State::Paused && r.step == 0);
         }
         {
             FightClockGuard guard(true);

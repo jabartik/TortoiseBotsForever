@@ -90,6 +90,9 @@ class MealActionWiring(unittest.TestCase):
                 block = block[:next_cls]
             body = function_body(block, "bool IsActive() override")
             self.assertIn("UpkeepWaitsForDrink(", body, cls)
+            # The key is asked before any inventory lookup: with it off, a trigger check reads no inventory.
+            self.assertIn("drinkFirst && UpkeepWaitsForDrink(", body, cls)
+            self.assertLess(body.index("bool const drinkFirst = "), body.index("AI_VALUE"), cls)
             self.assertRegex(body, r'GetBoolDefault\("TortoiseBots\.Run\.RestDrinkFirst"\s*,\s*false',
                              cls)
         conf = CONF.read_text(encoding="utf-8")

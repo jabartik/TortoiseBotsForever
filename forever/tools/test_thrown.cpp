@@ -558,12 +558,22 @@ static void TestRethrowCarriesApex()
 // another map or instance, the fall itself, and a flight still in the air are not this case.
 static void TestFinishedReplacementSeenAsLanding()
 {
-    CHECK(kb::FinishedReplacement(true, false, false, false, true));
-    CHECK(!kb::FinishedReplacement(true, false, false, false, false));  // still on the fall's column: no move to charge
-    CHECK(!kb::FinishedReplacement(true, true, false, false, true));    // a teleport never carries
-    CHECK(!kb::FinishedReplacement(false, false, false, false, true));  // another map or instance is not this throw
-    CHECK(!kb::FinishedReplacement(true, false, true, false, true));    // still flying: the Start path carries it
-    CHECK(!kb::FinishedReplacement(true, false, false, true, true));    // the grounding fall is not a re-throw
+    CHECK(kb::FinishedReplacement(true, false, false, false, true, false));
+    CHECK(!kb::FinishedReplacement(true, false, false, false, false, false));  // still on the fall's column: no move to charge
+    CHECK(!kb::FinishedReplacement(true, true, false, false, true, false));    // a teleport never carries
+    CHECK(!kb::FinishedReplacement(false, false, false, false, true, false));  // another map or instance is not this throw
+    CHECK(!kb::FinishedReplacement(true, false, true, false, true, false));    // still flying: the Start path carries it
+    CHECK(!kb::FinishedReplacement(true, false, false, true, true, false));    // the grounding fall is not a re-throw
+    // A fall grounded into water finished unseen: a bot found on dry ground later is not charged the old apex.
+    CHECK(!kb::FinishedReplacement(true, false, false, false, true, true));
+    // The teleport flag can be missed: a drop no fall could have made counts as the teleport (the call site passes both).
+    {
+        bool const flagMissed = false;
+        bool const fellTooFast = kb::FasterThanAFall(20.0f, 0.0f, 100);
+        CHECK(fellTooFast);
+        CHECK(kb::FinishedReplacement(true, flagMissed, false, false, true, false));                  // the old call: a landing is seeded
+        CHECK(!kb::FinishedReplacement(true, flagMissed || fellTooFast, false, false, true, false));  // the fixed call: none
+    }
     kb::Sample ground = Ground(1, 429, 18.0f, 10.0f, -3.4f, 2500);
     kb::State state;
     kb::SeedFinishedReplacement(state, ground, 20.0f);

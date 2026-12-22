@@ -174,6 +174,8 @@ class Wiring(unittest.TestCase):
         body = self.hooks[finish:self.hooks.index("// Followers first", finish)]
         self.assertIn("DropForcedRole(pending.owner, pending.member);", body)
         self.assertLess(body.index("DropForcedRole("), body.index("BotMgr::Instance().MasterOf(pending.member)"))
+        # A bot another party or master took meanwhile keeps the role its new holder set: the role goes back only while the listing owns it.
+        self.assertLess(body.index("if (ListingOwns(FactsFor(pending.owner, pending.member)))"), body.index("DropForcedRole("))
         self.assertIn("if (OwnsMaster(pending.owner, master))", body)
         self.assertIn("BotMgr::Instance().SetMaster(pending.member, ObjectGuid::Empty);", body)
         self.assertIn("s.pending.clear();", body)

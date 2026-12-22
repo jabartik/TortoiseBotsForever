@@ -4593,6 +4593,9 @@ struct Run
     std::uint32_t gossipNoNpcMs = 0;
     std::uint32_t gossipRetryMs = 0;
     bool gossipNoNpcWaiting = false;
+    // TortoiseBots.Run.GossipWaitCountsFight: the one last ask after the clock spent the row's timeout (a fight may have used it
+    // up while the NPC arrived). Once armed it is not armed again; gossipRetryMs bounds how long its answer is waited for.
+    bool gossipLastAsked = false;
     std::string gossipNpcWhere; // #1018: where the module's last no-npc answer says the NPC stands alive (the instance script's words), "" none
     // The quest step's own run (QuestStep): the plan step it belongs to, the turn-ins done, whether the next order is the
     // vendor buy, whether the party's hold (passive: no auto-attack, no AoE, no pull) went out for this row, and whether
@@ -7600,6 +7603,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.gossipNoNpcMs = 0;
     r.gossipRetryMs = 0;
     r.gossipNoNpcWaiting = false;
+    r.gossipLastAsked = false;
     r.gossipNpcWhere.clear();
     r.quest = Run::Quest();
     r.taskBot.clear();
@@ -41579,7 +41583,26 @@ inline void GossipStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t 
         GossipNoNpcClockTick(r, f, s, dt);
     // One deadline from the first refusal, whatever the step is doing: a retry in flight that nobody answers, a busy carrier and the gaps
     // between orders all run into it (an answer that arrives this tick is read first: a refusal goes through GossipWaitForNpc, an ACK ends the step).
-    if (r.gossipNoNpcSince && f.taskReply == 0 && r.gossipNoNpcMs >= s.timeoutS * 1000)
+    bool timeoutSpent = r.gossipNoNpcSince && f.taskReply == 0 && r.gossipNoNpcMs >= s.timeoutS * 1000;
+    if (timeoutSpent && Tuning().gossipWaitCountsFight)
+    {
+        // TortoiseBots.Run.GossipWaitCountsFight: a fight may have spent the whole timeout while the NPC arrived, so the first quiet tick
+        // asks once more before the pause (exactly once per step; the retry wait is skipped). The ask's answer is waited for
+        // 2 * kGossipNpcRetryMs, a busy carrier included; a refusal then pauses at once (GossipWaitForNpc, the clock is spent).
+        if (!r.gossipLastAsked)
+        {
+            r.gossipLastAsked = true;
+            r.gossipRetryMs = 0;
+            r.gossipNoNpcWaiting = false;
+            timeoutSpent = false;
+        }
+        else if (r.gossipRetryMs < 2 * kGossipNpcRetryMs)
+        {
+            r.gossipRetryMs += dt;
+            timeoutSpent = false;
+        }
+    }
+    if (timeoutSpent)
     {
         GossipNpcWaitedOut(r, s);
         return;
