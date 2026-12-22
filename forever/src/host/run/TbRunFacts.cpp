@@ -2672,6 +2672,8 @@ public:
         // #1265: a zero-match step's owned (shared) spawns are authored too, or the pull read calls the pack Left and never pulls it.
         for (StepPackSpawn const& sp : _packSpawnRows)
             _authored[sp.entry].insert(sp.spawnId);
+        // #1265: a row that owns its pack through the run's binding binds its fresh targets to those spawns, also inside the radius.
+        _sharedStrict = step->kind == ai::PlanStepKind::Pull && c.rec->repullShared.count({ step->leg, step->seq }) != 0;
         // A wait_clear row guards the pack the pull row before it took (its exactly matched spawns, wherever they stand)
         // and every indexed spawn inside its own radius. The spawn bound is by spawn id, not by what a scan near the lead
         // saw (the Gnomeregan wall's 6232: a follower of a waypoint leader, 20 yd off its spawn, read as roaming).
@@ -3266,10 +3268,19 @@ public:
                 o.protectionCleared = _c.lead->IsValidAttackTarget(creature) &&
                     !creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) && (!step->param || !creature->HasAura(step->param));
             auto const authored = _authored.find(o.entry);
-            if (authored != _authored.end())
+            // #1265: the strictness belongs to the ROW: with a binding every entry the row lists is strict, an entry of no bound
+            // spawn too (its creatures are foreign, none is authored).
+            if (authored != _authored.end() || _sharedStrict)
             {
                 o.stepAuthoredSpawn = true;
-                o.authoredSpawn = authored->second.count(creature->GetSpawnId()) != 0;
+                o.authoredSpawn = authored != _authored.end() && authored->second.count(creature->GetSpawnId()) != 0;
+                o.sharedStrict = _sharedStrict;
+                // ... or a formation mate of a bound spawn: counted only when the formation's LEADER is a bound spawn, compared by the
+                // group's leader SPAWN ID (the core nulls the leader pointer when the leader's corpse leaves the world, #1265). A mate
+                // of a leader that is no bound spawn stays foreign, also when a bound spawn follows that leader.
+                if (_sharedStrict && !o.authoredSpawn)
+                    if (CreatureGroup* group = creature->GetFormation())
+                        o.authoredSpawn = fx::LeaderIsBoundSpawn(std::uint32_t(group->GetLeaderSpawnId()), _packSpawnRows);
             }
             out.push_back(o);
         }
@@ -4076,6 +4087,7 @@ private:
     std::map<std::uint32_t, std::unordered_set<std::uint32_t>> _authored;
     // ... and the exact matches alone, with entry and role, for the pack-clear hold.
     std::vector<StepPackSpawn> _packSpawnRows;
+    bool _sharedStrict = false;   // the step owns its pack through the run's RepullBinding
     std::vector<StepPackSpawn> _waitRows;
 };
 

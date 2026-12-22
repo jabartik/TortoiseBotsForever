@@ -2539,6 +2539,9 @@ struct Facts
     // instance (LeadInOtherPart). Empty (not read, a policy test that does not set it): no such rule.
     std::vector<DoorFact> doors;
     bool anyInCombat = false;
+    // #1265: the current row owns its pack through the run's RepullBinding (set by the host; a zero-match row that took the spawns of an
+    // earlier row). A stand-pull row with kPlanFlagStandPullNoWalk then ends as not cleared when its wait ends (StandPullWaitPause).
+    bool stepSharedPack = false;
     bool leadInCombat = false;          // the lead bot itself is in a fight
     // anyInCombat, yet no living hostile is engaged with a bot (or its pet): a
     // combat flag left standing after the last kill, or a non-attackable add.
@@ -24621,6 +24624,7 @@ enum class StandPullResumeAdvice
     Plain,
 };
 inline void MarkStandPullSpent(Run& r);
+inline void StandPullWaitPause(Run& r, const Facts& f, const PlanStep& s, const std::string& line, const UnitFact* unit = nullptr);
 inline std::string StandPullCannotShootLine(const std::string& unit, const std::string& why, StandPullResumeAdvice advice);
 
 inline std::string StandPullShotUnitText(const Run& r, const Facts& f, const PlanStep& s, std::uint64_t pullGuid)
@@ -33478,7 +33482,7 @@ inline bool WaitForPatroller(Run& r, const Facts& f, const PlanStep& s, std::uin
             if (Tuning().patrollerShotGate && StandPullNoWalk(s) && StandPullRowStand(r))
             {
                 MarkStandPullSpent(r);
-                Pause(r, StandPullCannotShootLine(std::to_string(owned->entry) + " " + GuidArg(owned->guid),
+                StandPullWaitPause(r, f, s, StandPullCannotShootLine(std::to_string(owned->entry) + " " + GuidArg(owned->guid),
                     "it did not come within the " + Num(s.radius) + " yd radius in " + std::to_string(capMs / 1000) + " s",
                     StandPullResumeAdvice::Lap));
                 return true;
@@ -33655,6 +33659,24 @@ inline std::string StandPullCannotShootLine(const std::string& unit, const std::
             break;
     }
     return "stand pull: " + unit + " cannot be shot from the stand (" + why + "); " + tail;
+}
+
+// #1265: the pause of a kPlanFlagStandPullNoWalk row whose WAIT ended (nothing of the pack in shot, nobody in combat). A row that owns
+// its pack through the run's binding (Facts::stepSharedPack) is a copy of an earlier row: with the key off that row was skipped, so
+// the wait's end does not stop the run for it. It ends as not cleared with one note naming the unit and its distance from the lead,
+// no pause. Every other row pauses with `line` as before.
+inline void StandPullWaitPause(Run& r, const Facts& f, const PlanStep& s, const std::string& line, const UnitFact* unit)
+{
+    if (!f.stepSharedPack || !StandPullNoWalk(s) || f.anyInCombat)
+    {
+        Pause(r, line);
+        return;
+    }
+    std::string dist;
+    if (unit)
+        dist = ", " + Num(ai::PlanDistance(f.leadX, f.leadY, f.leadZ, unit->x, unit->y, unit->z)) + " yd from the lead";
+    r.notCleared.insert(r.step);
+    NextStep(r, "shared pack not cleared: " + line + dist);
 }
 
 // A no-walk row whose resume gave the gate back waits ONE lap, not the two of the first wait (#1248): the pause already
@@ -34208,8 +34230,8 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
             MarkStandPullSpent(r);
             if (s && StandPullNoWalk(*s))
             {
-                Pause(r, StandPullCannotShootLine("formation " + GuidArg(away), "it is alive but did not come within sight of the stand in " +
-                    std::to_string(StandPullCapMs(r) / 1000) + " s"));
+                StandPullWaitPause(r, f, *s, StandPullCannotShootLine("formation " + GuidArg(away), "it is alive but did not come within sight of the stand in " +
+                    std::to_string(StandPullCapMs(r) / 1000) + " s"), known);
                 return StandPullAwayOutcome::Other;
             }
             Pause(r, "patrol pull: the pack's formation " + GuidArg(away) + " is alive but did not come within sight of the stand in " +
@@ -34279,9 +34301,11 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
     {
         MarkStandPullSpent(r);
         std::string const waited = std::to_string((d.why == StandPullWhy::Ceiling ? StandPullCapMs(r) : d.waitMs) / 1000);
-        Pause(r, StandPullNoWalk(*s)
-            ? StandPullCannotShootLine(what, "its formation " + GuidArg(away) + " stayed out of sight of the stand for " + waited + " s")
-            : "stand pull: patroller " + what + " never came into shot after " + waited + " s (its formation " + GuidArg(away) +
+        if (StandPullNoWalk(*s))
+            StandPullWaitPause(r, f, *s,
+                StandPullCannotShootLine(what, "its formation " + GuidArg(away) + " stayed out of sight of the stand for " + waited + " s"), known);
+        else
+            Pause(r, "stand pull: patroller " + what + " never came into shot after " + waited + " s (its formation " + GuidArg(away) +
                 " stayed out of sight of the stand); .bot run resume pulls it as a plain pull, or .bot run skip");
         return StandPullAwayOutcome::Other;
     }
@@ -34892,14 +34916,14 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                             MarkStandPullSpent(r);
                             std::string const blockerWhat = std::to_string(blocker->entry) + " " + GuidArg(blocker->guid);
                             if (decision.why == StandPullWhy::PathNeverClear)
-                                Pause(r, StandPullNoWalk(s)
+                                StandPullWaitPause(r, f, s, StandPullNoWalk(s)
                                     ? StandPullCannotShootLine(blockerWhat, "patrol " + blockerWhat +
                                           " stayed on the firing stand or its approach for " +
                                           std::to_string(rowMs / 1000) + " s")
-                                    : StandPullPathNeverClearLine(*blocker, rowMs, true));
+                                    : StandPullPathNeverClearLine(*blocker, rowMs, true), blocker);
                             else if (StandPullNoWalk(s))
-                                Pause(r, StandPullCannotShootLine(blockerWhat, "patrol " + blockerWhat +
-                                    " never left the firing stand in " + std::to_string(hold.waitMs / 1000) + " s"));
+                                StandPullWaitPause(r, f, s, StandPullCannotShootLine(blockerWhat, "patrol " + blockerWhat +
+                                    " never left the firing stand in " + std::to_string(hold.waitMs / 1000) + " s"), blocker);
                             else
                                 Pause(r, "stand pull: patrol " + blockerWhat + " never left the firing stand after " +
                                     std::to_string(hold.waitMs / 1000) +
@@ -35090,15 +35114,16 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             std::string const unit = std::to_string(best->entry) + " " + GuidArg(best->guid);
             std::string const capS = std::to_string(StandPullCapMs(r) / 1000);
             std::string const heldReason = StandPullHeldReason(r, best->guid);
-            Pause(r, StandPullNoWalk(s)
+            StandPullWaitPause(r, f, s, StandPullNoWalk(s)
                 ? StandPullCannotShootLine(unit, heldReason.empty()
                     ? "the gate's wait of " + capS + " s ended with it not shot" : heldReason)
                 : heldReason.empty()
                 ? "stand pull: patroller " + unit + " was not shot from the stand in " + capS +
                     " s: the row's wait ended; .bot run resume pulls it as a plain pull, or .bot run skip"
                 : "stand pull: patroller " + unit + " was " + heldReason +
-                    ": the stand's shot never cleared; .bot run resume pulls it as a plain pull, or .bot run skip");
-            AskAdjust(r, AdjustKind::KillHelp, best->guid, best->entry);
+                    ": the stand's shot never cleared; .bot run resume pulls it as a plain pull, or .bot run skip", best);
+            if (r.state == State::Paused) // a shared row that ended not cleared (StandPullWaitPause) asks nobody
+                AskAdjust(r, AdjustKind::KillHelp, best->guid, best->entry);
             return nullptr;
         }
         // A Pull falls through to the gate below (an unanswered row's unit in shot is shot, never paused); a plain pull or
@@ -35492,18 +35517,18 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             {
                 bool const onPath = otherPathYd >= 0.0f;
                 if (StandPullNoWalk(s))
-                    Pause(r, StandPullCannotShootLine(std::to_string(other->entry) + " " + GuidArg(other->guid),
+                    StandPullWaitPause(r, f, s, StandPullCannotShootLine(std::to_string(other->entry) + " " + GuidArg(other->guid),
                         "the units that walk no patrol cannot be pulled while it " +
                             (onPath ? "stayed within " + Num(pathClearYd) + " yd of the pull's way for "
                                     : "stayed by the step-off point for ") +
-                            std::to_string(rowMs / 1000) + " s"));
+                            std::to_string(rowMs / 1000) + " s"), other);
                 else
                     Pause(r, StandPullPathNeverClearLine(*other, rowMs, pathClearYd, otherPathYd >= 0.0f));
             }
             else if (StandPullNoWalk(s))
-                Pause(r, StandPullCannotShootLine(std::to_string(other->entry) + " " + GuidArg(other->guid),
+                StandPullWaitPause(r, f, s, StandPullCannotShootLine(std::to_string(other->entry) + " " + GuidArg(other->guid),
                     "the units that walk no patrol cannot be pulled while this patrol never left in " +
-                    std::to_string(hold.waitMs / 1000) + " s"));
+                    std::to_string(hold.waitMs / 1000) + " s"), other);
             return nullptr;
         }
         r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt; // the wait is the step's work, not idling
@@ -35796,10 +35821,10 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 // plain pull; a NoWalk row waits another window). The patrol on the way is the one named.
                 bool const onPath = otherPathYd >= 0.0f;
                 if (StandPullNoWalk(s))
-                    Pause(r, StandPullCannotShootLine(what, "patrol " + std::to_string(other->entry) + " " +
+                    StandPullWaitPause(r, f, s, StandPullCannotShootLine(what, "patrol " + std::to_string(other->entry) + " " +
                         GuidArg(other->guid) + (onPath ? " stayed within " + Num(pathClearYd) + " yd of the pull's way for "
                                                        : " stayed by the step-off point for ") +
-                        std::to_string(rowMs / 1000) + " s"));
+                        std::to_string(rowMs / 1000) + " s"), pick);
                 else
                     Pause(r, StandPullPathNeverClearLine(*other, rowMs, pathClearYd, otherPathYd >= 0.0f));
             }
@@ -35808,20 +35833,21 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 // The row's ceiling ended the wait before the picked patrol's own clock or the blocker's hold (another
                 // patrol's time counts in it): the pause is this tick's, never a later read's, and a resume pulls it plain.
                 if (StandPullNoWalk(s))
-                    Pause(r, StandPullCannotShootLine(what, heldReason.empty()
-                        ? "the gate's wait of " + capS + " s ended with it not shot" : heldReason));
+                    StandPullWaitPause(r, f, s, StandPullCannotShootLine(what, heldReason.empty()
+                        ? "the gate's wait of " + capS + " s ended with it not shot" : heldReason), pick);
                 else if (!heldReason.empty())
                     Pause(r, "stand pull: patroller " + what + " was " + heldReason + heldPause);
                 else
                     Pause(r, "stand pull: patroller " + what + " was not shot from the stand in " + capS +
                         " s: the row's wait ended; .bot run resume pulls it as a plain pull, or .bot run skip");
-                AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
+                if (r.state == State::Paused) // a shared row that ended not cleared (StandPullWaitPause) asks nobody
+                    AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
             }
             else if (blockerHolds)
             {
                 if (StandPullNoWalk(s))
-                    Pause(r, StandPullCannotShootLine(what, "it is out of shot and patrol " + std::to_string(other->entry) + " " +
-                        GuidArg(other->guid) + " never left in " + std::to_string(waitMs / 1000) + " s" + waitTail));
+                    StandPullWaitPause(r, f, s, StandPullCannotShootLine(what, "it is out of shot and patrol " + std::to_string(other->entry) + " " +
+                        GuidArg(other->guid) + " never left in " + std::to_string(waitMs / 1000) + " s" + waitTail), pick);
                 else
                     // The same rule as for a patroller that never came into shot (the key off): pulling plain while another
                     // patrol stands in the way is no safer.
@@ -35832,23 +35858,25 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             else if (sf.kind == StandPullKind::Lap && decision.why == StandPullWhy::OwnWait)
             {
                 if (StandPullNoWalk(s))
-                    Pause(r, StandPullCannotShootLine(what, heldReason.empty()
+                    StandPullWaitPause(r, f, s, StandPullCannotShootLine(what, heldReason.empty()
                         ? "it never came into shot (" + Num(inShot) + " yd) or sight in " + std::to_string(waitMs / 1000) + " s" + waitTail
-                        : heldReason));
+                        : heldReason), pick);
                 else if (!heldReason.empty())
                     Pause(r, "stand pull: patroller " + what + " was " + heldReason + heldPause);
                 else
                     Pause(r, "stand pull: patroller " + what + " never came into shot (" + Num(inShot) + " yd) after " +
                         std::to_string(waitMs / 1000) + " s" + waitTail + "; .bot run resume pulls it as a plain pull, or .bot run skip");
-                AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
+                if (r.state == State::Paused) // a shared row that ended not cleared (StandPullWaitPause) asks nobody
+                    AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
             }
             else if (StandPullNoWalk(s))
             {
                 // The lap ran out with the straggler pull on (it would have walked the tank off the stand): the gate is spent
                 // and a resume gives another lap (StandPullResumeLap).
-                Pause(r, StandPullCannotShootLine(what, "it did not come within " + Num(inShot) + " yd of the stand in " +
-                    std::to_string(waitMs / 1000) + " s" + waitTail));
-                AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
+                StandPullWaitPause(r, f, s, StandPullCannotShootLine(what, "it did not come within " + Num(inShot) + " yd of the stand in " +
+                    std::to_string(waitMs / 1000) + " s" + waitTail), pick);
+                if (r.state == State::Paused) // a shared row that ended not cleared (StandPullWaitPause) asks nobody
+                    AskAdjust(r, AdjustKind::KillHelp, pick->guid, pick->entry);
             }
             else
             {
@@ -36371,6 +36399,22 @@ inline bool StepFightRowDeath(const Run& r, const Facts& f, const PlanStep& s)
             !r.stepFightRouteReplay.count(kept.first) && IsStepTarget(s, kept.second.entry))
             return true;
     return false;
+}
+
+// #1265: a living thing the ordinary clear of the current pull row would still deal with, as StandPullOwnSpawnsDead reads it: a unit of
+// the row's entries open in the read (a living, attackable unit inside the radius, an escort of the pack too), the pack residue,
+// a patroller the row waits for, a living or unread own formation. The host's early finish of a dead shared pack needs none of them.
+TB_RUN_FN bool SharedRowHasOpenUnits(const Run& r, const Facts& f)
+{
+    const PlanStep* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull)
+        return true;
+    if (OpenUnits(r, f) > 0 || PackResidueOpen(r, f, *s) > 0)
+        return true;
+    for (const UnitFact& u : f.patrollers)
+        if (PatrollerToWaitFor(r, f, u))
+            return true;
+    return !f.standPullOwnAlive.empty() || f.standPullOwnUnread;
 }
 
 // Whether every unit a stand-pull pull row owns by spawn is recorded dead: its own
@@ -37835,7 +37879,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
             DecideStandPull(unseen).verdict == StandPullVerdict::Pause)
         {
             MarkStandPullSpent(r);
-            Pause(r, StandPullCannotShootLine(StandPullRowUnit(r, f, s), "its point is out of sight of the stand and nothing of it came into shot in " +
+            StandPullWaitPause(r, f, s, StandPullCannotShootLine(StandPullRowUnit(r, f, s), "its point is out of sight of the stand and nothing of it came into shot in " +
                 std::to_string(StandPullCapMs(r) / 1000) + " s"));
             return;
         }
