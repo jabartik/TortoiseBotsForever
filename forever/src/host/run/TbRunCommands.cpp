@@ -15,6 +15,7 @@
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunPlayerLedPure.h"
 #include "host/run/TbRunReplanPure.h"
 #include "host/run/TbRunStands.h"
@@ -936,6 +937,15 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         // restart step (the start's preflight below), before the stop replaces the record.
         {
             std::string const kept = replanpolicy::KeptUntilClause(untilArgs.given, rec->run.untilStep, rec->run.untilText);
+            // Checked before the stop, on the rows the run has: a restart at or past the kept limit leaves the run as it is.
+            std::size_t newStart = requested;
+            if (!kept.empty() && rec->run.plan && parsed.from != DungeonRun::StartFrom::Beginning &&
+                facts::ResolvePlacedStart(*rec->run.plan, parsed.from, parsed.value, newStart) != DungeonRun::FromResult::Ok)
+                newStart = requested;
+            if (replanpolicy::StartPastKeptUntil(kept, rec->run.untilStep, newStart))
+                return Fail(handler, args, "run", "until-at-start", "the run's until stops before step " +
+                    std::to_string(rec->run.untilStep + 1) + " and the replan would start at step " + std::to_string(newStart + 1) +
+                    ": add an until to the replan line");
             if (!kept.empty())
             {
                 DungeonRun::UntilArgs const again = DungeonRun::TakeUntil(Lower(kept));

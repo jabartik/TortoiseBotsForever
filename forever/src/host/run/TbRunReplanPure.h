@@ -60,6 +60,13 @@ inline std::string KeptUntilClause(bool typedOnTheLine, std::size_t oldUntilStep
     return oldUntilText;
 }
 
+// Whether the step the replan would restart at is at or past the limit it carries over (`kept`, KeptUntilClause): the run is then
+// left as it is, never stopped (the clause would otherwise name a later boss, or the start be refused after the stop).
+inline bool StartPastKeptUntil(std::string const& kept, std::size_t oldUntilStep, std::size_t newStart)
+{
+    return !kept.empty() && newStart >= oldUntilStep;
+}
+
 // What the decision reads of the run and of the run table (the caller gathers it: the record, the party's fight, the other runs).
 struct Obs
 {

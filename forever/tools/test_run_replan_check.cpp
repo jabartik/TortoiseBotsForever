@@ -99,6 +99,10 @@ static void TestTheReplanKeepsTheRunsUntilLimit()
     CHECK(rp::KeptUntilClause(false, 14, "until step 20") == "until step 20");
     CHECK(rp::KeptUntilClause(true, 14, "until boss").empty());   // typed on the line: the typed one wins
     CHECK(rp::KeptUntilClause(false, none, "until boss").empty()); // the run had no limit
+    CHECK(rp::StartPastKeptUntil("until boss", 14, 14));           // at the limit: refused, the run goes on
+    CHECK(rp::StartPastKeptUntil("until boss", 14, 20));
+    CHECK(!rp::StartPastKeptUntil("until boss", 14, 13));
+    CHECK(!rp::StartPastKeptUntil("", 14, 20));                    // nothing carried over (typed on the line, or no limit)
 }
 
 int main()

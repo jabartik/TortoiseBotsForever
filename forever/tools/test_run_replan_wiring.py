@@ -197,6 +197,12 @@ class RunReplanWiring(unittest.TestCase):
         self.assertIn("KeptUntilClause(untilArgs.given, rec->run.untilStep, rec->run.untilText)", body)
         self.assertLess(body.index("KeptUntilClause("), body.index("StopRun("))
 
+    def test_a_restart_past_the_kept_until_is_refused_before_the_stop(self):
+        body = replan_path()
+        self.assertIn('"until-at-start"', body)
+        self.assertLess(body.index('"until-at-start"'), body.index("StopRun("))
+        self.assertIn("StartPastKeptUntil(kept, rec->run.untilStep, newStart)", body)
+
     def test_the_command_is_documented(self):
         self.assertIn(".tb run replan <leader>", text("forever/docs/TB-COMMANDS.md"))
         self.assertIn(".tb run replan", text("docs/play/dungeon-run-leader.md"))
