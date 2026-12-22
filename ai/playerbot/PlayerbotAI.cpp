@@ -112,6 +112,7 @@
 #include "../../runtime/AutoToolsKitPolicy.h"
 #include "CampMgr.h"
 #include "policy/rpg/CampPolicy.h"
+#include "strategy/actions/RpgCampAction.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/Talentspec.h"
 #include "../../behavior/PlayerConvenience.h"
@@ -2272,12 +2273,18 @@ void PlayerbotAI::AbandonCamp(char const* reason)
             bot->HandleEmoteCommand(EMOTE_ONESHOT_NONE);
             if (bot->IsAlive() && bot->GetStandState() != UNIT_STAND_STATE_STAND)
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
+            if (bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+                if (WorldSession* session = bot->GetSession())
+                    session->UpdateCampfireRest(UNIT_STAND_STATE_STAND);
         }
 
         sCampMgr.ClearActiveCamp(bot->GetGUID().GetCounter());
         sCampMgr.SetLastEndReason(bot->GetGUID().GetCounter(), reason);
-        if (!sCampMgr.HasOrderPlaceJob(uint32(bot->GetGUID().GetCounter())))
-            sCampMgr.ClearPlaceJob(uint32(bot->GetGUID().GetCounter()));
+        // Only a camp that was at a cast has one to stop: a fight that ends a sit must not cost the bot its first spell.
+        uint32 const guidKey = uint32(bot->GetGUID().GetCounter());
+        if (!sCampMgr.HasOrderPlaceJob(guidKey) &&
+            (m_campState.phase == CampPhase::WaitingFireCast || sCampMgr.GetPlaceJob(guidKey)))
+            ai::camp::DropPlacement(bot);
     }
 
     uint32 const lastCampEndMs = litOwnFire ? std::max<uint32>(1, WorldTimer::getMSTime()) : m_campState.lastCampEndMs;

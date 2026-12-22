@@ -247,6 +247,23 @@ void CampMgr::ClearPlaceJob(uint32 botGuid)
     m_placeJobs.erase(botGuid);
 }
 
+void CampMgr::NoteMadeItem(uint32 botGuid, uint32 itemId)
+{
+    std::lock_guard<std::mutex> lock(m_jobMutex);
+    m_madeItems[botGuid] = itemId;
+}
+
+uint32 CampMgr::TakeMadeItem(uint32 botGuid)
+{
+    std::lock_guard<std::mutex> lock(m_jobMutex);
+    auto const it = m_madeItems.find(botGuid);
+    if (it == m_madeItems.end())
+        return 0;
+    uint32 const itemId = it->second;
+    m_madeItems.erase(it);
+    return itemId;
+}
+
 bool CampMgr::MarkFeatureTried(uint32 botGuid, uint64 fireGuidRaw)
 {
     std::lock_guard<std::mutex> lock(m_jobMutex);

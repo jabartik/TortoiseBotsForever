@@ -57,7 +57,7 @@ SPELL_BASES = PET_BASES | {
 SPELL_BASE_PATTERN = re.compile(r'^Cast\w*Action$')
 # Bases with a string first argument that is not a spell name (an action key, an item, an aura to strip, ...).
 NOT_SPELL_BASES = {
-    'Action', 'MovementAction', 'AttackAction', 'UpdateStrategyDependenciesAction', 'RpgSubAction', 'Trigger',
+    'GiveItemAction', 'Action', 'MovementAction', 'AttackAction', 'UpdateStrategyDependenciesAction', 'RpgSubAction', 'Trigger',
     'Multiplier', 'ReturnPositionResetAction', 'ReachTargetAction', 'SetSpellTargetAction', 'PullRequestAction',
     'PullEndAction', 'TrapOnCcTargetActionBase', 'UseItemIdAction', 'ApplyPoisonAction', 'RemoveAuraAction',
     'ChooseTravelTargetAction', 'ChatCommandAction', 'ChangeCombatStrategyAction', 'ChangeAllStrategyAction',

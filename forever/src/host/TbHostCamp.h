@@ -22,7 +22,7 @@ namespace camp
 {
 bool HandleCommand(ChatHandler* handler, std::string const& args);
 // The party `campfire` order (the addon's Campfire button, `.bot campfire`): false with a refusal code and text.
-bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::string& code, std::string& detail);
+bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::vector<std::string> const& wanted, std::string& code, std::string& detail);
 // Moves the running orders on; the world tick calls it.
 void TickPartyOrders();
 // AiPlayerbot.CampEnabled: the addon's `campfire` capability and its Server features row.

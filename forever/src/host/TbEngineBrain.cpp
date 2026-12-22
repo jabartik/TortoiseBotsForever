@@ -810,6 +810,12 @@ uint32 CampCooldownSec(Player* bot)
     return ai::camp::CampCooldownSec(bot);
 }
 
+void HoldForCast(Player* bot, uint32 castMs)
+{
+    if (PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+        ai->SetActionDuration(castMs + 500);
+}
+
 std::string ServerDiagnosticsJson()
 {
     if (!g_configReady)
@@ -1515,6 +1521,7 @@ std::string ServerDiagnosticsJson() { return {}; }
 bool CampEnabled() { return false; }
 std::string CampSummary(Player*) { return {}; }
 uint32 CampCooldownSec(Player*) { return 0; }
+void HoldForCast(Player*, uint32) {}
 float BotXpRate() { return 1.0f; }
 LootBoostRates BotLootBoostRates() { return LootBoostRates(); }
 void NoteBotSelfKill(Player*) {}

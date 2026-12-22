@@ -105,6 +105,9 @@ public:
     std::optional<CampPlaceJob> GetPlaceJob(uint32 botGuid) const;
     bool HasOrderPlaceJob(uint32 botGuid) const;
     void ClearPlaceJob(uint32 botGuid);
+    // The item made for the placement cast under way; TakeMadeItem forgets it and returns it (0: none).
+    void NoteMadeItem(uint32 botGuid, uint32 itemId);
+    uint32 TakeMadeItem(uint32 botGuid);
     // A pool bot tries one feature per fire it sits at.
     bool MarkFeatureTried(uint32 botGuid, uint64 fireGuidRaw);
 
@@ -133,6 +136,7 @@ private:
 
     mutable std::mutex m_jobMutex;
     std::unordered_map<uint32, CampPlaceJob> m_placeJobs;
+    std::unordered_map<uint32, uint32> m_madeItems;
     std::unordered_map<uint32, uint64> m_featureTriedFire;
 
     mutable std::mutex m_activeMutex;

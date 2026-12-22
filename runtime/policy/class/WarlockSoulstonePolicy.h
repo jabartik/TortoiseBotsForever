@@ -24,6 +24,11 @@
 //                 so spending it on the leader because the healer is a few
 //                 yards late would leave the healer unstoned for half an hour.
 //   solo        - the warlock stones itself (unchanged behaviour).
+// An explicit player choice (the `ss self|master|tank|healer` strategies)
+// pins one target kind: self stones the warlock, master the master/leader,
+// tank and healer that tier. A pinned tier nobody fills falls back to the
+// order above, so a choice made for a group that has no healer yet is not a
+// stone left in the bags.
 // Never in combat. "Already has the aura" is any Soulstone Resurrection rank
 // (the 30 minute buff of every rank is the same effect), so the stone is
 // re-applied when the buff falls off or the target used it.
@@ -118,8 +123,18 @@ struct SoulstoneCandidate
     bool targetedByOtherWarlock = false; // another warlock is mid-cast on it
 };
 
+enum class SoulstonePreference
+{
+    Auto,
+    Self,
+    Master,
+    Tank,
+    Healer,
+};
+
 struct SoulstoneFacts
 {
+    SoulstonePreference preference = SoulstonePreference::Auto;
     bool inGroup = false;
     bool botInCombat = false;
     bool botHasSoulstoneAura = false; // used for the solo case only
@@ -160,6 +175,21 @@ inline SoulstoneTier SoulstoneTierOf(SoulstoneCandidate const& c)
     return SoulstoneTier::None;
 }
 
+inline SoulstoneTier SoulstoneTierOfPreference(SoulstonePreference preference)
+{
+    switch (preference)
+    {
+        case SoulstonePreference::Master:
+            return SoulstoneTier::Leader;
+        case SoulstonePreference::Tank:
+            return SoulstoneTier::Tank;
+        case SoulstonePreference::Healer:
+            return SoulstoneTier::Healer;
+        default:
+            return SoulstoneTier::None;
+    }
+}
+
 inline bool IsSoulstoneReady(SoulstoneCandidate const& c)
 {
     return c.alive && c.inRange && c.inLineOfSight && !c.hasSoulstoneAura && !c.targetedByOtherWarlock;
@@ -186,9 +216,31 @@ inline SoulstoneChoice DecideSoulstoneTarget(SoulstoneFacts const& facts,
     if (facts.ownStoneActive)
         return none;
 
+    if (facts.preference == SoulstonePreference::Self)
+    {
+        if (facts.botHasSoulstoneAura)
+            return none;
+        SoulstoneChoice self;
+        self.kind = SoulstoneChoiceKind::Self;
+        return self;
+    }
+
     static constexpr SoulstoneTier order[] = {SoulstoneTier::Healer, SoulstoneTier::Tank, SoulstoneTier::Leader};
+    SoulstoneTier const pinned = SoulstoneTierOfPreference(facts.preference);
+    bool pinnedTierFilled = false;
+    for (SoulstoneCandidate const& c : others)
+    {
+        if (pinned != SoulstoneTier::None && SoulstoneTierOf(c) == pinned)
+        {
+            pinnedTierFilled = true;
+            break;
+        }
+    }
     for (SoulstoneTier tier : order)
     {
+        if (pinnedTierFilled && tier != pinned)
+            continue;
+
         bool tierNeedsStone = false; // a member of the tier lacks the aura
         for (size_t i = 0; i < others.size(); ++i)
         {

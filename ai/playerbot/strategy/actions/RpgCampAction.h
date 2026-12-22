@@ -36,7 +36,8 @@ namespace ai
 
         // The features at a fire (within the core's 20 yd), how many count against its limit and the limit.
         TortoiseBots::CampFeatureFacts ReadFireFeatures(GameObject* fire);
-        TortoiseBots::CampFeaturePick PickFeatureFor(Player* bot, GameObject* fire);
+        // `wanted` names the feature the player chose; empty: the best one the camp lacks.
+        TortoiseBots::CampFeaturePick PickFeatureFor(Player* bot, GameObject* fire, std::string const& wanted = std::string());
         // Milliseconds left of the bot's camp feature (or fire) cooldown; 0 when it may place one.
         uint32 FeatureCooldownMs(Player* bot, int featureKit);
         uint32 FireCooldownMs(Player* bot, int fireKit);
@@ -49,12 +50,15 @@ namespace ai
         bool BeginFeatureJob(Player* bot, GameObject* fire, int featureKit, float angle, bool byOrder);
         void BeginFireJob(Player* bot, Player* master, int fireKit);
         PlaceStep TickPlaceJob(PlayerbotAI* ai, Player* bot);
+        // Ends the bot's placement or fire lighting: the running cast stops and an item made for it that was not used is gone.
+        void DropPlacement(Player* bot);
         // A pool bot at a fire puts down the best feature the camp lacks, once per fire. True when it started one.
         bool TryStartPoolFeature(Player* bot, GameObject* fire);
 
         // The party `campfire` order: the bot with the highest Cooking lights a fire next to the player unless one burns within
-        // 15 yd, then each bot adds one missing feature, one after another. False with a refusal code and text. World thread.
-        bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::string& code, std::string& detail);
+        // 15 yd, then each bot adds one missing feature, one after another. `wanted` (empty, or one entry per bot) names the
+        // feature the player chose for a bot; those bots go first, so an automatic one never takes their slot. False with a refusal code and text. World thread.
+        bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::vector<std::string> const& wanted, std::string& code, std::string& detail);
         void TickPartyOrders();
     }
 }

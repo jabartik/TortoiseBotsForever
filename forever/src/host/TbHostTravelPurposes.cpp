@@ -7,6 +7,7 @@
 #include "host/TbHostTown.h"
 #include "host/TbHostTravelPurposes.h"
 #include "host/TbMountShop.h"
+#include "host/TbPetGrimoire.h"
 #include "host/TbTownHelpers.h"
 #include "host/travel/TbClassTrainerSearch.h"
 #include "host/travel/TbGatherNodeSearch.h"
@@ -987,10 +988,18 @@ std::vector<int32_t> MountVendorEntries(Player* bot)
     return cache[key];
 }
 
+std::vector<int32_t> MountTripVendorEntries(Player* bot)
+{
+    if (mountshop::NeedsAffordableMount(bot))
+        return MountVendorEntries(bot);
+    return petgrimoire::VendorEntries(bot);
+}
+
 void WarmTravelErrandData()
 {
     (void)Catalog();
     (void)MountVendorItemIndex();
+    petgrimoire::WarmIndex();
 }
 
 ai::PartitionedTravelList ClassTrainerSearch(ai::WorldPosition const& center, ai::PlayerTravelInfo const& info,
@@ -1676,9 +1685,11 @@ bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifi
 
     if (qualifier == "mount")
     {
+        bool const wantsMount = mountshop::NeedsAffordableMount(bot);
         return ai::travel_errand::MountVendorTripAllowed(freeBot, realPlayerMaster, autonomousAlt,
             TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
-            mountshop::NeedsAffordableMount(bot), !MountVendorEntries(bot).empty());
+            wantsMount || petgrimoire::NeedsAffordableGrimoire(bot),
+            wantsMount ? !MountVendorEntries(bot).empty() : !petgrimoire::VendorEntries(bot).empty());
     }
 
     if (qualifier.compare(0, 7, "trainer") != 0)

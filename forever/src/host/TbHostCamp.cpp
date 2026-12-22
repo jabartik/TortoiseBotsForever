@@ -396,16 +396,16 @@ bool HandleParty(ChatHandler* handler, std::vector<std::string> const& words)
                 if (member != master && GET_PLAYERBOT_AI(member))
                     bots.push_back(member);
     std::string code, detail;
-    if (!ai::camp::StartPartyOrder(master, bots, code, detail))
+    if (!ai::camp::StartPartyOrder(master, bots, {}, code, detail))
         return Fail(handler, "campfire refused (" + code + "): " + detail);
     Say(handler, "campfire: " + detail + " (" + std::to_string(bots.size()) + " party bots).");
     return true;
 }
 }  // namespace
 
-bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::string& code, std::string& detail)
+bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::vector<std::string> const& wanted, std::string& code, std::string& detail)
 {
-    return ai::camp::StartPartyOrder(master, bots, code, detail);
+    return ai::camp::StartPartyOrder(master, bots, wanted, code, detail);
 }
 
 void TickPartyOrders()
