@@ -16063,6 +16063,30 @@ inline std::string RestCapWhyNote(const Run& r)
     return "; it did not wait on: " + why;
 }
 
+// The members under the ordinary end lines at a rest cap pause, so the note names who is short.
+inline std::string RestShortMembers(const Facts& f, const RestLines& lines)
+{
+    std::string out;
+    auto add = [&out](const std::string& name, std::uint32_t value, char const* unit)
+    {
+        if (name.empty())
+            return;
+        if (!out.empty())
+            out += ", ";
+        out += name + " " + std::to_string(value) + " % " + unit;
+    };
+    for (auto const& m : f.members)
+    {
+        if (m.manaPct < (m.healer ? lines.endHealerMana : lines.endMana))
+            add(m.name, m.manaPct, "mana");
+        if (m.healthPct < lines.endHealth)
+            add(m.name, m.healthPct, "health");
+    }
+    if (out.empty())
+        return "";
+    return "; short now: " + out;
+}
+
 TB_RUN_FN const PlanStep* EventHoldAhead(const Run& r);
 TB_RUN_FN bool InEvent(const Run& r);
 inline bool EscortFollowTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order);
@@ -56342,7 +56366,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     r.wipeFullRestKeepStep = r.step;
                 Pause(r, "rest cap, the party still short (" + partyReadings() + "): the full rest ended at " +
                          std::to_string(r.restRowMs / 1000) + " s under the ordinary rest lines (90 % health, 80 % healer mana, 60 % mana" +
-                         RestCapWhyNote(r) + "); let the party recover, then .bot run resume (rests again), or .bot run skip");
+                         RestCapWhyNote(r) + RestShortMembers(f, lines) + "); let the party recover, then .bot run resume (rests again), or .bot run skip");
                 AskAdjust(r, AdjustKind::RestRetry);
             }
             else
