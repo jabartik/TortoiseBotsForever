@@ -685,6 +685,20 @@ inline bool SharedRowForeign(CreatureObs const& c, bool foughtThisStep)
     return c.sharedStrict && c.stepAuthoredSpawn && !c.authoredSpawn && !foughtThisStep && !(c.engaged && c.inCombat);
 }
 
+// #1265: whether a formation's leader (its spawn id, 0 none) is one of the row's bound spawns: the escort of a bound leader is the
+// pack's and may be fought, also with the leader dead and its body gone. True strangers (a leader that is no bound spawn) are
+// ignored by the row: they are neither pulled nor waited for, and the row ends cleared as an ordinary row does.
+template <class Bound>
+inline bool LeaderIsBoundSpawn(std::uint32_t leaderSpawnId, std::vector<Bound> const& bound)   // Bound: anything with a spawnId (StepPackSpawn)
+{
+    if (!leaderSpawnId)
+        return false;
+    for (Bound const& sp : bound)
+        if (sp.spawnId == leaderSpawnId)
+            return true;
+    return false;
+}
+
 // #1265: the bound pack of a row that owns spawns an earlier row claimed (RepullBinding), as the pull read lists it. Dead: no body
 // alive and no spawn unread (a body dead, a respawn pending); an inactive pool slot is absent, never alive. An unread spawn is
 // neither dead nor alive.

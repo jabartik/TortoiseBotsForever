@@ -3273,13 +3273,12 @@ public:
                 o.stepAuthoredSpawn = true;
                 o.authoredSpawn = authored != _authored.end() && authored->second.count(creature->GetSpawnId()) != 0;
                 o.sharedStrict = _sharedStrict;
-                // ... or a formation mate of a bound spawn: counted only when the formation's LEADER is a bound spawn (a mate of a
-                // leader that is no bound spawn stays foreign, also when a bound spawn follows that leader).
+                // ... or a formation mate of a bound spawn: counted only when the formation's LEADER is a bound spawn, compared by the
+                // group's leader SPAWN ID (the core nulls the leader pointer when the leader's corpse leaves the world, #1265). A mate
+                // of a leader that is no bound spawn stays foreign, also when a bound spawn follows that leader.
                 if (_sharedStrict && !o.authoredSpawn)
                     if (CreatureGroup* group = creature->GetFormation())
-                        if (Creature* leader = group->GetLeader())
-                            for (StepPackSpawn const& sp : _packSpawnRows)
-                                o.authoredSpawn = o.authoredSpawn || sp.spawnId == leader->GetSpawnId();
+                        o.authoredSpawn = fx::LeaderIsBoundSpawn(std::uint32_t(group->GetLeaderSpawnId()), _packSpawnRows);
             }
             out.push_back(o);
         }

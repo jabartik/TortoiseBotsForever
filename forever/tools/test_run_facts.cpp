@@ -1650,6 +1650,10 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         escort = entryB;
         escort.authoredSpawn = true;
         ok = ok && fx::SharedRowForeign(entryB, false) && !fx::SharedRowForeign(escort, false);
+        // The leader's body is gone (the core nulls its pointer, only its spawn id stays): the escort still follows a bound spawn.
+        struct Bound { std::uint32_t spawnId; };
+        std::vector<Bound> boundLeaders{ { 20300218 } };
+        ok = ok && fx::LeaderIsBoundSpawn(20300218, boundLeaders) && !fx::LeaderIsBoundSpawn(20300213, boundLeaders) && !fx::LeaderIsBoundSpawn(0, boundLeaders);
         if (!ok)
             failures.push_back("a binding row's fresh targets are its bound spawns, and its pack reads dead only when no bound spawn is alive or unread");
         else

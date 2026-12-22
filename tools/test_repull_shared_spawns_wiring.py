@@ -139,7 +139,9 @@ class RoundFourPoints(unittest.TestCase):
         self.assertIn("o.sharedStrict = _sharedStrict;", self.glue)
         # Strict belongs to the row: an entry no bound spawn lists is strict too.
         self.assertIn("if (authored != _authored.end() || _sharedStrict)", self.glue)
-        self.assertIn("group->GetLeader()", self.glue[self.glue.index("o.sharedStrict = _sharedStrict;"):][:600])
+        near = self.glue[self.glue.index("o.sharedStrict = _sharedStrict;"):][:1200]
+        self.assertIn("fx::LeaderIsBoundSpawn(std::uint32_t(group->GetLeaderSpawnId()), _packSpawnRows)", near)
+        self.assertNotIn("GetLeader()", near)
         pure = text("forever/src/host/run/TbRunFactsPure.h")
         self.assertIn("SharedRowForeign(c, read.foughtThisStep) ? PullRead::Left", pure)
 
