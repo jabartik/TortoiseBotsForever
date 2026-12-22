@@ -87746,6 +87746,11 @@ static void TestRangedStandPullStaticResiduePullsCountProgress()
         CHECK(Tick(r, f) == "pullback 24");
         r.phase = Phase::Begin;
         f.packResidue.clear();
+        // The marked unit is the only one left: the pull waits kCcOnlyHoldMs, takes the mage off it, then pulls it.
+        std::string order;
+        for (std::uint32_t t = 0; order.empty() && t <= kCcOnlyHoldMs; t += kTickMs)
+            order = Tick(r, f);
+        CHECK(order == "cc clear Magey moon 12");
         CHECK(Tick(r, f) == "pullback 12");
         CHECK(!r.unreachable.count(12) && !r.notCleared.count(r.step));
     }
@@ -87844,6 +87849,34 @@ static void TestRangedStandPullNeverFallsBackToAControlledUnit()
         r.phase = Phase::Begin;
         CHECK(Tick(r, f).empty());
         CHECK(Has(r.note, "pull waits: 100 ") && Has(r.note, "assigned to a crowd controller"));
+        // ... for 20 s: then the mark is given up, the mage is taken off it and the unit is pulled.
+        std::string order;
+        std::uint32_t held = kTickMs;
+        while (order.empty() && held <= kCcOnlyHoldMs)
+        {
+            order = Tick(r, f);
+            held += kTickMs;
+        }
+        CHECK(order == "cc clear Magey moon 12");
+        CHECK(held >= kCcOnlyHoldMs && r.ccGaveUp.count(12) && !r.ccHolds.count(12));
+        CHECK(Has(r.note, "pull no longer waits"));
+        CHECK(Tick(r, f) == "pullback 12");
+    }
+    {
+        // A sap that does not end: the wait is bounded too.
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0)};
+        f.units = {sapped()};
+        std::string order;
+        std::uint32_t held = 0;
+        while (order.empty() && held <= kCcOnlyHoldMs + 2 * kTickMs)
+        {
+            order = Tick(r, f);
+            held += kTickMs;
+        }
+        CHECK(order == "pullback 11");
+        CHECK(held > kCcOnlyHoldMs && held <= kCcOnlyHoldMs + 2 * kTickMs);
     }
     {
         // A single listed unit nobody holds yet is still pulled (the mark has no other pull to ride on).

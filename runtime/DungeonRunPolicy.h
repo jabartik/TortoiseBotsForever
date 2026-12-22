@@ -2039,6 +2039,9 @@ constexpr std::uint32_t kCcRefusalLimit = 2;
 // ... counted within this long: refusals of one unit further apart than that do not add up (a single refusal long ago is no
 // reason to leave the unit alone).
 constexpr std::uint64_t kCcRefusalWindowMs = 30000;
+// The stand-pull gate holds the pull this long when only crowd-controlled units are left; then the unit counts as given
+// up and is pulled.
+constexpr std::uint32_t kCcOnlyHoldMs = 20000;
 // The aggro estimate's rest waits (Facts::joinerCeiling) a step: after that a pull goes out without one.
 constexpr std::uint32_t kMaxJoinerRests = 3;
 
@@ -5461,8 +5464,10 @@ struct Run
     std::unordered_map<std::uint64_t, std::uint32_t> ccRefusals;
     // ... and the run clock of the first refusal that counts (kCcRefusalWindowMs).
     std::unordered_map<std::uint64_t, std::uint64_t> ccRefusalSinceMs;
-    // The stand-pull gate found only crowd-controlled units left and held the pull (once per step: the note).
-    bool ccOnlyHoldNoted = false;
+    // The stand-pull gate found only crowd-controlled units left: the unit it holds the pull for and how long it has
+    // (kCcOnlyHoldMs).
+    std::uint64_t ccOnlyHoldGuid = 0;
+    std::uint32_t ccOnlyHoldMs = 0;
     // Who holds which unit (issue #1159): one unit per bot and per mark while
     // that unit lives among the step's units; a unit is never given a second bot.
     struct CcHold
@@ -8292,7 +8297,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.ccGaveUp.clear();
     r.ccRefusals.clear();
     r.ccRefusalSinceMs.clear();
-    r.ccOnlyHoldNoted = false;
+    r.ccOnlyHoldGuid = 0;
+    r.ccOnlyHoldMs = 0;
     r.joinerHeld.clear();
     r.joinerRest = false;
     r.restForJoiners = false;
@@ -35501,7 +35507,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         return best;
     };
     // The unit the run is about to crowd-control (or already sent an order to) is not the gate's pull target while
-    // another unit can be pulled; it stays the fallback when no other pullable unit is left. A prospective mark that
+    // another unit can be pulled; a mark not sent yet stays the fallback when no other pullable unit is left, a held unit
+    // only after kCcOnlyHoldMs. A prospective mark that
     // will not go out (over the automatic threshold or listed, with the order budget left, and the bot on the stand)
     // reserves nothing.
     CcPick const gatePick = PickCcOrder(r, f, 0);
@@ -36114,22 +36121,44 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     {
         // A unit the run is about to mark (no order sent yet) stays the fallback: nothing holds it, and it is the pack's only
         // pullable unit. One that already carries the run's mark or order, is assigned to a crowd controller or is under a
-        // control aura (a player's too) is never the shot's fallback: it would break the control, and no plain pull takes it
-        // from here either. The pull waits for the normal rules (the step's idle clock; the control's end or the order's
-        // give-up frees the unit) and says why once.
+        // control aura (a player's too) is not the shot's fallback: it would break the control. The pull waits kCcOnlyHoldMs
+        // and says why; then the control is given up (the bot is taken off its mark) and the unit is pulled.
         if (prospectivePick)
             pick = prospectivePick;
         else if (heldPick)
         {
-            held = true;
-            r.standPullShotGuid = 0; // the pull never went out
-            if (!r.ccOnlyHoldNoted)
+            std::uint64_t const guid = heldPick->guid;
+            std::string const unit = std::to_string(heldPick->entry) + " " + GuidArg(guid);
+            if (r.ccOnlyHoldGuid != guid)
             {
-                r.ccOnlyHoldNoted = true;
-                r.note = "pull waits: " + std::to_string(heldPick->entry) + " " + GuidArg(heldPick->guid) +
-                    " is the only unit left and is under crowd control or assigned to a crowd controller";
+                r.ccOnlyHoldGuid = guid;
+                r.ccOnlyHoldMs = 0;
+                r.note = "pull waits: " + unit + " is the only unit left and is under crowd control or assigned to a crowd controller";
             }
-            return nullptr;
+            if (r.ccOnlyHoldMs >= kCcOnlyHoldMs)
+                pick = heldPick;
+            else
+            {
+                held = true;
+                r.standPullShotGuid = 0; // the pull never went out
+                r.ccOnlyHoldMs += dt;
+                if (r.ccOnlyHoldMs >= kCcOnlyHoldMs)
+                {
+                    r.ccGaveUp.insert(guid);
+                    auto const hold = r.ccHolds.find(guid);
+                    if (hold != r.ccHolds.end())
+                    {
+                        order = CcClearOrder(hold->second, guid);
+                        r.ccHolds.erase(hold);
+                    }
+                    for (auto it = r.ccWatch.begin(); it != r.ccWatch.end();)
+                        it = it->guid == guid ? r.ccWatch.erase(it) : it + 1;
+                    SyncCcWatch(r);
+                    r.note = "pull no longer waits: crowd control on " + unit + " is given up after " +
+                        std::to_string(kCcOnlyHoldMs / 1000) + " s, it is pulled";
+                }
+                return nullptr;
+            }
         }
     }
     if (!pick)
