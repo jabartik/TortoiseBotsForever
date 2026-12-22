@@ -622,6 +622,110 @@ inline bool PathPrefixRefused(Points const& p, std::size_t n, Refused&& refused,
     return state.Refused();
 }
 
+// ---- #1265: the run's own walk out of a damaging liquid (LiquidExitTick's order, and only that order) ----
+// A bot standing in magma, dark water or a damage-spell liquid is led out by the run. The swim rule's 10 yd start prefix (kStartPrefixMaxYd) and
+// the wade rule's refusal of every wet sample after the first dry one judged that walk like a step move, and refused a way out of 12 yd (the
+// pool at The Shaper's Terrace is 17 yd wide) while the bot lost a tenth of its health every second. The exit judge: damaging samples only count
+// (a stretch of plain water on the way is no hazard of this walk), ONE wet prefix from the start of at most kExitPrefixMaxYd, any wet sample after
+// a dry one refuses, and a wet end refuses. Every other order keeps kStartPrefixMaxYd.
+constexpr float kExitPrefixMaxYd = 30.0f;
+
+// A damaging liquid: magma, dark water, or any liquid that names a damage spell (the swim rule's refusal, SwimWaterOf); water and a slime
+// without a damage spell are none.
+inline bool ExitDamaging(std::uint32_t typeFlags, bool damageSpell)
+{
+    return !SwimWaterOf(typeFlags, damageSpell);
+}
+
+// One sample: wet when a damaging liquid touches the bot there (contact bits, WATER_WALK included) or its surface lies at or above the point's
+// z less the slack (the exit search's own rule, kLevelSlackYd). A 0x01 sample (over the surface) more than the slack above it is dry.
+inline bool ExitPointWet(std::uint32_t status, float level, float z, std::uint32_t typeFlags, bool damageSpell)
+{
+    if (status == 0 || !ExitDamaging(typeFlags, damageSpell))
+        return false;
+    return (status & (kWaterWalkBit | kInWaterBit | kUnderWaterBit)) != 0 || level >= z - kLevelSlackYd;
+}
+
+struct ExitPrefix
+{
+    bool started = false;
+    bool seenDry = false;
+    bool lastWet = false;
+    bool bad = false;
+    bool hasAt = false;
+    float atX = 0.0f, atY = 0.0f, atZ = 0.0f;
+    float lastX = 0.0f, lastY = 0.0f, lastZ = 0.0f;
+    float prefixYd = 0.0f;              // the length of the wet prefix, up to and including the step onto the first dry sample
+    void Sample(bool wet, float x = 0.0f, float y = 0.0f, float z = 0.0f)
+    {
+        if (started && !seenDry)
+            prefixYd += std::sqrt((x - lastX) * (x - lastX) + (y - lastY) * (y - lastY) + (z - lastZ) * (z - lastZ));
+        started = true;
+        lastWet = wet;
+        lastX = x;
+        lastY = y;
+        lastZ = z;
+        if (!wet)
+            seenDry = true;
+        if (!bad && ((wet && seenDry) || prefixYd > kExitPrefixMaxYd))
+        {
+            bad = true;
+            hasAt = true;
+            atX = x;
+            atY = y;
+            atZ = z;
+        }
+    }
+    bool Refused() const { return bad || lastWet; }
+    void Where(float& x, float& y, float& z) const
+    {
+        x = hasAt ? atX : lastX;
+        y = hasAt ? atY : lastY;
+        z = hasAt ? atZ : lastZ;
+    }
+};
+
+// A straight line a -> b sampled like SegmentRefused (every <= kSegmentSampleYd, both ends), in order from a, into `state`.
+template <class Read>
+inline void SegmentExitSamples(ExitPrefix& state, float ax, float ay, float az, float bx, float by, float bz, Read&& wetAt)
+{
+    float const dx = bx - ax, dy = by - ay, dz = bz - az;
+    float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+    std::size_t const steps = length > kSegmentSampleYd ? static_cast<std::size_t>(std::ceil(length / kSegmentSampleYd)) : 1;
+    for (std::size_t i = 0; i <= steps; ++i)
+    {
+        float const t = static_cast<float>(i) / static_cast<float>(steps);
+        float const px = ax + t * dx, py = ay + t * dy, pz = az + t * dz;
+        state.Sample(wetAt(px, py, pz), px, py, pz);
+    }
+}
+
+// A path p[0..n) walked in order (vertices and legs). `wetAt(x, y, z)` answers ExitPointWet for a point.
+template <class Points, class Read>
+inline bool PathExitRefused(Points const& p, std::size_t n, Read&& wetAt, ExitPrefix* where = nullptr)
+{
+    ExitPrefix state;
+    if (n == 0)
+        return false;
+    if (n == 1)
+        state.Sample(wetAt(p[0].x, p[0].y, p[0].z), p[0].x, p[0].y, p[0].z);
+    for (std::size_t i = 1; i < n; ++i)
+        SegmentExitSamples(state, p[i - 1].x, p[i - 1].y, p[i - 1].z, p[i].x, p[i].y, p[i].z, wetAt);
+    if (where)
+        *where = state;
+    return state.Refused();
+}
+
+template <class Read>
+inline bool SegmentExitRefused(float ax, float ay, float az, float bx, float by, float bz, Read&& wetAt, ExitPrefix* where = nullptr)
+{
+    ExitPrefix state;
+    SegmentExitSamples(state, ax, ay, az, bx, by, bz, wetAt);
+    if (where)
+        *where = state;
+    return state.Refused();
+}
+
 // ---- the core half (TbRunLiquid.cpp, TORTOISEBOTS_SLICE1 only): the same rules over the map's terrain ----
 bool PointRefusedOnMap(Map* map, float x, float y, float z);
 
@@ -656,6 +760,8 @@ inline bool PathSwimRefusedOnMap(Map* map, Points const& p, std::size_t n, SwimS
 // with the run rule): one line each, at most `maxLines`. For live checks near lava; no state, one terrain read per cell.
 std::vector<std::string> DescribeAround(Map* map, float x, float y, float z, float radius, float step, std::size_t maxLines);
 bool SegmentPrefixRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz);   // the move rule above
+// #1265: the exit judge's point over the map's terrain (ExitPointWet on the probe). No terrain to ask: wet (refused, do less).
+bool ExitPointWetOnMap(Map* map, float x, float y, float z);
 }
 }
 }

@@ -93888,12 +93888,12 @@ static void TestLiquidExitWalksTheLeadOutBeforeTheStepMoves()
     // The chase carried the lead bot into the pool; the fight is over.
     f.leadX = 20;
     std::string const out = Tick(r, f);
-    CHECK(out == "move 5.0 0.0 0.0");                  // BEFORE: "move 50.0 0.0 0.0", judged from inside the pool and refused
+    CHECK(out == "move 5.0 0.0 0.0 range 0.50");       // BEFORE: "move 50.0 0.0 0.0", judged from inside the pool and refused (#1265: and no range)
     CHECK(r.note.find("leaving a damaging liquid") == 0);
     CHECK(Tick(r, f).empty());                         // the walk under way carries it: no second order a second later
     bool again = false;
     for (std::uint32_t ms = 0; ms < 2 * kLiquidExitResendMs && !again; ms += kTickMs)
-        again = Tick(r, f) == "move 5.0 0.0 0.0";
+        again = Tick(r, f) == "move 5.0 0.0 0.0 range 0.50";
     CHECK(again);                                      // still in the pool: sent again after kLiquidExitResendMs
     // Out of the pool: the step's own move goes.
     f.leadX = 6;
@@ -93911,7 +93911,7 @@ static void TestLiquidExitRefusalRestsAndIsBounded()
     CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
     f.leadX = 20;
     std::string const out = Tick(r, f);
-    CHECK(out == "move 5.0 0.0 0.0");
+    CHECK(out == "move 5.0 0.0 0.0 range 0.50");
     OrderRefused(r, out, "unreachable: no path", &f);
     CHECK(r.state == State::Running);                  // not a pause: the run keeps its state
     for (std::uint32_t ms = 0; ms + kTickMs < kLiquidExitRefusedMs; ms += kTickMs)
@@ -93935,6 +93935,119 @@ static void TestLiquidExitRefusalRestsAndIsBounded()
     CHECK(stepMoved);
 }
 
+// #1265 (Shaper's Terrace step 119): the exit walk goes out WITH its own arrival range, so the executor's stay walk (due only beyond the
+// follow range, 4 yd) really steps when the dry point is 3.1 yd away; a refused walk is tried again after one second; an accepted walk that
+// leaves the lead bot where it was changes the point the second time; a member whose walk to the lead bot is refused (the lead bot stands
+// on a rock in the pool) goes to its own nearest dry point.
+static void TestLiquidExitWalkReallyWalksAndChangesPoint()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 50, 0, 0)};
+    // The dry point 3.1 yd from the wet lead bot: the executor walks it only with the range.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(5);
+        PoolFacts(f);
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");       // dry at x 5: the last dry point
+        f.pointLiquid = [](float x, float, float) { return x >= 8.0f && x <= 30.0f; };
+        f.leadX = 8.1f;
+        std::string const out = Tick(r, f);
+        CHECK(out == "move 5.0 0.0 0.0 range 0.50");
+        CHECK(ExecutorWalks(out, f.leadX, f.leadY, f.leadZ, 4.0f));                  // BEFORE: the plain move, "arrived" at 3.1 yd
+        CHECK(!ExecutorWalks("move 5.0 0.0 0.0", f.leadX, f.leadY, f.leadZ, 4.0f));
+        // The refusal compares the move without its range, and a refused one rests one second only.
+        OrderRefused(r, out, "unreachable: no path", &f);
+        CHECK(r.liquidExitOrder.empty() && r.liquidExitBlockedMs != 0);
+        std::string again;
+        std::uint32_t ms = 0;
+        for (; ms < 3 * kTickMs && again.empty(); ms += kTickMs)
+            again = Tick(r, f);
+        CHECK(!again.empty() && ms <= 2 * kTickMs);                                  // BEFORE: 6 s
+        CHECK(again.compare(0, 5, "move ") == 0 && again != out);                    // another point
+    }
+    // An accepted walk that leaves the lead bot where it was: the third send has another point.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(5);
+        PoolFacts(f);
+        Tick(r, f);
+        f.leadX = 20;
+        std::vector<std::string> sends;
+        for (std::uint32_t ms = 0; ms < 5 * kLiquidExitResendMs && sends.size() < 3; ms += kTickMs)
+        {
+            std::string const o = Tick(r, f);
+            if (o.compare(0, 5, "move ") == 0 && o != "move 50.0 0.0 0.0")
+                sends.push_back(o);
+        }
+        CHECK(sends.size() == 3);
+        CHECK(sends.size() == 3 && sends[0] == sends[1] && sends[2] != sends[0]);   // BEFORE: the same point for ever
+        // A lead bot that gains ground does not change the point.
+        Run g = Start(&plan);
+        g.restDue = false;
+        Facts h = Party(5);
+        PoolFacts(h);
+        Tick(g, h);
+        h.leadX = 20;
+        std::vector<std::string> moving;
+        for (std::uint32_t ms = 0; ms < 5 * kLiquidExitResendMs && moving.size() < 3; ms += kTickMs)
+        {
+            std::string const o = Tick(g, h);
+            if (o.compare(0, 5, "move ") == 0 && o != "move 50.0 0.0 0.0")
+            {
+                moving.push_back(o);
+                h.leadX -= 2.0f;
+            }
+        }
+        CHECK(moving.size() == 3 && moving[0] == moving[1] && moving[1] == moving[2]);
+    }
+    // A member whose walk to the lead bot (dry, on a rock) is refused goes to its own nearest dry point next.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(5);
+        PoolFacts(f);
+        MemberFact m;
+        m.name = "Mkmag";
+        m.x = 20;
+        m.yd = 15;
+        f.members.push_back(m);
+        std::string const first = Tick(r, f);
+        CHECK(first == "walk Mkmag 5.0 0.0 0.0 range 0.50");
+        OrderRefused(r, first, "unreachable: no path", &f);
+        std::string next;
+        for (std::uint32_t ms = 0; ms < 3 * kTickMs && next.empty(); ms += kTickMs)
+            next = Tick(r, f);
+        float x = 0, y = 0, z = 0;
+        char name[32] = {};
+        CHECK(std::sscanf(next.c_str(), "walk %31s %f %f %f", name, &x, &y, &z) == 4);
+        CHECK(std::string(name) == "Mkmag" && next != first);                        // BEFORE: the lead's point again
+        CHECK((x < 10.0f || x > 30.0f) && ai::PlanDistance(x, y, z, 20.0f, 0.0f, 0.0f) <= 21.0f);
+        CHECK(next.find(" range 0.50") != std::string::npos);
+    }
+    // A member's walk the host took that moves it nowhere: its own point from the second send on.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(5);
+        PoolFacts(f);
+        MemberFact m;
+        m.name = "Mkmag";
+        m.x = 20;
+        m.yd = 15;
+        f.members.push_back(m);
+        std::vector<std::string> walks;
+        for (std::uint32_t ms = 0; ms < 4 * kLiquidExitResendMs && walks.size() < 2; ms += kTickMs)
+        {
+            std::string const o = Tick(r, f);
+            if (o.compare(0, 5, "walk ") == 0)
+                walks.push_back(o);
+        }
+        CHECK(walks.size() == 2 && walks[0] == "walk Mkmag 5.0 0.0 0.0 range 0.50" && walks[1] != walks[0]);
+    }
+}
+
 static void TestLiquidExitMemberAndNoDamage()
 {
     DungeonPlan plan;
@@ -93950,7 +94063,7 @@ static void TestLiquidExitMemberAndNoDamage()
         m.x = 20;
         m.yd = 15;
         f.members.push_back(m);
-        CHECK(Tick(r, f) == "walk Mkmag 5.0 0.0 0.0");
+        CHECK(Tick(r, f) == "walk Mkmag 5.0 0.0 0.0 range 0.50");
     }
     // Two members in the pool: a refused walk of the first rests that member, the second gets its own.
     {
@@ -93967,12 +94080,12 @@ static void TestLiquidExitMemberAndNoDamage()
         b.yd = 17;
         f.members = {a, b};
         std::string const first = Tick(r, f);
-        CHECK(first == "walk Mkmag 5.0 0.0 0.0");
+        CHECK(first == "walk Mkmag 5.0 0.0 0.0 range 0.50");
         OrderRefused(r, first, "unreachable: no path", &f);
         std::string next;
         for (std::uint32_t ms = 0; ms < 3000 && next.empty(); ms += kTickMs)
             next = Tick(r, f);
-        CHECK(next == "walk Mkpri 5.0 0.0 0.0");         // BEFORE: the same member again, every send
+        CHECK(next == "walk Mkpri 5.0 0.0 0.0 range 0.50");         // BEFORE: the same member again, every send
     }
     // A member whose walk is taken but makes no way does not starve the other wet member: they take turns.
     {
@@ -93995,7 +94108,7 @@ static void TestLiquidExitMemberAndNoDamage()
             if (o.compare(0, 5, "walk ") == 0)
                 walks.push_back(o);
         }
-        CHECK(walks.size() >= 2 && walks[0] == "walk Mkmag 5.0 0.0 0.0" && walks[1] == "walk Mkpri 5.0 0.0 0.0");
+        CHECK(walks.size() >= 2 && walks[0] == "walk Mkmag 5.0 0.0 0.0 range 0.50" && walks[1] == "walk Mkpri 5.0 0.0 0.0 range 0.50");
     }
     // Water the swim rule swims is no damage: the party is not led out of it.
     {
@@ -103914,7 +104027,7 @@ static void TestQueuedSwimmerBringWaitsWhileLeadInDamagingLiquid()
     f.leadX = 15.0f;
     f.members[0].x = 15.0f;
     std::string const exitOrder = Tick(r, f);
-    CHECK(exitOrder == "move 5.0 0.0 0.0");
+    CHECK(exitOrder == "move 5.0 0.0 0.0 range 0.50");
     CHECK(r.farBringDue.count("Bfmag") == 1 && r.farBringSwim.count("Bfmag") == 1);
     // Back on dry ground: the queued swimmer bring dispatches now.
     f.leadX = 5.0f;
@@ -110701,6 +110814,7 @@ int main()
     TestRestRefusedInCombatRepeatsSpacedAndCapped();
     TestFleeingUnitInADamagingLiquidIsNotChased();
     TestLiquidExitWalksTheLeadOutBeforeTheStepMoves();
+    TestLiquidExitWalkReallyWalksAndChangesPoint();
     TestLiquidExitRefusalRestsAndIsBounded();
     TestLiquidExitMemberAndNoDamage();
     TestPullHealerSightWalk();

@@ -287,7 +287,7 @@ bool SwimOrder(Party const& ctx)
 // exclusion and no permissive retry (ExcludeSteepSlopes is not ported: the path may use a slope Turtle excludes, the verdict is never stricter than
 // the mesh).
 MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gather, bool wade, bool swim,
-    bool keepWay = false)
+    bool keepWay = false, bool exitOrder = false)
 {
     MoveCheck check;
     Map* map = mover->GetMap();
@@ -314,6 +314,8 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
             point.z = ai::BotSwimPolicy::SwimGoalZ(point.z, probe.level, probe.depthLevel, collisionHeight, oz, false);
     }
     check.point = point;
+    // #1265: the run's own walk out of a damaging liquid, and the mover's own spot is damaging: the exit judge replaces the swim/wade/RFC one.
+    bool const exitWay = exitOrder && liquid::ExitPointWetOnMap(map, ox, oy, oz);
     MovePoint origin;
     origin.x = ox;
     origin.y = oy;
@@ -355,7 +357,27 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         // A run move of a bot standing in a damaging liquid may start there: the refused samples are the way out, as the
         // wade rule below reads them (#947, mara-10).
         check.swimTrace.startPrefixOk = true;
-        if (swim)
+        if (exitWay)
+        {
+            // #1265: the run's own walk out of a damaging liquid, judged by the exit rule: damaging samples only, one wet prefix from the
+            // start of at most kExitPrefixMaxYd, a wet end refuses. The swim and wade judges below do not see this order.
+            auto const exitWet = [map](float x, float y, float z) { return liquid::ExitPointWetOnMap(map, x, y, z); };
+            liquid::ExitPrefix where;
+            check.liquidOnWay = way.size() >= 2 ? liquid::PathExitRefused(way, way.size(), exitWet, &where)
+                                                : liquid::SegmentExitRefused(ox, oy, oz, point.x, point.y, point.z, exitWet, &where);
+            if (check.liquidOnWay)
+            {
+                float wx, wy, wz;
+                where.Where(wx, wy, wz);
+                check.liquidX = wx;
+                check.liquidY = wy;
+                check.liquidZ = wz;
+                char buffer[80];
+                std::snprintf(buffer, sizeof buffer, "%.1f %.1f %.1f", wx, wy, wz);
+                check.liquidAt = buffer;
+            }
+        }
+        else if (swim)
         {
             // A swim move (SwimOrder): water and ocean pass at any depth (the destination included), the route is refused by
             // magma, dark water or a damaging liquid, and a single wet stretch longer than kSwimMaxLineYd refuses. A move whose
@@ -406,26 +428,28 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         }
     }
     else
-        check.liquidOnWay = swim ? liquid::SwimPointOnMap(map, point.x, point.y, point.z) == liquid::SwimWay::Refused
+        check.liquidOnWay = exitWay ? liquid::ExitPointWetOnMap(map, point.x, point.y, point.z)
+                          : swim ? liquid::SwimPointOnMap(map, point.x, point.y, point.z) == liquid::SwimWay::Refused
                                  : wade ? liquid::WadePointOnMap(map, point.x, point.y, point.z) == liquid::WadeWay::Refused
                                         : liquid::PointRefusedOnMap(map, point.x, point.y, point.z);      // already at the point
     // A wet destination always refuses (also when no path was read): a wade hop may stand in the shallows, never in swimming water.
     // A swim move may end in deep water: only a hazard there refuses it.
     if (!check.liquidOnWay)
-        check.liquidOnWay = swim ? liquid::SwimPointOnMap(map, point.x, point.y, point.z) == liquid::SwimWay::Refused
+        check.liquidOnWay = exitWay ? liquid::ExitPointWetOnMap(map, point.x, point.y, point.z)
+                          : swim ? liquid::SwimPointOnMap(map, point.x, point.y, point.z) == liquid::SwimWay::Refused
                                  : wade ? liquid::WadePointOnMap(map, point.x, point.y, point.z) == liquid::WadeWay::Refused
                                         : liquid::PointRefusedOnMap(map, point.x, point.y, point.z);
     if (check.liquidOnWay)
     {
         // The refusal's own sample: a wade hop's kept (refused) sample, a swim move's first refused sample, else the RFC rule's
         // named point, else the order's point.
-        if (swim && check.swimTrace.decided)
+        if (!exitWay && swim && check.swimTrace.decided)
         {
             check.liquidX = check.swimTrace.atX;
             check.liquidY = check.swimTrace.atY;
             check.liquidZ = check.swimTrace.atZ;
         }
-        else if (wade && check.wadeTrace.prefix.Refused())
+        else if (!exitWay && wade && check.wadeTrace.prefix.Refused())
         {
             // The sample that decided (the first refused one after a good one, else the refused end), not the deepest kept one.
             check.wadeTrace.prefix.Where(check.liquidX, check.liquidY, check.liquidZ);
@@ -812,7 +836,9 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     if (!h3::PreflightOrder(lead, leadComeSpec, leadPreCode, leadPreDetail))
         return Refuse(leadPreCode.empty() ? "failed" : leadPreCode, NameOf(lead) + ": " + leadPreDetail);
 
-    MoveCheck const check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim);
+    // #1265: the run's own walk out of a damaging liquid (LiquidExitTick's last send) is judged by the exit rule while the lead bot stands in it.
+    bool const exitOrder = ctx.fromRun && ctx.runRec && DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order);
+    MoveCheck const check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, false, exitOrder);
     // A wet hop says once what it waded (the live evidence of the next run): the deepest sample's depth (the core's surface minus
     // the ground under it) and liquid status there, and whether the wade rule refused that point.
     if (wade && check.wadeTrace.wetSamples != 0 && ctx.runRec && ctx.runRec->run.plan &&
@@ -962,7 +988,8 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         walkRun->bodyWalkGuid != 0 && walkRun->bodyWalkStep == walkRun->step &&
         std::fabs(p.x - walkRun->walkX) <= 0.5f && std::fabs(p.y - walkRun->walkY) <= 0.5f &&
         (std::fabs(p.z - walkRun->walkZ) <= 0.5f || std::fabs(p.z - walkRun->walkGoalZ) <= 0.5f);
-    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk);
+    bool const exitOrder = ctx.fromRun && ctx.runRec && DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order); // #1265: see DoMove
+    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk, exitOrder);
     od::Judged const judged = od::JudgeMove(check.facts);
     if (!judged.ok)
         return Refuse(judged);
