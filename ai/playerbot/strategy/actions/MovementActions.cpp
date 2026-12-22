@@ -5216,8 +5216,20 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // #1265 ledge hold v3: the walk to the target is tested as the dispatch tests a route, before the sinking-floor MoveTo and the core
     // chase below (the chase is no dispatch, so the route test never sees it), in and out of combat. A refusal RETURNS: a refused
     // MoveTo must not fall through to the core chase.
-    if (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
-        return false;
+    // The slot (distance + angle off the target) is where the core chase walks to, and it can lie past the line with the target on the safe
+    // side: the slot is tested as well as the target's own spot.
+    if (!playerOrdered)
+    {
+        if (ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
+            return false;
+        if (distance > 0.0f)
+        {
+            float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
+            obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
+            if (ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ))
+                return false;
+        }
+    }
 
     // Inside a dungeon on a WMO floor over terrain/water, ForeverCore's MoveChase
     // clamps destinations with UpdateAllowedPositionZ and can sink bots under the
@@ -5242,6 +5254,9 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             }
             if (MoveTo(obj->GetMapId(), destX, destY, destZ))
                 return true;
+            // #1265: a MoveTo the ledge hold refused ends the chase here; it does not fall through to the core chase below.
+            if (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ))
+                return false;
         }
     }
 

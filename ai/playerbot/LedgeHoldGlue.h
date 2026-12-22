@@ -9,6 +9,7 @@ namespace G3D { class Vector3; }
 class Player;
 class PlayerbotAI;
 class Unit;
+class Pet;
 
 namespace ai
 {
@@ -47,6 +48,17 @@ namespace ai
     // LedgeHoldMemberOnNoFloor on a ledge row with the hold read (key on, bot-only run): the chase stops that other holds make (the
     // stand-pull tank's) leave such a member to finish his walk. False with the key off.
     bool LedgeHoldKeepsWalk(Player* bot);
+
+    // The net (#1265 round 4): in the AI update of every member of a run on a ledge row (key on), the REAL motion of the member and of his
+    // pet is read (the launched spline's remaining points, or a chase / follow generator's target spot while it has no spline), whoever
+    // started it, and a mover on the safe side with a floor under him whose motion has a point 0.5 yd or more past the line is stopped
+    // now (a bot: the generator cleared and a stop; a pet: a stop and the follow command) and named in a `ledge-hold` event with source
+    // "net:<generator>". Never a mover without floor, one already past the line or in the pit; hazard step-outs, player orders, charges
+    // and effect motions are left alone. Cost per call: the key and row reads, then one spline's few points per mover; no path query.
+    void LedgeHoldNet(PlayerbotAI* ai, Player* bot);
+
+    // The pet half of the net's stop: the pet stops and follows its owner (the follow command), as the leash's own recall does.
+    void LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet);
 
     // Whether the pet has no floor under it (the bridge between the decks: the map's floor is the pit far below). Only
     // read for a member the hold is armed for (LedgeHoldOfMember); the pet's stop and recall leave such a pet alone.

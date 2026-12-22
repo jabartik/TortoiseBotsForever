@@ -12,6 +12,7 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbGuidKey.h"
 #include "MotionMaster.h"
+#include "Pet.h"
 #include "MoveSpline.h"
 #include "PathGenerator.h"
 #include "PointMovementGenerator.h"
@@ -1859,6 +1860,56 @@ void ai::LedgeHoldSupervise(PlayerbotAI* ai, Player* bot)
 
 namespace
 {
+// Whether a unit has a floor within a few yards below its feet (the glue's floor read; ai::LedgeHoldFloorBelow).
+bool LedgeHoldUnitHasFloor(Unit* unit)
+{
+    if (!unit || !unit->IsInWorld() || !unit->GetMap())
+        return false;
+    float const z = unit->GetPositionZ();
+    float const floorZ = GetHeightCompat(unit->GetMap(), unit->GetPositionX(), unit->GetPositionY(), z);
+    return ai::LedgeHoldFloorBelow(floorZ > INVALID_HEIGHT, z, floorZ);
+}
+
+// The net's read of one mover's motion: the launched spline's remaining points; with none live, the target spot of a chase or follow
+// generator. `name` is the generator's name for the event; false when there is no motion to read.
+bool LedgeHoldNetRemaining(Unit* mover, char const*& name, std::vector<ai::LedgeHoldXY>& remaining, float& endX, float& endY, float& endZ)
+{
+    MotionMaster* const mm = mover->GetMotionMaster();
+    if (!mm)
+        return false;
+    uint32 const type = mm->GetCurrentMovementGeneratorType();
+    name = type == CHASE_MOTION_TYPE ? "chase" : type == FOLLOW_MOTION_TYPE ? "follow" : type == POINT_MOTION_TYPE ? "point" : "spline";
+    remaining.clear();
+    if (mover->movespline && mover->movespline->Initialized() && !mover->movespline->Finalized())
+    {
+        if (mover->movespline->isFalling())
+            return false;
+        auto const& spline = mover->movespline->_Spline();
+        for (int32 i = std::max(0, mover->movespline->_currentSplineIdx()) + 1; i <= spline.last() && i < spline.getPointCount(); ++i)
+        {
+            G3D::Vector3 const& p = spline.getPoint(i);
+            remaining.push_back(ai::LedgeHoldXY{p.x, p.y});
+            endX = p.x;
+            endY = p.y;
+            endZ = p.z;
+        }
+        return !remaining.empty();
+    }
+    if (type == CHASE_MOTION_TYPE || type == FOLLOW_MOTION_TYPE)
+    {
+        Unit* const target = sServerFacade.GetChaseTarget(mover);
+        if (target && target->IsInWorld() && target->GetMapId() == mover->GetMapId())
+        {
+            remaining.push_back(ai::LedgeHoldXY{target->GetPositionX(), target->GetPositionY()});
+            endX = target->GetPositionX();
+            endY = target->GetPositionY();
+            endZ = target->GetPositionZ();
+            return true;
+        }
+    }
+    return false;
+}
+
 // The route test's verdict on a walk that starts at the member's OWN spot (never the route's first vertex, which the dispatch may
 // have placed elsewhere) and visits `vertices` in order (ai::LedgeHoldRouteCrosses). Named in the `ledge-hold` event (source "route",
 // the last vertex as the end point) when refused.
@@ -1876,6 +1927,64 @@ bool LedgeHoldRouteVerdict(Player* bot, ai::LedgeHold const& hold, std::vector<G
     TortoiseBots::run::NoteLedgeHold(bot, "route", 0, vertices.back().x, vertices.back().y, vertices.back().z);
     return true;
 }
+}
+
+void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld() || !bot->GetMotionMaster())
+        return;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldRowOfMember(bot, hold)) // the key and the row first: nothing else is read without them
+        return;
+    // The member. Out of the net's contract: a charge, an effect motion (Blink, a knockback), a flight, a movement the guard exempted
+    // (a hazard step-out, a player's ordered walk and the exact routes the dispatch sends unchanged) and the chase of a player's target.
+    MotionMaster& mm = *bot->GetMotionMaster();
+    uint32 const type = mm.GetCurrentMovementGeneratorType();
+    bool member = !bot->HasUnitState(UNIT_STATE_CHARGING) && type != EFFECT_MOTION_TYPE && !bot->IsFlying() && !bot->IsInFlight();
+    if (member)
+    {
+        auto& exempt = StandLeashExemptMoves();
+        auto const ignored = exempt.find(TortoiseBots::guid::Key(bot->GetGUID()));
+        if (ignored != exempt.end() &&
+            ((ignored->second.splineId != 0 && bot->movespline && ignored->second.splineId == bot->movespline->GetId()) ||
+             (ignored->second.generator && ignored->second.generator == mm.GetCurrentMovementGenerator())))
+            member = false;
+    }
+    if (member && (type == CHASE_MOTION_TYPE || type == FOLLOW_MOTION_TYPE))
+    {
+        Unit* const chased = sServerFacade.GetChaseTarget(bot);
+        if (chased && StandPullPlayerOrdered(ai, chased))
+            member = false;
+    }
+    char const* name = "spline";
+    std::vector<ai::LedgeHoldXY> remaining;
+    float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
+    if (member && LedgeHoldNetRemaining(bot, name, remaining, endX, endY, endZ) &&
+        ai::LedgeHoldNetStops(hold, bot->GetPositionX(), bot->GetPositionY(), LedgeHoldUnitHasFloor(bot),
+            ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()), remaining))
+    {
+        mm.Clear();
+        mm.Clear(MOTION_SLOT_DEFAULT);
+        mm.MoveIdle();
+        bot->StopMoving();
+        std::string const source = std::string("net:") + name;
+        TortoiseBots::run::NoteLedgeHold(bot, source.c_str(), 0, endX, endY, endZ);
+    }
+    // His pet, the same way (a player's order on the pet is the player's).
+    Pet* const pet = bot->GetPet();
+    if (!pet || !pet->IsAlive() || !pet->IsInWorld() || ai->PlayerPetOrdered(pet->GetGUID()) ||
+        pet->HasUnitState(UNIT_STATE_CHARGING) || pet->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+        return;
+    char const* petName = "spline";
+    remaining.clear();
+    if (LedgeHoldNetRemaining(pet, petName, remaining, endX, endY, endZ) &&
+        ai::LedgeHoldNetStops(hold, pet->GetPositionX(), pet->GetPositionY(), LedgeHoldUnitHasFloor(pet),
+            ai::LedgeHoldMemberInPit(hold, pet->GetPositionZ()), remaining))
+    {
+        ai::LedgeHoldNetPetRecall(ai, bot, pet);
+        std::string const source = std::string("net:pet-") + petName;
+        TortoiseBots::run::NoteLedgeHold(bot, source.c_str(), 0, endX, endY, endZ);
+    }
 }
 
 bool ai::LedgeHoldRouteRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path)

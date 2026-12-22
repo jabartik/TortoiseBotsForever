@@ -30,6 +30,7 @@ namespace ai
     constexpr float kLedgeHoldRouteMarginYd = 3.0f;             // a route vertex at or beyond this many yd past the line is over the pit
     constexpr float kLedgeHoldPitBelowYd = 5.0f;                // a member this far below the row's point is in the pit: never refused
     constexpr float kLedgeHoldRouteEndSlackYd = 2.0f;           // a route read that ends this far (or more) short of its target is a partial one
+    constexpr float kLedgeHoldNetPastYd = 0.5f;                 // the net: a mover's remaining point this far (or more) past the line ends its motion
     constexpr float kLedgeHoldFloorBelowYd = 3.0f;              // a floor within this far below the member's feet is a floor under it
 
     struct LedgeHold
@@ -144,5 +145,21 @@ namespace ai
             return true;
         float const dx = tx - lastX, dy = ty - lastY;
         return std::sqrt(dx * dx + dy * dy) >= kLedgeHoldRouteEndSlackYd;
+    }
+
+    // The net (round 4): the motion a member (or his pet) really has, whoever launched it. `remaining` are the launched spline's
+    // points still to walk, or the destination of a chase / follow / point generator that has no spline yet. The mover is stopped
+    // when he stands on the safe side (not past the line), has a floor under him and any remaining point is kLedgeHoldNetPastYd or
+    // more past the line. Never a mover without floor (he is on the link: a stop ends it over the pit), one already past the line
+    // (he is in the pit, or walking back) or one in the pit. No path query: the points are the ones already launched.
+    inline bool LedgeHoldNetStops(LedgeHold const& l, float moverX, float moverY, bool moverHasFloor, bool moverInPit,
+        std::vector<LedgeHoldXY> const& remaining)
+    {
+        if (!l.on || !moverHasFloor || moverInPit || LedgeHoldSignedYd(l, moverX, moverY) < 0.0f)
+            return false;
+        for (LedgeHoldXY const& p : remaining)
+            if (LedgeHoldSignedYd(l, p.x, p.y) <= -kLedgeHoldNetPastYd)
+                return true;
+        return false;
     }
 }

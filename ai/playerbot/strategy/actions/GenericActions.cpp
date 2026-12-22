@@ -774,6 +774,15 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     return true;
 }
 
+void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet)
+{
+    if (!ai || !bot || !pet)
+        return;
+    pet->StopMoving();
+    uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
+    tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
+}
+
 void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)
 {
     constexpr uint32 kStandLeashPetRecallMs = 2000;

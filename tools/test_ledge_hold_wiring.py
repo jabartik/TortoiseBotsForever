@@ -257,7 +257,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
     def test_calm_clock_runs_in_the_away_tick_and_clears(self):
         policy = text("runtime/DungeonRunPolicy.h")
         away = body(policy, r"inline void StandLeashAwayTick\(Run& r, const Facts& f, std::uint32_t dt\)")
-        self.assertLess(away.index("LedgeHoldCalmTick(r, f, any, hurt, dt);"), away.index("if (!any)\n        return;"))
+        self.assertLess(away.index("LedgeHoldCalmTick(r, f, dt);"), away.index("if (!any)\n        return;"))
         calm = body(policy, r"inline void LedgeHoldCalmTick\(")
         for needle in ("m.healthPct", "ai::LedgeHoldBeyond(line, u.x, u.y)", "ai::kLedgeHoldCalmPauseMs",
                        '" stays beyond the ledge, "', "r.ledgeHoldPauseWhy.empty()"):
@@ -313,10 +313,19 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         chase = body(moves, r"bool MovementAction::ChaseTo\(WorldObject\* obj, float distance, float angle\)")
         hook = chase.index("ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX()")
-        self.assertIn("!playerOrdered", chase[chase.rindex("if (", 0, hook):hook + 20])
-        self.assertIn("return false;", chase[hook:hook + 260])
-        self.assertLess(hook, chase.index("MoveTo(obj->GetMapId(), destX, destY, destZ)"))
-        self.assertLess(hook, chase.index("mm.MoveChase((Unit*)obj, distance, angle)"))
+        self.assertIn("if (!playerOrdered)", chase[hook - 120:hook])
+        self.assertIn("return false;", chase[hook:hook + 200])
+        # round 4: the SLOT (distance + angle) is tested too, and a MoveTo that was refused ends the chase instead of falling through
+        slot = chase.index("ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)")
+        self.assertIn("obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle))", chase[hook:slot])
+        moveto = chase.index("if (MoveTo(obj->GetMapId(), destX, destY, destZ))")
+        refused = chase.index("ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ)")
+        chased = chase.index("mm.MoveChase((Unit*)obj, distance, angle)")
+        self.assertLess(hook, moveto)
+        self.assertLess(slot, moveto)
+        self.assertLess(moveto, refused)
+        self.assertLess(refused, chased)
+        self.assertIn("return false;", chase[refused:refused + 160])
 
     def test_r2_the_hold_stays_armed_while_the_run_is_paused_on_the_row(self):
         host = text("forever/src/host/run/TbRun.cpp")
@@ -362,6 +371,54 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertLess(held.index("ai::LedgeHoldKeepsWalk(bot)"), held.index("mm.MoveIdle()"))
         keeps = body(impl, r"bool ai::LedgeHoldKeepsWalk\(")
         self.assertLess(keeps.index("LedgeHoldRowOfMember(bot, hold)"), keeps.index("LedgeHoldMemberOnNoFloor(bot)"))  # key off: no change
+
+    # ---- Round 4: the net, and the policy's M1-M3 ----
+    def test_r4_the_net_runs_in_the_ai_update_after_the_supervise_call(self):
+        orders = text("forever/src/host/TbOrders.cpp")
+        sup = orders.index("ai::LedgeHoldSupervise(ai, bot);")
+        net = orders.index("ai::LedgeHoldNet(ai, bot);")
+        self.assertLess(sup, net)
+        self.assertLess(net - sup, 300)   # the same per-member AI update, not the run's 1 s tick
+
+    def test_r4_the_net_reads_the_real_motion_and_is_cheap(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        net = body(impl, r"void ai::LedgeHoldNet\(PlayerbotAI\* ai, Player\* bot\)")
+        # key and row first, no path query, no event without a stop
+        self.assertLess(net.index("LedgeHoldRowOfMember(bot, hold)"), net.index("mm.GetCurrentMovementGeneratorType()"))
+        for banned in ("GetPathTo(", "PathGenerator", "GetHeightCompat"):
+            self.assertNotIn(banned, net)
+        for needle in ("ai::LedgeHoldNetStops(hold, bot->GetPositionX()", "ai::LedgeHoldNetStops(hold, pet->GetPositionX()",
+                       "UNIT_STATE_CHARGING", "EFFECT_MOTION_TYPE", "StandLeashExemptMoves()", "StandPullPlayerOrdered(ai, chased)",
+                       "ai->PlayerPetOrdered(pet->GetGUID())", 'std::string("net:") + name', 'std::string("net:pet-") + petName',
+                       "ai::LedgeHoldNetPetRecall(ai, bot, pet)", "mm.MoveIdle()", "bot->StopMoving()"):
+            self.assertIn(needle, net)
+        remaining = body(impl, r"bool LedgeHoldNetRemaining\(")
+        for needle in ("_currentSplineIdx()", "isFalling()", "CHASE_MOTION_TYPE", "FOLLOW_MOTION_TYPE", "GetChaseTarget(mover)"):
+            self.assertIn(needle, remaining)
+        pet = text("ai/playerbot/strategy/actions/GenericActions.cpp")
+        recall = body(pet, r"void ai::LedgeHoldNetPetRecall\(")
+        self.assertIn("pet->StopMoving()", recall)
+        self.assertIn("COMMAND_FOLLOW", recall)
+
+    def test_r4_the_lone_point_test_serves_the_no_path_caller_too(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        hook = dispatch.index("ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX()")
+        self.assertLess(hook, dispatch.index("if (!generatePath)"))    # the generatePath=false MovePoint is behind the test
+        glue = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        walk = body(glue, r"bool ai::LedgeHoldWalkRefused\(")
+        self.assertIn("LedgeHoldRouteEndsShort(", walk)      # a NOPATH read (the seed alone) is completed with the target
+
+    def test_r4_the_calm_clock_is_bot_only_per_unit_and_runs_without_a_leash(self):
+        policy = text("runtime/DungeonRunPolicy.h")
+        calm = body(policy, r"inline void LedgeHoldCalmTick\(Run& r, const Facts& f, std::uint32_t dt\)")
+        for needle in ("!Tuning().ledgeHold", "r.playerLed", "r.ledgeHoldPlayers", "f.players.empty()", "r.ledgeHoldEnemyHp", "r.ledgeHoldMemberPct"):
+            self.assertIn(needle, calm)
+        self.assertNotIn("partyPct", calm)   # no sums
+        row = body(policy, r"inline bool LedgeRow\(const Run& r\)")
+        self.assertIn("r.playerLed || r.ledgeHoldPlayers", row)
+        tick = body(policy, r"TB_RUN_FN Orders Tick\(Run& r, const Facts& f\)") if re.search(r"TB_RUN_FN Orders Tick\(Run& r, const Facts& f\)", policy) else policy
+        self.assertIn("if (!r.standLeashOn)\n    {\n        r.ledgeHoldPlayers = r.playerLed || !f.players.empty();\n        LedgeHoldCalmTick(r, f, dt);", tick)
 
     def test_pet_refuses_beyond_the_line_and_is_not_recalled_off_the_bridge(self):
         generic = text("ai/playerbot/strategy/actions/GenericActions.cpp")
