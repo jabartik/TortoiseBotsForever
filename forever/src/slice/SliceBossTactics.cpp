@@ -3049,7 +3049,8 @@ void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("melee", ACTION_NORMAL + 5), nullptr)));
     triggers.push_back(new TriggerNode("enter boss tactics",NextAction::array(0,new NextAction("enable boss tactics strategy",100),nullptr)));
     // Here, not among the boss tactics: a map without rows never starts those, and a player's plan works there too.
-    triggers.push_back(new TriggerNode("boss plan tank spot",NextAction::array(0,new NextAction("boss plan tank spot",ACTION_MOVE+5),nullptr)));
+    // Above the reach, charge and taunt rows (up to ACTION_INTERRUPT+): they run back to a boss that has not followed yet.
+    triggers.push_back(new TriggerNode("boss plan tank spot",NextAction::array(0,new NextAction("boss plan tank spot",ACTION_DISPEL+5),nullptr)));
     // A bot summoned straight into a raid goes to combat without a non-combat tick, so the map switch lives here too.
     triggers.push_back(new TriggerNode("enter raid dungeon",NextAction::array(0,new NextAction("enable raid dungeon strategy",100),nullptr)));
 }

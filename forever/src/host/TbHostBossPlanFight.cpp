@@ -42,6 +42,7 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -639,14 +640,20 @@ SpotRefusal CheckSpot(Player* player, uint32 map, uint32 key)
             break;
         }
 
-    // A route to where the boss stands by default. A boss that is not there yet (an event, a summon) leaves the ground itself to test.
+    // A route to the boss: the one near the player first (it may be a summon, or fight far from its home), else where it stands by
+    // default. A boss that is not there yet (an event) leaves the ground itself to test.
     Creature* boss = nullptr;
-    for (auto const& [spawnId, creature] : player->GetMap()->GetCreatureBySpawnIdStore())
-        if (creature && creature->IsAlive() && FightKey(map, creature->GetEntry()) == key)
-        {
-            boss = creature;
-            break;
-        }
+    MultiFight const* const multi = MultiFightOf(map, key);
+    for (uint32 entry : multi ? std::vector<uint32>(std::begin(multi->entries), std::end(multi->entries)) : std::vector<uint32>{ key })
+        if (entry && !boss)
+            boss = player->FindNearestCreature(entry, 150.0f);
+    if (!boss)
+        for (auto const& [spawnId, creature] : player->GetMap()->GetCreatureBySpawnIdStore())
+            if (creature && creature->IsAlive() && FightKey(map, creature->GetEntry()) == key)
+            {
+                boss = creature;
+                break;
+            }
     auto const walkable = [player](float toX, float toY, float toZ)
     {
         PathGenerator path(player);
@@ -657,8 +664,8 @@ SpotRefusal CheckSpot(Player* player, uint32 map, uint32 key)
     };
     if (boss)
     {
-        Position const& home = boss->GetHomePosition();
-        request.walkable = walkable(home.GetPositionX(), home.GetPositionY(), home.GetPositionZ());
+        Position const at = boss->IsInCombat() ? boss->GetPosition() : boss->GetHomePosition();
+        request.walkable = walkable(at.GetPositionX(), at.GetPositionY(), at.GetPositionZ());
     }
     else
         for (int side = 0; side < 4 && !request.walkable; ++side)

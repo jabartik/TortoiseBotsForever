@@ -213,6 +213,23 @@ static void TankWalk()
     facts.toSpot = 25.0f;
     CHECK(StepTankSpot(state, facts, 12000) == SpotStep::Yield);
     CHECK(StepTankSpot(state, facts, 5000 + kSpotWaitMs + kSpotRetryMs) == SpotStep::Walk);
+    // The second time it stays away the tank stops trying for this fight.
+    SpotState caster;
+    SpotFacts away = facts;
+    std::uint32_t now = 1000;
+    for (int turn = 0; turn < kSpotTries; ++turn)
+    {
+        away.toSpot = 25.0f;
+        CHECK(StepTankSpot(caster, away, now) == SpotStep::Walk);
+        away.toSpot = 1.0f;
+        CHECK(StepTankSpot(caster, away, now + 10) == SpotStep::Wait);
+        CHECK(StepTankSpot(caster, away, now + 10 + kSpotWaitMs) == SpotStep::Yield);
+        now += 10 + kSpotWaitMs + kSpotRetryMs;
+    }
+    away.toSpot = 25.0f;
+    CHECK(StepTankSpot(caster, away, now) == SpotStep::Yield && StepTankSpot(caster, away, now + 10 * kSpotRetryMs) == SpotStep::Yield);
+    away.planVersion = 3;
+    CHECK(StepTankSpot(caster, away, now) == SpotStep::Walk);
     // A walk that ended a little short is good enough; one still under way goes on to the spot.
     SpotState shortWalk;
     SpotFacts near = facts;

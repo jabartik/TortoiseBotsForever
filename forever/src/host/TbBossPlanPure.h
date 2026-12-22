@@ -452,6 +452,7 @@ constexpr float kSpotShortYd = 3.0f;                // a walk that ended this cl
 constexpr std::uint32_t kSpotWaitMs = 5000;         // the time a boss gets to follow before the tank goes back to it
 constexpr std::uint32_t kSpotWalkMs = 20000;        // a walk that takes longer is stuck
 constexpr std::uint32_t kSpotRetryMs = 30000;       // the pause after a boss that would not follow or a stuck walk
+constexpr int kSpotTries = 2;                       // a boss that stood and cast this often is fought where it stands
 
 struct SpotState
 {
@@ -461,6 +462,7 @@ struct SpotState
     std::uint32_t walkSinceMs = 0;
     std::uint32_t waitSinceMs = 0;      // 0: not waiting
     std::uint32_t gaveUpMs = 0;         // 0: did not
+    int stayedAway = 0;                 // times the boss did not follow to the spot
 };
 
 struct SpotFacts
@@ -493,7 +495,7 @@ inline SpotStep StepTankSpot(SpotState& state, SpotFacts const& facts, std::uint
     }
     if (state.gaveUpMs)
     {
-        if (now - state.gaveUpMs < kSpotRetryMs)
+        if (state.stayedAway >= kSpotTries || now - state.gaveUpMs < kSpotRetryMs)
             return SpotStep::Yield;
         state.gaveUpMs = 0;
     }
@@ -518,6 +520,8 @@ inline SpotStep StepTankSpot(SpotState& state, SpotFacts const& facts, std::uint
     }
     if (facts.bossInMelee || !state.waitSinceMs)
     {
+        if (facts.bossInMelee && facts.toSpot <= kSpotLeaveYd)
+            state.stayedAway = 0;
         state.waitSinceMs = 0;
         return SpotStep::Yield;
     }
@@ -525,6 +529,7 @@ inline SpotStep StepTankSpot(SpotState& state, SpotFacts const& facts, std::uint
         return SpotStep::Wait;
     state.waitSinceMs = 0;
     state.gaveUpMs = now;
+    ++state.stayedAway;
     return SpotStep::Yield;
 }
 }
