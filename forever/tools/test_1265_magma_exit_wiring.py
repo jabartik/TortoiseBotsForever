@@ -184,7 +184,7 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("HoldMeleeChaseRoute(chased)", chase)
         hold = self.body("bool MovementAction::HoldMeleeChaseRoute")
         self.assertNotIn("!MagmaGuardOn(bot)", hold)
-        self.assertIn("MagmaChaseRouteReadApplies(personal, bot->GetMap()->IsDungeon(),", hold)
+        self.assertIn("MagmaChaseRouteReadApplies(personal || resting, bot->GetMap()->IsDungeon(),", hold)
         # the far or hidden target's walk is held by the same check before it is handed to MoveTo
         chase_to = self.body("bool MovementAction::ChaseTo(")
         self.assertLess(chase_to.index("HoldMeleeChaseRoute(chased)"),
