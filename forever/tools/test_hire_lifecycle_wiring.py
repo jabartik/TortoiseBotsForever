@@ -63,6 +63,32 @@ def main():
     check("HireLifecycle::Instance().OnMasterLogin(player)" in scripts, "a master's login reaches the ledger")
     check("HireLifecycle::Instance().OnMasterLogout(player)" in scripts, "a master's logout reaches the ledger")
 
+    # Issue #1314: ONE hire leaving a three-member party must not end the other hire. Group::RemoveMember raises the
+    # removal hook first and can disband the group inside the same call, so the removal hook notes who is leaving
+    # (before it judges anything) and the disband hook reads it: the hires that stay are invited back, not dismissed.
+    removed_body = lifecycle.split("void HireLifecycle::OnGroupMemberRemoved", 1)[1].split("\nvoid HireLifecycle::", 1)[0]
+    disband_body = lifecycle.split("void HireLifecycle::OnGroupDisband", 1)[1].split("\nvoid HireLifecycle::", 1)[0]
+    check("m_removingMember = guid;" in removed_body and
+          removed_body.index("m_removingMember = guid;") < removed_body.index("m_hired.find"),
+          "the removal hook notes the leaving member before it judges any hire")
+    check("m_removingGroup == group->GetGUID()" in disband_body and "m_removingMember = ObjectGuid::Empty;" in disband_body,
+          "the disband hook reads the leaving member of THIS group and clears the note")
+    check("DecideHireOnDisband(" in disband_body and "QueueRegroup(record)" in disband_body,
+          "the disband hook asks the pure verdict and queues a regroup for a hire that stays")
+    check("QueueDismissal(record, DismissalReason::Disbanded)" in disband_body and
+          disband_body.index("DecideHireOnDisband(") < disband_body.index("QueueDismissal(record, DismissalReason::Disbanded)"),
+          "a disband still dismisses, but only through the verdict")
+    check("record.botGuid == removed" in disband_body, "the member the core was removing is not judged by the disband")
+    update_body = lifecycle.split("void HireLifecycle::Update", 1)[1]
+    check(update_body.index("DrainDismissals();") < update_body.index("DrainRegroups(now);") < update_body.index("SweepDeletions(now);"),
+          "regroups run right after the dismissals and before the sweeps")
+    check("m_removingMember = ObjectGuid::Empty;" in update_body.split("DrainDismissals();", 1)[0],
+          "a note left by a removal that did not disband is cleared at the start of the next tick")
+    check("!IsRegroupPending(record.botGuid) && MasterLeftGroup(record)" in lifecycle,
+          "the departure sweep leaves a hire waiting for its regroup alone")
+    check("Reunite(it->second, master)" in lifecycle.split("void HireLifecycle::DrainRegroups", 1)[1].split("\nvoid HireLifecycle::", 1)[0],
+          "the regroup invites the hire through the same reunite the hirer's return uses")
+
     # Build gating: slice-only, exactly like the other engine-facing host files.
     off = cmake.split("if(NOT TORTOISEBOTS_SLICE1)", 1)[1].split("else()", 1)[0]
     check('host/hire/[^/]*\\\\.cpp$"' in off, "host/hire is excluded from the option-OFF build")

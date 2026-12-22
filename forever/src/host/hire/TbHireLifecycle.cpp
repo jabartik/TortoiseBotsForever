@@ -574,6 +574,12 @@ void HireLifecycle::OnGroupMemberRemoved(Group* group, ObjectGuid guid)
     if (!group || group->isBGGroup() || guid.IsEmpty())
         return;
 
+    // Group::RemoveMember raises this hook first and may disband the group inside the same call (the core ends a small
+    // party when it loses a member): OnGroupDisband reads who was being removed, so a hire is not ended for a party the
+    // hirer did not end (issue #1314).
+    m_removingGroup = group->GetGUID();
+    m_removingMember = guid;
+
     // The removed member is a hire: the hire ends (a bind or unbind step is the one exception).
     if (auto it = m_hired.find(static_cast<uint32_t>(guid.GetCounter())); it != m_hired.end())
     {
@@ -600,18 +606,93 @@ void HireLifecycle::OnGroupDisband(Group* group)
 {
     if (!group || group->isBGGroup())
         return;
+    // Who the core was removing when it disbanded this group (empty: nobody, the group was disbanded outright).
+    ObjectGuid const removed = m_removingGroup == group->GetGUID() ? m_removingMember : ObjectGuid::Empty;
+    m_removingGroup = ObjectGuid::Empty;
+    m_removingMember = ObjectGuid::Empty;
+
     std::vector<HiredRecord> departing;
     for (auto const& kv : m_hired)
         if (group->IsMember(kv.second.botGuid))
             departing.push_back(kv.second);
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: group of {} disbanded while removing {}; {} hire(s) in it",
+        group->GetMembersCount(), removed.IsEmpty() ? std::string("nobody") : removed.ToString(), departing.size());
     for (HiredRecord const& record : departing)
     {
+        // The member the core was removing ends on its own removal (queued by OnGroupMemberRemoved): not judged here.
+        if (record.botGuid == removed)
+            continue;
+        DisbandRemoval removal = DisbandRemoval::None;
+        if (!removed.IsEmpty())
+            removal = removed == record.masterGuid ? DisbandRemoval::Hirer : DisbandRemoval::Other;
         // A two-member party disbands when its master logs out; the disconnect grace owns that hire.
-        if (record.masterOfflineSince)
-            continue;
-        if (!ShouldDismissHireOnDisband(record.commandState))
-            continue;
-        QueueDismissal(record, DismissalReason::Disbanded);
+        switch (DecideHireOnDisband(record.commandState, record.masterOfflineSince != 0,
+            MasterOnline(record), group->IsMember(record.masterGuid), removal))
+        {
+            case HireDisbandVerdict::Keep:
+                break;
+            case HireDisbandVerdict::Regroup:
+                QueueRegroup(record);
+                break;
+            case HireDisbandVerdict::Dismiss:
+                QueueDismissal(record, DismissalReason::Disbanded);
+                break;
+        }
+    }
+}
+
+void HireLifecycle::QueueRegroup(HiredRecord const& record)
+{
+    if (IsRegroupPending(record.botGuid))
+        return;
+    // Ten seconds is far more than a re-invite needs; after that the ordinary rules judge the hire.
+    m_pendingRegroups.push_back({ record.botGuid, record.masterGuid, time(nullptr) + 10, 0 });
+}
+
+bool HireLifecycle::IsRegroupPending(ObjectGuid botGuid) const
+{
+    return std::any_of(m_pendingRegroups.begin(), m_pendingRegroups.end(),
+        [botGuid](PendingRegroup const& pending) { return pending.botGuid == botGuid; });
+}
+
+void HireLifecycle::DrainRegroups(time_t now)
+{
+    if (m_pendingRegroups.empty())
+        return;
+    std::vector<PendingRegroup> pending;
+    pending.swap(m_pendingRegroups);
+    for (PendingRegroup& entry : pending)
+    {
+        auto it = m_hired.find(static_cast<uint32_t>(entry.botGuid.GetCounter()));
+        bool const stillHired = it != m_hired.end() && it->second.masterGuid == entry.masterGuid;
+        Player* master = ObjectAccessor::FindPlayer(entry.masterGuid);
+        Player* bot = ObjectAccessor::FindPlayer(entry.botGuid);
+        bool const hirerOnline = stillHired && MasterOnline(it->second) && !it->second.masterOfflineSince;
+        bool const together = hirerOnline && bot && bot->IsInWorld() && master && bot->IsInSameRaidWith(master);
+        switch (DecideDisbandRegroup(stillHired, stillHired && it->second.commandState == HireCommandState::None,
+            hirerOnline, together, now >= entry.deadline))
+        {
+            case DisbandRegroupStep::Done:
+                it->second.everGrouped = true;
+                TC_LOG_INFO("tortoisebots", "TortoiseBots: hired bot {} is back in a party with its hirer after the party ended",
+                    static_cast<uint32_t>(entry.botGuid.GetCounter()));
+                break;
+            case DisbandRegroupStep::Drop:
+                break;
+            case DisbandRegroupStep::GiveUp:
+                TC_LOG_ERROR("tortoisebots", "TortoiseBots: hired bot {} could not be invited back into a party with its hirer",
+                    static_cast<uint32_t>(entry.botGuid.GetCounter()));
+                break;
+            case DisbandRegroupStep::Retry:
+                // One try per second; the entry stays until it lands or the bound passes.
+                if (now != entry.lastTry)
+                {
+                    entry.lastTry = now;
+                    Reunite(it->second, master);
+                }
+                m_pendingRegroups.push_back(entry);
+                break;
+        }
     }
 }
 
@@ -745,8 +826,9 @@ void HireLifecycle::SweepGracePeriod(time_t now)
             continue;
         }
 
-        // Backstop for a master departure no group hook reported.
-        if (MasterLeftGroup(record))
+        // Backstop for a master departure no group hook reported. A hire waiting to be invited back after its party
+        // ended under another member's leaving (issue #1314) is not one: the regroup owns it until it lands or gives up.
+        if (!IsRegroupPending(record.botGuid) && MasterLeftGroup(record))
         {
             ending.emplace_back(record, "master left the group");
             continue;
@@ -966,7 +1048,10 @@ void HireLifecycle::SweepDeletions(time_t now)
 void HireLifecycle::Update(uint32_t diff)
 {
     time_t const now = time(nullptr);
+    m_removingGroup = ObjectGuid::Empty;
+    m_removingMember = ObjectGuid::Empty;
     DrainDismissals();
+    DrainRegroups(now);
     SweepDeletions(now);
 
     m_updateElapsedMs += diff;

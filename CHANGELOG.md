@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Hire: dismissing, kicking or losing one hire of a party of three no longer deletes the other hire; if the party ends with the leaving member, the hire left is invited into a new party with its hirer (#1314)
 - Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
 
 ## Unreleased

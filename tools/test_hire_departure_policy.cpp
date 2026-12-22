@@ -216,6 +216,71 @@ static void TestPartyMoveKeepsInstance()
     CHECK(!DropSoloBindAfterPartyMove(PartyMoveInstance::KeepValid, false, false, false));
 }
 
+// Issue #1314: a hirer with two hires (a party of three) dismissed ONE hire and the other was deleted too ("group
+// disbanded"). The core disbands that party inside the removal of the leaving member; the hire that is left was not
+// dismissed by its hirer, so it stays and is invited into a new party. Only the hirer ending the party (or nobody
+// removing anyone) ends it.
+static void TestDisbandAfterOtherMemberLeft()
+{
+    // Whatever way the other hire left (dismissal, kick, its own logout, a contract end), the disband happened while
+    // that member was being removed: the hirer is online, still a member, the removed member is someone else.
+    CHECK(DecideHireOnDisband(HireCommandState::None, false, true, true, DisbandRemoval::Other) == HireDisbandVerdict::Regroup);
+    // The hirer left (a party of two losing its hirer, or a hirer's /leaveparty that took the group down): the hire ends.
+    CHECK(DecideHireOnDisband(HireCommandState::None, false, true, false, DisbandRemoval::Hirer) == HireDisbandVerdict::Dismiss);
+    CHECK(DecideHireOnDisband(HireCommandState::None, false, true, true, DisbandRemoval::Hirer) == HireDisbandVerdict::Dismiss);
+    // Nobody was removed: the group was disbanded outright; as before the hire ends.
+    CHECK(DecideHireOnDisband(HireCommandState::None, false, true, true, DisbandRemoval::None) == HireDisbandVerdict::Dismiss);
+    // Another member left but the hirer is not in the group (or not there at all): nobody to invite the hire to.
+    CHECK(DecideHireOnDisband(HireCommandState::None, false, true, false, DisbandRemoval::Other) == HireDisbandVerdict::Dismiss);
+    CHECK(DecideHireOnDisband(HireCommandState::None, false, false, true, DisbandRemoval::Other) == HireDisbandVerdict::Dismiss);
+    // The hirer's logout grace owns the hire; a hirer's binding holds it: both unchanged, whatever was removed.
+    for (int removal = 0; removal <= 2; ++removal)
+    {
+        auto const how = static_cast<DisbandRemoval>(removal);
+        CHECK(DecideHireOnDisband(HireCommandState::None, true, true, true, how) == HireDisbandVerdict::Keep);
+        CHECK(DecideHireOnDisband(HireCommandState::Bound, false, true, true, how) == HireDisbandVerdict::Keep);
+        CHECK(DecideHireOnDisband(HireCommandState::Transition, false, true, true, how) == HireDisbandVerdict::Keep);
+    }
+}
+
+// A party of N (the hirer and N-1 hires) in which ONE hire leaves by each path: every hire that stays is kept
+// (regrouped when the core disbanded the party); only the hirer's own departure ends the others.
+static void TestOneHireLeavesPartiesOfTwoToFive()
+{
+    for (unsigned partySize = 2; partySize <= 5; ++partySize)
+    {
+        unsigned const hires = partySize - 1;
+        unsigned const survivors = hires - 1;
+        // Four ways to lose one hire: dismissed by the hirer, kicked, its own logout, its contract end. For the others
+        // every one of them is "another member was removed".
+        for (int path = 0; path < 4; ++path)
+        {
+            for (unsigned survivor = 0; survivor < survivors; ++survivor)
+            {
+                CHECK(DecideHireOnDisband(HireCommandState::None, false, true, true, DisbandRemoval::Other)
+                    != HireDisbandVerdict::Dismiss);
+            }
+        }
+        // The hirer leaves: every hire left in the party ends, party of two or five alike.
+        CHECK(hires == 0 || DecideHireOnDisband(HireCommandState::None, false, true, false, DisbandRemoval::Hirer)
+            == HireDisbandVerdict::Dismiss);
+        // A hirer that is offline is the grace's, however many hires there are.
+        CHECK(DecideHireOnDisband(HireCommandState::None, true, false, false, DisbandRemoval::Other) == HireDisbandVerdict::Keep);
+    }
+}
+
+// The invitation after such a disband: asked again until it lands, dropped when the hire stopped being one.
+static void TestDisbandRegroupSteps()
+{
+    CHECK(DecideDisbandRegroup(true, true, true, true, false) == DisbandRegroupStep::Done);
+    CHECK(DecideDisbandRegroup(true, true, true, false, false) == DisbandRegroupStep::Retry);
+    CHECK(DecideDisbandRegroup(true, true, true, false, true) == DisbandRegroupStep::GiveUp);
+    CHECK(DecideDisbandRegroup(true, true, true, true, true) == DisbandRegroupStep::Done);
+    CHECK(DecideDisbandRegroup(false, true, true, false, false) == DisbandRegroupStep::Drop);   // the hire ended meanwhile
+    CHECK(DecideDisbandRegroup(true, false, true, false, false) == DisbandRegroupStep::Drop);  // a binding took it
+    CHECK(DecideDisbandRegroup(true, true, false, false, false) == DisbandRegroupStep::Drop);  // the hirer logged out: the grace owns it
+}
+
 int main()
 {
     TestMasterLeftWhileOnline();
@@ -231,6 +296,9 @@ int main()
     TestHireOutOfWorldAtBindingEnd();
     TestFailedReinviteIsRetried();
     TestPartyMoveKeepsInstance();
+    TestDisbandAfterOtherMemberLeft();
+    TestOneHireLeavesPartiesOfTwoToFive();
+    TestDisbandRegroupSteps();
     std::printf("hire departure policy: %d checks passed\n", checks);
     return 0;
 }
