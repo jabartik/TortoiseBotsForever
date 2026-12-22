@@ -2318,6 +2318,10 @@ struct OwnUnitFact
     // health) and to skip one it can no longer pull (friendly, unattackable). A unit the lookup did not find has none.
     std::uint32_t entry = 0;
     std::uint32_t spawnId = 0;   // its DB spawn id when the lookup or the engaged read had it (UnitFact::spawnId)
+    // The formation it walks in on a stand-pull pull row (FormationOf), and whether that read happened: formation 0 with
+    // formationRead true is a read unit in none, while formationRead false is not read.
+    std::uint64_t formation = 0;
+    bool formationRead = false;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     std::uint32_t health = 0;    // its health, in percentage points, like a step unit's (UnitFact::health)
     bool hostile = false;
@@ -2366,6 +2370,9 @@ struct PackSpawnFact
     // owner is re-pulled from there.
     bool posRead = false;
     float x = 0.0f, y = 0.0f, z = 0.0f;
+    // The DB spawn row's home point (CreatureData::spawnPoint), read with PackSpawns' spot: homeRead false is not read.
+    bool homeRead = false;
+    float homeX = 0.0f, homeY = 0.0f;
     bool inSight = false;
     std::uint32_t othersNear = 0;
     // The neighbor scan behind othersNear covered every grid around the walker (the glue's GridsLoadedAround): a map visit
@@ -35232,6 +35239,70 @@ inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const UnitFact
 inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitFact& u);
 
 inline bool StepFightRecordForeign(const Run& r, std::uint64_t guid); // defined below (the stand-pull foreign formations)
+// A record unit the row's own fight drew that is none of the row's: not in its reads, its pack, its spawns or its own
+// formations, out of combat and not fleeing, evading, a runner or a summon, and either another formation's on a
+// stand-pull pull row, a later row's at the spot it stands, or a read-none unit standing beyond the row's own pack.
+inline bool StepFightReleasedForeign(const Run& r, Facts const& f, OwnUnitFact const& u)
+{
+    if (!u.guid || u.state != OwnUnitState::Alive || f.anyInCombat)
+        return false;
+    PlanStep const* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull)
+        return false;
+    for (UnitFact const& e : f.engagedUnits)
+        if (e.guid == u.guid)
+            return false;
+    if (u.evading || u.fleeing || StepFightUnitRan(r, u.guid) || u.summon)
+        return false;
+    if (r.joinerPack.count(u.guid) || r.bodyRowGuids.count(u.guid))
+        return false;
+    for (std::vector<UnitFact> const* list : {&f.units, &f.packResidue, &f.patrollers})
+        for (UnitFact const& own : *list)
+            if (own.guid == u.guid)
+                return false;
+    if (u.spawnId)
+    {
+        for (PackSpawnFact const& p : f.stepPackSpawns)
+            if (p.spawnId == u.spawnId)
+                return false;
+        if (r.standChaseOwnStep == r.step &&
+            std::find(r.standChaseOwnSpawns.begin(), r.standChaseOwnSpawns.end(), u.spawnId) != r.standChaseOwnSpawns.end())
+            return false;
+        if (std::find(f.standPullOwnSpawns.begin(), f.standPullOwnSpawns.end(), u.spawnId) != f.standPullOwnSpawns.end())
+            return false;
+    }
+    if (StandPullPullRow(r) && r.standPullOwnStep == r.step && !f.standPullOwnRead.empty() && u.formation &&
+        !r.standPullOwn.count(u.formation))
+        return true;
+    if (r.plan && !ai::StepOwnsUnit(*s, u.entry, u.x, u.y, u.z) &&
+        ai::OwnedByLaterStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team))
+        return true;
+    if (u.spawnId && u.formationRead && !u.formation && !f.stepPackSpawns.empty())
+    {
+        float const reach = s->radius + f.standAssistRadiusYd;
+        for (PackSpawnFact const& p : f.stepPackSpawns)
+        {
+            float hx = 0.0f, hy = 0.0f;
+            if (p.homeRead)
+            {
+                hx = p.homeX;
+                hy = p.homeY;
+            }
+            else if (p.posRead || p.x != 0.0f || p.y != 0.0f)
+            {
+                hx = p.x;
+                hy = p.y;
+            }
+            else
+                return false;
+            if (std::hypot(u.x - hx, u.y - hy) <= reach)
+                return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 // Whether a record unit holds the row: read alive and still the row's, or out of the lookup after it ran. A unit whose
 // water release still stands holds nothing while the release does (the active record in combat, or a survivor let go
 // this step through a combat drop and rest); a joined fish under the shallow margin also holds nothing out of combat.
@@ -35240,6 +35311,8 @@ inline bool StepFightRecordForeign(const Run& r, std::uint64_t guid); // defined
 inline bool StepFightRecordHolds(Run const& r, Facts const& f, OwnUnitFact const& u)
 {
     if (StepFightRecordForeign(r, u.guid))
+        return false;
+    if (StepFightReleasedForeign(r, f, u))
         return false;
     if (StepFightUnitHolds(r, u))
     {
@@ -35470,7 +35543,7 @@ inline bool StandPullOwnSpawnsDead(const Run& r, const Facts& f, const PlanStep&
         return false;
     for (const OwnUnitFact& u : f.stepFightUnits)
     {
-        if (StepFightRecordForeign(r, u.guid))
+        if (StepFightRecordForeign(r, u.guid) || StepFightReleasedForeign(r, f, u))
             continue;
         if (StepFightRecordHolds(r, f, u) || u.state == OwnUnitState::Alive || u.state == OwnUnitState::Unknown)
             return false;
@@ -35678,6 +35751,7 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
             : JoinedUnitUnderWater(r, f, u) ? "a joined unit out of reach under the water"
+            : StepFightRecordForeign(r, u.guid) || StepFightReleasedForeign(r, f, u) ? "another pack's"
             : "left for the step";
         if (list.size() < 200)
             list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid) + " " +
@@ -35714,8 +35788,11 @@ inline std::string FightRecordEndText(Run const& r, Facts const& f)
             : u.state == OwnUnitState::Gone ? "gone" : "unknown";
         std::string unit = std::to_string(entry) + " " + GuidArg(u.guid) + " " + state;
         if (u.state != OwnUnitState::Dead)
+        {
+            bool const foreign = StepFightRecordForeign(r, u.guid) || StepFightReleasedForeign(r, f, u);
             unit += " " + std::to_string(health) + "%" + (r.stepFightFled.count(u.guid) ? " fleeing" : "") +
-                (StepFightRecordHolds(r, f, u) ? " holds" : " no hold");
+                (foreign ? " no hold (foreign)" : StepFightRecordHolds(r, f, u) ? " holds" : " no hold");
+        }
         // Whole units only: one that does not fit is counted in the "…+N" tail, never cut through its handle.
         if (left || (text.empty() ? 0 : 2) + text.size() + unit.size() > kFightRecordEndChars)
         {
@@ -35857,6 +35934,8 @@ inline OwnUnitFact const* StepFightHoldPick(Run const& r, Facts const& f)
     float best = 0.0f;
     for (OwnUnitFact const& u : f.stepFightUnits)
     {
+        if (!StepFightRecordHolds(r, f, u))
+            continue;
         // A unit in evade mode is never pulled (Pullable's rule): it comes back by itself, so the hold waits for it.
         if (!StepFightUnitHolds(r, u) || u.evading || StepFightLetGo(r, f, u) || StepFightUnitOutOfReach(r, f, u) ||
             ReleasedRunnerBeyondLeash(r, u.guid, u.x, u.y, u.z))

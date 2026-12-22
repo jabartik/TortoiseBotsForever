@@ -71427,6 +71427,307 @@ static void TestStandPullCompletionReviewRound2()
     }
 }
 
+// A foreign unit its fight drew into a stand pull's record must not hold or re-pull the finished row: out of combat it is
+// released when its formation is another one, when a later row owns its spot, or when it reads in no formation beyond the
+// row's pack; in combat, evading, fleeing, as a runner, or inside the row's reach it still holds.
+static void TestStandPullReleasedForeignFightRecord()
+{
+    auto standPlan = []()
+    {
+        DungeonPlan p;
+        PlanStep stand = Step(PlanStepKind::Move, -10.0f, 0.0f, 0.0f);
+        stand.leg = 0;
+        PlanStep pull = PullStep(0.0f, {11368}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 12.0f;
+        p.steps = {stand, pull, Step(PlanStepKind::Move, 20.0f)};
+        return p;
+    };
+    auto baseFacts = []()
+    {
+        Facts f = Party(0);
+        f.leadX = -10.0f;
+        f.seen = true;
+        f.stepFightRead = true;
+        f.standPullOwnRead = {100};
+        f.standPullOwnAlive.clear();
+        f.standPullOwnUnread = false;
+        return f;
+    };
+    auto ownRow = [](Run& r)
+    {
+        r.standPullOwnStep = r.step;
+        r.standPullOwn.clear();
+        r.standPullOwn.insert(100);
+    };
+    // 1a. Moira in another formation, 100 %, on no row: released, no order, no re-pull.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        Facts f = baseFacts();
+        OwnUnitFact moira = Held(0x71, 8929, 100);
+        moira.x = 30.0f;
+        moira.spawnId = 20047217;
+        moira.formation = 900;
+        moira.formationRead = true;
+        f.stepFightUnits = {moira};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(!StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightHoldPick(r, f) == nullptr);
+        std::string const order = Tick(r, f);
+        CHECK(order.empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(Has(r.note, "pack cleared"));
+        CHECK(r.packRepulls == 0);
+    }
+    // 1b. Moira read in no formation, beyond the row's radius and assist radius from every own spawn's home.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        Facts f = baseFacts();
+        OwnUnitFact moira = Held(0x71, 8929, 100);
+        moira.x = 60.0f;
+        moira.spawnId = 20047217;
+        moira.formation = 0;
+        moira.formationRead = true;
+        f.stepFightUnits = {moira};
+        PackSpawnFact own = Spawn(0x201, 11368, false);
+        own.spawnId = 20047001;
+        own.homeRead = true;
+        own.homeX = 0.0f;
+        own.homeY = 0.0f;
+        f.stepPackSpawns = {own};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(!StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightHoldPick(r, f) == nullptr);
+        std::string const order = Tick(r, f);
+        CHECK(order.empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(Has(r.note, "pack cleared"));
+        CHECK(r.packRepulls == 0);
+    }
+    // 2. A later boss row owns its spot: released on a stand row and on a plain pull row, with formation not read.
+    for (int stand = 1; stand >= 0; --stand)
+    {
+        DungeonPlan plan;
+        PlanStep boss = Step(PlanStepKind::Boss, 60.0f, 0.0f, 0.0f);
+        boss.leg = 0;
+        boss.entry = 8929;
+        boss.radius = 10.0f;
+        if (stand)
+        {
+            PlanStep mover = Step(PlanStepKind::Move, -10.0f, 0.0f, 0.0f);
+            mover.leg = 0;
+            PlanStep pull = PullStep(0.0f, {11368}, ai::kPlanFlagStandPull);
+            pull.leg = 0;
+            pull.radius = 4.0f;
+            plan.steps = {mover, pull, boss};
+        }
+        else
+        {
+            PlanStep pull = PullStep(0.0f, {11368});
+            pull.radius = 4.0f;
+            plan.steps = {pull, boss};
+        }
+        Run r = Start(&plan, stand ? 1 : 0);
+        if (stand)
+            ownRow(r);
+        Facts f = baseFacts();
+        OwnUnitFact moira = Held(0x71, 8929, 100);
+        moira.x = 60.0f;
+        moira.spawnId = 20047217;
+        moira.formation = 0;
+        moira.formationRead = false;
+        f.stepFightUnits = {moira};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(!StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightHoldPick(r, f) == nullptr);
+        std::string const order = Tick(r, f);
+        CHECK(order.empty());
+        CHECK(r.state == State::Running && r.step == (stand ? 2u : 1u));
+        CHECK(Has(r.note, "pack cleared"));
+        CHECK(r.packRepulls == 0);
+    }
+    // 3. Run 47: 8892 foreign 100 % plus 8895 62 % in standPullForeign: the row clears naming both.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        r.standPullForeign[0x6b] = 900;
+        Facts f = baseFacts();
+        OwnUnitFact other = Held(0x71, 8892, 100);
+        other.x = 30.0f;
+        other.spawnId = 20047786;
+        other.formation = 900;
+        other.formationRead = true;
+        OwnUnitFact rowEntry = Held(0x6b, 8895, 62);
+        rowEntry.x = 20.0f;
+        rowEntry.spawnId = 20047787;
+        rowEntry.formation = 900;
+        rowEntry.formationRead = true;
+        f.stepFightUnits = {other, rowEntry};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightRecordForeign(r, 0x6b));
+        CHECK(!StepFightRecordHolds(r, f, f.stepFightUnits[1]));
+        std::string const end = FightRecordEndText(r, f);
+        CHECK(Has(end, "no hold (foreign)"));
+        std::string const note = FightRecordNote(r, f);
+        CHECK(Has(note, "another pack's"));
+        CHECK(Has(note, "8892") && Has(note, "0x0000000000000071"));
+        CHECK(Has(note, "8895") && Has(note, "0x000000000000006b"));
+        CHECK(StepFightHoldPick(r, f) == nullptr);
+        std::string const order = Tick(r, f);
+        CHECK(order.empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(Has(r.note, "pack cleared"));
+        CHECK(Has(r.note, "8892") && Has(r.note, "8895") && Has(r.note, "another pack's"));
+        CHECK(r.packRepulls == 0);
+    }
+    // 4. Segment: only the standPullForeign 8895, plain release armed, a patrol on its way: the hold picks nothing.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        r.standPullForeign[0x6b] = 900;
+        r.standPullPlainArmed = true;
+        Facts f = baseFacts();
+        OwnUnitFact rowEntry = Held(0x6b, 8895, 62);
+        rowEntry.x = 10.0f;
+        rowEntry.spawnId = 20047787;
+        f.stepFightUnits = {rowEntry};
+        UnitFact patrol = PatrolUnit(20, 11368, 0.0f, 200);
+        patrol.x = 0.0f;
+        patrol.y = 0.0f;
+        patrol.z = 0.0f;
+        f.standPatrols = {patrol};
+        CHECK(FightStepEnd(r, f, plan.steps[1]) == FightEnd::Cleared);
+        std::string order;
+        CHECK(!StepFightHoldTick(r, f, kTickMs, order));
+        CHECK(order.empty());
+        CHECK(!Has(r.note, "waits: patrol"));
+    }
+    // 5. Must still hold: in combat, evading then released, a runner, the row's own formation, formation not read,
+    // read none inside the row's reach, and no own-read at all.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        Facts f = baseFacts();
+        auto foreign = [](std::uint32_t guid, std::uint32_t entry, std::uint32_t health)
+        {
+            OwnUnitFact u = Held(guid, entry, health);
+            u.x = 30.0f;
+            u.spawnId = 20047786;
+            u.formation = 900;
+            u.formationRead = true;
+            return u;
+        };
+        {
+            Facts g = f;
+            g.anyInCombat = true;
+            g.stepFightUnits = {foreign(0x71, 8892, 100)};
+            CHECK(StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+        }
+        {
+            OwnUnitFact u = foreign(0x6b, 8895, 62);
+            u.evading = true;
+            Facts g = f;
+            g.stepFightUnits = {u};
+            CHECK(StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+            CHECK(StepFightHoldPick(r, g) == nullptr);
+            g.stepFightUnits[0].evading = false;
+            CHECK(!StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+            CHECK(StepFightHoldPick(r, g) == nullptr);
+        }
+        {
+            OwnUnitFact u = foreign(0x6b, 8895, 14);
+            Facts g = f;
+            g.stepFightUnits = {u};
+            r.stepFightLast[u.guid] = u;
+            CHECK(StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+            r.stepFightLast.erase(u.guid);
+        }
+        {
+            OwnUnitFact u = Held(0x6b, 8895, 100);
+            u.x = 30.0f;
+            u.spawnId = 20047786;
+            u.formation = 100;
+            u.formationRead = true;
+            Facts g = f;
+            g.stepFightUnits = {u};
+            CHECK(StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+            CHECK(StepFightHoldPick(r, g) == &g.stepFightUnits[0]);
+        }
+        {
+            OwnUnitFact u = Held(0x71, 8929, 100);
+            u.x = 60.0f;
+            u.spawnId = 20047217;
+            u.formation = 0;
+            u.formationRead = false;
+            Facts g = f;
+            g.stepFightUnits = {u};
+            CHECK(StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+        }
+        {
+            OwnUnitFact u = Held(0x71, 8929, 100);
+            u.x = 10.0f;
+            u.spawnId = 20047217;
+            u.formation = 0;
+            u.formationRead = true;
+            Facts g = f;
+            PackSpawnFact own = Spawn(0x201, 11368, false);
+            own.spawnId = 20047001;
+            own.homeRead = true;
+            own.homeX = 0.0f;
+            own.homeY = 0.0f;
+            g.stepPackSpawns = {own};
+            g.stepFightUnits = {u};
+            CHECK(StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+        }
+        {
+            OwnUnitFact u = foreign(0x71, 8892, 100);
+            Facts g = f;
+            g.standPullOwnRead.clear();
+            g.stepFightUnits = {u};
+            CHECK(StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+        }
+    }
+    // 6. StandPullOwnSpawnsDead with the row out of sight and a released unit alive: complete.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        r.standPullForeign[0x6b] = 900;
+        Facts f = baseFacts();
+        f.seen = false;
+        f.leadX = -10.0f;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.packResidue.clear();
+        f.patrollers.clear();
+        OwnUnitFact u = Held(0x6b, 8895, 62);
+        u.x = 30.0f;
+        u.spawnId = 20047787;
+        u.formation = 900;
+        u.formationRead = true;
+        f.stepFightUnits = {u};
+        PackSpawnFact own = Spawn(0x201, 11368, false);
+        own.spawnId = 20047001;
+        own.homeRead = true;
+        own.homeX = 0.0f;
+        own.homeY = 0.0f;
+        f.stepPackSpawns = {own};
+        CHECK(StandPullOwnSpawnsDead(r, f, plan.steps[1]));
+    }
+}
+
 // #942 r9: after the gate is spent, a nearest Left unit of ANOTHER formation does not clear a row whose own formation is
 // alive out of sight: it waits once more on the same bound (two loops, 180 s, straggler pull off and no plan boss), then
 // the clear rules decide as before (no new pause). A member listed but passed is no sign its formation is here.
@@ -110959,6 +111260,7 @@ int main()
     TestStandPullUnseenPointHoldsAtTheStand();
     TestStandPullOwnSpawnRecordedDeadEndsRowOutOfSight();
     TestStandPullCompletionReviewRound2();
+    TestStandPullReleasedForeignFightRecord();
     TestStandPullAwayWaitOwnFormationDecides();
     TestStandPullAwayRegroupWalksLeadBackToStand();
     TestStandPullAwayRegroupLeavesTheKnownUnitsGatherAlone();

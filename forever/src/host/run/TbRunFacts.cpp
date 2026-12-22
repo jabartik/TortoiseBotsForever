@@ -2701,6 +2701,13 @@ public:
         fact.spawnId = row.spawnId;
         fact.entry = row.entry;
         fact.role = row.role;
+        if (withSpot)
+            if (CreatureData const* data = sObjectMgr->GetCreatureData(row.spawnId))
+            {
+                fact.homeRead = true;
+                fact.homeX = data->spawnPoint.GetPositionX();
+                fact.homeY = data->spawnPoint.GetPositionY();
+            }
         fx::SpawnSlotRead read;
         if (Creature* creature = _c.map->GetCreatureBySpawnId(row.spawnId))
         {
@@ -4118,7 +4125,15 @@ void ReadStep(Ctx& c, Facts& f)
                         fact.fleeing = IsFleeingMob(unit);
                         fact.summon = unit->IsSummon();
                         if (unit->IsCreature())
-                            fact.spawnId = static_cast<Creature*>(unit)->GetSpawnId();
+                        {
+                            Creature* const creature = static_cast<Creature*>(unit);
+                            fact.spawnId = creature->GetSpawnId();
+                            if (DungeonRun::StandPullPullRow(run))
+                            {
+                                fact.formation = FormationOf(c, creature);
+                                fact.formationRead = true;
+                            }
+                        }
                     }
                 }
             }
