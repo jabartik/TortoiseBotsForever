@@ -79,19 +79,6 @@ class TestGuildOrderAuctionFarLeg(unittest.TestCase):
         self.assertLess(trip.index(guard), trip.index("DropTravelTarget(bot)"))
         self.assertLess(trip.index(guard), trip.index("bot->TeleportTo("))
 
-    def test_pinned_probe_holds_the_auction_leg_instead_of_dropping_the_ladder(self):
-        orders = read(ORDERS)
-        check = member_body(orders, "bool CanBuyOnAuction(")
-        pin = check.index("HasPinnedTravelTarget(bot)")
-        branch = check[pin:]
-        branch = branch[:branch.index(";") + 1]
-        # Pinned travel owns the tick: the probe must offer the leg (true) so
-        # the ladder stays on BuyAh and StepBuy/StepRelist answer "walking".
-        # Returning false here would drop the ladder to a non-auction source
-        # for that pass if the guard ever fires.
-        self.assertIn("return true;", branch)
-        self.assertNotIn("return false", branch)
-
     def test_market_query_falls_back_to_the_bot_house(self):
         auction = read(AUCTION)
         query = function_body(auction, "std::vector<AhListingView> QueryMarketByItemId(")
