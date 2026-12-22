@@ -319,6 +319,15 @@ class Wiring(unittest.TestCase):
         self.assertIn("Tier::Owner", cmd)
         self.assertIn("Logout(", cmd)
         self.assertIn("logged out by its owner", cmd)
+        # The recorded hirer may dismiss a hire; the refusal text stays as it was.
+        logout = function_body(cmd, r"bool HandleLogout\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
+        self.assertIn("DecideOwnerOrHirer(caller, facts)", logout)
+        self.assertNotIn("Decide(caller, facts, Tier::Owner)", logout)
+        self.assertIn("you may not log that bot out", logout)
+        # `.bot remove` is the same handler.
+        dispatch = function_body(cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        self.assertIn('if (verb == "logout" || verb == "remove")', dispatch)
+        self.assertIn("HandleLogout(player, caller, scope, AfterFirstWord(rest))", dispatch)
 
     def test_order_handlers_present(self):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
