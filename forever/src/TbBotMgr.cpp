@@ -2161,6 +2161,22 @@ bool BotMgr::ReleaseHasEntrance(Player* bot) const
 #endif
 }
 
+// #1265: the group's fixed repop door belongs to one wipe. A bot alive and out of combat in its group's instance for 10 s says the wipe is over
+// (the group's door goes); a bot that has no group any more (disbanded or left) drops the door of the group it was in.
+void BotMgr::RepopDoorWatch(Bot& bot, Player* me)
+{
+    Group* const group = me->GetGroup();
+    uint64 const key = group ? group->GetGUID().GetCounter() : 0;
+    if (bot.doorGroup && bot.doorGroup != key)
+        ai::RepopDoorDropGroup(bot.doorGroup);
+    bot.doorGroup = key;
+    Map const* const map = me->IsInWorld() ? me->GetMap() : nullptr;
+    bool const inGroupInstance = key && map && map->IsDungeon();
+    bot.calmMs = ai::RepopDoorCalmAdvance(bot.calmMs, inGroupInstance && me->IsAlive(), me->IsInCombat(), ThinkIntervalMs);
+    if (ai::RepopDoorCalmReached(bot.calmMs))
+        ai::RepopDoorDrop(me->GetInstanceId(), key);
+}
+
 // N2/N3 (package N): the bounded wait. A dead commanded bot in a dungeon of its group that has lain for DeadBackstopMs releases itself through the core's own
 // repop handler (the typed RepopRequest, MiscHandler.cpp:63-93, what the engine's release action sends), but only when the instance has its entrance (the
 // release then revives it at the entrance INSIDE the instance; with none it would revive at a graveyard outside: held, retried). Not when a resurrection is
@@ -2647,6 +2663,7 @@ void BotMgr::Update(uint32 diff)
             TrackLife(bot, me);
             EnsureEntrance(bot, me);
             DeadBackstop(bot, me);
+            RepopDoorWatch(bot, me);
             Think(bot, me);
         }
 
