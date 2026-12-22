@@ -57,8 +57,9 @@ namespace ai
     // and effect motions are left alone. Cost per call: the key and row reads, then one spline's few points per mover; no path query.
     void LedgeHoldNet(PlayerbotAI* ai, Player* bot);
 
-    // The pet half of the net's stop: the pet stops and follows its owner (the follow command), as the leash's own recall does.
-    void LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet);
+    // The pet half of the net's stop: the pet stops and, when `follow`, is sent to follow its owner (the follow command, at most once per
+    // 2 s per owner, as the leash's own recall); without `follow` it only holds where it stands.
+    void LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet, bool follow);
 
     // Whether the pet has no floor under it (the bridge between the decks: the map's floor is the pit far below). Only
     // read for a member the hold is armed for (LedgeHoldOfMember); the pet's stop and recall leave such a pet alone.

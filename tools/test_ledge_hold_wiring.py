@@ -390,10 +390,10 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         for needle in ("ai::LedgeHoldNetStops(hold, bot->GetPositionX()", "ai::LedgeHoldNetStops(hold, pet->GetPositionX()",
                        "UNIT_STATE_CHARGING", "EFFECT_MOTION_TYPE", "StandLeashExemptMoves()", "StandPullPlayerOrdered(ai, chased)",
                        "ai->PlayerPetOrdered(pet->GetGUID())", 'std::string("net:") + name', 'std::string("net:pet-") + petName',
-                       "ai::LedgeHoldNetPetRecall(ai, bot, pet)", "mm.MoveIdle()", "bot->StopMoving()"):
+                       "ai::LedgeHoldNetPetRecall(ai, bot, pet,", "mm.MoveIdle()", "bot->StopMoving()"):
             self.assertIn(needle, net)
         remaining = body(impl, r"bool LedgeHoldNetRemaining\(")
-        for needle in ("_currentSplineIdx()", "isFalling()", "CHASE_MOTION_TYPE", "FOLLOW_MOTION_TYPE", "GetChaseTarget(mover)"):
+        for needle in ("_currentSplineIdx()", "isFalling()", "CHASE_MOTION_TYPE", "GetChaseTarget(mover)"):
             self.assertIn(needle, remaining)
         pet = text("ai/playerbot/strategy/actions/GenericActions.cpp")
         recall = body(pet, r"void ai::LedgeHoldNetPetRecall\(")
@@ -419,6 +419,37 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertIn("r.playerLed || r.ledgeHoldPlayers", row)
         tick = body(policy, r"TB_RUN_FN Orders Tick\(Run& r, const Facts& f\)") if re.search(r"TB_RUN_FN Orders Tick\(Run& r, const Facts& f\)", policy) else policy
         self.assertIn("if (!r.standLeashOn)\n    {\n        r.ledgeHoldPlayers = r.playerLed || !f.players.empty();\n        LedgeHoldCalmTick(r, f, dt);", tick)
+
+    # ---- Round 5 ----
+    def test_r5_can_pet_attack_says_no_beyond_the_line_before_any_attack_start(self):
+        src = text("ai/playerbot/strategy/actions/AttackAction.cpp")
+        can = body(src, r"bool AttackAction::CanPetAttack\(PlayerbotAI\* ai, Pet\* pet, Unit\* target\)")
+        self.assertIn('ai::LedgeHoldBeyondFor(ai, bot, target, "pet")', can)
+        self.assertLess(can.index("StandLeashPetHeld(ai, bot, target)"), can.index("LedgeHoldBeyondFor("))
+        self.assertIn("creatureAI->AttackStart(target)", src[src.index("CanPetAttack(ai, pet, target))") - 80:][:200])
+
+    def test_r5_the_run_s_own_crossing_registers_an_exemption(self):
+        orders = text("forever/src/host/TbOrders.cpp")
+        direct = orders[orders.index('if (o.verb == "move-direct")'):orders.index('if (o.verb == "pullback")')]
+        self.assertEqual(direct.count("ai::StandLeashRouteExempt(bot);"), 2)   # the follower's spline and the lead's walk
+        self.assertLess(direct.index("init.Launch()"), direct.index("ai::StandLeashRouteExempt(bot);"))
+        self.assertLess(direct.index("MovePoint(0, o.x, o.y, o.z, false)"), direct.rindex("ai::StandLeashRouteExempt(bot);"))
+        net = body(text("ai/playerbot/strategy/actions/ReachTargetActions.cpp"), r"void ai::LedgeHoldNet\(PlayerbotAI\* ai, Player\* bot\)")
+        self.assertIn("ignored->second.splineId == bot->movespline->GetId()", net)
+        self.assertIn("ignored->second.generator == mm.GetCurrentMovementGenerator()", net)
+
+    def test_r5_a_follow_without_a_spline_is_no_motion_and_the_recall_cannot_repeat(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        remaining = body(impl, r"bool LedgeHoldNetRemaining\(")
+        tail = remaining[remaining.index("A chase generator without a spline yet"):]
+        self.assertIn("if (type == CHASE_MOTION_TYPE)", tail)
+        self.assertNotIn("type == FOLLOW_MOTION_TYPE", tail)
+        net = body(impl, r"void ai::LedgeHoldNet\(PlayerbotAI\* ai, Player\* bot\)")
+        self.assertIn("ai::LedgeHoldPetRecallAllowed(hold, pet->GetPositionX()", net)
+        pet = body(text("ai/playerbot/strategy/actions/GenericActions.cpp"), r"void ai::LedgeHoldNetPetRecall\(")
+        self.assertIn("if (!follow)", pet)
+        self.assertLess(pet.index("if (!follow)"), pet.index("COMMAND_FOLLOW"))
+        self.assertIn("now - last->second < 2000", pet)
 
     def test_pet_refuses_beyond_the_line_and_is_not_recalled_off_the_bridge(self):
         generic = text("ai/playerbot/strategy/actions/GenericActions.cpp")

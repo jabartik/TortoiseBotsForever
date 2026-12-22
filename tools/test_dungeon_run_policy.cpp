@@ -111101,6 +111101,20 @@ static void TestLedgeHoldV3RouteCrossesTheLine()
         CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, 5.0f, true, false, at({{5.0f, -0.4f}})));
         CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, 5.0f, true, false, at({{5.0f, -0.5f}})));
         CHECK(!ai::LedgeHoldNetStops(ai::LedgeHold(), 5.0f, 5.0f, true, false, at({{5.0f, -9.0f}})));                  // no line
+        // Round 5, line '0 0 10 0' (near side +y). DIRECTION decides, not the start: a negative start inside the 3 yd margin is no exemption.
+        CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, true, false, at({{5.0f, -9.0f}})));          // +4 -> -0.4 -> -9: farther out, stopped (was exempt)
+        CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, 0.1f, true, false, at({{5.0f, -5.0f}})));           // from +0.1 across
+        CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, true, false, at({{5.0f, -0.8f}})));         // -0.4 -> -0.8: not 0.5 yd farther out than he is
+        CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, true, false, at({{5.0f, -0.9f}})));          // -0.9: 0.5 yd farther out
+        CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, true, false, at({{5.0f, 3.0f}})));          // a path back in is recovery
+        CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, -2.9f, true, false, at({{5.0f, -2.0f}, {5.0f, 4.0f}}))); // coming back, first point inwards
+        CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, -2.9f, true, false, at({{5.0f, -9.0f}})));          // 2.9 yd past is still inside the margin
+        CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, -3.0f, true, false, at({{5.0f, -9.0f}})));         // 3 yd or more past: recovery or the pit, the one margin
+        CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, false, false, at({{5.0f, -9.0f}})));        // no floor: never
+        // The pet recall: owner at -0.6, pet at +2 in a valid slot: following the owner is itself a way over the line, so the pet holds.
+        CHECK(!ai::LedgeHoldPetRecallAllowed(flatNet, 5.0f, 2.0f, 5.0f, -0.6f));
+        CHECK(ai::LedgeHoldPetRecallAllowed(flatNet, 5.0f, 2.0f, 5.0f, 3.0f));                         // an owner on the safe side: the recall goes out
+        CHECK(ai::LedgeHoldPetRecallAllowed(flatNet, 5.0f, -2.0f, 5.0f, 3.0f));                        // a pet past the line is called back in
     }
     // A member already in the pit (more than 5 yd below the row's point; the line ignores height) is never refused.
     ai::LedgeHold pit = line;

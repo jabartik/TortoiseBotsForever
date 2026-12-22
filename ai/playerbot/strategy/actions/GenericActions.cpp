@@ -774,11 +774,27 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     return true;
 }
 
-void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet)
+void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet, bool follow)
 {
     if (!ai || !bot || !pet)
         return;
     pet->StopMoving();
+    if (!follow)
+    {
+        // The walk to the owner would cross the line: the pet holds here, and its own motion is cleared so nothing walks it on.
+        pet->GetMotionMaster()->Clear();
+        pet->GetMotionMaster()->MoveIdle();
+        return;
+    }
+    // One follow command per owner per 2 s: the net may look every AI tick, and a recall that repeats gets no more than that.
+    thread_local std::unordered_map<uint64, uint32> lastNetRecall;
+    uint32 const now = WorldTimer::getMSTime();
+    auto const last = lastNetRecall.find(bot->GetGUID().GetCounter());
+    if (last != lastNetRecall.end() && now - last->second < 2000)
+        return;
+    if (lastNetRecall.size() > 4096)
+        lastNetRecall.clear();
+    lastNetRecall[bot->GetGUID().GetCounter()] = now;
     uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
     tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
 }

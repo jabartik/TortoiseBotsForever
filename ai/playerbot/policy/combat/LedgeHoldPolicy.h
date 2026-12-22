@@ -147,19 +147,31 @@ namespace ai
         return std::sqrt(dx * dx + dy * dy) >= kLedgeHoldRouteEndSlackYd;
     }
 
-    // The net (round 4): the motion a member (or his pet) really has, whoever launched it. `remaining` are the launched spline's
-    // points still to walk, or the destination of a chase / follow / point generator that has no spline yet. The mover is stopped
-    // when he stands on the safe side (not past the line), has a floor under him and any remaining point is kLedgeHoldNetPastYd or
-    // more past the line. Never a mover without floor (he is on the link: a stop ends it over the pit), one already past the line
-    // (he is in the pit, or walking back) or one in the pit. No path query: the points are the ones already launched.
+    // The net (rounds 4 and 5): the motion a mover really has, whoever launched it. `remaining` are the launched spline's points still to
+    // walk, or the destination of a chase generator that has no spline yet. DIRECTION decides, not the start: a mover with a floor under
+    // him who is less than kLedgeHoldRouteMarginYd (3 yd, the same margin as the route gate) past the line is stopped when any remaining
+    // point lies kLedgeHoldNetPastYd or more farther OUT than where he stands, or than the line itself while he is on the safe side.
+    // A path that comes back in is recovery and is never stopped. Never a mover without floor (he is on the link: a stop ends it over the
+    // pit), one 3 yd or more past the line, or one in the pit. No path query: the points are the ones already launched.
     inline bool LedgeHoldNetStops(LedgeHold const& l, float moverX, float moverY, bool moverHasFloor, bool moverInPit,
         std::vector<LedgeHoldXY> const& remaining)
     {
-        if (!l.on || !moverHasFloor || moverInPit || LedgeHoldSignedYd(l, moverX, moverY) < 0.0f)
+        if (!l.on || !moverHasFloor || moverInPit)
             return false;
+        float const here = LedgeHoldSignedYd(l, moverX, moverY);
+        if (here <= -kLedgeHoldRouteMarginYd)
+            return false;
+        float const farthest = std::min(here, 0.0f) - kLedgeHoldNetPastYd;
         for (LedgeHoldXY const& p : remaining)
-            if (LedgeHoldSignedYd(l, p.x, p.y) <= -kLedgeHoldNetPastYd)
+            if (LedgeHoldSignedYd(l, p.x, p.y) <= farthest)
                 return true;
         return false;
+    }
+
+    // Whether a pet may be sent back to follow its owner (the follow command) from where it stands: not when the walk to the owner
+    // is itself a way over the line (the owner stands past it). The pet then holds where it is.
+    inline bool LedgeHoldPetRecallAllowed(LedgeHold const& l, float petX, float petY, float ownerX, float ownerY)
+    {
+        return !LedgeHoldNetStops(l, petX, petY, true, false, std::vector<LedgeHoldXY>{LedgeHoldXY{ownerX, ownerY}});
     }
 }
