@@ -1607,7 +1607,8 @@ namespace
         ItemTemplate const* proto = item->GetTemplate();
         c.extra.conjured = proto->HasFlag(ITEM_FLAG_CONJURED);
         c.extra.runGiven = TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter());
-        c.extra.playerGiven = TortoiseBots::PlayerGivenItems::Has(item->GetGUID().GetCounter());
+        c.extra.playerGiven = TortoiseBots::PlayerGivenItems::Has(uint32(bot->GetGUID().GetCounter()), item->GetEntry(),
+            uint32(item->GetGUID().GetCounter()));
         c.extra.equipped = item->IsEquipped();
         c.extra.inTrade = trade && trade->HasItem(item->GetGUID());
         return c;

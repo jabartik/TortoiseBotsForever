@@ -16,16 +16,22 @@ namespace tbhost
 {
 namespace playergiven
 {
-// The item, and the bot's own stacks of the same entry: a given stack can merge into one of them and lose its own GUID.
+// The item's entry for this bot and its GUID, and the GUIDs of the bot's own stacks of that entry: a given stack can merge into
+// one of them, and the merged stack can then leave this bot.
 inline void Note(Player* bot, Item* item)
 {
     if (!bot || !item)
         return;
-    TortoiseBots::PlayerGivenItems::Add(item->GetGUID().GetCounter());
-    auto note = [item](Item* held)
+    uint32 const botLow = uint32(bot->GetGUID().GetCounter());
+    auto add = [botLow, item](Item* stack)
+    {
+        TortoiseBots::PlayerGivenItems::Add(botLow, item->GetEntry(), uint32(stack->GetGUID().GetCounter()));
+    };
+    add(item);
+    auto note = [item, &add](Item* held)
     {
         if (held && held->GetEntry() == item->GetEntry())
-            TortoiseBots::PlayerGivenItems::Add(held->GetGUID().GetCounter());
+            add(held);
     };
     for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         note(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
