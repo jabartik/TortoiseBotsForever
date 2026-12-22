@@ -55,6 +55,7 @@ enum class Verb : uint8_t
     Rescue,         // rescue from <x> <y> <z> to <x> <y> <z>: the stranded lead bot's own teleport (the run's, never a `cmd`)
     Bring,          // bring <bot>: the run's own teleport of one member to the lead bot (the route return, never a `cmd`)
     Ritual,         // ritual <object> <bot1> <bot2> ... (run-owned aggregate task)
+    Sneak,          // #1265 sneak pets away | drink <item> | walk <x> <y> <z> | quiet off | end (the run's own sneak row, TbRunSneak.cpp)
     Unsupported,    // a verb of the grammar the module does not carry out on ForeverCore
 };
 
@@ -76,6 +77,8 @@ struct Parsed
     std::string family;         // cc: the family token the policy named after the bot ("" for the plan's own orders)
     RemoteCommander::RitualOrder ritual;
     tasks::TaskOrder task;      // S9 (O9): open, loot, lootmethod, use
+    std::string sneakSub;       // sneak: pets | drink | walk | quiet | end
+    uint32_t item = 0;          // sneak drink: the item entry
 };
 
 inline bool IsGuidHex32(std::string const& token)
@@ -385,6 +388,44 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
                  : verb == "gossip" ? Verb::Gossip : verb == "buy" ? Verb::Buy : verb == "quest" ? Verb::Quest : Verb::Use;
         out.bot = out.task.bot;
         return true;
+    }
+    if (verb == "sneak")
+    {
+        // #1265 the sneak row's aggregate orders, the run's own (a `.tb cmd` is refused by the executor): every member gets the same act in one tick.
+        std::string const usage = "sneak pets away | drink <item> | walk <x> <y> <z> | quiet off | end";
+        if (args.empty())
+            return invalid(usage);
+        out.verb = Verb::Sneak;
+        out.sneakSub = args[0];
+        if (args[0] == "pets" && args.size() == 2 && args[1] == "away")
+            return true;
+        if (args[0] == "quiet" && args.size() == 2 && args[1] == "off")
+            return true;
+        if (args[0] == "end" && args.size() == 1)
+            return true;
+        if (args[0] == "drink" && args.size() == 2)
+        {
+            char* end = nullptr;
+            unsigned long const entry = std::strtoul(args[1].c_str(), &end, 10);
+            if (end && *end == '\0' && entry > 0 && entry < 0x7fffffffUL)
+            {
+                out.item = static_cast<uint32_t>(entry);
+                return true;
+            }
+            return invalid(usage);
+        }
+        if (args[0] == "walk" && args.size() == 4)
+        {
+            RemoteCommander::MovePoint point;
+            if (RemoteCommander::ParseMovePoint(args[1] + " " + args[2] + " " + args[3], point))
+            {
+                out.x = point.x;
+                out.y = point.y;
+                out.z = point.z;
+                return true;
+            }
+        }
+        return invalid(usage);
     }
     if (verb == "ritual")
     {

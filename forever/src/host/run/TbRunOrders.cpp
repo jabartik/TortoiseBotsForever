@@ -24,6 +24,7 @@
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunOrdersPure.h"
+#include "host/run/TbRunSneak.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
 
@@ -1197,6 +1198,77 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     return Accept(answer, "bot:" + NameOf(bot), 1);
 }
 
+// #1265 the sneak row's own aggregate orders (policy: SneakOrderText; host: TbRunSneak.cpp). Never a `.tb cmd`: only the run leader sends them.
+// `walk` sends every living bot to the row's end point by its OWN path (one `come` each, no follow), a small side step apart so nobody
+// stacks on the same spot; the clearance check of the plain walk (idle packs near the way) does not apply: the row is about passing them.
+OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs)
+{
+    if (!ctx.fromRun || !ctx.runRec)
+        return Refuse("unsupported", "sneak is the run leader's own order for a sneak row: a commander's `.tb cmd` does not send it.");
+    ObjectGuid const leader = ctx.runRec->leader;
+    std::vector<Player*> living;
+    for (Player* bot : party.bots)
+        if (bot && bot->IsAlive())
+            living.push_back(bot);
+    auto const answered = [&](sneakrow::Answer const& a) -> OrderAnswer
+    {
+        if (!a.ok)
+            return Refuse(a.code.empty() ? "failed" : a.code, a.text);
+        return Accept(OrderAnswer(), "party", a.bots);
+    };
+    if (p.sneakSub == "pets")
+        return answered(sneakrow::PetsAway(leader, living));
+    if (p.sneakSub == "drink")
+        return answered(sneakrow::Drink(leader, living, p.item));
+    if (p.sneakSub == "quiet")
+        return answered(sneakrow::QuietOff(leader));
+    if (p.sneakSub == "end")
+        return answered(sneakrow::End(leader));
+    if (p.sneakSub != "walk")
+        return Refuse("invalid", "That sneak order is not carried out.");
+    if (living.empty())
+        return Refuse("no-bot", "No bot of the party is alive.");
+    static float const kSideYd[5][2] = { { 0.0f, 0.0f }, { 1.5f, 0.0f }, { -1.5f, 0.0f }, { 0.0f, 1.5f }, { 0.0f, -1.5f } };
+    bool const wade = WadeOrder(ctx);
+    bool const swim = SwimOrder(ctx);
+    Batch batch(ctx.fromRun);
+    std::size_t index = 0;
+    for (Player* bot : living)
+    {
+        if (!bot->IsInWorld() || bot->IsInFlight() || bot->IsBeingTeleported())
+            return Refuse("unavailable", NameOf(bot) + " is on a taxi or teleporting.");
+        MovePoint wanted;
+        wanted.x = p.x + kSideYd[index % 5][0];
+        wanted.y = p.y + kSideYd[index % 5][1];
+        wanted.z = p.z;
+        ++index;
+        h3::OrderSpec walkSpec;
+        walkSpec.verb = "come";
+        walkSpec.fromRun = ctx.fromRun;
+        std::string preCode, preDetail;
+        if (!h3::PreflightOrder(bot, walkSpec, preCode, preDetail))
+            return Refuse(preCode.empty() ? "failed" : preCode, NameOf(bot) + ": " + preDetail);
+        MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, false, false);
+        od::Judged const judged = od::JudgeMove(check.facts);
+        if (!judged.ok)
+            return Refuse(judged);
+        if (check.liquidOnWay)
+            return Refuse("unreachable", NameOf(bot) + "'s way to the other side crosses or ends in liquid (lava or water).");
+        batch.Add(bot, "come", true, true);
+        batch.Back().x = check.point.x;
+        batch.Back().y = check.point.y;
+        batch.Back().z = check.point.z;
+        batch.Back().map = bot->GetMapId();
+        batch.Back().stayRangeYd = 0.0f;
+    }
+    OrderAnswer refusal;
+    if (!PreflightBatch(batch, refusal))
+        return refusal;
+    OrderAnswer answer;
+    Commit(ctx, order, nowMs, batch, answer);
+    return Accept(answer, "party", answer.bots);
+}
+
 // One member's teleport of an approach skip (the policy sends "rescue <name> from ... to ... skip" for each other member, before the lead
 // bot's own): the member stands on its own landing beside the lead bot's, judged as the lead bot's is in DoRescue (alive, out of
 // combat, not moved since it was read, on the lead bot's map, its landing dry and on its floor), and is kept still there.
@@ -1780,6 +1852,8 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         case od::Verb::Quest:
             return ctx.runRec ? tasks::Begin(*ctx.runRec, party.lead, party.bots, p.task, nowMs)
                               : Refuse("unsupported", "The order `" + p.word + "` is not carried out by `.tb cmd` (the run's own quest steps are).");
+        case od::Verb::Sneak:
+            return DoSneak(ctx, party, p, order, nowMs);
         case od::Verb::Ritual:
             return ctx.runRec ? tasks::BeginRitual(*ctx.runRec, party.lead, party.bots, p.ritual, nowMs)
                               : Refuse("unsupported", "ritual is a run-owned group task.");

@@ -30,6 +30,7 @@
 #include "host/run/TbRunCombatPure.h"
 #include "host/run/TbRunDeathCause.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunSneak.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunObservePure.h"
 #include "host/run/TbRunAmmo.h"
@@ -526,6 +527,9 @@ h3::Rec RunRecord(RunRec const& rec, uint32 nowMs)
         out.N("leg", step.leg).S("legname", plan->LegName(step.leg)).S("kind", ai::PlanStepKindName(step.kind));
     }
     out.S("phase", DungeonRun::PhaseName(rec.run.phase));
+    // #1265: a sneak row names where it stands (clear, gather, ready, pets, drink, walk, seen, player); no key on any other row, so every other record keeps its bytes.
+    if (plan && rec.run.step < steps && plan->steps[rec.run.step].kind == ai::PlanStepKind::Sneak && rec.run.sneakState.Active())
+        out.S("sneak", DungeonRun::sneak::PhaseName(rec.run.sneakState.phase));
     std::string const untilLabel = DungeonRun::UntilLabel(rec.run);
     if (!untilLabel.empty())
         out.S("until", untilLabel);
@@ -1007,6 +1011,7 @@ void CancelRunWork(RunRec const& rec, bool endPulls)
     // Review fix 2: the executor's list of orders still waiting for their result goes with the queued orders. CancelRunOrders leaves the bot's result at
     // `fail:cancelled`; a pending entry left behind would be settled by the first tick after `.tb run resume` (TakeLateFailures) as a refusal of an order
     // the pause itself cancelled, and the policy would pause the run again for it.
+    sneakrow::Restore(rec.leader);          // #1265: a sneak row's quiet and pets away go back on every way out (pause, stop, skip, end)
     ForgetRunOrders(rec.leader);
     tasks::Cancel(rec.leader);              // S9 (O9): an open / loot task of the run ends with it (its answer is dropped, its loot watch given back)
     for (ObjectGuid guid : PartyGuids(rec))
@@ -1501,6 +1506,7 @@ void SyncPlayerLedRoster(RunRec& rec, Group* group, uint32 nowMs)
         // role as the one to restore instead of inheriting this run's pending restore.
         RetireStartRole(rec, guid, why);
         h3::CancelRunOrders(guid);         // what the run queued for it before the change dies with the roster entry (CancelRunWork cannot reach it after)
+        sneakrow::RestoreBot(rec.leader, guid);   // #1265: what a sneak row lent the bot goes back with the roster entry
         if (bot)
         {
             // Before the roster entry goes: the sight-pull hold this run placed on it cannot be found through RunOf afterwards.
@@ -2845,6 +2851,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     DungeonRun::ApplyPlayerFacts(facts);
     facts.luaHooksOn = luabots::RunHooksAvailable();   // a `lua` row raises its hook only while Tortulua is there with run hooks
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
+    sneakrow::ReadFacts(rec, lead, facts);  // #1265: a sneak row's creatures near the line's start and each member's item, cooldown and aura
     // S9 (C9): group loot or need-before-greed is the run's rule for every tick, not only at the start. A method changed under a running run would let a
     // chest or a corpse pay out under rules the policy does not know (rolls it cannot vote, items to chance). The pending loot task dies before its act,
     // and the run pauses; the resume checks the method again, so group loot or need-before-greed has to be back first.
