@@ -30593,6 +30593,21 @@ inline std::vector<std::size_t> WipeReturnCandidates(const Run& r, const Facts& 
     return out;
 }
 
+// #1265 (live Uldaman): whether a direct step the lead bot never crossed stands against the wipe's return to `target`.
+// The return is a teleport, and the lead bot's death leaves only its present position unknown (routeKnown): a direct step
+// at or before Run::checkpoint was crossed, and passes when the target is its own point or a later one. A direct step
+// past the checkpoint (with no checkpoint any step) and one past the target (the party would be set back across it) still
+// refuse.
+inline bool WipeReturnDirectUncrossed(const Run& r, std::size_t target)
+{
+    std::size_t const end = WalkBackEnd(r);
+    for (std::size_t i = FirstUncrossedDirect(r); r.plan && i < end && i < r.plan->steps.size(); ++i)
+        if (r.plan->steps[i].kind == PlanStepKind::MoveDirect &&
+            (r.checkpoint == static_cast<std::size_t>(-1) || i > r.checkpoint || i > target))
+            return true;
+    return false;
+}
+
 // Why the full wipe's return cannot go now, and whether a wait can clear it: every early return of
 // WipeReturnRescue is one of these, so a live run names the cause in its events.
 inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
@@ -30673,7 +30688,7 @@ inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
             RequestRescueScan(r, all[r.wipeReturnReadTurn++ % all.size()]);
         return out;
     }
-    if (FirstUncrossedDirect(r) != static_cast<std::size_t>(-1))
+    if (WipeReturnDirectUncrossed(r, out.target))
     {
         out.why = "a direct step has not been crossed";
         return out;
