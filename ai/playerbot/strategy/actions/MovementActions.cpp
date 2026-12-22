@@ -619,6 +619,8 @@ bool LeaveMagmaAction::Execute(Event& event)
         if (!found)
         {
             leaveSkip = next;
+            if (next == 0)
+                leaveRejects.Clear();                       // every candidate has been seen: the next search starts over, the rejects too
             ai::DryExitCacheHoldNone(dryExit, nowMs);       // half a second, then a new search from wherever the bot stands by then
             if (!leaveLogMs || nowMs - leaveLogMs >= 5000)
             {

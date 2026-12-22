@@ -151,6 +151,10 @@ class RoundTwoPins(unittest.TestCase):
         party = self.body("bool LeaveMagmaAction::StepTowardsParty")
         self.assertLess(party.index("LeaveExitWayYd(bot, fin.x, fin.y, fin.z) >= 0.0f"), party.index("MoveTo("))
 
+    def test_a_rejected_exit_is_asked_again_once_a_search_runs_out(self):
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertIn("if (next == 0)\n                leaveRejects.Clear();", execute)
+
     def test_the_personal_chase_wait_is_not_limited_to_instances(self):
         chase = self.body("bool MovementAction::HoldChaseOutOfMagma")
         self.assertNotIn("if (!MagmaGuardOn(bot))\n        return false;", chase)

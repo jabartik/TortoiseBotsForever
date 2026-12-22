@@ -240,8 +240,8 @@ namespace ai
     constexpr float kLeaveIdlePackYd = 8.0f;                // an exit this close to an idle hostile (one back-off step) is taken only when there is no other
     constexpr std::uint32_t kLeaveMagmaRetryMs = 500;       // a failed exit (none found, move refused) is tried again from a new search after this
 
-    // Exit points that did not get the bot out (still wet standing at one, or the walk to it refused): later searches pass them over until it
-    // is dry again. The oldest goes when a fifth arrives.
+    // Exit points that did not get the bot out (still wet standing at one, or the walk to it refused): later searches pass them over until one
+    // runs out of candidates (then they are asked again: a refusal can be a passing one). The oldest goes when a fifth arrives.
     struct ExitRejects
     {
         static constexpr int kCap = 4;

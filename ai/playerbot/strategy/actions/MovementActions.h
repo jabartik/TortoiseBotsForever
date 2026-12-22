@@ -604,7 +604,7 @@ namespace ai
     };
 
     // #1265: leaves a damaging liquid (magma, or a liquid that names a damage spell) the bot stands in: to the nearest dry floor on the mesh within
-    // 21 yd, never through more liquid than the way out, on the party's side when it can. On every bot's reaction engine (AvoidAoeStrategy), above
+    // 21 yd, by the shortest real way the run's exit judge takes (at most 30 yd of liquid), on the party's side when two are equal. On every bot's reaction engine (AvoidAoeStrategy), above
     // "avoid aoe": it beats eating, drinking, resting, loot, follow, stay and return, in a run, behind a player and in the open world, in and
     // out of combat. It yields to the dead, the rooted and stunned, a boss tactic's move and a player's order of
     // the last 3 s (ai::LeaveMagmaWantedNow). Nothing found: one log line, a step toward the party, a new search after 1 s.
@@ -626,7 +626,7 @@ namespace ai
         bool StepTowardsParty();
         void BookWalk(float x, float y, float z);
         ai::DryExitCache dryExit;
-        ai::ExitRejects leaveRejects; // points that did not get the bot out, until it is dry
+        ai::ExitRejects leaveRejects; // points that did not get the bot out, until a search runs out
         uint32 leaveSkip = 0;        // exit candidates already turned down: the next search starts after them
         uint32 leaveLogMs = 0;       // the last "no exit" line
     };
