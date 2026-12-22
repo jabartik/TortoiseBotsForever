@@ -44,6 +44,20 @@ namespace ai
         return f.keyOn && f.running && f.restPhase && !f.anyInCombat && !f.doneThisRest && !f.playerLed && !f.playerBound;
     }
 
+    // Who holds a party member; each true: a real player. Asked anew at every rest: `.tb master` can hand a bound member, or the
+    // lead, to a player while the run goes on.
+    struct RestJunkHolders
+    {
+        bool beforeRun = false;         // its master before the run bound it
+        bool commander = false;         // its commander now
+        bool master = false;            // its host master now
+    };
+
+    inline bool RestJunkPlayersBot(RestJunkHolders const& h)
+    {
+        return h.beforeRun || h.commander || h.master;
+    }
+
     // What one party member is: only a host bot of the server's own pool is cleaned.
     struct RestJunkBotFacts
     {

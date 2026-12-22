@@ -41,6 +41,7 @@ TRADE = read("forever/src/host/TbAddonTrade.cpp")
 CRAFT = read("forever/src/host/TbHostCraftWhisper.cpp")
 ENCHANT = read("forever/src/host/TbHostGuildOrderEnchant.cpp")
 TOWN = read("forever/src/host/TbHostTown.cpp")
+RPG = read("forever/src/host/TbRpgHelpers.h")
 
 
 class RestJunkWiring(unittest.TestCase):
@@ -119,7 +120,17 @@ class RestJunkWiring(unittest.TestCase):
         self.assertIn("who.claimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(", clear)
         body = function_body(HOST, "void ClearRunRestJunk(RunRec& rec, std::uint32_t")
         self.assertIn("auto const bound = rec.bound.find(guid);", body)
-        self.assertIn("bound != rec.bound.end() && !bound->second.master.IsEmpty() && !BotMgr::Instance().IsBot(bound->second.master)", body)
+        self.assertIn("holders.beforeRun = bound != rec.bound.end() && RealPlayer(bound->second.master);", body)
+        # who holds it now, asked for every member at every rest (`.tb master` mid-run; the lead included)
+        loop = body[body.index("for (ObjectGuid guid : party)"):]
+        self.assertIn("holders.commander = RealPlayer(h3::CommanderGuid(guid));", loop)
+        self.assertIn("holders.master = RealPlayer(BotMgr::Instance().MasterOf(guid));", loop)
+        self.assertLess(loop.index("ai::RestJunkPlayersBot(holders)"), loop.index("ai::ClearRunRestJunk("))
+        self.assertIn("!guid.IsEmpty() && !BotMgr::Instance().IsBot(guid)", function_body(HOST, "bool RealPlayer("))
+
+    def test_a_trade_the_bot_offered_is_noted_too(self):
+        accept = function_body(RPG, "inline void AcceptTrade(Player* bot)")
+        self.assertLess(accept.index("tbhost::playergiven::NoteTradeOffer(bot);"), accept.index("HandleAcceptTradeOpcode("))
 
     def test_an_item_a_player_traded_or_mailed_is_noted_and_kept(self):
         self.assertIn("PlayerGivenItems::Has(item->GetGUID().GetCounter())",

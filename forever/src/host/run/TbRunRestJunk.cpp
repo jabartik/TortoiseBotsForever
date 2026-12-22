@@ -5,6 +5,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
+#include "host/TbH3.h"
 #include "host/run/TbRunTuning.h"
 #include "ai/playerbot/policy/loot/RunRestJunkPolicy.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -34,6 +35,11 @@ Player* InWorldPlayer(ObjectGuid guid)
 {
     Player* player = ObjectAccessor::FindPlayer(guid);
     return player && player->IsInWorld() ? player : nullptr;
+}
+
+bool RealPlayer(ObjectGuid guid)
+{
+    return !guid.IsEmpty() && !BotMgr::Instance().IsBot(guid);
 }
 
 bool MemberInCombat(Player* member)
@@ -109,9 +115,13 @@ void ClearRunRestJunk(RunRec& rec, std::uint32_t /*nowMs*/)
         PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(bot);
         if (!botAi)
             continue;
-        // The master the run's binding took it from: a real player's bot keeps its bags.
+        // A real player's bot keeps its bags: the master the run's binding took it from, and who holds it now (`.tb master` mid-run).
         auto const bound = rec.bound.find(guid);
-        bool const playersBot = bound != rec.bound.end() && !bound->second.master.IsEmpty() && !BotMgr::Instance().IsBot(bound->second.master);
+        ai::RestJunkHolders holders;
+        holders.beforeRun = bound != rec.bound.end() && RealPlayer(bound->second.master);
+        holders.commander = RealPlayer(h3::CommanderGuid(guid));
+        holders.master = RealPlayer(BotMgr::Instance().MasterOf(guid));
+        bool const playersBot = ai::RestJunkPlayersBot(holders);
         std::uint32_t const destroyed = ai::ClearRunRestJunk(botAi, bot, true, playersBot, needed);
         if (!destroyed)
             continue;
