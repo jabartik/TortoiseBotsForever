@@ -4940,7 +4940,9 @@ bool LedgeHoldOfMember(Player* member, ai::LedgeHold& out)
     return false;
 }
 
-bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& out)
+// The row read of the two below. `forPets`: once the row is over, the last marked row still holds while its fight goes on
+// (Run::ledgeHoldFightStep).
+static bool RowLedgeHold(Player* member, ai::LedgeHold& out, bool forPets)
 {
     out = ai::LedgeHold();
     if (!tuning::LedgeHoldOn() || !member || !member->IsInWorld())
@@ -4961,6 +4963,8 @@ bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& out)
         if ((!step || step->ledge.empty()) && rec->run.standLeashOn &&
             rec->run.standLeashStep < rec->run.plan->steps.size())
             step = &rec->run.plan->steps[rec->run.standLeashStep];
+        if (forPets && (!step || step->ledge.empty()) && rec->run.ledgeHoldFightStep < rec->run.plan->steps.size())
+            step = &rec->run.plan->steps[rec->run.ledgeHoldFightStep];
         if (!step || step->ledge.empty())
             continue;
         bool allBots = false;
@@ -4985,6 +4989,16 @@ bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& out)
         return true;
     }
     return false;
+}
+
+bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& out)
+{
+    return RowLedgeHold(member, out, false);
+}
+
+bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& out)
+{
+    return RowLedgeHold(member, out, true);
 }
 
 bool FightTetherOfMember(Player* member, ai::FightTether& out)

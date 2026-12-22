@@ -4393,6 +4393,8 @@ struct Run
     std::map<std::string, std::uint32_t> ledgeHoldMemberPct;
     bool ledgeHoldPlayers = false;
     std::string ledgeHoldPauseWhy;
+    // The last marked row whose fight is not over: the pets' hold stays on it (ai::LedgeHoldFightStepNext).
+    std::size_t ledgeHoldFightStep = ai::kNoLedgeFightStep;
     bool standLeashArrived = false;       // dmn-r10: a unit of the pulled pack came within ai::kStandPullChaseYd of the stand (StandLeashAwayTick); ends the leash's pull window
     std::uint64_t standLeashHpSum = 0;    // the engaged units' hp last tick, to see party damage
     bool standLeashHpKnown = false;
@@ -21117,6 +21119,9 @@ inline void LedgeHoldCalmTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (!Tuning().ledgeHold)
         return; // key off: nothing is sampled, nothing changes
+    ai::LedgeHold mark;
+    r.ledgeHoldFightStep = ai::LedgeHoldFightStepNext(r.ledgeHoldFightStep, r.step,
+        r.plan && r.step < r.plan->steps.size() && ai::LedgeHoldFromText(r.plan->steps[r.step].ledge, mark), f.anyInCombat);
     // The samples: each member's health percent and each hostile unit's health, compared one by one against the last tick's.
     bool hurt = false;
     std::map<std::string, std::uint32_t> members;

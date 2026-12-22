@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -173,5 +174,31 @@ namespace ai
     inline bool LedgeHoldPetRecallAllowed(LedgeHold const& l, float petX, float petY, float ownerX, float ownerY)
     {
         return !LedgeHoldNetStops(l, petX, petY, true, false, std::vector<LedgeHoldXY>{LedgeHoldXY{ownerX, ownerY}});
+    }
+
+    // The net over a pet or guardian of a member, whatever gave it the motion or the victim: true = it stops and returns to its
+    // owner (LedgeHoldPetRecallAllowed says whether it may walk). The members' rule (LedgeHoldNetStops) first. A pet already past
+    // the line (at any depth) whose victim is past it too comes back as well: that unit can't be reached from this side. Not while
+    // the owner is over there himself (3 yd or more past), and never a pet with no floor under it or in the pit.
+    inline bool LedgeHoldPetNetStops(LedgeHold const& l, float petX, float petY, bool petHasFloor, bool petInPit,
+        float ownerX, float ownerY, bool hasTarget, float targetX, float targetY, std::vector<LedgeHoldXY> const& remaining)
+    {
+        if (!l.on || !petHasFloor || petInPit)
+            return false;
+        if (LedgeHoldNetStops(l, petX, petY, petHasFloor, petInPit, remaining))
+            return true;
+        return hasTarget && LedgeHoldSignedYd(l, petX, petY) <= -kLedgeHoldNetPastYd &&
+            LedgeHoldSignedYd(l, targetX, targetY) <= -kLedgeHoldNetPastYd &&
+            LedgeHoldSignedYd(l, ownerX, ownerY) > -kLedgeHoldRouteMarginYd;
+    }
+
+    // The last marked row whose fight is not over: a marked current row is it; on an unmarked one the kept row lasts while any
+    // member is in combat.
+    constexpr std::size_t kNoLedgeFightStep = static_cast<std::size_t>(-1);
+    inline std::size_t LedgeHoldFightStepNext(std::size_t kept, std::size_t current, bool currentMarked, bool anyInCombat)
+    {
+        if (currentMarked)
+            return current;
+        return anyInCombat ? kept : kNoLedgeFightStep;
     }
 }

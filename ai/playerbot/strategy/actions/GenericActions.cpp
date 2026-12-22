@@ -786,7 +786,7 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     return true;
 }
 
-void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet, bool follow)
+void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Unit* pet, bool follow)
 {
     if (!ai || !bot || !pet)
         return;
@@ -798,14 +798,14 @@ void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet, bool foll
         pet->GetMotionMaster()->MoveIdle();
         return;
     }
-    // One follow command per owner per 2 s: the net may look every AI tick, and a recall that repeats gets no more than that.
-    thread_local std::unordered_map<uint64, uint32> lastNetRecall;
+    // One follow command per pet per 2 s: the net may look every AI tick, and a recall that repeats gets no more than that.
+    thread_local std::unordered_map<ObjectGuid, uint32> lastNetRecall;
     uint32 const now = WorldTimer::getMSTime();
-    auto const last = lastNetRecall.find(bot->GetGUID().GetCounter());
+    auto const last = lastNetRecall.find(pet->GetGUID());
     if (last != lastNetRecall.end() && now - last->second < 2000)
     {
         // A chase paths again on the target's next step: between two recalls it is ended, not only stopped, or the pet creeps over.
-        if (pet->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+        if (pet->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE || pet->GetVictim())
         {
             pet->AttackStop();
             pet->GetMotionMaster()->Clear();
@@ -815,7 +815,15 @@ void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Pet* pet, bool foll
     }
     if (lastNetRecall.size() > 4096)
         lastNetRecall.clear();
-    lastNetRecall[bot->GetGUID().GetCounter()] = now;
+    lastNetRecall[pet->GetGUID()] = now;
+    if (pet != bot->GetPet())
+    {
+        // A guardian has no pet bar to order: the same end of its attack, and the walk back to the owner.
+        pet->AttackStop();
+        pet->GetMotionMaster()->Clear();
+        pet->GetMotionMaster()->MoveFollow(bot, PET_FOLLOW_DIST, pet->GetFollowAngle());
+        return;
+    }
     uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
     tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
 }

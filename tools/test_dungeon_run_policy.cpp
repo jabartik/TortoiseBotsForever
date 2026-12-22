@@ -112636,6 +112636,32 @@ static void TestLedgeHoldV3CalmFightPausesAfterNinetySeconds()
     }
 }
 
+// #1265 the pet net: the fourth live try's numbers. Line 16 -577 -> 37 -592; the hunter held 5.0 yd on the near side at
+// (32.9, -582.9); his pet at (4.0, -581.8), 10.9 yd past the line, on a unit at (4.5, -581.6) across the pit, a floor read under it.
+// The members' rule leaves a mover 3 yd or more past the line alone; a pet on a unit past the line comes back to its owner.
+static void TestLedgeHoldPetNetOverThePit()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("16 -577 37 -592", line));
+    std::vector<ai::LedgeHoldXY> const idle;
+    CHECK(std::fabs(ai::LedgeHoldSignedYd(line, 4.0f, -581.8f) + 10.9f) < 0.1f);
+    CHECK(std::fabs(ai::LedgeHoldSignedYd(line, 32.9f, -582.9f) - 5.0f) < 0.1f);
+    CHECK(ai::LedgeHoldPetNetStops(line, 4.0f, -581.8f, true, false, 32.9f, -582.9f, true, 4.5f, -581.6f, idle));
+    CHECK(ai::LedgeHoldPetRecallAllowed(line, 4.0f, -581.8f, 32.9f, -582.9f));  // the way back is allowed
+    // Its chase from the near side is the members' rule, as before.
+    CHECK(ai::LedgeHoldPetNetStops(line, 18.0f, -579.0f, true, false, 32.9f, -582.9f, true, 4.5f, -581.6f, {{4.5f, -581.6f}}));
+    // Left alone: walking back with no target; the owner over there too; no floor under it; a shot from the near side.
+    CHECK(!ai::LedgeHoldPetNetStops(line, 4.0f, -581.8f, true, false, 32.9f, -582.9f, false, 0.0f, 0.0f, {{32.9f, -582.9f}}));
+    CHECK(!ai::LedgeHoldPetNetStops(line, 4.0f, -581.8f, true, false, 8.0f, -581.6f, true, 4.5f, -581.6f, idle));
+    CHECK(!ai::LedgeHoldPetNetStops(line, 4.0f, -581.8f, false, false, 32.9f, -582.9f, true, 4.5f, -581.6f, idle));
+    CHECK(!ai::LedgeHoldPetNetStops(line, 28.0f, -582.0f, true, false, 32.9f, -582.9f, true, 4.5f, -581.6f, idle));
+    // The row is over (step 59 names no line) and the fight is not: the pets' row stays the last marked one until nobody fights.
+    CHECK(ai::LedgeHoldFightStepNext(ai::kNoLedgeFightStep, 57, true, true) == 57);
+    CHECK(ai::LedgeHoldFightStepNext(58, 59, false, true) == 58);
+    CHECK(ai::LedgeHoldFightStepNext(58, 59, false, false) == ai::kNoLedgeFightStep);
+    CHECK(ai::LedgeHoldFightStepNext(ai::kNoLedgeFightStep, 59, false, true) == ai::kNoLedgeFightStep);
+}
+
 // Part B.1: the route test on the real LBRS line (16 -577 -> 37 -592, near side = the east deck): a route that starts above -3 yd and has a
 // later vertex at or below -3 yd is refused whole; a route that stays east is allowed; a start already beyond the margin may walk back.
 // Fail-before: no LedgeHoldRouteCrosses (v2 let every walk through).
@@ -116198,6 +116224,7 @@ int main()
     TestLedgeHoldV3CalmFightPausesAfterNinetySeconds();
     TestLedgeHoldV3EventThrottleAndFloor();
     TestLedgeHoldV3RouteCrossesTheLine();
+    TestLedgeHoldPetNetOverThePit();
     TestParsePlanLedgeCommaAndSpace();
     TestStealthBaitWalksAndKillsOwnFormation();
     TestStealthBaitTimeoutPassesWithoutPauseOrStallGuard();
