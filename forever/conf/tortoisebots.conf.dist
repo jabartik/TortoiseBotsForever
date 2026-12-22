@@ -1832,11 +1832,13 @@ TortoiseBots.Run.RepullSharedSpawns = 0
 #        Description: A deferred stand + open pair (the open's item is missing and a later keeper loot row can supply it) is
 #                     kept in a list, so a second deferred open never overwrites the first, and it is returned to at ANY step,
 #                     not only at a later loot row: out of combat, with a complete bag read that shows a living bot holding
-#                     the item with at least 90 s left on it (an item with no duration always counts), the open's object still
-#                     unopened and a path to its stand, the run walks back, opens, and resumes the step it came from (its
-#                     fight and re-pull counters kept). At most two such returns are made per deferred open; a death or wipe
-#                     on the way back ends the return and the old behaviour applies. An entry goes when its object reads open,
-#                     wherever it was opened from. The torch hand-over to a later loot row also reads the current complete
+#                     the item with at least 90 s left on it and enough for the walk back (path length at 7 yd a second plus
+#                     20 s; an item with no duration always counts), the open's object still unopened and a complete path to
+#                     its stand, the run walks back, opens, and resumes the step it came from (its fight and re-pull counters
+#                     kept). This is the only way back with the key on: a loot row of the item is credited first and the
+#                     return starts after it. At most two such returns are made per deferred open (a death or wipe on the way
+#                     back uses one up); an open that has spent both is closed (given up) and the next deferred one may start at
+#                     once. An entry goes when its object reads open, wherever it was opened from. The torch hand-over to a later loot row also reads the current complete
 #                     bag read instead of the run's remembered hold, so an expired torch no longer blocks it. Events
 #                     deferred-open-return, deferred-open-done and deferred-open-given-up say each decision. Off keeps today's
 #                     single deferral, the loot-row return and the remembered hold. Re-read on .reload config; a running run
