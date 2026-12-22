@@ -53884,7 +53884,7 @@ inline sneak::In SneakInput(const Run& r, const Facts& f, const PlanStep& s)
     in.endY = s.y;
     in.endZ = s.z;
     in.radiusYd = s.radius;
-    in.timeoutS = s.timeoutS;
+    in.timeoutS = s.timeoutDefaulted ? 0 : s.timeoutS; // the loader's 60 s default is no authored limit: the row's own is 16 s
     in.item = s.item;
     in.itemName = SneakItemName(s);
     in.leadX = f.leadX;
