@@ -92,6 +92,30 @@ inline std::size_t LastReached(std::vector<StepObs> const& steps)
     return last;
 }
 
+// A use_item step is undone when a later step still needs the item it makes: the party does not carry it (that reads
+// done before this) and that later step is not proven done. A scripted hold's row names no later step, so it is not marked.
+inline void MarkNeededItems(std::vector<StepObs>& steps, ai::DungeonPlan const& plan)
+{
+    for (std::size_t i = 0; i < steps.size() && i < plan.steps.size(); ++i)
+    {
+        ai::PlanStep const& made = plan.steps[i];
+        if (made.kind != ai::PlanStepKind::UseItem || !made.item || steps[i].state != StepState::Unknown)
+            continue;
+        for (std::size_t j = i + 1; j < steps.size() && j < plan.steps.size(); ++j)
+        {
+            ai::PlanStep const& later = plan.steps[j];
+            bool const needs = ((later.kind == ai::PlanStepKind::UseOn || later.kind == ai::PlanStepKind::Open) &&
+                                   later.item == made.item) ||
+                (later.kind == ai::PlanStepKind::UseItem && later.entry == made.item);
+            if (needs && steps[j].state != StepState::Done && steps[j].state != StepState::Ignored)
+            {
+                steps[i].state = StepState::Live;
+                break;
+            }
+        }
+    }
+}
+
 inline std::string StartLine(std::size_t start, std::size_t total, std::string const& what)
 {
     return "starting at step " + std::to_string(start + 1) + " of " + std::to_string(total) + ": " + what;

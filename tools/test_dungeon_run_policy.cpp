@@ -106867,6 +106867,21 @@ static void TestMidBindReadRules()
         CHECK(MB::ChooseStart(v, true, 100, 0, 0).walkFrom == 2);
         CHECK(MB::ChooseStart(v, true, 100, 0, 0, 30.0f).walkFrom == npos);
     }
+    {
+        // use_item is undone while a later step still needs the item it makes.
+        ai::DungeonPlan plan;
+        plan.steps.resize(3);
+        plan.steps[0].kind = PlanStepKind::UseItem; plan.steps[0].entry = 7740; plan.steps[0].item = 7733;
+        plan.steps[1].kind = PlanStepKind::Pull;
+        plan.steps[2].kind = PlanStepKind::UseOn; plan.steps[2].item = 7733;
+        std::vector<MB::StepObs> v(3);
+        v[1].state = S::Done;
+        MB::MarkNeededItems(v, plan);
+        CHECK(v[0].state == S::Live);
+        v[0].state = S::Unknown; v[2].state = S::Done;
+        MB::MarkNeededItems(v, plan);
+        CHECK(v[0].state == S::Unknown);
+    }
     CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
 }
 

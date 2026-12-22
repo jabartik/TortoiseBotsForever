@@ -284,12 +284,16 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
             case PlanStepKind::Loot:
                 o.state = LootState(map, step, lead, group);
                 break;
+            case PlanStepKind::UseItem:
+                o.state = step.item && PartyCarries(lead, group, step.item) ? midbind::StepState::Done : midbind::StepState::Unknown;
+                break;
             default:
                 o.state = midbind::ReadlessState(step.kind, step.entry);
                 break;
         }
         out.push_back(o);
     }
+    midbind::MarkNeededItems(out, plan);
     return out;
 }
 
