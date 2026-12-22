@@ -58116,6 +58116,10 @@ static void TestStandPullPausesInsteadOfAPlainPull()
         DungeonPlan plan = noWalkPlan();
         Run r = Start(&plan, 1);
         Facts f = forever(true);
+        CHECK(SharedRowHasOpenUnits(r, f));   // the plan's facts carry the row's patroller: open
+        f.units.clear();                      // ... the pack is gone
+        f.patrollers.clear();
+        f.packResidue.clear();
         CHECK(!SharedRowHasOpenUnits(r, f));
         UnitFact escort = Unit(31, plan.steps[r.step].entry, 12.0f);
         escort.hostile = true;

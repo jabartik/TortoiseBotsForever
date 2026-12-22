@@ -1641,19 +1641,24 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         ok = ok && fx::SharedPackEarlyDone(false, false, 0, 0, false, false, { dead }) && !fx::SharedPackEarlyDone(false, false, 0, 0, true, false, { dead }) &&
             !fx::SharedPackEarlyDone(false, false, 0, 1, false, false, { dead }) && !fx::SharedPackEarlyDone(false, true, 0, 0, false, false, { dead }) &&
             !fx::SharedPackEarlyDone(false, false, 1, 0, false, false, { dead }) && !fx::SharedPackEarlyDone(true, false, 0, 0, false, false, { dead }) &&
-            !fx::SharedPackEarlyDone(false, false, 0, 0, false, false, { dead, alive }) &&
-            !fx::SharedPackEarlyDone(false, false, 0, 0, false, true, { dead });   // a living escort of the entry stands in the row
+            !fx::SharedPackEarlyDone(false, false, 0, 0, false, false, { dead, alive });
+        if (fx::SharedPackEarlyDone(false, false, 0, 0, false, true, { dead }))   // a living escort of the entry stands in the row
+            failures.push_back("living escort: a dead bound pack with a living unit of the row open must not finish early");
         // The row is strict as a whole (round 6): an entry of no bound spawn (B) has no authored spawn, so its idle patrol is foreign; the
         // escort of a bound leader (authoredSpawn set by the host) is the pack's and may be fought.
         fx::CreatureObs entryB, escort;
         entryB.stepAuthoredSpawn = true; entryB.authoredSpawn = false; entryB.sharedStrict = true;
         escort = entryB;
         escort.authoredSpawn = true;
-        ok = ok && fx::SharedRowForeign(entryB, false) && !fx::SharedRowForeign(escort, false);
+        ok = ok && !fx::SharedRowForeign(escort, false);
+        if (!fx::SharedRowForeign(entryB, false))
+            failures.push_back("foreign B patrol: an entry of no bound spawn must be foreign on a binding row");
         // The leader's body is gone (the core nulls its pointer, only its spawn id stays): the escort still follows a bound spawn.
         struct Bound { std::uint32_t spawnId; };
         std::vector<Bound> boundLeaders{ { 20300218 } };
-        ok = ok && fx::LeaderIsBoundSpawn(20300218, boundLeaders) && !fx::LeaderIsBoundSpawn(20300213, boundLeaders) && !fx::LeaderIsBoundSpawn(0, boundLeaders);
+        ok = ok && !fx::LeaderIsBoundSpawn(20300213, boundLeaders) && !fx::LeaderIsBoundSpawn(0, boundLeaders);
+        if (!fx::LeaderIsBoundSpawn(20300218, boundLeaders))
+            failures.push_back("leader's body gone: a bound leader's spawn id must still bind its escort");
         if (!ok)
             failures.push_back("a binding row's fresh targets are its bound spawns, and its pack reads dead only when no bound spawn is alive or unread");
         else
