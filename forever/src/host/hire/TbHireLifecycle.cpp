@@ -299,6 +299,39 @@ uint8_t HireLifecycle::GearTier(ObjectGuid botGuid) const
     return it == m_hired.end() ? 0 : it->second.gearTier;
 }
 
+void HireLifecycle::TrackBags(ObjectGuid botGuid)
+{
+    auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    if (it != m_hired.end())
+        it->second.givenBags.Track();
+}
+
+bool HireLifecycle::BagsTracked(ObjectGuid botGuid) const
+{
+    auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    return it != m_hired.end() && it->second.givenBags.tracked;
+}
+
+void HireLifecycle::AddGivenBag(ObjectGuid botGuid, uint64_t itemGuidCounter)
+{
+    auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    if (it != m_hired.end())
+        it->second.givenBags.Add(itemGuidCounter);
+}
+
+void HireLifecycle::RemoveGivenBag(ObjectGuid botGuid, uint64_t itemGuidCounter)
+{
+    auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    if (it != m_hired.end())
+        it->second.givenBags.Remove(itemGuidCounter);
+}
+
+bool HireLifecycle::IsGivenBag(ObjectGuid botGuid, uint64_t itemGuidCounter) const
+{
+    auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    return it != m_hired.end() && it->second.givenBags.Ours(itemGuidCounter);
+}
+
 bool HireLifecycle::MasterOnline(HiredRecord const& record) const
 {
     Player* master = ObjectAccessor::FindPlayer(record.masterGuid);

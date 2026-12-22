@@ -87,17 +87,48 @@ int main()
     CHECK(PickHireBag(1, eighteen, { Plain(30, 16), Plain(31, 20) }) == nullptr);
     CHECK(PickHireBag(1, {}, candidates) == nullptr);
 
-    // Replacement: a given bag only, out of combat, larger target only.
+    // The record: ours = in the hire's record. A crafted or given bag is not in it; the record is not the item, so a
+    // relog keeps it; a hire made before the change has no record and owns nothing.
+    GivenBags record;
+    record.Add(77);                       // untracked hire: nothing is remembered
+    CHECK(!record.Ours(77));
+    record.Track();
+    record.Add(100);
+    CHECK(record.Ours(100));
+    CHECK(!record.Ours(101));             // crafted, given or looted bag
+    CHECK(record.Ours(100));              // after a relog the same record answers
+    record.Remove(100);
+    CHECK(!record.Ours(100));
+    GivenBags old;                        // a hire made before the change
+    CHECK(!old.Ours(100));
+    CHECK(!MayReplaceHireBag(old.Ours(100), false, 16, 18));
+
+    // Replacement: our bag only, out of combat, larger target only, and only with a free place.
     CHECK(MayReplaceHireBag(true, false, 16, 18));
-    CHECK(!MayReplaceHireBag(false, false, 16, 18));   // player-given bag stays
+    CHECK(!MayReplaceHireBag(false, false, 16, 18));   // any other bag stays
     CHECK(!MayReplaceHireBag(true, true, 16, 18));     // no swap in combat
     CHECK(!MayReplaceHireBag(true, false, 18, 18));
     CHECK(!MayReplaceHireBag(true, false, 20, 18));    // never smaller
+    CHECK(MaySwapHireBag(true, false, 16, 18, true));
+    CHECK(!MaySwapHireBag(true, false, 16, 18, false));  // no free place: no swap this time
 
-    // Creation: only an empty slot and only while no given bag lies unworn.
-    CHECK(MayCreateHireBag(true, false));
-    CHECK(!MayCreateHireBag(true, true));
-    CHECK(!MayCreateHireBag(false, false));
+    // The old bag goes only when the new one is worn (a failed equip loses nothing) and the old one is empty.
+    CHECK(MayDestroyOldHireBag(true, true, true));
+    CHECK(!MayDestroyOldHireBag(true, true, false));
+    CHECK(!MayDestroyOldHireBag(true, false, true));
+    CHECK(!MayDestroyOldHireBag(false, true, true));
+
+    // Empty slot: a displaced bag of ours is worn again, never a second one.
+    CHECK(ChooseHireFill(true, false, false) == HireFill::CreateNew);
+    CHECK(ChooseHireFill(true, true, true) == HireFill::ReuseLoose);
+    CHECK(ChooseHireFill(true, true, false) == HireFill::None);
+    CHECK(ChooseHireFill(false, false, false) == HireFill::None);
+
+    // Selling: only a hire's own bag with the key on.
+    CHECK(RefuseSellingBag(true, true, true));
+    CHECK(!RefuseSellingBag(false, true, true));       // key off: as before
+    CHECK(!RefuseSellingBag(true, false, true));       // pool bot or alt: as before
+    CHECK(!RefuseSellingBag(true, true, false));       // a player's bag
 
     std::printf("hire bag policy: %d checks passed\n", checks);
     return 0;

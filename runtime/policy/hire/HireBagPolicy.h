@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <string_view>
 #include <system_error>
+#include <unordered_set>
 #include <vector>
 
 #include "../../PoolBagPolicy.h"
@@ -170,17 +171,56 @@ inline poolbags::Candidate const* PickHireBag(std::uint32_t level,
     return best;
 }
 
-// Only a bag the hire itself was given (marked soulbound with this bot as
-// creator) may be replaced, never in combat, and never by a smaller bag.
-inline bool MayReplaceHireBag(bool isGiven, bool inCombat, std::uint32_t current, std::uint32_t target)
+// The bags a hire was given by the bag upkeep: item guids (counters) remembered in the hire's record, never read
+// from the item itself (a crafted bag looks the same, and a bag without binding loses its creator at relog). The
+// record lives and dies with the hire (no hire survives a restart), so it needs no database. `tracked` is set once
+// when the hire is provisioned; a hire made before that has none and its bags are left alone for ever.
+struct GivenBags
 {
-    return isGiven && !inCombat && target > current;
+    bool tracked = false;
+    std::unordered_set<std::uint64_t> guids;
+
+    void Track() { tracked = true; }
+    void Add(std::uint64_t itemGuid) { if (tracked && itemGuid) guids.insert(itemGuid); }
+    void Remove(std::uint64_t itemGuid) { guids.erase(itemGuid); }
+    bool Ours(std::uint64_t itemGuid) const { return tracked && guids.count(itemGuid) != 0; }
+};
+
+// Only our own bag may be replaced, never in combat, never by a smaller bag, and only when a free place can hold
+// the new bag so it is worn before the old one goes.
+inline bool MayReplaceHireBag(bool ours, bool inCombat, std::uint32_t current, std::uint32_t target)
+{
+    return ours && !inCombat && target > current;
 }
 
-// An empty slot takes a new bag only while no given bag lies unworn.
-inline bool MayCreateHireBag(bool slotEmpty, bool looseGivenBag)
+inline bool MaySwapHireBag(bool ours, bool inCombat, std::uint32_t current, std::uint32_t target, bool freePlace)
 {
-    return slotEmpty && !looseGivenBag;
+    return MayReplaceHireBag(ours, inCombat, current, target) && freePlace;
+}
+
+// The old bag is destroyed only when it is ours, empty, and the new one is already worn.
+inline bool MayDestroyOldHireBag(bool ours, bool oldEmpty, bool newWorn)
+{
+    return ours && oldEmpty && newWorn;
+}
+
+enum class HireFill { None, ReuseLoose, CreateNew };
+
+// An EMPTY slot: a loose bag of ours is worn again when it fits (never a second one made); when it does not fit,
+// nothing is made either. Only with no loose bag of ours is a new one created.
+inline HireFill ChooseHireFill(bool slotEmpty, bool looseOurs, bool looseFits)
+{
+    if (!slotEmpty)
+        return HireFill::None;
+    if (looseOurs)
+        return looseFits ? HireFill::ReuseLoose : HireFill::None;
+    return HireFill::CreateNew;
+}
+
+// Selling: only a hired bot's own bag, with the key on, is refused. Every other bot and the key off sell as before.
+inline bool RefuseSellingBag(bool keyOn, bool hired, bool ours)
+{
+    return keyOn && hired && ours;
 }
 
 } // namespace hirebags

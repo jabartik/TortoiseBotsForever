@@ -81,26 +81,49 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("std::uint32_t Sync(Player* bot, char const* why);", HEADER)
         self.assertIn("bool IsGivenHireBag(Player* bot, Item* item);", HEADER)
 
-    def test_hire_safety_checks_before_destroying_a_bag(self):
-        destroy = HOST.index("bot->DestroyItem(INVENTORY_SLOT_BAG_0, action.slot, true);")
-        before = HOST[:destroy]
-        self.assertIn("IsGivenHireBag", before)
-        self.assertIn("MayReplaceHireBag", before)
-        self.assertIn("MayCreateHireBag", before)
-        self.assertIn("CanEquipNewItem(action.slot, dest, action.itemId, true)", before)
-        self.assertIn("EvacuateBag(bot, action.slot, replaceSlots)", before)
+    def test_hire_bags_are_remembered_in_the_hire_record(self):
+        # Ours = the item guid is in the hire's record; no creator or soulbound flag is read from the item.
+        given = body(HOST, "bool IsGivenHireBag(Player* bot, Item* item)", "namespace\n{\n\n// A bag of ours")
+        self.assertIn("IsGivenBag(bot->GetGUID(), item->GetGUID().GetCounter())", given)
+        self.assertNotIn("GetCreator", HOST)
+        self.assertNotIn("SetCreator", HOST)
+        self.assertNotIn("IsSoulBound", HOST)
+        self.assertIn("AddGivenBag(bot->GetGUID(), item->GetGUID().GetCounter())", HOST)
         self.assertIn("SetBinding(true)", HOST)
-        self.assertIn("SetCreator(bot->GetGUID())", HOST)
-        self.assertIn("SetState(ITEM_CHANGED, bot)", HOST)
-        self.assertIn("hireBagsByLevel", HOST)
-        self.assertIn("IsSoulBound()", HOST)
-        self.assertIn("GetCreator() == bot->GetGUID()", HOST)
-        self.assertIn("bot->IsInCombat()", HOST)
+        self.assertIn("BagsTracked(bot->GetGUID())", HOST)
+        self.assertIn("TrackBags(bot->GetGUID())", HOST)
+
+    def test_hire_swap_wears_the_new_bag_before_the_old_one_goes(self):
+        swap = body(HOST, "bool ReplaceOurBag(", "std::uint32_t SyncHire(")
+        self.assertIn("CanEquipNewItem(slot, equipDest, itemId, true)", swap)
+        self.assertLess(swap.index("WearBySwap(bot, fresh, slot)"), swap.index("DestroyItem("))
+        self.assertLess(swap.index("MayDestroyOldHireBag"), swap.index("DestroyItem("))
+        self.assertIn("IsGivenHireBag(bot, old)", swap)
+        # No path outside the swap destroys a bag.
+        hire = body(HOST, "bool IsGivenHireBag(Player* bot, Item* item)", "std::uint32_t Sync(Player* bot")
+        self.assertEqual(hire.count("DestroyItem("), 1)
+
+    def test_hire_upkeep_is_scoped_to_hires_with_the_key_on(self):
+        self.assertIn("sPlayerbotAIConfig.hireBagsByLevel", HOST)
+        self.assertIn("if (HireBagsOn(bot))\n        return SyncHire(bot, why);", HOST)
+        sync = body(HOST, "std::uint32_t SyncHire(", "std::uint32_t Sync(Player* bot")
+        self.assertIn("bot->IsInCombat()", sync)
+        self.assertIn("MaySwapHireBag(", sync)
+        self.assertIn("FillSlot(", sync)
+
+    def test_hire_fill_reuses_a_loose_bag_of_ours(self):
+        fill = body(HOST, "bool FillSlot(", "bool ReplaceOurBag(")
+        self.assertIn("ChooseHireFill(", fill)
+        self.assertIn("HireFill::ReuseLoose", fill)
+
+    def test_stub_has_the_given_bag_check(self):
+        stub = HOST[HOST.rindex("#else"):]
+        self.assertIn("bool IsGivenHireBag(", stub)
 
     def test_sell_refuses_a_given_hire_bag(self):
         sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor",
             "SellKeepingBalance")
-        self.assertIn("IsGivenHireBag", sell)
+        self.assertIn("IsGivenHireBag(ai->GetBot(), item)", sell)
         self.assertIn("RunGivenItems::Has", sell)
 
     def test_hire_policy_ladder_and_test_exist(self):
@@ -108,7 +131,8 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("1:16:4500,40:18:14155,60:20:14156", HIRE_POLICY)
         self.assertIn("PickHireBag", HIRE_POLICY)
         self.assertIn("MayReplaceHireBag", HIRE_POLICY)
-        self.assertIn("MayCreateHireBag", HIRE_POLICY)
+        self.assertIn("ChooseHireFill", HIRE_POLICY)
+        self.assertIn("struct GivenBags", HIRE_POLICY)
 
 
 if __name__ == "__main__":

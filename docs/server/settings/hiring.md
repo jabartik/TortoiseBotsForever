@@ -38,7 +38,7 @@ Every key is `AiPlayerbot.*` in `aiplayerbot.conf`. The shipped file lists all o
 | `HireGearTiersEnabled` | `1` | Offers the contract gear tiers at level 60. |
 | `HireGearStartTier` | `0` | Tier every player starts with, before the unlock contracts (`0`..`7`). |
 | `HireGearTierCostMultipliers` | `1,1.5,2,3,4,5,6,6` | Fee multiplier per gear tier 0..7. |
-| `HireBagsByLevel` | `1` | `1` keeps a hired companion's given bags soulbound and safe: a player-given bag is never replaced, no bag swap happens in combat, and a new bag is equipped only after the swap is checked. `0` restores the old upkeep. |
+| `HireBagsByLevel` | `1` | `1`: the bags the bag upkeep gives a hired companion are remembered in the hire's record, bound, never sold, and are the only bags the upkeep replaces; a bag the player gave or the hire crafted or looted is never replaced. A bigger bag is worn before the old, empty one of ours goes, never in combat, and only with a free backpack place. `0` restores the old upkeep for hires. |
 | `HireGearAllQuestsAvailable` | `0` | `1` offers every gear-tier unlock contract at once instead of the strict tier chain. Written to the quest table at world start and live after the next restart. |
 | `HireRaidFlatCostCopper` | `10000` | Flat fee per companion from the 5th onward; raid hiring itself is not available yet. |
 
