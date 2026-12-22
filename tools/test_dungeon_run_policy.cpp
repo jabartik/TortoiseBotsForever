@@ -106855,6 +106855,18 @@ static void TestMidBindReadRules()
     // A boss encounter the instance reads not done is living, dead rows or no spawn at all.
     CHECK(MB::PackState(false, false, false, MB::BossRecord::NotDone) == S::Live);
     CHECK(MB::PackState(false, true, false, MB::BossRecord::NotDone) == S::Live);
+    {
+        // A move point out of reach is not walked to: straight as before. One within reach, before the start, is.
+        std::vector<MB::StepObs> v(4);
+        v[0].state = S::Done; v[0].walkPoint = true; v[0].x = -100.0f;
+        v[1].state = S::Done;
+        v[2].state = S::Route;
+        v[3].state = S::Live; v[3].x = 200.0f;
+        CHECK(MB::ChooseStart(v, true, 100, 0, 0).walkFrom == npos);
+        v[2].walkPoint = true; v[2].x = 60.0f;
+        CHECK(MB::ChooseStart(v, true, 100, 0, 0).walkFrom == 2);
+        CHECK(MB::ChooseStart(v, true, 100, 0, 0, 30.0f).walkFrom == npos);
+    }
     CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
 }
 

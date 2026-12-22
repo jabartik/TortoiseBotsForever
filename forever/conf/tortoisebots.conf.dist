@@ -1685,7 +1685,8 @@ TortoiseBots.Run.TetherIdleGuard = 0
 #                     counts as living unless the instance holds its respawn time; a boss follows the instance's encounter
 #                     state (done is cleared, not done is living); plain move and rest rows are never the start. The party replays the plan's own move
 #                     points from the nearest walked point after the last portal to that step (always when the step is
-#                     more than 60 yards from the lead); the start distance check measures to that point. A player-led
+#                     more than 60 yards from the lead; points past ReactDistance are not used); the start distance check
+#                     measures to that point. A player-led
 #                     run starts at that step with the earlier steps done. The answer reads "starting at step N of M:
 #                     <what>". If
 #                     every step reads cleared the start is refused ("every step of <plan> is already cleared; nothing

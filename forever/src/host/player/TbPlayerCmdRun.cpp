@@ -16,6 +16,7 @@
 #include "Player.h"
 
 #include "ai/playerbot/DungeonPlanMgr.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "host/TbH3.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbPlanUnits.h"
@@ -403,7 +404,8 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
         bool const onPlanMap = spot && spot->IsInWorld() && map && spot->GetMapId() == check.plan->map;
         std::vector<run::midbind::StepObs> const obs = run::ReadMidBindSteps(map, *check.plan, spot, group);
         run::midbind::StartPick const pick = run::midbind::ChooseStart(obs, onPlanMap,
-            spot ? spot->GetPositionX() : 0.0f, spot ? spot->GetPositionY() : 0.0f, spot ? spot->GetPositionZ() : 0.0f);
+            spot ? spot->GetPositionX() : 0.0f, spot ? spot->GetPositionY() : 0.0f, spot ? spot->GetPositionZ() : 0.0f,
+            sPlayerbotAIConfig.reactDistance);
         if (pick.use)
         {
             std::size_t resolved = startFrom;

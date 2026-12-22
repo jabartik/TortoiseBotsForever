@@ -39,6 +39,8 @@ struct StartPick
 
 // A start farther than this from the lead is walked to along the plan's move rows, not ordered straight.
 constexpr float kDirectStartYd = 60.0f;
+// How far a move point may be from the lead to be walked to when the caller names no reach (ReactDistance).
+constexpr float kWalkReachYd = 150.0f;
 
 // What the instance says of a boss step's encounter; None = no encounter of that name, or nothing recorded yet.
 enum class BossRecord : std::uint8_t { None, Done, NotDone };
@@ -95,7 +97,8 @@ inline std::string StartLine(std::size_t start, std::size_t total, std::string c
     return "starting at step " + std::to_string(start + 1) + " of " + std::to_string(total) + ": " + what;
 }
 
-inline StartPick ChooseStart(std::vector<StepObs> const& steps, bool leadOnPlanMap, float lx, float ly, float lz)
+inline StartPick ChooseStart(std::vector<StepObs> const& steps, bool leadOnPlanMap, float lx, float ly, float lz,
+    float reachYd = kWalkReachYd)
 {
     StartPick out;
     if (!leadOnPlanMap || steps.empty())
@@ -147,7 +150,8 @@ inline StartPick ChooseStart(std::vector<StepObs> const& steps, bool leadOnPlanM
         if (!steps[i].walkPoint)
             continue;
         float const yd = ai::PlanDistance(steps[i].x, steps[i].y, steps[i].z, lx, ly, lz);
-        if (best == static_cast<std::size_t>(-1) || yd < bestYd)
+        // A point out of reach is never picked: the start's distance check would refuse on it.
+        if (yd <= reachYd && (best == static_cast<std::size_t>(-1) || yd < bestYd))
         {
             best = i;
             bestYd = yd;
