@@ -58,10 +58,33 @@ class CorpseEntranceWiringTest(unittest.TestCase):
     def test_the_repop_pick_answers_the_world_safe_locs_id_on_validated_maps(self):
         repop = func(ACTION, "uint32 ai::PickRepopEntrance(")
         self.assertIn("RepopDoorMapValidated(dungeonMapId)", repop)
-        self.assertIn("dungeonMap->CorpseMapID", repop)
-        self.assertIn("RepopEntranceRules(dungeonMapId, dungeonMap->CorpseMapID)", repop)
-        self.assertIn("return at->ID;", repop)
+        at = func(ACTION, "static uint32 PickRepopEntranceAt(")
+        self.assertIn("dungeonMap->CorpseMapID", at)
+        self.assertIn("RepopEntranceRules(dungeonMapId, dungeonMap->CorpseMapID)", at)
+        self.assertIn("return at->ID;", at)
         # The id is the one the core's RepopAtGraveyard hands to GetWorldSafeLoc, not the trigger's.
+
+    def test_a_group_shares_one_door_for_five_minutes_nearest_its_leader(self):
+        repop = func(ACTION, "uint32 ai::PickRepopEntrance(")
+        # No group: the bot's own pick, as before.
+        self.assertIn("if (!group)\n        return PickRepopEntranceAt(bot, dungeonMapId, corpseX, corpseY, corpseZ);", repop)
+        # A live memo for (instance, group) is answered before any pick.
+        lookup = repop.index("RepopDoorMemoLookup(g_repopDoorMemos, instanceId, groupKey, now)")
+        pick = repop.index("PickRepopEntranceAt(bot, dungeonMapId, refX, refY, refZ)")
+        self.assertLess(lookup, pick)
+        self.assertIn("group->GetGUID().GetCounter()", repop)
+        self.assertIn("bot->GetInstanceId()", repop)
+        # The reference is the leader's body (corpse, else position); self when he is the bot or off the map.
+        self.assertIn("ObjectAccessor::FindPlayer(group->GetLeaderGUID())", repop)
+        self.assertIn("RepopDoorReference(leaderIsSelf, leaderOnMap, leaderCorpseHere)", repop)
+        self.assertIn("leaderCorpse->GetPositionX()", repop)
+        self.assertIn("leader->GetPositionX()", repop)
+        self.assertIn("RepopDoorMemoStore(g_repopDoorMemos, instanceId, groupKey, door, now);", repop)
+        self.assertIn("std::lock_guard<std::mutex> lock(g_repopDoorMutex);", repop)
+        # Every release path asks the one function: normal release, stale-corpse wake, the late rescue.
+        self.assertIn("PickRepopEntrance(bot, bot->GetMapId(),", RELEASE)
+        self.assertIn("repopDoor_ = PickRepopEntrance(bot,", RELEASE)
+        self.assertIn("ai::PickRepopEntrance(me, map->GetId(),", MGR)
 
     def test_the_cross_map_leg_walks_to_the_door_on_the_ghost_map(self):
         find = func(ACTION, "bool FindCorpseAction::Execute(")

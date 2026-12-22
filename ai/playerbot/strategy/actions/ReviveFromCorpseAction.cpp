@@ -17,7 +17,10 @@
 #include "NPCPackets.h"
 #include "DB2Stores.h"
 #include "Globals/ObjectMgr.h"
+#include "Corpse.h"
+#include "Group.h"
 #include "InstanceScript.h"
+#include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
 #include "TbBotMgr.h"
@@ -650,10 +653,9 @@ static bool FindInstanceEntranceTrigger(uint32 corpseMapId, uint32 botMapId, Wor
 // revives at the door nearest its corpse (RepopEntranceRules), on validated maps
 // only. 0: no answer, the core keeps GetMapEntranceTrigger. The return is the
 // world_safe_locs id of that door's destination, the id InstanceScript stores.
-uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, float corpseY, float corpseZ)
+// The door of the nearest-the-body pick for one position (the pick of a bot without a group, and of the first release of a group).
+static uint32 PickRepopEntranceAt(Player* bot, uint32 dungeonMapId, float corpseX, float corpseY, float corpseZ)
 {
-    if (!bot || !RepopDoorMapValidated(dungeonMapId))
-        return 0;
     MapEntry const* dungeonMap = sMapStore.LookupEntry(dungeonMapId);
     if (!dungeonMap)
         return 0;
@@ -666,6 +668,67 @@ uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, fl
     sLog.outDetail("[BOT REPOP] %s: released in map %u at %.1f %.1f %.1f, revives at entrance trigger %u (world_safe_locs %u)",
         (bot->GetName().c_str()), dungeonMapId, corpseX, corpseY, corpseZ, atEntry->ID, at->ID);
     return at->ID;
+}
+
+// #1265: the doors fixed per (instance, group) for kRepopGroupDoorSec; every release of the group reads it.
+static std::mutex g_repopDoorMutex;
+static std::vector<RepopDoorMemo> g_repopDoorMemos;
+
+// The core's managed-bot repop hook: a bot released inside dungeon `dungeonMapId`
+// revives at the door nearest its corpse (RepopEntranceRules), on validated maps
+// only. 0: no answer, the core keeps GetMapEntranceTrigger. The return is the
+// world_safe_locs id of that door's destination, the id InstanceScript stores.
+// A bot in a group takes the door its group fixed in this instance in the last five
+// minutes; the first release fixes it at the door nearest the LEADER's body (#1265).
+uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, float corpseY, float corpseZ)
+{
+    if (!bot || !RepopDoorMapValidated(dungeonMapId))
+        return 0;
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return PickRepopEntranceAt(bot, dungeonMapId, corpseX, corpseY, corpseZ);
+
+    uint32 const instanceId = bot->GetInstanceId();
+    uint64 const groupKey = group->GetGUID().GetCounter();
+    int64 const now = static_cast<int64>(time(nullptr));
+    {
+        std::lock_guard<std::mutex> lock(g_repopDoorMutex);
+        if (uint32 const fixed = RepopDoorMemoLookup(g_repopDoorMemos, instanceId, groupKey, now))
+        {
+            sLog.outDetail("[BOT REPOP] %s: group door %u already fixed for this instance", bot->GetName().c_str(), fixed);
+            return fixed;
+        }
+    }
+
+    // The first release of the group: the body the door is nearest to is the leader's, a real player's too.
+    float refX = corpseX, refY = corpseY, refZ = corpseZ;
+    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    bool const leaderIsSelf = leader == bot;
+    bool const leaderOnMap = leader && leader->IsInWorld() && leader->GetMapId() == dungeonMapId &&
+        leader->GetInstanceId() == instanceId;
+    Corpse* const leaderCorpse = leaderOnMap && !leaderIsSelf ? leader->GetCorpse() : nullptr;
+    bool const leaderCorpseHere = leaderCorpse && leaderCorpse->GetMapId() == dungeonMapId;
+    switch (RepopDoorReference(leaderIsSelf, leaderOnMap, leaderCorpseHere))
+    {
+        case RepopRef::LeaderCorpse:
+            refX = leaderCorpse->GetPositionX(); refY = leaderCorpse->GetPositionY(); refZ = leaderCorpse->GetPositionZ();
+            break;
+        case RepopRef::LeaderPosition:
+            refX = leader->GetPositionX(); refY = leader->GetPositionY(); refZ = leader->GetPositionZ();
+            break;
+        case RepopRef::Self:
+            break;
+    }
+    uint32 const door = PickRepopEntranceAt(bot, dungeonMapId, refX, refY, refZ);
+    if (door)
+    {
+        std::lock_guard<std::mutex> lock(g_repopDoorMutex);
+        if (uint32 const raced = RepopDoorMemoLookup(g_repopDoorMemos, instanceId, groupKey, now))
+            return raced;   // another bot of the group fixed it while this pick ran: the first one wins
+        RepopDoorMemoStore(g_repopDoorMemos, instanceId, groupKey, door, now);
+        sLog.outDetail("[BOT REPOP] %s: group door fixed at %u for 5 minutes (reference %.1f %.1f %.1f)", bot->GetName().c_str(), door, refX, refY, refZ);
+    }
+    return door;
 }
 
 uint32 ai::MapEntranceFallbackDoor(Player* bot)

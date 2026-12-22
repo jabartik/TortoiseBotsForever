@@ -296,6 +296,44 @@ static void TestRepopEntrance()
     CHECK(PickBothOrders({mc[0]}, 1080.0f, -470.0f, -100.0f, RepopEntranceRules(409, 230)) == 0);
 }
 
+static void TestGroupDoor()
+{
+    using namespace ai;
+    // Reference body: the leader's corpse, else his position; the bot's own body when it is the leader or he is elsewhere.
+    CHECK(RepopDoorReference(true, true, true) == RepopRef::Self);
+    CHECK(RepopDoorReference(false, false, true) == RepopRef::Self);
+    CHECK(RepopDoorReference(false, true, true) == RepopRef::LeaderCorpse);
+    CHECK(RepopDoorReference(false, true, false) == RepopRef::LeaderPosition);
+    // The first release fixes the door for five minutes; a later release of the same group and instance reads it.
+    std::vector<RepopDoorMemo> memos;
+    CHECK(RepopDoorMemoLookup(memos, 7, 100, 1000) == 0);
+    RepopDoorMemoStore(memos, 7, 100, 902, 1000);
+    CHECK(RepopDoorMemoLookup(memos, 7, 100, 1000) == 902);
+    CHECK(RepopDoorMemoLookup(memos, 7, 100, 1000 + kRepopGroupDoorSec - 1) == 902);
+    // The first one wins: a second store inside the window does not replace it.
+    RepopDoorMemoStore(memos, 7, 100, 286, 1100);
+    CHECK(RepopDoorMemoLookup(memos, 7, 100, 1100) == 902);
+    // Another group, another instance, and a zero door are separate.
+    CHECK(RepopDoorMemoLookup(memos, 7, 101, 1000) == 0);
+    CHECK(RepopDoorMemoLookup(memos, 8, 100, 1000) == 0);
+    RepopDoorMemoStore(memos, 7, 101, 0, 1000);
+    CHECK(RepopDoorMemoLookup(memos, 7, 101, 1000) == 0);
+    RepopDoorMemoStore(memos, 7, 101, 286, 1000);
+    CHECK(RepopDoorMemoLookup(memos, 7, 101, 1000) == 286 && RepopDoorMemoLookup(memos, 7, 100, 1000) == 902);
+    // After five minutes the memo is gone (and dropped) and the next release fixes a new door.
+    CHECK(RepopDoorMemoLookup(memos, 7, 100, 1000 + kRepopGroupDoorSec) == 0);
+    CHECK(memos.empty());   // group 101's memo was fixed at the same second and expired with it
+    RepopDoorMemoStore(memos, 7, 100, 286, 1000 + kRepopGroupDoorSec);
+    CHECK(RepopDoorMemoLookup(memos, 7, 100, 1000 + kRepopGroupDoorSec) == 286);
+    // The leader's body picks the door for the whole group: a back-half leader gives the back door to a front-half bot too.
+    std::vector<CorpseEntranceCandidate> const uld = FromInside({
+        Door(286, -228.859f, 46.1018f, -46.0186f, 0.0f),
+        Door(902, -212.95f, 382.427f, -38.7486f, 0.0f),
+    });
+    CHECK(PickBothOrders(uld, -160.0f, 330.0f, -45.0f, RepopEntranceRules(70, 0)) == 902);   // the leader's body
+    CHECK(PickBothOrders(uld, -180.0f, 90.0f, -50.0f, RepopEntranceRules(70, 0)) == 286);    // a member's own body: not used by the group
+}
+
 int main()
 {
     std::cout << "Starting TortoiseBots corpse entrance policy tests...\n";
@@ -308,6 +346,7 @@ int main()
     TestTies();
     TestMissingTriggers();
     TestRepopEntrance();
+    TestGroupDoor();
     std::cout << "All corpse entrance policy tests passed.\n";
     return 0;
 }
