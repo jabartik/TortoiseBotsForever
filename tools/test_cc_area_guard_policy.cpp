@@ -165,6 +165,57 @@ int main()
     CHECK(ai::CcAreaCylinderContains(11.0f, 0.0f, 10.0f, 2.0f));  // 2 yd reach
     CHECK(!ai::CcAreaCylinderContains(0.0f, 0.0f, 0.0f));         // no area
 
+    // The cast's real ground point and reach. The spell lands on the densest cluster ("aoe position"), not at the current
+    // target, and the guard reads that same point with the spell's real radius plus 2 yd (the spell range of 30-35 yd it
+    // used to fall back to let one sheep anywhere near block every cast).
+    {
+        float px = 0.0f, py = 0.0f, pz = 0.0f;
+        // A cluster point is used as is; the target only stands in when there is none; no point at all: none.
+        CHECK(ai::AreaGroundPoint(100.0f, 5.0f, 1.0f, true, 160.0f, 0.0f, 0.0f, px, py, pz) && px == 100.0f && py == 5.0f);
+        CHECK(ai::AreaGroundPoint(0.0f, 0.0f, 0.0f, true, 160.0f, 3.0f, 0.0f, px, py, pz) && px == 160.0f && py == 3.0f);
+        CHECK(!ai::AreaGroundPoint(0.0f, 0.0f, 0.0f, false, 0.0f, 0.0f, 0.0f, px, py, pz));
+
+        // Radii: Blizzard, Volley, Rain of Fire and Hurricane 8, Flamestrike 5 when the data gives none or the spell range;
+        // a real radius from the data wins; an unlisted spell keeps what the data says. The margin is 2 yd.
+        CHECK(ai::AreaGuardRadius(10, 0.0f) == 8.0f);
+        CHECK(ai::AreaGuardRadius(10187, 35.0f) == 8.0f);
+        CHECK(ai::AreaGuardRadius(1510, 30.0f) == 8.0f && ai::AreaGuardRadius(14295, 0.0f) == 8.0f);
+        CHECK(ai::AreaGuardRadius(11678, 0.0f) == 8.0f && ai::AreaGuardRadius(17402, 0.0f) == 8.0f);
+        CHECK(ai::AreaGuardRadius(2120, 35.0f) == 5.0f && ai::AreaGuardRadius(10216, 0.0f) == 5.0f);
+        CHECK(ai::AreaGuardRadius(10, 6.0f) == 6.0f);
+        CHECK(ai::AreaGuardRadius(100, 10.0f) == 10.0f && ai::AreaGuardRadius(100, 0.0f) == 0.0f);
+        CHECK(ai::AreaGuardReach(10, 35.0f) == 10.0f && ai::AreaGuardReach(2120, 0.0f) == 7.0f);
+        CHECK(ai::AreaGuardReach(100, 0.0f) == 0.0f);
+
+        // The target is 60 yd away; three attackers cluster at (100, 0); a sapped mob (not an attacker) stands beside them.
+        Unit const sapNear{ 101.5f, 0.0f, 0.0f, 1, true, true };
+        Unit const sapFar{ 112.0f, 0.0f, 0.0f, 1, true, true };
+        Unit const plain{ 101.0f, 1.0f, 0.0f, 1, true, false };
+        World world;
+        world.slots[0] = &sapNear;
+        world.slots[1] = &sapFar;
+        world.slots[2] = &plain;
+        float const blizzard = ai::AreaGuardReach(10, 35.0f);
+        float const flamestrike = ai::AreaGuardReach(2120, 35.0f);
+        world.possible = { 0, 2 };
+        CHECK(Scan(world, blizzard, 100.0f, 0.0f, 0.0f));          // sapped mob beside the cluster: refused
+        CHECK(!Scan(world, blizzard, 160.0f, 0.0f, 0.0f));         // the old look around the far target missed it
+        world.possible = { 1, 2 };
+        CHECK(!Scan(world, blizzard, 100.0f, 0.0f, 0.0f));         // sapped mob 12 yd from the point: allowed
+        world.possible = { 2 };
+        CHECK(!Scan(world, blizzard, 100.0f, 0.0f, 0.0f));         // no crowd control: as before
+        // Flamestrike (5 yd + 2): a sap 6 yd away blocks, 8 yd away does not, while Blizzard (10) still sees the 8 yd one.
+        Unit const sap6{ 106.0f, 0.0f, 0.0f, 1, true, true };
+        Unit const sap8{ 108.0f, 0.0f, 0.0f, 1, true, true };
+        world.slots[3] = &sap6;
+        world.slots[4] = &sap8;
+        world.possible = { 3 };
+        CHECK(Scan(world, flamestrike, 100.0f, 0.0f, 0.0f));
+        world.possible = { 4 };
+        CHECK(!Scan(world, flamestrike, 100.0f, 0.0f, 0.0f));
+        CHECK(Scan(world, blizzard, 100.0f, 0.0f, 0.0f));
+    }
+
     // A stale guid (the unit left the map since the list was built) is skipped.
     {
         World world;

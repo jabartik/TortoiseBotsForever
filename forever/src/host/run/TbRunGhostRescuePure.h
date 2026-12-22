@@ -100,6 +100,23 @@ inline bool ReportSuccess(bool alive)
     return alive; // report success only when the bot is alive
 }
 
+// Review r5 M1: the wipe rescue's chosen door must belong to the run's own wing/part of the instance. A door's
+// destination within DungeonRun::kOtherPartYd (300 yd) of some plan point is in the run's wing (Scarlet Monastery's
+// wings' doors lie 1300+ yd apart; the Uldaman and Gnomeregan back doors lie 50-60 yd from their plans' points).
+constexpr float kRunDoorPlanMaxYd = 300.0f;
+inline bool DoorOnRunWing(float doorNearestPlanYd, float maxYd = kRunDoorPlanMaxYd)
+{
+    return std::isfinite(doorNearestPlanYd) && doorNearestPlanYd >= 0.0f && doorNearestPlanYd <= maxYd;
+}
+
+// Review r8: ONE entrance for the whole party per full wipe. The first ghost's pick (from the lead bot's corpse when it has
+// one, else its own) is kept for every other ghost until the regroup ends: corpses on both sides of a boundary (Uldaman's two
+// doors) never send the party to opposite entrances.
+inline std::uint32_t WipeEntranceDoor(std::uint32_t kept, std::uint32_t picked)
+{
+    return kept ? kept : picked;
+}
+
 inline bool AtEntrance(float x, float y, float z, float ex, float ey, float ez, float yd = kEntranceArriveYd)
 {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(ex) || !std::isfinite(ey) ||

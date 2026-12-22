@@ -263,6 +263,7 @@
             <select id="bots-faction" class="input" title="Show only Alliance or Horde"><option value="">Any faction</option></select>
             <select id="bots-race" class="input" title="Show only one race"><option value="">Any race</option></select>
             <select id="bots-prof" class="input" title="Show only the characters with one profession"><option value="">Any profession</option></select>
+            <select id="bots-camp" class="input" style="display: none;" title="Show only the bots with one camp upgrade or campfire kind (bot camps must be on)"><option value="">Any camp upgrade</option></select>
             <div class="seg" id="bots-kind" role="group" aria-label="Bots or players">
               <button class="seg-btn active" data-v="all">Bots + players</button>
               <button class="seg-btn" data-v="bot">Bots</button>
@@ -272,6 +273,7 @@
               <button class="seg-btn active" data-v="live" title="Status, health, target and zone">Live</button>
               <button class="seg-btn" data-v="progress" title="XP, gear and gold">Progress</button>
               <button class="seg-btn" data-v="activity" title="Quests, loot, kills, money and services this session">Activity</button>
+              <button class="seg-btn" id="bots-view-camp" data-v="camp" style="display: none;" title="Campfire, camp upgrades and Camping cooldown (bot camps must be on)">Camp</button>
             </div>
           </div>
           <div class="chip-row" id="state-chips" aria-label="Filter by state"></div>

@@ -53,8 +53,9 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("run.state != State::Running", fn)
         # the rules themselves (the tank, a player-led run, the revive bring, the running back, the LOS hold, a tactic's or a
         # breath's move, a real player in the party, no lead on the map, the fight): FightTetherRunApplies, and its cases.
-        self.assertIn("ai::FightTetherRunApplies(facts)", fn)
-        self.assertIn("DungeonRun::StandLeashFor(rec->run)", fn)
+        # The host reads the facts and hands them to run::facts::FightTetherRead, which the compiled policy test drives.
+        self.assertIn("if (!run::facts::FightTetherRead(limit, facts, rec->run,", fn)
+        self.assertIn("sPlayerbotAIConfig.dungeonRunStandPullLeash, out))", fn)
 
     def test_run_read_checks_cheap_exclusions_before_movement_ownership(self):
         # A member the run already holds off (the tank, a player-led run, the revive bring, a running back, a LOS pull's hold) is
@@ -117,7 +118,7 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("CHASE_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == target", fn)
 
     def test_dps_pick_skips_units_past_the_bound(self):
-        fn = body(DPS, "bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit)")
+        fn = body(DPS, "bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit, bool runOrderLiftsHold = true)")
         self.assertIn("ai::FightTetherHoldsTarget(ai, bot, unit, -1.0f)", fn)
 
     def test_hunter_kite_and_flee_land_inside_the_bound(self):
@@ -136,16 +137,18 @@ class FightTetherWiringTest(unittest.TestCase):
         fn = body(RUN, "bool FightTetherOfMember(Player* member, ai::FightTether& out)")
         # a released hold or a fight-back emergency split past the roam edge: the tank goes to the pack, the ranged follow it
         # (the rule and its cases: FightTetherAnchorIsStand).
+        # The read moved into run::facts::FightTetherRead (the host calls it; the compiled policy test drives it).
+        fn = body((ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text(), "inline bool FightTetherRead(")
         self.assertIn("ai::FightTetherAnchorIsStand(leash.on, leash.tankReleased, leash.fightBackSplit)", fn)
         run_policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
         self.assertIn("l.fightBackSplit = fightBackSplit;", body(run_policy, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
         # a fight-back stand pull holds the healer to the fight point only while its hold is live on the leash's step and the
         # tank is still on the stand's side (the rule and its cases: FightTetherHealerToAnchor).
-        self.assertIn("DungeonRun::StandLeashFightBack(rec->run)", fn)
+        self.assertIn("DungeonRun::StandLeashFightBack(run)", fn)
         self.assertIn("ai::FightTetherHealerToAnchor(leash.on, leash.membersSuspended, leash.tankReleased,", fn)
-        self.assertIn("rec->run.standHoldReleased", fn)
-        self.assertIn("sPlayerbotAIConfig.dungeonRunStandPullLeash && rec->run.standHoldStep == rec->run.standLeashStep", fn)
-        self.assertIn("DungeonRun::StandLeashTankOnStandSide(rec->run,", fn)
+        self.assertIn("run.standHoldReleased", fn)
+        self.assertIn("standLeashKeyOn && run.standHoldStep == run.standLeashStep", fn)
+        self.assertIn("DungeonRun::StandLeashTankOnStandSide(run,", fn)
         # kPlanFlagStandPullFightBack: the member retreat keeps combat state in the fight (placement come: no AI reset) and
         # keeps combat `stay` so the stay trigger executes the walk mid-fight; the run's hold lift leaves it in the fight.
         walk = body(RUN_ORDERS, "OrderAnswer DoWalk(")

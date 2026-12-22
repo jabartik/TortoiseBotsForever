@@ -618,14 +618,15 @@ public:
     // the recruiter spec menu, `.bot hire`, raid hire and the random pool roll.
     bool shamanTankEnabled = false;
 
-    // Autonomous bots setting up Traveler's Tent + campfire at camp spots.
+    // Free bots lighting WoW Forever campfires at camp spots and sitting at the fires they pass.
     bool campEnabled = true;
     uint32 campChancePct = 15;
     uint32 campNightChancePct = 30;
     uint32 campMinLevel = 10;
-    uint32 campSitDurationSec = 1200;
-    bool campKeepRestedXp = false;
-    uint32 campJoinChancePct = 10;
+    uint32 campSitDurationSec = 900;
+    uint32 campCooldownMin = 60;
+    bool campRoadsideEnabled = false;
+    uint32 campJoinChancePct = 30;
     uint32 campJoinMinSec = 60;
     uint32 campJoinMaxSec = 180;
     uint32 campGreetChancePct = 15;
@@ -868,6 +869,8 @@ public:
     // every engine's trigger list and every spread verdict is what it was while the strategy had no creator
     // (default off; the lists are built when an engine inits, so it needs a restart).
     bool raidReactions = false;
+    // #1265: the melee chase reads its route and holds before a stretch of magma longer than ai::kMagmaChaseCrossYd (default off).
+    bool magmaChaseRouteGuard = false;
     // A raid boss fight's healer guard: an add on a healer goes to the nearest ranged dps, up to two, and the off-tanks
     // take such an add only when none is free (only with dungeonRunRaidBossRules; default off, the off-tanks take it).
     bool dungeonRunRaidHealerGuard = false;
@@ -1545,6 +1548,9 @@ public:
     float poolNearPlayerYd = 0.0f;
     uint32 poolBudgetWhenTickOverMs = 0;
     uint32 combatTickBudgetUs = 15000;
+    // Pool + combat budget the controller may reach past those two ceilings while the world tick has clear room under
+    // TargetWorldTickMs and bots are still left waiting (runtime/AdaptiveBudget.h). 0 = never past the ceilings.
+    uint32 tickBudgetMaxUs = 60000;
     // Self-tuning tick budget: when nonzero, a controller moves the effective
     // pool/combat budgets each tick from the measured previous world tick so
     // the tick stays near this target (above target + 10 ms -> shrink, at or
@@ -1587,6 +1593,8 @@ public:
     bool petAutoTrainAlts;
     bool autoDoQuests;
     bool autoShareConjuredOnTrade;
+    // A party warlock hands its Healthstone to party bots that have none and keeps extra Soul Shards for them.
+    bool partyHealthstones;
     // First-boot travel graph generation (TravelNode.cpp): when the travel tables are empty, node seeding and walk linking
     // run once, synchronously, during startup, before bots log in; later boots load the saved graph. Opt-out.
     bool generateTravelNodes;
@@ -1595,6 +1603,10 @@ public:
     // pace knob for a very small box.
     uint32 travelGraphBuildPause;
     bool asyncTravelPartitions;
+    // Threads that search long travel routes in a slice at the start of the bot pass, while the world is still (-1: from
+    // the CPU count, 0: on the world thread inside the bot's own turn, as before), and the longest slice in microseconds.
+    int32 travelPathWorkers;
+    uint32 travelPathSliceUs;
     // Fish-location generation scans populated grids and writes the resulting
     // points to WorldDatabase. Keep the expensive persistent rebuild opt-in.
     bool generateFishLocations;

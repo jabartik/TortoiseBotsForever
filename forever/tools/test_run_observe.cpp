@@ -64,6 +64,22 @@ int main()
         DeathCause out;
         Check(TakeDeathCause(9, 1000, out) && out.killerName == "New", "the newer death replaces the older cause");
         Check(!TakeDeathCause(9, 1000, out), "the replaced cause is gone");
+        // #1265: the run policy's tick reads a cause without taking it (the observer takes it after the tick).
+        {
+            DeathCause mob;
+            mob.killerKnown = true;
+            mob.killerName = "Fire Elemental";
+            mob.killerEntry = 5000;
+            mob.atMs = 900;
+            RecordDeathCause(11, mob);
+            DeathCause peeked;
+            Check(PeekDeathCause(11, 1000, peeked) && peeked.killerKnown && peeked.killerEntry == 5000, "a cause is peeked");
+            Check(PeekDeathCause(11, 1000, peeked), "a peek does not take it");
+            Check(!PeekDeathCause(12, 1000, peeked), "no cause for an unrecorded victim");
+            Check(!PeekDeathCause(11, 900 + kDeathCauseMaxAgeMs + 1, peeked), "a stale cause is no cause");
+            Check(TakeDeathCause(11, 1000, peeked) && peeked.killerEntry == 5000, "the observer still takes it after the peek");
+            Check(!PeekDeathCause(11, 1000, peeked), "taken: nothing to peek");
+        }
     }
     // a record older than the age limit is no cause for a later death (its hook was missed); one at the limit still is
     {

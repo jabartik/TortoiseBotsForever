@@ -30,6 +30,20 @@ uint32 SpellIdValue::Calculate()
     }
 
     std::vector<uint32> ids = chat->SpellIds(namepart);
+    int loc = bot->GetSession()->GetSessionDbcLocale();
+    // The index (ChatHelper::PopulateSpellNameList) holds every spell's enUS name as written and lower-cased. The walk
+    // below compares names without case, so for an enUS bot a lower-cased lookup finds the same spells, and a name the
+    // index lacks matches no spell at all: no book walk (a racial the bot's race never learns, a name this game does not
+    // have, like "mana tap", walked the whole book of every bot every 10 s). An item name still walks: it matches by
+    // the created item, not by name.
+    if (ids.empty() && itemIds.empty() && loc == LOCALE_enUS)
+    {
+        std::string lowerName = namepart;
+        strToLower(lowerName);
+        ids = chat->SpellIds(lowerName);
+        if (ids.empty())
+            return 0;
+    }
 
     char firstSymbol = 'x';
     int spellLength = 0;
@@ -46,28 +60,21 @@ uint32 SpellIdValue::Calculate()
         spellLength = wnamepart.length();
     }
 
-    int loc = bot->GetSession()->GetSessionDbcLocale();
 
     std::set<uint32> spellIds;
-    for (PlayerSpellMap::iterator itr = bot->GetSpellMap().begin(); itr != bot->GetSpellMap().end(); ++itr)
+    // One known spell of the book: the same checks whichever way the book is walked (the result is a set, so the
+    // walk order does not matter).
+    auto const consider = [&](uint32 spellId, PlayerSpell const& known)
     {
-        uint32 spellId = itr->first;
-
-        if (!ids.empty())
-        {
-            if (std::find(ids.begin(), ids.end(), spellId) == ids.end())
-                continue;
-        }
-
-        if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled)
-            continue;
+        if (known.state == PLAYERSPELL_REMOVED || known.disabled)
+            return;
 
         SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!pSpellInfo || pSpellInfo->IsPassive())
-            continue;
+            return;
 
         if (!pSpellInfo->GetEffects().empty() && pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_LEARN_SPELL)
-            continue;
+            return;
 
         bool useByItem = false;
         for (size_t i = 0, n = std::min<size_t>(3, pSpellInfo->GetEffects().size()); i < n; ++i)
@@ -84,10 +91,23 @@ uint32 SpellIdValue::Calculate()
         {
             std::string const spellName = TbSpellHelpers::SpellName(pSpellInfo, LocaleConstant(loc));
             if (!useByItem && (spellName.empty() || tolower(spellName[0]) != firstSymbol || spellName.size() != spellLength || !Utf8FitTo(spellName.c_str(), wnamepart)))
-                continue;
+                return;
         }
 
         spellIds.insert(spellId);
+    };
+    PlayerSpellMap const& book = bot->GetSpellMap();
+    if (!ids.empty())
+    {
+        // The name is in the spell index: look its few ids up in the book instead of walking the whole book.
+        for (uint32 const spellId : ids)
+            if (PlayerSpellMap::const_iterator itr = book.find(spellId); itr != book.end())
+                consider(itr->first, itr->second);
+    }
+    else
+    {
+        for (PlayerSpellMap::const_iterator itr = book.begin(); itr != book.end(); ++itr)
+            consider(itr->first, itr->second);
     }
 
     Pet* pet = bot->GetPet();

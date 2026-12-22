@@ -43,6 +43,8 @@ New here? Read [Getting Started](getting-started.md) first.
 | A meeting stone or innkeeper you use moves your bot to you, or you to a bot at one | Yes | `AiPlayerbot.SummonAtInnkeepersEnabled = 1`; `AiPlayerbot.NonGmFreeSummon = 0` for the stoneless instant summon | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
 | `.bot revive <bot\|all> [here]` raises a dead bot, or all your dead bots, with full health and mana | Yes | `TortoiseBots.Player.Revive = 1` (and the same per-bot wait) | [Revive](commands/roster-and-hiring.md#revive) |
 | `.bot goto <bot>` takes you to one of your own bots | No | `AiPlayerbot.PlayerGotoOwnBot = 0`, `PlayerGotoOwnBotCooldown = 0`, `PlayerGotoOwnBotCostCopper = 0` | [Go to](commands/roster-and-hiring.md#go-to) |
+| `.bot dungeon list\|<dungeon>` takes your group to a dungeon's meeting stone and summons the party bots | Yes | `TortoiseBots.Player.DungeonTeleport = 1`, `DungeonTeleportCooldown = 60`, `DungeonTeleportMinGroup = 5`, `DungeonTeleportRequireRoles = 1` | [Dungeon](commands/roster-and-hiring.md#dungeon) |
+| You set how the bots play a boss: kill order, area spells, fear, other crowd control, the tank's position (the addon's Boss plans view, or `.bot tactics`) | Yes | `TortoiseBots.Player.BossPlans = 1` | [Boss plans](boss-tactics.md#boss-plans) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |
@@ -114,7 +116,7 @@ These are the party orders both the `.tb order` command and the addon's `action`
 | A commanded bot's body in a dungeon releases and returns after the backstop | Yes | `TortoiseBots.Slice.DeadBackstopSeconds = 180` | [Wipes](dungeons-and-raids.md#dead-bots) |
 | A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following) |
 | Run leader walks a stored dungeon plan (a server-admin command) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
-| Raid consumables: raid bots keep up their role's flask or elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast; a levelling bot eats Well Fed food in the open world too | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
+| Raid consumables: raid bots keep up their role's flask and elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast; a levelling bot eats Well Fed food in the open world too | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
 | Boss-specific raid tactics (Molten Core to Naxxramas) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
 | Bots join the multi-user objects you use (the Uldaman altars, the UBRS Blackrock Altar, a summoning ritual) | No | `TortoiseBots.RitualFill.Enable = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
 | A warlock bot summons a group member (`ritual <name>`) or stones one (`soulstone [name]`); `use <object>` sends one bot | No | `TortoiseBots.ObjectUse.Commands = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
@@ -158,7 +160,7 @@ These are the party orders both the `.tb order` command and the addon's `action`
 | Free bots travel to a guild meeting announced in the guild message of the day | Yes | — | [Living world](../world/living-world.md) |
 | Free bots travel to their own race's mount vendor when they want a mount | Yes | — (arises with `AiPlayerbot.LevelUpMounts = 0`) | [Living world](../world/living-world.md) |
 | Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
-| Camp spots and Traveler's Tents | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| Free bots light WoW Forever campfires at camp spots and sit at the campfires they pass, getting the camp's rest buffs; a bot at a fire adds the camp feature its professions make (higher tiers from rank 140/300); the party `campfire` order lights a fire next to the player and the party adds its features | Yes | `AiPlayerbot.CampEnabled = 0` | [Settings](../server/settings/world-population.md#camps-aiplayerbotconf) |
 
 ## Levelling, Spells and Gear
 
@@ -233,7 +235,7 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Raid hiring.** `.bot hire raid` and whole-composition hires are not built; ordinary companion hiring, the gear-tier contracts and the capital recruiters' world buffs are.
 - **Boss and raid tactics.** No per-boss interrupt, positioning or add rules, and the boss-tactic tables are not loaded. The universal reactions (bomb runout, dragon flank, raid spread, Four Horsemen rotation, hazard step-out) work behind `AiPlayerbot.RaidReactions`, which is off by default.
 - **Turtle custom raids and dungeons.**
-- **Camp spots.**
+- **Traveler's Tents.** Bots camp with WoW Forever campfires instead.
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
 - **Battleground leader following.** WSG, AB and (opt-in) AV bots now play their flags, nodes, towers and graveyards, but a bot does not follow a player-designated battleground leader.
 - **Channel posts and model-driven chat.** Bots do not post suggestions in trade, general or city channels and do not hold language-model conversations: the broadcast suggestion engine, its text tables and the language-model bridge are not built. Local `/say` versions of the suggestion and role-play rows are opt-in (`TortoiseBots.Chat.Suggest`, `TortoiseBots.Chat.Rpg`), as are their short battle calls (`TortoiseBots.Chat.Say`).

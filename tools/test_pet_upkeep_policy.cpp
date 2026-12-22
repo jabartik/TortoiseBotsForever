@@ -36,6 +36,7 @@ static void TestDonorDenylistKept()
     CHECK(IsDisabledPetAutocast(19731)); // Devour Magic 2
     CHECK(IsDisabledPetAutocast(19734)); // Devour Magic 3
     CHECK(IsDisabledPetAutocast(19736)); // Devour Magic 4
+    CHECK(IsDisabledPetAutocast(6358));  // Seduction (manual CC)
 }
 
 // Cower ranks are off by default in the factory (cowerSpellIds), so the

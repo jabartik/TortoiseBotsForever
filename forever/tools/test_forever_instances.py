@@ -199,6 +199,115 @@ class FixtureTable(unittest.TestCase):
 TDB_ENTRANCE = os.path.join(FIXTURE, "tdb-entrance.sql")
 
 
+class MultiScriptFile(unittest.TestCase):
+    """A script file may register more than one instance map."""
+
+    def test_two_scripts_in_one_file_are_named_and_counted(self):
+        core = tempfile.mkdtemp(prefix="fi-core-raids")
+        self.addCleanup(shutil.rmtree, core, True)
+        shutil.copytree(FIXTURE_CORE, core, dirs_exist_ok=True)
+        raids = os.path.join(core, "src", "server", "scripts", "Custom", "Classic", "instances", "forever_raids")
+        os.makedirs(raids)
+        with open(os.path.join(raids, "classic_instance_forever_raids.cpp"), "w", encoding="utf-8") as handle:
+            handle.write("""\
+// Classic 1.60 (Forever): the two raids live opened on 9 Dec 2026, Hyjal Summit (map 2981, 20 players, 13 bosses) and
+// The Barrow Deeps (map 3052, 10 players, 8 bosses). Fixture.
+#include "ScriptMgr.h"
+
+namespace
+{
+constexpr uint32 CLASSIC_HYJAL_SUMMIT_MAP_ID = 2981;
+constexpr uint32 CLASSIC_BARROW_DEEPS_MAP_ID = 3052;
+
+constexpr ClassicDungeonBossEntry ClassicHyjalSummitBossEntries[] =
+{
+    { 0, 249790 }, // Bandalar
+    { 1, 8387004 } // Stormwraith
+};
+
+constexpr ClassicDungeonBossEntry ClassicBarrowDeepsBossEntries[] =
+{
+    { 0, 259867 }, // Chillhowl
+    { 1, 259904 }, // Elder Tangleclaw
+    { 2, 259902 }  // Khalith
+};
+}
+
+class classic_instance_hyjal_summit : public InstanceMapScript
+{
+public:
+    classic_instance_hyjal_summit() : InstanceMapScript("classic_instance_hyjal_summit", CLASSIC_HYJAL_SUMMIT_MAP_ID) { }
+
+    struct classic_instance_hyjal_summit_InstanceScript : public InstanceScript
+    {
+        classic_instance_hyjal_summit_InstanceScript(InstanceMap* map) : InstanceScript(map) { }
+
+        ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicHyjalSummitBossEntries };
+    };
+};
+
+class classic_instance_barrow_deeps : public InstanceMapScript
+{
+public:
+    classic_instance_barrow_deeps() : InstanceMapScript("classic_instance_barrow_deeps", CLASSIC_BARROW_DEEPS_MAP_ID) { }
+
+    struct classic_instance_barrow_deeps_InstanceScript : public InstanceScript
+    {
+        classic_instance_barrow_deeps_InstanceScript(InstanceMap* map) : InstanceScript(map) { }
+
+        ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicBarrowDeepsBossEntries };
+    };
+};
+""")
+        with open(os.path.join(core, "sql", "custom", "world", "2026_01_02_00_world_test_raids.sql"),
+                  "w", encoding="utf-8") as handle:
+            handle.write("""\
+INSERT INTO `instance_template` (`map`,`parent`,`script`) VALUES
+(2981,0,'classic_instance_hyjal_summit'),
+(3052,0,'classic_instance_barrow_deeps');
+INSERT INTO `creature` (`guid`,`id`,`map`) VALUES
+(48181000,259867,3052),
+(48181001,249790,2981);
+""")
+        rows = fixture_rows(core=core)
+        hyjal = row(rows, 2981)
+        self.assertEqual(hyjal["instance"], "Hyjal Summit")
+        self.assertEqual(hyjal["script"], "classic_instance_hyjal_summit")
+        self.assertEqual(hyjal["bosses"], "2")
+        self.assertEqual([b["entry"] for b in hyjal["boss_detail"]], [249790, 8387004])
+        self.assertEqual([b["spawns"] for b in hyjal["boss_detail"]], [1, 0])
+        barrow = row(rows, 3052)
+        self.assertEqual(barrow["instance"], "Barrow Deeps")
+        self.assertEqual(barrow["script"], "classic_instance_barrow_deeps")
+        self.assertEqual(barrow["bosses"], "3")
+        self.assertEqual([b["entry"] for b in barrow["boss_detail"]], [259867, 259904, 259902])
+        self.assertEqual([b["spawns"] for b in barrow["boss_detail"]], [1, 0, 0])
+        missing = [r["instance"] for r in rows if r["present"] == "no"
+                   and fi.fold_name(r["instance"]) in (fi.fold_name("Hyjal Summit"), fi.fold_name("Barrow Deeps"))]
+        self.assertEqual(missing, [])
+        self.assertNotIn("so no bot can go there", fi.render_md(rows))
+
+
+class TempTableDeletes(unittest.TestCase):
+    """A multi-table DELETE by a temporary table removes the rows the snapshot selected."""
+
+    def test_multi_table_delete_join_removes_the_snapshot_rows(self):
+        core = tempfile.mkdtemp(prefix="fi-core-temp")
+        self.addCleanup(shutil.rmtree, core, True)
+        shutil.copytree(FIXTURE_CORE, core, dirs_exist_ok=True)
+        with open(os.path.join(core, "sql", "custom", "world", "2026_01_03_00_world_test_temp.sql"),
+                  "w", encoding="utf-8") as handle:
+            handle.write("""\
+CREATE TEMPORARY TABLE `tmp_fixture_old` (`guid` BIGINT UNSIGNED PRIMARY KEY) SELECT `guid` FROM `creature` WHERE `map` = 2999;
+DELETE c FROM `creature` c JOIN `tmp_fixture_old` t ON t.`guid` = c.`guid`;
+DROP TEMPORARY TABLE `tmp_fixture_old`;
+INSERT INTO `creature` (`guid`,`id`,`map`) VALUES (21300099,250483,2999);
+""")
+        rows = fixture_rows(core=core)
+        witherfang = [b for b in row(rows, 2999)["boss_detail"] if b["entry"] == 250483][0]
+        self.assertEqual(witherfang["spawns"], 1)  # the three snapshot rows go; the row inserted after the delete stays
+
+
 class EntranceRows(unittest.TestCase):
     """The entrance tables are replayed in file order, so a later core migration owns the last word."""
 
@@ -551,6 +660,39 @@ class PinnedCore(unittest.TestCase):
         rol = row(rows, 2999)
         self.assertEqual(rol["plan"], "ruins_of_lordaeron")
         self.assertEqual(rol["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
+
+    def test_hyjal_and_barrow_deeps_are_named_and_counted(self):
+        rows = fi.build(
+            core=self.core_files(),
+            bosses_csv=os.path.join(ROOT, "forever", "data", "aotc", "new-forever-bosses.csv"),
+            abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
+            plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
+            mmaps_list=os.path.join(ROOT, "forever", "data", "forever-instances", "mmaps-7509ecbf.txt"),
+            live_csv=os.path.join(ROOT, "forever", "data", "forever-instances", "live.csv"),
+        )
+        hyjal = row(rows, 2981)
+        self.assertEqual(hyjal["instance"], "Hyjal Summit")
+        self.assertEqual(hyjal["bosses"], "16")
+        barrow = row(rows, 3052)
+        self.assertEqual(barrow["instance"], "Barrow Deeps")
+        self.assertEqual(barrow["bosses"], "10")
+        self.assertFalse([r for r in rows if r["present"] == "no"
+                          and fi.fold_name(r["instance"]) in (fi.fold_name("Hyjal Summit"), fi.fold_name("Barrow Deeps"))])
+        cazass = [b for b in row(rows, 2994)["boss_detail"] if b["entry"] == 255997][0]
+        self.assertEqual(cazass["spawns"], 1)  # the live layout's multi-table DELETE removes the old layout's row
+
+    def test_alcaz_prison_plan_is_shipped_and_untested(self):
+        rows = fi.build(
+            core=self.core_files(),
+            bosses_csv=os.path.join(ROOT, "forever", "data", "aotc", "new-forever-bosses.csv"),
+            abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
+            plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
+            mmaps_list=os.path.join(ROOT, "forever", "data", "forever-instances", "mmaps-7509ecbf.txt"),
+            live_csv=os.path.join(ROOT, "forever", "data", "forever-instances", "live.csv"),
+        )
+        alcaz = row(rows, 2994)
+        self.assertEqual(alcaz["plan"], "alcaz_prison")
+        self.assertEqual(alcaz["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
 
     def test_kroldok_stronghold_plan_is_shipped_and_untested(self):
         rows = fi.build(

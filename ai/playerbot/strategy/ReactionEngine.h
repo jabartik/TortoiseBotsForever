@@ -21,6 +21,7 @@ namespace ai
 
         uint32 GetDuration() const { return duration; }
         void SetDuration(uint32 inDuration) { duration = inDuration; }
+        bool EndsEarly() const { return action ? action->ReactionEndsEarly() : false; }
         bool ShouldInterruptCast() const { return action ? action->ShouldReactionInterruptCast() : false; }
         bool ShouldInterruptMovement() const { return action ? action->ShouldReactionInterruptMovement() : false; }
         bool YieldsToHealCast() const { return action ? action->ReactionYieldsToHealCast() : false; }

@@ -19,6 +19,7 @@
 #include "host/TbAddonPure.h"
 #include "host/TbAddonTrade.h"
 #include "host/TbCc.h"
+#include "host/TbHostCamp.h"
 #include "host/TbHostRaidTactics.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbRaidTacticsPure.h"
@@ -40,6 +41,7 @@
 #include "RBAC.h"
 #include "Timer.h"
 #include "WorldSession.h"
+#include "runtime/BossPlanQuery.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -434,6 +436,7 @@ void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t
         }
     }
 
+    bossplan::NoteMark(bot->GetGroup(), unit->GetGUID(), false);
     std::string code, detail;
     if (!h8::ApplyCcOrder(requester, bot, mark, unit->GetGUID(), family, code, &detail))
     {
@@ -740,6 +743,37 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
             return;
         }
         ReplyAck(requester, intent, ScopeName(single && scope.size() == 1, scope.front()->GetName()), asked, "");
+        return;
+    }
+
+    if (Classify(intent) == ExecKind::Campfire)
+    {
+        // The bots the player left ticked (none named = every scoped bot), each with the camp upgrade chosen for it, if any.
+        std::vector<CampfireChoice> const choices = ParseCampfireChoices(parsed.option);
+        std::vector<Player*> picked;
+        std::vector<std::string> wanted;
+        for (Player* bot : scope)
+        {
+            auto const it = std::find_if(choices.begin(), choices.end(),
+                [name = LowerName(bot->GetName())](CampfireChoice const& choice) { return LowerName(choice.bot) == name; });
+            if (!choices.empty() && it == choices.end())
+                continue;
+            picked.push_back(bot);
+            wanted.push_back(it == choices.end() ? std::string() : it->feature);
+        }
+        if (picked.empty())
+        {
+            ReplyEmptyScope(requester, intent, sawInRun, sawNotAllowed);
+            return;
+        }
+        std::string code, detail;
+        if (!tbhost::camp::StartPartyOrder(requester, picked, wanted, code, detail))
+        {
+            ReplyErr(requester, intent, code.empty() ? "failed" : code, detail);
+            return;
+        }
+        ReplyAck(requester, intent, ScopeName(single && picked.size() == 1, picked.front()->GetName()),
+            static_cast<uint32>(picked.size()), detail);
         return;
     }
 

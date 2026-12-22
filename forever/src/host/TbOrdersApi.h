@@ -48,8 +48,12 @@ struct OrderSpec
     uint32 map = 0;
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (0 = not recorded); two copies of a dungeon share the map id
     // move-direct: a direct step's follower crossing (see DirectFollowerJoin), and the launch it walks to first: the lead bot's spot on the navmesh.
+    // Its x/y/z carry the verified landing point (z its resolved floor); the executor re-checks landing before sending the route.
     uint8 directJoin = DirectJoinNone;
     float launchX = 0, launchY = 0, launchZ = 0;
+    // stay: a direct step's landed follower hold (review r5 H2). x/y/z carry the verified landing point (z its floor) and
+    // map/instance its copy; the executor re-checks landing before applying the hold and reports fail:not-landed if it moved.
+    bool directHold = false;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool fromRun = false;
     bool precisePoint = false; // come: the item circle is smaller than the stay arrival range

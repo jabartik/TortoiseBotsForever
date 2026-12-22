@@ -158,6 +158,14 @@ std::vector<std::string> DescribeAround(Map* map, float x, float y, float z, flo
     return out;
 }
 
+bool ExitPointWetOnMap(Map* map, float x, float y, float z)
+{
+    LiquidProbe const probe = ProbeOnMap(map, x, y, z);
+    if (!probe.known)
+        return true;                        // no terrain to ask: refused (do less)
+    return ExitPointWet(probe.status, probe.level, z, probe.typeFlags, probe.damageSpell);
+}
+
 bool SegmentPrefixRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz)
 {
     return SegmentPrefixRefused(ax, ay, az, bx, by, bz, [map](float x, float y, float z) { return PointRefusedOnMap(map, x, y, z); });

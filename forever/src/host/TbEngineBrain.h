@@ -42,6 +42,7 @@ struct TickBudgetConfig
     uint32 combatUs = 15000;
     uint32 targetMs = 100;
     uint32 gateMs = 0;
+    uint32 maxUs = 60000;   // AiPlayerbot.TickBudgetMaxUs: how far the budget may grow past the ceilings with headroom
 };
 TickBudgetConfig ReadTickBudgetConfig();
 
@@ -183,6 +184,14 @@ bool ReloadRunKeys();
 // not loaded. `ServerBotsJson` feeds SERVER_INFO's `bots` object, `ServerDiagnosticsJson` its `diagnostics` object.
 std::string ServerBotsJson();
 std::string ServerDiagnosticsJson();
+
+// Bot camping summary & remaining shared Camping cooldown (empty / 0 when camps are off or the engine is not built in).
+bool CampEnabled();
+std::string CampSummary(Player* bot);
+uint32 CampCooldownSec(Player* bot);
+
+// Keeps the bot's engine still for a cast the host started (its next step would interrupt it). No-op without a brain.
+void HoldForCast(Player* bot, uint32 castMs);
 
 // The engine's XP multiplier for bots (rates.bot_xp_mult). 1.0 before the engine config is loaded.
 float BotXpRate();

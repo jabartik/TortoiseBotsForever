@@ -81,7 +81,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         # #949 review H1: the run's give-up (tankReleased) and the members' suspension are fields of the leash the run builds
         # (StandLeashFor); the bridge hands the leash whole to every reader, never field by field (a copy of x/y/z/fightMs alone
         # left the release in the run: it logged `hold released` while the tank kept holding).
-        self.assertIn("l.tankReleased = r.standLeashReleased;", body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
+        self.assertIn("l.tankReleased = released;", body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
         self.assertIn("l.membersSuspended =", body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
         bridge = body(RUN, "bool StandLeashOfMember(")
         self.assertIn("out = leash;", bridge)
@@ -131,7 +131,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         # ... and the release is not the give-up alone: the stand hold's routine release suspends the members too (tankReleased is
         # false there), so StandLeashFor tells which suspension it is (the roam and a sight pull free every member).
         bridge_for = body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor(", "\n}\n")
-        self.assertIn("l.suspendedByRelease = l.membersSuspended && (routineRelease || fightBackSplit || r.standLeashReleased);", bridge_for)
+        self.assertIn("l.suspendedByRelease = l.membersSuspended && (routineRelease || fightBackSplit || released);", bridge_for)
         self.assertIn("bool const routineRelease = holdReleased && !r.standHoldEmergency;", bridge_for)
         # the read is the support walk's own list and asks every unit but the target itself
         self.assertIn('GetValue<std::list<ObjectGuid>>("possible targets no los")',
@@ -444,7 +444,7 @@ class ProximityMineWiringTest(unittest.TestCase):
         self.assertIn("MoveTo2(bestMineOut, false, IsReaction(), false, true, nullptr, nullptr, &bestMineRoute)", fn)
         mto2 = body(move, "bool MovementAction::MoveTo2(", "\n}\n")
         exact = mto2.index("if (exactPath)")
-        self.assertLess(exact, mto2.index("ResolveMovePath(startPos, endPos, mover, lastMove)"))
+        self.assertLess(exact, mto2.index("ResolveMovePath(startPos, endPos, mover, lastMove, routePending)"))
         self.assertIn("movePath.addPath(*exactRoute);", mto2)
         # no shortcut, no clip, no swim hand-off over it
         self.assertIn("if (!exactPath && !bot->GetTransport())", mto2)
@@ -1022,7 +1022,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # Maraudon orange step 286: members keep the stand-edge leash when the tank hold is lifted by an emergency.
         leash = body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor(const Run& r)")
         self.assertIn("bool const holdReleased = r.standHoldReleased && r.standHoldStep == r.standLeashStep;", leash)
-        self.assertIn("routineRelease || fightBackSplit || ((r.standLeashRoamMs > 0 || r.standLeashReleased) && !tankFreedByEmergency)", leash)
+        self.assertIn("routineRelease || fightBackSplit || ((r.standLeashRoamMs > 0 || released) && !tankFreedByEmergency)", leash)
         self.assertIn("LosPullKeepsHold(r);", leash)
         # dmn-full2b: only a fight-back row past the roam edge is split off the leash by an emergency release
         self.assertIn("bool const fightBackSplit = tankFreedByEmergency && r.standLeashRoamMs > 0 && leashRow &&", leash)
@@ -1089,7 +1089,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         hold = body(RUN_POLICY, "inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)")
         self.assertIn("StandHoldTargetPoint(r, f, *st, hx, hy, hz);", hold)
         self.assertIn("r.standHoldWalkOrder = WalkOrder(f.carrier, hx, hy, hz);", hold)
-        self.assertIn("if (holdAway <= kHoldReturnYd)", hold)
+        self.assertIn("if (holdAway <= RowStepOffYd(Current(r) ? *Current(r) : *st))", hold)
         pick = body(RUN_POLICY, "inline bool StandHoldTargetPoint(Run& r, const Facts& f, const PlanStep& st, float& x, float& y, float& z)")
         self.assertIn("ai::FindCreatureAuraKeepout(r.plan->map, u.entry)", pick)
         self.assertIn("ai::StandHoldInterceptPoint(", pick)
@@ -1738,8 +1738,8 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         # MoveSplineInit::Launch overwrites the first supplied vertex with the mover's position; the guard must read the
         # actual geometry bot -> pointPath[1] -> ..., not the shortcut-missing bot -> pointPath[0] -> pointPath[1].
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)", "\n}\n")
-        loop = dispatch.index("for (std::size_t i = 1; i < pointPath.size(); ++i)")
-        self.assertGreater(loop, dispatch.index("walkedRoute.push_back(botPos);"))
+        # The turn smoothing's own length loop comes first; the route loop is the one after the start point is pushed.
+        loop = dispatch.index("for (std::size_t i = 1; i < pointPath.size(); ++i)", dispatch.index("walkedRoute.push_back(botPos);"))
         self.assertLess(loop, dispatch.index("if (leashFallbackLandingTarget && ai::StandPullWalkRouteEntersMineRing(bot, walkedRoute))"))
         self.assertNotIn("for (G3D::Vector3 const& p : pointPath)", dispatch)
 

@@ -149,6 +149,17 @@ static void TestClassify()
     CHECK(act::Classify("use") == K::UseObject);
     CHECK(act::Classify("trade") == K::TradeWindow);
     CHECK(act::Classify("ready") == K::ReadyCheck);
+    CHECK(act::Classify("campfire") == K::Campfire);
+    CHECK(Parse("campfire").ok && Parse("campfire").intent == "campfire" && Parse("campfire").option.empty());
+    CHECK(Parse("Campfire Thrall Jaina").ok && Parse("Campfire Thrall Jaina").option == "Thrall Jaina");
+    {
+        auto const names = act::ParseCampfireChoices("Thrall  Jaina");
+        CHECK(names.size() == 2 && names[0].bot == "Thrall" && names[0].feature.empty() && names[1].bot == "Jaina");
+        auto const chosen = act::ParseCampfireChoices("Thrall=Trapper's Workbench; Jaina ;Uther = Rock Garden;");
+        CHECK(chosen.size() == 3 && chosen[0].feature == "Trapper's Workbench" && chosen[1].bot == "Jaina" &&
+            chosen[1].feature.empty() && chosen[2].bot == "Uther" && chosen[2].feature == "Rock Garden");
+        CHECK(act::ParseCampfireChoices("").empty());
+    }
     CHECK(act::Classify("corpse run") == K::Order);
     CHECK(act::Classify("cc moon") == K::CcMark);
     CHECK(act::Classify("cc moon Bob") == K::CcMark);
@@ -212,6 +223,7 @@ static void TestSupport()
     CHECK(act::IsSupported("auto cc"));
     CHECK(act::IsSupported("sap"));
     CHECK(act::IsSupported("ready"));
+    CHECK(act::IsSupported("campfire"));
     CHECK(act::IsSupported("use"));
     CHECK(act::IsSupported("trade"));
     CHECK(act::IsSupported("raid status") && act::IsSupported("raid tankface") && act::IsSupported("raid douse"));

@@ -209,7 +209,7 @@ Item* BagCopy(Player* bot, uint32 entry)
 }
 
 // ---- `.tb learn <bot> <spell id>... [#token]` ----
-// The core's own learn path (the one `.learn` takes, cs_learn.cpp:81-109): SpellMgr::IsSpellValid, then Player::LearnSpell (Player.h:2053). An id the
+// The core's own learn path (the one `.learn` takes, cs_learn.cpp:81-109): SpellMgr::IsSpellValid, then Player::LearnSpell (Player.h:2060). An id the
 // core does not know is refused. No rank chain is added: every id is asked for by name.
 
 bool HandleLearn(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
@@ -744,7 +744,7 @@ bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 
 // ---- `.tb removeitem [<character>] <item id> [count] | guid <guid> [#token]` ----
 // The inverse of `.tb additem`, in two forms. The id form takes up to `count` (no count = all) of the item out of the target's BAGS (backpack,
-// the worn bags and the reagent bag), through the core's Item*-based Player::DestroyItemCount(Item*, uint32&, bool) (Player.h:1679: quest
+// the worn bags and the reagent bag), through the core's Item*-based Player::DestroyItemCount(Item*, uint32&, bool) (Player.h:1683: quest
 // bookkeeping included). The stacks are collected first, by the pure rule target::IsBagStack (never equipped, bank, keyring, child-equipment,
 // the worn bags themselves, nor a stack in an open trade), and only those Items are destroyed, so nothing outside the bags can be touched (the
 // core's entry-based DestroyItemCount sweeps equipment and bank too).

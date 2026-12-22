@@ -81,7 +81,7 @@ class HostSightAndCastGlue(unittest.TestCase):
         self.assertIn("map->isInLineOfSight(phase,", body)
 
     def test_fill_stand_pull_units_asks_the_ahead_sight(self):
-        at = self.glue.index("fx::FillStandPullUnits(f, [&c, sightStand, bodyRow]")
+        at = self.glue.index("fx::FillStandPullUnits(f, [&c, sightStand, bodyRow, row]")
         body = self.glue[at:self.glue.index("}, shotStand);", at)]
         self.assertIn("DungeonRun::Tuning().standPullShotLosAhead", body)
         self.assertIn("AheadPointOf(creature, ahead.points)", body)

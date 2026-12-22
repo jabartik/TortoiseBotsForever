@@ -125,6 +125,7 @@ Most SQL files do not name their database in their statements, so always pipe ea
 | Server log | `TortoiseBots: engine configuration loaded in <n> ms` in a `TORTOISEBOTS_SLICE1` build; a warning naming the reason when it is missing. |
 | Server log | `>> Loaded <n> fish locations (<m> with a fishable zone)` after `Loading Fish locations.`; `<m>` must be non-zero. `0` or the `No persisted fish locations` line means the named-location migration above is missing; a `none of the ... fish rows maps to a fishing zone` error means the area data does not match the rows. |
 | Server log | The first `not ported yet` line, when the engine reaches one of the unported services. |
+| Server log | `TortoiseBots: id check: <n> tables, <m> ids missing ...` once at startup, naming the hardcoded portal, mount, pet-rank, auction-group and camp ids this core lacks. The Swift Riding Turtle is allowed only when the check finds both its spell and item; camp stays off when its tent item or spell is missing. |
 | `.tb status` | `TortoiseBots: enabled, <n> bot session(s).` |
 | `.bot version` | `TortoiseBots: version: forever-port (core <core version>)`, the addon line `TBM:VERSION|forever-port`, and the author line. |
 | `.tb unported` | The closed list of unported features with the number of times the engine reached each. |

@@ -43,12 +43,31 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Run Razorfen Kraul with a bot party | [Razorfen Kraul guide](play/dungeons/razorfen-kraul.md) |
 | Run Zul'Farrak with a bot party | [Zul'Farrak guide](play/dungeons/zulfarrak.md) |
 | Run Dire Maul East with a bot party | [Dire Maul East guide](play/dungeons/dire-maul-east.md) |
-| Run Dire Maul West with a bot party | [Dire Maul West guide](play/dungeons/dire-maul-west.md) |
 | Run Krol'dok Stronghold with a bot party | [Krol'dok Stronghold guide](play/dungeons/kroldok-stronghold.md) |
 | Run Maraudon (orange side) with a bot party | [Maraudon Orange guide](play/dungeons/maraudon-orange.md) |
 | Run The Hall of Thanes with a bot party | [Hall of Thanes guide](play/dungeons/hall-of-thanes.md) |
 | Run Maraudon (purple side) with a bot party | [Maraudon Purple guide](play/dungeons/maraudon-purple.md) |
 | Run Blackfathom Deeps with a bot party | [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) |
+| Run Dire Maul West with a bot party | [Dire Maul West guide](play/dungeons/dire-maul-west.md) |
+| Run Dire Maul North with a bot party | [Dire Maul North guide](play/dungeons/dire-maul-north.md) |
+| Run Alcaz Prison with a bot party | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) |
+| Run The Drowned City with a bot party | [The Drowned City guide](play/dungeons/the-drowned-city.md) |
+| Run The Shaper's Terrace with a bot party | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) |
+| Run Stratholme (live side) with a bot party | [Stratholme Live guide](play/dungeons/stratholme-live.md) |
+| Run Ragefire Chasm with a bot party | [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) |
+| Run Wailing Caverns with a bot party | [Wailing Caverns guide](play/dungeons/wailing-caverns.md) |
+| Run The Deadmines with a bot party | [The Deadmines guide](play/dungeons/the-deadmines.md) |
+| Run Shadowfang Keep with a bot party | [Shadowfang Keep guide](play/dungeons/shadowfang-keep.md) |
+| Run The Stockade with a bot party | [The Stockade guide](play/dungeons/the-stockade.md) |
+| Run Scarlet Monastery: Graveyard with a bot party | [Scarlet Monastery: Graveyard guide](play/dungeons/scarlet-graveyard.md) |
+| Run Scarlet Monastery: Library with a bot party | [Scarlet Monastery: Library guide](play/dungeons/scarlet-library.md) |
+| Run Scarlet Monastery: Cathedral with a bot party | [Scarlet Monastery: Cathedral guide](play/dungeons/scarlet-cathedral.md) |
+| Run Scarlet Monastery: Armory with a bot party | [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) |
+| Run Ruins of Lordaeron with a bot party | [Ruins of Lordaeron guide](play/dungeons/ruins-of-lordaeron.md) |
+| Run Blackmaw Hold with a bot party | [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) |
+| Run Blackrock Depths with a bot party | [Blackrock Depths guide](play/dungeons/blackrock-depths.md) |
+| Run Lower Blackrock Spire with a bot party | [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) |
+| Run Scholomance with a bot party | [Scholomance guide](play/dungeons/scholomance.md) |
 | Handle a wipe and get back to the instance | [Dead bots and wipes](play/dungeons-and-raids.md#dead-bots) |
 | Fill a missing tank or healer role with free bots | [Dungeon fill](play/commands/roster-and-hiring.md) and [Queues](world/queues.md) |
 | Send a bot in my guild to farm, buy or craft for the bank | [Guild orders](play/guild-orders.md) |
@@ -81,17 +100,36 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Dungeon reference](play/dungeon-reference.md) | Creature IDs and events of Turtle WoW 5-mans; layouts only for Forever. |
 | [Gnomeregan guide](play/dungeons/gnomeregan.md) | The proven route, 79 pulls, four bosses and the level-34 proof's limits. |
 | [Uldaman guide](play/dungeons/uldaman.md) | The proven route, its fourteen legs, the bosses' rows and the level-44 proof's limits. |
-| [Sunken Temple guide](play/dungeons/sunken-temple.md) | The cleared route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 proof's limits. |
+| [Sunken Temple guide](play/dungeons/sunken-temple.md) | The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits. |
 | [Razorfen Downs guide](play/dungeons/razorfen-downs.md) | The proven route, the three bosses and the level-40 proof's limits. |
 | [Razorfen Kraul guide](play/dungeons/razorfen-kraul.md) | The proven route, six bosses and the level-30 proof's limits. |
 | [Zul'Farrak guide](play/dungeons/zulfarrak.md) | The proven route, seven bosses, the pyramid event and the level-48 proof's limits. |
 | [Dire Maul East guide](play/dungeons/dire-maul-east.md) | The proven route, four bosses, the Conservatory Door and Pusillin, and the level-58 proof's limits. |
-| [Dire Maul West guide](play/dungeons/dire-maul-west.md) | The cleared route, its six legs, 112 pulls, five bosses, the pylon and crystal holds, the level-60 proof and the tank death at step 230. |
 | [Krol'dok Stronghold guide](play/dungeons/kroldok-stronghold.md) | The proven route, six legs, 63 pulls, six bosses and the level-45 proof's limits. |
 | [Maraudon Orange guide](play/dungeons/maraudon-orange.md) | The proven route, its seven legs, 139 pulls, six bosses, the sludge pull's known gap and the level-52 proof's limits. |
-| [Hall of Thanes guide](play/dungeons/hall-of-thanes.md) | The proven route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 proof's limits. |
-| [Maraudon Purple guide](play/dungeons/maraudon-purple.md) | The proven route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 proof's limits. |
-| [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) | The proven route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 proof's known gaps and limits. |
+| [Hall of Thanes guide](play/dungeons/hall-of-thanes.md) | The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits. |
+| [Maraudon Purple guide](play/dungeons/maraudon-purple.md) | The route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 run's limits. |
+| [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) | The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits. |
+| [Dire Maul West guide](play/dungeons/dire-maul-west.md) | The cleared route, its six legs, 112 pulls, five bosses, the pylon and crystal holds, the level-60 proof and the tank death at step 230. |
+| [Dire Maul North guide](play/dungeons/dire-maul-north.md) | The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits. |
+| [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The drafted route, its four legs, 33 pulls, five bosses including the Ca'zass boss step, and its known limits. |
+| [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 65 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
+| [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
+| [Stratholme Live guide](play/dungeons/stratholme-live.md) | The proven route, three legs, 61 pulls and four boss steps at level 60, the run keys, the known stops and their fixes. |
+| [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-17 run. |
+| [Wailing Caverns guide](play/dungeons/wailing-caverns.md) | The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run. |
+| [The Deadmines guide](play/dungeons/the-deadmines.md) | The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run. |
+| [Shadowfang Keep guide](play/dungeons/shadowfang-keep.md) | The route, ten legs, 64 pulls, 8 boss steps, the run keys, the weak spots and the level-24 run. |
+| [The Stockade guide](play/dungeons/the-stockade.md) | The route, five legs, 34 pulls, 5 boss steps, the run keys, the weak spots and the level-28 run. |
+| [Scarlet Monastery: Graveyard guide](play/dungeons/scarlet-graveyard.md) | The route, three legs, 37 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
+| [Scarlet Monastery: Library guide](play/dungeons/scarlet-library.md) | The route, three legs, 40 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
+| [Scarlet Monastery: Cathedral guide](play/dungeons/scarlet-cathedral.md) | The route, two legs, 52 pulls, the event hold, the run keys, the weak spots and the level-40 run. |
+| [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) | The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run. |
+| [Ruins of Lordaeron guide](play/dungeons/ruins-of-lordaeron.md) | The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run. |
+| [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) | The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run. |
+| [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | The draft route, ten legs, 251 pulls and 12 boss steps, the run keys and the open stops; not finished. |
+| [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | The draft route, eight legs, 112 pulls and 8 boss steps, the run keys and the open stops; not finished. |
+| [Scholomance guide](play/dungeons/scholomance.md) | The draft route, eleven legs, 132 pulls and 11 boss steps, the run keys and the open stops; not finished. |
 | [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
 | [Boss tactics](play/boss-tactics.md) | The five-man per-boss rows and stand seats, and what of the raid rules still does not run. |
 | [Resist gear](play/resist-gear.md) | The raid-boss resistance swap, its settings, read-outs and crash-safe store. |

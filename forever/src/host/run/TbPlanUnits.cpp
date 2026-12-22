@@ -162,8 +162,15 @@ struct Installed
     SpawnIndex index;
 };
 
+unsigned& StoreGeneration()
+{
+    static unsigned generation = 0;
+    return generation;
+}
+
 void Install(Installed&& staged)
 {
+    ++StoreGeneration();
     UnitStore() = std::move(staged.units.store);
     LoadState() = staged.units.load;
     InstalledIndex() = std::move(staged.index);
@@ -172,6 +179,8 @@ void Install(Installed&& staged)
 }
 
 StepUnitLoad const& LastStepUnitLoad() { return LoadState(); }
+
+unsigned UnitStoreGeneration() { return StoreGeneration(); }
 
 std::vector<StepUnit> const& UnitsOfPlan(std::string const& plan)
 {

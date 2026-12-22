@@ -148,6 +148,16 @@ namespace ai
     bool RunnerNotPicked(PlayerbotAI* ai, Player* bot, Unit* unit);
     RunnerChase DecideRunnerChaseAt(Player* bot, Unit* target, bool runner, float& exitX, float& exitY, float& exitZ, DryExitCache& cache);
 
+    // #1265: the leave-the-magma rule (RunnerLiquidPolicy.h LeaveMagmaWanted): true while the bot stands in magma (or a liquid that names a
+    // damage spell) and nothing in the rule's yield list holds it (a way out under way, a player's order, a boss tactic's move). A bot that
+    // stands dry pays one cached status read. The trigger and the action's isUseful ask this.
+    bool LeaveMagmaWantedNow(PlayerbotAI* ai, Player* bot);
+    // #1265: the exit latch holds: another movement of the module (dispatch, chase, follow) must not replace, stop or turn the way out of a damaging
+    // liquid that is under way (RunnerLiquidPolicy.h ExitLatch). Cheap when no exit is under way.
+    bool ExitLatchBlocks(PlayerbotAI* ai, Player* bot);
+    // The same liquid at a point (contact only, no slack above the surface): the stay walk is not due toward a stay point in it.
+    bool DamagingLiquidAtPoint(Player* bot, float x, float y, float z);
+
     class MovementAction : public Action
     {
     public:
@@ -277,10 +287,12 @@ namespace ai
         bool WaitForTransport();
 
 
+        // `routePending` is set when the long route is being searched by the travel path workers: no route this turn.
         TravelPath ResolveMovePath(const WorldPosition& startPosition,
             const WorldPosition& endPosition,
             Unit* mover,
-            LastMovement& lastMove);
+            LastMovement& lastMove,
+            bool& routePending);
 
         bool HandleSpecialMovement(TravelPath& path);
 
@@ -389,6 +401,9 @@ namespace ai
         // the bot, with an explicit angle the core honours for a nonzero
         // offset. All magma: held. True when it handled the chase.
         bool HoldMeleeChaseOutOfMagma(WorldObject* target);
+        // #1265 B2 (AiPlayerbot.MagmaChaseRouteGuard, default off): a dry bot's route to the chased target is read once per memo window and the
+        // chase holds in front of a stretch of magma longer than ai::kMagmaChaseCrossYd. False with the key off.
+        bool HoldMeleeChaseRoute(Unit* chased);
         // AiPlayerbot.AvoidCreatureAuras: true when a move's end point lies in
         // a listed creature's ring (rear flank, set behind, move out of
         // collision refuse it; the hazard registry only bends the path). A
@@ -469,6 +484,7 @@ namespace ai
         };
         MagmaSlotMemo magmaFollowMemo;
         MagmaSlotMemo magmaChaseMemo;
+        MagmaSlotMemo magmaChaseRouteMemo; // HoldMeleeChaseRoute
         // The melee ring's last sampled verdicts (HoldMeleeChaseOutOfMagma):
         // reused while the target, its radius and the ring centre are inside
         // the re-check window, so a held melee chase costs no ring queries.
@@ -584,6 +600,32 @@ namespace ai
         // each: pruned when the mine leaves the trigger list, cleared when the
         // fight ends.
         std::set<ObjectGuid> mineHoldLogged;
+    };
+
+    // #1265: leaves a damaging liquid (magma, or a liquid that names a damage spell) the bot stands in: to the nearest dry floor on the mesh within
+    // 21 yd, never through more liquid than the way out, on the party's side when it can. On every bot's reaction engine (AvoidAoeStrategy), above
+    // "avoid aoe": it beats eating, drinking, resting, loot, follow, stay and return, in a run, behind a player and in the open world, in and
+    // out of combat. It yields to the dead, the rooted and stunned, a way out already under way, a boss tactic's move and a player's order of
+    // the last 3 s (ai::LeaveMagmaWantedNow). Nothing found: one log line, a step toward the party, a new search after 1 s.
+    class LeaveMagmaAction : public MovementAction
+    {
+    public:
+        LeaveMagmaAction(PlayerbotAI* ai) : MovementAction(ai, "leave magma") {}
+        virtual bool Execute(Event& event) override;
+        virtual bool isUseful() override;
+        // The run's return hold (a revive or a summon) does not keep a bot in the fire: MovementAction::isPossible asks CanMove() without that override.
+        virtual bool isPossible() override { return ai->CanMove(true); }
+        virtual bool ShouldReactionInterruptCast() const override { return true; }   // the cast and the meal are broken for it
+        // A failed exit never silences the row for the cast stand-down's seconds: it retries from a new search after ai::kLeaveMagmaRetryMs.
+        virtual bool ReactionExemptFromStandDown() const override { return true; }
+        // The reaction lasts the walk out (its booked time) and ends when the bot stands dry.
+        virtual bool ReactionEndsEarly() const override;
+
+    private:
+        bool StepTowardsParty();
+        ai::DryExitCache dryExit;
+        uint32 leaveSkip = 0;        // exit candidates already turned down: the next search starts after them
+        uint32 leaveLogMs = 0;       // the last "no exit" line
     };
 
     // Steps away from the roaming elite of the "dangerous elite" value.

@@ -1,7 +1,9 @@
 // Standalone check of the full-wipe ghost rescue order (forever/src/host/run/TbRunGhostRescuePure.h, review r1 H2/H5):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ghost_rescue_order.cpp -o /tmp/test_ghost_rescue_order && /tmp/test_ghost_rescue_order
 #include "forever/src/host/run/TbRunGhostRescuePure.h"
+#include "ai/playerbot/CorpseEntrancePolicy.h"
 
+#include <cmath>
 #include <cstdio>
 
 namespace gr = TortoiseBots::run::ghostrescue;
@@ -117,6 +119,49 @@ int main()
         CHECK(gr::AtEntrance(101.0f, 0.0f, 0.0f, 100.0f, 0.0f, 0.0f));
         CHECK(!gr::AtEntrance(104.0f, 0.0f, 0.0f, 100.0f, 0.0f, 0.0f));
         CHECK(!gr::AtEntrance(std::nanf(""), 0.0f, 0.0f, 100.0f, 0.0f, 0.0f));
+    }
+    // Review r5 M1: Scarlet Monastery wings. A corpse in the Library selects the validated Library door (614);
+    // its destination is within 300 yd of the Library plan point (the run's wing), while the shared Graveyard
+    // entrance (45) lies over 1300 yd away and is rejected.
+    {
+        std::vector<ai::CorpseEntranceCandidate> doors;
+        auto addDoor = [&doors](std::uint32_t id, float dx, float dy, float dz)
+        {
+            ai::CorpseEntranceCandidate c;
+            c.triggerId = id;
+            c.sourceMap = 0;
+            c.sourceInstanceable = false;
+            c.destX = dx;
+            c.destY = dy;
+            c.destZ = dz;
+            c.ghostSqYd = -1.0f;
+            doors.push_back(c);
+        };
+        addDoor(45, 1687.27f, 1050.09f, 18.6773f);    // Graveyard
+        addDoor(614, 253.672f, -206.624f, 18.6773f);  // Library
+        addDoor(612, 1608.1f, -318.919f, 18.6714f);   // Armory
+        addDoor(610, 853.179f, 1319.18f, 18.6714f);   // Cathedral
+        int const pick = ai::PickCorpseEntrance(doors, 178.8f, -267.8f, 18.7f, ai::RepopEntranceRules(189, 0));
+        CHECK(pick == 1 && doors[static_cast<size_t>(pick)].triggerId == 614);
+        auto nearestPlanYd = [](float x, float y, float z)
+        {
+            float const ax = 240.84f, ay = -229.627f, az = 18.6141f;
+            float const dx = x - ax, dy = y - ay, dz = z - az;
+            return std::sqrt(dx * dx + dy * dy + dz * dz);
+        };
+        CHECK(gr::DoorOnRunWing(nearestPlanYd(doors[static_cast<size_t>(pick)].destX,
+              doors[static_cast<size_t>(pick)].destY, doors[static_cast<size_t>(pick)].destZ), 300.0f));
+        CHECK(!gr::DoorOnRunWing(nearestPlanYd(1687.27f, 1050.09f, 18.6773f), 300.0f));
+    }
+
+    // Review r8: one entrance for the whole party per wipe. Two corpses on both sides of the Uldaman boundary pick doors 902
+    // and 286; the first pick is kept and the second ghost goes to the same door.
+    {
+        std::uint32_t kept = 0;
+        kept = gr::WipeEntranceDoor(kept, 902); // the lead bot's corpse (or the first valid one)
+        CHECK(kept == 902);
+        CHECK(gr::WipeEntranceDoor(kept, 286) == 902);
+        CHECK(gr::WipeEntranceDoor(0, 286) == 286);
     }
 
     if (g_fail)

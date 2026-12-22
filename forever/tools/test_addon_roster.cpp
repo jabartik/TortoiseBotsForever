@@ -2,6 +2,7 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I forever/src forever/tools/test_addon_roster.cpp -o /tmp/test_addon_roster && /tmp/test_addon_roster
 #include "host/TbAddonRosterPure.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -139,6 +140,22 @@ int main()
         CHECK(roster::VerbsBegin(41) == "TBM:VERBS_BEGIN|41");
         CHECK(roster::VerbsBegin(0) == "TBM:VERBS_BEGIN|0");
         CHECK(std::string(roster::kVerbsEnd) == "TBM:VERBS_END");
+        {
+            std::vector<std::string> many;
+            for (int i = 0; i < 40; ++i)
+                many.push_back("capability-" + std::to_string(i));
+            std::vector<std::string> const lines = roster::CapsLines(many);
+            CHECK(lines.size() > 1 && lines[0].rfind("TBM:CAPS|capability-0,", 0) == 0);
+            std::size_t tokens = 0;
+            for (std::size_t i = 0; i < lines.size(); ++i)
+            {
+                CHECK(lines[i].size() <= TortoiseBots::addon::pure::kMaxLineBytes);
+                CHECK(i == 0 || lines[i].rfind("TBM:CAPS_MORE|capability-", 0) == 0);
+                tokens += 1 + std::count(lines[i].begin(), lines[i].end(), ',');
+            }
+            CHECK(tokens == many.size());
+            CHECK(roster::CapsLines({ "a" }).size() == 1 && roster::CapsLines({ "a" })[0] == "TBM:CAPS|a");
+        }
         CHECK(roster::CapsLine(roster::CapsFor({}, false)) == "TBM:CAPS|claimed-roster,min-addon=1.1.0");
         CHECK(roster::MinAddonCap() == "min-addon=1.1.0");
         CHECK(roster::CapsLine(roster::CapsFor({}, true)) == "TBM:CAPS|claimed-roster,min-addon=1.1.0,tb-gm");
@@ -252,6 +269,51 @@ int main()
         unknown.account = 0;
         unknown.master = 0;
         CHECK(!roster::RosterVisible(nobody, unknown));
+    }
+
+    // Camp summary and cooldown fields in TBM:ROSTER and TBM:CLAIMED (#1311).
+    // case: camp_fields
+    {
+        roster::RosterRow row;
+        row.guidLow = 42;
+        row.name = "Aelindra";
+        row.classId = 3;
+        row.state = "online";
+        row.grouped = true;
+        row.location = "Elwynn Forest";
+        row.className = "Hunter";
+        row.camp = "Journeyman fire \xC2\xB7 Molten Foundry T3";
+        row.campCdSec = 1800;
+        CHECK(roster::RosterLine(row) ==
+            "TBM:ROSTER|42|Aelindra|3|online|1|Elwynn Forest|-|Hunter|Journeyman fire \xC2\xB7 Molten Foundry T3|1800");
+
+        roster::ClaimedRow claimed;
+        claimed.guidLow = 42;
+        claimed.name = "Aelindra";
+        claimed.classId = 3;
+        claimed.level = 60;
+        claimed.state = "online";
+        claimed.grouped = false;
+        claimed.location = "Ironforge";
+        claimed.gearLocked = 1;
+        claimed.profs = "185:120;186:300";
+        claimed.isAlt = 0;
+        claimed.className = "Hunter";
+        claimed.camp = "Journeyman fire \xC2\xB7 Molten Foundry T3";
+        claimed.campCdSec = 0;
+        CHECK(roster::ClaimedLine(claimed) ==
+            "TBM:CLAIMED|42|Aelindra|3|60|online|0|Ironforge|1|185:120;186:300|0|Hunter|Journeyman fire \xC2\xB7 Molten Foundry T3|0");
+
+        // A long list loses whole features from its end, never the cooldown behind it.
+        claimed.camp = "Expert fire \xC2\xB7 Molten Foundry T3";
+        for (int i = 0; i < 12; ++i)
+            claimed.camp += " / Trapper's Workbench T2";
+        claimed.campCdSec = 3599;
+        std::string const longLine = roster::ClaimedLine(claimed);
+        CHECK(longLine.size() <= TortoiseBots::addon::pure::kMaxLineBytes);
+        CHECK(longLine.size() > 200);
+        std::string const end = " / Trapper's Workbench T2 ...|3599";
+        CHECK(longLine.compare(longLine.size() - end.size(), end.size(), end) == 0);
     }
 
     if (g_fail == 0)

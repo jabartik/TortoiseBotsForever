@@ -11,6 +11,7 @@
 #include "Log.h"
 #include "StringFormat.h"
 
+#include "host/TbCharStore.h"
 #include "host/cmd/TbCmdBindingStore.h"
 
 #include <cstdio>
@@ -64,6 +65,7 @@ void Reset(bool keepBindings = true, int columns = 5)
 {
     CharacterDatabase.rows.clear();
     CharacterDatabase.columns = columns;
+    TbCharStore::ForgetColumnCounts();
     CharacterDatabase.failInserts = false;
     CharacterDatabase.failDeletes = false;
     CharacterDatabase.failSchemaProbe = false;
@@ -243,6 +245,7 @@ void TestAFailedSchemaProbeKeepsTheDeleteOwed()
     CHECK(S::store::Save(Party));
     CHECK(CharacterDatabase.rows.size() == 1);
     CharacterDatabase.failSchemaProbe = true;
+    TbCharStore::ForgetColumnCounts();                // the Save above cached the full table: the failing probe must be asked afresh
     CHECK(S::store::Erase(Cmd) == S::store::EraseResult::Pending);
     CHECK(CharacterDatabase.deletes == 0);            // nothing was sent: the guard could not confirm the table
     CHECK(S::store::PendingErase(Cmd));

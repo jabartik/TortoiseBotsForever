@@ -408,11 +408,12 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             Event ownEvent;
             if (wasLent)
                 ownEvent = basket->getOwnEvent();
-            // One helper for every push made from this entry (retry, prerequisites, alternatives): from a lent entry
-            // they are queued at the lent rank for this tick only. Each carries the loan, with the chain's own rank
-            // (fallbackRel) and event as its fallback, so one left queued past the tick never keeps the lender's
-            // priority or payload; a destination entry that is not ours is left alone (Queue::MarkLoan).
-            auto pushWithLoan = [&](float pushRel, float fallbackRel, auto&& push)
+            // One helper for every push made from this entry (retry, prerequisites, alternatives, continuers): from a
+            // lent entry they carry the loan for this tick only. Each stands for the chain's own rank (fallbackRel) and
+            // event as its fallback, so one left queued past the tick never keeps the lender's priority or payload; a
+            // continuer keeps its own configured rank (keepPushedRelevance), so its fallback rank is the rank it was
+            // pushed at. A destination entry that is not ours is left alone (Queue::MarkLoan).
+            auto pushWithLoan = [&](float pushRel, float fallbackRel, bool keepPushedRelevance, auto&& push)
             {
                 std::vector<QueuePushInfo> pushed;
                 if (wasLent)
@@ -420,12 +421,18 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     pushedEntries = &pushed;
                     pushedFallbackRelevance = fallbackRel;
                     pushedFallbackEvent = &ownEvent;
+                    pushedKeepsRelevance = keepPushedRelevance;
                 }
                 push();
                 pushedEntries = nullptr;
                 pushedFallbackEvent = nullptr;
+                pushedKeepsRelevance = false;
                 for (QueuePushInfo const& pushInfo : pushed)
-                    queue.MarkLoan(pushInfo, pushRel, fallbackRel, ownEvent, tick);
+                {
+                    float const pushedRel = keepPushedRelevance ? pushInfo.pushedRelevance : pushRel;
+                    float const fallback = keepPushedRelevance ? pushInfo.pushedRelevance : fallbackRel;
+                    queue.MarkLoan(pushInfo, pushedRel, fallback, ownEvent, tick);
+                }
             };
             if (minimal && (relevance < 100))
             {
@@ -544,7 +551,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     if (relevance < oldRelevance && peekAction && peekAction->getRelevance() > relevance) //Relevance changed. Try again.
                     {
                         modifiedActions.push_back(action);
-                        pushWithLoan(relevance, ownRelevance, [&] { PushAgain(actionNode, relevance, event); });
+                        pushWithLoan(relevance, ownRelevance, false, [&] { PushAgain(actionNode, relevance, event); });
                         continue;
                     }
 
@@ -559,7 +566,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                         LogAction("A:%s - PREREQ src=%s base=%.3f eff=%.3f", action->getName().c_str(), event.getSource().c_str(), oldRelevance, relevance);
                         NextAction** prerequisites = actionNode->getPrerequisites();
                         bool prerequisitesPushed = false;
-                        pushWithLoan(static_cast<float>(relevance + 0.02), ownRelevance + 0.02f, [&]
+                        pushWithLoan(static_cast<float>(relevance + 0.02), ownRelevance + 0.02f, false, [&]
                         {
                             prerequisitesPushed = MultiplyAndPush(prerequisites, relevance + 0.02, false, event, "prereq");
                         });
@@ -567,7 +574,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                         {
                             NoteOutcome(action, 'P');
                             actionExecutionListeners.Outcome(action, ActionOutcome::Prereq, event, oldRelevance, relevance);
-                            pushWithLoan(static_cast<float>(relevance + 0.01), ownRelevance,
+                            pushWithLoan(static_cast<float>(relevance + 0.01), ownRelevance, false,
                                          [&] { PushAgain(actionNode, relevance + 0.01, event); });
                             continue;
                         }
@@ -597,7 +604,10 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                             actionExecutionListeners.Outcome(action, ActionOutcome::Ok, event, oldRelevance, relevance);
                             botdiag::CountAction(ai->GetBot() ? ai->GetBot()->GetClass() : 0, action->getName().c_str(), true);
                             ClearActionFailures(action, event);
-                            MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
+                            pushWithLoan(0.0f, 0.0f, true, [&]
+                            {
+                                MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
+                            });
                             lastRelevance = relevance;
                             delete actionNode;
                             // A non-turn action falls through to the loop's common cleanup, which
@@ -615,7 +625,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                             botdiag::CountAction(ai->GetBot() ? ai->GetBot()->GetClass() : 0, action->getName().c_str(), false);
                             RecordFailure(action, event, ACTION_RESULT_FAILED);
                             if (action->isAlternativeAllowed())
-                                pushWithLoan(static_cast<float>(relevance + 0.03), ownRelevance + 0.03f, [&]
+                                pushWithLoan(static_cast<float>(relevance + 0.03), ownRelevance + 0.03f, false, [&]
                                 {
                                     MultiplyAndPush(actionNode->getAlternatives(), relevance + 0.03, false, event, "alt");
                                 });
@@ -652,7 +662,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                         botdiag::CountAction(ai->GetBot() ? ai->GetBot()->GetClass() : 0, action->getName().c_str(), false);
                         RecordFailure(action, event, ACTION_RESULT_IMPOSSIBLE);
                         if (action->isAlternativeAllowed())
-                            pushWithLoan(static_cast<float>(relevance + 0.03), ownRelevance + 0.03f, [&]
+                            pushWithLoan(static_cast<float>(relevance + 0.03), ownRelevance + 0.03f, false, [&]
                             {
                                 MultiplyAndPush(actionNode->getAlternatives(), relevance + 0.03, false, event, "alt");
                             });
@@ -859,9 +869,10 @@ bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool sk
                 {
                     LogAction("PUSH:%s - %f (%s) src=%s", actionNode->getName().c_str(), k, pushType, event.getSource().c_str());
                     QueuePushInfo pushInfo;
+                    pushInfo.pushedRelevance = k;
                     ActionBasket* const pushBasket = new ActionBasket(actionNode, k, skipPrerequisites, event, origin, nowMs, tick, source);
                     if (pushedEntries && pushedFallbackEvent)
-                        pushBasket->setBorrowed(pushedFallbackRelevance, *pushedFallbackEvent);
+                        pushBasket->setBorrowed(pushedKeepsRelevance ? k : pushedFallbackRelevance, *pushedFallbackEvent);
                     queue.Push(pushBasket, pushedEntries ? &pushInfo : nullptr, triggerHandlers || defaultHandlers,
                         triggerCheckCount);
                     if (triggerHandlers && TortoiseBots::perfguard::Recording())
@@ -1112,11 +1123,17 @@ void Engine::ProcessTriggers(bool minimal)
         Trigger* trigger = node->getTrigger();
         if (!trigger)
         {
+            uint32 const generation = aiObjectContext->TriggerContextGeneration();
+            if (node->isMissing(generation))
+                continue;
             trigger = aiObjectContext->GetTrigger(node->getName());
             node->setTrigger(trigger);
+            if (!trigger)
+            {
+                node->setMissing(generation);
+                continue;
+            }
         }
-        if (!trigger)
-            continue;
 
         if (TortoiseBots::perfguard::Recording())
             TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),

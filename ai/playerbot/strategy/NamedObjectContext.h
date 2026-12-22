@@ -1,4 +1,6 @@
 #pragma once
+
+#include <unordered_map>
 #include <cstdarg>
 #include <string>
 #include <iosfwd>
@@ -296,14 +298,29 @@ namespace ai
         void Add(NamedObjectContext<T>* context)
         {
             contexts.push_back(context);
+            // A new context may answer a name the earlier ones did not: resolve again from the start.
+            lookupCache.clear();
         }
 
+        // The first context that knows the name wins, as before. The answer is remembered by name, so a bot's turn
+        // does one hash lookup instead of one ordered-map walk per context for each AI_VALUE / trigger / action.
+        // The result is the same object: the contexts before the winner have cached their miss (a null entry in
+        // `created`) and keep answering null until Erase, which drops the remembered answer too. Objects of a shared
+        // context are never remembered: another bot's Erase may delete them without passing through this list.
         T* GetObject(const std::string& name, PlayerbotAI* ai)
         {
+            auto const hit = lookupCache.find(name);
+            if (hit != lookupCache.end())
+                return hit->second;
             for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
             {
                 T* object = (*i)->Create(name, ai);
-                if (object) return object;
+                if (object)
+                {
+                    if (!(*i)->IsShared())
+                        lookupCache.emplace(name, object);
+                    return object;
+                }
             }
             return NULL;
         }
@@ -380,6 +397,7 @@ namespace ai
 
         void Erase(const std::string& name)
         {
+            lookupCache.erase(name);
             for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
             {
                 (*i)->Erase(name);
@@ -388,6 +406,8 @@ namespace ai
 
     private:
         std::list<NamedObjectContext<T>*> contexts;
+        // GetObject's remembered answers (non-shared contexts only); see GetObject.
+        std::unordered_map<std::string, T*> lookupCache;
     };
 
     template <class T>

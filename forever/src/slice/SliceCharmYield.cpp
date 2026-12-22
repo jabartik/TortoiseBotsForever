@@ -291,9 +291,28 @@ bool CharmedAllyVeto(PlayerbotAI* ai, Player* bot, Action* action)
     }
     Unit* const point = cleave ? nullptr : action->GetTarget();
     bool const selfCentred = !point || point == bot || action->GetTargetName() == "self target";
+    // Blizzard, Volley, Rain of Fire and Hurricane land on the densest cluster, not at the target: judged from the point the
+    // cast uses, on their own radius (CharmYieldPolicy.h CharmedAllyScriptedAreaVeto).
+    uint32 scriptedId = 0;
+    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+    if (CastSpellAction* const cast = cleave ? nullptr : dynamic_cast<CastSpellAction*>(action))
+    {
+        AiObjectContext* context = ai->GetAiObjectContext();
+        uint32 const castId = AI_VALUE2(uint32, "spell id", cast->GetSpellName());
+        SpellInfo const* const castInfo = sSpellMgr->GetSpellInfo(castId, DIFFICULTY_NONE);
+        if (castInfo && CharmedAllyScriptedAreaYd(castInfo->Id) > 0.0f &&
+            ai::AreaSpellGroundPoint(ai, castInfo, point, sx, sy, sz))
+            scriptedId = castInfo->Id;
+    }
     for (std::size_t i = 0; i < charmed.count; ++i)
     {
         Player* const member = charmed.members[i];
+        if (scriptedId)
+        {
+            if (CharmedAllyScriptedAreaVeto(keyOn, charmed.breakBelowPct[i] != 0, scriptedId, member->GetDistance(sx, sy, sz)))
+                return true;
+            continue;
+        }
         float const toPoint = selfCentred ? 0.0f : point->GetDistance(member);
         if (CharmedAllyAreaActionVeto(keyOn, charmed.breakBelowPct[i] != 0, cleave, toPoint,
                 bot->GetDistance(member), selfCentred))
@@ -338,7 +357,10 @@ bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* 
     bool areaAtTarget = false;
     float areaRadius = 0.0f;
     bool const enemyArea = !cleave && EnemyAreaOf(info, areaAtTarget, areaRadius);
-    bool const area = !cleave && CharmedAllyBlocksAreaShape(positive, enemyArea, IsEnemyAreaSpell(info));
+    // Blizzard, Volley, Rain of Fire and Hurricane show no enemy area in the spell data: they are ground blasts of a known
+    // radius, judged from the point the cast lands on (CharmYieldPolicy.h CharmedAllyScriptedAreaVeto).
+    bool const scripted = !cleave && CharmedAllyScriptedAreaYd(info->Id) > 0.0f && (info->Targets & TARGET_FLAG_DEST_LOCATION);
+    bool const area = scripted || (!cleave && CharmedAllyBlocksAreaShape(positive, enemyArea, IsEnemyAreaSpell(info)));
     if (!cleave && !area)
         return false;
 
@@ -356,20 +378,9 @@ bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* 
         }
         else if (info->Targets & TARGET_FLAG_DEST_LOCATION)
         {
-            WorldPosition aoe = ai->GetAiObjectContext()->GetValue<WorldPosition>("aoe position")->Get();
-            if (aoe.x != 0)
-            {
-                x = aoe.x;
-                y = aoe.y;
-                z = aoe.z;
-            }
-            else if (target && target != bot)
-            {
-                x = target->GetPositionX();
-                y = target->GetPositionY();
-                z = target->GetPositionZ();
-            }
-            else
+            // The point the cast uses (the densest cluster, else the target): the one helper the cast and the crowd-control
+            // guard read.
+            if (!ai::AreaSpellGroundPoint(ai, info, target, x, y, z))
                 selfCentred = true;
         }
         else if (info->Targets & TARGET_FLAG_SOURCE_LOCATION)
@@ -395,8 +406,11 @@ bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* 
         if (!member || member->GetMapId() != bot->GetMapId())
             continue;
         float const toPoint = selfCentred ? 0.0f : member->GetDistance(x, y, z);
-        if (CharmedAllyAreaActionVeto(keyOn, charmed.breakBelowPct[i] != 0, cleave, toPoint,
-                bot->GetDistance(member), selfCentred))
+        bool const vetoed = scripted && !selfCentred
+            ? CharmedAllyScriptedAreaVeto(keyOn, charmed.breakBelowPct[i] != 0, info->Id, toPoint)
+            : CharmedAllyAreaActionVeto(keyOn, charmed.breakBelowPct[i] != 0, cleave, toPoint,
+                bot->GetDistance(member), selfCentred);
+        if (vetoed)
             return true;
     }
     return false;

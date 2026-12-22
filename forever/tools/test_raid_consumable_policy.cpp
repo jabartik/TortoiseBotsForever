@@ -2,11 +2,13 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_raid_consumable_policy.cpp -o /tmp/test_raid_consumable_policy && /tmp/test_raid_consumable_policy
 //
 // The cases the host and the brain depend on: the mode switch (0, 1, 2 and nothing else), the map gate (raids, a dungeon
-// only with its key, never a battleground), a player's bot gets free mode only with the opt-in, a held flask covers both
-// elixir slots, a row below the bot's level is not applied, a weapon row is due exactly while the main hand carries no
-// temporary enchant, a free cast is chosen from the checked index by the bot's own role and category, and the table's
-// not-covered declarations answer per role.
+// only with its key, never a battleground), a player's bot gets free mode only with the opt-in, a flask and the elixirs
+// stacked as Forever lets them while a held category is never applied again, a row below the bot's level is not applied, a
+// weapon row is due exactly while the main hand carries no temporary enchant, a free cast is chosen from the checked index
+// by the bot's own role and category, the table's not-covered declarations answer per role, and the stacking rules the brain
+// asks (a same-stat elixir or scroll that cannot count is wasted).
 #include "ai/playerbot/policy/raid/RaidConsumablePolicy.h"
+#include "ai/playerbot/policy/raid/ConsumableStackPolicy.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -15,6 +17,7 @@
 #include <vector>
 
 namespace rc = ai::raidcons;
+namespace cs = ai::constack;
 
 // BagUse names the core's Item through a forward declaration in the policy header: defining the same global type here
 // proves the field points at it (a namespace-scoped Item would not accept this assignment).
@@ -125,26 +128,26 @@ int main()
         CHECK_EQ(static_cast<int>(rc::EffectiveMode(rc::Mode::Items, true, false, false)), 1);
     }
 
-    // FlaskCoversBothElixirs: a held flask covers both elixir slots (and itself); the food and the weapon stay due. A held
-    // elixir instead fills the
-    // slot a flask would replace, so the flask is not due while a battle or guardian elixir is on the bot.
+    // FlaskStacksWithElixirs: on Forever a flask and the elixirs are separate categories that stack, so a held flask leaves
+    // the battle and guardian elixirs due and a held elixir of either kind leaves the flask due. One flask at a time stays
+    // the core's own rule (spell group 1400922), and the food and the weapon stay due either way.
     {
         std::vector<rc::RowView> const rows = TankRows();
         std::vector<std::uint8_t> const flask = Due({ kTitansAura }, false, 60, rows);
         CHECK(!Has(flask, rc::Category::Flask));
-        CHECK(!Has(flask, rc::Category::Battle));
-        CHECK(!Has(flask, rc::Category::Guardian));
+        CHECK(Has(flask, rc::Category::Battle));
+        CHECK(Has(flask, rc::Category::Guardian));
         CHECK(Has(flask, rc::Category::Food));
         CHECK(Has(flask, rc::Category::Weapon));
 
         std::vector<std::uint8_t> const battle = Due({ kElixirOfGiantsAura }, false, 60, rows);
         CHECK(!Has(battle, rc::Category::Battle));
-        CHECK(!Has(battle, rc::Category::Flask));
+        CHECK(Has(battle, rc::Category::Flask));
         CHECK(Has(battle, rc::Category::Guardian));
 
         std::vector<std::uint8_t> const guardian = Due({ kGreatArmorAura }, false, 60, rows);
         CHECK(!Has(guardian, rc::Category::Guardian));
-        CHECK(!Has(guardian, rc::Category::Flask));
+        CHECK(Has(guardian, rc::Category::Flask));
         CHECK(Has(guardian, rc::Category::Battle));
     }
 
@@ -254,31 +257,41 @@ int main()
             Hand(kSword), nullptr, 0) == nullptr);
     }
 
-    // FreeCastNeverWipesHeldFlaskOrElixir: the category asked for must be due. A held flask keeps the battle and guardian
-    // elixirs away (they would only be wiped by the flask's slots); a held elixir keeps the flask away.
+    // FreeCastNeverRepeatsAHeldCategory: the category asked for must be due. A held flask leaves the battle and guardian rows
+    // to be cast (they stack with it) and keeps the flask off; a held elixir leaves the flask row and keeps the elixir off.
     {
         std::vector<rc::RowView> const index = TankRows();
         std::vector<std::uint32_t> const none;
         std::vector<std::uint32_t> const flask = { kTitansAura };
-        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Battle, 60, flask, false,
-            Hand(kSword), index.data(), index.size()) == nullptr);
-        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Guardian, 60, flask, false,
+        rc::RowView const* const battle = rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Battle, 60, flask, false,
+            Hand(kSword), index.data(), index.size());
+        CHECK(battle != nullptr);
+        CHECK_EQ(battle ? battle->aura : 0, kElixirOfGiantsAura);
+        rc::RowView const* const guardian = rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Guardian, 60, flask, false,
+            Hand(kSword), index.data(), index.size());
+        CHECK(guardian != nullptr);
+        CHECK_EQ(guardian ? guardian->aura : 0, kGreatArmorAura);
+        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, flask, false,
             Hand(kSword), index.data(), index.size()) == nullptr);
         CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Food, 60, flask, false,
             Hand(kSword), index.data(), index.size()) != nullptr);
         CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Weapon, 60, flask, false,
             Hand(kSword), index.data(), index.size()) != nullptr);
 
-        std::vector<std::uint32_t> const battle = { kElixirOfGiantsAura };
-        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, battle, false,
+        std::vector<std::uint32_t> const battleHeld = { kElixirOfGiantsAura };
+        rc::RowView const* const flaskRow = rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, battleHeld, false,
+            Hand(kSword), index.data(), index.size());
+        CHECK(flaskRow != nullptr);
+        CHECK_EQ(flaskRow ? flaskRow->aura : 0, kTitansAura);
+        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Battle, 60, battleHeld, false,
             Hand(kSword), index.data(), index.size()) == nullptr);
-        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Battle, 60, battle, false,
-            Hand(kSword), index.data(), index.size()) == nullptr);
-        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Guardian, 60, battle, false,
+        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Guardian, 60, battleHeld, false,
             Hand(kSword), index.data(), index.size()) != nullptr);
 
-        std::vector<std::uint32_t> const guardian = { kGreatArmorAura };
-        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, guardian, false,
+        std::vector<std::uint32_t> const guardianHeld = { kGreatArmorAura };
+        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, guardianHeld, false,
+            Hand(kSword), index.data(), index.size()) != nullptr);
+        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Guardian, 60, guardianHeld, false,
             Hand(kSword), index.data(), index.size()) == nullptr);
         // A category with no row at all is never due, whatever the caller asks for.
         CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Scroll, 60, none, false,
@@ -437,6 +450,149 @@ int main()
         std::vector<std::uint8_t> const healer = rc::NotCoveredCategories(rc::Role::Healer, declared, 3);
         CHECK_EQ(healer.size(), std::size_t(0));
         CHECK_EQ(rc::NotCoveredCategories(rc::Role::Tank, nullptr, 0).size(), std::size_t(0));
+    }
+
+    // StatBuffWastedPerStat: Forever's group 1400920 counts each stat once, at its highest amount, so an elixir or scroll is
+    // wasted exactly when every stat it gives is already on the bot at the same or a higher amount.
+    {
+        // The core's stat indexes: 0 strength, 1 agility, 2 stamina, 3 intellect, 4 spirit, -1 every stat.
+        CHECK(cs::StatBuffWasted({ cs::StatAmount{ 3, 16 } }, { cs::StatAmount{ 3, 31 } }));    // int 16 vs Arcane Brilliance 31
+        CHECK(!cs::StatBuffWasted({ cs::StatAmount{ 1, 25 } }, { cs::StatAmount{ 1, 15 } }));   // agi 25 over agi 15 adds 10
+        CHECK(!cs::StatBuffWasted({ cs::StatAmount{ 0, 25 } }, { cs::StatAmount{ 1, 25 } }));   // another stat never covers it
+        CHECK(!cs::StatBuffWasted({ cs::StatAmount{ 3, 9 }, cs::StatAmount{ 4, 9 } }, { cs::StatAmount{ 3, 31 } })); // spirit counts
+        CHECK(!cs::StatBuffWasted({}, { cs::StatAmount{ 3, 31 } }));                            // nothing to waste
+        // The all-stats entry (-1) only matches another all-stats entry: the single stats never cover it.
+        CHECK(cs::StatBuffWasted({ cs::StatAmount{ -1, 5 } }, { cs::StatAmount{ -1, 5 } }));
+        CHECK(!cs::StatBuffWasted({ cs::StatAmount{ -1, 5 } }, { cs::StatAmount{ 3, 40 }, cs::StatAmount{ 4, 40 } }));
+    }
+
+    // ExclusiveGroupWasted: a rule-1 group member (Zanza and the Blasted Lands buffs, one flask) is wasted while the group
+    // already holds a member; the other combinations say nothing. A rule-4 group compares strengths instead.
+    {
+        CHECK(cs::ExclusiveGroupWasted(true, true));
+        CHECK(!cs::ExclusiveGroupWasted(true, false));
+        CHECK(!cs::ExclusiveGroupWasted(false, true));
+        CHECK(!cs::ExclusiveGroupWasted(false, false));
+    }
+
+    // ExclusiveHighestStrength: a rule-4 group (the exclusive-highest health, healing, mana per 5 and physical damage
+    // elixirs) takes the candidate only when it beats every held aura, absolute amounts and the effect count the tie-break
+    // (Unit::IsHighestExclusiveAuraEffect). A weaker held aura never blocks the upgrade, and an equal or stronger one does.
+    {
+        using cs::AuraStrength;
+        CHECK(!cs::ExclusiveHighestWasted(20, 1, { AuraStrength{ 12, 1 } }));    // held weaker: the upgrade applies
+        CHECK(cs::ExclusiveHighestWasted(12, 1, { AuraStrength{ 20, 1 } }));     // held stronger: a dose for nothing
+        CHECK(cs::ExclusiveHighestWasted(12, 1, { AuraStrength{ 12, 1 } }));     // equal: the held aura stays
+        CHECK(cs::ExclusiveHighestWasted(12, 1, { AuraStrength{ 12, 2 } }));     // equal, held has more effects
+        CHECK(!cs::ExclusiveHighestWasted(12, 3, { AuraStrength{ 12, 2 } }));    // equal, candidate has more effects
+        CHECK(cs::ExclusiveHighestWasted(20, 1, { AuraStrength{ 12, 1 }, AuraStrength{ 20, 1 } }));   // any held blocks
+        CHECK(cs::ExclusiveHighestWasted(-12, 1, { AuraStrength{ -20, 1 } }));   // absolute amounts
+        CHECK(!cs::ExclusiveHighestWasted(20, 1, {}));                           // nothing held
+    }
+
+    // AuraWastedPerRule: the whole question the raid upkeep asks before it spends a consumable (the finding: a melee bot
+    // holding Juju Power must not drink an Elixir of Giants, and a weaker active elixir must not block a stronger one).
+    {
+        // Elixir of Giants (strength 25) beside Juju Power (strength 30): no effective gain, so the dose is skipped.
+        cs::StackFacts giants;
+        giants.granted = { cs::StatAmount{ 0, 25 } };
+        giants.heldStats = { cs::StatAmount{ 0, 30 } };
+        CHECK(cs::AuraWasted(giants));
+        // A weaker held strength still counts, and another stat never covers strength.
+        giants.heldStats = { cs::StatAmount{ 0, 20 } };
+        CHECK(!cs::AuraWasted(giants));
+        giants.heldStats = { cs::StatAmount{ 1, 30 } };
+        CHECK(!cs::AuraWasted(giants));
+
+        // A rule-4 elixir: the same family's weaker held buff must not block the stronger one, and the reverse must.
+        cs::StackFacts elixir;
+        elixir.candidateEffects = 1;
+        elixir.highest = { cs::HighestEffect{ 12, { cs::AuraStrength{ 12, 1 } } } };
+        CHECK(cs::AuraWasted(elixir));
+        elixir.highest = { cs::HighestEffect{ 12, { cs::AuraStrength{ 8, 1 } } } };
+        CHECK(!cs::AuraWasted(elixir));
+        elixir.highest = { cs::HighestEffect{ 12, { cs::AuraStrength{ 16, 1 } } } };
+        CHECK(cs::AuraWasted(elixir));
+
+        // The rule-1 groups never replace a held member; a candidate in no group always counts.
+        cs::StackFacts zanza;
+        zanza.ruleOneGroup = true;
+        zanza.ruleOneGroupHeld = true;
+        CHECK(cs::AuraWasted(zanza));
+        zanza.ruleOneGroupHeld = false;
+        CHECK(!cs::AuraWasted(zanza));
+        CHECK(!cs::AuraWasted(cs::StackFacts{}));
+    }
+
+    // OtherEffectKept: the stat group is pinned to SPELL_AURA_MOD_STAT, so an aura's other effects still apply (Elixir of the
+    // Mongoose keeps its weapon critical strike beside Elixir of Greater Agility's agility). Such an aura is never redundant
+    // on its covered stats alone, while the same stats without another effect are wasted.
+    {
+        cs::StackFacts mongoose;
+        mongoose.granted = { cs::StatAmount{ 1, 25 } };
+        mongoose.heldStats = { cs::StatAmount{ 1, 25 } };
+        CHECK(cs::AuraWasted(mongoose));
+        mongoose.otherEffects = true;
+        CHECK(!cs::AuraWasted(mongoose));
+        // Another effect keeps it useful even when a stronger aura covers the stat.
+        mongoose.heldStats = { cs::StatAmount{ 1, 40 } };
+        CHECK(!cs::AuraWasted(mongoose));
+        // No stat at all: the stat rule never answers, with or without other effects.
+        mongoose.granted.clear();
+        CHECK(!cs::AuraWasted(mongoose));
+    }
+
+    // RedundantRowSkipped: when the first row a category offers would add nothing, raid upkeep (bag use and free cast) takes
+    // the next useful row, and a category whose every row is redundant offers nothing at all.
+    {
+        std::vector<rc::RowView> const rows = {
+            Row(rc::Role::Melee, rc::Category::Battle, 9206, 11405, kElixirOfGiantsAura, 48),    // Giants (strength)
+            Row(rc::Role::Melee, rc::Category::Battle, 13452, 17538, 17538, 46),                // Mongoose (agility)
+        };
+        auto held = [](std::uint32_t) { return true; };
+        auto usable = [](rc::RowView const& row) { return row.aura != kElixirOfGiantsAura; };
+        auto redundant = [](rc::RowView const&) { return false; };
+        rc::MainHand const noWeapon;
+        std::vector<std::uint32_t> const noAuras;
+
+        rc::RowView const* const bag = rc::BagRow(rc::Role::Melee, rc::Category::Battle, 60, Hand(kSword),
+            rows.data(), rows.size(), held, usable);
+        CHECK(bag != nullptr);
+        CHECK_EQ(bag ? bag->item : 0, 13452u);
+        CHECK(rc::BagRow(rc::Role::Melee, rc::Category::Battle, 60, Hand(kSword), rows.data(), rows.size(), held,
+            redundant) == nullptr);
+
+        rc::RowView const* const free = rc::DueFreeCastRow(rc::Role::Melee, rc::Category::Battle, 60, noAuras, false,
+            noWeapon, rows.data(), rows.size(), false, usable);
+        CHECK(free != nullptr);
+        CHECK_EQ(free ? free->item : 0, 13452u);
+        CHECK(rc::DueFreeCastRow(rc::Role::Melee, rc::Category::Battle, 60, noAuras, false, noWeapon, rows.data(),
+            rows.size(), false, redundant) == nullptr);
+    }
+
+    // FlaskSlotHeldByGroup: the table names the four vanilla flasks, but Forever's one-flask group (1400922) also holds the
+    // Natural flasks, which it does not name. A held flask-group aura fills the slot: the flask category is not due and no
+    // flask row is cast over it, while the elixirs stay due because they stack with any flask.
+    {
+        std::vector<rc::RowView> const index = TankRows();
+        rc::MainHand const noWeapon;
+        std::vector<std::uint32_t> const noAuras;
+        // No flask group aura held: the flask is due and a flask row is castable.
+        std::vector<std::uint8_t> const free = Due({}, false, 60, index);
+        CHECK(Has(free, rc::Category::Flask));
+        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, noAuras, false, noWeapon, index.data(),
+            index.size(), false, rc::AnyRow(), false) != nullptr);
+        // A flask-group aura the table does not name (a Natural Flask's 1293740) held: the slot is filled.
+        std::vector<std::uint8_t> const held = rc::DueCategories(rc::Role::Tank, noAuras, false, 60, index.data(),
+            index.size(), true);
+        CHECK(!Has(held, rc::Category::Flask));
+        CHECK(Has(held, rc::Category::Battle));
+        CHECK(Has(held, rc::Category::Guardian));
+        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, noAuras, false, noWeapon, index.data(),
+            index.size(), false, rc::AnyRow(), true) == nullptr);
+        // The check is the flask's own: it never hides another category.
+        CHECK(rc::DueFreeCastRow(rc::Role::Tank, rc::Category::Battle, 60, noAuras, false, noWeapon, index.data(),
+            index.size(), false, rc::AnyRow(), true) != nullptr);
     }
 
     // LevellingFood (#1074): the open world also allows the FOOD category, and only for a bot below the server's maximum

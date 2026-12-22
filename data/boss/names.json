@@ -20,6 +20,42 @@
       "name": "Heroic Strike",
       "castMs": 0
     },
+    "15532": {
+      "name": "Frost Nova",
+      "castMs": 0
+    },
+    "8364": {
+      "name": "Blizzard",
+      "castMs": 0
+    },
+    "3583": {
+      "name": "Deadly Poison",
+      "castMs": 0
+    },
+    "1271761": {
+      "name": "Grievous Garrote",
+      "castMs": 0
+    },
+    "12054": {
+      "name": "Rend",
+      "castMs": 0
+    },
+    "1267176": {
+      "name": "Illusion",
+      "castMs": 0
+    },
+    "1275847": {
+      "name": "Reveal Form",
+      "castMs": 0
+    },
+    "1271593": {
+      "name": "Fear",
+      "castMs": 0
+    },
+    "1271604": {
+      "name": "Searing Scales",
+      "castMs": 0
+    },
     "13376": {
       "name": "Fire Shield",
       "castMs": 0
@@ -4782,6 +4818,66 @@
       "name": "Enrage",
       "castMs": 0
     },
+    "1282504": {
+      "name": "Monstrous Slam",
+      "castMs": 0
+    },
+    "1282511": {
+      "name": "Undying Oath",
+      "castMs": 0
+    },
+    "1282519": {
+      "name": "Rotted Strike",
+      "castMs": 0
+    },
+    "1282615": {
+      "name": "Harpoon",
+      "castMs": 0
+    },
+    "1282842": {
+      "name": "Embrine",
+      "castMs": 0
+    },
+    "1282860": {
+      "name": "Waterbolt Volley",
+      "castMs": 0
+    },
+    "1283034": {
+      "name": "Bloodbolt",
+      "castMs": 0
+    },
+    "1283033": {
+      "name": "Blood Rite",
+      "castMs": 0
+    },
+    "1283027": {
+      "name": "Poisoned Blood",
+      "castMs": 0
+    },
+    "1283327": {
+      "name": "Fatal Bite",
+      "castMs": 0
+    },
+    "1283250": {
+      "name": "Drench",
+      "castMs": 0
+    },
+    "1283233": {
+      "name": "Deluge",
+      "castMs": 0
+    },
+    "1283295": {
+      "name": "Transform",
+      "castMs": 0
+    },
+    "1283313": {
+      "name": "Poison Bolt Volley",
+      "castMs": 0
+    },
+    "1313471": {
+      "name": "Fear",
+      "castMs": 0
+    },
     "1287756": {
       "name": "Fiery Talons",
       "castMs": 0
@@ -4873,66 +4969,6 @@
     "1291380": {
       "name": "Chain Lightning",
       "castMs": 0
-    },
-    "1282504": {
-      "name": "Monstrous Slam",
-      "castMs": 0
-    },
-    "1282511": {
-      "name": "Undying Oath",
-      "castMs": 0
-    },
-    "1282519": {
-      "name": "Rotted Strike",
-      "castMs": 0
-    },
-    "1282615": {
-      "name": "Harpoon",
-      "castMs": 0
-    },
-    "1282842": {
-      "name": "Embrine",
-      "castMs": 0
-    },
-    "1282860": {
-      "name": "Waterbolt Volley",
-      "castMs": 0
-    },
-    "1283034": {
-      "name": "Bloodbolt",
-      "castMs": 0
-    },
-    "1283033": {
-      "name": "Blood Rite",
-      "castMs": 0
-    },
-    "1283027": {
-      "name": "Poisoned Blood",
-      "castMs": 0
-    },
-    "1283327": {
-      "name": "Fatal Bite",
-      "castMs": 0
-    },
-    "1283250": {
-      "name": "Drench",
-      "castMs": 0
-    },
-    "1283233": {
-      "name": "Deluge",
-      "castMs": 0
-    },
-    "1283295": {
-      "name": "Transform",
-      "castMs": 0
-    },
-    "1283313": {
-      "name": "Poison Bolt Volley",
-      "castMs": 0
-    },
-    "1313471": {
-      "name": "Fear",
-      "castMs": 0
     }
   },
   "creatures": {
@@ -4947,6 +4983,24 @@
     },
     "261319": {
       "name": "Durgen Dirgehammer"
+    },
+    "255391": {
+      "name": "Overseer Wrex"
+    },
+    "255997": {
+      "name": "Tidemistress Ca'zass"
+    },
+    "257016": {
+      "name": "Katerina the Cleaner"
+    },
+    "256236": {
+      "name": "The Questioner"
+    },
+    "255702": {
+      "name": "Blazeroar"
+    },
+    "255707": {
+      "name": "Zarla Ober"
     },
     "250483": {
       "name": "Witherfang"
@@ -7096,36 +7150,6 @@
     "257885": {
       "name": "Krol'dok Centurion"
     },
-    "261811": {
-      "name": "Tor'Rel"
-    },
-    "253218": {
-      "name": "Izha'Rel"
-    },
-    "261813": {
-      "name": "Venomridge"
-    },
-    "261812": {
-      "name": "Thunderhoof"
-    },
-    "261993": {
-      "name": "King Op"
-    },
-    "262127": {
-      "name": "Direhorn Matriarch"
-    },
-    "261809": {
-      "name": "Nanaya"
-    },
-    "262299": {
-      "name": "Eastgrotto Gorilla"
-    },
-    "262300": {
-      "name": "Eastgrotto Dweller"
-    },
-    "262301": {
-      "name": "Eastgrotto Silverback"
-    },
     "258905": {
       "name": "Zul'Alai"
     },
@@ -7161,6 +7185,36 @@
     },
     "268478": {
       "name": "Deathless Guardian"
+    },
+    "261811": {
+      "name": "Tor'Rel"
+    },
+    "253218": {
+      "name": "Izha'Rel"
+    },
+    "261813": {
+      "name": "Venomridge"
+    },
+    "261812": {
+      "name": "Thunderhoof"
+    },
+    "261993": {
+      "name": "King Op"
+    },
+    "262127": {
+      "name": "Direhorn Matriarch"
+    },
+    "261809": {
+      "name": "Nanaya"
+    },
+    "262299": {
+      "name": "Eastgrotto Gorilla"
+    },
+    "262300": {
+      "name": "Eastgrotto Dweller"
+    },
+    "262301": {
+      "name": "Eastgrotto Silverback"
     }
   }
 }

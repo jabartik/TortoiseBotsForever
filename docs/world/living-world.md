@@ -166,4 +166,4 @@ Bots keep themselves going between fights:
 ## Not on ForeverCore yet
 
 - The Turtle starting kit's thrown-weapon seeding. (A fresh pool bot does get the module's own one-time spawn kit and its four bag slots, above.)
-- Camping sessions with a tent; the "stay at an inn hub" leisure trip exists, the camp kit does not.
+- Traveler's Tents and the Turtle camp kit. Bots camp with WoW Forever campfires instead (see [Camps](../server/settings/world-population.md#camps-aiplayerbotconf)).

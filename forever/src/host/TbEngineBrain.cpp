@@ -8,6 +8,7 @@
 //   Destroy = PlayerbotAIAdapter::Shutdown         (runtime/PlayerbotAIAdapter.cpp:149-158)
 // See forever/docs/SLICE1-R5-NOTES.md.
 #include "host/TbCoreGlue.h"
+#include "host/TbIdCheck.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
 #include "host/TbAutoCc.h"
@@ -53,6 +54,7 @@
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
+#include "playerbot/strategy/actions/RpgCampAction.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ReactionMetricsPolicy.h"
@@ -68,6 +70,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBotIdentityPolicy.h"
@@ -449,6 +452,7 @@ TickBudgetConfig ReadTickBudgetConfig()
     config.combatUs = sPlayerbotAIConfig.combatTickBudgetUs;
     config.targetMs = sPlayerbotAIConfig.targetWorldTickMs;
     config.gateMs = sPlayerbotAIConfig.poolBudgetWhenTickOverMs;
+    config.maxUs = sPlayerbotAIConfig.tickBudgetMaxUs;
     return config;
 }
 
@@ -486,6 +490,14 @@ std::string EnsureConfig()
         result = "PlayerbotAIConfig::Initialize failed (no aiplayerbot.conf or AiPlayerbot.Enabled = 0; see the server log)";
     else if (!sPlayerbotAIConfig.enabled)
         result = "AiPlayerbot.Enabled is 0";
+    // #1250: the isolated start zone ids are checked here, once the set is filled. Only a successful load reaches it, and
+    // g_configReady is remembered, so it runs once per process; nothing re-reads the set after that, so a reload cannot change it.
+    if (result.empty())
+    {
+        std::vector<std::uint32_t> const configured(sPlayerbotAIConfig.isolatedStartZones.begin(),
+            sPlayerbotAIConfig.isolatedStartZones.end());
+        TortoiseBots::idcheck::LogIsolatedStartZones(configured);
+    }
     g_configReady = result.empty();
     return result;
 }
@@ -594,15 +606,20 @@ TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, f
     in.alive = bot && bot->IsAlive();
     in.beingTeleported = bot && bot->IsBeingTeleported();
     in.inFlight = bot && bot->IsInFlight();
-    in.validCoords = sMapStore.LookupEntry(mapId) != nullptr &&
+    MapEntry const* targetEntry = sMapStore.LookupEntry(mapId);
+    in.validCoords = targetEntry != nullptr &&
         std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
         Trinity::IsValidMapCoord(x, y, z);
+    // Travel destinations are open-world places: an instance has no travel node
+    // route in, and the move action stands down in one.
+    in.instanceDestination = targetEntry != nullptr && targetEntry->Instanceable();
     in.sameMap = bot && bot->GetMapId() == mapId;
 
     ai::WorldPosition const botPos = bot ? ai::WorldPosition(bot) : ai::WorldPosition();
     ai::WorldPosition const targetPos(mapId, x, y, z);
 
-    if (in.isBot && in.hasEngine && in.alive && !in.beingTeleported && !in.inFlight && in.validCoords)
+    if (in.isBot && in.hasEngine && in.alive && !in.beingTeleported && !in.inFlight &&
+        in.validCoords && !in.instanceDestination)
     {
         if (!in.sameMap)
         {
@@ -642,6 +659,9 @@ TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, f
     if (bot->isMoving())
         pai->StopMoving();
 
+    // The old target's flight plan would stage the walk at its master and board
+    // its taxi: the pinned point is not that target.
+    ai::ClearFlightPlanForBot(pai);
     ai::TbTravelDestination* dest = new ai::TbTravelDestination(targetPos);
     target->SetTarget(dest, dest->getPosition());
     target->SetTbPinned(true);
@@ -775,6 +795,31 @@ std::string ServerBotsJson()
        << ",\"remote_commander\":\"" << flag(sPlayerbotAIConfig.remoteCommander) << "\""
        << ",\"camps_enabled\":\"" << flag(sPlayerbotAIConfig.campEnabled) << "\"";
     return ss.str();
+}
+
+bool CampEnabled()
+{
+    return g_configReady && sPlayerbotAIConfig.campEnabled;
+}
+
+std::string CampSummary(Player* bot)
+{
+    if (!CampEnabled() || !bot)
+        return {};
+    return ai::camp::CampSummaryFor(bot);
+}
+
+uint32 CampCooldownSec(Player* bot)
+{
+    if (!CampEnabled() || !bot)
+        return 0;
+    return ai::camp::CampCooldownSec(bot);
+}
+
+void HoldForCast(Player* bot, uint32 castMs)
+{
+    if (PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+        ai->SetActionDuration(castMs + 500);
 }
 
 std::string ServerDiagnosticsJson()
@@ -942,6 +987,7 @@ void Tick(Brain* brain, uint32 diff)
         DeliverCastResults(brain);
         DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
+        TortoiseBots::bossplan::BeforeTick(brain->bot, brain->ai);
         {
             Group* const group = brain->bot->GetGroup();
             ObjectGuid const groupGuid = group ? group->GetGUID() : ObjectGuid();
@@ -1480,6 +1526,10 @@ bool ConfigReady() { return false; }
 bool ReloadRunKeys() { return false; }
 std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
+bool CampEnabled() { return false; }
+std::string CampSummary(Player*) { return {}; }
+uint32 CampCooldownSec(Player*) { return 0; }
+void HoldForCast(Player*, uint32) {}
 float BotXpRate() { return 1.0f; }
 LootBoostRates BotLootBoostRates() { return LootBoostRates(); }
 void NoteBotSelfKill(Player*) {}

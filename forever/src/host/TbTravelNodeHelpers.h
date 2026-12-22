@@ -264,7 +264,7 @@ inline float TaxiNodeXCompat(TaxiNodesEntry const* node) { return node->Pos.X; }
 inline float TaxiNodeYCompat(TaxiNodesEntry const* node) { return node->Pos.Y; }
 inline float TaxiNodeZCompat(TaxiNodesEntry const* node) { return node->Pos.Z; }
 inline bool PlayerTaxiMaskKnowsCompat(Player* bot, uint32 node) { return bot->m_taxi.IsTaximaskNodeKnown(node); }
-// F's path node list is a vector of pointers (DB2Stores.h:375), T's a Path of values.
+// F's path node list is a vector of pointers (DB2Stores.h:376), T's a Path of values.
 inline uint32 TaxiPathNodeMapIdCompat(TaxiPathNodeList const& nodes, std::size_t i) { return nodes[i]->ContinentID; }
 inline float TaxiPathNodeXCompat(TaxiPathNodeList const& nodes, std::size_t i) { return nodes[i]->Loc.X; }
 inline float TaxiPathNodeYCompat(TaxiPathNodeList const& nodes, std::size_t i) { return nodes[i]->Loc.Y; }
@@ -374,7 +374,7 @@ inline float CombatReachToCompat(Unit* from, Unit* /*to*/) { return from->GetCom
 // ===============================================================================================================
 // One map's navmesh for the generator's own Detour queries, held under the navmesh read lock: no tile load or unload can
 // change the mesh while a query runs, and the query is the calling thread's own (the query MMapManager hands out per
-// instance is shared and not thread-safe, MMapManager.h:69-71). GetNavMesh (MMapManager.h:72) answers null until the map's
+// instance is shared and not thread-safe, MMapManager.h:78-80). GetNavMesh (MMapManager.h:81) answers null until the map's
 // mesh data exists, which the caller's tile load creates.
 class TravelGenNavMeshCompat
 {
@@ -393,7 +393,7 @@ public:
 private:
     // The core's own instance query node pool (MMapManager.cpp:39: long bot routes ran out at 1024).
     static constexpr int kMaxNodes = 8192;
-    // The documented pattern for a search off a map-update thread (MMapManager.h:107-112): the thread flag, then the
+    // The documented pattern for a search off a map-update thread (MMapManager.h:124-129): the thread flag, then the
     // shared tile lock for the whole search.
     MMAP::ScopedThreadNavMeshQuery _threadQuery;
     MMAP::NavMeshReadLock _lock;

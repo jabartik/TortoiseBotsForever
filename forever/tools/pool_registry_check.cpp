@@ -38,6 +38,7 @@
 #include "runtime/BotNameService.h"
 #include "runtime/ClaimLifecycle.h"
 
+#include "host/TbCharStore.h"
 #include "host/pool/TbPoolCreate.h"
 #include "host/pool/TbPoolRegistry.h"
 
@@ -59,6 +60,7 @@ void Reset()
 {
     CharacterDatabase = FakePoolDatabase();
     LoginDatabase = FakePoolDatabase();
+    TbCharStore::ForgetColumnCounts();
     fakeAccounts.clear();
     TortoiseBots::fakeClaimedBots.clear();
     fakeNextAccountId = 1;

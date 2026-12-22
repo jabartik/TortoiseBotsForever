@@ -43,7 +43,9 @@ int main()
     CHECK(!AutoCcDefaultEnabled(false, true, false, false, false));   // no real player master
     CHECK(!AutoCcDefaultEnabled(true, false, false, false, false));   // not in a party
     CHECK(!AutoCcDefaultEnabled(true, true, true, false, false));     // raid map or raid group
-    CHECK(!AutoCcDefaultEnabled(true, true, false, true, false));     // guided dungeon run
+    CHECK(AutoCcDefaultEnabled(true, true, false, true, false));      // #1296: dungeon run, player-led
+    CHECK(AutoCcDefaultEnabled(false, true, false, true, false));     // #1296: dungeon run, bot crew
+    CHECK(!AutoCcDefaultEnabled(false, true, true, true, false));     // a raid run keeps its free pick
     CHECK(!AutoCcDefaultEnabled(true, true, false, false, true));     // battleground
 
     // The shared default decision: default on adds, explicit on stays, explicit
@@ -92,7 +94,7 @@ int main()
     CHECK(!SpellFitsCreature(Spell::Sap, CreatureBeast));
     CHECK(SpellFitsCreature(Spell::Repentance, CreatureBeast));
 
-    // Automatic pick permissions: fear-like and pet charm stay on marks; sap needs out of combat.
+    // Automatic pick permissions: fear-like spells stay on marks; sap needs out of combat.
     CHECK(SpellAllowedForAutoCc(Spell::Polymorph, true));
     CHECK(SpellAllowedForAutoCc(Spell::Hibernate, true));
     CHECK(SpellAllowedForAutoCc(Spell::ShackleUndead, true));
@@ -103,7 +105,7 @@ int main()
     CHECK(!SpellAllowedForAutoCc(Spell::Fear, true));
     CHECK(!SpellAllowedForAutoCc(Spell::ScareBeast, true));
     CHECK(!SpellAllowedForAutoCc(Spell::TurnUndead, true));
-    CHECK(!SpellAllowedForAutoCc(Spell::Seduction, true));
+    CHECK(SpellAllowedForAutoCc(Spell::Seduction, true));
     CHECK(SpellAllowedForAutoCc(Spell::Sap, false));
     CHECK(!SpellAllowedForAutoCc(Spell::Sap, true));
 
@@ -114,7 +116,8 @@ int main()
     CHECK(KnownAutoCcSpells(ClassPriest, knowsAll) == SpellBit(Spell::ShackleUndead));
     CHECK(KnownAutoCcSpells(ClassDruid, knowsAll) ==
         (SpellBit(Spell::Hibernate) | SpellBit(Spell::EntanglingRoots)));
-    CHECK(KnownAutoCcSpells(ClassWarlock, knowsAll) == SpellBit(Spell::Banish));
+    CHECK(KnownAutoCcSpells(ClassWarlock, knowsAll) ==
+        (SpellBit(Spell::Banish) | SpellBit(Spell::Seduction)));
     CHECK(KnownAutoCcSpells(ClassHunter, knowsAll) == SpellBit(Spell::FreezingTrap));
     CHECK(KnownAutoCcSpells(ClassPaladin, knowsAll) == SpellBit(Spell::Repentance));
     CHECK(KnownAutoCcSpells(ClassRogue, knowsAll) == SpellBit(Spell::Sap));
@@ -157,10 +160,12 @@ int main()
     CHECK(!HealerDefersToOther(true, noKit, CreatureHumanoid, true));
     std::vector<PartyCcMember> denied = { Other(true, true, true, false, mage, CcPermissions::kSheep) };
     CHECK(!HealerDefersToOther(true, denied, CreatureHumanoid, true));
-    // Mark-only spells (fear, scare beast, turn undead, seduction) are never
+    // Mark-only spells (fear, scare beast, turn undead) are never
     // cast automatically, so a member holding only those does not count.
     std::uint32_t const markOnly = SpellBit(Spell::Fear) | SpellBit(Spell::ScareBeast) |
-        SpellBit(Spell::TurnUndead) | SpellBit(Spell::Seduction);
+        SpellBit(Spell::TurnUndead);
+    CHECK(CanAutoCcCreature(SpellBit(Spell::Seduction), CreatureHumanoid, true));
+    CHECK(!CanAutoCcCreature(SpellBit(Spell::Seduction), CreatureBeast, true));
     std::vector<PartyCcMember> markOnlyMember = { Other(true, true, true, false, markOnly) };
     CHECK(!HealerDefersToOther(true, markOnlyMember, CreatureHumanoid, true));
     CHECK(!HealerDefersToOther(true, markOnlyMember, CreatureBeast, true));

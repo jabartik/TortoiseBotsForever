@@ -8,6 +8,7 @@
 #pragma once
 
 #include "host/TbH3.h"
+#include "host/run/TbPlanMatch.h"
 #include "host/run/TbRunGatherPure.h"
 #include "host/run/TbRunRecoverPure.h"
 #include "host/run/TbRunStopPure.h"
@@ -32,7 +33,7 @@ namespace run
 {
 constexpr size_t kEventRing = 1024;   // a 63-minute run overflowed 200 events; `events since=` names the oldest seq kept
 
-// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | bag-clear | replan | event-hp, and since
+// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | bag-clear | replan | event-hp, hook (a plan `lua` row raised its named Tortulua hook: `why` = the hook name), and since
 // slice 9 (package C9) open | object | loot | item | clear (a task or a wait step of the plan ended: `unit` = the object's or boss's entry, `why` = what it saw).
 // `step`, `leg` and `unit` are -1 when the event has none (the record then omits the key: an unknown number is never written as a number).
 struct RunEvent
@@ -75,6 +76,9 @@ struct RunRec
         uint32 sentMs = 0;
     };
     std::map<ObjectGuid, GhostRescuePending> ghostRescuePending;
+    // Review r8: the one entrance (world safe loc id) the whole party of this full wipe is teleported to, chosen from the lead
+    // bot's corpse (else the first valid corpse) and kept until the regroup ends (ApplyGhostRescueArrivals); 0 = not chosen yet.
+    uint32 ghostRescueDoor = 0;
     // #1045: the dead members the policy's far-body rescue owns after this tick (DungeonRun::FarRescueOwned on the tick's own facts):
     // the glue's `revive party` leaves exactly these bodies down (DoReviveParty), so one rule decides both. Set every tick.
     std::vector<std::string> farRescueOwned;
@@ -159,6 +163,7 @@ struct RunRec
     std::string fightEndWhy;
     bool seenWipe = false;
     std::set<std::string> seenDead;             // #809: the members whose current death is counted; an absent member keeps its mark
+    std::set<std::string> killedByUnit;         // #1265: the dead whose last blow came from a unit (the death-cause table), not the environment: given to the policy each tick
     std::set<std::string> seenAbsent;           // #809: the members really out of the world, the connected only between maps left out (a 'left' event is written once per absence)
     gather::Extension gatherExt;                 // G8: the regroup gather's bounded extensions at the current step (TbRunGatherPure.h)
     recover::State recover;                     // proof-1 B: the self-recover after "regroups did not hold" pauses, per step and per run (TbRunRecoverPure.h)
@@ -182,6 +187,11 @@ struct RunRec
     std::map<std::string, std::string> ccOwned;
     size_t pullChecked = size_t(-1);             // the pull step whose unit rows were counted (StepMatchedMembers), and the pass it was counted on
     uint32 pullCheckedPass = 0;
+    // #1265: the spawns an earlier row claimed that a zero-match pull row owns, taken at the run's start with the key on and never
+    // changed during the run (TbPlanMatch.h RepullBinding). Empty with the key off.
+    RepullBinding repullShared;
+    bool repullOn = false;       // the key was on at the run's start
+    unsigned repullGen = 0;      // the unit store generation the binding was taken from (UnitStoreGeneration)
     // #313 (c): the members last seen alive off the plan's map (one `off-map` event per sighting): the datum a live run needs
     // to explain bots leaving the instance.
     std::set<std::string> offPlanSeen;

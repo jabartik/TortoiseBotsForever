@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <map>
 #include <thread>
 #include <vector>
@@ -82,6 +83,33 @@ static void TestDeadline()
     CHECK(TravelPickOverBudget(start, 1000));
 }
 
+static void TestReloadInvalidatesYieldedPickAndReadyFuture()
+{
+    // A pick yields and saves its scan at this generation.
+    std::uint64_t const pickGeneration = TravelDestinationGeneration();
+    CHECK(TravelPickGenerationCurrent(pickGeneration, TravelDestinationGeneration()));
+
+    // A completed future result from the same request is ready and usable.
+    std::promise<int> readyPromise;
+    readyPromise.set_value(7);
+    std::future<int> ready = readyPromise.get_future();
+    ready.wait();
+    std::uint64_t const futureGeneration = pickGeneration;
+    CHECK(ready.valid() && ready.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+    CHECK(TravelPickGenerationCurrent(futureGeneration, TravelDestinationGeneration()));
+
+    // A quest reload between the yield and the next tick advances the generation before it frees the destinations.
+    std::uint64_t const reloadedGeneration = AdvanceTravelDestinationGeneration();
+    CHECK(reloadedGeneration != pickGeneration);
+    // The saved scan from the yielded pick is stale on the next tick, although its shape is unchanged.
+    CHECK(!TravelPickGenerationCurrent(pickGeneration, TravelDestinationGeneration()));
+    // The ready future result from before the reload is stale too, although the future is still ready.
+    CHECK(ready.valid() && ready.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+    CHECK(!TravelPickGenerationCurrent(futureGeneration, TravelDestinationGeneration()));
+    // A pick requested after the reload uses the new generation.
+    CHECK(TravelPickGenerationCurrent(reloadedGeneration, TravelDestinationGeneration()));
+}
+
 static void TestResumeReplaysOrder()
 {
     // Simulate a two-visit pick: visit 1 evaluates the first three
@@ -114,6 +142,7 @@ int main()
     TestValidity();
     TestDeadline();
     TestResumeReplaysOrder();
+    TestReloadInvalidatesYieldedPickAndReadyFuture();
     std::printf("travel pick slice: all %d checks passed\n", checks);
     return 0;
 }

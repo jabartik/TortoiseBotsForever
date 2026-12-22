@@ -430,8 +430,9 @@ inline Transition Step(Phase phase, Event event)
     return { Phase::Ended, Act::Keep };
 }
 
-// The board entry lives exactly as long as the Listed phase: any transition out of it (ended or taken over) takes it down, in
-// that same transition, whatever the leader's presence (a leader between worlds still has an entry the board shows).
+// The board entry lives as long as the Listed phase: any transition out of it (ended or taken over) takes it down, in that
+// same transition, whatever the leader's presence (a leader between worlds still has an entry the board shows). A join whose
+// takeover did not stick also takes the entry down at once (the group is full); the next pass retries the takeover.
 inline bool TakesBoardDown(Phase from, Transition const& t)
 {
     return from == Phase::Listed && t.next != Phase::Listed;
@@ -460,20 +461,33 @@ struct ListedFacts
     bool memberLost = false;
     bool memberInTransit = false;
     bool playerInGroup = false;
+    bool playerLeadsGroup = false;    // a real player leads the listing's group (the bot leader lost the lead outside the hook)
+    bool playerLeaderOffline = false; // ... and that player is no longer connected (he logged out before this pass)
+    bool boardDown = false;           // the board entry went down at a join whose takeover did not stick
     bool seatCountOff = false;
     bool inInstance = false;
 };
 
 inline Event ClassifyListed(ListedFacts const& f)
 {
-    if (f.leader == Presence::Gone || (f.leader == Presence::Present && !f.leaderLeadsGroup))
+    if (f.leader == Presence::Gone || (f.leader == Presence::Present && !f.leaderLeadsGroup && !f.playerLeadsGroup))
+        return Event::LeaderGone;
+    // A real player got the lead outside the join hook and logged out before this pass: the takeover can never run (he is not
+    // connected), so the listing ends as a gone leader's does instead of holding its bots and its slot until he returns.
+    if (f.playerLeadsGroup && f.playerLeaderOffline)
         return Event::LeaderGone;
     if (f.leader == Presence::Transit)
         return Event::LeaderInTransit;
+    if (f.playerLeadsGroup)
+        return Event::PlayerInGroup;
     if (f.memberLost)
         return Event::MemberLost;
     if (f.playerInGroup)
         return Event::PlayerInGroup;
+    // A join whose takeover did not stick took the board entry down; the player has left since (he is not in the group any more):
+    // nothing lists the crew and nobody leads it, so it ends in this pass.
+    if (f.boardDown)
+        return Event::LeaderGone;
     if (f.memberInTransit)
         return Event::MemberInTransit;
     if (f.seatCountOff)

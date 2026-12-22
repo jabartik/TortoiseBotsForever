@@ -64,11 +64,13 @@ def strip_comments(text):
 def used_keys():
     """The identifier-like names the engine passes to BOT_TEXT/BOT_TEXT2 in ai/. Literal prose passed to BOT_TEXT2 (the
     item-usage explanations) is not a key and never matches a seed name."""
-    listed = subprocess.run(["git", "grep", "-l", "-E", "BOT_TEXT", "--", "ai"], cwd=ROOT,
-                            capture_output=True, text=True, check=True).stdout.split()
     keys = set()
-    for rel in listed:
-        text = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+    for path in sorted((ROOT / "ai").rglob("*")):
+        if not path.is_file():
+            continue
+        text = read(path)
+        if "BOT_TEXT" not in text:
+            continue
         keys.update(k for k in KEY_CALL.findall(text) if KEY_NAME.fullmatch(k))
     return keys
 
