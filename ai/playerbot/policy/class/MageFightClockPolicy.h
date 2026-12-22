@@ -37,10 +37,17 @@ namespace ai
             return (start && now >= start) ? static_cast<unsigned>(now - start) : 0;
         }
 
-        // The area-spell gate: the fight is old enough for the opener to be over.
+        // The fight is still going on: seen less than the gap ago.
+        bool Running(std::time_t now) const
+        {
+            return start && (now < lastSeen || (now - lastSeen) < static_cast<std::time_t>(kMageFightGapSeconds));
+        }
+
+        // The area-spell gate: the fight is old enough for the opener to be over. A fight that ended is no longer open: a
+        // new pack that has not been observed yet (it hits only a pet, or the next observation is due) waits for its own clock.
         bool OpenerOver(std::time_t now) const
         {
-            return start && Elapsed(now) > kMageAreaSpellOpenerSeconds;
+            return Running(now) && Elapsed(now) > kMageAreaSpellOpenerSeconds;
         }
     };
 

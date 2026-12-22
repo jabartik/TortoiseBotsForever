@@ -52,8 +52,32 @@ int main()
         c.Touch(103);
         c.Touch(109); // gap 6 s
         CHECK(c.start == 109);
-        CHECK(!c.OpenerOver(115));
+        CHECK(!c.OpenerOver(113));
+        for (std::time_t t = 110; t <= 120; ++t)
+            c.Touch(t);
+        CHECK(c.start == 109);
         CHECK(c.OpenerOver(120));
+    }
+    // The last fight ended 28 s ago and a new pack is on a hunter's pet, not observed yet: closed, then its own 10 s.
+    {
+        MageFightClock c;
+        c.Touch(100);
+        c.Touch(102);
+        CHECK(!c.OpenerOver(131));
+        c.Touch(131);
+        CHECK(c.start == 131);
+        for (std::time_t t = 132; t <= 142; ++t)
+            c.Touch(t);
+        CHECK(!c.OpenerOver(141));
+        CHECK(c.OpenerOver(142));
+    }
+    // A long fight seen 4 s ago is still open, 5 s ago it is over.
+    {
+        MageFightClock c;
+        for (std::time_t t = 100; t <= 120; ++t)
+            c.Touch(t);
+        CHECK(c.OpenerOver(124));
+        CHECK(!c.OpenerOver(125));
     }
     // Gap of exactly 5 s starts a new fight; 4 s does not.
     {
@@ -77,7 +101,9 @@ int main()
         MageFightClock c;
         CHECK(!c.OpenerOver(115));
         c.Touch(115);
-        CHECK(!c.OpenerOver(120));
+        CHECK(!c.OpenerOver(119));
+        for (std::time_t t = 116; t <= 126; ++t)
+            c.Touch(t);
         CHECK(c.OpenerOver(126));
     }
     // Never seen a fight: closed.
