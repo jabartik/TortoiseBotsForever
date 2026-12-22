@@ -68,6 +68,8 @@ The plan's first step stands at 190.819 126.329 137.227.
 
 The plan on dev is eleven legs, and the run plays them in order.
 
+**A newer leg order, not yet played.** The newest plan files on this branch put the legs in a geographic order, so that no cleared hall is walked twice: Jandice Barov, Rattlegore, Vectus, Ras Frostwhisper, Instructor Malicia, The Ravenian, Lorekeeper Polkelt, Lady Illucia Barov, Doctor Theolen Krastinov, Lord Alexei Barov, Darkmaster Gandling (452 steps). No run has played it in this order. The hall Necrofiend is pulled a second time before the ghoul room; that needs `TortoiseBots.Run.RepullSharedSpawns = 1` (shipped `0`, which skips the row as not cleared). The table and the step numbers below are those of the older order.
+
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
 | 0 | `instructor_malicia` | 97 | 45 | 45 pulls, boss step Instructor Malicia (10505) at seq 96. |

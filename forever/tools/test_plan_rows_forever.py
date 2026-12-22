@@ -7688,6 +7688,7 @@ BRD_BRDSEG310 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_06_tortoisebots_p
 BRD_GROUP46 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_11_tortoisebots_plan_blackrock_depths_brdgroup46_plain_pull.sql')
 SCHOLO_STUDENTS_ROOM = os.path.join(ROOT, 'sql', 'world', '2026_12_22_13_tortoisebots_plan_scholomance_scholovectus2_students_room.sql')
 SCHOLO_HATCHERY_SNEAK = os.path.join(ROOT, 'sql', 'world', '2026_12_22_14_tortoisebots_plan_scholomance_hatchery_sneak.sql')
+SCHOLO_GEO_ORDER = os.path.join(ROOT, 'sql', 'world', '2026_12_22_15_tortoisebots_plan_scholomance_geographic_order.sql')
 ST_MAGMA_WAY = os.path.join(ROOT, 'sql', 'world', '2026_12_22_12_tortoisebots_plan_the_shapers_terrace_shaperfull7_magma_dry_way.sql')
 
 BRD_BRDSCOUT330_FULL47 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdscout330_full47.sql')
@@ -37051,8 +37052,8 @@ def test_scholomance_hatchery_sneak_1222():
     problems = []
     name = os.path.basename(SCHOLO_HATCHERY_SNEAK)
     text = open(SCHOLO_HATCHERY_SNEAK, encoding='utf-8').read()
-    base, base_units = final_plan('scholomance', skip=name)
-    rows, units = final_plan('scholomance')
+    base, base_units = final_plan('scholomance', skip=name, upto=SCHOLO_HATCHERY_SNEAK)
+    rows, units = final_plan('scholomance', upto=SCHOLO_HATCHERY_SNEAK)
     counts = (len({k[0] for k in rows}), len(rows), sum(1 for x in rows.values() if x['kind'] == 'pull'), len(units))
     if (len(base), sum(1 for k in base if k[0] == 5)) != (862, 56) or counts != (11, 846, 159, 383) \
             or header_counts(SCHOLO_HATCHERY_SNEAK, 'scholomance') != counts:
@@ -38334,6 +38335,7 @@ def main():
                       ('blackrock_depths moira owner 1222', test_blackrock_depths_moira_owner_1222),
                       ('scholomance hatchery sneak 1222', test_scholomance_hatchery_sneak_1222),
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
+                      ('scholomance geographic order 1222', test_scholomance_geographic_order_1222),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
                       ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
@@ -40611,6 +40613,130 @@ def test_scholomance_scholosegtail_leg5_1222():
     if boss is None or boss['kind'] != 'boss' or int(boss['entry']) != 11622 or str(boss['entries']) != '' or int(boss['flags']) != 8192:
         problems.append(f'leg 5 seq 55 is {boss!r}, not the boss 11622 shot from the stand (entries empty)')
     _scholo_tail_shape(SCHOLO_TAIL_LEG5, 5, 0, 3, (11, 852, 163, 405), text, before, after, name, problems)
+    return problems
+
+
+def test_scholomance_geographic_order_1222():
+    """Scholomance in the geographic order (not played live): Jandice, Rattlegore, Vectus, Ras, then Malicia, Ravenian,
+    Polkelt, Illucia, Theolen, Barov, Gandling. Proof by replay: every kept row and unit row is at its new (leg, seq) with its
+    values, every old pull is kept once or listed here as dropped, every unit a dropped pull alone named is listed, each boss
+    stands once with Gandling last. 846 -> 452 steps, 159 -> 130 pull groups, 383 -> 338 unit rows."""
+    if not os.path.exists(SCHOLO_GEO_ORDER):
+        return [f'{os.path.basename(SCHOLO_GEO_ORDER)} is missing']
+    problems = []
+    name = os.path.basename(SCHOLO_GEO_ORDER)
+    text = open(SCHOLO_GEO_ORDER, encoding='utf-8').read()
+    base, base_units = final_plan('scholomance', skip=name, upto=SCHOLO_GEO_ORDER)
+    rows, units = final_plan('scholomance', upto=SCHOLO_GEO_ORDER)
+
+    def span(leg, a, b):
+        return [(leg, s) for s in range(a, b + 1)]
+
+    new = None   # a row the old plan does not have
+    order = [span(0, 0, 91) + [(4, 44)] + span(4, 47, 89),
+             span(5, 0, 39),
+             [(6, 0), new, new, new] + span(0, 92, 119) + span(6, 44, 46) + span(2, 8, 13) + span(6, 47, 85),
+             span(7, 0, 19),
+             span(8, 0, 8) + span(8, 55, 56) + span(0, 121, 129),
+             span(1, 0, 6) + span(1, 82, 90),
+             span(2, 0, 4) + span(2, 92, 185),
+             span(3, 0, 9) + span(3, 91, 100),
+             span(4, 0, 3) + span(8, 57, 68),
+             span(9, 0, 1) + span(9, 30, 31),
+             [(10, 0)]]
+    where = {old: (leg, seq) for leg, keys in enumerate(order) for seq, old in enumerate(keys) if old is not new}
+    added = [(leg, seq) for leg, keys in enumerate(order) for seq, old in enumerate(keys) if old is new]
+    if sorted(rows) != sorted([(leg, seq) for leg, keys in enumerate(order) for seq in range(len(keys))]):
+        problems.append(f'the plan does not hold exactly the legs of the new order: {len(rows)} rows')
+        return problems
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for x in rows.values() if x['kind'] == 'pull'), len(units))
+    if counts != (11, 452, 130, 338) or header_counts(SCHOLO_GEO_ORDER, 'scholomance') != counts:
+        problems.append(f'counts {counts} (header {header_counts(SCHOLO_GEO_ORDER, "scholomance")}), want (11, 452, 130, 338)')
+
+    body = lambda r: {c: v for c, v in r.items() if c not in ('leg', 'seq')}
+    students = {(2, 8): (174.0, 70.0, 104.85), (2, 9): (165.0, 74.0, 102.96), (2, 10): None,
+                (2, 11): (174.0, 70.0, 104.85), (2, 12): (165.0, 74.0, 102.96), (2, 13): None}
+    for old, key in where.items():
+        was, now = body(base[old]), body(rows[key])
+        if old in students:
+            point = students[old]
+            if point:
+                if tuple(round(float(now[c]), 3) for c in 'xyz') != point:
+                    problems.append(f'Students row {key} is not at {point}')
+                was = {c: v for c, v in was.items() if c not in 'xyz'}
+                now = {c: v for c, v in now.items() if c not in 'xyz'}
+            if 'UNPROVEN' not in str(now['comment']):
+                problems.append(f'Students row {key} is not marked UNPROVEN')
+            was.pop('comment'), now.pop('comment')
+        if was != now:
+            problems.append(f'old leg {old[0]} seq {old[1]} is not at {key} with its values')
+            break
+
+    def ukey(u, key):
+        return (key, int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3),
+                round(float(u['z']), 3), u.get('role'), u.get('comment'))
+
+    pull_key = (2, 3)
+    want_units = [ukey(u, where[int(u['leg']), int(u['seq'])]) for u in base_units if (int(u['leg']), int(u['seq'])) in where]
+    want_units.append((pull_key, 0, 11551, 219.244, 134.258, 109.723, 'pack', ''))
+    if collections.Counter(want_units) != collections.Counter(ukey(u, (int(u['leg']), int(u['seq']))) for u in units):
+        problems.append('the unit rows are not the kept old ones moved with their steps plus the Necrofiend row')
+    if added != [(2, 1), (2, 2), (2, 3)] or [rows[k]['kind'] for k in added] != ['rest', 'move', 'pull']:
+        problems.append('the new rows are not rest, move, pull at vectus leg seq 1-3')
+    elif (str(rows[pull_key]['entries']), int(rows[pull_key]['flags']), int(rows[pull_key]['timeout_s'])) != ('11551', 16785408, 300):
+        problems.append('the Necrofiend re-pull is not a no-walk stand pull of 11551 with a 300 s cap')
+
+    # every old pull is in the new plan once (checked above) or is one of these
+    dropped = {(2, 19), (2, 20), (2, 21), (2, 22), (2, 23), (2, 24),             # ghoul room by entry, no unit rows
+               (2, 39), (2, 42), (2, 45), (2, 49), (3, 35), (6, 22),             # pulled by leg 0 seq 10/17/20/24
+               (2, 57), (2, 61), (2, 65), (3, 37), (3, 40), (3, 43), (3, 46), (3, 49), (3, 52), (8, 29),   # south first halls
+               (6, 21), (6, 23), (6, 24),                                        # west first halls
+               (4, 43), (4, 46),                                                 # Necrofiends, pulled by the ghoul room rows
+               (6, 1),                                                           # pulled by leg 0 seq 88
+               (9, 15), (9, 16)}                                                 # Theolen's room, after Theolen
+    gone = {k for k, r in base.items() if r['kind'] == 'pull' and k not in where}
+    if gone != dropped:
+        problems.append(f'dropped pulls are not the listed ones: {sorted(gone ^ dropped)[:6]}')
+    point = lambda u: (int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3), round(float(u['z']), 3))
+    named = {point(u) for u in base_units if (int(u['leg']), int(u['seq'])) in where}
+    left = {(int(u['leg']), int(u['seq'])) for u in base_units if point(u) not in named}
+    alive = {(2, 57), (2, 61), (2, 65), (3, 40), (3, 43), (3, 46), (3, 49), (3, 52), (6, 21), (6, 23), (6, 24), (8, 29),
+             (9, 15), (9, 16)}
+    if left != alive:
+        problems.append(f'rows naming a unit no kept row names are not the listed ones: {sorted(left ^ alive)[:6]}')
+    # the first halls left alive are away from every place the new order stands at
+    stands = [(float(r['x']), float(r['y']), float(r['z'])) for r in rows.values()
+              if not (r['kind'] == 'pull' and int(r['flags']) & 16777216)]
+    for u in base_units:
+        if point(u) not in named and (int(u['leg']), int(u['seq'])) not in ((9, 15), (9, 16)):
+            d = min((math.dist(point(u)[1:], p) for p in stands if abs(point(u)[3] - p[2]) <= 8.0), default=999.0)
+            if d < 30.0:
+                problems.append(f'{u["entry"]} left alive stands {d:.1f} yd from a point of the new order')
+                break
+
+    bosses = [int(r['entry']) for _k, r in sorted(rows.items()) if r['kind'] == 'boss']
+    if bosses != [10503, 11622, 10432, 10508, 10505, 10507, 10901, 10502, 11261, 10504, 1853]:
+        problems.append(f'boss order {bosses}')
+    if rows[max(rows)]['kind'] != 'boss' or int(rows[max(rows)]['entry']) != 1853:
+        problems.append('Gandling is not the last row')
+    names = dict((int(leg), new_name) for new_name, leg in re.findall(
+        r"UPDATE `ai_dungeon_leg` SET `name` = '([a-z_]+)', `comment` = '[^']*' WHERE `plan` = 'scholomance' AND `leg` = (\d+)",
+        text))
+    if [names.get(leg) for leg in range(11)] != ['jandice_barov', 'rattlegore', 'vectus', 'ras_frostwhisper',
+                                                 'instructor_malicia', 'the_ravenian', 'lorekeeper_polkelt',
+                                                 'lady_illucia_barov', 'doctor_theolen_krastinov', 'lord_alexei_barov',
+                                                 'darkmaster_gandling']:
+        problems.append(f'the legs are not renamed in the new order: {names}')
+    if 'NOT PLAYED LIVE' not in text:
+        problems.append('the header does not say NOT PLAYED LIVE')
+    again, again_units = apply_migration(rows, units, text, 'scholomance', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in base.items()}
+    wrong[(1, 90)]['entry'] = 0
+    got, got_units = apply_migration(wrong, base_units, text, 'scholomance', source=name)
+    if got != wrong or sorted(map(repr, got_units)) != sorted(map(repr, base_units)):
+        problems.append('the migration is not guarded: it changed a plan whose layout is another one')
     return problems
 
 
