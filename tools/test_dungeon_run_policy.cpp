@@ -39242,7 +39242,7 @@ static void TestHopLandedBotUnderTheLandingOnTheLowerFloorIsMissing()
 
 static void TestHopLandedSlopedLandingWithAWalkablePathCounts()
 {
-    for (float pathYd : {8.0f, 25.0f})
+    for (float pathYd : {8.0f, 40.0f})
     {
         DungeonPlan plan = HopPlan(14, 1, 7.4f);
         Facts f;
@@ -39257,7 +39257,7 @@ static void TestHopLandedSlopedLandingWithAWalkablePathCounts()
         f.pointFloorZ = [](float, float, float z) { return z < 6.0f ? z : 7.4f; };
         std::size_t const row = r.step;
         Tick(r, f);
-        CHECK((r.step != row) == (pathYd <= 12.0f)); // 8 yd of walkable path: on the landing; 25 yd: still below it
+        CHECK((r.step != row) == (pathYd <= 25.0f)); // 8 yd of walkable path: on the landing; 40 yd: still below it
     }
 }
 
@@ -39357,6 +39357,127 @@ static void TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed()
         CHECK(o.find("Mage") == std::string::npos && o.find("Priest") == std::string::npos && o.find("Rogue") == std::string::npos);
     CHECK(r.note.find("Stayed at 0.5 1.0 5.0") != std::string::npos);
     CHECK(r.note.find("Mage") == std::string::npos && r.note.find("Priest") == std::string::npos && r.note.find("Rogue") == std::string::npos);
+}
+
+// Issue #1265 round 6. The crossing notes start with the row, not at the lead bot's arrival, and are taken on every tick, a fight
+// on the landing included.
+static void HopFight(Facts& f, bool on)
+{
+    f.anyInCombat = on;
+    f.leadInCombat = on;
+    f.units.clear();
+    if (on)
+        f.units = {Engaged(Unit(77, 7078, 6))};
+}
+
+static void TestHopCrossedFightStartsWhileThreeAreInTheAir()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    Run r = HopLanded(plan, f, {});
+    std::size_t const row = r.step;
+    MemberFact a = MemberAt("Mage", 13.5f, 1, 5, 0.5f);
+    MemberFact b = MemberAt("Priest", 9.0f, 1, 7, 5.0f);
+    MemberFact c = MemberAt("Rogue", 8.0f, 1, 7, 6.0f);
+    MemberFact d = MemberAt("Hunter", 7.0f, 1, 7, 7.0f);
+    b.airborne = c.airborne = d.airborne = true;
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), a, b, c, d};
+    HopFight(f, true); // the fight starts on the arrival tick with three still in the air
+    Tick(r, f);
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Priest", 14.5f, 1, 5, 0.5f),
+        MemberAt("Rogue", 13.0f, 1, 5, 1.0f), MemberAt("Hunter", 14.0f, 2, 5, 1.0f)};
+    Tick(r, f); // all landed: noted, still in the fight
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Mage", 19.0f, 1, 5, 5.0f), MemberAt("Priest", 8.0f, 1, 5, 6.0f),
+        MemberAt("Rogue", 11.0f, 1, 5, 3.0f), MemberAt("Hunter", 20.5f, 5, 5, 8.5f)}; // the fight scattered them
+    Tick(r, f);
+    HopFight(f, false);
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step != row); // done at once, no pause
+}
+
+// The live numbers (landing 5.0 -576.1 29.4; hunter 2.4 -576.7 30.0, priest 10.2 -576.3 29.9, mage 5.7 -572.4 29.7, rogue -1.5 -579.9
+// 29.2), shifted onto the test hop's landing (14,1,5): all landed, the fight began on the landing, it was over: the row is done.
+static void TestHopCrossedLiveNumbersAfterTheFightRowIsDone()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    Run r = HopLanded(plan, f, {});
+    std::size_t const row = r.step;
+    HopFight(f, true);
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Hunter", 14.0f, 1, 5, 0.0f), MemberAt("Priest", 14.5f, 1, 5, 0.5f),
+        MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Rogue", 13.0f, 1, 5, 1.0f)};
+    Tick(r, f); // the fight is on from the first landed tick
+    Tick(r, f);
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Hunter", 11.4f, 0.4f, 5.6f, 2.6f), MemberAt("Priest", 19.2f, 0.8f, 5.5f, 5.2f),
+        MemberAt("Mage", 14.7f, 4.7f, 5.3f, 3.7f), MemberAt("Rogue", 7.5f, -2.8f, 4.8f, 7.0f)};
+    HopFight(f, false);
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step != row);
+}
+
+// The lead bot's note is checked like the members': standing at the launch again takes it away, and a dead lead bot (a wipe) loses
+// every note; revived with the party at the launch the row is not done, nor is it after a replayed row.
+static void TestHopCrossedLeadAtTheLaunchAndAfterAWipeIsNotDone()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Priest", 14.5f, 1, 5, 0.5f), MemberAt("Stay", 0.5f, 1, 5, 14.0f)});
+    std::size_t const row = r.step;
+    Tick(r, f);
+    Tick(r, f);
+    CHECK(r.hopCrossed.size() == 3 && !r.hopCrossedAll); // the lead bot, the mage and the priest; Stay is still on the launch
+    f.leadX = 0.5f; // the lead bot on the launch side again
+    f.members[0] = MemberAt("Tanky", 0.5f, 1, 5, 0);
+    Tick(r, f);
+    CHECK(r.hopCrossed.count("Tanky") == 0 && !r.hopCrossedAll && r.step == row);
+    // The party wipes and is revived at the launch: nothing of the first pass stays noted.
+    f.leadX = 14;
+    f.members[0] = MemberAt("Tanky", 14, 1, 5, 0);
+    Tick(r, f);
+    CHECK(r.hopCrossed.size() == 3);
+    f.leadAlive = false;
+    f.members.clear();
+    Tick(r, f);
+    CHECK(r.hopCrossed.empty());
+    f.leadAlive = true;
+    f.leadX = 0.5f;
+    f.members = {MemberAt("Tanky", 0.5f, 1, 5, 0), MemberAt("Mage", 0.5f, 1, 5, 0), MemberAt("Priest", 0.5f, 1, 5, 0)};
+    for (int i = 0; i < 3; ++i)
+        Tick(r, f);
+    CHECK(r.hopCrossed.empty() && !r.hopCrossedAll && r.step <= row);
+}
+
+// A noted member knocked to the floor below the landing (2.4 yd lower, inside the 3 yd limit) keeps his note only with a fresh walkable
+// path to the landing point of at most 25 yd, which the glue reads for him (HopLandingPathWanted); none read there: not across.
+static void TestHopCrossedKnockedLowerNeedsAWalkablePath()
+{
+    for (int variant = 0; variant < 3; ++variant)
+    {
+        DungeonPlan plan = HopPlan(14, 1, 5);
+        Facts f;
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Stay", 0.5f, 1, 5, 14.0f)});
+        std::size_t const row = r.step;
+        Tick(r, f);
+        Tick(r, f);
+        CHECK(r.hopCrossed.count("Mage") == 1);
+        float lx = 0, ly = 0, lz = 0;
+        CHECK(!HopLandingPathWanted(r, "Mage", 5.0f, lx, ly, lz)); // noted and on the landing's height: no read
+        MemberFact mage = MemberAt("Mage", 12.0f, 1, 2.6f, 2.0f);
+        CHECK(HopLandingPathWanted(r, "Mage", 2.6f, lx, ly, lz) && lx == 14.0f && ly == 1.0f && lz == 5.0f); // the glue is asked to read
+        mage.landPathRead = variant != 2;
+        mage.landPathReaches = variant == 1;
+        mage.landPathLenYd = variant == 1 ? 20.0f : 0.0f;
+        f.members = {MemberAt("Tanky", 14, 1, 5, 0), mage, MemberAt("Stay", 0.5f, 1, 5, 14.0f)};
+        Tick(r, f);
+        CHECK((r.hopCrossed.count("Mage") == 1) == (variant != 0)); // read without a way: not across; a 20 yd path, or no read yet: kept
+        f.members[2] = MemberAt("Stay", 14.0f, 1, 5, 0.0f); // the last one lands: the row is done only with the mage across
+        Tick(r, f);
+        CHECK((r.step != row) == (variant != 0));
+    }
 }
 
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
@@ -114405,6 +114526,10 @@ int main()
     TestHopLandedSlopedLandingWithAWalkablePathCounts();
     TestHopLandedHoldEndsWhateverTheTickLength();
     TestHopLandedResendIsPerMemberAndARefusedOneIsLeftOut();
+    TestHopCrossedFightStartsWhileThreeAreInTheAir();
+    TestHopCrossedLiveNumbersAfterTheFightRowIsDone();
+    TestHopCrossedLeadAtTheLaunchAndAfterAWipeIsNotDone();
+    TestHopCrossedKnockedLowerNeedsAWalkablePath();
     TestHopCrossedFightOnTheLandingRowDoneAtOnce();
     TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed();
     TestWalkBackReplaysTheExactPoint();

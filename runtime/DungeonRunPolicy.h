@@ -188,6 +188,7 @@ constexpr float kHopGatherLeadYd = 1.5f;               // the lead bot stands wi
 constexpr float kLaunchSideDzYd = 3.0f;                // a member within this of the launch point's height is on the launch floor
 constexpr float kLandingSideDzYd = 1.5f;               // ... and standing on a floor within this of the landing point's floor height, on the landing side, he is on the landing
 constexpr float kCrossedWalkablePathYd = 25.0f;        // a member not yet noted on the far side with a walkable path of at most this to the lead bot counts as across
+constexpr float kNotedHeightYd = 1.2f;                 // a noted member standing more than this off the landing's height needs a fresh walkable path to it to stay noted
 constexpr float kCrossedFellBelowYd = 3.0f;            // a noted crossing ends when he stands this far below the landing's floor (he fell)
 constexpr float kCrossedTeleportedYd = 40.0f;          // ... or this far from the landing point (he was teleported)
 constexpr float kLandingWalkablePathYd = 12.0f;        // ... or, where the landing area slopes, with a fresh walkable path of at most this to the landing point
@@ -2134,6 +2135,12 @@ struct MemberFact
     // route says where the member stood when it was taken. A member still falling or thrown through the air is no fall to
     // rescue on depth until it has landed (a fall to a floor below is no proof either). Unread: false.
     bool airborne = false;
+    // Issue #1265 round 6: its own walk to the landing point of the exact hop under way (HopLandingPathWanted), read by the glue at most once per
+    // 2 s for a member not noted across, or noted but off the landing's height. landPathRead false: not read. Unread: false.
+    bool landPathRead = false;
+    bool landPathReaches = false;      // a complete navmesh path reaches the landing point
+    float landPathLenYd = 0.0f;        // ... and its length
+    std::uint32_t landPathAgeMs = 0;   // how long ago it was read
     // It is seated (a meal or drink aura up, or its stand state is not stand): a member revived away from the lead waits
     // for its drink to end before the bring (ReviveBringTick, kReviveBringStandMs at most). Unread: false (standing).
     bool resting = false;
@@ -11633,6 +11640,9 @@ inline void ForgetDeferredOpens(Run& r, std::uint32_t openEntry, std::size_t exc
 
 TB_RUN_FN void NextStep(Run& r, const std::string& note)
 {
+    r.hopCrossed.clear(); // issue #1265: the crossings noted for the row end with the row
+    r.hopCrossedRow = static_cast<std::size_t>(-1);
+    r.hopCrossedAll = false;
     // A run holding in escort mode past its plan has no step to move to: a late caller must not end the wait as `done`.
     if (r.untilHit || r.escortWait)
         return;
@@ -12836,6 +12846,9 @@ TB_RUN_FN bool HeldFightSkipAllowed(const Run& r)
 
 TB_RUN_FN bool Skip(Run& r)
 {
+    r.hopCrossed.clear(); // issue #1265: a skip leaves the row's crossing notes behind
+    r.hopCrossedRow = static_cast<std::size_t>(-1);
+    r.hopCrossedAll = false;
     // A run holding in escort mode past its plan has no step left to skip: a skip ends the wait (and the run) at once.
     if (r.escortWait)
     {
@@ -18319,6 +18332,13 @@ inline bool DirectResendAllowed(Run& r, const Facts& f, float x, float y, float 
 // short hop's landing is only a few yards wide). Another floor, or in the air, is neither: he is not sent over.
 enum class HopSide { Neither, Launch, Landing };
 
+// His own walk to the landing point (MemberFact::landPath*): fresh, complete, and no longer than `maxYd`.
+inline bool HopLandPathOk(const MemberFact& m, float maxYd)
+{
+    return m.landPathRead && m.landPathReaches && m.landPathAgeMs <= kFellWayFreshMs && std::isfinite(m.landPathLenYd) &&
+        m.landPathLenYd <= maxYd;
+}
+
 inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const MemberFact& m, const ExactHopLanding& hop)
 {
     std::size_t const launch = r.plan ? ExactLaunch(r.plan, row) : static_cast<std::size_t>(-1);
@@ -18342,17 +18362,21 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
     // the landing is neither.
     if (std::fabs(floorZ - hop.groundZ) <= kLandingSideDzYd)
         return HopSide::Landing;
+    if (HopLandPathOk(m, kLandingWalkablePathYd))
+        return HopSide::Landing;
     if (m.pathToLead && m.pathLeadKind == NavWay::Reaches && m.pathLeadAgeMs <= kFellWayFreshMs &&
         std::isfinite(m.pathLenYd) && m.pathLenYd <= kLandingWalkablePathYd)
         return HopSide::Landing;
     return HopSide::Neither;
 }
 
-// Issue #1265 round 5: the crossings noted per member and row (Run::hopCrossed), refreshed every policy tick while the exact hop's
-// crossing is on record (Run::notLandedRow): the lead bot at its arrival, a member the moment he reads landed (ExactHopMemberLanded
-// or the landing side of HopSideOf), or on the far side with a fresh walkable path of at most kCrossedWalkablePathYd. A note ends
-// when he is gone (dead, another map or copy), fell below the landing's floor, was teleported, or stands on the launch side again;
-// a new row starts a clean set. Sets Run::hopCrossedAll: the lead bot and every living member are noted.
+// Issue #1265 round 5/6: the crossings noted per member and row (Run::hopCrossed), refreshed at the top of every policy tick (a fight on
+// the landing included) from the row's start: the lead bot at its arrival on the landing, a member the moment he reads landed
+// (ExactHopMemberLanded, the landing side of HopSideOf) or stands nearer the landing than the launch with a fresh walkable path of at
+// most kCrossedWalkablePathYd to it (MemberFact::landPath*). A note ends when he is gone (dead, another map or copy), fell below the
+// landing's floor, was teleported, or stands on the launch side again (the lead bot too); a noted member off the landing's height
+// by more than kNotedHeightYd keeps it only with that fresh path. A new row, a finished row and a skip start a clean set; a dead lead
+// bot (a wipe) clears it. Sets Run::hopCrossedAll: the lead bot and every living member are noted.
 inline void HopCrossingTick(Run& r, const Facts& f)
 {
     r.hopCrossedAll = false;
@@ -18366,48 +18390,66 @@ inline void HopCrossingTick(Run& r, const Facts& f)
         r.hopCrossed.clear();
         r.hopCrossedRow = row;
     }
-    if (r.notLandedRow != row && r.hopCrossed.empty())
-        return; // the crossing has not begun
+    if (!f.leadAlive)
+    {
+        r.hopCrossed.clear(); // a corpse keeps no note, and a wipe starts the row over
+        return;
+    }
     const PlanStep& s = r.plan->steps[row];
     ExactHopLanding const hop = ExactHopLandingOf(s, f);
     if (!hop.groundValid)
         return;
-    // The lead bot: noted at its arrival on the landing, ended when it fell below it or was moved far off.
+    auto gone = [&](const MemberFact& m)
+    {
+        return m.offPlanMap || m.otherCopy ||
+            ai::PlanDistance(m.x, m.y, m.z, hop.x, hop.y, hop.z) > kCrossedTeleportedYd || m.z < hop.groundZ - kCrossedFellBelowYd;
+    };
+    // The lead bot: the same launch-side test as the members, from where it stands now.
     if (!f.carrier.empty())
     {
+        MemberFact lead;
+        lead.name = f.carrier;
+        lead.x = f.leadX;
+        lead.y = f.leadY;
+        lead.z = f.leadZ;
+        lead.airborne = f.leadFalling;
         float const leadLandingYd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, hop.x, hop.y, hop.z);
         if (leadLandingYd <= kArriveYd && !f.leadFalling)
             r.hopCrossed.insert(f.carrier);
-        else if (f.leadFalling || leadLandingYd > kCrossedTeleportedYd || f.leadZ < hop.groundZ - kCrossedFellBelowYd)
+        else if (f.leadFalling || gone(lead) || HopSideOf(r, f, row, lead, hop) == HopSide::Launch)
             r.hopCrossed.erase(f.carrier);
     }
     std::set<std::string> present;
+    std::size_t const launch = ExactLaunch(r.plan, row);
     for (const MemberFact& m : f.members)
     {
         if (m.name.empty() || m.name == f.carrier)
             continue;
         present.insert(m.name);
-        bool const gone = m.offPlanMap || m.otherCopy ||
-            ai::PlanDistance(m.x, m.y, m.z, hop.x, hop.y, hop.z) > kCrossedTeleportedYd || m.z < hop.groundZ - kCrossedFellBelowYd;
         HopSide const side = HopSideOf(r, f, row, m, hop);
-        if (gone || side == HopSide::Launch)
+        if (gone(m) || side == HopSide::Launch)
         {
             r.hopCrossed.erase(m.name);
             continue;
         }
+        bool const nearLanding = launch != static_cast<std::size_t>(-1) &&
+            ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) <
+            ai::PlanDistance(m.x, m.y, 0.0f, r.plan->steps[launch].x, r.plan->steps[launch].y, 0.0f);
+        bool const offHeight = std::fabs(m.z - hop.groundZ) > kNotedHeightYd;
         if (r.hopCrossed.count(m.name))
-            continue;
-        bool across = !m.airborne && (ExactHopMemberLanded(m, hop) || side == HopSide::Landing);
-        if (!across && !m.airborne && m.pathToLead && m.pathLeadKind == NavWay::Reaches && m.pathLeadAgeMs <= kFellWayFreshMs &&
-            std::isfinite(m.pathLenYd) && m.pathLenYd <= kCrossedWalkablePathYd)
         {
-            std::size_t const launch = ExactLaunch(r.plan, row);
-            if (launch != static_cast<std::size_t>(-1))
-            {
-                const PlanStep& l = r.plan->steps[launch];
-                across = ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) < ai::PlanDistance(m.x, m.y, 0.0f, l.x, l.y, 0.0f);
-            }
+            // Off the landing's height (knocked to a lower floor): kept only with a fresh walkable path to the landing; with no read
+            // yet the host's read (HopLandingPathWanted) is awaited.
+            if (offHeight && m.landPathRead && m.landPathAgeMs <= kFellWayFreshMs && !HopLandPathOk(m, kCrossedWalkablePathYd))
+                r.hopCrossed.erase(m.name);
+            continue;
         }
+        bool across = !m.airborne && (ExactHopMemberLanded(m, hop) || side == HopSide::Landing);
+        if (!across && !m.airborne && nearLanding && HopLandPathOk(m, kCrossedWalkablePathYd))
+            across = true;
+        if (!across && !m.airborne && nearLanding && m.pathToLead && m.pathLeadKind == NavWay::Reaches &&
+            m.pathLeadAgeMs <= kFellWayFreshMs && std::isfinite(m.pathLenYd) && m.pathLenYd <= kCrossedWalkablePathYd)
+            across = true;
         if (across)
             r.hopCrossed.insert(m.name);
     }
@@ -18418,6 +18460,25 @@ inline void HopCrossingTick(Run& r, const Facts& f)
         if (!m.name.empty() && m.name != f.carrier && !r.hopCrossed.count(m.name))
             all = false;
     r.hopCrossedAll = all;
+}
+
+// The glue's cue (Issue #1265 round 6): while an exact hop's row is under way, which member's walk to the landing point it reads
+// (MemberFact::landPath*, at most once per 2 s a member): every member not noted across, or noted but off the landing's height.
+TB_RUN_FN bool HopLandingPathWanted(const Run& r, const std::string& name, float botZ, float& x, float& y, float& z)
+{
+    if (!r.plan || r.state != State::Running)
+        return false;
+    std::size_t const row = CrossingRow(r);
+    if (row >= r.plan->steps.size() || !r.plan->steps[row].exactLaunch || r.plan->steps[row].kind != PlanStepKind::MoveDirect)
+        return false;
+    const PlanStep& s = r.plan->steps[row];
+    bool const noted = r.hopCrossedRow == row && r.hopCrossed.count(name) != 0;
+    if (noted && std::fabs(botZ - s.z) <= kNotedHeightYd)
+        return false;
+    x = s.x;
+    y = s.y;
+    z = s.z;
+    return true;
 }
 
 // Review r7/r8, issue #1265: a crossing with a record (Run::notLandedRow: a follower's hold refused as not-landed, or every
@@ -39728,7 +39789,7 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     if (r.hopCrossedAll && s.exactLaunch && s.kind == PlanStepKind::MoveDirect && r.hopCrossedRow == r.step && !f.raid.on)
     {
         r.notLandedRow = static_cast<std::size_t>(-1);
-        NoteReached(r, f, r.step);
+        NoteCheckpoint(r, r.step); // the lead bot may stand some yards off the landing point: the row's checkpoint all the same
         NextStep(r, "arrived");
         return;
     }
