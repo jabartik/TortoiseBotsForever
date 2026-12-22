@@ -68,35 +68,105 @@ static void TestDecisionNames()
     CHECK(std::string(HireDeletionDecisionName(HireDeletionDecision::RefusedAccountMismatch)).find("differs") != std::string::npos);
 }
 
-// Issue #1314: the core deletes a leaving member's `group_member` row asynchronously, and the character deletion
-// reads that row synchronously. A row that is still there makes the core remove the already removed member from its
-// group a second time, and a party of two then disbands under the hire that stays. The deletion therefore waits until
-// the row is gone, and never runs over a stale row of a live group, not even when the abandon time is over.
-// Arguments: read answered, row present, row's group live, still a member of it, abandon time over.
-static void TestGroupRowBeforeDeletion()
+// Issue #1314: one state machine for the end of a dismissed hire's character: settle out of the group, read the
+// `group_member` row through the async queue, delete, verify that the character is gone, only then drop the ledger row.
+// Every "not now" is the same answer: keep the ledger and try again. Facts are built per case from a quiet baseline.
+static DeletionFacts Facts(DeletionPhase phase)
 {
-    // No row: nothing to wait for.
-    CHECK(DecideGroupRowBeforeDelete(true, false, false, false, false) == GroupRowStep::Delete);
-    CHECK(DecideGroupRowBeforeDelete(true, false, false, false, true) == GroupRowStep::Delete);
-    // A row for a group the character already left (the delete has not landed yet), or for a group that is gone.
-    CHECK(DecideGroupRowBeforeDelete(true, true, true, false, false) == GroupRowStep::Wait);
-    CHECK(DecideGroupRowBeforeDelete(true, true, false, false, false) == GroupRowStep::Wait);
-    // Still a member of the live group: leave it the normal way first, then wait for the row.
-    CHECK(DecideGroupRowBeforeDelete(true, true, true, true, false) == GroupRowStep::RemoveFirst);
-    // The abandon time is over: a row of a group that is gone is harmless (the core finds no group); a STALE row of a
-    // live group is removed by the module itself, never left to the core's deletion; a member of the live group is kept.
-    CHECK(DecideGroupRowBeforeDelete(true, true, false, false, true) == GroupRowStep::Delete);
-    CHECK(DecideGroupRowBeforeDelete(true, true, true, false, true) == GroupRowStep::DropStaleRow);
-    CHECK(DecideGroupRowBeforeDelete(true, true, true, true, true) == GroupRowStep::Keep);
-    // A read that did not answer is not "no row": it is asked again, and after the limit the ledger row is kept.
-    CHECK(DecideGroupRowBeforeDelete(false, false, false, false, false) == GroupRowStep::Wait);
-    CHECK(DecideGroupRowBeforeDelete(false, false, false, false, true) == GroupRowStep::Keep);
-    // Whatever the other facts say, no combination before the limit deletes over a row that may belong to a live group.
-    for (int row = 0; row <= 1; ++row)
-        for (int live = 0; live <= 1; ++live)
-            for (int member = 0; member <= 1; ++member)
-                if (row && live)
-                    CHECK(DecideGroupRowBeforeDelete(true, true, live, member, false) != GroupRowStep::Delete);
+    DeletionFacts facts;
+    facts.phase = phase;
+    return facts;
+}
+
+static void TestSettleThenRead()
+{
+    // Out of the group for less than the settle time: the queued group writes may not have landed.
+    CHECK(DecideDeletionStep(Facts(DeletionPhase::Settle)) == DeletionAction::Wait);
+    DeletionFacts settled = Facts(DeletionPhase::Settle);
+    settled.settled = true;
+    CHECK(DecideDeletionStep(settled) == DeletionAction::StartRead);
+    CHECK(kDeletionSettleSeconds == 2);
+}
+
+static void TestReadStates()
+{
+    DeletionFacts f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Pending;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.abandonOver = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Keep);   // never answered: the ledger stays
+    // A failed read is not "no row": asked again, and after the limit the ledger stays.
+    f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Failed;
+    CHECK(DecideDeletionStep(f) == DeletionAction::StartRead);
+    f.abandonOver = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Keep);
+}
+
+static void TestAnsweredRow()
+{
+    DeletionFacts f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Answered;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Delete);                       // no row
+    f.rowPresent = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Delete);                       // a row of a group that is gone
+    f.groupLive = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::DropStaleRow);                // stale row of a live party: never left to the core
+    f.stillMember = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Hold);                         // still in it and the removal is not safe
+    f.removalSafe = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::RemoveFromGroup);
+    // More than one database worker: the queue order is not a proof, so the answer waits a fixed time first.
+    f.callbackWaitOver = false;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    // A hold has no limit: the party belongs to others and the next start tries again.
+    f.callbackWaitOver = true;
+    f.removalSafe = false;
+    f.abandonOver = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Hold);
+}
+
+static void TestRemovalSafety()
+{
+    CHECK(!RemovalLeavesOthersGrouped(0, false));
+    CHECK(!RemovalLeavesOthersGrouped(1, false));   // a saved party with one player back: the core would disband it
+    CHECK(RemovalLeavesOthersGrouped(2, false));
+    CHECK(RemovalLeavesOthersGrouped(1, true));     // only the hire's own player and hires: nobody else to lose
+    CHECK(RemovalLeavesOthersGrouped(0, true));
+}
+
+static void TestVerifyBeforeLedger()
+{
+    DeletionFacts f = Facts(DeletionPhase::Verify);
+    f.presence = CharacterPresence::Present;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.presence = CharacterPresence::Unknown;                                      // a failed read never counts as gone
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.abandonOver = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Keep);
+    f.presence = CharacterPresence::Present;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Keep);
+    f.presence = CharacterPresence::Gone;
+    CHECK(DecideDeletionStep(f) == DeletionAction::DropLedger);
+}
+
+// A normal dismissal, step by step: the row is gone, so nothing but the settle time delays it.
+static void TestNormalDismissalWalk()
+{
+    DeletionFacts f = Facts(DeletionPhase::Settle);
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.settled = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::StartRead);
+    f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Pending;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.read = RowRead::Answered;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Delete);
+    f = Facts(DeletionPhase::Verify);
+    f.presence = CharacterPresence::Present;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.presence = CharacterPresence::Gone;
+    CHECK(DecideDeletionStep(f) == DeletionAction::DropLedger);
 }
 
 int main()
@@ -107,7 +177,12 @@ int main()
     TestAccountNotManaged();
     TestAccountMismatch();
     TestDecisionNames();
-    TestGroupRowBeforeDeletion();
+    TestSettleThenRead();
+    TestReadStates();
+    TestAnsweredRow();
+    TestRemovalSafety();
+    TestVerifyBeforeLedger();
+    TestNormalDismissalWalk();
     std::printf("hire deletion policy: %d checks passed\n", checks);
     return 0;
 }

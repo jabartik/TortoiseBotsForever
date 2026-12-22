@@ -68,28 +68,33 @@ def main():
     # of three lost its second hire. The deletion only runs behind the row check, and no re-invite exists: the dismissal
     # rules on a real disband stay the ones above.
     check(lifecycle.count("Player::DeleteFromDB(") == 1, "the character is deleted at exactly one place")
+    check(lifecycle.count("RemoveMember(guid)") == 1 and lifecycle.count("DELETE FROM `group_member`") == 1,
+          "a hire is taken out of a party, or a stale row dropped, at exactly one place each")
     process_body = lifecycle.split("bool HireLifecycle::ProcessDeletion", 1)[1].split("\nvoid HireLifecycle::", 1)[0]
-    check(process_body.index("DecideGroupRowBeforeDelete(") < process_body.index("Player::DeleteFromDB("),
-          "DeleteFromDB is only reached behind the group-row decision")
-    check("COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member`" in process_body and "rowResult != nullptr" in process_body,
-          "the row is read with an aggregate, so no answer is a failed read and not 'no row'")
-    check("std::chrono::milliseconds(250)" in process_body, "the row is read at most four times a second")
-    wait_part = process_body.split("rowStep == GroupRowStep::Wait", 1)[1].split("}", 1)[0]
-    check("return false;" in wait_part, "a row (or read) not settled yet makes the deletion wait: the Wait step returns not done")
-    keep_part = process_body.split("rowStep == GroupRowStep::Keep", 1)[1].split("return true;", 1)[0]
-    check("TC_LOG_WARN" in keep_part, "past the limit with nothing safe left the character and its ledger row stay, with a warning")
-    check(process_body.index("rowStep == GroupRowStep::Wait") < process_body.index("SELECT `character_account_id`"),
-          "the throttled row check sits before the other reads, so a waiting hire costs one read per check")
-    check("now - entry.groupRowWaitSince >= kDeletionAbandonAfterSec" in process_body,
-          "the abandon time of the wait counts from the first wait")
-    # A transferred character a stale ledger entry names: the group is touched only behind the ownership checks.
+    check("DecideDeletionStep(facts)" in process_body, "the whole end of the character runs through the state machine")
     guard = process_body.index("decision != HireDeletionDecision::Allowed")
-    check(process_body.index("liveGroup->RemoveMember(guid)") > guard,
-          "a character still in its party leaves it only after the ledger, managed-account and ownership checks")
-    check(process_body.index("DELETE FROM `group_member` WHERE `memberGuid`") > guard,
-          "a stale group row is removed only after the ledger, managed-account and ownership checks")
-    check(process_body.index("DELETE FROM `group_member` WHERE `memberGuid`") < process_body.index("Player::DeleteFromDB("),
-          "the stale row is gone (and checked) before the character is deleted")
+    for needle in ["Player::DeleteFromDB(", "liveGroup->RemoveMember(guid)", "DELETE FROM `group_member`"]:
+        check(process_body.index(needle) > guard,
+              needle + " runs only after the ledger, managed-account and ownership checks (a transferred character is never touched)")
+    check(process_body.index("DecideDeletionStep(facts)") < process_body.index("SELECT COUNT(*), COALESCE(MAX(`account`), 0)"),
+          "the quick waits return before the validation reads")
+    check("AsyncQuery(" in lifecycle and "g_rowCallbacks.ProcessReadyCallbacks();" in lifecycle,
+          "the row is read through the async queue, the answer comes in the world tick")
+    check("COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member`" in lifecycle, "the row read is an aggregate: no answer is a failed read")
+    check("COUNT(*), COALESCE(MAX(`account`), 0) FROM `characters`" in process_body and "if (!character)\n        return false;" in process_body,
+          "a failed character read never counts as gone")
+    # The ledger row goes only after a later read shows the character row gone.
+    delete_at = process_body.index("Player::DeleteFromDB(")
+    check("DELETE FROM `tb_hire`" not in process_body[delete_at:], "DeleteFromDB is not followed by the ledger delete")
+    check("case DeletionAction::DropLedger:" in process_body and
+          "DELETE FROM `tb_hire`" in process_body.split("case DeletionAction::DropLedger:", 1)[1].split("return true;", 1)[0],
+          "the ledger row goes in the DropLedger step, after the Verify read")
+    hold_part = process_body.split("case DeletionAction::Hold:", 1)[1].split("return false;", 1)[0]
+    check("holdLogged" in hold_part and "kDeletionHoldRetrySeconds" in hold_part, "a hold logs once per hire and retries every 30 s")
+    check("case DeletionAction::Wait:\n            entry.nextCheck = quick;\n            return false;" in process_body,
+          "a Wait returns not done (a Wait turned into a break would fall into the checks)")
+    check("kDeletionExtraWorkerWaitSeconds" in process_body and "CharacterDatabase.WorkerThreads" in lifecycle,
+          "more than one database worker adds the fixed wait after the answer")
     for gone in ["DecideHireOnDisband", "DrainRegroups", "QueueRegroup", "IsRegroupPending", "PendingRegroup"]:
         check(gone not in lifecycle and gone not in header, "no re-invite is left: " + gone)
     check("ShouldDismissHireOnDisband(record.commandState)" in

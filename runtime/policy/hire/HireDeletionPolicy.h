@@ -44,40 +44,85 @@ inline HireDeletionDecision DecideHireDeletion(bool hireLedgerRow, bool accountI
     return HireDeletionDecision::Allowed;
 }
 
-// Issue #1314: before a dismissed hire's character is deleted, its `group_member` row. The core deletes that row
-// asynchronously when a member leaves a party, and Player::DeleteFromDB reads it synchronously: a row that is still
-// there makes the core remove the character from its group AGAIN, and a party of two then disbands under the hire
-// that stays. So the deletion waits for the row to go, and DeleteFromDB never runs over a stale row of a live group.
-//  - Delete: no row, or a row of a group that is gone (the core then finds no group): delete;
-//  - Wait: the row (or the read) is not settled yet: ask again later;
-//  - RemoveFirst: the character really is a member of the live group: leave it the normal way, then wait;
-//  - DropStaleRow: the abandon time is over and the row of a live group still names a character that is not in it:
-//    delete that one row ourselves, check that it is gone, then delete the character;
-//  - Keep: the abandon time is over and nothing safe is left (the read never answered, or the character still sits in
-//    the live group): the character stays and the ledger row stays for the next start.
-// `readAnswered` is false when the read gave no answer at all (an aggregate always answers, so no answer is a failure).
-// The group mutations (RemoveFirst, DropStaleRow) run only after the ledger, managed-account and ownership checks.
-enum class GroupRowStep : uint8_t
+// Issue #1314: the end of a dismissed hire's character is ONE state machine, because the core's character deletion
+// (Player::DeleteFromDB) reads the `group_member` row synchronously while the party's own writes (the INSERT when he
+// joined, the DELETE when he left) are still in the ASYNC queue: a row it finds makes the core remove the character from
+// his party again, and a party that has too few linked members disbands under the others. So:
+//   Settle  - wait until he has been out of the live group for kDeletionSettleSeconds;
+//   Read    - read the row through the async queue (queued after the party's writes; with ONE database worker the queue
+//             is first in, first out, so the answer comes after them; with more workers a fixed wait follows the answer);
+//   Verify  - after the delete, read until the character row is gone; only then the ledger row goes.
+// Every "not now" is the same answer: keep the ledger row and try again (Wait soon, Hold in 30 s, Keep: next start).
+// The group mutations (RemoveFromGroup, DropStaleRow) and Delete run only after the ledger, managed-account and
+// ownership checks; there is no other path to DeleteFromDB or RemoveMember.
+constexpr int kDeletionSettleSeconds = 2;
+constexpr int kDeletionExtraWorkerWaitSeconds = 5;
+constexpr int kDeletionHoldRetrySeconds = 30;
+
+enum class DeletionPhase : uint8_t { Settle, Read, Verify };
+enum class RowRead : uint8_t { None, Pending, Failed, Answered };
+enum class CharacterPresence : uint8_t { Present, Gone, Unknown };
+
+enum class DeletionAction : uint8_t
 {
-    Delete,
-    Wait,
-    RemoveFirst,
-    DropStaleRow,
-    Keep,
+    Wait,            // try again at the next quick check
+    Hold,            // removing him would disband a party of others: look again in kDeletionHoldRetrySeconds
+    StartRead,       // queue the async row read
+    RemoveFromGroup, // he is still a member of a live party and the removal is safe: leave it the normal way, settle again
+    DropStaleRow,    // the row names a live party he is not in: delete that one row, settle again
+    Delete,          // Player::DeleteFromDB
+    DropLedger,      // the character is gone: the ledger row goes, the entry is done
+    Keep,            // give up for now: character and ledger row stay, the next start recovers it
 };
 
-inline GroupRowStep DecideGroupRowBeforeDelete(bool readAnswered, bool rowPresent, bool groupLive, bool stillMember,
-    bool abandonTimeOver)
+struct DeletionFacts
 {
-    if (!readAnswered)
-        return abandonTimeOver ? GroupRowStep::Keep : GroupRowStep::Wait;
-    if (!rowPresent)
-        return GroupRowStep::Delete;
-    if (groupLive && stillMember)
-        return abandonTimeOver ? GroupRowStep::Keep : GroupRowStep::RemoveFirst;
-    if (groupLive)
-        return abandonTimeOver ? GroupRowStep::DropStaleRow : GroupRowStep::Wait;
-    return abandonTimeOver ? GroupRowStep::Delete : GroupRowStep::Wait;
+    DeletionPhase phase = DeletionPhase::Settle;
+    bool settled = false;           // out of the live group for the settle time
+    RowRead read = RowRead::None;
+    bool rowPresent = false;        // the answered row exists
+    bool groupLive = false;         // the row's party exists in memory
+    bool stillMember = false;       // and still lists him
+    bool removalSafe = false;       // RemovalLeavesOthersGrouped
+    bool callbackWaitOver = true;   // more than one database worker: the fixed wait after the answer
+    bool abandonOver = false;       // the limit of this wait
+    CharacterPresence presence = CharacterPresence::Unknown;
+};
+
+inline DeletionAction DecideDeletionStep(DeletionFacts const& f)
+{
+    switch (f.phase)
+    {
+        case DeletionPhase::Verify:
+            if (f.presence == CharacterPresence::Gone)
+                return DeletionAction::DropLedger;
+            return f.abandonOver ? DeletionAction::Keep : DeletionAction::Wait;
+        case DeletionPhase::Settle:
+            return f.settled ? DeletionAction::StartRead : DeletionAction::Wait;
+        case DeletionPhase::Read:
+            break;
+    }
+    if (f.read == RowRead::None)
+        return DeletionAction::StartRead;
+    if (f.read == RowRead::Pending)
+        return f.abandonOver ? DeletionAction::Keep : DeletionAction::Wait;
+    if (f.read == RowRead::Failed)
+        return f.abandonOver ? DeletionAction::Keep : DeletionAction::StartRead;
+    if (!f.callbackWaitOver)
+        return DeletionAction::Wait;
+    if (!f.rowPresent || !f.groupLive)
+        return DeletionAction::Delete;
+    if (f.stillMember)
+        return f.removalSafe ? DeletionAction::RemoveFromGroup : DeletionAction::Hold;
+    return DeletionAction::DropStaleRow;
+}
+
+// Taking a member out of a live party disbands it when fewer than two members stay linked (the core's rule), and a
+// disband deletes the party for everybody: so a hire leaves a party only when at least two others are linked now, or
+// nobody but the hire's own player and hires is in it.
+inline bool RemovalLeavesOthersGrouped(unsigned othersLinked, bool onlyOwnerAndHires)
+{
+    return othersLinked >= 2 || onlyOwnerAndHires;
 }
 
 inline char const* HireDeletionDecisionName(HireDeletionDecision decision)

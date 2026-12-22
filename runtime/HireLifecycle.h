@@ -2,6 +2,7 @@
 
 // pi-lens-ignore: clang:pp_file_not_found
 #include "ObjectGuid.h"
+#include "runtime/policy/hire/HireDeletionPolicy.h"
 #include "runtime/policy/hire/HireDeparturePolicy.h"
 
 #include <chrono>
@@ -164,11 +165,14 @@ private:
         // Set once the bounded retry escalated to an explicit Headless stop
         // request, so a stuck session is not spammed and is abandoned instead.
         bool stopRequested = false;
-        // Issue #1314: the character still has a `group_member` row (the core deletes it asynchronously): the row is
-        // read again at most four times a second until it is gone. The time of the first wait (0 = not waited yet)
-        // starts the abandon time of that wait.
-        time_t groupRowWaitSince = 0;
-        std::chrono::steady_clock::time_point nextGroupRowCheck{};
+        // Issue #1314: where the deletion stands (runtime/policy/hire/HireDeletionPolicy.h): the settle time starts
+        // when the hire is first seen offline, `episodeStart` is the start of the current wait (0 = none) that the
+        // abandon time counts from, `nextCheck` throttles every phase (250 ms, or 30 s for a hold).
+        DeletionPhase phase = DeletionPhase::Settle;
+        time_t settleSince = 0;
+        time_t episodeStart = 0;
+        bool holdLogged = false;
+        std::chrono::steady_clock::time_point nextCheck{};
     };
 
     enum class DismissalReason { MasterLeft, Disbanded, Removed, EnteredBattleground };

@@ -12,7 +12,7 @@ relates_to:
 
 # Mercenary Hiring & Recruiter Settings
 
-A player hires a temporary companion at a `<Mercenary Hire>` recruiter in an inn. The companion is a new character on a hire account, levelled and geared to the request, and it joins the hirer's party. When the hire ends — the owner logs it out, the hirer leaves the party, the disconnect grace expires, or a battleground is entered — the character is deleted, so a hire never becomes a permanent bot. A hire sent away with `.bot logout` or `.bot remove`, or kicked, leaves alone: the other hires and a friend in the party stay.
+A player hires a temporary companion at a `<Mercenary Hire>` recruiter in an inn. The companion is a new character on a hire account, levelled and geared to the request, and it joins the hirer's party. When the hire ends — the owner logs it out, the hirer leaves the party, the disconnect grace expires, or a battleground is entered — the character is deleted, so a hire never becomes a permanent bot. A hire sent away with `.bot logout` or `.bot remove`, or kicked, leaves alone: the other hires and a friend in the party stay. The dismissed character is deleted about two seconds later, once the database has settled the party's saved rows; with `CharacterDatabase.WorkerThreads` above 1 the deletion waits five seconds more.
 
 The fast path, `.bot hire`, works anywhere only when `AiPlayerbot.HireAnywhere = 1`; by default the chat command points the player at a recruiter. See [Roster and character commands](../../play/commands/roster-and-hiring.md#hiring-a-companion) for the words.
 
