@@ -19,6 +19,8 @@
 #include "Player.h"
 #include "SharedDefines.h"
 
+#include "playerbot/PlayerbotAIConfig.h"    // the sLog of the module's host files
+
 #include <algorithm>
 #include <vector>
 
