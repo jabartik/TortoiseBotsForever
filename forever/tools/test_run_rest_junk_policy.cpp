@@ -194,6 +194,32 @@ static void TestRunGate()
     CHECK(!ai::RestJunkMayRun(bound));
 }
 
+// A bound member handed to a player with `.tb master` during the run, then the next rest.
+static void TestHandedOverMidRun()
+{
+    ai::RestJunkBotFacts b;
+    b.hostBot = true;
+    b.alive = true;
+    b.testOrPoolAccount = true;
+    auto cleaned = [&b](ai::RestJunkHolders const& holders)
+    {
+        b.playersBot = ai::RestJunkPlayersBot(holders);
+        return ai::RestJunkBotMayBeCleaned(b);
+    };
+    ai::RestJunkHolders holders;                    // the server's own at the first rest
+    CHECK(cleaned(holders));
+    holders.commander = true;                       // handed over mid-run
+    CHECK(!cleaned(holders));
+    holders = {};
+    holders.master = true;                          // the host master alone names a player
+    CHECK(!cleaned(holders));
+    holders = {};
+    holders.beforeRun = true;
+    CHECK(!cleaned(holders));
+    holders = {};
+    CHECK(cleaned(holders));                        // handed back: asked again at every rest
+}
+
 static void TestBotGate()
 {
     ai::RestJunkBotFacts b;
@@ -233,6 +259,7 @@ int main()
     TestPlanSkipsWhatItMustKeep();
     TestRunGate();
     TestBotGate();
+    TestHandedOverMidRun();
     std::printf("run rest junk policy: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
