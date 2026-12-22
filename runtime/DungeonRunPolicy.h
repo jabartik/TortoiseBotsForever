@@ -21006,8 +21006,9 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
         // on the party's point, and the walk back goes there, not to the firing stand in front of the pack.
         hitFromStand2d = std::hypot(hitMember->x - anchor->x, hitMember->y - anchor->y);
         hitDz = hitMember->z - anchor->z;
-        hitOffStand = hitFromStand2d > RowStepOffYd(Current(r) ? *Current(r) : *st) ||
-            std::fabs(hitDz) > kStandHoldRecallDz;
+        // step_off_yd is the TANK's allowance at its stand: a member is back at the fight point (or the stand) only inside the
+        // live line's kHoldReturnYd, so a member knocked back to the firing stand is recalled however far the row lets the tank stand off.
+        hitOffStand = hitFromStand2d > kHoldReturnYd || std::fabs(hitDz) > kStandHoldRecallDz;
     }
     bool const recallMemberHit = recallKeyOn && memberHit && hitMember && r.standHoldRecallName == hitMember->name;
     if (recallMemberHit && !hitOffStand)
@@ -35473,9 +35474,15 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             return nullptr;
         }
         r.standStepOffGuid = 0; // the point moved past the bound: no walk of the row's is owed any more
-        if (!WalkTo(r, f, st->x, st->y, st->z, false, dt, order, kArriveYd, bodyRow) && r.state == State::Running)
-            r.note = "back to the stand for the patrol pull of " + std::to_string(pick->entry);
-        return nullptr;
+        if (!WalkTo(r, f, st->x, st->y, st->z, false, dt, order, kArriveYd, bodyRow))
+        {
+            if (r.state == State::Running)
+                r.note = "back to the stand for the patrol pull of " + std::to_string(pick->entry);
+            return nullptr;
+        }
+        // WalkTo counts the tank as arrived (kArriveYd, wider than a row's tighter step_off_yd) and sends nothing: it IS at the
+        // stand. One distance for "at the stand" in this gate: it goes on to the assist clearance and the shot, never held with no
+        // movement order and no way out.
     }
     float otherPathYd = -1.0f;
     bool otherNearPath = false;
