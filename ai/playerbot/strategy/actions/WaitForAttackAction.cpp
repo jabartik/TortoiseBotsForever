@@ -2,11 +2,15 @@
 #include "playerbot/playerbot.h"
 #include "WaitForAttackAction.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
+#include "playerbot/GroupMembers.h"
+#include "host/run/TbRunPlan.h"
 
 namespace ai
 {
     // dmn-r9c: defined in ReachTargetActions.cpp (the stand-pull leash glue).
     bool StandPullSafeDistanceWalkOffFor(PlayerbotAI* ai, Player* bot);
+    // Also there: the idle enemies round the bot, for the walk's choice.
+    void WaitStepIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<WaitStepPack>& out);
 }
 
 using namespace ai;
@@ -20,6 +24,7 @@ bool WaitForAttackKeepSafeDistanceAction::Execute(Event& event)
     LeashSourceScope const leashScope(*this, StandLeashSource::SafeDistance);
 
     Unit* target = AI_VALUE(Unit*, "current target");
+    Unit* const enemy = target;
 
     if (target && !target->IsStopped() && target->GetVictim() && target->GetVictim()->IsStopped())
         target = target->GetVictim();
@@ -27,12 +32,26 @@ bool WaitForAttackKeepSafeDistanceAction::Execute(Event& event)
 
     if (target && target->IsAlive())
     {
+        uint32 const now = WorldTimer::getMSTime();
+        if (!WaitStepSearchDue(lastSearchMs, now))
+            return false;
+        lastSearchMs = now;
+
+        std::vector<WaitStepPack> packs;
+        WaitStepIdlePacksRead(ai, bot, packs);
+
+        // Already out of harm's way: no step at all.
+        float const meleeReach = enemy->GetMeleeRange(bot) + ATTACK_DISTANCE;
+        StandPullWalkPoint const here{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+        if (WaitStepSafeHere(enemy->GetVictim() == bot, bot->GetExactDist(enemy), meleeReach, here, packs))
+            return false;
+
         const float safeDistance = std::max(float(((target)->GetMeleeRange(bot) + 0.0f) + ATTACK_DISTANCE), WaitForAttackStrategy::GetSafeDistance());
         const float safeDistanceThreshold = WaitForAttackStrategy::GetSafeDistanceThreshold();
 
         // Find the best point around the target.
-        const WorldPosition bestPoint = GetBestPoint(target, (safeDistance - safeDistanceThreshold), safeDistance);
-        if (bestPoint)
+        WorldPosition bestPoint;
+        if (GetBestPoint(target, enemy, (safeDistance - safeDistanceThreshold), safeDistance, packs, bestPoint))
         {
             // Move to the best point
             return MoveTo(bestPoint.GetMapId(), bestPoint.getX(), bestPoint.getY(), bestPoint.getZ(), false, false, false, true);
@@ -42,69 +61,92 @@ bool WaitForAttackKeepSafeDistanceAction::Execute(Event& event)
     return false;
 }
 
-const ai::WorldPosition WaitForAttackKeepSafeDistanceAction::GetBestPoint(Unit* target, float minDistance, float maxDistance) const
+// The side the party came from, seen from the target: the run's stand where a stand pull holds one, else the middle of the
+// other members that are not in the enemy's melee. With neither, the bot's own side.
+float WaitForAttackKeepSafeDistanceAction::PartySideAngle(Unit* target, Unit* enemy, float meleeReach) const
 {
-    const Map* map = target->GetMap();
+    const WorldPosition targetPosition(target);
+
+    StandPullLeash leash;
+    bool tankFighting = false;
+    uint64_t tankTarget = 0;
+    if (TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget) && leash.on)
+        return targetPosition.GetAngleTo(WorldPosition(bot->GetMapId(), leash.x, leash.y, leash.z));
+
+    float x = 0.0f, y = 0.0f;
+    uint32 count = 0;
+    if (bot->GetGroup())
+    {
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        {
+            if (!member || member == bot || !member->IsAlive() || member->GetMap() != bot->GetMap() ||
+                member->GetExactDist(enemy) <= meleeReach)
+                continue;
+            x += member->GetPositionX();
+            y += member->GetPositionY();
+            ++count;
+        }
+    }
+
+    if (!count)
+        return targetPosition.GetAngleTo(WorldPosition(bot));
+
+    return targetPosition.GetAngleTo(WorldPosition(bot->GetMapId(), x / count, y / count, bot->GetPositionZ()));
+}
+
+bool WaitForAttackKeepSafeDistanceAction::GetBestPoint(Unit* target, Unit* enemy, float minDistance, float maxDistance,
+    std::vector<WaitStepPack> const& packs, WorldPosition& out) const
+{
     const WorldPosition botPosition(bot);
     const WorldPosition targetPosition(target);
-    const int8 startDir = urand(0, 1) * 2 - 1;
-    const float radiansIncrement = (5.0f / 180.0f) * (M_PI_F);
-    const float startAngle = targetPosition.GetAngleTo(botPosition) + urand(0.f,radiansIncrement) * startDir;
     const float distance = frand(minDistance, maxDistance);
     const std::list<ObjectGuid> enemies = AI_VALUE(std::list<ObjectGuid>, "possible targets no los");
+    // A little off the exact line, so two members do not pick the same spot.
+    const float partyAngle = PartySideAngle(target, enemy, enemy->GetMeleeRange(bot) + ATTACK_DISTANCE) +
+        frand(-0.5f, 0.5f) * kWaitStepAngleStepRad;
 
+    auto pointAt = [&](float angle, StandPullWalkPoint& found)
+    {
+        WorldPosition point = targetPosition + WorldPosition(0, distance * cos(angle), distance * sin(angle), 0.0f);
+
+        float pointZ = 0.0f;
+        if (!point.ResolveFloorHeight(botPosition.getZ(), pointZ))
+            return false;
+        point.setZ(pointZ);
+
+        // Check if the target is visible from the point
+        if (!target->IsWithinLOS(point.getX(), point.getY(), point.getZ() + bot->GetCollisionHeight()))
+            return false;
+
+        // Check if the point is not surrounded by other enemies
+        if (IsEnemyClose(point, enemies))
+            return false;
+
+        found = StandPullWalkPoint{point.getX(), point.getY(), point.getZ()};
+        return true;
+    };
+
+    auto routeTo = [&](StandPullWalkPoint const& to, std::vector<StandPullWalkPoint>& route)
+    {
+        // Check if the bot can move to this point; the same route the walk takes is read against the idle enemies.
+        const WorldPosition point(bot->GetMapId(), to.x, to.y, to.z);
+        const std::vector<WorldPosition> path = botPosition.getPathTo(point, bot);
+        if (!point.isPathTo(path))
+            return false;
+        route.push_back(StandPullWalkPoint{botPosition.getX(), botPosition.getY(), botPosition.getZ()});
+        for (const WorldPosition& step : path)
+            route.push_back(StandPullWalkPoint{step.getX(), step.getY(), step.getZ()});
+        return true;
+    };
+
+    StandPullWalkPoint chosen;
+    if (!ChooseWaitStep(partyAngle, packs, pointAt, routeTo, chosen))
+        return false;
+
+    out = WorldPosition(bot->GetMapId(), chosen.x, chosen.y, chosen.z);
     if (ai->HasStrategy("debug move", BotState::BOT_STATE_COMBAT))
-    {
-        for (uint32 dist = 0; dist < distance; dist++)
-        {
-            WorldPosition point = targetPosition + WorldPosition(0, dist * cos(startAngle), dist * sin(startAngle), 1.0f);
-            Creature* wpCreature = bot->SummonCreature(1, point.getX(), point.getY(), point.getZ(), 0.0f, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(uint32(1000.0f + dist * 100.0f)));
-        }
-    }
-
-    for (float tryAngle = 0.0f; tryAngle < M_PI_F; tryAngle += radiansIncrement)
-    {
-        for (int8 tryDir = -1; tryAngle && tryDir < 1; tryDir += 2)
-        {
-            float pointAngle = startAngle;
-            pointAngle += tryAngle * startDir * tryDir;
-
-            WorldPosition point = targetPosition + WorldPosition(0, distance * cos(pointAngle), distance * sin(pointAngle), 0.0f);
-
-            float pointZ = 0.0f;
-            if (!point.ResolveFloorHeight(botPosition.getZ(), pointZ))
-                continue;
-            point.setZ(pointZ);
-
-            if (ai->HasStrategy("debug move", BotState::BOT_STATE_COMBAT))
-            {
-                Creature* wpCreature = bot->SummonCreature(1, point.getX(), point.getY(), point.getZ(), 0.0f, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(uint32(5000.0f + tryAngle * 1000.0f)));
-            }
-
-            // Check if the target is visible from the point
-            if (!target->IsWithinLOS(point.getX(), point.getY(), point.getZ() + bot->GetCollisionHeight()))
-                continue;
-
-            // Check if the point is not surrounded by other enemies
-            if (IsEnemyClose(point, enemies))
-                continue;
-
-            // Check if the bot can move to this point.
-            if (!botPosition.canPathTo(point,bot))
-                continue;
-
-            if (ai->HasStrategy("debug move", BotState::BOT_STATE_COMBAT))
-            {
-                Creature* wpCreature = bot->SummonCreature(15631, point.getX(), point.getY(), point.getZ(), 0.0f, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(uint32(5000.0f + tryAngle * 1000.0f)));
-            }
-
-            return point;
-        }
-    }
-
-
-
-    return botPosition;
+        bot->SummonCreature(15631, chosen.x, chosen.y, chosen.z, 0.0f, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(5000));
+    return true;
 }
 
 bool WaitForAttackKeepSafeDistanceAction::IsEnemyClose(const WorldPosition& point, const std::list<ObjectGuid>& enemies) const
