@@ -14121,6 +14121,7 @@ ZF_ROAM_YD = 15.0              # a mover (random or waypoint movement) is matche
 ZF_GUARD_TOL_YD = 1.0          # kSpawnOwnTolYd (DungeonRunPolicy.h): a spawn this close to the radius still belongs to the wait
 ZF_GUARD_Z_YD = 8.0            # kWaitGuardZYd: the guarded spawn is on the wait's floor
 ZF_LATE_START = (12, 0)        # the zf-15 run began at step 240 = leg 12 seq 2: no row before leg 12 ran (legs 0-11 uncleared)
+ZF_REPULL_FIX = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_zulfarrak_leg14_repull.sql')
 
 
 def zf_final_plan(skip=None):
@@ -14131,10 +14132,11 @@ def zf_final_plan(skip=None):
     return final_plan('zulfarrak', skip=skips)
 
 
-def zf_wait_guard_problems(rows, units, wait_key, accounted=()):
+def zf_wait_guard_problems(rows, units, wait_key, accounted=(), min_row=(0, 0)):
     """One problem per spawn the wait_clear row at `wait_key` guards that no pull or boss row before it owns. Guarded: a creature
     spawn of map 209 inside the wait's radius + 1 yd and on its floor, not on a waypoint path (the host never lets a patroller guard
-    a wait). A row owns a spawn when a unit row of its entry stands on it (a mover: within ZF_ROAM_YD, where the capture saw it).
+    a wait). A row owns a spawn when a unit row of its entry stands on it (a mover: within ZF_ROAM_YD, where the capture saw it),
+    or a late-start re-pull row of its entry at or after `min_row` covers it with its radius and has no unit rows.
     `accounted` spawn guids are left out (the caller says why)."""
     wait = rows.get(wait_key)
     if wait is None or wait['kind'] != 'wait_clear':
@@ -14143,13 +14145,28 @@ def zf_wait_guard_problems(rows, units, wait_key, accounted=()):
     wx, wy, wz, radius = float(wait['x']), float(wait['y']), float(wait['z']), float(wait['radius'])
     owners = [u for u in units if (int(u['leg']), int(u['seq'])) < wait_key
               and rows[(int(u['leg']), int(u['seq']))]['kind'] in ('pull', 'boss')]
+    units_by_step = {}
+    for u in units:
+        units_by_step.setdefault((int(u['leg']), int(u['seq'])), []).append(u)
     problems = []
     for s in spawns:
         if s['path'] or s['guid'] in accounted or math.hypot(s['x'] - wx, s['y'] - wy) > radius + ZF_GUARD_TOL_YD or abs(s['z'] - wz) > ZF_GUARD_Z_YD:
             continue
         reach = ZF_ROAM_YD if s['move'] else ZF_OWN_TOL_YD
-        if not any(int(u['entry']) == s['entry'] and math.hypot(float(u['x']) - s['x'], float(u['y']) - s['y']) <= reach
-                   for u in owners):
+        covered = any(int(u['entry']) == s['entry'] and math.hypot(float(u['x']) - s['x'], float(u['y']) - s['y']) <= reach
+                      for u in owners)
+        if not covered:
+            # a late-start re-pull row carries no unit rows: its entries and radius cover the spawn, and the earlier row keeps
+            # the spawn's unit row (MatchPlanUnits binds one spawn to one row)
+            for key, r in rows.items():
+                if key < min_row or key >= wait_key or r['kind'] != 'pull' or units_by_step.get(key):
+                    continue
+                entries = {int(x) for x in str(r['entries']).split(',') if x.strip()}
+                if s['entry'] in entries and math.dist((float(r['x']), float(r['y']), float(r['z'])),
+                                                       (s['x'], s['y'], s['z'])) <= float(r['radius']):
+                    covered = True
+                    break
+        if not covered:
             problems.append(f'spawn {s["guid"]} (entry {s["entry"]}, {s["x"]:g} {s["y"]:g}) lies in the wait\'s radius and no pull or '
                             f'boss row before leg {wait_key[0]} seq {wait_key[1]} owns it: the wait would pause on it')
     return problems
@@ -14168,7 +14185,7 @@ def test_zulfarrak_stairs_base_wait_guards_only_pulled_spawns():
     if legs != {'14'}:
         problems.append(f'the migration writes legs {sorted(legs)}, not leg 14 only')
     rows, units = zf_final_plan()
-    pre_guard_rows, pre_guard_units = zf_final_plan(skip=(ZF_GUARD_FIX, 'foot_crew_guard'))
+    pre_guard_rows, pre_guard_units = zf_final_plan(skip=(ZF_REPULL_FIX, ZF_GUARD_FIX, 'foot_crew_guard'))
     again_rows, again_units = zf_apply_fix(pre_guard_rows, pre_guard_units, text)
     if again_rows != pre_guard_rows or again_units != pre_guard_units:
         problems.append('the migration is not idempotent: applied a second time it changes the plan')
@@ -14183,19 +14200,16 @@ def test_zulfarrak_stairs_base_wait_guards_only_pulled_spawns():
         spawn = next(s for s in P.read_spawns(209)[0] if s['guid'] == ZF_WAIT_SPAWN)
         if math.hypot(float(pull['x']) - spawn['x'], float(pull['y']) - spawn['y']) > float(pull['radius']):
             problems.append(f'the pull point is farther than its radius from spawn {ZF_WAIT_SPAWN}')
-        if not any((int(u['leg']), int(u['seq'])) == ZF_WAIT_PULL and int(u['entry']) == 5650 for u in units):
-            problems.append('the new pull row has no unit row for the Witch Doctor')
-        if not any((int(u['leg']), int(u['seq'])) == ZF_WAIT_PULL and int(u['entry']) == spawn['entry']
-                   and math.hypot(float(u['x']) - spawn['x'], float(u['y']) - spawn['y']) <= ZF_OWN_TOL_YD for u in units):
-            problems.append(f'the new pull row has no unit row standing on spawn {ZF_WAIT_SPAWN} (the unit row of another spawn would pass)')
+        if any((int(u['leg']), int(u['seq'])) == ZF_WAIT_PULL for u in units):
+            problems.append('the leg 14 seq 2 re-pull row keeps unit rows: its spawn keeps the leg 10 seq 17 row (#1265)')
     # the whole plan: every spawn the wait guards is owned by a row before it ...
     problems += zf_wait_guard_problems(rows, units, ZF_WAIT)
     # ... and in a run begun past leg 10 (no row before leg 12 ran), by a row from leg 12 on
     cut = [u for u in units if (int(u['leg']), int(u['seq'])) >= ZF_LATE_START]
-    problems += ['late start: ' + p for p in zf_wait_guard_problems(rows, cut, ZF_WAIT)]
+    problems += ['late start: ' + p for p in zf_wait_guard_problems(rows, cut, ZF_WAIT, min_row=ZF_LATE_START)]
     # the check finds unowned spawns: the plan before both migrations, in a late start, names exactly these four
     old_cut = [u for u in old_units if (int(u['leg']), int(u['seq'])) >= ZF_LATE_START]
-    named = zf_wait_guard_problems(old_rows, old_cut, (14, 2))
+    named = zf_wait_guard_problems(old_rows, old_cut, (14, 2), min_row=ZF_LATE_START)
     found = sorted(int(m.group(1)) for p in named for m in [re.match(r'spawn (\d+) ', p)] if m)
     if found != sorted({ZF_WAIT_SPAWN, 20081546, 20081548, 20081551}):
         problems.append(f'the guard check does not name the four unowned spawns for the plan without the new pull rows: {named}')
@@ -14217,11 +14231,11 @@ def test_zulfarrak_stairs_wait_guards_owned_1054():
     rows, units = zf_final_plan()
     # the migration writes leg 14 row by row: its own idempotency is read on the plan without the later foot crew-guard row,
     # which it would rewrite to the move it replaces (the foot-guard test holds that row)
-    guardless_rows, guardless_units = zf_final_plan(skip='foot_crew_guard')
+    guardless_rows, guardless_units = zf_final_plan(skip=('foot_crew_guard', ZF_REPULL_FIX))
     again_rows, again_units = zf_apply_fix(guardless_rows, guardless_units, text)
     if again_rows != guardless_rows or again_units != guardless_units:
         problems.append('the migration is not idempotent: applied a second time it changes the plan')
-    was_rows, _was_units = zf_final_plan(skip=ZF_GUARD_FIX)
+    was_rows, _was_units = zf_final_plan(skip=(ZF_GUARD_FIX, ZF_REPULL_FIX))
     for seq in (0, 1, 2):
         if rows.get((14, seq)) != was_rows.get((14, seq)):
             problems.append(f'leg 14 seq {seq} changed, it was to stay as it was')
@@ -14236,22 +14250,34 @@ def test_zulfarrak_stairs_wait_guards_owned_1054():
         if math.hypot(float(row['x']) - spawn['x'], float(row['y']) - spawn['y']) > float(row['radius']):
             problems.append(f'leg 14 seq {seq} stands farther than its radius from spawn {guid}')
         own = [u for u in units if (int(u['leg']), int(u['seq'])) == (14, seq)]
-        hits = [u for u in own if int(u['entry']) == spawn['entry']
-                and math.hypot(float(u['x']) - spawn['x'], float(u['y']) - spawn['y']) <= ZF_OWN_TOL_YD]
-        if len(hits) != 1:
-            problems.append(f'leg 14 seq {seq} has {len(hits)} unit rows standing on spawn {guid}, not exactly one')
-        if any(math.hypot(float(u['x']) - float(row['x']), float(u['y']) - float(row['y'])) > float(row['radius'])
-               for u in own):
-            problems.append(f'leg 14 seq {seq} has a unit row outside its radius')
+        if own:
+            problems.append(f'leg 14 seq {seq} keeps {len(own)} unit rows: its spawn {guid} keeps the leg 10 row (#1265 re-pull)')
+        if str(spawn['entry']) not in str(row['entries']).split(','):
+            problems.append(f'leg 14 seq {seq} entries {row["entries"]!r} do not name the spawn\'s entry {spawn["entry"]}')
     problems += zf_wait_guard_problems(rows, units, ZF_WAIT)
     cut = [u for u in units if (int(u['leg']), int(u['seq'])) >= ZF_LATE_START]
-    problems += ['late start: ' + p for p in zf_wait_guard_problems(rows, cut, ZF_WAIT)]
+    problems += ['late start: ' + p for p in zf_wait_guard_problems(rows, cut, ZF_WAIT, min_row=ZF_LATE_START)]
     import plan_clearance as PC
     late_rows = {k: v for k, v in rows.items() if k[0] >= ZF_LATE_START[0]}
     errs, _warns = PC.clearance(rows, units, 209, scope=PC.scope_rows(14))
-    problems += [f'clearance: {e}' for e in errs if re.match(r'leg 14 seq [345] ', e)]
+    problems += [f'clearance: {e}' for e in errs if re.match(r'leg 14 seq [2345] ', e)]
+    # a re-pull row walks onto a living pack in a late start (the leg 10 rows never ran); plan_clearance attributes a spawn by
+    # unit rows alone, so its walk-into-pull finding for a spawn a leg 14 re-pull row covers is the row doing its job.
+    repull_rows = [(seq, rows[(14, seq)]) for seq in (2, 3, 4, 5) if (14, seq) in rows]
+    def repull_walk(e):
+        m = re.match(r'leg 14 seq (\d+) walk into pull: [\d.]+ yd from the living (\d+) (\d+) ', e)
+        if not m:
+            return False
+        seq, entry, guid = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        spawn = spawns.get(guid)
+        if spawn is None:
+            return False
+        return any(s2 <= seq and entry in {int(x) for x in str(r['entries']).split(',') if x.strip()}
+                   and math.dist((float(r['x']), float(r['y']), float(r['z'])), (spawn['x'], spawn['y'], spawn['z']))
+                   <= float(r['radius']) for s2, r in repull_rows)
     errs, _warns = PC.clearance(late_rows, cut, 209, scope=PC.scope_rows(14))
-    problems += [f'late-start clearance: {e}' for e in errs if re.match(r'leg 14 seq [345] ', e)]
+    problems += [f'late-start clearance: {e}' for e in errs if re.match(r'leg 14 seq [2345] ', e)
+                 and not repull_walk(e)]
     return problems
 
 
@@ -14261,6 +14287,80 @@ ZF_FOOT_GUARD = (14, 0)
 ZF_FOOT_GUARD_SQL = os.path.join(ROOT, 'sql', 'world', '2026_12_10_24_tortoisebots_plan_zulfarrak_foot_crew_guard.sql')
 ZF_FOOT_GUARD_SPOT = (1877.5, 1199.6, 8.9)      # leg 15 seq 1's point, at the stairs' foot
 ZF_FOOT_GUARD_ENTRIES = '7787,7788,7789,8876,8877'
+
+
+def test_zulfarrak_final_plan_spawn_match():
+    """#1265 (live segment zfstairs-1222): the leg 14 late-start pulls seq 2-5 carried unit rows that duplicated the ones leg 10
+    owns (seq 17, 22 and 23). MatchPlanUnits binds a spawn to one row only, so the earlier rows claimed all six spawns and rows
+    263-266 found no matched member: the run skipped them as 'not-cleared' and the Witch Doctor spawn 20081546 stayed alive for
+    the wait_clear. The final plan must match every unit row to a free spawn under the runtime's one-to-one rules, and the leg 14
+    pulls are re-pulls with no unit rows (their entries and radius cover the spawns)."""
+    rows, units = zf_final_plan()
+    spawns, _paths = P.read_spawns(209)
+    by_entry = {}
+    for s in spawns:
+        by_entry.setdefault(s['entry'], []).append(s)
+    pairs = []
+    for i, u in enumerate(units):
+        if not by_entry.get(int(u['entry'])):
+            continue
+        for s in by_entry[int(u['entry'])]:
+            d = math.dist((float(u['x']), float(u['y']), float(u['z'])), (s['x'], s['y'], s['z']))
+            if d <= P.NEAR_YD:
+                pairs.append((d, i, s['guid']))
+    pairs.sort()
+    got, used, owner = {}, set(), {}
+    for d, i, g in pairs:
+        if i not in got and g not in used:
+            got[i] = d
+            used.add(g)
+            owner[g] = i
+    # the exporter's patrol row may share its own step's pack spawn (TbPlanMatch pass 3)
+    for i, u in enumerate(units):
+        if i in got or u['role'] != 'patrol':
+            continue
+        if any(j in got and v['role'] != 'patrol' and (v['leg'], v['seq'], v['entry']) == (u['leg'], u['seq'], u['entry'])
+               and math.dist((float(u['x']), float(u['y']), float(u['z'])), (float(v['x']), float(v['y']), float(v['z']))) <= P.NEAR_YD
+               for j, v in enumerate(units)):
+            got[i] = 0.0
+    problems = []
+    for i, u in enumerate(units):
+        if i not in got and by_entry.get(int(u['entry'])):
+            problems.append(f"unit row leg {u['leg']} seq {u['seq']} idx {u['idx']} {u['role']} {u['entry']} matches no free spawn")
+    by_step = {}
+    for i, u in enumerate(units):
+        by_step.setdefault((int(u['leg']), int(u['seq'])), []).append(i)
+    for key, s in sorted(rows.items()):
+        if s['kind'] != 'pull':
+            continue
+        own = by_step.get(key, [])
+        if any(i in got for i in own):
+            continue
+        if own:
+            problems.append(f'pull step leg {key[0]} seq {key[1]} has unit rows but none matched a spawn')
+            continue
+        reach = max(float(s['radius']), 10.0)
+        free = [sp['guid'] for e in (int(x) for x in str(s['entries']).split(',') if x.strip())
+                for sp in by_entry.get(e, [])
+                if sp['guid'] not in used
+                and math.dist((float(s['x']), float(s['y']), float(s['z'])), (sp['x'], sp['y'], sp['z'])) <= reach]
+        if free:
+            problems.append(f'pull step leg {key[0]} seq {key[1]} has no unit row and free spawns within {reach:.0f} yd: {free}')
+    for seq in (2, 3, 4, 5):
+        if by_step.get((14, seq)):
+            problems.append(f'leg 14 seq {seq} keeps unit rows: its pull is a late-start re-pull of spawns leg 10 owns')
+    if 20081546 not in owner or units[owner[20081546]]['leg'] != 10 or units[owner[20081546]]['seq'] != 22:
+        problems.append('the Witch Doctor spawn 20081546 is not bound to leg 10 seq 22')
+    if not os.path.exists(ZF_REPULL_FIX):
+        problems.append(f'{os.path.basename(ZF_REPULL_FIX)} is missing')
+    else:
+        text = open(ZF_REPULL_FIX, encoding='utf-8').read()
+        legs = set(re.findall(r"`leg` = (\d+)", text))
+        if legs != {'14'}:
+            problems.append(f'the re-pull migration writes legs {sorted(legs)}, not leg 14 only')
+        if zf_apply_fix(rows, units, text) != (rows, units):
+            problems.append('the re-pull migration is not idempotent')
+    return problems
 
 
 def test_zulfarrak_foot_crew_guard():
@@ -14317,11 +14417,13 @@ def test_zulfarrak_foot_crew_guard():
         problems.append(f'Weegli\'s gossip rows are {gossip}, not leg 15 seq 2')
     elif max(guarded) >= gossip[0]:
         problems.append(f'the crew-guard row {max(guarded)} does not stand before the gossip row {gossip[0]}')
+    at_file_rows, at_file_units = final_plan('zulfarrak', upto=ZF_FOOT_GUARD_SQL)
     m = re.search(r'(\d+) steps, (\d+) unit rows', text)
     if not m:
         problems.append('the header does not state the plan\'s step and unit-row counts')
-    elif (int(m.group(1)), int(m.group(2))) != (len(rows), len(units)):
-        problems.append(f'the header says {m.group(1)} steps and {m.group(2)} unit rows, the plan has {len(rows)} and {len(units)}')
+    elif (int(m.group(1)), int(m.group(2))) != (len(at_file_rows), len(at_file_units)):
+        problems.append(f'the header says {m.group(1)} steps and {m.group(2)} unit rows, the plan had '
+                        f'{len(at_file_rows)} and {len(at_file_units)}')
     if zf_apply_updates(rows, text) != rows:
         problems.append('the migration is not idempotent: applied again it changes the plan')
     if zf_apply_updates(was_rows, text) != rows:
@@ -27336,6 +27438,11 @@ def main():
     bad += bool(problems)
     problems = test_zulfarrak_stairs_wait_guards_owned_1054()
     print('zulfarrak stairs wait guards owned:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_zulfarrak_final_plan_spawn_match()
+    print('zulfarrak final plan spawn match:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
