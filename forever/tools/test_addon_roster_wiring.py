@@ -83,7 +83,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('#include "host/TbAddonInfo.h"', self.cpp)
         trailer = function_body(self.cpp, r"void SendTrailer\(Player\* requester\)\s*\{")
         order = ["VersionLine(", "ProtoLine()", "LatestLine(", "VerbsBegin(", "VerbsChunks(", "kVerbsEnd",
-                 "CapsLine(", "TransportLine("]
+                 "CapsLines(", "TransportLine("]
         for token in order:
             self.assertIn(token, trailer, f"trailer misses {token}")
         positions = [trailer.index(token) for token in order]
@@ -95,11 +95,11 @@ class Wiring(unittest.TestCase):
         # .tb-permitted requester; TRANSPORT is TB's channel verdict.
         self.assertIn("VerbsBegin(verbs.size())", trailer)
         self.assertIn("VerbsChunks(verbs)", trailer)
-        self.assertIn("std::vector<std::string> caps = CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester))", trailer)
+        self.assertIn("CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester))", trailer)
         # Guild-order tokens that follow a live config switch (the player Buy
         # refusal) are appended at handshake time, not advertised at startup.
         self.assertIn("addonorders::AppendDynamicOrderCaps(caps);", trailer)
-        self.assertIn("CapsLine(caps)", trailer)
+        self.assertIn("CapsLines(caps)", trailer)
         self.assertIn("TransportLine(TransportFor(requester))", trailer)
         gm = function_body(self.cpp, r"bool HasTbPermission\(Player\* player\)\s*\{")
         self.assertIn("HasPermission(rbac::RBAC_PERM_COMMAND_GM)", gm)
@@ -158,7 +158,7 @@ class Wiring(unittest.TestCase):
                                 f"TbAddonRosterPure.h includes a core header: {line.strip()}")
         for name in ("RosterLine(", "AltBotsLine(", "AltSumLineText(", "AltSumEnd(",
                      "ClaimedLine(", "ClaimedProfs(", "BotStateText(", "ProtoLine()", "LatestLine(",
-                     "VerbsBegin(", "VerbsChunks(", "kVerbsEnd", "CapsLine(", "CapsFor(", "TransportVerdict(",
+                     "VerbsBegin(", "VerbsChunks(", "kVerbsEnd", "CapsLine(", "CapsLines(", "CapsFor(", "TransportVerdict(",
                      "RosterVisible(", "BotMoveWord(", "RosterStateOf("):
             self.assertIn(name, self.pure)
             self.assertIn(name.rstrip("("), self.unit, f"the unit test does not cover {name}")

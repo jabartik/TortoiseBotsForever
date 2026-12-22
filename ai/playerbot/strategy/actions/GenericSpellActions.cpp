@@ -640,6 +640,11 @@ Unit* CastSpellAction::GetTarget()
 
 bool CastPetSpellAction::isPossible()
 {
+    // The action outlives the pet's book: the id resolved when it was built is 0 before the demon learns the spell and a
+    // replaced lower rank after it learns the next one, so it is resolved again here.
+    std::string const petSpellName = GetSpellName();
+    SetSpellName(petSpellName, "spell id", true);
+
     Unit* spellTarget = GetTarget();
     if (!spellTarget)
         return false;

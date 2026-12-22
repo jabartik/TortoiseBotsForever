@@ -53,6 +53,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Run Alcaz Prison with a bot party | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) |
 | Run The Drowned City with a bot party | [The Drowned City guide](play/dungeons/the-drowned-city.md) |
 | Run The Shaper's Terrace with a bot party | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) |
+| Run Stratholme (live side) with a bot party | [Stratholme Live guide](play/dungeons/stratholme-live.md) |
 | Handle a wipe and get back to the instance | [Dead bots and wipes](play/dungeons-and-raids.md#dead-bots) |
 | Fill a missing tank or healer role with free bots | [Dungeon fill](play/commands/roster-and-hiring.md) and [Queues](world/queues.md) |
 | Send a bot in my guild to farm, buy or craft for the bank | [Guild orders](play/guild-orders.md) |
@@ -100,6 +101,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The drafted route, its four legs, 33 pulls, five bosses including the Tidemistress Ca'zass boss step, and its known limits; not yet live-checked. |
 | [The Drowned City guide](play/dungeons/the-drowned-city.md) | The proven route, five legs, 65 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The proven route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the proof's three stops. |
+| [Stratholme Live guide](play/dungeons/stratholme-live.md) | The proven route, three legs, 61 pulls and four boss steps at level 60, the run keys, the known stops and their fixes. |
 | [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
 | [Boss tactics](play/boss-tactics.md) | The five-man per-boss rows and stand seats, and what of the raid rules still does not run. |
 | [Resist gear](play/resist-gear.md) | The raid-boss resistance swap, its settings, read-outs and crash-safe store. |

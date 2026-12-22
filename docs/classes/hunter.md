@@ -70,7 +70,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - When the pet is already fighting a hostile creature while the hunter is out of combat — for example after *Feign Death* dropped the hunter's combat and threat — the hunter attacks the pet's target again and rejoins the fight.
 - Sends pets to attack the primary target, holding them back for about two seconds after the group enters combat so a grouped tank can build a lead first (solo hunters and tankless groups send the pet in at once).
 - Casts *Mend Pet* below 40% in combat (channeled, below rotation shots in priority) and below 70% out of combat.
-- Controls pets in Defensive stance. Solo hunters keep *Growl* on autocast; when grouped with a tank, *Growl* is automatically disabled and the pet uses *Cower* on threat spikes — as soon as the pet's threat on the target passes the tank's, before the mob turns on the pet.
+- Controls pets in Defensive stance. Solo hunters keep *Growl* on autocast; when grouped with a tank, *Growl* is automatically disabled and the pet uses *Cower* on the mob it holds on threat spikes — as soon as the pet's threat on the target passes the tank's, before the mob turns on the pet.
 - When an enemy is crowd-controlled, pets are strictly prevented from attacking the controlled target (except a skull-marked focus target).
 
 </details>

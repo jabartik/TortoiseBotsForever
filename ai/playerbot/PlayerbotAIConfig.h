@@ -1594,6 +1594,8 @@ public:
     bool petAutoTrainAlts;
     bool autoDoQuests;
     bool autoShareConjuredOnTrade;
+    // A party warlock hands its Healthstone to party bots that have none and keeps extra Soul Shards for them.
+    bool partyHealthstones;
     // First-boot travel graph generation (TravelNode.cpp): when the travel tables are empty, node seeding and walk linking
     // run once, synchronously, during startup, before bots log in; later boots load the saved graph. Opt-out.
     bool generateTravelNodes;

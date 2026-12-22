@@ -746,33 +746,26 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
 
     if (Classify(intent) == ExecKind::Campfire)
     {
-        // The names the player left ticked; none = every scoped bot.
-        std::vector<std::string> wanted;
-        {
-            std::string word;
-            for (char c : parsed.option + " ")
-            {
-                if (c == ' ' || c == '\t' || c == ',')
-                {
-                    if (!word.empty())
-                        wanted.push_back(LowerName(word));
-                    word.clear();
-                }
-                else
-                    word.push_back(c);
-            }
-        }
+        // The bots the player left ticked (none named = every scoped bot), each with the camp upgrade chosen for it, if any.
+        std::vector<CampfireChoice> const choices = ParseCampfireChoices(parsed.option);
         std::vector<Player*> picked;
+        std::vector<std::string> wanted;
         for (Player* bot : scope)
-            if (wanted.empty() || std::find(wanted.begin(), wanted.end(), LowerName(bot->GetName())) != wanted.end())
-                picked.push_back(bot);
+        {
+            auto const it = std::find_if(choices.begin(), choices.end(),
+                [name = LowerName(bot->GetName())](CampfireChoice const& choice) { return LowerName(choice.bot) == name; });
+            if (!choices.empty() && it == choices.end())
+                continue;
+            picked.push_back(bot);
+            wanted.push_back(it == choices.end() ? std::string() : it->feature);
+        }
         if (picked.empty())
         {
             ReplyEmptyScope(requester, intent, sawInRun, sawNotAllowed);
             return;
         }
         std::string code, detail;
-        if (!tbhost::camp::StartPartyOrder(requester, picked, code, detail))
+        if (!tbhost::camp::StartPartyOrder(requester, picked, wanted, code, detail))
         {
             ReplyErr(requester, intent, code.empty() ? "failed" : code, detail);
             return;

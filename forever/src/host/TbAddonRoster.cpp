@@ -286,10 +286,13 @@ void SendTrailer(Player* requester)
     for (std::string const& chunk : VerbsChunks(verbs))
         addon::Send(requester, chunk);
     addon::Send(requester, std::string(kVerbsEnd));
-    std::vector<std::string> caps = CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester));
-    addonorders::AppendDynamicOrderCaps(caps);
+    std::vector<std::string> caps;
     addonverbs::AppendDynamicVerbCaps(caps);
-    addon::Send(requester, CapsLine(caps));
+    addonorders::AppendDynamicOrderCaps(caps);
+    for (std::string const& cap : CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester)))
+        caps.push_back(cap);
+    for (std::string const& line : CapsLines(caps))
+        addon::Send(requester, line);
     addon::Send(requester, TransportLine(TransportFor(requester)));
 }
 

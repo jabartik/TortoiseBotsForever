@@ -190,6 +190,9 @@ bool CampEnabled();
 std::string CampSummary(Player* bot);
 uint32 CampCooldownSec(Player* bot);
 
+// Keeps the bot's engine still for a cast the host started (its next step would interrupt it). No-op without a brain.
+void HoldForCast(Player* bot, uint32 castMs);
+
 // The engine's XP multiplier for bots (rates.bot_xp_mult). 1.0 before the engine config is loaded.
 float BotXpRate();
 

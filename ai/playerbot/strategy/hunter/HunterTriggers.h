@@ -313,7 +313,9 @@ private:
             // below level 10 this is what hands the ranged kit back after a melee
             // trade - once the target is off the bot (pet or tank holds it, at
             // any distance) or immobilized (HunterSwitchPolicy.h).
-            bool hasAmmo = ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo");
+            // A loaded ranged weapon, not bare ammo: the item cheat waives the ammo, never the bow or gun: a cheat
+            // hunter with an empty ranged slot kept the ranged kit and shot nothing.
+            bool hasAmmo = HunterHasLoadedRangedWeapon(ai);
             if (!hasAmmo)
                 return false;
 
@@ -493,7 +495,10 @@ private:
 
         bool IsActive() override
         {
-            if (!EnemyInRangeTrigger::IsActive())
+            // The base check measures the way to the bot's slot round the target (Stance), which can lie more than 5 yd off
+            // while the hunter stands in the mob's melee reach on another side of it.
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target || (!bot->IsWithinMeleeRange(target) && !EnemyInRangeTrigger::IsActive()))
                 return false;
 
             if (!ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT))
@@ -504,8 +509,7 @@ private:
             if (HunterShouldKite(ai, AI_VALUE(uint8, "my attacker count")))
                 return false;
 
-            Unit* target = AI_VALUE(Unit*, "current target");
-            return target && target->GetVictim() == bot;
+            return target->GetVictim() == bot;
         }
     };
 
@@ -522,7 +526,9 @@ private:
             // hunter now trades into melee instead. SwitchToRangedTrigger gives the
             // ranged kit back once the target is off the bot or out of melee
             // (10+ yd, the hysteresis edge in HunterSwitchPolicy.h).
-            bool hasAmmo = ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo");
+            // A loaded ranged weapon, not bare ammo: the item cheat waives the ammo, never the bow or gun: a cheat
+            // hunter with an empty ranged slot kept the ranged kit and shot nothing.
+            bool hasAmmo = HunterHasLoadedRangedWeapon(ai);
             if (!hasAmmo)
                 return true;
 
