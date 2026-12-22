@@ -21811,6 +21811,12 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
         // step_off_yd is the TANK's allowance at its stand: a member is back at the fight point (or the stand) only inside the
         // live line's kHoldReturnYd, so a member knocked back to the firing stand is recalled however far the row lets the tank stand off.
         hitOffStand = hitFromStand2d > kHoldReturnYd || std::fabs(hitDz) > kStandHoldRecallDz;
+        // Back at the fight point means within kHoldReturnYd of it AND nearer to it than to the firing stand: where the stand
+        // lies closer than kHoldReturnYd to the fight point (Dire Maul North, 4 yd) a member knocked back to the stand is within
+        // the radius of both and would count as back.
+        if (!hitOffStand && anchor != st &&
+            std::hypot(hitMember->x - st->x, hitMember->y - st->y) < hitFromStand2d)
+            hitOffStand = true;
     }
     bool const recallMemberHit = recallKeyOn && memberHit && hitMember && r.standHoldRecallName == hitMember->name;
     if (recallMemberHit && !hitOffStand)

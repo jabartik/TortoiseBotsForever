@@ -72096,6 +72096,39 @@ static void TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd()
     }
 }
 
+// 1a2b. Dire Maul North: the firing stand lies 4 yd from the fight point, so a member knocked back to the stand is inside the 8 yd of
+// the fight point too. It counts as back only when it is nearer to the fight point than to the stand: at the stand (3.5 yd from
+// the point, 0.5 yd from the stand) it is recalled to the fight point; 2 yd from the point on the far side it is back.
+static void TestStandHoldRecallMemberAtTheNearFiringStandIsNotBack()
+{
+    for (float const yOff : {-3.5f, 2.0f})
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRecallSec(6);
+        DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+        Run r = Start(&plan, 2);
+        Facts calm = DmnEdgeFacts();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = DmnEdgeFightFacts(kDmnS2bX, kDmnS2bY);
+        fight.members[1] = DmnMember("Prist", kDmnS2bX - 2.0f, kDmnS2bY);
+        fight.members[1].healer = true;
+        fight.members[1].inCombat = true;
+        MemberFact mage = DmnMember("Magee", kDmnS2bX, kDmnS2bY + yOff);
+        mage.inCombat = true;
+        mage.attackers = 1;
+        fight.members.push_back(mage);
+        Tick(r, fight);
+        Tick(r, fight);
+        std::string const order = Tick(r, fight);
+        if (yOff < 0.0f)
+            // (before: the member at the stand counted as back, and the 3 s released the tank hold: "has had attackers for 3 s"; now the
+            // member is recalled to the fight point and the tank waits for the party on the stand's side)
+            CHECK(!r.standHoldReleased && r.standHoldRecallName == "Magee" && order.empty());
+        else
+            CHECK(order != WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ) && CountEvents(r, "stand-pull-member-recall") == 0);
+    }
+}
+
 // 1a3. A non-body stand pull with step_off_yd = 2: the tank stands 2.5 yd off the stand, out of combat, the party gathered, one
 // target in shot. The gate's return walk has nothing to send (WalkTo counts 2.5 yd as arrived, kArriveYd 3), so the tank IS at
 // the stand: the gate goes on and the pull goes out, never held with no order and no way out.
@@ -115907,6 +115940,7 @@ int main()
     TestStandHoldRecallDefersForAMageOffTheStand();
     TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint();
     TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd();
+    TestStandHoldRecallMemberAtTheNearFiringStandIsNotBack();
     TestStandPullGateGoesOnWhenTheReturnWalkIsArrived();
     TestStandHoldRecallWalkStaysLiveUntilRecallEnds();
     TestStandHoldRecallReleasesWhenTheDeferralRunsOut();
