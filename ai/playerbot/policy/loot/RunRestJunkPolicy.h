@@ -80,7 +80,7 @@ namespace ai
     {
         bool conjured = false;          // ITEM_FLAG_CONJURED: conjured food and water in use
         bool runGiven = false;          // an instance the run itself handed out
-        bool playerGiven = false;       // a player traded or mailed it to the bot (since the server started)
+        bool playerGiven = false;       // a player traded or mailed this bot the stack or one of its entry (since the server started)
         bool equipped = false;          // worn right now
         bool inTrade = false;           // in an open trade window
     };

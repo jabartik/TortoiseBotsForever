@@ -1,8 +1,10 @@
 // Standalone test of the junk-at-rests policy (ai/playerbot/policy/loot/RunRestJunkPolicy.h, TortoiseBots.Run.JunkAtRests, #1265):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_run_rest_junk_policy.cpp -o /tmp/test_run_rest_junk_policy && /tmp/test_run_rest_junk_policy
 #include "ai/playerbot/policy/loot/RunRestJunkPolicy.h"
+#include "runtime/PlayerGivenItemRegistry.h"
 
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 static int g_checks = 0, g_fail = 0;
@@ -220,6 +222,39 @@ static void TestHandedOverMidRun()
     CHECK(cleaned(holders));                        // handed back: asked again at every rest
 }
 
+// A player's grey stack loses its own GUID in a merge (bank and back) and a split makes a second one: the next rest keeps them.
+static void TestGivenStackKeepsItsNoteThroughBankAndSplit()
+{
+    using TortoiseBots::PlayerGivenItems::Add;
+    using TortoiseBots::PlayerGivenItems::Has;
+    std::uint32_t const bot = 7, otherBot = 8, gift = 100, ownJunk = 200;
+    auto rest = [](std::uint32_t who, std::vector<std::pair<std::uint32_t, std::uint32_t>> const& stacks)   // entry, item GUID
+    {
+        std::vector<ai::RestJunkCandidate> bags;
+        for (auto const& stack : stacks)
+        {
+            ai::RestJunkCandidate c = Grey(stack.first, 5);
+            c.extra.playerGiven = Has(who, stack.first, stack.second);
+            bags.push_back(c);
+        }
+        std::vector<std::uint32_t> thrown;
+        for (std::size_t i : ai::PlanRestJunk(bags, 0, {}))
+            thrown.push_back(stacks[i].second);
+        return thrown;
+    };
+    Add(bot, gift, 500);                                        // the trade or the mail
+    CHECK(rest(bot, {{gift, 500}}).empty());
+    // banked into a partial stack (GUID 900) and withdrawn: the gift's own GUID is gone
+    CHECK(rest(bot, {{gift, 900}}).empty());
+    // split in two: the new half has a GUID nobody noted
+    CHECK(rest(bot, {{gift, 900}, {gift, 901}}).empty());
+    // other junk of the bot still goes, and so does that entry on a bot no player gave it to
+    CHECK(rest(bot, {{ownJunk, 600}, {gift, 901}}) == std::vector<std::uint32_t>{600});
+    CHECK(rest(otherBot, {{gift, 902}}) == std::vector<std::uint32_t>{902});
+    // the noted instance stays kept wherever it goes
+    CHECK(rest(otherBot, {{gift, 500}}).empty());
+}
+
 static void TestBotGate()
 {
     ai::RestJunkBotFacts b;
@@ -260,6 +295,7 @@ int main()
     TestRunGate();
     TestBotGate();
     TestHandedOverMidRun();
+    TestGivenStackKeepsItsNoteThroughBankAndSplit();
     std::printf("run rest junk policy: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

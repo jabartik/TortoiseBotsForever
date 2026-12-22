@@ -133,8 +133,8 @@ class RestJunkWiring(unittest.TestCase):
         self.assertLess(accept.index("tbhost::playergiven::NoteTradeOffer(bot);"), accept.index("HandleAcceptTradeOpcode("))
 
     def test_an_item_a_player_traded_or_mailed_is_noted_and_kept(self):
-        self.assertIn("PlayerGivenItems::Has(item->GetGUID().GetCounter())",
-                      function_body(LOOT, "RestJunkCandidate BuildRestJunkCandidate("))
+        self.assertRegex(function_body(LOOT, "RestJunkCandidate BuildRestJunkCandidate("),
+                         r"PlayerGivenItems::Has\(uint32\(bot->GetGUID\(\)\.GetCounter\(\)\), item->GetEntry\(\),\s*uint32\(item->GetGUID\(\)\.GetCounter\(\)\)\)")
         for source in (TRADE, CRAFT, ENCHANT):
             note = source.index("playergiven::NoteTradeOffer(bot);")
             self.assertLess(note, source.index("HandleAcceptTradeOpcode(accept)", note))
@@ -149,6 +149,7 @@ class RestJunkWiring(unittest.TestCase):
         # a given stack can merge into one the bot holds: those are noted too
         note = function_body(helper, "inline void Note(Player* bot, Item* item)")
         self.assertIn("held->GetEntry() == item->GetEntry()", note)
+        self.assertIn("PlayerGivenItems::Add(botLow, item->GetEntry(),", note)
 
     def test_policy_keeps_grey_only_and_the_start_keep_list(self):
         self.assertIn("if (c.base.quality != 0)", POLICY)
