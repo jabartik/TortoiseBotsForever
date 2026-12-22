@@ -24,7 +24,7 @@
 #include "SpellMgr.h"
 
 #include "PlayerbotAIStorage.h"
-#include "host/TbBotSession.h"
+#include "TbBotSession.h"
 #include "host/TbItemCast.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/AiObjectContext.h"
