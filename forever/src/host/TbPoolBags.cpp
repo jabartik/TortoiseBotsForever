@@ -13,9 +13,16 @@
 #include "playerbot/MagePortalPolicy.h"
 
 #include "Bag.h"
+#include "ByteBuffer.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
+#include "Loot.h"
+#include "LootPackets.h"
+#include "ObjectAccessor.h"
+#include "Opcodes.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "SharedDefines.h"
@@ -438,15 +445,13 @@ void NoteHireReceivedEntry(Player* bot, std::uint32_t entry)
     }
 }
 
-bool HireItemMayLeave(Player* bot, Item* item)
+namespace
 {
-    HireLifecycle& life = HireLifecycle::Instance();
-    if (!bot || !item || !life.IsHired(bot->GetGUID()))
-        return true;
-    ItemTemplate const* proto = item->GetTemplate();
-    // What we stock, by ENTRY first: the one list the refills and start kits are read from (HireStockPolicy.h). The class
-    // test below is only a second net for an item the tables do not name (a drop of the same kind).
-    std::uint32_t const entry = item->GetEntry();
+// What we stock for a hire, by ENTRY first: the one list the refills and start kits are read from (HireStockPolicy.h). The
+// class test is only a second net for an item the tables do not name (a drop of the same kind).
+bool IsStockForHire(std::uint32_t entry)
+{
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
     bool stock = hirestock::IsStockEntry(entry);
     stock = stock || (proto && (proto->GetClass() == ITEM_CLASS_CONSUMABLE || proto->GetClass() == ITEM_CLASS_REAGENT ||
         proto->GetClass() == ITEM_CLASS_PROJECTILE ||
@@ -454,6 +459,16 @@ bool HireItemMayLeave(Player* bot, Item* item)
     stock = stock || entry == ai::PortalRuneItemId() || entry == ai::TeleportRuneItemId();
     for (auto const& totem : kShamanStarterTotems)
         stock = stock || entry == totem.itemId;
+    return stock;
+}
+} // namespace
+
+bool HireItemMayLeave(Player* bot, Item* item)
+{
+    HireLifecycle& life = HireLifecycle::Instance();
+    if (!bot || !item || !life.IsHired(bot->GetGUID()))
+        return true;
+    bool const stock = IsStockForHire(item->GetEntry());
     bool const crafted = item->GetCreator() == bot->GetGUID();   // what the hire made itself is its own
     return hirebags::HireItemMayLeave(true, crafted || life.IsReceived(bot->GetGUID(), item->GetGUID().GetCounter()),
         stock, item->IsConjuredConsumable());
@@ -463,6 +478,112 @@ void NoteHireReceived(Player* bot, Item* item)
 {
     if (bot && item && HireLifecycle::Instance().IsHired(bot->GetGUID()))
         HireLifecycle::Instance().NoteReceived(bot->GetGUID(), item->GetGUID().GetCounter());
+}
+
+namespace
+{
+// The hire's item guids of one entry, in the backpack and its bags.
+std::vector<std::uint64_t> HeldGuidsOfEntry(Player* bot, std::uint32_t entry)
+{
+    std::vector<std::uint64_t> guids;
+    for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (item && item->GetEntry() == entry)
+            guids.push_back(item->GetGUID().GetCounter());
+        if (Bag* bag = item ? item->ToBag() : nullptr)
+            for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
+                if (Item* inside = bag->GetItemByPos(i); inside && inside->GetEntry() == entry)
+                    guids.push_back(inside->GetGUID().GetCounter());
+    }
+    return guids;
+}
+
+// One master-loot item handed to a hire, waiting for the core's handler (it ran right after the hook) to be judged at the
+// next world update.
+struct PendingMasterGive
+{
+    ObjectGuid master;
+    ObjectGuid hire;
+    ObjectGuid lootObject;
+    std::uint8_t listId = 0;
+    std::uint32_t entry = 0;
+    std::vector<std::uint64_t> before;
+};
+
+std::vector<PendingMasterGive>& PendingMasterGives()
+{
+    static std::vector<PendingMasterGive> pending;
+    return pending;
+}
+
+LootItem* FindLootSlot(Player* master, ObjectGuid lootObject, std::uint8_t listId)
+{
+    auto const& view = master->GetAELootView();
+    auto const it = view.find(lootObject);
+    if (it == view.end() || !it->second || listId >= it->second->items.size())
+        return nullptr;
+    return &it->second->items[listId];
+}
+} // namespace
+
+void OnMasterLootPacket(WorldSession* session, WorldPacket const& packet)
+{
+    if (!session || session->IsBot() || packet.GetOpcode() != CMSG_MASTER_LOOT_ITEM)
+        return;
+    Player* master = session->GetPlayer();
+    if (!master || !master->IsInWorld())
+        return;
+    try
+    {
+        WorldPacket copy(packet);
+        if (copy.rpos() == 0 || copy.rpos() >= copy.size())
+            return;
+        WorldPackets::Loot::MasterLootItem give(std::move(copy));
+        give.Read();
+        Player* hire = ObjectAccessor::GetPlayer(*master, give.Target);
+        if (!hire || !HireLifecycle::Instance().IsHired(hire->GetGUID()))
+            return;
+        for (WorldPackets::Loot::LootRequest const& req : give.Loot)
+        {
+            LootItem const* slot = FindLootSlot(master, req.Object, req.LootListID);
+            if (!slot || slot->type != LootItemType::Item || slot->is_looted || !slot->itemid)
+                continue;
+            PendingMasterGive entry;
+            entry.master = master->GetGUID();
+            entry.hire = hire->GetGUID();
+            entry.lootObject = req.Object;
+            entry.listId = req.LootListID;
+            entry.entry = slot->itemid;
+            entry.before = HeldGuidsOfEntry(hire, slot->itemid);
+            PendingMasterGives().push_back(std::move(entry));
+        }
+    }
+    catch (ByteBufferException const&)
+    {
+    }
+}
+
+void TickMasterGives()
+{
+    std::vector<PendingMasterGive>& pending = PendingMasterGives();
+    if (pending.empty())
+        return;
+    std::vector<PendingMasterGive> due;
+    due.swap(pending);
+    for (PendingMasterGive const& give : due)
+    {
+        Player* master = ObjectAccessor::FindConnectedPlayer(give.master);
+        Player* hire = ObjectAccessor::FindConnectedPlayer(give.hire);
+        if (!master || !hire || !HireLifecycle::Instance().IsHired(give.hire))
+            continue;
+        // The slot is read again from the master's loot view: a view that is gone, or a slot that is not looted, is no proof.
+        LootItem const* slot = FindLootSlot(master, give.lootObject, give.listId);
+        bool const slotTaken = slot && slot->itemid == give.entry && slot->is_looted;
+        std::vector<std::uint64_t> const fresh = hirebags::NewItemGuids(give.before, HeldGuidsOfEntry(hire, give.entry));
+        if (hirebags::MasterGiveIsReceived(slotTaken, IsStockForHire(give.entry), fresh.size()))
+            HireLifecycle::Instance().NoteReceived(give.hire, fresh.front());
+    }
 }
 
 std::uint32_t Sync(Player* bot, char const* why)
@@ -656,6 +777,8 @@ void BindHireInventory(Player* /*bot*/) {}
 bool HireItemMayLeave(Player* /*bot*/, Item* /*item*/) { return true; }
 void NoteHireReceived(Player* /*bot*/, Item* /*item*/) {}
 void NoteHireReceivedEntry(Player* /*bot*/, std::uint32_t /*entry*/) {}
+void OnMasterLootPacket(WorldSession* /*session*/, WorldPacket const& /*packet*/) {}
+void TickMasterGives() {}
 } // namespace poolbags
 } // namespace TortoiseBots
 

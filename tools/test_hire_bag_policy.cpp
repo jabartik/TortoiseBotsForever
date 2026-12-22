@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 using namespace TortoiseBots::hirebags;
 namespace fk = TortoiseBots::fieldkit;
@@ -191,6 +192,21 @@ int main()
     CHECK(!MailItemReceived(true, false, true, false));      // auction
     CHECK(!MailItemReceived(true, false, false, true));      // the hire's own mailbox (replaced gear)
     CHECK(!MailItemReceived(false, false, false, false));    // not a normal mail
+
+    // #1314: an item a master looter handed over counts as received only when the slot was taken, the entry is not stock
+    // and exactly one new guid of the entry appeared in his bags.
+    {
+        std::vector<std::uint64_t> const before = {10, 11};
+        CHECK(NewItemGuids(before, {10, 11}).empty());
+        CHECK(NewItemGuids(before, {10, 11, 12}).size() == 1 && NewItemGuids(before, {10, 11, 12})[0] == 12);
+        CHECK(NewItemGuids(before, {10, 12, 13}).size() == 2);
+        CHECK(NewItemGuids({}, {7}).size() == 1);
+        CHECK(MasterGiveIsReceived(true, false, 1));
+        CHECK(!MasterGiveIsReceived(false, false, 1));   // the core refused: the slot is still there
+        CHECK(!MasterGiveIsReceived(true, true, 1));     // a stock entry never counts
+        CHECK(!MasterGiveIsReceived(true, false, 0));    // merged into a held stack: no new guid to name
+        CHECK(!MasterGiveIsReceived(true, false, 2));    // two new guids cannot be told apart
+    }
 
     // The upkeep runs only while provisioning, only for a hire, only with the key on, and once.
     CHECK(HireUpkeepRuns(true, true, true, 0));

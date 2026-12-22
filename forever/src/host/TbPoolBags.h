@@ -13,6 +13,8 @@
 
 class Item;
 class Player;
+class WorldPacket;
+class WorldSession;
 
 namespace TortoiseBots
 {
@@ -37,6 +39,12 @@ void BindHireInventory(Player* bot);
 bool HireItemMayLeave(Player* bot, Item* item);
 void NoteHireReceived(Player* bot, Item* item);
 void NoteHireReceivedEntry(Player* bot, std::uint32_t entry);   // every stack of an entry (a quest reward)
+
+// ServerScript::OnPacketReceive (world thread, right before the core's handler): a real player's CMSG_MASTER_LOOT_ITEM to a
+// hire. The core stores the item without a hook, so this remembers the hire's item guids of the entry; TickMasterGives, at
+// the next world update, notes the one new guid as received when the loot slot was taken (#1314). The packet is only read.
+void OnMasterLootPacket(WorldSession* session, WorldPacket const& packet);
+void TickMasterGives();
 
 } // namespace poolbags
 } // namespace TortoiseBots
