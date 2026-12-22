@@ -238,6 +238,7 @@ struct RunRec
     std::map<ObjectGuid, std::vector<GivenItem>> given;
     bool giveRun = false;
     std::set<ObjectGuid> bagsFullLogged;        // a bot whose bags refused a needed item: one note per run
+    bool restJunkDone = false;                   // TortoiseBots.Run.JunkAtRests: this rest already had its clean-up (cleared when the phase leaves Rest)
 
     // #331: the roles this run's start set (named tank -> tank, other automatic tanks -> dps), put back at the run's end.
     struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; };

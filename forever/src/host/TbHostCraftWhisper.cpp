@@ -1,6 +1,7 @@
 // The `craft` and `wts` whisper words: the world half. A craft plan is per bot and lives only in memory; the trade
 // window is driven here, so the reagent hand-over and the fee never race the generic addon `trade` driver (which asks
 // HandlesTrade before it acts). All state is world-thread only; the tick walks the open plans, never all bots.
+#include "host/TbPlayerGiven.h"
 #include "host/TbHostCraftWhisper.h"
 #include "host/TbCraftWhisperPure.h"
 
@@ -254,6 +255,7 @@ void AcceptTrade(Player* bot, TradeData* his)
         return;
     WorldPackets::Trade::AcceptTrade accept{ WorldPacket(CMSG_ACCEPT_TRADE) };
     accept.StateIndex = his->GetServerStateIndex();
+    tbhost::playergiven::NoteTradeOffer(bot);
     bot->GetSession()->HandleAcceptTradeOpcode(accept);
 }
 

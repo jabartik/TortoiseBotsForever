@@ -116,6 +116,7 @@ std::uint32_t SecondsOf(char const* key, std::uint32_t fallbackMs, std::int32_t 
 
 bool corruptAbort = true;       // TortoiseBots.Run.CorruptAbort; world thread only (the config load and the runs share it)
 bool ledgeHold = false;         // TortoiseBots.Run.LedgeHold; world thread only (read at config load, checked before any run scan)
+bool junkAtRests = false;       // TortoiseBots.Run.JunkAtRests; world thread only (read at config load, checked on each rest tick)
 
 } // namespace
 
@@ -129,10 +130,16 @@ bool LedgeHoldOn()
     return ledgeHold;
 }
 
+bool JunkAtRestsOn()
+{
+    return junkAtRests;
+}
+
 void LoadConfig()
 {
     corruptAbort = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true);
     ledgeHold = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LedgeHold", false);
+    junkAtRests = sConfigMgr->GetBoolDefault("TortoiseBots.Run.JunkAtRests", false);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     std::string clamped;

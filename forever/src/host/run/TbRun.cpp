@@ -33,6 +33,7 @@
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunObservePure.h"
 #include "host/run/TbRunAmmo.h"
+#include "host/run/TbRunRestJunk.h"
 #include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunGhostRescuePure.h"
 #include "host/run/TbRunOrders.h"
@@ -3214,6 +3215,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         (run.phase != rec.seenPhase &&
             (run.phase == Phase::Rest || rec.seenPhase == Phase::Rest)))
         RefillRunAmmo(rec, nowMs);
+    ClearRunRestJunk(rec, nowMs);      // TortoiseBots.Run.JunkAtRests: once per rest, nobody in combat
     Observe(rec, nowMs, &facts);
     if (run.state == State::Done)
         Finish(rec, nowMs, false, run.note);

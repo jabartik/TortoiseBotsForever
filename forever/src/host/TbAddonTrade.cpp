@@ -1,4 +1,5 @@
 // The `trade` addon verb and headless trade-window driver (TBF #134 piece P134-C).
+#include "host/TbPlayerGiven.h"
 #include "runtime/ClaimLifecycle.h"
 #include "runtime/PoolBotTradePolicy.h"
 #include "host/TbAddonTrade.h"
@@ -623,6 +624,7 @@ public:
                 {
                     WorldPackets::Trade::AcceptTrade accept{ WorldPacket(CMSG_ACCEPT_TRADE) };
                     accept.StateIndex = in.hisServerStateIndex;
+                    tbhost::playergiven::NoteTradeOffer(bot);
                     bot->GetSession()->HandleAcceptTradeOpcode(accept);
                     // The core applied a stored Pick Lock while completing the
                     // trade: read the box's unlocked flag back.

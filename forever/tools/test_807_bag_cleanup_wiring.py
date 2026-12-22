@@ -66,7 +66,10 @@ class BagCleanupAndVendorWiring(unittest.TestCase):
         self.assertIn("if (picks.size() < slotsNeeded)", sel)
         self.assertIn("c.onTestOrPoolAccount = onTestOrPoolAccount;", LOOT_ROLL)
         # the account name is read once per run-start walk over the bags; the cleanup pass trusts the pick's answer
-        self.assertEqual(LOOT_ROLL.count("BotOnTestOrPoolAccount(bot)"), 1)
+        # (the rest clean-up of TortoiseBots.Run.JunkAtRests reads it once per bot as well: ClearRunRestJunk)
+        sel_only = LOOT_ROLL[LOOT_ROLL.index("ai::SelectRunBagRoom("):LOOT_ROLL.index("ai::DestroyRunBagPicks(")]
+        self.assertEqual(sel_only.count("BotOnTestOrPoolAccount(bot)"), 1)
+        self.assertEqual(LOOT_ROLL.count("BotOnTestOrPoolAccount(bot)"), 2)
         self.assertIn("pick.gearReason != 0, pick.onTestOrPoolAccount))", LOOT_ROLL)
         self.assertIn("c.requiresHigherLevel = item->GetRequiredLevel() > int32(bot->GetLevel());", LOOT_ROLL)
         self.assertIn("CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault(\"TortoiseBots.Create.TestAccounts\"", LOOT_ROLL)
