@@ -2,6 +2,7 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "host/TbEngineBrain.h"
 #include "host/TbHostTown.h"
 
 #include "runtime/policy/pet/PetGrimoirePolicy.h"
@@ -14,9 +15,11 @@
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "MotionMaster.h"
 #include "Pet.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SharedDefines.h"
 
@@ -150,9 +153,16 @@ bool UseCarriedBook(Player* bot, uint32_t itemId, std::string* refusal)
     {
         if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE || !effect->SpellID)
             continue;
+        // A book takes 3 s to read and any step ends the cast.
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(uint32_t(effect->SpellID), DIFFICULTY_NONE);
+        if (!info)
+            return Fail(refusal, "no-use-effect");
+        bot->StopMoving();
+        bot->GetMotionMaster()->Clear();
         SpellCastTargets targets;
         targets.SetUnitTarget(bot);
-        bot->CastItemUseSpell(item, uint32_t(effect->SpellID), targets, ObjectGuid::Empty, { 0, 0, 0 });
+        bot->CastItemUseSpell(item, info->Id, targets, ObjectGuid::Empty, { 0, 0, 0 });
+        TortoiseBots::engine::HoldForCast(bot, info->CalcCastTime());
         return true;
     }
     return Fail(refusal, "no-use-effect");
