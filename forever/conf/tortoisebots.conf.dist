@@ -1840,7 +1840,7 @@ TortoiseBots.Run.RepullSharedSpawns = 0
 #                     back uses one up); an open that has spent both is closed (given up) and the next deferred one may start at
 #                     once. An entry goes when its object reads open, wherever it was opened from. A loot row whose item
 #                     the run had already looted ahead and then used at that open counts as done and is skipped, also after
-#                     a wipe. The torch hand-over to a later loot row also reads the current complete
+#                     a wipe, once no open still to be lit needs that item (else the row is played as usual). The torch hand-over to a later loot row also reads the current complete
 #                     bag read instead of the run's remembered hold, so an expired torch no longer blocks it. Events
 #                     deferred-open-return, deferred-open-done and deferred-open-given-up say each decision. Off keeps today's
 #                     single deferral, the loot-row return and the remembered hold. Re-read on .reload config; a running run
