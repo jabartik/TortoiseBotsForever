@@ -32284,7 +32284,7 @@ inline bool PatrollerToWaitFor(const Run& r, const Facts& f, const UnitFact& u)
 // come within the patrol wait is pulled once by the tank (PullUnit, the step's own pull with its way back and gates)
 // when it is the pack's only living unit, ground-bound, pullable and within kMopUpMaxYd of the pull point. Once per
 // unit per step (Run::mopUpTried, set when the pull goes out). Never with the straggler pull on (it walks to the unit). True: the tick is the pull's; false: the pause stands.
-constexpr float kMopUpMaxYd = 45.0f;
+constexpr float kMopUpMaxYd = 50.0f;
 inline bool MopUpPull(Run& r, const Facts& f, const PlanStep& s, const UnitFact& u, std::uint32_t dt, std::string& order)
 {
     if (r.mopUpTried.count(u.guid) || u.aloft || u.distSpot <= s.radius || u.distSpot > kMopUpMaxYd ||
