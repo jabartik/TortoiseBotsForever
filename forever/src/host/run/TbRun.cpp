@@ -1760,7 +1760,8 @@ void NoteStepEnd(RunRec& rec, uint32 nowMs, size_t stepIndex)
 }
 
 // A loot step for an item, about to go out, with the carrier's bags at the floor: the carrier would leave the item (the bag floor of the loot code, spec 5d),
-// so the run says so and pauses instead of looting and then finding the item missing. Free slots are read from the carrier's own bags.
+// so the run says so and pauses instead of looting and then finding the item missing. A plan item order may still use the last free slot: when the core can store
+// it, the step goes on. Free slots are read from the carrier's own bags.
 bool BagsFullForStep(RunRec const& rec, DungeonRun::Facts const& f, std::string& why)
 {
     ai::DungeonPlan const* plan = rec.run.plan;
@@ -1774,6 +1775,9 @@ bool BagsFullForStep(RunRec const& rec, DungeonRun::Facts const& f, std::string&
         return false;
     uint32 const freeSlots = carrier->GetFreeInventorySlotCount();
     if (freeSlots > tasks::kFreeSlotsFloor)
+        return false;
+    ItemPosCountVec dest;
+    if (carrier->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, step.item, 1) == EQUIP_ERR_OK)
         return false;
     why = "bags-full: " + f.carrier + " has " + std::to_string(freeSlots) + " free bag slots (the loot code keeps " + std::to_string(tasks::kFreeSlotsFloor) +
         "): item " + std::to_string(step.item) + " would be left on the corpse. Free some slots, then .tb run resume";
