@@ -27,6 +27,7 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRun.h"                 // #313 (c): a live run's member or leader holds the Dungeon lease
+#include "host/run/TbRunPlan.h"             // RunRoleOf
 #include "TbBotMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -230,6 +231,11 @@ bool IsInOwnBindingGroup(Player* commander, Player* bot)
 bool IsInRunningDungeonRun(Player* bot)
 {
     return run::BotInRunningRun(bot);
+}
+
+bool IsInServerLedDungeonRun(Player* bot)
+{
+    return run::BotInRunningRun(bot) && run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
 }
 
 // The bot's running run has an active walk covering it (party move/follow or a walk/summon naming it).

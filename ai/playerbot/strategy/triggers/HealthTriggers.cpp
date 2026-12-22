@@ -232,7 +232,7 @@ bool RunTankPotionTrigger::IsActive()
     if (health >= TortoiseBots::RunPotions::kTankPotionHealthPct || AI_VALUE2(bool, "dead", "self target"))
         return false;
     return TortoiseBots::RunPotions::TankPotionDue(TortoiseBots::DungeonRun::Tuning().stockPotions,
-        TortoiseBots::BotCommands::IsInRunningDungeonRun(bot), ai->IsTank(bot), health);
+        TortoiseBots::BotCommands::IsInServerLedDungeonRun(bot), ai->IsTank(bot), health);
 }
 
 // The medium and almost-full bands are top-ups, not danger heals: out of

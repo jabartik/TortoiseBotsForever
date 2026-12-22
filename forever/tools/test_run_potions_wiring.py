@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Wiring pins for the run's potions (TortoiseBots.Run.StockPotions).
 
-The rules themselves are tools/test_run_potions.cpp (runtime/RunPotionPolicy.h). This pins the world glue around them:
-where a run hands the stacks out and takes them back, how a stack goes into the give ledger, the tank's drink trigger,
-and the key.
+The rules are tools/test_run_potions.cpp (runtime/RunPotionPolicy.h) and the behaviour of the host files
+forever/tools/test_run_potions_world.py. This pins where the run host calls them, the tank's drink trigger, and the key.
 
 Run: python3 -m unittest forever/tools/test_run_potions_wiring.py
 """
@@ -56,26 +55,9 @@ class GiveAndTakeBack(unittest.TestCase):
         remove = function_body(self.run, r"bool Remove\(ObjectGuid leader\)\s*\{")
         self.assertIn("TakeRunPotions(*it->second);", remove)
 
-    def test_the_glue_tells_the_policy_who_is_who(self):
-        glue = (RUN / "TbRunPotions.cpp").read_text()
-        stock = function_body(glue, r"void StockRunPotions\(RunRec& rec, bool atStart\)\s*\{")
-        for line in ("DungeonRun::Tuning().stockPotions", "BotMgr::Instance().IsBot(slot.guid)",
-                     "HireLifecycle::Instance().IsHired(slot.guid)", "BotMgr::Instance().IsOwnedBot(slot.guid)",
-                     "OnRunRoster(rec, slot.guid)", "RunPotions::PlanStock(true, RealPlayerIn(group), atStart, party)"):
-            self.assertIn(line, stock)
-        tick = function_body(glue, r"void TickRunPotions\(RunRec& rec\)\s*\{")
-        self.assertIn("RunPotions::TakesBack(realPlayer, inRunParty)", tick)
-        self.assertIn("ForgetRunStack(stack.itemGuid);", tick)
-
-    def test_a_stack_gets_its_own_slot_and_its_ledger_row_first(self):
-        give = (RUN / "TbRunGiveItems.cpp").read_text()
-        body = function_body(give, r"uint32 GiveRunStack\(Player\* bot, uint32 item, uint32 count\)\s*\{")
-        self.assertIn("EmptySlotFor(bot, item, count, dest)", body)
-        self.assertLess(body.index("RunGivenRowInsert("), body.index("bot->StoreItem(dest, given, true)"))
-        self.assertIn("given->SetBinding(true);", body)
-        self.assertIn("RunGivenItems::Add(itemGuidLow);", body)
-        cleanup = function_body(give, r"void CleanupGivenOnLogin\(Player\* player\)\s*\{")
-        self.assertIn("rec->potions.count(guid)", cleanup)
+    def test_waiting_take_backs_are_driven_without_a_run(self):
+        update = function_body(self.run, r"void Update\(uint32 diffMs\)\s*\{")
+        self.assertLess(update.index("TickRunPotionTakeBacks();"), update.index("if (Table().empty())"))
 
 
 class DrinkAndKey(unittest.TestCase):
@@ -85,10 +67,16 @@ class DrinkAndKey(unittest.TestCase):
         for context in ("ai/playerbot/strategy/triggers/TriggerContext.h", "forever/src/slice/SliceAiObjectContext.cpp"):
             self.assertIn('creators["run tank potion"]', read(context))
 
-    def test_the_key_ships_on_and_is_documented(self):
+    def test_the_line_is_for_server_led_runs_only(self):
+        trigger = function_body(read("ai/playerbot/strategy/triggers/HealthTriggers.cpp"), r"bool RunTankPotionTrigger::IsActive\(\)\s*\{")
+        self.assertIn("IsInServerLedDungeonRun(bot)", trigger)
+        query = function_body(read("forever/src/host/TbHostOwnership.cpp"), r"bool IsInServerLedDungeonRun\(Player\* bot\)\s*\{")
+        self.assertIn("run::BotInRunningRun(bot) && run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed", query)
+
+    def test_the_key_ships_off_and_is_documented(self):
         self.assertIn(f'GetBoolDefault("{KEY}", defaults.stockPotions)', (RUN / "TbRunTuning.cpp").read_text())
-        self.assertRegex(read("runtime/DungeonRunTuning.h"), r"bool stockPotions = true;")
-        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 1$")
+        self.assertRegex(read("runtime/DungeonRunTuning.h"), r"bool stockPotions = false;")
+        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 0$")
         for doc in ("docs/server/configuration.md", "docs/play/dungeon-run-leader.md"):
             self.assertIn(KEY, read(doc))
 

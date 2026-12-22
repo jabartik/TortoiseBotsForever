@@ -1524,14 +1524,17 @@ TortoiseBots.Run.AmmoFreeSlotReserve = 0
 #
 #    TortoiseBots.Run.StockPotions
 #        Description: At the start of a dungeon run, and at a rest or step boundary out of combat when fewer than 2 are
-#                     left, every host bot of the party gets 5 healing potions of its level, mana users also 5 mana
-#                     potions. The run takes them back when it ends. Not for hired companions or a player's own bots, and
-#                     nothing with a real player in the party. In a run the tank drinks a healing potion below 30 % health.
-#                     Re-read by .reload config; potions already given stay until the run ends.
-#        Default:     1
+#                     left, every host bot of the party gets 5 healing potions of its level, mana users that are not
+#                     tanks also 5 mana potions. No stack takes one of a bot's last 4 free bag slots. The run takes back
+#                     what is not drunk when it ends; loot of the same potion stays with the bot. Not for hired
+#                     companions or a player's own bots, and nothing with a real player in the party. In a run the server
+#                     leads the tank drinks a healing potion below 30 % health. Needs the characters migration
+#                     2026_12_23_00_tb_run_given_left. Re-read by .reload config; potions already given stay until the
+#                     run ends.
+#        Default:     0
 #
 
-TortoiseBots.Run.StockPotions = 1
+TortoiseBots.Run.StockPotions = 0
 
 #
 #    TortoiseBots.Run.StandPullWanderWaitSec

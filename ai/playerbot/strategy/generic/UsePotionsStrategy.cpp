@@ -37,7 +37,7 @@ void UsePotionsStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
         "critical health",
         NextAction::array(0, new NextAction("healing potion", ACTION_CRITICAL_HEAL + 0.5f), NULL)));
 
-    // A dungeon run's tank drinks it earlier, below 30 % health.
+    // The tank of a server-led dungeon run drinks it earlier, below 30 % health.
     triggers.push_back(new TriggerNode(
         "run tank potion",
         NextAction::array(0, new NextAction("healing potion", ACTION_CRITICAL_HEAL + 0.5f), NULL)));
