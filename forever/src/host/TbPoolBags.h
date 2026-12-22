@@ -38,6 +38,8 @@ void BindHireInventory(Player* bot);
 // never what we stock for it. See HireBagPolicy.h.
 bool HireItemMayLeave(Player* bot, Item* item);
 void NoteHireReceived(Player* bot, Item* item);
+// The same question for money in a trade: a hire hands over only what is above the purse it began with (HireTradePolicy.h).
+bool HireMoneyMayLeave(Player* bot, std::uint64_t copper);
 void NoteHireReceivedEntry(Player* bot, std::uint32_t entry);   // every stack of an entry (a quest reward)
 
 // ServerScript::OnPacketReceive (world thread, right before the core's handler): a real player's CMSG_MASTER_LOOT_ITEM to a

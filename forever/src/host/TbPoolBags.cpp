@@ -474,6 +474,14 @@ bool HireItemMayLeave(Player* bot, Item* item)
         stock, item->IsConjuredConsumable());
 }
 
+bool HireMoneyMayLeave(Player* bot, std::uint64_t copper)
+{
+    HireLifecycle& life = HireLifecycle::Instance();
+    if (!bot)
+        return true;
+    return hiretrade::MoneyMayLeave(life.IsHired(bot->GetGUID()), copper, bot->GetMoney(), life.StartMoney(bot->GetGUID()));
+}
+
 void NoteHireReceived(Player* bot, Item* item)
 {
     if (bot && item && HireLifecycle::Instance().IsHired(bot->GetGUID()))
@@ -791,6 +799,7 @@ std::uint32_t Sync(Player* /*bot*/, char const* /*why*/) { return 0; }
 void BindHireInventory(Player* /*bot*/) {}
 bool HireItemMayLeave(Player* /*bot*/, Item* /*item*/) { return true; }
 void NoteHireReceived(Player* /*bot*/, Item* /*item*/) {}
+bool HireMoneyMayLeave(Player* /*bot*/, std::uint64_t /*copper*/) { return true; }
 void NoteHireReceivedEntry(Player* /*bot*/, std::uint32_t /*entry*/) {}
 void OnMasterLootPacket(WorldSession* /*session*/, WorldPacket const& /*packet*/) {}
 void TickMasterGives() {}

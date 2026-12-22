@@ -411,6 +411,19 @@ bool HireLifecycle::IsReceived(ObjectGuid botGuid, uint64_t itemGuidCounter) con
     return it != m_hired.end() && it->second.received.count(itemGuidCounter) != 0;
 }
 
+void HireLifecycle::SetStartMoney(ObjectGuid botGuid, uint64_t copper)
+{
+    auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    if (it != m_hired.end())
+        it->second.startMoney = copper;
+}
+
+uint64_t HireLifecycle::StartMoney(ObjectGuid botGuid) const
+{
+    auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    return it == m_hired.end() ? hiretrade::kStartMoneyUnknown : it->second.startMoney;
+}
+
 uint32_t HireLifecycle::BagsGiven(ObjectGuid botGuid) const
 {
     auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
