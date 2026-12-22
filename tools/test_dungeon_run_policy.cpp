@@ -88081,7 +88081,7 @@ static void TestRangedStandPullNeverFallsBackToAControlledUnit()
         f.members = {Mem("Tanky", 0)};
         f.units = {sapped()};
         CHECK(Tick(r, f).empty());
-        CHECK(Has(r.note, "pull waits: 1 ") && Has(r.note, "crowd control"));
+        CHECK(Has(r.note, "pull waits: ") && Has(r.note, "(nearest 1 ") && Has(r.note, "crowd control"));
         r.note = "later";
         CHECK(Tick(r, f).empty());
         CHECK(r.note == "later"); // said once
@@ -88107,7 +88107,7 @@ static void TestRangedStandPullNeverFallsBackToAControlledUnit()
         f.units = {cc};
         r.phase = Phase::Begin;
         CHECK(Tick(r, f).empty());
-        CHECK(Has(r.note, "pull waits: 100 ") && Has(r.note, "assigned to a crowd controller"));
+        CHECK(Has(r.note, "pull waits: ") && Has(r.note, "(nearest 100 ") && Has(r.note, "assigned to a crowd controller"));
         // ... for 20 s: then the mark is given up, the mage is taken off it and the unit is pulled.
         std::string order;
         std::uint32_t held = kTickMs;
@@ -88136,6 +88136,51 @@ static void TestRangedStandPullNeverFallsBackToAControlledUnit()
         }
         CHECK(order == "pullback 11");
         CHECK(held > kCcOnlyHoldMs && held <= kCcOnlyHoldMs + 2 * kTickMs);
+    }
+    {
+        // Two held units that keep swapping which is nearer: one clock for the state, so the wait still ends.
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0)};
+        UnitFact other = sapped();
+        other.guid = 14;
+        f.units = {sapped(), other};
+        std::string order;
+        std::uint32_t held = 0;
+        while (order.empty() && held <= 2 * kCcOnlyHoldMs)
+        {
+            bool const swapped = (held / 10000) % 2 != 0;
+            f.units[0].distLead = swapped ? 20.0f : 15.0f;
+            f.units[1].distLead = swapped ? 15.0f : 20.0f;
+            order = Tick(r, f);
+            held += kTickMs;
+        }
+        CHECK(order.compare(0, 9, "pullback ") == 0);
+        CHECK(held > kCcOnlyHoldMs && held <= kCcOnlyHoldMs + 2 * kTickMs);
+    }
+    {
+        // Held almost to the end, then a fight: the next hold gets the full time again.
+        Run r = Start(&plan, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0)};
+        f.units = {sapped()};
+        for (std::uint32_t held = 0; held + 1000 < kCcOnlyHoldMs; held += kTickMs)
+            CHECK(Tick(r, f).empty());
+        f.anyInCombat = true;
+        f.members[0].inCombat = true;
+        (void)Tick(r, f);
+        f.anyInCombat = false;
+        f.members[0].inCombat = false;
+        r.phase = Phase::Begin;
+        std::string order;
+        std::uint32_t held = 0;
+        while (order.compare(0, 9, "pullback ") != 0 && held <= 3 * kCcOnlyHoldMs)
+        {
+            order = Tick(r, f);
+            held += kTickMs;
+        }
+        CHECK(order == "pullback 11");
+        CHECK(held > kCcOnlyHoldMs);
     }
     {
         // A single listed unit nobody holds yet is still pulled (the mark has no other pull to ride on).

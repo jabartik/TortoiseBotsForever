@@ -5556,9 +5556,8 @@ struct Run
     std::unordered_map<std::uint64_t, std::uint32_t> ccRefusals;
     // ... and the run clock of the first refusal that counts (kCcRefusalWindowMs).
     std::unordered_map<std::uint64_t, std::uint64_t> ccRefusalSinceMs;
-    // The stand-pull gate found only crowd-controlled units left: the unit it holds the pull for and how long it has
-    // (kCcOnlyHoldMs).
-    std::uint64_t ccOnlyHoldGuid = 0;
+    // How long the stand-pull gate has held the pull because only crowd-controlled units are left (kCcOnlyHoldMs): one
+    // clock for that state, whichever unit is nearest; a fight or a unit not held ends it.
     std::uint32_t ccOnlyHoldMs = 0;
     // Who holds which unit (issue #1159): one unit per bot and per mark while
     // that unit lives among the step's units; a unit is never given a second bot.
@@ -8389,7 +8388,6 @@ TB_RUN_FN void ResetStep(Run& r)
     r.ccGaveUp.clear();
     r.ccRefusals.clear();
     r.ccRefusalSinceMs.clear();
-    r.ccOnlyHoldGuid = 0;
     r.ccOnlyHoldMs = 0;
     r.joinerHeld.clear();
     r.joinerRest = false;
@@ -36399,6 +36397,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 }
             }
     }
+    // A unit that is not held ends the crowd-control hold below.
+    if (pick || prospectivePick || deferredPlainPullable() || deferredProspectivePullable())
+        r.ccOnlyHoldMs = 0;
     if (!pick && !deferredPlainPullable() && !deferredProspectivePullable())
     {
         // A unit the run is about to mark (no order sent yet) stays the fallback: nothing holds it, and it is the pack's only
@@ -36411,12 +36412,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         {
             std::uint64_t const guid = heldPick->guid;
             std::string const unit = std::to_string(heldPick->entry) + " " + GuidArg(guid);
-            if (r.ccOnlyHoldGuid != guid)
-            {
-                r.ccOnlyHoldGuid = guid;
-                r.ccOnlyHoldMs = 0;
-                r.note = "pull waits: " + unit + " is the only unit left and is under crowd control or assigned to a crowd controller";
-            }
+            if (r.ccOnlyHoldMs == 0)
+                r.note = "pull waits: only units under crowd control or assigned to a crowd controller are left (nearest " +
+                    unit + ")";
             if (r.ccOnlyHoldMs >= kCcOnlyHoldMs)
                 pick = heldPick;
             else
@@ -56134,6 +56132,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // movement, rest, liquid or combat tick returns before StepFightHoldTick, and its read is a sighting all the same.
     FledReleaseTick(r, f);
     RunnerClocksTick(r, f);
+    if (f.anyInCombat)
+        r.ccOnlyHoldMs = 0; // a fight ends the stand-pull gate's crowd-control hold: the next one gets its full time
     // ... and a queued host clear is this tick's order alone: another rule setting one would overwrite it and the bot
     // would keep the released runner's mark. One a tick, so the run skips a tick of its own rules per clear, never an
     // order.
