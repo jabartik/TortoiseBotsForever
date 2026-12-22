@@ -31,7 +31,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - On Forever, a Beast Mastery hunter casts *Summon Hawk* on cooldown: a dive-bomb at range that shares *Arcane Shot*'s cooldown, so it takes that slot and never fires into a mob under the party's crowd control. A Marksmanship hunter adds *Sniper Shot* above *Aimed Shot*: a 4.5-second cast on its own 15-second cooldown, so it fires first when both are ready and *Aimed Shot* fills the gap. Both rows exist only in the Forever build.
 - Uses *Steady Shot* as a filler when it is trained.
 - Uses *Multi-Shot* only when the splash around the target catches a second fighting enemy, and never into a crowd-controlled mob standing beside it.
-- Channels *Volley* against grouped mobs, cancelling the channel if fewer than 2 mobs remain in the area or a mob under the party's crowd control stands in it.
+- Channels *Volley* against grouped mobs, cancelling the channel if fewer than 2 mobs remain in the area. *Volley* is not started while a mob under the party's crowd control stands in its area (the check happens before the cast, not during the channel). Every rank may be cast at a hostile target (the cast gate used to refuse it as a friendly spell).
 - Multi-Shot and Volley respect [party threat back-off](overview.md#shared-bot-behaviors) when holding 50% or more of the tank's threat.
 - Keeps *Serpent Sting* ticking on high-health targets (skipping targets near death).
 - Replaces Serpent Sting with *Viper Sting* when the hunter's mana is below 50% and the target has mana (10% or more); a `.bot choice <bot> sting ...` order overrides this gate.
