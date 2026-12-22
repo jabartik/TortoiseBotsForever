@@ -284,10 +284,11 @@ int main()
     {
         ai::DryExitCache cache;
         ai::DryExitCacheHoldNone(cache, 1000);
-        CHECK(ai::DryExitCacheNoneHeld(cache, 1499, ai::kLeaveMagmaRetryMs));
-        CHECK(!ai::DryExitCacheNoneHeld(cache, 1500, ai::kLeaveMagmaRetryMs));      // within 600 ms the next try is due
+        CHECK(ai::DryExitCacheNoneHeld(cache, 2999, ai::kLeaveMagmaRetryMs));       // a failed search: at most one per 2 s
+        CHECK(!ai::DryExitCacheNoneHeld(cache, 3000, ai::kLeaveMagmaRetryMs));
+        CHECK(!ai::DryExitCacheNoneHeld(cache, 1500, ai::kLeaveRefusedRetryMs));    // a refused move: the next point after 0.5 s
         CHECK(ai::DryExitCacheNoneHeld(cache, 1500));                               // the runner chase's own hold is still a second
-        std::cout << "  [PASS] a failed exit is tried again after 500 ms\n";
+        std::cout << "  [PASS] a failed search waits 2 s, a refused move 500 ms\n";
     }
 
     // The exit latch, as sequences. Exit running + a chase or follow order: the exit goes on; the exit's own move passes.
@@ -461,6 +462,83 @@ int main()
         std::vector<ai::MagmaPoint> const second = { pt(2, -7.4f), pt(4, -6.0f), pt(6, -6.0f), pt(8, -7.4f), pt(10, -7.4f) };
         CHECK(ai::CutPathBeforeMagma(start, second, slack).cut);
         std::cout << "  [PASS] a shallow pool's exit route is the leading wet run\n";
+    }
+
+    // #1265 r4: one rule starts a walk and keeps it. A bot walks from x 0 to x 20 in 1 yd steps, a try a second; in the magma the
+    // leave-the-magma gate is asked, and a gate that says leave takes him back to x 0.
+    {
+        auto const pt = [](float x) { ai::MagmaPoint p; p.x = x; return p; };
+        struct Walk { int crossed = 0; int turned = 0; };
+        auto const walk = [pt](float from, float to, bool follow, ai::MagmaTurnBacks& cap)
+        {
+            auto const wet = [from, to](ai::MagmaPoint const& p) { return p.x >= from && p.x < to; };
+            Walk w;
+            for (std::uint32_t nowMs = 1000; nowMs <= 26000 && !w.crossed; nowMs += 1000)
+            {
+                ai::MagmaStretches const start = ai::RouteMagmaStretches(pt(0), { pt(20) }, wet);
+                if (start.found && cap.Bars(nowMs, 0, start.at.x, start.at.y))
+                    continue;
+                if (follow && !ai::MagmaFollowAllowed(start, 7.0f, 1000, 1000, false))
+                    continue;
+                bool back = false;
+                for (float x = 1.0f; x <= 20.0f && !back; x += 1.0f)
+                {
+                    if (!wet(pt(x)))
+                        continue;
+                    ai::LeaveMagmaGate g;
+                    g.alive = g.canMove = g.damagingContact = true;
+                    ai::MagmaStretches const ahead = ai::RouteMagmaStretches(pt(x), { pt(20) }, wet);
+                    g.walkAllowed = follow ? ai::MagmaFollowAllowed(ahead, 7.0f, 1000, 1000, true)
+                                           : ai::MagmaWalkAllowed(ahead, ai::kMagmaChaseCrossYd, true);
+                    if (ai::LeaveMagmaWanted(g))
+                    {
+                        back = true;
+                        ++w.turned;
+                        cap.Note(nowMs, 0, x, 0.0f);
+                    }
+                }
+                if (!back)
+                    ++w.crossed;
+            }
+            return w;
+        };
+        ai::MagmaTurnBacks lipCap, streamCap, poolCap;
+        Walk const lip = walk(5.0f, 8.0f, false, lipCap);                  // a tank and a 3 yd lip
+        CHECK(lip.turned == 0 && lip.crossed == 1);
+        Walk const stream = walk(5.0f, 11.0f, true, streamCap);            // a follower and a 6 yd stream
+        CHECK(stream.turned == 0 && stream.crossed == 1);
+        Walk const pool = walk(5.0f, 17.0f, false, poolCap);               // a wide pool: three turn-backs, then no more tries
+        CHECK(pool.turned == 3 && pool.crossed == 0);
+        CHECK(poolCap.Resting(3000) && poolCap.Resting(32999) && !poolCap.Resting(33000));
+        CHECK(!poolCap.Bars(4000, 0, 100.0f, 0.0f) && !poolCap.Bars(4000, 1, 5.0f, 0.0f));    // the place only
+        ai::MagmaTurnBacks slow;                                            // three turn-backs further apart than 60 s: no rest
+        CHECK(!slow.Note(1000, 0, 5, 0) && !slow.Note(31000, 0, 5, 0) && !slow.Note(62000, 0, 5, 0) && !slow.Resting(62000));
+        ai::MagmaTurnBacks places;                                          // and at three places
+        CHECK(!places.Note(1000, 0, 5, 0) && !places.Note(2000, 0, 50, 0) && !places.Note(3000, 0, 100, 0));
+        std::cout << "  [PASS] a lip and a stream are crossed once, a wide pool ends in the retry cap\n";
+    }
+
+    // #1265 r4: the follow rule's limit (30 yd) and health (half to start, all to go on); the chase keeps 4 yd; a wet end is refused.
+    {
+        auto const pt = [](float x) { ai::MagmaPoint p; p.x = x; return p; };
+        auto const wet30 = [](ai::MagmaPoint const& p) { return p.x >= 4.0f && p.x < 34.0f; };
+        ai::MagmaStretches const long30 = ai::RouteMagmaStretches(pt(0), { pt(60) }, wet30);
+        CHECK(long30.sumYd > 29.0f && long30.sumYd <= 32.0f);
+        ai::MagmaStretches thirty;
+        thirty.found = true;
+        thirty.sumYd = 30.0f;                                              // 4.3 s at 7 yd/s: 43 percent of max health
+        CHECK(ai::MagmaFollowAllowed(thirty, 7.0f, 1000, 1000, false));
+        CHECK(!ai::MagmaFollowAllowed(thirty, 7.0f, 800, 1000, false));     // more than half of what he has: he waits
+        CHECK(ai::MagmaFollowAllowed(thirty, 7.0f, 800, 1000, true));       // in it: he goes on
+        CHECK(!ai::MagmaFollowAllowed(thirty, 7.0f, 400, 1000, true));      // ... unless it would kill him
+        thirty.sumYd = 33.0f;
+        CHECK(!ai::MagmaFollowAllowed(thirty, 7.0f, 1000, 1000, false));
+        CHECK(!ai::MagmaWalkAllowed(thirty, ai::kMagmaChaseCrossYd, true));
+        thirty.sumYd = 2.0f;
+        thirty.endsWet = true;
+        CHECK(!ai::MagmaFollowAllowed(thirty, 7.0f, 1000, 1000, true) && !ai::MagmaWalkAllowed(thirty, ai::kMagmaChaseCrossYd, true));
+        CHECK(ai::MagmaFollowAllowed(ai::MagmaStretches(), 7.0f, 1, 1000, false));    // nothing ahead: always
+        std::cout << "  [PASS] the follow limit and its health, the chase limit, a wet end\n";
     }
 
     std::cout << "All TortoiseBots runner-liquid tests passed.\n";

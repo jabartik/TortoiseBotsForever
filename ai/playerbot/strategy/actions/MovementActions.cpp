@@ -413,6 +413,76 @@ static bool LeaveBossMoves(PlayerbotAI* ai, Player* bot)
 #endif
 }
 
+// #1265: the magma on a route walked from the bot's spot, read the one way for starting a walk and for keeping it (the liquid and the slack of
+// the exit search: magma or a liquid that names a damage spell).
+static ai::MagmaStretches MagmaOnWalk(Player* bot, std::vector<ai::MagmaPoint> const& route)
+{
+    TerrainInfo const* const terrain = bot->GetMap()->GetTerrain();
+    ai::MagmaPoint start;
+    start.x = bot->GetPositionX();
+    start.y = bot->GetPositionY();
+    start.z = bot->GetPositionZ();
+    return ai::RouteMagmaStretches(start, route, [terrain](ai::MagmaPoint const& m) { return LeaveLiquidNearAt(terrain, m.x, m.y, m.z); });
+}
+
+// The mesh route to (x, y, z) as a walk would take it. Empty: no route to read.
+static std::vector<ai::MagmaPoint> MagmaMeshRoute(Player* bot, float x, float y, float z)
+{
+    PathGenerator path(bot);
+    path.CalculatePath(x, y, z, false);
+    std::vector<ai::MagmaPoint> route;
+    Movement::PointsArray const& meshPoints = path.GetPath();
+    if (meshPoints.size() < 2)
+        return route;
+    route.reserve(meshPoints.size());
+    for (G3D::Vector3 const& p : meshPoints)
+    {
+        ai::MagmaPoint m;
+        m.x = p.x;
+        m.y = p.y;
+        m.z = p.z;
+        route.push_back(m);
+    }
+    return route;
+}
+
+// A point walk that ends this near the follow target is the walk to him.
+static constexpr float kFollowWalkEndYd = 10.0f;
+
+// The walk under way, judged by the rule that would have let it start (MagmaHazardPolicy.h MagmaWalkAllowed / MagmaFollowAllowed) over the
+// points the core still walks. True: it goes on to its dry end.
+static bool WalkUnderWayAllowed(PlayerbotAI* ai, Player* bot)
+{
+    auto const& spline = bot->movespline->_Spline();
+    std::vector<ai::MagmaPoint> route;
+    for (int32 i = std::max(0, bot->movespline->_currentSplineIdx()) + 1; i <= spline.last() && i < spline.getPointCount(); ++i)
+    {
+        G3D::Vector3 const& p = spline.getPoint(i);
+        ai::MagmaPoint m;
+        m.x = p.x;
+        m.y = p.y;
+        m.z = p.z;
+        route.push_back(m);
+    }
+    if (route.empty())
+        return false;
+    uint32 const generator = bot->GetMotionMaster()->GetCurrentMovementGeneratorType();
+    bool follows = generator == FOLLOW_MOTION_TYPE;
+    if (!follows && generator == POINT_MOTION_TYPE)
+    {
+        Unit* const leader = ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get();
+        if (leader && leader != bot && leader->IsInWorld() && leader->GetMapId() == bot->GetMapId())
+        {
+            float const dx = leader->GetPositionX() - route.back().x, dy = leader->GetPositionY() - route.back().y;
+            follows = dx * dx + dy * dy <= kFollowWalkEndYd * kFollowWalkEndYd;
+        }
+    }
+    ai::MagmaStretches const ahead = MagmaOnWalk(bot, route);
+    if (follows)
+        return ai::MagmaFollowAllowed(ahead, bot->GetSpeed(MOVE_RUN), bot->GetHealth(), bot->GetMaxHealth(), true);
+    return ai::MagmaWalkAllowed(ahead, ai::kMagmaChaseCrossYd, true);
+}
+
 bool ai::LeaveMagmaWantedNow(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !bot || !bot->IsInWorld() || !sServerFacade.IsAlive(bot) || bot->IsBeingTeleported() || bot->GetTransport() ||
@@ -433,10 +503,13 @@ bool ai::LeaveMagmaWantedNow(PlayerbotAI* ai, Player* bot)
     gate.canMove = ai->CanMove(true);   // the run's revive hold does not keep a bot in the fire
     gate.onVehicle = bot->GetVehicle() != nullptr;
     gate.fireImmune = bot->IsImmunedToDamage(SPELL_SCHOOL_MASK_FIRE);   // lava is fire: a bot immune to it burns nothing
-    // Where a move under way ends does not matter: a bot in the fire gets its own way out. Only a boss tactic's own movement holds it.
+    // A walk under way that the walk rule takes (it is short enough from here and ends dry) is finished, not turned back in the middle.
     bool const moving = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
     if (moving)
+    {
         gate.bossMoves = LeaveBossMoves(ai, bot);
+        gate.walkAllowed = WalkUnderWayAllowed(ai, bot);
+    }
     LastMovement const& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     gate.playerOrderRecent = lastMove.playerOrderMs != 0 &&
         static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs;
@@ -563,8 +636,8 @@ bool LeaveMagmaAction::Execute(Event& event)
             return true;
         }
     }
-    if (ai::DryExitCacheNoneHeld(dryExit, nowMs, ai::kLeaveMagmaRetryMs))
-        return StepTowardsParty();                          // no exit a moment ago: half a second's rest, a step toward the party meanwhile
+    if (ai::DryExitCacheNoneHeld(dryExit, nowMs, leaveHoldMs))
+        return StepTowardsParty();                          // no exit a moment ago: a rest, a step toward the party meanwhile
     if (dryExit.valid && std::sqrt((dryExit.x - bot->GetPositionX()) * (dryExit.x - bot->GetPositionX()) +
             (dryExit.y - bot->GetPositionY()) * (dryExit.y - bot->GetPositionY())) <= ai::kDryExitReachedYd)
     {
@@ -621,11 +694,12 @@ bool LeaveMagmaAction::Execute(Event& event)
             leaveSkip = next;
             if (next == 0)
                 leaveRejects.Clear();                       // every candidate has been seen: the next search starts over, the rejects too
-            ai::DryExitCacheHoldNone(dryExit, nowMs);       // half a second, then a new search from wherever the bot stands by then
+            ai::DryExitCacheHoldNone(dryExit, nowMs);
+            leaveHoldMs = ai::kLeaveMagmaRetryMs;       // half a second, then a new search from wherever the bot stands by then
             if (!leaveLogMs || nowMs - leaveLogMs >= 5000)
             {
                 leaveLogMs = nowMs;
-                TB_LOG_BASIC("TortoiseBots: %s: stands in magma at %.1f %.1f %.1f and no dry floor within 21 yd has a way out: tries again in 0.5 s",
+                TB_LOG_BASIC("TortoiseBots: %s: stands in magma at %.1f %.1f %.1f and no dry floor within 21 yd has a way out: tries again in 2 s",
                     bot->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
             }
             return StepTowardsParty();
@@ -637,12 +711,18 @@ bool LeaveMagmaAction::Execute(Event& event)
     }
     // The exit latch starts with the exit and holds until the bot stands dry (6 s at most): the exit's own move passes it (`own`), nothing else does.
     ai::ExitLatch& latch = AI_VALUE(LastMovement&, "last movement").exitLatch;
+    bool const turnedBack = !latch.started;                 // a new exit, not the one under way asked again
     latch.Start(nowMs);
     latch.own = true;
     bool const moved = MoveTo(bot->GetMapId(), exitX, exitY, exitZ, false, IsReaction(), false, true);
     latch.own = false;
     if (moved)
     {
+        // A turn-back: three at one place within a minute and no walk into that magma is started for 30 s.
+        if (turnedBack && AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Note(nowMs, bot->GetMapId(), bot->GetPositionX(),
+                bot->GetPositionY()))
+            TB_LOG_BASIC("TortoiseBots: %s: turned back from magma three times at %.1f %.1f %.1f: no new walk into it for 30 s",
+                bot->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         // The reaction lasts the whole walk (RunnerLiquidPolicy.h ExitBookMs): the normal engine (a meal, a cast probe, a cast) does not run and
         // stop the bot on its way out. It ends earlier when the bot stands dry (ReactionEndsEarly).
         uint32 splineMs = 0;
@@ -659,6 +739,7 @@ bool LeaveMagmaAction::Execute(Event& event)
     latch.Abandon();
     leaveRejects.Add(exitX, exitY);
     ai::DryExitCacheHoldNone(dryExit, nowMs);
+    leaveHoldMs = ai::kLeaveRefusedRetryMs;
     return StepTowardsParty();
 }
 
@@ -4462,7 +4543,9 @@ bool MovementAction::HoldFollowOutOfMagma(Unit* target, float distance, float an
     // the caller's own slot is sent again.
     if (!MagmaGuardOn(bot))
     {
-        if (!engaged)
+        if (HoldFollowAtMagma(target, distance, angle))
+            return true;
+        if (magmaFollowEngaged != targetGuid)
             return false;
         magmaFollowEngaged = ObjectGuid();
         mm.Clear();
@@ -4615,6 +4698,64 @@ bool MovementAction::HoldFollowOutOfMagma(Unit* target, float distance, float an
     return false;
 }
 
+// #1265: the follow's half of the walk rule where the instance guard does not run (the open world): a dry follower does not set out through more
+// magma than the rule lets him finish. He waits on dry ground and is judged again each second (or when his slot moves), so he follows once he
+// is healed or the leader can be reached. True when it handled the follow.
+bool MovementAction::HoldFollowAtMagma(Unit* target, float distance, float angle)
+{
+    if (!ai::MagmaRouteCheckAllowed(ai::MagmaMapLiquidListed(bot->GetMapId()), MagmaSeenOnMap(bot->GetMapId())) || bot->GetTransport() ||
+        !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+        return false;
+    TerrainInfo const* const terrain = bot->GetMap()->GetTerrain();
+    // In it already: the walk under way is judged by LeaveMagmaWantedNow.
+    if (!terrain || LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+        return false;
+    float slotX = 0.0f, slotY = 0.0f, slotZ = 0.0f;
+    StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ);
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (ai::MagmaRecheckDue(magmaFollowRouteMemo.valid, slotX, slotY, magmaFollowRouteMemo.x, magmaFollowRouteMemo.y, nowMs,
+            magmaFollowRouteMemo.atMs))
+    {
+        ai::MagmaTurnBacks const& turnBacks = AI_VALUE(LastMovement&, "last movement").magmaTurnBacks;
+        auto const refused = [this, nowMs, &turnBacks](float x, float y, float z, WorldPosition* at)
+        {
+            std::vector<ai::MagmaPoint> const route = MagmaMeshRoute(bot, x, y, z);
+            if (route.empty())
+                return false;
+            ai::MagmaStretches const ahead = MagmaOnWalk(bot, route);
+            if (at && ahead.found)
+                *at = WorldPosition(bot->GetMapId(), ahead.at.x, ahead.at.y, ahead.at.z);
+            return !ai::MagmaFollowAllowed(ahead, bot->GetSpeed(MOVE_RUN), bot->GetHealth(), bot->GetMaxHealth(), false) ||
+                (ahead.found && turnBacks.Bars(nowMs, bot->GetMapId(), ahead.at.x, ahead.at.y));
+        };
+        magmaFollowRouteMemo.valid = true;
+        magmaFollowRouteMemo.x = slotX;
+        magmaFollowRouteMemo.y = slotY;
+        magmaFollowRouteMemo.atMs = nowMs;
+        magmaFollowRouteMemo.held = refused(slotX, slotY, slotZ, &magmaFollowRouteMemo.hazard);
+        // The slot is over the magma, the leader's own spot may not be: then he is followed to it.
+        magmaFollowRouteMemo.targetHeld = magmaFollowRouteMemo.held &&
+            refused(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), nullptr);
+    }
+    if (!magmaFollowRouteMemo.held)
+        return false;
+    if (!magmaFollowRouteMemo.targetHeld)
+    {
+        if (magmaFollowEngaged != target->GetGUID() ||
+            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+        {
+            magmaFollowEngaged = target->GetGUID();
+            bot->GetMotionMaster()->Clear();
+            bot->GetMotionMaster()->MoveFollow(target, 0.0f, ChaseAngle(0.0f));
+        }
+        return true;
+    }
+    magmaFollowEngaged = ObjectGuid();
+    ai->StopMoving();
+    LogMagmaRefusal(bot, AI_VALUE(LastMovement&, "last movement"), magmaFollowRouteMemo.hazard, "follow across magma");
+    return true;
+}
+
 bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, float angle)
 {
     // Where the guard runs at all, as above. Outside it (the open world) a melee chase still reads its route for a bot that has just walked
@@ -4711,7 +4852,8 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
     // The key turns the check on for every bot. A bot that has just left a damaging liquid has it on without the key (RunnerLiquidPolicy.h
     // ExitLatch::ChaseGuardOn): 10 s after leaving, and while its target's route keeps crossing the magma: it waits dry instead of walking back in.
     bool const keyOn = sPlayerbotAIConfig.magmaChaseRouteGuard;
-    ai::ExitLatch& personalLatch = AI_VALUE(LastMovement&, "last movement").exitLatch;
+    LastMovement& chaseMove = AI_VALUE(LastMovement&, "last movement");
+    ai::ExitLatch& personalLatch = chaseMove.exitLatch;
     // The wait ends at 20 s (5 s when the chased unit is a boss), whatever the route check says: then the bot's normal behaviour takes over.
     bool personal = false;
     if (personalLatch.left)
@@ -4720,10 +4862,12 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
         bool const chasedIsBoss = chasedCreature && (chasedCreature->IsDungeonBoss() || chasedCreature->isWorldBoss());
         personal = personalLatch.ChaseGuardOn(WorldTimer::getMSTime(), chasedIsBoss);
     }
-    if (!keyOn && !personal)
+    // After three turn-backs (the retry cap) the check is on for every bot too.
+    bool const resting = chaseMove.magmaTurnBacks.Resting(WorldTimer::getMSTime());
+    if (!keyOn && !personal && !resting)
         return false;
-    // The key's check is for instances; the personal wait is for every map with magma (MagmaHazardPolicy.h).
-    if (!ai::MagmaChaseRouteReadApplies(personal, bot->GetMap()->IsDungeon(),
+    // The key's check is for instances; the personal wait and the rest are for every map with magma (MagmaHazardPolicy.h).
+    if (!ai::MagmaChaseRouteReadApplies(personal || resting, bot->GetMap()->IsDungeon(),
             ai::MagmaRouteCheckAllowed(ai::MagmaMapLiquidListed(bot->GetMapId()), MagmaSeenOnMap(bot->GetMapId()))))
         return false;
     if (bot->IsWithinMeleeRange(chased))
@@ -4739,45 +4883,24 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
         magmaChaseRouteMemo.y = chased->GetPositionY();
         magmaChaseRouteMemo.atMs = nowMs;
         TerrainInfo const* terrain = bot->GetMap()->GetTerrain();
-        bool const botDry = !WorldPosition(bot).isInMagma(terrain);
+        bool const botDry = !LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         if (botDry)
         {
-            PathGenerator path(bot);
-            path.CalculatePath(chased->GetPositionX(), chased->GetPositionY(), chased->GetPositionZ(), false);
-            Movement::PointsArray const& meshPoints = path.GetPath();
-            std::vector<ai::MagmaPoint> route;
-            route.reserve(meshPoints.size());
-            for (G3D::Vector3 const& p : meshPoints)
+            std::vector<ai::MagmaPoint> const route =
+                MagmaMeshRoute(bot, chased->GetPositionX(), chased->GetPositionY(), chased->GetPositionZ());
+            if (!route.empty())
             {
-                ai::MagmaPoint m;
-                m.x = p.x;
-                m.y = p.y;
-                m.z = p.z;
-                route.push_back(m);
-            }
-            if (route.size() >= 2)
-            {
-                ai::MagmaPoint start;
-                start.x = bot->GetPositionX();
-                start.y = bot->GetPositionY();
-                start.z = bot->GetPositionZ();
-                uint32 const mapId = bot->GetMapId();
-                ai::MagmaStretches const stretches = ai::RouteMagmaStretches(start, route, [terrain](ai::MagmaPoint const& m)
-                {
-                    LiquidData liquid{};
-                    ZLiquidStatus const status = TerrainLiquidStatus(terrain, m.x, m.y, m.z + 0.01f, &liquid);
-                    if (status == LIQUID_MAP_NO_WATER)
-                        return false;
-                    return ai::ClassifyLiquidHazard(ClassicLiquidFlags(liquid.type_flags), static_cast<uint32>(status), false) ==
-                        ai::LiquidHazard::Magma;
-                });
-                if (ai::MagmaChaseRouteHeld(true, true, stretches))
+                ai::MagmaStretches const stretches = MagmaOnWalk(bot, route);
+                bool const barred = stretches.found &&
+                    chaseMove.magmaTurnBacks.Bars(nowMs, bot->GetMapId(), stretches.at.x, stretches.at.y);
+                if (barred || ai::MagmaChaseRouteHeld(keyOn || personal, true, stretches))
                 {
                     magmaChaseRouteMemo.held = true;
                     if (personal)
                         personalLatch.sticky = true;            // the crossing stays the wait's reason until a check finds none
                     magmaChaseRouteMemo.hazard = WorldPosition(bot->GetMapId(), stretches.at.x, stretches.at.y, stretches.at.z);
-                    NoteMagmaSeenOnMap(mapId);
+                    if (stretches.found)
+                        NoteMagmaSeenOnMap(bot->GetMapId());
                 }
             }
         }

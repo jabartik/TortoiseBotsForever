@@ -626,8 +626,9 @@ int main()
         CHECK(!ai::MagmaChaseRouteHeld(true, true, l));
         ai::MagmaStretches const none = ai::RouteMagmaStretches(P(0), { P(4), P(8) }, wide);
         CHECK(!none.found && !ai::MagmaChaseRouteHeld(true, true, none));
+        // A wet start is a stretch from its first yard (the walk rule reads what is ahead); a chase from there is the walk-out's business.
         ai::MagmaStretches const inside = ai::RouteMagmaStretches(P(12), { P(20), P(30) }, wide);
-        CHECK(!inside.found && !ai::MagmaChaseRouteHeld(true, true, inside));
+        CHECK(inside.found && inside.sumYd > 14.0f && !inside.endsWet && !ai::MagmaChaseRouteHeld(true, false, inside));
         // The route ends in the magma: the stretch runs to its end.
         ai::MagmaStretches const toEnd = ai::RouteMagmaStretches(P(0), { P(8), P(26) }, wide);
         CHECK(toEnd.found && toEnd.longestYd > 14.0f && ai::MagmaChaseRouteHeld(true, true, toEnd));

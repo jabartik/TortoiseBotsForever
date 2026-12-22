@@ -238,7 +238,8 @@ namespace ai
     constexpr float kLeaveExitEndYd = 1.5f;                 // the mesh route to an exit must end this close to it, in 3D (a rock in the pool is no exit)
     constexpr std::uint32_t kLeaveExitMaxQueries = 12;      // mesh route queries of one search (one full ring)
     constexpr float kLeaveIdlePackYd = 8.0f;                // an exit this close to an idle hostile (one back-off step) is taken only when there is no other
-    constexpr std::uint32_t kLeaveMagmaRetryMs = 500;       // a failed exit (none found, move refused) is tried again from a new search after this
+    constexpr std::uint32_t kLeaveMagmaRetryMs = 2000;      // a failed exit search is repeated at most once per this
+    constexpr std::uint32_t kLeaveRefusedRetryMs = 500;     // a refused move to the exit found: the next point is searched after this
 
     // Exit points that did not get the bot out (still wet standing at one, or the walk to it refused): later searches pass them over until one
     // runs out of candidates (then they are asked again: a refusal can be a passing one). The oldest goes when a fifth arrives.
@@ -431,10 +432,11 @@ namespace ai
         bool damagingContact = false;       // LeaveLiquidDamaging
         bool playerOrderRecent = false;     // a player's explicit order within kLeaveMagmaPlayerOrderMs
         bool bossMoves = false;             // a boss tactic's movement owner holds the bot, and the bot is moving
+        bool walkAllowed = false;           // the walk under way passes the walk rule (MagmaHazardPolicy.h): it goes on to its dry end
     };
     inline bool LeaveMagmaWanted(LeaveMagmaGate const& g)
     {
         return g.alive && g.canMove && !g.onTransport && !g.flying && !g.teleporting && !g.fireImmune && !g.onVehicle && g.damagingContact &&
-            !g.playerOrderRecent && !g.bossMoves;
+            !g.playerOrderRecent && !g.bossMoves && !g.walkAllowed;
     }
 }

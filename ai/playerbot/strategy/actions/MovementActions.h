@@ -149,7 +149,7 @@ namespace ai
     RunnerChase DecideRunnerChaseAt(Player* bot, Unit* target, bool runner, float& exitX, float& exitY, float& exitZ, DryExitCache& cache);
 
     // #1265: the leave-the-magma rule (RunnerLiquidPolicy.h LeaveMagmaWanted): true while the bot stands in magma (or a liquid that names a
-    // damage spell) and nothing in the rule's yield list holds it (a player's order, a boss tactic's move). A bot that
+    // damage spell) and nothing in the rule's yield list holds it (a player's order, a boss tactic's move, a walk the walk rule lets finish). A bot that
     // stands dry pays one cached status read. The trigger and the action's isUseful ask this.
     bool LeaveMagmaWantedNow(PlayerbotAI* ai, Player* bot);
     // #1265: the exit latch holds: another movement of the module (dispatch, chase, follow) must not replace, stop or turn the way out of a damaging
@@ -405,6 +405,9 @@ namespace ai
         // chase holds when its stretches of magma add up to more than ai::kMagmaChaseCrossYd. The key is for instances; a bot that has just walked
         // out of magma gets the same check without it on every map with magma. False otherwise.
         bool HoldMeleeChaseRoute(Unit* chased);
+        // #1265: the follow's start check outside the instance guard: a dry follower waits in front of magma the walk rule does not let him
+        // finish (MagmaHazardPolicy.h MagmaFollowAllowed).
+        bool HoldFollowAtMagma(Unit* target, float distance, float angle);
         // AiPlayerbot.AvoidCreatureAuras: true when a move's end point lies in
         // a listed creature's ring (rear flank, set behind, move out of
         // collision refuse it; the hazard registry only bends the path). A
@@ -486,6 +489,7 @@ namespace ai
         MagmaSlotMemo magmaFollowMemo;
         MagmaSlotMemo magmaChaseMemo;
         MagmaSlotMemo magmaChaseRouteMemo; // HoldMeleeChaseRoute
+        MagmaSlotMemo magmaFollowRouteMemo; // HoldFollowAtMagma
         // The melee ring's last sampled verdicts (HoldMeleeChaseOutOfMagma):
         // reused while the target, its radius and the ring centre are inside
         // the re-check window, so a held melee chase costs no ring queries.
@@ -607,7 +611,8 @@ namespace ai
     // 21 yd, by the shortest real way the run's exit judge takes (at most 30 yd of liquid), on the party's side when two are equal. On every bot's reaction engine (AvoidAoeStrategy), above
     // "avoid aoe": it beats eating, drinking, resting, loot, follow, stay and return, in a run, behind a player and in the open world, in and
     // out of combat. It yields to the dead, the rooted and stunned, a boss tactic's move and a player's order of
-    // the last 3 s (ai::LeaveMagmaWantedNow). Nothing found: one log line, a step toward the party, a new search after 1 s.
+    // the last 3 s, and to a walk under way that the walk rule lets finish (ai::LeaveMagmaWantedNow). Nothing found: one log line, a step
+    // toward the party, a new search after 2 s.
     class LeaveMagmaAction : public MovementAction
     {
     public:
@@ -627,6 +632,7 @@ namespace ai
         void BookWalk(float x, float y, float z);
         ai::DryExitCache dryExit;
         ai::ExitRejects leaveRejects; // points that did not get the bot out, until a search runs out
+        uint32 leaveHoldMs = 0;      // how long the "no exit" above holds: 2 s after a failed search, 0.5 s after a refused move
         uint32 leaveSkip = 0;        // exit candidates already turned down: the next search starts after them
         uint32 leaveLogMs = 0;       // the last "no exit" line
     };

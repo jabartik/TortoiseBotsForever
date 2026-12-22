@@ -542,14 +542,15 @@ namespace ai
         return result;
     }
 
-    // #1265 B2 (AiPlayerbot.MagmaChaseRouteGuard): every stretch of magma a route walks through after dry ground, measured along the route with
-    // the same samples as CutPathBeforeMagma. A stretch runs to the first dry sample after it, or the route's end. All of them count: a short lip
-    // in front of a pool is not the whole route. A bot that starts in magma has none (it walks out first: LeaveMagmaAction).
+    // #1265: every stretch of magma on a route walked from `start` (dry or already in it), measured along the route with the same samples as
+    // CutPathBeforeMagma. A stretch runs to the first dry sample after it, or the route's end. All of them count: a short lip in front of a pool
+    // is not the whole route.
     struct MagmaStretches
     {
         bool found = false;
         float longestYd = 0.0f;
         float sumYd = 0.0f;
+        bool endsWet = false;   // the route's last sample is in it
         MagmaPoint at;      // the first sample of the longest stretch
     };
 
@@ -558,14 +559,12 @@ namespace ai
         std::size_t maxInteriorSamples = kMagmaMaxInteriorSamples)
     {
         MagmaStretches result;
-        if (inMagma(start))
-            return result;
         std::size_t budget = maxInteriorSamples;
         MagmaPoint prev = start;
         float travelled = 0.0f;
-        bool inStretch = false;
+        bool inStretch = inMagma(start);
         float begin = 0.0f, yd = 0.0f;
-        MagmaPoint first;
+        MagmaPoint first = start;
         auto const close = [&]()
         {
             result.sumYd += yd;
@@ -618,18 +617,94 @@ namespace ai
             prev = next;
         }
         if (inStretch)
+        {
+            result.endsWet = true;
             close();
+        }
         return result;
     }
 
-    // Magma up to this long is crossed as today (a lip of lava on the way); more is not walked into.
+    // ---- the one rule of a walk through magma (#1265) ----
+    // The same function decides whether a walk may START and whether a walk under way may GO ON, over the route that is walked: a walk whose
+    // magma ahead is at most its limit and that ends on dry ground is finished, never turned back in the middle (turning back and starting again
+    // had no end). The limit is 4 yd for a chase and any other walk, 30 yd for following the leader (a stream on his way) when the bot has the
+    // health for it.
     constexpr float kMagmaChaseCrossYd = 4.0f;
+    constexpr float kMagmaFollowCrossYd = 30.0f;
+    // ForeverCore's lava tick: a tenth of the player's maximum health, once a second (Player::UpdateMirrorTimers, FIRE_TIMER).
+    constexpr float kMagmaTickHealthShare = 0.10f;
 
-    // The melee chase holds when the key is on, the bot stands dry and its route to the target has more than kMagmaChaseCrossYd of magma after
-    // dry ground: in the longest stretch, or in all of them together. Key off: never (the chase decides as before).
+    // `underWay`: the walk is being judged while the bot walks it. Its samples start at another phase than the start's did, so one sample step
+    // more is allowed: the same walk must not pass at the start and fail at the first contact.
+    inline bool MagmaWalkAllowed(MagmaStretches const& ahead, float limitYd, bool underWay)
+    {
+        return !ahead.endsWet && ahead.sumYd <= limitYd + (underWay ? kMagmaSampleStepYd : 0.0f);
+    }
+
+    // The follow rule: the walk rule with the follow limit, and the health to pay for it: the expected damage of the magma ahead is below half
+    // of the present health to start, and below the present health to go on (he is in it: going back costs too).
+    inline bool MagmaFollowAllowed(MagmaStretches const& ahead, float speedYdS, std::uint32_t health, std::uint32_t maxHealth, bool underWay)
+    {
+        if (!MagmaWalkAllowed(ahead, kMagmaFollowCrossYd, underWay))
+            return false;
+        if (!ahead.found)
+            return true;
+        if (!(speedYdS > 0.1f))
+            return false;
+        float const expected = ahead.sumYd / speedYdS * kMagmaTickHealthShare * static_cast<float>(maxHealth);
+        return expected < static_cast<float>(health) * (underWay ? 1.0f : 0.5f);
+    }
+
+    // The retry cap: a walk the rule refuses at its first contact is turned back by the leave-the-magma reaction, and the same walk may be
+    // ordered again. After three turn-backs at the same place within 60 s no walk into that magma is started for 30 s.
+    constexpr int kMagmaTurnBackMax = 3;
+    constexpr std::uint32_t kMagmaTurnBackWindowMs = 60000;
+    constexpr std::uint32_t kMagmaTurnBackRestMs = 30000;
+    constexpr float kMagmaTurnBackPlaceYd = 10.0f;
+
+    struct MagmaTurnBacks
+    {
+        int count = 0;
+        bool resting = false;
+        std::uint32_t mapId = 0;
+        float x = 0.0f, y = 0.0f;
+        std::uint32_t firstMs = 0, restMs = 0;
+
+        bool Near(std::uint32_t map, float px, float py) const
+        {
+            return map == mapId && (px - x) * (px - x) + (py - y) * (py - y) <= kMagmaTurnBackPlaceYd * kMagmaTurnBackPlaceYd;
+        }
+        bool Resting(std::uint32_t nowMs) const { return resting && nowMs - restMs < kMagmaTurnBackRestMs; }
+        // A walk whose magma is at (px, py) is not started while its place rests.
+        bool Bars(std::uint32_t nowMs, std::uint32_t map, float px, float py) const { return Resting(nowMs) && Near(map, px, py); }
+        // The leave-the-magma reaction took the bot back from (px, py): once per exit it starts. True when this one starts the rest.
+        bool Note(std::uint32_t nowMs, std::uint32_t map, float px, float py)
+        {
+            if (Resting(nowMs))
+                return false;
+            resting = false;
+            if (count == 0 || !Near(map, px, py) || nowMs - firstMs > kMagmaTurnBackWindowMs)
+            {
+                count = 0;
+                mapId = map;
+                x = px;
+                y = py;
+                firstMs = nowMs;
+            }
+            if (++count < kMagmaTurnBackMax)
+                return false;
+            count = 0;
+            resting = true;
+            restMs = nowMs;
+            return true;
+        }
+    };
+
+    // The melee chase holds when the key is on, the bot stands dry and the walk rule refuses the chase's route (more than
+    // kMagmaChaseCrossYd of magma, or an end in it). Key off: never (the chase decides as before).
     inline bool MagmaChaseRouteHeld(bool keyOn, bool botDry, MagmaStretches const& magma)
     {
-        return keyOn && botDry && magma.found && (magma.longestYd > kMagmaChaseCrossYd || magma.sumYd > kMagmaChaseCrossYd);
+        return keyOn && botDry && !MagmaWalkAllowed(magma, kMagmaChaseCrossYd, false);
     }
 
     // Where the melee chase route is read at all: on a map that has magma, and there with the key on in instances (MagmaGuardApplies), for a bot

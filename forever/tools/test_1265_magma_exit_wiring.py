@@ -98,7 +98,10 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("ReactionExemptFromStandDown() const override { return true; }", self.header)
         self.assertIn("ReactionCastRetryReadyFor(true, action->ReactionExemptFromStandDown()", self.engine)
         self.assertIn("ReactionCastStandDownNoted(reactionAction->ShouldReactionInterruptCast()", self.engine)
-        self.assertIn("DryExitCacheNoneHeld(dryExit, nowMs, ai::kLeaveMagmaRetryMs)", self.body("bool LeaveMagmaAction::Execute"))
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertIn("DryExitCacheNoneHeld(dryExit, nowMs, leaveHoldMs)", execute)
+        self.assertIn("leaveHoldMs = ai::kLeaveMagmaRetryMs;", execute)
+        self.assertIn("leaveHoldMs = ai::kLeaveRefusedRetryMs;", execute)
 
     def test_the_exit_latch_guards_every_other_move(self):
         for signature in ("bool MovementAction::DispatchMovement(", "bool MovementAction::ChaseTo(", "bool MovementAction::Follow(Unit* target, float distance, float angle)"):
@@ -150,6 +153,26 @@ class RoundTwoPins(unittest.TestCase):
         # where the rule has nothing of its own to walk, a walk the exit judge takes is kept
         party = self.body("bool LeaveMagmaAction::StepTowardsParty")
         self.assertLess(party.index("LeaveExitWayYd(bot, fin.x, fin.y, fin.z) >= 0.0f"), party.index("MoveTo("))
+
+    def test_the_walk_that_starts_and_the_walk_under_way_are_read_the_same_way(self):
+        want = self.body("bool ai::LeaveMagmaWantedNow(")
+        self.assertIn("gate.walkAllowed = WalkUnderWayAllowed(ai, bot);", want)
+        under_way = self.body("static bool WalkUnderWayAllowed")
+        self.assertIn("MagmaOnWalk(bot, route)", under_way)
+        self.assertIn("_currentSplineIdx()", under_way)                     # the points the core still walks
+        self.assertIn("MagmaFollowAllowed(", under_way)
+        chase = self.body("bool MovementAction::HoldMeleeChaseRoute")
+        self.assertIn("MagmaOnWalk(bot, route)", chase)
+        self.assertIn("magmaTurnBacks.Bars(", chase)
+        follow = self.body("bool MovementAction::HoldFollowAtMagma")
+        self.assertIn("MagmaOnWalk(bot, route)", follow)
+        self.assertIn("turnBacks.Bars(", follow)
+        outdoors = self.body("bool MovementAction::HoldFollowOutOfMagma")
+        self.assertIn("if (HoldFollowAtMagma(target, distance, angle))", outdoors)
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertIn("bool const turnedBack = !latch.started;", execute)
+        self.assertLess(execute.index("bool const turnedBack"), execute.index("latch.Start(nowMs)"))
+        self.assertIn("magmaTurnBacks.Note(", execute)
 
     def test_a_rejected_exit_is_asked_again_once_a_search_runs_out(self):
         execute = self.body("bool LeaveMagmaAction::Execute")
