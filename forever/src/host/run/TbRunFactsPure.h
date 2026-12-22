@@ -2169,6 +2169,26 @@ inline float StandPatrolScanYd(const Facts& f, const DungeonRun::Run& r)
                     for (const UnitFact& u : *list)
                         if (u.guid && u.distLead + reach > range)
                             range = u.distLead + reach;
+                // Every other target the glue fills for the assist read: the away formation's known unit
+                // (Facts::packNearestLeft), the step's recorded survivors and own spawns (Facts::stepFightUnits,
+                // stepPackSpawns) and the located away bodies (Facts::standPullOwnBodies).
+                auto widenTarget = [&range, &f, reach](float x, float y, float z)
+                {
+                    float const yd = Dist3(f.leadX, f.leadY, f.leadZ, x, y, z);
+                    if (yd + reach > range)
+                        range = yd + reach;
+                };
+                if (f.packNearestLeft.guid)
+                    widenTarget(f.packNearestLeft.x, f.packNearestLeft.y, f.packNearestLeft.z);
+                for (const DungeonRun::OwnUnitFact& u : f.stepFightUnits)
+                    if (u.guid && u.state == DungeonRun::OwnUnitState::Alive && u.hostile && u.attackable)
+                        widenTarget(u.x, u.y, u.z);
+                for (const DungeonRun::PackSpawnFact& p : f.stepPackSpawns)
+                    if (p.guid && p.alive && p.hostile && p.attackable)
+                        widenTarget(p.x, p.y, p.z);
+                for (const DungeonRun::StandPullOwnBody& b : f.standPullOwnBodies)
+                    if (b.guid)
+                        widenTarget(b.x, b.y, b.z);
             }
     return range;
 }

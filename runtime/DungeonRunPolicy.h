@@ -23421,6 +23421,9 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
             {
                 r.standPullShotGuid = 0;
                 r.standPullPlainArmed = false;
+                // Only the shot, SapWait and counters wait: the party's stand positioning still runs, so a member
+                // ahead of the stand is walked back on a blocked dispatch (survivor retries included).
+                StandPullHoldMembersTick(r, f, order);
                 return;
             }
     }

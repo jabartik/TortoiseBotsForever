@@ -65673,6 +65673,272 @@ static void TestStandPullAssistClearUsesCoreRadius()
     }
 }
 
+// Review r3: the assist hold on a survivor retry walks a member ahead of the stand back instead of leaving the party
+// drifted while only the shot, SapWait and counters wait.
+static void TestStandPullAssistClearSurvivorRetryWalksFollowerBack()
+{
+    DungeonPlan plan = StandPullAssistPlan();
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = -12250.0f;
+    f.leadY = -1497.5f;
+    f.leadZ = 132.8f;
+    f.leadShotYd = 25.0f;
+    f.packClearRepulls = 3;
+    f.stepFightRead = true;
+    f.stepFightUnits = {Held(0x101, 14750, 100)};
+    StandAssistRead read;
+    read.read = true;
+    read.count = 1;
+    StandAssistBlocker b;
+    b.handle = 0x222;
+    b.spawnId = 20048767;
+    b.entry = 10485;
+    b.x = -12240.0f;
+    b.y = -1497.5f;
+    b.z = 132.8f;
+    b.dist = 8.0f;
+    read.blockers = {b};
+    f.standAssistByHandle[0x101] = read;
+    f.members = {StandMember("Tanky", 0.0f), StandMember("Roguey", 14.0f)};
+    f.maxMemberYd = 14.0f;
+    std::string order;
+    CHECK(StepFightHoldTick(r, f, kTickMs, order));
+    CHECK(order == "walk Roguey -12250.0 -1497.5 132.8");
+    CHECK(r.assistHoldTick && r.assistBlockedMs == kTickMs && r.pulls == 0);
+}
+
+// Review r3: size the assist-clear scan for every populated target the glue fills (recorded survivor, away body, the
+// away formation's known unit, own spawns): a helper just inside radius+margin at the scan edge is read and blocks,
+// and with none the covered read clears and the pull goes out, never a false timeout.
+namespace stand_pull_scan_test
+{
+using namespace TortoiseBots::DungeonRun;
+namespace fx = TortoiseBots::run::facts;
+
+static StandAssistRead FromScan(Facts const& f, Run const& r, UnitFact const& target, bool helper, float limit,
+    bool& covered, bool& helperInScan)
+{
+    float const range = fx::StandPatrolScanYd(f, r);
+    float const maxLeadDist = target.distLead > 0.0f ? target.distLead
+        : ai::PlanDistance(f.leadX, f.leadY, f.leadZ, target.x, target.y, target.z);
+    covered = maxLeadDist + limit <= range + 0.01f;
+    std::vector<fx::StandAssistObs> raw;
+    helperInScan = false;
+    if (helper)
+    {
+        fx::StandAssistObs o;
+        o.handle = 0x777;
+        o.spawnId = 20048888;
+        o.entry = 10485;
+        o.x = target.x + (limit - 0.25f);
+        o.y = target.y;
+        o.z = target.z;
+        o.alive = true;
+        o.unfriendly = true;
+        o.idle = true;
+        o.samples = fx::StandAssistSamplesOf(o.x, o.y, o.z, {});
+        helperInScan = fx::Dist3(f.leadX, f.leadY, f.leadZ, o.x, o.y, o.z) <= range + 0.001f;
+        if (helperInScan)
+            raw.push_back(std::move(o));
+    }
+    UnitFact t;
+    t.guid = target.guid;
+    t.entry = target.entry;
+    t.spawnId = target.spawnId;
+    t.x = target.x;
+    t.y = target.y;
+    t.z = target.z;
+    std::vector<fx::AheadSightSample> const samples = fx::StandAssistSamplesOf(t.x, t.y, t.z, {});
+    auto can = [](fx::StandAssistObs const&) { return true; };
+    auto los = [](fx::StandAssistObs const&, bool, float, float, float, float, float, float) { return true; };
+    fx::FillStandAssistTarget(t, samples, raw, {}, limit, covered, can, los);
+    StandAssistRead out;
+    out.read = t.assistRead;
+    out.count = t.assistCount;
+    out.blockers = t.assistBlockers;
+    return out;
+}
+} // namespace stand_pull_scan_test
+
+static void TestStandPullAssistClearScanSizesSurvivor()
+{
+    namespace scan = stand_pull_scan_test;
+    DungeonPlan plan = StandPullAssistPlan();
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.standAssistRadiusYd = 40.0f;
+    f.packClearRepulls = 3;
+    f.stepFightRead = true;
+    OwnUnitFact held = Held(0x101, 14750, 100);
+    f.stepFightUnits = {held};
+    float const limit = f.standAssistRadiusYd + Tuning().standPullAssistMarginYd;
+    UnitFact target;
+    target.guid = held.guid;
+    target.entry = held.entry;
+    target.spawnId = 20048866;
+    target.x = held.x;
+    target.y = held.y;
+    target.z = held.z;
+    bool covered = false, helperInScan = false;
+    StandAssistRead blocked = scan::FromScan(f, r, target, true, limit, covered, helperInScan);
+    CHECK(covered && helperInScan);
+    CHECK(blocked.read && blocked.count == 1);
+    f.standAssistByHandle[held.guid] = blocked;
+    std::string order;
+    CHECK(StepFightHoldTick(r, f, kTickMs, order));
+    CHECK(order.empty());
+    CHECK(r.assistHoldTick && r.assistBlockedMs == kTickMs && r.pulls == 0);
+    Facts clearF = f;
+    clearF.standAssistByHandle.clear();
+    Run r2 = Start(&plan, 1);
+    bool covered2 = false, helperInScan2 = false;
+    StandAssistRead clear = scan::FromScan(clearF, r2, target, false, limit, covered2, helperInScan2);
+    CHECK(covered2 && !helperInScan2 && clear.read && clear.count == 0);
+    clearF.standAssistByHandle[held.guid] = clear;
+    std::string order2;
+    std::uint32_t ms = 0;
+    for (; order2.empty() && r2.state == State::Running && ms < kStandPullAssistHoldMs + 5 * kTickMs; ms += kTickMs)
+        StepFightHoldTick(r2, clearF, kTickMs, order2);
+    CHECK(order2.compare(0, 9, "pullback ") == 0);
+    CHECK(r2.state == State::Running && r2.assistBlockedMs == 0 && r2.pulls == 1);
+}
+
+static void TestStandPullAssistClearScanSizesAwayBody()
+{
+    namespace scan = stand_pull_scan_test;
+    StandPullAssistGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.standPullAssistClear = true;
+    tuned.standPullAssistMarginYd = 0.5f;
+    tuned.standPullAwayLocate = true;
+    SetTuning(tuned);
+    DungeonPlan plan = StandPullAssistPlan();
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.units.clear();
+    f.standPatrols.clear();
+    f.packResidue.clear();
+    f.patrollers.clear();
+    f.standAssistRadiusYd = 40.0f;
+    f.standPullOwnRead = {100};
+    f.standPullOwnAlive = {100};
+    f.standPullAwayLocateRead = true;
+    f.standPullAwayLocateFor = 100;
+    f.standPullAwayLocatePathOk = true;
+    StandPullOwnBody b;
+    b.formation = 100;
+    b.guid = 999;
+    b.entry = 11368;
+    b.x = f.leadX + 80.0f;
+    b.y = f.leadY;
+    b.z = kPatrolPullFloorZ;
+    b.attackable = true;
+    f.standPullOwnBodies = {b};
+    float const limit = f.standAssistRadiusYd + Tuning().standPullAssistMarginYd;
+    UnitFact target;
+    target.guid = b.guid;
+    target.entry = b.entry;
+    target.spawnId = 20048999;
+    target.x = b.x;
+    target.y = b.y;
+    target.z = b.z;
+    bool covered = false, helperInScan = false;
+    StandAssistRead blocked = scan::FromScan(f, r, target, true, limit, covered, helperInScan);
+    CHECK(covered && helperInScan);
+    CHECK(blocked.read && blocked.count == 1);
+    f.standAssistByHandle[b.guid] = blocked;
+    std::string order;
+    std::uint32_t ms = 0;
+    for (; order.empty() && r.state == State::Running && r.step == 1 && r.assistBlockedMs == 0 &&
+             ms < kStandPullWaitMs + 20 * kTickMs; ms += kTickMs)
+    {
+        if (r.shotStandFor)
+            f.shotStandGuid = r.shotStandFor;
+        order = Tick(r, f);
+    }
+    CHECK(r.assistBlockedMs == kTickMs && r.assistHoldActive && order.empty() && r.pulls == 0);
+    Facts clearF = f;
+    clearF.standAssistByHandle.clear();
+    Run r2 = Start(&plan, 1);
+    bool covered2 = false, helperInScan2 = false;
+    StandAssistRead clear = scan::FromScan(clearF, r2, target, false, limit, covered2, helperInScan2);
+    CHECK(covered2 && !helperInScan2 && clear.read && clear.count == 0);
+    clearF.standAssistByHandle[b.guid] = clear;
+    std::string order2;
+    std::uint32_t ms2 = 0;
+    for (; order2.empty() && r2.state == State::Running && r2.step == 1 && ms2 < kStandPullWaitMs + 20 * kTickMs;
+         ms2 += kTickMs)
+    {
+        if (r2.shotStandFor)
+            clearF.shotStandGuid = r2.shotStandFor;
+        order2 = Tick(r2, clearF);
+    }
+    CHECK(order2 == "pullback 999");
+    CHECK(r2.state == State::Running && r2.assistBlockedMs == 0 && !r2.assistHoldActive);
+}
+
+static void TestStandPullAssistClearScanSizesPackNearestLeft()
+{
+    namespace scan = stand_pull_scan_test;
+    DungeonPlan plan = StandPullAssistPlan(false);
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.units.clear();
+    f.standPatrols.clear();
+    f.packResidue.clear();
+    f.patrollers.clear();
+    f.seen = false;
+    f.standPullPlainFallback = true;
+    f.packClearRepulls = 3;
+    f.standAssistRadiusYd = 40.0f;
+    f.leadShotYd = 0.0f; // no firing-stand shot hold for the far known unit
+    f.packNearestLeft = PatrolUnit(68, 11368, 30.0f, 100);
+    f.packNearestLeft.x = f.leadX + 80.0f;
+    f.packNearestLeft.y = f.leadY;
+    f.packNearestLeft.z = kPatrolPullFloorZ;
+    f.packNearestLeft.distLead = 0.0f;
+    f.packNearestLeft.cycleMs = 40000;
+    f.standPullOwnAlive = {100};
+    float const limit = f.standAssistRadiusYd + Tuning().standPullAssistMarginYd;
+    UnitFact target = f.packNearestLeft;
+    target.spawnId = 20048868;
+    bool covered = false, helperInScan = false;
+    StandAssistRead blocked = scan::FromScan(f, r, target, true, limit, covered, helperInScan);
+    CHECK(covered && helperInScan);
+    CHECK(blocked.read && blocked.count == 1);
+    f.standAssistByHandle[68] = blocked;
+    std::string order;
+    std::uint32_t ms = 0;
+    for (; order.empty() && r.state == State::Running && r.step == 1 && r.assistBlockedMs == 0 &&
+             ms < kStandPullWaitMs + 20 * kTickMs; ms += kTickMs)
+        order = Tick(r, f);
+    CHECK(r.assistBlockedMs == kTickMs && r.assistHoldActive && order.empty() && r.pulls == 0);
+    Facts clearF = f;
+    clearF.standAssistByHandle.clear();
+    Run r2 = Start(&plan, 1);
+    bool covered2 = false, helperInScan2 = false;
+    StandAssistRead clear = scan::FromScan(clearF, r2, target, false, limit, covered2, helperInScan2);
+    CHECK(covered2 && !helperInScan2 && clear.read && clear.count == 0);
+    clearF.standAssistByHandle[68] = clear;
+    std::string order2;
+    std::uint32_t ms2 = 0;
+    while (order2.empty() && r2.state == State::Running && r2.step == 1 && ms2 < kStandPullWaitMs + 20 * kTickMs)
+    {
+        order2 = Tick(r2, clearF);
+        ms2 += kTickMs;
+    }
+    CHECK(order2 == "pullback 68");
+    CHECK(r2.state == State::Running && r2.assistBlockedMs == 0 && !r2.assistHoldActive &&
+        CountEvents(r2, "stand-assist-hold") == 0);
+}
+
 // TortoiseBots.Run.StandPullShotLosAhead: a walker the stand sees now but loses within the cast is not in shot yet.
 struct StandPullShotLosAheadGuard
 {
@@ -110423,6 +110689,10 @@ int main()
     TestStandPullAssistClearAwayBodyNoPause();
     TestStandPullAssistClearPackNearestLeftNoPause();
     TestStandPullAssistClearUsesCoreRadius();
+    TestStandPullAssistClearScanSizesSurvivor();
+    TestStandPullAssistClearScanSizesAwayBody();
+    TestStandPullAssistClearScanSizesPackNearestLeft();
+    TestStandPullAssistClearSurvivorRetryWalksFollowerBack();
     TestStandPullShotLosAheadHoldsTheGateShot();
     TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();
     TestStandPullShotLosAheadKeepsWaitingForThePatroller();

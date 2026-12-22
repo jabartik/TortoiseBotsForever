@@ -185,7 +185,11 @@ class PolicyTestsAreRegistered(unittest.TestCase):
                      "TestStandPullAssistClearIsolatedSurvivorNoPause",
                      "TestStandPullAssistClearAwayBodyNoPause",
                      "TestStandPullAssistClearPackNearestLeftNoPause",
-                     "TestStandPullAssistClearUsesCoreRadius"):
+                     "TestStandPullAssistClearUsesCoreRadius",
+                     "TestStandPullAssistClearSurvivorRetryWalksFollowerBack",
+                     "TestStandPullAssistClearScanSizesSurvivor",
+                     "TestStandPullAssistClearScanSizesAwayBody",
+                     "TestStandPullAssistClearScanSizesPackNearestLeft"):
             self.assertIn(f"static void {name}()\n", tests, f"{name} has no definition")
             self.assertIn(f"    {name}();\n", tests, f"{name} is not called from main")
 
