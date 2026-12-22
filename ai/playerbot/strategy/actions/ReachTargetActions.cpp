@@ -140,6 +140,9 @@ bool StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPull
     float stalledYd = 0.0f;
     if (ai::StandPullHoldStallsPull(leash, facts, stalledYd))
         TortoiseBots::run::NoteStandPullHold(bot, target, blocker);
+    // #1265: a tank with no floor within a few yards below it (on the link over the pit) finishes its walk: a stop ends it over the pit.
+    if (ai::LedgeHoldKeepsWalk(bot))
+        return true;
     MotionMaster& mm = *bot->GetMotionMaster();
     if (mm.GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == target)
     {
@@ -1814,6 +1817,16 @@ bool ai::LedgeHoldMemberOnNoFloor(Player* bot)
     return !ai::LedgeHoldFloorBelow(floorZ > INVALID_HEIGHT, z, floorZ);
 }
 
+bool ai::LedgeHoldKeepsWalk(Player* bot)
+{
+    if (!bot)
+        return false;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
+        return false;
+    return LedgeHoldMemberOnNoFloor(bot);
+}
+
 bool ai::LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
 {
     if (!LedgeHoldReachBlocked(ai, bot, target, source))
@@ -1888,7 +1901,10 @@ bool ai::LedgeHoldWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, fl
     vertices.reserve(route.size() + 1);
     for (WorldPosition const& p : route)
         vertices.push_back(G3D::Vector3(p.getX(), p.getY(), p.getZ()));
-    if (vertices.empty())
+    // The mesh read seeds its result with the start point and may be partial: with no route, or one that ends short of the point,
+    // the straight line to the point is what the walk is tested as (the target is appended).
+    if (vertices.empty() ||
+        ai::LedgeHoldRouteEndsShort(vertices.size(), vertices.back().x, vertices.back().y, x, y))
         vertices.push_back(G3D::Vector3(x, y, z));
     return LedgeHoldRouteVerdict(bot, hold, vertices);
 }

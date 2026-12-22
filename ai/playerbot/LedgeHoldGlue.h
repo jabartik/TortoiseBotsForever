@@ -44,6 +44,10 @@ namespace ai
     // Whether the member has no floor within a few yards below him (he stands on the link over the pit): his walk is never stopped.
     bool LedgeHoldMemberOnNoFloor(Player* bot);
 
+    // LedgeHoldMemberOnNoFloor on a ledge row with the hold read (key on, bot-only run): the chase stops that other holds make (the
+    // stand-pull tank's) leave such a member to finish his walk. False with the key off.
+    bool LedgeHoldKeepsWalk(Player* bot);
+
     // Whether the pet has no floor under it (the bridge between the decks: the map's floor is the pit far below). Only
     // read for a member the hold is armed for (LedgeHoldOfMember); the pet's stop and recall leave such a pet alone.
     bool LedgeHoldPetOnNoFloor(PlayerbotAI* ai, Player* bot, Unit* pet);

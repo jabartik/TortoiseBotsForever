@@ -29,6 +29,7 @@ namespace ai
     constexpr std::uint32_t kLedgeHoldCalmPauseMs = 90000;      // a ledge row's fight with nothing hurt on either side this long pauses the run
     constexpr float kLedgeHoldRouteMarginYd = 3.0f;             // a route vertex at or beyond this many yd past the line is over the pit
     constexpr float kLedgeHoldPitBelowYd = 5.0f;                // a member this far below the row's point is in the pit: never refused
+    constexpr float kLedgeHoldRouteEndSlackYd = 2.0f;           // a route read that ends this far (or more) short of its target is a partial one
     constexpr float kLedgeHoldFloorBelowYd = 3.0f;              // a floor within this far below the member's feet is a floor under it
 
     struct LedgeHold
@@ -131,5 +132,17 @@ namespace ai
             if (LedgeHoldSignedYd(l, route[i].x, route[i].y) <= -kLedgeHoldRouteMarginYd)
                 return true;
         return false;
+    }
+
+    // Whether a route read for a walk to (tx, ty) must have the target appended before the test: the mesh read seeds its result with
+    // the start point (so it is never empty), and it can be partial. A read of fewer than two points, or one that ends
+    // kLedgeHoldRouteEndSlackYd or more short of the target in the plane, states nothing about where the walk ends: the straight line
+    // to the target is what the walk is then tested as.
+    inline bool LedgeHoldRouteEndsShort(std::size_t points, float lastX, float lastY, float tx, float ty)
+    {
+        if (points < 2)
+            return true;
+        float const dx = tx - lastX, dy = ty - lastY;
+        return std::sqrt(dx * dx + dy * dy) >= kLedgeHoldRouteEndSlackYd;
     }
 }

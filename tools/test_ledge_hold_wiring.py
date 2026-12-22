@@ -349,6 +349,20 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         note = body(text("forever/src/host/run/TbRun.cpp"), r"void NoteLedgeHold\(Player\* member, char const\* source")
         self.assertIn('std::to_string(member->GetGUID().GetCounter()) + ":" + source', note)
 
+    def test_r3_the_walk_test_completes_a_short_route_with_the_target(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        walk = body(impl, r"bool ai::LedgeHoldWalkRefused\(")
+        self.assertIn("ai::LedgeHoldRouteEndsShort(vertices.size(), vertices.back().x, vertices.back().y, x, y)", walk)
+        self.assertLess(walk.index("LedgeHoldRouteEndsShort("), walk.index("LedgeHoldRouteVerdict(bot, hold, vertices)"))
+        self.assertIn("vertices.push_back(G3D::Vector3(x, y, z))", walk)
+
+    def test_r3_the_stand_pull_tank_hold_leaves_a_member_on_the_link_alone(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        held = body(impl, r"bool StandPullTankHeld\(")
+        self.assertLess(held.index("ai::LedgeHoldKeepsWalk(bot)"), held.index("mm.MoveIdle()"))
+        keeps = body(impl, r"bool ai::LedgeHoldKeepsWalk\(")
+        self.assertLess(keeps.index("LedgeHoldRowOfMember(bot, hold)"), keeps.index("LedgeHoldMemberOnNoFloor(bot)"))  # key off: no change
+
     def test_pet_refuses_beyond_the_line_and_is_not_recalled_off_the_bridge(self):
         generic = text("ai/playerbot/strategy/actions/GenericActions.cpp")
         self.assertIn('#include "playerbot/LedgeHoldGlue.h"', generic)

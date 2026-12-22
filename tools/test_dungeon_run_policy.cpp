@@ -109649,6 +109649,26 @@ static void TestLedgeHoldV3RouteCrossesTheLine()
     CHECK(!ai::LedgeHoldRouteCrosses(flat, route({{5.0f, 5.0f}, {5.0f, -2.9f}})));
     CHECK(ai::LedgeHoldRouteCrosses(flat, route({{5.0f, 5.0f}, {5.0f, -3.0f}})));
     CHECK(!ai::LedgeHoldRouteCrosses(flat, route({{5.0f, -3.0f}, {5.0f, 5.0f}})));  // starts at the margin: beyond
+    // A walk's route read is seeded with the start point and can be partial: with no route (the start alone), or one that ends 2 yd or more short of the
+    // target, the target is appended and the straight line is tested; a full route is tested as read. Fail-before: the list was never empty, so the
+    // straight-line fallback never ran and a walk to a target beyond the line passed (the member's own spot is on the near side).
+    {
+        auto tested = [&](std::vector<ai::LedgeHoldXY> r, float tx, float ty)
+        {
+            if (ai::LedgeHoldRouteEndsShort(r.size(), r.back().x, r.back().y, tx, ty))
+                r.push_back(ai::LedgeHoldXY{tx, ty});
+            return ai::LedgeHoldRouteCrosses(line, r);
+        };
+        // The target is 21.1 -589 (beyond the line); the member stands at 37.4 -577.7 (the near side).
+        CHECK(!ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}})));                       // the seed alone says nothing
+        CHECK(tested(route({{37.4f, -577.7f}}), 21.1f, -589.0f));                                 // no route: the straight line crosses
+        CHECK(tested(route({{37.4f, -577.7f}, {33.0f, -580.0f}}), 21.1f, -589.0f));              // a partial route stays east: its end is 14 yd short
+        CHECK(!tested(route({{37.4f, -577.7f}, {21.5f, -576.0f}}), 21.5f, -576.0f));             // a full route to a near-side target is as read
+        CHECK(tested(route({{37.4f, -577.7f}, {30.0f, -583.0f}, {21.1f, -589.0f}}), 21.1f, -589.0f)); // a full route that crosses is refused
+        CHECK(ai::LedgeHoldRouteEndsShort(1, 0.0f, 0.0f, 0.5f, 0.0f));                            // fewer than two points is short whatever the distance
+        CHECK(!ai::LedgeHoldRouteEndsShort(2, 10.0f, 0.0f, 11.9f, 0.0f));                         // 1.9 yd: the route's end is the target
+        CHECK(ai::LedgeHoldRouteEndsShort(2, 10.0f, 0.0f, 12.0f, 0.0f));                          // 2 yd: short
+    }
     // A member already in the pit (more than 5 yd below the row's point; the line ignores height) is never refused.
     ai::LedgeHold pit = line;
     pit.rowZ = 40.0f;
