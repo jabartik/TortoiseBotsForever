@@ -6,11 +6,13 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbCharStore.h"
 #include "runtime/RunGivenItemRegistry.h"
 #include "runtime/RunItemNeedFacts.h"
 #include "runtime/RunItemNeedPolicy.h"
 
+#include "Bag.h"
 #include "DatabaseEnv.h"
 #include "GameObject.h"
 #include "Group.h"
@@ -168,6 +170,29 @@ Player* PartyBotNamed(Player* lead, std::string const& name)
             return member;
     }
     return nullptr;
+}
+
+// A slot of the backpack or a bag that stands empty and takes the whole stack, so a new stack is never merged into one
+// the bot already has (the take-back destroys the run's own instance, by its guid).
+bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
+{
+    auto const fits = [&](uint8 bag, uint8 slot)
+    {
+        if (bot->GetItemByPos(bag, slot))
+            return false;
+        dest.clear();
+        return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
+            dest.front().pos == uint16((bag << 8) | slot);
+    };
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(bot); ++slot)
+        if (fits(INVENTORY_SLOT_BAG_0, slot))
+            return true;
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        if (Bag* bag = bot->GetBagByPos(bagSlot))
+            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+                if (fits(bagSlot, uint8(slot)))
+                    return true;
+    return false;
 }
 }
 
@@ -361,7 +386,7 @@ void CleanupGivenOnLogin(Player* player)
         return;
     ObjectGuid const guid = player->GetGUID();
     for (RunRec* rec : All())
-        if (!Ended(*rec) && rec->given.count(guid))
+        if (!Ended(*rec) && (rec->given.count(guid) || rec->potions.count(guid)))
             return;     // a live run still owns this bot's items
     if (!RunGivenTableReady())
         return;
@@ -380,6 +405,44 @@ void CleanupGivenOnLogin(Player* player)
             player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
         DropGivenItem(itemGuidLow);
     }
+}
+
+uint32 GiveRunStack(Player* bot, uint32 item, uint32 count)
+{
+    if (!InWorldPlayer(bot) || !count || !RunGivenTableReady())
+        return 0;
+    ItemPosCountVec dest;
+    if (!EmptySlotFor(bot, item, count, dest))
+        return 0;
+    Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
+    if (!given)
+        return 0;
+    given->SetBinding(true);
+    uint32 const itemGuidLow = given->GetGUID().GetCounter();
+    RunGivenRowInsert(itemGuidLow, bot->GetGUID().GetCounter(), item);
+    Item* stored = bot->StoreItem(dest, given, true);
+    if (!stored || stored->GetGUID().GetCounter() != itemGuidLow)
+    {
+        RunGivenRowDelete(itemGuidLow);
+        return 0;
+    }
+    RunGivenItems::Add(itemGuidLow);
+    return itemGuidLow;
+}
+
+void TakeRunStack(Player* bot, uint32 itemGuidLow)
+{
+    if (!InWorldPlayer(bot))
+        return;     // the ledger row stays for the bot's login cleanup
+    if (Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidLow)))
+        bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+    DropGivenItem(itemGuidLow);
+}
+
+void ForgetRunStack(uint32 itemGuidLow)
+{
+    RunGivenRowDelete(itemGuidLow);
+    RunGivenItems::Erase(itemGuidLow);
 }
 }
 }

@@ -34,6 +34,7 @@
 #include "host/run/TbRunObservePure.h"
 #include "host/run/TbRunAmmo.h"
 #include "host/run/TbRunGiveItems.h"
+#include "host/run/TbRunPotions.h"
 #include "host/run/TbRunGhostRescuePure.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunPlan.h"
@@ -434,6 +435,7 @@ bool Remove(ObjectGuid leader)
     if (FlushHook)
         FlushHook(*it->second);
     TakeGiven(*it->second);     // the item-leg skip's instances go back with the record
+    TakeRunPotions(*it->second);
     DecisionCaptureService::Instance().End(CaptureKey(leader), "run removed");
     // Codex follow-up (1215): a corrupt record goes to the quarantine, not the destructor (see Table()).
     return RetireRecord(Table(), leader, Quarantine());
@@ -1852,6 +1854,7 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     }
     ClearRunCc(rec, nowMs);
     TakeGiven(rec);                         // the item-leg skip's instances go back at the end
+    TakeRunPotions(rec);
     ReleaseAll(rec);
     ForgetRun(rec.leader);
     ForgetRunOrders(rec.leader);
@@ -2641,6 +2644,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     bool const pauseForPlayer = partyplayers::Waits(party);
     rec.pausedForPlayer = SystemRun::JoinFlagAfterScan(run.state == State::Running, pauseForPlayer, rec.pausedForPlayer);
     bool const itemsTaken = TickGiven(rec, lead, realPlayer);   // item-leg skip: a bot that left, a joined player, a give again
+    TickRunPotions(rec);                                        // potions: the same two take-backs, and drunk-up stacks
     // A server-owned run keeps its old note; a player-bound one names the member it waits for, kept current while the pause lasts.
     partyplayers::LeadCommander const commander = pauseForPlayer ? ReadLeadCommander(rec.leader) : partyplayers::LeadCommander();
     std::string const waitNote = !pauseForPlayer ? std::string()
@@ -3196,7 +3200,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
     if (run.step != rec.seenStep ||
         (run.phase != rec.seenPhase &&
             (run.phase == Phase::Rest || rec.seenPhase == Phase::Rest)))
+    {
         RefillRunAmmo(rec, nowMs);
+        if (!facts.anyInCombat)
+            StockRunPotions(rec, false);
+    }
     Observe(rec, nowMs, &facts);
     if (run.state == State::Done)
         Finish(rec, nowMs, false, run.note);
@@ -4185,6 +4193,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     Note(*rec, nowMs, "start", int32(fromStep), plan->name);
     NoteZeroMatchPulls(*rec, nowMs, leader->GetMap());
     RefillRunAmmo(*rec, nowMs);
+    StockRunPotions(*rec, true);
     LogRunTank(leader, tankRoleSet);
     if (rec->raid)
         LogRunRaid(leader, others);
@@ -4388,6 +4397,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     Note(*rec, nowMs, "start", int32(fromStep), plan->name + " (player-led: " + rec->commanderName + ")");
     NoteZeroMatchPulls(*rec, nowMs, tank->GetMap());
     RefillRunAmmo(*rec, nowMs);
+    StockRunPotions(*rec, true);
     LogRunTank(tank, tankRoleSet);
     CheckRunRecord(rec, "StartPlayerLedRun");
     out.rec = rec;

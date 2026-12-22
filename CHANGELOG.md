@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Run: the party's own host bots get healing and mana potions for the run and give them back at its end, and the run's tank drinks a healing potion below 30 % health, behind `TortoiseBots.Run.StockPotions` (default on; #1265)
+
 - Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
 
 ## Unreleased

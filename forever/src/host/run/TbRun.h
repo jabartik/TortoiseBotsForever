@@ -238,6 +238,10 @@ struct RunRec
     std::map<ObjectGuid, std::vector<GivenItem>> given;
     bool giveRun = false;
     std::set<ObjectGuid> bagsFullLogged;        // a bot whose bags refused a needed item: one note per run
+    // TortoiseBots.Run.StockPotions (TbRunPotions.cpp): the potion stacks the run gave its bots, apart from the needed
+    // items above so those keep their own take-back and give-again rules. `item` is the potion, `itemGuid` the stack.
+    std::map<ObjectGuid, std::vector<GivenItem>> potions;
+    std::set<ObjectGuid> potionsRefusedLogged;  // a bot that could take no stack: one log line per run
 
     // #331: the roles this run's start set (named tank -> tank, other automatic tanks -> dps), put back at the run's end.
     struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; };

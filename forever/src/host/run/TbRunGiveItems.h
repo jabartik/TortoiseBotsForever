@@ -58,5 +58,13 @@ bool TickGiven(RunRec& rec, Player* lead, bool realPlayer);
 // The crash ledger's login cleanup: destroys the run-given instances `player` still holds and deletes their rows (this module's
 // PlayerScript::OnLogin calls it; a live run that still owns them keeps them).
 void CleanupGivenOnLogin(Player* player);
+
+// The run's potion stacks (TbRunPotions.cpp) use the same ledger. GiveRunStack stores a stack of `count` in an empty
+// slot of its own, its ledger row first; 0 = nothing given (no table, no empty slot, an unknown item). TakeRunStack
+// destroys it when the bot (in the world) still holds it and drops the row. ForgetRunStack drops only the row of a
+// stack that was drunk up.
+uint32 GiveRunStack(Player* bot, uint32 item, uint32 count);
+void TakeRunStack(Player* bot, uint32 itemGuidLow);
+void ForgetRunStack(uint32 itemGuidLow);
 }
 }

@@ -108,6 +108,7 @@ struct RunTuning
     std::uint32_t standHoldRecallMs = 0;                 // TortoiseBots.Run.StandHoldRecallSec (0: off)
     bool standHoldRangedHitKeep = false;                 // TortoiseBots.Run.StandHoldRangedHitKeep (off: a ranged attacker on a member releases the tank)
     bool ammoForeverCrafted = false;                     // TortoiseBots.Run.AmmoForeverCrafted
+    bool stockPotions = true;                            // TortoiseBots.Run.StockPotions (off: the run gives its bots no potions and raises no drink line)
     std::uint32_t ammoFreeSlotReserve = 0;               // TortoiseBots.Run.AmmoFreeSlotReserve (0-16)
     std::uint32_t standPullWanderWaitMs = 0;             // TortoiseBots.Run.StandPullWanderWaitSec (0: off)
     bool standPullAdoptArrival = false;                  // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
@@ -151,7 +152,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.idleStallMs == b.idleStallMs && a.walkMovingCapMs == b.walkMovingCapMs &&
         a.deepUnitYd == b.deepUnitYd && a.wadeDepthYd == b.wadeDepthYd &&
         a.standHoldRecallMs == b.standHoldRecallMs && a.standHoldRangedHitKeep == b.standHoldRangedHitKeep &&
-        a.ammoForeverCrafted == b.ammoForeverCrafted &&
+        a.ammoForeverCrafted == b.ammoForeverCrafted && a.stockPotions == b.stockPotions &&
         a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
         a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
         a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
