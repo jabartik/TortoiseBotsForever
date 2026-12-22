@@ -1422,6 +1422,7 @@ AiPlayerbot.HireCrossFactionNeutralInns = 0
 AiPlayerbot.HireLoot = 0
 
 # AiPlayerbot.HireBagsByLevel  (bool, PlayerbotAIConfig.cpp:1110)
+#   1: a hire gets its bags once, when it is hired, into its empty bag slots, sized for its level then; they are not upgraded later and no bag is ever replaced or taken away. 0: the old upkeep (bags filled and grown on login and level-up)
 AiPlayerbot.HireBagsByLevel = 1
 
 # AiPlayerbot.ShamanTankEnabled  (bool, PlayerbotAIConfig.cpp:1111)

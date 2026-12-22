@@ -87,6 +87,9 @@ FOREVER_DEFAULTS = {
 
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.HireBagsByLevel":
+        "1: a hire gets its bags once, when it is hired, into its empty bag slots, sized for its level then; they are not "
+        "upgraded later and no bag is ever replaced or taken away. 0: the old upkeep (bags filled and grown on login and level-up)",
     "AiPlayerbot.DungeonRunResumeLiveGate":
         "1 (a safety fix): the first move after a `.tb run resume` or a wipe return reads the live hostiles at its point and pauses, naming the "
         "pack and the point, when a live pack not yet pulled holds it. 0: the old walk, no gate",

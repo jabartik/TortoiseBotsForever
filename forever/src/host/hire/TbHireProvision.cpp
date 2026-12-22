@@ -252,6 +252,10 @@ void Provision(Player* bot, Pending const& pending)
     // The forced tab (or the role tree) was stored before the login, so the level's own talent sync already spent the
     // points on it; this pass is the idempotent catch-up.
     talents::Sync(bot, "hire");
+    // Bags first, at the level just set: the kit, the gear and the field kit then find the slots (#1314). Given once,
+    // into empty bag slots only; with the key off the hire's bags are today's login/level upkeep.
+    if (sPlayerbotAIConfig.hireBagsByLevel)
+        poolbags::Sync(bot, "hire");
     std::string const specArg = GearSpecWord(bot->GetClass(), pending.specTab, pending.role);
     // A just-created character has no player history behind it: the outfit it arrived in and the levelled kit this
     // pass generates are both throwaway, so the tier kit below does not file them in its bags.
@@ -271,8 +275,6 @@ void Provision(Player* bot, Pending const& pending)
     // Field kit after the kit and the tier set: a bag slot the gear pass filled is not taken by a stack, and the
     // reagent/potion/food/bandage/thrown grants are the ones the hourly sweep re-runs.
     fieldkit::Stock(bot);
-    if (sPlayerbotAIConfig.hireBagsByLevel)
-        poolbags::Sync(bot, "hire");
     bot->SetFullHealth();
     if (bot->GetMaxPower(POWER_MANA) > 0)
         bot->SetFullPower(POWER_MANA);

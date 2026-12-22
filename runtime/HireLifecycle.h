@@ -2,7 +2,6 @@
 
 // pi-lens-ignore: clang:pp_file_not_found
 #include "ObjectGuid.h"
-#include "runtime/policy/hire/HireBagPolicy.h"
 #include "runtime/policy/hire/HireDeparturePolicy.h"
 
 #include <cstdint>
@@ -82,14 +81,10 @@ public:
     void SetGearTier(ObjectGuid botGuid, uint8_t tier);
     uint8_t GearTier(ObjectGuid botGuid) const;
 
-    // #1314: the bags the bag upkeep gave this hire, by item guid, kept in memory with the hire (no hire survives a
-    // restart). TrackBags marks the hire as provisioned by the upkeep; a hire with no mark owns no bag for the
-    // upkeep, so its bags are left alone.
-    void TrackBags(ObjectGuid botGuid);
-    bool BagsTracked(ObjectGuid botGuid) const;
-    void AddGivenBag(ObjectGuid botGuid, uint64_t itemGuidCounter);
-    void RemoveGivenBag(ObjectGuid botGuid, uint64_t itemGuidCounter);
-    bool IsGivenBag(ObjectGuid botGuid, uint64_t itemGuidCounter) const;
+    // #1314: how many bags the bag upkeep has given this hire (at most one per bag slot, given once at the hire).
+    // In memory with the hire; no hire survives a restart.
+    uint32_t BagsGiven(ObjectGuid botGuid) const;
+    void SetBagsGiven(ObjectGuid botGuid, uint32_t count);
 
     // Remote commander (issue #884): a hire may be bound by its own hirer, which
     // takes the hirer out of the hire's party. While bound, the "left the
@@ -160,8 +155,8 @@ private:
         // C6: when the hire was made, in hire order (Claim); the newest leaves first when a binding ends
         // with the hirer above the ordinary companion limit.
         uint64_t hireOrder = 0;
-        // #1314: the bags the bag upkeep gave this hire.
-        hirebags::GivenBags givenBags;
+        // #1314: bags given to the hire by the bag upkeep.
+        uint32_t bagsGiven = 0;
     };
 
     // A dismissed hire whose character is waiting for its asynchronous
