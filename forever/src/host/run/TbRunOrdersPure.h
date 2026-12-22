@@ -521,14 +521,14 @@ inline DirectWalk FollowerWalk(RemoteCommander::DirectJoin join, float leadX, fl
     return walk;
 }
 
-// A follower already on a direct step's landing (within arriveYd of its point, on the lead bot's map) is held where it
-// stands: it is never judged for a join and never walked back to the lead bot's spot and across again (a landed member
-// must never get an order that sends it back across).
-inline bool DirectFollowerLanded(float fx, float fy, float fz, float x, float y, float z, float arriveYd)
+// A follower already on a direct step's landing (within arriveYd horizontally of its point and on the destination's
+// verified resolved ground, groundZ) is held where it stands: it is never judged for a join and never walked back to
+// the lead bot's spot and across again (a landed member must never get an order that sends it back across). A follower
+// 2.5 yd under the destination ramp is not landed.
+inline bool DirectFollowerLanded(float fx, float fy, float fz, float x, float y, float z, float arriveYd,
+    float groundZ)
 {
-    float const dx = fx - x, dy = fy - y, dz = fz - z;
-    return std::isfinite(dx) && std::isfinite(dy) && std::isfinite(dz) &&
-        dx * dx + dy * dy + dz * dz <= arriveYd * arriveYd;
+    return RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, groundZ);
 }
 
 // What a living follower of a direct step does: a landed one holds (a stay, no crossing route); every other takes its join.

@@ -2157,13 +2157,13 @@ inline float StandPatrolScanYd(const Facts& f, const DungeonRun::Run& r)
         if (stand)
             range += Dist3(f.leadX, f.leadY, f.leadZ, stand->x, stand->y, stand->z);
     }
-    // TortoiseBots.Run.StandPullAssistClear: cover each target's predicted travel and the assistance reach around it
-    // (the helper may stand within the core's 10 yd + margin of any sampled target position).
-    if (DungeonRun::Tuning().standPullAssistClear)
+    // TortoiseBots.Run.StandPullAssistClear: cover each target's predicted travel and the core's configured assistance
+    // reach around it (CreatureFamilyAssistanceRadius + margin; 0 disables the scan).
+    if (DungeonRun::Tuning().standPullAssistClear && f.standAssistRadiusYd > 0.0f)
         if (ai::PlanStep const* const cur = DungeonRun::Current(r))
             if (cur->kind == ai::PlanStepKind::Pull && (cur->flags & ai::kPlanFlagStandPullAssistClear))
             {
-                float const reach = DungeonRun::kStandClearAssistYd +
+                float const reach = f.standAssistRadiusYd +
                     DungeonRun::Tuning().standPullAssistMarginYd + DungeonRun::kStandPullAssistTravelYd;
                 for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
                     for (const UnitFact& u : *list)

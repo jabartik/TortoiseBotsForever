@@ -17584,6 +17584,25 @@ static void TestWipeReturnWaitsForGhosts()
     CHECK(r2.ghostRescues.empty());
 }
 
+// H5 (review r1): a wipe retry drops ghosts no longer in the party roster (MemberInRoster): a departed ghost is never
+// teleported or revived on a later retry.
+static void TestWipeGhostReturnDropsDepartedGhost()
+{
+    Run r;
+    Facts f = Party(0);
+    f.dead = 1;
+    f.alive = 4;
+    f.deadNames = {"Bo"};
+    f.members = {Mem("Tanky", 0), Mem("Ann", 5), Mem("Di", 5)};
+    r.regroupMs = kWipeGhostRunBackMs + 1000;
+    r.runMs = kReviveSummonWaitMs + 1000;
+    r.ghostRescueTries["Cy"] = 1;
+    r.ghostRescuedAt["Cy"] = 0;
+    CHECK(!WipeGhostReturn(r, f));
+    CHECK(r.ghostRescues.empty());
+    CHECK(r.ghostRescueTries.count("Cy") == 0);
+}
+
 // Issue #1045 (live Razorfen Kraul run, steps 27-166): a member dies 186 yd from the lead bot beside a live pack,
 // releases and runs back to its corpse as a ghost, comes alive ON the corpse in that pack and dies again (a priest 8
 // times, a rogue 9) until the death-loop pause; the revive bring only takes a member that is alive and leaves one in a
@@ -37214,7 +37233,8 @@ static void TestExactHopGathersThePartyWithinSixYd()
     DungeonPlan plan = SerpentisPlan();
     Facts f;
     Run r = ProvedAtTheFoot(plan, f);
-    f.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    f.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
+        MemberAt("Roguey", -293.2f + 11.8f, 0.4f, -58.4f, 11.8f)};
     f.maxMemberYd = 11.8f;
     std::string const gather = Tick(r, f);
     CHECK(gather == "move -293.2 0.4 -58.4");
@@ -37223,17 +37243,35 @@ static void TestExactHopGathersThePartyWithinSixYd()
     CHECK(r.state == State::Running && r.step == 4);
     for (int i = 0; i < 5; ++i)
         CHECK(Tick(r, f).empty()); // still spread: keep waiting, no repeat order and no launch
-    f.members = {Mem("Tanky", 0), Mem("Roguey", 6.0f)};
+    f.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
+        MemberAt("Roguey", -293.2f + 6.0f, 0.4f, -58.4f, 6.0f)};
     f.maxMemberYd = 6.0f;
     CHECK(Tick(r, f) == "move -287.5 5.0 -63.6 direct"); // within 6 yd: the existing join checks go on
     // Just past 6 yd still holds the hop (the threshold is 6 yd, not 10).
     DungeonPlan plan2 = SerpentisPlan();
     Facts g;
     Run h = ProvedAtTheFoot(plan2, g);
-    g.members = {Mem("Tanky", 0), Mem("Roguey", 6.1f)};
+    g.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
+        MemberAt("Roguey", -293.2f + 6.1f, 0.4f, -58.4f, 6.1f)};
     g.maxMemberYd = 6.1f;
     CHECK(Tick(h, g) == "move -293.2 0.4 -58.4");
     CHECK(!IsDirectOrder(Tick(h, g)) && h.phase == Phase::Gather && h.state == State::Running);
+}
+
+// H1 (review r1): the hop gate's party spread is the physical distance from the member and leader coordinates
+// (PlanDistance), not MemberFact::yd (GetDistance subtracts both combat reaches: an 8 yd follower reads as 5 yd).
+static void TestExactHopGatherUsesPhysicalSpread()
+{
+    DungeonPlan plan = SerpentisPlan();
+    Facts f;
+    Run r = ProvedAtTheFoot(plan, f);
+    f.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
+        MemberAt("Roguey", -285.2f, 0.4f, -58.4f, 5.0f)}; // 8 yd east of the lead bot, reported combat distance 5 yd
+    f.maxMemberYd = 5.0f;
+    std::string const gather = Tick(r, f);
+    CHECK(gather == "move -293.2 0.4 -58.4");
+    CHECK(!IsDirectOrder(gather));
+    CHECK(r.phase == Phase::Gather && r.state == State::Running && r.step == 4);
 }
 
 // All within 6 yd: the exact hop launches at once, as before.
@@ -37242,7 +37280,8 @@ static void TestExactHopLaunchesWhenAllWithinSixYd()
     DungeonPlan plan = SerpentisPlan();
     Facts f;
     Run r = ProvedAtTheFoot(plan, f);
-    f.members = {Mem("Tanky", 0), Mem("Roguey", 6.0f)};
+    f.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
+        MemberAt("Roguey", -293.2f + 6.0f, 0.4f, -58.4f, 6.0f)};
     f.maxMemberYd = 6.0f;
     CHECK(Tick(r, f) == "move -287.5 5.0 -63.6 direct");
     CHECK(r.phase != Phase::Gather);
@@ -37254,7 +37293,8 @@ static void TestExactHopGatherTimeoutPausesWithText()
     DungeonPlan plan = SerpentisPlan();
     Facts f;
     Run r = ProvedAtTheFoot(plan, f);
-    f.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    f.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
+        MemberAt("Roguey", -293.2f + 11.8f, 0.4f, -58.4f, 11.8f)};
     f.maxMemberYd = 11.8f;
     CHECK(Tick(r, f) == "move -293.2 0.4 -58.4");
     for (int i = 0; i < 29; ++i)
@@ -37271,7 +37311,8 @@ static void TestExactHopGatherTimeoutPausesWithText()
     Facts g;
     Run w = ProvedAtTheFoot(plan, g);
     w.gatherWaived = true;
-    g.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    g.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
+        MemberAt("Roguey", -293.2f + 11.8f, 0.4f, -58.4f, 11.8f)};
     g.maxMemberYd = 11.8f;
     CHECK(!IsDirectOrder(Tick(w, g)));
     CHECK(w.state == State::Paused && w.note.find("6 yd") != std::string::npos);
@@ -37462,6 +37503,24 @@ static void TestExactHopLandingBoundaryMatchesSerialisedPoint()
         f.maxMemberYd = 11.01f;
         CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct"); // landed on the order's 14.0
     }
+}
+
+// H4 (review r1): a direct move counts as landed only on the destination's verified floor (a tight vertical tolerance
+// against the resolved ground), never on the 3D kArriveYd ball: a follower 2.5 yd under the ramp is not landed.
+static void TestExactHopFollowerUnderDestinationNotLanded()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.pointFloorZ = [](float, float, float) { return 5.0f; }; // the destination floor is the ramp top
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 13, 1, 2.5f, 13)};
+    f.maxMemberYd = 13;
+    std::string const order = Tick(r, f);
+    CHECK(order == "move 0.0 1.0 5.0"); // not landed: nobody on the landing, the pre-hop gather goes out
+    CHECK(!IsDirectOrder(order));
+    CHECK(r.phase == Phase::Gather && r.state == State::Running);
 }
 
 // A moving lead bot mid-hop (directUnderWay) is never interrupted by a gather when the party spreads behind it.
@@ -50218,6 +50277,25 @@ static void TestPackMopUpPullsUnitsUpToFiftyYards()
         CHECK(r.state == State::Running && r.step == 0);
         CHECK(Has(r.note, "mop-up"));
         CHECK(r.pulls == 1 && r.mopUpTried.count(0x14c) == 1);
+    }
+    // H3 (review r1): a second unresolved living patroller of the pack keeps the mop-up pull off the nearest.
+    {
+        DungeonPlan plan = StragglerPlan();
+        Run r = Start(&plan);
+        Facts f = MopUpFacts();
+        f.patrollers.front().x = 47.4f;
+        f.patrollers.front().distSpot = 47.4f;
+        f.patrollers.front().distLead = 47.4f;
+        UnitFact second = StragglerUnit(0x14d, 8892);
+        second.spawnYd = 2.0f;
+        second.distSpot = 49.0f;
+        second.distLead = 49.0f;
+        second.x = 49.0f;
+        f.patrollers.push_back(second);
+        for (int i = 0; i < 60; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f).empty()); // two living pack patrollers: no mop-up pull
+        CHECK(r.pulls == 0 && r.mopUpTried.count(0x14c) == 0);
     }
 }
 
@@ -65403,6 +65481,111 @@ static void TestStandPullAssistClearFacts()
         f.units.front().distLead = 58.0f;
         float const range = fx::StandPatrolScanYd(f, r);
         CHECK(range >= 58.0f + kStandPullAssistTravelYd + kStandClearAssistYd + 0.5f - 0.01f);
+    }
+}
+
+// M2 (review r1): during an assist hold the party's stand-position recovery still runs (only SapWait is suppressed):
+// a follower 14 yd ahead of the stand is walked back.
+static void TestStandPullAssistClearHoldWalksFollowerBack()
+{
+    DungeonPlan plan = StandPullAssistPlan();
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    Run r = Start(&plan, 1);
+    Facts f = StandPullAssistFacts(22.0f, true, 1);
+    f.members = {StandMember("Tanky", 0.0f), StandMember("Roguey", 14.0f)};
+    f.maxMemberYd = 14.0f;
+    CHECK(Tick(r, f) == "walk Roguey -12250.0 -1497.5 132.8");
+    CHECK(r.note.find("Roguey walks back to the stand") != std::string::npos);
+    CHECK(r.assistHoldTick && r.assistBlockedMs == kTickMs);
+}
+
+// M1 (review r1): a recorded survivor's assist read is stored by target handle (Facts::standAssistByHandle) and looked
+// up by the reconstructed UnitFact: an isolated survivor pulls at once instead of pausing as unread.
+static void TestStandPullAssistClearIsolatedSurvivorNoPause()
+{
+    DungeonPlan plan = StandPullAssistPlan();
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.stepFightRead = true;
+    f.stepFightUnits = {Held(0x101, 14750, 100)};
+    StandAssistRead read;
+    read.read = true;
+    read.count = 0;
+    f.standAssistByHandle[0x101] = read;
+    std::string order;
+    CHECK(StepFightHoldTick(r, f, kTickMs, order));
+    CHECK(order.compare(0, 9, "pullback ") == 0);
+    CHECK(r.assistBlockedMs == 0 && !r.assistHoldActive && r.pulls == 1);
+}
+
+// M3 (review r1): the core's configured CreatureFamilyAssistanceRadius (CreatureFamilyAssistanceRadius) drives the scan,
+// the blocker check and the texts; a disabled radius (0) never holds the shot.
+static void TestStandPullAssistClearUsesCoreRadius()
+{
+    namespace fx = TortoiseBots::run::facts;
+    DungeonPlan plan = StandPullAssistPlan();
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    // A non-default radius (15 yd + 0.5 margin): the limit text follows it and a 12 yd helper blocks at 15.5 but not at 10.5.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = StandPullAssistFacts(22.0f, true, 1);
+        f.standAssistRadiusYd = 15.0f;
+        CHECK(std::fabs(StandPullAssistLimitYd(f) - 15.5f) < 0.001f);
+        CHECK(Tick(r, f).empty());
+        bool limitOk = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "stand-assist-hold")
+                limitOk = e.why.find("limit=15.5") != std::string::npos;
+        CHECK(limitOk);
+        UnitFact t;
+        t.guid = 9;
+        t.entry = 10485;
+        t.spawnId = 20048766;
+        std::vector<fx::AheadSightSample> const targetSamples = fx::StandAssistSamplesOf(0.0f, 0.0f, 0.0f, {});
+        fx::StandAssistObs helper;
+        helper.handle = 81;
+        helper.entry = 10485;
+        helper.spawnId = 20048777;
+        helper.x = 12.0f;
+        helper.alive = true;
+        helper.unfriendly = true;
+        helper.idle = true;
+        helper.samples = fx::StandAssistSamplesOf(12.0f, 0.0f, 0.0f, {});
+        auto can = [](fx::StandAssistObs const&) { return true; };
+        auto los = [](fx::StandAssistObs const&, bool, float, float, float, float, float, float) { return true; };
+        fx::FillStandAssistTarget(t, targetSamples, {helper}, {}, 15.5f, true, can, los);
+        CHECK(t.assistRead && t.assistCount == 1);
+        UnitFact narrow;
+        narrow.guid = 9;
+        narrow.entry = 10485;
+        narrow.spawnId = 20048766;
+        fx::FillStandAssistTarget(narrow, targetSamples, {helper}, {}, 10.5f, true, can, los);
+        CHECK(narrow.assistRead && narrow.assistCount == 0);
+    }
+    // Disabled radius (0): no hold even with blockers or an unread target.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = StandPullAssistFacts(22.0f, false, 0);
+        f.standAssistRadiusYd = 0.0f;
+        CHECK(Tick(r, f) == "pullback 9");
+        CHECK(r.pulls == 1 && CountEvents(r, "stand-assist-hold") == 0 && r.assistBlockedMs == 0);
+    }
+    // The scan reach follows the configured radius and adds nothing when disabled.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(58.0f);
+        f.units.front().distLead = 58.0f;
+        f.standAssistRadiusYd = 15.0f;
+        float const wide = fx::StandPatrolScanYd(f, r);
+        CHECK(wide >= 58.0f + kStandPullAssistTravelYd + 15.5f - 0.01f);
+        f.standAssistRadiusYd = 0.0f;
+        float const off = fx::StandPatrolScanYd(f, r);
+        CHECK(off < 58.0f + kStandPullAssistTravelYd + 15.5f - 0.01f);
     }
 }
 
@@ -108878,6 +109061,7 @@ int main()
     TestBackPointStopsAtADirectStep();
     TestBrokenHopPausesAndSkippedHopRowHasNoDirectOrder();
     TestExactHopGathersThePartyWithinSixYd();
+    TestExactHopGatherUsesPhysicalSpread();
     TestExactHopLaunchesWhenAllWithinSixYd();
     TestExactHopGatherTimeoutPausesWithText();
     TestExactHopGatherUnchangedForRaidNonExactAndCrossed();
@@ -108886,6 +109070,7 @@ int main()
     TestExactHopSplitWithDisplacedLeadPausesBeforeRecovery();
     TestExactHopAllLandedWithDisplacedLeadPausesBeforeRecovery();
     TestExactHopLandingBoundaryMatchesSerialisedPoint();
+    TestExactHopFollowerUnderDestinationNotLanded();
     TestExactHopMidHopDoesNotGather();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
@@ -109184,6 +109369,7 @@ int main()
     TestWipeReturnMemberRefusedPauses();
     TestWipeReturnStartsWithinSixtySeconds();
     TestWipeReturnWaitsForGhosts();
+    TestWipeGhostReturnDropsDepartedGhost();
     TestFarGhostIsRaisedAndBroughtNotLeftToRunBack();
     TestWipeReturnDoesNotWaitOnLeftOverCombat();
     TestCombatDropThatDoesNotClearPauses();
@@ -110148,6 +110334,9 @@ int main()
     TestStandPullAssistClearPausesAtCapAcrossTargetSwaps();
     TestStandPullAssistClearVetoesPlainPullRelease();
     TestStandPullAssistClearFacts();
+    TestStandPullAssistClearHoldWalksFollowerBack();
+    TestStandPullAssistClearIsolatedSurvivorNoPause();
+    TestStandPullAssistClearUsesCoreRadius();
     TestStandPullShotLosAheadHoldsTheGateShot();
     TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();
     TestStandPullShotLosAheadKeepsWaitingForThePatroller();

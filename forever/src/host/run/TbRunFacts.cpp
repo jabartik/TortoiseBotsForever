@@ -4579,6 +4579,10 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     c.state = &StateOf(rec.leader);
     fx::Config const cfg = ReadConfig();
     fx::ApplyConfig(f, cfg);
+    // The core's active family assistance radius (CreatureFamilyAssistanceRadius; 0 disables it), the assist-clear
+    // scan's and blocker check's radius.
+    f.standAssistRadiusYd = sWorld ? std::max(0.0f, sWorld->getFloatConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS))
+                                   : DungeonRun::kStandClearAssistYd;
     // TBF #1032: a plan that flags a row as deep water turns the swim mode on for its map, whatever the knob says.
     if (rec.run.plan)
         f.swim = ai::DungeonRunSwimOn(rec.run.plan->map);
@@ -4878,7 +4882,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
             Cell::VisitAllObjects(c.lead, searcher, range);
             // TortoiseBots.Run.StandPullAssistClear: the raw unfriendly creatures of this same scan, before the
             // waypoint filter and truncation below (roamers, unlisted formation mates and foreign entries included).
-            bool const assistWanted = row && DungeonRun::Tuning().standPullAssistClear &&
+            bool const assistWanted = row && DungeonRun::Tuning().standPullAssistClear && f.standAssistRadiusYd > 0.0f &&
                 row->kind == ai::PlanStepKind::Pull && (row->flags & ai::kPlanFlagStandPullAssistClear);
             std::vector<fx::StandAssistObs> assistRaw;
             if (assistWanted)
@@ -4960,7 +4964,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 f.packNearestLeft.cycleMs = lapOf(f.packNearestLeft.guid);
             if (assistWanted)
             {
-                float const limitYd = DungeonRun::kStandClearAssistYd + DungeonRun::Tuning().standPullAssistMarginYd;
+                float const limitYd = f.standAssistRadiusYd + DungeonRun::Tuning().standPullAssistMarginYd;
                 bool const gridsLoaded = GridsLoadedAround(c.map, c.lead->GetPositionX(), c.lead->GetPositionY(), range);
                 std::vector<std::pair<std::uint32_t, std::uint32_t>> rowMembers;
                 if (rec.run.plan && c.map && c.map->GetId() == rec.run.plan->map)
@@ -4975,31 +4979,32 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                     Creature* const cr = ObjectAccessor::GetCreature(*c.lead, guid);
                     return cr && cr->IsInWorld() ? cr : nullptr;
                 };
-                for (std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
-                    for (UnitFact& u : *list)
+                auto fillTarget = [&](UnitFact& u)
+                {
+                    Creature* const tc = resolveCreature(u.guid);
+                    bool const resolved = tc && tc->IsAlive() && tc->IsInWorld();
+                    std::vector<fx::AheadSightSample> targetSamples;
+                    float maxLeadDist = u.distLead > 0.0f ? u.distLead : ai::PlanDistance(c.lead->GetPositionX(),
+                        c.lead->GetPositionY(), c.lead->GetPositionZ(), u.x, u.y, u.z);
+                    if (resolved)
                     {
-                        Creature* const tc = resolveCreature(u.guid);
-                        bool const resolved = tc && tc->IsAlive() && tc->IsInWorld();
-                        std::vector<fx::AheadSightSample> targetSamples;
-                        float maxLeadDist = u.distLead;
-                        if (resolved)
-                        {
-                            fx::AheadSightSamples ahead;
-                            AheadPointOf(tc, ahead.points);
-                            targetSamples = fx::StandAssistSamplesOf(tc->GetPositionX(), tc->GetPositionY(),
-                                tc->GetPositionZ(), ahead.points);
-                            for (fx::AheadSightSample const& p : targetSamples)
-                                maxLeadDist = std::max(maxLeadDist, ai::PlanDistance(c.lead->GetPositionX(),
-                                    c.lead->GetPositionY(), c.lead->GetPositionZ(), p.x, p.y, p.z));
-                        }
-                        bool const covered = resolved && gridsLoaded && maxLeadDist + limitYd <= range + 0.01f;
-                        if (!covered)
-                        {
-                            u.assistRead = false;
-                            u.assistCount = 0;
-                            u.assistBlockers.clear();
-                            continue;
-                        }
+                        fx::AheadSightSamples ahead;
+                        AheadPointOf(tc, ahead.points);
+                        targetSamples = fx::StandAssistSamplesOf(tc->GetPositionX(), tc->GetPositionY(),
+                            tc->GetPositionZ(), ahead.points);
+                        for (fx::AheadSightSample const& p : targetSamples)
+                            maxLeadDist = std::max(maxLeadDist, ai::PlanDistance(c.lead->GetPositionX(),
+                                c.lead->GetPositionY(), c.lead->GetPositionZ(), p.x, p.y, p.z));
+                    }
+                    bool const covered = resolved && gridsLoaded && maxLeadDist + limitYd <= range + 0.01f;
+                    if (!covered)
+                    {
+                        u.assistRead = false;
+                        u.assistCount = 0;
+                        u.assistBlockers.clear();
+                    }
+                    else
+                    {
                         Creature* const targetCr = tc;
                         auto canAssist = [&resolveCreature, &c, targetCr](fx::StandAssistObs const& o) -> bool
                         {
@@ -5022,6 +5027,41 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                         fx::FillStandAssistTarget(u, targetSamples, assistRaw, rowMembers, limitYd, covered,
                             canAssist, los);
                     }
+                    if (u.guid)
+                    {
+                        DungeonRun::StandAssistRead read;
+                        read.read = u.assistRead;
+                        read.count = u.assistCount;
+                        read.blockers = u.assistBlockers;
+                        f.standAssistByHandle[u.guid] = std::move(read);
+                    }
+                };
+                for (std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+                    for (UnitFact& u : *list)
+                        fillTarget(u);
+                if (f.packNearestLeft.guid)
+                    fillTarget(f.packNearestLeft);
+                auto fillOwnTarget = [&](std::uint64_t guid, std::uint32_t entry, float x, float y, float z)
+                {
+                    UnitFact u;
+                    u.guid = guid;
+                    u.entry = entry;
+                    u.x = x;
+                    u.y = y;
+                    u.z = z;
+                    u.distLead = ai::PlanDistance(c.lead->GetPositionX(), c.lead->GetPositionY(),
+                        c.lead->GetPositionZ(), x, y, z);
+                    fillTarget(u);
+                };
+                for (DungeonRun::OwnUnitFact const& u : f.stepFightUnits)
+                    if (u.guid && u.state == DungeonRun::OwnUnitState::Alive && u.hostile && u.attackable)
+                        fillOwnTarget(u.guid, u.entry, u.x, u.y, u.z);
+                for (DungeonRun::PackSpawnFact const& p : f.stepPackSpawns)
+                    if (p.guid && p.alive && p.hostile && p.attackable)
+                        fillOwnTarget(p.guid, p.entry, p.x, p.y, p.z);
+                for (DungeonRun::StandPullOwnBody const& b : f.standPullOwnBodies)
+                    if (b.guid)
+                        fillOwnTarget(b.guid, b.entry, b.x, b.y, b.z);
             }
         }
     }

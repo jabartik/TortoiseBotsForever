@@ -87,6 +87,16 @@ class HostFactsScan(unittest.TestCase):
         self.assertIn("IsInLineOfSightCompat(c.map, tx, ty, tz + 2.0f, hx, hy, hz + 2.0f)", block)
         self.assertIn("GridsLoadedAround", block)
         self.assertIn("fx::FillStandAssistTarget", block)
+        # M1 (review r1): every dispatch target is scanned and stored by target handle, including recorded survivors
+        # and the away-formation targets.
+        self.assertIn("standAssistByHandle", block)
+        self.assertIn("f.packNearestLeft", block)
+        self.assertIn("f.stepFightUnits", block)
+        self.assertIn("f.stepPackSpawns", block)
+        self.assertIn("f.standPullOwnBodies", block)
+        # M3 (review r1): the configured core assistance radius sizes the scan and the blocker check.
+        self.assertIn("CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS", self.glue)
+        self.assertIn("f.standAssistRadiusYd", block)
 
     def test_pure_helper_and_unit_fact_fields(self):
         self.assertIn("struct StandAssistObs", self.pure)
@@ -100,6 +110,14 @@ class HostFactsScan(unittest.TestCase):
         self.assertIn("std::vector<StandAssistBlocker> assistBlockers;", self.policy)
         self.assertIn("u.spawnId = c.spawnId;", self.pure)
         self.assertIn("o.spawnId = creature->GetSpawnId();", self.glue)
+        self.assertIn("float standAssistRadiusYd = 10.0f;", self.policy)
+        self.assertIn("std::unordered_map<std::uint64_t, StandAssistRead> standAssistByHandle;", self.policy)
+        self.assertIn("struct StandAssistRead", self.policy)
+        # the core's configured radius is read into the facts before the scan is sized
+        glue = self.glue
+        self.assertIn("sWorld->getFloatConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS)", glue)
+        self.assertLess(glue.index("f.standAssistRadiusYd ="), glue.index("fx::StandPatrolScanYd(f, rec.run)"))
+        self.assertIn("f.standAssistRadiusYd +", self.pure)
 
 
 class PolicyUsesIt(unittest.TestCase):
@@ -116,7 +134,15 @@ class PolicyUsesIt(unittest.TestCase):
         self.assertIn("r.standPullMs -= dt;", p)
         self.assertIn("kStandPullAssistHoldMs = 120000", p)
         self.assertIn("kStandPullAssistEventMs = 5000", p)
-        self.assertIn("if (r.assistHoldTick)\n            return;", p)
+        # M2 (review r1): an assist hold suppresses only SapWait; the party's stand-position recovery still runs.
+        self.assertNotIn("if (r.assistHoldTick)\n            return;", p)
+        self.assertIn("if (!r.assistHoldTick && r.state == State::Running && order.empty() && SapWait(r, f, dt, order))", p)
+        # M1 (review r1): assist reads are looked up by target handle for every dispatch target.
+        self.assertIn("ApplyStandAssistRead(f, stored)", p)
+        # M3 (review r1): the configured core radius drives the blocker check and the texts; a disabled radius holds nothing.
+        self.assertIn("inline float StandPullAssistLimitYd(const Facts& f)", p)
+        self.assertIn("f.standAssistRadiusYd > 0.0f", p)
+        self.assertIn("float const limitYd = StandPullAssistLimitYd(f);", p)
         # Both gate authorizations and the PlainPull veto call the guard; PullUnit guards alternate picks/retries.
         self.assertEqual(p.count("StandPullAssistHoldTick(r, f, s, *pick, dt, false)"), 1)
         self.assertEqual(p.count("StandPullAssistHoldTick(r, f, s, *pick, dt, true)"), 2)
@@ -154,7 +180,10 @@ class PolicyTestsAreRegistered(unittest.TestCase):
                      "TestStandPullAssistClearPullUnitGuardExcludesHopsAndWalkBack",
                      "TestStandPullAssistClearPausesAtCapAcrossTargetSwaps",
                      "TestStandPullAssistClearVetoesPlainPullRelease",
-                     "TestStandPullAssistClearFacts"):
+                     "TestStandPullAssistClearFacts",
+                     "TestStandPullAssistClearHoldWalksFollowerBack",
+                     "TestStandPullAssistClearIsolatedSurvivorNoPause",
+                     "TestStandPullAssistClearUsesCoreRadius"):
             self.assertIn(f"static void {name}()\n", tests, f"{name} has no definition")
             self.assertIn(f"    {name}();\n", tests, f"{name} is not called from main")
 

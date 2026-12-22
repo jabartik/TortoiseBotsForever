@@ -567,10 +567,15 @@ static void TestCommanderP3()
 static void TestDirectLandedFollowerHeldOut()
 {
     float const arrive = DR::kArriveYd;
-    CHECK(od::DirectFollowerLanded(13.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
-    CHECK(od::DirectFollowerLanded(11.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));  // on the 3 yd tolerance
-    CHECK(!od::DirectFollowerLanded(10.9f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
-    CHECK(!od::DirectFollowerLanded(std::nanf(""), 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+    CHECK(od::DirectFollowerLanded(13.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    CHECK(od::DirectFollowerLanded(11.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));  // on the 3 yd tolerance
+    CHECK(!od::DirectFollowerLanded(10.9f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    CHECK(!od::DirectFollowerLanded(std::nanf(""), 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    // H4 (review r1): the landing needs the resolved destination floor: a follower 2.5 yd under the ramp is not landed.
+    CHECK(!od::DirectFollowerLanded(14.0f, 1.0f, 2.5f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    CHECK(!od::DirectFollowerLanded(13.0f, 1.0f, 2.5f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    CHECK(od::DirectFollowerLanded(14.0f, 1.0f, 4.5f, 14.0f, 1.0f, 5.0f, arrive, 5.0f)); // on the resolved floor
+    CHECK(!RC::DirectLandedOnGround(14.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, false, 5.0f)); // no verified floor
 
     // The old route for the landed rogue: ChooseDirectJoin(13,0,true,true,18,true) picks Path (to the launch, then across).
     od::DirectFollower landed;
@@ -687,7 +692,7 @@ static void TestExactHopLandingBoundaryRoundTrip()
         od::Parsed const hop = Parse(DR::MoveOrder(plan.steps[1].x, plan.steps[1].y, plan.steps[1].z, true));
         CHECK(hop.verb == od::Verb::Move && hop.direct);
         CHECK(std::fabs(hop.x - 14.1f) < 0.001f);
-        CHECK(!od::DirectFollowerLanded(11.07f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive));
+        CHECK(!od::DirectFollowerLanded(11.07f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive, 5.0f));
     }
     {
         ai::DungeonPlan plan = HopPlan(14.04f, 1, 5);
@@ -699,7 +704,7 @@ static void TestExactHopLandingBoundaryRoundTrip()
         CHECK(order == "move 14.0 1.0 5.0 direct"); // landed on the order's 14.0
         od::Parsed const hop = Parse(order);
         CHECK(hop.verb == od::Verb::Move && hop.direct);
-        CHECK(od::DirectFollowerLanded(11.01f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive));
+        CHECK(od::DirectFollowerLanded(11.01f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive, 5.0f));
     }
 }
 

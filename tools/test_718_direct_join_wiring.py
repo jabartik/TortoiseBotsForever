@@ -64,7 +64,7 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         # A follower already on the landing (its position within kArriveYd of the point on the lead's map) is held out of the
         # crossing batch with a stay, never judged for a join (a denied one included) and never given the lead bot's crossing route.
         self.assertIn("f.landed = bot->FindMap() == lead->GetMap() &&", RUN_ORDERS)
-        self.assertIn("od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd)",
+        self.assertIn("od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground)",
             RUN_ORDERS)
         self.assertIn("if (!f.landed)", RUN_ORDERS)
         self.assertIn("if (plan.hold)", RUN_ORDERS)
@@ -75,7 +75,9 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         judge = body(pure, "inline Judged JudgeDirect(", "\n}\n")
         self.assertIn("if (f.landed)", judge)
         self.assertIn("plan.hold = true;", pure)
-        self.assertIn("dx * dx + dy * dy + dz * dz <= arriveYd * arriveYd", pure)
+        self.assertIn("RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, groundZ)", pure)
+        rcp = (ROOT / "runtime/RemoteCommanderPolicy.h").read_text()
+        self.assertIn("dx * dx + dy * dy <= arriveYd * arriveYd && std::fabs(dz) <= kDirectLandingFloorYd", rcp)
 
     def test_the_refusal_is_the_tortoisebots_wording(self):
         judge = body(RUN_ORDERS_PURE, "inline Judged JudgeDirect(", "\n}\n")
