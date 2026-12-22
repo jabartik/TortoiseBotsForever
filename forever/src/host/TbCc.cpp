@@ -35,6 +35,7 @@
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/CcOrderFamily.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
 
@@ -714,6 +715,7 @@ bool HandleCc(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!ResolveUnitWord(sender, args.w[2], unit, code, detail))
         return Fail(handler, args, "cc", code, detail);
     std::string const family = args.w.size() == 4 ? args.w[3] : std::string();
+    bossplan::NoteMark(bot->GetGroup(), unit, false);
     if (!ApplyCcOrder(leader, bot, second, unit, family, code, &detail))
         return Fail(handler, args, "cc", code, detail);
 

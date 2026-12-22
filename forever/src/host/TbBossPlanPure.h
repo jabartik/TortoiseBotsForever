@@ -1,0 +1,478 @@
+// Boss plans without the core: what a player may change about a boss, how a plan is stored, which order wins, which target a
+// damage dealer takes, and when the tank walks the boss to the player's spot. No core header; tested standalone by
+// forever/tools/test_boss_plan.cpp. The live halves are TbBossPlanStore.cpp (the table), TbHostBossPlanFight.cpp (the fight),
+// TbHostBossPlanCatalog.cpp (instances, bosses, adds) and TbHostBossPlanCmd.cpp (`.bot tactics`, the addon verb).
+//
+// A plan is a layer on top of the default rows (ai_boss_tactic, ai_boss_stand). An empty plan changes nothing.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "playerbot/policy/combat/CcPermissionPolicy.h"
+
+namespace TortoiseBots
+{
+namespace bossplan
+{
+enum class KillOrder : std::uint8_t { Default, AddsFirst, BossFirst, Custom };
+
+inline char const* KillOrderWord(KillOrder order)
+{
+    switch (order)
+    {
+        case KillOrder::AddsFirst: return "adds";
+        case KillOrder::BossFirst: return "boss";
+        case KillOrder::Custom: return "custom";
+        default: return "default";
+    }
+}
+
+inline bool KillOrderFromWord(std::string_view word, KillOrder& out)
+{
+    for (KillOrder order : { KillOrder::Default, KillOrder::AddsFirst, KillOrder::BossFirst, KillOrder::Custom })
+        if (word == KillOrderWord(order))
+        {
+            out = order;
+            return true;
+        }
+    return false;
+}
+
+struct Spot
+{
+    bool set = false;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+constexpr std::size_t kMaxOrderEntries = 12;   // a custom order's length, the boss included
+
+struct Plan
+{
+    KillOrder kill = KillOrder::Default;
+    std::vector<std::uint32_t> order;   // Custom only: creature entries, first killed first; the boss's own entry has a place too
+    bool noAoe = false;
+    bool noFear = false;
+    bool noCc = false;                  // every crowd-control kind but fear
+    Spot spot;                          // on the plan's own map
+
+    bool Empty() const { return kill == KillOrder::Default && !noAoe && !noFear && !noCc && !spot.set; }
+};
+
+// ---- the stored text ----
+// `kill=adds;aoe=none;fear=never;cc=never;spot=1.00,2.00,3.00` and `kill=custom;order=636,639`. Only what differs from the default
+// is written. A key or a word this build does not know is skipped, so an older build reads a newer plan and the other way round.
+
+inline std::vector<std::string_view> SplitText(std::string_view text, char separator)
+{
+    std::vector<std::string_view> parts;
+    while (!text.empty())
+    {
+        std::size_t const at = text.find(separator);
+        parts.push_back(text.substr(0, at));
+        if (at == std::string_view::npos)
+            break;
+        text.remove_prefix(at + 1);
+    }
+    return parts;
+}
+
+inline bool ParseEntry(std::string_view text, std::uint32_t& out)
+{
+    if (text.empty() || text.size() > 9)
+        return false;
+    std::uint32_t value = 0;
+    for (char c : text)
+    {
+        if (c < '0' || c > '9')
+            return false;
+        value = value * 10 + std::uint32_t(c - '0');
+    }
+    out = value;
+    return value != 0;
+}
+
+// The entries of a comma list: unreadable and repeated ones are dropped, the rest keeps its order.
+inline std::vector<std::uint32_t> ParseOrder(std::string_view text)
+{
+    std::vector<std::uint32_t> order;
+    for (std::string_view part : SplitText(text, ','))
+    {
+        std::uint32_t entry = 0;
+        if (order.size() < kMaxOrderEntries && ParseEntry(part, entry) &&
+            std::find(order.begin(), order.end(), entry) == order.end())
+            order.push_back(entry);
+    }
+    return order;
+}
+
+inline std::string OrderText(std::vector<std::uint32_t> const& order)
+{
+    std::string text;
+    for (std::uint32_t entry : order)
+        text += (text.empty() ? "" : ",") + std::to_string(entry);
+    return text;
+}
+
+inline bool ParseSpot(std::string_view text, Spot& out)
+{
+    std::vector<std::string_view> const parts = SplitText(text, ',');
+    if (parts.size() != 3)
+        return false;
+    float values[3] = {};
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        std::string const part(parts[i]);
+        char* end = nullptr;
+        values[i] = std::strtof(part.c_str(), &end);
+        if (part.empty() || !end || *end || !std::isfinite(values[i]) || std::fabs(values[i]) > 20000.0f)
+            return false;
+    }
+    out = { true, values[0], values[1], values[2] };
+    return true;
+}
+
+inline std::string PlanText(Plan const& plan)
+{
+    std::string text;
+    auto const add = [&text](std::string const& part) { text += (text.empty() ? "" : ";") + part; };
+    if (plan.kill != KillOrder::Default)
+        add(std::string("kill=") + KillOrderWord(plan.kill));
+    if (plan.kill == KillOrder::Custom)
+        add("order=" + OrderText(plan.order));
+    if (plan.noAoe)
+        add("aoe=none");
+    if (plan.noFear)
+        add("fear=never");
+    if (plan.noCc)
+        add("cc=never");
+    if (plan.spot.set)
+    {
+        char spot[64];
+        std::snprintf(spot, sizeof(spot), "spot=%.2f,%.2f,%.2f", plan.spot.x, plan.spot.y, plan.spot.z);
+        add(spot);
+    }
+    return text;
+}
+
+inline Plan ParsePlan(std::string_view text)
+{
+    Plan plan;
+    for (std::string_view part : SplitText(text, ';'))
+    {
+        std::size_t const at = part.find('=');
+        if (at == std::string_view::npos)
+            continue;
+        std::string_view const key = part.substr(0, at);
+        std::string_view const value = part.substr(at + 1);
+        if (key == "kill")
+            KillOrderFromWord(value, plan.kill);
+        else if (key == "order")
+            plan.order = ParseOrder(value);
+        else if (key == "aoe")
+            plan.noAoe = value == "none";
+        else if (key == "fear")
+            plan.noFear = value == "never";
+        else if (key == "cc")
+            plan.noCc = value == "never";
+        else if (key == "spot")
+            ParseSpot(value, plan.spot);
+    }
+    if (plan.kill != KillOrder::Custom)
+        plan.order.clear();
+    else if (plan.order.empty())
+        plan.kill = KillOrder::Default;   // an order with nothing left to order
+    return plan;
+}
+
+// ---- fights with several bosses ----
+// One plan for the fight, stored under the first entry. Kill order is off there: the encounter decides who dies when.
+
+struct MultiFight
+{
+    std::uint32_t map;
+    char const* name;
+    std::uint32_t entries[8];
+};
+
+inline constexpr MultiFight kMultiFights[] =
+{
+    { 70,  "The Lost Dwarves",        { 6906, 6907, 6908 } },
+    { 109, "Morphaz and Hazzas",      { 5719, 5722 } },
+    { 189, "Mograine and Whitemane",  { 3976, 3977 } },
+    { 230, "The Seven",               { 9039, 9034, 9035, 9036, 9037, 9038, 9040 } },
+    { 309, "High Priest Thekal",      { 14509, 11347, 11348 } },
+    { 531, "The Bug Trio",            { 15544, 15511, 15543 } },
+    { 531, "The Twin Emperors",       { 15276, 15275 } },
+    { 533, "The Four Horsemen",       { 16064, 16065, 16062, 16063 } },
+};
+
+inline MultiFight const* MultiFightOf(std::uint32_t map, std::uint32_t entry)
+{
+    for (MultiFight const& fight : kMultiFights)
+        if (fight.map == map && entry != 0)
+            for (std::uint32_t member : fight.entries)
+                if (member == entry)
+                    return &fight;
+    return nullptr;
+}
+
+// The entry a boss's plan is stored under.
+inline std::uint32_t FightKey(std::uint32_t map, std::uint32_t entry)
+{
+    MultiFight const* const fight = MultiFightOf(map, entry);
+    return fight ? fight->entries[0] : entry;
+}
+
+// ---- which order decides a damage dealer's target ----
+
+enum class TargetSource : std::uint8_t { HardRule, PlayerOrder, Plan, RunOrder, Default };
+
+struct TargetFacts
+{
+    bool hardRule = false;          // an encounter's own logic or a die-together group picks the target
+    bool playerAttack = false;      // a live attack order a player (or a GM) gave
+    bool playerMark = false;        // a live raid mark a player set
+    bool markYieldsToTank = false;  // ... which is the skull, while the tank fights another mob
+    bool planKillOrder = false;     // the active plan of this fight sets a kill order
+    bool runOrder = false;          // the bot-led run's own focus or attack order
+};
+
+inline TargetSource DecideTargetSource(TargetFacts const& facts)
+{
+    if (facts.hardRule)
+        return TargetSource::HardRule;
+    if (facts.playerAttack || (facts.playerMark && !facts.markYieldsToTank))
+        return TargetSource::PlayerOrder;
+    if (facts.planKillOrder)
+        return TargetSource::Plan;
+    return facts.runOrder ? TargetSource::RunOrder : TargetSource::Default;
+}
+
+// ---- the plan's target ----
+
+constexpr float kAddRangeYd = 40.0f;    // nobody runs to an add further away
+constexpr float kBossRangeYd = 80.0f;
+constexpr int kNoPriority = 256;        // no kill_first row names the unit
+
+struct Candidate
+{
+    std::uint32_t entry = 0;
+    bool boss = false;
+    bool attackable = false;        // may be attacked and reached now, and no hold rule spares it
+    bool crowdControlled = false;
+    bool onHealer = false;          // it hits one of the group's healers
+    bool current = false;           // this bot's target already
+    float distance = 0.0f;
+    int priority = kNoPriority;     // the lowest kill_first priority naming it
+};
+
+inline bool CandidateUsable(Candidate const& c)
+{
+    return c.attackable && !c.crowdControlled && c.distance <= (c.boss ? kBossRangeYd : kAddRangeYd);
+}
+
+// The place of a unit in the plan's order (lower first), or -1 when this plan never sends a damage dealer to it by itself.
+inline int PlanRank(Plan const& plan, Candidate const& c)
+{
+    switch (plan.kill)
+    {
+        case KillOrder::AddsFirst:
+            return c.boss ? -1 : c.priority;
+        case KillOrder::BossFirst:
+            return c.boss ? 0 : -1;
+        case KillOrder::Custom:
+        {
+            auto const at = std::find(plan.order.begin(), plan.order.end(), c.entry);
+            // An add the player did not list comes after the listed ones.
+            return at != plan.order.end() ? int(at - plan.order.begin()) : int(kMaxOrderEntries) + (c.boss ? 1 : 0);
+        }
+        default:
+            return -1;
+    }
+}
+
+// The index of the plan's target, or -1: the plan has nothing to say now and the default pick stands.
+inline int PickPlanTarget(Plan const& plan, std::vector<Candidate> const& candidates)
+{
+    int best = -1;
+    int bestRank = 0;
+    for (std::size_t i = 0; i < candidates.size(); ++i)
+    {
+        Candidate const& c = candidates[i];
+        int const rank = PlanRank(plan, c);
+        if (rank < 0 || !CandidateUsable(c))
+            continue;
+        if (best >= 0)
+        {
+            Candidate const& have = candidates[std::size_t(best)];
+            if (rank > bestRank)
+                continue;
+            if (rank == bestRank)
+            {
+                if (c.onHealer != have.onHealer)
+                {
+                    if (!c.onHealer)
+                        continue;
+                }
+                else if (c.current != have.current)
+                {
+                    if (!c.current)
+                        continue;
+                }
+                else if (!(c.distance < have.distance))
+                    continue;
+            }
+        }
+        best = int(i);
+        bestRank = rank;
+    }
+    return best;
+}
+
+// ---- crowd control ----
+
+// The kinds the plan denies for one cast. `playerMarked`: the target is the mob a player marked for this bot's crowd control, which
+// the plan never takes away (the player's own permission setting still may).
+inline std::uint32_t PlanDeniedCc(Plan const& plan, bool playerMarked)
+{
+    if (playerMarked)
+        return 0;
+    namespace cc = ai::CcPermissions;
+    return (plan.noFear ? cc::kFear : 0u) | (plan.noCc ? (cc::kAll & ~cc::kFear) : 0u);
+}
+
+// ---- the tank's spot ----
+
+enum class SpotRefusal : std::uint8_t { None, RowsPlaceTank, NotInside, NoRoute, Hazard };
+
+struct SpotRequest
+{
+    bool rowsPlaceTank = false;     // the boss's own rows post the tank
+    bool insideInstance = false;    // the player stands on the boss's map
+    bool walkable = false;          // the ground there is on the navmesh and connects to the boss
+    bool hazard = false;            // lava, slime or a known hazard covers it
+};
+
+inline SpotRefusal JudgeSpot(SpotRequest const& request)
+{
+    if (request.rowsPlaceTank)
+        return SpotRefusal::RowsPlaceTank;
+    if (!request.insideInstance)
+        return SpotRefusal::NotInside;
+    if (request.hazard)
+        return SpotRefusal::Hazard;
+    return request.walkable ? SpotRefusal::None : SpotRefusal::NoRoute;
+}
+
+inline char const* SpotRefusalCode(SpotRefusal refusal)
+{
+    switch (refusal)
+    {
+        case SpotRefusal::RowsPlaceTank: return "tank-placed";
+        case SpotRefusal::NotInside: return "not-inside";
+        case SpotRefusal::NoRoute: return "no-route";
+        case SpotRefusal::Hazard: return "hazard";
+        default: return "ok";
+    }
+}
+
+inline char const* SpotRefusalText(SpotRefusal refusal)
+{
+    switch (refusal)
+    {
+        case SpotRefusal::RowsPlaceTank: return "This boss already has a fixed tank position.";
+        case SpotRefusal::NotInside: return "Stand inside this instance to set the tank position.";
+        case SpotRefusal::NoRoute: return "The tank cannot walk to this spot.";
+        case SpotRefusal::Hazard: return "This spot is inside a hazard.";
+        default: return "";
+    }
+}
+
+constexpr float kSpotLeaveYd = 6.0f;                // further than this from the spot the tank starts to walk
+constexpr float kSpotArriveYd = 1.5f;               // closer than this it has arrived
+constexpr std::uint32_t kSpotWaitMs = 5000;         // the time a boss gets to follow before the tank goes back to it
+constexpr std::uint32_t kSpotWalkMs = 20000;        // a walk that takes longer is stuck
+constexpr std::uint32_t kSpotRetryMs = 30000;       // the pause after a boss that would not follow or a stuck walk
+
+struct SpotState
+{
+    std::uint64_t boss = 0;
+    std::uint32_t planVersion = 0;
+    bool walking = false;
+    std::uint32_t walkSinceMs = 0;
+    std::uint32_t waitSinceMs = 0;      // 0: not waiting
+    std::uint32_t gaveUpMs = 0;         // 0: did not
+};
+
+struct SpotFacts
+{
+    std::uint64_t boss = 0;
+    std::uint32_t planVersion = 0;
+    bool bossOnBot = false;
+    bool survival = false;              // the tank is getting out of a cast, a fear or a hazard
+    bool bossInMelee = false;
+    float toSpot = 0.0f;
+};
+
+enum class SpotStep : std::uint8_t { Yield, Walk, Wait };
+
+inline SpotStep StepTankSpot(SpotState& state, SpotFacts const& facts, std::uint32_t nowMs)
+{
+    std::uint32_t const now = nowMs ? nowMs : 1;    // 0 is "unset" in the state
+    if (state.boss != facts.boss || state.planVersion != facts.planVersion)
+    {
+        state = SpotState();
+        state.boss = facts.boss;
+        state.planVersion = facts.planVersion;
+    }
+    if (!facts.bossOnBot || facts.survival)
+    {
+        state.walking = false;
+        state.waitSinceMs = 0;
+        return SpotStep::Yield;
+    }
+    if (state.gaveUpMs)
+    {
+        if (now - state.gaveUpMs < kSpotRetryMs)
+            return SpotStep::Yield;
+        state.gaveUpMs = 0;
+    }
+    if (!state.walking && facts.toSpot > kSpotLeaveYd)
+    {
+        state.walking = true;
+        state.walkSinceMs = now;
+        state.waitSinceMs = 0;
+    }
+    if (state.walking)
+    {
+        if (facts.toSpot > kSpotArriveYd)
+        {
+            if (now - state.walkSinceMs <= kSpotWalkMs)
+                return SpotStep::Walk;
+            state.walking = false;
+            state.gaveUpMs = now;
+            return SpotStep::Yield;
+        }
+        state.walking = false;
+        state.waitSinceMs = now;
+    }
+    if (facts.bossInMelee || !state.waitSinceMs)
+    {
+        state.waitSinceMs = 0;
+        return SpotStep::Yield;
+    }
+    if (now - state.waitSinceMs < kSpotWaitMs)
+        return SpotStep::Wait;
+    state.waitSinceMs = 0;
+    state.gaveUpMs = now;
+    return SpotStep::Yield;
+}
+}
+}

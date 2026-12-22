@@ -36,6 +36,7 @@
 #include "playerbot/BossMovementOwnerPolicy.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/CommandedGroupQuery.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "Pet.h"
@@ -389,7 +390,10 @@ BossInterruptScan FindBossInterrupt(PlayerbotAI* ai,Player*,BossTacticsFight con
 }
 Unit* FindBossKillFirst(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight)
 {
-    if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot) || Ordered(ai)) return nullptr;
+    if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot)) return nullptr;
+    TortoiseBots::bossplan::KillPick const plan=TortoiseBots::bossplan::PickKill(ai,bot);
+    if (plan.unit) return plan.unit;
+    if (plan.playerOrder || Ordered(ai)) return nullptr;
     FiveManKillFirstPick pick;
     for (size_t i=0;i<fight.units.size();++i)
     {
@@ -506,6 +510,9 @@ BossStandTarget FindBossStand(PlayerbotAI* ai,Player* bot)
         if (role==StandRole::Tank && (unit->GetVictim()!=bot || !bot->IsWithinMeleeRange(unit))) continue;
         auto* unitRows=GetBossStands().Rows(mapId,unit->GetEntry());
         if (!unitRows) continue;
+        // A player's tank spot moves the boss away from the ground these seats were measured on.
+        if ((role==StandRole::Healer || role==StandRole::Ranged) &&
+            TortoiseBots::bossplan::SkipsSeats(bot,unit->GetEntry())) continue;
         if (memory.hold.armed && memory.hold.bossEntry && unit->GetEntry()!=memory.hold.bossEntry) continue;
         sawBoss=true;
         casting=CastId(unit,CURRENT_GENERIC_SPELL);
@@ -2656,6 +2663,11 @@ BossMover BossMovementOwnerOf(PlayerbotAI* ai,Player* bot)
     return ownerMemo.Get(ai,bot,scanScopeEpoch,[&]{ return BossMovementOwner(ReadBossMoverClaims(ai,bot)); });
 }
 
+bool BossSurvivalMoveDue(PlayerbotAI* ai,Player* bot)
+{
+    return ai && bot && Ready(ai,bot) && ReadBossMoverClaims(ai,bot).survival;
+}
+
 bool BossMovementOwnedByTactics(PlayerbotAI* ai,Player* bot)
 {
     return BossMovementOwnerOf(ai,bot)!=BossMover::None;
@@ -3036,6 +3048,8 @@ void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("charmed ally melee",
         NextAction::array(0, new NextAction("melee", ACTION_NORMAL + 5), nullptr)));
     triggers.push_back(new TriggerNode("enter boss tactics",NextAction::array(0,new NextAction("enable boss tactics strategy",100),nullptr)));
+    // Here, not among the boss tactics: a map without rows never starts those, and a player's plan works there too.
+    triggers.push_back(new TriggerNode("boss plan tank spot",NextAction::array(0,new NextAction("boss plan tank spot",ACTION_MOVE+5),nullptr)));
     // A bot summoned straight into a raid goes to combat without a non-combat tick, so the map switch lives here too.
     triggers.push_back(new TriggerNode("enter raid dungeon",NextAction::array(0,new NextAction("enable raid dungeon strategy",100),nullptr)));
 }

@@ -26,6 +26,8 @@
 #include "host/TbGuidKey.h"
 #include "host/TbIgnore.h"
 #include "host/run/TbRunPlan.h"
+#include "playerbot/BossPlanTarget.h"
+#include "runtime/BossPlanQuery.h"
 
 using namespace ai;
 
@@ -701,7 +703,60 @@ namespace
     }
 }
 
+bool ai::TargetPickedByHardRule(PlayerbotAI* ai, Player* bot)
+{
+    if (GetFankrissDpsTarget(ai) || GetFankrissSpawnTarget(ai) || GetViscidusCombatTarget(ai) ||
+        CharmedAllyDamageBreakTarget(ai, bot) || FourHorsemenRotationTarget(ai, bot))
+        return true;
+    return sPlayerbotAIConfig.dungeonRunLinkedDeath && ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT) &&
+        ScanBossLinkedDeath(ai, bot).active;
+}
 
+bool ai::TargetOrderedByPlayer(PlayerbotAI* ai, Player* bot)
+{
+    AiObjectContext* context = ai->GetAiObjectContext();
+    ObjectGuid const guid = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+    if (guid.IsEmpty() || guid == context->GetValue<ObjectGuid>("automated attack target")->Get())
+        return false;
+    // The order ends with its target: the same test as GetExplicitAttackTarget.
+    Unit* const target = ai->GetUnit(guid);
+    return target && PossibleAttackTargetsValue::IsValid(target, bot, sPlayerbotAIConfig.reactDistance, false, false) &&
+        !OrderedOneAtATimeNonPick(ai, bot, target);
+}
+
+bool ai::TargetMarkedByPlayer(PlayerbotAI* ai, Player* bot, bool& yieldsToTank)
+{
+    yieldsToTank = false;
+    Group* const group = bot->GetGroup();
+    RtiTargetValue* const focus =
+        dynamic_cast<RtiTargetValue*>(ai->GetAiObjectContext()->GetValue<Unit*>("rti target"));
+    Unit* const marked = group && focus ? focus->CalculateFocus() : nullptr;
+    if (!marked || TortoiseBots::bossplan::IsRunMark(group, marked->GetGUID()) ||
+        AttackersValue::IgnoresTrainingDummy(marked, bot) || AttackersValue::IsKeepoutSetAside(marked, bot) ||
+        HeldDpsTarget(ai, bot, marked))
+        return false;
+    if (marked->GetGUID() == group->GetTargetIcon(7))
+    {
+        Unit* const tankTarget = GetGroupTankTarget(ai);
+        yieldsToTank = ai::SkullYieldsToTank(true, tankTarget != nullptr, tankTarget == marked);
+    }
+    return true;
+}
+
+bool ai::DamageDealerMayAttack(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    if (!unit || !unit->IsAlive() || unit->IsPlayer() || !bot->IsValidAttackTarget(unit) ||
+        !PossibleAttackTargetsValue::IsValid(unit, bot, sPlayerbotAIConfig.reactDistance, false, false) ||
+        AttackersValue::IgnoreTarget(unit, bot))
+        return false;
+    if (!bot->IsWithinLOSInMap(unit) && ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() != unit)
+        return false;
+    GeneralDpsStrategy ccProbe(ai, 0.0f);
+    g_packSafeBudget = ai::kPackSafeSightBudget;
+    return !ccProbe.IsCcTarget(unit) && !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, unit) &&
+        !IsWastedDpsTarget(ai, unit) && !HeldDpsTarget(ai, bot, unit) && !RunnerNotPicked(ai, bot, unit) &&
+        !KillWakesPack(ai, bot, unit);
+}
 
 Unit* DpsTargetValue::Calculate()
 {
@@ -718,6 +773,11 @@ Unit* DpsTargetValue::Calculate()
     // Opt-in "viscidus glob focus" encounter selection (map 531): ahead of stale
     // explicit orders and raid marks, inactive everywhere else.
     if (Unit* viscidus = GetViscidusCombatTarget(ai)) return viscidus;
+
+    // The player's boss plan. It answers only when no hard rule and no live player order comes first, so what is left below it are
+    // the run's own orders and the default picks.
+    if (Unit* planned = TortoiseBots::bossplan::PickKill(ai, bot).unit)
+        return planned;
 
     // Explicit orders and raid marks remain ahead of tank assistance. A one_at_a_time non-pick is the one exception:
     // the ordered bot falls through to the normal pick, which converges on the sole pick with everyone else.
@@ -895,6 +955,9 @@ Unit* DpsAoeTargetValue::Calculate()
     if (Unit* spawn = GetFankrissSpawnTarget(ai))
         if (spawn->GetEntry() == 15630)
             return spawn;
+
+    if (Unit* planned = TortoiseBots::bossplan::PickKill(ai, bot).unit)
+        return planned;
 
     // (No recursion: the non-pick falls through to the picks below, which never read the explicit target.)
     if (Unit* explicitTarget = GetExplicitAttackTarget())

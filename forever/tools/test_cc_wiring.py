@@ -62,12 +62,13 @@ def check_brain_gate(ai_h, spells):
         raise AssertionError("the string CanCastSpell misses the denied-kind gate")
     check_fn = spells[spells.index("bool PlayerbotAI::CheckCanCastSpell("):]
     check_fn = check_fn[:check_fn.index("\n}\n")]
-    if "GetCcDeniedMask() != 0" not in check_fn:
+    apply_fn = spells[spells.index("bool CcPermissionsApply(PlayerbotAI* ai)"):]
+    if "GetCcDeniedMask() != 0" not in apply_fn[:apply_fn.index("\n}\n")] or "CcPermissionsApply(this)" not in check_fn:
         raise AssertionError("CheckCanCastSpell misses the mask early-out")
     if "sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE)" not in check_fn or "CcKindDenied" not in check_fn:
         raise AssertionError("CheckCanCastSpell misses the spell-name gate")
     # the gate runs before the pet bypass (a succubus casts Seduction from its own spellbook)
-    if check_fn.index("GetCcDeniedMask()") > check_fn.index("pet->HasSpell(spellid)"):
+    if check_fn.index("CcPermissionsApply(this)") > check_fn.index("pet->HasSpell(spellid)"):
         raise AssertionError("the gate must run before the pet bypass")
 
 

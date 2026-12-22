@@ -52,6 +52,7 @@
 #include "playerbot/WorldPosition.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/DungeonRunPolicy.h"
 
 namespace TortoiseBots
@@ -618,6 +619,7 @@ void SetPersistentSkull(Party const& ctx, ResolvedParty const& party, Unit const
         if (slot.guid != ctx.owner && !BotMgr::Instance().IsKnownBot(slot.guid))
             return;
     ObjectGuid const changedBy = ctx.owner.IsEmpty() ? party.lead->GetGUID() : ctx.owner;
+    bossplan::NoteMark(group, target->GetGUID(), ctx.fromRun);
     group->SetTargetIcon(7, target->GetGUID(), changedBy);
 }
 
@@ -1464,6 +1466,7 @@ OrderAnswer DoCc(RunRec* rec, Party const& ctx, ResolvedParty const& party, od::
         if (!bot)
             return Refuse("no-cc-bot", reasons.empty() ? std::string("No bot of the group can crowd-control that unit.") : reasons);
     }
+    bossplan::NoteMark(party.lead->GetGroup(), guid, rec != nullptr);   // before the order: it starts the cast at once
     std::string code, detail;
     if (!h8::ApplyCcOrder(party.lead, bot, p.mark, guid, family, code, &detail))
         return Refuse(od::CcAnswerCode(code), detail.empty() ? "The crowd-control order was refused (" + code + ")." : detail);
