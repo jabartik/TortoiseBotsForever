@@ -53,9 +53,29 @@ class BagSwapNeverDestroys(unittest.TestCase):
 
     def test_the_new_bag_counts_as_room_and_the_swap_carries_the_rest(self):
         self.assertIn("ItemCanGoIntoBag(content->GetTemplate(), newProto)", EQUIP_ITEM)
-        self.assertIn("for (std::size_t const index : plan.moveOut)", EQUIP_ITEM)
+        self.assertIn("n < plan.moveOut.size()", EQUIP_ITEM)
         self.assertNotIn("if (!contentsMoved || !oldBagBag->IsEmpty())", EQUIP_ITEM)
         self.assertIn("!oldBagBag->IsEmpty() && !carriedBySwap", EQUIP_ITEM)
+
+    def test_no_swap_while_a_loot_window_is_open(self):
+        # An open container in the old bag: the core refuses to store it anywhere, also back.
+        self.assertIn("!bot->GetLootGUID().IsEmpty()", EQUIP_ITEM)
+        guard = EQUIP_ITEM.index("!bot->GetLootGUID().IsEmpty()")
+        self.assertLess(guard, EQUIP_ITEM.index("bot->RemoveItem("))
+        self.assertIn("return;", EQUIP_ITEM[guard:EQUIP_ITEM.index("GetSmallestBagSlot(")])
+
+    def test_every_stack_has_its_own_slot_before_the_first_one_moves(self):
+        # Two stacks and one free slot: CanStoreItem says yes to each, so the slots are promised one by one first.
+        self.assertIn("ReserveBagSwapSlots(", EQUIP_ITEM)
+        self.assertLess(EQUIP_ITEM.index("ReserveBagSwapSlots("), EQUIP_ITEM.index("bot->RemoveItem("))
+
+    def test_only_the_counted_slots_are_tried(self):
+        # The new bag lying in the old one: a search without a named slot may answer a slot of the replaced bag.
+        self.assertNotIn("CanStoreItem(INVENTORY_SLOT_BAG_0, NULL_SLOT", EQUIP_ITEM)
+        self.assertNotIn("CanStoreItem(otherBag, NULL_SLOT", EQUIP_ITEM)
+
+    def test_a_late_refusal_puts_the_item_back_where_it_was(self):
+        self.assertIn("ItemPosCount(uint16((oldBagBag->GetSlot() << 8) | i)", EQUIP_ITEM)
 
 
 if __name__ == "__main__":

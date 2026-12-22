@@ -46,6 +46,22 @@ int main()
     CHECK(PlanBagSwap(std::vector<bool>(3, true), 0, 3).fits);
     CHECK(!PlanBagSwap(std::vector<bool>(3, true), 0, 2).fits);
 
+    // Two stacks and one free slot: the core says yes to each on its own, so the promise is what refuses the second.
+    std::vector<std::size_t> chosen;
+    auto const yes = [](std::size_t, std::size_t) { return true; };
+    CHECK(!ReserveBagSwapSlots(2, 1, yes, chosen));
+    CHECK(chosen.empty());
+    CHECK(ReserveBagSwapSlots(2, 2, yes, chosen));
+    CHECK((chosen == std::vector<std::size_t>{ 0, 1 }));
+    // A stack the core refuses everywhere (an open container) refuses the whole swap.
+    auto const secondStackStuck = [](std::size_t stack, std::size_t) { return stack != 1; };
+    CHECK(!ReserveBagSwapSlots(2, 4, secondStackStuck, chosen));
+    // A slot that refuses one stack is left for the next.
+    auto const firstSlotPicky = [](std::size_t stack, std::size_t slot) { return slot != 0 || stack == 1; };
+    CHECK(ReserveBagSwapSlots(2, 2, firstSlotPicky, chosen));
+    CHECK((chosen == std::vector<std::size_t>{ 1, 0 }));
+    CHECK(ReserveBagSwapSlots(0, 0, yes, chosen));
+
     std::printf("test_bag_swap_room_policy: %d checks passed\n", checks);
     return 0;
 }
