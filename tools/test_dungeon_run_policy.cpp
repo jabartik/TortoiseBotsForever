@@ -37476,9 +37476,9 @@ static void TestExactHopAllLandedWithDisplacedLeadPausesBeforeRecovery()
     CHECK(r.note.find("launch") != std::string::npos && r.note.find("landing") != std::string::npos);
 }
 
-// The landing check uses the point the direct order carries (one decimal), the same point the executor parses:
-// authored 14.06 serialises as 14.1 (11.07 is 2.99 yd authored but 3.03 yd parsed: not landed), authored 14.04
-// serialises as 14.0 (11.01 is 3.03 yd authored but 2.99 yd parsed: landed).
+// The landing check uses the point the direct order carries (DirectOrderCoord: the plan's own authored point, up to
+// three decimals), the same point the executor parses: 14.06 with Roguey at 11.07 is 2.99 yd (landed, no gather move),
+// while 14.04 with Roguey at 11.01 is 3.03 yd (not landed, the pre-hop gather goes out).
 static void TestExactHopLandingBoundaryMatchesSerialisedPoint()
 {
     {
@@ -37491,7 +37491,7 @@ static void TestExactHopLandingBoundaryMatchesSerialisedPoint()
         roguey.withLead = false;
         f.members = {MemberAt("Tanky", 0, 1, 5, 0), roguey};
         f.maxMemberYd = 11.07f;
-        CHECK(Tick(r, f) == "move 0.0 1.0 5.0"); // not landed: no direct order with a 3.03 yd follower
+        CHECK(Tick(r, f) == "move 14.06 1.0 5.0 direct"); // landed at 2.99 yd: no gather move
     }
     {
         DungeonPlan plan = HopPlan(14.04f, 1, 5);
@@ -37501,7 +37501,7 @@ static void TestExactHopLandingBoundaryMatchesSerialisedPoint()
         f.directJoinSupported = true;
         f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 11.01f, 1, 5, 11.01f)};
         f.maxMemberYd = 11.01f;
-        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct"); // landed on the order's 14.0
+        CHECK(Tick(r, f) == "move 0.0 1.0 5.0"); // not landed at 3.03 yd: the pre-hop gather goes out
     }
 }
 
@@ -65520,6 +65520,90 @@ static void TestStandPullAssistClearIsolatedSurvivorNoPause()
     CHECK(StepFightHoldTick(r, f, kTickMs, order));
     CHECK(order.compare(0, 9, "pullback ") == 0);
     CHECK(r.assistBlockedMs == 0 && !r.assistHoldActive && r.pulls == 1);
+}
+
+// M1 (review r2): an away formation's located body target gets its assist read from the target-handle store: with no
+// helper nearby the located pull goes out and never pauses as an unread target.
+static void TestStandPullAssistClearAwayBodyNoPause()
+{
+    StandPullAssistGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.standPullAssistClear = true;
+    tuned.standPullAwayLocate = true;
+    SetTuning(tuned);
+    DungeonPlan plan = StandPullAssistPlan();
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.units.clear();
+    f.standPatrols.clear();
+    f.packResidue.clear();
+    f.patrollers.clear();
+    f.standPullOwnRead = {100};
+    f.standPullOwnAlive = {100};
+    f.standPullAwayLocateRead = true;
+    f.standPullAwayLocateFor = 100;
+    f.standPullAwayLocatePathOk = true;
+    StandPullOwnBody b;
+    b.formation = 100;
+    b.guid = 999;
+    b.entry = 11368;
+    b.x = -12259.0f + 90.0f;
+    b.y = -1487.0f;
+    b.z = kPatrolPullFloorZ;
+    b.attackable = true;
+    f.standPullOwnBodies = {b};
+    StandAssistRead read;
+    read.read = true;
+    read.count = 0;
+    f.standAssistByHandle[999] = read; // no helper nearby: a clear read by target handle
+    std::string order;
+    for (std::uint32_t ms = 0; order.empty() && r.state == State::Running && r.step == 1 &&
+             ms < kStandPullWaitMs + 20 * kTickMs; ms += kTickMs)
+    {
+        if (r.shotStandFor)
+            f.shotStandGuid = r.shotStandFor;
+        order = Tick(r, f);
+    }
+    CHECK(order == "pullback 999");
+    CHECK(r.state == State::Running && r.step == 1 && r.pulls == 1);
+    CHECK(r.assistBlockedMs == 0 && !r.assistHoldActive && CountEvents(r, "stand-assist-hold") == 0);
+}
+
+// M1 (review r2): the away formation's known unit (Facts::packNearestLeft) gets its assist read from the target-handle
+// store: with no helper nearby its re-pull goes out and never pauses as an unread target.
+static void TestStandPullAssistClearPackNearestLeftNoPause()
+{
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    DungeonPlan plan = StandPullAssistPlan(false); // the plain-release shape (the ordinary loader row is NoWalk)
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.units.clear();
+    f.standPatrols.clear();
+    f.packResidue.clear();
+    f.patrollers.clear();
+    f.seen = false; // the pack's point is out of sight of the stand
+    f.standPullPlainFallback = true;
+    f.packClearRepulls = 3;
+    f.packNearestLeft = PatrolUnit(68, 11368, 30.0f, 100);
+    f.packNearestLeft.x = -12236.3f;
+    f.packNearestLeft.y = -1487.0f;
+    f.packNearestLeft.cycleMs = 40000;
+    f.standPullOwnAlive = {100};
+    StandAssistRead read;
+    read.read = true;
+    read.count = 0;
+    f.standAssistByHandle[68] = read; // no helper nearby: a clear read by target handle
+    std::string order;
+    std::uint32_t ms = 0;
+    while (order.empty() && r.state == State::Running && r.step == 1 && ms < kStandPullWaitMs)
+    {
+        order = Tick(r, f);
+        ms += kTickMs;
+    }
+    CHECK(order == "pullback 68");
+    CHECK(r.state == State::Running && r.step == 1 && r.pulls == 1 && r.packRepulls == 1);
+    CHECK(r.assistBlockedMs == 0 && !r.assistHoldActive && CountEvents(r, "stand-assist-hold") == 0);
 }
 
 // M3 (review r1): the core's configured CreatureFamilyAssistanceRadius (CreatureFamilyAssistanceRadius) drives the scan,
@@ -110336,6 +110420,8 @@ int main()
     TestStandPullAssistClearFacts();
     TestStandPullAssistClearHoldWalksFollowerBack();
     TestStandPullAssistClearIsolatedSurvivorNoPause();
+    TestStandPullAssistClearAwayBodyNoPause();
+    TestStandPullAssistClearPackNearestLeftNoPause();
     TestStandPullAssistClearUsesCoreRadius();
     TestStandPullShotLosAheadHoldsTheGateShot();
     TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();

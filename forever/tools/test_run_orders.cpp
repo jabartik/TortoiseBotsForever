@@ -619,9 +619,9 @@ static void TestDirectLandedFollowerHeldOut()
     CHECK(!crosses.hold && crosses.join == RC::DirectJoin::Straight && crosses.walk.ok && crosses.walk.launch);
 }
 
-// Round 4 (review): the policy's landing check and the executor's parsed-order check must agree at the one-decimal boundary.
-// Landing X=14.06 serialises as 14.1: Roguey at 11.07 is 2.99 yd authored but 3.03 yd parsed, so both must say not landed.
-// Landing X=14.04 serialises as 14.0: Roguey at 11.01 is 3.03 yd authored but 2.99 yd parsed, so both must say landed.
+// Review r2: the landing decision must round-trip serialise -> parse -> executor at the 2.99 / 3.03 yd boundary. The
+// direct order preserves the plan's authored point (up to three decimals); 2.99 counts as landed (no gather move), 3.03
+// does not. The real path is taken: the policy's emitted order is parsed, then the executor's own landing decision runs.
 static ai::DungeonPlan HopPlan(float landX, float landY, float landZ)
 {
     ai::DungeonPlan plan;
@@ -680,6 +680,7 @@ static void TestExactHopLandingBoundaryRoundTrip()
 {
     float const arrive = DR::kArriveYd;
     {
+        // 2.99 yd from the authored landing: the real path emits the direct order, no gather move.
         ai::DungeonPlan plan = HopPlan(14.06f, 1, 5);
         DR::Facts f;
         DR::Run r = ProvedAtHop(plan, f);
@@ -688,23 +689,33 @@ static void TestExactHopLandingBoundaryRoundTrip()
         f.members = {HopMember("Tanky", 0, 1, 5, 0), roguey};
         f.maxMemberYd = 11.07f;
         std::string const order = DR::Tick(r, f);
-        CHECK(order == "move 0.0 1.0 5.0"); // not landed: no direct order with a 3.03 yd parsed follower
-        od::Parsed const hop = Parse(DR::MoveOrder(plan.steps[1].x, plan.steps[1].y, plan.steps[1].z, true));
+        CHECK(order == "move 14.06 1.0 5.0 direct"); // 2.99 yd landed: no gather move
+        od::Parsed const hop = Parse(order);
         CHECK(hop.verb == od::Verb::Move && hop.direct);
-        CHECK(std::fabs(hop.x - 14.1f) < 0.001f);
-        CHECK(!od::DirectFollowerLanded(11.07f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive, 5.0f));
+        CHECK(std::fabs(hop.x - 14.06f) < 0.001f);
+        bool const landed = od::DirectFollowerLanded(11.07f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive, 5.0f);
+        CHECK(landed);
+        od::DirectFollower const follower;
+        od::DirectFollowerPlan const planOut =
+            od::PlanDirectFollower(true, landed, follower, 0.0f, 1.0f, 5.0f, hop.x, hop.y, hop.z);
+        CHECK(planOut.hold && !planOut.walk.ok && !planOut.walk.launch);
     }
     {
+        // 3.03 yd from the authored landing: not landed, the pre-hop gather move goes out (no direct order).
         ai::DungeonPlan plan = HopPlan(14.04f, 1, 5);
         DR::Facts f;
         DR::Run r = ProvedAtHop(plan, f);
         f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 11.01f, 1, 5, 11.01f)};
         f.maxMemberYd = 11.01f;
         std::string const order = DR::Tick(r, f);
-        CHECK(order == "move 14.0 1.0 5.0 direct"); // landed on the order's 14.0
-        od::Parsed const hop = Parse(order);
+        CHECK(order == "move 0.0 1.0 5.0"); // not landed: the pre-hop gather move, no direct order
+        od::Parsed const gather = Parse(order);
+        CHECK(gather.verb == od::Verb::Move && !gather.direct);
+        // The serializer's direct order for the same plan parses to the authored point and is not landed at 3.03 yd.
+        od::Parsed const hop = Parse(DR::MoveOrder(plan.steps[1].x, plan.steps[1].y, plan.steps[1].z, true));
         CHECK(hop.verb == od::Verb::Move && hop.direct);
-        CHECK(od::DirectFollowerLanded(11.01f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive, 5.0f));
+        CHECK(std::fabs(hop.x - 14.04f) < 0.001f);
+        CHECK(!od::DirectFollowerLanded(11.01f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive, 5.0f));
     }
 }
 

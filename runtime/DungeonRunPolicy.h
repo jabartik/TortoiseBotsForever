@@ -6650,6 +6650,24 @@ inline float OrderedCoord(float v)
     return std::strtof(Num(v).c_str(), nullptr);
 }
 
+// The coordinate a direct move order carries: the plan's own precision (up to three decimals, trailing zeros past the
+// first decimal dropped) so the executor parses the authored landing point and judges its landing on it. Num's one
+// decimal moved a 2.99 yd landing to 3.03 yd (outside kArriveYd) in the executor.
+inline std::string DirectOrderCoord(float v)
+{
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.3f", static_cast<double>(v));
+    std::string s(buf);
+    while (s.size() > 2 && s[s.size() - 1] == '0' && s[s.size() - 2] != '.')
+        s.pop_back();
+    return s;
+}
+
+inline float DirectOrderCoordValue(float v)
+{
+    return std::strtof(DirectOrderCoord(v).c_str(), nullptr);
+}
+
 // Whether the exact hop's party spread from the lead bot's coordinates (PlanDistance): the gate's own measure, never
 // MemberFact::yd / GetDistance (which subtracts combat reach: an 8 yd follower can read 5 yd).
 inline float ExactHopSpreadYd(const Facts& f)
@@ -6665,16 +6683,16 @@ inline float ExactHopSpreadYd(const Facts& f)
     return spread;
 }
 
-// Whether member `m` stands on the landing of exact hop `s`: the point the direct move order carries (one decimal,
-// Num/MoveOrder) is the point the executor parses and checks, so the policy judges on the same coordinates (a member
-// at 2.99 yd authored / 3.03 yd parsed is not landed, and one at 3.03 yd authored / 2.99 yd parsed is). The landing
-// needs the destination's verified floor (Facts::pointFloorZ; the point's z when unread as before) and the same tight
-// vertical tolerance as the executor (DirectLandedOnGround): a follower 2.5 yd under the ramp is not landed.
+// Whether member `m` stands on the landing of exact hop `s`: the point the direct move order carries (DirectOrderCoord:
+// the plan's authored point, up to three decimals) is the point the executor parses and checks, so the policy judges on
+// the same coordinates so rounding never turns a 2.99 yd landing into a 3.03 yd non-landing. The landing needs the
+// destination's verified floor (Facts::pointFloorZ; the point's z when unread as before) and the same tight vertical
+// tolerance as the executor (DirectLandedOnGround): a follower 2.5 yd under the ramp is not landed.
 inline bool ExactHopMemberLanded(const MemberFact& m, const PlanStep& s, const Facts& f)
 {
     if (m.offPlanMap || m.otherCopy)
         return false;
-    float const x = OrderedCoord(s.x), y = OrderedCoord(s.y), z = OrderedCoord(s.z);
+    float const x = DirectOrderCoordValue(s.x), y = DirectOrderCoordValue(s.y), z = DirectOrderCoordValue(s.z);
     float const ground = f.pointFloorZ ? f.pointFloorZ(x, y, z) : z;
     return RemoteCommander::DirectLandedOnGround(m.x, m.y, m.z, x, y, z, kArriveYd, ground == ground, ground);
 }
@@ -6752,7 +6770,9 @@ inline std::string RescueOrderText(const std::string& from, const RescueSpot& s,
 
 TB_RUN_FN std::string MoveOrder(float x, float y, float z, bool direct)
 {
-    return "move " + Num(x) + " " + Num(y) + " " + Num(z) + (direct ? " direct" : "");
+    if (direct)
+        return "move " + DirectOrderCoord(x) + " " + DirectOrderCoord(y) + " " + DirectOrderCoord(z) + " direct";
+    return "move " + Num(x) + " " + Num(y) + " " + Num(z);
 }
 
 // The run leader's own walk of one bot (not a `cmd`: the glue's RunBotWalk): the bot walks to the point on its own
@@ -33343,6 +33363,7 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
             u.formation = away;
             u.health = body->health;
             u.maxHealth = body->maxHealth;
+            ApplyStandAssistRead(f, u);
             auto const before = r.pulls;
             PullUnit(r, f, u, *order, nullptr, false, dt);
             if (r.state != State::Running)
@@ -33462,6 +33483,7 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
     UnitFact u = *known;
     u.distLead = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z);
     u.hostile = true; // the read's own attackable/evading/stealthed stand: pullableNow held a unit no pull may go out on
+    ApplyStandAssistRead(f, u);
     if (StandPullPlainHoldTick(r, f, u))
         return StandPullAwayOutcome::Wait; // the plain pull of the known unit reads the way again, like the step's own
     auto const before = r.pulls;
