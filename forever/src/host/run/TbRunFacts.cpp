@@ -2707,6 +2707,7 @@ public:
                 fact.homeRead = true;
                 fact.homeX = data->spawnPoint.GetPositionX();
                 fact.homeY = data->spawnPoint.GetPositionY();
+                fact.homeZ = data->spawnPoint.GetPositionZ();
             }
         fx::SpawnSlotRead read;
         if (Creature* creature = _c.map->GetCreatureBySpawnId(row.spawnId))
@@ -4128,14 +4129,21 @@ void ReadStep(Ctx& c, Facts& f)
                         {
                             Creature* const creature = static_cast<Creature*>(unit);
                             fact.spawnId = creature->GetSpawnId();
-                            if (DungeonRun::StandPullPullRow(run))
-                            {
-                                // FormationOf gives a creature in no group a formation of one: the fill keeps that out of
-                                // the fact (see DungeonRun::FillStepFightFormation).
-                                CreatureGroup* const formationGroup = creature->GetFormation();
-                                DungeonRun::FillStepFightFormation(fact, formationGroup != nullptr, FormationOf(c, creature),
-                                    formationGroup ? std::uint32_t(formationGroup->GetLeaderSpawnId()) : 0);
-                            }
+                            // The leader's spawn id of the unit's formation group is read on every pull row (the row's own-
+                            // formation key, stable when a leader's corpse despawns); the formation itself and the unit's
+                            // home are the stand-pull rows' release facts (see DungeonRun::FillStepFightFormation).
+                            CreatureGroup* const formationGroup = creature->GetFormation();
+                            bool const standPull = DungeonRun::StandPullPullRow(run);
+                            DungeonRun::FillStepFightFormation(fact, standPull, formationGroup != nullptr,
+                                FormationOf(c, creature), formationGroup ? std::uint32_t(formationGroup->GetLeaderSpawnId()) : 0);
+                            if (standPull && fact.spawnId)
+                                if (CreatureData const* data = sObjectMgr->GetCreatureData(fact.spawnId))
+                                {
+                                    fact.homeRead = true;
+                                    fact.homeX = data->spawnPoint.GetPositionX();
+                                    fact.homeY = data->spawnPoint.GetPositionY();
+                                    fact.homeZ = data->spawnPoint.GetPositionZ();
+                                }
                         }
                     }
                 }
