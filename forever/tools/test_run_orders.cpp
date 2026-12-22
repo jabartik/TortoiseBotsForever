@@ -168,6 +168,25 @@ static void TestParse()
     CHECK(CodeOf("bring Mheal Mheal") == "invalid");
     p = Parse("ritual entry:130511@104.8,272.5,-26.5 Abtank Abhunt Abrogue");
     CHECK(p.verb == od::Verb::Ritual && p.ritual.bots.size() == 3 && p.ritual.spec.entry == 130511);
+    // #1265 the sneak row's aggregate orders (the policy's SneakOrderText); a broken one is `invalid`.
+    p = Parse("sneak pets away");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "pets");
+    p = Parse("sneak drink 9172");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "drink" && p.item == 9172);
+    p = Parse("sneak walk 92.0 155.0 109.5");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "walk" && p.x == 92.0f && p.y == 155.0f && p.z == 109.5f);
+    p = Parse("sneak quiet off");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "quiet");
+    p = Parse("sneak end");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "end");
+    CHECK(CodeOf("sneak") == "invalid");
+    CHECK(CodeOf("sneak drink") == "invalid");
+    CHECK(CodeOf("sneak drink 0") == "invalid");
+    CHECK(CodeOf("sneak drink x") == "invalid");
+    CHECK(CodeOf("sneak walk 1 2") == "invalid");
+    CHECK(CodeOf("sneak pets") == "invalid");
+    CHECK(CodeOf("sneak quiet on") == "invalid");
+    CHECK(CodeOf("sneak end now") == "invalid");
     CHECK(CodeOf("ritual 5 A a") == "invalid");
     CHECK(CodeOf("ritual 5 A") == "invalid");
     CHECK(CodeOf("ritual bad-target A B") == "invalid");

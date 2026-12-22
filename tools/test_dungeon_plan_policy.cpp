@@ -1471,6 +1471,52 @@ static void TestQuestRow()
     CHECK(NormalizePlanStep(other) == PlanStepRefusal::BadParam);
 }
 
+// #1265 a `sneak` row: item and creatures it is about, an end point; refused without them. Its flags are the team flags only.
+static void TestSneakRow()
+{
+    PlanStep s = Step(3, 4, PlanStepKind::Sneak, 92.0f, 155.0f, 109.5f);
+    s.item = 9172;
+    s.entries = { 11000, 11001 };
+    s.radius = 4.0f;
+    s.timeoutS = 20;
+    PlanStepKind parsed = PlanStepKind::None;
+    bool exact = false, proof = false;
+    ParsePlanStepRowKind("sneak", parsed, exact, proof);
+    CHECK(parsed == PlanStepKind::Sneak && !exact && !proof);
+    CHECK(std::string(PlanStepKindName(PlanStepKind::Sneak)) == "sneak");
+    CHECK(NormalizePlanStep(s) == PlanStepRefusal::None);
+    s.flags = kPlanFlagHorde;
+    CHECK(NormalizePlanStep(s) == PlanStepRefusal::None);
+    PlanStep bad = s;
+    bad.item = 0;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::MissingEntry);
+    bad = s;
+    bad.entries.clear();
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::MissingEntry);
+    bad = s;
+    bad.x = bad.y = bad.z = 0.0f;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadPoint);
+    bad = s;
+    bad.param = 1;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadParam);
+    bad = s;
+    bad.flags = kPlanFlagSkipUnreachable;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadParam);
+    // A plan that carries one keeps it through the seal, in its row order, and its long line is no long hop.
+    DungeonPlanTable table;
+    CHECK(table.AddPlan("sneak_plan", 289));
+    PlanStep before = Step(3, 3, PlanStepKind::Move, 163.0f, 154.0f, 109.5f);
+    PlanStep after = Step(3, 5, PlanStepKind::Move, 80.0f, 155.0f, 109.5f);
+    s.flags = 0;
+    CHECK(table.AddStep("sneak_plan", before) == PlanStepRefusal::None);
+    CHECK(table.AddStep("sneak_plan", s) == PlanStepRefusal::None);
+    CHECK(table.AddStep("sneak_plan", after) == PlanStepRefusal::None);
+    table.Seal();
+    DungeonPlan const* plan = table.Find("sneak_plan");
+    CHECK(plan && plan->steps.size() == 3 && plan->steps[1].kind == PlanStepKind::Sneak);
+    CHECK(plan && CountLongHops(*plan, 40.0f) == 0);
+}
+
 static void TestLuaRow()
 {
     PlanStep s = Step(7, 29, PlanStepKind::Lua);
@@ -1693,6 +1739,7 @@ int main()
     TestKinds();
     TestQuestRow();
     TestLuaRow();
+    TestSneakRow();
     TestEntries();
     TestNormalize();
     TestRestFullFlag();
