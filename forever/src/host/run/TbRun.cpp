@@ -64,6 +64,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Pools/PoolMgr.h"
 #include "host/TbGuidKey.h"
 #include "Pet.h"
 #include "Player.h"
@@ -1183,6 +1184,29 @@ void Note(RunRec& rec, uint32 nowMs, char const* kind, int32 step, std::string w
             unit = UnitOfStep(plan->steps[step]);
     }
     NoteWithUnit(rec, nowMs, kind, step, unit, std::move(why));
+}
+
+// #1265: one `zero-match` event (step -1) naming every pull with unit rows and no Matched or Near unit; split under
+// the event reader's reason cap rather than cut, and absent when there are none.
+void NoteZeroMatchPulls(RunRec& rec, uint32 nowMs, Map* map)
+{
+    ai::DungeonPlan const* plan = rec.run.plan;
+    if (!plan || !map || map->GetId() != plan->map)
+        return;
+    std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(plan->name, map, false);
+    if (!held)
+        return;
+    std::vector<StepUnit> const& rows = UnitsOfPlan(plan->name);
+    std::map<std::uint32_t, std::vector<SpawnRef>> spawnCache;
+    SpawnLookup spawnsOf = [&spawnCache, map](std::uint32_t entry) -> std::vector<SpawnRef> const*
+    {
+        auto it = spawnCache.find(entry);
+        if (it == spawnCache.end())
+            it = spawnCache.emplace(entry, SpawnsOfEntryOnMap(map, entry)).first;
+        return it->second.empty() ? nullptr : &it->second;
+    };
+    for (std::string const& why : ZeroMatchEventTexts(*plan, rows, *held, spawnsOf))
+        Note(rec, nowMs, "zero-match", -1, why);
 }
 
 // #809: a member death. The cause is the one the slice feed recorded when the core reported the death (TbRunObservePure.h): the
@@ -2649,25 +2673,98 @@ void TickRun(RunRec& rec, uint32 nowMs)
         rec.pullCheckedPass = run.stepPass;
         if (StepMatchedMembers(rec, run.step) == 0)
         {
-            size_t const skipped = run.step;
-            run.notCleared.insert(skipped);
-            Note(rec, nowMs, "step", int32(skipped), "not-cleared: no member of the step matched a spawn of this map");
-            if (playerLed)
+            std::string deadWhy;
+            bool skip = true;
+            if (DungeonRun::Tuning().repullSharedSpawns)
             {
-                // The picker's own cursor: the pack is done (not cleared), the player walks on to the next one.
-                rec.pl.done.insert(skipped);
-                rec.run.playerLedDone.insert(skipped);
-                rec.pl.picked = PlayerLed::kNone;
-                rec.run.note = "step " + std::to_string(skipped + 1) + " skipped, not cleared: no member of it matched a spawn of this map";
+                Player* lead = ObjectAccessor::FindPlayer(rec.leader);
+                if (lead && lead->IsInWorld() && run.plan && lead->GetMapId() == run.plan->map && lead->GetMap() &&
+                    run.step < run.plan->steps.size())
+                {
+                    Map* map = lead->GetMap();
+                    if (std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(run.plan->name, map, false))
+                    {
+                        ai::PlanStep const& row = run.plan->steps[run.step];
+                        std::vector<StepUnit> const& rows = UnitsOfPlan(run.plan->name);
+                        std::map<std::uint32_t, std::vector<SpawnRef>> spawnCache;
+                        SpawnLookup spawnsOf = [&spawnCache, map](std::uint32_t entry) -> std::vector<SpawnRef> const*
+                        {
+                            auto it = spawnCache.find(entry);
+                            if (it == spawnCache.end())
+                                it = spawnCache.emplace(entry, SpawnsOfEntryOnMap(map, entry)).first;
+                            return it->second.empty() ? nullptr : &it->second;
+                        };
+                        std::vector<StepPackSpawn> const shared = SharedSpawnsOfStep(*held, rows, spawnsOf, row.leg, row.seq);
+                        if (!shared.empty())
+                        {
+                            std::vector<SharedSpawnNow> statuses;
+                            statuses.reserve(shared.size());
+                            for (StepPackSpawn const& sp : shared)
+                            {
+                                bool const pooled = sPoolMgr->IsPartOfAPool<Creature>(sp.spawnId) != 0;
+                                if (pooled && !map->GetPoolData().IsSpawnedObject<Creature>(sp.spawnId))
+                                    statuses.push_back(SharedSpawnNow::PooledOut);
+                                else
+                                    statuses.push_back(SpawnAliveOnMap(map, sp.spawnId) ? SharedSpawnNow::Alive : SharedSpawnNow::Dead);
+                            }
+                            if (RepullSharedGate(true, statuses))
+                                skip = false;
+                            else
+                            {
+                                std::set<std::pair<std::uint8_t, std::uint16_t>> owners;
+                                for (StepPackSpawn const& sp : shared)
+                                    owners.insert({ sp.ownerLeg, sp.ownerSeq });
+                                std::string pulledBy;
+                                for (auto const& owner : owners)
+                                {
+                                    if (!pulledBy.empty())
+                                        pulledBy += ", ";
+                                    pulledBy += "leg " + std::to_string(int(owner.first)) + " seq " + std::to_string(int(owner.second));
+                                }
+                                deadWhy = "its " + std::to_string(shared.size()) + " spawns are dead (pulled by " + pulledBy + ")";
+                            }
+                        }
+                    }
+                }
             }
-            else
-                DungeonRun::NextStep(run, "pack skipped, not cleared: no member of step " + std::to_string(skipped + 1) + " matched a spawn of this map");
-            rec.seenStep = run.step;
-            if (run.state == State::Done)
-                Finish(rec, nowMs, false, run.note);
-            else
-                Observe(rec, nowMs, nullptr);
-            return;
+            if (skip)
+            {
+                size_t const skipped = run.step;
+                run.notCleared.insert(skipped);
+                if (deadWhy.empty())
+                {
+                    Note(rec, nowMs, "step", int32(skipped), "not-cleared: no member of the step matched a spawn of this map");
+                    if (playerLed)
+                    {
+                        // The picker's own cursor: the pack is done (not cleared), the player walks on to the next one.
+                        rec.pl.done.insert(skipped);
+                        rec.run.playerLedDone.insert(skipped);
+                        rec.pl.picked = PlayerLed::kNone;
+                        rec.run.note = "step " + std::to_string(skipped + 1) + " skipped, not cleared: no member of it matched a spawn of this map";
+                    }
+                    else
+                        DungeonRun::NextStep(run, "pack skipped, not cleared: no member of step " + std::to_string(skipped + 1) + " matched a spawn of this map");
+                }
+                else
+                {
+                    Note(rec, nowMs, "step", int32(skipped), "not-cleared: " + deadWhy);
+                    if (playerLed)
+                    {
+                        rec.pl.done.insert(skipped);
+                        rec.run.playerLedDone.insert(skipped);
+                        rec.pl.picked = PlayerLed::kNone;
+                        rec.run.note = "step " + std::to_string(skipped + 1) + " skipped, not cleared: " + deadWhy;
+                    }
+                    else
+                        DungeonRun::NextStep(run, "pack skipped, not cleared: " + deadWhy);
+                }
+                rec.seenStep = run.step;
+                if (run.state == State::Done)
+                    Finish(rec, nowMs, false, run.note);
+                else
+                    Observe(rec, nowMs, nullptr);
+                return;
+            }
         }
     }
 
@@ -3957,6 +4054,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->seenPhase = rec->run.phase;
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", int32(fromStep), plan->name);
+    NoteZeroMatchPulls(*rec, nowMs, leader->GetMap());
     RefillRunAmmo(*rec, nowMs);
     LogRunTank(leader, tankRoleSet);
     if (rec->raid)
@@ -4159,6 +4257,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     rec->seenPhase = rec->run.phase;
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", int32(fromStep), plan->name + " (player-led: " + rec->commanderName + ")");
+    NoteZeroMatchPulls(*rec, nowMs, tank->GetMap());
     RefillRunAmmo(*rec, nowMs);
     LogRunTank(tank, tankRoleSet);
     CheckRunRecord(rec, "StartPlayerLedRun");

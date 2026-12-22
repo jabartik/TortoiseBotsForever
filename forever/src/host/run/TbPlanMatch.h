@@ -334,6 +334,8 @@ struct StepPackSpawn
     std::uint32_t spawnId = 0;
     std::uint32_t entry = 0;
     std::string role;
+    std::uint8_t ownerLeg = 0;   // SharedSpawnsOfStep only: the earlier row that claimed this spawn
+    std::uint16_t ownerSeq = 0;
 };
 
 // The spawns a step's rows bound exactly (UnitResult::Matched, one fact per spawn: the exporter's pack and patrol rows
@@ -351,6 +353,186 @@ inline std::vector<StepPackSpawn> MatchedSpawnsOfStep(PlanCheck const& check, st
             out.push_back(StepPackSpawn{ u.spawnId, u.entry, u.role });
         else if (found->role == "patrol" && u.role != "patrol")
             found->role = u.role;
+    }
+    return out;
+}
+
+// The spawns a zero-match step shares with earlier rows (#1265): only when the step has unit rows and none of its
+// units is Matched or Near. For each non-optional unit, the nearest spawn of its entry within kMatchYd whose owner row
+// has a smaller (leg, seq); each spawn once, with the unit's entry and role.
+inline std::vector<StepPackSpawn> SharedSpawnsOfStep(PlanCheck const& check, std::vector<StepUnit> const& rows,
+    SpawnLookup const& spawnsOf, std::uint8_t leg, std::uint16_t seq)
+{
+    bool hasRows = false;
+    for (StepUnit const& row : rows)
+        if (row.leg == leg && row.seq == seq)
+        {
+            hasRows = true;
+            break;
+        }
+    if (!hasRows)
+        return {};
+    for (UnitCheck const& u : check.units)
+        if (u.leg == leg && u.seq == seq && (u.result == UnitResult::Matched || u.result == UnitResult::Near))
+            return {};
+    struct Owner
+    {
+        std::uint8_t leg = 0;
+        std::uint16_t seq = 0;
+    };
+    auto const keyLess = [](std::uint8_t aLeg, std::uint16_t aSeq, std::uint8_t bLeg, std::uint16_t bSeq)
+    {
+        return aLeg < bLeg || (aLeg == bLeg && aSeq < bSeq);
+    };
+    std::map<std::uint32_t, Owner> ownerOf;
+    for (UnitCheck const& u : check.units)
+    {
+        if (u.result == UnitResult::Missing || !u.spawnId)
+            continue;
+        auto const found = ownerOf.find(u.spawnId);
+        if (found == ownerOf.end() || keyLess(u.leg, u.seq, found->second.leg, found->second.seq))
+            ownerOf[u.spawnId] = Owner{ u.leg, u.seq };
+    }
+    std::vector<StepPackSpawn> out;
+    for (StepUnit const& row : rows)
+    {
+        if (row.leg != leg || row.seq != seq)
+            continue;
+        UnitCheck const* unit = nullptr;
+        for (UnitCheck const& u : check.units)
+            if (u.leg == row.leg && u.seq == row.seq && u.idx == row.idx)
+            {
+                unit = &u;
+                break;
+            }
+        if (!unit || unit->optional)
+            continue;
+        std::vector<SpawnRef> const* list = spawnsOf ? spawnsOf(row.entry) : nullptr;
+        if (!list || list->empty())
+            continue;
+        bool have = false;
+        std::uint32_t bestId = 0;
+        float bestYd = 0.0f;
+        Owner bestOwner;
+        for (SpawnRef const& spawn : *list)
+        {
+            float const yd = Dist3(row.x, row.y, row.z, spawn.x, spawn.y, spawn.z);
+            if (yd > kMatchYd)
+                continue;
+            auto const owner = ownerOf.find(spawn.spawnId);
+            if (owner == ownerOf.end() || !keyLess(owner->second.leg, owner->second.seq, leg, seq))
+                continue;
+            if (!have || yd < bestYd || (yd == bestYd && spawn.spawnId < bestId))
+            {
+                have = true;
+                bestId = spawn.spawnId;
+                bestYd = yd;
+                bestOwner = owner->second;
+            }
+        }
+        if (!have)
+            continue;
+        auto const found = std::find_if(out.begin(), out.end(), [&](StepPackSpawn const& s) { return s.spawnId == bestId; });
+        if (found == out.end())
+            out.push_back(StepPackSpawn{ bestId, row.entry, row.role, bestOwner.leg, bestOwner.seq });
+        else if (found->role == "patrol" && row.role != "patrol")
+        {
+            found->entry = row.entry;
+            found->role = row.role;
+        }
+    }
+    return out;
+}
+
+// One shared spawn's live read for the zero-match pull gate (#1265): a pooled slot its pool has not selected is absent,
+// an unloaded grid is unread (may be alive: the row walks there and reads again).
+enum class SharedSpawnNow : std::uint8_t { Alive, Dead, PooledOut, Unread };
+
+inline bool SharedSpawnMayBeAlive(SharedSpawnNow now)
+{
+    return now == SharedSpawnNow::Alive || now == SharedSpawnNow::Unread;
+}
+
+// True: a zero-match pull step with shared spawns runs its normal pull rules (at least one may be alive); false: skip
+// as not cleared (key off, no shared spawns, or every shared spawn dead/pooled out).
+inline bool RepullSharedGate(bool keyOn, std::vector<SharedSpawnNow> const& spawns)
+{
+    if (!keyOn || spawns.empty())
+        return false;
+    for (SharedSpawnNow now : spawns)
+        if (SharedSpawnMayBeAlive(now))
+            return true;
+    return false;
+}
+
+// The start's `zero-match` event texts (#1265): every pull step with unit rows and no Matched or Near unit, named as
+// "<plan index> (<leg>/<seq>[, spawns of <leg>/<seq>...])". One text per event, split rather than cut when over the
+// event reader's reason cap.
+inline std::vector<std::string> ZeroMatchEventTexts(ai::DungeonPlan const& plan, std::vector<StepUnit> const& rows,
+    PlanCheck const& check, SpawnLookup const& spawnsOf, std::size_t maxBytes = 400)
+{
+    std::vector<std::string> entries;
+    for (std::size_t i = 0; i < plan.steps.size(); ++i)
+    {
+        ai::PlanStep const& step = plan.steps[i];
+        if (step.kind != ai::PlanStepKind::Pull)
+            continue;
+        bool hasRows = false;
+        for (StepUnit const& row : rows)
+            if (row.leg == step.leg && row.seq == step.seq)
+            {
+                hasRows = true;
+                break;
+            }
+        if (!hasRows)
+            continue;
+        bool found = false;
+        for (UnitCheck const& u : check.units)
+            if (u.leg == step.leg && u.seq == step.seq && (u.result == UnitResult::Matched || u.result == UnitResult::Near))
+            {
+                found = true;
+                break;
+            }
+        if (found)
+            continue;
+        std::vector<StepPackSpawn> const shared = SharedSpawnsOfStep(check, rows, spawnsOf, step.leg, step.seq);
+        std::set<std::pair<std::uint8_t, std::uint16_t>> owners;
+        for (StepPackSpawn const& sp : shared)
+            owners.insert({ sp.ownerLeg, sp.ownerSeq });
+        std::string entry = std::to_string(i) + " (" + std::to_string(int(step.leg)) + "/" + std::to_string(int(step.seq));
+        if (!owners.empty())
+        {
+            entry += ", spawns of ";
+            bool first = true;
+            for (auto const& owner : owners)
+            {
+                if (!first)
+                    entry += ", ";
+                first = false;
+                entry += std::to_string(int(owner.first)) + "/" + std::to_string(int(owner.second));
+            }
+        }
+        entry += ")";
+        entries.push_back(std::move(entry));
+    }
+    if (entries.empty())
+        return {};
+    std::string const head = std::to_string(entries.size()) +
+        (entries.size() == 1 ? " pull has no spawn of its own: " : " pulls have no spawn of their own: ");
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < entries.size();)
+    {
+        std::string line = head;
+        std::size_t const first = i;
+        while (i < entries.size())
+        {
+            std::string const piece = (i == first ? "" : ", ") + entries[i];
+            if (i > first && maxBytes && line.size() + piece.size() > maxBytes)
+                break;
+            line += piece;
+            ++i;
+        }
+        out.push_back(std::move(line));
     }
     return out;
 }

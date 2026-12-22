@@ -118,6 +118,7 @@ struct RunTuning
     bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
     bool patrolGateDirection = false;                    // TortoiseBots.Run.PatrolGateDirection (off: a patrol past the clearance is clear whatever way it walks)
+    bool repullSharedSpawns = false;                     // TortoiseBots.Run.RepullSharedSpawns (off: a zero-match pull row is skipped not-cleared)
     bool patrollerShotGate = false;                      // TortoiseBots.Run.PatrollerShotGate (off: a stand pull shoots a walking patroller in the lead's shot at once)
     bool standPullShotLosAhead = false;                  // TortoiseBots.Run.StandPullShotLosAhead (off: shoot on the tick the walker is in shot and sight)
     bool standPullAssistClear = false;                   // TortoiseBots.Run.StandPullAssistClear (off: no assist-clear shot hold)
@@ -147,7 +148,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
         a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
-        a.patrolGateDirection == b.patrolGateDirection && a.patrollerShotGate == b.patrollerShotGate &&
+        a.patrolGateDirection == b.patrolGateDirection && a.repullSharedSpawns == b.repullSharedSpawns &&
+        a.patrollerShotGate == b.patrollerShotGate &&
         a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAssistClear == b.standPullAssistClear &&
         a.standPullAssistMarginYd == b.standPullAssistMarginYd && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&

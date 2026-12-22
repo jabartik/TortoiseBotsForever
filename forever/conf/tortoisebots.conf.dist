@@ -1785,6 +1785,19 @@ TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 
 TortoiseBots.Run.PatrolGateDirection = 0
 
+#
+#    TortoiseBots.Run.RepullSharedSpawns
+#        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns is
+#                     pulled again when at least one of those shared spawns may still be alive (on the map with no respawn pending, or in
+#                     an unloaded grid); when all shared spawns are dead or the spawn pool has not selected them, the row is still skipped
+#                     not-cleared, naming its dead spawns and the earlier row that claimed them. Off keeps today's skip of every zero-match
+#                     pull. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RepullSharedSpawns = 0
+
+#
 #    TortoiseBots.Run.IgnoreUnattackable
 #        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
 #                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once

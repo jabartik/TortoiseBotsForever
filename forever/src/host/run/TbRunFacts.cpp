@@ -2635,6 +2635,25 @@ std::uint32_t PatrolLapMs(RunState* state, Creature* creature)
     return cycleMs;
 }
 
+// A step's bound spawns (#1265): its exact matches; when it has none and TortoiseBots.Run.RepullSharedSpawns is on, the
+// spawns an earlier row claimed that this zero-match step lists again (SharedSpawnsOfStep).
+std::vector<StepPackSpawn> BoundSpawnsOfStep(PlanCheck const& check, std::vector<StepUnit> const& rows, Map const* map,
+    std::uint8_t leg, std::uint16_t seq)
+{
+    std::vector<StepPackSpawn> matched = MatchedSpawnsOfStep(check, leg, seq);
+    if (!matched.empty() || !DungeonRun::Tuning().repullSharedSpawns || !map)
+        return matched;
+    std::map<std::uint32_t, std::vector<SpawnRef>> cache;
+    SpawnLookup spawnsOf = [&cache, map](std::uint32_t entry) -> std::vector<SpawnRef> const*
+    {
+        auto it = cache.find(entry);
+        if (it == cache.end())
+            it = cache.emplace(entry, SpawnsOfEntryOnMap(map, entry)).first;
+        return it->second.empty() ? nullptr : &it->second;
+    };
+    return SharedSpawnsOfStep(check, rows, spawnsOf, leg, seq);
+}
+
 class CoreStepWorld : public fx::StepWorld
 {
 public:
@@ -2649,15 +2668,19 @@ public:
         std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(plan->name, c.map, false);
         if (!held)
             return;
+        std::vector<StepUnit> const& rows = UnitsOfPlan(plan->name);
+        // The pack-clear hold's spawns: exact matches only. A Near match is another pack's or a skipped pack's spawn
+        // within 15 yd, never the row's own.
+        _packSpawnRows = BoundSpawnsOfStep(*held, rows, c.map, step->leg, step->seq);
         for (UnitCheck const& u : held->units)
         {
             if (u.leg != step->leg || u.seq != step->seq || u.result == UnitResult::Missing || !u.spawnId)
                 continue;
             _authored[u.entry].insert(u.spawnId);
         }
-        // The pack-clear hold's spawns: exact matches only. A Near match is another pack's or a skipped pack's spawn
-        // within 15 yd, never the row's own.
-        _packSpawnRows = MatchedSpawnsOfStep(*held, step->leg, step->seq);
+        // #1265: a zero-match step's shared spawns are authored too, or the pull read calls the pack Left and never pulls it.
+        for (StepPackSpawn const& sp : _packSpawnRows)
+            _authored[sp.entry].insert(sp.spawnId);
         // A wait_clear row guards the pack the pull row before it took (its exactly matched spawns, wherever they stand)
         // and every indexed spawn inside its own radius. The spawn bound is by spawn id, not by what a scan near the lead
         // saw (the Gnomeregan wall's 6232: a follower of a waypoint leader, 20 yd off its spawn, read as roaming).
@@ -2671,7 +2694,7 @@ public:
                     ai::PlanStep const& before = plan->steps[i];
                     if (before.kind == ai::PlanStepKind::Pull && before.leg == step->leg)
                     {
-                        _waitRows = MatchedSpawnsOfStep(*held, before.leg, before.seq);
+                        _waitRows = BoundSpawnsOfStep(*held, rows, c.map, before.leg, before.seq);
                         break;
                     }
                     if (before.kind != ai::PlanStepKind::WaitClear)
@@ -4971,7 +4994,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 std::vector<std::pair<std::uint32_t, std::uint32_t>> rowMembers;
                 if (rec.run.plan && c.map && c.map->GetId() == rec.run.plan->map)
                     if (std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(rec.run.plan->name, c.map, false))
-                        for (StepPackSpawn const& sp : MatchedSpawnsOfStep(*held, row->leg, row->seq))
+                        for (StepPackSpawn const& sp : BoundSpawnsOfStep(*held, UnitsOfPlan(rec.run.plan->name), c.map, row->leg, row->seq))
                             rowMembers.emplace_back(sp.entry, sp.spawnId);
                 auto resolveCreature = [&c](std::uint64_t handle) -> Creature*
                 {
