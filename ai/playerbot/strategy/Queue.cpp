@@ -48,8 +48,10 @@ ActionBasket* Queue::Push(ActionBasket *action, QueuePushInfo* info, bool markQu
                 continue;
             }
             iter = actions.erase(iter);
-            // A folded basket's loan ends with the fold: it ranks by its own relevance and event like any other request.
+            // A folded basket's loan ends with the fold: it ranks by its own relevance and event like any other request,
+            // and a borrowed push's fallback no longer stands for this tick.
             queued->restoreLent();
+            queued->clearBorrowed();
             uint32_t const queuedSeen = queued->getLastSeenTick();
             MergeIntoEntry(basket, queued);
             basket->setLastSeenTick(std::max(basket->getLastSeenTick(), queuedSeen));

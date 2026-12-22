@@ -1260,6 +1260,18 @@ TortoiseBots.Run.RestCapSec = 60
 TortoiseBots.Run.RestCapExtend = 1
 
 #
+#    TortoiseBots.Run.RestDrinkFirst
+#        Description: A mage resting to full with mana short and a drink in its bags drinks before conjuring food or
+#                     water or handing conjured items to the party: while it is seated on a meal, or resting to full
+#                     with mana short and a drink held, the conjure food, conjure water, give food and give water
+#                     triggers stay off. 0 keeps today's behaviour (conjuring and giving beat drinking). Read on use,
+#                     so .reload config applies it on the next check.
+#        Default:     0
+#
+
+TortoiseBots.Run.RestDrinkFirst = 0
+
+#
 #    TortoiseBots.Run.CorruptAbort
 #        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
 #                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around
@@ -1879,6 +1891,46 @@ TortoiseBots.Run.StandPullBodyAfterLap = 0
 #
 
 TortoiseBots.Run.PackMopUp = 1
+
+#
+#    TortoiseBots.Run.CrewSweepInsideRadius
+#        Description: On a crew-guard hold's 120 s first sweep tier, a unit is pulled only inside the hold's
+#                     radius (the same idle pull as any unit inside it), not out to radius + 8 yd: a
+#                     straggler below the ramp lip waits for the tank's shot tier or the second 120 s tier,
+#                     both still within radius + 10 yd. Off keeps the radius + 8 yd reach tier. Re-read by
+#                     .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.CrewSweepInsideRadius = 0
+
+#
+#    TortoiseBots.Run.GossipWaitCountsFight
+#        Description: On a gossip row that waits for a walking NPC (flag 4194304, Zul'Farrak's Weegli Blastfuse), the
+#                     real-time wait clock also counts the ticks the party spends in a fight. Off keeps today's rule:
+#                     fight ticks return before the step rule, so they spend none of the row's timeout. On, the clock
+#                     runs on every running tick while the lead bot stands within 30 yd of the row's point and no approach
+#                     walk is under way (a fight under way is no longer that walk), and the run asks the NPC once more
+#                     (waiting up to 10 s for the answer) before it pauses when the timeout is spent. Re-read by
+#                     .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.GossipWaitCountsFight = 0
+
+#
+#    TortoiseBots.Run.QuestLootTooFarNext
+#        Description: On a loot row the plan marks quest-only (flag 8388608, no item), after a quest-only or bags-full answer
+#                     is in, a bot whose loot order the host refuses too-far (farther than AiPlayerbot.ReactDistance from the
+#                     chest point or object, or not close enough to open it) leaves its need for the contents unread: the bot
+#                     is recorded apart and the next untried bot nearest the chest row's point is asked. The row pauses at
+#                     the end naming the bots it tried instead of counting the chest as looted. A first bot refused too-far
+#                     with no such answer in yet still pauses, as a walk problem of the step. Off keeps today's pause at once.
+#                     Read at load and on `.reload config`; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.QuestLootTooFarNext = 0
 
 #
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
