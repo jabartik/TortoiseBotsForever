@@ -16,6 +16,7 @@
 #include "../../../runtime/HunterPetPolicy.h"
 #include "../../../runtime/PetRevivePolicy.h"
 #include "../../../runtime/policy/pet/PetSpellRankPolicy.h"
+#include "../../../runtime/policy/pet/PetGrimoirePolicy.h"
 #include "../../../runtime/policy/pet/WarlockPetPolicy.h"
 #include "../../../runtime/policy/pet/PetTauntPolicy.h"
 #include "../../../runtime/AttackOrderPolicy.h"
@@ -156,6 +157,29 @@ bool UpdateStrategyDependenciesAction::isUseful()
     return !strategiesToAdd.empty() || !strategiesToRemove.empty();
 }
 
+namespace
+{
+// A pool warlock is made at its level with the gear and coin of that level; its demon starts with the books of that level the
+// same way, in the bot's first hour of play. Later ranks are bought (host/TbPetGrimoire.h).
+bool DemonStartsWithBooks(Player* bot)
+{
+    return bot->GetClass() == CLASS_WARLOCK && sRandomBotFacade.IsRandomBot(bot) &&
+        bot->GetTotalPlayedTime() < TortoiseBots::DEMON_STARTER_BOOKS_PLAYED_SEC;
+}
+
+template <typename Fn>
+void ForEachMissingStarterBook(Player* bot, Pet* pet, Fn&& fn)
+{
+    TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(), [&](TortoiseBots::PetWantedSpell wanted)
+    {
+        TortoiseBots::PetGrimoire const* book = TortoiseBots::FindPetGrimoireBySpell(wanted.spellId);
+        if (book && bot->GetLevel() >= book->minLevel && !pet->HasSpell(wanted.spellId) &&
+            sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
+            fn(wanted.spellId);
+    });
+}
+}
+
 bool InitializePetAction::Execute(Event& event)
 {
     (void)event;
@@ -164,6 +188,16 @@ bool InitializePetAction::Execute(Event& event)
     // SetDeathState(JUST_DIED) ("force dismiss to fix missing flags"), so the
     // InitPet path below runs only when no pet is out (a dismissed row still
     // in character_pet is re-called by InitPet without harming anything live).
+    if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) && DemonStartsWithBooks(bot))
+    {
+        ForEachMissingStarterBook(bot, pet, [pet](uint32 spellId)
+        {
+            tbhost::pet::LearnSpell(pet, spellId);
+            if (pet->HasSpell(spellId) && !TbSpellHelpers::IsPassive(spellId))
+                tbhost::pet::ToggleAutocast(pet, spellId, TortoiseBots::ShouldPetSpellAutocastDefault(spellId));
+        });
+        return true;
+    }
     if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) && bot->GetClass() == CLASS_HUNTER)
     {
         // Rank upkeep on a LIVE pet: the same planner drives the check in
@@ -218,7 +252,13 @@ bool InitializePetAction::isUseful()
         storedPetLookup.ShouldQuery(true, time(nullptr));
         if (!PlayerbotFactory::PetAutoTrainAllowed(bot))
             return false;
-        // A warlock's demon learns from Grimoires the bot buys (host/TbPetGrimoire.h); nothing is taught here.
+        if (DemonStartsWithBooks(bot))
+        {
+            bool missing = false;
+            ForEachMissingStarterBook(bot, pet, [&missing](uint32) { missing = true; });
+            return missing;
+        }
+        // Any other demon learns from Grimoires the bot buys (host/TbPetGrimoire.h).
         return bot->GetClass() == CLASS_HUNTER &&
             PlayerbotFactory::TrainHunterPet(bot, pet, false, [](uint32) { return true; });
     }

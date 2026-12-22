@@ -83,6 +83,9 @@ inline bool PetGrimoireAffordable(uint64_t purse, uint64_t price)
     return price != 0 && purse >= price + price / 4;
 }
 
+// A pool warlock's demon gets the books of the level the bot was made at while the bot has played less than this.
+inline constexpr uint32_t DEMON_STARTER_BOOKS_PLAYED_SEC = 3600;
+
 struct PetGrimoirePick
 {
     uint32_t spellId = 0;
