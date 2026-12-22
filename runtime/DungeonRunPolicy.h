@@ -14680,8 +14680,8 @@ inline void EndDeferredReturnNotLit(Run& r, const std::string& why, bool wipe = 
     r.deferredOpen.hasSaved = false;
     r.deferredOpen.resumeStep = static_cast<std::size_t>(-1);
     DeferredOpenEvent(r, "deferred-open-given-up", r.deferredOpen, "why=" + why);
-    if (given.resumeStep >= r.plan->steps.size())
-        return;
+    if (given.resumeStep > r.plan->steps.size())
+        return; // (== size: the loot row it left ended the plan, so the run is done)
     r.step = given.resumeStep;
     r.fighting = false;
     ResetStep(r);
@@ -14690,6 +14690,7 @@ inline void EndDeferredReturnNotLit(Run& r, const std::string& why, bool wipe = 
     RestoreDeferredCounters(r, given);
     r.note = "deferred open " + std::to_string(given.openEntry) + ": " + why + "; resuming at step " +
         std::to_string(given.resumeStep + 1);
+    StopAtUntil(r);
 }
 
 // Drop every deferral for the object `openEntry`, except the entry whose open row is `exceptStep` (the one being done now):
@@ -14739,13 +14740,14 @@ inline void DeferredOpenWatchTick(Run& r, const Facts& f)
             {
                 // Opened by someone else on the way back: the step it came from is resumed.
                 Run::DeferredOpen const done = EndDeferredOpen(r, "object open");
-                if (done.resumeStep != static_cast<std::size_t>(-1) && done.resumeStep < r.plan->steps.size())
+                if (done.resumeStep != static_cast<std::size_t>(-1) && done.resumeStep <= r.plan->steps.size())
                 {
                     r.step = done.resumeStep;
                     ResetStep(r);
                     RestoreDeferredCounters(r, done);
                     r.note = "deferred open " + std::to_string(done.openEntry) + ": its object reads open; resuming at step " +
                         std::to_string(done.resumeStep + 1);
+                    StopAtUntil(r);
                 }
             }
             else if (e == &r.deferredOpen)
@@ -14758,7 +14760,7 @@ inline void DeferredOpenWatchTick(Run& r, const Facts& f)
         }
     }
     if (r.deferredOpen.active && r.deferredOpen.returning && r.deferredOpen.anyStep &&
-        (f.dead > 0 || r.wipes > r.deferredOpen.wipesAtReturn) && r.deferredOpen.resumeStep < r.plan->steps.size())
+        (f.dead > 0 || r.wipes > r.deferredOpen.wipesAtReturn) && r.deferredOpen.resumeStep <= r.plan->steps.size())
     {
         // A pause and resume on the way back (the resume's own regroup walk) is no wipe and no death: only these end the return.
         bool const wipe = f.alive == 0 || !f.leadAlive || r.wipes > r.deferredOpen.wipesAtReturn;
@@ -14766,18 +14768,35 @@ inline void DeferredOpenWatchTick(Run& r, const Facts& f)
     }
 }
 
-// Out of combat, on any step past the deferred open: go back to it once the party carries its item (a complete bag read, a
-// living holder with kDeferredOpenMinRemainSec left or no duration, its object still shut, a path to its stand), at most
+// With TortoiseBots.Run.DeferredOpenAnyStep this is the ONLY way back to a deferred open, from any step and from a loot row:
+// out of combat, past the open, once the party carries its item (a complete bag read, its object still shut, a complete path to
+// its stand, a living holder whose item has kDeferredOpenMinRemainSec left and outlasts that walk, or has no duration), at most
 // kDeferredOpenMaxReturns times per entry. True when the return began (the tick is spent).
 inline bool DeferredOpenReturnTick(Run& r, const Facts& f)
 {
     if (!Tuning().deferredOpenAnyStep || !r.plan || !r.deferredOpen.active || r.deferredOpen.returning || r.untilHit)
         return false;
     if (f.anyInCombat || f.leadInCombat || r.fighting || r.regroup || r.walkBack || f.dead > 0 || !f.leadAlive ||
-        r.phase == Phase::AwaitPull || r.phase == Phase::AwaitTask || InEvent(r))
+        r.phase == Phase::AwaitPull || InEvent(r))
         return false;
     Run::DeferredOpen const& e = r.deferredOpen;
     if (e.returns >= kDeferredOpenMaxReturns || e.openStep >= r.plan->steps.size() || r.step <= e.openStep)
+        return false;
+    // On a loot row of the item itself the row is credited first and the return starts after it: the run must not resume at a
+    // body already emptied. A row that ends the run (the plan's last, or the last before `until`) gets no later tick: the holder
+    // below is its credit and the saved step is the one after it.
+    std::size_t resume = r.step;
+    const PlanStep* const s = Current(r);
+    bool endsRun = false;
+    if (s && s->kind == PlanStepKind::Loot && s->item == e.item)
+    {
+        if (r.step + 1 < UntilStopBound(r))
+            return false;
+        resume = r.step + 1;
+        endsRun = true;
+    }
+    // An order out keeps its answer, except the run-ending loot row's: with the item held that answer would end the run.
+    if (r.phase == Phase::AwaitTask && !endsRun)
         return false;
     const DeferredOpenRead* const d = DeferredReadFor(f, e.openStep);
     if (!d || !d->bagsRead || !d->bagsComplete || (d->objectReadable && d->objectOpen) || !d->pathRead || !d->pathOk)
@@ -14793,7 +14812,7 @@ inline bool DeferredOpenReturnTick(Run& r, const Facts& f)
         }
     if (!holder)
         return false;
-    ReturnToDeferredOpen(r, r.step, "item " + std::to_string(e.item) + " is in " + holder->name + "'s bags", true);
+    ReturnToDeferredOpen(r, resume, "item " + std::to_string(e.item) + " is in " + holder->name + "'s bags", true);
     return true;
 }
 
@@ -55235,7 +55254,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         return order;
     LootAheadInCombatMaintenance(r, f, dt);
     // TortoiseBots.Run.DeferredOpenAnyStep: an object read open leaves its entry; a death on the way back ends the return.
+    bool const untilWasHit = r.untilHit;
     DeferredOpenWatchTick(r, f);
+    if (r.state != State::Running || r.untilHit != untilWasHit)
+        return order; // the return it ended stood at the until stop: no order of that step goes out
     const PlanStep* s = Current(r);
     if (!s)
     {

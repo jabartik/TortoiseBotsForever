@@ -113871,6 +113871,59 @@ static void TestBrdR3LootRowAsksTheSameGate()
     }
 }
 
+// 2. The torch is already in the bags on entering its loot row: the row is credited first, then the return starts, and the
+// run resumes after it (never at the emptied body). A loot row that ends the plan returns all the same.
+static void TestBrdR3LootRowCreditedBeforeTheReturn()
+{
+    TuningGuard guard;
+    {
+        DungeonPlan plan = BrdDeferPlan();
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = BrdR3AtLootRow(plan);
+        Facts f = BrdR3LootFacts(BrdRead(1, 300));
+        Tick(r, f);
+        CHECK(r.step == 7 && !r.deferredOpen.returning);
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning && r.deferredOpen.resumeStep == 7 && r.step == 0);
+        r.step = 1;
+        NextStep(r, "open 174744: done");
+        CHECK(r.step == 7 && !r.deferredOpen.active && r.state == State::Running);
+    }
+    {
+        DungeonPlan plan = BrdDeferPlan();
+        plan.steps.pop_back(); // the loot row is the last one
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = BrdR3AtLootRow(plan);
+        Facts f = BrdR3LootFacts(BrdRead(1, 300));
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning && r.deferredOpen.resumeStep == 7 && r.step == 0);
+        r.step = 1;
+        NextStep(r, "open 174744: done");
+        CHECK(r.state == State::Done && !r.deferredOpen.active);
+    }
+    // The same row with its loot order out, and a return from it that fails (a death on the way): the run ends, at the plan's
+    // end or at the `until` stop, with no row of it played.
+    for (bool until : {false, true})
+    {
+        DungeonPlan plan = BrdDeferPlan();
+        if (!until)
+            plan.steps.pop_back();
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = BrdR3AtLootRow(plan);
+        if (until)
+            r.untilStep = 7;
+        r.orderSent = true;
+        EnterPhase(r, Phase::AwaitTask);
+        Facts f = BrdR3LootFacts(BrdRead(1, 300));
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning && r.deferredOpen.resumeStep == 7 && r.step == 0);
+        f.dead = 1;
+        f.alive = 4;
+        std::string const order = Tick(r, f);
+        CHECK(r.state == State::Done && order.empty() && r.untilHit == until);
+    }
+}
+
 // The four keys are one table: defaults, and every default is the old behaviour.
 static void TestBrdLyceumKeysDefaultOff()
 {
@@ -116289,6 +116342,7 @@ int main()
     TestBrdR2SkipDuringReturnIsNotDone();
     TestBrdR2AllFourKeysTogether();
     TestBrdR3LootRowAsksTheSameGate();
+    TestBrdR3LootRowCreditedBeforeTheReturn();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
