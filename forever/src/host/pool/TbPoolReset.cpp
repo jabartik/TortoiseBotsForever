@@ -119,6 +119,8 @@ struct State
     // Bots a player is playing with (a party with a real player, a real master): kept tonight, looked at again the next
     // night. They are not deleted and the verification does not wait for them.
     std::set<std::uint64_t> leftOut;
+    // Members of the saved groups that hold a player, read once when the reset is planned: nobody is online then.
+    std::set<std::uint64_t> savedWithPlayer;
     std::uint32_t kept = 0;
     std::vector<std::string> keptNames;
     std::size_t next = 0;
@@ -295,7 +297,7 @@ bool WritePauseLatch(bool paused, std::string& why)
     return true;
 }
 
-std::string LeaveOutReason(ObjectGuid guid);
+std::string LeaveOutReason(State const& s, ObjectGuid guid);
 void NoteLeftOut(State& s, Target const& target, std::string const& reason);
 
 // A pool bot still in the world is drained, never deleted; a human session is final. A bot a player is playing with is
@@ -307,7 +309,7 @@ bool Drain(State& s, std::string& why, bool& busy)
     {
         if (s.mode == State::Mode::StartupReset)
         {
-            std::string const leaveOut = LeaveOutReason(ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid)));
+            std::string const leaveOut = LeaveOutReason(s, ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid)));
             if (!leaveOut.empty())
             {
                 NoteLeftOut(s, target, leaveOut);
@@ -642,12 +644,57 @@ bool GroupedWithRealPlayer(ObjectGuid guid)
     return false;
 }
 
-// A pool bot a player is playing with is not the nightly reset's: it sits in a party with a real player, or has a real
-// master (an owned bot or a bot with a master). Empty when nothing of that holds.
-std::string LeaveOutReason(ObjectGuid guid)
+// The saved parties that hold a player: every member of a group with a character on an account that is neither a pool nor
+// a hire account. One read for the whole plan. When the members' accounts cannot be read, every member of any group is
+// reported (who is a player is unknown). False when the groups cannot be read at all.
+bool ReadSavedGroupsWithPlayers(std::set<std::uint64_t>& members)
+{
+    QueryResult result = TbCharStore::Query(
+        "SELECT gm.`guid`, gm.`memberGuid`, c.`account` FROM `group_member` gm LEFT JOIN `characters` c ON c.`guid` = gm.`memberGuid`");
+    if (result)
+    {
+        std::set<std::uint32_t> ours;
+        for (Account const& account : Accounts())
+            ours.insert(account.id);
+        std::map<std::uint32_t, std::vector<std::uint64_t>> groups;
+        std::set<std::uint32_t> withPlayer;
+        do
+        {
+            Field* fields = result->Fetch();
+            std::uint32_t const group = fields[0].GetUInt32();
+            std::uint32_t const account = fields[2].IsNull() ? 0 : fields[2].GetUInt32();
+            groups[group].push_back(fields[1].GetUInt64());
+            if (!ours.count(account) && !hire::IsHireAccount(account))
+                withPlayer.insert(group);
+        } while (result->NextRow());
+        for (std::uint32_t const group : withPlayer)
+            members.insert(groups[group].begin(), groups[group].end());
+        return true;
+    }
+
+    // No rows, or no answer: a count tells them apart.
+    QueryResult const count = TbCharStore::Query("SELECT COUNT(*) FROM `group_member`");
+    if (count && count->Fetch()[0].GetUInt64() == 0)
+        return true;
+    QueryResult all = TbCharStore::Query("SELECT `memberGuid` FROM `group_member`");
+    if (!all)
+        return false;
+    TC_LOG_WARN("tortoisebots", "TortoiseBots: pool reset: the accounts of the saved group members could not be read; every grouped bot is left out");
+    do
+    {
+        members.insert(all->Fetch()[0].GetUInt64());
+    } while (all->NextRow());
+    return true;
+}
+
+// A pool bot a player is playing with is not the nightly reset's: it sits in a saved or current party with a real player,
+// or has a real master (an owned bot or a bot with a master). Empty when nothing of that holds.
+std::string LeaveOutReason(State const& s, ObjectGuid guid)
 {
     if (BotMgr::Instance().IsOwnedBot(guid) || !BotMgr::Instance().MasterOf(guid).IsEmpty())
         return "has a real master";
+    if (s.savedWithPlayer.count(guid.GetCounter()))
+        return "is in a saved group with a player";
     if (GroupedWithRealPlayer(guid))
         return "is grouped with a real player";
     return {};
@@ -745,7 +792,7 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
     // the whole reset for a character that is not being deleted anyway).
     if (s.mode == State::Mode::StartupReset)
     {
-        std::string const leaveOut = LeaveOutReason(guid);
+        std::string const leaveOut = LeaveOutReason(s, guid);
         if (!leaveOut.empty() || s.leftOut.count(target.guid))
         {
             NoteLeftOut(s, target, leaveOut.empty() ? "was left out by the drain" : leaveOut);
@@ -843,7 +890,8 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
         // Asked again directly before the delete, the drain's answer is not trusted: a bot a player is playing with
         // is left out of tonight's reset (a bot the drain already left out stays left out).
         facts.hasRealMaster = BotMgr::Instance().IsOwnedBot(guid) || !BotMgr::Instance().MasterOf(guid).IsEmpty();
-        facts.groupedWithRealPlayer = GroupedWithRealPlayer(guid) || s.leftOut.count(target.guid) != 0;
+        facts.groupedWithRealPlayer = GroupedWithRealPlayer(guid) || s.savedWithPlayer.count(target.guid) != 0 ||
+            s.leftOut.count(target.guid) != 0;
     }
 
     switch (world::DecidePoolResetTarget(facts))
@@ -1400,6 +1448,13 @@ void PlanAtStartup(std::string const& configuredValue)
         return;
     }
 
+    if (!ReadSavedGroupsWithPlayers(s.savedWithPlayer))
+    {
+        failure = "the saved groups could not be read, so a bot a player is grouped with cannot be told apart";
+        Abort(failure);
+        return;
+    }
+
     // Snapshot: only ready rows. A ready row always names a character; a row that does not is a broken registry and
     // stops the reset (nothing is guessed).
     std::set<std::uint32_t> accountIds;
@@ -1418,7 +1473,7 @@ void PlanAtStartup(std::string const& configuredValue)
         target.accountId = character.accountId;
         target.name = character.name;
         // A bot a player is playing with is not a target tonight; it is logged and the next reset looks again.
-        std::string const leaveOut = LeaveOutReason(ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid)));
+        std::string const leaveOut = LeaveOutReason(s, ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid)));
         if (!leaveOut.empty())
         {
             NoteLeftOut(s, target, leaveOut);
