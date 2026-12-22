@@ -742,7 +742,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     }
 
     // force stop if moving but should not
-    if (!bot->IsStopped() && !IsJumping() && !CanMove() && !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) && !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
+    // #1265: the way out of a damaging liquid is not stopped by the run's revive hold either (the same override as the leave-magma action's).
+    if (!bot->IsStopped() && !IsJumping() && !CanMove() && !ai::ExitLatchBlocks(this, bot) && !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) && !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
     {
         StopMoving();
     }

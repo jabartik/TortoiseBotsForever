@@ -336,7 +336,10 @@ int main()
         ai::MagmaStretch const across = ai::FirstMagmaStretch(start, { t1, t2, t3 }, wide);
         CHECK(ai::MagmaChaseRouteHeld(latch.ChaseGuardOn(3000), true, across));    // waits dry instead of walking back in
         latch.sticky = true;                                                        // the check found the crossing: it stays on past 10 s
-        CHECK(latch.ChaseGuardOn(60000));
+        CHECK(latch.ChaseGuardOn(12000));
+        CHECK(latch.ChaseGuardOn(21999));
+        CHECK(!latch.ChaseGuardOn(22000));                                          // ... but 20 s after leaving the wait ends: normal behaviour
+        CHECK(!latch.ChaseGuardOn(60000));
         latch.sticky = false;                                                       // a check finds none: the wait ends with its ten seconds
         CHECK(!latch.ChaseGuardOn(60000));
         // The key off and nobody left a liquid: the check does not apply to this bot (every other bot decides as before).
@@ -344,6 +347,94 @@ int main()
         CHECK(!other.ChaseGuardOn(3000));
         CHECK(!ai::MagmaChaseRouteHeld(other.ChaseGuardOn(3000), true, across));
         std::cout << "  [PASS] after leaving, the chase waits dry while the target is across the pool\n";
+    }
+
+    // Boss across the pool: a tank waits dry 5 s, not 10 or 20 (the party fights the boss without it otherwise); a sticky wait is cut the same.
+    {
+        ai::ExitLatch latch;
+        latch.Start(0);
+        CHECK(!latch.Blocks(2000, false, false));                                   // dry at 2 s
+        CHECK(latch.ChaseGuardOn(2000, true));
+        CHECK(latch.ChaseGuardOn(6999, true));
+        CHECK(!latch.ChaseGuardOn(7000, true));                                     // 5 s after leaving: free
+        CHECK(latch.ChaseGuardOn(7000, false));                                     // a plain chased unit keeps its 10 s
+        latch.sticky = true;
+        CHECK(!latch.ChaseGuardOn(7000, true));                                     // sticky does not lift a boss's 5 s
+        CHECK(latch.ChaseGuardOn(21999, false));
+        CHECK(!latch.ChaseGuardOn(22000, false));
+        std::cout << "  [PASS] the wait after an exit ends at 20 s, at 5 s for a boss\n";
+    }
+
+    // The leave-magma reaction lasts the whole walk (#1265 round 3): sequences through the reaction engine's own count-down. The engine runs the
+    // bot's normal actions only while no reaction runs: a meal or a cast would stop the walk, so the bot must be reacting for all of it.
+    {
+        // The booking: the launched move's own time (or distance over speed), a little over, within [250 ms, 6 s].
+        CHECK(ai::ExitBookMs(1500, 10.0f, 7.0f) == 1700);
+        CHECK(ai::ExitBookMs(0, 14.0f, 7.0f) == 2200);                              // no spline read: 14 yd at run speed
+        CHECK(ai::ExitBookMs(0, 0.0f, 7.0f) == ai::kExitBookMinMs);
+        CHECK(ai::ExitBookMs(20000, 5.0f, 7.0f) == ai::kExitLatchMaxMs);
+
+        struct Engine
+        {
+            std::uint32_t remaining = 0;
+            bool reacting = false;
+            int normalTicks = 0;                // the engine's normal actions (food, cast probe, cast) that ran
+            int stoppedWalk = 0;                // times a normal action stopped the walk
+            std::uint32_t dryAtMs = 0;          // the bot stands dry from here
+            std::uint32_t nowMs = 0;
+            std::uint32_t freeAtMs = 0;         // the first tick the normal engine runs again
+            void Tick(std::uint32_t elapsed, bool foodAndCastReady)
+            {
+                nowMs += elapsed;
+                bool const dry = nowMs >= dryAtMs;
+                if (reacting && ai::ExitReactionUpdate(remaining, elapsed, dry))
+                    reacting = false;
+                if (!reacting)
+                {
+                    ++normalTicks;
+                    if (!freeAtMs)
+                        freeAtMs = nowMs;
+                    if (foodAndCastReady && !dry)
+                        ++stoppedWalk;          // EatAction / the cast probe stop a bot that still walks
+                }
+            }
+        };
+        // A burning bot with food and a cast-time spell ready, an exit of 9 yd (1.3 s at run speed): the whole walk is one go. Its real walking time
+        // is booked; before, an exit under about 10.5 yd booked 100 ms and the normal engine ran at once.
+        {
+            Engine e;
+            e.reacting = true;
+            e.remaining = ai::ExitBookMs(1300, 9.0f, 7.0f);
+            e.dryAtMs = 1300;
+            for (int i = 0; i < 13; ++i)
+                e.Tick(100, true);
+            CHECK(e.stoppedWalk == 0);
+            CHECK(e.normalTicks == 0 || e.freeAtMs >= 1300);
+            std::cout << "  [PASS] a burning bot with food and a cast ready walks out in one go\n";
+        }
+        // Dry after 2 s although 5 s are booked: free at once.
+        {
+            Engine e;
+            e.reacting = true;
+            e.remaining = ai::ExitBookMs(5000, 35.0f, 7.0f);
+            e.dryAtMs = 2000;
+            for (int i = 0; i < 40; ++i)
+                e.Tick(100, true);
+            CHECK(e.freeAtMs == 2000);
+            CHECK(e.stoppedWalk == 0);
+            std::cout << "  [PASS] dry after 2 s: the reaction ends at once and the normal engine is free\n";
+        }
+        // A bot that never gets dry is held for the 6 s at most.
+        {
+            Engine e;
+            e.reacting = true;
+            e.remaining = ai::ExitBookMs(30000, 200.0f, 7.0f);
+            e.dryAtMs = 1000000;
+            for (int i = 0; i < 80; ++i)
+                e.Tick(100, false);
+            CHECK(e.freeAtMs > 5000 && e.freeAtMs <= 6000);
+            std::cout << "  [PASS] a bot that stays wet is held 6 s at most\n";
+        }
     }
 
     // The gate: a fire-immune bot and a vehicle rider are not led out; everything else as before.

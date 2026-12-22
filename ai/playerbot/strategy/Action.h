@@ -129,6 +129,8 @@ namespace ai
         virtual bool ShouldReactionInterruptCast() const { return false; }
         // #1265: a cast-breaking reaction that is never stood down after a failed execution (ReactionCastRetryPolicy.h): it keeps its own retry.
         virtual bool ReactionExemptFromStandDown() const { return false; }
+        // #1265: a reaction that books a long duration (the walk out of a damaging liquid) and ends before it when this holds.
+        virtual bool ReactionEndsEarly() const { return false; }
         virtual bool ShouldReactionInterruptMovement() const { return false; }
         // A positioning reaction whose typical pass ends without a step (the seek at the gather, a held spread
         // slot) stands down for a healer's heal that has not got far instead of breaking it at pick time

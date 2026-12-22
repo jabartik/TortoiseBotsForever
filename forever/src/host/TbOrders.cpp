@@ -2900,6 +2900,20 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             pending.queuedAt = now;
         return;
     }
+    // #1265: a run's movement order (a walk, a come) does not interrupt the bot's own way out of a damaging liquid: it waits here until the bot stands
+    // dry (the exit ends at the latest after RunnerLiquidPolicy.h kExitLatchMaxMs), refreshed like the breath wait so it never expires, and is then issued.
+    if (!rec->second.queue.empty() && ai::ExitLatchBlocks(ai, bot))
+    {
+        bool delayed = false;
+        for (Order& pending : rec->second.queue)
+            if (pending.fromRun && (pending.verb == "move-direct" || pending.verb == "come"))
+            {
+                pending.queuedAt = now;
+                delayed = true;
+            }
+        if (delayed)
+            return;
+    }
     // The record is found again before every order (1215): an order's action can drop it (a logout inside an engine action), and
     // nothing here touches the old record after that. Each order's own terminal word is still pushed once.
     run::DrainQueues(Recs(), guid, [&](BotRec& queued)

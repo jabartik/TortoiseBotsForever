@@ -616,6 +616,8 @@ namespace ai
         virtual bool ShouldReactionInterruptCast() const override { return true; }   // the cast and the meal are broken for it
         // A failed exit never silences the row for the cast stand-down's seconds: it retries from a new search after ai::kLeaveMagmaRetryMs.
         virtual bool ReactionExemptFromStandDown() const override { return true; }
+        // The reaction lasts the walk out (its booked time) and ends when the bot stands dry.
+        virtual bool ReactionEndsEarly() const override;
 
     private:
         bool StepTowardsParty();

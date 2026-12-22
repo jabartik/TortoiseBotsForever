@@ -268,6 +268,36 @@ namespace ai
     // to this bot without its key: it waits dry instead of walking back in. State only; the caller passes its own clock and reads.
     constexpr std::uint32_t kExitLatchMaxMs = 6000;
     constexpr std::uint32_t kExitChaseWaitMs = 10000;
+    constexpr std::uint32_t kExitChaseStickyMaxMs = 20000;   // the wait after an exit that its route check keeps on ends here: normal behaviour then
+    constexpr std::uint32_t kExitChaseBossMaxMs = 5000;      // ... and after 5 s when the chased unit is a boss (a tank must not stand dry while the boss hits the party)
+    constexpr std::uint32_t kExitBookMinMs = 250;            // the least the leave-magma reaction books (the reaction engine counts a reaction under 100 ms as finished)
+    constexpr std::uint32_t kExitBookMarginMs = 200;         // the walk's end is booked a little late: the bot has arrived when the reaction ends
+
+    // The time the leave-magma reaction books for its exit walk (#1265 round 3): the real walking time, so that the normal engine (a meal, a cast
+    // probe, a cast) does not run and stop the bot meanwhile. `splineMs` is the launched move's own duration (0 = not read), `distYd` the straight
+    // distance to the exit and `speedYdS` the bot's run speed for the fallback. At least kExitBookMinMs, at most kExitLatchMaxMs; the reaction ends
+    // earlier when the bot is dry (ExitReaction below).
+    inline std::uint32_t ExitBookMs(std::uint32_t splineMs, float distYd, float speedYdS)
+    {
+        std::uint32_t ms = splineMs;
+        if (ms == 0 && distYd > 0.0f && speedYdS > 0.1f)
+            ms = static_cast<std::uint32_t>(distYd / speedYdS * 1000.0f);
+        ms += kExitBookMarginMs;
+        if (ms < kExitBookMinMs)
+            ms = kExitBookMinMs;
+        if (ms > kExitLatchMaxMs)
+            ms = kExitLatchMaxMs;
+        return ms;
+    }
+
+    // The reaction engine's count-down for a booked reaction (ReactionEngine.cpp Reaction::Update): it is active while more than 100 ms are left,
+    // and the exit's reaction also ends when the bot stands dry (Action::ReactionEndsEarly). True when the reaction is finished.
+    inline bool ExitReactionUpdate(std::uint32_t& remainingMs, std::uint32_t elapsedMs, bool dry)
+    {
+        remainingMs = remainingMs > elapsedMs ? remainingMs - elapsedMs : 0;
+        return remainingMs <= 100U || dry;
+    }
+
     struct ExitLatch
     {
         bool started = false;
@@ -315,10 +345,16 @@ namespace ai
             bool const held = Held(nowMs, inContact, released);
             return held && !own;
         }
-        // The melee chase route check applies to this bot without AiPlayerbot.MagmaChaseRouteGuard.
-        bool ChaseGuardOn(std::uint32_t nowMs) const
+        // The melee chase route check applies to this bot without AiPlayerbot.MagmaChaseRouteGuard: 10 s after leaving, and for up to 20 s while its
+        // last check found the crossing; a chased boss shortens both to 5 s (then the bot is back to normal behaviour: it takes its fight).
+        bool ChaseGuardOn(std::uint32_t nowMs, bool chasedIsBoss = false) const
         {
-            return sticky || (left && nowMs - leftMs < kExitChaseWaitMs);
+            if (!left)
+                return false;
+            std::uint32_t const since = nowMs - leftMs;
+            std::uint32_t const waitMs = sticky ? kExitChaseStickyMaxMs : kExitChaseWaitMs;
+            std::uint32_t const capMs = chasedIsBoss && waitMs > kExitChaseBossMaxMs ? kExitChaseBossMaxMs : waitMs;
+            return since < capMs;
         }
         void Abandon() { started = false; }
     };

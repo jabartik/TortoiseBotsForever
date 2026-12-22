@@ -501,6 +501,18 @@ bool LeaveMagmaAction::isUseful()
     return ai::LeaveMagmaWantedNow(ai, bot);
 }
 
+// The exit's reaction ends when the bot stands dry (or cannot walk on: dead, out of the world), before its booked walking time is up.
+bool LeaveMagmaAction::ReactionEndsEarly() const
+{
+    if (!bot || !bot->IsInWorld() || !sServerFacade.IsAlive(bot))
+        return true;
+    if (!(static_cast<uint32>(bot->GetLiquidStatus()) & ai::kLiquidInBits))
+        return true;
+    Map* const map = bot->GetMap();
+    TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
+    return !terrain || !LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+}
+
 // The move toward the party when no exit was found: a bot in the fire is never left standing still without a line saying why.
 bool LeaveMagmaAction::StepTowardsParty()
 {
@@ -516,6 +528,7 @@ bool LeaveMagmaAction::Execute(Event& event)
 {
     (void)event;
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Hazard);   // a hazard step wins over the stand, as the AoE step-out does
+    SetDuration(sPlayerbotAIConfig.reactDelay);                               // an execution that books no walk keeps the ordinary reaction time
     if (!ai::LeaveMagmaWantedNow(ai, bot))
     {
         ai::DryExitCacheDrop(dryExit);
@@ -603,7 +616,19 @@ bool LeaveMagmaAction::Execute(Event& event)
     bool const moved = MoveTo(bot->GetMapId(), exitX, exitY, exitZ, false, IsReaction(), false, true);
     latch.own = false;
     if (moved)
+    {
+        // The reaction lasts the whole walk (RunnerLiquidPolicy.h ExitBookMs): the normal engine (a meal, a cast probe, a cast) does not run and
+        // stop the bot on its way out. It ends earlier when the bot stands dry (ReactionEndsEarly).
+        uint32 splineMs = 0;
+        if (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized())
+        {
+            int32 const length = bot->movespline->Duration();
+            splineMs = length > 0 ? static_cast<uint32>(length) : 0;
+        }
+        float const dx = exitX - bot->GetPositionX(), dy = exitY - bot->GetPositionY(), dz = exitZ - bot->GetPositionZ();
+        SetDuration(ai::ExitBookMs(splineMs, std::sqrt(dx * dx + dy * dy + dz * dz), bot->GetSpeed(MOVE_RUN)));
         return true;
+    }
     // The move was refused (a wet waypoint, a path the dispatcher took back): that point rests, the next search takes the next one.
     latch.Abandon();
     ai::DryExitCacheHoldNone(dryExit, nowMs);
@@ -4489,8 +4514,14 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
     // ExitLatch::ChaseGuardOn): 10 s after leaving, and while its target's route keeps crossing the magma: it waits dry instead of walking back in.
     bool const keyOn = sPlayerbotAIConfig.magmaChaseRouteGuard;
     ai::ExitLatch& personalLatch = AI_VALUE(LastMovement&, "last movement").exitLatch;
-    if (!keyOn && !personalLatch.ChaseGuardOn(WorldTimer::getMSTime()))
-        return false;
+    // The wait ends at 20 s (5 s when the chased unit is a boss), whatever the route check says: then the bot's normal behaviour takes over.
+    if (!keyOn)
+    {
+        Creature const* const chasedCreature = chased ? chased->ToCreature() : nullptr;
+        bool const chasedIsBoss = chasedCreature && (chasedCreature->IsDungeonBoss() || chasedCreature->isWorldBoss());
+        if (!personalLatch.ChaseGuardOn(WorldTimer::getMSTime(), chasedIsBoss))
+            return false;
+    }
     if (!MagmaGuardOn(bot) || !ai::MagmaRouteCheckAllowed(ai::MagmaMapLiquidListed(bot->GetMapId()), MagmaSeenOnMap(bot->GetMapId())))
         return false;
     if (bot->IsWithinMeleeRange(chased))

@@ -156,5 +156,58 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("if (cause.killerKnown && !cause.environment)\n        rec.killedByUnit.insert(member);", run)
 
 
+class RoundThreePins(unittest.TestCase):
+    """Round 3: the reaction lasts the whole walk, the revive hold does not stop it, the cause is known on the first tick, the waits are capped."""
+
+    def setUp(self):
+        self.movement = MOVEMENT.read_text()
+        self.engine = (ROOT / "ai/playerbot/strategy/ReactionEngine.cpp").read_text()
+        self.engine_h = (ROOT / "ai/playerbot/strategy/ReactionEngine.h").read_text()
+        self.action_h = (ROOT / "ai/playerbot/strategy/Action.h").read_text()
+        self.header = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
+        self.run = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+
+    def body(self, signature, text=None):
+        text = text or self.movement
+        start = text.index(signature)
+        return text[start:text.index("\n}\n", start)]
+
+    def test_the_reaction_books_the_walk_and_ends_when_dry(self):
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertIn("SetDuration(sPlayerbotAIConfig.reactDelay)", execute)     # an execution that books nothing keeps the ordinary time
+        self.assertIn("SetDuration(ai::ExitBookMs(splineMs", execute)
+        self.assertLess(execute.index("MoveTo(bot->GetMapId(), exitX"), execute.index("SetDuration(ai::ExitBookMs"))
+        self.assertIn("virtual bool ReactionEndsEarly() const override;", self.header)
+        self.assertIn("virtual bool ReactionEndsEarly() const { return false; }", self.action_h)
+        self.assertIn("bool EndsEarly() const { return action ? action->ReactionEndsEarly() : false; }", self.engine_h)
+        self.assertIn("if (ongoingReaction.Update(elapsed) || ongoingReaction.EndsEarly())", self.engine)
+        ends = self.body("bool LeaveMagmaAction::ReactionEndsEarly")
+        self.assertIn("ai::kLiquidInBits", ends)
+        self.assertIn("LeaveContactAt(", ends)
+
+    def test_the_revive_hold_does_not_stop_the_walk(self):
+        ai_cpp = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+        self.assertIn("!IsJumping() && !CanMove() && !ai::ExitLatchBlocks(this, bot)", ai_cpp)
+
+    def test_a_death_by_a_unit_is_known_on_the_tick_that_counts_it(self):
+        peek = self.run.index("Peek(GuidKeyCompat(fallen->GetGUID()), nowMs, cause)")
+        self.assertLess(self.run.index("run.killedByUnit = std::unordered_set<std::string>(rec.killedByUnit.begin()"), peek)
+        self.assertLess(peek, self.run.index("DungeonRun::Tick(run, facts, dt)"))
+        self.assertIn("bool Peek(std::uint64_t victim", (ROOT / "forever/src/host/run/TbRunDeathCause.h").read_text())
+
+    def test_the_chase_wait_is_capped_and_shorter_for_a_boss(self):
+        hold = self.body("bool MovementAction::HoldMeleeChaseRoute")
+        self.assertIn("personalLatch.ChaseGuardOn(WorldTimer::getMSTime(), chasedIsBoss)", hold)
+        self.assertIn("IsDungeonBoss() || chasedCreature->isWorldBoss()", hold)
+
+    def test_a_run_walk_waits_for_the_exit_instead_of_replacing_it(self):
+        orders = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+        drain = orders[orders.index("ai::ExitLatchBlocks(ai, bot)") - 200:]
+        drain = drain[:drain.index("run::DrainQueues(")]
+        self.assertIn("pending.fromRun && (pending.verb == \"move-direct\" || pending.verb == \"come\")", drain)
+        self.assertIn("pending.queuedAt = now;", drain)          # delayed, never expired
+        self.assertNotIn("erase", drain)                         # and never dropped
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2808,7 +2808,19 @@ void TickRun(RunRec& rec, uint32 nowMs)
     if (rec.corrupt)
         return;
     if (!playerLed)
+    {
         run.killedByUnit = std::unordered_set<std::string>(rec.killedByUnit.begin(), rec.killedByUnit.end());   // #1265
+        // A member the observer has not noted dead yet (it does after this tick) has its cause read here, without taking it, so that a death by a
+        // unit is known on the tick that first counts it.
+        for (std::string const& name : facts.deadNames)
+            if (!rec.seenDead.count(name) && !run.killedByUnit.count(name))
+                if (Player* fallen = ObjectAccessor::FindPlayerByName(name))
+                {
+                    TortoiseBots::run::DeathCause cause;   // `run` is the run's own record in this function
+                    if (TortoiseBots::run::deathcause::Peek(GuidKeyCompat(fallen->GetGUID()), nowMs, cause) && cause.killerKnown && !cause.environment)
+                        run.killedByUnit.insert(name);
+                }
+    }
     if (!playerLed)
     {
         perfguard::ScopedWork perfCaptureBefore("pass", "run", "capture-before");

@@ -225,7 +225,7 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
     {
         if (IsReacting())
         {
-            if (ongoingReaction.Update(elapsed))
+            if (ongoingReaction.Update(elapsed) || ongoingReaction.EndsEarly())
             {
                 StopReaction();
                 reactionFinished = true;
