@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+class Item;
 class Player;
 
 namespace TortoiseBots
