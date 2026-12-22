@@ -297,6 +297,7 @@ bool CharmedAllyVeto(PlayerbotAI* ai, Player* bot, Action* action)
     float sx = 0.0f, sy = 0.0f, sz = 0.0f;
     if (CastSpellAction* const cast = cleave ? nullptr : dynamic_cast<CastSpellAction*>(action))
     {
+        AiObjectContext* context = ai->GetAiObjectContext();
         uint32 const castId = AI_VALUE2(uint32, "spell id", cast->GetSpellName());
         SpellInfo const* const castInfo = sSpellMgr->GetSpellInfo(castId, DIFFICULTY_NONE);
         if (castInfo && CharmedAllyScriptedAreaYd(castInfo->Id) > 0.0f &&
