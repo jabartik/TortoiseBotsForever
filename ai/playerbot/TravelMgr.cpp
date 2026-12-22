@@ -1974,6 +1974,11 @@ void TravelMgr::Clear()
 {
     for (auto const& entry : ObjectAccessor::GetPlayers())
         TravelMgr::SetNullTravelTarget(entry.second);
+    ClearData();
+}
+
+void TravelMgr::ClearData()
+{
     for (auto& [purpose, entries] : destinationMap)
         for (auto& [id, dests] : entries)
             for (auto& dest : dests)
