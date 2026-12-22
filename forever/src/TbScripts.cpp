@@ -92,6 +92,7 @@
 #endif
 #include "host/TbLootBoost.h"
 #include "host/gear/TbGearMode.h"
+#include "host/TbBossPlanStore.h"
 #include "host/TbCoreHireBrokers.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
@@ -199,6 +200,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbHostAltLevelZone.h"
 #include "host/TbHostCamp.h"
+#include "host/TbHostBossPlanCmd.h"
 #endif
 
 using namespace Trinity::ChatCommands;
@@ -550,6 +552,7 @@ public:
                 TortoiseBots::gear::InitGearIndex();
                 TortoiseBots::gear::LoadGearModes();
                 TortoiseBots::gear::InitGearSourceIndex();
+                TortoiseBots::bossplan::LoadPlans();   // the players' boss plans, kept in memory for the fights
                 TortoiseBots::poolbags::BuildCatalog();   // pool/hire bag ladder, one pass over the item store
                 TortoiseBots::enchant::LoadSpecEnchants();   // the level-60 enchant choice, one world table read
                 TortoiseBots::hire::LoadAtStartup();   // P4: the contract gear sets (a missing table leaves tier sets off)
@@ -2833,6 +2836,9 @@ void AddSC_tortoisebots()
     TortoiseBots::lootlog::RegisterAddonVerbsLootLog(); // #134 i-loot: `lootlog` verb + `loot-log` cap (host/TbAddonLootLog.cpp)
     TortoiseBots::aipreset::RegisterAddonVerbsAi(); // #135 P135-C: `ai` verb + `ai` cap (host/TbAddonAi.cpp)
     TortoiseBots::addonorders::RegisterAddonVerbsOrders(); // #155: `order` verb + guild-order caps (host/TbAddonOrders.cpp)
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    TortoiseBots::bossplan::RegisterAddonVerbsBossPlan();   // the `bossplan` verb; its `boss-plans` cap is dynamic (host/TbHostBossPlanCmd.cpp)
+#endif
     TortoiseBots::autogear::AddScripts();   // PlayerScript::OnCommand -> `.autogear`
     TortoiseBots::cmd::combat::RegisterScripts();   // P5: the damage, heal, death and cast hooks of the fight monitor
     TortoiseBots::bg::RegisterScripts();            // BG1: the battleground queue join, invite and port-failed hooks (inert while off)

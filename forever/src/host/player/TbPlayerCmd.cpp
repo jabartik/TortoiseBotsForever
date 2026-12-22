@@ -27,6 +27,8 @@
 #include "host/TbPerfGuard.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostCamp.h"
+#include "host/TbBossPlanStore.h"
+#include "host/TbHostBossPlanCmd.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/TbHostQuestOffer.h"
@@ -310,6 +312,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot goto <bot> - travel to one of your own bots (the server's switch, wait and fee apply)");
     Say(player, "TortoiseBots: help: .bot campfire [bot ...] - a bot lights a campfire next to you and your bots add their camp features; bot=Rock Garden; bot2 chooses the feature (bot camps must be on)");
     Say(player, "TortoiseBots: help: .bot dungeon list|<dungeon> - take your full group (tank, healer, 3 damage) to a dungeon's meeting stone (the server's switch applies)");
+    Say(player, "TortoiseBots: help: .bot tactics [boss] [adds-first|boss-first|default-order|no-aoe|default-aoe|no-fear|default-fear|no-cc|default-cc|tank-here|default-spot|reset] | reset all - how the bots play a boss (the server's switch applies; the addon's Boss plans view does more)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
     Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
     Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out");
@@ -612,7 +615,7 @@ bool HandleLogout(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     BotFacts const facts = FactsOf(player, bot, scope);
-    Verdict const verdict = Decide(caller, facts, Tier::Owner);
+    Verdict const verdict = DecideOwnerOrHirer(caller, facts);
     if (verdict != Verdict::Allowed)
     {
         Refuse(player, "logout", CodeOf(verdict), "you may not log that bot out");
@@ -2104,6 +2107,7 @@ bool MaySummonFromParty(Player* requester, Player* bot)
 void LoadConfig()
 {
     dungeontele::LoadConfig();
+    bossplan::LoadConfig();
     s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true);
     s_revive = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Revive", true);
     s_reviveTestMode = sConfigMgr->GetBoolDefault("TortoiseBots.Player.ReviveTestMode", false);
@@ -2244,6 +2248,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleGoto(player, caller, scope, AfterFirstWord(rest));
     if (verb == "dungeon")
         return dungeontele::Handle(player, caller.gm, AfterFirstWord(rest));
+    if (verb == "tactics")
+        return bossplan::HandleTactics(player, AfterFirstWord(rest));
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
     if (verb == "command")

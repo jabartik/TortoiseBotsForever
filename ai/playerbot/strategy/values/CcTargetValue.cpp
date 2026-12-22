@@ -10,6 +10,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "../../../../runtime/CcOrderFamily.h"
+#include "../../../../runtime/BossPlanQuery.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../../../runtime/PlayerbotAIStorage.h"
 #include "../../../../runtime/TotemSpellPolicy.h"
@@ -126,7 +127,7 @@ public:
             (ccSpell == autocc::Spell::None ||
              !autocc::SpellAllowedForAutoCc(ccSpell, bot->IsInCombat()) ||
              !autocc::SpellFitsCreature(ccSpell, creature->GetCreatureType()) ||
-             (ccKind != 0 && (ai->GetCcDeniedMask() & ccKind) != 0)))
+             (ccKind != 0 && ((ai->GetCcDeniedMask() | TortoiseBots::bossplan::DeniedCc(ai, creature)) & ccKind) != 0)))
         {
             TortoiseBots::WhyTraceService::Instance().Note(ai, "autocc",
                 "spell=" + spell + " entry=" + std::to_string(creature->GetEntry()) + " spell-unfit type=" +
@@ -178,7 +179,7 @@ public:
         {
             if (ccSpell != autocc::Spell::None &&
                 autocc::SpellUsableForAutoCcOnCreature(ccSpell, creature->GetCreatureType(), bot->IsInCombat(),
-                    ai->GetCcDeniedMask()) &&
+                    ai->GetCcDeniedMask() | TortoiseBots::bossplan::DeniedCc(ai, creature)) &&
                 IsAutoCcTarget(creature))
             {
                 float const distance = sServerFacade.GetDistance2d(bot, creature);
@@ -272,7 +273,7 @@ private:
             entry.isTank = PlayerbotAI::IsTank(member);
             entry.knownSpells = autocc::KnownAutoCcSpells(member->GetClass(),
                 [memberAi](char const* name) { return memberAi->HasSpell(std::string(name)); });
-            entry.deniedMask = memberAi->GetCcDeniedMask();
+            entry.deniedMask = memberAi->GetCcDeniedMask() | TortoiseBots::bossplan::DeniedCc(memberAi, nullptr);
             otherPartyBots.push_back(entry);
         }
     }

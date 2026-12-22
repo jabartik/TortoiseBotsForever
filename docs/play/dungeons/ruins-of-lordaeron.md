@@ -1,0 +1,103 @@
+---
+id: play-dungeons-ruins-of-lordaeron
+title: "Ruins of Lordaeron Guide"
+category: play
+summary: "The Ruins of Lordaeron route for the run leader on map 2999, with its level-60 party, five legs, 183 steps, 141 pulls, four boss steps, the run keys, the weak spots and the run."
+tags: [guide, dungeon, ruins-of-lordaeron, run-leader, route, bosses]
+relates_to:
+  - play-dungeon-reference
+  - play-dungeons-and-raids
+  - play-dungeon-run-leader
+  - play-known-limitations
+plan: ruins_of_lordaeron
+map: 2999
+dungeon: "Ruins of Lordaeron"
+order: 28
+reference_order: 31
+level: 60
+status: "Full run to the end on 2026-12-07: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+reference_bosses: "Witherfang (250483), The Baron (250660), Rath'mael (250657), The Abandoned (250631, event hold), Bjork (256097)"
+players_blurb: "The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run."
+guide_blurb: "the five legs, 141 pulls and 4 boss steps, run to the end at level 60"
+---
+
+# Ruins of Lordaeron Guide
+
+The Ruins of Lordaeron is a Forever-only dungeon on map 2999. The `ruins_of_lordaeron` plan has been run end to end at level 60 on its first full run.
+
+- **Recommended level:** 60 (the level of the run).
+- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
+- **Plan:** `ruins_of_lordaeron` (5 legs, 183 steps, 141 pulls, 4 boss steps).
+- **Time:** about 57 min in the run.
+
+## Before you start
+
+The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+
+```text
+.tb master party <LeadBot> <Commander>
+.tb run start <LeadBot> ruins_of_lordaeron
+```
+
+The plan's first step stands at 1804.150 149.174 71.596. It needs no key and no player hand.
+
+
+
+- **There is no entrance trigger.** The proof run could not use `.tb enter` (no area trigger leads into map 2999, so no entrance is set). Teleport the party onto the first step instead: `.tb tele party <LeadBot> 2999 1804.15 149.174 71.6`.
+- **The commander stays outside.** In the proof the commander stood outside the instance at level 1; the run does not need it inside.
+- Keep 12 free bag slots per member: a run refuses to start with fewer.
+
+**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+
+| Key | Proof value | Shipped default | Note |
+| :--- | :---: | :---: | :--- |
+| `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0` (see the note below). |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the proof. It only acts once a walk has stalled and names the reason. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `180` | The run took 57 min, inside the shipped cap. |
+
+`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
+
+## The route
+
+The plan is five legs, and the run plays them in order. Steps and pulls are the plan's own rows.
+
+| Leg | Name | Steps | Pulls | What it covers |
+| :---: | :--- | ---: | ---: | :--- |
+| 0 | `witherfang` | 19 | 16 | 16 pulls, boss step Witherfang (250483) at seq 18. |
+| 1 | `the_baron` | 51 | 45 | 45 pulls, boss step The Baron (250660) at seq 50. |
+| 2 | `rathmael` | 75 | 57 | 57 pulls, boss step Rath'mael (250657) at seq 74. |
+| 3 | `the_abandoned` | 17 | 12 | 12 pulls, an event hold at seq 16. |
+| 4 | `bjork` | 21 | 11 | 11 pulls, boss step Bjork (256097) at seq 20. |
+
+## The bosses
+
+The plan carries four boss steps. 
+
+| Boss | Leg / step | What the group does |
+| :--- | :---: | :--- |
+| Witherfang (250483) | 0 / 18 | Boss step at the end of leg 0, timeout 120 s. |
+| The Baron (250660) | 1 / 50 | Boss step at the end of leg 1, timeout 120 s. |
+| Rath'mael (250657) | 2 / 74 | Boss step at the end of leg 2. |
+| Bjork (256097) | 4 / 20 | Last boss step, timeout 480 s. In the proof he fled at 23% health and the run went on and killed him. |
+| The Abandoned (250631 and its pack) | 3 / 16 | A hold with a 600 s timeout: the party fights the event on the spot until every unit of it is dead. |
+
+The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
+
+## Known weak spots
+
+- **One pack ended outside its band.** At step 139 (leg 2) the pack ended with a unit 21.5 yd from the centre, outside the 20 yd band; it did not stop the run.
+- **One pull was not taken.** The pull at step 120 (unit 250654) stayed alive at 100% and holds; another pack was fought instead.
+- **Fleeing units.** Victims fled at 5 to 23% on steps 11, 45, 67, 105, 114, 120, 123, 149 and 167; the lowest party health of the run was 95%.
+
+## Proof
+
+- **Proof run (2026-12-07, level 60):** 183 of 183 steps in about 57 minutes, all 141 pulls, the four boss steps and the Abandoned hold done, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+
+## Known limits
+
+- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
+- **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
+
+See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

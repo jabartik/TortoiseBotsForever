@@ -2,7 +2,7 @@
 id: play-dungeons-dire-maul-north
 title: Dire Maul North Guide
 category: play
-summary: The proven Dire Maul North route for the run leader, with its five legs, 74 pulls, four boss steps, the Guard Fengus and ledge-edge stand pulls, the level-60 full-run proof, its keys, its known pauses and its limits.
+summary: "The Dire Maul North route for the run leader, with its five legs, 74 pulls, four boss steps, the Guard Fengus and ledge-edge stand pulls, the level-60 full run, its keys, its known pauses and its limits."
 tags: [guide, dungeon, dire-maul-north, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,16 +16,14 @@ reference_name: Dire Maul (North)
 order: 14
 reference_order: 9
 level: 60
-proof: full run
-proof_date: 2026-12-18
-proof_note: "cleared; Guard Slip'kik left alone"
-players_blurb: "The proven route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 proof's known pauses fixed and its limits."
-guide_blurb: "the five legs, 74 pulls and four bosses, proven at level 60 with the step-94 body pull"
+status: "Full run to the end on 2026-12-18 at level 60: 0 wipes, 1 pause (step 94, fixed during the run), 1 help, 0 deaths. Guard Slip'kik is left out."
+players_blurb: "The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits."
+guide_blurb: "the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull"
 ---
 
 # Dire Maul North Guide
 
-Dire Maul North is a five-man wing of map 429. The `dire_maul_north` plan is proven end to end at level 60: a full
+Dire Maul North is a five-man wing of map 429. The `dire_maul_north` plan has been run end to end at level 60: a full
 self-driven run reached the end of the plan (194 of 194 steps, 74 pulls), killed Guard Mol'dar, Guard Fengus, Captain
 Kromcrush and King Gordok (with Cho'Rush the Observer), with 0 wipes and 0 member deaths. Guard Slip'kik (14323)
 cannot be attacked on this core and is left alone; nothing after him needs him dead.
@@ -137,7 +135,7 @@ Mage-Lord's interrupt rows for Polymorph (13323) and Flamestrike (16102), and a 
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run 3, 2026-12-18 | level 60 | Plan done end to end: 194 of 194 steps, 74 of 74 pulls, Guard Mol'dar (14326), Guard Fengus (14321), Captain Kromcrush (14325) and King Gordok (11501) dead, 0 wipes and 0 member deaths (Guard Slip'kik 14323 left alone). The one live fix (step 94) was proved on segment 88-100 with 0 wipes, 0 pauses and 0 deaths. |
+| Full run 3, 2026-12-18 | level 60 | Plan done end to end after one pause: the run paused once at step 94 (a stand pull that could not be shot), the row was fixed live and the run went on from step 94 to the end (one help: the replan). 194 of 194 steps, 74 of 74 pulls, Guard Mol'dar (14326), Guard Fengus (14321), Captain Kromcrush (14325) and King Gordok (11501) dead, 0 wipes and 0 member deaths (Guard Slip'kik 14323 left alone). The one live fix (step 94) was proved on segment 88-100 with 0 wipes, 0 pauses and 0 deaths. |
 
 ## The keys the proof used
 

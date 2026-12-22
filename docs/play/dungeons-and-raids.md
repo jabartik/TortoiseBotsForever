@@ -107,22 +107,36 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 <!-- BEGIN generated: dungeon-guides -->
 - [Gnomeregan](dungeons/gnomeregan.md): the five legs, 79 pulls and four bosses, proven at level 34.
 - [Uldaman](dungeons/uldaman.md): the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 44.
-- [Sunken Temple](dungeons/sunken-temple.md): the eight legs, 101 pull groups and six bosses, cleared at level 54 (one member died at the Shade).
+- [Sunken Temple](dungeons/sunken-temple.md): the eight legs, 101 pull groups and six bosses, run to the end at level 54.
 - [Razorfen Downs](dungeons/razorfen-downs.md): the three legs, the 59 pulls and the three bosses, proven at level 40.
 - [Razorfen Kraul](dungeons/razorfen-kraul.md): the nine legs, 107 pulls and six bosses, proven at level 30.
 - [Zul'Farrak](dungeons/zulfarrak.md): the ten areas, seven bosses and the pyramid event, proven at level 48.
 - [Dire Maul East](dungeons/dire-maul-east.md): the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 58.
 - [Krol'dok Stronghold](dungeons/kroldok-stronghold.md): the six legs, 63 pulls and six bosses, proven at level 45.
 - [Maraudon Orange](dungeons/maraudon-orange.md): the seven legs, 139 pulls and six bosses, proven at level 52.
-- [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, proven at level 16.
-- [Maraudon Purple](dungeons/maraudon-purple.md): the six legs, 135 pulls and five bosses, proven at level 50.
-- [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, proven at level 26.
+- [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16.
+- [Maraudon Purple](dungeons/maraudon-purple.md): the six legs, 135 pulls and five bosses, run to the end at level 50.
+- [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26.
 - [Dire Maul West](dungeons/dire-maul-west.md): the six legs, 112 pulls and five bosses, cleared at level 60 (the tank died once at step 230).
-- [Dire Maul North](dungeons/dire-maul-north.md): the five legs, 74 pulls and four bosses, proven at level 60 with the step-94 body pull.
-- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 33 pulls and five bosses including the Ca'zass boss step, not yet live-checked.
-- [The Drowned City](dungeons/the-drowned-city.md): the five legs, 65 pulls and five bosses, proven end to end at levels 40 and 60.
-- [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, proven at level 60.
+- [Dire Maul North](dungeons/dire-maul-north.md): the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull.
+- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 33 pulls and five bosses including the Ca'zass boss step.
+- [The Drowned City](dungeons/the-drowned-city.md): the five legs, 65 pulls and five bosses, run to the end at levels 40 and 60.
+- [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, run to the end at level 60.
 - [Stratholme Live](dungeons/stratholme-live.md): the three legs, 61 pulls and four boss steps, proven at level 60.
+- [Ragefire Chasm](dungeons/ragefire-chasm.md): the nine legs, 50 pulls and 4 boss steps, run to the end at level 17.
+- [Wailing Caverns](dungeons/wailing-caverns.md): the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20.
+- [The Deadmines](dungeons/the-deadmines.md): the 15 legs, 122 pulls and 6 boss steps, run to the end at level 22.
+- [Shadowfang Keep](dungeons/shadowfang-keep.md): the ten legs, 64 pulls and 8 boss steps, run to the end at level 24.
+- [The Stockade](dungeons/the-stockade.md): the five legs, 34 pulls and 5 boss steps, run to the end at level 28.
+- [Scarlet Monastery: Graveyard](dungeons/scarlet-graveyard.md): the three legs, 37 pulls and 2 boss steps, run to the end at level 34.
+- [Scarlet Monastery: Library](dungeons/scarlet-library.md): the three legs, 40 pulls and 2 boss steps, run to the end at level 34.
+- [Scarlet Monastery: Cathedral](dungeons/scarlet-cathedral.md): the two legs, 52 pulls and the event hold, run to the end at level 40.
+- [Scarlet Monastery: Armory](dungeons/scarlet-armory.md): the two legs, 35 pulls and 1 boss steps, run to the end at level 40.
+- [Ruins of Lordaeron](dungeons/ruins-of-lordaeron.md): the five legs, 141 pulls and 4 boss steps, run to the end at level 60.
+- [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, run to the end at level 60.
+- [Blackrock Depths](dungeons/blackrock-depths.md): the ten legs, 251 pulls and 12 boss steps, a draft with open stops.
+- [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): the eight legs, 112 pulls and 8 boss steps, a draft with open stops.
+- [Scholomance](dungeons/scholomance.md): the eleven legs, 132 pulls and 11 boss steps, a draft with open stops.
 <!-- END generated: dungeon-guides -->
 
 ## Turtle content

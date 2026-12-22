@@ -2,7 +2,7 @@
 id: play-dungeons-the-drowned-city
 title: The Drowned City Guide
 category: play
-summary: The proven Drowned City route for the run leader on map 2970, with its levels (proven at 40 and 60), five legs, 65 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment proof.
+summary: "The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 65 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results."
 tags: [guide, dungeon, the-drowned-city, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,12 +15,10 @@ dungeon: The Drowned City
 order: 16
 reference_order: 33
 level: 40
-proof: full run
-proof_date: 2026-12-20
-proof_note: "also full run 4 at level 60"
+status: "Full run to the end on 2026-12-20 at level 60: 0 wipes, 1 pause, 2 helps, 1 death (a setup drowning). An earlier full run at level 40: 0 wipes, 0 deaths."
 reference_bosses: "Zul'Alai (258905), Var'Taka (258924, with two Brinescale Priestess 260096 as first adds), Captain Dreadrise (260042), Deathless Marrow (260202), Min'loth the Serpent (260243)"
-players_blurb: "The proven route, five legs, 65 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
-guide_blurb: "the five legs, 65 pulls and five bosses, proven end to end at levels 40 and 60"
+players_blurb: "The route, five legs, 65 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
+guide_blurb: "the five legs, 65 pulls and five bosses, run to the end at levels 40 and 60"
 ---
 
 # The Drowned City Guide
@@ -138,8 +136,8 @@ named.
 
 - **Full run 3 (level 40):** reached the plan's end with 0 deaths and 0 wipes.
 - **Full run 4 (2026-12-20, level 60, the proof):** level 60 with gearup 60 for all five. The run used the
-  committed plan (live/rolling-plans 66b1e1cef) with no live edits, reached the plan's end with all five plan bosses dead,
-  and had 0 wipes and one member death. It needed two GameMaster helps: step 4, where a member was moved off the instance
+  committed plan with no live edits, reached the plan's end with all five plan bosses dead,
+  and had 0 wipes, 1 pause (step 140, no ranged opener) and one member death (a setup drowning, not a fight). It needed two small GameMaster helps: step 4, where a member was moved off the instance
   map at the start, and step 140, where autogear had swapped the tank's bow out (see the known stops).
 - **Segment `tdcseg60-1220-1117` (2026-12-20):** a level-60 party from step 60 to Var'Taka on the final route with the
   step-66 bypass: 0 pauses, 0 wipes, 0 deaths and no help. Var'Taka and her two Priestesses died in the fight at step
@@ -149,7 +147,7 @@ named.
 ## Known limits
 
 - **Level.** The core sets the bosses at levels 37-40 (`sql/custom/world/2026_11_19_67_world_forever_the_drowned_city_live.sql`,
-  lines 88-93). Full run 3 proved the plan at level 40 and full run 4 at level 60.
+  lines 88-93). Full run 3 ran the plan at level 40 and full run 4 at level 60.
 - **Boss timers are inferred.** Every ability timer in the boss data rows comes from the instance script.
 - **The Primeval Elemental has no step.** It is an optional event boss; the run does not fight it.
 - **An unreachable engaged unit can stall a fight.** A unit under water or on an unreachable platform that is engaged

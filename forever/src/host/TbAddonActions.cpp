@@ -41,6 +41,7 @@
 #include "RBAC.h"
 #include "Timer.h"
 #include "WorldSession.h"
+#include "runtime/BossPlanQuery.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -435,6 +436,7 @@ void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t
         }
     }
 
+    bossplan::NoteMark(bot->GetGroup(), unit->GetGUID(), false);
     std::string code, detail;
     if (!h8::ApplyCcOrder(requester, bot, mark, unit->GetGUID(), family, code, &detail))
     {
