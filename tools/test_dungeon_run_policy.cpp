@@ -38708,6 +38708,42 @@ static void TestNotLandedArrivalTickTwoMissingPauses()
     CHECK(r.notLandedRow == static_cast<std::size_t>(-1));
 }
 
+// 1265, jumps: a member falling past the landing (more than 3 yd below its floor) is on neither side, even when the floor read under him
+// on the way down is a ledge within 3 yd of the landing's floor; one standing 1 yd under the landing's floor on that ledge is landed.
+static void TestMemberFallingPastTheLandingIsNotLanded()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f = Party(0);
+    float floor = 2.5f;
+    f.pointFloorZ = [&floor](float, float, float) { return floor; };
+    Run r = Start(&plan, 1);
+    ExactHopLanding hop;
+    hop.x = 14.0f;
+    hop.y = 1.0f;
+    hop.z = 5.0f;
+    hop.groundZ = 5.0f;
+    hop.groundValid = true;
+    CHECK(HopSideOf(r, f, 1, MemberAt("Fall", 13, 1, 1.9f, 3), hop) == HopSide::Neither); // 3.1 yd below the landing
+    floor = 3.0f;
+    CHECK(HopSideOf(r, f, 1, MemberAt("Ledge", 13, 1, 3.0f, 2), hop) == HopSide::Landing); // 2 yd below: still the landing's ledge
+}
+
+// 1265, jumps: a fight a patrol starts while a walk step gathers the party is fought and its time is not the gather's: the
+// gather cap (kGatherCapMs) does not run out in the fight.
+static void TestFightDuringTheGatherDoesNotSpendItsCap()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40.0f), Step(PlanStepKind::Rest)};
+    Run r = Start(&plan, 0);
+    r.phase = Phase::Gather;
+    r.phaseMs = 1000;
+    Facts fight = Party(0);
+    fight.anyInCombat = true;
+    for (int i = 0; i < 20; ++i)
+        Tick(r, fight);
+    CHECK(r.phase != Phase::Gather || r.phaseMs == 1000);
+}
+
 // One member lands after 10 s: the row ends, no pause.
 static void TestNotLandedOneMemberLandsAfterTenSeconds()
 {
@@ -114452,6 +114488,8 @@ int main()
     TestWalkBackNotLandedUsesTheReplayRow();
     TestPlainDirectNotLandedKeepsTheWalk();
     TestNotLandedArrivalTickTwoMissingPauses();
+    TestMemberFallingPastTheLandingIsNotLanded();
+    TestFightDuringTheGatherDoesNotSpendItsCap();
     TestNotLandedOneMemberLandsAfterTenSeconds();
     TestNotLandedAirborneForeverPauses();
     TestNotLandedNoFloorPauses();

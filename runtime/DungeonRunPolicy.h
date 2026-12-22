@@ -18319,6 +18319,10 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
     float const toLanding = ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f);
     if (toLaunch < toLanding)
         return std::fabs(m.z - l.z) <= kLaunchSideDzYd ? HopSide::Launch : HopSide::Neither;
+    // A member falling past the landing (more than kLandingSideDzYd below its floor) is no one standing on it, whatever floor the
+    // read finds under him on the way down.
+    if (m.z < hop.groundZ - kLandingSideDzYd)
+        return HopSide::Neither;
     // Landing side: grounded means not falling (airborne above) and standing on the floor the glue reads under him
     // (Facts::pointFloorZ: at most kGroundedAboveFloorYd off it), and that floor is the landing's. Without a floor read he is
     // not known to be grounded.
@@ -55392,7 +55396,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             break;
     }
     r.runMs += dt;
-    r.phaseMs += dt;
+    // A fight a patrol starts while a walk step waits for the party to gather (the exact hop's gather, the direct step's) is the
+    // bots' own to fight: its time is not the wait's, so the gather's cap does not run out in the fight and pause the run after it.
+    if (!(f.anyInCombat && r.phase == Phase::Gather &&
+            (s->kind == PlanStepKind::Move || s->kind == PlanStepKind::MoveDirect)))
+        r.phaseMs += dt;
     StealthBaitClockTick(r, f, dt);
     if (PullStepCapTick(r, f, *s))
         return order;
