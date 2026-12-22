@@ -390,19 +390,27 @@ void CleanupGivenOnLogin(Player* player)
             return;     // a live run still owns this bot's items
     if (!RunGivenTableReady())
         return;
-    std::string const sql = "SELECT `item_guid` FROM `ai_run_given_item` WHERE `guid` = " + std::to_string(guid.GetCounter());
+    std::string const sql = "SELECT `item_guid`, `item` FROM `ai_run_given_item` WHERE `guid` = " + std::to_string(guid.GetCounter());
     QueryResult rows = TbCharStore::Query(sql);
     if (!rows)
         return;
-    std::vector<uint32> itemGuids;
+    std::vector<std::pair<uint32, uint32>> given;   // item guid, item entry
     do
     {
-        itemGuids.push_back(rows->Fetch()[0].GetUInt32());
+        given.emplace_back(rows->Fetch()[0].GetUInt32(), rows->Fetch()[1].GetUInt32());
     } while (rows->NextRow());
-    for (uint32 itemGuidLow : itemGuids)
+    for (auto const& [itemGuidLow, entry] : given)
     {
-        if (Item* item = player->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidLow)))
-            player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        // The row is written at once, the item only at the bot's next save: after a crash the core hands that guid out
+        // again (MAX(guid) + 1), to anybody's item. Only an item this bot holds, of the row's entry, is the run's;
+        // for any other row the row alone goes.
+        Item* item = player->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidLow));
+        if (!item || item->GetEntry() != entry)
+        {
+            RunGivenRowDelete(itemGuidLow);
+            continue;
+        }
+        player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
         DropGivenItem(itemGuidLow);
     }
 }

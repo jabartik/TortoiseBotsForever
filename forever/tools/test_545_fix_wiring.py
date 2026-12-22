@@ -75,7 +75,12 @@ class CleanupIsOneTransaction(unittest.TestCase):
         self.assertNotIn("RunGivenRowDelete(row.itemGuid)", take)
         cleanup = function_body(give, r"void CleanupGivenOnLogin\(Player\* player\)\s*\{")
         self.assertIn("DropGivenItem(itemGuidLow)", cleanup)
-        self.assertNotIn("RunGivenRowDelete(itemGuidLow)", cleanup)
+        # the row alone goes only when this bot does not hold that guid as that entry: a guid is handed out again after a crash
+        guard = cleanup.index("if (!item || item->GetEntry() != entry)")
+        row_only = cleanup.index("RunGivenRowDelete(itemGuidLow)")
+        self.assertLess(guard, row_only)
+        self.assertLess(row_only, cleanup.index("continue;", guard))
+        self.assertLess(cleanup.index("continue;", guard), cleanup.index("DropGivenItem(itemGuidLow)"))
 
 
 class RosterBoundsEveryGrant(unittest.TestCase):
