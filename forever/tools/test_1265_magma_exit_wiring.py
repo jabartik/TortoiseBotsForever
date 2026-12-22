@@ -58,5 +58,27 @@ class ExitWayIsJudgedByTheExitRule(unittest.TestCase):
         self.assertIn("constexpr std::uint32_t kLiquidExitRefusedMs = 1000;", policy)
 
 
+class DispatcherKeepsTheWayOut(unittest.TestCase):
+    """A2: the dispatcher walks a bot in magma out by the leading wet run of the route the route check allowed."""
+
+    def test_dispatch_movement_asks_the_leading_wet_run_not_three_yards(self):
+        text = MOVEMENT.read_text()
+        loop = body(text, "bool const leadingWetTracked", "// dmn-r9c:")
+        self.assertIn("ai::WalkingOutOfMagma(botInMagma, dryWaypointSeen, i + 1 == pointPath.size())", loop)
+        # the bot's own spot is read once, up front, and only on a map where magma can be
+        self.assertIn("dispatchMagmaGuard && !bot->GetTransport() && MagmaGuardOn(bot)", loop)
+        # the leading run ends at the first waypoint whose launched z is dry
+        self.assertIn("dryWaypointSeen = !WorldPosition(bot->GetMapId(), p.x, p.y, p.z).isInMagma(dispatchTerrain);", loop)
+
+    def test_a_lone_wet_goal_keeps_the_three_yard_rule(self):
+        text = MOVEMENT.read_text()
+        single = body(text, "static bool DispatchPointMagmaChecked(", "// The follow slot / chase goal")
+        self.assertIn("dx * dx + dy * dy <= kMagmaWalkOutYd * kMagmaWalkOutYd", single)
+
+    def test_the_rule_is_in_the_policy_header(self):
+        policy = (ROOT / "ai" / "playerbot" / "MagmaHazardPolicy.h").read_text()
+        self.assertIn("inline bool WalkingOutOfMagma(bool botInMagma, bool dryWaypointSeen, bool lastWaypoint)", policy)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -150,6 +150,16 @@ namespace ai
         }
     }
 
+    // #1265 (The Shaper's Terrace step 119): a route a bot standing in magma walks out by. DispatchMovement refused every lowered wet
+    // waypoint more than 3 yd from the bot's own spot although the route check had allowed the whole way out, so a bot in a 17 yd pool was
+    // refused every move and died. The way out is the LEADING wet run of the route: wet waypoints from its start until the first waypoint
+    // whose launched z is dry. `dryWaypointSeen`: such a waypoint came before this one. A wet waypoint after a dry one is a new entry
+    // (refused), and so is a wet LAST waypoint (a route that never leaves the magma). A bot that stands dry never walks out.
+    inline bool WalkingOutOfMagma(bool botInMagma, bool dryWaypointSeen, bool lastWaypoint)
+    {
+        return botInMagma && !dryWaypointSeen && !lastWaypoint;
+    }
+
     // Whether the follow/chase guards run on a map at all: the maps above, or
     // any map where a move's own magma check has already answered magma
     // (`mapSeenMagma` is the caller's per-map flag, set by MoveTo2's end-point

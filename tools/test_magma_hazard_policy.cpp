@@ -584,6 +584,32 @@ int main()
         std::cout << "  [PASS] a clamp into magma is sent at a dry navmesh floor above it, else refused\n";
     }
 
+    // #1265 (The Shaper's Terrace step 119): a bot standing in magma walks out by the LEADING wet run of its route, however long: wet
+    // waypoints at 2, 6 and 10 yd then a dry one are launched (before: the 3 yd test refused the one at 6 yd and the bot stood in the
+    // pool); a wet waypoint after a dry one, a wet last waypoint and a bot that stands dry are refused as before.
+    {
+        auto const dispatch = [](bool botInMagma, std::vector<bool> const& wet) -> bool
+        {
+            bool dryWaypointSeen = false;
+            for (std::size_t i = 0; i < wet.size(); ++i)
+            {
+                if (wet[i] && !ai::WalkingOutOfMagma(botInMagma, dryWaypointSeen, i + 1 == wet.size()))
+                    return false;                                   // refused: nothing launches
+                if (botInMagma && !dryWaypointSeen)
+                    dryWaypointSeen = !wet[i];
+            }
+            return true;
+        };
+        CHECK(dispatch(true, {true, true, true, false}));           // wet at 2, 6 and 10 yd, then dry: launched
+        CHECK(dispatch(true, {true, true, true, true, false, false}));
+        CHECK(!dispatch(true, {false, true, false}));               // dry, then wet: a new entry
+        CHECK(!dispatch(true, {true, false, true, false}));         // out, then into a second pool
+        CHECK(!dispatch(true, {true, true, true}));                 // all wet, the last one too: no way out
+        CHECK(!dispatch(false, {true, true, false}));               // a bot that stands dry walks into no magma
+        CHECK(dispatch(false, {false, false}));                     // nothing wet: nothing to refuse
+        std::cout << "  [PASS] a bot in magma walks out by the leading wet run of its route\n";
+    }
+
     std::cout << "All magma hazard policy tests passed.\n";
     return 0;
 }

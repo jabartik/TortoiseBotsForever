@@ -1798,6 +1798,15 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     bool const dispatchMagmaGuard = ai::MagmaGuardApplies(bot->GetMap()->IsDungeon());
     bool botMagmaChecked = false;
     bool botInMagma = false;
+    // #1265: on a map where magma can be, the bot's own spot is read once, up front, so the leading wet run of the route (the way out of the
+    // magma it stands in) is known from the first waypoint on. dryWaypointSeen: a waypoint whose launched z is dry came before this one.
+    bool const leadingWetTracked = dispatchMagmaGuard && !bot->GetTransport() && MagmaGuardOn(bot);
+    if (leadingWetTracked)
+    {
+        botMagmaChecked = true;
+        botInMagma = WorldPosition(bot).isInMagma(dispatchTerrain);
+    }
+    bool dryWaypointSeen = false;
 
     // Only a point the route lowering moved (WorldPosition::swimLowered, AiPlayerbot.DungeonRunSwim) is kept against the core's
     // clamp: a shallow waypoint the clamp raised from under the floor is no lowered point and takes the floor.
@@ -1944,8 +1953,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
                 }
                 float const dx = p.x - bot->GetPositionX();
                 float const dy = p.y - bot->GetPositionY();
-                bool const walkingOut = botInMagma &&
-                    dx * dx + dy * dy <= kMagmaWalkOutYd * kMagmaWalkOutYd;
+                // #1265: a route the route check allowed is walked out by along its leading wet run, however long (was: only the first
+                // 3 yd, which refused the rest of a 12 yd way out and left the bot standing in the magma).
+                bool const walkingOut = leadingWetTracked
+                    ? ai::WalkingOutOfMagma(botInMagma, dryWaypointSeen, i + 1 == pointPath.size())
+                    : botInMagma && dx * dx + dy * dy <= kMagmaWalkOutYd * kMagmaWalkOutYd;
                 LogMagmaMoveZ(bot, dispatchMove, walkingOut ? "walking out" : "clamped waypoint", p.x, p.y, move);
                 if (!walkingOut)
                 {
@@ -1957,6 +1969,9 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
                 }
             }
         }
+        // The leading wet run ends at the first waypoint whose launched z is dry.
+        if (leadingWetTracked && botInMagma && !dryWaypointSeen)
+            dryWaypointSeen = !WorldPosition(bot->GetMapId(), p.x, p.y, p.z).isInMagma(dispatchTerrain);
     }
 
     // dmn-r9c: a support walk's guard reads the route this spline walks, not the point the reach aimed at: on a switchback an
