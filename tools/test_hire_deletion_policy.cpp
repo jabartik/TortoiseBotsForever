@@ -218,14 +218,31 @@ static void TestHoldHasAnEnd()
 {
     int64_t const dismissedAt = 1'000'000;
     CHECK(kDeletionHoldLimitSeconds == 24 * 3600);
-    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt));
-    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt + 23 * 3600 + 59 * 60 + 59));   // 23:59:59 h: still a hold
-    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600));                    // 24:00 h
-    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 30 * 3600));
+    int64_t const longAgo = 0;   // a start long before the dismissal: the dismissal is the later one
+    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt, longAgo));
+    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt + 23 * 3600 + 59 * 60 + 59, longAgo));   // 23:59:59 h: still a hold
+    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600, longAgo));                    // 24:00 h
+    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 30 * 3600, longAgo));
     // The clock is the stored dismissed_at, nothing in memory: a restart between the two keeps it. A missing or zero
     // time has no clock yet (the caller writes one at the first hold).
-    CHECK(!DeletionHoldOver(0, dismissedAt + 100 * 3600));
-    CHECK(!DeletionHoldOver(-5, dismissedAt + 100 * 3600));
+    CHECK(!DeletionHoldOver(0, dismissedAt + 100 * 3600, longAgo));
+    CHECK(!DeletionHoldOver(-5, dismissedAt + 100 * 3600, longAgo));
+    // #1314 follow-up: a dismissed_at in the future is missing too (never a hold that ends at once or never).
+    CHECK(!DismissedAtIsClock(dismissedAt + 1, dismissedAt));
+    CHECK(DismissedAtIsClock(dismissedAt, dismissedAt));
+    CHECK(!DeletionHoldOver(dismissedAt + 1000 * 3600, dismissedAt + 30 * 3600, longAgo));
+    // The hold counts from the later of dismissed_at and the server start: a restart 20 h after the dismissal starts
+    // the 24 h again; a start before the dismissal changes nothing.
+    int64_t const restart = dismissedAt + 20 * 3600;
+    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600, restart));
+    CHECK(!DeletionHoldOver(dismissedAt, restart + 24 * 3600 - 1, restart));
+    CHECK(DeletionHoldOver(dismissedAt, restart + 24 * 3600, restart));
+    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600, dismissedAt - 5000));
+    // The ledger recovery after the start leaves a row claimed at or after the start.
+    CHECK(RecoveryLeavesRow(5000, 5000));
+    CHECK(RecoveryLeavesRow(5001, 5000));
+    CHECK(!RecoveryLeavesRow(4999, 5000));
+    CHECK(!RecoveryLeavesRow(0, 5000));
 
     DeletionFacts f = Facts(DeletionPhase::Read);
     f.read = RowRead::Answered;

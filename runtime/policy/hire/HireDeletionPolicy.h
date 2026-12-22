@@ -105,11 +105,29 @@ struct DeletionFacts
     bool holdOver = false;          // kDeletionHoldLimitSeconds have passed since dismissed_at
 };
 
-// True once the hold limit has passed. The clock is the ledger's dismissed_at, so a restart keeps it; a missing or zero
-// time has no clock (the caller writes one at the first hold).
-inline bool DeletionHoldOver(int64_t dismissedAt, int64_t now)
+// A dismissed_at is a clock only when it is set and not in the future (a time ahead of now, from a skewed clock or a
+// damaged row, counts as missing: the caller writes a fresh one at the first hold).
+inline bool DismissedAtIsClock(int64_t dismissedAt, int64_t now)
 {
-    return dismissedAt > 0 && now - dismissedAt >= kDeletionHoldLimitSeconds;
+    return dismissedAt > 0 && dismissedAt <= now;
+}
+
+// True once the hold limit has passed. The hold counts from the LATER of the ledger's dismissed_at (it survives a restart)
+// and this server start, so a restart never ends a hold at once and a bad dismissed_at never makes one endless or instant.
+// A missing, zero or future dismissed_at has no clock.
+inline bool DeletionHoldOver(int64_t dismissedAt, int64_t now, int64_t startedAt)
+{
+    if (!DismissedAtIsClock(dismissedAt, now))
+        return false;
+    int64_t const from = startedAt > dismissedAt ? startedAt : dismissedAt;
+    return now - from >= kDeletionHoldLimitSeconds;
+}
+
+// RecoverStaleHires runs a few seconds after the start and sees only what the previous run left: a ledger row whose hire
+// was claimed at or after this start belongs to a live hire of this run and is never touched by it.
+inline bool RecoveryLeavesRow(int64_t hiredAt, int64_t startedAt)
+{
+    return hiredAt >= startedAt;
 }
 
 // The delete itself waits for the synchronous row read made right before it.

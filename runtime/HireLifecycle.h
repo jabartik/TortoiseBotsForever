@@ -253,6 +253,9 @@ private:
     bool m_ledgerRecovered = false;
     uint64_t m_nextHireOrder = 0;
     time_t m_recoveryRetryAt = 0;
+    // The start of this run (the lifecycle is built when the module loads): the clock of the ledger recovery and the floor of a
+    // deletion hold.
+    time_t const m_startedAt = time(nullptr);
     uint32_t m_updateElapsedMs = 0;
     uint32_t m_restockElapsedMs = 0;
     uint32_t m_bgElapsedMs = 0;
