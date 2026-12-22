@@ -423,15 +423,34 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
             // explicitly instead of silently leaving the bag in the backpack.
             Item* oldBag = newBagSlot > 0 ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, newBagSlot) : nullptr;
             Bag* oldBagBag = (oldBag && oldBag->IsBag()) ? (Bag*)oldBag : nullptr;
+            bool carriedBySwap = false;   // the core's swap moves what is left in the old bag into the new one
             if (newBagSlot > 0 && oldBagBag && !oldBagBag->IsEmpty())
             {
-                // Nothing moves unless every stack of the old bag has room to go to: a swap that cannot fit is not
-                // done, everything stays as it was, and an item is never destroyed to make it fit.
-                uint32 contentStacks = 0;
+                // The core's swap carries the old bag's content into an empty new bag taken from the inventory, so
+                // only what that bag cannot take has to move first. Nothing moves unless all of it has room to go
+                // to: a swap that cannot be done leaves everything as it was, and an item is never destroyed.
+                InventoryResult const unequip = bot->CanUnequipItem(oldBagBag->GetPos(), true);
+                if (unequip != EQUIP_ERR_OK)   // the core would refuse the swap (combat): move nothing
+                {
+                    bot->SendEquipError(unequip, item, nullptr);
+                    return;
+                }
+                Bag* newBag = (Bag*)item;
+                uint32 const carrySlots =
+                    (newBag->IsEmpty() && !Player::IsBagPos(item->GetPos())) ? newBag->GetBagSize() : 0;
+                std::vector<uint32> contentSlots;
+                std::vector<bool> fitsNewBag;
                 for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
-                    if (oldBagBag->GetItemByPos(i))
-                        ++contentStacks;
-                if (!BagSwapContentsFit(contentStacks, FreeGeneralSlotsOutside(bot, newBagSlot)))
+                    if (Item* content = oldBagBag->GetItemByPos(i))
+                    {
+                        contentSlots.push_back(i);
+                        // The new bag itself, carried inside the old one, has to come out before the swap.
+                        fitsNewBag.push_back(content != item && content->GetTemplate() &&
+                            ItemCanGoIntoBag(content->GetTemplate(), newProto));
+                    }
+                BagSwapPlan const plan =
+                    PlanBagSwap(fitsNewBag, carrySlots, FreeGeneralSlotsOutside(bot, newBagSlot));
+                if (!plan.fits)
                 {
                     if (!NoRoomAlreadyTold(uint32(bot->GetGUID().GetCounter()), uint32(item->GetGUID().GetCounter())))
                         ai->TellPlayer(requester, "no room for what is in my " + ChatHelper::formatItem(oldBagBag));
@@ -458,8 +477,9 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                 };
 
                 bool contentsMoved = true;
-                for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
+                for (std::size_t const index : plan.moveOut)
                 {
+                    uint32 const i = contentSlots[index];
                     Item* content = oldBagBag->GetItemByPos(i);
                     if (!content)
                         continue;
@@ -483,11 +503,10 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                         break;
                     }
                 }
-                if (!contentsMoved || !oldBagBag->IsEmpty())
+                if (!contentsMoved)
                 {
-                    // No room for the ammo/shards, or a quiver with no free
-                    // slot (GetSmallestBagSlot returned 0): fail loudly so
-                    // the owner sees it once per attempt, not silently.
+                    // A stack found no slot after all: the rest stays in the
+                    // old bag, which stays equipped; fail loudly, not silently.
                     bot->SendEquipError(EQUIP_ERR_INV_FULL, item, nullptr);
                     RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
                     if (oldItem)
@@ -498,18 +517,18 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                 }
                 oldBag = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, newBagSlot);
                 oldBagBag = (oldBag && oldBag->IsBag()) ? (Bag*)oldBag : nullptr;
+                carriedBySwap = fitsNewBag.size() > plan.moveOut.size();
             }
-            const bool oldBagIsFull = oldBagBag && !oldBagBag->IsEmpty();
+            const bool oldBagIsFull = oldBagBag && !oldBagBag->IsEmpty() && !carriedBySwap;
 
             if (newBagSlot > 0 && !oldBagIsFull)
             {
-                // bagIndex/slot were read on entry, but the evacuation loop
-                // above moves the contents of the replaced bag - including
-                // the upgrade bag itself when it was carried inside it, which
-                // is where looted bags normally land. Read the live position
-                // again and let core swap from there: the destination holds
-                // an empty bag (or nothing) and a container's holder is
-                // always a plain bag, so the exchange is legal.
+                // bagIndex/slot were read on entry, but the loop above moves
+                // stacks out of the replaced bag - including the upgrade bag
+                // itself when it was carried inside it, which is where looted
+                // bags normally land. Read the live position again and let core
+                // swap from there: what is still in the replaced bag goes into
+                // the new one as part of the swap (Player::SwapItem).
                 uint16 dst = ((INVENTORY_SLOT_BAG_0 << 8) | newBagSlot);
                 bot->SwapItem(item->GetPos(), dst);
 
