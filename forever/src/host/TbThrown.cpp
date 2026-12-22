@@ -351,6 +351,13 @@ void Update(Player* bot, engine::Brain* brain)
                 record.carryApexZ = std::max(record.groundApexZ, record.flight.apexZ);
                 record.carryApex = true;
             }
+            // A replacement that started and finished between watcher updates (a budgeted bot skipped for its flight) left no air
+            // sample: land it from the interrupted height at where the bot is now.
+            // The flag can be missed (#1062): a drop no fall could have made is a teleport here too, and a fall grounded into water
+            // (cleared below) ended there unseen, so the old apex is not charged to where the bot stands now.
+            bool const finishedReplacement =
+                kb::FinishedReplacement(sameInstance, teleported || fellTooFast, flyingNow, fallSpline, moved, record.groundIntoWater);
+            float const finishedApex = std::max(std::max(record.groundApexZ, record.flight.apexZ), sample.z);
             if (teleported || fellTooFast)
                 TC_LOG_INFO("tortoisebots", "thrown: {} was teleported during its grounding fall (z {:.1f}): grounding dropped",
                     bot->GetName(), sample.z);
@@ -362,6 +369,8 @@ void Update(Player* bot, engine::Brain* brain)
             record.groundRetries = 0;
             record.groundTeleportSeen = false;
             record.flight = State();
+            if (finishedReplacement)
+                kb::SeedFinishedReplacement(record.flight, sample, finishedApex);
         }
     }
 

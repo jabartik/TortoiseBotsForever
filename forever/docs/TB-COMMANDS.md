@@ -723,7 +723,7 @@ The run leader's `open`, `loot` and `lootmethod` orders are carried out now (`fo
 
 **Facts (F9).** `wait_object` reads the object's state (plan words: 0 ready = the core's `GO_STATE_READY`, 1 active = `GO_STATE_ACTIVE`, 2 = `GO_STATE_DESTROYED`: the Iron Clad Door after the cannon) with the same 5 yd search; `wait_clear` lists the living hostile creatures within the step's radius; loot / open steps read the carrier (the lead bot, or the bot holding the item), its bags, its task and the answer; the group's loot method (the core's personal loot reads as `none`); the instance's doors from the area trigger table.
 
-**`.tb run start`** gains two refusals, checked with the others and changing nothing: **`bags`** (a member has fewer than 12 free bag slots) and **`loot-method`** (the party's loot method is not group loot or need-before-greed). A loot step for an item whose carrier has two or fewer free slots **pauses** (`why=bags-full: ...`) instead of looting and finding the item missing.
+**`.tb run start`** gains two refusals, checked with the others and changing nothing: **`bags`** (a member has fewer than 12 free bag slots) and **`loot-method`** (the party's loot method is not group loot or need-before-greed). A loot step for an item whose carrier has two or fewer free slots **pauses** (`why=bags-full: ...`) instead of looting and finding the item missing, unless the carrier's bags can still store the item in a free slot (a plan item may use the last free slot).
 
 **`run` record keys** (absent when the step has none): `carrier=<bot>` (a loot / open / use_item step), `item=<id>:held|missing` (the carrier or a party bot holds the step's item), `obj=<entry>:<ready|active|active_alt|none>` (a wait_object step). **`event` kinds** added: `open`, `loot` and `use` (a task ended: `why=done: <payload>` or `failed: <code>: <message>`, `unit` = the object's or item's entry), `object` (a wait_object step ended on its state: `why=<entry>:<state>`), `clear` (a wait_clear ended: no hostile within the radius), `item` (a loot or open step ended with the item in a bag: `why=item <id> is in <bot>'s bags`).
 
@@ -924,8 +924,9 @@ re-grounded once and then snapped, with no damage until it arrives. Only dungeon
 open-world floor can lie under decks the height lookup misses). A move during the fall (a summon, a new throw) drops the
 grounding, and so does a teleport: one seen on the bot since the grounding started, or a descent faster than free fall from the launch
 height (gravity 19.2911 yd/s², terminal 60.148 yd/s), so a same-instance teleport that lands on the fall's own column is never
-charged the knockback's fall; a re-throw that replaces the fall in the air keeps the interrupted height, so its landing is never
-charged from mid-air. A fall that ran between two bot turns is still charged once. Water between the feet and the floor is fallen into
+charged the knockback's fall; a re-throw that replaces the fall in the air keeps the interrupted height (also when the
+replacement starts and finishes between watcher updates), so its landing is never charged from mid-air. A fall that ran between two
+bot turns is still charged once. Water between the feet and the floor is fallen into
 (to 1 yd under the surface) with no fall damage, also where the bed under it has no navmesh; magma or slime there refuses. If the queued fall never starts, the host re-reads the floor where the bot is and moves it with a near teleport
 (clients see it) only when it has not moved. A finished fall spline that still reads falling (the core only marks it Done) is retired with
 the core's own stop spline when the collision floor is within 2 yd below its feet, it is swimming, or its spline ran out and the bot is

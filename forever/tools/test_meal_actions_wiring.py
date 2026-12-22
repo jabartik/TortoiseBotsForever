@@ -12,10 +12,14 @@ Run:
   python3 forever/tools/test_meal_actions_wiring.py
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "ai/playerbot/strategy/actions/UseItemAction.h"
+MAGE_TRIGGERS = ROOT / "ai/playerbot/strategy/mage/MageTriggers.h"
+GENERIC_TRIGGERS = ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.h"
+CONF = ROOT / "forever/conf/tortoisebots.conf.dist"
 
 
 def function_body(text, marker):
@@ -69,6 +73,30 @@ class MealActionWiring(unittest.TestCase):
             seated = ("HasSeatedMeal(true)" if cls == "class DrinkAction" else "HasSeatedMeal(false)")
             self.assertIn("bot->IsSitState() && ai->" + seated, body, cls)
             self.assertIn('AI_VALUE2(std::list<Item*>, "inventory items", name).empty()', body, cls)
+
+    def test_conjure_and_give_triggers_wait_for_the_drink_on_rest(self):
+        cases = (
+            (MAGE_TRIGGERS, "class NoFoodTrigger"),
+            (MAGE_TRIGGERS, "class NoDrinkTrigger"),
+            (GENERIC_TRIGGERS, "class GiveFoodTrigger"),
+            (GENERIC_TRIGGERS, "class GiveWaterTrigger"),
+        )
+        for path, cls in cases:
+            text = path.read_text(encoding="utf-8")
+            start = text.index(cls)
+            block = text[start:]
+            next_cls = block.find("\n    class ", 1)
+            if next_cls != -1:
+                block = block[:next_cls]
+            body = function_body(block, "bool IsActive() override")
+            self.assertIn("UpkeepWaitsForDrink(", body, cls)
+            # The key is asked before any inventory lookup: with it off, a trigger check reads no inventory.
+            self.assertIn("drinkFirst && UpkeepWaitsForDrink(", body, cls)
+            self.assertLess(body.index("bool const drinkFirst = "), body.index("AI_VALUE"), cls)
+            self.assertRegex(body, r'GetBoolDefault\("TortoiseBots\.Run\.RestDrinkFirst"\s*,\s*false',
+                             cls)
+        conf = CONF.read_text(encoding="utf-8")
+        self.assertRegex(conf, r"(?m)^TortoiseBots\.Run\.RestDrinkFirst\s*=\s*0\s*$")
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ struct QueuePushInfo
     bool priorChain = false;         // the entry was chain-owned before the push
     float priorRelevance = 0.0f;     // the entry's own relevance and event before the push
     Event priorEvent;
+    float pushedRelevance = 0.0f;    // the relevance this request was pushed at (a continuer keeps it as its own)
 };
 
 class Queue
