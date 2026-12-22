@@ -6,6 +6,10 @@ Branch `live/alcaz-core0143`, off `tbf/live/rolling-plans`. Old pin
 "core fixes since 0.1.42.1"). The range is 38 commits. The module builds against ForeverCore
 only; no core file is changed.
 
+The pin later moved to `f065b0df797349ac82314c88b3902a3be3a6dd1e` (0.1.43, client 1.60.1.71542;
+2026-12-22): `src/server/` is unchanged between the two pins, so the core lines cited below
+still hold.
+
 ## 1. Call sites
 
 | Module call site | Core at old pin | Core at new pin | Verdict |
