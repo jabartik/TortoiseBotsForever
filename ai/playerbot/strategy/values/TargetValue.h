@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/ChatHelper.h"
@@ -154,6 +155,10 @@ namespace ai
         // area spell whose blast is judged (null when it is not one): it feeds
         // the marked-unit hit test, so a neutral mark the spell can hit counts.
         bool AreaSpellBlocked(WorldObject* center, float radius, SpellInfo const* spell = nullptr);
+        // The same verdict for a blast on a ground point (x, y, z) with `radius` (the spell's real reach, margin included):
+        // where the cast actually lands, not where the target stands. The list scans are not limited to "attackers", so a
+        // sapped or sheeped mob that attacks nobody is found.
+        bool AreaSpellBlockedAt(float x, float y, float z, float radius, SpellInfo const* spell = nullptr);
         // The breakable-CC half alone, forced to a spot and radius.
         bool BreakableCcNear(WorldObject* center, float radius);
         // A `.tb ignore` mob near the spell: within the ignore radius of this
@@ -161,6 +166,10 @@ namespace ai
         bool IgnoredMobNear(WorldObject* blastCenter, float blastRadius);
 
     private:
+        // ProtectedEnemyNear's scan, with the blast's reach and height test given by the caller (a unit, or a ground point).
+        bool ProtectedEnemyNearImpl(std::function<bool(Unit*)> inReach, std::function<float(Unit*)> heightOf, float radius,
+            bool includeMarks, Unit* skip, SpellInfo const* spell);
+        bool IgnoredMobNearPoint(float x, float y, float z, float blastRadius);
         // "possible targets no los" around one point: the list a
         // crowd-controlled unit stays in while it attacks nobody.
         bool BreakableCcNear(float x, float y, float z, uint32 mapId, float radius);

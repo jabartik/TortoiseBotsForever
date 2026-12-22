@@ -472,6 +472,32 @@ int main()
         CHECK(CharmBreakRecoveryTick(rec, true, 25u, 28u, 2800u, 1000u + 3u * kCharmBreakSettlePauseMs + 150u, 0u));
     }
 
+    // The four scripted ground areas (Blizzard, Volley, Rain of Fire, Hurricane) carry their damage in a script, so the spell
+    // data shows no enemy area. A charmed member within 8 yd + 2 yd of the point the cast lands on (the densest cluster, not the
+    // current target) stands the cast down; one farther away does not; any other spell keeps the old rule.
+    {
+        float px = 0.0f, py = 0.0f, pz = 0.0f;
+        // The cluster at (100, 0); the current target stands 15 yd off it at (115, 0): the point is the cluster.
+        CHECK(AreaGroundPoint(100.0f, 0.0f, 0.0f, true, 115.0f, 0.0f, 0.0f, px, py, pz) && px == 100.0f);
+        float const memberInCluster = 3.0f;   // 3 yd from the point, 12 yd from the target
+        float const memberFarAway = 15.0f;    // 15 yd from the point
+        for (std::uint32_t id : {10u, 6141u, 10187u, 1510u, 14295u, 5740u, 11678u, 16914u, 17402u})
+        {
+            CHECK(CharmedAllyScriptedAreaYd(id) == 8.0f);
+            CHECK(CharmedAllyScriptedAreaVeto(true, false, id, memberInCluster));
+            CHECK(!CharmedAllyScriptedAreaVeto(true, false, id, memberFarAway));
+            CHECK(CharmedAllyScriptedAreaVeto(true, false, id, 9.9f));
+            CHECK(!CharmedAllyScriptedAreaVeto(true, false, id, 10.1f));
+            CHECK(CharmedAllyScriptedAreaVeto(false, true, id, memberInCluster));   // a damage-break charm, key off
+            CHECK(!CharmedAllyScriptedAreaVeto(false, false, id, memberInCluster)); // no charm rule at all
+        }
+        // Fireball (133) and Flamestrike (2120) are not scripted areas: the old rule decides them, unchanged.
+        CHECK(CharmedAllyScriptedAreaYd(133u) == 0.0f && CharmedAllyScriptedAreaYd(2120u) == 0.0f);
+        CHECK(!CharmedAllyScriptedAreaVeto(true, false, 133u, 1.0f));
+        CHECK(!CharmedAllyScriptedAreaVeto(true, false, 2120u, 1.0f));
+        CHECK(CharmedAllyAreaActionVeto(true, false, false, 9.0f, 50.0f, false));
+    }
+
     std::cout << "All charm-yield policy tests passed.\n";
     return 0;
 }
