@@ -56,8 +56,9 @@ class RunObserveWiring(unittest.TestCase):
     def test_the_cause_table_is_guarded_for_map_threads(self):
         wrapper = read("forever/src/host/run/TbRunDeathCause.cpp")
         self.assertEqual(wrapper.count("std::mutex& TableMutex()"), 1)
-        # Both entries (the hook's record and the tick's take) hold the one lock.
-        self.assertEqual(wrapper.count("std::lock_guard<std::mutex> lock(TableMutex());"), 2)
+        # All entries (the hook's record, the tick's take and the policy tick's peek, #1265) hold the one lock.
+        self.assertEqual(wrapper.count("std::lock_guard<std::mutex> lock(TableMutex());"), 3)
+        self.assertIn("return PeekDeathCause(victim, nowMs, out);", wrapper)
         self.assertIn("RecordDeathCause(victim, std::move(cause));", wrapper)
         self.assertIn("return TakeDeathCause(victim, nowMs, out);", wrapper)
         # No production file reaches the unlocked primitives around the wrapper (the pure header defines them, the wrapper is the

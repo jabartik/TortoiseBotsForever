@@ -1312,6 +1312,11 @@ void NoteDeath(RunRec& rec, uint32 nowMs, int32 step, std::string const& member)
     Player* fallen = ObjectAccessor::FindPlayerByName(member);
     if (fallen)
         run::deathcause::Take(GuidKeyCompat(fallen->GetGUID()), nowMs, cause);
+    // #1265: a death whose last blow came from a unit is not a death by the liquid it lay in (the run's liquid death rounds do not count it).
+    if (cause.killerKnown && !cause.environment)
+        rec.killedByUnit.insert(member);
+    else
+        rec.killedByUnit.erase(member);
     int32 const unit = cause.killerKnown && cause.killerEntry > 0 ? int32(cause.killerEntry) : -1;
     NoteWithUnit(rec, nowMs, "death", step, unit,
         run::DescribeDeath(member, cause, fallen != nullptr,
@@ -1763,6 +1768,8 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     // An absent member keeps its seen-dead mark: it cannot die out of the world, so a dead member that logs out and comes back dead is
     // not a second death with an unknown killer (TbRunObservePure.h SeenDeadNext).
     rec.seenDead = run::SeenDeadNext(rec.seenDead, dead, absent);
+    for (auto it = rec.killedByUnit.begin(); it != rec.killedByUnit.end();)
+        it = dead.count(*it) ? std::next(it) : rec.killedByUnit.erase(it);   // alive again: its next death is a new one
     rec.seenAbsent = std::move(gone);
     // #809: a wipe is every member in the world dead at once, and at least one member in the world (TbRunObservePure.h).
     bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive));
@@ -2909,6 +2916,20 @@ void TickRun(RunRec& rec, uint32 nowMs)
     CheckRunRecord(&rec, "TickRun.beforePolicy");
     if (rec.corrupt)
         return;
+    if (!playerLed)
+    {
+        run.killedByUnit = std::unordered_set<std::string>(rec.killedByUnit.begin(), rec.killedByUnit.end());   // #1265
+        // A member the observer has not noted dead yet (it does after this tick) has its cause read here, without taking it, so that a death by a
+        // unit is known on the tick that first counts it.
+        for (std::string const& name : facts.deadNames)
+            if (!rec.seenDead.count(name) && !run.killedByUnit.count(name))
+                if (Player* fallen = ObjectAccessor::FindPlayerByName(name))
+                {
+                    TortoiseBots::run::DeathCause cause;   // `run` is the run's own record in this function
+                    if (TortoiseBots::run::deathcause::Peek(GuidKeyCompat(fallen->GetGUID()), nowMs, cause) && cause.killerKnown && !cause.environment)
+                        run.killedByUnit.insert(name);
+                }
+    }
     if (!playerLed)
     {
         perfguard::ScopedWork perfCaptureBefore("pass", "run", "capture-before");

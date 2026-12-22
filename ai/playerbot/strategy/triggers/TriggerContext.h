@@ -152,6 +152,7 @@ namespace ai
 
             creators["has area debuff"] = [](PlayerbotAI* ai) { return new HasAreaDebuffTrigger(ai); };
             creators["aoe threat nearby"] = [](PlayerbotAI* ai) { return new AoeThreatNearbyTrigger(ai); };
+            creators["standing in magma"] = [](PlayerbotAI* ai) { return new StandingInMagmaTrigger(ai); };
             creators["has aura"] = [](PlayerbotAI* ai) { return new HasAuraTrigger(ai); };
 
             creators["potion cooldown"] = [](PlayerbotAI* ai) { return new PotionCooldownTrigger(ai); };

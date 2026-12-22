@@ -1493,6 +1493,15 @@ namespace ai
         virtual bool IsActive() override;
     };
 
+    // #1265: the bot stands in magma (or a liquid that names a damage spell) and nothing in the leave-the-magma rule's yield list holds it
+    // (ai::LeaveMagmaWantedNow). The first read of a dry bot is the core's cached liquid status: no terrain query.
+    class StandingInMagmaTrigger : public Trigger
+    {
+    public:
+        StandingInMagmaTrigger(PlayerbotAI* ai) : Trigger(ai, "standing in magma", 1) {}
+        virtual bool IsActive() override;
+    };
+
     // racials
 
     class BerserkingTrigger : public BoostTrigger

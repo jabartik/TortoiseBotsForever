@@ -162,6 +162,8 @@ bool WipeSkip(const Run& r);
 
 void ClearPlayerLedWalkCover(Run& r);
 
+bool IsLiquidExitOrder(const Run& r, const std::string& order);
+
 void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr);
 
 const PlanStep* EventHoldAhead(const Run& r);

@@ -1794,6 +1794,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         owner = bot;
     auto const act = [&](char const* key, Event event) { return ai->DoSpecificAction(key, event, true); };
 
+    // #1265: a player's explicit movement order (not the run's own) is not turned back by the leave-the-magma rule for ai::kLeaveMagmaPlayerOrderMs.
+    if (!o.fromRun && (o.verb == "follow" || o.verb == "stay" || o.verb == "come" || o.verb == "move-direct"))
+        ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().playerOrderMs = WorldTimer::getMSTime();
+
     // A sight pull's move that outlived its pull: reported as carried out (a late refusal would pause the run over an order only the sight
     // pull itself dropped), and it changes nothing.
     if (o.losSerial != 0 && !LosPullMoveLive(bot, o))
@@ -2914,6 +2918,20 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         for (Order& pending : rec->second.queue)
             pending.queuedAt = now;
         return;
+    }
+    // #1265: a run's movement order (a walk, a come) does not interrupt the bot's own way out of a damaging liquid: it waits here until the bot stands
+    // dry (the exit ends at the latest after RunnerLiquidPolicy.h kExitLatchMaxMs), refreshed like the breath wait so it never expires, and is then issued.
+    if (!rec->second.queue.empty() && ai::ExitLatchBlocks(ai, bot))
+    {
+        bool delayed = false;
+        for (Order& pending : rec->second.queue)
+            if (pending.fromRun && (pending.verb == "move-direct" || pending.verb == "come"))
+            {
+                pending.queuedAt = now;
+                delayed = true;
+            }
+        if (delayed)
+            return;
     }
     // The record is found again before every order (1215): an order's action can drop it (a logout inside an engine action), and
     // nothing here touches the old record after that. Each order's own terminal word is still pushed once.

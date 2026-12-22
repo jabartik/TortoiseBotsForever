@@ -163,6 +163,7 @@ struct RunRec
     std::string fightEndWhy;
     bool seenWipe = false;
     std::set<std::string> seenDead;             // #809: the members whose current death is counted; an absent member keeps its mark
+    std::set<std::string> killedByUnit;         // #1265: the dead whose last blow came from a unit (the death-cause table), not the environment: given to the policy each tick
     std::set<std::string> seenAbsent;           // #809: the members really out of the world, the connected only between maps left out (a 'left' event is written once per absence)
     gather::Extension gatherExt;                 // G8: the regroup gather's bounded extensions at the current step (TbRunGatherPure.h)
     recover::State recover;                     // proof-1 B: the self-recover after "regroups did not hold" pauses, per step and per run (TbRunRecoverPure.h)

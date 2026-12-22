@@ -119,6 +119,10 @@ constexpr std::uint32_t kPlayerHoldCapMs = 300000;   // a step held (or a regrou
 constexpr std::uint32_t kAutoRegroupsPerStep = 2; // regroups the run does by itself per step, then it pauses
 constexpr std::uint32_t kMemberDeathsPerStep = 3; // one member dead this often at one step: a death loop, the run pauses
 constexpr std::uint32_t kDeathRoundsPerStep = 3;  // death or wipe rounds in one area: the run backs off or pauses
+// #1265: death rounds in a damaging liquid at one plan step before the run pauses (the way to that step's point crosses it), and the gap
+// that makes two corpses of one burn (Garog and Gahun) one round.
+constexpr std::uint32_t kLiquidDeathRoundsPerStep = 2;
+constexpr std::uint64_t kLiquidDeathRoundGapMs = 30000;
 constexpr float kDeathRoundAreaYd = 40.0f;        // rounds within this distance on the same leg share an area
 constexpr std::uint32_t kRunDeaths = 8;           // member deaths in the run: the back-off, even while the fight goes on (a raid: one wipe level of its members)
 constexpr std::uint32_t kRunDeathWindowMs = 300000; // the deaths the back-off counts, in the last 5 min of running
@@ -777,7 +781,9 @@ constexpr std::uint32_t kRestRepeatMs = 20000;
 // long, not after the full kRestRepeatMs: a 20 s resend left the party standing out of combat for up to 20 s before the first drink.
 constexpr std::uint32_t kRestCombatRetryMs = 3000;
 // #947 (mara-10): a walk out of a damaging liquid (LiquidExitTick) the host refused rests this long before the next try.
-constexpr std::uint32_t kLiquidExitRefusedMs = 6000;
+constexpr std::uint32_t kLiquidExitRefusedMs = 1000;    // #1265: was 6000; standing still in magma is 10 % of the health every second
+constexpr float kLiquidExitArriveYd = 0.5f;             // #1265: the exit walk's own arrival: the executor's follow range (4 yd) called a bot 3 yd from the dry point arrived
+constexpr float kLiquidExitProgressYd = 1.0f;           // #1265: a walk the host took that moved the bot less than this since the last send made no way
 constexpr std::uint32_t kLiquidExitResendMs = 4000;     // the walk is sent again after this long while a bot still stands in the liquid
 constexpr std::uint32_t kLiquidExitSends = 6;           // walks a stay: then the old rules go on (the pause names the move)
 constexpr std::uint32_t kLiquidExitCapMs = 60000;       // the stay's own ceiling
@@ -4679,6 +4685,19 @@ struct Run
     std::uint32_t liquidExitSkip = 0;   // dry points a refused lead walk passed over: the next walk goes to the next candidate
     std::map<std::string, std::uint64_t> liquidExitMemberBlocked; // a member whose walk to the lead the host refused: rests until this runMs
     std::map<std::string, std::uint32_t> liquidExitMemberSends;   // the walks each member got this stay: the wet member with the fewest goes next
+    // #1265: where the lead's last exit walk was sent from and how often a resend found it still there (two at one point: the next point),
+    // and each member's own way out: its walk to the lead bot that was refused or made no way is followed by walks to its own nearest dry point.
+    bool liquidExitSendValid = false;
+    float liquidExitSendX = 0.0f, liquidExitSendY = 0.0f, liquidExitSendZ = 0.0f;
+    std::uint32_t liquidExitStalls = 0;
+    struct LiquidExitMember
+    {
+        bool own = false;               // the walk goes to the member's own dry point, not to the lead bot
+        std::uint32_t skip = 0;         // its own dry points passed over
+        bool sentValid = false;         // a walk of it is under way (not refused): sentX.. is where it stood at that send
+        float sentX = 0.0f, sentY = 0.0f, sentZ = 0.0f;
+    };
+    std::map<std::string, LiquidExitMember> liquidExitMember;
     // The dead lead's recovery (#904): its clock since the death, the corpse walk under way for each living member
     // (the leash's progress rule: a walk carrying its member is left alone), the once-per-death event, and the pause
     // latch. corpseWalksRest: a member whose corpse walk the host refused rests until then. corpseWayPacks: the
@@ -5219,6 +5238,22 @@ struct Run
     std::unordered_map<std::string, std::uint32_t> stepDeaths;
     std::size_t stepDeathsStep = static_cast<std::size_t>(-1);
     std::unordered_set<std::string> deadLastTick;
+    // #1265: death rounds in a damaging liquid by plan step (MemberDeathLoopTick). The wipe return to the stand does not clear it (the walk back
+    // to the same step is the loop it stops); finishing or skipping the step, a start and a replan (a new Run) do. A resume gives the step one
+    // more try (LiquidDeathResume). lastSpot is where each member was last seen alive (a corpse has no read of its own).
+    struct LiquidDeath
+    {
+        std::uint32_t rounds = 0;
+        std::string names;                // the dead of the last round, comma separated
+        float x = 0.0f, y = 0.0f, z = 0.0f; // where the last of them stood
+    };
+    struct SpotXYZ { float x = 0.0f, y = 0.0f, z = 0.0f; };
+    std::map<std::size_t, LiquidDeath> liquidDeath;
+    std::unordered_map<std::string, SpotXYZ> lastSpot;
+    std::unordered_set<std::string> killedByUnit; // the dead whose last blow came from a unit, not the liquid (the host reads the death-cause table): no liquid round
+    bool liquidDeathSeen = false;
+    std::uint64_t liquidDeathMs = 0;
+    std::size_t liquidDeathPauseStep = static_cast<std::size_t>(-1); // the step whose second round waits for the lead bot to stand up
     // Death and wipe rounds in one area (MemberDeathLoopTick): one fight that lost a member or wiped and then ended.
     // Wipes 1-2 in the same area regroup and rest to full before the re-pull; kDeathRoundsPerStep (3) rounds or wipes
     // pause the run instead of re-pulling the same area.
@@ -8795,6 +8830,10 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
         r.stepDeathsStep = r.step;
     }
     SyncDeathRoundArea(r);
+    for (const MemberFact& m : f.members)
+        r.lastSpot[m.name] = Run::SpotXYZ{ m.x, m.y, m.z };
+    for (auto it = r.liquidDeath.begin(); it != r.liquidDeath.end();)
+        it = it->first < r.step ? r.liquidDeath.erase(it) : std::next(it); // that step is finished or skipped
     std::unordered_set<std::string> const absent(f.absentNames.begin(), f.absentNames.end());
     while (!r.runDeathMs.empty() && r.runMs - r.runDeathMs.front() > kRunDeathWindowMs)
         r.runDeathMs.erase(r.runDeathMs.begin());
@@ -8845,6 +8884,27 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
         if (adoptDead)
             continue;
         newRealDead = true;
+        // #1265: a corpse that lay in damaging liquid (where it was last seen alive) is a round of that step, one per kLiquidDeathRoundGapMs.
+        if (auto const spot = r.lastSpot.find(name); spot != r.lastSpot.end() && !r.killedByUnit.count(name) &&
+            PointDamagingLiquid(&f, spot->second.x, spot->second.y, spot->second.z))
+        {
+            Run::LiquidDeath& ld = r.liquidDeath[r.step];
+            bool const sameBurn = r.liquidDeathSeen && r.runMs - r.liquidDeathMs < kLiquidDeathRoundGapMs && !ld.names.empty();
+            if (sameBurn)
+                ld.names += ", " + name;
+            else
+            {
+                ++ld.rounds;
+                ld.names = name;
+                r.liquidDeathSeen = true;
+                r.liquidDeathMs = r.runMs;
+            }
+            ld.x = spot->second.x;
+            ld.y = spot->second.y;
+            ld.z = spot->second.z;
+            if (ld.rounds >= kLiquidDeathRoundsPerStep)
+                r.liquidDeathPauseStep = r.step;
+        }
         if (!wipeDeaths)
             r.runDeathMs.push_back(r.runMs);
         NoteDeathRoundAreaAnchor(r);
@@ -8942,6 +9002,22 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
         return false;
     if (f.anyInCombat && !(f.staleCombat && r.staleMs > kStaleCombatGraceMs))
         return false;
+    // #1265: the second death round in a damaging liquid at one step, after the raise (the lead bot stands, nothing fights) and before the return
+    // walks the same way again.
+    if (r.liquidDeathPauseStep != static_cast<std::size_t>(-1))
+    {
+        std::size_t const at = r.liquidDeathPauseStep;
+        r.liquidDeathPauseStep = static_cast<std::size_t>(-1);
+        auto const ld = r.liquidDeath.find(at);
+        if (ld != r.liquidDeath.end() && ld->second.rounds >= kLiquidDeathRoundsPerStep)
+        {
+            Pause(r, "two death rounds in a damaging liquid at step " + std::to_string(at + 1) + " (" + ld->second.names + ", last at " +
+                Num(ld->second.x) + " " + Num(ld->second.y) + " " + Num(ld->second.z) + "): the way to this step's point crosses it; it needs a dry "
+                "approach row (.bot run skip leaves the step out, .bot run resume tries it once more)");
+            r.backOffPaused = true;
+            return true;
+        }
+    }
     for (const std::string& name : f.deadNames)
     {
         if (absent.count(name))
@@ -12510,6 +12586,9 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
     r.autoRegroups = 0;
     r.nearWipeMarks.clear(); // the commander's resume starts a fresh near-wipe count
     r.stepDeaths.clear(); // ... and a fresh per-member death-loop count (MemberDeathLoopTick)
+    for (auto& entry : r.liquidDeath)
+        entry.second.rounds = std::min<std::uint32_t>(entry.second.rounds, kLiquidDeathRoundsPerStep - 1); // one more try, then pause again (#1265)
+    r.liquidDeathPauseStep = static_cast<std::size_t>(-1);
     r.fruitlessFights = 0; // ... and a fresh pull/rest/fight-end round count (FruitlessFightsTick): the resume's own try
     r.stallStep = static_cast<std::size_t>(-1); // ... and a fresh stalled-round window with its one re-pull (PullStallTick)
     r.stallRepulled = false;
@@ -15794,6 +15873,13 @@ inline bool DirectLeadOverTheGap(const Run& r, const Facts* f, std::size_t idx)
     return left + kExactArriveYd < r.walkPlannedYd;
 }
 
+// #1265: the order is the run's own walk out of a damaging liquid (LiquidExitTick's last send), compared without its stay range. The host's
+// move judge reads the way out of such an order by the exit rule (TbRunLiquid.h ExitPrefix) and every other order by the step rules.
+TB_RUN_FN bool IsLiquidExitOrder(const Run& r, const std::string& order)
+{
+    return !r.liquidExitOrder.empty() && WithoutStayRange(order) == WithoutStayRange(r.liquidExitOrder);
+}
+
 TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr)
 {
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
@@ -15891,8 +15977,15 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         {
             // A member's walk to the lead bot: that member rests, the others still get theirs.
             std::size_t const end = order.find(' ', 5);
-            r.liquidExitMemberBlocked[order.substr(5, end == std::string::npos ? end : end - 5)] =
-                (r.runMs ? r.runMs : 1) + kLiquidExitRefusedMs;
+            std::string const who = order.substr(5, end == std::string::npos ? end : end - 5);
+            r.liquidExitMemberBlocked[who] = (r.runMs ? r.runMs : 1) + kLiquidExitRefusedMs;
+            // #1265: the way to the lead bot is not its way out (the lead may stand on a rock in the pool): its own dry point next, then the next
+            Run::LiquidExitMember& m = r.liquidExitMember[who];
+            m.sentValid = false;
+            if (!m.own)
+                m.own = true;
+            else
+                ++m.skip;
         }
         else
         {
@@ -48770,10 +48863,12 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
 // The dry points to leave the liquid by, nearest first: the last dry point the lead bot stood on (not stale), then the dry floor
 // points on rings around it. `skip` passes over that many (the walks the host refused: a point across a wall or on a ledge is not
 // tried again). False: no such candidate (the old rules go on).
-inline bool LiquidExitPoint(const Run& r, const Facts& f, std::uint32_t skip, float& x, float& y, float& z)
+inline bool LiquidExitPointFrom(const Run& r, const Facts& f, std::uint32_t skip, float ox, float oy, float oz, bool useLastDry,
+    float& x, float& y, float& z)
 {
     std::uint32_t seen = 0;
-    if (r.lastDryValid && ai::PlanDistance(r.lastDryX, r.lastDryY, r.lastDryZ, f.leadX, f.leadY, f.leadZ) <= kLiquidExitLastDryMaxYd &&
+    if (useLastDry && r.lastDryValid &&
+        ai::PlanDistance(r.lastDryX, r.lastDryY, r.lastDryZ, f.leadX, f.leadY, f.leadZ) <= kLiquidExitLastDryMaxYd &&
         !PointInLiquid(&f, r.lastDryX, r.lastDryY, r.lastDryZ))
     {
         if (seen++ == skip)
@@ -48791,10 +48886,10 @@ inline bool LiquidExitPoint(const Run& r, const Facts& f, std::uint32_t skip, fl
         for (int i = 0; i < 12; ++i)
         {
             float const angle = 2.0f * kPi * static_cast<float>(i) / 12.0f;
-            float const px = f.leadX + radius * std::cos(angle);
-            float const py = f.leadY + radius * std::sin(angle);
-            float const h = f.pointFloorZ(px, py, f.leadZ + kLiquidExitSearchUpYd);
-            if (h != h || std::fabs(h - f.leadZ) > kLiquidExitSearchBandYd)
+            float const px = ox + radius * std::cos(angle);
+            float const py = oy + radius * std::sin(angle);
+            float const h = f.pointFloorZ(px, py, oz + kLiquidExitSearchUpYd);
+            if (h != h || std::fabs(h - oz) > kLiquidExitSearchBandYd)
                 continue;
             if (PointInLiquid(&f, px, py, h) || PointInLiquid(&f, px, py, h + kSkipFloorAboveYd))
                 continue;
@@ -48807,6 +48902,12 @@ inline bool LiquidExitPoint(const Run& r, const Facts& f, std::uint32_t skip, fl
             }
         }
     return false;
+}
+
+// The lead bot's way out: its last dry point, then the rings round the lead bot.
+inline bool LiquidExitPoint(const Run& r, const Facts& f, std::uint32_t skip, float& x, float& y, float& z)
+{
+    return LiquidExitPointFrom(r, f, skip, f.leadX, f.leadY, f.leadZ, true, x, y, z);
 }
 
 inline bool LiquidExitExhausted(const Run& r, const Facts& f)
@@ -53345,6 +53446,9 @@ inline bool LiquidExitTick(Run& r, const Facts& f, std::uint32_t dt, std::string
             r.liquidExitSkip = 0;
             r.liquidExitMemberBlocked.clear();
             r.liquidExitMemberSends.clear();
+            r.liquidExitSendValid = false;
+            r.liquidExitStalls = 0;
+            r.liquidExitMember.clear();
         }
         return false;
     }
@@ -53365,27 +53469,75 @@ inline bool LiquidExitTick(Run& r, const Facts& f, std::uint32_t dt, std::string
     if (!r.liquidExitOrder.empty() && r.liquidExitMs < kLiquidExitResendMs)
         return true; // the walk under way carries it
     float x = 0.0f, y = 0.0f, z = 0.0f;
+    std::string sent; // what goes out (with the exit's arrival range); liquidExitOrder keeps it as OrderRefused compares it
+    std::string kept;
     if (leadWet)
     {
+        // #1265: a walk the host took (the order is still the lead's `move`) that left the lead bot where the last send found it. The second
+        // such resend at one point passes that point over, like a refused walk does.
+        if (!r.liquidExitOrder.empty() && r.liquidExitOrder.compare(0, 5, "move ") == 0 && r.liquidExitSendValid)
+        {
+            if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.liquidExitSendX, r.liquidExitSendY, r.liquidExitSendZ) < kLiquidExitProgressYd)
+            {
+                if (++r.liquidExitStalls >= 2)
+                {
+                    ++r.liquidExitSkip;
+                    r.liquidExitStalls = 0;
+                }
+            }
+            else
+                r.liquidExitStalls = 0;
+        }
         if (!LiquidExitPoint(r, f, r.liquidExitSkip, x, y, z))
         {
             r.note = "the lead bot stands in a damaging liquid and no dry point is known near it: the step's own rules go on";
             return false;
         }
-        order = MoveOrder(x, y, z, false);
+        sent = WithStayRange(MoveOrder(x, y, z, false), kLiquidExitArriveYd);
+        kept = WithoutStayRange(sent); // OrderRefused reads a `move` without its range
+        r.liquidExitSendValid = true;
+        r.liquidExitSendX = f.leadX;
+        r.liquidExitSendY = f.leadY;
+        r.liquidExitSendZ = f.leadZ;
         r.note = "leaving a damaging liquid: the lead bot walks out to " + Num(x) + " " + Num(y) + " " + Num(z);
     }
     else
     {
-        order = WalkOrder(wetMember->name, f.leadX, f.leadY, f.leadZ);
+        // #1265: the first walk goes to the lead bot. One that was refused, or took the member nowhere (under a yard since the last send),
+        // is followed by walks to the member's OWN nearest dry point: the lead bot may stand on a rock in the pool.
+        Run::LiquidExitMember& st = r.liquidExitMember[wetMember->name];
+        if (st.sentValid && ai::PlanDistance(wetMember->x, wetMember->y, wetMember->z, st.sentX, st.sentY, st.sentZ) < kLiquidExitProgressYd)
+        {
+            if (!st.own)
+                st.own = true;
+            else
+                ++st.skip;
+        }
+        float tx = f.leadX, ty = f.leadY, tz = f.leadZ;
+        bool toOwn = false;
+        if (st.own && LiquidExitPointFrom(r, f, st.skip, wetMember->x, wetMember->y, wetMember->z, false, x, y, z))
+        {
+            tx = x;
+            ty = y;
+            tz = z;
+            toOwn = true;
+        }
+        sent = WithStayRange(WalkOrder(wetMember->name, tx, ty, tz), kLiquidExitArriveYd);
+        kept = sent;
+        st.sentValid = true;
+        st.sentX = wetMember->x;
+        st.sentY = wetMember->y;
+        st.sentZ = wetMember->z;
         ++r.liquidExitMemberSends[wetMember->name];
-        r.note = "leaving a damaging liquid: " + wetMember->name + " walks out to the lead bot";
+        r.note = "leaving a damaging liquid: " + wetMember->name + (toOwn ? " walks out to its own dry point " + Num(tx) + " " + Num(ty) + " " + Num(tz)
+                                                                          : " walks out to the lead bot");
     }
+    order = sent;
     r.liquidExitBlockedMs = 0;
     // The step's walk under way (or refused) is not the lead bot's now: once it is out, the step starts its move afresh.
     if (r.phase == Phase::Walk)
         EnterPhase(r, Phase::Begin);
-    r.liquidExitOrder = order;
+    r.liquidExitOrder = kept;
     r.liquidExitMs = 0;
     ++r.liquidExitSends;
     return true;
