@@ -114393,6 +114393,139 @@ static void TestBrdLyceumKeysDefaultOff()
     CHECK(!IsDefault(c));
 }
 
+// ROUND4-TESTS-BEGIN
+// #1265 hazard rest, round 4: the hold is only for a tick on which a walk out is under way; nothing else (a walk back, a hop, a pull) is
+// held; a member INSIDE an effect walks on the first tick; with no walk out of it nobody rests in it; the shortest way out only after every
+// point was read; a second hop starts with fresh landing rounds.
+static void TestHazardRestNoHoldDuringAHopOrAWalkBackAndTheClockRuns()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    for (int what = 0; what < 3; ++what)
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        r.phase = Phase::Begin;
+        r.restDue = true; // a rest is owed
+        if (what == 0)
+            r.walkBack = true;
+        if (what == 1)
+            r.hopWalk = true;
+        if (what == 2)
+            r.pullHop = true;
+        Facts const in = HazardRestFacts(true);
+        Tick(r, in);
+        CHECK(r.note.find("resting held") == std::string::npos); // not mine: the run's own rules went on
+        CHECK(r.hazardRestMs >= kTickMs);                        // the 25 s count on every tick a member stands in an effect
+        CHECK(CountEvents(r, "hazard-rest") == 0);               // and no walk-out was ordered in a move that is the run's own
+    }
+    SetTuning(saved);
+}
+
+static void TestHazardRestMemberInsideWalksOnTheFirstTick()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    // Not idle (no still watch yet), a run order of its own 1 s old: a member outside the effect waits for both ...
+    {
+        Run r = Start(&plan);
+        r.hazardOrderAge["Mage"] = 1000;
+        Facts in = HazardRestFacts(true);
+        std::string const order = Tick(r, in);
+        CHECK(order != HazardWalk(in.members[1]));
+    }
+    // ... one standing INSIDE it (350 a second) walks on the first tick.
+    {
+        Run r = Start(&plan);
+        r.hazardOrderAge["Mage"] = 1000;
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        std::string const order = Tick(r, in);
+        CHECK(order == HazardWalk(in.members[1]));
+    }
+    SetTuning(saved);
+}
+
+static void TestHazardRestNobodyRestsInsideAnEffectAndTheRunPausesAfterTwentyFiveSeconds()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    // No way out found at all, the member stands inside: the rest waits (it does not start in the effect) ...
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true, false);
+        in.members[1].hazardInside = true;
+        for (int i = 0; i < 10; ++i)
+        {
+            std::string const order = Tick(r, in);
+            CHECK(order != "rest" && r.phase != Phase::Rest);
+        }
+        // ... and it goes on once the effect is gone.
+        std::string const order = Tick(r, HazardRestFacts(false));
+        CHECK(order == "rest" && r.phase == Phase::Rest);
+    }
+    // The 25 s of walks spent and the member still inside: the rest keeps waiting, 25 s more at most, then a pause that names the member,
+    // the spell and the place.
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        for (int i = 0; i < 26; ++i)
+            Tick(r, in);
+        CHECK(r.hazardRestGaveUp);
+        for (int i = 0; i < 20; ++i)
+        {
+            std::string const order = Tick(r, in);
+            CHECK(order != "rest" && r.phase != Phase::Rest && r.state == State::Running);
+        }
+        for (int i = 0; i < 8 && r.state == State::Running; ++i)
+        {
+            std::string const order = Tick(r, in);
+            CHECK(order != "rest");
+        }
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("Mage") != std::string::npos && r.note.find("17742") != std::string::npos);
+    }
+    SetTuning(saved);
+}
+
+static void TestHazardRestShortestOutOnlyAfterEveryPointWasRead()
+{
+    // A clean point not read yet, a read route that bends past an idle pack (route slack under the margin): with the read incomplete the
+    // route past the pack is not ordered; complete, with no clean point, a member inside takes it, one outside does not.
+    HazardRestCandidate unread = HazardPoint(8.5f, 1000.0f, true, false, 0.0f);
+    HazardRestCandidate pastPack = HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f);
+    std::vector<HazardRestCandidate> c = {unread, pastPack};
+    CHECK(HazardRestChoosePoint(c, true, false) < 0);
+    CHECK(HazardRestChoosePoint(c, true, true) == 1);
+    CHECK(HazardRestChoosePoint(c, false, true) < 0);
+    std::vector<HazardRestCandidate> clean = {unread, HazardPoint(8.5f, 1000.0f, true, true, 12.0f)};
+    CHECK(HazardRestChoosePoint(clean, true, false) == 1); // a clean point needs no completeness
+}
+
+// A second exact hop starts with fresh landing rounds: the first one used both its resend rounds and walked a member.
+static void TestHopLandingRoundsAreFreshForTheNextHop()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = NotLandedStart(plan, f, true);
+    CHECK(r.notLandedRow == 1);
+    r.landingRound = 2;
+    r.landingWalked.insert("Roguey");
+    r.notLandedRow = static_cast<std::size_t>(-1); // hop A is over
+    std::string const answer =
+        "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)";
+    OrderRefused(r, "move 14.0 1.0 5.0 direct", answer, &f); // hop B's late refusal
+    CHECK(r.notLandedRow == 1);
+    CHECK(r.landingRound == 0 && r.landingWalked.empty());
+}
+// ROUND4-TESTS-END
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -116793,6 +116926,11 @@ int main()
     TestHazardRestCapCountsPerStepAndAClearDoesNotResetIt();
     TestHazardRestPendingReadHoldsTheRestWithoutAWalk();
     TestHazardRestShortestOutAndFallbackStayOutsideTheFlagDistance();
+    TestHazardRestNoHoldDuringAHopOrAWalkBackAndTheClockRuns();
+    TestHazardRestMemberInsideWalksOnTheFirstTick();
+    TestHazardRestNobodyRestsInsideAnEffectAndTheRunPausesAfterTwentyFiveSeconds();
+    TestHazardRestShortestOutOnlyAfterEveryPointWasRead();
+    TestHopLandingRoundsAreFreshForTheNextHop();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();

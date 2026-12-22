@@ -895,6 +895,7 @@ struct HazardScan
     size_t nextAny = 0;       // the next point to read for the shortest way out (hostiles ignored)
     uint32 queries = 0;
     std::vector<DungeonRun::HazardRestCandidate> points;
+    std::vector<bool> read; // the points whose walk was read
 };
 std::unordered_map<ObjectGuid, HazardScan> sHazardScans;
 
@@ -1021,6 +1022,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
     m.hazardSpell = closest->spellId;
     m.hazardDistYd = nearDist;
     bool const inside = nearDist < closest->radius;
+    m.hazardInside = inside;
     uint32 const now = GameTime::GetGameTimeMS();
     if (sHazardScans.size() > 64)
         sHazardScans.clear();
@@ -1067,12 +1069,17 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
             [bx, by](DungeonRun::HazardRestCandidate const& a, DungeonRun::HazardRestCandidate const& b)
             { return (a.x - bx) * (a.x - bx) + (a.y - by) * (a.y - by) < (b.x - bx) * (b.x - bx) + (b.y - by) * (b.y - by); });
     }
-    // ONE walk read this tick: the next point (nearest first) that could be a way out, until a clean one is found.
+    // ONE walk read this tick: the next point (nearest first) that could be a way out, until a clean one is found. Stage 1 reads the points
+    // that respect the hostiles; only when every one of them has been read and none is clean does stage 2 read the rest, one a tick, for
+    // the shortest way out of an effect the member stands IN (DungeonRun::HazardRestChoosePoint orders it only then).
+    if (scan.read.size() != scan.points.size())
+        scan.read.assign(scan.points.size(), false);
     int pick = DungeonRun::HazardRestPickPoint(scan.points);
     bool const clean = pick >= 0 && scan.points[size_t(pick)].cloudClearYd >= DungeonRun::kHazardRestLandYd &&
         std::min(scan.points[size_t(pick)].hostileSlackYd, scan.points[size_t(pick)].routeSlackYd) >=
             DungeonRun::kHazardRestAggroMarginYd;
-    bool more = false;
+    bool moreCheap = false;
+    bool moreAny = false;
     if (!clean && scan.queries < 24)
     {
         WorldPosition const from(bot);
@@ -1082,33 +1089,34 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
             if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd || c.hostileSlackYd <= 0.0f)
                 continue;
             ReadHazardWalk(bot, from, c, idle);
+            scan.read[scan.nextCheap] = true;
             ++scan.queries;
             ++scan.nextCheap;
             break;
         }
-        more = scan.nextCheap < scan.points.size();
+        moreCheap = scan.nextCheap < scan.points.size();
         pick = DungeonRun::HazardRestPickPoint(scan.points);
-        if (pick < 0 && !more && inside)
+        if (pick < 0 && !moreCheap && inside)
         {
-            // Nothing that respects the hostiles: the shortest way out of the effect, hostiles ignored (one read a tick too).
             for (; scan.nextAny < scan.points.size(); ++scan.nextAny)
             {
                 DungeonRun::HazardRestCandidate& c = scan.points[scan.nextAny];
-                if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd || c.pathOk)
+                if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd || scan.read[scan.nextAny])
                     continue;
                 ReadHazardWalk(bot, from, c, idle);
+                scan.read[scan.nextAny] = true;
                 ++scan.queries;
                 ++scan.nextAny;
                 break;
             }
-            more = scan.nextAny < scan.points.size();
+            moreAny = scan.nextAny < scan.points.size();
         }
     }
-    if (pick < 0 && inside)
-        pick = DungeonRun::HazardRestShortestOut(scan.points);
+    bool const complete = !moreCheap && !moreAny;
+    pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !moreCheap);
     if (pick < 0)
     {
-        m.hazardOutPending = more && scan.queries < 24; // reads still to come: the rest waits for them
+        m.hazardOutPending = !complete && scan.queries < 24; // reads still to come: the rest waits for them
         return;
     }
     m.hazardOutKnown = true;

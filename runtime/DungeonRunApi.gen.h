@@ -475,6 +475,8 @@ int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points);
 
 int HazardRestShortestOut(const std::vector<HazardRestCandidate>& points);
 
+int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool inside, bool complete);
+
 std::string PhaseText(const Run& r);
 
 StatusFields StatusParts(const Run& r);

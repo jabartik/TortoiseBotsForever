@@ -1987,9 +1987,12 @@ TortoiseBots.Run.PackMopUp = 1
 #                     floor, over a complete walk of at most 45 yd (up to 15 yd first), whose whole route stays outside the
 #                     real aggro reach (with sight, same floor) of every unpulled hostile; with none, the farthest point
 #                     still outside every effect and every reach, and for a member standing IN the effect the shortest way
-#                     out. Meanwhile no rest starts and a running rest is suspended (it goes on to its end lines once the
-#                     member stands clear), when the rest is owed. No way out: the party rests where it stands. The walks
-#                     stop after 25 s per plan step, a clear does not reset them. Event "hazard-rest" (member, spell,
+#                     out (only once every point has been read). A member standing INSIDE the effect is walked on the first tick, without the idle and quiet waits.
+#                     Meanwhile no rest starts and a running rest is suspended (it goes on to its end lines once the
+#                     member stands clear), when the rest is owed. A member that only stands near the effect and has no way out rests where it
+#                     stands; one INSIDE it with no walk out (the 25 s spent, or no way) keeps the rest waiting, 25 s at most,
+#                     then the run pauses naming the member, the spell and the place. The walks stop after 25 s per plan step,
+#                     counted on every tick a member stands in an effect; a clear does not reset them. Event "hazard-rest" (member, spell,
 #                     distance, or "no clear point"). A player-led run is neither held nor helped. Re-read by
 #                     .reload config; a running run uses the new value on its next tick.
 #        Default:     0
