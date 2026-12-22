@@ -495,7 +495,10 @@ private:
 
         bool IsActive() override
         {
-            if (!EnemyInRangeTrigger::IsActive())
+            // The base check measures the way to the bot's slot round the target (Stance), which can lie more than 5 yd off
+            // while the hunter stands in the mob's melee reach on another side of it.
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target || (!bot->IsWithinMeleeRange(target) && !EnemyInRangeTrigger::IsActive()))
                 return false;
 
             if (!ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT))
@@ -506,8 +509,7 @@ private:
             if (HunterShouldKite(ai, AI_VALUE(uint8, "my attacker count")))
                 return false;
 
-            Unit* target = AI_VALUE(Unit*, "current target");
-            return target && target->GetVictim() == bot;
+            return target->GetVictim() == bot;
         }
     };
 
