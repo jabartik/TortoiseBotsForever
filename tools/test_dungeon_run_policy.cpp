@@ -112989,6 +112989,11 @@ static void TestLedgeHoldV3RouteCrossesTheLine()
         CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, -2.9f, true, false, at({{5.0f, -9.0f}})));          // 2.9 yd past is still inside the margin
         CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, -3.0f, true, false, at({{5.0f, -9.0f}})));         // 3 yd or more past: recovery or the pit, the one margin
         CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, false, false, at({{5.0f, -9.0f}})));        // no floor: never
+        // A member already past the line whose path ENDS inside may use the strip down to the -3 yd margin on the way in.
+        CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, true, false, at({{5.0f, -2.0f}, {5.0f, 4.0f}})));  // dips to -2, ends on the deck: let him
+        CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, true, false, at({{5.0f, -3.2f}, {5.0f, 4.0f}})));   // dips past the -3 margin: stopped
+        CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, true, false, at({{5.0f, -2.0f}, {5.0f, -1.0f}}))); // ends past the line: the old rule
+        CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, 0.1f, true, false, at({{5.0f, -2.0f}, {5.0f, 4.0f}})));    // on the safe side: unchanged
         // The pet recall: owner at -0.6, pet at +2 in a valid slot: following the owner is itself a way over the line, so the pet holds.
         CHECK(!ai::LedgeHoldPetRecallAllowed(flatNet, 5.0f, 2.0f, 5.0f, -0.6f));
         CHECK(ai::LedgeHoldPetRecallAllowed(flatNet, 5.0f, 2.0f, 5.0f, 3.0f));                         // an owner on the safe side: the recall goes out
