@@ -307,6 +307,22 @@ INSERT INTO `creature` (`guid`,`id`,`map`) VALUES (21300099,250483,2999);
         witherfang = [b for b in row(rows, 2999)["boss_detail"] if b["entry"] == 250483][0]
         self.assertEqual(witherfang["spawns"], 1)  # the three snapshot rows go; the row inserted after the delete stays
 
+    def test_a_later_creature_id_update_moves_the_spawn_to_the_new_boss(self):
+        core = tempfile.mkdtemp(prefix="fi-core-renumber")
+        self.addCleanup(shutil.rmtree, core, True)
+        shutil.copytree(FIXTURE_CORE, core, dirs_exist_ok=True)
+        with open(os.path.join(core, "sql", "custom", "world", "2026_01_03_10_world_test_renumber.sql"),
+                  "w", encoding="utf-8") as handle:
+            handle.write("""\
+DELETE FROM `creature` WHERE `map` = 2999 AND `id` = 250483;
+INSERT INTO `creature` (`guid`,`id`,`map`) VALUES (48181000,8387000,2999);
+UPDATE `creature` SET `id` = 250483 WHERE `id` = 8387000 AND `guid` BETWEEN 48181000 AND 48181099;
+""")
+        rows = fixture_rows(core=core)
+        witherfang = [b for b in row(rows, 2999)["boss_detail"] if b["entry"] == 250483][0]
+        self.assertEqual(witherfang["spawns"], 1)  # inserted under a placeholder id, renumbered by the UPDATE
+        self.assertNotEqual(witherfang["pull"], "event")
+
 
 class EntranceRows(unittest.TestCase):
     """The entrance tables are replayed in file order, so a later core migration owns the last word."""
