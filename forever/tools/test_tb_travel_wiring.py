@@ -127,6 +127,17 @@ class TbTravelWiringTests(unittest.TestCase):
         self.assertNotIn("static void ClearFlightPlan(", move_cpp)
         self.assertIn("ai::ClearFlightPlanForBot(ai);", move_cpp)
 
+    def test_clear_flight_plan_null_checks_every_value(self) -> None:
+        tm_cpp = read("ai/playerbot/TravelMgr.cpp")
+        clear = function_body(tm_cpp, r"void ai::ClearFlightPlanForBot\(PlayerbotAI\* playerBotAI\)\s*\{")
+        for key in ("flight from node", "flight to node", "flight board fail node"):
+            self.assertRegex(
+                clear,
+                r'if\s*\(auto\*\s+\w+\s*=\s*context->GetValue<int32>\("manual int", "'
+                + re.escape(key)
+                + r'"\)\)\s*\n\s*\w+->Set\(0\);',
+            )
+
     def test_travel_policy_refuses_instance_destinations(self) -> None:
         policy = read("ai/playerbot/policy/travel/TbTravelPolicy.h")
         brain = read("forever/src/host/TbEngineBrain.cpp")

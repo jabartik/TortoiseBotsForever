@@ -32520,6 +32520,21 @@ def _tsv_roundtrip_fixture_sql():
     return valid, invalid
 
 
+def test_tsv_round_trip_skips_without_gxx():
+    """With no g++ on PATH the TSV round trip checks the TSV fields and skips the C++ loader builds."""
+    saved = os.environ.get('PATH')
+    os.environ['PATH'] = ''
+    try:
+        return test_tsv_round_trip_overrides()
+    except FileNotFoundError as exc:
+        return [f'without g++ on PATH: the TSV round trip ran g++ ({exc})']
+    finally:
+        if saved is None:
+            os.environ.pop('PATH', None)
+        else:
+            os.environ['PATH'] = saved
+
+
 def test_tsv_round_trip_overrides():
     """write_tsv carries the optional columns through both loaders, preserving NULL versus zero."""
     problems = []
@@ -32554,6 +32569,8 @@ def test_tsv_round_trip_overrides():
             if bad_steps[1][25] != '0':
                 problems.append(f"rest_hp_pct zero wrote as {bad_steps[1][25]!r}, not '0'")
         if problems:
+            return problems
+        if shutil.which('g++') is None:
             return problems
 
         rows_bin = os.path.join(work, 'test_dungeon_plan_rows')
@@ -32878,6 +32895,12 @@ def main():
         return 1
     if not PLAN_FILES:
         print('FAIL: no plan files found')
+        return 1
+    problems = test_tsv_round_trip_skips_without_gxx()
+    print('TSV override round trip without g++:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
         return 1
     if shutil.which('g++') is None:
         print('FAIL: g++ is needed for the loader and start checks')

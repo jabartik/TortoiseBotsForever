@@ -87,6 +87,8 @@ FOREVER_DEFAULTS = {
 
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.IsolatedStartZones":
+        "read once at boot (the start-zone cache is built then); a change needs a server restart, `.reload config` does not apply it",
     "AiPlayerbot.DungeonRunResumeLiveGate":
         "1 (a safety fix): the first move after a `.tb run resume` or a wipe return reads the live hostiles at its point and pauses, naming the "
         "pack and the point, when a live pack not yet pulled holds it. 0: the old walk, no gate",

@@ -1296,6 +1296,7 @@ AiPlayerbot.RandomBotNamesFile =
 AiPlayerbot.AllowIsolatedCustomStartingZones = 0
 
 # AiPlayerbot.IsolatedStartZones  (string, PlayerbotAIConfig.cpp:1041)
+#   read once at boot (the start-zone cache is built then); a change needs a server restart, `.reload config` does not apply it
 AiPlayerbot.IsolatedStartZones =
 
 # AiPlayerbot.RelocateHopelessDeaths  (bool, PlayerbotAIConfig.cpp:1057)
