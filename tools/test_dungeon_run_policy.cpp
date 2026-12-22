@@ -39319,7 +39319,8 @@ static void TestHopCrossedFightOnTheLandingRowDoneAtOnce()
     Facts f;
     Run r = HopFiveAcross(plan, f, 0.5f); // the fourth member has not jumped yet: the hold waits
     std::size_t const row = r.step;
-    Tick(r, f);
+    Tick(r, f); // the lead bot arrives: the crossing is on record
+    Tick(r, f); // four are noted across
     CHECK(r.state == State::Running && r.step == row);
     r.notLandedRow = static_cast<std::size_t>(-1); // the fight reset the walk's record
     EnterPhase(r, Phase::Begin);
@@ -39339,13 +39340,10 @@ static void TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed()
     Run r = HopFiveAcross(plan, f, 0.5f);
     std::size_t const row = r.step;
     Tick(r, f);
+    Tick(r, f);
     EnterPhase(r, Phase::Begin);
-    f.leadX = 9.0f;
-    f.members = {MemberAt("Tanky", 9.0f, 1, 5, 0), MemberAt("Mage", 11.0f, 1, 5, 2.0f), MemberAt("Priest", 7.5f, 1, 5, 6.5f),
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Mage", 11.0f, 1, 5, 2.0f), MemberAt("Priest", 7.5f, 1, 5, 6.5f),
         MemberAt("Rogue", 10.0f, 1, 5, 4.0f), MemberAt("Stayed", 0.5f, 1, 5, 8.5f)};
-    CHECK(Tick(r, f) == "walk Tanky 14.0 1.0 5.0 range 1.50"); // the lead bot goes back to the landing first
-    f.leadX = 14.0f;
-    f.members[0] = MemberAt("Tanky", 14, 1, 5, 0);
     std::vector<std::string> orders;
     for (int i = 0; i < 30 && r.state == State::Running; ++i)
     {

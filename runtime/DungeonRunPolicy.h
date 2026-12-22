@@ -39729,7 +39729,7 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     {
         r.notLandedRow = static_cast<std::size_t>(-1);
         NoteReached(r, f, r.step);
-        NextStep(r, "arrived: the whole party had crossed the exact hop");
+        NextStep(r, "arrived");
         return;
     }
     // The look-ahead estimate (Facts::aheadBodies): the last move row before the pull says once what
