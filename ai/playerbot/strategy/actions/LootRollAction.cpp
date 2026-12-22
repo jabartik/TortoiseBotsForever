@@ -22,6 +22,8 @@
 #include "../../../runtime/policy/hire/HireLootPolicy.h"
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/RunGivenItemRegistry.h"
+#include "../../../../runtime/PlayerGivenItemRegistry.h"
+#include "../../../../runtime/ClaimLifecycle.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/policy/provision/GatherToolPolicy.h"
 #include "playerbot/GroupMembers.h"
@@ -1605,6 +1607,7 @@ namespace
         ItemTemplate const* proto = item->GetTemplate();
         c.extra.conjured = proto->HasFlag(ITEM_FLAG_CONJURED);
         c.extra.runGiven = TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter());
+        c.extra.playerGiven = TortoiseBots::PlayerGivenItems::Has(item->GetGUID().GetCounter());
         c.extra.equipped = item->IsEquipped();
         c.extra.inTrade = trade && trade->HasItem(item->GetGUID());
         return c;
@@ -1635,23 +1638,23 @@ namespace
     }
 }
 
-uint32 ai::ClearRunRestJunk(PlayerbotAI* ai, Player* bot, bool hostBot, std::vector<uint32> const& protectedItems, uint32* freeBefore)
+uint32 ai::ClearRunRestJunk(PlayerbotAI* ai, Player* bot, bool hostBot, bool playersBot, std::vector<uint32> const& protectedItems)
 {
     if (!ai || !bot)
         return 0;
     RestJunkBotFacts who;
     who.hostBot = hostBot;
+    who.playersBot = playersBot;
     who.alive = bot->IsAlive();
     who.hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
+    who.claimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(uint32(bot->GetGUID().GetCounter()));
     who.autonomous = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
-    if (!hostBot || !who.alive || who.hired || who.autonomous)
+    if (!hostBot || playersBot || !who.alive || who.hired || who.claimed || who.autonomous)
         return 0;                                   // the account read below only for a bot that may be cleaned at all
     who.testOrPoolAccount = BotOnTestOrPoolAccount(bot);
     if (!RestJunkBotMayBeCleaned(who))
         return 0;
     uint32 const free = FreePlainBagSlots(bot);
-    if (freeBefore)
-        *freeBefore = free;
     uint32 const need = RestJunkSlotsToFree(free);
     if (!need)
         return 0;

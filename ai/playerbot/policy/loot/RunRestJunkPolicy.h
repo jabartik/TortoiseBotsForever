@@ -4,8 +4,8 @@
 // fewer than kRestJunkFreeSlotsFloor free bag slots throws away poor-quality (grey) stacks, cheapest first, until the floor is
 // reached. It uses the run start's own keep-list (IsRunBagReliefEligible: quest items, ammunition, keys, bags, the hearthstone,
 // profession tools, reagents and consumables a spell uses, anything pinned, soulbound or protected by the core, the plan's needs)
-// and adds what only a rest must also keep: conjured food and water, an item a player or the run gave, a worn piece and an item
-// in an open trade. Pure data rules, tested on their own (forever/tools/test_run_rest_junk_policy.cpp); the host supplies the
+// and adds what only a rest must also keep: conjured food and water, an item the run gave or a player traded or mailed (as far
+// as this server run noted it), a worn piece and an item in an open trade. Pure data rules, tested on their own (forever/tools/test_run_rest_junk_policy.cpp); the host supplies the
 // facts (LootRollAction.cpp for the bags, TbRunRestJunk.cpp for the run).
 
 #include "ai/playerbot/policy/loot/LootRollPolicy.h"
@@ -52,11 +52,13 @@ namespace ai
         bool hired = false;             // a hired companion keeps the bags its player filled
         bool autonomous = false;        // an autonomous alt throws nothing out
         bool testOrPoolAccount = false; // the bot's own account is a pool or test account (a real player's alt sits on his account)
+        bool claimed = false;           // a player claimed this guild bot (it sits on a pool account all the same)
+        bool playersBot = false;        // a real player was its master before the run bound it
     };
 
     inline bool RestJunkBotMayBeCleaned(RestJunkBotFacts const& b)
     {
-        return b.hostBot && b.alive && !b.hired && !b.autonomous && b.testOrPoolAccount;
+        return b.hostBot && b.alive && !b.hired && !b.claimed && !b.playersBot && !b.autonomous && b.testOrPoolAccount;
     }
 
     // What only a rest keeps on top of the run start's keep-list.
@@ -64,6 +66,7 @@ namespace ai
     {
         bool conjured = false;          // ITEM_FLAG_CONJURED: conjured food and water in use
         bool runGiven = false;          // an instance the run itself handed out
+        bool playerGiven = false;       // a player traded or mailed it to the bot (since the server started)
         bool equipped = false;          // worn right now
         bool inTrade = false;           // in an open trade window
     };
@@ -79,7 +82,7 @@ namespace ai
         // Poor quality only: the run start also throws out plain white trash, a rest never does.
         if (c.base.quality != 0)
             return false;
-        if (c.extra.conjured || c.extra.runGiven || c.extra.equipped || c.extra.inTrade)
+        if (c.extra.conjured || c.extra.runGiven || c.extra.playerGiven || c.extra.equipped || c.extra.inTrade)
             return false;
         return IsRunBagReliefEligible(c.base, false, protectedIds, protectedCount);
     }

@@ -2,6 +2,7 @@
 #include "host/TbAutoProfs.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbPetHelpers.h"
+#include "host/TbPlayerGiven.h"
 #include "host/TbSpellChains.h"
 #include "runtime/policy/pet/PetSpellRankPolicy.h"
 
@@ -686,6 +687,10 @@ bool TakeMailItem(Player* bot, ObjectGuid const& mailboxGuid, uint64_t mailId, u
     uint32_t const itemEntry = it ? it->GetEntry() : 0;
     uint32_t const beforeCount = itemEntry ? bot->GetItemCount(itemEntry, false) : 0;
     uint64_t const before = bot->GetMoney();
+    // What a player's mail hands the bot is kept by the rest clean-up (noted before the take: the stack may merge).
+    Mail const* const mail = it ? bot->GetMail(mailId) : nullptr;
+    if (mail && mail->messageType == MAIL_NORMAL && mail->sender != bot->GetGUID().GetCounter())
+        tbhost::playergiven::Note(bot, it);
     WorldPackets::Mail::MailTakeItem packet{ WorldPacket(CMSG_MAIL_TAKE_ITEM) };
     packet.Mailbox = mailboxGuid;
     packet.MailID = mailId;

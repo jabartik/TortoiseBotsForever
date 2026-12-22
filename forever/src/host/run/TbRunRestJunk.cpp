@@ -109,8 +109,10 @@ void ClearRunRestJunk(RunRec& rec, std::uint32_t /*nowMs*/)
         PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(bot);
         if (!botAi)
             continue;
-        std::uint32_t freeBefore = 0;
-        std::uint32_t const destroyed = ai::ClearRunRestJunk(botAi, bot, true, needed, &freeBefore);
+        // The master the run's binding took it from: a real player's bot keeps its bags.
+        auto const bound = rec.bound.find(guid);
+        bool const playersBot = bound != rec.bound.end() && !bound->second.master.IsEmpty() && !BotMgr::Instance().IsBot(bound->second.master);
+        std::uint32_t const destroyed = ai::ClearRunRestJunk(botAi, bot, true, playersBot, needed);
         if (!destroyed)
             continue;
         items += destroyed;

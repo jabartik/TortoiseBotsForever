@@ -1304,10 +1304,11 @@ TortoiseBots.Run.CorruptAbort = 1
 #                     the party in combat, each host bot of the party with fewer than 8 free bag slots throws away poor-quality (grey)
 #                     stacks, cheapest stack first, until 8 are free. It uses the run start's own bag clean-up and keep-list, and
 #                     never throws out: an item the plan needs from the current step on, a quest item, conjured food or water,
-#                     ammunition, a key, a bag, anything of common quality or better, an item the run or a player gave, a worn
-#                     piece or anything in an open trade. A hired bot, an autonomous alt, a player's own alt (an account that is
-#                     no pool or test account) and every bot of a player-led run, or a run started on a player's binding, keep
-#                     their bags. At most one clean-up per rest, one log line per rest. Re-read by .reload config; a running run
+#                     ammunition, a key, a bag, anything of common quality or better, an item the run gave, a worn
+#                     piece or anything in an open trade, and an item a player traded or mailed to the bot since the server
+#                     started (that note is lost on a restart). A hired or claimed bot, an autonomous alt, a bot a real player
+#                     mastered before the run, a player's own alt (an account that is no pool or test account) and every bot of
+#                     a player-led run, or a run started on a player's binding, keep their bags. At most one clean-up per rest, one log line per rest. Re-read by .reload config; a running run
 #                     uses the new value on its next tick.
 #        Default:     0
 #

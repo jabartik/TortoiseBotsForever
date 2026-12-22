@@ -83,6 +83,10 @@ static void TestNeverCases()
     bound.base.isSoulbound = true;
     CHECK(!Eligible(bound));
 
+    ai::RestJunkCandidate traded = Grey(8, 5);
+    traded.extra.playerGiven = true;       // traded or mailed to the bot by a player
+    CHECK(!Eligible(traded));
+
     // worn pieces, items in an open trade, bags, the hearthstone, the core's no-destroy flag
     ai::RestJunkCandidate worn = Grey(11, 5);
     worn.extra.equipped = true;
@@ -207,6 +211,12 @@ static void TestBotGate()
     ai::RestJunkBotFacts playerAlt = b;
     playerAlt.testOrPoolAccount = false;   // a player's own bot on his account
     CHECK(!ai::RestJunkBotMayBeCleaned(playerAlt));
+    ai::RestJunkBotFacts claimed = b;
+    claimed.claimed = true;                // a guild bot a player claimed sits on a pool account
+    CHECK(!ai::RestJunkBotMayBeCleaned(claimed));
+    ai::RestJunkBotFacts mastered = b;
+    mastered.playersBot = true;            // a player was its master before the run bound it
+    CHECK(!ai::RestJunkBotMayBeCleaned(mastered));
     ai::RestJunkBotFacts alt = b;
     alt.autonomous = true;
     CHECK(!ai::RestJunkBotMayBeCleaned(alt));

@@ -37,6 +37,10 @@ TUNING = read("forever/src/host/run/TbRunTuning.cpp")
 TB_RUN = read("forever/src/host/run/TbRun.cpp")
 CONF = read("forever/conf/tortoisebots.conf.dist")
 DOC = read("docs/server/configuration.md")
+TRADE = read("forever/src/host/TbAddonTrade.cpp")
+CRAFT = read("forever/src/host/TbHostCraftWhisper.cpp")
+ENCHANT = read("forever/src/host/TbHostGuildOrderEnchant.cpp")
+TOWN = read("forever/src/host/TbHostTown.cpp")
 
 
 class RestJunkWiring(unittest.TestCase):
@@ -74,7 +78,7 @@ class RestJunkWiring(unittest.TestCase):
         body = function_body(HOST, "void ClearRunRestJunk(RunRec& rec, std::uint32_t")
         self.assertIn("RunItemNeed::PlanNeedItems(*rec.run.plan, rec.run.step)", body)
         self.assertIn("BotMgr::Instance().IsBot(guid)", body)
-        self.assertIn("ai::ClearRunRestJunk(botAi, bot, true, needed, &freeBefore)", body)
+        self.assertIn("ai::ClearRunRestJunk(botAi, bot, true, playersBot, needed)", body)
         self.assertIn("party{ rec.leader }", body)
         self.assertIn("rec.bound", body)
         self.assertEqual(body.count("sLog.outString"), 1)       # one log line per rest
@@ -86,7 +90,7 @@ class RestJunkWiring(unittest.TestCase):
         clear = function_body(LOOT, "uint32 ai::ClearRunRestJunk(")
         # who is never cleaned
         for needle in ("HireLifecycle::Instance().IsHired(", "AltBotService::Instance().IsAutonomous(", "BotOnTestOrPoolAccount(bot)",
-                       "RestJunkBotMayBeCleaned(who)", "if (!hostBot || !who.alive || who.hired || who.autonomous)"):
+                       "RestJunkBotMayBeCleaned(who)", "if (!hostBot || playersBot || !who.alive || who.hired || who.claimed || who.autonomous)"):
             self.assertIn(needle, clear)
         # the floor and the plan
         self.assertIn("RestJunkSlotsToFree(free)", clear)
@@ -108,6 +112,32 @@ class RestJunkWiring(unittest.TestCase):
         self.assertIn("trade->HasItem(item->GetGUID())", build)
         self.assertIn("BuildReliefCandidate(ai, bot, item, true)", build)
         self.assertIn("uint32 ClearRunRestJunk(PlayerbotAI* ai, Player* bot, bool hostBot", LOOT_H)
+
+    def test_a_players_bot_is_never_cleaned(self):
+        clear = function_body(LOOT, "uint32 ai::ClearRunRestJunk(")
+        # a claimed guild bot sits on a pool account, so the account check alone lets it through
+        self.assertIn("who.claimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(", clear)
+        body = function_body(HOST, "void ClearRunRestJunk(RunRec& rec, std::uint32_t")
+        self.assertIn("auto const bound = rec.bound.find(guid);", body)
+        self.assertIn("bound != rec.bound.end() && !bound->second.master.IsEmpty() && !BotMgr::Instance().IsBot(bound->second.master)", body)
+
+    def test_an_item_a_player_traded_or_mailed_is_noted_and_kept(self):
+        self.assertIn("PlayerGivenItems::Has(item->GetGUID().GetCounter())",
+                      function_body(LOOT, "RestJunkCandidate BuildRestJunkCandidate("))
+        for source in (TRADE, CRAFT, ENCHANT):
+            note = source.index("playergiven::NoteTradeOffer(bot);")
+            self.assertLess(note, source.index("HandleAcceptTradeOpcode(accept)", note))
+            self.assertEqual(source.count("HandleAcceptTradeOpcode("), source.count("playergiven::NoteTradeOffer(bot);"))
+        take = function_body(TOWN, "bool TakeMailItem(")
+        self.assertLess(take.index("playergiven::Note(bot, it);"), take.index("HandleMailTakeItem(packet)"))
+        self.assertIn("MAIL_NORMAL", take)
+        helper = read("forever/src/host/TbPlayerGiven.h")
+        offer = function_body(helper, "inline void NoteTradeOffer(")
+        self.assertIn("BotMgr::Instance().IsBot(trader->GetGUID())", offer)
+        self.assertIn("TRADE_SLOT_TRADED_COUNT", offer)
+        # a given stack can merge into one the bot holds: those are noted too
+        note = function_body(helper, "inline void Note(Player* bot, Item* item)")
+        self.assertIn("held->GetEntry() == item->GetEntry()", note)
 
     def test_policy_keeps_grey_only_and_the_start_keep_list(self):
         self.assertIn("if (c.base.quality != 0)", POLICY)
