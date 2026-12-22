@@ -73,7 +73,7 @@ record_produced_from_trace() {
     trace=$2
     for path in $outputs; do
         abs=$(realpath -- "$root/$path" 2>/dev/null || printf '%s' "$root/$path")
-        h=$(awk -F '	' -v p="$abs" '$1 == p {h = $2} END {if (h != "") print h}' "$trace" 2>/dev/null || true)
+        h=$(awk -F '	' -v p="$abs" '$1 == p {h = $2 " " $3 " " $4} END {if (h != "") print h}' "$trace" 2>/dev/null || true)
         if [ -n "$h" ]; then
             printf '%s %s\n' "$path" "$h" >> "$produced_hashes"
         fi
@@ -104,9 +104,16 @@ on_exit() {
         # generator wrote (captured before validation): a concurrent save to any output or unwritten
         # file is never discarded. Mixed docs restore only their generated blocks, keeping authored edits.
         if [ "$touched" = 1 ] && [ -s "$produced_hashes" ]; then
-            while read -r path produced; do
+            while read -r path produced pdev pino; do
                 [ -n "$path" ] || continue
                 now=$(git hash-object -- "$path" 2>/dev/null || true)
+                # Roll back only a file that is still the one the generator wrote: same hash AND same
+                # device+inode. An editor that replaced the file (new inode) after the write keeps its save.
+                now_id=$(stat -c '%d %i' -- "$path" 2>/dev/null || true)
+                if [ "$now" = "$produced" ] && [ -n "$pdev" ] && [ "$now_id" != "$pdev $pino" ]; then
+                    echo "tbf-regen: leaving $path in place (the file was replaced after the generator wrote it)" >&2
+                    continue
+                fi
                 if is_mixed "$path"; then
                     if [ "$now" != "$produced" ]; then
                         snap="$base_dir/$(printf '%s' "$path" | tr '/' '_')"
@@ -366,7 +373,8 @@ if _log:
             digest = hashlib.sha1()
             digest.update(b"blob %d\0" % len(data))
             digest.update(data)
-            _orig_os_write(_log_fd, ("%s\t%s\n" % (path, digest.hexdigest())).encode("utf-8"))
+            st = os.stat(path)
+            _orig_os_write(_log_fd, ("%s\t%s\t%d\t%d\n" % (path, digest.hexdigest(), st.st_dev, st.st_ino)).encode("utf-8"))
         except OSError:
             pass
 
