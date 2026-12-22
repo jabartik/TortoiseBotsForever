@@ -8963,7 +8963,7 @@ inline bool HoldForDirectJoin(Run& r, const Facts& f)
 
 // The distance from (x,y,z) to the plan's nearest point (a step without a
 // point, 0 0 0, does not count); -1 for a plan without points.
-inline float PlanNearestYd(const Run& r, float x, float y, float z)
+TB_RUN_FN float PlanNearestYd(const Run& r, float x, float y, float z)
 {
     float best = -1.0f;
     if (!r.plan)
