@@ -97952,6 +97952,69 @@ static LootCandFact LootCandFactAt(std::uint64_t guid, float x, float y, float z
     return c;
 }
 
+// 1265 (#1245 leftover): a loot row for an item only members with the quest can take. When the read of every corpse that holds the
+// item names nobody who can take it, the row is done with "nobody needs item N" (no walk, no order, no pause); when somebody can, the
+// order goes to one of them, not to the carrier who cannot take it. A corpse whose takers were not read changes nothing.
+static void TestLootRowOnlyQuestMembersCanTake()
+{
+    PlanStep loot = LootStepOf9956();
+    DungeonPlan plan;
+    plan.steps = {loot, Step(PlanStepKind::Move, 1900.0f, -400.0f, -90.0f)};
+    auto facts = [&]()
+    {
+        Facts f = Party(loot.x);
+        f.leadY = loot.y;
+        f.leadZ = loot.z;
+        f.moveReachYd = 150.0f;
+        f.members = {MemberAt("Tanky", loot.x, loot.y, loot.z, 0.0f), MemberAt("Healy", loot.x + 5.0f, loot.y, loot.z, 5.0f)};
+        f.lootCandsRead = true;
+        return f;
+    };
+    // nobody can take it: done, one note, no order
+    {
+        Run r = Start(&plan);
+        Facts f = facts();
+        LootCandFact c = LootCandFactAt(0xB1, loot.x + 1.0f, loot.y, loot.z, true);
+        c.lootersRead = true;
+        f.lootCands = {c};
+        std::string const order = Tick(r, f);
+        CHECK(order.empty() && r.step == 1 && r.state == State::Running);
+        CHECK(Has(r.note, "nobody needs item 11885"));
+    }
+    // Healy can take it, Tanky (the carrier) cannot: the order goes to Healy
+    {
+        Run r = Start(&plan);
+        Facts f = facts();
+        LootCandFact c = LootCandFactAt(0xB1, loot.x + 1.0f, loot.y, loot.z, true);
+        c.lootersRead = true;
+        c.looters = {"Healy"};
+        f.lootCands = {c};
+        CHECK(Tick(r, f) == "loot " + GuidArg(0xB1) + " Healy 11885");
+        CHECK(r.step == 0);
+    }
+    // the carrier can take it: unchanged; a dead taker is no taker; not read: unchanged
+    {
+        Run r = Start(&plan);
+        Facts f = facts();
+        LootCandFact c = LootCandFactAt(0xB1, loot.x + 1.0f, loot.y, loot.z, true);
+        c.lootersRead = true;
+        c.looters = {"Tanky", "Healy"};
+        f.lootCands = {c};
+        CHECK(Tick(r, f) == "loot " + GuidArg(0xB1) + " Tanky 11885");
+        Run q = Start(&plan);
+        Facts g = facts();
+        c.looters = {"Gone"};
+        g.lootCands = {c};
+        Tick(q, g);
+        CHECK(q.step == 1 && Has(q.note, "nobody needs item 11885"));
+        Run u = Start(&plan);
+        Facts h = facts();
+        LootCandFact unread = LootCandFactAt(0xB1, loot.x + 1.0f, loot.y, loot.z, true);
+        h.lootCands = {unread};
+        CHECK(Tick(u, h) == "loot " + GuidArg(0xB1) + " Tanky 11885");
+    }
+}
+
 // 4. Through the run (Tick): the order, and what each answer does. The unit's corpse 40 yd from the point (guid A), another body
 // at the point (guid B).
 static void TestLootRowDecisionThroughTheRun()
@@ -114514,6 +114577,7 @@ int main()
     TestMemberFallingPastTheLandingIsNotLanded();
     TestFightDuringTheGatherDoesNotSpendItsCap();
     TestDeferredReturnKeepsTheRespawnPassedGuards();
+    TestLootRowOnlyQuestMembersCanTake();
     TestNotLandedOneMemberLandsAfterTenSeconds();
     TestNotLandedAirborneForeverPauses();
     TestNotLandedNoFloorPauses();

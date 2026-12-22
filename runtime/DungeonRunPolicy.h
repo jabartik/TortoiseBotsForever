@@ -2056,6 +2056,11 @@ struct LootCandFact
     // The party members with a navmesh path read that does not reach it (the glue asks each member's own path: a bot that can
     // walk there may loot it whatever the lead's path says; a member not named has a path or none was read).
     std::vector<std::string> unreachableFor;
+    // The party members who can take the row's item from this body (a loot slot of the item that is theirs to take: a quest
+    // item only a member with the quest, who does not carry it yet, is shown), read when the row has an item. lootersRead false:
+    // not read (no verdict).
+    bool lootersRead = false;
+    std::vector<std::string> looters;
 };
 
 // One party member's read of the task row's step.item: the item's own guid and remaining lifetime, and whether the
@@ -42594,6 +42599,40 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
                 NoteTaskBagsLog(r, f, s, "loot credit (carrier)");
             NextStep(r, kind + ": " + f.carrier + " already carries item " + std::to_string(s.item));
             return;
+        }
+        // A loot row for an item that only members with the quest can take: when the read of every corpse that still holds it names
+        // nobody who can take it (no quest, or already carrying it), nobody has to walk to the body and no bot is asked to open it
+        // (the refusal "not close enough to open it" paused such rows); when somebody can, the bot sent is one who can.
+        if (s.kind == PlanStepKind::Loot && s.item && r.lootRefusal.empty() && r.lootTried.empty() && f.lootCandsRead)
+        {
+            bool anyWithItem = false, allRead = true;
+            std::vector<std::string> takers;
+            for (const LootCandFact& c : f.lootCands)
+                if (c.lootable && c.hasItem)
+                {
+                    anyWithItem = true;
+                    allRead = allRead && c.lootersRead;
+                    takers.insert(takers.end(), c.looters.begin(), c.looters.end());
+                }
+            if (anyWithItem && allRead)
+            {
+                auto const lives = [&](const std::string& name)
+                {
+                    for (const MemberFact& m : f.members)
+                        if (m.name == name && !m.frozen && m.yd < 1000.0f)
+                            return true;
+                    return false;
+                };
+                takers.erase(std::remove_if(takers.begin(), takers.end(), [&](const std::string& n) { return !lives(n); }),
+                    takers.end());
+                if (takers.empty())
+                {
+                    NextStep(r, kind + " " + std::to_string(s.entry) + ": nobody needs item " + std::to_string(s.item));
+                    return;
+                }
+                if (std::find(takers.begin(), takers.end(), f.carrier) == takers.end())
+                    r.taskBot = takers.front();
+            }
         }
         // A loot step is done when any party bot has the item (the quest item of
         // one member is looted by that member, or already was: Uldaman 19z13,
