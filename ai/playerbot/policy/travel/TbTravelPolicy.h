@@ -65,7 +65,7 @@ namespace ai
             return { false, TbTravelStartCode::InFlight, "in-flight", "the bot is on a taxi" };
         if (!in.validCoords)
             return { false, TbTravelStartCode::BadCoords, "bad-argument", "invalid map or coordinates" };
-        if (in.instanceDestination)
+        if (in.instanceDestination && !in.sameMap)
             return { false, TbTravelStartCode::Instance, "instance", "the destination is inside an instance" };
         if (!in.sameMap && !in.hasCrossMapRoute)
             return { false, TbTravelStartCode::NoRoute, "no-route", "no known travel route to that map" };

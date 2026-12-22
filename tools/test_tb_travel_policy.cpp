@@ -77,12 +77,19 @@ int main()
         CHECK(!r.accepted && r.code == ai::TbTravelStartCode::BadCoords);
         CHECK(std::string(r.codeText) == "bad-argument");
 
-        // An instance destination is refused even when the bot already stands
-        // on that map: the travel nodes only serve the open world and the move
-        // action stands down there while the pin suppresses other travel.
+        // A bot already inside the instance can walk to a point on its own map:
+        // no travel node route is needed. Another instance map is still refused.
+        ai::TbTravelStartInputs sameInstance = valid;
+        sameInstance.instanceDestination = true;
+        sameInstance.sameMap = true;
+        sameInstance.hasCrossMapRoute = false;
+        r = ai::DecideTbTravelStart(sameInstance);
+        CHECK(r.accepted && r.code == ai::TbTravelStartCode::Ok);
+
         bad = valid;
         bad.instanceDestination = true;
-        bad.sameMap = true;
+        bad.sameMap = false;
+        bad.hasCrossMapRoute = true;
         bad.hasGround = false;
         r = ai::DecideTbTravelStart(bad);
         CHECK(!r.accepted && r.code == ai::TbTravelStartCode::Instance);

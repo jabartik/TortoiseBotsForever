@@ -2254,7 +2254,13 @@ bool MoveToTravelTargetAction::isUseful()
         return true;
 
     if (TravelBlockedInsideInstance(ai))
-        return false;
+    {
+        // A pinned .tb travel order runs inside an instance too: the command only
+        // refuses instance maps the bot is not already on, so this is a plain walk.
+        TravelTarget* pinned = AI_VALUE(TravelTarget*, "travel target");
+        if (!pinned || !pinned->IsTbPinned())
+            return false;
+    }
 
     if (!bot->IsAlive()) // a ghost travelling or picking fights instead of going for its corpse
         return false;
