@@ -278,6 +278,7 @@ namespace ai
         // A request pushed from a lent entry is borrowed: it carries the fallback (the chain's own rank and event) it
         // stands for, and only that may update a destination entry's saved state, never the borrowed rank and event.
         void setBorrowed(float fallbackRel, const Event& fallbackEv) { borrowed = true; fallbackRelevance = fallbackRel; fallbackEvent = fallbackEv; }
+        void clearBorrowed() { borrowed = false; }
         bool isBorrowed() const { return borrowed; }
         float getFallbackRelevance() const { return fallbackRelevance; }
         Event getFallbackEvent() const { return fallbackEvent; }
