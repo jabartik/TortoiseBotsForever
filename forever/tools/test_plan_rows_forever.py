@@ -34541,7 +34541,9 @@ def main():
                       ('lbrs scout 383 group 16 split 1265', test_lbrs_scout_383_group16_split_1265),
                       ('lbrs scout 389 Halycon rest and adds 1265', test_lbrs_scout_389_halycon_rest_adds_1265),
                       ('lbrs lbrsseg85 step 100 point design 1222', test_lbrs_lbrsseg85_s100_point_design_1222),
-                      ('lbrs lbrsseg85 step 409 groups 19-21 1222', test_lbrs_lbrsseg85_s409_groups19_21_1222)):
+                      ('lbrs lbrsseg85 step 409 groups 19-21 1222', test_lbrs_lbrsseg85_s409_groups19_21_1222),
+                      ('lbrs lbrsseghop seq 75 exact launch 1222', test_lbrs_lbrsseghop_s76_exact_launch_1222),
+                      ('every plan move_hop_exact follows an exact move', test_every_hop_exact_has_exact_launch)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
         for problem in problems:
@@ -35428,6 +35430,8 @@ def test_scholomance_420_445_packs_1265():
 LBRS_SCOUT_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_02_tortoisebots_plan_lower_blackrock_spire_scout_rows.sql')
 LBRS_LBRS85_MIG = os.path.join(ROOT, 'sql', 'world',
                                '2026_12_22_01_tortoisebots_plan_lower_blackrock_spire_lbrsseg85_live_fixes.sql')
+LBRS_HOP_MIG = os.path.join(ROOT, 'sql', 'world',
+                            '2026_12_22_04_tortoisebots_plan_lower_blackrock_spire_lbrsseghop_exact_launch.sql')
 _LBRS_SCOUT_START = {0: 75, 1: 0, 2: 32, 5: 34}
 
 
@@ -35441,6 +35445,16 @@ def _lbrs_lbrsseg85_plan():
     got = final_plan('lower_blackrock_spire', upto=LBRS_LBRS85_MIG)
     return [], before, (got[0], got[1], text, name)
 
+
+def _lbrs_hop_plan():
+    """(error list, plan before the file, (steps, units, text, name) after it)."""
+    name = os.path.basename(LBRS_HOP_MIG)
+    if not os.path.exists(LBRS_HOP_MIG):
+        return [f'{name} is missing'], None, None
+    text = open(LBRS_HOP_MIG, encoding='utf-8').read()
+    before = final_plan('lower_blackrock_spire', upto=LBRS_LBRS85_MIG)
+    got = final_plan('lower_blackrock_spire', upto=LBRS_HOP_MIG)
+    return [], before, (got[0], got[1], text, name)
 
 def _lbrs_scout_plan():
     """(error list, plan before the file, steps and units after it, file text, file name)."""
@@ -35745,6 +35759,91 @@ def test_lbrs_lbrsseg85_s409_groups19_21_1222():
     again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
     if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
         problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_lbrs_lbrsseghop_s76_exact_launch_1222():
+    """Lower Blackrock Spire leg 0 seq 75 (step 76, the exact launch of the seq 76 move_hop_exact, run
+    lbrsseghop-1222-1143): the row moves from -38.77 -486.71 30.17 with flags 0 to the seq 74 point
+    -37.276 -487.625 29.403 with flags 64 (exact move). Red first: before the migration the row is the old
+    plain move; after it the row is the exact move, every other row and unit is kept, the counts are 428 steps,
+    119 pull groups, 366 unit rows, the migration is one guarded transaction and idempotent."""
+    problems, before, after = _lbrs_hop_plan()
+    if problems:
+        return problems
+    before_rows, before_units = before
+    rows, units, text, name = after
+    b = before_rows.get((0, 75))
+    if b is None or b['kind'] != 'move' or int(b['flags']) != 0 \
+            or any(abs(float(b[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (-38.77, -486.71, 30.17))):
+        problems.append(f'red-first: before the migration leg 0 seq 75 is {b!r}, not the old plain move')
+    hop = before_rows.get((0, 76))
+    if hop is None or hop['kind'] != 'move_hop_exact':
+        problems.append('red-first: leg 0 seq 76 is not the move_hop_exact')
+    r = rows.get((0, 75))
+    if r is None or r['kind'] != 'move' or int(r['flags']) != 64 \
+            or any(abs(float(r[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (-37.276, -487.625, 29.403))) \
+            or abs(float(r['radius'])) > 0.001 or int(r['param']) != 0 or int(r['entry']) != 0 \
+            or int(r['timeout_s']) != 0 or str(r['entries']) != '':
+        problems.append(f'leg 0 seq 75 is {r!r}, not the exact move at -37.276 -487.625 29.403 (flags 64)')
+    if r is None or not str(r['comment']).lower().startswith('design, live check pending:'):
+        problems.append('leg 0 seq 75 comment does not carry the design, live check pending label')
+    if rows.get((0, 76)) != hop:
+        problems.append('leg 0 seq 76 (the hop) changed')
+    for key in sorted(set(before_rows) | set(rows)):
+        if key != (0, 75) and before_rows.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only seq 75 is committed')
+            break
+    if sorted(map(repr, before_units)) != sorted(map(repr, units)):
+        problems.append('unit rows changed')
+    pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (8, 428, 119, 366):
+        problems.append(f'plan counts are {counts}, not (8, 428, 119, 366)')
+    if header_counts(LBRS_HOP_MIG, 'lower_blackrock_spire') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    if 'design, live check pending' not in text.lower():
+        problems.append("the migration does not mark the fix 'design, live check pending'")
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'SET `seq`', code):
+        problems.append('the migration UPDATEs a seq')
+    for want in ("`kind` = 'move'", '`flags` = 0', 'ABS(`x` - (-38.770)) < 0.05',
+                 'ABS(`y` - (-486.710)) < 0.05', '@tb_lbrs76_s75 = 1', '`flags` = 64'):
+        if want not in code:
+            problems.append(f'the migration guard or set misses {want}')
+    got, got_units = apply_migration(before_rows, before_units, text, 'lower_blackrock_spire', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_every_hop_exact_has_exact_launch():
+    """No move_hop_exact row in any shipped plan stands without an exact move (flags 64) right before it in its
+    leg: runtime/DungeonRunPolicy.h ExactLaunchBroken pauses the run there and the hop is not sent."""
+    problems = []
+    checked = 0
+    for name in sorted(shipped()):
+        try:
+            rows, _units = final_plan(name)
+        except Exception as exc:
+            if any('move_hop_exact' in _sql_text(p) and _writes_plan_steps(_sql_text(p), name) for p in PLAN_FILES):
+                problems.append(f'{name}: cannot read its final rows: {exc}')
+            continue
+        for (leg, seq), row in sorted(rows.items()):
+            if row['kind'] != 'move_hop_exact':
+                continue
+            checked += 1
+            prev = rows.get((leg, seq - 1))
+            if seq == 0 or prev is None or prev['kind'] != 'move' or not (int(prev['flags']) & 64):
+                problems.append(f'{name} leg {leg} seq {seq} is a move_hop_exact with no exact move right before it '
+                                f'(prev {None if prev is None else (prev["kind"], prev["flags"])})')
+    if checked == 0:
+        problems.append('no move_hop_exact row found in any plan: the check would pass vacuously')
     return problems
 
 
