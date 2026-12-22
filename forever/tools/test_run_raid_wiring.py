@@ -336,6 +336,9 @@ def check_boundaries():
                # (one-word edits; the paladin action file and the Hire intro comment are touched by the same rename).
                "ai/playerbot/VictimEscapePolicy.h", "ai/playerbot/strategy/paladin/PaladinActions.h",
                "runtime/policy/hire/HireIntroPolicy.h",
+               # #1314: the end of a dismissed hire's character (its pure wait/read/verify rules and the lifecycle state they
+               # drive); a hire feature, no run path lives in them.
+               "runtime/HireLifecycle.h", "runtime/policy/hire/HireDeletionPolicy.h",
                # #1082: the Blessing of Protection target choice (the pure rule, its standalone test is tools/test_bop_target_policy.cpp)
                "ai/playerbot/policy/class/BopTargetPolicy.h",
                # #1082 round 3: the shared Blessing of Protection value and trigger, and the three paladin rows that pair them.
@@ -524,7 +527,7 @@ def check_boundaries():
         # instead of aborting, so the files that call it are on the guarded path too.
         if "WorldDatabase" in code:
             raise AssertionError("%s reads the database directly (WorldDatabase)" % name)
-        if "CharacterDatabase" in code and "host/TbCharStore.h" not in code:
+        if "CharacterDatabase" in code and "host/TbCharStore.h" not in code and name != "forever/src/host/TbCharStore.h":  # the guard itself (#1314: QueryAsync)
             raise AssertionError("%s reads the database directly (CharacterDatabase)" % name)
         if "QueryResult" in code and "host/TbSqlNames.h" not in code and "host/TbCharStore.h" not in code \
                 and "WorldQueryCompat" not in code:
