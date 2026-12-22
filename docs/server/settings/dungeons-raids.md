@@ -895,9 +895,9 @@ Whether the run walks the party back to the guard's stand point after every guar
 
 ### `AiPlayerbot.MagmaChaseRouteGuard`
 Whether a melee bot reads its route to the target before it chases and stops in front of a long stretch of magma.
-**Default:** `0` · **Values:** `0` off, the chase is judged as before, `1` a dry bot holds when its route crosses more than 4 yards of magma in one stretch · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, the chase is judged as before, `1` a dry bot holds when its route crosses more than 4 yards of magma, all stretches counted · **Restart:** needed
 
-With this on, a dry melee bot on a map with magma reads one route to its target per second. A strip of up to 4 yards is crossed as before. A longer stretch stops the chase, so the party's own pull limits end the step in a pause with nobody dead. A bot already standing in magma is not held: it walks out.
+With this on, a dry melee bot on a map with magma reads one route to its target per second. A strip of up to 4 yards is crossed as before. More than that, in one stretch or in several together, stops the chase, so the party's own pull limits end the step in a pause with nobody dead. A bot already standing in magma is not held: it walks out.
 
 ### `AiPlayerbot.RaidReactions`
 Adds the raid survival reactions to every bot.

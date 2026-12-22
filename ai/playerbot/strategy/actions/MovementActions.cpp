@@ -4737,7 +4737,7 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
                 start.y = bot->GetPositionY();
                 start.z = bot->GetPositionZ();
                 uint32 const mapId = bot->GetMapId();
-                ai::MagmaStretch const stretch = ai::FirstMagmaStretch(start, route, [terrain](ai::MagmaPoint const& m)
+                ai::MagmaStretches const stretches = ai::RouteMagmaStretches(start, route, [terrain](ai::MagmaPoint const& m)
                 {
                     LiquidData liquid{};
                     ZLiquidStatus const status = TerrainLiquidStatus(terrain, m.x, m.y, m.z + 0.01f, &liquid);
@@ -4746,12 +4746,12 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
                     return ai::ClassifyLiquidHazard(ClassicLiquidFlags(liquid.type_flags), static_cast<uint32>(status), false) ==
                         ai::LiquidHazard::Magma;
                 });
-                if (ai::MagmaChaseRouteHeld(true, true, stretch))
+                if (ai::MagmaChaseRouteHeld(true, true, stretches))
                 {
                     magmaChaseRouteMemo.held = true;
                     if (!keyOn)
                         personalLatch.sticky = true;            // the crossing stays the wait's reason until a check finds none
-                    magmaChaseRouteMemo.hazard = WorldPosition(bot->GetMapId(), stretch.at.x, stretch.at.y, stretch.at.z);
+                    magmaChaseRouteMemo.hazard = WorldPosition(bot->GetMapId(), stretches.at.x, stretches.at.y, stretches.at.z);
                     NoteMagmaSeenOnMap(mapId);
                 }
             }

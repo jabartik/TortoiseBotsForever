@@ -333,7 +333,7 @@ int main()
         start.x = 0.0f;
         ai::MagmaPoint t1, t2, t3;
         t1.x = 8.0f; t2.x = 20.0f; t3.x = 34.0f;
-        ai::MagmaStretch const across = ai::FirstMagmaStretch(start, { t1, t2, t3 }, wide);
+        ai::MagmaStretches const across = ai::RouteMagmaStretches(start, { t1, t2, t3 }, wide);
         CHECK(ai::MagmaChaseRouteHeld(latch.ChaseGuardOn(3000), true, across));    // waits dry instead of walking back in
         latch.sticky = true;                                                        // the check found the crossing: it stays on past 10 s
         CHECK(latch.ChaseGuardOn(12000));

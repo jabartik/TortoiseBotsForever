@@ -264,7 +264,7 @@ namespace ai
 
     // The exit latch (#1265 round 2): from the start of an exit until the bot stands dry (at most kExitLatchMaxMs) no other movement of the
     // module (dispatch, chase, follow) may replace, stop or turn it; a player's order and a boss tactic's own move release it. After it, for
-    // kExitChaseWaitMs, or while the route to its target crosses more than the chase guard's stretch of magma, the melee chase route check applies
+    // kExitChaseWaitMs, or while the route to its target crosses more magma than the chase guard allows, the melee chase route check applies
     // to this bot without its key: it waits dry instead of walking back in. State only; the caller passes its own clock and reads.
     constexpr std::uint32_t kExitLatchMaxMs = 6000;
     constexpr std::uint32_t kExitChaseWaitMs = 10000;

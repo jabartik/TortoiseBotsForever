@@ -615,27 +615,38 @@ int main()
     {
         auto const wide = [](MagmaPoint const& p) { return p.x >= 10.0f && p.x <= 28.0f; };   // 18 yd of magma
         auto const lip = [](MagmaPoint const& p) { return p.x >= 10.0f && p.x <= 13.0f; };    // 3 yd of magma
-        ai::MagmaStretch const w = ai::FirstMagmaStretch(P(0), { P(4), P(8), P(12), P(20), P(28), P(34) }, wide);
-        CHECK(w.found && w.yd > 16.0f && w.yd < 21.0f);
+        ai::MagmaStretches const w = ai::RouteMagmaStretches(P(0), { P(4), P(8), P(12), P(20), P(28), P(34) }, wide);
+        CHECK(w.found && w.longestYd > 16.0f && w.longestYd < 21.0f && w.sumYd == w.longestYd);
         CHECK(w.at.x >= 10.0f && w.at.x <= 12.1f);
         CHECK(ai::MagmaChaseRouteHeld(true, true, w));
         CHECK(!ai::MagmaChaseRouteHeld(false, true, w));              // key off: the old decision
         CHECK(!ai::MagmaChaseRouteHeld(true, false, w));              // not dry: the walk-out rule owns it
-        ai::MagmaStretch const l = ai::FirstMagmaStretch(P(0), { P(4), P(8), P(12), P(16), P(20) }, lip);
-        CHECK(l.found && l.yd <= ai::kMagmaChaseCrossYd);
+        ai::MagmaStretches const l = ai::RouteMagmaStretches(P(0), { P(4), P(8), P(12), P(16), P(20) }, lip);
+        CHECK(l.found && l.sumYd <= ai::kMagmaChaseCrossYd);
         CHECK(!ai::MagmaChaseRouteHeld(true, true, l));
-        ai::MagmaStretch const none = ai::FirstMagmaStretch(P(0), { P(4), P(8) }, wide);
+        ai::MagmaStretches const none = ai::RouteMagmaStretches(P(0), { P(4), P(8) }, wide);
         CHECK(!none.found && !ai::MagmaChaseRouteHeld(true, true, none));
-        ai::MagmaStretch const inside = ai::FirstMagmaStretch(P(12), { P(20), P(30) }, wide);
+        ai::MagmaStretches const inside = ai::RouteMagmaStretches(P(12), { P(20), P(30) }, wide);
         CHECK(!inside.found && !ai::MagmaChaseRouteHeld(true, true, inside));
         // The route ends in the magma: the stretch runs to its end.
-        ai::MagmaStretch const toEnd = ai::FirstMagmaStretch(P(0), { P(8), P(26) }, wide);
-        CHECK(toEnd.found && toEnd.yd > 14.0f && ai::MagmaChaseRouteHeld(true, true, toEnd));
-        // Water (a dry sample) after the lip ends it: two short lips are two stretches, only the first is measured.
+        ai::MagmaStretches const toEnd = ai::RouteMagmaStretches(P(0), { P(8), P(26) }, wide);
+        CHECK(toEnd.found && toEnd.longestYd > 14.0f && ai::MagmaChaseRouteHeld(true, true, toEnd));
+        // Every stretch counts: two short lips are two stretches, and together they are more than the limit.
         auto const twoLips = [](MagmaPoint const& p) { return (p.x >= 10.0f && p.x <= 12.0f) || (p.x >= 20.0f && p.x <= 24.0f); };
-        ai::MagmaStretch const t = ai::FirstMagmaStretch(P(0), { P(6), P(14), P(22), P(30) }, twoLips);
-        CHECK(t.found && t.yd <= ai::kMagmaChaseCrossYd);
+        ai::MagmaStretches const t = ai::RouteMagmaStretches(P(0), { P(6), P(14), P(22), P(30) }, twoLips);
+        CHECK(t.found && t.longestYd < 7.0f && t.sumYd > t.longestYd);
+        CHECK(ai::MagmaChaseRouteHeld(true, true, t));
         std::cout << "  [PASS] the chase route holds before a long stretch of magma, crosses a lip, key off unchanged\n";
+    }
+
+    // #1265 r3: a short lip in front of a pool is not the whole route. 0 to 22 yd with magma [2,4) and [6,18): a 2 yd lip, then 12 yd of
+    // pool; the chase holds.
+    {
+        auto const lipThenPool = [](MagmaPoint const& p) { return (p.x >= 1.9f && p.x < 3.9f) || (p.x >= 5.9f && p.x < 17.9f); };
+        ai::MagmaStretches const s = ai::RouteMagmaStretches(P(0), { P(22) }, lipThenPool);
+        CHECK(s.longestYd > 11.9f && s.longestYd < 12.1f && s.sumYd > 13.9f && s.sumYd < 14.1f);
+        CHECK(ai::MagmaChaseRouteHeld(true, true, s));
+        std::cout << "  [PASS] the pool behind a short lip holds the chase\n";
     }
 
     std::cout << "All magma hazard policy tests passed.\n";

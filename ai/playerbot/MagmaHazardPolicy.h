@@ -542,28 +542,41 @@ namespace ai
         return result;
     }
 
-    // #1265 B2 (AiPlayerbot.MagmaChaseRouteGuard): the first stretch of magma a route walks through after dry ground, measured along the route
-    // with the same samples as CutPathBeforeMagma. `yd` is its length (to the first dry sample after it, or the route's end). A bot that starts
-    // in magma has none (it walks out first: LeaveMagmaAction).
-    struct MagmaStretch
+    // #1265 B2 (AiPlayerbot.MagmaChaseRouteGuard): every stretch of magma a route walks through after dry ground, measured along the route with
+    // the same samples as CutPathBeforeMagma. A stretch runs to the first dry sample after it, or the route's end. All of them count: a short lip
+    // in front of a pool is not the whole route. A bot that starts in magma has none (it walks out first: LeaveMagmaAction).
+    struct MagmaStretches
     {
         bool found = false;
-        float yd = 0.0f;
-        MagmaPoint at;
+        float longestYd = 0.0f;
+        float sumYd = 0.0f;
+        MagmaPoint at;      // the first sample of the longest stretch
     };
 
     template <typename InMagma>
-    MagmaStretch FirstMagmaStretch(MagmaPoint const& start, std::vector<MagmaPoint> const& path, InMagma inMagma,
+    MagmaStretches RouteMagmaStretches(MagmaPoint const& start, std::vector<MagmaPoint> const& path, InMagma inMagma,
         std::size_t maxInteriorSamples = kMagmaMaxInteriorSamples)
     {
-        MagmaStretch result;
+        MagmaStretches result;
         if (inMagma(start))
             return result;
         std::size_t budget = maxInteriorSamples;
         MagmaPoint prev = start;
         float travelled = 0.0f;
         bool inStretch = false;
-        float begin = 0.0f;
+        float begin = 0.0f, yd = 0.0f;
+        MagmaPoint first;
+        auto const close = [&]()
+        {
+            result.sumYd += yd;
+            if (!result.found || yd > result.longestYd)
+            {
+                result.longestYd = yd;
+                result.at = first;
+            }
+            result.found = true;
+            inStretch = false;
+        };
         for (std::size_t i = 0; i < path.size(); ++i)
         {
             MagmaPoint const& next = path[i];
@@ -591,31 +604,32 @@ namespace ai
                     {
                         inStretch = true;
                         begin = at;
-                        result.at = sample;
+                        first = sample;
                     }
-                    result.found = true;
-                    result.yd = at - begin;
+                    yd = at - begin;
                 }
                 else if (inStretch)
                 {
-                    result.yd = at - begin; // to the first dry sample
-                    return result;
+                    yd = at - begin; // to the first dry sample
+                    close();
                 }
             }
             travelled += length;
             prev = next;
         }
+        if (inStretch)
+            close();
         return result;
     }
 
-    // A stretch up to this long is crossed as today (a lip of lava on the way); longer is not walked into.
+    // Magma up to this long is crossed as today (a lip of lava on the way); more is not walked into.
     constexpr float kMagmaChaseCrossYd = 4.0f;
 
-    // The melee chase holds when the key is on, the bot stands dry and its route to the target has more than kMagmaChaseCrossYd of magma in one
-    // stretch after dry ground. Key off: never (the chase decides as before).
-    inline bool MagmaChaseRouteHeld(bool keyOn, bool botDry, MagmaStretch const& stretch)
+    // The melee chase holds when the key is on, the bot stands dry and its route to the target has more than kMagmaChaseCrossYd of magma after
+    // dry ground: in the longest stretch, or in all of them together. Key off: never (the chase decides as before).
+    inline bool MagmaChaseRouteHeld(bool keyOn, bool botDry, MagmaStretches const& magma)
     {
-        return keyOn && botDry && stretch.found && stretch.yd > kMagmaChaseCrossYd;
+        return keyOn && botDry && magma.found && (magma.longestYd > kMagmaChaseCrossYd || magma.sumYd > kMagmaChaseCrossYd);
     }
 
     // DispatchMovement rewrites each path point with UpdateAllowedPositionZ; over a thin floor above WMO
