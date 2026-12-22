@@ -106796,6 +106796,55 @@ static void TestMidBindChooseStart()
     }
 }
 
+// #1297: what a mid-dungeon bind reads: an unseen unit is living, a done boss state decides, move and rest rows are
+// never the start, and a start far from the lead is walked to.
+static void TestMidBindReadRules()
+{
+    namespace MB = TortoiseBots::run::midbind;
+    using S = MB::StepState;
+    auto const npos = static_cast<std::size_t>(-1);
+    CHECK(MB::PackState(true, false, false, false) == S::Live);
+    CHECK(MB::PackState(false, true, false, false) == S::Done);
+    CHECK(MB::PackState(false, false, false, false) == S::Unknown);
+    CHECK(MB::PackState(false, true, true, false) == S::Live);
+    CHECK(MB::PackState(false, false, true, false) == S::Live);
+    CHECK(MB::PackState(true, false, true, true) == S::Done);
+    CHECK(MB::EncounterNamed("Lady Sarevess", "lady sarevess"));
+    CHECK(!MB::EncounterNamed("Lady Sarevess", "Gelihast"));
+    CHECK(!MB::EncounterNamed("", ""));
+    CHECK(MB::ReadlessState(PlanStepKind::Move, 257) == S::Unknown);
+    CHECK(MB::ReadlessState(PlanStepKind::Hold, 0) == S::Unknown);
+    {
+        std::vector<MB::StepObs> v(4);
+        v[0].state = S::Done;
+        v[1].state = MB::ReadlessState(PlanStepKind::Move, 0);
+        v[2].state = MB::ReadlessState(PlanStepKind::Rest, 0);
+        v[3].state = S::Live;
+        CHECK(MB::ChooseStart(v, true, 0, 0, 0).start == 3);
+        // Only route rows left: nothing to run.
+        v[3].state = S::Done;
+        CHECK(MB::ChooseStart(v, true, 0, 0, 0).why == "every step reads cleared");
+    }
+    {
+        std::vector<MB::StepObs> v(3);
+        v[0].state = S::Done; v[0].walkPoint = true; v[0].x = -100.0f;
+        v[1].state = S::Done;
+        v[2].state = S::Live; v[2].x = 200.0f;
+        CHECK(MB::ChooseStart(v, true, 100, 0, 0).walkFrom == 0);
+        CHECK(MB::ChooseStart(v, true, 150, 0, 0).walkFrom == npos);
+    }
+    {
+        // A pack with a dead unit proves the party got there, even while it still reads live.
+        std::vector<MB::StepObs> v(3);
+        v[0].state = S::Done;
+        v[1].state = S::Unknown;
+        v[2].state = S::Live; v[2].reached = true;
+        CHECK(MB::LastReached(v) == 2);
+        CHECK(MB::ChooseStart(v, true, 0, 0, 0).start == 2);
+    }
+    CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
+}
+
 // #1297: Start(plan, K) with startStep = P and ArmPlacedReplay(P) walks the plan's own points from P, never a
 // direct order to K first.
 static void TestMidBindArmedReplayWalksPlanPoints()
@@ -109531,6 +109580,7 @@ int main()
     TestLeadTravelMapOffMapGluePath();
     TestRescueLandingGluePath();
     TestMidBindChooseStart();
+    TestMidBindReadRules();
     TestMidBindArmedReplayWalksPlanPoints();
     TestPostClearTetherArmsOnStandPullClear();
     TestPostClearTetherKeyOffDoesNothing();

@@ -41,8 +41,8 @@ class MidBindWiring(unittest.TestCase):
         self.assertIn("run::ReadMidBindSteps(map, *check.plan, spot, group)", body)
         self.assertIn("midbind::ChooseStart(obs, onPlanMap,", body)
         self.assertIn("run::facts::ResolvePlacedStart(*check.plan, DungeonRun::StartFrom::Step, std::to_string(pick.start), resolved)", body)
-        self.assertIn('"starting at step " + std::to_string(pick.start + 1) +', body)
-        self.assertIn(", the first step with a living enemy or an unopened object", body)
+        self.assertIn("run::midbind::StartLine(startFrom, check.plan->steps.size(),", body)
+        self.assertIn("run::MidBindStepName(check.plan->steps[startFrom])", body)
 
     def test_every_step_cleared_refuses_the_start(self):
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
@@ -50,6 +50,13 @@ class MidBindWiring(unittest.TestCase):
         self.assertIn('if (pick.why == "every step reads cleared")', body)
         self.assertIn('RefuseRun(player, "run start", "all-cleared",', body)
         self.assertIn('"every step of " + check.plan->name + " is already cleared; nothing to run"', body)
+
+    def test_the_read_counts_unseen_units_and_the_done_boss_state(self):
+        src = text("forever/src/host/run/TbRunMidBind.cpp")
+        self.assertIn("out.unseen = !map->IsGridLoaded(", src)
+        self.assertIn("script->GetBossState(boss) == DONE", src)
+        self.assertIn("midbind::PackState(anyAlive, anyDead, anyUnseen, encounterDone)", src)
+        self.assertIn("midbind::ReadlessState(step.kind, step.entry)", src)
 
     def test_conf_docs_and_changelog(self):
         conf = text("forever/conf/tortoisebots.conf.dist")

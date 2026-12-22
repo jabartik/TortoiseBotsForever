@@ -412,8 +412,8 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
             {
                 startFrom = resolved;
                 walkFrom = pick.walkFrom;
-                midBindLine = "starting at step " + std::to_string(pick.start + 1) +
-                    ", the first step with a living enemy or an unopened object";
+                midBindLine = run::midbind::StartLine(startFrom, check.plan->steps.size(),
+                    run::MidBindStepName(check.plan->steps[startFrom]));
             }
             else
                 midBindLine = "starting at step 1";

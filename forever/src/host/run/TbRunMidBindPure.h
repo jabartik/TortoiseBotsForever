@@ -4,6 +4,7 @@
 
 #include "../../../../ai/playerbot/DungeonPlanPolicy.h"
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -15,13 +16,15 @@ namespace run
 {
 namespace midbind
 {
-enum class StepState : std::uint8_t { Live, Done, Unknown, Ignored };
+// Route is a plain move or rest row: never the start, and no proof of anything behind it.
+enum class StepState : std::uint8_t { Live, Done, Unknown, Ignored, Route };
 
 struct StepObs
 {
     StepState state = StepState::Unknown;
     bool walkPoint = false;
     bool portal = false;
+    bool reached = false;   // the party got here: proven done, or one of its own units is dead
     float x = 0.0f, y = 0.0f, z = 0.0f;
 };
 
@@ -33,6 +36,54 @@ struct StartPick
     std::string why;
 };
 
+// A start farther than this from the lead is walked to along the plan's move rows, not ordered straight.
+constexpr float kDirectStartYd = 60.0f;
+
+// A pack or boss step from its own unit rows. A unit that cannot be seen (its part of the map is not loaded and the
+// instance holds no respawn time for it) counts as living; a boss state the instance reads done decides over the rows.
+inline StepState PackState(bool anyAlive, bool anyDead, bool anyUnseen, bool encounterDone)
+{
+    if (encounterDone)
+        return StepState::Done;
+    if (anyAlive || anyUnseen)
+        return StepState::Live;
+    return anyDead ? StepState::Done : StepState::Unknown;
+}
+
+// A step with nothing of its own to read. A plain move or rest row is route; a move into an area trigger (`entry`)
+// and every other kind stay unknown.
+inline StepState ReadlessState(ai::PlanStepKind kind, std::uint32_t entry)
+{
+    bool const walks = kind == ai::PlanStepKind::Move || kind == ai::PlanStepKind::MoveDirect || kind == ai::PlanStepKind::Rest;
+    return walks && !entry ? StepState::Route : StepState::Unknown;
+}
+
+// A dungeon encounter is matched to a boss row's creature by name: the module has no other link between the two.
+inline bool EncounterNamed(std::string const& encounter, std::string const& creature)
+{
+    if (encounter.empty() || encounter.size() != creature.size())
+        return false;
+    for (std::size_t i = 0; i < encounter.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(encounter[i])) != std::tolower(static_cast<unsigned char>(creature[i])))
+            return false;
+    return true;
+}
+
+// The furthest step the party is known to have reached, or npos.
+inline std::size_t LastReached(std::vector<StepObs> const& steps)
+{
+    std::size_t last = static_cast<std::size_t>(-1);
+    for (std::size_t i = 0; i < steps.size(); ++i)
+        if (steps[i].reached || steps[i].state == StepState::Done || steps[i].state == StepState::Ignored)
+            last = i;
+    return last;
+}
+
+inline std::string StartLine(std::size_t start, std::size_t total, std::string const& what)
+{
+    return "starting at step " + std::to_string(start + 1) + " of " + std::to_string(total) + ": " + what;
+}
+
 inline StartPick ChooseStart(std::vector<StepObs> const& steps, bool leadOnPlanMap, float lx, float ly, float lz)
 {
     StartPick out;
@@ -41,10 +92,7 @@ inline StartPick ChooseStart(std::vector<StepObs> const& steps, bool leadOnPlanM
         out.why = "the lead is not in the plan's instance";
         return out;
     }
-    std::size_t lastDone = static_cast<std::size_t>(-1);
-    for (std::size_t i = 0; i < steps.size(); ++i)
-        if (steps[i].state == StepState::Done || steps[i].state == StepState::Ignored)
-            lastDone = i;
+    std::size_t const lastDone = LastReached(steps);
     if (lastDone == static_cast<std::size_t>(-1))
     {
         out.why = "no step behind the party is proven cleared";
@@ -93,7 +141,7 @@ inline StartPick ChooseStart(std::vector<StepObs> const& steps, bool leadOnPlanM
     if (best != static_cast<std::size_t>(-1))
     {
         float const startYd = ai::PlanDistance(steps[start].x, steps[start].y, steps[start].z, lx, ly, lz);
-        if (!(startYd < bestYd))
+        if (startYd > kDirectStartYd || !(startYd < bestYd))
             out.walkFrom = best;
     }
     return out;
