@@ -120,6 +120,7 @@ The Camp tab's **Campfire** button (or `.bot campfire [bot ...]`) makes a camp w
 - No fire burns within 15 yd of you: the party bot with the highest Cooking lights the best fire it can next to you (a Basic, Journeyman or Expert Campfire by its rank). Its item is made for that one cast.
 - Then each bot within 30 yd (all of them, or the ones you left ticked or named) adds one camp feature the camp lacks, one after another (10 s casts): the best its professions reach, the higher tier from rank 140 and 300, placed over its lower tier. A bot answers briefly when it adds nothing: `cooldown 37 min` (one feature per bot per hour), `nothing new`, `no free slot` (the fire's limit: 3, 5 or 10 features), `no place for my camp feature at this fire` (for example under a roof, or a bonfire of the world that takes no features).
 - Giving the order again while the fire is being lit keeps the running cast.
+- Choose what a bot adds: in the Camp tab's **Camp upgrades** window click an upgrade of a party bot (click it again for the bot's own pick), or type `.bot campfire Merret=Rock Garden; Kendric`. The bots you chose for go first. `Rock Garden is here already` or `I cannot place Rock Garden` says why nothing came.
 - Sit down within 10 yd of your bots and they sit with you; at a fire they rest too and get the camp's buffs. They stand when you stand.
 - Any other order you give a bot ends its part in the campfire at once; a fight ends it too.
 

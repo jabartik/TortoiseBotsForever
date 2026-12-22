@@ -299,6 +299,7 @@ namespace
     {
         ObjectGuid master;
         std::vector<ObjectGuid> bots;
+        std::vector<std::string> wanted;   // per bot: the feature the player chose, empty for the bot's own pick
         size_t next = 0;
         ObjectGuid fire;
         ObjectGuid active;
@@ -454,9 +455,12 @@ TortoiseBots::CampFeatureFacts ReadFireFeatures(GameObject* fire)
     return facts;
 }
 
-TortoiseBots::CampFeaturePick PickFeatureFor(Player* bot, GameObject* fire)
+TortoiseBots::CampFeaturePick PickFeatureFor(Player* bot, GameObject* fire, std::string const& wanted)
 {
     std::vector<TortoiseBots::CampFeatureKit> const& kits = sCampMgr.GetFeatureKits();
+    if (!wanted.empty())
+        return TortoiseBots::PickNamedCampFeature(kits,
+            [bot](uint32_t skill) -> uint32_t { return bot->GetSkillValue(skill); }, RaceBitMask(bot), ReadFireFeatures(fire), wanted);
     return TortoiseBots::PickCampFeature(kits, [bot](uint32_t skill) -> uint32_t { return bot->GetSkillValue(skill); },
         RaceBitMask(bot), ReadFireFeatures(fire));
 }
@@ -824,15 +828,19 @@ namespace
 
         while (order.next < order.bots.size())
         {
+            std::string const wanted = order.next < order.wanted.size() ? order.wanted[order.next] : std::string();
             Player* bot = ObjectAccessor::FindPlayer(order.bots[order.next++]);
             PlayerbotAI* ai = bot ? GET_PLAYERBOT_AI(bot) : nullptr;
             if (!ai || !InOrderReach(bot, master) || bot->GetDistance(fire) > TortoiseBots::CAMP_ORDER_BOT_RANGE_YD)
                 continue;
-            TortoiseBots::CampFeaturePick const pick = PickFeatureFor(bot, fire);
+            TortoiseBots::CampFeaturePick const pick = PickFeatureFor(bot, fire, wanted);
             uint32 const cooldownMs = pick.verdict == TortoiseBots::CampFeatureVerdict::Place ? FeatureCooldownMs(bot, pick.index) : 0;
             if (pick.verdict != TortoiseBots::CampFeatureVerdict::Place || cooldownMs)
             {
-                std::string const reply = FeatureReply(pick.verdict, cooldownMs);
+                std::string reply = FeatureReply(pick.verdict, cooldownMs);
+                if (!wanted.empty() && !cooldownMs)
+                    reply = pick.verdict == TortoiseBots::CampFeatureVerdict::NoSkill ? "I cannot place " + wanted
+                        : pick.verdict == TortoiseBots::CampFeatureVerdict::NothingNew ? wanted + " is here already" : reply;
                 if (!reply.empty())
                     ai->TellPlayer(master, reply);
                 continue;
@@ -851,7 +859,7 @@ namespace
     }
 }
 
-bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::string& code, std::string& detail)
+bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::vector<std::string> const& wanted, std::string& code, std::string& detail)
 {
     if (!sPlayerbotAIConfig.campEnabled)
     {
@@ -880,9 +888,16 @@ bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::stri
     }
 
     std::vector<Player*> party;
-    for (Player* bot : bots)
-        if (GET_PLAYERBOT_AI(bot) && InOrderReach(bot, master))
-            party.push_back(bot);
+    std::vector<std::string> partyWanted;
+    for (bool const chosen : { true, false })
+        for (size_t i = 0; i < bots.size(); ++i)
+        {
+            std::string const feature = i < wanted.size() ? wanted[i] : std::string();
+            if (feature.empty() == chosen || !GET_PLAYERBOT_AI(bots[i]) || !InOrderReach(bots[i], master))
+                continue;
+            party.push_back(bots[i]);
+            partyWanted.push_back(feature);
+        }
     if (party.empty())
     {
         code = "no-bot";
@@ -894,6 +909,7 @@ bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::stri
     order.master = master->GetGUID();
     for (Player* bot : party)
         order.bots.push_back(bot->GetGUID());
+    order.wanted = std::move(partyWanted);
 
     std::lock_guard<std::mutex> lock(s_orderMutex);
     auto const running = s_orders.find(master->GetGUID().GetCounter());
@@ -905,6 +921,7 @@ bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::stri
         if (lighter && std::find(order.bots.begin(), order.bots.end(), old.active) != order.bots.end())
         {
             old.bots = std::move(order.bots);
+            old.wanted = std::move(order.wanted);
             old.next = 0;
             old.activeCommandSeq = TortoiseBots::h3::LastCommandSeq(old.active);
             detail = lighter->GetName() + " lights a fire";

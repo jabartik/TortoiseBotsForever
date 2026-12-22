@@ -386,6 +386,45 @@ inline std::string ScopeName(bool single, std::string_view botName)
 // How the live half runs the intent: Order queues one h3 order per scope bot, Interrupt picks one bot (tactics::PickInterruptBot) and queues there,
 // FocusSkull queues a focus order, ComeAt a come order at the requester's spot, CcClear runs h8::ClearCcOrder, CcMark assigns a crowd-control mark
 // (h8::ApplyCcOrder), Toggle sets a host toggle now (tactics::ApplyToggle), Unsupported answers Err unsupported.
+// One bot of a `campfire` order and the camp upgrade the player chose for it (empty: the bot's own pick).
+struct CampfireChoice
+{
+    std::string bot;
+    std::string feature;
+};
+
+// `Bot1 Bot2` names bots; `Bot1=Rock Garden; Bot2` also chooses upgrades (their names hold spaces, so ';' parts the bots).
+inline std::vector<CampfireChoice> ParseCampfireChoices(std::string_view option)
+{
+    auto trim = [](std::string_view text)
+    {
+        while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
+            text.remove_prefix(1);
+        while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
+            text.remove_suffix(1);
+        return text;
+    };
+    bool const chosen = option.find_first_of("=;") != std::string_view::npos;
+    std::string_view const separators = chosen ? ";" : " \t,";
+    std::vector<CampfireChoice> out;
+    while (!option.empty())
+    {
+        std::size_t const end = option.find_first_of(separators);
+        std::string_view const part = trim(option.substr(0, end));
+        option.remove_prefix(end == std::string_view::npos ? option.size() : end + 1);
+        std::size_t const eq = part.find('=');
+        std::string_view const bot = trim(part.substr(0, eq));
+        if (bot.empty())
+            continue;
+        CampfireChoice choice;
+        choice.bot = std::string(bot);
+        if (eq != std::string_view::npos)
+            choice.feature = std::string(trim(part.substr(eq + 1)));
+        out.push_back(std::move(choice));
+    }
+    return out;
+}
+
 enum class ExecKind
 {
     Order,

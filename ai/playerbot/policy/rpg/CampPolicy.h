@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -343,6 +344,41 @@ inline CampFeaturePick PickCampFeature(std::vector<CampFeatureKit> const& kits, 
     else
         out.verdict = CampFeatureVerdict::NoFreeSlot;
     return out;
+}
+
+inline bool CampFeatureNameIs(std::string const& name, std::string const& wanted)
+{
+    if (name.empty() || name.size() != wanted.size())
+        return false;
+    for (size_t i = 0; i < name.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(name[i])) != std::tolower(static_cast<unsigned char>(wanted[i])))
+            return false;
+    return true;
+}
+
+// The feature the player chose for this bot by name, under the same rules as the bot's own pick. NoSkill when the bot cannot
+// place a feature of that name.
+template <typename SkillRankFn>
+inline CampFeaturePick PickNamedCampFeature(std::vector<CampFeatureKit> const& kits, SkillRankFn skillRank, uint64_t raceBit,
+    CampFeatureFacts const& facts, std::string const& wanted)
+{
+    CampFeaturePick best;
+    for (size_t i = 0; i < kits.size(); ++i)
+    {
+        if (!CampFeatureNameIs(kits[i].name, wanted))
+            continue;
+        // The whole list stays in view, so a standing upgrade of the feature still counts; only this one may be picked.
+        std::vector<CampFeatureKit> only = kits;
+        for (size_t j = 0; j < only.size(); ++j)
+            if (j != i)
+                only[j].placementSpell = 0;
+        CampFeaturePick const pick = PickCampFeature(only, skillRank, raceBit, facts);
+        if (pick.verdict == CampFeatureVerdict::Place)
+            return pick;
+        if (pick.verdict != CampFeatureVerdict::NoSkill)
+            best = pick;
+    }
+    return best;
 }
 
 // Picks a horizontal distance in front of the caster so the 3D distance to (fx, fy, groundZ) fits inside [minRange, maxRange].

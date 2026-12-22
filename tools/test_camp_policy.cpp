@@ -259,6 +259,25 @@ int main()
         AdjustFirePlaceOffset(2.0f, 3.0f, 2.7f, h, dz);
         assert(std::fabs(h - 2.5f) < 0.001f && dz == 0.0f);
 
+        // The upgrade a player chose by name.
+        {
+            std::vector<CampFeatureKit> nk = {
+                { 1, 2001, 186, 1, 0, 100, false, { 0, 0 }, 0, "Lodestone" },
+                { 2, 2002, 186, 150, 0, 101, false, { 100, 0 }, 0, "Molten Foundry" },
+                { 4, 2004, 182, 1, 0, 200, false, { 0, 0 }, 0, "Rock Garden" },
+            };
+            auto rank = [](uint32_t id) -> uint32_t { return id == 186 ? 300 : id == 182 ? 50 : 0; };
+            CampFeatureFacts none; none.limit = 3;
+            CampFeaturePick n = PickNamedCampFeature(nk, rank, 1, none, "rock garden");
+            assert(n.verdict == CampFeatureVerdict::Place && n.index == 2);
+            assert(PickCampFeature(nk, rank, 1, none).index == 1);
+            assert(PickNamedCampFeature(nk, rank, 1, none, "Anvil").verdict == CampFeatureVerdict::NoSkill);
+            CampFeatureFacts foundry; foundry.limit = 3; foundry.placed = 1; foundry.objects = { 101 };
+            assert(PickNamedCampFeature(nk, rank, 1, foundry, "Lodestone").verdict == CampFeatureVerdict::NothingNew);
+            CampFeatureFacts fullFire; fullFire.limit = 3; fullFire.placed = 3; fullFire.objects = { 7, 8, 9 };
+            assert(PickNamedCampFeature(nk, rank, 1, fullFire, "Rock Garden").verdict == CampFeatureVerdict::NoFreeSlot);
+        }
+
         // Camp summary formatting (#1311): Mining 300 + Cooking 120 -> "Journeyman fire · Molten Foundry T3"
         std::vector<CampFireKit> fkits = {
             { CAMP_FIRE_SPELL_BASIC, 1001, 0, 185, 1 },

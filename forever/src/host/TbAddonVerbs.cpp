@@ -129,7 +129,10 @@ void AppendDynamicVerbCaps(std::vector<std::string>& caps)
     if (player::dungeontele::Enabled())
         caps.push_back("dungeon-teleport");
     if (tbhost::camp::Enabled())
+    {
         caps.push_back("campfire");
+        caps.push_back("campfire-pick");
+    }
 }
 
 } // namespace addonverbs
