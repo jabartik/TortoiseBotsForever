@@ -61,6 +61,12 @@ namespace ai
         std::future_status wait_for(std::chrono::seconds const& timeout) const { return future_.wait_for(timeout); }
         PartitionedTravelList get() { return future_.get(); }
         std::uint64_t generation() const { return generation_; }
+        // Release the future without destroying it: callers moving a still-running
+        // search to a retired list avoid the destructor's wait on the world thread.
+        std::future<PartitionedTravelList> TakeFuture()
+        {
+            return std::exchange(future_, std::future<PartitionedTravelList>());
+        }
 
     private:
         std::future<PartitionedTravelList> future_;
