@@ -86,8 +86,8 @@ int DatabaseWorkerCount()
 void StartGroupRowRead(uint32_t guidLow)
 {
     g_rowReads[guidLow] = AsyncRowRead{};
-    g_rowCallbacks.AddCallback(CharacterDatabase.AsyncQuery(
-        ("SELECT COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member` WHERE `memberGuid` = " + std::to_string(guidLow)).c_str())
+    g_rowCallbacks.AddCallback(TbCharStore::QueryAsync(
+        "SELECT COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member` WHERE `memberGuid` = " + std::to_string(guidLow))
         .WithCallback([guidLow](QueryResult result)
         {
             auto read = g_rowReads.find(guidLow);
@@ -1061,14 +1061,20 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
     QueryResult const character = TbCharStore::Query(
         "SELECT COUNT(*), COALESCE(MAX(`account`), 0) FROM `characters` WHERE `guid` = " + std::to_string(guidLow));
     if (!character)
+    {
+        entry.nextCheck = quick;
         return false;
+    }
     bool const characterExists = character->Fetch()[0].GetUInt64() != 0;
     uint32_t const accountId = characterExists ? static_cast<uint32_t>(character->Fetch()[1].GetUInt64()) : 0;
 
     if (!characterExists)
     {
         if (hasLedger && now - static_cast<time_t>(hiredAt) < kCreationSettleSec)
+        {
+            entry.nextCheck = quick;
             return false; // the creation's commit may still land
+        }
         HireWrite("DELETE FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
         return true;
     }
@@ -1082,6 +1088,7 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
             TC_LOG_ERROR("tortoisebots", "TortoiseBots: the auctions of dismissed hire {} could not be read; leaving the character in place", guidLow);
             return true;
         }
+        entry.nextCheck = quick;
         return false;
     }
     if (auctions->Fetch()[0].GetUInt64() != 0)
@@ -1116,6 +1123,18 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
         entry.settleSince = now;
         entry.episodeStart = 0;
         entry.nextCheck = quick;
+        if (action == DeletionAction::DropStaleRow)
+        {
+            // A drop that did not take (the row is read again after it) is warned about once and then retried slowly.
+            if (entry.staleRowDropped)
+            {
+                if (!entry.staleRowLogged)
+                    TC_LOG_WARN("tortoisebots", "TortoiseBots: the stale group row of dismissed hire {} is still there after it was removed; trying again every {} s", guidLow, kDeletionHoldRetrySeconds);
+                entry.staleRowLogged = true;
+                entry.nextCheck = tick + std::chrono::seconds(kDeletionHoldRetrySeconds);
+            }
+            entry.staleRowDropped = true;
+        }
         if (action == DeletionAction::RemoveFromGroup)
             liveGroup->RemoveMember(guid);
         else

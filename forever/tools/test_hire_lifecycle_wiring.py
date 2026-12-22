@@ -78,10 +78,13 @@ def main():
               needle + " runs only after the ledger, managed-account and ownership checks (a transferred character is never touched)")
     check(process_body.index("DecideDeletionStep(facts)") < process_body.index("SELECT COUNT(*), COALESCE(MAX(`account`), 0)"),
           "the quick waits return before the validation reads")
-    check("AsyncQuery(" in lifecycle and "g_rowCallbacks.ProcessReadyCallbacks();" in lifecycle,
+    check("TbCharStore::QueryAsync(" in lifecycle and "AsyncQuery(" not in lifecycle.replace("QueryAsync(", ""), "the async read goes through the guarded store helper")
+    check("AsyncQuery(" in read("forever/src/host/TbCharStore.h") and "g_rowCallbacks.ProcessReadyCallbacks();" in lifecycle,
           "the row is read through the async queue, the answer comes in the world tick")
+    check("staleRowLogged" in process_body and "entry.nextCheck = quick;\n        return false;\n    }\n    bool const characterExists" in process_body,
+          "a failed character read waits the quick interval; a stale row that did not go warns once and retries slowly")
     check("COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member`" in lifecycle, "the row read is an aggregate: no answer is a failed read")
-    check("COUNT(*), COALESCE(MAX(`account`), 0) FROM `characters`" in process_body and "if (!character)\n        return false;" in process_body,
+    check("COUNT(*), COALESCE(MAX(`account`), 0) FROM `characters`" in process_body and "if (!character)\n    {\n        entry.nextCheck = quick;\n        return false;" in process_body,
           "a failed character read never counts as gone")
     # The ledger row goes only after a later read shows the character row gone.
     delete_at = process_body.index("Player::DeleteFromDB(")

@@ -172,6 +172,8 @@ private:
         time_t settleSince = 0;
         time_t episodeStart = 0;
         bool holdLogged = false;
+        bool staleRowDropped = false;
+        bool staleRowLogged = false;
         std::chrono::steady_clock::time_point nextCheck{};
     };
 

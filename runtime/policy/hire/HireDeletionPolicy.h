@@ -54,7 +54,9 @@ inline HireDeletionDecision DecideHireDeletion(bool hireLedgerRow, bool accountI
 //   Verify  - after the delete, read until the character row is gone; only then the ledger row goes.
 // Every "not now" is the same answer: keep the ledger row and try again (Wait soon, Hold in 30 s, Keep: next start).
 // The group mutations (RemoveFromGroup, DropStaleRow) and Delete run only after the ledger, managed-account and
-// ownership checks; there is no other path to DeleteFromDB or RemoveMember.
+// ownership checks. Of a dismissed hire this is the only path to DeleteFromDB and to a RemoveMember; the others are
+// DeleteUnclaimed (a hire that never came up, TbHireProvision.cpp) and Dismiss / BotMgr::OnPlayerLogout (the party leave
+// at the logout, before any of this).
 constexpr int kDeletionSettleSeconds = 2;
 constexpr int kDeletionExtraWorkerWaitSeconds = 5;
 constexpr int kDeletionHoldRetrySeconds = 30;
