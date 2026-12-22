@@ -91,7 +91,7 @@ namespace ai
 
         // Penqle's CreatureInfo has npc_flags (lowercase + underscore); cmangos has npc_flags.
         bool HasNpcFlag(NPCFlags flag) { return IsCreature() && GetCreatureTemplate()->npcflag & flag; }
-        bool isGoType(GameobjectTypes type) { return IsGameObject() && GetGameObjectTemplate()->type == type; }
+        bool isGoType(GameobjectTypes type) { GameObjectTemplate const* info = GetGameObjectTemplate(); return info && info->type == type; }
 
         const FactionTemplateEntry* GetFactionTemplateEntry() const;
         const ReputationRank GetReactionTo(const GuidPosition& other, uint32 instanceId) const;
