@@ -2322,6 +2322,9 @@ struct OwnUnitFact
     // formationRead true is a read unit in none, while formationRead false is not read.
     std::uint64_t formation = 0;
     bool formationRead = false;
+    // The spawn id of the leader of the formation it walks in (0: none or not read): stable when the leader's corpse
+    // despawns and `formation` changes from the leader's guid to a spawn tag.
+    std::uint32_t formationLeaderSpawn = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     std::uint32_t health = 0;    // its health, in percentage points, like a step unit's (UnitFact::health)
     bool hostile = false;
@@ -35238,10 +35241,23 @@ inline bool StepFightUnreadHolds(Run const& r, OwnUnitFact const& u)
 inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const UnitFact& u);
 inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitFact& u);
 
+// The formation facts of a record unit on a stand-pull pull row (host glue, ReadStep). `handle` is what the host's formation
+// read answers for the unit, `inGroup` whether the unit has a formation group at all. A creature in no group is read as a
+// formation of one (its own handle), which StepFightReleasedForeign would take for another pack's formation at any distance:
+// such a unit reads formation 0 with formationRead true ("read, none"). `leaderSpawn` is the group leader's spawn id.
+inline void FillStepFightFormation(OwnUnitFact& u, bool inGroup, std::uint64_t handle, std::uint32_t leaderSpawn)
+{
+    u.formation = inGroup ? handle : 0;
+    u.formationLeaderSpawn = inGroup ? leaderSpawn : 0;
+    u.formationRead = true;
+}
+
 inline bool StepFightRecordForeign(const Run& r, std::uint64_t guid); // defined below (the stand-pull foreign formations)
 // A record unit the row's own fight drew that is none of the row's: not in its reads, its pack, its spawns or its own
 // formations, out of combat and not fleeing, evading, a runner or a summon, and either another formation's on a
-// stand-pull pull row, a later row's at the spot it stands, or a read-none unit standing beyond the row's own pack.
+// stand-pull pull row, a later row's at the spot it stands, or a read-none unit (a spawn of no formation) standing
+// farther than the assist radius alone from the home of every own spawn of the row (the homes already span the pack, so
+// the row's radius is not added; an unread home or an assist radius of 0 releases nothing).
 inline bool StepFightReleasedForeign(const Run& r, Facts const& f, OwnUnitFact const& u)
 {
     if (!u.guid || u.state != OwnUnitState::Alive || f.anyInCombat)
@@ -35271,15 +35287,30 @@ inline bool StepFightReleasedForeign(const Run& r, Facts const& f, OwnUnitFact c
         if (std::find(f.standPullOwnSpawns.begin(), f.standPullOwnSpawns.end(), u.spawnId) != f.standPullOwnSpawns.end())
             return false;
     }
-    if (StandPullPullRow(r) && r.standPullOwnStep == r.step && !f.standPullOwnRead.empty() && u.formation &&
-        !r.standPullOwn.count(u.formation))
+    // A listed kill_first unit is the row's. So is a member of an own formation, also after its leader's corpse despawned
+    // (the handle then changes to a spawn tag, so the leader's spawn id is the stable key).
+    if (KillFirstEntry(r, u.entry))
+        return false;
+    if (u.formation && r.standPullOwn.count(u.formation))
+        return false;
+    if (u.formationLeaderSpawn)
+    {
+        for (std::vector<std::uint32_t> const* own : {&r.standChaseOwnFormations, &f.standPullOwnFormations})
+            if (std::find(own->begin(), own->end(), u.formationLeaderSpawn) != own->end())
+                return false;
+    }
+    if (StandPullPullRow(r) && r.standPullOwnStep == r.step && !f.standPullOwnRead.empty() && !f.standPullOwnUnread &&
+        u.formation && !r.standPullOwn.count(u.formation))
         return true;
     if (r.plan && !ai::StepOwnsUnit(*s, u.entry, u.x, u.y, u.z) &&
         ai::OwnedByLaterStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team))
         return true;
     if (u.spawnId && u.formationRead && !u.formation && !f.stepPackSpawns.empty())
     {
-        float const reach = s->radius + f.standAssistRadiusYd;
+        // The distance is measured from every own spawn HOME, so the row's radius (the pack's size) is not added again.
+        float const reach = f.standAssistRadiusYd;
+        if (reach <= 0.0f)
+            return false;
         for (PackSpawnFact const& p : f.stepPackSpawns)
         {
             float hx = 0.0f, hy = 0.0f;

@@ -71675,7 +71675,7 @@ static void TestStandPullReleasedForeignFightRecord()
         }
         {
             OwnUnitFact u = Held(0x71, 8929, 100);
-            u.x = 10.0f;
+            u.x = 6.0f;
             u.spawnId = 20047217;
             u.formation = 0;
             u.formationRead = true;
@@ -71699,12 +71699,177 @@ static void TestStandPullReleasedForeignFightRecord()
             CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
         }
     }
+    // 7. The unit exactly as the host reports an ungrouped creature (FillStepFightFormation: formation 0, read), against the
+    // assist radius (10 yd) alone from the own spawn's home: 9 yd holds, exactly 10 holds, 15.8 yd is released.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        auto ungrouped = [](float x)
+        {
+            OwnUnitFact u = Held(0x71, 8929, 100);
+            u.x = x;
+            u.spawnId = 20047217;
+            FillStepFightFormation(u, false, 0x71, 0); // the host's own-handle answer for a creature in no group
+            return u;
+        };
+        auto withHome = [&](float x, float assist)
+        {
+            Facts g = baseFacts();
+            g.standAssistRadiusYd = assist;
+            PackSpawnFact own = Spawn(0x201, 11368, false);
+            own.spawnId = 20047001;
+            own.homeRead = true;
+            own.homeX = 0.0f;
+            own.homeY = 0.0f;
+            g.stepPackSpawns = {own};
+            g.stepFightUnits = {ungrouped(x)};
+            return g;
+        };
+        {
+            OwnUnitFact u = ungrouped(9.0f);
+            CHECK(u.formation == 0 && u.formationRead && u.formationLeaderSpawn == 0);
+        }
+        {
+            Facts g = withHome(9.0f, 10.0f);
+            CHECK(StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+        }
+        {
+            Facts g = withHome(10.0f, 10.0f);
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+        }
+        {
+            Facts g = withHome(15.8f, 10.0f);
+            CHECK(StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+            CHECK(!StepFightRecordHolds(r, g, g.stepFightUnits[0]));
+        }
+        {
+            Facts g = withHome(15.8f, 0.0f);
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+        }
+        {
+            Facts g = withHome(15.8f, 10.0f);
+            g.stepPackSpawns[0].homeRead = false; // an own home not read: nothing is released
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+            g.stepPackSpawns.push_back(g.stepPackSpawns[0]);
+            g.stepPackSpawns[0].homeRead = true;  // one home read far away, one unread
+            CHECK(!StepFightReleasedForeign(r, g, g.stepFightUnits[0]));
+        }
+    }
+    // 8. A member of an own formation whose leader's corpse despawned (the handle turned into a spawn tag): it holds. The
+    // same on a tick an own formation is unread.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        r.standChaseOwnStep = r.step;
+        r.standChaseOwnFormations = {20045880};
+        Facts f = baseFacts();
+        OwnUnitFact escort = Held(0x72, 8895, 100);
+        escort.x = 30.0f;
+        escort.spawnId = 20045881;
+        FillStepFightFormation(escort, true, (std::uint64_t(1) << 62) | 20045880, 20045880);
+        f.stepFightUnits = {escort};
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightHoldPick(r, f) == &f.stepFightUnits[0]);
+        // Another pack's escort (leader not an own formation) is released.
+        OwnUnitFact other = escort;
+        other.formationLeaderSpawn = 20045999;
+        other.formation = (std::uint64_t(1) << 62) | 20045999;
+        f.stepFightUnits = {other};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        // ... but not on a tick an own formation is unread.
+        f.standPullOwnUnread = true;
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+    }
+    // 9. A unit of the plan's kill_first list is never foreign.
+    {
+        DungeonPlan plan = standPlan();
+        plan.killFirst = {8892};
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        Facts f = baseFacts();
+        OwnUnitFact u = Held(0x71, 8892, 100);
+        u.x = 30.0f;
+        u.spawnId = 20047786;
+        FillStepFightFormation(u, true, 900, 0);
+        f.stepFightUnits = {u};
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+        plan.killFirst.clear();
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+    }
+    // 10. An own-formation unit standing in a later row's spot is not released by the later-row rule.
+    {
+        DungeonPlan plan;
+        PlanStep mover = Step(PlanStepKind::Move, -10.0f, 0.0f, 0.0f);
+        mover.leg = 0;
+        PlanStep pull = PullStep(0.0f, {11368}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 4.0f;
+        PlanStep boss = Step(PlanStepKind::Boss, 60.0f, 0.0f, 0.0f);
+        boss.leg = 0;
+        boss.entry = 8892;
+        boss.radius = 10.0f;
+        plan.steps = {mover, pull, boss};
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        Facts f = baseFacts();
+        OwnUnitFact u = Held(0x71, 8892, 100);
+        u.x = 60.0f;
+        u.spawnId = 20047786;
+        FillStepFightFormation(u, true, 100, 0);
+        f.stepFightUnits = {u};
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+        // The same unit in a formation of another pack is released there.
+        f.stepFightUnits[0].formation = 900;
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+    }
+    // 11. A second pull round after a wipe return: the run's own-row records are rebuilt, the unit read in none far from the
+    // own homes is released again and an own-formation survivor holds again.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        Facts f = baseFacts();
+        PackSpawnFact own = Spawn(0x201, 11368, false);
+        own.spawnId = 20047001;
+        own.homeRead = true;
+        own.homeX = 0.0f;
+        own.homeY = 0.0f;
+        f.stepPackSpawns = {own};
+        OwnUnitFact moira = Held(0x71, 8929, 100);
+        moira.x = 15.8f;
+        moira.spawnId = 20047217;
+        FillStepFightFormation(moira, false, 0x71, 0);
+        OwnUnitFact survivor = Held(0x72, 11368, 100);
+        survivor.x = 5.0f;
+        survivor.spawnId = 20047002;
+        FillStepFightFormation(survivor, true, 100, 0);
+        f.stepFightUnits = {moira, survivor};
+        for (int round = 0; round < 2; ++round)
+        {
+            CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+            CHECK(!StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+            CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[1]));
+            CHECK(StepFightHoldPick(r, f) == &f.stepFightUnits[1]);
+            // The wipe return: the party is back at the stand, the row's records start again.
+            r.standPullOwn.clear();
+            r.standPullOwnStep = static_cast<std::size_t>(-1);
+            r.stepFightLast.clear();
+            r.standChaseOwnStep = static_cast<std::size_t>(-1);
+            ownRow(r);
+        }
+    }
     // 6. StandPullOwnSpawnsDead with the row out of sight and a released unit alive: complete.
     {
         DungeonPlan plan = standPlan();
         Run r = Start(&plan, 1);
         ownRow(r);
-        r.standPullForeign[0x6b] = 900;
         Facts f = baseFacts();
         f.seen = false;
         f.leadX = -10.0f;

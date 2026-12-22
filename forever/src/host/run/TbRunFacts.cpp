@@ -4130,8 +4130,11 @@ void ReadStep(Ctx& c, Facts& f)
                             fact.spawnId = creature->GetSpawnId();
                             if (DungeonRun::StandPullPullRow(run))
                             {
-                                fact.formation = FormationOf(c, creature);
-                                fact.formationRead = true;
+                                // FormationOf gives a creature in no group a formation of one: the fill keeps that out of
+                                // the fact (see DungeonRun::FillStepFightFormation).
+                                CreatureGroup* const formationGroup = creature->GetFormation();
+                                DungeonRun::FillStepFightFormation(fact, formationGroup != nullptr, FormationOf(c, creature),
+                                    formationGroup ? std::uint32_t(formationGroup->GetLeaderSpawnId()) : 0);
                             }
                         }
                     }
