@@ -2850,7 +2850,12 @@ def apply_migration(rows, units, text, name, source='<migration>', creatures=Non
     a plain INSERT there raises, since the server would not load it. A ROLLBACK puts the rows back to the BEGIN: the server keeps
     only the committed ones, so the overlay never validates rows a rolled-back migration left behind (TBF #1098). Savepoints are
     not modelled: `ROLLBACK TO` raises. A file that ends inside an open transaction raises too: the client discards that
-    transaction, so none of its writes load. `creatures` maps a spawn guid to its {id, z} for a creature-table guard."""
+    transaction, so none of its writes load. `creatures` maps a spawn guid to its {id, z} for a creature-table guard;
+    when omitted for a shipped plan, its committed spawn list's positions are used."""
+    if creatures is None:
+        shipped_plan = shipped().get(name)
+        if shipped_plan is not None:
+            creatures = _creature_state_for(shipped_plan[1])
     return _apply_migration_statements(rows, units, _split_sql_statements(text), name, source, creatures=creatures)
 
 
