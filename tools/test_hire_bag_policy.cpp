@@ -78,6 +78,12 @@ int main()
     CHECK(AuditMaySwapBag(false, true));
     CHECK(AuditMaySwapBag(true, false));
 
+    // Selling: a hire sells no bound item; a looted unbound item sells as before; pool bots, alts, key off as before.
+    CHECK(HireSaleRefused(true, true, true));
+    CHECK(!HireSaleRefused(true, true, false));      // a looted grey item
+    CHECK(!HireSaleRefused(true, false, true));
+    CHECK(!HireSaleRefused(false, true, true));
+
     // The upkeep runs only while provisioning, only for a hire, only with the key on, and once.
     CHECK(HireUpkeepRuns(true, true, true, 0));
     CHECK(!HireUpkeepRuns(false, true, true, 0));    // key off: today's upkeep

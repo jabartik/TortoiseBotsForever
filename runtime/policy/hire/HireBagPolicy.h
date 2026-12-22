@@ -56,6 +56,13 @@ inline bool MayDropStarterAmmo(bool usableByFinalWeapon)
     return !usableByFinalWeapon;
 }
 
+// What a hire is given at the hire is bound to it when it is given, and a hire sells no bound item, by himself or by
+// order. What he loots unbound (grey, green) sells as before. Pool bots, alts and the key off are asked nothing.
+inline bool HireSaleRefused(bool keyOn, bool hired, bool bound)
+{
+    return keyOn && hired && bound;
+}
+
 // The upkeep runs for a hire only while the hire is being provisioned (`why` is "hire") and only with the key on.
 inline bool HireUpkeepRuns(bool keyOn, bool hired, bool provisioning, std::uint32_t given)
 {

@@ -130,6 +130,14 @@ class PoolBagWiring(unittest.TestCase):
         explicit = body(equip, "bool EquipAction::Execute(", "bool EquipUpgradesAction::Execute(")
         self.assertNotIn("AuditMaySwapBag", explicit)
 
+    def test_a_hire_sells_no_bound_item(self):
+        sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor",
+            "if (!vendor)")
+        self.assertIn("HireSaleRefused(sPlayerbotAIConfig.hireBagsByLevel", sell)
+        self.assertIn("item->IsSoulBound()", sell)
+        self.assertIn("I cannot sell that: it is bound to me.", sell)
+        self.assertIn("HireSaleRefused", HIRE_POLICY)
+
     def test_sale_is_not_guarded_and_pool_path_is_unchanged(self):
         self.assertNotIn("IsGivenHireBag", SELL)
         self.assertNotIn("TbPoolBags", SELL)

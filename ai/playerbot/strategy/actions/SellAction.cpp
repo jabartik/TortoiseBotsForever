@@ -17,6 +17,7 @@
 #include "../../../runtime/ClaimLifecycle.h"
 #include "../../../runtime/HireLifecycle.h"
 #include "../../../runtime/policy/hire/ClaimedBotPolicy.h"
+#include "../../../runtime/policy/hire/HireBagPolicy.h"
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
@@ -482,6 +483,15 @@ bool SellAction::Sell(Player* requester, Item* item, Creature* vendor, uint32 ma
     // A dungeon run's given item is never sold: the run takes it back.
     if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
         return false;
+    // A hire sells no bound item (#1314), by himself or by order; what he looted unbound sells as before.
+    if (item && TortoiseBots::hirebags::HireSaleRefused(sPlayerbotAIConfig.hireBagsByLevel,
+            TortoiseBots::HireLifecycle::Instance().IsHired(ai->GetBot()->GetGUID()), item->IsSoulBound()))
+    {
+        if (requester && requester->GetSession() && !requester->GetSession()->IsBot())
+            ai->TellPlayer(requester, "I cannot sell that: it is bound to me.",
+                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        return false;
+    }
     // A guild order's protected items are never sold: quality and vendor
     // filters bypass usage, so the check repeats the keep set here.
     if (item && ai->GetBot()->GetGuildId() && GuildOrderConsumesItem(ai->GetBot(), item->GetEntry()))
