@@ -968,7 +968,7 @@ public:
     time_t GetCombatStartTime() const;
     // Mage area spells: the fight is past its opener (one clock per fight, not restarted by pull orders or re-entry).
     bool MageAreaOpenerOver() const { return mageFightClock_.OpenerOver(time(0)); }
-    void TouchMageFightClock() { mageFightClock_.Touch(time(0)); }
+    void ObserveMageFightClock();
 
     void OnCombatStarted();
     void OnCombatEnded();
@@ -1435,6 +1435,7 @@ protected:
     void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
     ai::PullJoinWindow pullWindow_; // see StartPullWindow
+    ai::MageFightObserveGate mageFightObserveGate_;
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold

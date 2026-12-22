@@ -86,10 +86,67 @@ int main()
         CHECK(!c.OpenerOver(1000));
         CHECK(c.Elapsed(1000) == 0);
     }
-    // Relevance order for frost: 4 -> flamestrike first, 5 and 8 -> blizzard first.
-    CHECK(!FrostBlizzardOutranksFlamestrike(4));
-    CHECK(FrostBlizzardOutranksFlamestrike(5));
-    CHECK(FrostBlizzardOutranksFlamestrike(8));
+    // Frost packs: the Blizzard row applies from 5 targets (4 stays Flamestrike first).
+    CHECK(kFrostBlizzardPackTargets == 5);
+
+    // Group fight. Tank in combat, mage idle 10 s, then ready: Blizzard allowed at once.
+    {
+        MageFightMemberFacts tank;
+        tank.alive = tank.sameMap = tank.inCombat = tank.enemyAttacksMember = true;
+        tank.distance = 20.0f;
+        MageFightClock c;
+        for (std::time_t t = 100; t <= 111; ++t)
+        {
+            CHECK(MageFightObserved(false, &tank, 1));
+            c.Touch(t);
+        }
+        CHECK(c.OpenerOver(111)); // the mage was idle (not in combat) the whole time
+    }
+    // Tank fights 100 yd away: not this mage's fight.
+    {
+        MageFightMemberFacts tank;
+        tank.alive = tank.sameMap = tank.inCombat = tank.enemyAttacksMember = true;
+        tank.distance = 100.0f;
+        CHECK(!MageFightObserved(false, &tank, 1));
+    }
+    // A player of the group fights alone: same fight.
+    {
+        MageFightMemberFacts player;
+        player.alive = player.sameMap = player.inCombat = player.enemyAttacksMember = true;
+        player.distance = 30.0f;
+        CHECK(MageFightObserved(false, &player, 1));
+    }
+    // Pull order given, nobody hit yet: no member in combat, clock not started.
+    {
+        MageFightMemberFacts tank;
+        tank.alive = tank.sameMap = true;
+        tank.distance = 10.0f;
+        MageFightClock c;
+        CHECK(!MageFightObserved(false, &tank, 1));
+        CHECK(!c.OpenerOver(150) && c.start == 0);
+    }
+    // Other map / dead / no enemy on a member: no fight. The mage's own combat always counts.
+    {
+        MageFightMemberFacts m;
+        m.alive = m.sameMap = m.inCombat = m.enemyAttacksMember = true;
+        m.distance = 5.0f;
+        MageFightMemberFacts other = m; other.sameMap = false;
+        MageFightMemberFacts dead = m; dead.alive = false;
+        MageFightMemberFacts calm = m; calm.enemyAttacksMember = false;
+        CHECK(!MageFightObserved(false, &other, 1));
+        CHECK(!MageFightObserved(false, &dead, 1));
+        CHECK(!MageFightObserved(false, &calm, 1));
+        CHECK(MageFightObserved(true, &other, 1));
+        CHECK(!MageFightObserved(false, nullptr, 0)); // solo, not in combat
+    }
+    // Observation gate: at most every 250 ms.
+    {
+        MageFightObserveGate g;
+        CHECK(g.Due(1000));
+        CHECK(!g.Due(1100));
+        CHECK(g.Due(1250));
+        CHECK(!g.Due(1400));
+    }
 
     std::puts("test_mage_fight_clock_policy: ALL PASSED");
     return 0;

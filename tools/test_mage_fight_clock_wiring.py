@@ -18,15 +18,19 @@ class MageFightClockWiringTest(unittest.TestCase):
             self.assertNotIn("GetCombatStartTime", text, name)
             self.assertIn("MageAreaOpenerOver()", text, name)
 
-    def test_clock_is_touched_only_on_real_combat_every_update(self):
+    def test_clock_runs_on_the_group_fight_every_update(self):
         text = (AI / "PlayerbotAI.cpp").read_text()
-        # every UpdateAI, before any early return; the bot's own combat flag is the evidence
+        # UpdateAI calls the observer before any early return (the first update-level statements)
         m = re.search(r"void PlayerbotAI::UpdateAI\(uint32 elapsed, bool minimal\)\s*\{.*?"
-                      r"if \(bot->IsAlive\(\) && bot->IsInCombat\(\)\)\s*TouchMageFightClock\(\);", text, re.S)
+                      r"UpdateCharmedAllyAttackHold\(\);.*?ObserveMageFightClock\(\);", text, re.S)
         self.assertIsNotNone(m)
-        self.assertNotIn("return;", m.group(0).split("UpdateCharmedAllyAttackHold();")[0].split("UpdateAI(")[1])
-        # not from attack or pull orders (OnCombatStarted) nor from action selection (skipped during a channel)
-        self.assertEqual(text.count("TouchMageFightClock();"), 1)
+        self.assertNotIn("return;", m.group(0))
+        # the only writer of the clock; attack and pull orders (OnCombatStarted) and action selection never touch it
+        self.assertEqual(text.count("mageFightClock_.Touch("), 1)
+        obs = text[text.index("void PlayerbotAI::ObserveMageFightClock()"):text.index("void PlayerbotAI::OnCombatStarted()")]
+        self.assertIn("ai::MageFightObserved(false, &facts, 1)", obs)
+        self.assertIn("kMageFightMemberRange", obs)
+        self.assertIn("GetInstanceId()", obs)
 
     def test_pull_orders_do_not_restart_the_fight_clock(self):
         # Pull orders keep restamping "combat start time" (the pull window reads it);

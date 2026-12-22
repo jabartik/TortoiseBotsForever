@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 
@@ -10,7 +11,7 @@ namespace ai
     // on. "Same fight" = less than kMageFightGapSeconds without combat since
     // the last tick in combat. Pull orders and combat re-entries inside a fight
     // only touch the last-seen time; a new fight (a longer gap) starts the
-    // clock again. The shared "combat start time" value is left alone: stuck
+    // clock again. The clock runs on the group's fight (MageFightObserved). The shared "combat start time" value is left alone: stuck
     // guards and the pull window read it and need its restarts.
     //
     // Pure state, no core includes; exercised by tools/test_mage_fight_clock_policy.cpp.
@@ -43,9 +44,48 @@ namespace ai
         }
     };
 
-    // Frost: Blizzard outranks Flamestrike on a pack of kFrostBlizzardPackTargets or more.
-    inline bool FrostBlizzardOutranksFlamestrike(unsigned targets)
+    // What the observer reads about one other group member (PlayerbotAI::ObserveMageFightClock).
+    constexpr float kMageFightMemberRange = 60.0f;
+    constexpr unsigned kMageFightObserveMs = 250;
+
+    struct MageFightMemberFacts
     {
-        return targets >= kFrostBlizzardPackTargets;
+        bool alive = false;
+        bool sameMap = false;           // same map and same instance
+        bool inCombat = false;
+        bool enemyAttacksMember = false; // a living enemy attacks a group member (the member's attackers, or its victim attacks it)
+        float distance = 0.0f;
+    };
+
+    inline bool MemberFightCounts(MageFightMemberFacts const& m)
+    {
+        return m.alive && m.sameMap && m.inCombat && m.enemyAttacksMember && m.distance <= kMageFightMemberRange;
     }
+
+    // The clock runs on the GROUP's fight: the mage in combat, or a member near him fighting an enemy that attacks a member.
+    // A pull order alone (nobody hit yet) is no fight: the tank must have the enemy on him first.
+    inline bool MageFightObserved(bool botInCombat, MageFightMemberFacts const* members, std::size_t count)
+    {
+        if (botInCombat)
+            return true;
+        for (std::size_t i = 0; i < count; ++i)
+            if (MemberFightCounts(members[i]))
+                return true;
+        return false;
+    }
+
+    // At most one observation per kMageFightObserveMs (group members' flags are read, no list is built).
+    struct MageFightObserveGate
+    {
+        bool seen = false;
+        std::uint32_t lastMs = 0;
+        bool Due(std::uint32_t nowMs)
+        {
+            if (seen && static_cast<std::uint32_t>(nowMs - lastMs) < kMageFightObserveMs)
+                return false;
+            seen = true;
+            lastMs = nowMs;
+            return true;
+        }
+    };
 }
