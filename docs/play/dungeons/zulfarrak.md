@@ -78,10 +78,10 @@ Eight boss steps ship; seven were killed. The per-boss rows are the interrupts a
 The event is the one part a player must not improvise:
 
 - The Executioner's Key opens the door at the top of the stairs. The plan opens it, then holds the party with Bly's
-  crew, at the ramp head, radius 8.
+  crew, at the ramp head, radius 4.
 - The script sends its waves up the ramp; the party fights them where it stands, and a hostile that attacks the crew
-  is fought at once. A wave-3 straggler is read out to 50 yards and swept after 120 seconds of a flat phase counter,
-  so the hold can take a while before it moves on.
+  is fought at once. A wave-3 straggler is read out to radius + 10 yards and swept after 120 seconds of a flat phase
+  counter, so the hold can take a while before it moves on.
 - Weegli is the key NPC: the End Door cannot be opened without him. The run pauses at once if he dies, naming him,
   because his respawn is about five hours.
 

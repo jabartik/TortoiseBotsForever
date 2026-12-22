@@ -4672,9 +4672,11 @@ def test_zulfarrak_quest_only_chests():
 ZF_CREW_GUARD_FLAG = 33554432     # ai::kPlanFlagCrewGuard
 ZF_KEY_NPC = 7607                # Weegli Blastfuse: only he opens the End Door, and he respawns in 5 h (18000 s)
 ZF_CREW_GUARD_SQL = os.path.join(ROOT, 'sql', 'world', '2026_12_09_02_tortoisebots_plan_zulfarrak_crew_guard.sql')
+ZF_CREW_GUARD_RADIUS_SQL = os.path.join(ROOT, 'sql', 'world', '2026_12_21_00_tortoisebots_plan_zulfarrak_crew_guard_radius.sql')
 ZF_CREW_MAX_YD = 10.0            # the spot stands within this of every crew point: the party stands with the crew
 ZF_CREW_HOLD_RADIUS = 10.0       # the hold's idle pull reaches the ramp's top, never its foot
 ZF_CREW_MAX_RAMP_YD = 8.0        # the circle may reach this far down the ramp from its head (zf-3, zf-4: radius 30 reached 38 yd down)
+ZF_CREW_MAX_SWEEP_REACH = 12.0   # tier 1 (radius + kHoldSweepReachYd) stays above the ramp's top third: radius 8's 16 yd reached y 1255
 
 
 def test_zulfarrak_crew_guard():
@@ -4687,6 +4689,7 @@ def test_zulfarrak_crew_guard():
         return [f'{os.path.basename(ZF_CREW_GUARD_SQL)} is missing']
     text = open(ZF_CREW_GUARD_SQL, encoding='utf-8').read()
     before, rows = zf_final_rows(skip=('crew_guard',))
+    _plan, after_guard = zf_final_rows(skip=('crew_guard_radius',))
     _plan, final = zf_final_rows()
     for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
         if m.group(1) != 'UPDATE' or m.group(2) != 'ai_dungeon_step':
@@ -4694,7 +4697,7 @@ def test_zulfarrak_crew_guard():
     touched = set((int(a), int(b)) for a, b in re.findall(r"`leg` = (\d+) AND `seq` = (\d+)", text))
     if touched != set(ZF_EVENT_HOLDS):
         problems.append(f'the crew-guard migration writes rows {sorted(touched)}, not {sorted(ZF_EVENT_HOLDS)}')
-    if zf_apply_updates(final, text) != final:
+    if zf_apply_updates(after_guard, text) != after_guard:
         problems.append('the crew-guard migration is not idempotent')
     for stmt in re.findall(r"UPDATE `ai_dungeon_step` SET (.*?)\s+WHERE", text, re.S):
         cols = set(re.findall(r"`(\w+)` =", stmt))
@@ -4747,6 +4750,64 @@ def test_zulfarrak_crew_guard():
     gossip = [k for k, r in final.items() if r['kind'] == 'gossip' and int(r['entry']) == ZF_KEY_NPC]
     if not gossip or min(gossip) <= max(ZF_EVENT_HOLDS):
         problems.append(f'no gossip row of Weegli {ZF_KEY_NPC} after the holds: {gossip}')
+    return problems
+
+
+def test_zulfarrak_crew_guard_radius():
+    """TBF #1265: the crew-guard holds narrow from radius 8 to radius 4. Radius 8 left sweep tier 1 (radius + kHoldSweepReachYd
+    = 16 yd in 3D) reaching the ramp's top third (about y 1255 z 32); radius 4 puts tier 1 at 12 yd (about y 1258) while the crew
+    guard's radius + kCrewNpcOverYd reach still covers every crew point (the farthest of Bly's crew stands 6.1 yd from the spot).
+    The migration writes only radius and comment of the two holds, guarded on the old values, and is idempotent."""
+    problems = []
+    if not os.path.exists(ZF_CREW_GUARD_RADIUS_SQL):
+        return [f'{os.path.basename(ZF_CREW_GUARD_RADIUS_SQL)} is missing']
+    text = open(ZF_CREW_GUARD_RADIUS_SQL, encoding='utf-8').read()
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(1) != 'UPDATE' or m.group(2) != 'ai_dungeon_step':
+            problems.append(f'the crew-guard radius migration does more than UPDATE ai_dungeon_step: {m.group(1)} {m.group(2)}')
+    touched = set((int(a), int(b)) for a, b in re.findall(r"`leg` = (\d+) AND `seq` = (\d+)", text))
+    if touched != set(ZF_EVENT_HOLDS):
+        problems.append(f'the crew-guard radius migration writes rows {sorted(touched)}, not {sorted(ZF_EVENT_HOLDS)}')
+    for stmt in re.findall(r"UPDATE `ai_dungeon_step` SET (.*?)\s+WHERE", text, re.S):
+        cols = set(re.findall(r"`(\w+)` =", stmt))
+        if cols - {'radius', 'comment'}:
+            problems.append(f'the crew-guard radius migration writes columns beyond radius and comment: {sorted(cols)}')
+    _plan, was = zf_final_rows(skip=('crew_guard_radius',))
+    _plan, final = zf_final_rows()
+    for key in ZF_EVENT_HOLDS:
+        old, new = was[key], final[key]
+        name = f'leg {key[0]} seq {key[1]}'
+        if float(old['radius']) != 8.0:
+            problems.append(f'{name} before the radius migration is radius {old["radius"]}, not 8')
+        if float(new['radius']) != 4.0:
+            problems.append(f'{name} is radius {new["radius"]}, not 4')
+        if {c: v for c, v in old.items() if c not in ('radius', 'comment')} != \
+                {c: v for c, v in new.items() if c not in ('radius', 'comment')}:
+            problems.append(f'{name}: the radius migration changed more than radius and comment')
+    if {k: v for k, v in was.items() if k not in ZF_EVENT_HOLDS} != \
+            {k: v for k, v in final.items() if k not in ZF_EVENT_HOLDS}:
+        problems.append('the radius migration changed a row besides the two holds')
+    if zf_apply_updates(final, text) != final:
+        problems.append('the crew-guard radius migration is not idempotent')
+    if zf_apply_updates(was, text) != final:
+        problems.append('the crew-guard radius migration does not write the final rows')
+    runner = open(os.path.join(os.path.dirname(ROOT), 'runtime', 'DungeonRunPolicy.h'), encoding='utf-8').read()
+    sweep_m = re.search(r"constexpr float kHoldSweepReachYd = ([0-9.]+)f;", runner)
+    crew_m = re.search(r"constexpr float kCrewNpcOverYd = ([0-9.]+)f;", runner)
+    if not sweep_m or not crew_m:
+        problems.append('runtime/DungeonRunPolicy.h has no kHoldSweepReachYd or kCrewNpcOverYd')
+    else:
+        sweep_reach, crew_reach = float(sweep_m.group(1)), float(crew_m.group(1))
+        for key in ZF_EVENT_HOLDS:
+            r = final[key]
+            x, y, _z = zf_xyz(r)
+            radius = float(r['radius'])
+            name = f'leg {key[0]} seq {key[1]}'
+            if radius + sweep_reach > ZF_CREW_MAX_SWEEP_REACH:
+                problems.append(f'{name}: sweep tier 1 reaches {radius + sweep_reach:g} yd (over {ZF_CREW_MAX_SWEEP_REACH:g})')
+            far = [c for c in ZF_CREW if math.dist((x, y), c) > radius + crew_reach]
+            if far:
+                problems.append(f'{name}: the crew guard no longer reaches crew point(s) {far} (radius + {crew_reach:g})')
     return problems
 
 
@@ -26847,6 +26908,11 @@ def main():
     bad += bool(problems)
     problems = test_zulfarrak_crew_guard()
     print('zulfarrak crew guard:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_zulfarrak_crew_guard_radius()
+    print('zulfarrak crew guard radius:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
