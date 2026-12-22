@@ -21,6 +21,11 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/item/ConjuredTradePolicy.h"
+#include "runtime/PlayerbotAIStorage.h"
+#include "runtime/policy/class/WarlockSoulstonePolicy.h"
+#include "runtime/policy/class/WarlockPartyStonesPolicy.h"
+#include "runtime/policy/pet/WarlockPetPolicy.h"
+#include "host/TbItemCast.h"
 
 #include "Bag.h"
 #include "BattlenetAccountMgr.h"
@@ -35,6 +40,8 @@
 #include "ScriptMgr.h"
 #include "TradeData.h"
 #include "TradePackets.h"
+#include "Timer.h"
+#include "playerbot/GroupMembers.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -184,7 +191,29 @@ Item* CreateFullStack(Player* bot, std::uint32_t itemId, std::uint32_t count)
     return nullptr;
 }
 
-// `count` 0 means a full stack (food, water); a healthstone is one item.
+// Puts an item the bot carries into the first free slot of its side of the open window.
+bool PlaceInTrade(Player* bot, Item* item)
+{
+    TradeData* trade = bot->GetTradeData();
+    if (!item || !trade || item->IsInTrade())
+        return false;
+
+    std::array<bool, kTradedSlotCount> occupied{};
+    for (std::size_t i = 0; i < kTradedSlotCount; ++i)
+        occupied[i] = trade->GetItem(TradeSlots(i)) != nullptr;
+    int const tradeSlot = FindFreeTradeSlot(occupied);
+    if (tradeSlot < 0)
+        return false;
+
+    WorldPackets::Trade::SetTradeItem packet{ WorldPacket(CMSG_SET_TRADE_ITEM) };
+    packet.TradeSlot = static_cast<std::uint8_t>(tradeSlot);
+    packet.PackSlot = item->GetBagSlot();
+    packet.ItemSlotInPack = item->GetSlot();
+    bot->GetSession()->HandleSetTradeItemOpcode(packet);
+    return trade->HasItem(item->GetGUID());
+}
+
+// `count` 0 means a full stack (food, water).
 void PlaceConjuredItem(Player* bot, std::uint32_t itemId, std::uint32_t count)
 {
     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
@@ -199,22 +228,7 @@ void PlaceConjuredItem(Player* bot, std::uint32_t itemId, std::uint32_t count)
     Item* item = FindFullStack(bot, itemId, count);
     if (!item)
         item = CreateFullStack(bot, itemId, count);
-    TradeData* trade = bot->GetTradeData();
-    if (!item || !trade)
-        return;
-
-    std::array<bool, kTradedSlotCount> occupied{};
-    for (std::size_t i = 0; i < kTradedSlotCount; ++i)
-        occupied[i] = trade->GetItem(TradeSlots(i)) != nullptr;
-    int const tradeSlot = FindFreeTradeSlot(occupied);
-    if (tradeSlot < 0)
-        return;
-
-    WorldPackets::Trade::SetTradeItem packet{ WorldPacket(CMSG_SET_TRADE_ITEM) };
-    packet.TradeSlot = static_cast<std::uint8_t>(tradeSlot);
-    packet.PackSlot = item->GetBagSlot();
-    packet.ItemSlotInPack = item->GetSlot();
-    bot->GetSession()->HandleSetTradeItemOpcode(packet);
+    PlaceInTrade(bot, item);
 }
 
 ai::ConjuredTradeService ServiceOf(Player* bot)
@@ -232,7 +246,7 @@ ai::ConjuredTradeService ServiceOf(Player* bot)
 void AutoShareConjured(Player* bot, Player* trader, TradeData const* trade,
     TradeBotState& state, std::uint64_t serial)
 {
-    if (!engine::ConfigReady())
+    if (!engine::ConfigReady() || bot->GetClass() != CLASS_MAGE)
         return;
 
     ai::ConjuredTradeFacts facts;
@@ -247,9 +261,6 @@ void AutoShareConjured(Player* bot, Player* trader, TradeData const* trade,
     facts.service = ServiceOf(bot);
     facts.traderLevel = trader->GetLevel();
     facts.traderUsesMana = trader->GetMaxPower(POWER_MANA) > 0;
-    facts.traderCarriesHealthstone = CarriesHealthstone(trader);
-    facts.improvedHealthstone1 = bot->HasAura(18692);
-    facts.improvedHealthstone2 = bot->HasAura(18693);
 
     ai::ConjuredTradePlan const plan = ai::PlanConjuredTrade(facts,
         [bot](std::uint32_t spellId) { return bot->HasSpell(spellId); });
@@ -257,8 +268,156 @@ void AutoShareConjured(Player* bot, Player* trader, TradeData const* trade,
         PlaceConjuredItem(bot, plan.foodItem, 0);
     if (plan.waterItem)
         PlaceConjuredItem(bot, plan.waterItem, 0);
-    if (plan.healthstoneItem)
-        PlaceConjuredItem(bot, plan.healthstoneItem, 1);
+}
+
+// The warlock's stock for a window, per bot: a Healthstone the warlock really holds goes into the window, one is made
+// (shards permitting) when it holds none, and the player gets the Soulstone as the buff because the item cannot be
+// traded (bound on pickup).
+struct WarlockTradeState
+{
+    std::uint64_t serial = 0;
+    std::uint32_t startedMs = 0;
+    bool soulstoneTried = false;
+    bool makeStarted = false;
+    bool finished = false;
+};
+std::unordered_map<std::uint64_t, WarlockTradeState> g_warlockTrade;
+
+template <typename Visit>
+void ForEachCarried(Player* player, Visit visit)
+{
+    for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(player); ++slot)
+        if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            visit(item);
+    for (std::uint8_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Bag* bag = player->GetBagByPos(bagSlot);
+        if (!bag)
+            continue;
+        for (std::uint32_t slot = 0; slot < bag->GetBagSize(); ++slot)
+            if (Item* item = bag->GetItemByPos(static_cast<std::uint8_t>(slot)))
+                visit(item);
+    }
+}
+
+// The best Healthstone the warlock holds that the trader can use and trade.
+Item* FindHeldHealthstoneFor(Player* bot, Player* trader)
+{
+    Item* best = nullptr;
+    ForEachCarried(bot, [&](Item* item)
+    {
+        if (!ai::IsHealthstoneItem(item->GetEntry()) || !item->CanBeTraded() || item->IsInTrade())
+            return;
+        if (trader->CanUseItem(item->GetTemplate()) != EQUIP_ERR_OK)
+            return;
+        if (!best || item->GetTemplate()->GetBaseRequiredLevel() > best->GetTemplate()->GetBaseRequiredLevel())
+            best = item;
+    });
+    return best;
+}
+
+bool CreateHealthstoneTakesShard(PlayerbotAI* botAi, std::uint32_t spellId)
+{
+    if (botAi->HasCheat(BotCheatMask::item))
+        return false;
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!info)
+        return true;
+    for (std::size_t i = 0; i < info->Reagent.size(); ++i)
+        if (info->Reagent[i] == std::int32_t(WARLOCK_SOUL_SHARD_ITEM) && info->ReagentCount[i] > 0)
+            return true;
+    return false;
+}
+
+void StoneTrader(Player* bot, PlayerbotAI* botAi, Player* trader)
+{
+    TortoiseBots::TradeSoulstoneFacts facts;
+    facts.inCombat = bot->IsInCombat();
+    Item* stone = nullptr;
+    std::uint32_t const wanted = TortoiseBots::PickSoulstoneItem(bot->GetLevel(),
+        [bot](std::uint32_t itemId) { return bot->GetItemCount(itemId); });
+    ForEachCarried(bot, [&](Item* item)
+    {
+        if (!stone && item->GetEntry() == wanted)
+            stone = item;
+    });
+    facts.holdsStone = stone != nullptr;
+    facts.ownStoneActive = botAi->HasAura("soulstone resurrection", bot, false, false, -1, true);
+    if (Group* group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member && member != bot && member->IsAlive() &&
+                botAi->HasAura("soulstone resurrection", member, false, false, -1, true))
+                facts.ownStoneActive = true;
+    facts.traderHasAura = botAi->HasAura("soulstone resurrection", trader);
+    facts.traderAlive = trader->IsAlive();
+    facts.inLineOfSight = bot->IsWithinLOSInMap(trader);
+    facts.distance = bot->GetDistance2d(trader);
+    if (TortoiseBots::ShouldStoneTrader(facts))
+        tbhost::itemcast::CastItemOnTarget(bot, trader, stone);
+}
+
+// One call per tick while a real player's window with a warlock is open (the same gates as the mage's fill).
+void ServeWarlockTrade(Player* bot, Player* trader, TradeData const* trade, std::uint64_t serial)
+{
+    if (!engine::ConfigReady() || bot->GetClass() != CLASS_WARLOCK || !sPlayerbotAIConfig.autoShareConjuredOnTrade)
+        return;
+    if (!trader->GetSession() || trader->GetSession()->IsBot())
+        return;
+    PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!botAi)
+        return;
+
+    WarlockTradeState& state = g_warlockTrade[bot->GetGUID().GetCounter()];
+    if (state.serial != serial)
+    {
+        state = WarlockTradeState{};
+        state.serial = serial;
+        state.startedMs = getMSTime();
+        // Only an empty window is filled, once: never over an item the player or the bot already placed.
+        state.finished = !BotSideIsEmpty(trade);
+    }
+    if (state.finished)
+        return;
+
+    if (!state.soulstoneTried)
+    {
+        state.soulstoneTried = true;
+        StoneTrader(bot, botAi, trader);
+    }
+
+    TortoiseBots::TradeHealthstoneFacts facts;
+    facts.traderHasHealthstone = CarriesHealthstone(trader);
+    facts.inCombat = bot->IsInCombat();
+    Item* held = FindHeldHealthstoneFor(bot, trader);
+    facts.heldUsable = held != nullptr;
+    std::uint32_t const spellId = ai::PickHealthstoneSpell(
+        [bot](std::uint32_t id) { return bot->HasSpell(id); }, trader->GetLevel());
+    facts.canMake = spellId != 0;
+    facts.createNeedsShard = spellId && CreateHealthstoneTakesShard(botAi, spellId);
+    facts.soulShards = bot->GetItemCount(WARLOCK_SOUL_SHARD_ITEM);
+    facts.makeStarted = state.makeStarted;
+    facts.waitedMs = getMSTimeDiff(state.startedMs, getMSTime());
+
+    switch (TortoiseBots::DecideTradeHealthstone(facts))
+    {
+        case TortoiseBots::TradeHealthstoneStep::PlaceHeld:
+            if (PlaceInTrade(bot, held))
+                state.finished = true;
+            break;
+        case TortoiseBots::TradeHealthstoneStep::Make:
+            state.makeStarted = true;
+            botAi->CastSpell(spellId, bot);
+            break;
+        case TortoiseBots::TradeHealthstoneStep::SayNone:
+            bot->Whisper("I have no Healthstone for you right now.", LANG_UNIVERSAL, trader);
+            state.finished = true;
+            break;
+        case TortoiseBots::TradeHealthstoneStep::None:
+            state.finished = true;
+            break;
+        case TortoiseBots::TradeHealthstoneStep::Wait:
+            break;
+    }
 }
 
 // A pool bot still playing free: the one the pool trade mode governs. An
@@ -481,7 +640,10 @@ public:
             // receive, and the window-emptiness gate inside keeps placed items.
             if (decision.nextState.lastBegunSerial == in.serial && in.hasPartnerTrade && in.traderAllowed &&
                 botMayGive && trader)
+            {
                 AutoShareConjured(bot, trader, myTrade, g_tradeStates[key], in.serial);
+                ServeWarlockTrade(bot, trader, myTrade, in.serial);
+            }
         }
 
         for (auto it = g_tradeStates.begin(); it != g_tradeStates.end();)
@@ -497,6 +659,7 @@ public:
             }
             if (!stillActive)
             {
+                g_warlockTrade.erase(it->first);
                 tbhost::thievery::ForgetTradedLockbox(static_cast<std::uint32_t>(it->first));
                 it = g_tradeStates.erase(it);
             }

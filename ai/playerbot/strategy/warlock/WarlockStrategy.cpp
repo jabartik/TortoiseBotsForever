@@ -91,6 +91,11 @@ void WarlockStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         "no healthstone",
         NextAction::array(0, new NextAction("create healthstone", ACTION_NORMAL), NULL)));
 
+    // Above the make row: the Healthstone goes to a party bot first, then the warlock makes its own again.
+    triggers.push_back(new TriggerNode(
+        "give healthstone",
+        NextAction::array(0, new NextAction("give healthstone", ACTION_NORMAL + 1), NULL)));
+
     // Soul shard upkeep: keep one shard for pet summons/stones without
     // hoarding bag space. Both creators already exist in the warlock context;
     // only the dead generic file queued them.

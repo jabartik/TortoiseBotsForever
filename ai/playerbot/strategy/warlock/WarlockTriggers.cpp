@@ -18,6 +18,8 @@
 #include "../../../../runtime/policy/class/WarlockSoulstonePolicy.h"
 #include "../../policy/class/WarlockHavocPolicy.h"
 #include "playerbot/strategy/values/AttackerWithoutAuraTargetValue.h"
+#include "../../../../runtime/policy/class/WarlockPartyStonesPolicy.h"
+#include "playerbot/ServerFacade.h"
 
 using namespace ai;
 
@@ -317,6 +319,18 @@ bool LifeTapTopUpTrigger::IsActive()
     return TortoiseBots::DecideWarlockTap(inputs, ai->GetBot()->IsInCombat()) == TortoiseBots::WarlockTapDecision::TapTopUp;
 }
 
+// Shards worth keeping: the solo band, more in a party whose bots want a Healthstone each.
+static uint32 ShardKeep(Player* bot)
+{
+    Group* group = bot->GetGroup();
+    return TortoiseBots::WarlockShardKeep(sPlayerbotAIConfig.partyHealthstones, group ? group->GetMembersCount() : 1);
+}
+
+bool TooManySoulShardsTrigger::IsActive()
+{
+    return !bot->IsInCombat() && bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM) > ShardKeep(bot);
+}
+
 bool DrainSoulTrigger::IsActive()
 {
 	if (!ai->HasSpell("drain soul"))
@@ -335,7 +349,8 @@ bool DrainSoulTrigger::IsActive()
 		raidRotation && warlock::WarlockBossTarget(ai, AI_VALUE(Unit*, "current target")),
 		bot->GetItemCount(6265),
 		AI_VALUE2(uint8, "health", "current target"),
-		AI_VALUE(uint8, "bag space") > 0);
+		AI_VALUE(uint8, "bag space") > 0,
+		ShardKeep(bot));
 }
 
 bool CurseOfDoomTrigger::IsActive()
@@ -823,6 +838,116 @@ bool WrongPetTrigger::IsActive()
 uint32 SoulstoneTrigger::GetItemId()
 {
     return TortoiseBots::PickSoulstoneItem(bot->GetLevel(), [this](uint32 itemId) { return bot->GetItemCount(itemId); });
+}
+
+// Whether the Create Healthstone spell the bot would cast takes a Soul Shard. Read from the spell, so a rank
+// or a core that lists no reagent never blocks the make; a spell not resolved counts as needing one.
+static bool CreateHealthstoneNeedsShard(PlayerbotAI* ai)
+{
+    if (ai->HasCheat(BotCheatMask::item))
+        return false;
+    uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", "create healthstone")->Get();
+    SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+    if (!info)
+        return true;
+    for (size_t i = 0; i < info->Reagent.size(); ++i)
+        if (info->Reagent[i] == int32(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM) && info->ReagentCount[i] > 0)
+            return true;
+    return false;
+}
+
+// A Soulstone is due (none of any rank held, level for the spell): its create row takes the first shard.
+static bool SoulstoneDue(Player* bot)
+{
+    if (bot->GetLevel() < TortoiseBots::WARLOCK_SOULSTONE_MIN_LEVEL)
+        return false;
+    for (uint32 itemId : TortoiseBots::WARLOCK_SOULSTONE_ITEMS)
+        if (bot->GetItemCount(itemId) > 0)
+            return false;
+    return true;
+}
+
+bool HasHealthstoneTrigger::IsActive()
+{
+    if (!WarlockConjuredItemTrigger::IsActive())
+        return false;
+
+    TortoiseBots::HealthstoneUpkeepFacts facts;
+    facts.inCombat = bot->IsInCombat();
+    facts.healthstonesHeld = 0; // the count check above already found none
+    facts.soulShards = bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM);
+    facts.createNeedsShard = CreateHealthstoneNeedsShard(ai);
+    facts.soulstoneWanted = SoulstoneDue(bot);
+    return TortoiseBots::ShouldCreateHealthstone(facts);
+}
+
+namespace
+{
+class PlayerWithoutHealthstonePredicate : public FindPlayerPredicate, public PlayerbotAIAware
+{
+public:
+    PlayerWithoutHealthstonePredicate(PlayerbotAI* ai, ItemTemplate const* stone) :
+        FindPlayerPredicate(), PlayerbotAIAware(ai), stone(stone) {}
+
+    bool Check(Unit* unit) override
+    {
+        Player* member = dynamic_cast<Player*>(unit);
+        Player* self = ai->GetBot();
+        if (!member || member == self)
+            return false;
+
+        TortoiseBots::HealthstoneRecipientFacts facts;
+        facts.isWarlock = member->GetClass() == CLASS_WARLOCK;
+        facts.alive = member->IsAlive();
+        facts.inCombat = member->IsInCombat();
+        facts.inGroup = IsInGroup_Helper(member, self);
+        facts.sameMap = member->GetMapId() == self->GetMapId();
+        if (!facts.alive || facts.inCombat || !facts.inGroup || !facts.sameMap || facts.isWarlock)
+            return false;
+
+        PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        facts.isBot = memberAi != nullptr;
+        if (!memberAi)
+            return false;
+        facts.hasItemCheat = memberAi->HasCheat(BotCheatMask::item);
+        facts.holdsHealthstone =
+            memberAi->GetAiObjectContext()->GetValue<uint32>("item count", "healthstone")->Get() > 0;
+        facts.canUseStone = stone && member->CanUseItem(stone) == EQUIP_ERR_OK;
+        facts.distance = sServerFacade.GetDistance2d(self, member);
+        return TortoiseBots::IsHealthstoneRecipient(facts);
+    }
+
+private:
+    ItemTemplate const* stone;
+};
+}
+
+FindPlayerPredicate* PartyMemberWithoutHealthstoneValue::CreatePredicate()
+{
+    ItemTemplate const* stone = nullptr;
+    std::list<Item*> held = ai->InventoryParseItems("healthstone", IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
+    if (!held.empty())
+        stone = held.front()->GetTemplate();
+    return new PlayerWithoutHealthstonePredicate(ai, stone);
+}
+
+bool GiveHealthstoneTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.partyHealthstones)
+        return false;
+
+    TortoiseBots::HealthstoneHandoutFacts facts;
+    facts.inGroup = bot->GetGroup() != nullptr;
+    facts.inCombat = bot->IsInCombat();
+    facts.alive = bot->IsAlive();
+    facts.healthstonesHeld = AI_VALUE2(uint32, "item count", "healthstone");
+    facts.recipientWaiting = true;
+    facts.soulShards = bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM);
+    facts.createNeedsShard = CreateHealthstoneNeedsShard(ai);
+    facts.soulstoneWanted = SoulstoneDue(bot);
+    if (!TortoiseBots::ShouldHandOutHealthstone(facts))
+        return false;
+    return AI_VALUE(Unit*, "party member without healthstone") != nullptr;
 }
 
 bool HasSoulstoneTrigger::IsActive()
