@@ -75,6 +75,14 @@ namespace ai
     uint32 DestroyRunBagPicks(PlayerbotAI* ai, Player* bot, std::vector<RunBagPick> const& picks, uint32 slotsToFree, std::vector<uint32> const& protectedItems,
         std::vector<RunBagDestroyed>* destroyedOut = nullptr);
 
+    // A rest's clean-up (TortoiseBots.Run.JunkAtRests, RunRestJunkPolicy.h): throws out grey stacks of a host bot's plain bags,
+    // cheapest first, until it has kRestJunkFreeSlotsFloor free slots, and answers the stacks destroyed. Never the run start's
+    // keep-list items, an id in `protectedItems` (the plan's needs from this step on), conjured food and water, an instance the
+    // run gave, a worn piece, anything in an open trade, anything above poor quality; nothing for a hired bot, an autonomous alt,
+    // a real player's own alt (its account is no pool or test account) or a bot that is not a host bot. `freeBefore` (when given)
+    // receives the free plain-bag slots read before the clean-up (left untouched when the bot is not cleaned at all).
+    uint32 ClearRunRestJunk(PlayerbotAI* ai, Player* bot, bool hostBot, std::vector<uint32> const& protectedItems, uint32* freeBefore = nullptr);
+
     class LootStartRollAction : public ChatCommandAction
     {
     public:
