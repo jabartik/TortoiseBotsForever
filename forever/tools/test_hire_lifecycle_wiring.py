@@ -154,7 +154,7 @@ def main():
     check("facts.holdOver = holdIsOver();" in process_body and "DeletionHoldOver(dismissedAt, static_cast<int64_t>(now), static_cast<int64_t>(m_startedAt))" in process_body
           and "DismissedAtIsClock(dismissedAt, static_cast<int64_t>(now))" in process_body
           and "`dismissed_at` = 0 OR `dismissed_at` > " in process_body,
-          "the hold limit counts from the later of dismissed_at and the start, and writes a fresh dismissed_at when it is missing or in the future")
+          "the hold limit counts from dismissed_at (never before a grace after the start), and writes a fresh dismissed_at when it is missing or in the future")
     queue = lifecycle.split("bool HireLifecycle::QueueDeletion", 1)[1].split("\nbool HireLifecycle::RecoverStaleHires", 1)[0]
     check("`dismissed_at` = IF(`dismissed_at` IS NULL OR " in queue and "`dismissed_at` > \" + nowText" in queue,
           "a restart that queues the deletion again keeps the dismissed_at clock, and a future one is replaced")

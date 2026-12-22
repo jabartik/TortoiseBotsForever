@@ -231,13 +231,24 @@ static void TestHoldHasAnEnd()
     CHECK(!DismissedAtIsClock(dismissedAt + 1, dismissedAt));
     CHECK(DismissedAtIsClock(dismissedAt, dismissedAt));
     CHECK(!DeletionHoldOver(dismissedAt + 1000 * 3600, dismissedAt + 30 * 3600, longAgo));
-    // The hold counts from the later of dismissed_at and the server start: a restart 20 h after the dismissal starts
-    // the 24 h again; a start before the dismissal changes nothing.
-    int64_t const restart = dismissedAt + 20 * 3600;
-    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600, restart));
-    CHECK(!DeletionHoldOver(dismissedAt, restart + 24 * 3600 - 1, restart));
-    CHECK(DeletionHoldOver(dismissedAt, restart + 24 * 3600, restart));
-    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600, dismissedAt - 5000));
+    // The hold ends at the later of dismissed_at + 24 h and the server start + 15 min: a restart never starts the 24 h
+    // again, and an old hold does not end before players had time to log in and leave.
+    CHECK(kDeletionHoldStartGraceSeconds == 15 * 60);
+    int64_t const restart = dismissedAt + 30 * 3600;
+    CHECK(!DeletionHoldOver(dismissedAt, restart, restart));
+    CHECK(!DeletionHoldOver(dismissedAt, restart + 15 * 60 - 1, restart));
+    CHECK(DeletionHoldOver(dismissedAt, restart + 15 * 60, restart));
+    // A restart shortly before the 24 h are over: the 24 h stay the later bound.
+    int64_t const late = dismissedAt + 23 * 3600 + 55 * 60;
+    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600, late));
+    CHECK(DeletionHoldOver(dismissedAt, late + 15 * 60, late));
+    // A restart every 23 hours: the hold still ends, in the second run.
+    {
+        int64_t const firstStart = dismissedAt + 23 * 3600;
+        CHECK(!DeletionHoldOver(dismissedAt, firstStart + 15 * 60, firstStart));   // 23:15 h
+        int64_t const secondStart = firstStart + 23 * 3600;
+        CHECK(DeletionHoldOver(dismissedAt, secondStart + 15 * 60, secondStart));  // 46:15 h
+    }
     // The ledger recovery after the start leaves a row claimed at or after the start.
     CHECK(RecoveryLeavesRow(5000, 5000));
     CHECK(RecoveryLeavesRow(5001, 5000));

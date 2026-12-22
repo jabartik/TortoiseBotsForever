@@ -65,6 +65,8 @@ constexpr int kDeletionHoldRetrySeconds = 30;
 // A hold (the hire still sits in a party of others and taking him out could disband it) ends after this long counted from
 // dismissed_at, which the ledger keeps over a restart: after it he leaves the party as any member would.
 constexpr int kDeletionHoldLimitSeconds = 24 * 3600;
+// However old the hold is, it does not end in the first minutes of a server run.
+constexpr int kDeletionHoldStartGraceSeconds = 15 * 60;
 
 enum class DeletionPhase : uint8_t { Settle, Read, Verify };
 enum class RowRead : uint8_t { None, Pending, Failed, Answered };
@@ -112,15 +114,15 @@ inline bool DismissedAtIsClock(int64_t dismissedAt, int64_t now)
     return dismissedAt > 0 && dismissedAt <= now;
 }
 
-// True once the hold limit has passed. The hold counts from the LATER of the ledger's dismissed_at (it survives a restart)
-// and this server start, so a restart never ends a hold at once and a bad dismissed_at never makes one endless or instant.
-// A missing, zero or future dismissed_at has no clock.
+// True once the hold has ended: at the later of (dismissed_at + kDeletionHoldLimitSeconds) and (this server start +
+// kDeletionHoldStartGraceSeconds). The grace lets real players log in and leave the party normally after a start; the
+// limit itself never starts again, so daily restarts cannot make a hold endless. dismissed_at survives a restart in the
+// ledger; a missing, zero or future one has no clock.
 inline bool DeletionHoldOver(int64_t dismissedAt, int64_t now, int64_t startedAt)
 {
     if (!DismissedAtIsClock(dismissedAt, now))
         return false;
-    int64_t const from = startedAt > dismissedAt ? startedAt : dismissedAt;
-    return now - from >= kDeletionHoldLimitSeconds;
+    return now - dismissedAt >= kDeletionHoldLimitSeconds && now - startedAt >= kDeletionHoldStartGraceSeconds;
 }
 
 // RecoverStaleHires runs a few seconds after the start and sees only what the previous run left: a ledger row whose hire
