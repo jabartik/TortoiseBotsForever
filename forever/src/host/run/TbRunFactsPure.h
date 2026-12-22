@@ -640,6 +640,9 @@ struct CreatureObs
     // creature's own spawn row is one of the step's rows (PullReadIn::stepAuthoredSpawn/authoredSpawn).
     bool stepAuthoredSpawn = false;
     bool authoredSpawn = false;
+    // #1265: the step owns its pack through the run's RepullBinding: a fresh target must be one of the bound spawns or a
+    // member of the formation of one, also inside the radius (SharedRowForeign).
+    bool sharedStrict = false;
     bool airborne = false;
     bool hostile = true;
     bool stealthed = false;
@@ -672,6 +675,38 @@ struct CreatureObs
     float healthPct = -1.0f;        // -1: not read
     bool protectionCleared = false; // only a positive attackability check on the event target
 };
+
+// #1265: on a row that owns its pack through the run's binding, a creature of the row's entry that is none of the bound
+// spawns (nor a member of a bound spawn's formation, set by the host on authoredSpawn) is no unit of the row, also inside the
+// radius: another patrol's loop crossing the centre is Left, never a fresh pull or crowd-control target. One already fighting
+// the party (the step's fight record, or engaged and in combat) is handled as before.
+inline bool SharedRowForeign(CreatureObs const& c, bool foughtThisStep)
+{
+    return c.sharedStrict && c.stepAuthoredSpawn && !c.authoredSpawn && !foughtThisStep && !(c.engaged && c.inCombat);
+}
+
+// #1265: the bound pack of a row that owns spawns an earlier row claimed (RepullBinding), as the pull read lists it. Dead: no body
+// alive and no spawn unread (a body dead, a respawn pending); an inactive pool slot is absent, never alive. An unread spawn is
+// neither dead nor alive.
+inline bool SharedPackReadsDead(std::vector<DungeonRun::PackSpawnFact> const& spawns)
+{
+    if (spawns.empty())
+        return false;
+    for (DungeonRun::PackSpawnFact const& p : spawns)
+        if (!p.poolInactive && (p.alive || p.unread))
+            return false;
+    return true;
+}
+
+// The first bound spawn that reads alive or unread, named for the row's end event ("" when none): a row that owns its pack
+// counts as cleared only when every bound spawn reads dead or pooled out.
+inline std::string SharedPackLeftText(std::vector<DungeonRun::PackSpawnFact> const& spawns)
+{
+    for (DungeonRun::PackSpawnFact const& p : spawns)
+        if (!p.poolInactive && (p.alive || p.unread))
+            return std::to_string(p.entry) + " spawn " + std::to_string(p.spawnId) + (p.alive ? " alive" : " not read");
+    return std::string();
+}
 
 // The floor under a flier: found + z. Asked only when AirborneFloorAsked says (one height query).
 using GroundFn = std::function<bool(CreatureObs const&, float& groundZ)>;
@@ -931,7 +966,9 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
                 bool const found = ground(c, groundZ);
                 read.airborneSameFloor = SameFloorUnder(found, groundZ, step.z);
             }
-            switch (ClassifyPullRead(read, step.radius, marginYd, kPatrolSeeYd))
+            PullRead const pullRead = SharedRowForeign(c, read.foughtThisStep) ? PullRead::Left
+                : ClassifyPullRead(read, step.radius, marginYd, kPatrolSeeYd);
+            switch (pullRead)
             {
                 case PullRead::Patroller:
                     addPatroller(c, fromPoint, read);

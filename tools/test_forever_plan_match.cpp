@@ -991,6 +991,34 @@ static void RepullBindingOfRun47()
     CHECK(RepullBindingOfPlan(partPlan, partRows, partCheck, partLookup).empty());
 }
 
+// A plan reload during a run (#1265): the unit rows are replaced, the run takes its binding again from the new rows. A revised
+// row that now has an own spawn is no sharing row any more; the old binding kept would own spawns the row no longer lists.
+static void RepullBindingAfterReload()
+{
+    Spawns spawns{ { 8893, { { 9003, 0.0f, 0.0f, 0.0f } } }, { 8894, { { 9010, 60.0f, 0.0f, 0.0f } } } };
+    SpawnLookup const lookup = Lookup(spawns);
+    ai::DungeonPlan plan;
+    plan.name = "reload";
+    plan.map = 230;
+    for (auto const& key : { std::make_pair(1, 1), std::make_pair(7, 6) })
+    {
+        ai::PlanStep s;
+        s.leg = std::uint8_t(key.first);
+        s.seq = std::uint16_t(key.second);
+        s.kind = ai::PlanStepKind::Pull;
+        plan.steps.push_back(s);
+    }
+    std::vector<StepUnit> before{ Row(1, 1, 0, 8893, 0.0f, 0.0f, 0.0f, "pack"), Row(7, 6, 0, 8893, 0.0f, 0.0f, 0.0f, "pack") };
+    PlanCheck const checkBefore = MatchPlanUnits(before, lookup);
+    RepullBinding const bound = RepullBindingOfPlan(plan, before, checkBefore, lookup);
+    CHECK(bound.size() == 1 && bound.count({ 7, 6 }) == 1);
+    // The revised row: the copy now names the other pack's unit (its own spawn).
+    std::vector<StepUnit> revised{ Row(1, 1, 0, 8893, 0.0f, 0.0f, 0.0f, "pack"), Row(7, 6, 0, 8894, 60.0f, 0.0f, 0.0f, "pack") };
+    PlanCheck const checkAfter = MatchPlanUnits(revised, lookup);
+    CHECK(RepullBindingOfPlan(plan, revised, checkAfter, lookup).empty());
+    CHECK(BoundSpawnsFrom(checkAfter, &bound, 7, 6).size() == 1);   // a row with its own match owns that match, never the old binding
+}
+
 int main()
 {
     MatcherOrder();
@@ -1002,6 +1030,7 @@ int main()
     SharedSpawnsOfRun47();
     SharedSpawnsAreOneToOne();
     RepullBindingOfRun47();
+    RepullBindingAfterReload();
     PrekillProtectsSharedSpawns();
     SharedSpawnsOnlyForZeroMatchEarlierOwnedNear();
     ZeroMatchStartEventTexts();

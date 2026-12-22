@@ -189,6 +189,8 @@ struct RunRec
     // #1265: the spawns an earlier row claimed that a zero-match pull row owns, taken at the run's start with the key on and never
     // changed during the run (TbPlanMatch.h RepullBinding). Empty with the key off.
     RepullBinding repullShared;
+    bool repullOn = false;       // the key was on at the run's start
+    unsigned repullGen = 0;      // the unit store generation the binding was taken from (UnitStoreGeneration)
     // #313 (c): the members last seen alive off the plan's map (one `off-map` event per sighting): the datum a live run needs
     // to explain bots leaving the instance.
     std::set<std::string> offPlanSeen;

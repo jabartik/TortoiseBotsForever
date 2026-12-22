@@ -90,8 +90,8 @@ class OrdinaryPath(unittest.TestCase):
                     "forever/src/host/run/TbRunFactsPure.h", "forever/src/host/run/TbPlanMatch.h", "forever/src/host/run/TbRun.h",
                     "runtime/DungeonRunPolicy.h"):
             source = text(rel)
-            for gone in ("SharedRowRecord", "RepullSharedVerdict", "RepullVerdict", "ClassifySharedSpawn", "SharedRowForeign",
-                         "sharedStrict", "SharedRowUnreadExpired", "SharedRowRecoveryOwed", "aliveSeen", "stepBeforeTick"):
+            for gone in ("SharedRowRecord", "RepullSharedVerdict", "RepullVerdict", "ClassifySharedSpawn",
+                         "SharedRowUnreadExpired", "SharedRowRecoveryOwed", "aliveSeen", "unreadSinceMs"):
                 self.assertNotIn(gone, source, f"{gone} in {rel}")
 
     def test_gate_keeps_its_skip_and_adds_one_event(self):
@@ -104,9 +104,12 @@ class OrdinaryPath(unittest.TestCase):
 
     def test_binding_is_taken_once_at_the_start_with_the_key(self):
         body = function_body(self.run, "void NoteZeroMatchPulls(RunRec& rec, uint32 nowMs, Map* map)")
-        self.assertIn("if (DungeonRun::Tuning().repullSharedSpawns)\n        rec.repullShared = RepullBindingOfPlan(*plan, rows, *held, spawnsOf);", body)
+        self.assertIn("if (rec.repullOn)\n        TakeRepullBinding(rec, map);", body)
+        take = function_body(self.run, "void TakeRepullBinding(RunRec& rec, Map* map)")
+        self.assertIn("rec.repullShared = RepullBindingOfPlan(*plan, UnitsOfPlan(plan->name), *held, spawnsOf);", take)
         self.assertEqual(self.run.count("repullSharedSpawns"), 1)
         self.assertEqual(self.run.count("rec.repullShared = "), 1)
+        self.assertIn("rec.repullOn = DungeonRun::Tuning().repullSharedSpawns;", body)
         self.assertIn("RepullBinding repullShared;", text("forever/src/host/run/TbRun.h"))
 
     def test_zero_match_event_helper(self):
@@ -123,6 +126,44 @@ class OrdinaryPath(unittest.TestCase):
             start_note = body.index("Note(*rec, nowMs, \"start\"")
             event = body.index(f"NoteZeroMatchPulls(*rec, nowMs, {map_arg});")
             self.assertGreater(event, start_note)
+
+
+class RoundFourPoints(unittest.TestCase):
+    def setUp(self):
+        self.run = text("forever/src/host/run/TbRun.cpp")
+        self.glue = text("forever/src/host/run/TbRunFacts.cpp")
+        self.tick = function_body(self.run, "void TickRun(RunRec& rec, uint32 nowMs)")
+
+    def test_fresh_targets_are_bound_spawns_or_their_formation(self):
+        self.assertIn("_sharedStrict = step->kind == ai::PlanStepKind::Pull && c.rec->repullShared.count({ step->leg, step->seq }) != 0;", self.glue)
+        self.assertIn("o.sharedStrict = _sharedStrict;", self.glue)
+        self.assertIn("group->GetLeader()", self.glue[self.glue.index("o.sharedStrict = _sharedStrict;"):][:600])
+        pure = text("forever/src/host/run/TbRunFactsPure.h")
+        self.assertIn("SharedRowForeign(c, read.foughtThisStep) ? PullRead::Left", pure)
+
+    def test_row_ending_with_a_bound_spawn_alive_is_not_cleared(self):
+        self.assertIn("size_t const stepBeforeTick = run.step;", self.tick)
+        self.assertLess(self.tick.index("size_t const stepBeforeTick = run.step;"), self.tick.index("DungeonRun::Tick(run, facts, dt)"))
+        self.assertIn("facts::SharedPackLeftText(facts.stepPackSpawns)", self.tick)
+        self.assertIn("run.notCleared.insert(stepBeforeTick);", self.tick)
+        # No pause and no timer: the event and the mark only.
+        end = self.tick.index("run.notCleared.insert(stepBeforeTick);")
+        self.assertNotIn("Pause(", self.tick[end - 400:end + 400])
+
+    def test_dead_pack_completes_before_any_approach(self):
+        self.assertIn("facts::SharedPackReadsDead(facts.stepPackSpawns)", self.tick)
+        early = self.tick.index("facts::SharedPackReadsDead(facts.stepPackSpawns)")
+        self.assertLess(early, self.tick.index("DungeonRun::Tick(run, facts, dt)"))
+        block = self.tick[early - 700:early + 200]
+        for condition in ("!playerLed", "!facts.anyInCombat", "!run.pulls", "cur->kind == ai::PlanStepKind::Pull", "!cur->door", "!cur->item"):
+            self.assertIn(condition, block)
+
+    def test_plan_reload_takes_the_binding_again(self):
+        self.assertIn("rec.repullOn && rec.repullGen != UnitStoreGeneration()", self.tick)
+        self.assertIn("rec.repullGen = UnitStoreGeneration();", self.run)
+        units = text("forever/src/host/run/TbPlanUnits.cpp")
+        install = function_body(units, "void Install(Installed&& staged)")
+        self.assertIn("++StoreGeneration();", install)
 
 
 if __name__ == "__main__":

@@ -2671,6 +2671,8 @@ public:
         // #1265: a zero-match step's owned (shared) spawns are authored too, or the pull read calls the pack Left and never pulls it.
         for (StepPackSpawn const& sp : _packSpawnRows)
             _authored[sp.entry].insert(sp.spawnId);
+        // #1265: a row that owns its pack through the run's binding binds its fresh targets to those spawns, also inside the radius.
+        _sharedStrict = step->kind == ai::PlanStepKind::Pull && c.rec->repullShared.count({ step->leg, step->seq }) != 0;
         // A wait_clear row guards the pack the pull row before it took (its exactly matched spawns, wherever they stand)
         // and every indexed spawn inside its own radius. The spawn bound is by spawn id, not by what a scan near the lead
         // saw (the Gnomeregan wall's 6232: a follower of a waypoint leader, 20 yd off its spawn, read as roaming).
@@ -3260,6 +3262,13 @@ public:
             {
                 o.stepAuthoredSpawn = true;
                 o.authoredSpawn = authored->second.count(creature->GetSpawnId()) != 0;
+                o.sharedStrict = _sharedStrict;
+                // ... or a member of the formation a bound spawn leads or follows (its leader is a bound spawn).
+                if (_sharedStrict && !o.authoredSpawn)
+                    if (CreatureGroup* group = creature->GetFormation())
+                        if (Creature* leader = group->GetLeader())
+                            for (StepPackSpawn const& sp : _packSpawnRows)
+                                o.authoredSpawn = o.authoredSpawn || sp.spawnId == leader->GetSpawnId();
             }
             out.push_back(o);
         }
@@ -4066,6 +4075,7 @@ private:
     std::map<std::uint32_t, std::unordered_set<std::uint32_t>> _authored;
     // ... and the exact matches alone, with entry and role, for the pack-clear hold.
     std::vector<StepPackSpawn> _packSpawnRows;
+    bool _sharedStrict = false;   // the step owns its pack through the run's RepullBinding
     std::vector<StepPackSpawn> _waitRows;
 };
 

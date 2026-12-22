@@ -1613,6 +1613,36 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
             std::printf("hold read radius: at-least data holds read 50 yd, others their radius: ok\n");
     }
     {
+        // #1265: a row that owns its pack through the run's binding (Dire Maul West leg 2 seq 44: own patrol 20300218, another patrol
+        // 20300213 passes 0.33 yd from its centre). A fresh target must be a bound spawn (or one of its formation, which the host
+        // sets on authoredSpawn); one already in the fight is handled as before; a row without a binding is unchanged.
+        fx::CreatureObs own, foreign, fighting, plain;
+        own.stepAuthoredSpawn = true; own.authoredSpawn = true; own.sharedStrict = true;
+        foreign.stepAuthoredSpawn = true; foreign.authoredSpawn = false; foreign.sharedStrict = true;
+        fighting = foreign;
+        fighting.engaged = true; fighting.inCombat = true;
+        plain = foreign;
+        plain.sharedStrict = false;
+        bool ok = !fx::SharedRowForeign(own, false) && fx::SharedRowForeign(foreign, false) &&
+            !fx::SharedRowForeign(foreign, true) && !fx::SharedRowForeign(fighting, false) && !fx::SharedRowForeign(plain, false);
+        // The bound pack as the pull read lists it: dead own spawn (the foreign patrol is not among them) reads dead; an alive
+        // patrol 186 yd away or an unread spawn is not dead and is named; an inactive pool slot is absent.
+        DungeonRun::PackSpawnFact dead, alive, unread, pooledOut;
+        dead.spawnId = 20300218; dead.entry = 11000;
+        alive.spawnId = 20300219; alive.entry = 11000; alive.alive = true;
+        unread.spawnId = 20300220; unread.entry = 11001; unread.unread = true;
+        pooledOut.spawnId = 20300221; pooledOut.poolInactive = true; pooledOut.unread = true;
+        ok = ok && fx::SharedPackReadsDead({ dead }) && fx::SharedPackReadsDead({ dead, pooledOut }) &&
+            !fx::SharedPackReadsDead({}) && !fx::SharedPackReadsDead({ dead, alive }) && !fx::SharedPackReadsDead({ dead, unread });
+        ok = ok && fx::SharedPackLeftText({ dead, pooledOut }).empty() &&
+            fx::SharedPackLeftText({ dead, alive }) == "11000 spawn 20300219 alive" &&
+            fx::SharedPackLeftText({ dead, unread }) == "11001 spawn 20300220 not read";
+        if (!ok)
+            failures.push_back("a binding row's fresh targets are its bound spawns, and its pack reads dead only when no bound spawn is alive or unread");
+        else
+            std::printf("binding row foreign target and dead pack: ok\n");
+    }
+    {
         // TBF #1055: a crew-guard hold (Zul'Farrak's pyramid, key NPC Weegli 7607). The glue's unit read keeps whom a unit is on and where
         // that friendly creature stands; the key NPC is searched on every step from the hold to his gossip row (alive, a corpse, nobody).
         ai::PlanStep hold;
