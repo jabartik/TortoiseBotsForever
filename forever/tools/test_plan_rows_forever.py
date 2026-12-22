@@ -7075,6 +7075,7 @@ BRD_LEG5_8900_STRAGGLER = os.path.join(ROOT, 'sql', 'world', '2026_12_21_06_tort
 BRD_LEG8_CHAINB_REFILLS = os.path.join(ROOT, 'sql', 'world', '2026_12_21_08_tortoisebots_plan_blackrock_depths_leg8_chainb_refills.sql')
 BRD_BRDSEG470 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_00_tortoisebots_plan_blackrock_depths_brdseg470_live_fixes.sql')
 BRD_BRDSEG470_RESTORE = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdseg470_s473_restore.sql')
+BRD47_MERGED = os.path.join(ROOT, 'sql', 'world', '2026_12_22_02_tortoisebots_plan_blackrock_depths_brd47_merged_plan.sql')
 
 BRD_BRDSCOUT330_FULL47 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdscout330_full47.sql')
 
@@ -8082,8 +8083,8 @@ def test_blackrock_depths_brdseg470_s473_restore_1222():
         return [f'{os.path.basename(BRD_BRDSEG470_RESTORE)} is missing']
     name = os.path.basename(BRD_BRDSEG470_RESTORE)
     text = open(BRD_BRDSEG470_RESTORE, encoding='utf-8').read()
-    base, base_units = final_plan('blackrock_depths', skip=BRD_BRDSEG470_RESTORE)
-    rows, units = final_plan('blackrock_depths')
+    base, base_units = final_plan('blackrock_depths', skip=BRD_BRDSEG470_RESTORE, upto=BRD_BRDSEG470_RESTORE)
+    rows, units = final_plan('blackrock_depths', upto=BRD_BRDSEG470_RESTORE)
     # red first: before the restore the brdseg470 migration leaves the move with no unit rows
     before = base.get((2, 33))
     if before is None or before['kind'] != 'move' \
@@ -8169,6 +8170,105 @@ def test_blackrock_depths_brdseg470_s473_restore_1222():
     urows, uunits = apply_migration(base, with_unit, text, 'blackrock_depths', source=name)
     if urows != base or sorted(map(repr, uunits)) != sorted(map(repr, with_unit)):
         problems.append('the restore changes a row that already has unit rows')
+    return problems
+
+
+def test_blackrock_depths_brd47_merged_plan_1222():
+    """Blackrock Depths (TBF #1265): the merged plan run 47 really played (commit 2026_12_22_02). The run's world DB
+    after fix1/fix2 (dump: 953 steps / 252 pulls / 954 units) had old hand edits on the committed plan: whole legs 3, 4
+    and 9, leg 2 seq 26 and the leg 1 hunks. The migration writes the merged result: dump wins those hunks, keeping the
+    committed leg 2 seq 33 group 2 pull with its five pack units (rule b) and the committed 712 0 -45.8 value of the
+    moved leg 3 seq 5 row at dump seq 42 (rule c). Red first: before the migration the plan is the old 951-step plan and
+    the sample rows of legs 3/4/9 differ. After it the plan is 953 steps, 253 pull groups, 959 unit rows; guarded on the
+    exact committed and merged rows, one transaction, idempotent. Leg 9 differs from the old commit in two rows (seq 0
+    float print and seq 13); its third sample (seq 16) pins the boss row."""
+    problems = []
+    if not os.path.exists(BRD47_MERGED):
+        return [f'{os.path.basename(BRD47_MERGED)} is missing']
+    name = os.path.basename(BRD47_MERGED)
+    text = open(BRD47_MERGED, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', skip=name)
+    rows, units = final_plan('blackrock_depths')
+    base_pulls = sum(1 for r in base.values() if r['kind'] == 'pull')
+    if (len({k[0] for k in base}), len(base), base_pulls, len(base_units)) != (10, 951, 253, 959):
+        problems.append('red-first: the plan before the merged migration is not the old 951 / 253 / 959 plan')
+    pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 953, 253, 959):
+        problems.append(f'plan counts are {counts}, not (10, 953, 253, 959)')
+    if header_counts(BRD47_MERGED, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    # leg 2 seq 33 is the committed group 2 pull with its five pack unit rows (rule b)
+    r = rows.get((2, 33))
+    if r is None or r['kind'] != 'pull' or str(r['entries']) != '8894,8893,8895' \
+            or any(abs(float(r[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (669.12, 136.16, -73.31))) \
+            or abs(float(r['radius']) - 10.0) > 0.001 or int(r['param']) != 15 or int(r['flags']) != 83894400:
+        problems.append(f'leg 2 seq 33 is {r!r}, not the committed 5-unit group 2 pull')
+    u33 = sorted((int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3), round(float(u['z']), 3), u['role'])
+                 for u in units if int(u['leg']) == 2 and int(u['seq']) == 33)
+    want33 = sorted([(8893, 668.086, 137.35, -73.314, 'pack'), (8893, 670.624, 135.459, -73.314, 'pack'),
+                     (8894, 666.015, 138.885, -73.314, 'pack'), (8894, 672.606, 134.002, -73.314, 'pack'),
+                     (8895, 668.276, 135.126, -73.314, 'pack')])
+    if u33 != want33:
+        problems.append(f'leg 2 seq 33 units are {u33!r}, not the five committed group 2 pack units')
+    # three sample rows from each of legs 3, 4 and 9; they differ from today's commit (leg 9 seq 16 is the preserved boss)
+    samples = {
+        (3, 5): ('move', 0, 597.333, 7.733, -69.398, 0.0, 0, 0, '', 'approach path (leg 4 seq 40 until r13)'),
+        (3, 11): ('pull', 0, 474.79, -21.76, -67.63, 10.0, 0, 0, '8889', 'pull group 18 (leg 4 seq 60 until r13)'),
+        (3, 42): ('move', 0, 712.0, 0.0, -45.8, 0.0, 0, 0, '',
+                  'fx-brdseg470-s487: pull group 3 approach; was 715 -14 -45.6, held by the leg 4 east pack '
+                  '(upper floor needs a GM party teleport; not a row)'),
+        (4, 4): ('move', 0, 721.6, -1.6, -46.198, 0.0, 0, 0, '', 'approach path (leg 4 seq 73 until r13)'),
+        (4, 35): ('pull', 0, 763.27, 22.27, -53.66, 7.0, 0, 0, '8920', 'pull group 19 (leg 4 seq 61 until r13)'),
+        (4, 57): ('boss', 8983, 846.801, 16.281, -53.639, 0.0, 0, 0, '8906,8907', 'boss (leg 4 seq 93 until r13)'),
+        (9, 0): ('move', 0, 1380.73, -709.312, -92.204, 0.0, 0, 0, '', 'path'),
+        (9, 13): ('move', 0, 1372.0, -794.0, -92.0, 0.0, 0, 0, '',
+                  'pull group 5 stand (aisle east of the west balcony: sees Senator 1360.0 -817.4; 1362 -792 had no LOS, '
+                  'brd-s810f 929; 38.5 yd from the Emperor 9019)'),
+        (9, 16): ('boss', 9019, 1380.18, -831.645, -87.59, 0.0, 0, 0, '', 'boss'),
+    }
+    for key, want in samples.items():
+        row = rows.get(key)
+        got = None if row is None else (row['kind'], int(row['entry']), float(row['x']), float(row['y']), float(row['z']),
+                                        float(row['radius']), int(row['param']), int(row['flags']), str(row['entries']),
+                                        str(row['comment']))
+        if got != want:
+            problems.append(f'leg {key[0]} seq {key[1]} is {got!r}, not the merged row {want!r}')
+        if key != (9, 16) and base.get(key) == row:
+            problems.append(f'leg {key[0]} seq {key[1]} did not change from the old commit')
+    if base.get((9, 16)) != rows.get((9, 16)):
+        problems.append('leg 9 seq 16 boss row changed')
+    want42 = dict(base[(3, 5)])
+    want42['seq'] = 42
+    if rows.get((3, 42)) != want42:
+        problems.append('the dump seq 42 copy of leg 3 seq 5 is not the committed 712 0 -45.8 row')
+    # migration shape: one transaction, DELETE + INSERT, no seq UPDATE, exact-row guards, utf8mb4 temp tables
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'UPDATE\s+`?ai_dungeon_step', code, re.I):
+        problems.append('the migration UPDATEs a step table; legs are rewritten by delete and insert')
+    for want in ('JOIN brd47_old0', 'JOIN brd47_old1', 'JOIN brd47_new0', 'JOIN brd47_new1', '@brd47_ok', '@brd47_new'):
+        if want not in code:
+            problems.append(f'the migration guard misses {want}')
+    for ddl in re.findall(r'CREATE TEMPORARY TABLE[^;]+;', code, re.S | re.I):
+        if 'utf8mb4_unicode_ci' not in ddl and 'LIKE' not in ddl.upper():
+            problems.append('a temporary table is created without LIKE or utf8mb4_unicode_ci')
+            break
+    got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the committed plan does not give the merged plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in base.items()}
+    wrong[(1, 19)]['comment'] = 'not the committed row'
+    try:
+        apply_migration(wrong, base_units, text, 'blackrock_depths', source=name)
+    except ValueError:
+        pass
+    else:
+        problems.append('the migration is not guarded: it applied on a changed committed row')
     return problems
 
 
@@ -33600,6 +33700,11 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_brdseg470_s473_restore_1222()
     print('blackrock_depths brdseg470 step 473 restore 1222:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackrock_depths_brd47_merged_plan_1222()
+    print('blackrock_depths brd47 merged plan 1222:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
