@@ -4979,6 +4979,15 @@ struct Run
     // TortoiseBots.Run.DeferredOpenAnyStep: the open rows that spent their returns (CloseSpentDeferredOpens): closed for the
     // rest of the run, a later deferral of the same row passes it without a new entry.
     std::unordered_set<std::size_t> deferredClosed;
+    // TortoiseBots.Run.DeferredOpenAnyStep: loot rows whose item the run's loot-ahead took from a body before reaching them,
+    // by LootRowKey (leg, seq). `used`: an open was done with it, the row is done. Kept over wipes; a new run starts empty.
+    struct LootedAhead
+    {
+        std::uint64_t body = 0;
+        std::uint32_t item = 0;
+        bool used = false;
+    };
+    std::unordered_map<std::uint32_t, LootedAhead> lootedAhead;
     // TortoiseBots.Run.RespawnedPackClears: the DB spawns the run saw dead during the step `stepDeadSpawnsStep` (spawn id ->
     // the run clock at the sighting), and the spawn ids whose clear was already written as an event. Both start over with the step.
     std::unordered_map<std::uint32_t, std::uint32_t> stepDeadSpawns;
@@ -7454,6 +7463,44 @@ inline bool RescueScanOpen(Run& r, float x, float y, float z)
     r.rescueAskOpenedMs = r.rescueClockMs;
     r.rescueAskLog.push_back(ask);
     return true;
+}
+
+inline std::uint32_t LootRowKey(const PlanStep& p)
+{
+    return (static_cast<std::uint32_t>(p.leg) << 16) | static_cast<std::uint32_t>(p.seq);
+}
+
+// The row's item was looted ahead and used at its open: the row is done.
+inline bool LootRowUsedAhead(const Run& r, const PlanStep& p)
+{
+    if (!Tuning().deferredOpenAnyStep || p.kind != PlanStepKind::Loot)
+        return false;
+    auto const it = r.lootedAhead.find(LootRowKey(p));
+    return it != r.lootedAhead.end() && it->second.used && it->second.item == p.item;
+}
+
+// TortoiseBots.Run.DeferredOpenAnyStep: the item of the later loot row `step` was taken from body `body` by the run's own
+// loot-ahead order.
+inline void NoteLootedAhead(Run& r, std::size_t step, std::uint64_t body)
+{
+    if (!Tuning().deferredOpenAnyStep || !r.plan || step >= r.plan->steps.size() || step <= r.step || !body)
+        return;
+    const PlanStep& p = r.plan->steps[step];
+    if (p.kind != PlanStepKind::Loot || !p.item)
+        return;
+    Run::LootedAhead& e = r.lootedAhead[LootRowKey(p)];
+    if (e.used)
+        return;
+    e.body = body;
+    e.item = p.item;
+}
+
+// An open was done with `item`: the rows it was looted ahead from are done.
+inline void NoteLootedAheadUsed(Run& r, std::uint32_t item)
+{
+    for (auto& [key, e] : r.lootedAhead)
+        if (e.item == item)
+            e.used = true;
 }
 
 inline void RetireLootAheadOrder(Run& r)
@@ -14429,7 +14476,7 @@ inline bool LootRowEligible(const Run& r, std::size_t i)
     const PlanStep& p = r.plan->steps[i];
     if (p.kind != PlanStepKind::Loot || !p.item)
         return false;
-    if (InSkippedLegAt(r, i) || r.notCleared.count(i))
+    if (InSkippedLegAt(r, i) || r.notCleared.count(i) || LootRowUsedAhead(r, p))
         return false;
     if (r.playerLed && (r.playerLedDone.count(i) || !StepNeedsItemLater(*r.plan, i, p.item)))
         return false;
@@ -14645,6 +14692,8 @@ inline void ReturnToDeferredOpen(Run& r, std::size_t resumeStep, const std::stri
     r.deferredOpen.wipesAtReturn = r.wipes;
     if (anyStep)
     {
+        if (r.lootAhead.item == r.deferredOpen.item && !r.lootAhead.tried.empty())
+            NoteLootedAhead(r, r.lootAhead.step, r.lootAhead.guid);
         ++r.deferredOpen.returns;
         SaveDeferredCounters(r, r.deferredOpen);
     }
@@ -14754,6 +14803,22 @@ inline void DeferredOpenWatchTick(Run& r, const Facts& f)
         return;
     if (!r.deferredOpen.active && r.deferredMore.empty())
         return;
+    // A torch looted ahead that a complete bag read shows nobody carries, unused, was lost: its row is played as usual.
+    // Not judged on an open row, whose own use takes the item before the row is done.
+    const PlanStep* const now = Current(r);
+    for (const DeferredOpenRead& d : f.deferredOpenReads)
+    {
+        if (!d.bagsRead || !d.bagsComplete || !d.holders.empty() || d.openStep >= r.plan->steps.size())
+            continue;
+        std::uint32_t const item = r.plan->steps[d.openStep].item;
+        if (now && now->kind == PlanStepKind::Open && now->item == item)
+            continue;
+        for (auto it = r.lootedAhead.begin(); it != r.lootedAhead.end();)
+            if (it->second.item == item && !it->second.used)
+                it = r.lootedAhead.erase(it);
+            else
+                ++it;
+    }
     for (const DeferredOpenRead& d : f.deferredOpenReads)
     {
         if (!d.objectReadable || !d.objectOpen)
@@ -41578,6 +41643,8 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
         if (f.lootAheadItemHeld)
         {
             std::string const holder = f.lootAheadHolder;
+            if (!r.lootAhead.tried.empty())
+                NoteLootedAhead(r, r.lootAhead.step, r.lootAhead.guid);
             r.heldItems.insert(row.item);
             DropLootAheadDeathsOfItem(r, row.item);
             ClearLootAheadMark(r);
@@ -41612,6 +41679,8 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
         if (f.lootAheadRead && f.lootAheadItemHeld)
         {
             std::string const holder = f.lootAheadHolder;
+            if (!r.lootAhead.tried.empty())
+                NoteLootedAhead(r, r.lootAhead.step, r.lootAhead.guid);
             r.heldItems.insert(row.item);
             DropLootAheadDeathsOfItem(r, row.item);
             ForgetLootAhead(r);
@@ -41653,6 +41722,7 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
     if (f.lootAheadRead && f.lootAheadItemHeld)
     {
         std::string const holder = f.lootAheadHolder;
+        NoteLootedAhead(r, r.lootAhead.step, r.lootAhead.guid);
         r.heldItems.insert(row.item);
         DropLootAheadDeathsOfItem(r, row.item);
         ForgetLootAhead(r);
@@ -41754,6 +41824,8 @@ inline void LootAheadInCombatMaintenance(Run& r, const Facts& f, std::uint32_t d
     {
         bool const hadOrder = !r.lootAheadInCombat.order.empty();
         std::uint32_t const item = r.lootAheadInCombat.orderItem;
+        if (hadOrder && f.lootAheadInCombatRead && f.lootAheadInCombatItemHeld)
+            NoteLootedAhead(r, r.lootAheadInCombat.orderStep, r.lootAheadInCombat.orderGuid);
         RetireLootAheadInCombatOrder(r);
         r.lootAheadInCombat.fightActive = false;
         r.lootAheadInCombat.ordered.clear();
@@ -41782,6 +41854,7 @@ inline void LootAheadInCombatMaintenance(Run& r, const Facts& f, std::uint32_t d
     if (f.lootAheadInCombatRead && f.lootAheadInCombatItemHeld)
     {
         std::string const holder = f.lootAheadInCombatHolder;
+        NoteLootedAhead(r, r.lootAheadInCombat.orderStep, r.lootAheadInCombat.orderGuid);
         DropLootAheadDeathsOfItem(r, item);
         RetireLootAheadInCombatOrder(r);
         LootAheadNote(r, f.lootAheadOnDeath, "loot-ahead: in-combat loot of item " + std::to_string(item) + " is in " +
@@ -42033,6 +42106,8 @@ inline bool OpenProofStep(Run& r, const Facts& f, const PlanStep& s)
     std::string const what = std::string(s.kind == PlanStepKind::UseItem ? "use_item_at " : "open ") + std::to_string(s.entry);
     if (up)
     {
+        if (s.kind == PlanStepKind::Open && s.item)
+            NoteLootedAheadUsed(r, s.item);
         NextStep(r, what + " done: " + OpenProofName(s) + " is up");
         return true;
     }
@@ -42518,6 +42593,11 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     {
         NextStep(r, "open " + std::to_string(s.entry) + ": door " + std::to_string(DoorObjectEntry(s)) +
             " reads open: done");
+        return;
+    }
+    if (!r.orderSent && LootRowUsedAhead(r, s))
+    {
+        NextStep(r, "loot " + std::to_string(s.entry) + ": torch already looted here and used at the brazier");
         return;
     }
     UpdateItemSighting(r, f, s);
@@ -43029,7 +43109,10 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         return;
     }
     if (s.kind == PlanStepKind::Open && s.item)
+    {
         r.heldItems.erase(s.item);
+        NoteLootedAheadUsed(r, s.item);
+    }
     NextStep(r, kind + " done");
 }
 

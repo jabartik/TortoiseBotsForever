@@ -113971,6 +113971,111 @@ static void TestBrdR3SpentBrazierDoesNotBlockTheNext()
     CHECK(r.step == 2 && r.deferredMore.empty() && r.deferredOpen.openStep == 4);
 }
 
+// 4. The torch looted ahead of its row and used at the brazier: that row is done. When the run comes to it, again after a wipe
+// too, it is skipped with one line and never asks the emptied body. A torch lost unused leaves the row as it was.
+static void TestBrdR3LootedAheadRowIsDone()
+{
+    TuningGuard guard;
+    DungeonPlan plan;
+    plan.steps = {BrdRow(PlanStepKind::Move, 1, 1330.0f, -500.0f, -89.0f),
+        BrdRow(PlanStepKind::Open, 2, 1330.14f, -508.858f, -88.871f, 174744, 11885),
+        BrdRow(PlanStepKind::Move, 3, 1250.0f, -377.9f, -91.9f), // a long walk: the run is on it while the body is looted
+        BrdRow(PlanStepKind::Loot, 7, 1331.28f, -462.23f, -91.935f, 9956, 11885),
+        BrdRow(PlanStepKind::Move, 8, 1900.0f, -400.0f, -90.0f)};
+    std::string const line = "torch already looted here and used at the brazier";
+    for (bool used : {true, false})
+    {
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 1;
+        DeferOpenPair(r, 1, 11885, "A");
+        ResetStep(r);
+        r.restDue = false;
+        Facts f = Party(1306.7f);
+        f.leadY = -377.9f; f.leadZ = -91.9f;
+        f.members = {MemberAt("Tanky", 1306.7f, -377.9f, -91.9f, 0.0f)};
+        OwnUnitFact body;
+        body.guid = 201; body.state = OwnUnitState::Dead; body.entry = 9956;
+        body.x = 1310.0f; body.y = -377.9f; body.z = -91.9f; body.corpseRemainSec = 120;
+        CHECK(NoteLootAheadDeath(r, f, body));
+        f.lootAheadOnDeath = true;
+        f.lootAheadRead = true;
+        f.lootAheadCarrier = "Tanky";
+        f.rescueRead = true;
+        f.rescueReadX = body.x; f.rescueReadY = body.y; f.rescueReadZ = body.z;
+        std::string order;
+        for (int i = 0; i < 6 && order.compare(0, 5, "loot ") != 0; ++i)
+        {
+            r.restDue = false;
+            order = Tick(r, f);
+        }
+        CHECK(order.compare(0, 5, "loot ") == 0);
+        // The torch is in the bags before the run is at its row. With no way back yet the run stays where it is.
+        f.lootAheadItemHeld = true;
+        f.lootAheadHolder = "Healy";
+        f.deferredOpenReads = {BrdRead(1, 300, true, true, false)};
+        Tick(r, f);
+        CHECK(!r.deferredOpen.returning);
+        f.lootAheadItemHeld = false;
+        f.lootAheadRead = false;
+        if (used)
+        {
+            f.deferredOpenReads = {BrdRead(1, 300)};
+            r.restDue = false;
+            Tick(r, f);
+            CHECK(r.deferredOpen.returning && r.step == 0);
+            r.step = 1;
+            ResetStep(r);
+            r.restDue = false;
+            Facts g = Party(1330.14f);
+            g.leadY = -508.858f; g.leadZ = -88.871f;
+            g.members = {MemberAt("Tanky", 1330.14f, -508.858f, -88.871f, 0.0f)};
+            g.carrier = "Healy";
+            g.carrierHasItem = true;
+            g.partyHasItem = true;
+            std::string open;
+            for (int i = 0; i < 4 && r.step == 1; ++i)
+            {
+                std::string const o = Tick(r, g);
+                if (!o.empty())
+                    open = o;
+            }
+            CHECK(open.compare(0, 5, "open ") == 0 && r.step == 2 && !r.deferredOpen.active);
+        }
+        else
+        {
+            // The torch burns out unused: a complete bag read shows nobody carries it.
+            DeferredOpenRead none = BrdRead(1, 300, true, true, false);
+            none.holders.clear();
+            f.deferredOpenReads = {none};
+            Tick(r, f);
+        }
+        auto atRow = [&]()
+        {
+            r.step = 3;
+            ResetStep(r);
+            r.restDue = false;
+            Facts h = Party(1331.28f);
+            h.leadY = -462.23f; h.leadZ = -91.935f;
+            h.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
+            std::string const o = Tick(r, h);
+            if (!o.empty())
+                OrderRefused(r, o, kBrdGone, &h);
+        };
+        atRow();
+        if (used)
+        {
+            CHECK(r.state == State::Running && r.step == 4);
+            CHECK(r.note.find(line) != std::string::npos);
+            // A wipe return walks back over it: still done.
+            atRow();
+            CHECK(r.state == State::Running && r.step == 4 && r.note.find(line) != std::string::npos);
+        }
+        else
+            CHECK(r.note.find(line) == std::string::npos && !(r.state == State::Running && r.step == 4));
+    }
+}
+
 // The four keys are one table: defaults, and every default is the old behaviour.
 static void TestBrdLyceumKeysDefaultOff()
 {
@@ -116391,6 +116496,7 @@ int main()
     TestBrdR3LootRowAsksTheSameGate();
     TestBrdR3LootRowCreditedBeforeTheReturn();
     TestBrdR3SpentBrazierDoesNotBlockTheNext();
+    TestBrdR3LootedAheadRowIsDone();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
