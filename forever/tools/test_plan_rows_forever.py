@@ -40620,7 +40620,7 @@ def test_scholomance_geographic_order_1222():
     """Scholomance in the geographic order (not played live): Jandice, Rattlegore, Vectus, Ras, then Malicia, Ravenian,
     Polkelt, Illucia, Theolen, Barov, Gandling. Proof by replay: every kept row and unit row is at its new (leg, seq) with its
     values, every old pull is kept once or listed here as dropped, every unit a dropped pull alone named is listed, each boss
-    stands once with Gandling last. 846 -> 452 steps, 159 -> 130 pull groups, 383 -> 338 unit rows."""
+    stands once with Gandling last. 846 -> 451 steps, 159 -> 130 pull groups, 383 -> 338 unit rows."""
     if not os.path.exists(SCHOLO_GEO_ORDER):
         return [f'{os.path.basename(SCHOLO_GEO_ORDER)} is missing']
     problems = []
@@ -40635,7 +40635,7 @@ def test_scholomance_geographic_order_1222():
     new = None   # a row the old plan does not have
     order = [span(0, 0, 91) + [(4, 44)] + span(4, 47, 89),
              span(5, 0, 39),
-             [(6, 0), new, new, new] + span(0, 92, 119) + span(6, 44, 46) + span(2, 8, 13) + span(6, 47, 85),
+             [(6, 0), new, new, new] + span(0, 92, 119) + span(6, 45, 46) + span(2, 8, 13) + span(6, 47, 85),
              span(7, 0, 19),
              span(8, 0, 8) + span(8, 55, 56) + span(0, 121, 129),
              span(1, 0, 6) + span(1, 82, 90),
@@ -40650,8 +40650,8 @@ def test_scholomance_geographic_order_1222():
         problems.append(f'the plan does not hold exactly the legs of the new order: {len(rows)} rows')
         return problems
     counts = (len({k[0] for k in rows}), len(rows), sum(1 for x in rows.values() if x['kind'] == 'pull'), len(units))
-    if counts != (11, 452, 130, 338) or header_counts(SCHOLO_GEO_ORDER, 'scholomance') != counts:
-        problems.append(f'counts {counts} (header {header_counts(SCHOLO_GEO_ORDER, "scholomance")}), want (11, 452, 130, 338)')
+    if counts != (11, 451, 130, 338) or header_counts(SCHOLO_GEO_ORDER, 'scholomance') != counts:
+        problems.append(f'counts {counts} (header {header_counts(SCHOLO_GEO_ORDER, "scholomance")}), want (11, 451, 130, 338)')
 
     body = lambda r: {c: v for c, v in r.items() if c not in ('leg', 'seq')}
     students = {(2, 8): (174.0, 70.0, 104.85), (2, 9): (165.0, 74.0, 102.96), (2, 10): None,
