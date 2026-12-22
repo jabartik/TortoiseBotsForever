@@ -525,7 +525,10 @@ namespace ai
 	{
 	public:
 		TravelMgr() {};
-        ~TravelMgr() { Clear(); };
+        // The static is destroyed at process exit, when the core's ObjectAccessor singleton is already gone and
+        // touching it throws inside the destructor (terminate, 0xC0000409). The destructor frees only what this
+        // object owns; Clear() (player targets too) is for callers while the core is alive.
+        ~TravelMgr() { ClearData(); };
 		void LoadQuestTravelTable();
 		// Rebuilds only the quest relation/objective destinations from the current quest relations, retiring any
 		// in-flight travel target that pointed at a destination being removed.
@@ -648,6 +651,8 @@ namespace ai
 		uint32 GetTaxiNodeZoneId(uint32 taxiNodeId) const;
 	private:
 		void Clear();
+		// Frees only what this manager owns (no core singleton): the destructor's half of Clear().
+		void ClearData();
 		DestinationList GetDestinationsLocked(const PlayerTravelInfo& info, uint32 purposeFlag,
 			const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const;
 		void SetNullTravelTarget(Player* player) const;

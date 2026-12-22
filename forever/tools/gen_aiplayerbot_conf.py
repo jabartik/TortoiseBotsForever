@@ -90,6 +90,8 @@ TEMPLATE_NOTES = {
     "AiPlayerbot.HireBagsByLevel":
         "1: a hire gets its bags once, when it is hired, into its empty bag slots, sized for its level then; they are not "
         "upgraded later and no bag is ever replaced or taken away; the bags are bound to the bot (a hunter's fourth bag is his quiver or pouch). The key is read at the server start: a change needs a restart and counts for bots hired after it. 0: the old upkeep (bags filled and grown on login and level-up)",
+    "AiPlayerbot.IsolatedStartZones":
+        "read once at boot (the start-zone cache is built then); a change needs a server restart, `.reload config` does not apply it",
     "AiPlayerbot.DungeonRunResumeLiveGate":
         "1 (a safety fix): the first move after a `.tb run resume` or a wipe return reads the live hostiles at its point and pauses, naming the "
         "pack and the point, when a live pack not yet pulled holds it. 0: the old walk, no gate",

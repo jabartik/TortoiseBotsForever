@@ -88,6 +88,31 @@ int main()
         return 1;
     }
 
+    // Quests.LowLevelHideDiff = -1 disables the non-classic low-level hide rule. ForeverCore's
+    // Player::IsQuestTrivial adds the unsigned config to the quest level, so -1 wraps and returns
+    // true for every non-classic quest at or below the bot's level (Player.cpp:16174). Classic
+    // quests use the grey-line rule and keep the core answer.
+    if (tbhost::core0143::ApplyLowLevelHideDiff(true, false, -1))
+    {
+        std::fprintf(stderr, "LowLevelHideDiff=-1 must not mark a non-classic quest trivial\n");
+        return 1;
+    }
+    if (!tbhost::core0143::ApplyLowLevelHideDiff(true, true, -1))
+    {
+        std::fprintf(stderr, "a classic quest keeps the core grey-line answer with LowLevelHideDiff=-1\n");
+        return 1;
+    }
+    if (tbhost::core0143::ApplyLowLevelHideDiff(false, true, -1))
+    {
+        std::fprintf(stderr, "a classic quest keeps the core false answer with LowLevelHideDiff=-1\n");
+        return 1;
+    }
+    if (!tbhost::core0143::ApplyLowLevelHideDiff(true, false, 4) || !tbhost::core0143::ApplyLowLevelHideDiff(true, true, 4))
+    {
+        std::fprintf(stderr, "a non-negative LowLevelHideDiff keeps the core answer\n");
+        return 1;
+    }
+
     std::puts("PASS: quest-triviality compat helper");
     return 0;
 }

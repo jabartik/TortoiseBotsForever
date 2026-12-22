@@ -1416,9 +1416,12 @@ void ai::ClearFlightPlanForBot(PlayerbotAI* playerBotAI)
     AiObjectContext* context = playerBotAI ? playerBotAI->GetAiObjectContext() : nullptr;
     if (!context)
         return;
-    context->GetValue<int32>("manual int", "flight from node")->Set(0);
-    context->GetValue<int32>("manual int", "flight to node")->Set(0);
-    context->GetValue<int32>("manual int", "flight board fail node")->Set(0);
+    if (auto* fromNode = context->GetValue<int32>("manual int", "flight from node"))
+        fromNode->Set(0);
+    if (auto* toNode = context->GetValue<int32>("manual int", "flight to node"))
+        toNode->Set(0);
+    if (auto* failNode = context->GetValue<int32>("manual int", "flight board fail node"))
+        failNode->Set(0);
 }
 
 void TravelTarget::FinishTbTravel(char const* status, char const* reason)
@@ -1971,6 +1974,11 @@ void TravelMgr::Clear()
 {
     for (auto const& entry : ObjectAccessor::GetPlayers())
         TravelMgr::SetNullTravelTarget(entry.second);
+    ClearData();
+}
+
+void TravelMgr::ClearData()
+{
     for (auto& [purpose, entries] : destinationMap)
         for (auto& [id, dests] : entries)
             for (auto& dest : dests)
@@ -2207,7 +2215,7 @@ void TravelMgr::RefreshQuestDestinations()
             Value<FutureDestinations*>* futureHolder = context->GetValue<FutureDestinations*>("future travel destinations");
             FutureDestinations* future = futureHolder ? futureHolder->Get() : nullptr;
             if (future)
-                *future = FutureDestinations();
+                future->InvalidateForReload();
         }
     }
     InvalidateTravelPickResumes();
