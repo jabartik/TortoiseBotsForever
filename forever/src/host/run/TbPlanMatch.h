@@ -358,8 +358,7 @@ inline std::vector<StepPackSpawn> MatchedSpawnsOfStep(PlanCheck const& check, st
 }
 
 // The spawns a zero-match step shares with earlier rows (#1265): only when the step has unit rows and none of its
-// units is Matched or Near. For each non-optional unit, the nearest spawn of its entry within kMatchYd whose owner row
-// has a smaller (leg, seq); each spawn once, with the unit's entry and role.
+// units is Matched or Near. One-to-one over the spawns an earlier row owns, each within kMatchYd of its unit.
 inline std::vector<StepPackSpawn> SharedSpawnsOfStep(PlanCheck const& check, std::vector<StepUnit> const& rows,
     SpawnLookup const& spawnsOf, std::uint8_t leg, std::uint16_t seq)
 {
@@ -477,52 +476,10 @@ inline std::vector<StepPackSpawn> SharedSpawnsOfStep(PlanCheck const& check, std
     return out;
 }
 
-// One shared spawn's live read for the zero-match pull gate (#1265). Alive: a creature stands on it and is alive. Dead:
-// its body is dead or a respawn is pending. PooledOut: its pool has not selected the slot (a known absence, neither alive
-// nor dead). Unread: no body and no respawn timer (its grid may be unloaded): the map says nothing, so it counts as
-// neither alive nor dead.
-enum class SharedSpawnNow : std::uint8_t { Alive, Dead, PooledOut, Unread };
-
-// What the host reads from the map for one shared spawn (the same fields as the pull read's slot read).
-struct SharedSpawnRead
-{
-    bool bodyFound = false;       // a creature stands on the spawn (alive or its corpse)
-    bool alive = false;           // ... and it is alive
-    bool respawnPending = false;  // no body, and the map holds a future respawn time: known dead
-    bool pooled = false;          // the spawn belongs to a spawn pool
-    bool poolSelected = false;    // ... and the pool has selected this slot (true when not pooled)
-};
-
-inline SharedSpawnNow ClassifySharedSpawn(SharedSpawnRead const& read)
-{
-    if (read.bodyFound)
-        return read.alive ? SharedSpawnNow::Alive : SharedSpawnNow::Dead;
-    if (read.respawnPending)
-        return SharedSpawnNow::Dead;
-    if (read.pooled && !read.poolSelected)
-        return SharedSpawnNow::PooledOut;
-    return SharedSpawnNow::Unread;
-}
-
-// The gate's verdict for a zero-match pull step (#1265). Pull: a shared spawn is alive, so the normal pull rules run the
-// step. ReadAgain: none is read alive but one is unread (an unloaded grid): the step is not skipped (nothing proves it
-// dead) and not pulled either: the normal rules walk there and pull only what they read alive. Skip: key off, no shared
-// spawns, or every shared spawn dead or pooled out.
-enum class RepullVerdict : std::uint8_t { Skip, Pull, ReadAgain };
-
-inline RepullVerdict RepullSharedVerdict(bool keyOn, std::vector<SharedSpawnNow> const& spawns)
-{
-    if (!keyOn || spawns.empty())
-        return RepullVerdict::Skip;
-    bool unread = false;
-    for (SharedSpawnNow now : spawns)
-    {
-        if (now == SharedSpawnNow::Alive)
-            return RepullVerdict::Pull;
-        unread = unread || now == SharedSpawnNow::Unread;
-    }
-    return unread ? RepullVerdict::ReadAgain : RepullVerdict::Skip;
-}
+// The spawns an earlier row claimed that a zero-match pull row lists again, per (leg, seq) (#1265). Taken once at the run's
+// start (TortoiseBots.Run.RepullSharedSpawns on) and never changed during the run: from there the row is an ordinary pull row
+// that owns those spawns (BoundSpawnsOfStep, StepMatchedMembers).
+using RepullBinding = std::map<std::pair<std::uint8_t, std::uint16_t>, std::vector<StepPackSpawn>>;
 
 inline std::string SharedOwnersText(std::vector<StepPackSpawn> const& shared)
 {
@@ -539,86 +496,38 @@ inline std::string SharedOwnersText(std::vector<StepPackSpawn> const& shared)
     return out;
 }
 
-// The step event's text when the gate skips a step that has shared spawns: "its N spawns are dead (pulled by leg L seq S)";
-// "dead or pooled out" when a pool has not selected some of them.
-inline std::string RepullSharedSkipText(std::vector<StepPackSpawn> const& shared, std::vector<SharedSpawnNow> const& now)
+// The `repull` event's text when such a row is reached.
+inline std::string RepullRowText(std::vector<StepPackSpawn> const& shared)
 {
-    bool pooledOut = false;
-    for (SharedSpawnNow n : now)
-        pooledOut = pooledOut || n == SharedSpawnNow::PooledOut;
-    return "its " + std::to_string(shared.size()) + (pooledOut ? " spawns are dead or pooled out (pulled by " : " spawns are dead (pulled by ") +
-        SharedOwnersText(shared) + ")";
+    return "owns " + std::to_string(shared.size()) + " spawns pulled by " + SharedOwnersText(shared);
 }
 
-// The `repull` event's text when the gate lets a zero-match step run: how many shared spawns read alive and how many were
-// not read.
-inline std::string RepullSharedRunText(std::vector<StepPackSpawn> const& shared, std::vector<SharedSpawnNow> const& now)
+// The binding of a plan: every pull step with unit rows and no Matched or Near unit that shares spawns with earlier rows.
+// Boss and every other kind of row are out.
+inline RepullBinding RepullBindingOfPlan(ai::DungeonPlan const& plan, std::vector<StepUnit> const& rows,
+    PlanCheck const& check, SpawnLookup const& spawnsOf)
 {
-    std::size_t alive = 0, unread = 0;
-    for (SharedSpawnNow n : now)
+    RepullBinding out;
+    for (ai::PlanStep const& step : plan.steps)
     {
-        alive += n == SharedSpawnNow::Alive;
-        unread += n == SharedSpawnNow::Unread;
+        if (step.kind != ai::PlanStepKind::Pull || out.count({ step.leg, step.seq }))
+            continue;
+        std::vector<StepPackSpawn> shared = SharedSpawnsOfStep(check, rows, spawnsOf, step.leg, step.seq);
+        if (!shared.empty())
+            out[{ step.leg, step.seq }] = std::move(shared);
     }
-    return "shares " + std::to_string(shared.size()) + " spawns pulled by " + SharedOwnersText(shared) + ": " +
-        std::to_string(alive) + " alive, " + std::to_string(unread) + " not read";
+    return out;
 }
 
-// The gate's verdict for one visit of a shared row, kept until the row ends (#1265). A row admitted by the gate is never
-// skipped by the gate again (a resume, a revive or a wipe bumps the step's pass, and its own kills would read dead), and
-// everything later in the row reads this record's spawn ids: not the live key and not a new scan. A fresh visit (another
-// step in between, a new run) takes a new verdict.
-struct SharedRowRecord
+// A step's bound spawns: its exact matches, or the spawns it owns from the binding.
+inline std::vector<StepPackSpawn> BoundSpawnsFrom(PlanCheck const& check, RepullBinding const* binding, std::uint8_t leg,
+    std::uint16_t seq)
 {
-    std::size_t step = static_cast<std::size_t>(-1);   // the plan index of the admitted row; -1: none
-    std::uint8_t leg = 0;
-    std::uint16_t seq = 0;
-    std::vector<StepPackSpawn> spawns;                 // the bound spawns, the owners' rows named on each
-    bool aliveSeen = false;                            // the last facts read of this row had a bound spawn alive
-    std::uint32_t unreadSinceMs = 0;                   // since when no bound spawn read alive and one read unread (0: not now)
-    bool Active() const { return step != static_cast<std::size_t>(-1); }
-    bool Is(std::uint8_t l, std::uint16_t q) const { return Active() && leg == l && seq == q; }
-};
-
-constexpr std::uint32_t kSharedUnreadSkipMs = 30000;    // a bound spawn unread this long, and none alive, ends the row as skipped
-
-// The record's own step stays while the run is on it, or on the wait_clear rows that follow it (they guard its pack); any
-// other step ends the visit.
-inline bool SharedRowRetained(SharedRowRecord const& rec, ai::DungeonPlan const& plan, std::size_t curStep)
-{
-    if (!rec.Active() || curStep < rec.step || curStep >= plan.steps.size())
-        return false;
-    for (std::size_t i = rec.step + 1; i <= curStep; ++i)
-        if (plan.steps[i].kind != ai::PlanStepKind::WaitClear)
-            return false;
-    return true;
-}
-
-// One facts read of the row: whether a bound spawn is alive, and whether one is unread with none alive (an unloaded
-// grid); a fight resets the unread clock, as does a read with a bound spawn alive or all of them read.
-inline void SharedRowNoteRead(SharedRowRecord& rec, bool anyAlive, bool anyUnread, bool inCombat, std::uint32_t nowMs)
-{
-    rec.aliveSeen = anyAlive;
-    if (anyUnread && !anyAlive && !inCombat)
-    {
-        if (!rec.unreadSinceMs)
-            rec.unreadSinceMs = nowMs ? nowMs : 1;
-    }
-    else
-        rec.unreadSinceMs = 0;
-}
-
-inline bool SharedRowUnreadExpired(SharedRowRecord const& rec, std::uint32_t nowMs)
-{
-    return rec.unreadSinceMs && nowMs >= rec.unreadSinceMs && nowMs - rec.unreadSinceMs >= kSharedUnreadSkipMs;
-}
-
-// Whether the run owes a recovery (a regroup, a walk back, a wipe's return or a rescue): the gate takes no skip decision
-// then, since a skip's NextStep would drop the owed return.
-// (The host passes the run's own flags; the pure rule is just their union.)
-inline bool SharedRowRecoveryOwed(bool regroup, bool walkBackDue, bool wipeReturnOwed, bool wipeReturnDue, bool rescueArmed)
-{
-    return regroup || walkBackDue || wipeReturnOwed || wipeReturnDue || rescueArmed;
+    std::vector<StepPackSpawn> matched = MatchedSpawnsOfStep(check, leg, seq);
+    if (!matched.empty() || !binding)
+        return matched;
+    auto const found = binding->find({ leg, seq });
+    return found == binding->end() ? matched : found->second;
 }
 
 // The start's `zero-match` event texts (#1265): every pull step with unit rows and no Matched or Near unit, named as

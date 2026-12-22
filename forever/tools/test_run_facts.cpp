@@ -1613,27 +1613,6 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
             std::printf("hold read radius: at-least data holds read 50 yd, others their radius: ok\n");
     }
     {
-        // #1265: on an admitted shared-spawn re-pull a creature of the row's entry that is none of the bound spawns is no unit of
-        // the row, also inside the radius (Dire Maul West leg 2 seq 44: another patrol passes 0.33 yd from the centre). One already
-        // in the fight is handled as before; off the admitted row nothing changes.
-        fx::CreatureObs bound, crossing, fighting;
-        bound.stepAuthoredSpawn = true; bound.authoredSpawn = true; bound.sharedStrict = true;
-        crossing.stepAuthoredSpawn = true; crossing.authoredSpawn = false; crossing.sharedStrict = true;
-        fighting = crossing;
-        fighting.engaged = true; fighting.inCombat = true;
-        fx::CreatureObs plain = crossing;
-        plain.sharedStrict = false;
-        fx::CreatureObs noAuthor;
-        noAuthor.sharedStrict = true;
-        bool ok = !fx::SharedRowForeign(bound, false) && fx::SharedRowForeign(crossing, false) &&
-            !fx::SharedRowForeign(crossing, true) && !fx::SharedRowForeign(fighting, false) &&
-            !fx::SharedRowForeign(plain, false) && !fx::SharedRowForeign(noAuthor, false);
-        if (!ok)
-            failures.push_back("an admitted shared row's fresh target must be one of the bound spawns");
-        else
-            std::printf("shared row foreign target: ok\n");
-    }
-    {
         // TBF #1055: a crew-guard hold (Zul'Farrak's pyramid, key NPC Weegli 7607). The glue's unit read keeps whom a unit is on and where
         // that friendly creature stands; the key NPC is searched on every step from the hold to his gossip row (alive, a corpse, nobody).
         ai::PlanStep hold;

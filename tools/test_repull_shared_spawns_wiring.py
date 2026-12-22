@@ -60,102 +60,54 @@ class HostBindingSites(unittest.TestCase):
     def setUp(self):
         self.glue = text("forever/src/host/run/TbRunFacts.cpp")
 
-    def test_bound_helper_uses_matches_then_the_record(self):
+    def test_bound_helper_reads_the_runs_binding_only(self):
         body = function_body(self.glue, "std::vector<StepPackSpawn> BoundSpawnsOfStep(")
-        self.assertIn("MatchedSpawnsOfStep(check, leg, seq)", body)
-        # With a record the key and the scan are never read: a key switched off mid-row changes nothing (Codex 5).
-        record = body.index("held->Is(leg, seq) ? held->spawns")
-        key = body.index("DungeonRun::Tuning().repullSharedSpawns")
-        self.assertLess(record, key)
-        self.assertIn("SharedSpawnsOfStep(check, rows, spawnsOf, leg, seq)", body)
-        # Key off and no record: exactly the matched spawns of before.
-        self.assertIn("return matched;", body)
+        self.assertIn("RepullBinding const* binding = nullptr", self.glue)
+        self.assertIn("return BoundSpawnsFrom(check, binding, leg, seq);", body)
+        # The binding is the run's, taken at its start: the key is never read by the facts or the binding.
+        self.assertNotIn("repullSharedSpawns", self.glue)
 
-    def test_pull_read_binds_fresh_targets_and_patrols_hold(self):
-        ctor = function_body(self.glue, "CoreStepWorld(Ctx& c, Facts const& f)")
-        self.assertIn("_sharedStrict = step->kind == ai::PlanStepKind::Pull && c.rec->sharedRow.Is(step->leg, step->seq);", ctor)
-        self.assertIn('sp.role = "pack";', ctor)
-        self.assertIn("o.sharedStrict = _sharedStrict;", self.glue)
-        pure = text("forever/src/host/run/TbRunFactsPure.h")
-        self.assertIn("SharedRowForeign(c, read.foughtThisStep) ? PullRead::Left", pure)
-
-    def test_all_four_binding_sites(self):
-        pack = self.glue.index("_packSpawnRows = BoundSpawnsOfStep(*held, rows, c.map, step->leg, step->seq, &c.rec->sharedRow);")
-        wait = self.glue.index("_waitRows = BoundSpawnsOfStep(*held, rows, c.map, before.leg, before.seq, &c.rec->sharedRow);")
+    def test_every_reader_of_matched_spawns_goes_through_the_binding(self):
+        pack = self.glue.index("_packSpawnRows = BoundSpawnsOfStep(*held, rows, c.map, step->leg, step->seq, &c.rec->repullShared);")
+        wait = self.glue.index("_waitRows = BoundSpawnsOfStep(*held, rows, c.map, before.leg, before.seq, &c.rec->repullShared);")
         members = self.glue.index(
-            "BoundSpawnsOfStep(*held, UnitsOfPlan(rec.run.plan->name), c.map, row->leg, row->seq, &rec.sharedRow)")
+            "BoundSpawnsOfStep(*held, UnitsOfPlan(rec.run.plan->name), c.map, row->leg, row->seq, &rec.repullShared)")
         authored = self.glue.index("for (StepPackSpawn const& sp : _packSpawnRows)\n            _authored[sp.entry].insert(sp.spawnId);")
         self.assertTrue(all(i > 0 for i in (pack, wait, members, authored)))
-        # The old matched-only reads are gone from those sites.
         self.assertNotIn("_packSpawnRows = MatchedSpawnsOfStep", self.glue)
         self.assertNotIn("_waitRows = MatchedSpawnsOfStep", self.glue)
-        self.assertNotIn("for (StepPackSpawn const& sp : MatchedSpawnsOfStep(*held, row->leg, row->seq))", self.glue)
+        # The gate's count is the same binding: a zero-match row with spawns it owns is an ordinary row.
+        count = function_body(self.glue, "int StepMatchedMembers(RunRec const& rec, size_t stepIndex)")
+        self.assertIn("BoundSpawnsFrom(check, &rec.repullShared, step.leg, step.seq).size()", count)
 
 
-class GateAndStartEvent(unittest.TestCase):
+class OrdinaryPath(unittest.TestCase):
     def setUp(self):
         self.run = text("forever/src/host/run/TbRun.cpp")
 
-    def test_gate_reads_shared_and_names_dead_owner(self):
-        gate = function_body(self.run, "void TickRun(RunRec& rec, uint32 nowMs)")
-        self.assertIn("if (DungeonRun::Tuning().repullSharedSpawns)", gate)
-        self.assertIn("SharedSpawnsOfStep(*held, rows, spawnsOf, row.leg, row.seq)", gate)
-        # The live read goes through the pure classifier: an unloaded grid is Unread, never folded into alive or dead.
-        self.assertIn("ClassifySharedSpawn(read)", gate)
-        self.assertNotIn("SpawnAliveOnMap", gate)
-        self.assertIn("read.respawnPending = map->GetCreatureRespawnTime(sp.spawnId) > GameTime::GetGameTime();", gate)
-        self.assertIn("IsSpawnedObject<Creature>(sp.spawnId)", gate)
-        self.assertIn("RepullSharedVerdict(true, statuses) != RepullVerdict::Skip", gate)
-        # The skip names the reason; a run that goes on says so in the events.
-        self.assertIn("deadWhy = RepullSharedSkipText(shared, statuses);", gate)
-        self.assertIn('Note(rec, nowMs, "repull", int32(run.step), RepullSharedRunText(shared, statuses));', gate)
-        self.assertIn('"not-cleared: " + deadWhy', gate)
+    def test_no_special_path_is_left(self):
+        for rel in ("forever/src/host/run/TbRun.cpp", "forever/src/host/run/TbRunFacts.cpp",
+                    "forever/src/host/run/TbRunFactsPure.h", "forever/src/host/run/TbPlanMatch.h", "forever/src/host/run/TbRun.h",
+                    "runtime/DungeonRunPolicy.h"):
+            source = text(rel)
+            for gone in ("SharedRowRecord", "RepullSharedVerdict", "RepullVerdict", "ClassifySharedSpawn", "SharedRowForeign",
+                         "sharedStrict", "SharedRowUnreadExpired", "SharedRowRecoveryOwed", "aliveSeen", "stepBeforeTick"):
+                self.assertNotIn(gone, source, f"{gone} in {rel}")
 
-    def test_gate_verdict_is_taken_once_per_visit_and_kept(self):
+    def test_gate_keeps_its_skip_and_adds_one_event(self):
         gate = function_body(self.run, "void TickRun(RunRec& rec, uint32 nowMs)")
-        # An admitted row is never run through the gate again, whatever its pass (a resume, a revive or a wipe bumps it).
-        self.assertIn("(rec.pullChecked != run.step || rec.pullCheckedPass != run.stepPass) && !rec.sharedRow.Is(step->leg, step->seq)", gate)
-        self.assertIn("rec.sharedRow.spawns = shared;", gate)
-        # The record ends with the visit: any step but the row (or its wait_clear rows).
-        self.assertIn("!SharedRowRetained(rec.sharedRow, *plan, run.step)", gate)
-        self.assertIn("rec.sharedRow = SharedRowRecord{};", gate)
-        header = text("forever/src/host/run/TbRun.h")
-        self.assertIn("SharedRowRecord sharedRow;", header)
-        # No policy field: the record is the host's.
-        self.assertNotIn("sharedSpawn", text("runtime/DungeonRunPolicy.h"))
+        self.assertIn("(rec.pullChecked != run.step || rec.pullCheckedPass != run.stepPass)", gate)
+        self.assertIn('"not-cleared: no member of the step matched a spawn of this map"', gate)
+        self.assertIn("else if (matched == 0)", gate)
+        self.assertIn('Note(rec, nowMs, "repull", int32(run.step), RepullRowText(owns->second));', gate)
+        self.assertNotIn("repullSharedSpawns", gate)
 
-    def test_no_skip_decision_while_a_recovery_is_owed(self):
-        gate = function_body(self.run, "void TickRun(RunRec& rec, uint32 nowMs)")
-        owed = "SharedRowRecoveryOwed(run.regroup, run.walkBackDue, run.wipeReturnOwed, run.wipeReturnDue, run.rescueArmed)"
-        self.assertGreaterEqual(gate.count(owed), 2)
-        defer = gate.index("rec.pullChecked = size_t(-1);")
-        skip = gate.index("deadWhy = RepullSharedSkipText(shared, statuses);")
-        self.assertLess(defer, skip)
-        # With the key off nothing is deferred: the owed check needs the key.
-        self.assertIn("StepMatchedMembers(rec, run.step) == 0 && DungeonRun::Tuning().repullSharedSpawns &&\n            " + owed, gate)
-
-    def test_admitted_row_ending_with_a_living_spawn_is_not_cleared(self):
-        gate = function_body(self.run, "void TickRun(RunRec& rec, uint32 nowMs)")
-        self.assertIn("rec.sharedRow.step == stepBeforeTick && run.step != stepBeforeTick && rec.sharedRow.aliveSeen", gate)
-        self.assertIn("run.notCleared.insert(stepBeforeTick);", gate)
-        before = gate.index("size_t const stepBeforeTick = run.step;")
-        self.assertLess(before, gate.index("DungeonRun::Tick(run, facts, dt)"))
-
-    def test_unread_no_walk_row_is_skipped_with_the_reason(self):
-        gate = function_body(self.run, "void TickRun(RunRec& rec, uint32 nowMs)")
-        self.assertIn("anyUnread && noWalkRow", gate)
-        self.assertIn("SharedRowUnreadExpired(rec.sharedRow, nowMs)", gate)
-        self.assertIn('" spawns were not read for "', gate)
-        self.assertIn("kPlanFlagStandPullNoWalk", gate)
-
-    def test_boss_rows_are_out(self):
-        gate = function_body(self.run, "void TickRun(RunRec& rec, uint32 nowMs)")
-        # The gate and the record are for pull rows only; a boss row's (leg, seq) is no record's.
-        self.assertIn("step->kind == ai::PlanStepKind::Pull &&", gate)
-        self.assertIn("step->kind == ai::PlanStepKind::Pull && c.rec->sharedRow.Is(", self.glue_text())
-
-    def glue_text(self):
-        return text("forever/src/host/run/TbRunFacts.cpp")
+    def test_binding_is_taken_once_at_the_start_with_the_key(self):
+        body = function_body(self.run, "void NoteZeroMatchPulls(RunRec& rec, uint32 nowMs, Map* map)")
+        self.assertIn("if (DungeonRun::Tuning().repullSharedSpawns)\n        rec.repullShared = RepullBindingOfPlan(*plan, rows, *held, spawnsOf);", body)
+        self.assertEqual(self.run.count("repullSharedSpawns"), 1)
+        self.assertEqual(self.run.count("rec.repullShared = "), 1)
+        self.assertIn("RepullBinding repullShared;", text("forever/src/host/run/TbRun.h"))
 
     def test_zero_match_event_helper(self):
         body = function_body(self.run, "void NoteZeroMatchPulls(RunRec& rec, uint32 nowMs, Map* map)")
