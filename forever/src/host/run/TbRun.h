@@ -8,6 +8,7 @@
 #pragma once
 
 #include "host/TbH3.h"
+#include "host/run/TbPlanMatch.h"
 #include "host/run/TbRunGatherPure.h"
 #include "host/run/TbRunRecoverPure.h"
 #include "host/run/TbRunStopPure.h"
@@ -185,6 +186,11 @@ struct RunRec
     std::map<std::string, std::string> ccOwned;
     size_t pullChecked = size_t(-1);             // the pull step whose unit rows were counted (StepMatchedMembers), and the pass it was counted on
     uint32 pullCheckedPass = 0;
+    // #1265: the spawns an earlier row claimed that a zero-match pull row owns, taken at the run's start with the key on and never
+    // changed during the run (TbPlanMatch.h RepullBinding). Empty with the key off.
+    RepullBinding repullShared;
+    bool repullOn = false;       // the key was on at the run's start
+    unsigned repullGen = 0;      // the unit store generation the binding was taken from (UnitStoreGeneration)
     // #313 (c): the members last seen alive off the plan's map (one `off-map` event per sighting): the datum a live run needs
     // to explain bots leaving the instance.
     std::set<std::string> offPlanSeen;

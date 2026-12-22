@@ -1253,6 +1253,56 @@ void Note(RunRec& rec, uint32 nowMs, char const* kind, int32 step, std::string w
     NoteWithUnit(rec, nowMs, kind, step, unit, std::move(why));
 }
 
+// #1265: the run's binding (RunRec::repullShared): the zero-match pull rows' shared spawns, taken from the plan check of `map`.
+// Taken at the run's start with the key on, and again when the unit store was replaced during the run (a plan reload); never
+// from the live key.
+void TakeRepullBinding(RunRec& rec, Map* map)
+{
+    ai::DungeonPlan const* plan = rec.run.plan;
+    if (!plan || !map || map->GetId() != plan->map)
+        return;
+    std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(plan->name, map, false);
+    if (!held)
+        return;
+    std::map<std::uint32_t, std::vector<SpawnRef>> spawnCache;
+    SpawnLookup spawnsOf = [&spawnCache, map](std::uint32_t entry) -> std::vector<SpawnRef> const*
+    {
+        auto it = spawnCache.find(entry);
+        if (it == spawnCache.end())
+            it = spawnCache.emplace(entry, SpawnsOfEntryOnMap(map, entry)).first;
+        return it->second.empty() ? nullptr : &it->second;
+    };
+    rec.repullShared = RepullBindingOfPlan(*plan, UnitsOfPlan(plan->name), *held, spawnsOf);
+    rec.repullGen = UnitStoreGeneration();
+}
+
+// #1265: one `zero-match` event (step -1) naming every pull with unit rows and no Matched or Near unit; split under
+// the event reader's reason cap rather than cut, and absent when there are none. With TortoiseBots.Run.RepullSharedSpawns on at
+// the start, those rows also own the spawns they share (TakeRepullBinding).
+void NoteZeroMatchPulls(RunRec& rec, uint32 nowMs, Map* map)
+{
+    ai::DungeonPlan const* plan = rec.run.plan;
+    if (!plan || !map || map->GetId() != plan->map)
+        return;
+    std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(plan->name, map, false);
+    if (!held)
+        return;
+    std::vector<StepUnit> const& rows = UnitsOfPlan(plan->name);
+    std::map<std::uint32_t, std::vector<SpawnRef>> spawnCache;
+    SpawnLookup spawnsOf = [&spawnCache, map](std::uint32_t entry) -> std::vector<SpawnRef> const*
+    {
+        auto it = spawnCache.find(entry);
+        if (it == spawnCache.end())
+            it = spawnCache.emplace(entry, SpawnsOfEntryOnMap(map, entry)).first;
+        return it->second.empty() ? nullptr : &it->second;
+    };
+    rec.repullOn = DungeonRun::Tuning().repullSharedSpawns;
+    if (rec.repullOn)
+        TakeRepullBinding(rec, map);
+    for (std::string const& why : ZeroMatchEventTexts(*plan, rows, *held, spawnsOf))
+        Note(rec, nowMs, "zero-match", -1, why);
+}
+
 // #809: a member death. The cause is the one the slice feed recorded when the core reported the death (TbRunObservePure.h): the
 // killer's entry is the event's unit (-1 for a player, the environment or an unknown killer), and the text names the killer, its
 // guid (unknown when only the bot's last-attacker record is left) and where the member fell.
@@ -2715,12 +2765,25 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // A pull step none of whose members the unit rows matched to a spawn of this map is skipped as not cleared, never guessed (spec 5.3 "Pack lookup").
     // A run holding in escort mode past its plan (DungeonRun::EscortWaitDue) has no step left to skip: its step is the
     // stop it ended at, shown only so the facts have a row to read.
+    // #1265: the unit store was replaced during the run (a plan reload): the binding is taken again from the new rows.
+    if (rec.repullOn && rec.repullGen != UnitStoreGeneration())
+        if (Player* bound = ObjectAccessor::FindPlayer(rec.leader); bound && bound->IsInWorld())
+            TakeRepullBinding(rec, bound->GetMap());
     if (ai::PlanStep const* step = DungeonRun::Current(run); !run.escortWait && step && step->kind == ai::PlanStepKind::Pull &&
         (rec.pullChecked != run.step || rec.pullCheckedPass != run.stepPass))
     {
         rec.pullChecked = run.step;
         rec.pullCheckedPass = run.stepPass;
-        if (StepMatchedMembers(rec, run.step) == 0)
+        int const matched = StepMatchedMembers(rec, run.step);
+        if (matched > 0)
+        {
+            // #1265: a row that owns spawns an earlier row claimed (the run's binding, with the key on at the start) is an ordinary pull row;
+            // one event says so.
+            auto const owns = rec.repullShared.find({ step->leg, step->seq });
+            if (owns != rec.repullShared.end())
+                Note(rec, nowMs, "repull", int32(run.step), RepullRowText(owns->second));
+        }
+        else if (matched == 0)
         {
             size_t const skipped = run.step;
             run.notCleared.insert(skipped);
@@ -2814,6 +2877,25 @@ void TickRun(RunRec& rec, uint32 nowMs)
         Observe(rec, nowMs, &facts);
         return;
     }
+    // #1265: a row that owns its pack through the binding, whose whole pack reads dead or pooled out, is done before any approach:
+    // nobody in combat, nothing pulled, and no door, loot or boss action on the row (a boss row has no binding).
+    // A wipe's recovery (regroup, walk back, owed or due return, a strand) is still to run: those clear on NextStep, so they hold it.
+    if (!rec.repullShared.empty() &&
+        facts::SharedPackEarlyDone(playerLed, facts.anyInCombat, run.pulls, facts.dead,
+            run.regroup || run.walkBackDue || run.walkBack || run.wipeReturnOwed || run.wipeReturnDue || run.strandDue,
+            DungeonRun::SharedRowHasOpenUnits(run, facts), facts.stepPackSpawns))
+        if (ai::PlanStep const* cur = DungeonRun::Current(run);
+            cur && cur->kind == ai::PlanStepKind::Pull && !cur->door && !cur->item && rec.repullShared.count({ cur->leg, cur->seq }))
+        {
+            DungeonRun::NextStep(run, "pack cleared: its " + std::to_string(facts.stepPackSpawns.size()) +
+                " spawns read dead (pulled by " + SharedOwnersText(rec.repullShared.at(std::make_pair(cur->leg, cur->seq))) + ")");
+            rec.seenStep = run.step;
+            if (run.state == State::Done)
+                Finish(rec, nowMs, false, run.note);
+            else
+                Observe(rec, nowMs, &facts);
+            return;
+        }
     // The drops are this tick's outputs: the drivers set them (CombatDropTick, HeldCombatDropTick). A player-led
     // driver that returns before the policy (no step picked, the player away) must not replay an older tick's drop on
     // bots that have engaged since; the watch's own map (Run::combatDrop) stays for its grace and spacing.
@@ -2832,6 +2914,12 @@ void TickRun(RunRec& rec, uint32 nowMs)
         perfguard::ScopedWork perfCaptureBefore("pass", "run", "capture-before");
         DecisionCaptureService::Instance().BeforeTick(captureKey, run, facts, dt);
     }
+    size_t const stepBeforeTick = run.step;
+    // #1265: the policy reads whether the current row owns its pack through the binding (a NoWalk stand-pull row then ends not cleared
+    // when its wait ends, StandPullWaitPause, instead of pausing).
+    facts.stepSharedPack = false;
+    if (ai::PlanStep const* cur = DungeonRun::Current(run); cur && cur->kind == ai::PlanStepKind::Pull)
+        facts.stepSharedPack = rec.repullShared.count({ cur->leg, cur->seq }) != 0;
     std::string const order = [&]
     {
         perfguard::ScopedWork perfPolicy("pass", "run", "policy");
@@ -2840,6 +2928,15 @@ void TickRun(RunRec& rec, uint32 nowMs)
     CheckRunRecord(&rec, "TickRun.afterPolicy");
     if (rec.corrupt)
         return;
+    // #1265: a row that owns its pack through the binding ended while a bound spawn read alive or unread (a patrol the live-spawn hold
+    // leaves out, a spawn no scan reached): it leaves as not cleared, with one event naming it.
+    if (!rec.repullShared.empty() && run.step != stepBeforeTick && stepBeforeTick < plan->steps.size() &&
+        rec.repullShared.count({ plan->steps[stepBeforeTick].leg, plan->steps[stepBeforeTick].seq }))
+        if (std::string const left = facts::SharedPackLeftText(facts.stepPackSpawns); !left.empty() && !run.notCleared.count(stepBeforeTick))
+        {
+            run.notCleared.insert(stepBeforeTick);
+            Note(rec, nowMs, "step", int32(stepBeforeTick), "not-cleared: its shared spawn " + left + " when the row ended");
+        }
     if (!playerLed)
     {
         perfguard::ScopedWork perfCaptureAfter("pass", "run", "capture-after");
@@ -4065,6 +4162,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->seenPhase = rec->run.phase;
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", int32(fromStep), plan->name);
+    NoteZeroMatchPulls(*rec, nowMs, leader->GetMap());
     RefillRunAmmo(*rec, nowMs);
     LogRunTank(leader, tankRoleSet);
     if (rec->raid)
@@ -4267,6 +4365,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     rec->seenPhase = rec->run.phase;
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", int32(fromStep), plan->name + " (player-led: " + rec->commanderName + ")");
+    NoteZeroMatchPulls(*rec, nowMs, tank->GetMap());
     RefillRunAmmo(*rec, nowMs);
     LogRunTank(tank, tankRoleSet);
     CheckRunRecord(rec, "StartPlayerLedRun");

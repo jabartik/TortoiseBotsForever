@@ -58787,6 +58787,60 @@ static void TestStandPullPausesInsteadOfAPlainPull()
         lap(r, f, 200, pulled);
         CHECK(!pulled && r.state == State::Paused && r.note == why);
     }
+    // 6-shared (#1265). The same row when it owns its pack through the run's binding (Facts::stepSharedPack): the wait's end does not
+    // pause it, it ends as not cleared with one note naming the unit; with nobody's pack shared (the default) it pauses as in 6.
+    {
+        DungeonPlan plan = noWalkPlan();
+        Run r = Start(&plan, 1);
+        std::size_t const row = r.step;
+        Facts f = forever(true);
+        f.standClearance = true;
+        f.stepSharedPack = true;
+        f.standPatrols.push_back(PatrolUnit(20, 11368, 30.0f, 200));
+        for (std::uint32_t i = 0; i < 180 && r.state == State::Running && r.step == row; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step != row && r.notCleared.count(row) == 1);
+        CHECK(r.note.find("shared pack not cleared: stand pull: " + unit + " cannot be shot from the stand (it is out of shot and patrol "
+            "11368 0x0000000000000014 never left in 180 s)") != std::string::npos);
+        CHECK(r.note.find(".bot run resume") == std::string::npos || r.note.find("shared pack not cleared") == 0);
+    }
+    // 6-shared-c (#1265). The host's early finish of a dead shared pack asks SharedRowHasOpenUnits first: a living, attackable unit of the
+    // row's entries in the read (an escort of the dead leader, same entry) keeps the ordinary path; nothing open lets it finish.
+    {
+        DungeonPlan plan = noWalkPlan();
+        Run r = Start(&plan, 1);
+        Facts f = forever(true);
+        CHECK(SharedRowHasOpenUnits(r, f));   // the plan's facts carry the row's patroller: open
+        f.units.clear();                      // ... the pack is gone
+        f.patrollers.clear();
+        f.packResidue.clear();
+        CHECK(!SharedRowHasOpenUnits(r, f));
+        UnitFact escort = Unit(31, plan.steps[r.step].entry, 12.0f);
+        escort.hostile = true;
+        escort.attackable = true;
+        f.units.push_back(escort);
+        CHECK(SharedRowHasOpenUnits(r, f));
+        f.units.clear();
+        f.standPullOwnAlive.push_back(7u);   // a living formation of the row's own spawns
+        CHECK(SharedRowHasOpenUnits(r, f));
+        f.standPullOwnAlive.clear();
+        f.standPullOwnUnread = true;
+        CHECK(SharedRowHasOpenUnits(r, f));
+    }
+    // 6-shared-b. The unseen-point ceiling of the same row: one note, no pause (6a' pauses it when the pack is not shared).
+    {
+        DungeonPlan plan = noWalkPlan();
+        Run r = Start(&plan, 1);
+        Facts f = forever(true);
+        f.seen = false;
+        f.stepSharedPack = true;
+        r.standPullStep = r.step;
+        r.standPullMs = kStandPullWaitMs;
+        std::size_t const row = r.step;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step != row && r.notCleared.count(row) == 1);
+        CHECK(r.note.find("shared pack not cleared: ") == 0);
+    }
     // 6a. A row without the flag, the key off: another patrol that never left pauses too (a plain pull with a patrol in the
     // way is no safer); with the key on it pulls plain, as before (TestPatrolStandPullOtherPatrolHoldsOutOfShotOnForever).
     {

@@ -23,6 +23,7 @@ nearWipeStopWindowMs	1602	A	config	4	PlayerbotAIConfig (aiplayerbot.conf keys Du
 leadAlive	1603	A	filled	63	the lead Player (Player::IsAlive, position, GetName, GetTeam)
 doors	1607	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 anyInCombat	1608	A	filled	49	Unit::getAttackers Unit.h:741, GetVictim :743, IsInCombat :1075 of the bots and their pets
+stepSharedPack	1609	A	filled	1	the run's RepullBinding (TbRun.cpp TickRun): the current pull row owns the spawns an earlier row claimed; the policy ends a NoWalk shared row not cleared at its wait's end (StandPullWaitPause)
 leadInCombat	1609	A	filled	7	Unit::getAttackers Unit.h:741, GetVictim :743, IsInCombat :1075 of the bots and their pets
 staleCombat	1613	A	filled	4	Unit::getAttackers Unit.h:741, GetVictim :743, IsInCombat :1075 of the bots and their pets
 engagedUnits	1617	A	filled	33	Unit::getAttackers Unit.h:741, GetVictim :743, IsInCombat :1075 of the bots and their pets

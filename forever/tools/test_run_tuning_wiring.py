@@ -50,6 +50,7 @@ DEFAULTS = {
     "ReviveStandRead": "0",
     "HeldLeadJoinsOwnRow": "0",
     "PatrolGateDirection": "0",
+    "RepullSharedSpawns": "0",
     "PatrollerShotGate": "0",
     "StandPullShotLosAhead": "0",
     "StallShortStepOff": "0",

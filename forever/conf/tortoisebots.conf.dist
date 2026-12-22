@@ -1811,6 +1811,23 @@ TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 
 TortoiseBots.Run.PatrolGateDirection = 0
 
+#
+#    TortoiseBots.Run.RepullSharedSpawns
+#        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns
+#                     (a copied row, a second try at a pack) owns those spawns and is an ordinary pull row: the pack is pulled when
+#                     its units are alive and counted cleared when they are dead, by the same rules as any row, with three
+#                     differences: a fresh target must be one of its spawns (or of their formation); a row whose whole pack reads dead
+#                     is done before any approach; a row that ends with a spawn alive or not read leaves as not cleared. Off keeps today's
+#                     skip of every such row as not-cleared. The start event `zero-match` names these rows either way, and a
+#                     `repull` event says when the run reaches one that owns spawns. Re-read on .reload config, but a run takes the
+#                     value when it starts and keeps it: a running run is not changed, the next run started uses the new value from
+#                     its next tick on. A plan reload during a run takes the binding again.
+#        Default:     0
+#
+
+TortoiseBots.Run.RepullSharedSpawns = 0
+
+#
 #    TortoiseBots.Run.IgnoreUnattackable
 #        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
 #                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once
