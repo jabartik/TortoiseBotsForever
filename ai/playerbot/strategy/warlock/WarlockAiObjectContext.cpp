@@ -120,6 +120,18 @@ namespace ai
             }
         };
 
+        class SoulstoneChoiceStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        {
+        public:
+            SoulstoneChoiceStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            {
+                creators["ss self"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss self"); };
+                creators["ss master"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss master"); };
+                creators["ss tank"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss tank"); };
+                creators["ss healer"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss healer"); };
+            }
+        };
+
         class PetSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
         {
         public:
@@ -400,6 +412,7 @@ WarlockAiObjectContext::WarlockAiObjectContext(PlayerbotAI* ai) : AiObjectContex
     strategyContexts.Add(new ai::warlock::BuffSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::BoostSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::PetManualStrategyFactoryInternal());
+    strategyContexts.Add(new ai::warlock::SoulstoneChoiceStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::PetSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::CurseSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::CurseManualStrategyFactoryInternal());
