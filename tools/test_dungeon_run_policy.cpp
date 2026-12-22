@@ -114526,6 +114526,80 @@ static void TestHopLandingRoundsAreFreshForTheNextHop()
 }
 // ROUND4-TESTS-END
 
+// ROUND5-TESTS-BEGIN
+// #1265 hazard rest, round 5: a member INSIDE an effect is walked out in every phase (a walk back, a hop and a pull too) and nobody sits down
+// in it; the 25 s clocks start over once nobody stood in an effect for 3 s.
+static void TestHazardRestInsideMemberInEveryPhaseNobodySitsAndIsWalkedOut()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    for (int what = 0; what < 8; ++what)
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        r.restDue = true; // a rest is owed
+        Facts clear = HazardRestFacts(false);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        if (what == 1 || what == 5)
+        {
+            // a rest already running (phase Rest) when the member is found inside
+            std::string const first = Tick(r, clear);
+            CHECK(first == "rest" && r.phase == Phase::Rest);
+        }
+        if (what == 2)
+            r.phase = Phase::AwaitPull; // a pull is out
+        if (what == 3)
+            r.phase = Phase::Walk;
+        if (what >= 4 && what <= 5)
+            r.walkBack = true;
+        if (what == 4)
+            r.phase = Phase::Begin;
+        if (what == 6)
+        {
+            r.phase = Phase::Walk;
+            r.hopWalk = true;
+        }
+        if (what == 7)
+        {
+            r.phase = Phase::Walk;
+            r.pullHop = true;
+        }
+        bool walked = false;
+        for (int i = 0; i < 3; ++i)
+        {
+            std::string const order = Tick(r, in);
+            CHECK(order != "rest" && r.phase != Phase::Rest); // nobody sits down inside the effect
+            walked = walked || order == HazardWalk(in.members[1]);
+        }
+        CHECK(walked); // a walk out of it was ordered
+    }
+    SetTuning(saved);
+}
+
+static void TestHazardRestThirdCloudInTheSameStepIsWalkedOutOfAgain()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    HazardIdle(r);
+    Facts in = HazardRestFacts(true);
+    in.members[1].hazardInside = true;
+    Facts const clear = HazardRestFacts(false);
+    for (int i = 0; i < 27; ++i)
+        Tick(r, in);
+    CHECK(r.hazardRestGaveUp); // the first cloud spent the 25 s
+    for (int i = 0; i < 4; ++i)
+        Tick(r, clear);
+    CHECK(!r.hazardRestGaveUp && r.hazardRestMs == 0); // nobody stood in an effect for 3 s: the clocks start over
+    std::string const order = Tick(r, in);
+    CHECK(order == HazardWalk(in.members[1])); // the next cloud in the same step is walked out of again
+    SetTuning(saved);
+}
+// ROUND5-TESTS-END
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -116931,6 +117005,8 @@ int main()
     TestHazardRestNobodyRestsInsideAnEffectAndTheRunPausesAfterTwentyFiveSeconds();
     TestHazardRestShortestOutOnlyAfterEveryPointWasRead();
     TestHopLandingRoundsAreFreshForTheNextHop();
+    TestHazardRestInsideMemberInEveryPhaseNobodySitsAndIsWalkedOut();
+    TestHazardRestThirdCloudInTheSameStepIsWalkedOutOfAgain();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();

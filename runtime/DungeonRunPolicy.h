@@ -124,6 +124,8 @@ constexpr float kHazardRestFloorDzYd = 6.0f;
 // kHazardRestQuietMs (a moving member, a hop or a walk back, a fresh task order are the run's own business).
 constexpr std::uint32_t kHazardRestIdleMs = 1000;
 constexpr std::uint32_t kHazardRestQuietMs = 3000;
+// The 25 s clocks (the walks, the rest's wait) start over once no member has stood in an effect for this long: a third cloud in the same step is walked out of again.
+constexpr std::uint32_t kHazardRestClearResetMs = 3000;
 constexpr float kHazardRestShortWalkYd = 15.0f; // a walk this short is preferred to any longer one that is as clean
 // The test speed (`.bot run start ... speed=<x>`, owner request 2026-10-25): bot-only test runs only; a clear is 1.0.
 constexpr float kTestSpeedMax = 3.0f;
@@ -4415,6 +4417,7 @@ struct Run
     std::uint32_t hazardRestMs = 0;
     bool hazardRestGaveUp = false;
     std::unordered_map<std::string, std::uint32_t> hazardRestSent;
+    std::uint32_t hazardClearMs = 0;    // ms since a member last stood in an effect: the two 25 s clocks start over after kHazardRestClearResetMs
     std::uint32_t hazardRestWaitMs = 0; // ms a rest waited for a member that is stuck inside an effect (no walk out of it): per step
     std::size_t hazardRestStep = static_cast<std::size_t>(-1); // the plan step the walk-out clock (hazardRestMs) counts for
     std::unordered_map<std::string, std::uint32_t> hazardOrderAge; // ms since the run's last order addressed to a member (HazardNoteOrder)
@@ -55268,22 +55271,30 @@ inline bool HazardWalkPhaseOk(const Run& r)
 
 // TortoiseBots.Run.HazardRest, who holds the run this tick: 0 nobody ("not mine": the normal rules go on); 1 a member is being walked out
 // of the effect (a walk is under way or ordered); 2 a member stands INSIDE an effect with no walk out of it (the 25 s spent or no way
-// found): the one exception, the rest waits for the effect to end (HazardRestTick, 25 s at most). Never in a phase or move the walk-out
-// does not go in (HazardWalkPhaseOk: a walk back, a hop, a pull), never in a fight, never in a player-led run.
+// found): the one exception, the rest waits for the effect to end (HazardRestTick, 25 s at most). A member INSIDE an effect holds in every
+// phase (a walk back, a hop, a pull too); one only near it only while the run waits or rests (HazardWalkPhaseOk); never in a player-led run.
 inline int HazardRestHolder(const Run& r, const Facts& f)
 {
-    if (!Tuning().hazardRest || r.state != State::Running || r.playerLed || f.anyInCombat || !HazardWalkPhaseOk(r))
+    if (!Tuning().hazardRest || r.state != State::Running || r.playerLed)
         return 0;
+    bool const phaseOk = !f.anyInCombat && HazardWalkPhaseOk(r);
     bool walking = false;
     bool trapped = false;
     for (const MemberFact& m : f.members)
     {
         if (!m.hazard || m.inCombat)
             continue;
-        if (!r.hazardRestGaveUp && (m.hazardOutKnown || m.hazardOutPending))
+        bool const way = !r.hazardRestGaveUp && (m.hazardOutKnown || m.hazardOutPending);
+        if (m.hazardInside)
+        {
+            // INSIDE an effect, in any phase (a walk back, a hop, a pull too): the walk-out is ordered, nobody rests there.
+            if (way)
+                walking = true;
+            else
+                trapped = true;
+        }
+        else if (phaseOk && way)
             walking = true;
-        else if (m.hazardInside)
-            trapped = true;
     }
     return walking ? 1 : (trapped ? 2 : 0);
 }
@@ -55339,6 +55350,13 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
             }
     if (!anyFlag)
     {
+        r.hazardClearMs += dt;
+        if (r.hazardClearMs >= kHazardRestClearResetMs)
+        {
+            r.hazardRestMs = 0;
+            r.hazardRestGaveUp = false;
+            r.hazardRestWaitMs = 0;
+        }
         if (!r.hazardRestSent.empty() && !r.hazardRestGaveUp)
         {
             Run::EventNote event;
@@ -55360,19 +55378,19 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
             r.runEvents.push_back(event);
         }
     // The 25 s count on every tick a member stands in an effect, whatever the phase (a walk back that stands in the cloud spends them too).
+    r.hazardClearMs = 0;
     if (!r.hazardRestGaveUp)
         r.hazardRestMs += dt;
-    if (!anyPoint || r.hazardRestGaveUp || !HazardWalkPhaseOk(r))
-        return false;
-    if (r.hazardRestMs >= kHazardRestCapMs)
+    if (!r.hazardRestGaveUp && r.hazardRestMs >= kHazardRestCapMs)
     {
         r.hazardRestGaveUp = true;
         Run::EventNote event;
         event.name = "hazard-rest-end";
         event.why = "hazard rest: still in the effect after " + std::to_string(kHazardRestCapMs / 1000) + " s, the walks stop";
         r.runEvents.push_back(event);
-        return false;
     }
+    if (!anyPoint || r.hazardRestGaveUp)
+        return false;
     for (auto& sent : r.hazardRestSent)
         sent.second += dt;
     if (!order.empty())
@@ -55385,6 +55403,8 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
             continue;
         if (!m.hazardInside)
         {
+            if (!HazardWalkPhaseOk(r))
+                continue; // near it, not in it: only while the run waits or rests (a member INSIDE walks in every phase)
             // Only a member that is NOT inside the effect waits for idleness and quiet (350 a second leaves no time to wait).
             auto const still = r.still.find(m.name);
             if (still == r.still.end() || still->second.ms < kHazardRestIdleMs)
@@ -55546,12 +55566,13 @@ inline std::string TickBodyGuarded(Run& r, const Facts& f, std::uint32_t dt, con
     bool const hold = HazardRestHolder(r, f) != 0;
     if (!hold)
         return TickBody(r, f, dt, lines, combatForRounds);
+    // The rest gate's one veto: a rest that is running does not go on, and none starts, while a member stands inside an effect.
+    HazardRestSuspend(r, f, lines);
     Run saved = r;
     std::string order = TickBody(r, f, dt, lines, combatForRounds);
     if (order != "rest" || HazardRestHolder(r, f) == 0) // not a rest, or the tick itself let go of the hold (the 25 s are spent, not inside)
         return order;
     r = std::move(saved);
-    HazardRestSuspend(r, f, lines);
     r.restDue = true;
     std::string walk;
     if (!HazardWalkOutTick(r, f, dt, walk))
