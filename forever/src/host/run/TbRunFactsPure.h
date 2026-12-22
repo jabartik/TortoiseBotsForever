@@ -639,9 +639,6 @@ struct CreatureObs
     // creature's own spawn row is one of the step's rows (PullReadIn::stepAuthoredSpawn/authoredSpawn).
     bool stepAuthoredSpawn = false;
     bool authoredSpawn = false;
-    // #1265: the step is an admitted shared-spawn re-pull (its bound spawns are the record's): a fresh target must be one of
-    // them, also inside the radius (SharedRowForeign).
-    bool sharedStrict = false;
     bool airborne = false;
     bool hostile = true;
     bool stealthed = false;
@@ -674,14 +671,6 @@ struct CreatureObs
     float healthPct = -1.0f;        // -1: not read
     bool protectionCleared = false; // only a positive attackability check on the event target
 };
-
-// #1265: on an admitted shared-spawn re-pull a creature of the row's entry that is not one of the bound spawns is no unit of
-// the row, also inside the radius (another patrol's loop crossing the centre): Left, never a fresh target. One already in
-// the fight (the step's fight record, or engaged and in combat) is handled as before.
-inline bool SharedRowForeign(CreatureObs const& c, bool foughtThisStep)
-{
-    return c.sharedStrict && c.stepAuthoredSpawn && !c.authoredSpawn && !foughtThisStep && !(c.engaged && c.inCombat);
-}
 
 // The floor under a flier: found + z. Asked only when AirborneFloorAsked says (one height query).
 using GroundFn = std::function<bool(CreatureObs const&, float& groundZ)>;
@@ -941,9 +930,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
                 bool const found = ground(c, groundZ);
                 read.airborneSameFloor = SameFloorUnder(found, groundZ, step.z);
             }
-            PullRead const pullRead = SharedRowForeign(c, read.foughtThisStep) ? PullRead::Left
-                : ClassifyPullRead(read, step.radius, marginYd, kPatrolSeeYd);
-            switch (pullRead)
+            switch (ClassifyPullRead(read, step.radius, marginYd, kPatrolSeeYd))
             {
                 case PullRead::Patroller:
                     addPatroller(c, fromPoint, read);

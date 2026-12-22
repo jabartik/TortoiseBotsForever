@@ -1787,17 +1787,13 @@ TortoiseBots.Run.PatrolGateDirection = 0
 
 #
 #    TortoiseBots.Run.RepullSharedSpawns
-#        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns is
-#                     not skipped while one of those shared spawns is alive again: the normal pull rules run its step (a `repull`
-#                     event says so). A shared spawn in an unloaded grid is neither alive nor dead: the row is not skipped, and it
-#                     pulls only what it reads alive once it walks there. When every shared spawn is dead (body dead or respawn
-#                     pending) or not selected by its spawn pool, the row is still skipped not-cleared and the event names the
-#                     earlier row that claimed them. Off keeps today's skip of every zero-match pull; the start event
-#                     `zero-match` listing such pulls is written either way. The verdict is taken once per visit of the row and
-#                     kept until the row ends: a resume, a revive or a wipe never skips an admitted row, a switch of this key acts
-#                     on the next visit, and while a regroup, wipe return, walk back or rescue is owed no skip is decided. An
-#                     admitted row that ends with a shared spawn alive leaves as not cleared. Re-read on .reload config; a running run
-#                     uses the new value on its next tick (a row already admitted keeps its verdict).
+#        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns
+#                     (a copied row, a second try at a pack) owns those spawns and is an ordinary pull row: the pack is pulled when
+#                     its units are alive and counted cleared when they are dead, by the same rules as any row. Off keeps today's
+#                     skip of every such row as not-cleared. The start event `zero-match` names these rows either way, and a
+#                     `repull` event says when the run reaches one that owns spawns. Re-read on .reload config, but a run takes the
+#                     value when it starts and keeps it: a running run is not changed, the next run started uses the new value from
+#                     its next tick on.
 #        Default:     0
 #
 
