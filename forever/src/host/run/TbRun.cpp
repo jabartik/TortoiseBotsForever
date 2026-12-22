@@ -2701,28 +2701,24 @@ void TickRun(RunRec& rec, uint32 nowMs)
                             statuses.reserve(shared.size());
                             for (StepPackSpawn const& sp : shared)
                             {
-                                bool const pooled = sPoolMgr->IsPartOfAPool<Creature>(sp.spawnId) != 0;
-                                if (pooled && !map->GetPoolData().IsSpawnedObject<Creature>(sp.spawnId))
-                                    statuses.push_back(SharedSpawnNow::PooledOut);
-                                else
-                                    statuses.push_back(SpawnAliveOnMap(map, sp.spawnId) ? SharedSpawnNow::Alive : SharedSpawnNow::Dead);
+                                SharedSpawnRead read;
+                                auto const bodies = map->GetCreatureBySpawnIdStore().equal_range(sp.spawnId);
+                                read.bodyFound = bodies.first != bodies.second;
+                                for (auto it = bodies.first; it != bodies.second; ++it)
+                                    read.alive = read.alive || it->second->IsAlive();
+                                if (!read.bodyFound)
+                                    read.respawnPending = map->GetCreatureRespawnTime(sp.spawnId) > GameTime::GetGameTime();
+                                read.pooled = sPoolMgr->IsPartOfAPool<Creature>(sp.spawnId) != 0;
+                                read.poolSelected = !read.pooled || map->GetPoolData().IsSpawnedObject<Creature>(sp.spawnId);
+                                statuses.push_back(ClassifySharedSpawn(read));
                             }
-                            if (RepullSharedGate(true, statuses))
-                                skip = false;
-                            else
+                            if (RepullSharedVerdict(true, statuses) != RepullVerdict::Skip)
                             {
-                                std::set<std::pair<std::uint8_t, std::uint16_t>> owners;
-                                for (StepPackSpawn const& sp : shared)
-                                    owners.insert({ sp.ownerLeg, sp.ownerSeq });
-                                std::string pulledBy;
-                                for (auto const& owner : owners)
-                                {
-                                    if (!pulledBy.empty())
-                                        pulledBy += ", ";
-                                    pulledBy += "leg " + std::to_string(int(owner.first)) + " seq " + std::to_string(int(owner.second));
-                                }
-                                deadWhy = "its " + std::to_string(shared.size()) + " spawns are dead (pulled by " + pulledBy + ")";
+                                skip = false;
+                                Note(rec, nowMs, "repull", int32(run.step), RepullSharedRunText(shared, statuses));
                             }
+                            else
+                                deadWhy = RepullSharedSkipText(shared, statuses);
                         }
                     }
                 }

@@ -444,25 +444,91 @@ inline std::vector<StepPackSpawn> SharedSpawnsOfStep(PlanCheck const& check, std
     return out;
 }
 
-// One shared spawn's live read for the zero-match pull gate (#1265): a pooled slot its pool has not selected is absent,
-// an unloaded grid is unread (may be alive: the row walks there and reads again).
+// One shared spawn's live read for the zero-match pull gate (#1265). Alive: a creature stands on it and is alive. Dead:
+// its body is dead or a respawn is pending. PooledOut: its pool has not selected the slot (a known absence, neither alive
+// nor dead). Unread: no body and no respawn timer (its grid may be unloaded): the map says nothing, so it counts as
+// neither alive nor dead.
 enum class SharedSpawnNow : std::uint8_t { Alive, Dead, PooledOut, Unread };
 
-inline bool SharedSpawnMayBeAlive(SharedSpawnNow now)
+// What the host reads from the map for one shared spawn (the same fields as the pull read's slot read).
+struct SharedSpawnRead
 {
-    return now == SharedSpawnNow::Alive || now == SharedSpawnNow::Unread;
+    bool bodyFound = false;       // a creature stands on the spawn (alive or its corpse)
+    bool alive = false;           // ... and it is alive
+    bool respawnPending = false;  // no body, and the map holds a future respawn time: known dead
+    bool pooled = false;          // the spawn belongs to a spawn pool
+    bool poolSelected = false;    // ... and the pool has selected this slot (true when not pooled)
+};
+
+inline SharedSpawnNow ClassifySharedSpawn(SharedSpawnRead const& read)
+{
+    if (read.bodyFound)
+        return read.alive ? SharedSpawnNow::Alive : SharedSpawnNow::Dead;
+    if (read.respawnPending)
+        return SharedSpawnNow::Dead;
+    if (read.pooled && !read.poolSelected)
+        return SharedSpawnNow::PooledOut;
+    return SharedSpawnNow::Unread;
 }
 
-// True: a zero-match pull step with shared spawns runs its normal pull rules (at least one may be alive); false: skip
-// as not cleared (key off, no shared spawns, or every shared spawn dead/pooled out).
-inline bool RepullSharedGate(bool keyOn, std::vector<SharedSpawnNow> const& spawns)
+// The gate's verdict for a zero-match pull step (#1265). Pull: a shared spawn is alive, so the normal pull rules run the
+// step. ReadAgain: none is read alive but one is unread (an unloaded grid): the step is not skipped (nothing proves it
+// dead) and not pulled either: the normal rules walk there and pull only what they read alive. Skip: key off, no shared
+// spawns, or every shared spawn dead or pooled out.
+enum class RepullVerdict : std::uint8_t { Skip, Pull, ReadAgain };
+
+inline RepullVerdict RepullSharedVerdict(bool keyOn, std::vector<SharedSpawnNow> const& spawns)
 {
     if (!keyOn || spawns.empty())
-        return false;
+        return RepullVerdict::Skip;
+    bool unread = false;
     for (SharedSpawnNow now : spawns)
-        if (SharedSpawnMayBeAlive(now))
-            return true;
-    return false;
+    {
+        if (now == SharedSpawnNow::Alive)
+            return RepullVerdict::Pull;
+        unread = unread || now == SharedSpawnNow::Unread;
+    }
+    return unread ? RepullVerdict::ReadAgain : RepullVerdict::Skip;
+}
+
+inline std::string SharedOwnersText(std::vector<StepPackSpawn> const& shared)
+{
+    std::set<std::pair<std::uint8_t, std::uint16_t>> owners;
+    for (StepPackSpawn const& sp : shared)
+        owners.insert({ sp.ownerLeg, sp.ownerSeq });
+    std::string out;
+    for (auto const& owner : owners)
+    {
+        if (!out.empty())
+            out += ", ";
+        out += "leg " + std::to_string(int(owner.first)) + " seq " + std::to_string(int(owner.second));
+    }
+    return out;
+}
+
+// The step event's text when the gate skips a step that has shared spawns: "its N spawns are dead (pulled by leg L seq S)";
+// "dead or pooled out" when a pool has not selected some of them.
+inline std::string RepullSharedSkipText(std::vector<StepPackSpawn> const& shared, std::vector<SharedSpawnNow> const& now)
+{
+    bool pooledOut = false;
+    for (SharedSpawnNow n : now)
+        pooledOut = pooledOut || n == SharedSpawnNow::PooledOut;
+    return "its " + std::to_string(shared.size()) + (pooledOut ? " spawns are dead or pooled out (pulled by " : " spawns are dead (pulled by ") +
+        SharedOwnersText(shared) + ")";
+}
+
+// The `repull` event's text when the gate lets a zero-match step run: how many shared spawns read alive and how many were
+// not read.
+inline std::string RepullSharedRunText(std::vector<StepPackSpawn> const& shared, std::vector<SharedSpawnNow> const& now)
+{
+    std::size_t alive = 0, unread = 0;
+    for (SharedSpawnNow n : now)
+    {
+        alive += n == SharedSpawnNow::Alive;
+        unread += n == SharedSpawnNow::Unread;
+    }
+    return "shares " + std::to_string(shared.size()) + " spawns pulled by " + SharedOwnersText(shared) + ": " +
+        std::to_string(alive) + " alive, " + std::to_string(unread) + " not read";
 }
 
 // The start's `zero-match` event texts (#1265): every pull step with unit rows and no Matched or Near unit, named as

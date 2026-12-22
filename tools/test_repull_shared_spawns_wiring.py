@@ -84,12 +84,27 @@ class GateAndStartEvent(unittest.TestCase):
         self.run = text("forever/src/host/run/TbRun.cpp")
 
     def test_gate_reads_shared_and_names_dead_owner(self):
-        self.assertIn("if (DungeonRun::Tuning().repullSharedSpawns)", self.run)
-        self.assertIn("SharedSpawnsOfStep(*held, rows, spawnsOf, row.leg, row.seq)", self.run)
-        self.assertIn("RepullSharedGate(true, statuses)", self.run)
-        self.assertIn('" spawns are dead (pulled by "', self.run)
-        self.assertIn("SpawnAliveOnMap(map, sp.spawnId)", self.run)
-        self.assertIn("IsSpawnedObject<Creature>(sp.spawnId)", self.run)
+        gate = function_body(self.run, "void TickRun(RunRec& rec, uint32 nowMs)")
+        self.assertIn("if (DungeonRun::Tuning().repullSharedSpawns)", gate)
+        self.assertIn("SharedSpawnsOfStep(*held, rows, spawnsOf, row.leg, row.seq)", gate)
+        # The live read goes through the pure classifier: an unloaded grid is Unread, never folded into alive or dead.
+        self.assertIn("ClassifySharedSpawn(read)", gate)
+        self.assertNotIn("SpawnAliveOnMap", gate)
+        self.assertIn("read.respawnPending = map->GetCreatureRespawnTime(sp.spawnId) > GameTime::GetGameTime();", gate)
+        self.assertIn("IsSpawnedObject<Creature>(sp.spawnId)", gate)
+        self.assertIn("RepullSharedVerdict(true, statuses) != RepullVerdict::Skip", gate)
+        # The skip names the reason; a run that goes on says so in the events.
+        self.assertIn("deadWhy = RepullSharedSkipText(shared, statuses);", gate)
+        self.assertIn('Note(rec, nowMs, "repull", int32(run.step), RepullSharedRunText(shared, statuses));', gate)
+        self.assertIn('"not-cleared: " + deadWhy', gate)
+
+    def test_gate_is_once_per_step_pass_and_adds_no_state(self):
+        gate = function_body(self.run, "void TickRun(RunRec& rec, uint32 nowMs)")
+        self.assertIn("(rec.pullChecked != run.step || rec.pullCheckedPass != run.stepPass)", gate)
+        # No new run or record field: the pass counter ResetStep bumps (wipe, resume, revisit) is the whole state.
+        header = text("forever/src/host/run/TbRun.h")
+        self.assertNotIn("repull", header.lower())
+        self.assertNotIn("sharedSpawn", text("runtime/DungeonRunPolicy.h"))
 
     def test_zero_match_event_helper(self):
         body = function_body(self.run, "void NoteZeroMatchPulls(RunRec& rec, uint32 nowMs, Map* map)")

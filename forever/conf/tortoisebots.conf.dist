@@ -1788,10 +1788,13 @@ TortoiseBots.Run.PatrolGateDirection = 0
 #
 #    TortoiseBots.Run.RepullSharedSpawns
 #        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns is
-#                     pulled again when at least one of those shared spawns may still be alive (on the map with no respawn pending, or in
-#                     an unloaded grid); when all shared spawns are dead or the spawn pool has not selected them, the row is still skipped
-#                     not-cleared, naming its dead spawns and the earlier row that claimed them. Off keeps today's skip of every zero-match
-#                     pull. Re-read on .reload config; a running run uses the new value on its next tick.
+#                     not skipped while one of those shared spawns is alive again: the normal pull rules run its step (a `repull`
+#                     event says so). A shared spawn in an unloaded grid is neither alive nor dead: the row is not skipped, and it
+#                     pulls only what it reads alive once it walks there. When every shared spawn is dead (body dead or respawn
+#                     pending) or not selected by its spawn pool, the row is still skipped not-cleared and the event names the
+#                     earlier row that claimed them. Off keeps today's skip of every zero-match pull; the start event
+#                     `zero-match` listing such pulls is written either way. Re-read on .reload config; a running run uses the new
+#                     value on its next tick.
 #        Default:     0
 #
 

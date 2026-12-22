@@ -757,19 +757,88 @@ static void SharedSpawnsOfRun47()
     CHECK(SharedSpawnsOfStep(check, rows, lookup, 9, 9).empty());
 }
 
-// The gate verdict as a pure function: one shared spawn may be alive -> pull, all dead / pooled out / key off -> skip,
-// unread (an unloaded grid) counts as may be alive.
+// One shared spawn's live read, classified: a body alive/dead, a respawn pending (dead), an inactive pool slot (absent)
+// and a spawn with no body and no timer (an unloaded grid: unread, never dead and never alive).
+static void ClassifySharedSpawnReads()
+{
+    CHECK(ClassifySharedSpawn({ true, true, false, false, true }) == SharedSpawnNow::Alive);
+    CHECK(ClassifySharedSpawn({ true, false, false, false, true }) == SharedSpawnNow::Dead);
+    CHECK(ClassifySharedSpawn({ false, false, true, false, true }) == SharedSpawnNow::Dead);
+    CHECK(ClassifySharedSpawn({ false, false, false, true, false }) == SharedSpawnNow::PooledOut);
+    CHECK(ClassifySharedSpawn({ false, false, false, true, true }) == SharedSpawnNow::Unread);
+    CHECK(ClassifySharedSpawn({ false, false, false, false, true }) == SharedSpawnNow::Unread);
+    // A respawn pending outranks the pool slot (the same order as the pull read's slot read).
+    CHECK(ClassifySharedSpawn({ false, false, true, true, false }) == SharedSpawnNow::Dead);
+}
+
+// The gate verdict as a pure function: one alive -> pull; all dead or pooled out -> skip; unread (an unloaded grid) is
+// neither alive nor dead: the step is not skipped and not pulled, it reads again; key off or nothing shared -> skip.
 static void RepullSharedGateVerdicts()
 {
-    CHECK(RepullSharedGate(true, { SharedSpawnNow::Alive }));
-    CHECK(RepullSharedGate(true, { SharedSpawnNow::Dead, SharedSpawnNow::Alive }));
-    CHECK(!RepullSharedGate(true, {}));
-    CHECK(!RepullSharedGate(true, { SharedSpawnNow::Dead, SharedSpawnNow::Dead }));
-    CHECK(!RepullSharedGate(true, { SharedSpawnNow::PooledOut }));
-    CHECK(RepullSharedGate(true, { SharedSpawnNow::Dead, SharedSpawnNow::Unread }));
-    CHECK(!RepullSharedGate(false, { SharedSpawnNow::Alive }));
-    CHECK(SharedSpawnMayBeAlive(SharedSpawnNow::Alive) && SharedSpawnMayBeAlive(SharedSpawnNow::Unread));
-    CHECK(!SharedSpawnMayBeAlive(SharedSpawnNow::Dead) && !SharedSpawnMayBeAlive(SharedSpawnNow::PooledOut));
+    using N = SharedSpawnNow;
+    CHECK(RepullSharedVerdict(true, { N::Alive }) == RepullVerdict::Pull);
+    CHECK(RepullSharedVerdict(true, { N::Dead, N::Alive }) == RepullVerdict::Pull);
+    CHECK(RepullSharedVerdict(true, { N::Unread, N::Alive }) == RepullVerdict::Pull);
+    CHECK(RepullSharedVerdict(true, {}) == RepullVerdict::Skip);
+    CHECK(RepullSharedVerdict(true, { N::Dead, N::Dead }) == RepullVerdict::Skip);
+    CHECK(RepullSharedVerdict(true, { N::PooledOut }) == RepullVerdict::Skip);
+    CHECK(RepullSharedVerdict(true, { N::Dead, N::PooledOut }) == RepullVerdict::Skip);
+    CHECK(RepullSharedVerdict(true, { N::Unread }) == RepullVerdict::ReadAgain);
+    CHECK(RepullSharedVerdict(true, { N::Dead, N::Unread }) == RepullVerdict::ReadAgain);
+    // Key off: every read skips.
+    CHECK(RepullSharedVerdict(false, { N::Alive }) == RepullVerdict::Skip);
+    CHECK(RepullSharedVerdict(false, { N::Unread }) == RepullVerdict::Skip);
+}
+
+// The step event texts: the skip names the dead spawns and the owner rows, the run note counts alive and unread.
+static void RepullSharedTexts()
+{
+    using N = SharedSpawnNow;
+    std::vector<StepPackSpawn> shared;
+    for (std::uint32_t id : { 9003u, 9004u, 9005u })
+        shared.push_back(StepPackSpawn{ id, 8893, "pack", 1, 256 });
+    CHECK(RepullSharedSkipText(shared, { N::Dead, N::Dead, N::Dead }) == "its 3 spawns are dead (pulled by leg 1 seq 256)");
+    CHECK(RepullSharedSkipText(shared, { N::Dead, N::PooledOut, N::Dead }) ==
+        "its 3 spawns are dead or pooled out (pulled by leg 1 seq 256)");
+    shared.push_back(StepPackSpawn{ 9006, 8895, "pack", 1, 250 });
+    CHECK(RepullSharedSkipText(shared, { N::Dead, N::Dead, N::Dead, N::Dead }) ==
+        "its 4 spawns are dead (pulled by leg 1 seq 250, leg 1 seq 256)");
+    CHECK(RepullSharedRunText(shared, { N::Alive, N::Dead, N::Unread, N::Alive }) ==
+        "shares 4 spawns pulled by leg 1 seq 250, leg 1 seq 256: 2 alive, 1 not read");
+}
+
+// A prekill treats the shared spawns as the run does: a row at or after the placed start protects them by position, so a
+// prekill before that start never kills the pack a zero-match later row will pull again.
+static void PrekillProtectsSharedSpawns()
+{
+    ai::DungeonPlan plan;
+    plan.name = "run47-prekill";
+    plan.map = 230;
+    auto add = [&plan](int leg, int seq, ai::PlanStepKind kind)
+    {
+        ai::PlanStep s;
+        s.leg = std::uint8_t(leg);
+        s.seq = std::uint16_t(seq);
+        s.kind = kind;
+        plan.steps.push_back(s);
+    };
+    add(1, 256, ai::PlanStepKind::Pull);
+    add(7, 5, ai::PlanStepKind::Move);
+    add(7, 6, ai::PlanStepKind::Pull);
+    Spawns spawns{ { 8893, { { 9003, 0.0f, 0.0f, 0.0f }, { 9004, 2.0f, 0.0f, 0.0f } } } };
+    auto rowsOf = [](int leg, int seq)
+    {
+        return std::vector<StepUnit>{ Row(leg, seq, 0, 8893, 0.0f, 0.0f, 0.0f, "pack"), Row(leg, seq, 1, 8893, 2.0f, 0.0f, 0.0f, "pack") };
+    };
+    std::vector<StepUnit> rows = rowsOf(1, 256);
+    std::vector<StepUnit> const later = rowsOf(7, 6);
+    rows.insert(rows.end(), later.begin(), later.end());
+    SpawnLookup const lookup = Lookup(spawns);
+    PlanCheck const check = MatchPlanUnits(rows, lookup);
+    std::set<std::uint32_t> const protectedSpawns = PrekillProtectedSpawns(plan, rows, lookup, 1);
+    for (StepPackSpawn const& sp : SharedSpawnsOfStep(check, rows, lookup, 7, 6))
+        CHECK(protectedSpawns.count(sp.spawnId) == 1);
+    CHECK(SharedSpawnsOfStep(check, rows, lookup, 7, 6).size() == 2);
 }
 
 // SharedSpawnsOfStep hands a step spawns only when it matched none of its own: a partly matched step shares nothing,
@@ -889,7 +958,10 @@ int main()
     OptionalAndTally();
     MatchedSpawnsOfAStep();
     SharedSpawnsOfRun47();
+    ClassifySharedSpawnReads();
     RepullSharedGateVerdicts();
+    RepullSharedTexts();
+    PrekillProtectsSharedSpawns();
     SharedSpawnsOnlyForZeroMatchEarlierOwnedNear();
     ZeroMatchStartEventTexts();
     CacheHoldsAcrossReloadAndEviction();
