@@ -1771,8 +1771,12 @@ bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char con
     if (!ai || !bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
         sServerFacade.IsFriendlyTo(bot, target))
         return false;
+    // Read for the row in and out of combat (a chase before the pull is as much a walk over the pit as one in the fight).
     ai::LedgeHold hold;
-    if (!TortoiseBots::run::LedgeHoldOfMember(bot, hold))
+    if (!TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
+        return false;
+    // A member already in the pit (the line ignores height) is never refused: he must be able to come back.
+    if (ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()))
         return false;
     // Player control first: an explicit player's or GM's attack order is not the run's automation (the same distinction
     // the stand-pull leash makes; the run's own orders carry its automated mark).
@@ -1801,10 +1805,23 @@ bool ai::LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target, char 
     return true;
 }
 
+bool ai::LedgeHoldMemberOnNoFloor(Player* bot)
+{
+    if (!bot || !bot->IsInWorld() || !bot->GetMap())
+        return false;
+    float const z = bot->GetPositionZ();
+    float const floorZ = GetHeightCompat(bot->GetMap(), bot->GetPositionX(), bot->GetPositionY(), z);
+    return !ai::LedgeHoldFloorBelow(floorZ > INVALID_HEIGHT, z, floorZ);
+}
+
 bool ai::LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
 {
     if (!LedgeHoldReachBlocked(ai, bot, target, source))
         return false;
+    // A member with no floor within a few yards below him stands on the link over the pit: the chase is refused but his walk is
+    // never cut short there (a stop ends it over the pit); he finishes it.
+    if (LedgeHoldMemberOnNoFloor(bot))
+        return true;
     MotionMaster& mm = *bot->GetMotionMaster();
     if (mm.GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == target)
     {
@@ -1827,21 +1844,53 @@ void ai::LedgeHoldSupervise(PlayerbotAI* ai, Player* bot)
         LedgeHoldReachHeld(ai, bot, chaseTarget, "chase");
 }
 
+namespace
+{
+// The route test's verdict on a walk that starts at the member's OWN spot (never the route's first vertex, which the dispatch may
+// have placed elsewhere) and visits `vertices` in order (ai::LedgeHoldRouteCrosses). Named in the `ledge-hold` event (source "route",
+// the last vertex as the end point) when refused.
+bool LedgeHoldRouteVerdict(Player* bot, ai::LedgeHold const& hold, std::vector<G3D::Vector3> const& vertices)
+{
+    if (vertices.empty() || ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()))
+        return false;
+    std::vector<ai::LedgeHoldXY> route;
+    route.reserve(vertices.size() + 1);
+    route.push_back(ai::LedgeHoldXY{bot->GetPositionX(), bot->GetPositionY()});
+    for (G3D::Vector3 const& p : vertices)
+        route.push_back(ai::LedgeHoldXY{p.x, p.y});
+    if (!ai::LedgeHoldRouteCrosses(hold, route))
+        return false;
+    TortoiseBots::run::NoteLedgeHold(bot, "route", 0, vertices.back().x, vertices.back().y, vertices.back().z);
+    return true;
+}
+}
+
 bool ai::LedgeHoldRouteRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path)
 {
-    if (!ai || !bot || path.size() < 2)
+    if (!ai || !bot || path.empty())
         return false;
     ai::LedgeHold hold;
     if (!TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
         return false;
-    std::vector<ai::LedgeHoldXY> route;
-    route.reserve(path.size());
-    for (G3D::Vector3 const& p : path)
-        route.push_back(ai::LedgeHoldXY{p.x, p.y});
-    if (!ai::LedgeHoldRouteCrosses(hold, route))
+    return LedgeHoldRouteVerdict(bot, hold, path);
+}
+
+bool ai::LedgeHoldWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z)
+{
+    if (!ai || !bot || !bot->IsInWorld())
         return false;
-    TortoiseBots::run::NoteLedgeHold(bot, "route", 0, path.back().x, path.back().y, path.back().z);
-    return true;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
+        return false;
+    // The navmesh route to the point (what the core walks), the straight line when it has none.
+    std::vector<WorldPosition> const route = WorldPosition(bot).GetPathTo(WorldPosition(bot->GetMapId(), x, y, z), bot);
+    std::vector<G3D::Vector3> vertices;
+    vertices.reserve(route.size() + 1);
+    for (WorldPosition const& p : route)
+        vertices.push_back(G3D::Vector3(p.getX(), p.getY(), p.getZ()));
+    if (vertices.empty())
+        vertices.push_back(G3D::Vector3(x, y, z));
+    return LedgeHoldRouteVerdict(bot, hold, vertices);
 }
 
 bool ai::LedgeHoldPetOnNoFloor(PlayerbotAI* ai, Player* bot, Unit* pet)

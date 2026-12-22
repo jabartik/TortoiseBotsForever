@@ -162,7 +162,7 @@ std::vector<PendingStandPullHoldNote>& PendingStandPullHoldNotes()
 }
 
 // The ledge hold's refusals (NoteLedgeHold, #1265): same map-thread-only append, drained by the world tick into the member's run
-// ring as the `ledge-hold` event. The throttle (one per member per ai::kLedgeHoldEventThrottleMs) is applied where the note is
+// ring as the `ledge-hold` event. The throttle (one per member and source per ai::kLedgeHoldEventThrottleMs) is applied where the note is
 // queued, under the same mutex.
 struct PendingLedgeHoldNote
 {
@@ -185,10 +185,10 @@ std::vector<PendingLedgeHoldNote>& PendingLedgeHoldNotes()
     return notes;
 }
 
-// The last `ledge-hold` event queued per member (guid counter -> game time ms), under LedgeHoldNoteMutex.
-std::unordered_map<uint64, uint32>& LedgeHoldNoteLast()
+// The last `ledge-hold` event queued per member AND source ("<guid counter>:<source>" -> game time ms), under LedgeHoldNoteMutex.
+std::unordered_map<std::string, uint32>& LedgeHoldNoteLast()
 {
-    static std::unordered_map<uint64, uint32> last;
+    static std::unordered_map<std::string, uint32> last;
     return last;
 }
 
@@ -4776,7 +4776,9 @@ bool LedgeHoldOfMember(Player* member, ai::LedgeHold& out)
     for (auto const& entry : Table())
     {
         RunRec* rec = entry.second.get();
-        if (!rec || Ended(*rec) || rec->run.state != State::Running)
+        // Running, or paused on the row (the 90 s pause must not disarm the hold in the middle of the fight): a resume, a skip or a
+        // stop moves the row on.
+        if (!rec || Ended(*rec) || (rec->run.state != State::Running && rec->run.state != State::Paused))
             continue;
         if (rec->leader != guid && !rec->bound.count(guid))
             continue;
@@ -4802,11 +4804,13 @@ bool LedgeHoldOfMember(Player* member, ai::LedgeHold& out)
         Player* const lead = ObjectAccessor::GetPlayer(*member, rec->leader);
         bool const leadInCombat = lead && lead->IsAlive() && lead->IsInCombat();
         bool const memberInCombat = member->IsInCombat();
-        if (!ai::LedgeHoldArmed(rec->run.state == State::Running, IsPlayerLed(*rec), allBots, leadInCombat, memberInCombat))
+        if (!ai::LedgeHoldArmed(true, IsPlayerLed(*rec), allBots, leadInCombat, memberInCombat))
             continue;
         ai::LedgeHold hold;
         if (!ai::LedgeHoldFromText(step->ledge, hold))
             continue;
+        hold.rowZ = step->z;
+        hold.rowZKnown = true;
         out = hold;
         return true;
     }
@@ -4822,7 +4826,9 @@ bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& out)
     for (auto const& entry : Table())
     {
         RunRec* rec = entry.second.get();
-        if (!rec || Ended(*rec) || rec->run.state != State::Running)
+        // Running, or paused on the row (the 90 s pause must not disarm the hold in the middle of the fight): a resume, a skip or a
+        // stop moves the row on.
+        if (!rec || Ended(*rec) || (rec->run.state != State::Running && rec->run.state != State::Paused))
             continue;
         if (rec->leader != guid && !rec->bound.count(guid))
             continue;
@@ -4845,11 +4851,13 @@ bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& out)
                     break;
                 }
         }
-        if (!ai::LedgeHoldRowActive(rec->run.state == State::Running, IsPlayerLed(*rec), allBots))
+        if (!ai::LedgeHoldRowActive(true, IsPlayerLed(*rec), allBots))
             continue;
         ai::LedgeHold hold;
         if (!ai::LedgeHoldFromText(step->ledge, hold))
             continue;
+        hold.rowZ = step->z;
+        hold.rowZKnown = true;
         out = hold;
         return true;
     }
@@ -5091,9 +5099,9 @@ void NoteLedgeHold(Player* member, char const* source, uint32 targetEntry, float
     if (!member || !source)
         return;
     uint32 const nowMs = GameTime::GetGameTimeMS();
-    uint64 const key = member->GetGUID().GetCounter();
+    std::string const key = std::to_string(member->GetGUID().GetCounter()) + ":" + source;
     std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
-    std::unordered_map<uint64, uint32>& last = LedgeHoldNoteLast();
+    std::unordered_map<std::string, uint32>& last = LedgeHoldNoteLast();
     auto const seen = last.find(key);
     if (!ai::LedgeHoldEventDue(seen != last.end(), seen != last.end() ? seen->second : 0u, nowMs))
         return;

@@ -1,6 +1,6 @@
 #pragma once
 // The ledge hold v2's glue into the bot's own reaches and chase (LedgeHoldPolicy.h; TortoiseBots.Run.LedgeHold, #1265).
-// Read live on the calling map thread from the run table (TbRunPlan.h LedgeHoldOfMember), with no cache.
+// Read live on the calling map thread from the run table (TbRunPlan.h LedgeHoldRowOfMember / LedgeHoldOfMember), with no cache.
 
 #include <vector>
 
@@ -36,6 +36,13 @@ namespace ai
     // and OUT of combat (TortoiseBots::run::LedgeHoldRowOfMember). A true verdict is named in the `ledge-hold` event (source
     // "route", the route's last vertex as the end point). False with the key off, outside a bot-only run, or on a row with no line.
     bool LedgeHoldRouteRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path);
+
+    // The same route test for a walk to one point (a chase's end, a lone-point move): the navmesh route from the member's own spot
+    // to (x, y, z), the straight line when the mesh has none. Same exemptions and event as LedgeHoldRouteRefused.
+    bool LedgeHoldWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z);
+
+    // Whether the member has no floor within a few yards below him (he stands on the link over the pit): his walk is never stopped.
+    bool LedgeHoldMemberOnNoFloor(Player* bot);
 
     // Whether the pet has no floor under it (the bridge between the decks: the map's floor is the pit far below). Only
     // read for a member the hold is armed for (LedgeHoldOfMember); the pet's stop and recall leave such a pet alone.

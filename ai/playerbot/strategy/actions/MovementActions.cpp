@@ -1579,6 +1579,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         return false;
     }
 
+    // #1265 ledge hold v3 (B.1): out of the route test's contract are a hazard step-out (an exact route or the Hazard source), Blink and
+    // a player's or GM's order; the run's direct and hop rows walk their own spline, not this dispatch.
+    bool const ledgeOutOfContract = exactRoute || leashSource == ai::StandLeashSource::Hazard ||
+        leashSource == ai::StandLeashSource::Blink || ai::StandPullPlayerOrdered(ai, leashOrderedTarget);
+
     if (singlePointMove)
     {
         // A support walk that cannot state its route (a lone point ahead, no segment where it walks) is no walk under the guard:
@@ -1632,6 +1637,14 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             return false;
         }
         movePosition = WorldPosition(movePosition.GetMapId(), checkedX, checkedY, checkedZ);
+        // The lone point is a walk too (a MovePoint or a checked land walk): the same route test as the spline below, on the navmesh
+        // route from the member's own spot to the point.
+        if (!ledgeOutOfContract && ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ()))
+        {
+            dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+            dispatchMove.setPath(TravelPath());
+            return false;
+        }
         if (leashFallbackLandingTarget && !ai::StandLeashFallbackLandingAllowed(ai, bot, leashFallbackLandingTarget,
                 movePosition.getX(), movePosition.getY(), movePosition.getZ(), leashReachYd))
         {
@@ -2012,10 +2025,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     }
 
     // #1265 ledge hold v3 (B.1): a route that starts on the near side of the current row's ledge line and has a later vertex past it
-    // is refused whole, in or out of combat (a cut would end over the pit). Out of contract: a hazard step-out (an exact route or the
-    // Hazard source), Blink, a player's or GM's order; the run's direct and hop rows walk their own spline, not this dispatch.
-    if (!exactRoute && leashSource != ai::StandLeashSource::Hazard && leashSource != ai::StandLeashSource::Blink &&
-        !ai::StandPullPlayerOrdered(ai, leashOrderedTarget) && ai::LedgeHoldRouteRefused(ai, bot, pointPath))
+    // is refused whole, in or out of combat (a cut would end over the pit); judged from the member's own spot.
+    if (!ledgeOutOfContract && ai::LedgeHoldRouteRefused(ai, bot, pointPath))
     {
         dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
         dispatchMove.setPath(TravelPath());
@@ -5201,6 +5212,12 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     bot->SetSelection(obj->GetGUID()); //Needed to keep chase going in combat.
     bot->Attack((Unit*)obj, false); //Needed to keep chase going in combat.
+
+    // #1265 ledge hold v3: the walk to the target is tested as the dispatch tests a route, before the sinking-floor MoveTo and the core
+    // chase below (the chase is no dispatch, so the route test never sees it), in and out of combat. A refusal RETURNS: a refused
+    // MoveTo must not fall through to the core chase.
+    if (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
+        return false;
 
     // Inside a dungeon on a WMO floor over terrain/water, ForeverCore's MoveChase
     // clamps destinations with UpdateAllowedPositionZ and can sink bots under the

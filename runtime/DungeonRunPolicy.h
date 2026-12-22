@@ -20137,12 +20137,13 @@ inline void ArmStandLeash(Run& r, const Facts& f, bool fromStand)
     r.standLeashProgress.clear();
 }
 
-// #1265 ledge hold v3: the 90 s bound. The hold keeps the party at the stand of a ledge row (LedgeRow), so a unit that stays beyond
-// the line and that nothing hurts (the party hits nothing, it hits nobody) would be waited for until the run's own stall caps. Every
-// tick of the leash's fight (StandLeashAwayTick, which knows if the engaged units lost hp): the clock runs while a hostile unit
-// stands beyond the ledge line, no engaged unit lost hp and no member's health percent dropped; any damage on either side, no
-// hostile unit read, or no unit beyond the line starts it over. At ai::kLedgeHoldCalmPauseMs the tick owes ONE pause
-// (Run::ledgeHoldPauseWhy, taken by Tick), naming the unit nearest the anchor and its yards from it.
+// #1265 ledge hold v3: the 90 s bound. The hold keeps the party at the stand of a ledge row (LedgeRow) and the stand pull's release is
+// off for the whole row, so a unit that nobody hurts, beyond the line or on the near side, would be waited for until the run's own
+// stall caps. Every tick of the leash's fight (StandLeashAwayTick, which knows if the engaged units lost hp): the clock runs while a
+// hostile unit is in the fight, no engaged unit lost hp and no member's health percent dropped; any damage on either side, or no
+// hostile unit read, starts it over. At ai::kLedgeHoldCalmPauseMs the tick owes ONE pause (Run::ledgeHoldPauseWhy, taken by Tick),
+// naming the unit (the nearest one BEYOND the line when any stands there, else the nearest one), its yards from the stand and the
+// side it is on.
 inline void LedgeHoldCalmTick(Run& r, const Facts& f, bool anyHostile, bool enemyHurt, std::uint32_t dt)
 {
     std::uint64_t partyPct = 0;
@@ -20162,17 +20163,25 @@ inline void LedgeHoldCalmTick(Run& r, const Facts& f, bool anyHostile, bool enem
         r.ledgeHoldCalmMs = 0;
         return;
     }
-    std::uint32_t beyondEntry = 0;
-    float beyondYd = -1.0f;
+    std::uint32_t beyondEntry = 0, nearEntry = 0;
+    float beyondYd = -1.0f, nearYd = -1.0f;
     auto consider = [&](const UnitFact& u)
     {
-        if (!u.guid || !u.hostile || !ai::LedgeHoldBeyond(line, u.x, u.y))
+        if (!u.guid || !u.hostile)
             return;
         float const d = ai::PlanDistance(u.x, u.y, u.z, r.standLeashX, r.standLeashY, r.standLeashZ);
-        if (beyondYd < 0.0f || d < beyondYd)
+        if (ai::LedgeHoldBeyond(line, u.x, u.y))
         {
-            beyondYd = d;
-            beyondEntry = u.entry;
+            if (beyondYd < 0.0f || d < beyondYd)
+            {
+                beyondYd = d;
+                beyondEntry = u.entry;
+            }
+        }
+        else if (nearYd < 0.0f || d < nearYd)
+        {
+            nearYd = d;
+            nearEntry = u.entry;
         }
     };
     for (const UnitFact& u : f.engagedUnits)
@@ -20182,14 +20191,19 @@ inline void LedgeHoldCalmTick(Run& r, const Facts& f, bool anyHostile, bool enem
     for (const MemberFact& m : f.members)
         for (const UnitFact& u : m.engaged)
             consider(u);
-    if (beyondYd < 0.0f)
+    if (beyondYd < 0.0f && nearYd < 0.0f)
     {
         r.ledgeHoldCalmMs = 0;
         return;
     }
     r.ledgeHoldCalmMs = std::min(r.ledgeHoldCalmMs + dt, ai::kLedgeHoldCalmPauseMs);
     if (r.ledgeHoldCalmMs >= ai::kLedgeHoldCalmPauseMs && r.ledgeHoldPauseWhy.empty())
-        r.ledgeHoldPauseWhy = "held: " + std::to_string(beyondEntry) + " stays beyond the ledge, " + Num(beyondYd) + " yd from the stand";
+    {
+        if (beyondYd >= 0.0f)
+            r.ledgeHoldPauseWhy = "held: " + std::to_string(beyondEntry) + " stays beyond the ledge, " + Num(beyondYd) + " yd from the stand";
+        else
+            r.ledgeHoldPauseWhy = "held: " + std::to_string(nearEntry) + " stays on the near side of the ledge, " + Num(nearYd) + " yd from the stand";
+    }
 }
 
 // The tank's give-up (lead 12-06, after dme-10b): its hold at the stand (ai::StandPullTankReach) waits for the pulled units to

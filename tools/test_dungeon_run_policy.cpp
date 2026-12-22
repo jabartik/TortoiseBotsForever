@@ -109585,7 +109585,8 @@ static void TestLedgeHoldV3CalmFightPausesAfterNinetySeconds()
         StandLeashTick(hurt, LedgeV3Fight(hurt, 100, 90u), kTickMs);
     CHECK(!hurt.ledgeHoldPauseWhy.empty());
 
-    // No unit beyond the line (the pack at the stand's near side): nothing to name, no pause.
+    // A stalled unit on the NEAR side (nothing hurts it, the release is off for the whole row) is waited for no longer: the same 90 s, and
+    // the pause text says which side it is on. Fail-before: the clock ran only for units beyond the line.
     Run near = LedgeV3Armed(&plan);
     for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
     {
@@ -109593,7 +109594,21 @@ static void TestLedgeHoldV3CalmFightPausesAfterNinetySeconds()
         f.engagedUnits[0].x = near.standLeashX - 5.0f;
         StandLeashTick(near, f, kTickMs);
     }
-    CHECK(near.ledgeHoldPauseWhy.empty());
+    CHECK(near.ledgeHoldPauseWhy.find("stays on the near side of the ledge") != std::string::npos);
+    CHECK(near.ledgeHoldPauseWhy.find("9098") != std::string::npos);
+    // With one unit on each side the unit beyond the line is the one named.
+    Run both = LedgeV3Armed(&plan);
+    for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
+    {
+        Facts f = LedgeV3Fight(both, 100);
+        UnitFact nearUnit = f.engagedUnits[0];
+        nearUnit.guid += 1;
+        nearUnit.entry = 9099;
+        nearUnit.x = both.standLeashX - 5.0f;
+        f.engagedUnits.push_back(nearUnit);
+        StandLeashTick(both, f, kTickMs);
+    }
+    CHECK(both.ledgeHoldPauseWhy.find("9098 stays beyond the ledge") != std::string::npos);
 
     // The leash letting go clears the clock.
     Run clear = LedgeV3Armed(&plan);
@@ -109634,11 +109649,20 @@ static void TestLedgeHoldV3RouteCrossesTheLine()
     CHECK(!ai::LedgeHoldRouteCrosses(flat, route({{5.0f, 5.0f}, {5.0f, -2.9f}})));
     CHECK(ai::LedgeHoldRouteCrosses(flat, route({{5.0f, 5.0f}, {5.0f, -3.0f}})));
     CHECK(!ai::LedgeHoldRouteCrosses(flat, route({{5.0f, -3.0f}, {5.0f, 5.0f}})));  // starts at the margin: beyond
+    // A member already in the pit (more than 5 yd below the row's point; the line ignores height) is never refused.
+    ai::LedgeHold pit = line;
+    pit.rowZ = 40.0f;
+    pit.rowZKnown = true;
+    CHECK(ai::LedgeHoldMemberInPit(pit, 34.9f));
+    CHECK(!ai::LedgeHoldMemberInPit(pit, 35.0f) && !ai::LedgeHoldMemberInPit(pit, 40.0f));
+    CHECK(!ai::LedgeHoldMemberInPit(line, -100.0f)); // no row height known: never the pit
     // No line, a one-point route: nothing to refuse.
     ai::LedgeHold none;
     CHECK(!ai::LedgeHoldRouteCrosses(none, route({{37.4f, -577.7f}, {8.7f, -588.4f}})));
     CHECK(!ai::LedgeHoldRouteCrosses(line, route({{8.7f, -588.4f}})));
     CHECK(ai::LedgeHoldRowActive(true, false, true));
+    // The row read: the host passes true for a run that is running OR paused on the row (the 90 s pause keeps the hold armed).
+    CHECK(ai::LedgeHoldArmed(true, false, true, true, false) && !ai::LedgeHoldArmed(true, false, true, false, false));
     CHECK(!ai::LedgeHoldRowActive(false, false, true) && !ai::LedgeHoldRowActive(true, true, true) && !ai::LedgeHoldRowActive(true, false, false));
 }
 

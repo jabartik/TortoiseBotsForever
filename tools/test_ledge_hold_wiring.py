@@ -275,15 +275,19 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
         hook = dispatch.index("ai::LedgeHoldRouteRefused(ai, bot, pointPath)")
         self.assertLess(hook, dispatch.index("mm.Add(new DispatchedPathPointGenerator("))
-        guard = dispatch[dispatch.rindex("if (", 0, hook):hook]
-        for needle in ("!exactRoute", "StandLeashSource::Hazard", "StandLeashSource::Blink", "StandPullPlayerOrdered(ai, leashOrderedTarget)"):
-            self.assertIn(needle, guard)
+        self.assertIn("!ledgeOutOfContract", dispatch[dispatch.rindex("if (", 0, hook):hook])
+        contract = dispatch[dispatch.index("bool const ledgeOutOfContract"):]
+        contract = contract[:contract.index(";")]
+        for needle in ("exactRoute", "StandLeashSource::Hazard", "StandLeashSource::Blink", "StandPullPlayerOrdered(ai, leashOrderedTarget)"):
+            self.assertIn(needle, contract)
         self.assertIn("MOVE_FAIL_STAND_LEASH", dispatch[hook:hook + 300])
         impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         refused = body(impl, r"bool ai::LedgeHoldRouteRefused\(")
-        for needle in ("TortoiseBots::run::LedgeHoldRowOfMember(bot, hold)", "ai::LedgeHoldRouteCrosses(hold, route)",
-                       'NoteLedgeHold(bot, "route", 0, path.back().x'):
+        for needle in ("TortoiseBots::run::LedgeHoldRowOfMember(bot, hold)", "LedgeHoldRouteVerdict(bot, hold, path)"):
             self.assertIn(needle, refused)
+        verdict = impl[impl.index("bool LedgeHoldRouteVerdict("):]
+        for needle in ("ai::LedgeHoldRouteCrosses(hold, route)", 'NoteLedgeHold(bot, "route", 0, vertices.back().x'):
+            self.assertIn(needle, verdict[:verdict.index("\n}\n")])
         self.assertNotIn("LedgeHoldOfMember(", refused)  # the combat-armed read is not this one
         row = body(text("forever/src/host/run/TbRun.cpp"), r"bool LedgeHoldRowOfMember\(Player\* member, ai::LedgeHold& out\)")
         self.assertLess(row.index("!tuning::LedgeHoldOn()"), row.index("Table()"))
@@ -294,6 +298,56 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         policy = text("ai/playerbot/policy/combat/LedgeHoldPolicy.h")
         for symbol in ("LedgeHoldRouteCrosses", "kLedgeHoldRouteMarginYd = 3.0f", "LedgeHoldRowActive"):
             self.assertIn(symbol, policy)
+
+    # ---- Round 2 (review of the stage-1 branch) ----
+    def test_r2_reach_chase_and_supervise_read_the_row_in_and_out_of_combat(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        beyond = body(impl, r"bool ai::LedgeHoldBeyondFor\(")
+        self.assertIn("LedgeHoldRowOfMember(bot, hold)", beyond)
+        self.assertNotIn("LedgeHoldOfMember(", beyond)       # the combat-armed read is the pet's only
+        self.assertIn("ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ())", beyond)
+        # Supervise and the reach glue go through BeyondFor, so they read the same row
+        self.assertIn("LedgeHoldReachHeld(ai, bot, chaseTarget", body(impl, r"void ai::LedgeHoldSupervise\("))
+
+    def test_r2_chase_to_tests_the_walk_before_the_sinking_floor_move_and_the_core_chase(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        chase = body(moves, r"bool MovementAction::ChaseTo\(WorldObject\* obj, float distance, float angle\)")
+        hook = chase.index("ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX()")
+        self.assertIn("!playerOrdered", chase[chase.rindex("if (", 0, hook):hook + 20])
+        self.assertIn("return false;", chase[hook:hook + 260])
+        self.assertLess(hook, chase.index("MoveTo(obj->GetMapId(), destX, destY, destZ)"))
+        self.assertLess(hook, chase.index("mm.MoveChase((Unit*)obj, distance, angle)"))
+
+    def test_r2_the_hold_stays_armed_while_the_run_is_paused_on_the_row(self):
+        host = text("forever/src/host/run/TbRun.cpp")
+        for name in (r"bool LedgeHoldOfMember\(Player\* member, ai::LedgeHold& out\)",
+                     r"bool LedgeHoldRowOfMember\(Player\* member, ai::LedgeHold& out\)"):
+            read = body(host, name)
+            self.assertIn("rec->run.state != State::Running && rec->run.state != State::Paused", read)
+            self.assertNotIn("rec->run.state == State::Running", read)
+            self.assertIn("hold.rowZ = step->z", read)
+
+    def test_r2_the_lone_point_branch_is_tested_too(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        hook = dispatch.index("ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX()")
+        self.assertLess(hook, dispatch.index("mm.MovePoint("))
+        self.assertLess(hook, dispatch.index("WalkChecked(movePosition"))
+        self.assertIn("!ledgeOutOfContract", dispatch[dispatch.rindex("if (", 0, hook):hook])
+
+    def test_r2_a_member_on_the_link_is_never_stopped_and_the_pit_is_never_refused(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        held = body(impl, r"bool ai::LedgeHoldReachHeld\(")
+        self.assertLess(held.index("LedgeHoldMemberOnNoFloor(bot)"), held.index("bot->StopMoving()"))
+        verdict = impl[impl.index("bool LedgeHoldRouteVerdict("):]
+        verdict = verdict[:verdict.index("\n}\n")]
+        self.assertIn("ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ())", verdict)
+        # the route starts at the member's own spot, not the dispatch's first vertex
+        self.assertIn("route.push_back(ai::LedgeHoldXY{bot->GetPositionX(), bot->GetPositionY()})", verdict)
+
+    def test_r2_the_event_is_throttled_per_member_and_source(self):
+        note = body(text("forever/src/host/run/TbRun.cpp"), r"void NoteLedgeHold\(Player\* member, char const\* source")
+        self.assertIn('std::to_string(member->GetGUID().GetCounter()) + ":" + source', note)
 
     def test_pet_refuses_beyond_the_line_and_is_not_recalled_off_the_bridge(self):
         generic = text("ai/playerbot/strategy/actions/GenericActions.cpp")

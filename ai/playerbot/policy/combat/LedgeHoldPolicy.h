@@ -28,12 +28,15 @@ namespace ai
     constexpr std::uint32_t kLedgeHoldEventThrottleMs = 5000;   // one `ledge-hold` event per member per this long
     constexpr std::uint32_t kLedgeHoldCalmPauseMs = 90000;      // a ledge row's fight with nothing hurt on either side this long pauses the run
     constexpr float kLedgeHoldRouteMarginYd = 3.0f;             // a route vertex at or beyond this many yd past the line is over the pit
+    constexpr float kLedgeHoldPitBelowYd = 5.0f;                // a member this far below the row's point is in the pit: never refused
     constexpr float kLedgeHoldFloorBelowYd = 3.0f;              // a floor within this far below the member's feet is a floor under it
 
     struct LedgeHold
     {
         bool on = false;                       // the row names a parsed ledge line
         float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
+        float rowZ = 0.0f;                     // the row's own point height (the host fills it; the line itself ignores height)
+        bool rowZKnown = false;
     };
 
     // Fills the line's endpoints from a row's `ledge` text. False (no line, malformed or too short) leaves the
@@ -73,11 +76,18 @@ namespace ai
         return beyond && !runnerLiquidWalkOut;
     }
 
-    // Whether the hold is armed: a running bot-only run (not player-led, no real player in the group) with the lead
-    // bot or the member in combat now.
-    inline bool LedgeHoldArmed(bool running, bool playerLed, bool allBots, bool leadInCombat, bool memberInCombat)
+    // Whether the hold is armed: a bot-only run (not player-led, no real player in the group) on the row (`holdsRow`: running, or
+    // paused on that row until a resume, skip or stop moves it on) with the lead bot or the member in combat now.
+    inline bool LedgeHoldArmed(bool holdsRow, bool playerLed, bool allBots, bool leadInCombat, bool memberInCombat)
     {
-        return running && !playerLed && allBots && (leadInCombat || memberInCombat);
+        return holdsRow && !playerLed && allBots && (leadInCombat || memberInCombat);
+    }
+
+    // Whether a member at height `z` is already in the pit: more than kLedgeHoldPitBelowYd below the row's point. The line ignores
+    // height, so such a member is never refused (a walk or a chase): he must be able to come back.
+    inline bool LedgeHoldMemberInPit(LedgeHold const& l, float z)
+    {
+        return l.rowZKnown && z < l.rowZ - kLedgeHoldPitBelowYd;
     }
 
     // The `ledge-hold` event of one member is due when it never sent one or its last was kLedgeHoldEventThrottleMs ago (the
@@ -95,11 +105,11 @@ namespace ai
         return floorRead && floorZ <= z + 1.0f && z - floorZ <= kLedgeHoldFloorBelowYd;
     }
 
-    // Whether the hold is read for the row's route test (B.1): a running bot-only run (not player-led, no real player in the
-    // group), in combat or not.
-    inline bool LedgeHoldRowActive(bool running, bool playerLed, bool allBots)
+    // Whether the hold is read for the row's own tests (the route test, the reach and chase refusal): a bot-only run (not
+    // player-led, no real player in the group) on the row (running, or paused on it), in combat or not.
+    inline bool LedgeHoldRowActive(bool holdsRow, bool playerLed, bool allBots)
     {
-        return running && !playerLed && allBots;
+        return holdsRow && !playerLed && allBots;
     }
 
     struct LedgeHoldXY
