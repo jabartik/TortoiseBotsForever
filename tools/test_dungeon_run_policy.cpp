@@ -15623,9 +15623,11 @@ static void TestGossipWaitsForAnNpcOnItsWay()
             for (int i = 0; i < 40; ++i)
             {
                 f.taskReply = 0;
+                f.leadX -= 1.0f; // the walk back gains ground every tick (no stall): 100 -> 60 yd, still > 30 yd from the point
                 Tick(r, f);
             }
-            CHECK(r.state == State::Running && r.gossipRetryMs == 0u); // the walk back spent none of the window
+            CHECK(r.state == State::Running);
+            CHECK(r.gossipRetryMs == 0u); // the walk back spent none of the window
         }
         {
             // Exactly one last ask: an unanswered one is waited for 10 s, then the run pauses; no second ask goes out.
