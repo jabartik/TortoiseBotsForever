@@ -2322,6 +2322,36 @@ static void TestRestCapExtend()
         CHECK(r.note.find("rest cap, the party still short") == 0);
         CHECK(r.note.find("it waited on to its 180 s hard cap while the party kept recovering") != std::string::npos);
     }
+    // The cap pause names the members under the ordinary lines; members over the lines are not named.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        shortParty(f);
+        f.minHealthPct = 100;
+        f.minHealerManaPct = 95;
+        f.minManaPct = 33;
+        MemberFact tank = Mem("Tanky", 0);
+        tank.healthPct = 100;
+        tank.manaPct = 100;
+        MemberFact healer = Mem("Healer", 2);
+        healer.healer = true;
+        healer.healthPct = 100;
+        healer.manaPct = 95;
+        MemberFact mage = Mem("Mage", 3);
+        mage.healthPct = 100;
+        mage.manaPct = 33;
+        MemberFact hunter = Mem("Hunter", 4);
+        hunter.healthPct = 100;
+        hunter.manaPct = 100;
+        f.members = {tank, healer, mage, hunter};
+        CHECK(Tick(r, f) == "rest");
+        Tick(r, f, kRestCapMs);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("short now: Mage 33 % mana") != std::string::npos);
+        CHECK(r.note.find("Tanky") == std::string::npos);
+        CHECK(r.note.find("Healer") == std::string::npos);
+        CHECK(r.note.find("Hunter") == std::string::npos);
+    }
 }
 
 // T1 through the tick: a rest fight whose tank leaves stay without a guard
@@ -9607,6 +9637,119 @@ static void TestLootQuestOnlyUnreachableBotIsSkipped()
     }
 }
 
+// On a quest-only row, after a quest-only or bags-full answer is in, a bot the host refuses too-far (farther than
+// AiPlayerbot.ReactDistance from the chest point or object, or not close enough to open it) never reads the chest:
+// with TortoiseBots.Run.QuestLootTooFarNext on it is recorded apart like an unreached bot, the next untried bot
+// nearest the chest point is asked, and the row pauses at the end naming the bots it tried; off pauses at once.
+static void TestLootQuestOnlyTooFarBotIsSkipped()
+{
+    char const* quest = "failed: Nothing in it for this bot: the contents are quest-only and this bot has no use for them (refused: not-for-quest).";
+    char const* pointTooFar = "too-far: That point is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.";
+    char const* objectTooFar = "too-far: The object is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.";
+    char const* notClose = "failed: too-far: The bot is not close enough to open it.";
+    auto chestPlan = []()
+    {
+        DungeonPlan plan;
+        PlanStep chest = Step(PlanStepKind::Loot, 1, 2, 3);
+        chest.entry = 128403;
+        chest.flags = ai::kPlanFlagQuestOnlyOk;
+        plan.steps = {chest, Step(PlanStepKind::Move, 9)};
+        return plan;
+    };
+    auto party = []()
+    {
+        Facts f = Party(0);
+        f.members = {Mem("Tanky", 0), Mem("Near", 5), Mem("Far", 30)};
+        return f;
+    };
+    DungeonPlan plan = chestPlan();
+    struct TooFarTuningGuard
+    {
+        explicit TooFarTuningGuard(bool on)
+        {
+            RunTuning tuned = Tuning();
+            tuned.questLootTooFarNext = on;
+            SetTuning(tuned);
+        }
+        ~TooFarTuningGuard() { SetTuning(RunTuning()); }
+    };
+
+    // Off (today): after Tanky's quest-only answer the nearest bot Near is asked; the host's too-far refusal pauses the row.
+    {
+        TooFarTuningGuard guard(false);
+        Run r = Start(&plan);
+        Facts f = party();
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+        f.taskReply = 0;
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "loot ") == 0 && order.find(" Near") != std::string::npos && r.step == 0);
+        OrderRefused(r, order, pointTooFar);
+        CHECK(r.state == State::Paused && r.step == 0);
+    }
+
+    // On: the order-stage too-far refusal leaves Near's need unread and asks the next untried bot; the task's own range
+    // refusal on Far does the same, and the row then pauses naming every bot it tried instead of counting the chest looted.
+    {
+        TooFarTuningGuard guard(true);
+        Run r = Start(&plan);
+        Facts f = party();
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        f.taskReply = 0;
+        std::string const nearOrder = Tick(r, f);
+        CHECK(nearOrder.compare(0, 5, "loot ") == 0 && nearOrder.find(" Near") != std::string::npos && r.step == 0);
+        OrderRefused(r, nearOrder, pointTooFar);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(r.lootUnreached == std::vector<std::string>{"Near"});
+        f.taskReply = 0;
+        std::string const farOrder = Tick(r, f);
+        CHECK(farOrder.compare(0, 5, "loot ") == 0 && farOrder.find(" Far") != std::string::npos && r.step == 0);
+        f.taskReply = 2;
+        f.taskText = notClose;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+        f.taskReply = 0;
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.note.find("counted as looted") == std::string::npos);
+        CHECK(r.note.find("tried Tanky Near Far") != std::string::npos);
+    }
+
+    // The object wording ("The object is farther from the bot than ...") is matched the same way.
+    {
+        TooFarTuningGuard guard(true);
+        Run r = Start(&plan);
+        Facts f = party();
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        f.taskReply = 0;
+        std::string const nearOrder = Tick(r, f);
+        CHECK(nearOrder.find(" Near") != std::string::npos);
+        OrderRefused(r, nearOrder, objectTooFar);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(r.lootUnreached == std::vector<std::string>{"Near"});
+    }
+
+    // A first bot refused too-far with no quest-only answer in yet still pauses as before.
+    {
+        TooFarTuningGuard guard(true);
+        Run r = Start(&plan);
+        Facts f = party();
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "loot ") == 0 && order.find(" Tanky") != std::string::npos);
+        OrderRefused(r, order, pointTooFar);
+        CHECK(r.state == State::Paused && r.step == 0);
+    }
+}
+
 // #940 (round 2): the cut survives what ResetStep does to a step: a Resume (the owner resumes after the in-combat resends
 // ran out) and a full wipe with its regroup between the cut and the resend. The chest the run opened is still counted looted.
 static void TestLootFightCutSurvivesResumeAndWipe()
@@ -15364,6 +15507,172 @@ static void TestGossipWaitsForAnNpcOnItsWay()
         CHECK(r.note.find("came within 40 yd in 60 s") != std::string::npos);
     }
 
+    // TortoiseBots.Run.GossipWaitCountsFight (#1230/#1265): fight ticks return before GossipStep, so the clock spends none
+    // of the timeout while the party fights; on, the clock runs on every running tick (fight included) while the lead bot
+    // stands within kGossipWalkYd, and the pause comes when the timeout is spent.
+    {
+        struct FightClockGuard
+        {
+            bool saved;
+            explicit FightClockGuard(bool on) : saved(Tuning().gossipWaitCountsFight)
+            {
+                RunTuning tuned = Tuning();
+                tuned.gossipWaitCountsFight = on;
+                SetTuning(tuned);
+            }
+            ~FightClockGuard()
+            {
+                RunTuning tuned = Tuning();
+                tuned.gossipWaitCountsFight = saved;
+                SetTuning(tuned);
+            }
+        };
+        for (int on = 0; on <= 1; ++on)
+        {
+            FightClockGuard guard(on != 0);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            CHECK(order == "gossip 7607 Tanky 1");
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true; // no retry goes out: only the clock runs
+            f.anyInCombat = true;
+            for (int i = 0; i < 20; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.gossipNoNpcMs == (on ? 20000u : 0u)); // off: the fight spent none of the timeout
+            f.anyInCombat = false;
+            for (int i = 0; i < 20; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.gossipNoNpcMs == (on ? 40000u : 20000u));
+            CHECK(r.state == State::Running && !r.orderSent);
+        }
+        {
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.state == State::Running && r.gossipNoNpcMs == 60000u);
+            f.anyInCombat = false;
+            f.carrierBusy = false;
+            f.taskReply = 0;
+            // The fight-end tick reaches GossipStep with the timeout spent: one last ask goes out before the pause (the NPC may
+            // have arrived during the fight); the pause follows the refusal of that ask.
+            std::string const last = Tick(r, f);
+            CHECK(last == "gossip 7607 Tanky 1");
+            CHECK(r.state == State::Running && r.step == 0 && r.gossipLastAsked);
+            OrderRefused(r, last, nobody);
+            CHECK(r.state == State::Paused && r.step == 0);
+            CHECK(r.note.find("came within 40 yd in 60 s") != std::string::npos);
+        }
+        {
+            // The last ask finds the NPC: the step ends done, no pause.
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            f.anyInCombat = false;
+            f.carrierBusy = false;
+            f.taskReply = 0;
+            std::string const last = Tick(r, f);
+            CHECK(last == "gossip 7607 Tanky 1" && r.state == State::Running);
+            f.taskReply = 1;
+            Tick(r, f);
+            CHECK(r.state != State::Paused && r.step == 1);
+        }
+        {
+            // The 10 s answer window of the last ask starts when the lead bot stands at the NPC: the walk back to it spends none.
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            f.anyInCombat = false;
+            f.taskReply = 0;
+            Tick(r, f); // armed at the point; the carrier is busy, so no ask goes out yet
+            CHECK(r.gossipLastAsked && r.gossipRetryMs == 0u);
+            f.leadX = 100.0f; // knocked back by a wipe: far from the NPC at x=10
+            for (int i = 0; i < 40; ++i)
+            {
+                f.taskReply = 0;
+                f.leadX -= 1.0f; // the walk back gains ground every tick (no stall): 100 -> 60 yd, still > 30 yd from the point
+                Tick(r, f);
+            }
+            CHECK(r.state == State::Running);
+            CHECK(r.gossipRetryMs == 0u); // the walk back spent none of the window
+        }
+        {
+            // Exactly one last ask: an unanswered one is waited for 10 s, then the run pauses; no second ask goes out.
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            f.anyInCombat = false;
+            f.carrierBusy = false;
+            int asks = 0;
+            for (int i = 0; i < 30 && r.state == State::Running; ++i)
+            {
+                f.taskReply = 0;
+                if (!Tick(r, f).empty())
+                    ++asks;
+            }
+            CHECK(asks == 1);
+            CHECK(r.state == State::Paused && r.step == 0);
+        }
+        {
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.leadX = 100.0f; // farther than kGossipWalkYd from the point at x=10: the fight spends nothing
+            f.anyInCombat = true;
+            for (int i = 0; i < 20; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.gossipNoNpcMs == 0u);
+        }
+    }
+
     // A hop that crosses inside the ring is still the approach (#1064 review): its walk points are intermediate, so the clock holds
     // through the hop; the remaining timeout runs only after the hop arrives and the Walk phase is left.
     {
@@ -17511,6 +17820,47 @@ static void TestWipeReturnStartsWithinSixtySeconds()
     CHECK(stuck.state == State::Paused);
     CHECK(stuck.note.find("the full wipe's return did not start within 60 s of the party being up") == 0);
     CHECK(stuck.note.find("Ann (running back)") != std::string::npos);
+}
+
+// Issue #1265 (Scholomance 558, Vectus): a full wipe revives a bot 30 yd from the lead bot on the same floor; the bot
+// stays in Run::waitFor, so the survivor bring skips it, the revive bring only takes members past 40 yd and the route
+// return is off during the wipe return. The regroup then sits on the gather until the 60 s pause names it. After the
+// gather was sent and the bot stood still kStuckSummonMs, the near-wipe survivor bring must queue it for FarBringTick.
+static void TestWipeReturnBringsAStuckWaitForMember()
+{
+    DungeonPlan plan;
+    Run r;
+    Facts back = WipedDeepIn(plan, r, {Mem("Tanky", 0), Mem("Ann", 30), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)});
+    back.maxMemberYd = 30;
+    std::string brought;
+    int at = 0;
+    for (int i = 1; i <= static_cast<int>(kWipeReturnStartMs / kTickMs) && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, back);
+        if (o == "bring Ann")
+        {
+            brought = o;
+            at = i;
+            break;
+        }
+    }
+    CHECK(brought == "bring Ann");
+    CHECK(at == 16);
+    CHECK(r.state == State::Running);
+    // It lands beside the lead bot: the regroup ends with the whole-party rescue armed and inside the 60 s bound.
+    back.members[1] = Mem("Ann", 5);
+    back.maxMemberYd = 5;
+    CHECK(Tick(r, back).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe);
+    RescueReadClear(back, r);
+    std::vector<std::string> sent;
+    for (int i = 0; i < 8 && sent.size() < 5; ++i)
+    {
+        std::string const o = Tick(r, back);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    CHECK(sent.size() == 5);
 }
 
 // Issue #828 live replay (Shadowfang Keep step 66, last death 22:20:47): after the full wipe the bots released and
@@ -69595,7 +69945,8 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
     CHECK(heldStandRun.state == State::Paused);
     CHECK(Has(heldStandRun.note, "firing stand of step 3"));
 
-    // Branch B: a patrol arrived on the approach between S2b and T; run also pauses without walking forward.
+    // Branch B: a patrol arrived on the approach between S2b and T; it holds the stand only by the margin, so the gate
+    // re-reads the stand for the deadline and then pauses without walking forward, naming the unit.
     Run heldApproachRun = r;
     Facts heldApproach = heldStand;
     blocker.x = kDmnS2bX;
@@ -69604,6 +69955,9 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
     blocker.reachYd = 1.0f;
     heldApproach.rescueReach = {blocker};
     CHECK(Tick(heldApproachRun, heldApproach).empty());
+    CHECK(heldApproachRun.state == State::Running && heldApproachRun.rescueScanWanted);
+    for (int i = 0; i < 4 && heldApproachRun.state == State::Running; ++i)
+        CHECK(Tick(heldApproachRun, heldApproach).empty());
     CHECK(heldApproachRun.state == State::Paused);
     CHECK(Has(heldApproachRun.note, "firing stand of step 3"));
 
@@ -69670,7 +70024,7 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
         return r.note;
     };
 
-    // A live unit still fights at the firing stand.
+    // A live unit still fights at the firing stand; the pause names its entry, handle, spot, distance and clearance.
     Facts heldStand = makeFacts();
     StandPackReach unit;
     unit.entry = 11368;
@@ -69680,8 +70034,65 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
     unit.z = kDmnTZ;
     unit.reachYd = 18.0f;
     heldStand.rescueReach = {unit};
-    CHECK(noteFor(heldStand) == "fight-back move clear: a unit still fights at the firing stand of step 3 "
-        "(the party does not walk back into it)");
+    CHECK(noteFor(heldStand) == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
+        "(handle 0x0000000000000014) at 393.3 320.0 9.9, 0.0 yd from the stand (reach 18.0 + margin 8.0 yd): "
+        "the party does not walk back into it");
+
+    auto beyondStand = [&](float dist)
+    {
+        StandPackReach u;
+        u.entry = 11368;
+        u.guid = 22;
+        u.x = kDmnTX;
+        u.y = kDmnTY - dist;
+        u.z = kDmnTZ;
+        u.reachYd = 20.0f;
+        return u;
+    };
+
+    // A unit beyond its own reach holds the stand only by the margin: the first tick asks for a fresh full read
+    // at the stand instead of pausing, a read that puts it beyond reach + margin clears, and one that keeps it there
+    // pauses at the deadline naming the unit.
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        Facts f26 = makeFacts();
+        f26.rescueReach = {beyondStand(26.0f)};
+        CHECK(Tick(r, f26).empty());
+        CHECK(r.state == State::Running);
+        CHECK(r.rescueScanWanted);
+        CHECK(r.rescueScanX == kDmnTX && r.rescueScanY == kDmnTY && r.rescueScanZ == kDmnTZ);
+        CHECK(r.note == "walk back: reading the firing stand of step 3 for live hostiles before walking to it");
+        Facts f281 = makeFacts();
+        f281.rescueReach = {beyondStand(28.1f)};
+        CHECK(Tick(r, f281).rfind("move 393.3 320.0 9.9", 0) == 0);
+        CHECK(r.state == State::Running);
+        CHECK(r.standFightBackStandStep == static_cast<std::size_t>(-1));
+    }
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        Facts f28 = makeFacts();
+        f28.rescueReach = {beyondStand(28.0f)};
+        for (int i = 0; i < 4 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f28).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(r.note == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
+            "(handle 0x0000000000000016) at 393.3 292.0 9.9, 28.0 yd from the stand (reach 20.0 + margin 8.0 yd): "
+            "the party does not walk back into it");
+    }
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        Facts f19 = makeFacts();
+        f19.rescueReach = {beyondStand(19.0f)};
+        CHECK(Tick(r, f19).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(!r.rescueScanWanted);
+        CHECK(r.note == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
+            "(handle 0x0000000000000016) at 393.3 301.0 9.9, 19.0 yd from the stand (reach 20.0 + margin 8.0 yd): "
+            "the party does not walk back into it");
+    }
 
     // A pack holds the way to the firing stand; the stand itself is clear.
     Facts heldWay = makeFacts();
@@ -74720,6 +75131,46 @@ static void TestFightWithNoHpLossPastTheCeilingPauses()
         Tick(fl, g);
     }
     CHECK(fl.state == State::Paused && flt == 212 && fl.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
+    // Scholomance leg 8 seq 67 (#1265): a flat fight with two 10495 units at full hp; the second leaves the read for one
+    // tick at 150, 180, 210, ... s. Each leaving used to grant another inferred death, refreshing the 60 s window and
+    // holding the flat fight past 480 s; now the inferred death counts once per guid per fight, so the ceiling pauses
+    // 60 s after the first (at 212 s). Continuous reads pause at 181 s.
+    DungeonPlan scholo;
+    PlanStep scholoPull = PullStep(10, {10495});
+    scholoPull.leg = 8;
+    scholoPull.seq = 67;
+    scholo.steps = {scholoPull};
+    auto blinkFacts = [&](std::uint32_t t, std::uint32_t dropAt)
+    {
+        std::uint32_t const firstHp = dropAt && t >= dropAt ? maxHp - maxHp * 4 / 100 : maxHp;
+        Facts g = FightFacts({HpUnit(0xF130001836000001ull, 10495, firstHp, maxHp),
+            HpUnit(0xF130001836000002ull, 10495, maxHp, maxHp)});
+        if (t >= 150 && (t - 150) % 30 == 0)
+            g.engagedUnits.erase(g.engagedUnits.begin() + 1);
+        return g;
+    };
+    Run blinkRun = Start(&scholo);
+    std::uint32_t bt = 0;
+    for (; bt < 1000 && blinkRun.state == State::Running; ++bt)
+        Tick(blinkRun, blinkFacts(bt, 0));
+    CHECK(blinkRun.state == State::Paused && bt == 212 &&
+        blinkRun.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
+    Run steady = Start(&scholo);
+    std::uint32_t st = 0;
+    for (; st < 1000 && steady.state == State::Running; ++st)
+    {
+        Facts g = FightFacts({HpUnit(0xF130001836000001ull, 10495, maxHp, maxHp),
+            HpUnit(0xF130001836000002ull, 10495, maxHp, maxHp)});
+        Tick(steady, g);
+    }
+    CHECK(steady.state == State::Paused && st == kFightCapMs / kTickMs + 1);
+    // A real 4 % drop at index 205 is a new low: the pause waits 60 s from it (267 s).
+    Run dropped = Start(&scholo);
+    std::uint32_t dt = 0;
+    for (; dt < 1000 && dropped.state == State::Running; ++dt)
+        Tick(dropped, blinkFacts(dt, 205));
+    CHECK(dropped.state == State::Paused && dt == 267 &&
+        dropped.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
     // ... a unit the party could not hit on its last read leaving it is no death of the fight's.
     Run gone = Start(&plan);
     std::uint32_t gt = 0;
@@ -109795,7 +110246,7 @@ static void TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume()
     CHECK(Tick(r, held).empty());
     CHECK(Tick(base, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
     CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
     CHECK(r.state == base.state && r.step == base.step && r.note == base.note && r.phase == base.phase &&
         r.wipedPullStep == base.wipedPullStep && r.standFightBackStandStep == base.standFightBackStandStep &&
@@ -109805,7 +110256,7 @@ static void TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume()
         Tick(r, atS2b);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
     CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
 }
 
@@ -109864,7 +110315,7 @@ static void TestWipeReturnOwnStandMemberInCombatRefused()
     CHECK(!WipeOwnStandExempt(r, fighting, 3));
     CHECK(StandFightBackMoveClearGate(r, fighting, plan.steps[2], kTickMs));
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
 }
 
 // 5. Key 1, own pack plus a unit of another entry on the stand: refused.
@@ -109885,7 +110336,7 @@ static void TestWipeReturnOwnStandForeignEntryOnStandRefused()
     held.rescueReach.push_back(foreign);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
 }
 
 // 6. Key 1, same entry but 20 yd from W's point: refused.
@@ -109898,7 +110349,7 @@ static void TestWipeReturnOwnStandSameEntryFarFromPullRefused()
     Facts held = StandHoldFacts(atS2b, 9, 20134821, plan.steps[3].x + 20.0f, plan.steps[3].y, 30.0f);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
 }
 
 // 7. Key 1 and no wipe (Resume arms standFightBackStandStep, marker npos): refused.
@@ -109951,7 +110402,7 @@ static void TestWipeReturnOwnStandWipeOnAnotherPullRefused()
     Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[5], false);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 5 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 5 is held by entry ", 0) == 0);
 }
 
 // 9. Key 1, stand in liquid: today's liquid pause.
@@ -110080,7 +110531,7 @@ static void TestWipeReturnOwnStandReloadFlipsOnSameRun()
     heldOff.wipeReturnOwnStand = false;
     CHECK(Tick(r, heldOff).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
     CHECK(Resume(r));
     for (int i = 0; i < 8 && r.state == State::Running && !r.rescueScanWanted; ++i)
         Tick(r, atS2b);
@@ -112055,6 +112506,7 @@ int main()
     TestLootAlreadyOpenAfterTheFightItStartedIsDone();
     TestLootQuestOnlyChestIsDoneNotAPause();
     TestLootQuestOnlyUnreachableBotIsSkipped();
+    TestLootQuestOnlyTooFarBotIsSkipped();
     TestLootFightCutSurvivesResumeAndWipe();
     TestLootAlreadyOpenOnTheFirstAnswerIsDone();
     TestGoneChestForeverCoreRefusalIsDone();
@@ -112152,6 +112604,7 @@ int main()
     TestWipeReturnRetryKeepsItsLanding_krom1();
     TestWipeReturnMemberRefusedPauses();
     TestWipeReturnStartsWithinSixtySeconds();
+    TestWipeReturnBringsAStuckWaitForMember();
     TestWipeReturnWaitsForGhosts();
     TestWipeGhostReturnDropsDepartedGhost();
     TestFarGhostIsRaisedAndBroughtNotLeftToRunBack();

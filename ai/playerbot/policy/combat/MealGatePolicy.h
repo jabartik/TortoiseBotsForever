@@ -32,4 +32,13 @@ namespace ai
     {
         return hasAttackers || memberNearFighting || RunFightHolds(runFightUntilMs, nowMs);
     }
+
+    // On a run rest a mage with mana short and a drink in its bags drinks
+    // first: conjure food/water and give food/water wait while it is seated on
+    // a meal or resting to full with mana short and a drink held.
+    inline bool UpkeepWaitsForDrink(bool keyOn, bool seatedOnMeal, bool restToFull,
+        bool manaShort, bool holdsDrink)
+    {
+        return keyOn && (seatedOnMeal || (restToFull && manaShort && holdsDrink));
+    }
 }
