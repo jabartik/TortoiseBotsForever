@@ -37206,6 +37206,282 @@ static void TestBrokenHopPausesAndSkippedHopRowHasNoDirectOrder()
         CHECK(!IsDirectOrder(Tick(o, g)));
 }
 
+// A move_hop_exact (exactLaunch) is launched only with every living bot within 6 yd of the lead bot: a member
+// 11.8 yd away holds the hop, the party gathers on the lead bot, and the hop goes out once they are within 6 yd.
+// The gather is bounded (kGatherCapMs) and pauses with a text; a waived gather pauses at once.
+static void TestExactHopGathersThePartyWithinSixYd()
+{
+    DungeonPlan plan = SerpentisPlan();
+    Facts f;
+    Run r = ProvedAtTheFoot(plan, f);
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    f.maxMemberYd = 11.8f;
+    std::string const gather = Tick(r, f);
+    CHECK(gather == "move -293.2 0.4 -58.4");
+    CHECK(!IsDirectOrder(gather));
+    CHECK(r.phase == Phase::Gather && r.gatherOrder == gather);
+    CHECK(r.state == State::Running && r.step == 4);
+    for (int i = 0; i < 5; ++i)
+        CHECK(Tick(r, f).empty()); // still spread: keep waiting, no repeat order and no launch
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 6.0f)};
+    f.maxMemberYd = 6.0f;
+    CHECK(Tick(r, f) == "move -287.5 5.0 -63.6 direct"); // within 6 yd: the existing join checks go on
+    // Just past 6 yd still holds the hop (the threshold is 6 yd, not 10).
+    DungeonPlan plan2 = SerpentisPlan();
+    Facts g;
+    Run h = ProvedAtTheFoot(plan2, g);
+    g.members = {Mem("Tanky", 0), Mem("Roguey", 6.1f)};
+    g.maxMemberYd = 6.1f;
+    CHECK(Tick(h, g) == "move -293.2 0.4 -58.4");
+    CHECK(!IsDirectOrder(Tick(h, g)) && h.phase == Phase::Gather && h.state == State::Running);
+}
+
+// All within 6 yd: the exact hop launches at once, as before.
+static void TestExactHopLaunchesWhenAllWithinSixYd()
+{
+    DungeonPlan plan = SerpentisPlan();
+    Facts f;
+    Run r = ProvedAtTheFoot(plan, f);
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 6.0f)};
+    f.maxMemberYd = 6.0f;
+    CHECK(Tick(r, f) == "move -287.5 5.0 -63.6 direct");
+    CHECK(r.phase != Phase::Gather);
+}
+
+// Still spread after kGatherCapMs: a pause with the text. A waived gather pauses at once.
+static void TestExactHopGatherTimeoutPausesWithText()
+{
+    DungeonPlan plan = SerpentisPlan();
+    Facts f;
+    Run r = ProvedAtTheFoot(plan, f);
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    f.maxMemberYd = 11.8f;
+    CHECK(Tick(r, f) == "move -293.2 0.4 -58.4");
+    for (int i = 0; i < 29; ++i)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.phase == Phase::Gather);
+    }
+    CHECK(Tick(r, f).empty()); // 30 s: the cap pauses
+    CHECK(r.state == State::Paused && r.step == 4);
+    CHECK(r.note.find("6 yd") != std::string::npos);
+    CHECK(r.note.find("exact hop") != std::string::npos);
+    CHECK(r.note.find("Roguey") != std::string::npos);
+
+    Facts g;
+    Run w = ProvedAtTheFoot(plan, g);
+    w.gatherWaived = true;
+    g.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    g.maxMemberYd = 11.8f;
+    CHECK(!IsDirectOrder(Tick(w, g)));
+    CHECK(w.state == State::Paused && w.note.find("6 yd") != std::string::npos);
+}
+
+// Raid, non-exact direct step, and a lead bot already crossed: no new gather gate (the existing rules stay).
+static void TestExactHopGatherUnchangedForRaidNonExactAndCrossed()
+{
+    DungeonPlan plan = SerpentisPlan();
+    // Raid: unchanged (the existing direct-step gather rules only).
+    Facts f;
+    Run raid = ProvedAtTheFoot(plan, f);
+    f.raid.on = true;
+    f.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    f.maxMemberYd = 11.8f;
+    CHECK(Tick(raid, f) == "move -287.5 5.0 -63.6 direct");
+    // Non-exact direct step: unchanged.
+    DungeonPlan plain;
+    plain.steps = {Step(PlanStepKind::MoveDirect, 5)};
+    Run m = Start(&plain);
+    Facts p = Party(0);
+    p.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    p.maxMemberYd = 11.8f;
+    CHECK(Tick(m, p) == "move 5.0 0.0 0.0 direct");
+    // Already crossed (the lead bot stands on the hop's landing): unchanged.
+    Run c = Start(&plan, 4);
+    Facts q = Party(0);
+    q.leadX = -287.5f;
+    q.leadY = 5.0f;
+    q.leadZ = -63.6f;
+    q.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
+    q.maxMemberYd = 11.8f;
+    std::string const crossedOrder = Tick(c, q);
+    CHECK(crossedOrder.empty()); // the lead bot is already on the landing: the step is arrived, no gather
+    CHECK(c.phase != Phase::Gather && c.step == 5 && c.note == "arrived");
+}
+
+// A short exact hop with the exact waypoint at (0,1,5) and the landing at (14,1,5).
+static DungeonPlan HopPlan(float landX, float landY, float landZ)
+{
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {ExactStep(0, 1, 5), DirectExact(landX, landY, landZ), Step(PlanStepKind::Rest)};
+    return plan;
+}
+
+// A run at the hop (step 1), the lead bot on its exact launch point (0,1,5) with the proof taken.
+static Run ProvedAtHop(const DungeonPlan& plan, Facts& f)
+{
+    f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    Run r = Start(&plan, 0);
+    for (int i = 0; i < 8 && r.step == 0; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.exactProved == 0);
+    return r;
+}
+
+// A follower already within the landing tolerance (kArriveYd) on the destination floor is never recalled across the
+// hop: with every follower landed the hop goes out as before; a split party pauses naming who is where.
+static void TestExactHopFollowerAlreadyLandedIsNotRecalled()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    // One follower already landed (13,1,5), the lead not yet hopped: no gather, the direct hop goes out.
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 13)};
+    f.maxMemberYd = 13;
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    CHECK(r.state == State::Running && r.step == 1 && r.gatherOrder.empty());
+
+    // Split: one follower landed, one still by the lead: a pause naming both, never a gather.
+    Facts g;
+    Run s = ProvedAtHop(plan, g);
+    g.directJoinRead = true;
+    g.directJoinSupported = true;
+    g.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 13), MemberAt("Nearby", 2, 1, 5, 2)};
+    g.maxMemberYd = 13;
+    CHECK(Tick(s, g).empty());
+    CHECK(s.state == State::Paused && s.step == 1);
+    CHECK(s.gatherOrder.empty());
+    CHECK(s.note.find("split") != std::string::npos && s.note.find("landing") != std::string::npos);
+    CHECK(s.note.find("Roguey") != std::string::npos && s.note.find("Nearby") != std::string::npos);
+}
+
+// A split under 6 yd still classifies the member already on the landing and pauses, never gathering on the lead: a
+// landed follower is never recalled across the exact hop (denied join or not). The 6 yd threshold is only for
+// starting the new pre-hop gather when nobody has landed yet.
+static void TestExactHopShortSplitPausesInsteadOfGathering()
+{
+    // Her repro: landing (8,1,5), Roguey (6,1,5) on the landing with a denied join, Nearby (2,1,5), spread 6 yd.
+    DungeonPlan plan = HopPlan(8, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    MemberFact roguey = MemberAt("Roguey", 6, 1, 5, 6);
+    roguey.withLead = false;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), roguey, MemberAt("Nearby", 2, 1, 5, 2)};
+    f.maxMemberYd = 6;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1 && r.gatherOrder.empty());
+    CHECK(r.note.find("split") != std::string::npos && r.note.find("landing") != std::string::npos);
+    CHECK(r.note.find("Roguey") != std::string::npos && r.note.find("Nearby") != std::string::npos);
+
+    // Split at 5 yd: also a pause and no recall gather.
+    DungeonPlan shortPlan = HopPlan(7, 1, 5);
+    Facts g;
+    Run s = ProvedAtHop(shortPlan, g);
+    g.directJoinRead = true;
+    g.directJoinSupported = true;
+    MemberFact landed = MemberAt("Roguey", 5, 1, 5, 5);
+    landed.withLead = false;
+    g.members = {MemberAt("Tanky", 0, 1, 5, 0), landed, MemberAt("Nearby", 1, 1, 5, 1)};
+    g.maxMemberYd = 5;
+    CHECK(Tick(s, g).empty());
+    CHECK(s.state == State::Paused && s.step == 1 && s.gatherOrder.empty());
+    CHECK(s.note.find("split") != std::string::npos && s.note.find("landing") != std::string::npos);
+    CHECK(s.note.find("Roguey") != std::string::npos && s.note.find("Nearby") != std::string::npos);
+}
+
+// Her round-4 repro: the lead and Nearby displaced to (-4,1,5), Roguey landed at (13,1,5), launch (0,1,5),
+// landing (14,1,5). Launch recovery must not send a party move before the split is classified: the split pauses
+// with no order.
+static void TestExactHopSplitWithDisplacedLeadPausesBeforeRecovery()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.leadX = -4; f.leadY = 1; f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    MemberFact roguey = MemberAt("Roguey", 13, 1, 5, 17);
+    roguey.withLead = false;
+    f.members = {MemberAt("Tanky", -4, 1, 5, 0), roguey, MemberAt("Nearby", -4, 1, 5, 0)};
+    f.maxMemberYd = 17;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1 && r.gatherOrder.empty());
+    CHECK(r.note.find("split") != std::string::npos && r.note.find("landing") != std::string::npos);
+    CHECK(r.note.find("Roguey") != std::string::npos && r.note.find("Nearby") != std::string::npos);
+}
+
+// Every follower landed with the lead displaced off the launch: the recovery must not walk the party back to the
+// launch; it pauses with no order.
+static void TestExactHopAllLandedWithDisplacedLeadPausesBeforeRecovery()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.leadX = -4; f.leadY = 1; f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", -4, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 17)};
+    f.maxMemberYd = 17;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1 && r.gatherOrder.empty());
+    CHECK(r.note.find("launch") != std::string::npos && r.note.find("landing") != std::string::npos);
+}
+
+// The landing check uses the point the direct order carries (one decimal), the same point the executor parses:
+// authored 14.06 serialises as 14.1 (11.07 is 2.99 yd authored but 3.03 yd parsed: not landed), authored 14.04
+// serialises as 14.0 (11.01 is 3.03 yd authored but 2.99 yd parsed: landed).
+static void TestExactHopLandingBoundaryMatchesSerialisedPoint()
+{
+    {
+        DungeonPlan plan = HopPlan(14.06f, 1, 5);
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        MemberFact roguey = MemberAt("Roguey", 11.07f, 1, 5, 11.07f);
+        roguey.withLead = false;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), roguey};
+        f.maxMemberYd = 11.07f;
+        CHECK(Tick(r, f) == "move 0.0 1.0 5.0"); // not landed: no direct order with a 3.03 yd follower
+    }
+    {
+        DungeonPlan plan = HopPlan(14.04f, 1, 5);
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 11.01f, 1, 5, 11.01f)};
+        f.maxMemberYd = 11.01f;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct"); // landed on the order's 14.0
+    }
+}
+
+// A moving lead bot mid-hop (directUnderWay) is never interrupted by a gather when the party spreads behind it.
+static void TestExactHopMidHopDoesNotGather()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 1.5f, 1, 5, 1.5f)};
+    f.maxMemberYd = 1.5f;
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    CHECK(r.phase == Phase::Walk && r.walkX == 14.0f && r.walkY == 1.0f && r.walkZ == 5.0f);
+    f.leadX = 4.0f;
+    f.leadMoving = true;
+    f.members = {MemberAt("Tanky", 4, 1, 5, 0), MemberAt("Roguey", 0, 1, 5, 10)};
+    f.maxMemberYd = 10.0f;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.phase == Phase::Walk && r.gatherOrder.empty());
+}
+
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
 // than the ceiling waits once, on the rest wait, for the party to be rested.
 static UnitFact Joiners(std::uint64_t guid, std::uint32_t entry, float dist, std::uint32_t joiners, bool patrol = false)
@@ -108601,6 +108877,16 @@ int main()
     TestProofIsRetakenAfterAFightAndAResume();
     TestBackPointStopsAtADirectStep();
     TestBrokenHopPausesAndSkippedHopRowHasNoDirectOrder();
+    TestExactHopGathersThePartyWithinSixYd();
+    TestExactHopLaunchesWhenAllWithinSixYd();
+    TestExactHopGatherTimeoutPausesWithText();
+    TestExactHopGatherUnchangedForRaidNonExactAndCrossed();
+    TestExactHopFollowerAlreadyLandedIsNotRecalled();
+    TestExactHopShortSplitPausesInsteadOfGathering();
+    TestExactHopSplitWithDisplacedLeadPausesBeforeRecovery();
+    TestExactHopAllLandedWithDisplacedLeadPausesBeforeRecovery();
+    TestExactHopLandingBoundaryMatchesSerialisedPoint();
+    TestExactHopMidHopDoesNotGather();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();
