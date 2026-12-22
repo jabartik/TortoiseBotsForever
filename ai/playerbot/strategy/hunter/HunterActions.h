@@ -361,6 +361,9 @@ public:
     {
     public:
         CastDisengageAction(PlayerbotAI* ai) : CastSpellAction(ai, "disengage") {}
+        // A threat drop, like Feint: the party threat back-off vetoes single-target actions at high threat, which is exactly
+        // when it is needed. The spell's cooldown (below) and the trigger's living-tank rule bound it.
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         virtual bool isUseful() override
         {
             uint32 const rankId = AI_VALUE2(uint32, "spell id", "disengage");
