@@ -501,10 +501,14 @@ bool LeaveMagmaAction::isUseful()
     return ai::LeaveMagmaWantedNow(ai, bot);
 }
 
-// The exit's reaction ends when the bot stands dry (or cannot walk on: dead, out of the world), before its booked walking time is up.
+// The exit's reaction ends when the bot stands dry (or cannot walk on: dead, out of the world, its walk cut), before its booked walking
+// time is up.
 bool LeaveMagmaAction::ReactionEndsEarly() const
 {
     if (!bot || !bot->IsInWorld() || !sServerFacade.IsAlive(bot))
+        return true;
+    // A walk that was cut (stun, knockback, a stop from outside) leaves him standing in it: end now, so the rule tries again at once.
+    if (!bot->movespline || !bot->movespline->Initialized() || bot->movespline->Finalized())
         return true;
     if (!(static_cast<uint32>(bot->GetLiquidStatus()) & ai::kLiquidInBits))
         return true;

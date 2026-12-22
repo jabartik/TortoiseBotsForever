@@ -182,6 +182,10 @@ class RoundThreePins(unittest.TestCase):
         self.assertIn("bool EndsEarly() const { return action ? action->ReactionEndsEarly() : false; }", self.engine_h)
         self.assertIn("if (ongoingReaction.Update(elapsed) || ongoingReaction.EndsEarly())", self.engine)
         ends = self.body("bool LeaveMagmaAction::ReactionEndsEarly")
+        # a cut walk (stun, knockback, a stop from outside) ends the reaction, before the liquid is read: the rule tries again at once
+        cut = "if (!bot->movespline || !bot->movespline->Initialized() || bot->movespline->Finalized())\n        return true;"
+        self.assertIn(cut, ends)
+        self.assertLess(ends.index(cut), ends.index("GetLiquidStatus()"))
         self.assertIn("ai::kLiquidInBits", ends)
         self.assertIn("LeaveContactAt(", ends)
 
