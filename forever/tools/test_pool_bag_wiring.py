@@ -86,6 +86,9 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("MayGiveHireBag(given", sync)
         self.assertIn("SetBagsGiven(bot->GetGUID(), hirebags::kMaxHireBags)", sync)
         self.assertIn("== nullptr", sync)
+        self.assertIn("WantedAmmoBagKind(", sync)
+        self.assertIn("PickAmmoBag(level, wanted, catalog.ammo)", sync)
+        self.assertIn("HireBagsThisPass(hunter, second)", sync)
         # No replace, evacuate, destroy or swap path for a hire.
         for word in ("DestroyItem", "EvacuateBag", "SwapItem", "RemoveItem", "replace"):
             self.assertNotIn(word, sync.replace("replaced, emptied", ""))

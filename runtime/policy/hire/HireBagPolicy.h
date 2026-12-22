@@ -20,6 +20,14 @@ inline bool MayGiveHireBag(std::uint32_t given, bool slotEmpty)
     return slotEmpty && given < kMaxHireBags;
 }
 
+// A hunter's last bag slot is kept for the quiver or pouch: the first pass (before the gear gives him his ranged weapon)
+// fills three slots, the second pass (after the gear) fills the fourth with the ammo bag dev's own choice names, or a
+// normal bag when his weapon uses none. Every other class fills all four in the first pass.
+inline std::uint32_t HireBagsThisPass(bool hunter, bool afterGear)
+{
+    return (hunter && !afterGear) ? kMaxHireBags - 1 : kMaxHireBags;
+}
+
 // The upkeep runs for a hire only while the hire is being provisioned (`why` is "hire") and only with the key on.
 inline bool HireUpkeepRuns(bool keyOn, bool hired, bool provisioning, std::uint32_t given)
 {

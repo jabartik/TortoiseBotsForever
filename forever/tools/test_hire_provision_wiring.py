@@ -91,6 +91,10 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertLess(provision.index("GiveLevel(pending.level)"), provision.index('poolbags::Sync(bot, "hire");'))
         self.assertLess(provision.index('poolbags::Sync(bot, "hire");'), provision.index("SetGearForTarget"))
         self.assertLess(provision.index('poolbags::Sync(bot, "hire");'), provision.index("fieldkit::Stock(bot);"))
+        # A hunter's quiver or pouch is chosen after the gear gave him his weapon, before the field kit.
+        self.assertIn('poolbags::Sync(bot, "hire-ammo");', provision)
+        self.assertGreater(provision.index('poolbags::Sync(bot, "hire-ammo");'), provision.index("EquipTierSet("))
+        self.assertLess(provision.index('poolbags::Sync(bot, "hire-ammo");'), provision.index("fieldkit::Stock(bot);"))
 
     def test_role_tree_is_not_a_lasting_forced_tab(self):
         """A role with no spec gives the talent sync a starting tree, never a forced spec tab the kit would read."""

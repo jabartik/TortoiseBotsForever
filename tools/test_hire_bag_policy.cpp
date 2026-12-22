@@ -2,6 +2,7 @@
 //
 //   g++ -std=c++17 -Wall -Wextra tools/test_hire_bag_policy.cpp -o /tmp/test_hire_bag_policy
 
+#include "../runtime/PoolBagPolicy.h"
 #include "../runtime/policy/hire/HireBagPolicy.h"
 
 #include <cstdio>
@@ -34,6 +35,26 @@ int main()
     CHECK(given == 4);
     for (int refill = 0; refill < 10; ++refill)
         CHECK(!MayGiveHireBag(given, true));   // no fifth bag, however often the slots are emptied
+
+    // A hunter: three normal bags before the gear, the fourth slot for the quiver or pouch after it; others fill four.
+    CHECK(HireBagsThisPass(true, false) == 3);
+    CHECK(HireBagsThisPass(true, true) == 4);
+    CHECK(HireBagsThisPass(false, false) == 4);
+    unsigned hunterGiven = 0;
+    for (int slot = 0; slot < 4; ++slot)
+        if (hunterGiven < HireBagsThisPass(true, false) && MayGiveHireBag(hunterGiven, true))
+            ++hunterGiven;
+    CHECK(hunterGiven == 3);
+    for (int slot = 0; slot < 4; ++slot)
+        if (hunterGiven < HireBagsThisPass(true, true) && MayGiveHireBag(hunterGiven, true))
+            ++hunterGiven;
+    CHECK(hunterGiven == 4);                   // the quiver counts towards the four, never a fifth
+
+    // The fourth slot of a hunter follows dev's own choice: a bow a quiver, a gun a pouch, no weapon yet the loaded ammo.
+    namespace pb = TortoiseBots::poolbags;
+    CHECK(pb::WantedAmmoBagKind(true, pb::kWeaponSubclassBow, false, 0) == pb::AmmoBagKind::Quiver);
+    CHECK(pb::WantedAmmoBagKind(true, pb::kWeaponSubclassGun, false, 0) == pb::AmmoBagKind::Pouch);
+    CHECK(pb::WantedAmmoBagKind(false, 0, false, 0) == pb::AmmoBagKind::None);
 
     // The upkeep runs only while provisioning, only for a hire, only with the key on, and once.
     CHECK(HireUpkeepRuns(true, true, true, 0));

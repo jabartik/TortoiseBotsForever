@@ -214,35 +214,58 @@ void BuildCatalog()
 // A hired companion with AiPlayerbot.HireBagsByLevel on (#1314): bags are given ONCE, when it is hired, into its EMPTY
 // bag slots, at most one per slot over its whole life (the count is kept in the hire's record). No bag is ever
 // replaced, emptied, swapped out or destroyed, whoever gave it; a level-up, a login or the audit gives nothing.
+// A hunter's last slot waits for the second pass ("hire-ammo", after the gear gave him his weapon) and takes the
+// ammo bag the equipped ranged weapon names, chosen exactly as the upkeep does (WantedAmmoBagKind, PickAmmoBag).
 std::uint32_t SyncHire(Player* bot, char const* why)
 {
     HireLifecycle& life = HireLifecycle::Instance();
+    std::string_view const pass = why ? std::string_view(why) : std::string_view();
+    bool const first = pass == "hire";
+    bool const second = pass == "hire-ammo";
+    bool const hunter = bot->GetClass() == CLASS_HUNTER;
     std::uint32_t given = life.BagsGiven(bot->GetGUID());
-    if (!hirebags::HireUpkeepRuns(true, true, why && std::string_view(why) == "hire", given))
+    if (!hirebags::HireUpkeepRuns(true, true, first || second, given) || (second && !hunter))
         return 0;
 
     Catalog& catalog = Store();
     if (!catalog.built)
         BuildCatalog();
-    Candidate const* plain = catalog.plain.empty() ? nullptr : PickPlainBag(bot->GetLevel(), catalog.plain);
+    std::uint8_t const level = bot->GetLevel();
+    Candidate const* give = catalog.plain.empty() ? nullptr : PickPlainBag(level, catalog.plain);
+    if (second)
+    {
+        Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+        ItemTemplate const* rangedProto = ranged ? ranged->GetTemplate() : nullptr;
+        bool const hasRangedWeapon = rangedProto && rangedProto->GetClass() == ITEM_CLASS_WEAPON;
+        std::uint32_t const ammoId = bot->GetAmmoId();
+        ItemTemplate const* ammoProto = ammoId ? sObjectMgr->GetItemTemplate(ammoId) : nullptr;
+        bool const hasAmmo = ammoProto && ammoProto->GetClass() == ITEM_CLASS_PROJECTILE;
+        AmmoBagKind const wanted = WantedAmmoBagKind(hasRangedWeapon,
+            hasRangedWeapon ? rangedProto->GetSubClass() : 0, hasAmmo, hasAmmo ? ammoProto->GetSubClass() : 0);
+        if (wanted != AmmoBagKind::None)
+            if (Candidate const* ammo = PickAmmoBag(level, wanted, catalog.ammo))
+                give = ammo;
+    }
 
     std::uint32_t changed = 0;
-    for (std::uint8_t i = 0; plain && i < kBagSlotCount; ++i)
+    std::uint32_t const limit = hirebags::HireBagsThisPass(hunter, second);
+    for (std::uint8_t i = 0; give && i < kBagSlotCount && given < limit; ++i)
     {
         std::uint8_t const slot = std::uint8_t(INVENTORY_SLOT_BAG_START + i);
         if (!hirebags::MayGiveHireBag(given, bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) == nullptr))
             continue;
-        if (EquipBag(bot, slot, plain->itemId))
+        if (EquipBag(bot, slot, give->itemId))
         {
             ++given;
             ++changed;
         }
     }
-    life.SetBagsGiven(bot->GetGUID(), hirebags::kMaxHireBags);   // once per hire, also when a slot stayed empty
+    if (!(first && hunter))
+        life.SetBagsGiven(bot->GetGUID(), hirebags::kMaxHireBags);   // once per hire, also when a slot stayed empty
     if (changed)
     {
-        TC_LOG_INFO("tortoisebots", "TortoiseBots: hire bags: {} given={} (plain {})",
-            bot->GetName(), changed, plain->itemId);
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: hire bags: {} given={} (item {})",
+            bot->GetName(), changed, give->itemId);
     }
     return changed;
 }
