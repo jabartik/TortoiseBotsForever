@@ -72,6 +72,16 @@ def main():
           "DeleteFromDB is only reached behind the group-row decision")
     check("CHAR_SEL_GROUP_MEMBER" in lifecycle and "GroupRowStep::RemoveFirst" in lifecycle and
           "GroupRowStep::Wait" in lifecycle, "a row still there waits (or leaves the live group first)")
+    process_body = lifecycle.split("bool HireLifecycle::ProcessDeletion", 1)[1].split("\nvoid HireLifecycle::", 1)[0]
+    wait_case = process_body.split("case GroupRowStep::Wait:", 1)[1].split("}\n    }", 1)[0]
+    check("return false;" in wait_case, "a row still there makes the deletion wait (the Wait case returns not done)")
+    first_case = process_body.split("case GroupRowStep::RemoveFirst:", 1)[1].split("case GroupRowStep::Wait:", 1)[0]
+    check("RemoveMember(guid)" in first_case and "return false;" in first_case,
+          "a character still in the live group leaves it the normal way and then waits")
+    check(process_body.index("DecideGroupRowBeforeDelete(") < process_body.index("SELECT `character_account_id`"),
+          "the throttled row check sits before the other reads, so a waiting hire costs one read per check")
+    check("now - entry.groupRowWaitSince >= kDeletionAbandonAfterSec" in process_body,
+          "the abandon time of the wait counts from the first wait")
     check("std::chrono::milliseconds(250)" in lifecycle, "the row is read at most four times a second")
     for gone in ["DecideHireOnDisband", "DrainRegroups", "QueueRegroup", "IsRegroupPending", "PendingRegroup"]:
         check(gone not in lifecycle and gone not in header, "no re-invite is left: " + gone)

@@ -165,8 +165,9 @@ private:
         // request, so a stuck session is not spammed and is abandoned instead.
         bool stopRequested = false;
         // Issue #1314: the character still has a `group_member` row (the core deletes it asynchronously): the row is
-        // read again at most four times a second until it is gone.
-        bool waitingForGroupRow = false;
+        // read again at most four times a second until it is gone. The time of the first wait (0 = not waited yet)
+        // starts the abandon time of that wait.
+        time_t groupRowWaitSince = 0;
         std::chrono::steady_clock::time_point nextGroupRowCheck{};
     };
 

@@ -894,6 +894,40 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
         return false;
     }
 
+    // Issue #1314: a `group_member` row the core has not deleted yet would make DeleteFromDB remove the character from
+    // its group a second time, and a party of two would disband under the hire that stays. Wait for the row, read at most
+    // four times a second; the abandon time counts from the first wait (a hire already overdue in the queue still waits).
+    {
+        auto const checkAt = std::chrono::steady_clock::now();
+        if (entry.groupRowWaitSince && checkAt < entry.nextGroupRowCheck)
+            return false;
+        CharacterDatabasePreparedStatement* rowStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_GROUP_MEMBER);
+        rowStmt->setUInt64(0, guidLow);
+        PreparedQueryResult const rowResult = CharacterDatabase.Query(rowStmt);
+        Group* liveGroup = rowResult ? sGroupMgr->GetGroupByDbStoreId((*rowResult)[0].GetUInt32()) : nullptr;
+        bool const overdue = entry.groupRowWaitSince && now - entry.groupRowWaitSince >= kDeletionAbandonAfterSec;
+        switch (DecideGroupRowBeforeDelete(rowResult != nullptr, liveGroup != nullptr,
+            liveGroup && liveGroup->IsMember(guid), overdue))
+        {
+            case GroupRowStep::Delete:
+                if (rowResult)
+                    TC_LOG_WARN("tortoisebots", "TortoiseBots: the group row of dismissed hire {} did not go away in time; deleting it anyway", guidLow);
+                break;
+            case GroupRowStep::RemoveFirst:
+                // The entry is written before the removal: its hooks can append to the queue this entry lives in.
+                if (!entry.groupRowWaitSince)
+                    entry.groupRowWaitSince = now;
+                entry.nextGroupRowCheck = checkAt + std::chrono::milliseconds(250);
+                liveGroup->RemoveMember(guid);
+                return false;
+            case GroupRowStep::Wait:
+                if (!entry.groupRowWaitSince)
+                    entry.groupRowWaitSince = now;
+                entry.nextGroupRowCheck = checkAt + std::chrono::milliseconds(250);
+                return false;
+        }
+    }
+
     // Offline: revalidate every durable fact before touching anything.
     uint32_t ledgerAccountId = 0;
     int64_t hiredAt = 0;
@@ -951,37 +985,6 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: refusing to delete dismissed hire {}: {}", guidLow,
             HireDeletionDecisionName(decision));
         return true;
-    }
-
-    // Issue #1314: a `group_member` row the core has not deleted yet would make DeleteFromDB remove the character from
-    // its group a second time, and a party of two would disband under the hire that stays. Wait for the row.
-    {
-        auto const checkAt = std::chrono::steady_clock::now();
-        if (entry.waitingForGroupRow && checkAt < entry.nextGroupRowCheck)
-            return false;
-        CharacterDatabasePreparedStatement* rowStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_GROUP_MEMBER);
-        rowStmt->setUInt64(0, guidLow);
-        PreparedQueryResult const rowResult = CharacterDatabase.Query(rowStmt);
-        Group* liveGroup = rowResult ? sGroupMgr->GetGroupByDbStoreId((*rowResult)[0].GetUInt32()) : nullptr;
-        bool const overdue = now - queuedAt >= kDeletionAbandonAfterSec;
-        switch (DecideGroupRowBeforeDelete(rowResult != nullptr, liveGroup != nullptr,
-            liveGroup && liveGroup->IsMember(guid), overdue))
-        {
-            case GroupRowStep::Delete:
-                if (rowResult)
-                    TC_LOG_WARN("tortoisebots", "TortoiseBots: the group row of dismissed hire {} did not go away in time; deleting it anyway", guidLow);
-                break;
-            case GroupRowStep::RemoveFirst:
-                // The entry is written before the removal: its hooks can append to the queue this entry lives in.
-                entry.waitingForGroupRow = true;
-                entry.nextGroupRowCheck = checkAt + std::chrono::milliseconds(250);
-                liveGroup->RemoveMember(guid);
-                return false;
-            case GroupRowStep::Wait:
-                entry.waitingForGroupRow = true;
-                entry.nextGroupRowCheck = checkAt + std::chrono::milliseconds(250);
-                return false;
-        }
     }
 
     Player::DeleteFromDB(guid, accountId, true, true);
