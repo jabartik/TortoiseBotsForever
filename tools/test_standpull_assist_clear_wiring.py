@@ -81,7 +81,7 @@ class HostFactsScan(unittest.TestCase):
         self.assertIn("row->flags & ai::kPlanFlagStandPullAssistClear", block)
         self.assertIn("AheadPointOf(creature, ahead.points)", block)
         self.assertIn("fx::StandAssistSamplesOf", block)
-        self.assertIn("MatchedSpawnsOfStep(*held, row->leg, row->seq)", block)
+        self.assertIn("BoundSpawnsOfStep(*held, UnitsOfPlan(rec.run.plan->name), c.map, row->leg, row->seq)", block)
         self.assertIn("hc->CanAssistTo(targetCr, c.lead, true)", block)
         self.assertIn("IsWithinLOSInMapCompat(targetCr, hc)", block)
         self.assertIn("IsInLineOfSightCompat(c.map, tx, ty, tz + 2.0f, hx, hy, hz + 2.0f)", block)
