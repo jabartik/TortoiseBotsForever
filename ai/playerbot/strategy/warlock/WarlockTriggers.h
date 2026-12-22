@@ -300,12 +300,14 @@ namespace ai
     {
     public:
         HasSpellstoneTrigger(PlayerbotAI* ai) : WarlockConjuredItemTrigger(ai, "spellstone") {}
+        virtual bool IsActive() override;
     };
 
     class HasFirestoneTrigger : public WarlockConjuredItemTrigger
     {
     public:
         HasFirestoneTrigger(PlayerbotAI* ai) : WarlockConjuredItemTrigger(ai, "firestone") {}
+        virtual bool IsActive() override;
     };
 
     class HasHealthstoneTrigger : public WarlockConjuredItemTrigger

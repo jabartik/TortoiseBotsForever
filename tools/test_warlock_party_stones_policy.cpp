@@ -93,6 +93,9 @@ static void TestRecipient()
     HealthstoneRecipientFacts x = r;
     x.isBot = false;
     CHECK(!IsHealthstoneRecipient(x));
+    CHECK(OptionalStoneMayUseShard(false, 1));
+    CHECK(!OptionalStoneMayUseShard(true, 2));
+    CHECK(OptionalStoneMayUseShard(true, 3));
     x = r; x.isWarlock = true;
     CHECK(!IsHealthstoneRecipient(x));
     x = r; x.holdsHealthstone = true;
