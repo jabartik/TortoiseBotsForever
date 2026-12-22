@@ -63,6 +63,9 @@ namespace ai
         float y = 0.0f;
         float z = 0.0f;
         float radius = 0.0f;
+        // The spell that lays it (a dynamic object's or ring's own spell id), 0 when the reader does not know it.
+        // Only the run's hazard rest names it in its event; no circle test reads it.
+        unsigned spellId = 0;
     };
 
     // Implicit target pair of an effect that hits enemies around its source

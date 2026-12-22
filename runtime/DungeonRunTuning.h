@@ -128,6 +128,7 @@ struct RunTuning
     bool bodyPullAfterLap = false;                       // TortoiseBots.Run.StandPullBodyAfterLap (off: a body pull only arms inside the no-LOS band)
     bool packMopUp = true;                               // TortoiseBots.Run.PackMopUp (off: a far living pack unit the wait gave up on pauses the step)
     float postClearTetherYd = 0.0f;                      // TortoiseBots.Run.PostClearTetherYd (0: off)
+    bool hazardRest = false;                             // TortoiseBots.Run.HazardRest (off: a rest starts and runs inside a hostile ground effect)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -152,7 +153,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullAssistMarginYd == b.standPullAssistMarginYd && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
-        a.packMopUp == b.packMopUp &&
+        a.packMopUp == b.packMopUp && a.hazardRest == b.hazardRest &&
         a.postClearTetherYd == b.postClearTetherYd;
 }
 

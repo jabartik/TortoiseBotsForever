@@ -409,6 +409,9 @@ def check_boundaries():
                "ai/playerbot/policy/item/ConjureYieldPolicy.h",
                "ai/playerbot/strategy/actions/GenericActions.h", "ai/playerbot/strategy/actions/GenericSpellActions.cpp",
                "ai/playerbot/strategy/druid/DruidActions.h", "ai/playerbot/strategy/shaman/ShamanActions.h",
+               # TortoiseBots.Run.HazardRest: the hostile ground-effect circle carries the laying spell's id (the run's `hazard-rest`
+               # event names it); no circle test reads it and no run path lives in the collector.
+               "ai/playerbot/strategy/values/NearestGameObjects.cpp",
                # The run leader's split-build API header and the declarations generated from its body.
                "runtime/DungeonRunApi.h", "runtime/DungeonRunApi.gen.h"}
 

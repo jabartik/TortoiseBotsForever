@@ -109729,6 +109729,181 @@ static void TestPostClearTetherNeedsAStandPullRow()
     SetTuning(saved);
 }
 
+
+// #1265 hazard rest (TortoiseBots.Run.HazardRest): a member standing in a hostile ground effect (a dead ghoul's poison cloud) holds
+// the rest, is walked out to the glue's clear point, and the rest starts or goes on once it stands clear.
+static Facts HazardRestFacts(bool hazard, bool outKnown = true)
+{
+    Facts f = Party(0);
+    f.minHealthPct = 40; // under the start lines: a rest is due
+    MemberFact lead = Mem("Tanky", 0);
+    MemberFact mage = Mem("Mage", 3);
+    mage.hazard = hazard;
+    mage.hazardSpell = 3132;
+    mage.hazardDistYd = 2.0f;
+    mage.hazardOutKnown = outKnown;
+    mage.hazardOutX = 10.0f;
+    mage.hazardOutY = 0.0f;
+    mage.hazardOutZ = 1.0f;
+    f.members = {lead, mage};
+    return f;
+}
+
+static void HazardRestOn(bool on)
+{
+    RunTuning t = Tuning();
+    t.hazardRest = on;
+    SetTuning(t);
+}
+
+static void TestHazardRestKeyOffIsIdentity()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 9)};
+    RunTuning const saved = Tuning();
+    HazardRestOn(false);
+    Run r = Start(&plan);
+    Facts const f = HazardRestFacts(true);
+    std::string const order = Tick(r, f);
+    CHECK(order == "rest" && r.phase == Phase::Rest);
+    CHECK(CountEvents(r, "hazard-rest") == 0 && CountEvents(r, "hazard-rest-end") == 0);
+    SetTuning(saved);
+}
+
+static void TestHazardRestMemberInCloudWalksOutThenRests()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 9)};
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts in = HazardRestFacts(true);
+    std::string order = Tick(r, in);
+    CHECK(order == WalkOrder("Mage", 10.0f, 0.0f, 1.0f));
+    CHECK(r.phase != Phase::Rest && r.restDue);
+    CHECK(CountEvents(r, "hazard-rest") == 1);
+    for (Run::EventNote const& e : r.runEvents)
+        if (e.name == "hazard-rest")
+            CHECK(e.why.find("Mage") != std::string::npos && e.why.find("3132") != std::string::npos &&
+                e.why.find("2.0") != std::string::npos);
+    // The walk is not sent again inside its window, and no rest starts meanwhile.
+    for (int i = 0; i < 3; ++i)
+    {
+        order = Tick(r, in);
+        CHECK(order.empty() && r.phase != Phase::Rest);
+    }
+    CHECK(CountEvents(r, "hazard-rest") == 1);
+    // Out of it: the rest the hold kept owed starts on the same tick.
+    Facts const clear = HazardRestFacts(false);
+    order = Tick(r, clear);
+    CHECK(order == "rest" && r.phase == Phase::Rest);
+    CHECK(CountEvents(r, "hazard-rest-end") == 1);
+    CHECK(r.hazardRestMs == 0 && r.hazardRestSent.empty() && !r.hazardRestGaveUp);
+    SetTuning(saved);
+}
+
+static void TestHazardRestSuspendsARunningRest()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 9)};
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts const clear = HazardRestFacts(false);
+    std::string order = Tick(r, clear);
+    CHECK(order == "rest" && r.phase == Phase::Rest);
+    // The cloud lands on a drinking member: the rest is suspended (owed), the member walks.
+    Facts const in = HazardRestFacts(true);
+    order = Tick(r, in);
+    CHECK(order == WalkOrder("Mage", 10.0f, 0.0f, 1.0f));
+    CHECK(r.phase == Phase::Begin && r.restDue);
+    // Clear again: the owed rest starts.
+    order = Tick(r, clear);
+    CHECK(order == "rest" && r.phase == Phase::Rest);
+    SetTuning(saved);
+}
+
+static void TestHazardRestOnlyTheMemberInTheCloudWalks()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 9)};
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts in = HazardRestFacts(true);
+    MemberFact healer = Mem("Healer", 4);
+    in.members.push_back(healer); // stands clear
+    std::string order = Tick(r, in);
+    CHECK(order == WalkOrder("Mage", 10.0f, 0.0f, 1.0f));
+    // Never an order for the member that stands clear, and the party-wide rest waits for the walker.
+    for (int i = 0; i < 6; ++i)
+    {
+        order = Tick(r, in);
+        CHECK(order.find("Healer") == std::string::npos && order != "rest" && r.phase != Phase::Rest);
+    }
+    SetTuning(saved);
+}
+
+static void TestHazardRestCloudEndsEarly()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 9)};
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts const in = HazardRestFacts(true, false);
+    for (int i = 0; i < 3; ++i)
+    {
+        std::string const order = Tick(r, in);
+        CHECK(order != "rest" && r.phase != Phase::Rest);
+    }
+    CHECK(r.hazardRestMs == 3000);
+    Facts const clear = HazardRestFacts(false);
+    std::string const order = Tick(r, clear);
+    CHECK(order == "rest" && r.phase == Phase::Rest && !r.hazardRestGaveUp);
+    SetTuning(saved);
+}
+
+static void TestHazardRestNoClearPointStaysThenGivesUp()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 9)};
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts const in = HazardRestFacts(true, false);
+    std::uint32_t const ticks = kHazardRestCapMs / kTickMs;
+    for (std::uint32_t i = 0; i + 1 < ticks; ++i)
+    {
+        std::string const order = Tick(r, in);
+        CHECK(order.empty() && r.phase != Phase::Rest && !r.hazardRestGaveUp);
+    }
+    CHECK(CountEvents(r, "hazard-rest") == 0);
+    // The 25th second: the hold gives up and the rest goes on as it did before the key.
+    std::string order = Tick(r, in);
+    CHECK(order == "rest" && r.phase == Phase::Rest && r.hazardRestGaveUp);
+    CHECK(CountEvents(r, "hazard-rest-end") == 1);
+    // A rest that is running is not held again for the same stint.
+    order = Tick(r, in);
+    CHECK(r.phase == Phase::Rest);
+    SetTuning(saved);
+}
+
+static void TestHazardRestFightChangesNothing()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 9)};
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts in = HazardRestFacts(true);
+    in.anyInCombat = true;
+    std::string const order = Tick(r, in);
+    CHECK(order.compare(0, 5, "walk ") != 0);
+    CHECK(CountEvents(r, "hazard-rest") == 0 && r.hazardRestMs == 0);
+    SetTuning(saved);
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -112072,6 +112247,13 @@ int main()
     TestPostClearTetherSurvivesPauseAndResume();
     TestPostClearTetherNeedsAStandPullRow();
     TestPostClearTetherEndsWhenLeadFightsOrPartyLeaves();
+    TestHazardRestKeyOffIsIdentity();
+    TestHazardRestMemberInCloudWalksOutThenRests();
+    TestHazardRestSuspendsARunningRest();
+    TestHazardRestOnlyTheMemberInTheCloudWalks();
+    TestHazardRestCloudEndsEarly();
+    TestHazardRestNoClearPointStaysThenGivesUp();
+    TestHazardRestFightChangesNothing();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

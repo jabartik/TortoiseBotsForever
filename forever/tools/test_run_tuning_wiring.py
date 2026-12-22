@@ -58,6 +58,7 @@ DEFAULTS = {
     "BodyPullFloorFilter": "0",
     "StandPullBodyAfterLap": "0",
     "PackMopUp": "1",
+    "HazardRest": "0",
 }
 
 

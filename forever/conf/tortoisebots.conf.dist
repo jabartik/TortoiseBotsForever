@@ -1881,6 +1881,21 @@ TortoiseBots.Run.StandPullBodyAfterLap = 0
 TortoiseBots.Run.PackMopUp = 1
 
 #
+#    TortoiseBots.Run.HazardRest
+#        Description: Out of combat, a member that stands in, or within 3 yd of, a hostile damaging ground effect (a
+#                     creature's poison cloud, a ring on the floor; a friendly or own effect never counts) stops the run's
+#                     rest: no rest starts and a running one is suspended (it stays owed) while that member walks to a point
+#                     at least 8 yd clear of the effect, away from its centre, on its own floor, over a complete path and
+#                     clear of any other pack. The party rests when the member stands clear, or after 25 s whatever the
+#                     member's state (event "hazard-rest": member, spell, distance). The rest order is party-wide, so the
+#                     others rest once the walker is clear. A fight changes nothing here. Re-read by .reload config; a
+#                     running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HazardRest = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Run.LedgeHold
