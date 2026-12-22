@@ -935,6 +935,13 @@ std::vector<HazardIdle> const& ReadHazardIdle(PlayerbotAI* memberAi, Player* bot
     return sHazardIdle.units;
 }
 
+// The centre-to-centre distance at which the core wakes this creature on this bot: the same helper the pull and route guards use.
+float HazardReach(Creature* creature, Player* bot)
+{
+    return ai::AggroWakeRangeYd(creature->GetAttackDistance(bot), creature->m_CombatDistance, creature->GetCombatReach(),
+        bot->GetCombatReach());
+}
+
 // How far past an idle hostile's real aggro reach a spot is (DungeonRun::HazardRestHostileSlack): the distance test comes before the
 // sight ray, which is cast only for a hostile near enough to matter.
 float HazardSlackAt(HazardIdle const& mob, float reach, float x, float y, float z)
@@ -948,7 +955,7 @@ float HazardSlackAt(HazardIdle const& mob, float reach, float x, float y, float 
         return 1000.0f;
     if (dist - reach >= DungeonRun::kHazardRestAggroMarginYd)
         return dist - reach; // clean whatever it sees
-    return DungeonRun::HazardRestHostileSlack(reach, flat, dz, mob.unit->IsWithinLOS(x, y, z + 2.0f));
+    return DungeonRun::HazardRestHostileSlack(reach, flat, dz, IsWithinLOSCompat(mob.unit, x, y, z + 2.0f, false));
 }
 
 // The walk of one point is read (a navmesh path, its length, and the slack of every point of it past the idle hostiles).
@@ -973,7 +980,7 @@ void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRe
             float const py = k == 0 ? route[0].getY() : route[k - 1].getY() + (route[k].getY() - route[k - 1].getY()) * t;
             float const pz = k == 0 ? route[0].getZ() : route[k - 1].getZ() + (route[k].getZ() - route[k - 1].getZ()) * t;
             for (HazardIdle const& mob : idle)
-                c.routeSlackYd = std::min(c.routeSlackYd, HazardSlackAt(mob, mob.unit->GetAttackDistance(bot), px, py, pz));
+                c.routeSlackYd = std::min(c.routeSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), px, py, pz));
         }
     }
 }
@@ -1051,7 +1058,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
                 for (ai::AoeHazardCircle const& circle : circles)
                     c.cloudClearYd = std::min(c.cloudClearYd, fx::Dist3(circle.x, circle.y, circle.z, c.x, c.y, c.z) - circle.radius);
                 for (HazardIdle const& mob : idle)
-                    c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, mob.unit->GetAttackDistance(bot), c.x, c.y, c.z));
+                    c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), c.x, c.y, c.z));
                 scan.points.push_back(c);
             }
         float const bx = bot->GetPositionX();

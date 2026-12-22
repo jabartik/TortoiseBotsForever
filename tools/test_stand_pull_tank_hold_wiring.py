@@ -49,7 +49,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         # the walk goes out after the body, never as an early return that skips the rest of the tick
         self.assertNotIn("if (StandTankHoldTick(", tick)
         after = POLICY.index("StandHoldWalkCommit(r, order);")
-        self.assertLess(POLICY.index("order = TickBody(r, f, dt, lines, combatForRounds);"), after)
+        self.assertLess(POLICY.index("order = TickBodyGuarded(r, f, dt, lines, combatForRounds);"), after)
         pull = body(POLICY, "inline void PullUnit(", "\n}\n\n// The step's pull is out")
         self.assertLess(pull.index("ArmStandLeash(r, f,"), pull.index("ArmStandTankHold(r, f,"))
         self.assertIn("StandPullNoLosCheck(r, f, u, hop, body, dt, order)", pull)

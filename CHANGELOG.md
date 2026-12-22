@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Run: a member standing in, or within 3 yd of, a hostile damaging ground effect (a dead ghoul's poison cloud) is walked 4 yd clear of it in every phase, and no rest starts or runs meanwhile, behind `TortoiseBots.Run.HazardRest` (default off; events `hazard-rest`, `hazard-rest-end`)
+- Run: a member standing in, or within 3 yd of, a hostile damaging ground effect (a dead ghoul's poison cloud) is walked 4 yd clear of it while the run waits or rests, and no rest starts or runs meanwhile, behind `TortoiseBots.Run.HazardRest` (default off; events `hazard-rest`, `hazard-rest-end`)
 - Run: a crew-guard hold's 120 s reach sweep stays inside the hold radius behind `TortoiseBots.Run.CrewSweepInsideRadius` (default off), so a straggler below the ramp lip waits for the shot or last-resort tier instead of being pulled at 120 s
 - Run: a wait-for-NPC gossip row's real-time clock also counts fight ticks behind `TortoiseBots.Run.GossipWaitCountsFight` (default off; Zul'Farrak Weegli's wait, #1230)
 - Run: a quest-only chest asks the next bot nearest its point after a too-far refusal and pauses at the end naming the bots it tried, behind `TortoiseBots.Run.QuestLootTooFarNext` (default off)

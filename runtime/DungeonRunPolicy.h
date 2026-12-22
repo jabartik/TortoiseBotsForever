@@ -52095,6 +52095,7 @@ inline std::string EscortWaitTick(Run& r, const Facts& f, std::uint32_t dt)
 
 inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds);
 inline std::string TickBodyGuarded(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds);
+inline void HazardNoteOrder(Run& r, const Facts& f, const std::string& order, std::uint32_t dt);
 inline void EndRetreat(Run& r);
 TB_RUN_FN void EndLosPull(Run& r);
 inline std::string JoinerReport(const Run& r);
@@ -54122,7 +54123,7 @@ inline std::string TickBodyGuarded(Run& r, const Facts& f, std::uint32_t dt, con
         return TickBody(r, f, dt, lines, combatForRounds);
     Run saved = r;
     std::string order = TickBody(r, f, dt, lines, combatForRounds);
-    if (order != "rest")
+    if (order != "rest" || r.hazardRestGaveUp) // the tick itself gave the walks up (the 25 s are spent): the rest goes on
         return order;
     r = std::move(saved);
     HazardRestSuspend(r, f, lines);
