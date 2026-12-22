@@ -1995,29 +1995,19 @@ TortoiseBots.Run.PackMopUp = 1
 
 #
 #    TortoiseBots.Run.HazardRest
-#        Description: A member that is not itself in combat and stands in, or within 3 yd of, a hostile damaging ground
-#                     effect (a creature's cloud or ring on the floor, such as the poison cloud a dead Diseased Ghoul
-#                     leaves, or a creature's periodic ground aura; a friend's or player's effect never counts) is walked
-#                     out of it while the run waits or rests (begin, regroup, rest, wait, a task's wait; never during a
-#                     walk, a pull that is out, a hold spot, a hop or a walk back), when it stands idle and has had no run
-#                     order for 3 s. It goes to the nearest point at least 4 yd clear of every such effect, on its own
-#                     floor, over a complete walk of at most 45 yd (up to 15 yd first), whose whole route stays outside the
-#                     real aggro reach (with sight, same floor) of every unpulled hostile; with none, the farthest point
-#                     still outside every effect and every reach, and for a member standing IN the effect the shortest way
-#                     out (only once every point has been read). A member standing INSIDE the effect is walked on the first tick in every phase
-#                     (a walk back too), without the idle and quiet waits, and no rest starts or goes on while
-#                     one stands inside.
-#                     Meanwhile no rest starts and a running rest is suspended (it goes on to its end lines once the
-#                     member stands clear), when the rest is owed. A member that only stands near the effect and has no way out rests where it
-#                     stands; one INSIDE it with no walk out (the 25 s spent, or no way) keeps the rest waiting, 25 s at most,
-#                     then the run pauses naming the member, the spell and the place. The walks stop after 25 s per plan step,
-#                     counted on every tick a member stands in an effect; they start over once nobody stood in an effect for 3 s. Event "hazard-rest" (member, spell,
-#                     distance, or "no clear point"). A player-led run is neither held nor helped. Re-read by
-#                     No walk out for a member in the air, on a hop or ledge row, part of a pull that is out, casting,
-#                     looting or carrying out a click or loot order. Nobody is sent and no pull is ordered into an effect
-#                     (30 s a step at most); a member within 8 yd outside an effect that covers his place counts as in
-#                     place. With no point outside every idle reach a member inside takes the shortest way out only under
-#                     half health.
+#        Description: A member that is not itself in combat and stands in, or within 3 yd of, a hostile damaging
+#                     ground effect (a creature's poison cloud or ring on the floor, or a creature's periodic ground
+#                     aura; a friend's or player's effect never counts) is walked out of it. One INSIDE goes at once,
+#                     in every phase, to a point clear of every effect outside every idle pack's aggro reach, or with
+#                     no such point the shortest way out. One only near waits to stand idle, and only while the run
+#                     waits or rests. Meanwhile no rest starts and a running one is suspended, to go on to its end
+#                     lines. No walk out for a member in the air, on a hop or ledge row, part of a pull that is out,
+#                     casting, looting or carrying out a click or loot order; he does not stop the others resting. Out
+#                     of combat no member is sent to a point inside an effect, and a pull waits for it (30 s for each
+#                     effect). A member within 8 yd outside an effect that covers his place counts as in place for the
+#                     pull. The walks stop after 25 s per step; a member stuck inside keeps the rest waiting 25 s
+#                     more, then the run pauses. Both clocks start over once nobody stood in an effect for 3 s. Events
+#                     "hazard-rest", "hazard-wait". A player-led run is neither held nor helped. Re-read by
 #                     .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
