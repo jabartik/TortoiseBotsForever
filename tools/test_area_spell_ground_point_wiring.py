@@ -39,6 +39,7 @@ class AreaSpellGroundPointWiringTest(unittest.TestCase):
         self.assertIn("BreakableCcNear(x, y, z", scan)       # the "possible targets no los" list: a sapped mob is no attacker
         self.assertIn("IgnoredMobNearPoint(x, y, z, radius)", scan)
         self.assertIn("ProtectedEnemyNearImpl(", scan)
+        self.assertIn("[z](Unit* unit) { return unit->GetPositionZ() - z; }", scan)  # the point's own height test
 
     def test_the_charm_veto_knows_the_scripted_areas_and_the_cast_point(self):
         veto = body(CHARM, "bool BlocksAreaSpell(")
