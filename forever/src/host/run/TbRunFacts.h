@@ -149,6 +149,6 @@ struct PointHostileFact
     float reachYd = 0.0f;
 };
 bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFact& out, bool* read = nullptr,
-    ai::DungeonPlan const* plan = nullptr, bool loneTrashGate = false);
+    ai::DungeonPlan const* plan = nullptr, bool loneTrashGate = false, std::uint32_t extraLevel = 0);
 }
 }

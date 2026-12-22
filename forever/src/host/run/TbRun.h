@@ -63,6 +63,18 @@ constexpr size_t kMaxSummarySpots = 200;
 
 struct RunRec
 {
+    // Review r1 H2/H5: full-wipe entrance recoveries in flight, by the bot's GUID. The ghost was teleported without
+    // resurrecting; it is resurrected only after arrival is confirmed in the intended instance at a clear entrance.
+    struct GhostRescuePending
+    {
+        ObjectGuid guid;
+        std::string name;
+        uint32 mapId = 0;
+        uint32 instanceId = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        uint32 sentMs = 0;
+    };
+    std::map<ObjectGuid, GhostRescuePending> ghostRescuePending;
     // #1045: the dead members the policy's far-body rescue owns after this tick (DungeonRun::FarRescueOwned on the tick's own facts):
     // the glue's `revive party` leaves exactly these bodies down (DoReviveParty), so one rule decides both. Set every tick.
     std::vector<std::string> farRescueOwned;

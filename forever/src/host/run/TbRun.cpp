@@ -33,6 +33,7 @@
 #include "host/run/TbRunObservePure.h"
 #include "host/run/TbRunAmmo.h"
 #include "host/run/TbRunGiveItems.h"
+#include "host/run/TbRunGhostRescuePure.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunPlan.h"
 #include "host/run/TbRunPlayerLed.h"
@@ -57,10 +58,12 @@
 #include "DB2Stores.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "host/TbGuidKey.h"
 #include "Pet.h"
 #include "Player.h"
@@ -668,13 +671,90 @@ bool PartyFighting(RunRec const& rec)
 }
 
 // Run::ghostRescues (the policy's WipeGhostReturn and FarGhostRaise): the released members of a full wipe's return that
-// did not run back on their own within the bound (raised where the ghost stands, then teleported), and a dead member, its
-// body lying or released, whose body is far from the lead bot (#1045: revived on the spot it would be alive in the pack that
-// killed it): raised BY the teleport that puts it beside the lead bot, so a refused teleport leaves the body where it lay.
-// One teleport path (`h4::TeleportBotNextTo`, the same rules as `.tb tele <bot> to <lead>`), bots only: a run never
-// raises a real player. The lead bot itself is only raised, it is the teleport's own destination. The run's event
-// ring says what was done with each.
+// did not run back on their own within the bound (revived by the entrance teleport at the script's instance entrance,
+// never raised where their ghost stood beside the pack that killed them), and a dead member, its body lying or released,
+// whose body is far from the lead bot (#1045: revived on the spot it would be alive in the pack that killed it): raised BY
+// the teleport that puts it beside the lead bot, so a refused teleport leaves the body where it lay.
+// One teleport path (`h4::TeleportBotNextTo`, the same rules as `.tb tele <bot> to <lead>`) for the far body, the
+// entrance's own `TeleportTo(..., TELE_REVIVE_AT_TELEPORT)` for a wipe ghost, bots only: a run never raises a real player.
+// The run's event ring says what was done with each.
 void Note(RunRec& rec, uint32 nowMs, char const* kind, int32 step, std::string why); // defined below (the ring and the log)
+
+// Review r1 H5: party membership and run ownership by GUID (not by name).
+bool GhostOwnedByRun(RunRec const& rec, Player* lead, ObjectGuid guid)
+{
+    if (guid.IsEmpty() || !lead || !lead->IsInWorld())
+        return false;
+    Group* const group = lead->GetGroup();
+    bool const isBot = BotMgr::Instance().IsBot(guid);
+    bool const inGroup = group && group->IsMember(guid);
+    bool const isLeader = guid == rec.leader;
+    bool const recorded = rec.bound.count(guid) != 0;
+    bool const commandedByLeader = isBot && !isLeader && h3::CommanderGuid(guid) == rec.leader;
+    return ghostrescue::OwnedByRun(isBot, inGroup, isLeader, recorded, commandedByLeader);
+}
+
+// Review r1 H2: the pending full-wipe entrance recoveries. A ghost was teleported WITHOUT resurrecting; it is
+// resurrected only after arrival is confirmed in the intended instance at a still-clear entrance, and success is
+// reported only when the bot is alive.
+void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
+{
+    if (rec.ghostRescuePending.empty())
+        return;
+    // Review r4 H2: the recovery is over (the return landed or was given up): no pending entrance record outlives it.
+    if (!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue)
+    {
+        rec.ghostRescuePending.clear();
+        return;
+    }
+    Player* const lead = InWorld(rec.leader);
+    std::size_t const at = rec.run.step;
+    for (auto it = rec.ghostRescuePending.begin(); it != rec.ghostRescuePending.end();)
+    {
+        RunRec::GhostRescuePending const pending = it->second;
+        Player* bot = ObjectAccessor::FindPlayer(pending.guid);
+        ghostrescue::TargetFacts t;
+        t.resolved = bot != nullptr;
+        t.inWorld = bot && bot->IsInWorld();
+        t.owned = bot && GhostOwnedByRun(rec, lead, pending.guid);
+        t.ghost = bot && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        t.alive = bot && bot->IsAlive();
+        t.teleporting = bot && bot->IsBeingTeleported();
+        t.inRunInstance = bot && rec.run.plan &&
+            ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), pending.mapId, pending.instanceId);
+        t.atEntrance = bot && ghostrescue::AtEntrance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            pending.x, pending.y, pending.z);
+        t.sinceSentMs = nowMs >= pending.sentMs ? nowMs - pending.sentMs : 0u;
+        bool read = false;
+        PointHostileFact unit;
+        // Review r4 H3: the entrance's aggro reach includes the level of the member about to be resurrected.
+        bool const held = lead && lead->IsInWorld() && rec.run.plan && lead->GetMapId() == pending.mapId &&
+                lead->GetInstanceId() == pending.instanceId
+            ? NearestPointHostile(lead, pending.x, pending.y, pending.z, unit, &read, rec.run.plan, false,
+                  bot ? bot->GetLevel() : 0u)
+            : false;
+        t.entranceClear = read && !held;
+        ghostrescue::Arrival const verdict = ghostrescue::DecideArrival(t);
+        if (verdict == ghostrescue::Arrival::Resurrect)
+        {
+            bot->ResurrectPlayer(1.0f, false);
+            bot->SpawnCorpseBones();
+            bool const alive = bot->IsAlive();
+            Note(rec, nowMs, "revive", int32(at), ghostrescue::ReportSuccess(alive)
+                ? pending.name + ": revived at the instance entrance by the teleport (the full wipe's return)"
+                : pending.name + ": still a ghost, its corpse kept (the entrance resurrection did not raise it)");
+            it = rec.ghostRescuePending.erase(it);
+            continue;
+        }
+        if (verdict == ghostrescue::Arrival::Drop)
+        {
+            it = rec.ghostRescuePending.erase(it);
+            continue;
+        }
+        ++it;
+    }
+}
+
 void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
 {
     if (rec.run.ghostRescues.empty())
@@ -684,7 +764,10 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
     for (std::string const& name : rec.run.ghostRescues)
     {
         Player* bot = ObjectAccessor::FindPlayerByName(name.c_str());
-        if (!bot || !bot->IsInWorld() || !BotMgr::Instance().IsBot(bot->GetGUID()) || bot->IsAlive() || bot->IsBeingTeleported())
+        if (!bot)
+            continue;
+        ObjectGuid const guid = bot->GetGUID();
+        if (guid.IsEmpty() || !BotMgr::Instance().IsBot(guid) || rec.ghostRescuePending.count(guid))
             continue;
         // A ghost standing in another copy of the lead bot's dungeon: the teleport is refused for it after the raise, which
         // would leave it alive there with its corpse gone. It keeps its corpse run.
@@ -695,8 +778,25 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         // refuses (a fight, an entry refusal) leaves the ghost and its corpse as they were and the policy tries again later:
         // a bot raised first and then refused would stand alive where its ghost was, with its corpse gone.
         bool const farBody = lead && bot != lead && lead->IsAlive() && !rec.run.wipeReturnOwed && !rec.run.wipeReturnDue;
+        // Eligibility by GUID: the bot's own guid, party membership and run ownership, alive/teleporting, and the
+        // released-ghost state for the entrance teleport.
+        ghostrescue::TargetFacts t;
+        t.resolved = true;
+        t.inWorld = bot->IsInWorld();
+        t.owned = GhostOwnedByRun(rec, lead, guid);
+        t.ghost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        t.alive = bot->IsAlive();
+        t.teleporting = bot->IsBeingTeleported();
+        t.inRunInstance = rec.run.plan && rec.instanceId &&
+            ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId);
+        if (ghostrescue::DecideRequest(t, !farBody) != ghostrescue::Request::Teleport)
+            continue;
         if (farBody)
         {
+            // right before the teleport verify party membership, run ownership and the dead state by GUID
+            if (!GhostOwnedByRun(rec, lead, guid) || bot->GetGUID() != guid || bot->IsAlive() ||
+                bot->IsBeingTeleported())
+                continue;
             h3::Rec line("teleport");
             h4::TeleportResult const moved = h4::TeleportBotNextTo(bot, lead, true, line, nullptr, false, false, true, false, false);
             Note(rec, nowMs, "revive", int32(at), moved
@@ -705,29 +805,73 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
                     (moved.code.empty() ? std::string("no answer") : moved.code) + ")");
             continue;
         }
-        bot->ResurrectPlayer(1.0f, false);
-        bot->SpawnCorpseBones();
-        if (!bot->IsAlive())
+        // #1265: a full wipe's ghost is teleported as a ghost to the script's own instance entrance, in the run's map and
+        // copy only and only after a successful clear live read of the entrance point (never the core's revive-at-teleport
+        // flag: the core raises it before the landing is confirmed, which can leave it alive beside the pack). The
+        // arrival is tracked and followed by ApplyGhostRescueArrivals, which resurrects it only at the clear entrance.
+        bool const runCopy = rec.run.plan && rec.instanceId && t.inRunInstance;
+        WorldSafeLocsEntry const* entrance = nullptr;
+        if (runCopy)
         {
-            Note(rec, nowMs, "revive", int32(at), name + ": the raise of the full wipe's return left it dead");
+            InstanceScript const* const script = bot->GetInstanceScript();
+            if (script)
+                entrance = sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation());
+            if (entrance && entrance->Loc.GetMapId() != rec.run.plan->map)
+                entrance = nullptr;
+        }
+        if (!entrance)
+        {
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": still a ghost, its corpse kept (no instance entrance on the run's map and copy for the full wipe's return)");
             continue;
         }
-        if (bot == lead || !lead || !lead->IsAlive())
+        bool read = false;
+        PointHostileFact unit;
+        // Review r4 H3: the entrance's aggro reach includes the level of the member about to be resurrected.
+        bool const held = lead && lead->IsInWorld() && lead->GetMapId() == rec.run.plan->map &&
+                lead->GetInstanceId() == rec.instanceId
+            ? NearestPointHostile(lead, entrance->Loc.GetPositionX(), entrance->Loc.GetPositionY(),
+                  entrance->Loc.GetPositionZ(), unit, &read, rec.run.plan, /*loneTrashGate=*/false, bot->GetLevel())
+            : false;
+        if (!read)
         {
-            Note(rec, nowMs, "revive", int32(at), name + ": raised where its ghost stood (the full wipe's return)");
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": still a ghost, its corpse kept (the instance entrance was not read for the full wipe's return)");
             continue;
         }
-        h3::Rec line("teleport");
-        h4::TeleportResult const moved = h4::TeleportBotNextTo(bot, lead, false, line, nullptr, false, false, true);
-        if (!moved)
+        if (held)
         {
-            // The raise stands where the ghost stood; the event must not say it reached the lead when the host refused
-            // the teleport (in combat, another instance, a failed core teleport). The party's own return carries it on.
-            Note(rec, nowMs, "revive", int32(at), name + ": raised where its ghost stood (the teleport to the lead bot was refused: " +
-                (moved.code.empty() ? std::string("no answer") : moved.code) + ")");
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": still a ghost, its corpse kept (the instance entrance is held by hostile " +
+                    std::to_string(unit.entry) + " for the full wipe's return)");
             continue;
         }
-        Note(rec, nowMs, "revive", int32(at), name + ": raised and teleported to the lead bot (the full wipe's return)");
+        // Right before the teleport verify party membership, run ownership and released-ghost state by GUID.
+        if (!GhostOwnedByRun(rec, lead, guid) || bot->GetGUID() != guid || !bot->IsInWorld() || bot->IsAlive() ||
+            bot->IsBeingTeleported() || !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        {
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": still a ghost, its corpse kept (not a party ghost of this run any more for the full wipe's return)");
+            continue;
+        }
+        if (!bot->TeleportTo(entrance->Loc))
+        {
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": still a ghost, its corpse kept (the ghost entrance teleport was refused for the full wipe's return)");
+            continue;
+        }
+        RunRec::GhostRescuePending pending;
+        pending.guid = guid;
+        pending.name = name;
+        pending.mapId = rec.run.plan->map;
+        pending.instanceId = rec.instanceId;
+        pending.x = entrance->Loc.GetPositionX();
+        pending.y = entrance->Loc.GetPositionY();
+        pending.z = entrance->Loc.GetPositionZ();
+        pending.sentMs = nowMs;
+        rec.ghostRescuePending[guid] = pending;
+        Note(rec, nowMs, "revive", int32(at),
+            name + ": ghost teleported to the instance entrance (the full wipe's return)");
     }
 }
 
@@ -1601,6 +1745,7 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
 // end (the time limit, a dead lead, the plan done, a skip past its last step) lets go of those fights exactly as a stop does.
 uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false)
 {
+    rec.ghostRescuePending.clear(); // Review r4 H2: a pending entrance recovery never outlives the run
     if (!rec.corrupt)
         Observe(rec, nowMs, nullptr);
     tasks::RestoreLootMethod(rec, nowMs);          // a stop, a natural end or a wipe stop puts the group's loot method and threshold back
@@ -2655,7 +2800,10 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // bound): raised and teleported before the same tick's orders, as a live party would not be. The drops above have
     // landed, so a bot freed from a left-over flag (the wipe's return) does not refuse the rescue teleport.
     if (!playerLed)
+    {
+        ApplyGhostRescueArrivals(rec, nowMs);
         ApplyGhostRescues(rec, nowMs);
+    }
     // G8 (item 5): the regroup's gather ceiling ended in a pause. A revived member that is still walking back (or drinking first) is waited for a bounded time more
     // by the policy's own resume (a fresh regroup, its gather ceiling sized by the farthest bot), instead of a pause nobody asked for; the host has no `summon`
     // (decision D3), this is the choice that does less.

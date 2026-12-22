@@ -9,7 +9,9 @@ For every plan (its newest file, when an older one is superseded):
   * `.tb plan check`'s match (TbPlanMatch.h: 5 yd matched, 15 yd near, one-to-one) finds every unit row among the
     committed spawn list of its map (forever/data/plans/spawns-map<N>.tsv);
   * a pull step has a unit row, unless every entry of it has no spawn on the map (a script summons the pack);
-  * the text columns fit the plan tables' columns (the live updater refuses a longer text, MySQL error 1406).
+  * the text columns fit the plan tables' columns (the live updater refuses a longer text, MySQL error 1406);
+  * every CREATE TABLE / CREATE TEMPORARY TABLE in forever/sql/world names CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci or
+    copies a table with LIKE (a server-default collation fails at world start, MySQL error 1267).
 
 The rows then go through the loader's own checks (tools/test_dungeon_plan_rows.cpp: ParsePlanStepRowKind,
 ParsePlanEntries, DungeonPlanTable::AddStep) and through the real plan table and start resolver
@@ -5357,6 +5359,79 @@ def sql_row_strings(row):
                 i += 1
             out.append(None)
     return out
+
+
+# The table migrations that were applied before the collation rule (2026-12-21: the Polkelt-room temporary tables took the
+# server default collation and a comparison with ai_dungeon_step failed at world start, MySQL error 1267). Merged
+# migrations may not be edited, so their definitions stay frozen; every other CREATE TABLE / CREATE TEMPORARY TABLE in
+# forever/sql/world must name the plan tables' charset and collation, or copy a table with LIKE.
+LEGACY_TABLE_COLLATIONS = {
+    ('2026_11_20_20_tortoisebots_weightscales.sql', 'ai_playerbot_weightscales'),
+    ('2026_11_20_20_tortoisebots_weightscales.sql', 'ai_playerbot_weightscale_data'),
+    ('2026_11_21_30_tortoisebots_boss_tactics_rfc.sql', 'ai_boss_stand'),
+    ('2026_11_23_00_tortoisebots_travelnodes.sql', 'ai_playerbot_travelnode'),
+    ('2026_11_23_00_tortoisebots_travelnodes.sql', 'ai_playerbot_travelnode_link'),
+    ('2026_11_23_00_tortoisebots_travelnodes.sql', 'ai_playerbot_travelnode_path'),
+    ('2026_11_24_00_tortoisebots_zonelevels.sql', 'ai_playerbot_zone_level'),
+    ('2026_11_25_00_tortoisebots_spec_enchant.sql', 'ai_playerbot_spec_enchant'),
+    ('2026_11_25_01_tortoisebots_hire_gear.sql', 'tortoise_bots_hire_gear'),
+    ('2026_11_27_00_tortoisebots_bot_texts.sql', 'ai_playerbot_texts'),
+    ('2026_11_28_00_tortoisebots_help_texts.sql', 'ai_playerbot_help_texts'),
+    ('2026_12_02_00_tortoisebots_bot_lfg_plans.sql', 'ai_bot_lfg_plan'),
+}
+
+
+def table_collation_problems(files):
+    """Problems for every `(name, text)` file whose CREATE [TEMPORARY] TABLE lacks the plan tables' collation."""
+    problems = []
+    for name, text in files:
+        for stmt in _split_sql_statements(text):
+            if not re.match(r'^CREATE\s+(?:TEMPORARY\s+)?TABLE\b', stmt, re.I):
+                continue
+            head = re.match(r'^CREATE\s+(TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?'
+                            r'(?:(?:`[^`]+`|\w+)\s*\.\s*)?`?(\w+)`?(.*)$', stmt, re.I | re.S)
+            if not head:
+                problems.append(f'{name}: cannot read the CREATE TABLE statement: {stmt[:60]}')
+                continue
+            temp, table, rest = bool(head.group(1)), head.group(2), head.group(3)
+            if (name, table) in LEGACY_TABLE_COLLATIONS:
+                continue
+            if re.match(r'^\s*LIKE\b', rest, re.I):
+                continue
+            options = rest.rsplit(')', 1)[-1] if ')' in rest else rest
+            charset = re.search(r'(?:\bCHARSET\s*=\s*|\bCHARACTER\s+SET\s+)utf8mb4\b', options, re.I)
+            collate = re.search(r'\bCOLLATE\s*=?\s*utf8mb4_unicode_ci\b', options, re.I)
+            if charset and collate:
+                continue
+            kind = 'CREATE TEMPORARY TABLE' if temp else 'CREATE TABLE'
+            problems.append(f'{name}: {kind} `{table}` must name CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci '
+                            f'or LIKE a table (a server-default collation fails at world start, MySQL error 1267)')
+    return problems
+
+
+def test_world_table_collations():
+    files = []
+    for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
+        with open(path, encoding='utf-8') as f:
+            files.append((os.path.basename(path), f.read()))
+    return table_collation_problems(files)
+
+
+def test_world_table_collation_guard():
+    """The guard catches the Polkelt temporary-table shape (2026-12-21, error 1267) and accepts LIKE and the collation."""
+    bad = ('2026_12_21_06_tortoisebots_plan_scholomance_polkelt_room_waterys.sql',
+           'CREATE TEMPORARY TABLE pklt_old0 (\n  `plan` varchar(32) NOT NULL\n) ENGINE=InnoDB;\n')
+    like = ('like.sql', 'CREATE TEMPORARY TABLE pklt_old0 LIKE ai_dungeon_step;\n')
+    good = ('good.sql', 'CREATE TABLE IF NOT EXISTS `x` (\n  `a` int\n) '
+                        'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n')
+    problems = []
+    if len(table_collation_problems([bad])) != 1:
+        problems.append('the check did not reject a temporary table without CHARSET and COLLATE')
+    if table_collation_problems([like]):
+        problems.append('the check rejected a temporary table that copies its schema with LIKE')
+    if table_collation_problems([good]):
+        problems.append('the check rejected a table with CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci')
+    return problems
 
 
 def world_varchar_widths():
@@ -33105,6 +33180,16 @@ def main():
     bad += bool(problems)
     problems = test_plan_migration_strings_fit_their_columns()
     print('plan migration strings fit their columns:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_world_table_collations()
+    print('world table collations:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_world_table_collation_guard()
+    print('world table collation guard:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

@@ -2153,6 +2153,20 @@ inline DirectVerdict CheckDirectStep(float horizontal, float vertical)
     return DirectVerdict::Ok;
 }
 
+// A follower's direct-step landing: within arriveYd horizontally of the order's point and within a tight vertical
+// tolerance of the destination's resolved ground (a follower 2.5 yd under a ramp is not on the landing). groundValid
+// false (no verified floor): never landed.
+constexpr float kDirectLandingFloorYd = 1.0f;
+inline bool DirectLandedOnGround(float fx, float fy, float fz, float x, float y, float z, float arriveYd,
+    bool groundValid, float groundZ)
+{
+    if (!groundValid || !std::isfinite(fx) || !std::isfinite(fy) || !std::isfinite(fz) || !std::isfinite(x) ||
+        !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(groundZ))
+        return false;
+    float const dx = fx - x, dy = fy - y, dz = fz - groundZ;
+    return dx * dx + dy * dy <= arriveYd * arriveYd && std::fabs(dz) <= kDirectLandingFloorYd;
+}
+
 // The map height under the point (Map::GetHeight, searched down from just above
 // it; INVALID_HEIGHT, -100000, when it finds none) against the point's z: a floor
 // up to kDirectGroundTolerance below it, or up to kDirectGroundSlack above.

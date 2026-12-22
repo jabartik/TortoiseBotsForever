@@ -680,19 +680,24 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
             {
                 if (h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
                     return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
-                h3::OrderSpec followSpec;
-                followSpec.verb = "follow";
-                followSpec.fromRun = ctx.fromRun;
-                std::string fCode, fDetail;
-                if (h3::PreflightOrder(bot, followSpec, fCode, fDetail))
+                f.landed = bot->FindMap() == lead->GetMap() &&
+                    od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground);
+                if (!f.landed)
                 {
-                    directjoin::FollowerRead const join = directjoin::ReadFollower(bot, lead, lead->GetMap(), p.x, p.y, p.z, ground);
-                    f.horizontalToLead = join.horizontalToLead;
-                    f.verticalToLead = join.verticalToLead;
-                    f.seesLead = join.seesLead;
-                    f.pathComplete = join.pathComplete;
-                    f.pathLength = join.pathLength;
-                    f.ownLine = join.ownLine;
+                    h3::OrderSpec followSpec;
+                    followSpec.verb = "follow";
+                    followSpec.fromRun = ctx.fromRun;
+                    std::string fCode, fDetail;
+                    if (h3::PreflightOrder(bot, followSpec, fCode, fDetail))
+                    {
+                        directjoin::FollowerRead const join = directjoin::ReadFollower(bot, lead, lead->GetMap(), p.x, p.y, p.z, ground);
+                        f.horizontalToLead = join.horizontalToLead;
+                        f.verticalToLead = join.verticalToLead;
+                        f.seesLead = join.seesLead;
+                        f.pathComplete = join.pathComplete;
+                        f.pathLength = join.pathLength;
+                        f.ownLine = join.ownLine;
+                    }
                 }
             }
             followers.push_back(f);
@@ -761,14 +766,22 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 if (h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
                     return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
                 // The follower takes the lead bot's line (TortoiseBots commit 562459f15): to its spot first, then across the hole; or its own straight line.
-                od::DirectWalk walk;
-                RemoteCommander::DirectJoin join = RemoteCommander::DirectJoin::None;
+                // A follower already on the landing is held there (a stay): it never takes a route back to the launch and across again.
+                od::DirectFollower const* follower = nullptr;
                 for (od::DirectFollower const& f : followers)
                     if (f.name == NameOf(bot))
-                    {
-                        join = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead, f.pathComplete, f.pathLength, f.ownLine);
-                        walk = od::FollowerWalk(join, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
-                    }
+                        follower = &f;
+                od::DirectFollowerPlan const plan = od::PlanDirectFollower(true, follower && follower->landed,
+                    follower ? *follower : od::DirectFollower(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
+                if (plan.hold)
+                {
+                    batch.Add(bot, "stay", false, true, true);
+                    batch.Back().map = lead->GetMapId();
+                    batch.Back().instance = lead->GetInstanceId();
+                    continue;
+                }
+                od::DirectWalk const& walk = plan.walk;
+                RemoteCommander::DirectJoin const join = plan.join;
                 batch.Add(bot, "move-direct", false, true, true);
                 batch.Back().x = walk.x;
                 batch.Back().y = walk.y;

@@ -39,6 +39,7 @@ namespace facts
 using DungeonRun::Facts;
 using DungeonRun::MemberFact;
 using DungeonRun::PackSpawnFact;
+using DungeonRun::StandAssistBlocker;
 using DungeonRun::StandPullOwnBody;
 using DungeonRun::UnitFact;
 
@@ -74,6 +75,13 @@ constexpr std::size_t kMaxCombatVisits = 4 * kMaxListed;
 inline bool RescueScanIsRead(bool gridsLoaded)
 {
     return gridsLoaded;
+}
+
+// Review r4 H3: the lowest level an entrance/rescue aggro reach is computed from. The member about to be resurrected is
+// still a ghost (dead) in the read, but it stands alive on the point, so its level bounds the reach too.
+inline std::uint32_t RescueLowestWithMember(std::uint32_t lowest, std::uint32_t memberLevel)
+{
+    return memberLevel > 0 && memberLevel < lowest ? memberLevel : lowest;
 }
 
 // #1013: where a creature holds a point the rescue read judges. A creature running home (evade mode) is invulnerable and walks to its home
@@ -612,6 +620,7 @@ struct CreatureObs
 {
     std::uint64_t handle = 0;
     std::uint32_t entry = 0;
+    std::uint32_t spawnId = 0;      // Creature::GetSpawnId (0: none or dynamic); UnitFact::spawnId
     std::uint32_t formOf = 0;       // the entry a script changed it away from: ForeverCore has no such record, so always 0 (not known)
     bool alive = true;
     float x = 0.0f, y = 0.0f, z = 0.0f;
@@ -840,6 +849,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.spawnId = c.spawnId;
         u.distLead = c.distLead;
         u.distSpot = fromPoint;
         u.x = c.x;
@@ -967,6 +977,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.spawnId = c.spawnId;
         u.formOf = c.formOf;
         u.distLead = c.distLead;
         u.x = c.x;              // the side the event comes from (HoldStands), and where the tank is sent
@@ -1562,6 +1573,127 @@ struct AheadSightSamples
     bool losStand = false;
 };
 
+// ---- TortoiseBots.Run.StandPullAssistClear: the assist-clear scan ----
+// The target and every raw helper are sampled now and at the walker ahead offsets (the 0-2.25 s cast plus flight
+// estimate): offset 0 is the current position; a stationary unit keeps its current position at every offset.
+inline constexpr std::uint32_t kStandAssistOffsetsMs[] = {0, 500, 1000, 1250, 1500, 1750, 2000, 2250};
+inline constexpr std::size_t kStandAssistSampleCount = sizeof(kStandAssistOffsetsMs) / sizeof(kStandAssistOffsetsMs[0]);
+
+// One raw creature the single stand-patrol scan saw around the lead bot, before the waypoint filter and truncation.
+struct StandAssistObs
+{
+    std::uint64_t handle = 0;
+    std::uint32_t spawnId = 0;
+    std::uint32_t entry = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool alive = false;
+    bool unfriendly = false;
+    bool idle = false;
+    std::vector<AheadSightSample> samples; // current + ahead points (empty: stationary)
+};
+
+inline std::vector<AheadSightSample> StandAssistSamplesOf(float x, float y, float z,
+    std::vector<AheadSightSample> const& ahead)
+{
+    std::vector<AheadSightSample> out;
+    out.reserve(kStandAssistSampleCount);
+    out.push_back(AheadSightSample{x, y, z});
+    if (ahead.empty())
+    {
+        for (std::size_t i = 1; i < kStandAssistSampleCount; ++i)
+            out.push_back(AheadSightSample{x, y, z});
+        return out;
+    }
+    for (std::size_t i = 1; i < kStandAssistSampleCount; ++i)
+        out.push_back(i - 1 < ahead.size() ? ahead[i - 1] : ahead.back());
+    return out;
+}
+
+// CanAssistTo(T, lead, true) for one raw helper against the target; LosFn is the T-to-helper sight at a matched
+// sample (future false: the core's current T-to-helper LOS; future true: projected LOS between the two samples).
+using StandAssistCanFn = std::function<bool(StandAssistObs const&)>;
+using StandAssistLosFn = std::function<bool(StandAssistObs const&, bool future, float hx, float hy, float hz,
+    float tx, float ty, float tz)>;
+
+// Fills UnitFact::assistRead / assistCount / assistBlockers for one target from the raw scan. Excludes the target
+// itself and exact row members (entry + spawnId pairs); every other alive, unfriendly, idle creature that can assist
+// (CanAssistTo) and has T-to-helper LOS at a sample within limitYd blocks, including another spawn of the same entry
+// and unlisted formation mates. Missing coverage (covered false) or unresolved target leaves assistRead false (unread).
+inline void FillStandAssistTarget(UnitFact& t, std::vector<AheadSightSample> const& targetSamples,
+    std::vector<StandAssistObs> const& raw, std::vector<std::pair<std::uint32_t, std::uint32_t>> const& rowMembers,
+    float limitYd, bool covered, StandAssistCanFn const& canAssist, StandAssistLosFn const& los)
+{
+    t.assistRead = false;
+    t.assistCount = 0;
+    t.assistBlockers.clear();
+    if (!covered)
+        return;
+    std::vector<StandAssistBlocker> found;
+    for (StandAssistObs const& o : raw)
+    {
+        if (!o.alive || !o.unfriendly || !o.idle || o.handle == t.guid)
+            continue;
+        bool member = false;
+        for (std::pair<std::uint32_t, std::uint32_t> const& m : rowMembers)
+            if (m.first == o.entry && m.second == o.spawnId)
+            {
+                member = true;
+                break;
+            }
+        if (member || !canAssist(o))
+            continue;
+        bool blocked = false;
+        float bestDist = 0.0f;
+        std::uint32_t bestOffset = 0;
+        AheadSightSample bestPos{o.x, o.y, o.z};
+        for (std::size_t i = 0; i < kStandAssistSampleCount; ++i)
+        {
+            AheadSightSample const ts = i < targetSamples.size() ? targetSamples[i]
+                : AheadSightSample{t.x, t.y, t.z};
+            AheadSightSample const hs = i < o.samples.size() ? o.samples[i] : AheadSightSample{o.x, o.y, o.z};
+            float const d = Dist3(ts.x, ts.y, ts.z, hs.x, hs.y, hs.z);
+            if (d > limitYd)
+                continue;
+            bool const future = i != 0;
+            if (!los(o, future, hs.x, hs.y, hs.z, ts.x, ts.y, ts.z))
+                continue;
+            if (!blocked || d < bestDist)
+            {
+                blocked = true;
+                bestDist = d;
+                bestOffset = kStandAssistOffsetsMs[i];
+                bestPos = hs;
+            }
+        }
+        if (blocked)
+        {
+            StandAssistBlocker b;
+            b.handle = o.handle;
+            b.spawnId = o.spawnId;
+            b.entry = o.entry;
+            b.x = bestPos.x;
+            b.y = bestPos.y;
+            b.z = bestPos.z;
+            b.dist = bestDist;
+            b.aheadMs = bestOffset;
+            found.push_back(b);
+        }
+    }
+    t.assistRead = true;
+    t.assistCount = static_cast<std::uint32_t>(found.size());
+    std::stable_sort(found.begin(), found.end(), [](StandAssistBlocker const& a, StandAssistBlocker const& b)
+    {
+        if (a.dist != b.dist)
+            return a.dist < b.dist;
+        if (a.handle != b.handle)
+            return a.handle < b.handle;
+        return a.aheadMs < b.aheadMs;
+    });
+    if (found.size() > DungeonRun::kStandPullAssistBlockers)
+        found.resize(DungeonRun::kStandPullAssistBlockers);
+    t.assistBlockers = std::move(found);
+}
+
 // Every sample must be in sight; an empty list keeps the old stand sight.
 template <typename LosAt>
 inline bool AheadSightHolds(AheadSightSamples const& samples, LosAt const& los)
@@ -2032,6 +2164,39 @@ inline float StandPatrolScanYd(const Facts& f, const DungeonRun::Run& r)
         if (stand)
             range += Dist3(f.leadX, f.leadY, f.leadZ, stand->x, stand->y, stand->z);
     }
+    // TortoiseBots.Run.StandPullAssistClear: cover each target's predicted travel and the core's configured assistance
+    // reach around it (CreatureFamilyAssistanceRadius + margin; 0 disables the scan).
+    if (DungeonRun::Tuning().standPullAssistClear && f.standAssistRadiusYd > 0.0f)
+        if (ai::PlanStep const* const cur = DungeonRun::Current(r))
+            if (cur->kind == ai::PlanStepKind::Pull && (cur->flags & ai::kPlanFlagStandPullAssistClear))
+            {
+                float const reach = f.standAssistRadiusYd +
+                    DungeonRun::Tuning().standPullAssistMarginYd + DungeonRun::kStandPullAssistTravelYd;
+                for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+                    for (const UnitFact& u : *list)
+                        if (u.guid && u.distLead + reach > range)
+                            range = u.distLead + reach;
+                // Every other target the glue fills for the assist read: the away formation's known unit
+                // (Facts::packNearestLeft), the step's recorded survivors and own spawns (Facts::stepFightUnits,
+                // stepPackSpawns) and the located away bodies (Facts::standPullOwnBodies).
+                auto widenTarget = [&range, &f, reach](float x, float y, float z)
+                {
+                    float const yd = Dist3(f.leadX, f.leadY, f.leadZ, x, y, z);
+                    if (yd + reach > range)
+                        range = yd + reach;
+                };
+                if (f.packNearestLeft.guid)
+                    widenTarget(f.packNearestLeft.x, f.packNearestLeft.y, f.packNearestLeft.z);
+                for (const DungeonRun::OwnUnitFact& u : f.stepFightUnits)
+                    if (u.guid && u.state == DungeonRun::OwnUnitState::Alive && u.hostile && u.attackable)
+                        widenTarget(u.x, u.y, u.z);
+                for (const DungeonRun::PackSpawnFact& p : f.stepPackSpawns)
+                    if (p.guid && p.alive && p.hostile && p.attackable)
+                        widenTarget(p.x, p.y, p.z);
+                for (const DungeonRun::StandPullOwnBody& b : f.standPullOwnBodies)
+                    if (b.guid)
+                        widenTarget(b.x, b.y, b.z);
+            }
     return range;
 }
 
@@ -3199,6 +3364,7 @@ inline void ReadHoldUnits(Facts& f, ai::PlanStep const& step, std::vector<Creatu
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.spawnId = c.spawnId;
         u.formOf = c.formOf;
         u.distLead = c.distLead;
         u.x = c.x;              // the side the event comes from (HoldStands), and where the tank is sent
@@ -3444,6 +3610,7 @@ inline void ReadEscortAttackers(Facts& f, StepWorld& w)
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.spawnId = c.spawnId;
         u.formOf = c.formOf;
         u.distLead = c.distLead;
         u.x = c.x;

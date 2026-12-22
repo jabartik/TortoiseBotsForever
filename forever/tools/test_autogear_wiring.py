@@ -36,6 +36,25 @@ def check_ownership_via_owner_scope(player_cmd_src, autogear_cpp_src):
         raise AssertionError("TbAutogear must not bypass OwnerScope::Owns")
 
 
+def check_tank_ranged_guard_before_both_modes(autogear_cpp_src):
+    guard = autogear_cpp_src.find("ShouldPreserveTankRangedSlot(")
+    if guard < 0:
+        raise AssertionError("TbAutogear.cpp must call ShouldPreserveTankRangedSlot")
+    collection = autogear_cpp_src.find("std::vector<ai::GearItemCandidate> candidates;")
+    if collection < 0 or guard > collection:
+        raise AssertionError("tank ranged guard must run before candidate collection")
+    call_end = autogear_cpp_src.find(";", guard)
+    call = autogear_cpp_src[guard:call_end]
+    if "ammoAwareRanged" not in call or "variety.regear" not in call:
+        raise AssertionError("tank ranged guard must be scoped to ammoAwareRanged && !variety.regear")
+    variety_branch = autogear_cpp_src.find("if (variety.on)", collection)
+    ammo_branch = autogear_cpp_src.find("else if (ammoAwareRanged)", collection)
+    if variety_branch < 0 or ammo_branch < 0:
+        raise AssertionError("TbAutogear.cpp missing the two selection branches")
+    if guard > variety_branch or guard > ammo_branch:
+        raise AssertionError("tank ranged guard must precede both selection branches")
+
+
 class AutogearWiring(unittest.TestCase):
     def test_player_cmd_and_scripts_wiring(self):
         self.assertIn('verb == "autogear"', PLAYER_CMD)
@@ -63,6 +82,10 @@ class AutogearWiring(unittest.TestCase):
     def test_pure_claim_boundary(self):
         check_pure_claim(AUTOGEAR_PURE)
 
+    def test_tank_ranged_guard_precedes_both_modes(self):
+        self.assertIn("inline bool ShouldPreserveTankRangedSlot(", AUTOGEAR_PURE)
+        check_tank_ranged_guard_before_both_modes(AUTOGEAR_CPP)
+
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
@@ -80,7 +103,27 @@ if __name__ == "__main__":
             check_ownership_via_owner_scope(PLAYER_CMD, mutated_own)
         except AssertionError:
             print("MUTATION CAUGHT: ownership-scope")
+        else:
+            print("ERROR: ownership-scope mutation survived", file=sys.stderr)
+            sys.exit(1)
+
+        guard_start = AUTOGEAR_CPP.find("ShouldPreserveTankRangedSlot(")
+        guard_end = AUTOGEAR_CPP.find("continue;", guard_start) + len("continue;")
+        mutated_guard = AUTOGEAR_CPP[:guard_start] + AUTOGEAR_CPP[guard_end:]
+        try:
+            check_tank_ranged_guard_before_both_modes(mutated_guard)
+        except AssertionError:
+            print("MUTATION CAUGHT: tank-ranged-guard")
+        else:
+            print("ERROR: tank-ranged-guard mutation survived", file=sys.stderr)
+            sys.exit(1)
+
+        mutated_scope = AUTOGEAR_CPP.replace("variety.regear", "variety.on")
+        try:
+            check_tank_ranged_guard_before_both_modes(mutated_scope)
+        except AssertionError:
+            print("MUTATION CAUGHT: tank-ranged-scope")
             sys.exit(0)
-        print("ERROR: ownership-scope mutation survived", file=sys.stderr)
+        print("ERROR: tank-ranged-scope mutation survived", file=sys.stderr)
         sys.exit(1)
     unittest.main()

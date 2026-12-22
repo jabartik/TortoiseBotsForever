@@ -53,11 +53,31 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         follow_batch = direct[direct.index("Batch batch(ctx.fromRun);"):]
         self.assertIn('batch.Add(bot, "move-direct", false, true, true);', follow_batch)
         self.assertNotIn('batch.Add(bot, "follow", false, false);', follow_batch)
-        self.assertIn("walk = od::FollowerWalk(join,", follow_batch)
+        self.assertIn("od::PlanDirectFollower(true, follower && follower->landed,", follow_batch)
+        self.assertIn("plan.walk = FollowerWalk(plan.join, leadX, leadY, leadZ, x, y, z);", RUN_ORDERS_PURE)
         self.assertIn("batch.Back().directJoin = join == RemoteCommander::DirectJoin::Path ? h3::DirectJoinPath", follow_batch)
         self.assertIn("batch.Back().launchX = walk.launchX;", follow_batch)
         # The whole living party must cross: the order is the run's, every slot must succeed.
         self.assertIn('batch.Add(lead, "move-direct", false, true, true);', follow_batch)
+
+    def test_the_executor_holds_landed_followers_out_of_the_crossing(self):
+        # A follower already on the landing (its position within kArriveYd of the point on the lead's map) is held out of the
+        # crossing batch with a stay, never judged for a join (a denied one included) and never given the lead bot's crossing route.
+        self.assertIn("f.landed = bot->FindMap() == lead->GetMap() &&", RUN_ORDERS)
+        self.assertIn("od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground)",
+            RUN_ORDERS)
+        self.assertIn("if (!f.landed)", RUN_ORDERS)
+        self.assertIn("if (plan.hold)", RUN_ORDERS)
+        self.assertIn('batch.Add(bot, "stay", false, true, true);', RUN_ORDERS)
+        pure = RUN_ORDERS_PURE
+        self.assertIn("inline bool DirectFollowerLanded(", pure)
+        self.assertIn("inline DirectFollowerPlan PlanDirectFollower(", pure)
+        judge = body(pure, "inline Judged JudgeDirect(", "\n}\n")
+        self.assertIn("if (f.landed)", judge)
+        self.assertIn("plan.hold = true;", pure)
+        self.assertIn("RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, groundZ)", pure)
+        rcp = (ROOT / "runtime/RemoteCommanderPolicy.h").read_text()
+        self.assertIn("dx * dx + dy * dy <= arriveYd * arriveYd && std::fabs(dz) <= kDirectLandingFloorYd", rcp)
 
     def test_the_refusal_is_the_tortoisebots_wording(self):
         judge = body(RUN_ORDERS_PURE, "inline Judged JudgeDirect(", "\n}\n")
