@@ -899,6 +899,8 @@ Whether a melee bot reads its route to the target before it chases and stops in 
 
 With this on, a dry melee bot on a map with magma reads one route to its target per second. A strip of up to 4 yards is crossed as before. More than that, in one stretch or in several together, stops the chase, so the party's own pull limits end the step in a pause with nobody dead. A bot already standing in magma is not held: it walks out.
 
+Walking out needs no key and works everywhere: a bot standing in magma (or a liquid that deals damage) walks to the dry spot within 21 yards that has the shortest way on foot, never a way with more than 30 yards of it, whatever it was walking to before (a player's own order of the last 3 seconds and a boss tactic's movement come first). A melee bot that has just walked out holds in front of more than 4 yards of magma, as above but without this key and also outdoors, for 10 seconds, up to 20 while the way to its target still crosses the magma, and 5 when the target is a boss.
+
 ### `AiPlayerbot.RaidReactions`
 Adds the raid survival reactions to every bot.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed

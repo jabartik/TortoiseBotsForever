@@ -632,6 +632,13 @@ namespace ai
         return keyOn && botDry && magma.found && (magma.longestYd > kMagmaChaseCrossYd || magma.sumYd > kMagmaChaseCrossYd);
     }
 
+    // Where the melee chase route is read at all: on a map that has magma, and there with the key on in instances (MagmaGuardApplies), for a bot
+    // that has just walked out of a liquid (`personal`, RunnerLiquidPolicy.h ExitLatch::ChaseGuardOn) on every map: outdoor lava kills as fast.
+    inline bool MagmaChaseRouteReadApplies(bool personal, bool mapIsInstance, bool mapHasMagma)
+    {
+        return mapHasMagma && (personal || MagmaGuardApplies(mapIsInstance));
+    }
+
     // DispatchMovement rewrites each path point with UpdateAllowedPositionZ; over a thin floor above WMO
     // magma the core answers liquid level - 2 (GetWaterOrGroundLevel, swim=true, on LIQUID_MAP_ABOVE_WATER),
     // which is inside the magma (Dragonmaw Retreat r39s2/r41s2, specs/dmr-step453.md). Keep the navmesh

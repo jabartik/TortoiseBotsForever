@@ -151,6 +151,18 @@ class RoundTwoPins(unittest.TestCase):
         party = self.body("bool LeaveMagmaAction::StepTowardsParty")
         self.assertLess(party.index("LeaveExitWayYd(bot, fin.x, fin.y, fin.z) >= 0.0f"), party.index("MoveTo("))
 
+    def test_the_personal_chase_wait_is_not_limited_to_instances(self):
+        chase = self.body("bool MovementAction::HoldChaseOutOfMagma")
+        self.assertNotIn("if (!MagmaGuardOn(bot))\n        return false;", chase)
+        self.assertIn("HoldMeleeChaseRoute(chased)", chase)
+        hold = self.body("bool MovementAction::HoldMeleeChaseRoute")
+        self.assertNotIn("!MagmaGuardOn(bot)", hold)
+        self.assertIn("MagmaChaseRouteReadApplies(personal, bot->GetMap()->IsDungeon(),", hold)
+        # the far or hidden target's walk is held by the same check before it is handed to MoveTo
+        chase_to = self.body("bool MovementAction::ChaseTo(")
+        self.assertLess(chase_to.index("HoldMeleeChaseRoute(chased)"),
+                        chase_to.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);"))
+
     def test_fire_immune_bots_and_riders_are_exempt(self):
         want = self.body("bool ai::LeaveMagmaWantedNow(")
         self.assertIn("bot->GetVehicle()", want)

@@ -4615,9 +4615,13 @@ bool MovementAction::HoldFollowOutOfMagma(Unit* target, float distance, float an
 
 bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, float angle)
 {
-    // Where the guard runs at all, as above.
+    // Where the guard runs at all, as above. Outside it (the open world) a melee chase still reads its route for a bot that has just walked
+    // out of magma: HoldMeleeChaseRoute decides.
     if (!MagmaGuardOn(bot))
-        return false;
+    {
+        Unit* const chased = dynamic_cast<Unit*>(target);
+        return !(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased);
+    }
     // A zero-offset (melee) chase has no angle: the core sends the bot to a
     // random attack point on the melee ring, so the whole ring decides.
     if (!(distance > 0.0f))
@@ -4707,14 +4711,18 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
     bool const keyOn = sPlayerbotAIConfig.magmaChaseRouteGuard;
     ai::ExitLatch& personalLatch = AI_VALUE(LastMovement&, "last movement").exitLatch;
     // The wait ends at 20 s (5 s when the chased unit is a boss), whatever the route check says: then the bot's normal behaviour takes over.
-    if (!keyOn)
+    bool personal = false;
+    if (personalLatch.left)
     {
         Creature const* const chasedCreature = chased ? chased->ToCreature() : nullptr;
         bool const chasedIsBoss = chasedCreature && (chasedCreature->IsDungeonBoss() || chasedCreature->isWorldBoss());
-        if (!personalLatch.ChaseGuardOn(WorldTimer::getMSTime(), chasedIsBoss))
-            return false;
+        personal = personalLatch.ChaseGuardOn(WorldTimer::getMSTime(), chasedIsBoss);
     }
-    if (!MagmaGuardOn(bot) || !ai::MagmaRouteCheckAllowed(ai::MagmaMapLiquidListed(bot->GetMapId()), MagmaSeenOnMap(bot->GetMapId())))
+    if (!keyOn && !personal)
+        return false;
+    // The key's check is for instances; the personal wait is for every map with magma (MagmaHazardPolicy.h).
+    if (!ai::MagmaChaseRouteReadApplies(personal, bot->GetMap()->IsDungeon(),
+            ai::MagmaRouteCheckAllowed(ai::MagmaMapLiquidListed(bot->GetMapId()), MagmaSeenOnMap(bot->GetMapId()))))
         return false;
     if (bot->IsWithinMeleeRange(chased))
         return false;
@@ -4764,7 +4772,7 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
                 if (ai::MagmaChaseRouteHeld(true, true, stretches))
                 {
                     magmaChaseRouteMemo.held = true;
-                    if (!keyOn)
+                    if (personal)
                         personalLatch.sticky = true;            // the crossing stays the wait's reason until a check finds none
                     magmaChaseRouteMemo.hazard = WorldPosition(bot->GetMapId(), stretches.at.x, stretches.at.y, stretches.at.z);
                     NoteMagmaSeenOnMap(mapId);
@@ -5555,6 +5563,9 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         float farZ = targetPosition.getZ();
         if (anchored && !ClampMoveToBossAnchor(ai, bot, farX, farY, farZ))
             return false;
+        // #1265: nor is a far or hidden melee target walked to through magma where its chase would wait (outdoors MoveTo reads no magma).
+        if (!(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased))
+            return true;
         return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);
     }
 

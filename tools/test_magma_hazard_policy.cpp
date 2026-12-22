@@ -649,6 +649,17 @@ int main()
         std::cout << "  [PASS] the pool behind a short lip holds the chase\n";
     }
 
+    // #1265 r3: the key reads chase routes in instances; the wait of a bot that has just walked out reads them on every map with magma.
+    {
+        CHECK(ai::MagmaChaseRouteReadApplies(true, false, true));       // open world, just out of the lava
+        CHECK(ai::MagmaChaseRouteReadApplies(true, true, true));
+        CHECK(ai::MagmaChaseRouteReadApplies(false, true, true));       // the key, in an instance
+        CHECK(!ai::MagmaChaseRouteReadApplies(false, false, true));     // the key alone adds nothing outdoors
+        CHECK(!ai::MagmaChaseRouteReadApplies(true, false, false));     // a map without magma costs nothing
+        CHECK(!ai::MagmaChaseRouteReadApplies(true, true, false));
+        std::cout << "  [PASS] the personal chase wait applies on every map with magma\n";
+    }
+
     std::cout << "All magma hazard policy tests passed.\n";
     return 0;
 }

@@ -402,7 +402,8 @@ namespace ai
         // offset. All magma: held. True when it handled the chase.
         bool HoldMeleeChaseOutOfMagma(WorldObject* target);
         // #1265 B2 (AiPlayerbot.MagmaChaseRouteGuard, default off): a dry bot's route to the chased target is read once per memo window and the
-        // chase holds when its stretches of magma add up to more than ai::kMagmaChaseCrossYd. False with the key off.
+        // chase holds when its stretches of magma add up to more than ai::kMagmaChaseCrossYd. The key is for instances; a bot that has just walked
+        // out of magma gets the same check without it on every map with magma. False otherwise.
         bool HoldMeleeChaseRoute(Unit* chased);
         // AiPlayerbot.AvoidCreatureAuras: true when a move's end point lies in
         // a listed creature's ring (rear flank, set behind, move out of
