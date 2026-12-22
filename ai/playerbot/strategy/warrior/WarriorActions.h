@@ -88,15 +88,7 @@ namespace ai
     };
 
     // shouts
-    // The area taunt shout is Battle Shout, a self buff: aimed at the melee row's "current target" the cast gate refused it
-    // on the enemy (134, 3,248 times on one server in three days). It targets the warrior itself.
-    class CastBattleShoutTauntAction : public CastMeleeSpellAction
-    {
-    public:
-        CastBattleShoutTauntAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "battle shout") {}
-        virtual bool isUseful() override { return CastSpellAction::isUseful(); } // useful to rebuff
-        virtual std::string GetTargetName() override { return "self target"; }
-    };
+    MELEE_ACTION_U(CastBattleShoutTauntAction, "battle shout", CastSpellAction::isUseful()); // useful to rebuff
     MELEE_DEBUFF_ACTION_R(CastDemoralizingShoutAction, "demoralizing shout", 8.0f); // low range debuff
     // The AoE taunt: re-walks the loose-add count at cast time, uncached, because a shout queued while loose adds
     // were on a non-tank outlives its reach prerequisite and would otherwise fire after the pack settled, inside
