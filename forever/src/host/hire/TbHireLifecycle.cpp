@@ -299,6 +299,32 @@ uint8_t HireLifecycle::GearTier(ObjectGuid botGuid) const
     return it == m_hired.end() ? 0 : it->second.gearTier;
 }
 
+void HireLifecycle::NoteReceived(ObjectGuid botGuid, uint64_t itemGuidCounter)
+{
+    auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    if (it != m_hired.end())
+        it->second.received.insert(itemGuidCounter);
+}
+
+bool HireLifecycle::IsReceived(ObjectGuid botGuid, uint64_t itemGuidCounter) const
+{
+    auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    return it != m_hired.end() && it->second.received.count(itemGuidCounter) != 0;
+}
+
+uint32_t HireLifecycle::BagsGiven(ObjectGuid botGuid) const
+{
+    auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    return it == m_hired.end() ? 0 : it->second.bagsGiven;
+}
+
+void HireLifecycle::SetBagsGiven(ObjectGuid botGuid, uint32_t count)
+{
+    auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    if (it != m_hired.end())
+        it->second.bagsGiven = count;
+}
+
 bool HireLifecycle::MasterOnline(HiredRecord const& record) const
 {
     Player* master = ObjectAccessor::FindPlayer(record.masterGuid);

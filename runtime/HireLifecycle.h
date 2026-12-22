@@ -81,6 +81,14 @@ public:
     void SetGearTier(ObjectGuid botGuid, uint8_t tier);
     uint8_t GearTier(ObjectGuid botGuid) const;
 
+    // #1314: how many bags the bag upkeep has given this hire (at most one per bag slot, given once at the hire).
+    // In memory with the hire; no hire survives a restart.
+    uint32_t BagsGiven(ObjectGuid botGuid) const;
+    // #1314: item guids this hire received (a player's trade, his own loot); only these may leave him. Memory only.
+    void NoteReceived(ObjectGuid botGuid, uint64_t itemGuidCounter);
+    bool IsReceived(ObjectGuid botGuid, uint64_t itemGuidCounter) const;
+    void SetBagsGiven(ObjectGuid botGuid, uint32_t count);
+
     // Remote commander (issue #884): a hire may be bound by its own hirer, which
     // takes the hirer out of the hire's party. While bound, the "left the
     // hirer's party" end conditions are suspended (HireDeparturePolicy.h); the
@@ -150,6 +158,9 @@ private:
         // C6: when the hire was made, in hire order (Claim); the newest leaves first when a binding ends
         // with the hirer above the ordinary companion limit.
         uint64_t hireOrder = 0;
+        // #1314: bags given to the hire by the bag upkeep.
+        uint32_t bagsGiven = 0;
+        std::unordered_set<uint64_t> received;
     };
 
     // A dismissed hire whose character is waiting for its asynchronous

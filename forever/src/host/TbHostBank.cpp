@@ -8,6 +8,7 @@
 // line never reaches the engine. A line this file leaves alone (another word, a sender who is neither owner nor GM, a bot
 // without an engine brain) is unchanged for the engine, which answers its own tier refusal.
 #include "host/TbCoreGlue.h"
+#include "host/TbPoolBags.h"
 #include "host/TbHostBank.h"
 
 #include "host/TbBankPure.h"
@@ -152,8 +153,14 @@ void DepositItems(Player* bot, Player* sender, PlayerbotAI* ai, std::string cons
     std::map<uint32_t, uint32_t> banked;
     bool refused = false;
     bool reserved = false;
+    bool kit = false;
     for (Item* item : found)
     {
+        if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        {
+            kit = true;
+            continue;
+        }
         if (!item || !item->IsInWorld())
             continue;
         // Stock an open guild order needs is kept in the bags, not banked.
@@ -176,11 +183,13 @@ void DepositItems(Player* bot, Player* sender, PlayerbotAI* ai, std::string cons
         banked[entry] += count;
     }
 
+    if (kit)
+        Tell(bot, sender, "That is part of my kit, I can't give it away.");
     if (banked.empty())
     {
         if (reserved)
             Tell(bot, sender, "bank: kept the guild order items in my bags");
-        else
+        else if (!kit)
             Tell(bot, sender, refused ? "bank: no room" : "bank: nothing to bank");
         return;
     }
