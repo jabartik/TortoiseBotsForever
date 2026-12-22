@@ -20876,8 +20876,8 @@ inline bool BodyPullExpectedSpawn(const Run& r, const PlanStep& s, std::uint32_t
 }
 
 // The way scan's veto (kPlanFlagStandPullBody): an idle unit outside the row within its reach of the way to the step-off point
-// pauses the row, except the expected patroller of the Stratholme 180 table, which the scan waits for (held, running). True: the row
-// paused or the scan is held.
+// pauses the row, except the expected patroller of the Stratholme 180 table and any other walking patrol (e.patrols), which the
+// scan waits for (held, running). True: the row paused or the scan is held.
 // The point is the step-off point the walk goes to (the claim's stored point, Run::bodyScanX/Y/Z).
 inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float pz)
 {
@@ -20887,6 +20887,7 @@ inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float p
     ai::StandPullWalkPoint const from{ f.leadX, f.leadY, f.leadZ };
     ai::StandPullWalkPoint const to{ px, py, pz };
     bool held = false;
+    bool heldExpected = false;
     std::string heldWhy;
     for (const StandPackReach& e : f.bodyPullReach)
     {
@@ -20901,11 +20902,17 @@ inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float p
         if (d <= e.reachYd + kBodyPullIdleMarginYd)
         {
             // #1265 Stratholme 180: the expected patroller (10419, spawn 20054083) walks on: the scan waits for it.
+            // Any other walking patrol (e.patrols) is waited for too; a static blocker still pauses.
             const PlanStep* const cur = Current(r);
-            if (e.entry == 10419 && cur && BodyPullExpectedSpawn(r, *cur, e.entry, e.spawnId))
+            bool const expected = e.entry == 10419 && cur && BodyPullExpectedSpawn(r, *cur, e.entry, e.spawnId);
+            if (expected || e.patrols)
             {
-                held = true;
-                heldWhy = std::to_string(e.entry) + " " + GuidArg(e.guid) + " (" + Num(d) + " yd)";
+                if (!held)
+                {
+                    held = true;
+                    heldExpected = expected;
+                    heldWhy = std::to_string(e.entry) + " " + GuidArg(e.guid) + " (" + Num(d) + " yd)";
+                }
                 continue;
             }
             r.bodyScanGuid = 0;
@@ -20925,8 +20932,8 @@ inline bool BodyPullScanVeto(Run& r, const Facts& f, float px, float py, float p
     if (held)
     {
         if (r.state == State::Running)
-            r.note = "body pull: waiting for the expected patroller " + heldWhy + " to clear the way to the step-off point " +
-                StandHoldPoint(px, py, pz);
+            r.note = std::string("body pull: waiting for ") + (heldExpected ? "the expected patroller " : "a patroller ") +
+                heldWhy + " to clear the way to the step-off point " + StandHoldPoint(px, py, pz);
         return true;
     }
     return false;

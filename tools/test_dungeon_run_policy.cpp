@@ -103593,6 +103593,59 @@ static void TestBodyPullStrat180WaitsForExpectedPatroller()
         CHECK(r.state == State::Running && r.bodyWalkGuid == 9 && r.bodyRescan && r.bodyScanGuid == 9);
     }
 }
+// #1265: the body pull's way scan waits for any other walking patrol on the way (StandPackReach::patrols), not only the
+// expected Stratholme 180 patroller, and still pauses for a static blocker.
+static void TestBodyPullScanWaitsForOtherPatrol()
+{
+    // an unrelated patroller on another plan at 10.7 yd: running, the scan claim kept, no walk; the retry walks once it moved
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts f = Strat180ScanFacts(r, plan, 10418, 20054084, "other_plan", 181, 10.7f);
+        f.bodyPullReach.front().patrols = true;
+        CHECK(BodyPullTick(r, f).empty());
+        CHECK(r.state == State::Running && r.bodyScanGuid == 9 && r.bodyWalkGuid == 0);
+        CHECK(r.note.find("waiting for a patroller 10418") != std::string::npos);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Running && r.bodyScanGuid == 9 && r.bodyWalkGuid == 0);
+        f.bodyPullReach.front().y = kBodyStandY + 17.0f;
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        CHECK(r.state == State::Running && r.bodyWalkGuid == 9);
+    }
+    // the moved-point rescan waits too, and keeps the walk's guid and scan
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts f = Strat180ScanFacts(r, plan, 10418, 20054084, "other_plan", 181, 10.7f);
+        f.bodyPullReach.front().patrols = true;
+        StandPackReach const blocker = f.bodyPullReach.front();
+        f.bodyPullReach.clear();
+        CHECK(BodyPullTick(r, f) == "walk Tanky -12234.0 -1497.5 132.8 range 1.00");
+        HoldStayAt(f.members[1]);
+        f.units.front().stepOffX = kBodyStandX + 18.0f;
+        f.bodyPullReachFor = 0;
+        CHECK(Tick(r, f).empty());
+        f.bodyPullReachFor = 9;
+        f.bodyPullReach = {blocker};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.bodyWalkGuid == 9 && r.bodyRescan && r.bodyScanGuid == 9);
+    }
+    // a waiting patroller does not hide a second static blocker behind it: pause
+    {
+        DungeonPlan plan = BodyPullPlan();
+        Run r;
+        Facts f = Strat180ScanFacts(r, plan, 10418, 20054084, "other_plan", 181, 10.7f);
+        f.bodyPullReach.front().patrols = true;
+        StandPackReach other = f.bodyPullReach.front();
+        other.entry = 200;
+        other.guid = 0x15;
+        other.spawnId = 0;
+        other.patrols = false;
+        other.y = kBodyStandY + 9.0f;
+        f.bodyPullReach.push_back(other);
+        CHECK(BodyPullTick(r, f).empty() && r.state == State::Paused);
+        CHECK(r.note.find("body pull: 200 ") != std::string::npos);
+    }
+}
 
 static void TestBodyPullLeashRoamUsesNearestOfAnchorAndStand()
 {
@@ -109580,6 +109633,7 @@ int main()
     TestBodyPullJoinerPausesOnlyAfterCombat();
     TestBodyPullAcceptsExpectedStrat180Joiners();
     TestBodyPullStrat180WaitsForExpectedPatroller();
+    TestBodyPullScanWaitsForOtherPatrol();
     TestBodyPullLeashRoamUsesNearestOfAnchorAndStand();
     TestBodyPullGatesRespectFightPointSeparation();
     TestBodyPullPlacementNeedsFightPointArrival();
