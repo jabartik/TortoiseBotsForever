@@ -37831,8 +37831,6 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
             " for live hostiles before walking to it";
         return true;
     }
-    r.rescueScanMs = 0;
-    r.rescueScanWanted = false;
     float returnPathYd = -1.0f;
     bool returnNearPath = false;
     bool const exempt = WipeOwnStandExempt(r, f, r.standFightBackStandStep);
@@ -37844,10 +37842,52 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     std::vector<StandPackReach> const& standRead = exempt ? standOthers : *read;
     if (exempt ? OwnStandStillHeld(f, pull, s, *read) : StandPointRefused(f, s))
     {
-        Pause(r, "fight-back move clear: a unit still fights at the firing stand of step " + std::to_string(r.step + 1) +
-            " (the party does not walk back into it)");
-        return true;
+        const StandPackReach* blocker = nullptr;
+        const StandPackReach* directBlocker = nullptr;
+        for (const StandPackReach& u : standRead)
+        {
+            if (!LiveHostileHoldsPoint(u, s.x, s.y, s.z))
+                continue;
+            if (!blocker)
+                blocker = &u;
+            if (ai::PlanDistance(s.x, s.y, s.z, u.x, u.y, u.z) <= u.reachYd)
+            {
+                directBlocker = &u;
+                break;
+            }
+        }
+        // A unit inside its own reach holds the stand outright. One only inside the margin is re-read once the full scan
+        // answers; the read may have been stale or the unit may have moved out of reach + margin, and the run only pauses
+        // after kRescueScanWaitMs names the unit that stayed.
+        if (blocker != nullptr && directBlocker == nullptr)
+        {
+            if (r.rescueScanMs < kRescueScanWaitMs)
+            {
+                r.rescueScanMs += dt;
+                if (r.rescueScanMs < kRescueScanWaitMs)
+                {
+                    RequestRescueScan(r, r.step);
+                    r.note = "walk back: reading the firing stand of step " + std::to_string(r.step + 1) +
+                        " for live hostiles before walking to it";
+                    return true;
+                }
+            }
+        }
+        if (blocker != nullptr)
+        {
+            const StandPackReach& held = directBlocker ? *directBlocker : *blocker;
+            float const dist = ai::PlanDistance(s.x, s.y, s.z, held.x, held.y, held.z);
+            Pause(r, "fight-back move clear: the firing stand of step " + std::to_string(r.step + 1) +
+                " is held by entry " + std::to_string(held.entry) + " (handle " + GuidArg(held.guid) + ") at " +
+                Num(held.x) + " " + Num(held.y) + " " + Num(held.z) + ", " + Num(dist) +
+                " yd from the stand (reach " + Num(held.reachYd) + " + margin " + Num(kLiveHostileMarginYd) +
+                " yd): the party does not walk back into it");
+            r.rescueScanWanted = false;
+            return true;
+        }
     }
+    r.rescueScanMs = 0;
+    r.rescueScanWanted = false;
     if (PackOnTheWay(r, f, standRead, f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z))
     {
         Pause(r, "fight-back move clear: a pack holds the way to the firing stand of step " + std::to_string(r.step + 1) +

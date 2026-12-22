@@ -69112,7 +69112,8 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
     CHECK(heldStandRun.state == State::Paused);
     CHECK(Has(heldStandRun.note, "firing stand of step 3"));
 
-    // Branch B: a patrol arrived on the approach between S2b and T; run also pauses without walking forward.
+    // Branch B: a patrol arrived on the approach between S2b and T; it holds the stand only by the margin, so the gate
+    // re-reads the stand for the deadline and then pauses without walking forward, naming the unit.
     Run heldApproachRun = r;
     Facts heldApproach = heldStand;
     blocker.x = kDmnS2bX;
@@ -69121,6 +69122,9 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
     blocker.reachYd = 1.0f;
     heldApproach.rescueReach = {blocker};
     CHECK(Tick(heldApproachRun, heldApproach).empty());
+    CHECK(heldApproachRun.state == State::Running && heldApproachRun.rescueScanWanted);
+    for (int i = 0; i < 4 && heldApproachRun.state == State::Running; ++i)
+        CHECK(Tick(heldApproachRun, heldApproach).empty());
     CHECK(heldApproachRun.state == State::Paused);
     CHECK(Has(heldApproachRun.note, "firing stand of step 3"));
 
@@ -69187,7 +69191,7 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
         return r.note;
     };
 
-    // A live unit still fights at the firing stand.
+    // A live unit still fights at the firing stand; the pause names its entry, handle, spot, distance and clearance.
     Facts heldStand = makeFacts();
     StandPackReach unit;
     unit.entry = 11368;
@@ -69197,8 +69201,65 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
     unit.z = kDmnTZ;
     unit.reachYd = 18.0f;
     heldStand.rescueReach = {unit};
-    CHECK(noteFor(heldStand) == "fight-back move clear: a unit still fights at the firing stand of step 3 "
-        "(the party does not walk back into it)");
+    CHECK(noteFor(heldStand) == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
+        "(handle 0x0000000000000014) at 393.3 320.0 9.9, 0.0 yd from the stand (reach 18.0 + margin 8.0 yd): "
+        "the party does not walk back into it");
+
+    auto beyondStand = [&](float dist)
+    {
+        StandPackReach u;
+        u.entry = 11368;
+        u.guid = 22;
+        u.x = kDmnTX;
+        u.y = kDmnTY - dist;
+        u.z = kDmnTZ;
+        u.reachYd = 20.0f;
+        return u;
+    };
+
+    // A unit beyond its own reach holds the stand only by the margin: the first tick asks for a fresh full read
+    // at the stand instead of pausing, a read that puts it beyond reach + margin clears, and one that keeps it there
+    // pauses at the deadline naming the unit.
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        Facts f26 = makeFacts();
+        f26.rescueReach = {beyondStand(26.0f)};
+        CHECK(Tick(r, f26).empty());
+        CHECK(r.state == State::Running);
+        CHECK(r.rescueScanWanted);
+        CHECK(r.rescueScanX == kDmnTX && r.rescueScanY == kDmnTY && r.rescueScanZ == kDmnTZ);
+        CHECK(r.note == "walk back: reading the firing stand of step 3 for live hostiles before walking to it");
+        Facts f281 = makeFacts();
+        f281.rescueReach = {beyondStand(28.1f)};
+        CHECK(Tick(r, f281).rfind("move 393.3 320.0 9.9", 0) == 0);
+        CHECK(r.state == State::Running);
+        CHECK(r.standFightBackStandStep == static_cast<std::size_t>(-1));
+    }
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        Facts f28 = makeFacts();
+        f28.rescueReach = {beyondStand(28.0f)};
+        for (int i = 0; i < 4 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f28).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(r.note == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
+            "(handle 0x0000000000000016) at 393.3 292.0 9.9, 28.0 yd from the stand (reach 20.0 + margin 8.0 yd): "
+            "the party does not walk back into it");
+    }
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        Facts f19 = makeFacts();
+        f19.rescueReach = {beyondStand(19.0f)};
+        CHECK(Tick(r, f19).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(!r.rescueScanWanted);
+        CHECK(r.note == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
+            "(handle 0x0000000000000016) at 393.3 301.0 9.9, 19.0 yd from the stand (reach 20.0 + margin 8.0 yd): "
+            "the party does not walk back into it");
+    }
 
     // A pack holds the way to the firing stand; the stand itself is clear.
     Facts heldWay = makeFacts();
@@ -108437,7 +108498,7 @@ static void TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume()
     CHECK(Tick(r, held).empty());
     CHECK(Tick(base, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
     CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
     CHECK(r.state == base.state && r.step == base.step && r.note == base.note && r.phase == base.phase &&
         r.wipedPullStep == base.wipedPullStep && r.standFightBackStandStep == base.standFightBackStandStep &&
@@ -108447,7 +108508,7 @@ static void TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume()
         Tick(r, atS2b);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
     CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
 }
 
@@ -108506,7 +108567,7 @@ static void TestWipeReturnOwnStandMemberInCombatRefused()
     CHECK(!WipeOwnStandExempt(r, fighting, 3));
     CHECK(StandFightBackMoveClearGate(r, fighting, plan.steps[2], kTickMs));
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
 }
 
 // 5. Key 1, own pack plus a unit of another entry on the stand: refused.
@@ -108527,7 +108588,7 @@ static void TestWipeReturnOwnStandForeignEntryOnStandRefused()
     held.rescueReach.push_back(foreign);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
 }
 
 // 6. Key 1, same entry but 20 yd from W's point: refused.
@@ -108540,7 +108601,7 @@ static void TestWipeReturnOwnStandSameEntryFarFromPullRefused()
     Facts held = StandHoldFacts(atS2b, 9, 20134821, plan.steps[3].x + 20.0f, plan.steps[3].y, 30.0f);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
 }
 
 // 7. Key 1 and no wipe (Resume arms standFightBackStandStep, marker npos): refused.
@@ -108593,7 +108654,7 @@ static void TestWipeReturnOwnStandWipeOnAnotherPullRefused()
     Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[5], false);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 5 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 5 is held by entry ", 0) == 0);
 }
 
 // 9. Key 1, stand in liquid: today's liquid pause.
@@ -108722,7 +108783,7 @@ static void TestWipeReturnOwnStandReloadFlipsOnSameRun()
     heldOff.wipeReturnOwnStand = false;
     CHECK(Tick(r, heldOff).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
     CHECK(Resume(r));
     for (int i = 0; i < 8 && r.state == State::Running && !r.rescueScanWanted; ++i)
         Tick(r, atS2b);
