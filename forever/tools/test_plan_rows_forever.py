@@ -7076,6 +7076,7 @@ BRD_LEG8_CHAINB_REFILLS = os.path.join(ROOT, 'sql', 'world', '2026_12_21_08_tort
 BRD_BRDSEG470 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_00_tortoisebots_plan_blackrock_depths_brdseg470_live_fixes.sql')
 BRD_BRDSEG470_RESTORE = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdseg470_s473_restore.sql')
 BRD47_MERGED = os.path.join(ROOT, 'sql', 'world', '2026_12_22_02_tortoisebots_plan_blackrock_depths_brd47_merged_plan.sql')
+BRD_BRDSCOUT500 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_03_tortoisebots_plan_blackrock_depths_brdscout500_live_fixes.sql')
 
 BRD_BRDSCOUT330_FULL47 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdscout330_full47.sql')
 
@@ -34530,6 +34531,9 @@ def main():
                       ('scholomance 420-445 packs 1265', test_scholomance_420_445_packs_1265),
                       ('scholomance scoloscout0 hall patroller stand 1265', test_scholomance_scoloscout0_hall_patroller_stand_1222),
                       ('scholomance scoloscout0 group 26 pull 1265', test_scholomance_scoloscout0_group26_pull_1222),
+                      ('blackrock_depths brdscout500 step 620 move 24 1222', test_blackrock_depths_brdscout500_s620_move24_1222),
+                      ('blackrock_depths brdscout500 step 620 move 25 1222', test_blackrock_depths_brdscout500_s620_move25_1222),
+                      ('blackrock_depths brdscout500 step 620 pull order 1222', test_blackrock_depths_brdscout500_s620_pull_order_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
@@ -35908,6 +35912,171 @@ def test_scholomance_scoloscout0_group26_pull_1222():
     again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
     if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
         problems.append('a replay of the file changes the plan')
+    return problems
+
+
+BRD_BRDSCOUT500_FIXED = ((5, 24), (5, 25), (5, 26), (5, 27))
+
+
+def _brdscout500_fix2():
+    name = os.path.basename(BRD_BRDSCOUT500)
+    text = open(BRD_BRDSCOUT500, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', upto=BRD47_MERGED)
+    rows, units = final_plan('blackrock_depths', upto=BRD_BRDSCOUT500)
+    return name, text, base, base_units, rows, units
+
+
+def _brdscout500_structure(problems, name, text, base, base_units, rows, units):
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 953, 253, 959):
+        problems.append(f'plan counts are {counts}, not (10, 953, 253, 959)')
+    if header_counts(BRD_BRDSCOUT500, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    for key in sorted(set(base) | set(rows)):
+        if key in BRD_BRDSCOUT500_FIXED:
+            continue
+        if base.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 5 seq 24-27 change')
+            break
+    want_units = []
+    for u in base_units:
+        v = dict(u)
+        if int(v['leg']) == 5 and int(v['seq']) == 26:
+            v['seq'] = 27
+        elif int(v['leg']) == 5 and int(v['seq']) == 27:
+            v['seq'] = 26
+        want_units.append(v)
+    if sorted(map(repr, want_units)) != sorted(map(repr, units)):
+        problems.append('the migration does not only swap the leg 5 seq 26/27 unit rows')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    for want in ("DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 5 AND `seq` BETWEEN 24 AND 27;",
+                 "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths' AND `leg` = 5 AND `seq` BETWEEN 24 AND 27;"):
+        if want not in code:
+            problems.append(f'the migration misses {want}')
+    if code.find('DELETE FROM `ai_dungeon_step_unit`') > code.find('DELETE FROM `ai_dungeon_step` '):
+        problems.append('the unit rows are not deleted before the step rows')
+    if re.search(r'UPDATE\s+`?ai_dungeon_step`?[^;]*\bSET\b[^;]*`?seq`?\s*=', code, re.I | re.S):
+        problems.append('the migration UPDATEs a seq')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+
+
+def test_blackrock_depths_brdscout500_s620_move24_1222():
+    """Blackrock Depths leg 5 seq 24 (TBF #1265, run brdscout500-1222-0916 fix2 at step 620, proved live): the move
+    955 -325 -49.85 has no navmesh floor at that height (nearest polygon 21.5 yd below). It becomes a no-op move at
+    the seq 23 point 895.2 -326.667 -49.398. Red first: before the migration seq 24 is the off-floor point; after it
+    seq 24 and seq 23 hold the same point, only leg 5 seq 24-27 and the seq 26/27 unit swap change, the counts are
+    953 steps, 253 pull groups, 959 unit rows, the migration is one transaction, no seq is UPDATEd, and it is
+    idempotent."""
+    problems = []
+    if not os.path.exists(BRD_BRDSCOUT500):
+        return [f'{os.path.basename(BRD_BRDSCOUT500)} is missing']
+    name, text, base, base_units, rows, units = _brdscout500_fix2()
+    before = base.get((5, 24))
+    if before is None or before['kind'] != 'move' \
+            or any(abs(float(before[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (955.0, -325.0, -49.85))):
+        problems.append(f'red-first: before the migration leg 5 seq 24 is {before!r}, not the off-floor 955 -325 -49.85 move')
+    r = rows.get((5, 24))
+    if r is None or r['kind'] != 'move' \
+            or any(abs(float(r[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (895.2, -326.667, -49.398))) \
+            or abs(float(r['radius'])) > 0.001 or str(r['entries']) != '' \
+            or not str(r['comment']).startswith('fx-brdscout500-s620:'):
+        problems.append(f'leg 5 seq 24 is {r!r}, not the no-op move at the seq 23 point 895.2 -326.667 -49.398')
+    anchor = rows.get((5, 23))
+    if r is not None and anchor is not None and any(abs(float(r[c]) - float(anchor[c])) > 0.001 for c in ('x', 'y', 'z')):
+        problems.append('leg 5 seq 24 is not the same point as seq 23')
+    _brdscout500_structure(problems, name, text, base, base_units, rows, units)
+    return problems
+
+
+def test_blackrock_depths_brdscout500_s620_move25_1222():
+    """Blackrock Depths leg 5 seq 25 (TBF #1265, run brdscout500-1222-0916 fix2 at step 620, proved live): the move
+    955 -270 -49.85 stands on a patch no path reaches. It becomes a no-op move at the seq 23 point 895.2 -326.667
+    -49.398. Red first: before the migration seq 25 is the unreachable point; after it seq 25 and seq 23 hold the
+    same point, only leg 5 seq 24-27 and the seq 26/27 unit swap change, the counts are 953 steps, 253 pull groups,
+    959 unit rows, the migration is one transaction, no seq is UPDATEd, and it is idempotent."""
+    problems = []
+    if not os.path.exists(BRD_BRDSCOUT500):
+        return [f'{os.path.basename(BRD_BRDSCOUT500)} is missing']
+    name, text, base, base_units, rows, units = _brdscout500_fix2()
+    before = base.get((5, 25))
+    if before is None or before['kind'] != 'move' \
+            or any(abs(float(before[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (955.0, -270.0, -49.85))):
+        problems.append(f'red-first: before the migration leg 5 seq 25 is {before!r}, not the unreachable 955 -270 -49.85 move')
+    r = rows.get((5, 25))
+    if r is None or r['kind'] != 'move' \
+            or any(abs(float(r[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (895.2, -326.667, -49.398))) \
+            or abs(float(r['radius'])) > 0.001 or str(r['entries']) != '' \
+            or not str(r['comment']).startswith('fx-brdscout500-s620:'):
+        problems.append(f'leg 5 seq 25 is {r!r}, not the no-op move at the seq 23 point 895.2 -326.667 -49.398')
+    anchor = rows.get((5, 23))
+    if r is not None and anchor is not None and any(abs(float(r[c]) - float(anchor[c])) > 0.001 for c in ('x', 'y', 'z')):
+        problems.append('leg 5 seq 25 is not the same point as seq 23')
+    _brdscout500_structure(problems, name, text, base, base_units, rows, units)
+    return problems
+
+
+def test_blackrock_depths_brdscout500_s620_pull_order_1222():
+    """Blackrock Depths leg 5 seq 26/27 (TBF #1265, run brdscout500-1222-0916 fix2 at step 620, proved live): the
+    8900 Arcanasmith pack pull (old seq 27, r9) goes before the north 8902 pack pull (old seq 26, r18), as run 46
+    took the 8900 pack first from the seq 23 point. The two pull rows swap seq 26/27 with their six unit rows each.
+    Red first: before the migration seq 26 is the north pack and seq 27 the 8900 pack; after it seq 26 is the 8900
+    pack and seq 27 the north pack, each with the other's six unit rows, only leg 5 seq 24-27 change, the counts
+    are 953 steps, 253 pull groups, 959 unit rows, the migration is one transaction, no seq is UPDATEd, and it is
+    idempotent."""
+    problems = []
+    if not os.path.exists(BRD_BRDSCOUT500):
+        return [f'{os.path.basename(BRD_BRDSCOUT500)} is missing']
+    name, text, base, base_units, rows, units = _brdscout500_fix2()
+    old26, old27 = base.get((5, 26)), base.get((5, 27))
+    if old26 is None or old26['kind'] != 'pull' or str(old26['entries']) != '8902,8899,8920' \
+            or abs(float(old26['radius']) - 18.0) > 0.001 or abs(float(old26['y']) - (-258.504)) > 0.001:
+        problems.append(f'red-first: before the migration leg 5 seq 26 is {old26!r}, not the north 8902 pack pull')
+    if old27 is None or old27['kind'] != 'pull' or str(old27['entries']) != '8900,8902,8898,8911' \
+            or abs(float(old27['radius']) - 9.0) > 0.001 or abs(float(old27['y']) - (-287.9)) > 0.001:
+        problems.append(f'red-first: before the migration leg 5 seq 27 is {old27!r}, not the 8900 pack pull')
+    new26, new27 = rows.get((5, 26)), rows.get((5, 27))
+    if new26 is None or new26['kind'] != 'pull' or str(new26['entries']) != '8900,8902,8898,8911' \
+            or abs(float(new26['radius']) - 9.0) > 0.001 or '8900 pack first' not in str(new26['comment']):
+        problems.append(f'leg 5 seq 26 is {new26!r}, not the 8900 pack pull from the seq 23 point')
+    if new27 is None or new27['kind'] != 'pull' or str(new27['entries']) != '8902,8899,8920' \
+            or abs(float(new27['radius']) - 18.0) > 0.001 or 'north' not in str(new27['comment']):
+        problems.append(f'leg 5 seq 27 is {new27!r}, not the north 8902 pack pull after the 8900 pack')
+    for old, new, label in ((old27, new26, '26'), (old26, new27, '27')):
+        if old is not None and new is not None:
+            for col in ('kind', 'entry', 'x', 'y', 'z', 'radius', 'item', 'param', 'door', 'flags', 'timeout_s',
+                        'entries', 'vendor', 'vendor_item', 'vendor_count', 'object_state'):
+                if str(new[col]) != str(old[col]):
+                    problems.append(f'leg 5 seq {label} changed {col} ({old[col]} -> {new[col]}), only seq and comment change')
+                    break
+    for old_seq, new_seq in ((27, 26), (26, 27)):
+        old_u = sorted((u for u in base_units if int(u['leg']) == 5 and int(u['seq']) == old_seq),
+                       key=lambda u: int(u['idx']))
+        new_u = sorted((u for u in units if int(u['leg']) == 5 and int(u['seq']) == new_seq),
+                       key=lambda u: int(u['idx']))
+        if len(old_u) != 6 or len(new_u) != 6 or [int(u['idx']) for u in new_u] != list(range(6)):
+            problems.append(f'leg 5 seq {new_seq} does not hold six unit rows (idx 0..5)')
+            continue
+        for ou, nu in zip(old_u, new_u):
+            a, b = dict(ou), dict(nu)
+            a.pop('seq')
+            b.pop('seq')
+            if a != b:
+                problems.append(f'leg 5 seq {new_seq} unit row {nu["idx"]} is not the old seq {old_seq} row')
+                break
+    _brdscout500_structure(problems, name, text, base, base_units, rows, units)
     return problems
 
 
