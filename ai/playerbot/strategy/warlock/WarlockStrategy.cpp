@@ -544,7 +544,7 @@ void WarlockPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // funnel row so a dying pet is healed before it is buffed.
     triggers.push_back(new TriggerNode(
         "often",
-        NextAction::array(0, new NextAction("blood pact", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("blood pact", ACTION_NORMAL), new NextAction("fire shield", ACTION_NORMAL - 1), NULL)));
 }
 
 void WarlockPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -557,7 +557,7 @@ void WarlockPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "often",
-        NextAction::array(0, new NextAction("blood pact", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("blood pact", ACTION_NORMAL), new NextAction("fire shield", ACTION_NORMAL - 1), NULL)));
 
     // E01: same autonomous upkeep as hunter pets — throttled sweep plus
     // one-shot stance pin after each (re)summon.

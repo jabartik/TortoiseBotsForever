@@ -376,6 +376,7 @@ namespace ai
                 creators["devour magic cleanse"] = [](PlayerbotAI* ai) { return new CastDevourMagicCleanseAction(ai); };
                 creators["blood pact"] = [](PlayerbotAI* ai) { return new CastBloodPactAction(ai); };
                 creators["firebolt"] = [](PlayerbotAI* ai) { return new CastFireboltAction(ai); };
+                creators["fire shield"] = [](PlayerbotAI* ai) { return new CastFireShieldAction(ai); };
             }
         };
 
