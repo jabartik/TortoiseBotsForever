@@ -51,8 +51,9 @@ int main()
         FlareUnitView gone[] = {view(7, true, true, 20, 5, 1)}; // its true position is hidden from the bot's view
         CHECK(FlarePass(m, gone, 1, 36, 0, 0, 0, 9000)); // 8 s later, still an attacker
         CHECK(m.pending && m.pendingGuid == 7 && m.pendingX == 10.0f && m.pendingY == 5.0f && m.pendingZ == 1.0f);
-        // an attacker stays worthy long after the 10 s window
-        CHECK(FlarePass(m, gone, 1, 36, 0, 0, 0, 60000));
+        // an attacker stays worthy after the 10 s window, but not for ever: after 30 s the spot belongs to an old fight
+        CHECK(FlarePass(m, gone, 1, 36, 0, 0, 0, 31000));
+        CHECK(!FlarePass(m, gone, 1, 36, 0, 0, 0, 31001));
     }
     // A unit that no longer fights the group counts only inside 10 s.
     {
