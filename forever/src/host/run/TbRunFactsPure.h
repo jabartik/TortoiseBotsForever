@@ -2520,6 +2520,22 @@ struct StandPullSpawnNear
     float x = 0.0f, y = 0.0f, z = 0.0f;
 };
 
+// Whether a unit row of the plan assigns its spawn to a LATER step the party plays (DungeonRun::OwnUnitFact::spawnOfLaterRow:
+// a record unit of that spawn is the later row's wherever it stands). The assignment must be EXACT (the row's unit matched the
+// spawn, UnitResult::Matched, as MatchedSpawnsOfStep reads it: a Near spawn within 5-15 yd is no assignment), the row's step
+// must come after the current one in (leg, seq), and must apply to the party's faction (ai::StepForTeam, as OwnedByLaterStep
+// asks). `rowStep` is the step the unit row belongs to (null: none in the plan).
+inline bool LaterRowAssignsSpawn(ai::PlanStep const& current, ai::PlanStep const* rowStep, bool matched, std::uint32_t spawnId,
+    std::uint32_t team)
+{
+    if (!spawnId || !matched || !rowStep)
+        return false;
+    if (!(rowStep->leg > current.leg || (rowStep->leg == current.leg && rowStep->seq > current.seq)))
+        return false;
+    return ai::StepForTeam(*rowStep, team);
+}
+
+
 // The spawn ids that are a stand-pull pull row's own (#942 r8), the read's authored-spawn rule (ClassifyPullRead):
 // - its exactly matched spawns (`matched`, MatchedSpawnsOfStep), always;
 // - a spawn of an entry the step's unit rows name (`authoredEntries`): only as one of those matched spawns. Another spawn
