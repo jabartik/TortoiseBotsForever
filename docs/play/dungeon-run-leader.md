@@ -559,6 +559,13 @@ With `TortoiseBots.Run.LedgeHold = 1` (default `0`), in a RUNNING, BOT-ONLY dung
 
 Members KEEP it as their target and still attack it from where they stand when in reach (casts, taunts, melee in range). Target picks, follows, point moves, boss-tactic moves, flees, Blink, raw splines and player orders are NOT changed by the hold (out of scope by design). Paused runs, player-led runs and parties with a real player: no hold.
 
+Ledge hold v3 (same key), added after Lower Blackrock Spire's bridge (step 55 and 58: the fight at the stand lost the party over the bridge into the pit):
+- **No release on a ledge row.** The stand pull's 20 s give-up (`stand-pull-hold-released`) still logs, but on a row whose leash step has a ledge line it frees neither the tank nor the members: the tank keeps its hold and the fight tether's anchor stays the stand or fight point, so nobody follows the tank over the bridge. Without the key, or on a row without a line, the give-up works as before.
+- **Route test (B.1).** On any running ledge row, in or out of combat, a walk the dispatch is about to launch that starts on the near side (more than 3 yd inside the line) and has a later vertex 3 yd or more past the line is refused whole (never cut: a cut ends over the pit), and named in `ledge-hold` with source `route`. A walk that stays on the near side is allowed, and a member already past the margin may walk back. Hazard step-outs, Blink, a player's or GM's order and the run's direct and hop rows (their own spline) are out of this; the other walk routes (leash, tether, follow) are not tested yet.
+- **Pets.** A pet is not sent at a unit beyond the line (`pet attack` is not useful for it), and the stand leash's pet supervision neither stops nor recalls a pet that has no floor under it (no floor within 3 yd below its feet: it is on the bridge).
+- **Event `ledge-hold`** (`.tb run events`): `member=<name> source=<reach|chase|reach-spell|intercept|gapclose|pet|route> target=<entry> end=(x, y, z)`: what the hold refused, for which unit and the point the refused move would have ended at. At most one per member per 5 s.
+- **Calm-fight pause.** 90 s of fight on a ledge row with a hostile unit beyond the line, no engaged unit losing hp and no member's health percent dropping pauses the run once: `held: <entry> stays beyond the ledge, <yd> yd from the stand`. Damage on either side, a step change, a resume, a skip or the run's end starts the clock over.
+
 ### Focus (the skull)
 
 Every fight's skull comes from the run: the plan's `kill_first` unit of that fight is focused (skull on it, every bot attacks its skull target) and the focused unit is kept until it dies or is crowd-controlled; a pause or the fight's end takes the skull off.

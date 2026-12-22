@@ -15,6 +15,7 @@
 #include "MovementGenerator.h"
 #include "playerbot/FleeManager.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/DungeonPlanMgr.h"
@@ -2008,6 +2009,17 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             dispatchMove.setPath(TravelPath());
             return false;
         }
+    }
+
+    // #1265 ledge hold v3 (B.1): a route that starts on the near side of the current row's ledge line and has a later vertex past it
+    // is refused whole, in or out of combat (a cut would end over the pit). Out of contract: a hazard step-out (an exact route or the
+    // Hazard source), Blink, a player's or GM's order; the run's direct and hop rows walk their own spline, not this dispatch.
+    if (!exactRoute && leashSource != ai::StandLeashSource::Hazard && leashSource != ai::StandLeashSource::Blink &&
+        !ai::StandPullPlayerOrdered(ai, leashOrderedTarget) && ai::LedgeHoldRouteRefused(ai, bot, pointPath))
+    {
+        dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+        dispatchMove.setPath(TravelPath());
+        return false;
     }
 
     // The spline below is what moves the bot. The point generator stays under

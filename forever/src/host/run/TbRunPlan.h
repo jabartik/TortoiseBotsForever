@@ -98,6 +98,9 @@ bool FightTetherOfMember(Player* member, ai::FightTether& tether);
 // running run, a player-led run or a party with a real player, or neither the lead bot nor the member is in combat
 // now. Same lock-free read as above.
 bool LedgeHoldOfMember(Player* member, ai::LedgeHold& hold);
+// The same row read without the combat test (#1265 ledge hold v3, B.1: the route test holds in and out of combat): the key on, the
+// member in a running bot-only run, the run's current row (or the armed leash's row) with a parsed ledge line. Same thread rules.
+bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& hold);
 // How the player's way moves a bot (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner): None (no run), BotLed (a member of a live bot-led
 // run or its lead: the run's own orders and summons move it), PlayerLedLead (the lead bot of a live player-led run: it walks the run's pulls)
 // or PlayerLedMember (a follower of the player of a player-led run). A run that has ended counts as none. Called from a bot's AI update on a map thread: it only reads the run table, which the world thread writes outside the map-update phase (as PlanOfMember does).
@@ -126,5 +129,12 @@ void NoteInterrupt(Player* caster, std::uint32_t spellId, std::uint32_t targetEn
 // walked off is no blocker). A report whose unit came or was hurt since pauses nothing. Does nothing when the tank is in no run,
 // its run is not running, or its leash is not on.
 void NoteStandPullHold(Player* tank, Unit* target, ObjectGuid const& blocker);
+
+// #1265 ledge hold v3: one refusal of the hold (a reach, a chase, a gap closer or a pet attack at a unit beyond the row's ledge
+// line), queued for the run's next tick and written to the member's run ring as a `ledge-hold` event: member, `source` (what was
+// refused), the target's entry and the point the refused move would have ended at. At most one per member per
+// ai::kLedgeHoldEventThrottleMs (the unsigned clock difference, ai::LedgeHoldEventDue). Safe to call from a map thread; does
+// nothing when the member is in no run.
+void NoteLedgeHold(Player* member, char const* source, std::uint32_t targetEntry, float x, float y, float z);
 }
 }

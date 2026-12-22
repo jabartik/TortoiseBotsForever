@@ -115,7 +115,7 @@ class ChaseOnlyWiring(unittest.TestCase):
         spell = body(header, r"class ReachSpellAction : public ReachTargetAction[\s\S]*?bool isUseful\(\) override")
         self.assertIn("LedgeHoldReachBlocked(ai, bot, GetTarget())", spell)
         cast = body(header, r"class CastReachTargetSpellAction[\s\S]*?virtual bool isUseful\(\) override")
-        self.assertLess(cast.index("LedgeHoldBeyondFor(ai, bot, GetTarget())"), cast.index('HasStrategy("stay"'))
+        self.assertLess(cast.index('LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell")'), cast.index('HasStrategy("stay"'))
         for sig in ("bool ai::LedgeHoldBeyondFor(", "bool ai::LedgeHoldReachBlocked(", "bool ai::LedgeHoldReachHeld(",
                     "void ai::LedgeHoldSupervise("):
             self.assertIn(sig, impl)
@@ -126,7 +126,7 @@ class ChaseOnlyWiring(unittest.TestCase):
         self.assertIn("AttackersValue::IsRunningMob(target)", emergency)
         self.assertIn("RunnerChaseNow(bot, target) == ai::RunnerChase::WalkOut", emergency)
         reach = body(impl, r"bool ai::LedgeHoldReachHeld\(")
-        self.assertIn("if (!LedgeHoldReachBlocked(ai, bot, target))", reach)
+        self.assertIn("if (!LedgeHoldReachBlocked(ai, bot, target, source))", reach)
         for needle in ("CHASE_MOTION_TYPE", "mm.Clear();", "mm.Clear(MOTION_SLOT_DEFAULT);", "mm.MoveIdle();", "return true;"):
             self.assertIn(needle, reach)
         self.assertIn("bot->StopMoving();", reach)
@@ -135,19 +135,19 @@ class ChaseOnlyWiring(unittest.TestCase):
         self.assertIn("StandPullPlayerOrdered(ai, target)", beyond)
         supervise = body(impl, r"void ai::LedgeHoldSupervise\(")
         for needle in ("IsAlive()", "IsInWorld()", "CHASE_MOTION_TYPE", "sServerFacade.GetChaseTarget(bot)",
-                       "LedgeHoldReachHeld(ai, bot, chaseTarget)"):
+                       'LedgeHoldReachHeld(ai, bot, chaseTarget, "chase")'):
             self.assertIn(needle, supervise)
         warrior = text("ai/playerbot/strategy/warrior/WarriorGapCloser.cpp")
         self.assertIn('#include "playerbot/LedgeHoldGlue.h"', warrior)
         gap = body(warrior, r"WarriorGapCloser ai::DecideWarriorGapCloser\(")
         self.assertLess(gap.index('SeekMeetPrePlaceHoldsChase(ai, bot, unit, "gapclose")'),
-                        gap.index("LedgeHoldBeyondFor(ai, bot, unit)"))
+                        gap.index('LedgeHoldBeyondFor(ai, bot, unit, "gapclose")'))
         self.assertNotIn("GetFirstCollisionPosition", gap)
         actions = text("ai/playerbot/strategy/warrior/WarriorActions.h")
         healer = body(actions, r"class CastInterceptOnEnemyHealerAction : public CastSpellOnEnemyHealerAction[\s\S]*?bool isUseful\(\) override")
-        self.assertIn("LedgeHoldBeyondFor(ai, bot, GetTarget())", healer)
+        self.assertIn('LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept")', healer)
         snare = body(actions, r"class CastInterceptOnSnareTargetAction : public CastSnareSpellAction[\s\S]*?bool isUseful\(\) override")
-        self.assertIn("LedgeHoldBeyondFor(ai, bot, GetTarget())", snare)
+        self.assertIn('LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept")', snare)
         orders = text("forever/src/host/TbOrders.cpp")
         self.assertIn('#include "playerbot/LedgeHoldGlue.h"', orders)
         tick = body(orders, r"void BeforeEngineTick\(")
@@ -201,12 +201,17 @@ class ChaseOnlyWiring(unittest.TestCase):
         self.assertIn("Attack(requester, rtiTarget, sPlayerbotAIConfig.reactDistance, true, runIssued)", rti)
 
     def test_v1_movement_hooks_are_not_back(self):
-        for rel in ("ai/playerbot/strategy/actions/MovementActions.cpp",
-                    "ai/playerbot/strategy/values/DpsTargetValue.cpp",
+        for rel in ("ai/playerbot/strategy/values/DpsTargetValue.cpp",
                     "ai/playerbot/strategy/values/LastMovementValue.h"):
             body_text = text(rel)
             for symbol in ("LedgeHold", "ledgeExempt", "ledge-hold", "MOVE_FAIL_LEDGE_HOLD"):
                 self.assertNotIn(symbol, body_text, f"{rel}: {symbol}")
+        # Ledge hold v3 B.1 (lead decision 2026-12-22, second live try): DispatchMovement now carries the ONE route test, so
+        # MovementActions.cpp may name the glue; the v1 per-source hooks and fail code stay out of it.
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        for symbol in ("ledgeExempt", "MOVE_FAIL_LEDGE_HOLD", "LedgeHoldPointAllowed", "LedgeHoldRouteAllowed", "LedgeHoldDestinationHeld"):
+            self.assertNotIn(symbol, moves, f"MovementActions.cpp: {symbol}")
+        self.assertEqual(moves.count("LedgeHoldRouteRefused("), 1)
 
     def test_cpp_tests_and_generated_headers(self):
         tests = text("tools/test_dungeon_run_policy.cpp")
@@ -220,6 +225,118 @@ class ChaseOnlyWiring(unittest.TestCase):
         for tool in ("tools/gen_decision_capture.py", "tools/gen_run_policy_api.py"):
             r = subprocess.run([sys.executable, "-I", tool, "--check"], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class V3NoReleaseEventPetAndPause(unittest.TestCase):
+    """Ledge hold v3 (stage 1): no release on a ledge row, the pet, the `ledge-hold` event and the calm-fight pause."""
+
+    def test_tuning_field_and_ledge_row(self):
+        tuning = text("runtime/DungeonRunTuning.h")
+        self.assertIn("bool ledgeHold = false;", tuning)
+        self.assertIn("a.ledgeHold == b.ledgeHold", tuning)
+        loader = body(text("forever/src/host/run/TbRunTuning.cpp"), r"void LoadConfig\(\)")
+        self.assertIn("tuning.ledgeHold = ledgeHold;", loader)
+        policy = text("runtime/DungeonRunPolicy.h")
+        self.assertIn('static_assert(RunTuning{}.ledgeHold == false', policy)
+        row = body(policy, r"inline bool LedgeRow\(const Run& r\)")
+        for needle in ("Tuning().ledgeHold", "r.standLeashStep", "ai::LedgeHoldFromText("):
+            self.assertIn(needle, row)
+
+    def test_stand_leash_for_never_releases_a_ledge_row(self):
+        policy = text("runtime/DungeonRunPolicy.h")
+        leash = body(policy, r"TB_RUN_FN ai::StandPullLeash StandLeashFor\(const Run& r\)")
+        self.assertIn("bool const released = r.standLeashReleased && !LedgeRow(r);", leash)
+        self.assertIn("l.tankReleased = released;", leash)
+        self.assertIn("(r.standLeashRoamMs > 0 || released)", leash)
+        self.assertIn("fightBackSplit || released)", leash)
+        self.assertNotIn("l.tankReleased = r.standLeashReleased", leash)
+        self.assertEqual(leash.count("r.standLeashReleased"), 1)
+        retreat = body(policy, r"inline bool StandFightBackRetreatActive\(const Run& r\)\n\{")
+        self.assertIn("(r.standLeashReleased && !LedgeRow(r))", retreat)
+
+    def test_calm_clock_runs_in_the_away_tick_and_clears(self):
+        policy = text("runtime/DungeonRunPolicy.h")
+        away = body(policy, r"inline void StandLeashAwayTick\(Run& r, const Facts& f, std::uint32_t dt\)")
+        self.assertLess(away.index("LedgeHoldCalmTick(r, f, any, hurt, dt);"), away.index("if (!any)\n        return;"))
+        calm = body(policy, r"inline void LedgeHoldCalmTick\(")
+        for needle in ("m.healthPct", "ai::LedgeHoldBeyond(line, u.x, u.y)", "ai::kLedgeHoldCalmPauseMs",
+                       '" stays beyond the ledge, "', "r.ledgeHoldPauseWhy.empty()"):
+            self.assertIn(needle, calm)
+        tick = text("runtime/DungeonRunPolicy.h")
+        self.assertLess(tick.index("StandLeashTick(r, f, dt); // #945"), tick.index("Pause(r, why);\n        return order;"))
+        for fn in (r"inline void ClearStandLeash\(Run& r\)", r"TB_RUN_FN void ResetStep\(Run& r\)",
+                   r"TB_RUN_FN void EndRunEarly\(Run& r, const std::string& note\)"):
+            self.assertIn("ClearLedgeHoldClock(r);", body(policy, fn))
+        arm = body(policy, r"inline void ArmStandLeash\(Run& r, const Facts& f, bool fromStand\)")
+        self.assertIn("ClearLedgeHoldClock(r);", arm)
+
+    def test_b1_route_test_sits_in_dispatch_movement_before_the_spline(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        hook = dispatch.index("ai::LedgeHoldRouteRefused(ai, bot, pointPath)")
+        self.assertLess(hook, dispatch.index("mm.Add(new DispatchedPathPointGenerator("))
+        guard = dispatch[dispatch.rindex("if (", 0, hook):hook]
+        for needle in ("!exactRoute", "StandLeashSource::Hazard", "StandLeashSource::Blink", "StandPullPlayerOrdered(ai, leashOrderedTarget)"):
+            self.assertIn(needle, guard)
+        self.assertIn("MOVE_FAIL_STAND_LEASH", dispatch[hook:hook + 300])
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        refused = body(impl, r"bool ai::LedgeHoldRouteRefused\(")
+        for needle in ("TortoiseBots::run::LedgeHoldRowOfMember(bot, hold)", "ai::LedgeHoldRouteCrosses(hold, route)",
+                       'NoteLedgeHold(bot, "route", 0, path.back().x'):
+            self.assertIn(needle, refused)
+        self.assertNotIn("LedgeHoldOfMember(", refused)  # the combat-armed read is not this one
+        row = body(text("forever/src/host/run/TbRun.cpp"), r"bool LedgeHoldRowOfMember\(Player\* member, ai::LedgeHold& out\)")
+        self.assertLess(row.index("!tuning::LedgeHoldOn()"), row.index("Table()"))
+        self.assertIn("ai::LedgeHoldRowActive(", row)
+        for combat in ("IsInCombat", "LedgeHoldArmed("):
+            self.assertNotIn(combat, row)
+        self.assertIn("bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& hold);", text("forever/src/host/run/TbRunPlan.h"))
+        policy = text("ai/playerbot/policy/combat/LedgeHoldPolicy.h")
+        for symbol in ("LedgeHoldRouteCrosses", "kLedgeHoldRouteMarginYd = 3.0f", "LedgeHoldRowActive"):
+            self.assertIn(symbol, policy)
+
+    def test_pet_refuses_beyond_the_line_and_is_not_recalled_off_the_bridge(self):
+        generic = text("ai/playerbot/strategy/actions/GenericActions.cpp")
+        self.assertIn('#include "playerbot/LedgeHoldGlue.h"', generic)
+        useful = body(generic, r"bool PetAttackAction::isUseful\(\)")
+        self.assertLess(useful.index('ai::LedgeHoldBeyondFor(ai, bot, target, "pet")'),
+                        useful.index("AttackAction::CanPetAttack("))
+        supervise = body(generic, r"void ai::StandLeashPetSupervise\(PlayerbotAI\* ai, Player\* bot\)")
+        self.assertLess(supervise.index("ai::LedgeHoldPetOnNoFloor(ai, bot, bot->GetPet())"),
+                        supervise.index("StandLeashPetStayStep("))
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        floor = body(impl, r"bool ai::LedgeHoldPetOnNoFloor\(")
+        for needle in ("TortoiseBots::run::LedgeHoldOfMember(bot, hold)", "GetHeightCompat(", "ai::LedgeHoldFloorBelow("):
+            self.assertIn(needle, floor)
+        policy = text("ai/playerbot/policy/combat/LedgeHoldPolicy.h")
+        for symbol in ("kLedgeHoldFloorBelowYd = 3.0f", "LedgeHoldFloorBelow", "kLedgeHoldCalmPauseMs = 90000"):
+            self.assertIn(symbol, policy)
+
+    def test_every_refusal_is_named_in_the_ledge_hold_event(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        beyond = body(impl, r"bool ai::LedgeHoldBeyondFor\(")
+        self.assertIn("if (beyond && source)", beyond)
+        blocked = body(impl, r"bool ai::LedgeHoldReachBlocked\(")
+        self.assertIn("LedgeHoldNote(bot, target, source);", blocked)
+        note = body(impl, r"void ai::LedgeHoldNote\(")
+        self.assertIn("TortoiseBots::run::NoteLedgeHold(bot, source, target->GetEntry(), target->GetPositionX()", note)
+        plan = text("forever/src/host/run/TbRunPlan.h")
+        self.assertIn("void NoteLedgeHold(Player* member, char const* source, std::uint32_t targetEntry, float x, float y, float z);", plan)
+        run = text("forever/src/host/run/TbRun.cpp")
+        queue = body(run, r"void NoteLedgeHold\(Player\* member, char const\* source, uint32 targetEntry, float x, float y, float z\)")
+        self.assertIn("ai::LedgeHoldEventDue(", queue)
+        self.assertLess(queue.index("ai::LedgeHoldEventDue("), queue.index("notes.push_back(note);"))
+        drain = body(run, r"void DrainLedgeHoldNotes\(\)")
+        self.assertIn('"ledge-hold"', drain)
+        update = body(run, r"void Update\(uint32 diffMs\)")
+        self.assertIn("DrainLedgeHoldNotes();", update)
+        # the call sites: every place that refuses on the verdict names its source
+        header = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
+        self.assertIn('LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell")', header)
+        actions = text("ai/playerbot/strategy/warrior/WarriorActions.h")
+        self.assertEqual(actions.count('LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept")'), 2)
+        gap = text("ai/playerbot/strategy/warrior/WarriorGapCloser.cpp")
+        self.assertIn('LedgeHoldBeyondFor(ai, bot, unit, "gapclose")', gap)
 
 
 if __name__ == "__main__":

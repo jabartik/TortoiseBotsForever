@@ -1894,9 +1894,15 @@ TortoiseBots.Run.PackMopUp = 1
 #                     warrior gap closer are not cast at it. Members keep it as their target and still attack it from
 #                     where they stand when in reach (casts, taunts, melee in range). Target picks, follows, point moves,
 #                     boss-tactic moves, flees, Blink, raw splines and player orders are not changed by the hold. Paused
-#                     runs, player-led runs and parties with a real player have no hold. Off (default): rows with a
-#                     ledge line behave as before. Read at configuration load (.reload config applies it); with the key
-#                     off the run table is not scanned.
+#                     runs, player-led runs and parties with a real player have no hold. On a row with a ledge line the
+#                     stand pull's 20 s give-up also releases neither the tank nor the members (the fight tether's anchor
+#                     stays the stand), a walk the dispatch launches across the line (it starts on the near side and a
+#                     later vertex is 3 yd or more past it) is refused whole, in or out of combat, a pet is not sent at
+#                     a unit beyond the line and is neither stopped nor recalled
+#                     while no floor lies under it, each refusal is named in a `ledge-hold` event (per member at most
+#                     every 5 s), and 90 s of fight with nothing hurt on either side while a unit stays beyond the line
+#                     pause the run. Off (default): rows with a ledge line behave as before. Read at configuration load
+#                     (.reload config applies it); with the key off the run table is not scanned.
 #        Default:     0
 #
 

@@ -1766,7 +1766,7 @@ static bool RunnerLiquidWalkOutDue(Player* bot, Unit* target)
 
 // #1265: the ledge hold v2 (LedgeHoldPolicy.h): only the chase of a hostile unit beyond the current row's ledge
 // line is refused/ended. Targets stay, attacks from where the member stands stay, and nothing else moves differently.
-bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target)
+bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
 {
     if (!ai || !bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
         sServerFacade.IsFriendlyTo(bot, target))
@@ -1778,19 +1778,32 @@ bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target)
     // the stand-pull leash makes; the run's own orders carry its automated mark).
     if (StandPullPlayerOrdered(ai, target))
         return false;
-    return ai::LedgeHoldBeyond(hold, target->GetPositionX(), target->GetPositionY());
+    bool const beyond = ai::LedgeHoldBeyond(hold, target->GetPositionX(), target->GetPositionY());
+    if (beyond && source)
+        LedgeHoldNote(bot, target, source);
+    return beyond;
 }
 
-bool ai::LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target)
+void ai::LedgeHoldNote(Player* bot, Unit* target, char const* source)
+{
+    if (!bot || !target || !source)
+        return;
+    TortoiseBots::run::NoteLedgeHold(bot, source, target->GetEntry(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+}
+
+bool ai::LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
 {
     if (!LedgeHoldBeyondFor(ai, bot, target))
         return false;
-    return ai::LedgeHoldChaseBlocked(true, RunnerLiquidWalkOutDue(bot, target));
+    if (!ai::LedgeHoldChaseBlocked(true, RunnerLiquidWalkOutDue(bot, target)))
+        return false;
+    LedgeHoldNote(bot, target, source);
+    return true;
 }
 
-bool ai::LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+bool ai::LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
 {
-    if (!LedgeHoldReachBlocked(ai, bot, target))
+    if (!LedgeHoldReachBlocked(ai, bot, target, source))
         return false;
     MotionMaster& mm = *bot->GetMotionMaster();
     if (mm.GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == target)
@@ -1811,7 +1824,36 @@ void ai::LedgeHoldSupervise(PlayerbotAI* ai, Player* bot)
         return;
     Unit* const chaseTarget = sServerFacade.GetChaseTarget(bot);
     if (chaseTarget)
-        LedgeHoldReachHeld(ai, bot, chaseTarget);
+        LedgeHoldReachHeld(ai, bot, chaseTarget, "chase");
+}
+
+bool ai::LedgeHoldRouteRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path)
+{
+    if (!ai || !bot || path.size() < 2)
+        return false;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
+        return false;
+    std::vector<ai::LedgeHoldXY> route;
+    route.reserve(path.size());
+    for (G3D::Vector3 const& p : path)
+        route.push_back(ai::LedgeHoldXY{p.x, p.y});
+    if (!ai::LedgeHoldRouteCrosses(hold, route))
+        return false;
+    TortoiseBots::run::NoteLedgeHold(bot, "route", 0, path.back().x, path.back().y, path.back().z);
+    return true;
+}
+
+bool ai::LedgeHoldPetOnNoFloor(PlayerbotAI* ai, Player* bot, Unit* pet)
+{
+    if (!ai || !bot || !pet || !pet->IsInWorld() || !pet->GetMap())
+        return false;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldOfMember(bot, hold))
+        return false;
+    float const z = pet->GetPositionZ();
+    float const floorZ = GetHeightCompat(pet->GetMap(), pet->GetPositionX(), pet->GetPositionY(), z);
+    return !ai::LedgeHoldFloorBelow(floorZ > INVALID_HEIGHT, z, floorZ);
 }
 
 namespace

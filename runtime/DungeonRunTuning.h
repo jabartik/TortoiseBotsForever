@@ -128,6 +128,7 @@ struct RunTuning
     bool bodyPullAfterLap = false;                       // TortoiseBots.Run.StandPullBodyAfterLap (off: a body pull only arms inside the no-LOS band)
     bool packMopUp = true;                               // TortoiseBots.Run.PackMopUp (off: a far living pack unit the wait gave up on pauses the step)
     float postClearTetherYd = 0.0f;                      // TortoiseBots.Run.PostClearTetherYd (0: off)
+    bool ledgeHold = false;                              // TortoiseBots.Run.LedgeHold (off: a plan row's ledge line holds nothing; on: the stand leash's give-up never releases a ledge row)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -153,7 +154,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
         a.packMopUp == b.packMopUp &&
-        a.postClearTetherYd == b.postClearTetherYd;
+        a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

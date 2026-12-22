@@ -108,7 +108,7 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
         // (and no stance swap for one) onto the anchored boss once its pre-place walk began.
         if (SeekMeetPrePlaceHoldsChase(ai, bot, unit, "gapclose"))
             continue;
-        if (LedgeHoldBeyondFor(ai, bot, unit))
+        if (LedgeHoldBeyondFor(ai, bot, unit, "gapclose"))
             continue;
 
         WarriorGapCloserFacts f;

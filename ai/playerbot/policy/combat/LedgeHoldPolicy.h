@@ -1,6 +1,8 @@
 #pragma once
 #include <cmath>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "../../DungeonPlanPolicy.h"
 
@@ -15,9 +17,18 @@
 // current row (or the row of the armed stand-pull leash) has a ledge line and the lead bot or the member is in
 // combat now, no member chases a unit beyond the ledge. Only the chase is held: targets are kept and attacks from
 // where the member stands are unchanged.
+//
+// Ledge hold v3 (same key): on a row with a ledge line the stand pull's 20 s give-up never releases the tank or the members
+// (DungeonRun::LedgeRow), a pet is not sent at a unit beyond the line and not recalled or stopped while no floor lies below it,
+// every refusal is named once per member per kLedgeHoldEventThrottleMs in a `ledge-hold` event, and 90 s of fight with nothing hurt
+// on either side while a unit stays beyond the line pause the run.
 namespace ai
 {
     constexpr float kLedgeHoldTargetMarginYd = 2.0f;
+    constexpr std::uint32_t kLedgeHoldEventThrottleMs = 5000;   // one `ledge-hold` event per member per this long
+    constexpr std::uint32_t kLedgeHoldCalmPauseMs = 90000;      // a ledge row's fight with nothing hurt on either side this long pauses the run
+    constexpr float kLedgeHoldRouteMarginYd = 3.0f;             // a route vertex at or beyond this many yd past the line is over the pit
+    constexpr float kLedgeHoldFloorBelowYd = 3.0f;              // a floor within this far below the member's feet is a floor under it
 
     struct LedgeHold
     {
@@ -67,5 +78,48 @@ namespace ai
     inline bool LedgeHoldArmed(bool running, bool playerLed, bool allBots, bool leadInCombat, bool memberInCombat)
     {
         return running && !playerLed && allBots && (leadInCombat || memberInCombat);
+    }
+
+    // The `ledge-hold` event of one member is due when it never sent one or its last was kLedgeHoldEventThrottleMs ago (the
+    // unsigned difference reads a wrapped clock right).
+    inline bool LedgeHoldEventDue(bool sentBefore, std::uint32_t lastMs, std::uint32_t nowMs)
+    {
+        return !sentBefore || std::uint32_t(nowMs - lastMs) >= kLedgeHoldEventThrottleMs;
+    }
+
+    // Whether a floor lies under a unit at height `z`: the glue's floor read found one (`floorRead`) that is at most
+    // kLedgeHoldFloorBelowYd below the feet and not more than a yard above them. A unit on the bridge between the decks (the
+    // map's own floor is the pit far below) has none: the pet's recall and stop never touch it there.
+    inline bool LedgeHoldFloorBelow(bool floorRead, float z, float floorZ)
+    {
+        return floorRead && floorZ <= z + 1.0f && z - floorZ <= kLedgeHoldFloorBelowYd;
+    }
+
+    // Whether the hold is read for the row's route test (B.1): a running bot-only run (not player-led, no real player in the
+    // group), in combat or not.
+    inline bool LedgeHoldRowActive(bool running, bool playerLed, bool allBots)
+    {
+        return running && !playerLed && allBots;
+    }
+
+    struct LedgeHoldXY
+    {
+        float x = 0.0f, y = 0.0f;
+    };
+
+    // B.1, the route test: a walk that starts above -kLedgeHoldRouteMarginYd (signed distance to the row's line, positive on the
+    // near side) and has a LATER vertex at or below it crosses the ledge. It is refused whole, never cut (a cut ends over the pit).
+    // A walk that stays on the near side is allowed, and so is one that starts already past the margin (a member beyond the line
+    // may walk back).
+    inline bool LedgeHoldRouteCrosses(LedgeHold const& l, std::vector<LedgeHoldXY> const& route)
+    {
+        if (!l.on || route.size() < 2)
+            return false;
+        if (LedgeHoldSignedYd(l, route.front().x, route.front().y) <= -kLedgeHoldRouteMarginYd)
+            return false;
+        for (std::size_t i = 1; i < route.size(); ++i)
+            if (LedgeHoldSignedYd(l, route[i].x, route[i].y) <= -kLedgeHoldRouteMarginYd)
+                return true;
+        return false;
     }
 }
