@@ -565,6 +565,12 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
 
+    // The mage area-spell clock sees real combat only (the bot's own combat flag), on every update: not tied to action
+    // selection (a long channel skips the decision turns) and not to attack or pull orders (OnCombatStarted runs on
+    // those before any fight, while the bot is still walking up).
+    if (bot->IsAlive() && bot->IsInCombat())
+        TouchMageFightClock();
+
     // TEMP JUMP HACK (jump tests only, disabled): uncomment to make a running bot near a real player, in combat or not, jump
     // at every AI turn.
     // if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight() && !IsJumping() && HasPlayerNearby() &&
@@ -1888,7 +1894,6 @@ bool PlayerbotAI::IsGroupMemberNearInCombat()
 
 void PlayerbotAI::OnCombatStarted()
 {
-    TouchMageFightClock();
     AbandonCamp("combat");
     if(!IsStateActive(BotState::BOT_STATE_COMBAT))
     {
@@ -4206,8 +4211,6 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
 
     SC_PHASE("DoNextAction.engineDoNextAction", bot ? bot->GetName().c_str() : "(null)");
-    if (currentEngine == engines[(uint8)BotState::BOT_STATE_COMBAT])
-        TouchMageFightClock();
     currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
     SC_PHASE("DoNextAction.afterEngine", bot ? bot->GetName().c_str() : "(null)");
 

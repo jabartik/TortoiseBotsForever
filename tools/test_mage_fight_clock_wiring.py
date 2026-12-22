@@ -18,10 +18,15 @@ class MageFightClockWiringTest(unittest.TestCase):
             self.assertNotIn("GetCombatStartTime", text, name)
             self.assertIn("MageAreaOpenerOver()", text, name)
 
-    def test_clock_is_touched_on_engage_and_in_combat_ticks(self):
+    def test_clock_is_touched_only_on_real_combat_every_update(self):
         text = (AI / "PlayerbotAI.cpp").read_text()
-        self.assertRegex(text, r"void PlayerbotAI::OnCombatStarted\(\)\s*\{\s*TouchMageFightClock\(\);")
-        self.assertRegex(text, r"BOT_STATE_COMBAT\]\)\s*TouchMageFightClock\(\);\s*currentEngine->DoNextAction")
+        # every UpdateAI, before any early return; the bot's own combat flag is the evidence
+        m = re.search(r"void PlayerbotAI::UpdateAI\(uint32 elapsed, bool minimal\)\s*\{.*?"
+                      r"if \(bot->IsAlive\(\) && bot->IsInCombat\(\)\)\s*TouchMageFightClock\(\);", text, re.S)
+        self.assertIsNotNone(m)
+        self.assertNotIn("return;", m.group(0).split("UpdateCharmedAllyAttackHold();")[0].split("UpdateAI(")[1])
+        # not from attack or pull orders (OnCombatStarted) nor from action selection (skipped during a channel)
+        self.assertEqual(text.count("TouchMageFightClock();"), 1)
 
     def test_pull_orders_do_not_restart_the_fight_clock(self):
         # Pull orders keep restamping "combat start time" (the pull window reads it);

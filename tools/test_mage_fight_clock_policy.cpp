@@ -64,6 +64,22 @@ int main()
         c.Touch(109);
         CHECK(c.start == 109);
     }
+    // An 8 s channel: the clock is touched on every update (not only on decision turns), so no restart.
+    {
+        MageFightClock c;
+        for (std::time_t t = 100; t <= 112; ++t)
+            c.Touch(t);
+        CHECK(c.start == 100);
+        CHECK(c.OpenerOver(112));
+    }
+    // A pre-combat approach never touches the clock: still closed at 15 s, opens 10 s after real combat starts.
+    {
+        MageFightClock c;
+        CHECK(!c.OpenerOver(115));
+        c.Touch(115);
+        CHECK(!c.OpenerOver(120));
+        CHECK(c.OpenerOver(126));
+    }
     // Never seen a fight: closed.
     {
         MageFightClock c;
