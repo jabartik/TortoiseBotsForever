@@ -834,25 +834,70 @@ fx::PathObs QueryPath(Ctx& c, Player* who, float x, float y, float z)
     return out;
 }
 
-// TortoiseBots.Run.HazardRest: whether the bot stands in, or within DungeonRun::kHazardRestEdgeYd of, a hostile damaging ground
-// effect (the same sensor the bots' own `avoid aoe` step-out reads: a creature's dynamic object or live ring; a player's, a pet's and
-// a friendly one never count), and where it can walk to be DungeonRun::kHazardRestClearYd outside the effect's edge: away from the
-// centre, on its own floor, over a complete navmesh path of a short length, clear of every other effect and of any living hostile
-// that has not been pulled (the aggro distance). Out of combat only (the caller). No point found: hazard set, hazardOutKnown false.
+// TortoiseBots.Run.HazardRest: the hostile damaging ground effects round a bot, as plain circles: a creature's dynamic object or live ring
+// (the sensor the bots' own `avoid aoe` step-out reads; a player's or pet's, and a friend's, never count) and a hostile creature that
+// carries a periodic ground-damage aura at its own feet (the invisible emitter of a cloud: Grobbulus' poison cloud shape,
+// AvoidAoeAction::AvoidTriggerNpc's rule over the same list and the same pure tests).
+void CollectHazardRestCircles(PlayerbotAI* memberAi, Player* bot, std::vector<ai::AoeHazardCircle>& out)
+{
+    ai::CollectDamagingDynObjHazards(memberAi, bot, out, true);
+    out.erase(std::remove_if(out.begin(), out.end(), [](ai::AoeHazardCircle const& c) { return c.friendlyCaster; }), out.end());
+    for (ObjectGuid const& guid : memberAi->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible triggers")->Get())
+    {
+        Unit* unit = memberAi->GetUnit(guid);
+        if (!unit || !unit->IsInWorld() || !unit->IsAlive() || unit->GetCharmerOrOwnerPlayerOrPlayerItself())
+            continue;
+        bool const selectable = !unit->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
+        for (AuraEffect const* effect : unit->GetAuraEffectsByType(SPELL_AURA_PERIODIC_TRIGGER_SPELL))
+        {
+            if (!effect || effect->GetEffIndex() >= MAX_EFFECT_INDEX)
+                continue;
+            SpellInfo const* spellProto = effect->GetSpellInfo();
+            if (!spellProto || effect->GetEffIndex() >= spellProto->GetEffects().size())
+                continue;
+            SpellInfo const* triggerProto = sSpellMgr->GetSpellInfo(
+                spellProto->GetEffects()[effect->GetEffIndex()].TriggerSpell, DIFFICULTY_NONE);
+            if (!triggerProto)
+                continue;
+            auto const& triggerEffects = triggerProto->GetEffects();
+            size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, triggerEffects.size());
+            for (size_t i = 0; i < effectCount; ++i)
+            {
+                SpellEffectInfo const& triggerEff = triggerEffects[i];
+                if (!ai::TriggerSpellMarksSpinHazard((int)triggerEff.Effect, (int)triggerEff.TargetA.GetTarget(),
+                        (int)triggerEff.TargetB.GetTarget(), selectable) &&
+                    !ai::TriggerSpellMarksGroundHazard((int)triggerEff.Effect, triggerProto->IsPositiveEffect(uint8(i)), selectable))
+                    continue;
+                SpellRadiusEntry const* radiusEntry = triggerEff.TargetARadiusEntry;
+                float const radius = radiusEntry ? radiusEntry->Radius : 0.0f;
+                if (!ai::IsAvoidableAoeRadius(radius))
+                    continue;
+                ai::AoeHazardCircle circle{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), radius};
+                circle.spellId = spellProto->Id;
+                out.push_back(circle);
+                break;
+            }
+        }
+    }
+}
+
+// TortoiseBots.Run.HazardRest: whether the bot stands in, or within DungeonRun::kHazardRestEdgeYd of, a hostile damaging ground effect
+// (CollectHazardRestCircles), and where it can walk to be clear of it: points on two rings round the nearest effect's centre (8.5 and
+// 12.5 yd past its edge), the member's own bearing first and fanned out to both sides, each read for its floor, its complete navmesh walk,
+// its clearance from every effect and its slack past every unpulled hostile's real aggro reach (Creature::GetAttackDistance, with sight
+// and on the point's floor: HazardRestHostileSlack); DungeonRun::HazardRestPickPoint chooses. Out of combat only (the caller). No point:
+// hazard set, hazardOutKnown false.
 void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
 {
     if (!memberAi || !bot || !bot->IsAlive() || !bot->GetMap())
         return;
     std::vector<ai::AoeHazardCircle> circles;
-    ai::CollectDamagingDynObjHazards(memberAi, bot, circles, true);
+    CollectHazardRestCircles(memberAi, bot, circles);
     ai::AoeHazardCircle const* closest = nullptr;
     float nearDist = 0.0f;
     for (ai::AoeHazardCircle const& circle : circles)
     {
-        float const dx = circle.x - bot->GetPositionX();
-        float const dy = circle.y - bot->GetPositionY();
-        float const dz = circle.z - bot->GetPositionZ();
-        float const dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        float const dist = fx::Dist3(circle.x, circle.y, circle.z, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         if (circle.radius <= 0.0f || dist >= circle.radius + DungeonRun::kHazardRestEdgeYd)
             continue;
         if (!closest || dist - circle.radius < nearDist - closest->radius)
@@ -866,64 +911,104 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
     m.hazard = true;
     m.hazardSpell = closest->spellId;
     m.hazardDistYd = nearDist;
-    // The walk-out point: on the ring DungeonRun::kHazardRestClearYd + 0.5 yd outside the edge, nearest the bot's own bearing first,
-    // then fanned out to both sides. Each point is judged on the bot's floor, against every effect, over its navmesh path and against
-    // the unpulled hostiles; the first that passes is the answer.
-    float const ringYd = closest->radius + DungeonRun::kHazardRestClearYd + 0.5f;
     float bearing = std::atan2(bot->GetPositionY() - closest->y, bot->GetPositionX() - closest->x);
     if (nearDist < 0.5f)
         bearing = bot->GetOrientation(); // on the centre: no bearing from it, any heading is away
-    std::list<ObjectGuid> const& hostiles =
-        memberAi->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets")->Get();
+    // The unpulled hostiles: alive, not yet in a fight, with the reach they aggro this bot from.
+    struct Idle { Creature* unit; float reach; };
+    std::vector<Idle> idle;
+    for (ObjectGuid const& guid : memberAi->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets")->Get())
+    {
+        Unit* unit = memberAi->GetUnit(guid);
+        if (!unit || unit == bot || !unit->IsAlive() || unit->GetVictim() || !unit->IsCreature())
+            continue;
+        Creature* const creature = static_cast<Creature*>(unit);
+        idle.push_back({creature, creature->GetAttackDistance(bot)});
+    }
     WorldPosition const from(bot);
     constexpr float kFanRad = 20.0f * 3.14159265f / 180.0f;
-    constexpr float kMaxWalkYd = 45.0f;
-    for (int k = 0; k < 19; ++k)
-    {
-        int const step = (k + 1) / 2;
-        float const heading = bearing + (k % 2 == 0 ? 1.0f : -1.0f) * float(step) * kFanRad;
-        float const x = closest->x + ringYd * std::cos(heading);
-        float const y = closest->y + ringYd * std::sin(heading);
-        float z = 0.0f;
-        if (!WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), x, y, bot->GetPositionZ(), z))
-            continue;
-        bool clear = true;
-        for (ai::AoeHazardCircle const& circle : circles)
-            if (ai::InsideAoeHazard(ai::AoeHazardCircle{circle.x, circle.y, circle.z, circle.radius + 2.0f}, x, y, z))
-            {
-                clear = false;
-                break;
-            }
-        if (!clear)
-            continue;
-        for (ObjectGuid const& guid : hostiles)
+    float const rings[2] = {closest->radius + DungeonRun::kHazardRestClearYd + 0.5f,
+        closest->radius + DungeonRun::kHazardRestClearYd + 4.5f};
+    std::vector<DungeonRun::HazardRestCandidate> points;
+    for (float const ringYd : rings)
+        for (int k = 0; k < 19; ++k)
         {
-            Unit* unit = memberAi->GetUnit(guid);
-            if (!unit || !unit->IsAlive() || unit == bot || unit->GetVictim())
-                continue;
-            if (unit->GetDistance2d(x, y) < sPlayerbotAIConfig.aggroDistance)
+            int const step = (k + 1) / 2;
+            float const heading = bearing + (k % 2 == 0 ? 1.0f : -1.0f) * float(step) * kFanRad;
+            DungeonRun::HazardRestCandidate c;
+            c.x = closest->x + ringYd * std::cos(heading);
+            c.y = closest->y + ringYd * std::sin(heading);
+            c.floorOk = WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), c.x, c.y, bot->GetPositionZ(), c.z);
+            c.cloudClearYd = 1000.0f;
+            if (c.floorOk)
             {
-                clear = false;
-                break;
+                for (ai::AoeHazardCircle const& circle : circles)
+                    c.cloudClearYd = std::min(c.cloudClearYd, fx::Dist3(circle.x, circle.y, circle.z, c.x, c.y, c.z) - circle.radius);
+                for (Idle const& mob : idle)
+                {
+                    float const dx = mob.unit->GetPositionX() - c.x;
+                    float const dy = mob.unit->GetPositionY() - c.y;
+                    bool const sight = mob.unit->IsWithinLOS(c.x, c.y, c.z + 2.0f);
+                    c.hostileSlackYd = std::min(c.hostileSlackYd, DungeonRun::HazardRestHostileSlack(
+                        mob.reach, std::sqrt(dx * dx + dy * dy), mob.unit->GetPositionZ() - c.z, sight));
+                }
             }
+            points.push_back(c);
         }
-        if (!clear)
-            continue;
-        WorldPosition const to(bot->GetMapId(), x, y, z);
-        std::vector<WorldPosition> const route = from.getPathTo(to, bot);
-        if (!to.isPathTo(route))
-            continue;
-        float length = 0.0f;
-        for (size_t i = 1; i < route.size(); ++i)
-            length += route[i - 1].distance(route[i]);
-        if (length > kMaxWalkYd)
-            continue;
-        m.hazardOutKnown = true;
-        m.hazardOutX = x;
-        m.hazardOutY = y;
-        m.hazardOutZ = z;
-        return;
+    // The navmesh walk is read only for the points that could win (a path query is the dear read): first the clean points (clear of every
+    // effect by DungeonRun::kHazardRestLandYd and of every reach by the margin), then, if none had a walk, the fallback points; at most
+    // 6 reads a pass, in the order built (the member's own bearing first). A point whose walk fails drops out.
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        int tries = 0;
+        bool found = false;
+        for (DungeonRun::HazardRestCandidate& c : points)
+        {
+            bool const clean = c.cloudClearYd >= DungeonRun::kHazardRestLandYd && c.hostileSlackYd >= DungeonRun::kHazardRestAggroMarginYd;
+            if (!c.floorOk || c.pathOk || c.cloudClearYd < 0.5f || c.hostileSlackYd <= 0.0f || (pass == 0) != clean)
+                continue;
+            if (++tries > 6)
+                break;
+            WorldPosition const to(bot->GetMapId(), c.x, c.y, c.z);
+            std::vector<WorldPosition> const route = from.getPathTo(to, bot);
+            c.pathOk = to.isPathTo(route);
+            c.pathLenYd = 0.0f;
+            for (size_t k = 1; c.pathOk && k < route.size(); ++k)
+                c.pathLenYd += route[k - 1].distance(route[k]);
+            // The walk itself, not only its end: every vertex of the route and a sample every 3 yd between them against each idle
+            // hostile's real reach (same sight and floor test as the end point), so a route that bends past a pack is no way out.
+            c.routeSlackYd = c.hostileSlackYd;
+            for (size_t k = 0; c.pathOk && k < route.size(); ++k)
+            {
+                size_t const pieces = k == 0 ? 1 : size_t(std::max(1.0f, std::ceil(route[k - 1].distance(route[k]) / 3.0f)));
+                for (size_t q = 1; q <= pieces; ++q)
+                {
+                    float const t = float(q) / float(pieces);
+                    float const px = k == 0 ? route[0].getX() : route[k - 1].getX() + (route[k].getX() - route[k - 1].getX()) * t;
+                    float const py = k == 0 ? route[0].getY() : route[k - 1].getY() + (route[k].getY() - route[k - 1].getY()) * t;
+                    float const pz = k == 0 ? route[0].getZ() : route[k - 1].getZ() + (route[k].getZ() - route[k - 1].getZ()) * t;
+                    for (Idle const& mob : idle)
+                    {
+                        float const dx = mob.unit->GetPositionX() - px;
+                        float const dy = mob.unit->GetPositionY() - py;
+                        c.routeSlackYd = std::min(c.routeSlackYd, DungeonRun::HazardRestHostileSlack(
+                            mob.reach, std::sqrt(dx * dx + dy * dy), mob.unit->GetPositionZ() - pz, mob.unit->IsWithinLOS(px, py, pz + 2.0f)));
+                    }
+                }
+            }
+            found = found || (c.pathOk && c.pathLenYd <= DungeonRun::kHazardRestMaxWalkYd &&
+                c.routeSlackYd >= DungeonRun::kHazardRestAggroMarginYd);
+        }
+        if (found)
+            break;
     }
+    int const pick = DungeonRun::HazardRestPickPoint(points);
+    if (pick < 0)
+        return;
+    m.hazardOutKnown = true;
+    m.hazardOutX = points[size_t(pick)].x;
+    m.hazardOutY = points[size_t(pick)].y;
+    m.hazardOutZ = points[size_t(pick)].z;
 }
 
 // ---- a member's own way back to the lead bot (MemberFact::pathToLead/pathLenYd/pathLeadKind) ----

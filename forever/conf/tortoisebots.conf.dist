@@ -1882,14 +1882,16 @@ TortoiseBots.Run.PackMopUp = 1
 
 #
 #    TortoiseBots.Run.HazardRest
-#        Description: Out of combat, a member that stands in, or within 3 yd of, a hostile damaging ground effect (a
-#                     creature's poison cloud, a ring on the floor; a friendly or own effect never counts) stops the run's
-#                     rest: no rest starts and a running one is suspended (it stays owed) while that member walks to a point
-#                     at least 8 yd clear of the effect, away from its centre, on its own floor, over a complete path and
-#                     clear of any other pack. The party rests when the member stands clear, or after 25 s whatever the
-#                     member's state (event "hazard-rest": member, spell, distance). The rest order is party-wide, so the
-#                     others rest once the walker is clear. A fight changes nothing here. Re-read by .reload config; a
-#                     running run uses the new value on its next tick.
+#        Description: A member that is not itself in combat and stands in, or within 3 yd of, a hostile damaging ground
+#                     effect (a creature's poison cloud or ring on the floor, or a creature's periodic ground aura; a friend's
+#                     or player's effect never counts) is walked, in every phase of the run, to a point at least 4 yd clear of
+#                     every such effect, away from its centre, on its own floor, over a complete walk of at most 45 yd and
+#                     outside the real aggro reach (with sight, on the same floor) of every unpulled hostile; with no such
+#                     point, the farthest one still outside every effect and every reach. Meanwhile no rest starts and a
+#                     running rest is suspended (it goes on to its end lines once the member stands clear), when the rest is
+#                     owed. No point at all: the party rests where it stands at once. The walks stop after 25 s. Event
+#                     "hazard-rest" (member, spell, distance, or "no clear point"). A player-led run is not held. Re-read by
+#                     .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
 

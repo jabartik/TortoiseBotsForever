@@ -66,6 +66,9 @@ namespace ai
         // The spell that lays it (a dynamic object's or ring's own spell id), 0 when the reader does not know it.
         // Only the run's hazard rest names it in its event; no circle test reads it.
         unsigned spellId = 0;
+        // Its caster is a friend of the reader (a dynamic object or ring a friendly creature or player laid). Only the run's hazard rest
+        // reads it (an own side's effect never holds a rest); no circle test does.
+        bool friendlyCaster = false;
     };
 
     // Implicit target pair of an effect that hits enemies around its source
