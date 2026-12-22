@@ -60,7 +60,7 @@ inline HireDeletionDecision DecideHireDeletion(bool hireLedgerRow, bool accountI
 // DeleteUnclaimed (a hire that never came up, TbHireProvision.cpp) and Dismiss / BotMgr::OnPlayerLogout (the party leave
 // at the logout, before any of this).
 constexpr int kDeletionSettleSeconds = 2;
-constexpr int kDeletionExtraWorkerWaitSeconds = 5;
+constexpr int kDeletionExtraWorkerWaitSeconds = 60; // a write queued on another worker is long done by then; costs nothing
 constexpr int kDeletionHoldRetrySeconds = 30;
 // A hold (the hire still sits in a party of others and taking him out could disband it) ends after this long counted from
 // dismissed_at, which the ledger keeps over a restart: after it he leaves the party as any member would.

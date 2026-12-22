@@ -95,6 +95,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // PickRepopEntrance: the door of a release inside a dungeon
 #endif
+#include <limits>
 #include <cmath>
 #include <algorithm>
 #include <chrono>
@@ -1219,7 +1220,9 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     // group row of the OLD character must not name the new one (#1314), so the lifecycle drops them before it exists.
     ObjectGuid::LowType const newGuid = sObjectMgr->GetGenerator<HighGuid::Player>().Generate();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
+    // The ledger keys are 32 bit: a larger guid must not be cut to the number of another character.
+    if (newGuid <= std::numeric_limits<uint32_t>::max())
+        HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
 #endif
     if (!player->Create(newGuid, &info))
         return "the core refused to create it";

@@ -171,7 +171,7 @@ static void TestNormalDismissalWalk()
     CHECK(DecideDeletionStep(f) == DeletionAction::DropLedger);
 }
 
-// Waterys on 37f1bb8bcb, HIGH 1: with two database workers the cached "no row" can be older than a late INSERT. Directly
+// Review of 37f1bb8bcb, HIGH 1: with two database workers the cached "no row" can be older than a late INSERT. Directly
 // before the delete the row is read once more, synchronously: a row of a live party is never deleted over.
 static void TestLateRowAfterCachedZero()
 {
@@ -192,7 +192,7 @@ static void TestLateRowAfterCachedZero()
     CHECK(DecideDeletionStep(f) == DeletionAction::DropStaleRow);
 }
 
-// Waterys, HIGH 2: a stale ledger row of a reused guid. An active claim always wins, in every phase.
+// Review, HIGH 2: a stale ledger row of a reused guid. An active claim always wins, in every phase.
 static void TestActiveClaimWins()
 {
     DeletionPhase const phases[] = { DeletionPhase::Settle, DeletionPhase::Read, DeletionPhase::Verify };
@@ -213,7 +213,7 @@ static void TestActiveClaimWins()
     CHECK(DecideDeletionStep(f) == DeletionAction::DropLedger);
 }
 
-// Waterys, MEDIUM: a hold that never ends. 24 h after dismissed_at he leaves the party as any member would.
+// Review, MEDIUM: a hold that never ends. 24 h after dismissed_at he leaves the party as any member would.
 static void TestHoldHasAnEnd()
 {
     int64_t const dismissedAt = 1'000'000;

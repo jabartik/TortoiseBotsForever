@@ -52,7 +52,7 @@ public:
     // queued before), or the character is provably deleted already.
     bool EnsureDeletionIntent(ObjectGuid botGuid, char const* reason);
 
-    // Issue #1314 (Waterys, HIGH 2): the core hands a guid out again once its character was deleted, so a stale ledger row,
+    // Issue #1314 (review, HIGH 2): the core hands a guid out again once its character was deleted, so a stale ledger row,
     // a queued deletion or a cached group row of the OLD character can name the NEW one. Called as soon as the creation
     // knows the new guid, before the character exists: drops all three for it (an active hire is never touched).
     void OnCharacterGuidAllocated(uint32_t guidLow);

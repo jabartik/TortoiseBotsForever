@@ -98,7 +98,17 @@ def main():
           "a Wait returns not done (a Wait turned into a break would fall into the checks)")
     check("kDeletionExtraWorkerWaitSeconds" in process_body and "CharacterDatabase.WorkerThreads" in lifecycle,
           "more than one database worker adds the fixed wait after the answer")
-    # Waterys on 37f1bb8bcb. HIGH 1: directly before the delete one synchronous read of the group row (the cached "no row" can
+    policy = read("runtime/policy/hire/HireDeletionPolicy.h")
+    wait = int(policy.split("constexpr int kDeletionExtraWorkerWaitSeconds = ", 1)[1].split(";", 1)[0])
+    check(wait >= 60, "that wait is long enough for a write another database worker is late with (60 s)")
+    limit = "std::numeric_limits<uint32_t>::max()"
+    claim_body = lifecycle.split("bool HireLifecycle::Claim(", 1)[1].split("INSERT INTO `tb_hire`", 1)[0]
+    check(claim_body.index("botGuid.GetCounter() > " + limit) < claim_body.index("static_cast<uint32_t>(botGuid.GetCounter())"),
+          "a guid above 32 bit is refused before it is cut to a ledger key")
+    creation = read("forever/src/TbBotMgr.cpp")
+    check(creation.index("newGuid <= " + limit) < creation.index("OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid))"),
+          "a guid above 32 bit never clears another character's end")
+    # Review of 37f1bb8bcb, HIGH 1: directly before the delete one synchronous read of the group row (the cached "no row" can
     # be older than a late INSERT with two database workers). It goes through the guarded store helper like the neighbouring
     # characters / auctionhouse / guild reads ("the core asks the same one line later", Player::DeleteFromDB), is counted
     # here as the one extra synchronous read, and sits between the ownership checks and the delete.

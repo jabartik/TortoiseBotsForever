@@ -35,6 +35,7 @@
 #include "QueryCallback.h"
 #include "WorldSession.h"
 
+#include <limits>
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
@@ -220,6 +221,8 @@ bool HireLifecycle::Claim(ObjectGuid botGuid, ObjectGuid masterGuid, uint32_t ow
 {
     if (botGuid.IsEmpty() || masterGuid.IsEmpty() || !ownerAccountId || !characterAccountId)
         return false;
+    if (botGuid.GetCounter() > std::numeric_limits<uint32_t>::max())
+        return false; // the ledger keys are 32 bit: never record (and later delete) a cut number
     uint32_t const botGuidLow = static_cast<uint32_t>(botGuid.GetCounter());
     if (m_hired.find(botGuidLow) != m_hired.end())
         return false;
@@ -238,7 +241,7 @@ bool HireLifecycle::Claim(ObjectGuid botGuid, ObjectGuid masterGuid, uint32_t ow
     }
 
     // The core hands a guid out again after its character was deleted, so a row of the OLD character can still be here
-    // (a crash between the deletion and the ledger cleanup): the insert overwrites it completely (#1314, Waterys).
+    // (a crash between the deletion and the ledger cleanup): the insert overwrites it completely (#1314).
     long long const hiredAt = static_cast<long long>(time(nullptr));
     std::string const insert =
         "INSERT INTO `tb_hire` (`character_guid`, `master_guid`, `owner_account_id`, `character_account_id`, "
@@ -953,7 +956,7 @@ bool HireLifecycle::RecoverStaleHires()
             continue;
         // After a start no old write is pending any more (the creation settle time does not apply): a ledger row whose
         // character does not exist is stale and goes at once, before the guid can be handed out again. COUNT(*) always
-        // answers, so a failed read removes nothing and the row is queued as before (#1314, Waterys).
+        // answers, so a failed read removes nothing and the row is queued as before (#1314).
         QueryResult const there = TbCharStore::Query("SELECT COUNT(*) FROM `characters` WHERE `guid` = " + std::to_string(guidLow));
         if (there && there->Fetch()[0].GetUInt64() == 0)
         {
