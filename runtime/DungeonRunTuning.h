@@ -136,6 +136,7 @@ struct RunTuning
     float torchBodyMarginYd = 8.0f;                      // TortoiseBots.Run.TorchBodyMarginYd (8 = kLiveHostileMarginYd: the old veto; only loot rows a later open needs read it)
     bool respawnedPackClears = false;                    // TortoiseBots.Run.RespawnedPackClears (off: a respawned unit of the row holds it again)
     std::uint32_t pullStepCapMs = 0;                     // TortoiseBots.Run.PullStepCapSec (0: off)
+    bool ledgeHold = false;                              // TortoiseBots.Run.LedgeHold (off: a plan row's ledge line holds nothing; on: the stand leash's give-up never releases a ledge row)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -162,7 +163,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
         a.packMopUp == b.packMopUp && a.crewSweepInsideRadius == b.crewSweepInsideRadius && a.gossipWaitCountsFight == b.gossipWaitCountsFight && a.questLootTooFarNext == b.questLootTooFarNext &&
-        a.postClearTetherYd == b.postClearTetherYd && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
+        a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
         a.pullStepCapMs == b.pullStepCapMs;
 }

@@ -2753,6 +2753,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     SuperviseFightTether(bot, ai, leashWalked);
     // #1265: a chase of a unit beyond the current row's ledge line is ended (the reach holds it too).
     ai::LedgeHoldSupervise(ai, bot);
+    // #1265 round 4: the net over the real motion of the member and his pet (the spline each really has), at the AI tick's rate.
+    ai::LedgeHoldNet(ai, bot);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's
     // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:507-534)
