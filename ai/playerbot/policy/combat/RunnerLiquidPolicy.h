@@ -265,6 +265,9 @@ namespace ai
         void Clear() { count = next = 0; }
     };
 
+    // Two ways within this of each other are equal: the one found first stands (the ring's order, the party's side first).
+    constexpr float kExitWayTieYd = 0.5f;
+
     // The leave-the-magma exit search: of the dry, visible floor points in rings of 3, 6, ... 21 yd (within kDryExitWideBandYd of the bot's
     // height) the one with the shortest REAL way wins, not the nearest in a straight line: a shore 6 yd off can be 38 yd of magma away by
     // foot. `wayYd(x, y, z)` answers the length of the way there, or less than 0 when the way is refused (ExitWayYd: the run's exit judge).
@@ -299,7 +302,7 @@ namespace ai
                 }
                 ++queries;
                 float const way = wayYd(ring[i].x, ring[i].y, ring[i].z);
-                if (way >= 0.0f && (!found || way < best))
+                if (way >= 0.0f && (!found || way < best - kExitWayTieYd))
                 {
                     found = true;
                     best = way;
