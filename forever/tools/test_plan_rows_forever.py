@@ -34709,6 +34709,7 @@ def main():
                       ('every plan move_hop_exact follows an exact move', test_every_hop_exact_has_exact_launch),
                       ('lbrs lbrsscout0 step 2 plain pull 1222', test_lbrs_lbrsscout0_s2_plain_pull_1222),
                       ('lbrs lbrsscout0 step 55/58 ledge design 1222', test_lbrs_lbrsscout0_s55_58_ledge_design_1222),
+                      ('lbrs ledge line v3 steps 53-58 design 1222', test_lbrs_ledge_line_v3_1265),
                       ('lbrs lbrsscout0 step 58 9098 entries 1222', test_lbrs_lbrsscout0_s58_9098_entries_1222)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
@@ -36159,6 +36160,69 @@ def test_lbrs_lbrsscout0_s58_9098_entries_1222():
     if old9098 and new9098 and any(str(new9098[0].get(c)) != str(old9098[0].get(c)) for c in ('x', 'y', 'z', 'role', 'comment')):
         problems.append('leg 0 seq 58 unit 9098 changed a column other than idx')
     _lbrs_lbrsscout0_structure(problems, name, text, base, base_units, rows, units)
+    return problems
+
+
+LBRS_LEDGE_V3_MIG = os.path.join(ROOT, 'sql', 'world',
+                                '2026_12_22_07_tortoisebots_plan_lower_blackrock_spire_ledge_line_v3.sql')
+LBRS_LEDGE_V3_LINE = '16 -577 37 -592'
+LBRS_LEDGE_V3_OLD = '16 -576 29 -589'
+LBRS_LEDGE_V3_ROWS = {53: 'move', 54: 'move', 55: 'pull', 56: 'rest', 57: 'move', 58: 'pull'}
+
+
+def test_lbrs_ledge_line_v3_1265():
+    """Lower Blackrock Spire leg 0 seq 53-58 (steps 53-58, TBF #1265 ledge hold v3, DESIGN, live check pending): the ledge
+    line '16 -577 37 -592' is set on all six rows (the pull rows 55 and 58 held '16 -576 29 -589' before; the move rows 53,
+    54, 57 and the rest row 56 held none: the loader and the hold read the column of any row kind), and seq 59-61 (the hop
+    west) keep none. Red first: before the migration only 55 and 58 hold the old line; after it all six hold the new one,
+    nothing but the ledge column changes, the counts are 428 steps, 119 pull groups, 364 unit rows, the migration is one
+    transaction and idempotent."""
+    name = os.path.basename(LBRS_LEDGE_V3_MIG)
+    if not os.path.exists(LBRS_LEDGE_V3_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(LBRS_LEDGE_V3_MIG, encoding='utf-8').read()
+    base, base_units = final_plan('lower_blackrock_spire', upto=LBRS_HOP_MIG)
+    rows, units = final_plan('lower_blackrock_spire', upto=LBRS_LEDGE_V3_MIG)
+    for seq, kind in sorted(LBRS_LEDGE_V3_ROWS.items()):
+        b, r = base.get((0, seq)), rows.get((0, seq))
+        want_old = LBRS_LEDGE_V3_OLD if seq in (55, 58) else None
+        if b is None or b['kind'] != kind or b.get('ledge') != want_old:
+            problems.append(f'red-first: before the migration leg 0 seq {seq} is {b!r}, not a {kind} row holding {want_old!r}')
+        if r is None or r['kind'] != kind or r.get('ledge') != LBRS_LEDGE_V3_LINE:
+            problems.append(f'leg 0 seq {seq} ledge is {None if r is None else r.get("ledge")!r}, not {LBRS_LEDGE_V3_LINE}')
+        elif b is not None and any(str(r.get(c)) != str(b.get(c)) for c in r if c != 'ledge'):
+            problems.append(f'leg 0 seq {seq} changed a column other than ledge')
+    for seq in (59, 60, 61):
+        r = rows.get((0, seq))
+        if r is None or r.get('ledge') is not None:
+            problems.append(f'leg 0 seq {seq} (the hop west) holds a ledge line: {None if r is None else r.get("ledge")!r}')
+    others = [k for k in sorted(set(base) | set(rows)) if k not in {(0, s) for s in LBRS_LEDGE_V3_ROWS} and base.get(k) != rows.get(k)]
+    if others:
+        problems.append(f'rows other than leg 0 seq 53-58 changed: {others[:4]}')
+    if sorted(map(repr, base_units)) != sorted(map(repr, units)):
+        problems.append('a unit row changed')
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (8, 428, 119, 364):
+        problems.append(f'plan counts are {counts}, not (8, 428, 119, 364)')
+    if header_counts(LBRS_LEDGE_V3_MIG, 'lower_blackrock_spire') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    if 'design, live check pending' not in text.lower():
+        problems.append("the migration does not mark the ledge line 'DESIGN, live check pending'")
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'SET `(?!ledge`)\w+` =', code) or re.search(r'(?m)^(DELETE|INSERT)\b', code):
+        problems.append('the migration changes more than the ledge column')
+    got, got_units = apply_migration(base, base_units, text, 'lower_blackrock_spire', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
     return problems
 
 
