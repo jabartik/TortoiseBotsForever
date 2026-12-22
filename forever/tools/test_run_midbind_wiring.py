@@ -54,8 +54,8 @@ class MidBindWiring(unittest.TestCase):
     def test_the_read_counts_unseen_units_and_the_done_boss_state(self):
         src = text("forever/src/host/run/TbRunMidBind.cpp")
         self.assertIn("out.unseen = !map->IsGridLoaded(", src)
-        self.assertIn("script->GetBossState(boss) == DONE", src)
-        self.assertIn("midbind::PackState(anyAlive, anyDead, anyUnseen, encounterDone)", src)
+        self.assertIn("EncounterState const state = script->GetBossState(boss);", src)
+        self.assertIn("midbind::PackState(anyAlive, anyDead, anyUnseen, record)", src)
         self.assertIn("midbind::ReadlessState(step.kind, step.entry)", src)
 
     def test_conf_docs_and_changelog(self):

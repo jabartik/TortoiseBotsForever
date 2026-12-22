@@ -1682,8 +1682,8 @@ TortoiseBots.Run.TetherIdleGuard = 0
 #        Description: `.bot run start` with no `from` and no `until` words, on a lead that already stands in the plan's
 #                     instance, reads the plan's steps from the live world and starts at the first step that still has
 #                     a living enemy or an unopened object. What cannot be seen because that part of the map is not loaded
-#                     counts as living unless the instance holds its respawn time; a boss the instance reads done is
-#                     cleared; plain move and rest rows are never the start. The party replays the plan's own move
+#                     counts as living unless the instance holds its respawn time; a boss follows the instance's encounter
+#                     state (done is cleared, not done is living); plain move and rest rows are never the start. The party replays the plan's own move
 #                     points from the nearest walked point after the last portal to that step (always when the step is
 #                     more than 60 yards from the lead); the start distance check measures to that point. A player-led
 #                     run starts at that step with the earlier steps done. The answer reads "starting at step N of M:

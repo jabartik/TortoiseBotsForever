@@ -106803,12 +106803,12 @@ static void TestMidBindReadRules()
     namespace MB = TortoiseBots::run::midbind;
     using S = MB::StepState;
     auto const npos = static_cast<std::size_t>(-1);
-    CHECK(MB::PackState(true, false, false, false) == S::Live);
-    CHECK(MB::PackState(false, true, false, false) == S::Done);
-    CHECK(MB::PackState(false, false, false, false) == S::Unknown);
-    CHECK(MB::PackState(false, true, true, false) == S::Live);
-    CHECK(MB::PackState(false, false, true, false) == S::Live);
-    CHECK(MB::PackState(true, false, true, true) == S::Done);
+    CHECK(MB::PackState(true, false, false) == S::Live);
+    CHECK(MB::PackState(false, true, false) == S::Done);
+    CHECK(MB::PackState(false, false, false) == S::Unknown);
+    CHECK(MB::PackState(false, true, true) == S::Live);
+    CHECK(MB::PackState(false, false, true) == S::Live);
+    CHECK(MB::PackState(true, false, true, MB::BossRecord::Done) == S::Done);
     CHECK(MB::EncounterNamed("Lady Sarevess", "lady sarevess"));
     CHECK(!MB::EncounterNamed("Lady Sarevess", "Gelihast"));
     CHECK(!MB::EncounterNamed("", ""));
@@ -106852,6 +106852,9 @@ static void TestMidBindReadRules()
         near.result = TortoiseBots::run::UnitResult::Missing;
         CHECK(MB::ReadableSpawn(near) == 0u);
     }
+    // A boss encounter the instance reads not done is living, dead rows or no spawn at all.
+    CHECK(MB::PackState(false, false, false, MB::BossRecord::NotDone) == S::Live);
+    CHECK(MB::PackState(false, true, false, MB::BossRecord::NotDone) == S::Live);
     CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
 }
 

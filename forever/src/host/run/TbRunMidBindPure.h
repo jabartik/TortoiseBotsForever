@@ -40,6 +40,9 @@ struct StartPick
 // A start farther than this from the lead is walked to along the plan's move rows, not ordered straight.
 constexpr float kDirectStartYd = 60.0f;
 
+// What the instance says of a boss step's encounter; None = no encounter of that name, or nothing recorded yet.
+enum class BossRecord : std::uint8_t { None, Done, NotDone };
+
 // The spawn a plan row is read from: every match but Missing, a `near` one too (0 = the row reads nothing).
 inline std::uint32_t ReadableSpawn(UnitCheck const& check)
 {
@@ -47,12 +50,13 @@ inline std::uint32_t ReadableSpawn(UnitCheck const& check)
 }
 
 // A pack or boss step from its own unit rows. A unit that cannot be seen (its part of the map is not loaded and the
-// instance holds no respawn time for it) counts as living; a boss state the instance reads done decides over the rows.
-inline StepState PackState(bool anyAlive, bool anyDead, bool anyUnseen, bool encounterDone)
+// instance holds no respawn time for it) counts as living. A boss step's encounter decides over the rows: done is
+// cleared, not done is living, with or without a spawn.
+inline StepState PackState(bool anyAlive, bool anyDead, bool anyUnseen, BossRecord boss = BossRecord::None)
 {
-    if (encounterDone)
+    if (boss == BossRecord::Done)
         return StepState::Done;
-    if (anyAlive || anyUnseen)
+    if (boss == BossRecord::NotDone || anyAlive || anyUnseen)
         return StepState::Live;
     return anyDead ? StepState::Done : StepState::Unknown;
 }
