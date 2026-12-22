@@ -59,6 +59,7 @@ DEFAULTS = {
     "StandPullBodyAfterLap": "0",
     "PackMopUp": "1",
     "CrewSweepInsideRadius": "0",
+    "GossipWaitCountsFight": "0",
 }
 
 

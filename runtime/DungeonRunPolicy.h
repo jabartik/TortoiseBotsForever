@@ -1482,6 +1482,7 @@ static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreU
 static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
 static_assert(RunTuning{}.postClearTetherYd == 0.0f, "TortoiseBots.Run.PostClearTetherYd default is off");
 static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
+static_assert(RunTuning{}.gossipWaitCountsFight == false, "TortoiseBots.Run.GossipWaitCountsFight default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -41450,6 +41451,20 @@ inline void RitualStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t 
         Pause(r, what + ": the bots are free again but the ritual gave no answer (.bot run resume tries it again)");
 }
 
+// The wait-for-NPC clock (#1008): real elapsed time since the first refusal, while the lead bot stands within
+// kGossipWalkYd of the step's point and no approach walk is under way (#1064: an approach walk, or the walk back after a
+// wipe, does not spend the row's timeout). Fight ticks return before GossipStep, so off (today) only GossipStep ticks it;
+// with TortoiseBots.Run.GossipWaitCountsFight on TickBody ticks every running tick (a fight spends it too, and a fight
+// that interrupts an approach is no longer that walk) and GossipStep leaves the tick to TickBody.
+inline void GossipNoNpcClockTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt)
+{
+    if (!r.gossipNoNpcSince)
+        return;
+    bool const walking = r.phase == Phase::Walk && !(Tuning().gossipWaitCountsFight && f.anyInCombat);
+    if (!walking && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kGossipWalkYd)
+        r.gossipNoNpcMs += dt;
+}
+
 // gossip: the lead bot talks to creature `entry` and picks option `param` (the
 // commander's `cmd gossip <entry> <bot> <option>`: the bot walks to the nearest
 // living NPC of the entry within 40 yd of itself, talks to it and picks the
@@ -41474,10 +41489,10 @@ inline void GossipStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t 
     // stands within kGossipWalkYd of the step's point and no approach is under way (#1064): an approach walk (also a hop: a walk
     // whose point is an intermediate hop, continued by ApproachHop), or the walk back after a wipe, does not spend the row's
     // timeout. A walk or hop that arrives leaves the Walk phase (ApproachHop and the walk below), so a busy carrier cannot freeze
-    // the clock on a stale phase.
-    bool const walking = r.phase == Phase::Walk;
-    if (r.gossipNoNpcSince && !walking && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kGossipWalkYd)
-        r.gossipNoNpcMs += dt;
+    // the clock on a stale phase. With TortoiseBots.Run.GossipWaitCountsFight on, TickBody ticks the clock every running tick
+    // (fight ticks reach no step rule), so it is not ticked a second time here.
+    if (!Tuning().gossipWaitCountsFight)
+        GossipNoNpcClockTick(r, f, s, dt);
     // One deadline from the first refusal, whatever the step is doing: a retry in flight that nobody answers, a busy carrier and the gaps
     // between orders all run into it (an answer that arrives this tick is read first: a refusal goes through GossipWaitForNpc, an ACK ends the step).
     if (r.gossipNoNpcSince && f.taskReply == 0 && r.gossipNoNpcMs >= s.timeoutS * 1000)
@@ -53157,6 +53172,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.note = DoneNote(r);
         return order;
     }
+    // TortoiseBots.Run.GossipWaitCountsFight: the wait-for-NPC clock counts a fight's ticks too (they return before
+    // GossipStep); GossipStep leaves its own tick to this one while the key is on.
+    if (Tuning().gossipWaitCountsFight && s->kind == PlanStepKind::Gossip)
+        GossipNoNpcClockTick(r, f, *s, dt);
     if (s->kind == PlanStepKind::Loot &&
         (r.corpses.count(s->entry) ||
             (r.lootStepCorpse.step == r.step && r.lootStepCorpse.entry == s->entry && r.lootStepCorpse.guid) ||

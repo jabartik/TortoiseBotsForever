@@ -128,6 +128,7 @@ struct RunTuning
     bool bodyPullAfterLap = false;                       // TortoiseBots.Run.StandPullBodyAfterLap (off: a body pull only arms inside the no-LOS band)
     bool packMopUp = true;                               // TortoiseBots.Run.PackMopUp (off: a far living pack unit the wait gave up on pauses the step)
     bool crewSweepInsideRadius = false;                  // TortoiseBots.Run.CrewSweepInsideRadius (off: a crew-guard row's 120 s reach tier pulls to radius + 8)
+    bool gossipWaitCountsFight = false;                  // TortoiseBots.Run.GossipWaitCountsFight (off: fight ticks spend none of the wait-for-NPC timeout)
     float postClearTetherYd = 0.0f;                      // TortoiseBots.Run.PostClearTetherYd (0: off)
 };
 
@@ -153,7 +154,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullAssistMarginYd == b.standPullAssistMarginYd && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
-        a.packMopUp == b.packMopUp && a.crewSweepInsideRadius == b.crewSweepInsideRadius &&
+        a.packMopUp == b.packMopUp && a.crewSweepInsideRadius == b.crewSweepInsideRadius && a.gossipWaitCountsFight == b.gossipWaitCountsFight &&
         a.postClearTetherYd == b.postClearTetherYd;
 }
 

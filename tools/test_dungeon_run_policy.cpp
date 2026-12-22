@@ -15364,6 +15364,89 @@ static void TestGossipWaitsForAnNpcOnItsWay()
         CHECK(r.note.find("came within 40 yd in 60 s") != std::string::npos);
     }
 
+    // TortoiseBots.Run.GossipWaitCountsFight (#1230/#1265): fight ticks return before GossipStep, so the clock spends none
+    // of the timeout while the party fights; on, the clock runs on every running tick (fight included) while the lead bot
+    // stands within kGossipWalkYd, and the pause comes when the timeout is spent.
+    {
+        struct FightClockGuard
+        {
+            bool saved;
+            explicit FightClockGuard(bool on) : saved(Tuning().gossipWaitCountsFight)
+            {
+                RunTuning tuned = Tuning();
+                tuned.gossipWaitCountsFight = on;
+                SetTuning(tuned);
+            }
+            ~FightClockGuard()
+            {
+                RunTuning tuned = Tuning();
+                tuned.gossipWaitCountsFight = saved;
+                SetTuning(tuned);
+            }
+        };
+        for (int on = 0; on <= 1; ++on)
+        {
+            FightClockGuard guard(on != 0);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            CHECK(order == "gossip 7607 Tanky 1");
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true; // no retry goes out: only the clock runs
+            f.anyInCombat = true;
+            for (int i = 0; i < 20; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.gossipNoNpcMs == (on ? 20000u : 0u)); // off: the fight spent none of the timeout
+            f.anyInCombat = false;
+            for (int i = 0; i < 20; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.gossipNoNpcMs == (on ? 40000u : 20000u));
+            CHECK(r.state == State::Running && !r.orderSent);
+        }
+        {
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.state == State::Running && r.gossipNoNpcMs == 60000u);
+            f.anyInCombat = false;
+            f.taskReply = 0;
+            Tick(r, f); // the fight-end tick reaches GossipStep and its deadline
+            CHECK(r.state == State::Paused && r.step == 0);
+            CHECK(r.note.find("came within 40 yd in 60 s") != std::string::npos);
+        }
+        {
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.leadX = 100.0f; // farther than kGossipWalkYd from the point at x=10: the fight spends nothing
+            f.anyInCombat = true;
+            for (int i = 0; i < 20; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.gossipNoNpcMs == 0u);
+        }
+    }
+
     // A hop that crosses inside the ring is still the approach (#1064 review): its walk points are intermediate, so the clock holds
     // through the hop; the remaining timeout runs only after the hop arrives and the Walk phase is left.
     {

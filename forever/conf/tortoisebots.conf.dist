@@ -1893,6 +1893,19 @@ TortoiseBots.Run.PackMopUp = 1
 TortoiseBots.Run.CrewSweepInsideRadius = 0
 
 #
+#    TortoiseBots.Run.GossipWaitCountsFight
+#        Description: On a gossip row that waits for a walking NPC (flag 4194304, Zul'Farrak's Weegli Blastfuse), the
+#                     real-time wait clock also counts the ticks the party spends in a fight. Off keeps today's rule:
+#                     fight ticks return before the step rule, so they spend none of the row's timeout. On, the clock
+#                     runs on every running tick while the lead bot stands within 30 yd of the row's point and no approach
+#                     walk is under way (a fight under way is no longer that walk), and the run pauses when the timeout is
+#                     spent. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.GossipWaitCountsFight = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Run.LedgeHold
