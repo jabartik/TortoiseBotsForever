@@ -2322,6 +2322,36 @@ static void TestRestCapExtend()
         CHECK(r.note.find("rest cap, the party still short") == 0);
         CHECK(r.note.find("it waited on to its 180 s hard cap while the party kept recovering") != std::string::npos);
     }
+    // The cap pause names the members under the ordinary lines; members over the lines are not named.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        shortParty(f);
+        f.minHealthPct = 100;
+        f.minHealerManaPct = 95;
+        f.minManaPct = 33;
+        MemberFact tank = Mem("Tanky", 0);
+        tank.healthPct = 100;
+        tank.manaPct = 100;
+        MemberFact healer = Mem("Healer", 2);
+        healer.healer = true;
+        healer.healthPct = 100;
+        healer.manaPct = 95;
+        MemberFact mage = Mem("Mage", 3);
+        mage.healthPct = 100;
+        mage.manaPct = 33;
+        MemberFact hunter = Mem("Hunter", 4);
+        hunter.healthPct = 100;
+        hunter.manaPct = 100;
+        f.members = {tank, healer, mage, hunter};
+        CHECK(Tick(r, f) == "rest");
+        Tick(r, f, kRestCapMs);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("short now: Mage 33 % mana") != std::string::npos);
+        CHECK(r.note.find("Tanky") == std::string::npos);
+        CHECK(r.note.find("Healer") == std::string::npos);
+        CHECK(r.note.find("Hunter") == std::string::npos);
+    }
 }
 
 // T1 through the tick: a rest fight whose tank leaves stay without a guard

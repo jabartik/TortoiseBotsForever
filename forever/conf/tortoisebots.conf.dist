@@ -1260,6 +1260,18 @@ TortoiseBots.Run.RestCapSec = 60
 TortoiseBots.Run.RestCapExtend = 1
 
 #
+#    TortoiseBots.Run.RestDrinkFirst
+#        Description: A mage resting to full with mana short and a drink in its bags drinks before conjuring food or
+#                     water or handing conjured items to the party: while it is seated on a meal, or resting to full
+#                     with mana short and a drink held, the conjure food, conjure water, give food and give water
+#                     triggers stay off. 0 keeps today's behaviour (conjuring and giving beat drinking). Read on use,
+#                     so .reload config applies it on the next check.
+#        Default:     0
+#
+
+TortoiseBots.Run.RestDrinkFirst = 0
+
+#
 #    TortoiseBots.Run.CorruptAbort
 #        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
 #                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around
