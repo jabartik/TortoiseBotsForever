@@ -64839,6 +64839,297 @@ static void TestStandPullShotAbortResetStep()
     CHECK(r.step == 2 && r.standShotAborts == 0);
 }
 
+// TortoiseBots.Run.StandPullAssistClear: hold a stand-pull shot while another eligible creature outside the authored
+// pack can assist the target now or at predicted impact, then pause after 120 s blocked.
+struct StandPullAssistGuard
+{
+    RunTuning saved;
+    StandPullAssistGuard() : saved(Tuning()) {}
+    ~StandPullAssistGuard() { SetTuning(saved); }
+};
+
+static void SetStandPullAssist(bool on, float margin = 0.5f)
+{
+    RunTuning tuned = Tuning();
+    tuned.standPullAssistClear = on;
+    tuned.standPullAssistMarginYd = margin;
+    SetTuning(tuned);
+}
+
+static DungeonPlan StandPullAssistPlan(bool noWalk = true)
+{
+    DungeonPlan plan;
+    plan.killFirst = {14750};
+    PlanStep stand = Step(PlanStepKind::Move, -12250.0f, -1497.5f, 132.8f);
+    stand.leg = 0;
+    std::uint32_t const flags = ai::kPlanFlagStandPull | ai::kPlanFlagStandPullAssistClear |
+        (noWalk ? ai::kPlanFlagStandPullNoWalk : 0u);
+    PlanStep pull = PullStep(-12259.0f, {11368, 14750}, flags);
+    pull.leg = 0;
+    pull.y = -1487.0f;
+    pull.z = kPatrolPullFloorZ;
+    pull.radius = 4.0f;
+    plan.steps = {stand, pull, Step(PlanStepKind::Move, 60)};
+    return plan;
+}
+
+static Facts StandPullAssistFacts(float dist, bool read, std::uint32_t count, std::uint64_t spawn = 20048766)
+{
+    Facts f = PatrolPullFacts(dist);
+    UnitFact& u = f.units.front();
+    u.spawnId = spawn;
+    u.assistRead = read;
+    u.assistCount = count;
+    if (count > 0)
+    {
+        StandAssistBlocker b;
+        b.handle = 0x1234;
+        b.spawnId = 20048767;
+        b.entry = 10485;
+        b.x = -12245.0f;
+        b.y = -1497.5f;
+        b.z = kPatrolPullFloorZ;
+        b.dist = 8.0f;
+        b.aheadMs = 0;
+        u.assistBlockers.push_back(b);
+    }
+    return f;
+}
+
+static void TestStandPullAssistClearHoldsAndFiresOnce()
+{
+    DungeonPlan plan = StandPullAssistPlan();
+    CHECK(ai::NormalizePlanStep(plan.steps[1]) == ai::PlanStepRefusal::None);
+    StandPullAssistGuard guard;
+    // Default off: the same blocked facts fire exactly as before.
+    SetStandPullAssist(false);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = StandPullAssistFacts(22.0f, true, 1);
+        CHECK(Tick(r, f) == "pullback 9");
+        CHECK(r.pulls == 1 && r.phase == Phase::AwaitPull && CountEvents(r, "stand-assist-hold") == 0);
+    }
+    SetStandPullAssist(true);
+    // Key on but a row without the flag: parity (no hold).
+    {
+        DungeonPlan plain = PatrolPullPlan();
+        Run r = Start(&plain, 1);
+        Facts f = StandPullAssistFacts(22.0f, true, 1);
+        CHECK(Tick(r, f) == "pullback 9");
+        CHECK(r.pulls == 1 && CountEvents(r, "stand-assist-hold") == 0);
+    }
+    // 8 yd blocker: no order, no pull counter, idle clock suspended; the hold event carries the blocker fields.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = StandPullAssistFacts(22.0f, true, 1);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1 && r.phase != Phase::AwaitPull);
+        CHECK(r.pulls == 0 && (!r.pullTries.count(9) || r.pullTries[9] == 0));
+        CHECK(r.assistBlockedMs == kTickMs && r.assistHoldActive && r.assistHoldTick);
+        CHECK(r.stepIdleMs <= kTickMs);
+        CHECK(CountEvents(r, "stand-assist-hold") == 1);
+        bool eventOk = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "stand-assist-hold")
+                eventOk = e.why == "stand-assist-hold step=1 T=20048766 blocker=10485 guid=0x0000000000001234 "
+                    "spawn=20048767 xyz=-12245.00,-1497.50,130.90 d=8.00 limit=10.5 aheadMs=0 count=1";
+        CHECK(eventOk);
+        // 11 yd / no blocker (the facts read counts only within 10 + 0.5): fires once and emits clear.
+        Facts clear = StandPullAssistFacts(22.0f, true, 0);
+        CHECK(Tick(r, clear) == "pullback 9");
+        CHECK(r.pulls == 1 && r.pullTries[9] == 1 && r.phase == Phase::AwaitPull);
+        CHECK(CountEvents(r, "stand-assist-clear") == 1 && r.assistBlockedMs == 0 && !r.assistHoldActive);
+        bool clearOk = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "stand-assist-clear")
+                clearOk = e.why == "stand-assist-clear step=1 T=20048766 waitedMs=1000";
+        CHECK(clearOk);
+    }
+    // Future-only blocker (aheadMs > 0) holds too.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = StandPullAssistFacts(22.0f, true, 1);
+        f.units.front().assistBlockers.front().aheadMs = 500;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.pulls == 0 && r.assistBlockedMs == kTickMs);
+    }
+    // Unread target holds as unread.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = StandPullAssistFacts(22.0f, false, 0);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.pulls == 0 && r.assistBlockedMs == kTickMs && CountEvents(r, "stand-assist-hold") == 1);
+        bool unreadOk = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "stand-assist-hold")
+                unreadOk = e.why.find("unread") != std::string::npos && e.why.find("count=0") != std::string::npos;
+        CHECK(unreadOk);
+    }
+}
+
+static void TestStandPullAssistClearPullUnitGuardExcludesHopsAndWalkBack()
+{
+    DungeonPlan plan = StandPullAssistPlan();
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = StandPullAssistFacts(22.0f, true, 1);
+        std::string order;
+        PullUnit(r, f, f.units.front(), order);
+        CHECK(order.empty() && r.pulls == 0 && (!r.pullTries.count(9) || r.pullTries[9] == 0));
+        CHECK(r.assistBlockedMs == kTickMs);
+    }
+    {
+        Run hop = Start(&plan, 1);
+        Facts f = StandPullAssistFacts(22.0f, true, 1);
+        std::string order;
+        PullUnit(hop, f, f.units.front(), order, nullptr, false, kTickMs, true, false);
+        CHECK(hop.assistBlockedMs == 0); // a hop pull is excluded
+    }
+    {
+        Run back = Start(&plan, 1);
+        Facts f = StandPullAssistFacts(22.0f, true, 1);
+        std::string order;
+        PullUnit(back, f, f.units.front(), order, nullptr, true, kTickMs, false, false);
+        CHECK(back.assistBlockedMs == 0); // a walk-back pull is excluded
+    }
+}
+
+static void TestStandPullAssistClearPausesAtCapAcrossTargetSwaps()
+{
+    DungeonPlan plan = StandPullAssistPlan();
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    Run r = Start(&plan, 1);
+    Facts a = StandPullAssistFacts(22.0f, true, 1, 20048766);
+    CHECK(Tick(r, a).empty());
+    CHECK(r.assistBlockedMs == kTickMs && CountEvents(r, "stand-assist-hold") == 1);
+    Facts b = StandPullAssistFacts(12.0f, true, 1, 20048770);
+    b.units.front().guid = 10;
+    b.units.front().assistBlockers.front().handle = 0x5678;
+    CHECK(Tick(r, b).empty());
+    CHECK(r.assistBlockedMs == 2 * kTickMs); // accumulated across the target swap
+    CHECK(CountEvents(r, "stand-assist-hold") == 2); // target swap emits a fresh hold line
+    std::uint32_t ms = 2 * kTickMs;
+    while (r.state == State::Running && ms < kStandPullAssistHoldMs + 5 * kTickMs)
+    {
+        CHECK(Tick(r, b).empty());
+        ms += kTickMs;
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(r.assistBlockedMs == kStandPullAssistHoldMs);
+    CHECK(ms == kStandPullAssistHoldMs);
+    CHECK(r.pulls == 0 && (!r.pullTries.count(10) || r.pullTries[10] == 0));
+    CHECK(CountEvents(r, "stand-assist-timeout") == 1);
+    CHECK(r.note.find("stand pull: 14750 0x000000000000000a") != std::string::npos);
+    CHECK(r.note.find("10485 0x0000000000005678") != std::string::npos);
+    CHECK(r.note.find("120 s") != std::string::npos);
+    // Never releases on resume: the same blocked read holds again after the reset, and the clock starts over.
+    CHECK(Resume(r));
+    CHECK(r.state == State::Running && r.assistBlockedMs == 0);
+    CHECK(Tick(r, b).empty());
+    CHECK(r.pulls == 0 && r.assistBlockedMs == kTickMs);
+}
+
+static void TestStandPullAssistClearVetoesPlainPullRelease()
+{
+    // A non-NoWalk row can reach the gate's PlainPull release; the assist hold vetoes it before MarkStandPullSpent and
+    // pauses at the 120 s cap (the wait clock is suspended while blocked).
+    DungeonPlan plan = StandPullAssistPlan(false);
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    Run r = Start(&plan, 1);
+    Facts f = StandPullAssistFacts(40.0f, true, 1); // out of shot: the lap wait would release to the plain pull
+    f.standPullPlainFallback = true;
+    f.units.front().cycleMs = 1;
+    std::uint32_t ms = 0;
+    while (r.state == State::Running && ms < kStandPullAssistHoldMs + 20000)
+    {
+        CHECK(Tick(r, f).empty());
+        ms += kTickMs;
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(CountEvents(r, "stand-assist-timeout") == 1);
+    CHECK(r.pulls == 0 && r.pullTries.empty());
+    CHECK(r.standPullMs < StandPullCapMs(r));
+}
+
+static void TestStandPullAssistClearFacts()
+{
+    namespace fx = TortoiseBots::run::facts;
+    UnitFact t;
+    t.guid = 9;
+    t.entry = 10485;
+    t.spawnId = 20048766;
+    t.x = t.y = t.z = 0.0f;
+    std::vector<fx::AheadSightSample> const targetSamples = fx::StandAssistSamplesOf(0.0f, 0.0f, 0.0f, {});
+    CHECK(targetSamples.size() == fx::kStandAssistSampleCount);
+    CHECK(targetSamples.front().x == 0.0f && targetSamples.back().x == 0.0f); // stationary keeps current
+    auto obs = [](std::uint64_t handle, std::uint32_t entry, std::uint32_t spawn, float x, float y,
+                  float z, bool alive = true, bool unfriendly = true, bool idle = true)
+    {
+        fx::StandAssistObs o;
+        o.handle = handle;
+        o.entry = entry;
+        o.spawnId = spawn;
+        o.x = x;
+        o.y = y;
+        o.z = z;
+        o.alive = alive;
+        o.unfriendly = unfriendly;
+        o.idle = idle;
+        o.samples = fx::StandAssistSamplesOf(x, y, z, {});
+        return o;
+    };
+    std::vector<fx::StandAssistObs> raw;
+    raw.push_back(obs(81, 10485, 20048767, 8.0f, 0.0f, 0.0f));  // 8 yd: blocks
+    raw.push_back(obs(82, 10485, 20048768, 11.0f, 0.0f, 0.0f)); // 11 yd: past 10 + 0.5
+    raw.push_back(obs(83, 10485, 20048766, 5.0f, 0.0f, 0.0f));  // exact row member: ignored
+    raw.push_back(obs(84, 10485, 20048769, 4.0f, 0.0f, 0.0f, false)); // dead: ignored
+    raw.push_back(obs(85, 10485, 20048770, 4.0f, 0.0f, 0.0f, true, true, false)); // engaged: ignored
+    raw.push_back(obs(86, 10485, 20048799, 6.0f, 0.0f, 0.0f));  // foreign same entry: blocks
+    raw.push_back(obs(87, 10495, 20048800, 7.0f, 0.0f, 0.0f));  // linked/foreign entry: blocks
+    raw.push_back(obs(88, 10485, 20048801, 3.0f, 0.0f, 0.0f));  // canAssist false: ignored
+    // Future-only: current 20 yd away, 500 ms sample 5 yd away.
+    fx::StandAssistObs future = obs(89, 10485, 20048802, 20.0f, 0.0f, 0.0f);
+    future.samples.assign(fx::kStandAssistSampleCount, fx::AheadSightSample{20.0f, 0.0f, 0.0f});
+    future.samples[1] = fx::AheadSightSample{5.0f, 0.0f, 0.0f};
+    raw.push_back(future);
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> const rowMembers = {{10485, 20048766}};
+    auto canAssist = [](fx::StandAssistObs const& o) { return o.handle != 88; };
+    auto los = [](fx::StandAssistObs const&, bool, float, float, float, float, float, float) { return true; };
+    fx::FillStandAssistTarget(t, targetSamples, raw, rowMembers, 10.5f, true, canAssist, los);
+    CHECK(t.assistRead && t.assistCount == 4); // 8 yd, foreign 10485, linked 10495, future-only
+    CHECK(t.assistBlockers.size() == 3);       // nearest three kept
+    CHECK(t.assistBlockers[0].handle == 89 && t.assistBlockers[0].aheadMs == 500 &&
+        std::fabs(t.assistBlockers[0].dist - 5.0f) < 0.01f);
+    CHECK(t.assistBlockers[1].handle == 86 && t.assistBlockers[1].entry == 10485 &&
+        std::fabs(t.assistBlockers[1].dist - 6.0f) < 0.01f);
+    CHECK(t.assistBlockers[2].handle == 87 && std::fabs(t.assistBlockers[2].dist - 7.0f) < 0.01f);
+    // LOS false drops a blocker.
+    UnitFact t2 = t;
+    auto losNo = [](fx::StandAssistObs const& o, bool, float, float, float, float, float, float)
+    { return o.handle != 81 && o.handle != 86 && o.handle != 87; };
+    fx::FillStandAssistTarget(t2, targetSamples, raw, rowMembers, 10.5f, true, canAssist, losNo);
+    CHECK(t2.assistRead && t2.assistCount == 1 && t2.assistBlockers[0].handle == 89);
+    // Missing coverage holds as unread.
+    UnitFact t3 = t;
+    fx::FillStandAssistTarget(t3, targetSamples, raw, rowMembers, 10.5f, false, canAssist, los);
+    CHECK(!t3.assistRead && t3.assistCount == 0 && t3.assistBlockers.empty());
+    // Scan range covers a far target's travel and assistance reach.
+    {
+        StandPullAssistGuard guard;
+        SetStandPullAssist(true);
+        DungeonPlan plan = StandPullAssistPlan();
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(58.0f);
+        f.units.front().distLead = 58.0f;
+        float const range = fx::StandPatrolScanYd(f, r);
+        CHECK(range >= 58.0f + kStandPullAssistTravelYd + kStandClearAssistYd + 0.5f - 0.01f);
+    }
+}
+
 // TortoiseBots.Run.StandPullShotLosAhead: a walker the stand sees now but loses within the cast is not in shot yet.
 struct StandPullShotLosAheadGuard
 {
@@ -109566,6 +109857,11 @@ int main()
     TestStandPullShotAbortNoWalkUnchanged();
     TestStandPullShotAbortBodyUnchanged();
     TestStandPullShotAbortResetStep();
+    TestStandPullAssistClearHoldsAndFiresOnce();
+    TestStandPullAssistClearPullUnitGuardExcludesHopsAndWalkBack();
+    TestStandPullAssistClearPausesAtCapAcrossTargetSwaps();
+    TestStandPullAssistClearVetoesPlainPullRelease();
+    TestStandPullAssistClearFacts();
     TestStandPullShotLosAheadHoldsTheGateShot();
     TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();
     TestStandPullShotLosAheadKeepsWaitingForThePatroller();
