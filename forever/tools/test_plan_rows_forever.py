@@ -2628,6 +2628,19 @@ def _parse_guard_clause(clause, tbl, source, stmt):
         cols = STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS
         col = _canonical_col(mc.group(1), cols, source, stmt)
         return ('eq', col, _parse_sql_literal(mc.group(2)))
+    if (mc := re.fullmatch(r"`?(leg|seq|idx)`?\s*(>=|<=|>|<)\s*(\d+)", text, re.I)):
+        cols = STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS
+        return ('cmp', _canonical_col(mc.group(1), cols, source, stmt), mc.group(2), int(mc.group(3)))
+    if (mc := re.fullmatch(r"`?(leg|seq|idx)`?\s+BETWEEN\s+(\d+)\s+AND\s+(\d+)", text, re.I)):
+        cols = STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS
+        return ('between', _canonical_col(mc.group(1), cols, source, stmt), int(mc.group(2)), int(mc.group(3)))
+    if text.startswith('(') and text.endswith(')') and not _split_outside(text, r"\s+(?:AND|OR)\s+")[1:]:
+        # a parenthesised group of AND clauses, or of OR alternatives, e.g.
+        # ((`leg` = 2 AND `seq` >= 2) OR (`leg` = 3 AND `seq` >= 6)); every clause inside must itself be a known form
+        inner = text[1:-1]
+        alts = _split_outside(inner, r"\s+OR\s+")
+        return ('or', [[_parse_guard_clause(c, tbl, source, stmt) for c in _where_clauses(alt.strip())]
+                       for alt in alts])
     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
 
 
@@ -2638,6 +2651,18 @@ def _guards_match(tbl, row, guards, vars_map, source):
                 return False
         elif guard[0] == 'isnull':
             if row.get(guard[1]) is not None:
+                return False
+        elif guard[0] == 'between':
+            _, col, lo, hi = guard
+            if not lo <= int(row[col]) <= hi:
+                return False
+        elif guard[0] == 'cmp':
+            _, col, op, val = guard
+            have = int(row[col])
+            if not {'>=': have >= val, '<=': have <= val, '>': have > val, '<': have < val}[op]:
+                return False
+        elif guard[0] == 'or':
+            if not any(_guards_match(tbl, row, alt, vars_map, source) for alt in guard[1]):
                 return False
         elif guard[0] == 'abs':
             _, col, av, atol, cast = guard
@@ -33521,6 +33546,28 @@ def test_lbrs_58_fight_point_on_mesh_1265():
     return problems
 
 
+def test_delete_guard_or_groups_1222():
+    """A DELETE guarded by a parenthesised OR of AND groups (stratholme_undead sweep r4 / r9) replays as the server runs it,
+    and any other guard shape still raises (the overlay never drops a statement it cannot read)."""
+    problems = []
+    rows = {(l, q): {'plan': 'p', 'leg': l, 'seq': q, 'kind': 'move'} for l in (2, 3, 4) for q in (1, 2, 5, 6, 9)}
+    sql = ("DELETE FROM `ai_dungeon_step` WHERE `plan` = 'p' AND ((`leg` = 2 AND `seq` >= 2) OR "
+           "(`leg` = 3 AND `seq` BETWEEN 6 AND 8));")
+    got, _u = apply_migration(rows, [], sql, 'p', source='t')
+    want = {(l, q) for (l, q) in rows if not ((l == 2 and q >= 2) or (l == 3 and 6 <= q <= 8))}
+    if set(got) != want:
+        problems.append(f'OR-group DELETE removed the wrong rows: {sorted(set(got) ^ want)}')
+    for bad in ("((`leg` = 2 AND `seq` >= 2) OR (`leg` = 3 AND `seq` LIKE 6))",
+                "((`leg` = 2 AND `seq` >= 2) OR (`leg` = 3 AND SLEEP(1)))",
+                "(`leg` = 2 AND FOO(1))"):
+        try:
+            apply_migration(rows, [], f"DELETE FROM `ai_dungeon_step` WHERE `plan` = 'p' AND {bad};", 'p', source='t')
+        except ValueError:
+            continue
+        problems.append(f'an unknown guard was accepted: {bad}')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -33543,6 +33590,11 @@ def main():
     print('missing plans:', ', '.join(missing) or 'none')
     print('plans not on the reference:', ', '.join(extra) or 'none')
     bad += bool(missing)
+    problems = test_delete_guard_or_groups_1222()
+    print('delete OR-group guards:', 'PASS' if not problems else 'FAIL')
+    for problem in problems[:10]:
+        print('   ', problem)
+    bad += bool(problems)
     problems = test_plan_step_kinds_are_known_to_the_loader()
     print('plan step kinds:', 'PASS' if not problems else 'FAIL')
     for problem in problems[:10]:

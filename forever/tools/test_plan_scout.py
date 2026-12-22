@@ -58,7 +58,7 @@ def unit(leg, seq, idx, entry, x, y, z=0.0, role='pack'):
 
 def run_scout(steps, units, spawns, paths=None, formations=None, **kw):
     t = dict(S.DEFAULTS)
-    t.update(assist_radius=10.0, radius_kills=False, ignore_entries=())
+    t.update(assist_radius=10.0, radius_kills=False, ignore_entries=(), c4=True)
     t.update(kw)
     return S.scout('fixture', 1, steps, units, spawns, paths or {}, formations or [], t)
 
@@ -539,11 +539,11 @@ class C2C5C7Tests(unittest.TestCase):
             return {'path': 'normal', 'path_len': '10.0', 'end_gap': '0.0', 'points': '2'}
         console = FakeConsole(probe_fn=probe, los_fn=lambda a, b: {'los': '1'})
         findings, meta = run_scout(steps, units, spawns, paths, console=console)
-        for check in ('C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'):
+        for check in ('C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8'):
             self.assertEqual(len(by_check(findings, check)), 1,
                              f'{check}: {[(f.severity, f.detail) for f in by_check(findings, check)]}')
-        self.assertEqual(len(findings), 7)
-        self.assertEqual([f.check for f in findings], ['C6', 'C1', 'C2', 'C5', 'C7', 'C3', 'C4'])
+        self.assertEqual(len(findings), 8)
+        self.assertEqual([f.check for f in findings], ['C6', 'C1', 'C8', 'C2', 'C5', 'C7', 'C3', 'C4'])
         text = S.summary_text('fixture', findings, steps, meta, meta=dict(
             map_id=1, step_count=len(steps), matched=meta['matched'], near=meta['near'],
             missing=meta['missing'], optional=meta['optional']))
@@ -598,6 +598,64 @@ class C2C5C7Tests(unittest.TestCase):
                 S._mysql_columns = old_cols
         finally:
             S._mysql_query = old_query
+
+
+class RangeAndWalkTests(unittest.TestCase):
+    def stand_plan(self, unit_x, walk_spawns=()):
+        steps = {
+            (1, 0): step('rest', 0, 0),
+            (1, 1): step('move', 100, 0),                 # the stand
+            (1, 2): step('pull', 100, 0, flags=STAND, entry=101),
+        }
+        units = [unit(1, 2, 0, 101, unit_x, 0), unit(1, 2, 1, 101, 100 + 10, 0)]
+        spawns = [spawn(1, 101, unit_x, 0, 0), spawn(2, 101, 110, 0, 0)] + list(walk_spawns)
+        return steps, units, spawns
+
+    def test_range_hit_warn_and_quiet(self):
+        for x, sev in ((134.0, 'hit'), (127.5, 'warn'), (126.0, None)):
+            steps, units, spawns = self.stand_plan(x)
+            findings, _ = run_scout(steps, units, spawns)
+            got = [f.severity for f in by_check(findings, 'C8')]
+            self.assertEqual(got, [sev] if sev else [], f'x={x}')
+
+    def test_range_measures_from_the_move_before_the_stand(self):
+        steps, units, spawns = self.stand_plan(120.0)
+        steps[(1, 1)] = step('move', 90, 0)      # stand moved 10 yd back: unit now 30 yd away
+        findings, _ = run_scout(steps, units, spawns)
+        f = by_check(findings, 'C8')
+        self.assertEqual(len(f), 1)
+        self.assertAlmostEqual(f[0].value_yd, 30.0)
+
+    def test_walk_passes_a_foreign_pack(self):
+        steps, units, spawns = self.stand_plan(120.0, [spawn(50, 300, 50, 12, 0)])
+        findings, _ = run_scout(steps, units, spawns)
+        f = by_check(findings, 'C9')
+        self.assertEqual([x.severity for x in f], ['hit'])
+        self.assertAlmostEqual(f[0].value_yd, 12.0)
+        # the row's own units, and a pack 25 yd off the line, stay quiet
+        steps, units, spawns = self.stand_plan(120.0, [spawn(50, 300, 50, 25, 0)])
+        findings, _ = run_scout(steps, units, spawns)
+        self.assertEqual(by_check(findings, 'C9'), [])
+
+    def test_walk_ignores_a_dead_pack(self):
+        steps = {(0, 0): step('pull', 50, 12, entry=300), (1, 0): step('rest', 0, 0), (1, 1): step('move', 100, 0),
+                 (1, 2): step('pull', 100, 0, flags=STAND, entry=101)}
+        units = [unit(0, 0, 0, 300, 50, 12), unit(1, 2, 0, 101, 120, 0)]
+        spawns = [spawn(50, 300, 50, 12, 0), spawn(1, 101, 120, 0, 0)]
+        findings, _ = run_scout(steps, units, spawns)
+        self.assertEqual(by_check(findings, 'C9'), [])
+
+    def test_c4_is_off_by_default(self):
+        steps = {(0, 0): step('move', 0, 0), (0, 1): step('rest', 10, 0)}
+        spawns = [spawn(12, 104, 12, 0, 0, path=900)]
+        paths = {900: [(1, 12.0, -50.0, 0.0), (2, 12.0, 50.0, 0.0)]}
+        t = dict(S.DEFAULTS)
+        t.update(assist_radius=10.0, radius_kills=False, ignore_entries=())
+        findings, _ = S.scout('fixture', 1, steps, [], spawns, paths, [], t)
+        self.assertEqual(by_check(findings, 'C4'), [])
+        t['c4'] = True
+        findings, _ = S.scout('fixture', 1, steps, [], spawns, paths, [], t)
+        self.assertGreaterEqual(len(by_check(findings, 'C4')), 1)
 
 
 if __name__ == '__main__':

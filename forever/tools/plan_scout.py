@@ -8,7 +8,15 @@ Checks:
   C4 patrol lanes from waypoint paths, landmarks and formations;
   C5 stand-pull shot: line of sight, shot range and dead zone;
   C6 a pull/boss target within the assist radius of another uncleared pack;
-  C7 floor changes between consecutive points (path detour or no path).
+  C7 floor changes between consecutive points (path detour or no path);
+  C8 RANGE: stand-pull stand to every listed unit home (hit over 28.5 yd, warn over 27; offline);
+  C9 WALK: the straight walk to a stand passes within 20 yd of a living pack that is not the row's (offline).
+
+Which checks earned their place (live stops of 2026-12-21/22) and which are noise:
+  proven useful: C6, C1 (ranked first), C8 RANGE (BRD leg 1 seq 247: a unit 33-36 yd from its stand), C9 WALK
+                 (Scholomance 573 and 608), C3 rest/stand reach, and the mesh checks C2/C5/C7 when --console is given
+                 (BRD 321/377/487/564/620, LBRS 2/58/100/409, Scholomance 559: points off the floor or without sight).
+  noise: C4 patrol lanes flag about 22 % of all steps, so they are OFF by default (--c4 turns them on, reported as info).
 
 Inputs: the box's world DB via `--mysql`, or the committed
 forever/data/plans/{spawns,paths,formations}-mapN.tsv (`--tsv DIR` overrides),
@@ -59,7 +67,7 @@ STAND_POINT_KINDS = ('rest', 'hold')
 POINT_KINDS = MOVE_KINDS + STAND_POINT_KINDS + ('portal',)
 
 # Output ranking: C6 and C1 first, then the mesh checks and the rest.
-CHECK_RANK = {'C6': 0, 'C1': 1, 'C2': 2, 'C5': 3, 'C7': 4, 'C3': 5, 'C4': 6}
+CHECK_RANK = {'C6': 0, 'C1': 1, 'C8': 2, 'C9': 3, 'C2': 4, 'C5': 5, 'C7': 6, 'C3': 7, 'C4': 8}
 SEVERITIES = ('hit', 'info', 'warn', 'unproved', 'pooled')
 
 # Default thresholds (spec): the brief's flags.
@@ -77,6 +85,10 @@ DEFAULTS = dict(
     eye_z=1.5,
     faction='horde',
     assist_margin_yd=0.5,
+    range_hit_yd=28.5,
+    range_warn_yd=27.0,
+    walk_yd=20.0,
+    c4=False,
 )
 
 Finding = collections.namedtuple(
@@ -1252,6 +1264,118 @@ def check_c5(plan, steps, units, match_units, spawn_by_guid, step_index, t):
     return findings
 
 
+# ------------------------------------------------------------------------------------------------------------- C8 / C9
+
+def _point_seg_dist3(p, a, b):
+    """Distance from p to the segment a-b in 3D."""
+    ab = [b[i] - a[i] for i in range(3)]
+    len2 = sum(c * c for c in ab)
+    if len2 <= 1e-9:
+        return _dist(p, a)
+    u = max(0.0, min(1.0, sum((p[i] - a[i]) * ab[i] for i in range(3)) / len2))
+    return _dist(p, tuple(a[i] + u * ab[i] for i in range(3)))
+
+
+def _live_stand(steps, key):
+    """The stand as the run takes it (StandPullStand): the plain move right before the flagged pull in the same leg;
+    None when there is none (the flag then acts as off, so RANGE and WALK have nothing to say)."""
+    row = steps[key]
+    if row.get('kind') not in ('pull', 'boss') or not (int(row.get('flags') or 0) & FLAG_STAND_PULL):
+        return None
+    prev = steps.get((key[0], key[1] - 1))
+    if prev is None or prev.get('kind') != 'move':
+        return None
+    return (float(prev['x']), float(prev['y']), float(prev['z']))
+
+
+def _is_patroller(sp):
+    return sp is not None and (int(sp.get('path') or 0) != 0 or int(sp.get('move') or 0) == 2)
+
+
+def check_c8(plan, steps, units, match_units, spawn_by_guid, step_index, t):
+    """RANGE: for every stand pull, the distance from the stand (the exact move before it) to EVERY listed unit's home
+    (the plan row's own point, and the matched spawn's home when that differs). Over range_hit_yd a hit, over range_warn_yd a warn."""
+    findings = []
+    hit_yd, warn_yd = t['range_hit_yd'], t['range_warn_yd']
+    by_step_units = collections.defaultdict(list)
+    for u in units:
+        by_step_units[(int(u['leg']), int(u['seq']))].append(u)
+    spawn_of_unit = {(u['leg'], u['seq'], u['idx']): u['spawn_id'] for u in match_units}
+    for key in sorted(steps):
+        row = steps[key]
+        stand = _live_stand(steps, key)
+        if stand is None or not row_allowed(row, t['faction']):
+            continue
+        for u in sorted(by_step_units.get(key, []), key=lambda u: int(u['idx'])):
+            homes = [('row', (float(u['x']), float(u['y']), float(u['z'])), None)]
+            sp = spawn_by_guid.get(spawn_of_unit.get((u['leg'], u['seq'], u['idx'])))
+            if _is_patroller(sp):
+                continue   # a patroller comes to the stand along its lane: it has no home to measure
+            if sp is not None:
+                homes.append(('spawn', _spawn_xyz(sp), sp))
+            worst = max(homes, key=lambda h: _dist(stand, h[1]))
+            d = _dist(stand, worst[1])
+            if d <= warn_yd:
+                continue
+            sev = 'hit' if d > hit_yd else 'warn'
+            limit = hit_yd if sev == 'hit' else warn_yd
+            detail = (f"stand (seq {key[1] - 1}: {stand[0]:.1f},{stand[1]:.1f},{stand[2]:.1f}) to {worst[0]} home of unit "
+                      f"{u['idx']}:{u['entry']} {d:.1f} yd (limit {limit:g})")
+            sp_items = [(worst[2], d)] if worst[2] is not None else []
+            findings.append(Finding(plan, key[0], key[1], step_index[key], row.get('kind', ''), 'C8', sev,
+                                    d, abs(worst[1][2] - stand[2]), detail, f"{u['idx']}:{u['entry']}",
+                                    _fmt_spawns(sp_items), limit - d))
+    return findings
+
+
+def check_c9(plan, steps, units, spawns, formations, dead_before, matched_by_step, step_index, order, t, ignore_entries):
+    """WALK: the straight walk from the previous point to the stand of a stand pull passes within walk_yd of a living
+    hostile that is not this row's (its matched spawns and their formation members are the row's own)."""
+    findings = []
+    walk = t['walk_yd']
+    by_key = {}
+    prev_by_leg = {}
+    for key in order:
+        row = steps[key]
+        if not row_allowed(row, t['faction']):
+            continue
+        kind = row.get('kind')
+        flags = int(row.get('flags') or 0)
+        if kind not in POINT_KINDS and not (kind in ('pull', 'boss') and flags & FLAG_STAND_PULL):
+            continue
+        point = (float(row['x']), float(row['y']), float(row['z']))
+        if kind in ('pull', 'boss'):
+            point = _live_stand(steps, key) or point   # a stand pull is fought from its stand, not from the pack
+        by_key[key] = dict(point=point, prev=prev_by_leg.get(key[0]))
+        prev_by_leg[key[0]] = point
+    for key in sorted(steps):
+        row = steps[key]
+        if not row_allowed(row, t['faction']):
+            continue
+        stand = _live_stand(steps, key)
+        ent = by_key.get((key[0], key[1] - 1))
+        if stand is None or ent is None or ent['prev'] is None:
+            continue
+        a, b = ent['prev'], stand
+        own = set(matched_by_step.get(key, set()))
+        own |= _formation_closure(own, formations)
+        dead = dead_before.get(key, frozenset())
+        for s in spawns:
+            guid = int(s['guid'])
+            if guid in dead or guid in own or not is_hostile(s, ignore_entries):
+                continue
+            hp = _spawn_xyz(s)
+            d = _point_seg_dist3(hp, a, b)
+            if d > walk:
+                continue
+            sev = 'pooled' if s.get('pooled') else 'hit'
+            detail = (f"walk ({a[0]:.1f},{a[1]:.1f},{a[2]:.1f}) -> stand ({b[0]:.1f},{b[1]:.1f},{b[2]:.1f}) passes "
+                      f"{d:.1f} yd from living {guid}:{s['entry']} (limit {walk:g}; not this row's)")
+            findings.append(Finding(plan, key[0], key[1], step_index[key], row.get('kind', ''), 'C9', sev,
+                                    d, abs(hp[2] - stand[2]), detail, '', _fmt_spawns([(s, d)]), d - walk))
+    return findings
+
+
 def check_c7(plan, steps, step_index, order, t):
     findings = []
     console = t.get('console')
@@ -1317,8 +1441,12 @@ def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
         radius_kills=bool(t.get('radius_kills')), ignore_entries=ignore)
     findings += check_c2(plan, steps, units, spawns, dead_before, step_index, order, t, ignore)
     findings += check_c3(plan, steps, units, spawns, dead_before, step_index, t, ignore)
-    findings += check_c4(plan, steps, units, spawns, paths, formations, dead_before, kill_step,
-                         step_index, order, t, ignore)
+    if t.get('c4'):
+        findings += check_c4(plan, steps, units, spawns, paths, formations, dead_before, kill_step,
+                             step_index, order, t, ignore)
+    findings += check_c8(plan, steps, units, match_units, spawn_by_guid, step_index, t)
+    findings += check_c9(plan, steps, units, spawns, formations, dead_before, matched_by_step, step_index,
+                         order, t, ignore)
     findings += check_c5(plan, steps, units, match_units, spawn_by_guid, step_index, t)
     findings += check_c6(plan, steps, units, spawns, formations, dead_before, matched_by_step,
                          step_index, t, ignore)
@@ -1344,7 +1472,7 @@ def write_tsv(path, findings):
 
 
 def summary_text(plan, findings, steps, thresholds, meta=None):
-    checks = ['C6', 'C1', 'C2', 'C5', 'C7', 'C3', 'C4']
+    checks = ['C6', 'C1', 'C8', 'C9', 'C2', 'C5', 'C7', 'C3', 'C4']
     by_check = collections.defaultdict(collections.Counter)
     for f in findings:
         by_check[f.check][f.severity] += 1
@@ -1370,6 +1498,9 @@ def summary_text(plan, findings, steps, thresholds, meta=None):
             note = '; skipped: no console'
         elif not console_present and c == 'C7':
             note = '; paths unproved: no console'
+        if c == 'C4' and not thresholds.get('c4'):
+            L.append('- C4: off (noise; --c4 turns it on)')
+            continue
         L.append(f"- {c}: {total} (hit {sev.get('hit', 0)}, info {sev.get('info', 0)}, "
                  f"warn {sev.get('warn', 0)}, unproved {sev.get('unproved', 0)}, "
                  f"pooled {sev.get('pooled', 0)}){note}")
@@ -1427,7 +1558,7 @@ def summary_text(plan, findings, steps, thresholds, meta=None):
 
 def thresholds_from_args(args):
     t = dict(DEFAULTS)
-    for k in ('shot_yd', 'aggro_yd', 'spread_yd', 'held_yd', 'floor_yd', 'end_gap_yd', 'storey_yd',
+    for k in ('range_hit_yd', 'range_warn_yd', 'walk_yd', 'shot_yd', 'aggro_yd', 'spread_yd', 'held_yd', 'floor_yd', 'end_gap_yd', 'storey_yd',
               'floor_gap_yd', 'detour_x', 'eye_z', 'dead_zone_yd'):
         setattr_value = getattr(args, k, None)
         if setattr_value is not None:
@@ -1439,12 +1570,13 @@ def thresholds_from_args(args):
     t['assist_margin_yd'] = DEFAULTS['assist_margin_yd']
     t['faction'] = (args.faction or 'horde').lower()
     t['radius_kills'] = bool(args.radius_kills)
+    t['c4'] = bool(args.c4)
     t['ignore_entries'] = tuple(int(x) for x in (args.ignore_entries or '').split(',') if x.strip())
     return t
 
 
 def make_parser():
-    ap = argparse.ArgumentParser(description='TBF plan scout (checks C1..C7)')
+    ap = argparse.ArgumentParser(description='TBF plan scout (checks C1..C9)', epilog=(__doc__ or '').split('Which checks earned', 1)[-1], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--plan', required=True)
     ap.add_argument('--mysql', default='', help='the box normal mysql command and world db (run with -B -N -e)')
     ap.add_argument('--dump-plan', default='', help='offline plan SQL dump (ai_dungeon_step / _unit)')
@@ -1469,6 +1601,10 @@ def make_parser():
     ap.add_argument('--detour-x', type=float, default=None)
     ap.add_argument('--eye-z', type=float, default=None)
     ap.add_argument('--radius-kills', action='store_true')
+    ap.add_argument('--c4', action='store_true', help='also run C4 patrol lanes (noise: about 22 %% of steps; off by default)')
+    ap.add_argument('--range-hit-yd', type=float, default=None, help='C8 RANGE hit above this stand-to-unit distance (28.5)')
+    ap.add_argument('--range-warn-yd', type=float, default=None, help='C8 RANGE warn above this distance (27)')
+    ap.add_argument('--walk-yd', type=float, default=None, help='C9 WALK distance to a living foreign pack (20)')
     ap.add_argument('--faction', default='horde', choices=('horde', 'alliance'))
     ap.add_argument('--ignore-entries', default='')
     return ap
