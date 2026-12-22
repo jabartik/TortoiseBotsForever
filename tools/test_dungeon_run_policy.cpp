@@ -13364,6 +13364,92 @@ static void TestTorchChainRecheckOnFailure()
         CHECK(Tick(w, wrong).empty());
         CHECK(w.state == State::Paused && w.note.find("unreadable") != std::string::npos);
         CHECK(w.note.find("not this step") != std::string::npos);
+        CHECK(w.pendingMissing == 0 && w.missing.empty());
+    }
+    // Dispatch: stale positive flags on an unclean read do not credit the row or record the hold; it retries once,
+    // then reports unreadable.
+    {
+        Run r = Start(&plan, 0);
+        Facts stale = incomplete(base());
+        stale.carrierHasItem = true;
+        stale.partyHasItem = true;
+        stale.itemHolder = "Rogue";
+        stale.taskItemHolders = {TorchHolder("Rogue", 11, 0xA1, 200)};
+        CHECK(Tick(r, stale).empty());
+        CHECK(r.state == State::Running && r.step == 0 && !r.orderSent);
+        CHECK(r.heldItems.empty());
+        CHECK(r.pendingMissing == 0 && r.missing.empty());
+        CHECK(r.note.find("retrying once") != std::string::npos);
+        CHECK(Tick(r, stale).empty());
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.note.find("unreadable") != std::string::npos);
+        CHECK(r.pendingMissing == 0 && r.missing.empty());
+    }
+    // Delayed gone reply (the order went out on a clean empty read); Rogue now holds 11885 while the run has both the
+    // corpse history and the historic hold: the row credits Rogue and advances, never pausing on the corpse history.
+    {
+        Run r = Start(&plan, 0);
+        r.lootCorpseSeen.insert(9956);
+        r.heldItems.insert(11885);
+        CHECK(Tick(r, base()) == lootOrder);
+        Facts reply = rogueHolds(base());
+        reply.taskReply = 2;
+        reply.taskText = gone;
+        CHECK(Tick(r, reply).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.pendingMissing == 0 && r.missing.empty());
+        CHECK(r.note.find("Rogue") != std::string::npos);
+        CHECK(r.deferLog.find("loot credit (failure)") != std::string::npos);
+    }
+    // Delayed gone reply with a clean empty read still pauses on the decayed corpse and records 11885 missing, with or
+    // without the historic hold.
+    for (bool historic : {false, true})
+    {
+        Run r = Start(&plan, 0);
+        r.lootCorpseSeen.insert(9956);
+        if (historic)
+            r.heldItems.insert(11885);
+        CHECK(Tick(r, base()) == lootOrder);
+        Facts reply = base();
+        reply.taskReply = 2;
+        reply.taskText = gone;
+        CHECK(Tick(r, reply).empty());
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.pendingMissing == 11885 && r.missing.empty());
+        CHECK(r.note.find("decayed") != std::string::npos && r.note.find("11885") != std::string::npos);
+    }
+    // Delayed gone reply with an unclean read retries once without recording the item; a clean held read then advances,
+    // and two wrong-row reads report unreadable without marking the item missing.
+    {
+        Run r = Start(&plan, 0);
+        r.lootCorpseSeen.insert(9956);
+        CHECK(Tick(r, base()) == lootOrder);
+        Facts bad = incomplete(base());
+        bad.taskReply = 2;
+        bad.taskText = gone;
+        CHECK(Tick(r, bad).empty());
+        CHECK(r.state == State::Running && r.step == 0 && !r.orderSent);
+        CHECK(r.pendingMissing == 0 && r.missing.empty());
+        CHECK(r.note.find("retrying once") != std::string::npos);
+        CHECK(Tick(r, rogueHolds(base())).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.pendingMissing == 0 && r.missing.empty());
+
+        Run q = Start(&plan, 0);
+        q.lootCorpseSeen.insert(9956);
+        CHECK(Tick(q, base()) == lootOrder);
+        Facts wrong = base();
+        wrong.taskBagsRow = 2;
+        wrong.taskReply = 2;
+        wrong.taskText = gone;
+        CHECK(Tick(q, wrong).empty());
+        CHECK(q.state == State::Running && q.step == 0 && !q.orderSent);
+        CHECK(q.pendingMissing == 0 && q.missing.empty());
+        CHECK(Tick(q, wrong).empty());
+        CHECK(q.state == State::Paused && q.step == 0);
+        CHECK(q.note.find("unreadable") != std::string::npos);
+        CHECK(q.note.find("not this step") != std::string::npos);
+        CHECK(q.pendingMissing == 0 && q.missing.empty());
     }
     // Refusal 1: the order went out on a clean empty read; at the gone reply Rogue now holds 11885: credited, no pause.
     for (bool seen : {true, false})
