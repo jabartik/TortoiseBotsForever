@@ -141,7 +141,7 @@ namespace ai
 	public:
 		CastBlizzardAction(PlayerbotAI* ai) : CastSpellAction(ai, "blizzard") {}
         virtual ActionThreatType getThreatType() { return ActionThreatType::ACTION_THREAT_AOE; }
-        virtual bool isUseful() override { return CastSpellAction::isUseful() && ai->GetCombatStartTime() && (time(0) - ai->GetCombatStartTime()) > 10; }
+        virtual bool isUseful() override { return CastSpellAction::isUseful() && ai->MageAreaOpenerOver(); }
 	};
 
 	class CastArcaneIntellectAction : public CastBuffSpellAction

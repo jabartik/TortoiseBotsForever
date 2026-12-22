@@ -1888,6 +1888,7 @@ bool PlayerbotAI::IsGroupMemberNearInCombat()
 
 void PlayerbotAI::OnCombatStarted()
 {
+    TouchMageFightClock();
     AbandonCamp("combat");
     if(!IsStateActive(BotState::BOT_STATE_COMBAT))
     {
@@ -4205,6 +4206,8 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
 
     SC_PHASE("DoNextAction.engineDoNextAction", bot ? bot->GetName().c_str() : "(null)");
+    if (currentEngine == engines[(uint8)BotState::BOT_STATE_COMBAT])
+        TouchMageFightClock();
     currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
     SC_PHASE("DoNextAction.afterEngine", bot ? bot->GetName().c_str() : "(null)");
 

@@ -32,6 +32,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
 - Casts *Flamestrike* on 3 or more grouped enemies, layering channeled *Blizzard* over the burning zone (6-second window); *Blizzard* is not started while a mob under the party's crowd control stands in its area (the check happens before the cast, not during the channel). Every rank may be cast at a hostile target (the cast gate used to refuse it as a friendly spell).
 - A Frost mage withholds *Flamestrike* for the first 10 seconds of a fight, the same opener gate *Blizzard* has, so it does not open a fresh pack before the tank holds it.
+- The 10 seconds run on one clock per fight: it starts at the first engage and is not restarted by pull orders or by re-entering combat inside the same fight (a break of 5 seconds or more out of combat starts a new fight). A Frost mage casts *Blizzard* before *Flamestrike* on a pack of 5 or more enemies; on 3 or 4 the order is unchanged.
 - Weaves *Cone of Cold* against 2 or more enemies at ranged scan, cast only inside 10 yards while facing the target.
 - Activates *Cold Snap* when any Frost cooldown (*Frost Nova*, *Cone of Cold*, *Ice Barrier*, *Ice Block*, *Frost Ward*) is spent.
 - Area spells (*Blizzard*, *Flamestrike*, *Cone of Cold*) pause during [party threat back-off](overview.md#shared-bot-behaviors) if holding 50% or more tank threat.
