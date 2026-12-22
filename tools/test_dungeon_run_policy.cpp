@@ -113685,8 +113685,9 @@ static void TestBrdR2TorchBurnsOutOnReturn()
         }
         else
         {
-            // None left: the pause as with the key off, and nothing is deferred again.
-            CHECK(r.state == State::Paused && r.step == 1 && r.deferredMore.empty());
+            // None left: the brazier is closed (given up) and the run is back on the step it left, never paused at it.
+            CHECK(r.state == State::Running && r.step == 2 && !r.deferredOpen.active && r.deferredMore.empty());
+            CHECK(BrdHasEvent(r, "deferred-open-given-up"));
         }
     }
 }
@@ -113922,6 +113923,52 @@ static void TestBrdR3LootRowCreditedBeforeTheReturn()
         std::string const order = Tick(r, f);
         CHECK(r.state == State::Done && order.empty() && r.untilHit == until);
     }
+}
+
+// 3. Both braziers deferred: A spends its two returns (a death on each way back) and is closed; B starts at once, and A met
+// again is not taken up a third time.
+static void TestBrdR3SpentBrazierDoesNotBlockTheNext()
+{
+    TuningGuard guard;
+    DungeonPlan plan = BrdDeferPlan();
+    BrdKeys k; k.deferred = true; BrdSet(k);
+    Run r = Start(&plan);
+    r.step = 1;
+    DeferOpenPair(r, 1, 11885, "A");
+    r.step = 4;
+    DeferOpenPair(r, 4, 11885, "B");
+    ResetStep(r);
+    r.restDue = false;
+    Facts f = Party(1291.0f);
+    f.leadY = -414.0f; f.leadZ = -92.0f;
+    f.members = {MemberAt("Tanky", 1291.0f, -414.0f, -92.0f, 0.0f)};
+    f.deferredOpenReads = {BrdRead(1, 300), BrdRead(4, 300)};
+    auto untilReturn = [&]()
+    {
+        for (int i = 0; i < 10 && !r.deferredOpen.returning; ++i)
+        {
+            r.restDue = false;
+            Tick(r, f);
+        }
+    };
+    for (std::uint32_t n = 1; n <= 2; ++n)
+    {
+        untilReturn();
+        CHECK(r.deferredOpen.returning && r.deferredOpen.openStep == 1 && r.deferredOpen.returns == n);
+        f.dead = 1;
+        f.alive = 4;
+        Tick(r, f);
+        CHECK(!r.deferredOpen.returning && r.step == 5);
+        f.dead = 0;
+        f.alive = 5;
+    }
+    untilReturn();
+    CHECK(r.deferredOpen.returning && r.deferredOpen.openStep == 4 && r.deferredOpen.returns == 1 && r.step == 3);
+    CHECK(r.deferredMore.empty());
+    // A wipe go-back that meets open A again defers past it without a new entry.
+    r.step = 1;
+    DeferOpenPair(r, 1, 11885, "A again");
+    CHECK(r.step == 2 && r.deferredMore.empty() && r.deferredOpen.openStep == 4);
 }
 
 // The four keys are one table: defaults, and every default is the old behaviour.
@@ -116343,6 +116390,7 @@ int main()
     TestBrdR2AllFourKeysTogether();
     TestBrdR3LootRowAsksTheSameGate();
     TestBrdR3LootRowCreditedBeforeTheReturn();
+    TestBrdR3SpentBrazierDoesNotBlockTheNext();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

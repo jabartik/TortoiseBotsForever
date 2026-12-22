@@ -311,7 +311,7 @@ constexpr std::uint32_t kStandPullShotRecallsMax = kPullTriesPerUnit; // a no-wa
 constexpr std::uint32_t kStandPullShotAbortsMax = 8; // a no-walk stand pull's shot walk past StandPullShotAbortYd this many times pauses
 constexpr std::uint32_t kMaxPullsPerTarget = 3;  // a unit three fought pulls did not kill is out of reach
 // TortoiseBots.Run.DeferredOpenAnyStep: the holder must have this long left on the item (an item with no duration counts) and a
-// deferred open gets at most this many returns before the old behaviour (go on, return at a later loot row) is all it has.
+// deferred open gets at most this many returns: then it is closed (given up) and the run goes on without it.
 constexpr std::int32_t kDeferredOpenMinRemainSec = 90;
 constexpr std::uint32_t kDeferredOpenMaxReturns = 2;
 constexpr float kDeferredOpenWalkYdPerSec = 7.0f;      // the walk back is timed at this speed
@@ -4976,6 +4976,9 @@ struct Run
     // TortoiseBots.Run.DeferredOpenAnyStep: the later deferrals, in the order they were made: a second deferred open waits
     // here instead of overwriting the first (it takes the first's place once that one is opened or its object reads open).
     std::vector<DeferredOpen> deferredMore;
+    // TortoiseBots.Run.DeferredOpenAnyStep: the open rows that spent their returns (CloseSpentDeferredOpens): closed for the
+    // rest of the run, a later deferral of the same row passes it without a new entry.
+    std::unordered_set<std::size_t> deferredClosed;
     // TortoiseBots.Run.RespawnedPackClears: the DB spawns the run saw dead during the step `stepDeadSpawnsStep` (spawn id ->
     // the run clock at the sighting), and the spawn ids whose clear was already written as an event. Both start over with the step.
     std::unordered_map<std::uint32_t, std::uint32_t> stepDeadSpawns;
@@ -14576,6 +14579,13 @@ inline void DeferOpenPair(Run& r, std::size_t openIdx, std::uint32_t item, const
     d.resumeStep = static_cast<std::size_t>(-1);
     d.item = item;
     d.openEntry = r.plan->steps[openIdx].entry;
+    if (Tuning().deferredOpenAnyStep && r.deferredClosed.count(openIdx))
+    {
+        r.step = openIdx + 1;
+        ResetStep(r);
+        r.note = note + "; that open has no return left: given up, the run does not come back to it";
+        return;
+    }
     if (Tuning().deferredOpenAnyStep && r.deferredOpen.active)
     {
         if (!DeferredEntryAt(r, openIdx))
@@ -14669,9 +14679,22 @@ inline Run::DeferredOpen EndDeferredOpen(Run& r, const char* how)
     return done;
 }
 
-// A return under way ends with the brazier NOT lit (the item is gone, the open is skipped): the entry stays deferred, the return
-// is used up (it was counted when it began), and the run is straight back on the step it left, with its counters. `wipe`: the
-// seen-dead spawns are not given back.
+// The returns belong to the brazier: an entry that has spent them is closed (given up) and the next deferral takes its place,
+// so it never holds another one back.
+inline void CloseSpentDeferredOpens(Run& r)
+{
+    while (r.deferredOpen.active && !r.deferredOpen.returning && r.deferredOpen.returns >= kDeferredOpenMaxReturns)
+    {
+        DeferredOpenEvent(r, "deferred-open-given-up", r.deferredOpen, "why=no return left: closed");
+        r.deferredClosed.insert(r.deferredOpen.openStep);
+        r.deferredOpen = Run::DeferredOpen{};
+        PromoteDeferredOpen(r);
+    }
+}
+
+// A return under way ends with the brazier NOT lit (the item is gone, the open is skipped): the entry stays deferred while it has
+// a return left (the one under way was counted when it began), and the run is straight back on the step it left, with its
+// counters. `wipe`: the seen-dead spawns are not given back.
 inline void EndDeferredReturnNotLit(Run& r, const std::string& why, bool wipe = false)
 {
     Run::DeferredOpen given = r.deferredOpen;
@@ -14680,6 +14703,7 @@ inline void EndDeferredReturnNotLit(Run& r, const std::string& why, bool wipe = 
     r.deferredOpen.hasSaved = false;
     r.deferredOpen.resumeStep = static_cast<std::size_t>(-1);
     DeferredOpenEvent(r, "deferred-open-given-up", r.deferredOpen, "why=" + why);
+    CloseSpentDeferredOpens(r);
     if (given.resumeStep > r.plan->steps.size())
         return; // (== size: the loot row it left ended the plan, so the run is done)
     r.step = given.resumeStep;
@@ -42640,11 +42664,10 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             return;
         }
         if (s.kind == PlanStepKind::Open && s.item && !openHasItem && Tuning().deferredOpenAnyStep && r.deferredOpen.active &&
-            r.deferredOpen.returning && r.deferredOpen.anyStep && r.deferredOpen.openStep == r.step &&
-            r.deferredOpen.returns < kDeferredOpenMaxReturns && !TaskBagsUnclean(f, r))
+            r.deferredOpen.returning && r.deferredOpen.anyStep && r.deferredOpen.openStep == r.step && !TaskBagsUnclean(f, r))
         {
-            // The torch is gone on the way back (a return ends in exactly two ways: the brazier lit, or not): the entry stays deferred,
-            // that return is used up, and the run goes straight back to the step it left, no row in between played or marked.
+            // The torch is gone on the way back (a return ends in exactly two ways: the brazier lit, or not): that return is used
+            // up (the last one closes the entry) and the run goes straight back to the step it left, no row in between played.
             EndDeferredReturnNotLit(r, "the item is not in a bag any more");
             return;
         }
@@ -42652,7 +42675,7 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         {
             // TortoiseBots.Run.DeferredOpenAnyStep: a second open may be deferred beside one already deferred, and a remembered
             // hold does not stop it when this complete bag read shows nobody carries the item now.
-            // A return that is on its last use falls through to the pause below, as with the key off: nothing new is deferred under it.
+            // A return under way at this row with an unreadable bag read defers nothing new: it falls through to the retry below.
             bool const anyStep = Tuning().deferredOpenAnyStep &&
                 !(r.deferredOpen.active && r.deferredOpen.returning && r.deferredOpen.openStep == r.step);
             if ((!r.deferredOpen.active || anyStep) && !r.missing.count(s.item) && f.itemPlayer.empty() &&
