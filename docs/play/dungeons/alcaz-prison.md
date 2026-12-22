@@ -2,7 +2,7 @@
 id: play-dungeons-alcaz-prison
 title: Alcaz Prison Guide
 category: play
-summary: The drafted Alcaz Prison route for the run leader on map 2994, with its level, four legs, 33 pulls, five boss steps including the Tidemistress Ca'zass step, the route in plain words, the bosses' data rows and its known limits; one clean full run on the 76-step plan, the Ca'zass step proved on steps 0-13.
+summary: The drafted Alcaz Prison route for the run leader on map 2994, with its level, four legs, 33 pulls, five boss steps including the Tidemistress Ca'zass step, the route in plain words, the bosses' data rows and its known limits; one full run on the 76-step plan, the Ca'zass step tested alone on steps 0-13.
 tags: [guide, dungeon, alcaz-prison, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,15 +16,15 @@ reference_name: Alcaz Prison
 order: 15
 reference_order: 32
 level: 55
+status: "Full run to the end on 2026-12-18 on the 76-step plan: 0 wipes, 0 pauses, 0 helps, 0 deaths. The plan has 77 steps since (the Ca'zass step was added); that step was tested alone on steps 0-13 (two passes, 2026-12-19). The 77-step plan has not been run end to end."
 group: dungeon
-status: "Full run on the 76-step plan 2026-12-18 (0 wipes, 0 pauses, 0 helps); the 77-step plan's Ca'zass step proved separately on steps 0-13 (2 passes, 2026-12-19)"
-players_blurb: "The drafted route, its four legs, 33 pulls, five bosses including the Tidemistress Ca'zass boss step, and its known limits; one clean full run on the 76-step plan, the Ca'zass step proved on steps 0-13."
-guide_blurb: "the four legs, 33 pulls and five bosses including the Ca'zass boss step, one clean full run on the 76-step plan"
+players_blurb: "The drafted route, its four legs, 33 pulls, five bosses including the Ca'zass boss step, and its known limits."
+guide_blurb: "the four legs, 33 pulls and five bosses including the Ca'zass boss step"
 ---
 
 # Alcaz Prison Guide
 
-Status: a clean full run exists on the 76-step plan (2026-12-18: 76 of 76 steps, 0 wipes, 0 pauses, 0 helps, 0 deaths; four bosses dead, Ca'zass was not part of that plan). The plan has 77 steps since the Ca'zass boss step was added; that step was proved separately on steps 0-13 (two passes on 2026-12-19, each with 0 wipes, 0 pauses, 0 deaths and 0 helps; Ca'zass died in the step-6 fight, before her own boss step). The 77-step plan has not been run from start to end.
+Status: a full run to the end exists on the 76-step plan (2026-12-18: 76 of 76 steps, 0 wipes, 0 pauses, 0 helps, 0 deaths; four bosses dead, Ca'zass was not part of that plan). The plan has 77 steps since the Ca'zass boss step was added; that step was proved separately on steps 0-13 (two passes on 2026-12-19, each with 0 wipes, 0 pauses, 0 deaths and 0 helps; Ca'zass died in the step-6 fight, before her own boss step). The 77-step plan has not been run from start to end.
 
 Alcaz Prison is a Forever-only five-man dungeon on map 2994. The `alcaz_prison` plan has four legs, 77 steps, 33
 pull groups, five boss steps and 81 unit rows. Its `ai_dungeon_plan` row is marked `plan v1, draft (not

@@ -2,7 +2,7 @@
 id: play-dungeons-ruins-of-lordaeron
 title: "Ruins of Lordaeron Guide"
 category: play
-summary: "The proven Ruins of Lordaeron route for the run leader on map 2999, with its level-60 party, five legs, 183 steps, 141 pulls, four boss steps, the run keys, the weak spots and the proof."
+summary: "The Ruins of Lordaeron route for the run leader on map 2999, with its level-60 party, five legs, 183 steps, 141 pulls, four boss steps, the run keys, the weak spots and the run."
 tags: [guide, dungeon, ruins-of-lordaeron, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,12 +15,10 @@ dungeon: "Ruins of Lordaeron"
 order: 28
 reference_order: 31
 level: 60
-proof: full run
-proof_date: 2026-12-07
-proof_note: "183/183 steps, 141/141 pulls, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps"
+status: "Full run to the end on 2026-12-07: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 reference_bosses: "Witherfang (250483), The Baron (250660), Rath'mael (250657), The Abandoned (250631, event hold), Bjork (256097)"
-players_blurb: "The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 proof."
-guide_blurb: "the five legs, 141 pulls and 4 boss steps, proven at level 60"
+players_blurb: "The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run."
+guide_blurb: "the five legs, 141 pulls and 4 boss steps, run to the end at level 60"
 ---
 
 # Ruins of Lordaeron Guide
@@ -34,7 +32,7 @@ The Ruins of Lordaeron is a Forever-only dungeon on map 2999. The `ruins_of_lord
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bring the party into the instance, wait for it to land, bind it to its tank, then start the plan:
+The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -49,16 +47,16 @@ The plan's first step stands at 1804.150 149.174 71.596. It needs no key and no 
 - **The commander stays outside.** In the proof the commander stood outside the instance at level 1; the run does not need it inside.
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The proven run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
 | Key | Proof value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every proven run used `0` (see the note below). |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0` (see the note below). |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the proof. It only acts once a walk has stalled and names the reason. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `180` | The run took 57 min, inside the shipped cap. |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every proven run used `0`. Set it to `0`; the proven runs used `0`. The shipped default is still to be decided. Keep `AiPlayerbot.DungeonSelfClear` on. `AiPlayerbot.DungeonRunStandPullPreCc` was also set to `0` in the run; it has no effect in this build.
+`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 
@@ -84,11 +82,11 @@ The plan carries four boss steps.
 | Bjork (256097) | 4 / 20 | Last boss step, timeout 480 s. In the proof he fled at 23% health and the run went on and killed him. |
 | The Abandoned (250631 and its pack) | 3 / 16 | A hold with a 600 s timeout: the party fights the event on the spot until every unit of it is dead. |
 
-The plan's own target lists are in its data rows; automatic crowd control stays off with the proven setting.
+The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
 
 ## Known weak spots
 
-- **One pack ended outside its band.** At step 139 (leg 2) the pack cleared with a unit 21.5 yd from the centre, outside the 20 yd band; it did not stop the run.
+- **One pack ended outside its band.** At step 139 (leg 2) the pack ended with a unit 21.5 yd from the centre, outside the 20 yd band; it did not stop the run.
 - **One pull was not taken.** The pull at step 120 (unit 250654) stayed alive at 100% and holds; another pack was fought instead.
 - **Fleeing units.** Victims fled at 5 to 23% on steps 11, 45, 67, 105, 114, 120, 123, 149 and 167; the lowest party health of the run was 95%.
 
@@ -98,8 +96,8 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known limits
 
-- **One run.** The proof is one run on one build; a different party or a slower machine can meet the weak spots above.
-- **Automatic crowd control is off in the proof.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
+- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 
 See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

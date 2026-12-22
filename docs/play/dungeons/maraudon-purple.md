@@ -2,7 +2,7 @@
 id: play-dungeons-maraudon-purple
 title: Maraudon Purple Guide
 category: play
-summary: The proven Maraudon purple-side route for the run leader, with its six legs, 135 pulls, five bosses, the level-50 full-run proof, its keys, its known gaps and its limits.
+summary: "The Maraudon purple-side route for the run leader, with its six legs, 135 pulls, five bosses, the level-50 full run, its keys, its known gaps and its limits."
 tags: [guide, dungeon, maraudon-purple, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,16 +15,14 @@ dungeon: Maraudon (purple side)
 order: 11
 reference_order: 15
 level: 50
-proof: full run
-proof_date: 2026-12-18
-proof_note: "Rotgrip left alone"
-players_blurb: "The proven route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 proof's limits."
-guide_blurb: "the six legs, 135 pulls and five bosses, proven at level 50"
+status: "Full run to the end on 2026-12-18 (started 2026-12-17) at level 50: 0 wipes, 0 pauses, 0 helps, 3 deaths (all the healer). Rotgrip is left out."
+players_blurb: "The route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 run's limits."
+guide_blurb: "the six legs, 135 pulls and five bosses, run to the end at level 50"
 ---
 
 # Maraudon Purple Guide
 
-Maraudon purple is the purple-side wing of map 349. The `maraudon_purple` plan is proven end to end: a full
+Maraudon purple is the purple-side wing of map 349. The `maraudon_purple` plan has been run end to end: a full
 self-driven run finished all 1513 steps and all 135 pulls, killed Lord Vyletongue, Celebras the Cursed, Landslide,
 Tinkerer Gizlock and Princess Theradras, with 0 wipes, 0 pauses, 0 helps and 0 assertions, and one member death at
 step 193. The tank never died. Rotgrip and the two lake-floor Thessala Hydras are left alone, not killed.
@@ -91,7 +89,7 @@ end note as a kill. This proof killed all five boss steps.
 ## Known gaps
 
 - **The sludge pull at step 193 is the proof's one death.** Step 193 (leg 0) is the four Creeping Sludges (12222) of
-  the approach, pulled as a stand pull from 777.81 -140.79 (radius 6.8). The full run cleared the pull, but one member
+  the approach, pulled as a stand pull from 777.81 -140.79 (radius 6.8). The full run finished the pull, but one member
   died there; the run went on to finish all 1513 steps with no wipe, no pause and no help, and the tank stayed alive.
 - **Rotgrip and the two lake-floor Thessala Hydras are left alone.** Rotgrip's row is not in the plan and he gates no
   door: his lane lies below every walk and no stand within 25 yd exists. The two hydras (12207) stand under the lake
@@ -123,7 +121,7 @@ end note as a kill. This proof killed all five boss steps.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-18 (started 2026-12-17) | level 50 | CLEARED: plan done end to end: 1513 of 1513 steps, 135 of 135 pulls, Lord Vyletongue (12236), Celebras the Cursed (12225), Landslide (12203), Tinkerer Gizlock (13601) and Princess Theradras (12201) dead, 0 wipes, 0 pauses, 0 helps, 3 member deaths, all the healer (step 68, and the sludge pulls at steps 152 and 193), the tank alive throughout. Rotgrip (13596) left alone. |
+| Full run, 2026-12-18 (started 2026-12-17) | level 50 | Plan done end to end: 1513 of 1513 steps, 135 of 135 pulls, Lord Vyletongue (12236), Celebras the Cursed (12225), Landslide (12203), Tinkerer Gizlock (13601) and Princess Theradras (12201) dead, 0 wipes, 0 pauses, 0 helps, 3 member deaths, all the healer (step 68, and the sludge pulls at steps 152 and 193), the tank alive throughout. Rotgrip (13596) left alone. |
 
 ## The keys the proof used
 

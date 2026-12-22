@@ -15,14 +15,14 @@ dungeon: "Scholomance"
 order: 32
 reference_order: 21
 level: 60
-status: "Draft: not finished, only segments run, no run past the Jandice Barov leg (level 60, 2026-12-22)"
+status: "Not finished. Segments only, no run to the end: the furthest run paused at step 559 of the live plan on 2026-12-22"
 players_blurb: "The draft route, eleven legs, 132 pulls and 11 boss steps, the run keys and the open stops; not finished."
 guide_blurb: "the eleven legs, 132 pulls and 11 boss steps, a draft with open stops"
 ---
 
 # Scholomance Guide
 
-**Draft. This dungeon is not finished.** No run has played the whole plan cleanly, and nothing here is a proof. Scholomance is the level-60 dungeon on map 289. Only segments have been run; the Instructor Malicia room, the Jandice Barov leg and the legs after it are open.
+**Draft. This dungeon is not finished.** No run has played the whole plan without wipes, pauses or helps. Scholomance is the level-60 dungeon on map 289. Only segments have been run; the Instructor Malicia room, the Jandice Barov leg and the legs after it are open.
 
 - **Run level:** 60. Every recorded run used a level-60 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The recorded runs used a protection warrior, a priest, a mage, a rogue and a hunter.
@@ -31,7 +31,7 @@ guide_blurb: "the eleven legs, 132 pulls and 11 boss steps, a draft with open st
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bring the party into the instance, wait for it to land, bind it to its tank, then start the plan:
+The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -48,7 +48,7 @@ The plan's first step stands at 190.819 126.329 137.227.
 | Key | Recorded value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every run used `0`. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0`. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the runs. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | `0` | Turned on for the runs. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `180` | The cap the runs used. |
@@ -62,7 +62,7 @@ The plan's first step stands at 190.819 126.329 137.227.
 | `TortoiseBots.Run.PatrolGateDirection` | `1` | `0` | Turned on for the runs. |
 | `TortoiseBots.Run.ChasePathCache` | `1` | `0` | Turned on for the runs. |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. The shipped default is still to be decided. Keep `AiPlayerbot.DungeonSelfClear` on. `AiPlayerbot.DungeonRunStandPullPreCc` was also set to `0`; it has no effect in this build.
+`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 
@@ -102,7 +102,7 @@ The shipped boss-tactic SQL carries a row for Instructor Malicia, The Ravenian, 
 
 ## Weak spots and open stops
 
-These are the places the recorded runs stopped or lost members. Step numbers are live-plan steps. They are not a proof that the rest of the plan is safe.
+These are the places the recorded runs stopped or lost members. Step numbers are live-plan steps. They do not show that the rest of the plan is safe.
 
 - **Hall patroller and lap guard (live steps 59 to 60).** The first run paused at step 59 ('a unit still fights at the firing stand of step 60') and near-wiped at step 60 (four of five died; the run recovered). After a live fix the second run passed steps 59 to 91 with no death.
 - **Malicia room (live step 97).** A later segment stopped at the first centre pull on the 120 s assist-clear timeout, with no death. The room has not been passed and Instructor Malicia has not been killed in a recorded run.
@@ -112,7 +112,7 @@ These are the places the recorded runs stopped or lost members. Step numbers are
 
 ## Recorded runs
 
-**No proof.** No run has played the whole plan with 0 wipes, 0 pauses and 0 helps.
+**No full run.** No run has played the whole plan with 0 wipes, 0 pauses and 0 helps.
 
 - **Entrance segment, steps 0 to 91 (2026-12-22):** passed across two runs: run 1 stopped at step 59, run 2 passed step 59 to the room boundary after one live fix. 0 helps; no boss in that range.
 - **Segment from step 130 (2026-12-22):** killed The Ravenian at step 220 (one death at step 218), paused at step 282, passed it on a later run and killed Lorekeeper Polkelt, then wiped at step 426 on respawned packs; a restart from step 414 killed Lady Illucia Barov and paused at step 559.

@@ -2,7 +2,7 @@
 id: play-dungeons-scarlet-cathedral
 title: "Scarlet Monastery: Cathedral Guide"
 category: play
-summary: "The proven Scarlet Monastery: Cathedral route for the run leader on map 189, with its level-40 party, two legs, 73 steps, 52 pulls, its event hold, the run keys, the weak spots and the proof."
+summary: "The Scarlet Monastery: Cathedral route for the run leader on map 189, with its level-40 party, two legs, 73 steps, 52 pulls, its event hold, the run keys, the weak spots and the run."
 tags: [guide, dungeon, scarlet-cathedral, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,12 +15,10 @@ dungeon: "Scarlet Monastery: Cathedral"
 order: 26
 reference_order: 29
 level: 40
-proof: full run
-proof_date: 2026-12-07
-proof_note: "73/73 steps, the Mograine and Whitemane event finished, 1 death, 0 wipes, 0 pauses, 0 helps"
+status: "Full run to the end on 2026-12-07: 0 wipes, 0 pauses, 0 helps, 1 death."
 reference_bosses: "High Inquisitor Fairbanks (4542) cannot be attacked in this world (his spawn flags hold him) and is waived; Mograine and Whitemane are the plan's event hold; the nave's packs that leg 0's route passes are pulled on the way in, one pack at a time"
-players_blurb: "The route, two legs, 52 pulls, the event hold, the run keys, the weak spots and the level-40 proof."
-guide_blurb: "the two legs, 52 pulls and the event hold, proven at level 40"
+players_blurb: "The route, two legs, 52 pulls, the event hold, the run keys, the weak spots and the level-40 run."
+guide_blurb: "the two legs, 52 pulls and the event hold, run to the end at level 40"
 ---
 
 # Scarlet Monastery: Cathedral Guide
@@ -34,7 +32,7 @@ The Cathedral is the last Scarlet Monastery wing, on map 189. The `scarlet_cathe
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bring the party into the instance, wait for it to land, bind it to its tank, then start the plan:
+The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -45,16 +43,16 @@ The plan's first step stands at 876.701 1322.550 18.089. It needs no key and no 
 
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The proven run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
 | Key | Proof value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every proven run used `0` (see the note below). |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0` (see the note below). |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the proof. It only acts once a walk has stalled and names the reason. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `180` | The run took 43 min, inside the shipped cap. |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every proven run used `0`. Set it to `0`; the proven runs used `0`. The shipped default is still to be decided. Keep `AiPlayerbot.DungeonSelfClear` on. `AiPlayerbot.DungeonRunStandPullPreCc` was also set to `0` in the run; it has no effect in this build.
+`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 
@@ -74,14 +72,14 @@ The plan has no boss step. Its two legs are `high_inquisitor_fairbanks` (40 step
 | High Inquisitor Fairbanks (4542) | none | Not attacked: his spawn flags hold him, so the plan walks past him. |
 | Scarlet Commander Mograine and High Priestess Whitemane (3976, 3977) | 1 / 32 | A hold with a 600 s timeout: the party fights the event's mobs on the spot until the instance data reads the event as done. The proof's hold lasted from about 2,384 s to 2,598 s and ended by itself. |
 
-The plan's own target lists are in its data rows; automatic crowd control stays off with the proven setting.
+The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
 
 ## Known weak spots
 
 - **Nave packs first.** Leg 0 pulls the nave packs one at a time on the way in (steps 2 to 6 and 12 to 33). The Myrmidon pull at step 4 and the nave stands at steps 5 and 6 passed at level 40 without a back-off.
 - **Fleeing units.** The proof logged 16 'victim fled' fight ends (Centurion 4301, Wizard 4300, Monk 4540 and Champion 4302 fled repeatedly) but none dragged a pack into a wipe; the lowest party health was 53%.
 - **One death.** The mage died at step 34 to a Scarlet Centurion (4301); there was no wipe.
-- **A newer plan failed once.** The progress notes record a later run on a 76-step version of this plan that failed at step 22 on 2026-12-08. The plan on dev has 73 steps, the one proven here; re-check before relying on it.
+- **A newer plan failed once.** The progress notes record a later run on a 76-step version of this plan that failed at step 22 on 2026-12-08. The plan on dev has 73 steps, the one run here; re-check before relying on it.
 
 ## Proof
 
@@ -89,8 +87,8 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known limits
 
-- **One run.** The proof is one run on one build; a different party or a slower machine can meet the weak spots above.
-- **Automatic crowd control is off in the proof.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
+- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 
 See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

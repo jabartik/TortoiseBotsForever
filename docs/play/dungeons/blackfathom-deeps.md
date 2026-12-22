@@ -2,7 +2,7 @@
 id: play-dungeons-blackfathom-deeps
 title: Blackfathom Deeps Guide
 category: play
-summary: The proven Blackfathom Deeps route for the run leader, with its seven legs, 142 pulls, five bosses, the shrine event, the level-26 full-run proof, its keys, its known gaps and its limits.
+summary: "The Blackfathom Deeps route for the run leader, with its seven legs, 142 pulls, five bosses, the shrine event, the level-26 full run, its keys, its known gaps and its limits."
 tags: [guide, dungeon, blackfathom-deeps, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,11 +15,9 @@ dungeon: Blackfathom Deeps
 order: 12
 reference_order: 4
 level: 26
-proof: full run
-proof_date: 2026-12-15
-proof_note: "Old Serra'kis left alone"
-players_blurb: "The proven route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 proof's known gaps and limits."
-guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, proven at level 26"
+status: "Full run to the end on 2026-12-15 at level 26: 0 wipes, 0 pauses, 0 helps, 1 death. Old Serra'kis is left out."
+players_blurb: "The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits."
+guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26"
 ---
 
 # Blackfathom Deeps Guide
@@ -109,7 +107,7 @@ end note as a kill. This proof killed all five boss steps.
 ## Known gaps
 
 - **The Twilight Elementalist pull at step 350 is the proof's one death.** Step 350 (leg 5) is a Twilight Elementalist
-  (4814) pull. The full run cleared the pull, finished all 388 steps with no wipe, no pause and no help, and the tank
+  (4814) pull. The full run finished the pull, finished all 388 steps with no wipe, no pause and no help, and the tank
   stayed alive.
 - **Old Serra'kis is left alone.** He stands on the pool floor 6-18 yd below the surface, out of reach from the
   surface, and no gate or key needs him. Leg 4 stays on the dry ledge and has no boss step for him; he is left alive,

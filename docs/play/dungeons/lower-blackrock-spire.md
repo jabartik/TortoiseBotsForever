@@ -15,14 +15,14 @@ dungeon: "Lower Blackrock Spire"
 order: 31
 reference_order: 13
 level: 60
-status: "Draft: not finished, plan end reached once from step 85 with a wipe, fixes and a skip (level 60, 2026-12-22)"
+status: "Not finished. Segment from step 85 to the end on 2026-12-22: 1 wipe, 5 deaths, stops at steps 100, 101, 409 and 417, two fixes during the run, Gizrul skipped"
 players_blurb: "The draft route, eight legs, 112 pulls and 8 boss steps, the run keys and the open stops; not finished."
 guide_blurb: "the eight legs, 112 pulls and 8 boss steps, a draft with open stops"
 ---
 
 # Lower Blackrock Spire Guide
 
-**Draft. This dungeon is not finished.** No run has played the whole plan cleanly, and nothing here is a proof. Lower Blackrock Spire is the level-60 dungeon on map 229. One segment that started at step 85 reached the end of the live plan with seven of its eight bosses killed; it is not a pass.
+**Draft. This dungeon is not finished.** No run has played the whole plan without wipes, pauses or helps. Lower Blackrock Spire is the level-60 dungeon on map 229. One segment that started at step 85 reached the end of the live plan with seven of its eight bosses killed.
 
 - **Run level:** 60. Every recorded run used a level-60 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The recorded runs used a protection warrior, a priest, a mage, a rogue and a hunter.
@@ -31,7 +31,7 @@ guide_blurb: "the eight legs, 112 pulls and 8 boss steps, a draft with open stop
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bring the party into the instance, wait for it to land, bind it to its tank, then start the plan:
+The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -49,14 +49,14 @@ The plan's first step stands at 65.783 -259.308 60.706.
 | Key | Recorded value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every run used `0`. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0`. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the runs. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `180` | The cap the runs used. |
 | `AiPlayerbot.DungeonRunStandPullLeash` | `1` | `1` | Same as shipped. |
 | `AiPlayerbot.DungeonRunFightTetherYd` | `30` | `30` | Same as shipped. |
 | `TortoiseBots.Run.LedgeHold` | `1` | `0` | Turned on for the ledge and bridge fights. |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. The shipped default is still to be decided. Keep `AiPlayerbot.DungeonSelfClear` on. `AiPlayerbot.DungeonRunStandPullPreCc` was also set to `0`; it has no effect in this build.
+`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 
@@ -90,7 +90,7 @@ The shipped boss-tactic SQL carries no row for the bosses of this map: a boss st
 
 ## Weak spots and open stops
 
-These are the places the recorded runs stopped or lost members. Step numbers are live-plan steps. They are not a proof that the rest of the plan is safe.
+These are the places the recorded runs stopped or lost members. Step numbers are live-plan steps. They do not show that the rest of the plan is safe.
 
 - **Way down from Omokk's hall (live step 100).** After Omokk the party stood on the upper floor, about 51 yd above the point where leg 1 begins, and the skip teleport was refused because the point was held by hostiles. A live fix moved the leg 1 start; it is not yet on dev. The step-101 rest then paused once on low mana and resumed.
 - **Zigris (live step 353).** One wipe: all five members died at the Zigris pull (a Bloodaxe Veteran, Warmonger and Zigris himself). The run returned to step 344 and killed him at step 364.
@@ -99,7 +99,7 @@ These are the places the recorded runs stopped or lost members. Step numbers are
 
 ## Recorded runs
 
-**No proof.** No run has played the whole plan with 0 wipes, 0 pauses and 0 helps.
+**No full run.** No run has played the whole plan with 0 wipes, 0 pauses and 0 helps.
 
 - **Segment from step 85 (2026-12-22):** reached 428 of 428 live steps with Omokk, Vosh'gajin, Voone, Smolderweb, Zigris, Halycon and Wyrmthalak dead. Not a pass: 1 wipe (step 353), stops at steps 100, 101 and 409, 2 live fixes, 2 resumes and 1 skipped boss. The last restart (from step 409) took 1,038 s with 0 deaths and 0 wipes.
 - **Entrance check (2026-12-22):** a check of steps 0 to 58 was started; no result is recorded in the notes I read.

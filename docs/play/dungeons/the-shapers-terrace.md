@@ -2,7 +2,7 @@
 id: play-dungeons-the-shapers-terrace
 title: The Shaper's Terrace Guide
 category: play
-summary: The proven Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full-run and segment proofs, the stops it hit and their fixes, and its limits.
+summary: "The Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full run and its three stops."
 tags: [guide, dungeon, shapers-terrace, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,11 +16,9 @@ reference_name: The Shaper's Terrace
 order: 16
 reference_order: 13
 level: 60
-proof: full run
-proof_date: 2026-12-19
-proof_note: "three live fixes, 0 deaths; the last fix re-proved on 2026-12-20"
-players_blurb: "The proven route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the proof's three stops."
-guide_blurb: "the six legs, 172 pulls and six boss steps, proven at level 60"
+status: "Full run to the end on 2026-12-19 at level 60: 0 wipes, 3 pauses (steps 3, 95 and 96, each fixed during the run), 0 helps, 0 deaths. Only the fix at step 96 was tested again on its own."
+players_blurb: "The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops."
+guide_blurb: "the six legs, 172 pulls and six boss steps, run to the end at level 60"
 ---
 
 # The Shaper's Terrace Guide

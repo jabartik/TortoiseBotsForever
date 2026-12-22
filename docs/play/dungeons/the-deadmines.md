@@ -2,7 +2,7 @@
 id: play-dungeons-the-deadmines
 title: "The Deadmines Guide"
 category: play
-summary: "The proven The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the proof."
+summary: "The The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the run."
 tags: [guide, dungeon, the-deadmines, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,11 +15,9 @@ dungeon: "The Deadmines"
 order: 21
 reference_order: 3
 level: 22
-proof: full run
-proof_date: 2026-12-08
-proof_note: "184/184 steps, 122/122 pulls, six bosses dead, 0 pauses, 0 helps, 6 deaths, 0 wipes counted"
-players_blurb: "The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 proof."
-guide_blurb: "the 15 legs, 122 pulls and 6 boss steps, proven at level 22"
+status: "Full run to the end on 2026-12-08: 0 wipes, 0 pauses, 0 helps, 6 deaths."
+players_blurb: "The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run."
+guide_blurb: "the 15 legs, 122 pulls and 6 boss steps, run to the end at level 22"
 ---
 
 # The Deadmines Guide
@@ -33,7 +31,7 @@ The Deadmines is the level-22 Westfall dungeon on map 36. The `deadmines` plan h
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bring the party into the instance, wait for it to land, bind it to its tank, then start the plan:
+The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -44,16 +42,16 @@ The plan's first step stands at -17.300 -383.700 62.400. It needs no key and no 
 
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The proven run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
 | Key | Proof value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every proven run used `0` (see the note below). |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0` (see the note below). |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the proof. It only acts once a walk has stalled and names the reason. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `180` | The run took 57.9 min, inside the shipped cap. |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every proven run used `0`. Set it to `0`; the proven runs used `0`. The shipped default is still to be decided. Keep `AiPlayerbot.DungeonSelfClear` on. `AiPlayerbot.DungeonRunStandPullPreCc` was also set to `0` in the run; it has no effect in this build.
+`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 
@@ -90,7 +88,7 @@ The plan carries six boss steps. The shipped boss-tactic SQL carries rows for Sn
 | Captain Greenskin (647) | 13 / 7 | Boss step with add 657. |
 | Edwin VanCleef (639) | 14 / 2 | Last boss step; the plan ends here. |
 
-The plan's own target lists are in its data rows; automatic crowd control stays off with the proven setting.
+The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
 
 ## Known weak spots
 
@@ -104,8 +102,8 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known limits
 
-- **One run.** The proof is one run on one build; a different party or a slower machine can meet the weak spots above.
-- **Automatic crowd control is off in the proof.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
+- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 
 See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

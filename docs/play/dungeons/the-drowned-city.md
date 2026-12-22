@@ -2,7 +2,7 @@
 id: play-dungeons-the-drowned-city
 title: The Drowned City Guide
 category: play
-summary: The proven Drowned City route for the run leader on map 2970, with its levels (proven at 40 and 60), five legs, 65 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment proof.
+summary: "The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 65 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results."
 tags: [guide, dungeon, the-drowned-city, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,12 +15,10 @@ dungeon: The Drowned City
 order: 16
 reference_order: 33
 level: 40
-proof: full run
-proof_date: 2026-12-20
-proof_note: "also full run 4 at level 60"
+status: "Full run to the end on 2026-12-20 at level 60: 0 wipes, 1 pause, 2 helps, 1 death (a setup drowning). An earlier full run at level 40: 0 wipes, 0 deaths."
 reference_bosses: "Zul'Alai (258905), Var'Taka (258924, with two Brinescale Priestess 260096 as first adds), Captain Dreadrise (260042), Deathless Marrow (260202), Min'loth the Serpent (260243)"
-players_blurb: "The proven route, five legs, 65 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
-guide_blurb: "the five legs, 65 pulls and five bosses, proven end to end at levels 40 and 60"
+players_blurb: "The route, five legs, 65 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
+guide_blurb: "the five legs, 65 pulls and five bosses, run to the end at levels 40 and 60"
 ---
 
 # The Drowned City Guide
@@ -149,7 +147,7 @@ named.
 ## Known limits
 
 - **Level.** The core sets the bosses at levels 37-40 (`sql/custom/world/2026_11_19_67_world_forever_the_drowned_city_live.sql`,
-  lines 88-93). Full run 3 proved the plan at level 40 and full run 4 at level 60.
+  lines 88-93). Full run 3 ran the plan at level 40 and full run 4 at level 60.
 - **Boss timers are inferred.** Every ability timer in the boss data rows comes from the instance script.
 - **The Primeval Elemental has no step.** It is an optional event boss; the run does not fight it.
 - **An unreachable engaged unit can stall a fight.** A unit under water or on an unreachable platform that is engaged

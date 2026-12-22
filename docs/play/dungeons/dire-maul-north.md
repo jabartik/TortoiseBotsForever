@@ -2,7 +2,7 @@
 id: play-dungeons-dire-maul-north
 title: Dire Maul North Guide
 category: play
-summary: The proven Dire Maul North route for the run leader, with its five legs, 74 pulls, four boss steps, the Guard Fengus and ledge-edge stand pulls, the level-60 full-run proof, its keys, its known pauses and its limits.
+summary: "The Dire Maul North route for the run leader, with its five legs, 74 pulls, four boss steps, the Guard Fengus and ledge-edge stand pulls, the level-60 full run, its keys, its known pauses and its limits."
 tags: [guide, dungeon, dire-maul-north, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,16 +16,14 @@ reference_name: Dire Maul (North)
 order: 14
 reference_order: 9
 level: 60
-proof: full run
-proof_date: 2026-12-18
-proof_note: "paused once at step 94, fixed live, then ran to the end; Guard Slip'kik left alone"
-players_blurb: "The proven route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 proof's known pauses fixed and its limits."
-guide_blurb: "the five legs, 74 pulls and four bosses, proven at level 60 with the step-94 body pull"
+status: "Full run to the end on 2026-12-18 at level 60: 0 wipes, 1 pause (step 94, fixed during the run), 1 help, 0 deaths. Guard Slip'kik is left out."
+players_blurb: "The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits."
+guide_blurb: "the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull"
 ---
 
 # Dire Maul North Guide
 
-Dire Maul North is a five-man wing of map 429. The `dire_maul_north` plan is proven end to end at level 60: a full
+Dire Maul North is a five-man wing of map 429. The `dire_maul_north` plan has been run end to end at level 60: a full
 self-driven run reached the end of the plan (194 of 194 steps, 74 pulls), killed Guard Mol'dar, Guard Fengus, Captain
 Kromcrush and King Gordok (with Cho'Rush the Observer), with 0 wipes and 0 member deaths. Guard Slip'kik (14323)
 cannot be attacked on this core and is left alone; nothing after him needs him dead.
