@@ -149,7 +149,7 @@ namespace ai
     RunnerChase DecideRunnerChaseAt(Player* bot, Unit* target, bool runner, float& exitX, float& exitY, float& exitZ, DryExitCache& cache);
 
     // #1265: the leave-the-magma rule (RunnerLiquidPolicy.h LeaveMagmaWanted): true while the bot stands in magma (or a liquid that names a
-    // damage spell) and nothing in the rule's yield list holds it (a way out under way, a player's order, a boss tactic's move). A bot that
+    // damage spell) and nothing in the rule's yield list holds it (a player's order, a boss tactic's move). A bot that
     // stands dry pays one cached status read. The trigger and the action's isUseful ask this.
     bool LeaveMagmaWantedNow(PlayerbotAI* ai, Player* bot);
     // #1265: the exit latch holds: another movement of the module (dispatch, chase, follow) must not replace, stop or turn the way out of a damaging
@@ -605,7 +605,7 @@ namespace ai
     // #1265: leaves a damaging liquid (magma, or a liquid that names a damage spell) the bot stands in: to the nearest dry floor on the mesh within
     // 21 yd, never through more liquid than the way out, on the party's side when it can. On every bot's reaction engine (AvoidAoeStrategy), above
     // "avoid aoe": it beats eating, drinking, resting, loot, follow, stay and return, in a run, behind a player and in the open world, in and
-    // out of combat. It yields to the dead, the rooted and stunned, a way out already under way, a boss tactic's move and a player's order of
+    // out of combat. It yields to the dead, the rooted and stunned, a boss tactic's move and a player's order of
     // the last 3 s (ai::LeaveMagmaWantedNow). Nothing found: one log line, a step toward the party, a new search after 1 s.
     class LeaveMagmaAction : public MovementAction
     {
@@ -623,7 +623,9 @@ namespace ai
 
     private:
         bool StepTowardsParty();
+        void BookWalk(float x, float y, float z);
         ai::DryExitCache dryExit;
+        ai::ExitRejects leaveRejects; // points that did not get the bot out, until it is dry
         uint32 leaveSkip = 0;        // exit candidates already turned down: the next search starts after them
         uint32 leaveLogMs = 0;       // the last "no exit" line
     };

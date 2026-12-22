@@ -198,91 +198,86 @@ int main()
                 bool const contact = (status & 0x0E) != 0;
                 CHECK(LeaveLiquidDamaging(status, k.magma, k.spell) == (contact && k.leaves));
             }
-        auto const gate = [](bool wayOut, bool onTransport)
+        auto const gate = [](bool onTransport)
         {
             LeaveMagmaGate g;
             g.alive = g.canMove = true;
             g.damagingContact = true;
-            g.wayOutUnderway = wayOut;
             g.onTransport = onTransport;
             return g;
         };
-        CHECK(LeaveMagmaWanted(gate(false, false)));
-        CHECK(!LeaveMagmaWanted(gate(true, false)));            // a spline that ends dry carries it
-        CHECK(!LeaveMagmaWanted(gate(false, true)));            // a transport
-        LeaveMagmaGate g = gate(false, false);
+        CHECK(LeaveMagmaWanted(gate(false)));                   // whatever its move's end: the gate reads none
+        CHECK(!LeaveMagmaWanted(gate(true)));                   // a transport
+        LeaveMagmaGate g = gate(false);
         g.alive = false;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.canMove = false;                                      // rooted or stunned
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.flying = true;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.teleporting = true;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.playerOrderRecent = true;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.bossMoves = true;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.damagingContact = false;                              // dry: nothing to do
         CHECK(!LeaveMagmaWanted(g));
-        // The way out under way: moving, final point dry and within 30 yd. A bot that stands still is never carried by it.
-        CHECK(ai::LeaveWayOutUnderway(true, true, 12.0f));
-        CHECK(ai::LeaveWayOutUnderway(true, true, 30.0f));
-        CHECK(!ai::LeaveWayOutUnderway(true, true, 31.0f));
-        CHECK(!ai::LeaveWayOutUnderway(true, false, 12.0f));    // the spline ends in the magma (follower behind a leader in it)
-        CHECK(!ai::LeaveWayOutUnderway(false, true, 12.0f));    // standing still
         std::cout << "  [PASS] the leave-the-magma trigger table\n";
     }
 
-    // #1265: the exit search. Flat floor, a pool across x in [10, 30]; the bot stands at 20.
+    // #1265: the exit search. Flat floor, a pool across x in [10, 30]; the bot stands at 20. A straight way, so its length is the distance.
     {
         auto const floorAt = [](float, float, float) { return 0.0f; };
         auto const visible = [](float, float, float) { return true; };
-        auto const yes = [](float, float, float) { return true; };
+        auto const straight = [](float px, float py, float) { return std::sqrt((px - 20.0f) * (px - 20.0f) + py * py); };
         float x = 0, y = 0, z = 0;
         std::uint32_t next = 0;
-        // The plain search is unchanged: the first dry point of the ring order (radius 12, angle 0).
+        ai::ExitRejects none;
+        // The plain search: the first dry point of the ring order (radius 12, angle 0).
         CHECK(ai::FindDryExitPoint(20, 0, 0, floorAt, Pool, visible, x, y, z));
-        float const plainX = x, plainY = y;
-        CHECK(plainX > 31.9f && plainX < 32.1f);
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, yes, ai::DryExitPrefer(), 0, ~0u, x, y, z, next) &&
-              x == plainX && y == plainY && next == 1);
-        // skip: the next search passes over the point already tried.
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, yes, ai::DryExitPrefer(), next, ~0u, x, y, z, next));
-        CHECK(!(x == plainX && y == plainY) && next == 2);
-        // prefer: within the ring the point nearest the follow target first (the party stands on the west bank).
+        CHECK(x > 31.9f && x < 32.1f);
+        // prefer: among equal ways the point nearest the follow target (the party stands on the west bank, then on the east one).
         ai::DryExitPrefer west;
         west.set = true;
         west.x = -20.0f;
-        west.y = 0.0f;
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, yes, west, 0, ~0u, x, y, z, next));
-        CHECK(x < 10.0f);                                                  // the west bank, not the east one
+        CHECK(ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, straight, west, none, 0, ~0u, x, y, z, next));
+        CHECK(x < 10.0f && next == 0);
         ai::DryExitPrefer east;
         east.set = true;
         east.x = 60.0f;
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, yes, east, 0, ~0u, x, y, z, next));
+        CHECK(ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, straight, east, none, 0, ~0u, x, y, z, next));
         CHECK(x > 30.0f);
-        // accept: a candidate the mesh route does not reach (a rock in the pool) is turned down, at most 3 queries per search.
+        // A rejected point is passed over.
+        ai::ExitRejects rejects;
+        rejects.Add(x, y);
+        float x2 = 0, y2 = 0;
+        CHECK(ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, straight, east, rejects, 0, ~0u, x2, y2, z, next));
+        CHECK(!(x2 == x && y2 == y));
+        CHECK(rejects.Has(x, y) && !rejects.Has(x2, y2));
+        for (int i = 0; i < ai::ExitRejects::kCap; ++i)
+            rejects.Add(100.0f + 10.0f * i, 0.0f);
+        CHECK(!rejects.Has(x, y));                                         // the oldest goes
+        rejects.Clear();
+        CHECK(!rejects.Has(100.0f, 0.0f));
+        // Out of queries with nothing: the next search goes on past the ones asked.
         int queries = 0;
-        auto const reject3 = [&queries](float, float, float) { ++queries; return queries > 3; };
-        CHECK(!ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, reject3, ai::DryExitPrefer(), 0, ai::kLeaveExitMaxQueries,
-            x, y, z, next));
-        CHECK(queries == 3 && next == 3);                                  // three asked, the fourth is for the next search
-        queries = 3;                                                       // the three already turned down
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, reject3, ai::DryExitPrefer(), next, ai::kLeaveExitMaxQueries,
-            x, y, z, next));                                               // the next search goes on past the three
-        CHECK(queries == 4 && next == 4);
+        auto const reject3 = [&queries, straight](float px, float py, float pz) { return ++queries > 3 ? straight(px, py, pz) : -1.0f; };
+        CHECK(!ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, reject3, ai::DryExitPrefer(), none, 0, 3, x, y, z, next));
+        CHECK(queries == 3 && next == 3);
+        CHECK(ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, reject3, ai::DryExitPrefer(), none, next, 3, x, y, z, next));
+        CHECK(queries > 3 && next == 0);
         // Nothing dry in reach: no point, and the next search starts over.
-        CHECK(!ai::FindDryExitPointWith(20, 0, 0, floorAt, [](float, float, float) { return true; }, visible, yes, ai::DryExitPrefer(), 5,
-            ~0u, x, y, z, next));
+        CHECK(!ai::FindNearestExitByWay(20, 0, 0, floorAt, [](float, float, float) { return true; }, visible, straight,
+            ai::DryExitPrefer(), none, 5, ~0u, x, y, z, next));
         CHECK(next == 0);
-        std::cout << "  [PASS] the exit search: skip, nearest the follow target, route acceptance, three queries\n";
+        std::cout << "  [PASS] the exit search: follow target on a tie, rejects, the query budget\n";
     }
 
     // #1265 round 2. A failed exit tries again in half a second, from a new search (the cached "none" holds kLeaveMagmaRetryMs, not a second).

@@ -135,13 +135,21 @@ class RoundTwoPins(unittest.TestCase):
         self.assertLess(execute.index("NoteMagmaSeenOnMap(bot->GetMapId())"), execute.index("MoveTo(bot->GetMapId(), exitX"))
 
     def test_the_exit_route_uses_the_slack_and_the_quiet_exit_comes_first(self):
-        route = self.body("static bool LeaveExitRouteOk")
-        self.assertIn("CutPathBeforeMagma(start, route", route)
-        self.assertIn("LeaveLiquidNearAt(terrain, m.x, m.y, m.z)", route)
+        route = self.body("static float LeaveExitWayYd")
+        self.assertIn("liquid::ExitWayYd(way, way.size(),", route)            # the run's own exit judge, over the real mesh route
+        self.assertIn("LeaveLiquidNearAt(terrain, px, py, pz)", route)
         self.assertNotIn("RouteEntersMagma(", route)
         execute = self.body("bool LeaveMagmaAction::Execute")
-        self.assertLess(execute.index("acceptQuiet, prefer"), execute.index("accept, prefer"))
+        self.assertLess(execute.index("quietWayYd, prefer"), execute.index("wayYd, prefer, leaveRejects, leaveSkip, ai::kLeaveExitMaxQueries, exitX, exitY, exitZ, next);\n        }"))
         self.assertIn("idleMobs.Wakes(x, y)", execute)
+
+    def test_a_move_under_way_does_not_silence_the_reaction(self):
+        want = self.body("bool ai::LeaveMagmaWantedNow(")
+        self.assertNotIn("FinalDestination", want)
+        self.assertNotIn("wayOutUnderway", want)
+        # where the rule has nothing of its own to walk, a walk the exit judge takes is kept
+        party = self.body("bool LeaveMagmaAction::StepTowardsParty")
+        self.assertLess(party.index("LeaveExitWayYd(bot, fin.x, fin.y, fin.z) >= 0.0f"), party.index("MoveTo("))
 
     def test_fire_immune_bots_and_riders_are_exempt(self):
         want = self.body("bool ai::LeaveMagmaWantedNow(")

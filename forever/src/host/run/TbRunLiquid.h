@@ -716,6 +716,22 @@ inline bool PathExitRefused(Points const& p, std::size_t n, Read&& wetAt, ExitPr
     return state.Refused();
 }
 
+// The exit judge with the way's length: the length of the route p[0..n) (walked from the bot's spot) when PathExitRefused takes it, -1 when it
+// refuses it. The one judge of a walk out, the run's and the leave-the-magma reaction's.
+template <class Points, class Read>
+inline float ExitWayYd(Points const& p, std::size_t n, Read&& wetAt)
+{
+    if (n < 2 || PathExitRefused(p, n, wetAt))
+        return -1.0f;
+    float total = 0.0f;
+    for (std::size_t i = 1; i < n; ++i)
+    {
+        float const dx = p[i].x - p[i - 1].x, dy = p[i].y - p[i - 1].y, dz = p[i].z - p[i - 1].z;
+        total += std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    return total;
+}
+
 template <class Read>
 inline bool SegmentExitRefused(float ax, float ay, float az, float bx, float by, float bz, Read&& wetAt, ExitPrefix* where = nullptr)
 {
