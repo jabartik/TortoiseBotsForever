@@ -2636,13 +2636,18 @@ std::uint32_t PatrolLapMs(RunState* state, Creature* creature)
     return cycleMs;
 }
 
-// A step's bound spawns (#1265): its exact matches; when it has none and TortoiseBots.Run.RepullSharedSpawns is on, the
-// spawns an earlier row claimed that this zero-match step lists again (SharedSpawnsOfStep).
+// A step's bound spawns (#1265): its exact matches; when it has none, the spawns the gate admitted it on, read from the run's
+// record of that visit (SharedRowRecord: taken once, so a key switched off mid-row or a new scan changes nothing). Called with
+// no record (`held` null) it reads the key and the match live, the gate's own first read.
 std::vector<StepPackSpawn> BoundSpawnsOfStep(PlanCheck const& check, std::vector<StepUnit> const& rows, Map const* map,
-    std::uint8_t leg, std::uint16_t seq)
+    std::uint8_t leg, std::uint16_t seq, SharedRowRecord const* held = nullptr)
 {
     std::vector<StepPackSpawn> matched = MatchedSpawnsOfStep(check, leg, seq);
-    if (!matched.empty() || !DungeonRun::Tuning().repullSharedSpawns || !map)
+    if (!matched.empty())
+        return matched;
+    if (held)
+        return held->Is(leg, seq) ? held->spawns : std::vector<StepPackSpawn>();
+    if (!DungeonRun::Tuning().repullSharedSpawns || !map)
         return matched;
     std::map<std::uint32_t, std::vector<SpawnRef>> cache;
     SpawnLookup spawnsOf = [&cache, map](std::uint32_t entry) -> std::vector<SpawnRef> const*
@@ -2672,7 +2677,7 @@ public:
         std::vector<StepUnit> const& rows = UnitsOfPlan(plan->name);
         // The pack-clear hold's spawns: exact matches only. A Near match is another pack's or a skipped pack's spawn
         // within 15 yd, never the row's own.
-        _packSpawnRows = BoundSpawnsOfStep(*held, rows, c.map, step->leg, step->seq);
+        _packSpawnRows = BoundSpawnsOfStep(*held, rows, c.map, step->leg, step->seq, &c.rec->sharedRow);
         for (UnitCheck const& u : held->units)
         {
             if (u.leg != step->leg || u.seq != step->seq || u.result == UnitResult::Missing || !u.spawnId)
@@ -2682,6 +2687,15 @@ public:
         // #1265: a zero-match step's shared spawns are authored too, or the pull read calls the pack Left and never pulls it.
         for (StepPackSpawn const& sp : _packSpawnRows)
             _authored[sp.entry].insert(sp.spawnId);
+        // #1265: an admitted shared row binds its fresh targets to those spawns, also inside the radius.
+        _sharedStrict = step->kind == ai::PlanStepKind::Pull && c.rec->sharedRow.Is(step->leg, step->seq);
+        // A bound spawn of an admitted shared row holds the row like a pack member while it is alive (the spawn hold's own
+        // 60 s cap, then the row ends not cleared, TickRun): a patrol-role spawn would be ignored by StepPackSpawnHolds and the
+        // row would clear beside a living patrol out of the scan.
+        if (_sharedStrict)
+            for (StepPackSpawn& sp : _packSpawnRows)
+                if (sp.role == "patrol")
+                    sp.role = "pack";
         // A wait_clear row guards the pack the pull row before it took (its exactly matched spawns, wherever they stand)
         // and every indexed spawn inside its own radius. The spawn bound is by spawn id, not by what a scan near the lead
         // saw (the Gnomeregan wall's 6232: a follower of a waypoint leader, 20 yd off its spawn, read as roaming).
@@ -2695,7 +2709,7 @@ public:
                     ai::PlanStep const& before = plan->steps[i];
                     if (before.kind == ai::PlanStepKind::Pull && before.leg == step->leg)
                     {
-                        _waitRows = BoundSpawnsOfStep(*held, rows, c.map, before.leg, before.seq);
+                        _waitRows = BoundSpawnsOfStep(*held, rows, c.map, before.leg, before.seq, &c.rec->sharedRow);
                         break;
                     }
                     if (before.kind != ai::PlanStepKind::WaitClear)
@@ -3272,6 +3286,7 @@ public:
             {
                 o.stepAuthoredSpawn = true;
                 o.authoredSpawn = authored->second.count(creature->GetSpawnId()) != 0;
+                o.sharedStrict = _sharedStrict;
             }
             out.push_back(o);
         }
@@ -4078,6 +4093,7 @@ private:
     std::map<std::uint32_t, std::unordered_set<std::uint32_t>> _authored;
     // ... and the exact matches alone, with entry and role, for the pack-clear hold.
     std::vector<StepPackSpawn> _packSpawnRows;
+    bool _sharedStrict = false;   // an admitted shared-spawn re-pull row (SharedRowRecord)
     std::vector<StepPackSpawn> _waitRows;
 };
 
@@ -4996,7 +5012,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 std::vector<std::pair<std::uint32_t, std::uint32_t>> rowMembers;
                 if (rec.run.plan && c.map && c.map->GetId() == rec.run.plan->map)
                     if (std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(rec.run.plan->name, c.map, false))
-                        for (StepPackSpawn const& sp : BoundSpawnsOfStep(*held, UnitsOfPlan(rec.run.plan->name), c.map, row->leg, row->seq))
+                        for (StepPackSpawn const& sp : BoundSpawnsOfStep(*held, UnitsOfPlan(rec.run.plan->name), c.map, row->leg, row->seq, &rec.sharedRow))
                             rowMembers.emplace_back(sp.entry, sp.spawnId);
                 auto resolveCreature = [&c](std::uint64_t handle) -> Creature*
                 {

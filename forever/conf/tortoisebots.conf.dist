@@ -1793,8 +1793,11 @@ TortoiseBots.Run.PatrolGateDirection = 0
 #                     pulls only what it reads alive once it walks there. When every shared spawn is dead (body dead or respawn
 #                     pending) or not selected by its spawn pool, the row is still skipped not-cleared and the event names the
 #                     earlier row that claimed them. Off keeps today's skip of every zero-match pull; the start event
-#                     `zero-match` listing such pulls is written either way. Re-read on .reload config; a running run uses the new
-#                     value on its next tick.
+#                     `zero-match` listing such pulls is written either way. The verdict is taken once per visit of the row and
+#                     kept until the row ends: a resume, a revive or a wipe never skips an admitted row, a switch of this key acts
+#                     on the next visit, and while a regroup, wipe return, walk back or rescue is owed no skip is decided. An
+#                     admitted row that ends with a shared spawn alive leaves as not cleared. Re-read on .reload config; a running run
+#                     uses the new value on its next tick (a row already admitted keeps its verdict).
 #        Default:     0
 #
 

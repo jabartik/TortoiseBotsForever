@@ -2447,6 +2447,30 @@ struct TickRunSanity
     bool entryOk;
 };
 
+// #1265: the skip of a shared-spawn pull row with its reason (every spawn dead or pooled out at the gate; none read for
+// kSharedUnreadSkipMs after the row was admitted): not-cleared, the step event, and the step moves on.
+void SkipSharedStep(RunRec& rec, uint32 nowMs, bool playerLed, std::string const& why)
+{
+    DungeonRun::Run& run = rec.run;
+    size_t const skipped = run.step;
+    run.notCleared.insert(skipped);
+    Note(rec, nowMs, "step", int32(skipped), "not-cleared: " + why);
+    if (playerLed)
+    {
+        rec.pl.done.insert(skipped);
+        rec.run.playerLedDone.insert(skipped);
+        rec.pl.picked = PlayerLed::kNone;
+        rec.run.note = "step " + std::to_string(skipped + 1) + " skipped, not cleared: " + why;
+    }
+    else
+        DungeonRun::NextStep(run, "pack skipped, not cleared: " + why);
+    rec.seenStep = run.step;
+    if (run.state == State::Done)
+        Finish(rec, nowMs, false, run.note);
+    else
+        Observe(rec, nowMs, nullptr);
+}
+
 void TickRun(RunRec& rec, uint32 nowMs)
 {
     TickRunSanity const sanity(rec);
@@ -2666,12 +2690,22 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // A pull step none of whose members the unit rows matched to a spawn of this map is skipped as not cleared, never guessed (spec 5.3 "Pack lookup").
     // A run holding in escort mode past its plan (DungeonRun::EscortWaitDue) has no step left to skip: its step is the
     // stop it ended at, shown only so the facts have a row to read.
+    // #1265: the visit's verdict record ends with the visit: any step but the admitted row (or the wait_clear rows after it).
+    if (rec.sharedRow.Active() && !SharedRowRetained(rec.sharedRow, *plan, run.step))
+        rec.sharedRow = SharedRowRecord{};
     if (ai::PlanStep const* step = DungeonRun::Current(run); !run.escortWait && step && step->kind == ai::PlanStepKind::Pull &&
-        (rec.pullChecked != run.step || rec.pullCheckedPass != run.stepPass))
+        (rec.pullChecked != run.step || rec.pullCheckedPass != run.stepPass) && !rec.sharedRow.Is(step->leg, step->seq))
     {
         rec.pullChecked = run.step;
         rec.pullCheckedPass = run.stepPass;
-        if (StepMatchedMembers(rec, run.step) == 0)
+        if (StepMatchedMembers(rec, run.step) == 0 && DungeonRun::Tuning().repullSharedSpawns &&
+            SharedRowRecoveryOwed(run.regroup, run.walkBackDue, run.wipeReturnOwed, run.wipeReturnDue, run.rescueArmed))
+        {
+            // No skip decision while a regroup, a walk back, a wipe's return or a rescue is owed: a skip's NextStep would drop it.
+            // The gate asks again on the next tick, when the recovery is over.
+            rec.pullChecked = size_t(-1);
+        }
+        else if (StepMatchedMembers(rec, run.step) == 0)
         {
             std::string deadWhy;
             bool skip = true;
@@ -2715,6 +2749,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
                             if (RepullSharedVerdict(true, statuses) != RepullVerdict::Skip)
                             {
                                 skip = false;
+                                rec.sharedRow = SharedRowRecord{};
+                                rec.sharedRow.step = run.step;
+                                rec.sharedRow.leg = row.leg;
+                                rec.sharedRow.seq = row.seq;
+                                rec.sharedRow.spawns = shared;
                                 Note(rec, nowMs, "repull", int32(run.step), RepullSharedRunText(shared, statuses));
                             }
                             else
@@ -2833,6 +2872,30 @@ void TickRun(RunRec& rec, uint32 nowMs)
         Observe(rec, nowMs, &facts);
         return;
     }
+    // #1265: what this read says of the admitted shared row's bound spawns (the facts list exactly those), and the row's end
+    // when none of them has been read for kSharedUnreadSkipMs and none is alive (an unloaded grid that never loaded).
+    if (rec.sharedRow.Active() && run.step == rec.sharedRow.step)
+    {
+        bool anyAlive = false, anyUnread = false;
+        for (DungeonRun::PackSpawnFact const& p : facts.stepPackSpawns)
+        {
+            anyAlive = anyAlive || (p.alive && p.guid);
+            anyUnread = anyUnread || (p.unread && !p.poolInactive);
+        }
+        // Only a no-walk stand pull row: it never walks to its pack, so an unread spawn stays unread. Any other row walks there
+        // and reads on arrival.
+        ai::PlanStep const& rowStep = plan->steps[run.step];
+        bool const noWalkRow = (rowStep.flags & ai::kPlanFlagStandPull) && (rowStep.flags & ai::kPlanFlagStandPullNoWalk);
+        SharedRowNoteRead(rec.sharedRow, anyAlive, anyUnread && noWalkRow, facts.anyInCombat, nowMs);
+        if (SharedRowUnreadExpired(rec.sharedRow, nowMs) &&
+            !SharedRowRecoveryOwed(run.regroup, run.walkBackDue, run.wipeReturnOwed, run.wipeReturnDue, run.rescueArmed))
+        {
+            SkipSharedStep(rec, nowMs, playerLed, "its " + std::to_string(rec.sharedRow.spawns.size()) +
+                " spawns were not read for " + std::to_string(kSharedUnreadSkipMs / 1000) + " s (pulled by " +
+                SharedOwnersText(rec.sharedRow.spawns) + ")");
+            return;
+        }
+    }
     // The drops are this tick's outputs: the drivers set them (CombatDropTick, HeldCombatDropTick). A player-led
     // driver that returns before the policy (no step picked, the player away) must not replay an older tick's drop on
     // bots that have engaged since; the watch's own map (Run::combatDrop) stays for its grace and spacing.
@@ -2851,6 +2914,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         perfguard::ScopedWork perfCaptureBefore("pass", "run", "capture-before");
         DecisionCaptureService::Instance().BeforeTick(captureKey, run, facts, dt);
     }
+    size_t const stepBeforeTick = run.step;
     std::string const order = [&]
     {
         perfguard::ScopedWork perfPolicy("pass", "run", "policy");
@@ -2859,6 +2923,14 @@ void TickRun(RunRec& rec, uint32 nowMs)
     CheckRunRecord(&rec, "TickRun.afterPolicy");
     if (rec.corrupt)
         return;
+    // #1265: an admitted shared row the policy ended while a bound spawn read alive (a patrol out of the scan, the spawn hold's
+    // end) leaves as not cleared, as the old skip left it, never as cleared: the route decisions after it read notCleared.
+    if (rec.sharedRow.Active() && rec.sharedRow.step == stepBeforeTick && run.step != stepBeforeTick && rec.sharedRow.aliveSeen)
+    {
+        run.notCleared.insert(stepBeforeTick);
+        Note(rec, nowMs, "step", int32(stepBeforeTick), "not-cleared: a spawn it shares with " + SharedOwnersText(rec.sharedRow.spawns) +
+            " was still alive when the row ended");
+    }
     if (!playerLed)
     {
         perfguard::ScopedWork perfCaptureAfter("pass", "run", "capture-after");

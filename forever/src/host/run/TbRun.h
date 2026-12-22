@@ -8,6 +8,7 @@
 #pragma once
 
 #include "host/TbH3.h"
+#include "host/run/TbPlanMatch.h"
 #include "host/run/TbRunGatherPure.h"
 #include "host/run/TbRunRecoverPure.h"
 #include "host/run/TbRunStopPure.h"
@@ -182,6 +183,9 @@ struct RunRec
     std::map<std::string, std::string> ccOwned;
     size_t pullChecked = size_t(-1);             // the pull step whose unit rows were counted (StepMatchedMembers), and the pass it was counted on
     uint32 pullCheckedPass = 0;
+    // #1265: the gate's verdict for the shared row the run is on (TbPlanMatch.h SharedRowRecord): taken once per visit, kept until
+    // the row ends, read by the pack binding, the pull read and the row's end instead of the live key. Empty with the key off.
+    SharedRowRecord sharedRow;
     // #313 (c): the members last seen alive off the plan's map (one `off-map` event per sighting): the datum a live run needs
     // to explain bots leaving the instance.
     std::set<std::string> offPlanSeen;

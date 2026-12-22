@@ -393,7 +393,16 @@ inline std::vector<StepPackSpawn> SharedSpawnsOfStep(PlanCheck const& check, std
         if (found == ownerOf.end() || keyLess(u.leg, u.seq, found->second.leg, found->second.seq))
             ownerOf[u.spawnId] = Owner{ u.leg, u.seq };
     }
-    std::vector<StepPackSpawn> out;
+    // One-to-one over the spawns an earlier row owns (the matcher's own passes: the non-patrol rows first, then the patrol rows
+    // on the spawns still free), nearest first, ties by row order then spawn id. A spawn serves one unit; the patrol row that
+    // is the exporter's second row of a pack member (MatchPlanUnits' third pass) adds no spawn of its own: it is that member's.
+    struct Mine
+    {
+        StepUnit const* row;
+        std::uint32_t spawnId = 0;
+        bool bound = false;
+    };
+    std::vector<Mine> mine;
     for (StepUnit const& row : rows)
     {
         if (row.leg != leg || row.seq != seq)
@@ -407,39 +416,63 @@ inline std::vector<StepPackSpawn> SharedSpawnsOfStep(PlanCheck const& check, std
             }
         if (!unit || unit->optional)
             continue;
-        std::vector<SpawnRef> const* list = spawnsOf ? spawnsOf(row.entry) : nullptr;
-        if (!list || list->empty())
-            continue;
-        bool have = false;
-        std::uint32_t bestId = 0;
-        float bestYd = 0.0f;
-        Owner bestOwner;
-        for (SpawnRef const& spawn : *list)
+        mine.push_back(Mine{ &row });
+    }
+    std::set<std::uint32_t> taken;
+    struct Pair
+    {
+        float yd;
+        std::size_t row;
+        std::uint32_t spawnId;
+    };
+    auto pass = [&](bool patrolRows)
+    {
+        std::vector<Pair> pairs;
+        for (std::size_t i = 0; i < mine.size(); ++i)
         {
-            float const yd = Dist3(row.x, row.y, row.z, spawn.x, spawn.y, spawn.z);
-            if (yd > kMatchYd)
+            StepUnit const& row = *mine[i].row;
+            if (mine[i].bound || (row.role == "patrol") != patrolRows)
                 continue;
-            auto const owner = ownerOf.find(spawn.spawnId);
-            if (owner == ownerOf.end() || !keyLess(owner->second.leg, owner->second.seq, leg, seq))
+            std::vector<SpawnRef> const* list = spawnsOf ? spawnsOf(row.entry) : nullptr;
+            if (!list)
                 continue;
-            if (!have || yd < bestYd || (yd == bestYd && spawn.spawnId < bestId))
+            for (SpawnRef const& spawn : *list)
             {
-                have = true;
-                bestId = spawn.spawnId;
-                bestYd = yd;
-                bestOwner = owner->second;
+                float const yd = Dist3(row.x, row.y, row.z, spawn.x, spawn.y, spawn.z);
+                if (yd > kMatchYd)
+                    continue;
+                auto const owner = ownerOf.find(spawn.spawnId);
+                if (owner == ownerOf.end() || !keyLess(owner->second.leg, owner->second.seq, leg, seq))
+                    continue;
+                pairs.push_back({ yd, i, spawn.spawnId });
             }
         }
-        if (!have)
-            continue;
-        auto const found = std::find_if(out.begin(), out.end(), [&](StepPackSpawn const& s) { return s.spawnId == bestId; });
-        if (found == out.end())
-            out.push_back(StepPackSpawn{ bestId, row.entry, row.role, bestOwner.leg, bestOwner.seq });
-        else if (found->role == "patrol" && row.role != "patrol")
+        std::sort(pairs.begin(), pairs.end(), [](Pair const& a, Pair const& b)
         {
-            found->entry = row.entry;
-            found->role = row.role;
+            if (a.yd != b.yd)
+                return a.yd < b.yd;
+            if (a.row != b.row)
+                return a.row < b.row;
+            return a.spawnId < b.spawnId;
+        });
+        for (Pair const& pair : pairs)
+        {
+            if (mine[pair.row].bound || taken.count(pair.spawnId))
+                continue;
+            mine[pair.row].bound = true;
+            mine[pair.row].spawnId = pair.spawnId;
+            taken.insert(pair.spawnId);
         }
+    };
+    pass(false);
+    pass(true);
+    std::vector<StepPackSpawn> out;
+    for (Mine const& m : mine)
+    {
+        if (!m.bound)
+            continue;
+        Owner const owner = ownerOf[m.spawnId];
+        out.push_back(StepPackSpawn{ m.spawnId, m.row->entry, m.row->role, owner.leg, owner.seq });
     }
     return out;
 }
@@ -529,6 +562,63 @@ inline std::string RepullSharedRunText(std::vector<StepPackSpawn> const& shared,
     }
     return "shares " + std::to_string(shared.size()) + " spawns pulled by " + SharedOwnersText(shared) + ": " +
         std::to_string(alive) + " alive, " + std::to_string(unread) + " not read";
+}
+
+// The gate's verdict for one visit of a shared row, kept until the row ends (#1265). A row admitted by the gate is never
+// skipped by the gate again (a resume, a revive or a wipe bumps the step's pass, and its own kills would read dead), and
+// everything later in the row reads this record's spawn ids: not the live key and not a new scan. A fresh visit (another
+// step in between, a new run) takes a new verdict.
+struct SharedRowRecord
+{
+    std::size_t step = static_cast<std::size_t>(-1);   // the plan index of the admitted row; -1: none
+    std::uint8_t leg = 0;
+    std::uint16_t seq = 0;
+    std::vector<StepPackSpawn> spawns;                 // the bound spawns, the owners' rows named on each
+    bool aliveSeen = false;                            // the last facts read of this row had a bound spawn alive
+    std::uint32_t unreadSinceMs = 0;                   // since when no bound spawn read alive and one read unread (0: not now)
+    bool Active() const { return step != static_cast<std::size_t>(-1); }
+    bool Is(std::uint8_t l, std::uint16_t q) const { return Active() && leg == l && seq == q; }
+};
+
+constexpr std::uint32_t kSharedUnreadSkipMs = 30000;    // a bound spawn unread this long, and none alive, ends the row as skipped
+
+// The record's own step stays while the run is on it, or on the wait_clear rows that follow it (they guard its pack); any
+// other step ends the visit.
+inline bool SharedRowRetained(SharedRowRecord const& rec, ai::DungeonPlan const& plan, std::size_t curStep)
+{
+    if (!rec.Active() || curStep < rec.step || curStep >= plan.steps.size())
+        return false;
+    for (std::size_t i = rec.step + 1; i <= curStep; ++i)
+        if (plan.steps[i].kind != ai::PlanStepKind::WaitClear)
+            return false;
+    return true;
+}
+
+// One facts read of the row: whether a bound spawn is alive, and whether one is unread with none alive (an unloaded
+// grid); a fight resets the unread clock, as does a read with a bound spawn alive or all of them read.
+inline void SharedRowNoteRead(SharedRowRecord& rec, bool anyAlive, bool anyUnread, bool inCombat, std::uint32_t nowMs)
+{
+    rec.aliveSeen = anyAlive;
+    if (anyUnread && !anyAlive && !inCombat)
+    {
+        if (!rec.unreadSinceMs)
+            rec.unreadSinceMs = nowMs ? nowMs : 1;
+    }
+    else
+        rec.unreadSinceMs = 0;
+}
+
+inline bool SharedRowUnreadExpired(SharedRowRecord const& rec, std::uint32_t nowMs)
+{
+    return rec.unreadSinceMs && nowMs >= rec.unreadSinceMs && nowMs - rec.unreadSinceMs >= kSharedUnreadSkipMs;
+}
+
+// Whether the run owes a recovery (a regroup, a walk back, a wipe's return or a rescue): the gate takes no skip decision
+// then, since a skip's NextStep would drop the owed return.
+// (The host passes the run's own flags; the pure rule is just their union.)
+inline bool SharedRowRecoveryOwed(bool regroup, bool walkBackDue, bool wipeReturnOwed, bool wipeReturnDue, bool rescueArmed)
+{
+    return regroup || walkBackDue || wipeReturnOwed || wipeReturnDue || rescueArmed;
 }
 
 // The start's `zero-match` event texts (#1265): every pull step with unit rows and no Matched or Near unit, named as
