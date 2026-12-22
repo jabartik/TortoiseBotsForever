@@ -1,14 +1,17 @@
 // Standalone test for the hired companions' bag policy.
 //
-//   g++ -std=c++17 -Wall -Wextra tools/test_hire_bag_policy.cpp -o /tmp/test_hire_bag_policy
+//   g++ -std=c++17 -Wall -Wextra -I. tools/test_hire_bag_policy.cpp -o /tmp/test_hire_bag_policy
 
 #include "../runtime/PoolBagPolicy.h"
 #include "../runtime/policy/hire/HireBagPolicy.h"
+#include "../runtime/policy/hire/HireStockPolicy.h"
 
 #include <cstdio>
 #include <cstdlib>
 
 using namespace TortoiseBots::hirebags;
+namespace fk = TortoiseBots::fieldkit;
+namespace hs = TortoiseBots::hirestock;
 
 static int checks = 0;
 #define CHECK(cond) do { \
@@ -18,6 +21,25 @@ static int checks = 0;
         std::exit(1); \
     } \
 } while (0)
+
+#define CHECK_ENTRY(id) CHECK(hs::IsStockEntry(id) && !MayLeaveReceived(id))
+
+// A hire's exit answer for an item of this entry, as the host asks it: stock is the entry list, the item was received
+// (handed over, traded in, mailed, looted) and was not conjured by the hire.
+static bool MayLeaveReceived(std::uint32_t entry)
+{
+    return HireItemMayLeave(true, true, hs::IsStockEntry(entry), false);
+}
+
+template <typename Row, std::size_t N>
+static void EveryRowIsStock(Row const (&rows)[N])
+{
+    for (Row const& row : rows)
+    {
+        CHECK_ENTRY(row.itemId);
+    }
+}
+
 
 int main()
 {
@@ -89,6 +111,79 @@ int main()
     CHECK(HireItemMayLeave(true,   false,  true,  true));    // what he conjures himself may be shared
     CHECK(HireItemMayLeave(false,  false,  false, false));   // pool bot, alt: never asked
     CHECK(HireItemMayLeave(false,  true,   true,  false));
+
+
+    // One list of what we stock, over the entry. A stack a player traded in is topped up by the refill, so no stock entry
+    // leaves, received or not. Every row of every table the refills read must be in it.
+    EveryRowIsStock(fk::kReagents);
+    EveryRowIsStock(fk::kHealingPotions);
+    EveryRowIsStock(fk::kManaPotions);
+    EveryRowIsStock(fk::kBandages);
+    EveryRowIsStock(fk::kThrown);
+    EveryRowIsStock(fk::kWizardOils);
+    EveryRowIsStock(fk::kManaOils);
+    EveryRowIsStock(fk::kSharpeningStones);
+    EveryRowIsStock(fk::kWeightstones);
+    EveryRowIsStock(fk::kInstantPoisons);
+    EveryRowIsStock(fk::kDeadlyPoisons);
+    EveryRowIsStock(fk::kCripplingPoisons);
+    EveryRowIsStock(fk::kMindPoisons);
+    CHECK_ENTRY(fk::kDarkRuneItemId);
+    CHECK_ENTRY(TortoiseBots::combatitems::kThistleTeaItemId);
+    CHECK_ENTRY(TortoiseBots::combatitems::kGoblinSapperChargeItemId);
+    CHECK_ENTRY(TortoiseBots::combatitems::kStoneshieldPotionItemId);
+    CHECK_ENTRY(TortoiseBots::combatitems::kFreeActionPotionItemId);
+    // The three the item tables do not call reagents: a traded Symbol of Kings, Arcane Powder and Light Feather.
+    CHECK_ENTRY(21177);
+    CHECK_ENTRY(17020);
+    CHECK_ENTRY(17056);
+    CHECK(!HireItemMayLeave(true, true, hs::IsStockEntry(21177), false));   // traded in, refilled to a full stack, still ours
+    // Food and drink, hunter ammunition, shaman totems, mage runes, tools.
+    for (auto const& tier : TortoiseBots::autofood::kRationTiers)
+    {
+        for (std::uint32_t id : tier.foodIds)
+            CHECK_ENTRY(id);
+        CHECK_ENTRY(tier.drinkId);
+    }
+    for (unsigned level = 1; level <= 60; ++level)
+        for (bool bullet : { false, true })
+            CHECK_ENTRY(TortoiseBots::HunterStarterAmmoId(bullet, static_cast<std::uint8_t>(level)));
+    for (auto const& totem : TortoiseBots::kShamanStarterTotems)
+        CHECK_ENTRY(totem.itemId);
+    CHECK_ENTRY(17031);
+    CHECK_ENTRY(17032);
+    CHECK_ENTRY(hs::kArcaniteRodItemId);
+    CHECK_ENTRY(hs::kBaseFishingPoleItemId);
+    CHECK_ENTRY(TortoiseBots::GuildOrders::kBestFishingLureItemId);
+    // Everything every planner can return, for every class and level 1-60, is in the list.
+    for (std::uint8_t classId = 1; classId <= 11; ++classId)
+        for (unsigned level = 1; level <= 60; ++level)
+            for (unsigned flags = 0; flags < 8; ++flags)
+            {
+                fk::KitFacts facts;
+                facts.classId = classId;
+                facts.level = static_cast<std::uint8_t>(level);
+                facts.manaUser = (flags & 1) != 0;
+                facts.tank = (flags & 2) != 0;
+                facts.healer = (flags & 4) != 0;
+                facts.firstAidSkill = 300;
+                facts.engineeringSkill = 300;
+                auto const stack = [](std::uint32_t) -> std::uint32_t { return 20; };
+                fk::KitPlan const kit = fk::BuildKit(facts, stack);
+                for (std::size_t i = 0; i < kit.count; ++i)
+                    CHECK_ENTRY(kit.slots[i].itemId);
+                fk::ConsumablePlan const cons = fk::BuildConsumables(classId, facts.level, (flags & 4) != 0, stack);
+                for (std::size_t i = 0; i < cons.count; ++i)
+                    CHECK_ENTRY(cons.slots[i].itemId);
+                fk::CombatPlan const combat = fk::BuildCombatItems(facts, stack);
+                for (std::size_t i = 0; i < combat.count; ++i)
+                    CHECK_ENTRY(combat.slots[i].itemId);
+            }
+    // Not stock: cloth, a hearthstone, a sword. These may leave once received.
+    CHECK(!hs::IsStockEntry(2589));
+    CHECK(!hs::IsStockEntry(6948));
+    CHECK(MayLeaveReceived(2589));
+    CHECK(!hs::IsStockEntry(0));
 
     // Mail: only an item a PLAYER mailed counts as received; system, auction and own mail do not.
     CHECK(MailItemReceived(true, false, false, false));

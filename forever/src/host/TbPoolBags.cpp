@@ -8,6 +8,7 @@
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBagPolicy.h"
 #include "runtime/policy/hire/HireBagPolicy.h"
+#include "runtime/policy/hire/HireStockPolicy.h"
 #include "runtime/policy/class/ShamanStarterTotemPolicy.h"
 #include "playerbot/MagePortalPolicy.h"
 
@@ -443,11 +444,13 @@ bool HireItemMayLeave(Player* bot, Item* item)
     if (!bot || !item || !life.IsHired(bot->GetGUID()))
         return true;
     ItemTemplate const* proto = item->GetTemplate();
-    // What we stock: consumables, reagents, ammunition, thrown weapons, the mage runes and the shaman totems.
+    // What we stock, by ENTRY first: the one list the refills and start kits are read from (HireStockPolicy.h). The class
+    // test below is only a second net for an item the tables do not name (a drop of the same kind).
     std::uint32_t const entry = item->GetEntry();
-    bool stock = proto && (proto->GetClass() == ITEM_CLASS_CONSUMABLE || proto->GetClass() == ITEM_CLASS_REAGENT ||
+    bool stock = hirestock::IsStockEntry(entry);
+    stock = stock || (proto && (proto->GetClass() == ITEM_CLASS_CONSUMABLE || proto->GetClass() == ITEM_CLASS_REAGENT ||
         proto->GetClass() == ITEM_CLASS_PROJECTILE ||
-        (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN));
+        (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN)));
     stock = stock || entry == ai::PortalRuneItemId() || entry == ai::TeleportRuneItemId();
     for (auto const& totem : kShamanStarterTotems)
         stock = stock || entry == totem.itemId;

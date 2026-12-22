@@ -169,6 +169,28 @@ class PoolBagWiring(unittest.TestCase):
         for needle in ("ITEM_SUBCLASS_WEAPON_THROWN", "PortalRuneItemId()", "TeleportRuneItemId()", "kShamanStarterTotems"):
             self.assertIn(needle, leave)
 
+    def test_one_stock_list_over_the_entry_and_every_table_is_read(self):
+        import re
+        stock = (ROOT / "runtime/policy/hire/HireStockPolicy.h").read_text()
+        kit = (ROOT / "runtime/policy/fieldkit/FieldKitPolicy.h").read_text()
+        test = (ROOT / "tools/test_hire_bag_policy.cpp").read_text()
+        leave = HOST[HOST.index("bool HireItemMayLeave("):]
+        self.assertLess(leave.index("hirestock::IsStockEntry(entry)"), leave.index("ITEM_CLASS_CONSUMABLE"))
+        # The list is built by walking the kit's own planners, never a second list of ids.
+        for planner in ("BuildKit(", "BuildCombatItems(", "BuildConsumables("):
+            self.assertIn(planner, stock)
+        # A table row added to the field kit header with no check in the test turns this red.
+        tables = re.findall(r"inline constexpr (?:ReagentRow|LevelItem|BandageRow) (k\w+)\[\]", kit)
+        self.assertGreaterEqual(len(tables), 12)
+        for name in tables:
+            self.assertIn("EveryRowIsStock(fk::%s)" % name, test, name)
+        # The host files read the list's tool constants, not their own numbers.
+        self.assertIn("hirestock::kArcaniteRodItemId", (ROOT / "forever/src/host/TbHostProfessionUpkeep.cpp").read_text())
+        self.assertIn("hirestock::kBaseFishingPoleItemId", (ROOT / "forever/src/host/TbHostFishing.cpp").read_text())
+        # Every food, ammunition and totem source the list reads.
+        for source in ("kRationTiers", "HunterStarterAmmoId", "kShamanStarterTotems", "FishingPoles("):
+            self.assertIn(source, stock)
+
     def test_nothing_is_bound_per_creation_site(self):
         for path in ("forever/src/host/TbFieldKit.cpp", "forever/src/host/TbAutoFood.cpp", "forever/src/host/run/TbRunAmmo.cpp"):
             self.assertNotIn("BindHire", (ROOT / path).read_text(), path)
