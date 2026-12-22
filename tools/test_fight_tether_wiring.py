@@ -118,7 +118,7 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertIn("CHASE_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == target", fn)
 
     def test_dps_pick_skips_units_past_the_bound(self):
-        fn = body(DPS, "bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit)")
+        fn = body(DPS, "bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit, bool runOrderLiftsHold = true)")
         self.assertIn("ai::FightTetherHoldsTarget(ai, bot, unit, -1.0f)", fn)
 
     def test_hunter_kite_and_flee_land_inside_the_bound(self):

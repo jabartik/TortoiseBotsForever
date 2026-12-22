@@ -31,6 +31,7 @@
 #include "strategy/actions/BossTacticsActions.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
 #include "forever/src/host/TbSpellTargetingPure.h"
+#include "runtime/BossPlanQuery.h"
 #include <shared_mutex>
 #include <unordered_map>
 
@@ -557,13 +558,19 @@ namespace
 // A denied crowd-control kind refuses the cast before any other check, so the
 // rotation moves on to its next spell. The mask is 0 unless the host pushed
 // an order, which keeps this free for every bot that has no setting.
-bool CcKindDenied(PlayerbotAI* ai, std::uint32_t kind, SpellCastResult* checkResult)
+bool CcKindDenied(PlayerbotAI* ai, std::uint32_t kind, Unit* target, SpellCastResult* checkResult)
 {
-    if (!ai || kind == 0 || (ai->GetCcDeniedMask() & kind) == 0)
+    if (!ai || kind == 0 || ((ai->GetCcDeniedMask() | TortoiseBots::bossplan::DeniedCc(ai, target)) & kind) == 0)
         return false;
     if (checkResult)
         *checkResult = SPELL_FAILED_NOT_READY;
     return true;
+}
+
+// Whether any crowd-control permission is in force for this bot: its commander's setting, or a boss plan somebody stored.
+bool CcPermissionsApply(PlayerbotAI* ai)
+{
+    return ai->GetCcDeniedMask() != 0 || TortoiseBots::bossplan::DeniedCc(ai, nullptr) != 0;
 }
 
 // Spell reflect (#1077): the schools the unit's reflect auras cover, 0 when it has none. SPELL_AURA_REFLECT_SPELLS covers every
@@ -581,7 +588,7 @@ uint32 ReflectSchoolMaskOf(Unit const* unit)
 
 bool PlayerbotAI::CanCastSpell(std::string name, Unit* target, uint8 effectMask, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
-    if (GetCcDeniedMask() != 0 && CcKindDenied(this, CcPermissions::KindFromSpellName(name), checkResult))
+    if (CcPermissionsApply(this) && CcKindDenied(this, CcPermissions::KindFromSpellName(name), target, checkResult))
         return false;
     return CanCastSpell(aiObjectContext->GetValue<uint32>("spell id", name)->Get(), target, 0, true, itemTarget, ignoreRange, ignoreInCombat, ignoreMount, checkResult);
 }
@@ -606,16 +613,16 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
     // Denied crowd-control kinds first: before the pet bypass below (a
     // succubus casts Seduction through its own spellbook) and before any
     // other check. The name comes from the template, so its case varies.
-    if (GetCcDeniedMask() != 0 && spellid)
+    if (CcPermissionsApply(this) && spellid)
     {
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
-        if (spellInfo && CcKindDenied(this, CcPermissions::KindFromSpellName(TbSpellHelpers::SpellName(spellInfo)), checkResult))
+        if (spellInfo && CcKindDenied(this, CcPermissions::KindFromSpellName(TbSpellHelpers::SpellName(spellInfo)), target, checkResult))
             return false;
     }
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
     if (ViscidusBlocksSpell(this, spellid, target) || FankrissBlocksAoe(this, spellid) ||
-        PatchwerkOpeningBlocksSpell(this, spellid, target))
+        TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, target))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
@@ -1013,7 +1020,8 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
+    if (FankrissBlocksAoe(this, spellid) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
@@ -1145,7 +1153,8 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
+    if (FankrissBlocksAoe(this, spellid) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
@@ -1296,7 +1305,7 @@ bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bo
 bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
     if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
-        PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
         return false;
 
     if (!spellId)
@@ -1624,7 +1633,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
 
 bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    if (FankrissBlocksAoe(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
+    if (FankrissBlocksAoe(this, spellId) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
         CharmedAllyBlocksSpell(this, spellId, nullptr))
         return false;
 
@@ -1779,7 +1789,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
 
 bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    if (FankrissBlocksAoe(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
+    if (FankrissBlocksAoe(this, spellId) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
         CharmedAllyBlocksAreaSpell(this, spellId, x, y, z))
         return false;
 
@@ -1950,7 +1961,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
 bool PlayerbotAI::CastPetSpell(uint32 spellId, Unit* target)
 {
     if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
-        PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
         return false;
 
     if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))

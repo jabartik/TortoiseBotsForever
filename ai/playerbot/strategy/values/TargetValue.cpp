@@ -20,6 +20,7 @@
 #include "host/TbCombatClockPure.h"
 #include "host/TbGuidKey.h"
 #include "host/TbIgnore.h"
+#include "runtime/BossPlanQuery.h"
 
 #include <ctime>
 #include <mutex>
@@ -578,7 +579,7 @@ bool FindNonCcTargetStrategy::IsCcBotReadyFor(PlayerbotAI* memberAi, Player* pla
         if (!ai::autocc::SpellFitsCreature(ccSpell, unit->GetCreatureType()))
             continue;
         std::uint32_t const kind = ai::autocc::SpellPermissionKind(ccSpell);
-        if (kind != 0 && (memberAi->GetCcDeniedMask() & kind) != 0)
+        if (kind != 0 && ((memberAi->GetCcDeniedMask() | TortoiseBots::bossplan::DeniedCc(memberAi, unit)) & kind) != 0)
             continue;
         return true;
     }
