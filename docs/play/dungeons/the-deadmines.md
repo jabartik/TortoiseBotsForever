@@ -1,0 +1,111 @@
+---
+id: play-dungeons-the-deadmines
+title: "The Deadmines Guide"
+category: play
+summary: "The proven The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the proof."
+tags: [guide, dungeon, the-deadmines, run-leader, route, bosses]
+relates_to:
+  - play-dungeon-reference
+  - play-dungeons-and-raids
+  - play-dungeon-run-leader
+  - play-known-limitations
+plan: deadmines
+map: 36
+dungeon: "The Deadmines"
+order: 21
+reference_order: 3
+level: 22
+proof: full run
+proof_date: 2026-12-08
+proof_note: "184/184 steps, 122/122 pulls, six bosses dead, 0 pauses, 0 helps, 6 deaths, 0 wipes counted"
+players_blurb: "The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 proof."
+guide_blurb: "the 15 legs, 122 pulls and 6 boss steps, proven at level 22"
+---
+
+# The Deadmines Guide
+
+The Deadmines is the level-22 Westfall dungeon on map 36. The `deadmines` plan has been run end to end at level 22 with its doors, the gunpowder and the cannon.
+
+- **Recommended level:** 22 (the level of the run).
+- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
+- **Plan:** `deadmines` (15 legs, 184 steps, 122 pulls, 6 boss steps).
+- **Time:** about 57.9 min in the run.
+
+## Before you start
+
+The run leader is a GameMaster tool. Bring the party into the instance, wait for it to land, bind it to its tank, then start the plan:
+
+```text
+.tb master party <LeadBot> <Commander>
+.tb run start <LeadBot> deadmines
+```
+
+The plan's first step stands at -17.300 -383.700 62.400. It needs no key and no player hand.
+
+- Keep 12 free bag slots per member: a run refuses to start with fewer.
+
+**Run keys.** The proven run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+
+| Key | Proof value | Shipped default | Note |
+| :--- | :---: | :---: | :--- |
+| `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every proven run used `0` (see the note below). |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the proof. It only acts once a walk has stalled and names the reason. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `180` | The run took 57.9 min, inside the shipped cap. |
+
+`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every proven run used `0`. Set it to `0`; the proven runs used `0`. The shipped default is still to be decided. Keep `AiPlayerbot.DungeonSelfClear` on. `AiPlayerbot.DungeonRunStandPullPreCc` was also set to `0` in the run; it has no effect in this build.
+
+## The route
+
+The plan is 15 legs, and the run plays them in order. Steps and pulls are the plan's own rows.
+
+| Leg | Name | Steps | Pulls | What it covers |
+| :---: | :--- | ---: | ---: | :--- |
+| 0 | `mine_a` | 15 | 14 | 14 pulls. |
+| 1 | `rhahk_zor` | 13 | 10 | 10 pulls, boss step Rhahk'Zor (644) at seq 11. |
+| 2 | `factory` | 24 | 15 | 15 pulls. |
+| 3 | `sneed` | 12 | 7 | 7 pulls, boss step Sneed's Shredder (642) at seq 8. |
+| 4 | `west_area` | 18 | 14 | 14 pulls. |
+| 5 | `hall` | 2 | 1 | 1 pull. |
+| 6 | `gilnid` | 23 | 11 | 11 pulls, boss step Gilnid (1763) at seq 20. |
+| 7 | `cannon_a` | 8 | 7 | 7 pulls. |
+| 8 | `cannon` | 15 | 9 | 9 pulls. |
+| 9 | `dock` | 11 | 10 | 10 pulls. |
+| 10 | `mr_smite` | 14 | 7 | 7 pulls, boss step Mr. Smite (646) at seq 13. |
+| 11 | `deck_a` | 3 | 2 | 2 pulls. |
+| 12 | `deck_b` | 15 | 8 | 8 pulls. |
+| 13 | `captain_greenskin` | 8 | 6 | 6 pulls, boss step Captain Greenskin (647) at seq 7. |
+| 14 | `edwin_vancleef` | 3 | 1 | 1 pull, boss step Edwin VanCleef (639) at seq 2. |
+
+## The bosses
+
+The plan carries six boss steps. The shipped boss-tactic SQL carries rows for Sneed's Shredder, Gilnid, Mr. Smite, Captain Greenskin and Edwin VanCleef. 
+
+| Boss | Leg / step | What the group does |
+| :--- | :---: | :--- |
+| Rhahk'Zor (644) | 1 / 11 | Boss step with add 1725; his death opens the Factory Door (the plan waits up to 60 s for the object). |
+| Sneed's Shredder (642) | 3 / 8 | Boss step; killing the Shredder ejects Sneed, so the plan waits up to 90 s for no hostile, then opens the Mast Room door and waits for the Heavy Door. |
+| Gilnid (1763) | 6 / 20 | Boss step with add 1731; his death opens the Foundry Door. |
+| Mr. Smite (646) | 10 / 13 | Boss step. |
+| Captain Greenskin (647) | 13 / 7 | Boss step with add 657. |
+| Edwin VanCleef (639) | 14 / 2 | Last boss step; the plan ends here. |
+
+The plan's own target lists are in its data rows; automatic crowd control stays off with the proven setting.
+
+## Known weak spots
+
+- **The plan opens its own doors.** It waits for the Factory Door (object 13965), clicks and waits for the Heavy Doors (17153 and 17154), the Mast Room Door (16400) and the Foundry Door (16399). A door that does not open pauses the run at its step.
+- **Gunpowder and cannon.** Leg 8 loots the Defias Gunpowder (item 5397), waits up to 90 s until no hostile is left (the loot summons a pirate group), then uses the cannon (object 16398) and waits for the iron door (16397).
+- **Lead deaths happened in the proof.** The tank died at step 29 (a Defias Miner), the tank and the healer at step 91 on the way to Gilnid (goblin craftsman and engineer), and the mage, tank and healer at step 173 before Captain Greenskin (a Squallshaper and Defias Pirates). The run revives the party and goes on; it counted this as 1 near wipe and 3 lead deaths, 0 wipes.
+
+## Proof
+
+- **Proof run (2026-12-08, level 22):** 184 of 184 steps in 57.9 minutes, 122 of 122 pulls, six bosses dead, 0 pauses, 0 helps and 0 counted wipes, with 6 member deaths (the run's own words: 1 near wipe, 3 lead deaths).
+
+## Known limits
+
+- **One run.** The proof is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Automatic crowd control is off in the proof.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
+- **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
+
+See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

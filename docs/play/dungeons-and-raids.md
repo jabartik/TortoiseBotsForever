@@ -123,6 +123,20 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [The Drowned City](dungeons/the-drowned-city.md): the five legs, 65 pulls and five bosses, proven end to end at levels 40 and 60.
 - [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, proven at level 60.
 - [Stratholme Live](dungeons/stratholme-live.md): the three legs, 61 pulls and four boss steps, proven at level 60.
+- [Ragefire Chasm](dungeons/ragefire-chasm.md): the nine legs, 50 pulls and 4 boss steps, proven at level 17.
+- [Wailing Caverns](dungeons/wailing-caverns.md): the 31 legs, 87 pulls and 7 boss steps, proven at level 20.
+- [The Deadmines](dungeons/the-deadmines.md): the 15 legs, 122 pulls and 6 boss steps, proven at level 22.
+- [Shadowfang Keep](dungeons/shadowfang-keep.md): the ten legs, 64 pulls and 8 boss steps, plan end reached at level 22.
+- [The Stockade](dungeons/the-stockade.md): the five legs, 34 pulls and 5 boss steps, proven at level 28.
+- [Scarlet Monastery: Graveyard](dungeons/scarlet-graveyard.md): the three legs, 37 pulls and 2 boss steps, proven at level 34.
+- [Scarlet Monastery: Library](dungeons/scarlet-library.md): the three legs, 40 pulls and 2 boss steps, proven at level 34.
+- [Scarlet Monastery: Cathedral](dungeons/scarlet-cathedral.md): the two legs, 52 pulls and the event hold, proven at level 40.
+- [Scarlet Monastery: Armory](dungeons/scarlet-armory.md): the two legs, 35 pulls and 1 boss steps, proven at level 40.
+- [Ruins of Lordaeron](dungeons/ruins-of-lordaeron.md): the five legs, 141 pulls and 4 boss steps, proven at level 60.
+- [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, proven at level 60.
+- [Blackrock Depths](dungeons/blackrock-depths.md): the ten legs, 251 pulls and 12 boss steps, a draft with open stops.
+- [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): the eight legs, 112 pulls and 8 boss steps, a draft with open stops.
+- [Scholomance](dungeons/scholomance.md): the eleven legs, 132 pulls and 11 boss steps, a draft with open stops.
 <!-- END generated: dungeon-guides -->
 
 ## Turtle content

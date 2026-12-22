@@ -1,0 +1,96 @@
+---
+id: play-dungeons-scarlet-cathedral
+title: "Scarlet Monastery: Cathedral Guide"
+category: play
+summary: "The proven Scarlet Monastery: Cathedral route for the run leader on map 189, with its level-40 party, two legs, 73 steps, 52 pulls, its event hold, the run keys, the weak spots and the proof."
+tags: [guide, dungeon, scarlet-cathedral, run-leader, route, bosses]
+relates_to:
+  - play-dungeon-reference
+  - play-dungeons-and-raids
+  - play-dungeon-run-leader
+  - play-known-limitations
+plan: scarlet_cathedral
+map: 189
+dungeon: "Scarlet Monastery: Cathedral"
+order: 26
+reference_order: 29
+level: 40
+proof: full run
+proof_date: 2026-12-07
+proof_note: "73/73 steps, the Mograine and Whitemane event finished, 1 death, 0 wipes, 0 pauses, 0 helps"
+reference_bosses: "High Inquisitor Fairbanks (4542) cannot be attacked in this world (his spawn flags hold him) and is waived; Mograine and Whitemane are the plan's event hold; the nave's packs that leg 0's route passes are pulled on the way in, one pack at a time"
+players_blurb: "The route, two legs, 52 pulls, the event hold, the run keys, the weak spots and the level-40 proof."
+guide_blurb: "the two legs, 52 pulls and the event hold, proven at level 40"
+---
+
+# Scarlet Monastery: Cathedral Guide
+
+The Cathedral is the last Scarlet Monastery wing, on map 189. The `scarlet_cathedral` plan has no boss step: High Inquisitor Fairbanks cannot be attacked in this world and is waived, and the plan ends with a hold on the Mograine and Whitemane event. It has been run end to end at level 40.
+
+- **Recommended level:** 40 (the level of the run).
+- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
+- **Plan:** `scarlet_cathedral` (2 legs, 73 steps, 52 pulls, an event hold).
+- **Time:** about 43 min in the run.
+
+## Before you start
+
+The run leader is a GameMaster tool. Bring the party into the instance, wait for it to land, bind it to its tank, then start the plan:
+
+```text
+.tb master party <LeadBot> <Commander>
+.tb run start <LeadBot> scarlet_cathedral
+```
+
+The plan's first step stands at 876.701 1322.550 18.089. It needs no key and no player hand.
+
+- Keep 12 free bag slots per member: a run refuses to start with fewer.
+
+**Run keys.** The proven run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+
+| Key | Proof value | Shipped default | Note |
+| :--- | :---: | :---: | :--- |
+| `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every proven run used `0` (see the note below). |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the proof. It only acts once a walk has stalled and names the reason. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `180` | The run took 43 min, inside the shipped cap. |
+
+`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every proven run used `0`. Set it to `0`; the proven runs used `0`. The shipped default is still to be decided. Keep `AiPlayerbot.DungeonSelfClear` on. `AiPlayerbot.DungeonRunStandPullPreCc` was also set to `0` in the run; it has no effect in this build.
+
+## The route
+
+The plan is two legs, and the run plays them in order. Steps and pulls are the plan's own rows.
+
+| Leg | Name | Steps | Pulls | What it covers |
+| :---: | :--- | ---: | ---: | :--- |
+| 0 | `high_inquisitor_fairbanks` | 40 | 26 | 26 pulls. |
+| 1 | `scarlet_commander_mograine` | 33 | 26 | 26 pulls, an event hold at seq 32. |
+
+## The bosses
+
+The plan has no boss step. Its two legs are `high_inquisitor_fairbanks` (40 steps, 26 pulls) and `scarlet_commander_mograine` (33 steps, 26 pulls, one hold).
+
+| Encounter | Leg / seq | What the plan does |
+| :--- | :---: | :--- |
+| High Inquisitor Fairbanks (4542) | none | Not attacked: his spawn flags hold him, so the plan walks past him. |
+| Scarlet Commander Mograine and High Priestess Whitemane (3976, 3977) | 1 / 32 | A hold with a 600 s timeout: the party fights the event's mobs on the spot until the instance data reads the event as done. The proof's hold lasted from about 2,384 s to 2,598 s and ended by itself. |
+
+The plan's own target lists are in its data rows; automatic crowd control stays off with the proven setting.
+
+## Known weak spots
+
+- **Nave packs first.** Leg 0 pulls the nave packs one at a time on the way in (steps 2 to 6 and 12 to 33). The Myrmidon pull at step 4 and the nave stands at steps 5 and 6 passed at level 40 without a back-off.
+- **Fleeing units.** The proof logged 16 'victim fled' fight ends (Centurion 4301, Wizard 4300, Monk 4540 and Champion 4302 fled repeatedly) but none dragged a pack into a wipe; the lowest party health was 53%.
+- **One death.** The mage died at step 34 to a Scarlet Centurion (4301); there was no wipe.
+- **A newer plan failed once.** The progress notes record a later run on a 76-step version of this plan that failed at step 22 on 2026-12-08. The plan on dev has 73 steps, the one proven here; re-check before relying on it.
+
+## Proof
+
+- **Proof run (2026-12-07, level 40):** 73 of 73 steps in about 43 minutes, the Mograine and Whitemane event finished by itself, 1 death, 0 wipes, 0 pauses and 0 helps.
+
+## Known limits
+
+- **One run.** The proof is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Automatic crowd control is off in the proof.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
+- **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
+
+See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

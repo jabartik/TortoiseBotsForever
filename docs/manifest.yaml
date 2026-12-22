@@ -205,6 +205,62 @@ nodes:
     path: play/dungeons/stratholme-live.md
     category: play
     summary: The proven Stratholme live-side route for the run leader on map 329, with its level-60 party, three legs, 269 steps, 61 pulls, four boss steps (Timmy the Cruel, Archivist Galford, Balnazzar, Cannon Master Willey), the run keys, the route in plain words, the known stops and their fixes, and the full-run proof.
+  - id: play-dungeons-ragefire-chasm
+    path: play/dungeons/ragefire-chasm.md
+    category: play
+    summary: The proven Ragefire Chasm route for the run leader on map 389, with its level-17 party, nine legs, 78 steps, 50 pulls, four boss steps, the run keys, the weak spots and the proof.
+  - id: play-dungeons-wailing-caverns
+    path: play/dungeons/wailing-caverns.md
+    category: play
+    summary: The proven Wailing Caverns route for the run leader on map 43, with its level-20 party, 31 legs, 302 steps, 87 pulls, seven boss steps, the run keys, the weak spots and the proof.
+  - id: play-dungeons-the-deadmines
+    path: play/dungeons/the-deadmines.md
+    category: play
+    summary: The proven The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the proof.
+  - id: play-dungeons-shadowfang-keep
+    path: play/dungeons/shadowfang-keep.md
+    category: play
+    summary: The Shadowfang Keep route for the run leader on map 33, with its level-22 party, ten legs, 314 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the proof.
+  - id: play-dungeons-the-stockade
+    path: play/dungeons/the-stockade.md
+    category: play
+    summary: The proven The Stockade route for the run leader on map 34, with its level-28 party, five legs, 96 steps, 34 pulls, five boss steps, the run keys, the weak spots and the proof.
+  - id: play-dungeons-scarlet-graveyard
+    path: play/dungeons/scarlet-graveyard.md
+    category: play
+    summary: 'The proven Scarlet Monastery: Graveyard route for the run leader on map 189, with its level-34 party, three legs, 80 steps, 37 pulls, two boss steps, the run keys, the weak spots and the proof.'
+  - id: play-dungeons-scarlet-library
+    path: play/dungeons/scarlet-library.md
+    category: play
+    summary: 'The proven Scarlet Monastery: Library route for the run leader on map 189, with its level-34 party, three legs, 83 steps, 40 pulls, two boss steps, the run keys, the weak spots and the proof.'
+  - id: play-dungeons-scarlet-cathedral
+    path: play/dungeons/scarlet-cathedral.md
+    category: play
+    summary: 'The proven Scarlet Monastery: Cathedral route for the run leader on map 189, with its level-40 party, two legs, 73 steps, 52 pulls, its event hold, the run keys, the weak spots and the proof.'
+  - id: play-dungeons-scarlet-armory
+    path: play/dungeons/scarlet-armory.md
+    category: play
+    summary: 'The proven Scarlet Monastery: Armory route for the run leader on map 189, with its level-40 party, two legs, 75 steps, 35 pulls, 1 boss steps, the run keys, the weak spots and the proof.'
+  - id: play-dungeons-ruins-of-lordaeron
+    path: play/dungeons/ruins-of-lordaeron.md
+    category: play
+    summary: The proven Ruins of Lordaeron route for the run leader on map 2999, with its level-60 party, five legs, 183 steps, 141 pulls, four boss steps, the run keys, the weak spots and the proof.
+  - id: play-dungeons-blackmaw-hold
+    path: play/dungeons/blackmaw-hold.md
+    category: play
+    summary: The Blackmaw Hold route for the run leader on map 2974, with its level-60 party, eight legs, 378 steps, 55 pulls, eight boss steps, the run keys, the weak spots and the proof.
+  - id: play-dungeons-blackrock-depths
+    path: play/dungeons/blackrock-depths.md
+    category: play
+    summary: Draft Blackrock Depths route for the run leader on map 230, with its ten legs, 933 steps, 251 pulls, 12 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+  - id: play-dungeons-lower-blackrock-spire
+    path: play/dungeons/lower-blackrock-spire.md
+    category: play
+    summary: Draft Lower Blackrock Spire route for the run leader on map 229, with its eight legs, 438 steps, 112 pulls, 8 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+  - id: play-dungeons-scholomance
+    path: play/dungeons/scholomance.md
+    category: play
+    summary: Draft Scholomance route for the run leader on map 289, with its eleven legs, 639 steps, 132 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
   # END generated: dungeon-guides
   - id: play-dungeon-run-leader
     path: play/dungeon-run-leader.md
