@@ -3258,10 +3258,12 @@ public:
                 o.protectionCleared = _c.lead->IsValidAttackTarget(creature) &&
                     !creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) && (!step->param || !creature->HasAura(step->param));
             auto const authored = _authored.find(o.entry);
-            if (authored != _authored.end())
+            // #1265: the strictness belongs to the ROW: with a binding every entry the row lists is strict, an entry of no bound
+            // spawn too (its creatures are foreign, none is authored).
+            if (authored != _authored.end() || _sharedStrict)
             {
                 o.stepAuthoredSpawn = true;
-                o.authoredSpawn = authored->second.count(creature->GetSpawnId()) != 0;
+                o.authoredSpawn = authored != _authored.end() && authored->second.count(creature->GetSpawnId()) != 0;
                 o.sharedStrict = _sharedStrict;
                 // ... or a formation mate of a bound spawn: counted only when the formation's LEADER is a bound spawn (a mate of a
                 // leader that is no bound spawn stays foreign, also when a bound spawn follows that leader).

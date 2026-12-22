@@ -35803,6 +35803,22 @@ inline bool StepFightRowDeath(const Run& r, const Facts& f, const PlanStep& s)
     return false;
 }
 
+// #1265: a living thing the ordinary clear of the current pull row would still deal with, as StandPullOwnSpawnsDead reads it: a unit of
+// the row's entries open in the read (a living, attackable unit inside the radius, an escort of the pack too), the pack residue,
+// a patroller the row waits for, a living or unread own formation. The host's early finish of a dead shared pack needs none of them.
+TB_RUN_FN bool SharedRowHasOpenUnits(const Run& r, const Facts& f)
+{
+    const PlanStep* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull)
+        return true;
+    if (OpenUnits(r, f) > 0 || PackResidueOpen(r, f, *s) > 0)
+        return true;
+    for (const UnitFact& u : f.patrollers)
+        if (PatrollerToWaitFor(r, f, u))
+            return true;
+    return !f.standPullOwnAlive.empty() || f.standPullOwnUnread;
+}
+
 // Whether every unit a stand-pull pull row owns by spawn is recorded dead: its own
 // spawns (Facts::stepPackSpawns, exact-matched to its unit rows) are all read dead,
 // every owned spawn id (the step's retained Run::standChaseOwnSpawns, else this tick's

@@ -2851,7 +2851,8 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // A wipe's recovery (regroup, walk back, owed or due return, a strand) is still to run: those clear on NextStep, so they hold it.
     if (!rec.repullShared.empty() &&
         facts::SharedPackEarlyDone(playerLed, facts.anyInCombat, run.pulls, facts.dead,
-            run.regroup || run.walkBackDue || run.walkBack || run.wipeReturnOwed || run.wipeReturnDue || run.strandDue, facts.stepPackSpawns))
+            run.regroup || run.walkBackDue || run.walkBack || run.wipeReturnOwed || run.wipeReturnDue || run.strandDue,
+            DungeonRun::SharedRowHasOpenUnits(run, facts), facts.stepPackSpawns))
         if (ai::PlanStep const* cur = DungeonRun::Current(run);
             cur && cur->kind == ai::PlanStepKind::Pull && !cur->door && !cur->item && rec.repullShared.count({ cur->leg, cur->seq }))
         {

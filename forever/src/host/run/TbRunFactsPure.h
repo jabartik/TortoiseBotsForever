@@ -712,9 +712,11 @@ inline std::string SharedPackLeftText(std::vector<DungeonRun::PackSpawnFact> con
 // dead or pooled out, nobody fights, nothing is pulled, every member is alive, and no wipe recovery is still to run
 // (`recoveryOwed`: a regroup, a walk back or its due flag, an owed or due return, a strand): those clear on NextStep.
 inline bool SharedPackEarlyDone(bool playerLed, bool anyInCombat, std::uint32_t pulls, std::uint32_t dead, bool recoveryOwed,
-    std::vector<DungeonRun::PackSpawnFact> const& spawns)
+    bool openUnits, std::vector<DungeonRun::PackSpawnFact> const& spawns)
 {
-    return !playerLed && !anyInCombat && pulls == 0 && dead == 0 && !recoveryOwed && SharedPackReadsDead(spawns);
+    // `openUnits`: a living unit the ordinary clear would still deal with stands in the row (SharedRowHasOpenUnits): the bound spawns
+    // are only part of the pack (a dead leader with a living escort of the same entry in the radius).
+    return !playerLed && !anyInCombat && pulls == 0 && dead == 0 && !recoveryOwed && !openUnits && SharedPackReadsDead(spawns);
 }
 
 // The floor under a flier: found + z. Asked only when AirborneFloorAsked says (one height query).
