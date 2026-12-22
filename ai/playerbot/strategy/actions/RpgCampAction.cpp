@@ -840,7 +840,7 @@ namespace
             float const angle = fire->GetAbsoluteAngle(bot) + 0.9f * float(order.slot++);
             if (!BeginFeatureJob(bot, fire, pick.index, angle, true))
             {
-                ai->TellPlayer(master, "no room for my camp feature");
+                ai->TellPlayer(master, "no place for my camp feature at this fire");
                 continue;
             }
             order.active = bot->GetGUID();
