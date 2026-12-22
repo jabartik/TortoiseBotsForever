@@ -18,8 +18,8 @@ namespace relocate
 // travel target were cleared).
 bool PostRevive(Player* bot);
 
-// Caches each race and class start's zone and area at startup and on a config reload, so the isolated-start rescue
-// filter can judge a racial start without loading its world grid on the world thread.
+// Caches each race and class start's zone and area once at startup, so the isolated-start rescue filter can judge a
+// racial start without loading its world grid on the world thread.
 void LoadStartZones();
 
 #else
