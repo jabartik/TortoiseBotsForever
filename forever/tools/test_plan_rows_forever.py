@@ -8082,7 +8082,7 @@ def test_blackrock_depths_brdseg470_s473_restore_1222():
         return [f'{os.path.basename(BRD_BRDSEG470_RESTORE)} is missing']
     name = os.path.basename(BRD_BRDSEG470_RESTORE)
     text = open(BRD_BRDSEG470_RESTORE, encoding='utf-8').read()
-    base, base_units = final_plan('blackrock_depths', upto=BRD_BRDSEG470)
+    base, base_units = final_plan('blackrock_depths', skip=BRD_BRDSEG470_RESTORE)
     rows, units = final_plan('blackrock_depths')
     # red first: before the restore the brdseg470 migration leaves the move with no unit rows
     before = base.get((2, 33))
