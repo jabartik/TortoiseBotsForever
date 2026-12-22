@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../../../../ai/playerbot/DungeonPlanPolicy.h"
+#include "TbPlanMatch.h"
 
 #include <cctype>
 #include <cstddef>
@@ -38,6 +39,12 @@ struct StartPick
 
 // A start farther than this from the lead is walked to along the plan's move rows, not ordered straight.
 constexpr float kDirectStartYd = 60.0f;
+
+// The spawn a plan row is read from: every match but Missing, a `near` one too (0 = the row reads nothing).
+inline std::uint32_t ReadableSpawn(UnitCheck const& check)
+{
+    return check.result != UnitResult::Missing ? check.spawnId : 0u;
+}
 
 // A pack or boss step from its own unit rows. A unit that cannot be seen (its part of the map is not loaded and the
 // instance holds no respawn time for it) counts as living; a boss state the instance reads done decides over the rows.

@@ -112,9 +112,7 @@ std::uint32_t BoundSpawnOfRow(PlanCheck const* check, StepUnit const& row)
     if (!check)
         return 0;
     UnitCheck const* const c = CheckOfRow(check->units, row);
-    if (!c || c->result != UnitResult::Matched || !c->spawnId)
-        return 0;
-    return c->spawnId;
+    return c ? midbind::ReadableSpawn(*c) : 0u;
 }
 
 struct RowRead

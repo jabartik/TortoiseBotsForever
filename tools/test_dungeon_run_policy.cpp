@@ -106842,6 +106842,16 @@ static void TestMidBindReadRules()
         CHECK(MB::LastReached(v) == 2);
         CHECK(MB::ChooseStart(v, true, 0, 0, 0).start == 1);
     }
+    {
+        // A row's spawn 8.6 yd off (`near`) is read: alive beside dead packmates, the pack is living.
+        TortoiseBots::run::UnitCheck near;
+        near.result = TortoiseBots::run::UnitResult::Near;
+        near.yd = 8.6f;
+        near.spawnId = 77;
+        CHECK(MB::ReadableSpawn(near) == 77u);
+        near.result = TortoiseBots::run::UnitResult::Missing;
+        CHECK(MB::ReadableSpawn(near) == 0u);
+    }
     CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
 }
 
