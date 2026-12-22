@@ -145,6 +145,17 @@ namespace ai
         // cancelled (the spell's cast-start guard only saw the area before the
         // sheep landed). The area's centre and radius come from the spell data.
         bool CcInRunningArea(Spell const* spell);
+        // Whether the running area channel `spell` (Blizzard, Volley, Rain of Fire, Hurricane) must stop now, looked at
+        // every 500 ms (AreaChannelShouldStop in AreaSpellSafetyPolicy.h): a damage-breakable crowd-controlled unit inside
+        // the blast's reach (the one the cast-start guard used, wander margin included), or no enemy that fights the group
+        // inside the radius for 1 s. A new idle creature walking in never stops it. Every channel check calls this.
+        bool AreaChannelStop(Spell const* spell);
+        // An enemy the group is not fighting yet (see AreaSpellSafetyPolicy.h IsUninvolvedEnemy) stands within `reach` of
+        // the point. Reads "possible targets no los" (every unfriendly unit within AiPlayerbot.SightDistance, 60 yd, of the
+        // bot: the cast range 30-35 yd plus the blast reach of at most 10 yd is inside it), so no new grid search.
+        bool UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell = nullptr);
+        // `unit` is in combat with the bot, a group member or one of their pets (it is their victim or carries their threat).
+        bool FightsGroup(Unit* unit);
         // The verdict every enemy-area guard returns for a blast centred on
         // `center` with `radius`: a `.tb ignore` mob near it, an enemy under
         // damage-breakable CC in it (the "possible targets no los" list, where

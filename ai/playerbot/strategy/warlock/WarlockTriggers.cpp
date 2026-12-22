@@ -1,6 +1,7 @@
 #include "playerbot/GroupMembers.h"
 
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/values/AoeValues.h"
 #include "host/TbSpellHelpers.h"
 #include "WarlockTriggers.h"
 #include "../generic/ClassChoicePolicy.h"
@@ -1007,11 +1008,13 @@ bool RainOfFireChannelCheckTrigger::IsActive()
             if (id == 5740 || id == 6219 || id == 11677 || id == 11678 || id == 27212)
             {
                 // A unit under our crowd control inside the rain breaks the
-                // hold on its next tick: stop the channel at once.
+                // hold on its next tick, and a rain over no fighting enemy is
+                // wasted: both are looked at every 500 ms
+                // (CcGuard::AreaChannelStop). Immune units do not count.
                 CcGuard ccGuard(ai);
-                if (ccGuard.CcInRunningArea(spell))
+                if (ccGuard.AreaChannelStop(spell))
                     return true;
-                uint8 aoeCount = AI_VALUE(uint8, "aoe count");
+                uint8 aoeCount = AoeCountValue::CountFor(bot, spell->m_spellInfo);
                 return aoeCount < 2;
             }
         }

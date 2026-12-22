@@ -81,6 +81,8 @@ When an enemy mob flees below 30% health (fleeing or fleeing for help, still in 
 
 In groups with the `threat` strategy active, damage dealers watch their threat against the tank. AoE threat at 50% of the tank's pauses area spells (*Volley*, *Multi-Shot*, *Blizzard*, *Flamestrike*, *Rain of Fire*, *Chain Lightning*) until threat stabilizes. Single-target threat pauses nukes only once it is climbing to pass the tank (at or above 80% with a rising trend), not on a flat 80% reading. Boss-specific threat-successor rows (`ai_boss_tactic` kind `threat_successor`) are **Not on ForeverCore yet**; without one, a taunt-immune boss keeps the highest tank as the reference, so the raid still has a working cap. On a taunt-immune target, with or without the row, the back-off also holds in a commanded group while the mob hits a member; elsewhere it still yields.
 
+Enemy-area spells (*Blizzard*, *Volley*, *Rain of Fire*, *Hurricane*, *Flamestrike* and the like) are not cast while an enemy the group is not fighting yet (hostile or neutral, awake; not a critter, totem or pet) stands inside the blast plus 2 yards, nor while a crowd-controlled mob does (plus 5 yards for a wandering sheep). A running area channel is looked at every half second with the same reach and stops when crowd control comes inside it or when no enemy that fights the group has stood in the blast for 1 second. Enemies immune to the spell or its school do not count towards the "3 or more enemies" rows. A player's direct `cast` order is carried out.
+
 ### Healer Off-DPS (`offdps`)
 
 Healing specs get `offdps` by default (Discipline and Holy priests, Restoration shamans and druids, Holy paladins). When it is on, the healer only attacks when every condition holds:

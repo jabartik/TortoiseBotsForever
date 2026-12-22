@@ -430,9 +430,12 @@ bool BlizzardChannelCheckTrigger::IsActive()
                 id == 10185 || id == 10186 || id == 10187)
             {
                 // A unit under our crowd control inside the blizzard breaks
-                // the hold on its next tick: stop the channel at once.
+                // the hold on its next tick, and a blizzard over no fighting
+                // enemy is wasted: both are looked at every 500 ms
+                // (CcGuard::AreaChannelStop), on the same reach the start
+                // check used.
                 CcGuard ccGuard(ai);
-                if (ccGuard.CcInRunningArea(spell))
+                if (ccGuard.AreaChannelStop(spell))
                     return true;
                 // Pack thinned below a blizzard's worth: stop channeling.
                 // NOTE: the donor reads singular "attacker count", which is

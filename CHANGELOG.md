@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Area spells (Blizzard, Volley, Rain of Fire, Hurricane, Flamestrike and the other enemy-area spells): a bot no longer casts one while an idle hostile or neutral enemy the group is not fighting stands inside the blast plus 2 yards; a running channel is looked at every half second and stops on crowd control inside the same reach (5 yards for a wandering sheep) or when no fighting enemy has stood in the blast for 1 second; enemies immune to the spell or its school do not count for the "3 or more enemies" rows; Flare has its 10-yard radius (Part of #1265)
 - Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
 
 ## Unreleased

@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "../../../../runtime/WhyTrace.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/CastCancelLog.h"
@@ -1061,7 +1062,16 @@ bool NoThreatTrigger::IsActive()
 
 bool AoeTrigger::IsActive()
 {
-    std::list<ObjectGuid> aoeEnemies = AoeCountValue::FindMaxDensity(bot, range);
+    // The ranged rows (not the 5 yd melee ones, not Arcane Explosion's 10 yd) count for the class's area spell: a unit immune to it or to its school does not count (a pack of fire
+    // immune elementals is no Blizzard target for a mage that would have to cast Flamestrike at it).
+    SpellInfo const* countSpell = nullptr;
+    if (range >= 20.0f)
+    {
+        std::string const spellName = ai::AreaCountSpellName(static_cast<uint8>(bot->GetClass()));
+        if (!spellName.empty())
+            countSpell = sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", spellName), DIFFICULTY_NONE);
+    }
+    std::list<ObjectGuid> aoeEnemies = AoeCountValue::FindMaxDensity(bot, range, countSpell);
     if (aoeEnemies.size() < (size_t)amount)
         return false;
 

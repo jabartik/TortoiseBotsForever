@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/playerbot.h"
+#include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 
 #include <algorithm>
 
@@ -101,5 +102,31 @@ namespace ai
             }
         }
         return area;
+    }
+
+    // The area every area-spell guard judges, one function for the cast-start checks (crowd control, uninvolved enemies)
+    // and the running channel's stop, so they never disagree about how far a blast reaches (a stop that read the 30-35 yd
+    // cast range while the start read 8 yd made mages start and cancel Blizzard over and over). `radius` is the blast's
+    // real radius (the table for the scripted ground areas, the data otherwise), `reach` that plus the 2 yd margin
+    // (ai::AreaGuardReach), `atTarget` whether the area stands at the cast's destination (else around the caster).
+    // False when the spell has no enemy area.
+    inline bool GuardedAreaOf(SpellInfo const* spellInfo, bool& atTarget, float& radius, float& reach)
+    {
+        if (!spellInfo)
+            return false;
+        float dataRadius = 0.0f;
+        if (!EnemyAreaOf(spellInfo, atTarget, dataRadius) || dataRadius <= 0.0f)
+        {
+            // A known ground area whose effects the data does not describe as an enemy area (Blizzard and Volley carry
+            // their damage in a script) is still a ground blast of its known radius.
+            float const known = ai::AreaGuardRadius(spellInfo->Id, 0.0f);
+            if (known <= 0.0f)
+                return false;
+            atTarget = true;
+            dataRadius = known;
+        }
+        radius = ai::AreaGuardRadius(spellInfo->Id, dataRadius);
+        reach = ai::AreaGuardReach(spellInfo->Id, dataRadius);
+        return radius > 0.0f && reach > 0.0f;
     }
 }
