@@ -4,6 +4,7 @@
 #include "ObjectGuid.h"
 #include "runtime/policy/hire/HireDeparturePolicy.h"
 
+#include <chrono>
 #include <cstdint>
 #include <ctime>
 #include <string>
@@ -163,6 +164,10 @@ private:
         // Set once the bounded retry escalated to an explicit Headless stop
         // request, so a stuck session is not spammed and is abandoned instead.
         bool stopRequested = false;
+        // Issue #1314: the character still has a `group_member` row (the core deletes it asynchronously): the row is
+        // read again at most four times a second until it is gone.
+        bool waitingForGroupRow = false;
+        std::chrono::steady_clock::time_point nextGroupRowCheck{};
     };
 
     enum class DismissalReason { MasterLeft, Disbanded, Removed, EnteredBattleground };
@@ -175,18 +180,6 @@ private:
     // Group hooks run inside core group iteration; never log out there.
     void QueueDismissal(HiredRecord const& record, DismissalReason reason);
     void DrainDismissals();
-    // Issue #1314: a party the core ended while ONE member was leaving it did not end by the hirer's hand: the hires
-    // that are left are kept and invited into a new party with the hirer, one try per second until it lands.
-    struct PendingRegroup
-    {
-        ObjectGuid botGuid;
-        ObjectGuid masterGuid;
-        time_t deadline = 0;
-        time_t lastTry = 0;
-    };
-    void QueueRegroup(HiredRecord const& record);
-    void DrainRegroups(time_t now);
-    bool IsRegroupPending(ObjectGuid botGuid) const;
     // Battleground boundary: warned queue-entry masters and dismissed
     // entered masters, once per queue stay / entry.
     void SweepBattlegroundBoundary();
@@ -229,9 +222,7 @@ private:
     std::unordered_set<uint32_t> m_ended;
     std::vector<PendingDeletion> m_pendingDeletions;
     std::vector<PendingDismissal> m_pendingDismissals;
-    std::vector<PendingRegroup> m_pendingRegroups;
-    // The member the core was removing when its group hook ran (Group::RemoveMember raises OnGroupRemoveMember first
-    // and may disband the group inside the same call): read by OnGroupDisband, cleared by it and every tick.
+    // Only for the disband log line: the member the core was removing when its group hook ran.
     ObjectGuid m_removingGroup;
     ObjectGuid m_removingMember;
     bool m_ledgerRecovered = false;

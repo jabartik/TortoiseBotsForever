@@ -76,61 +76,6 @@ inline bool ShouldDismissHireOnDisband(HireCommandState command)
     return command == HireCommandState::None;
 }
 
-// Issue #1314: a party that loses ONE member must not cost the other hire its life. The core can end a three-member
-// party (hirer and two hires) as soon as one hire leaves it (a dismissal, a kick, a logout, a contract end): the
-// disband hook then fires inside the removal of that member. That disband is not the hirer ending the party, so the
-// hires that are left stay hired and are invited into a new party with the hirer. `removal` is who the core was
-// removing when it disbanded the group:
-//  - None: nobody (the group was disbanded outright: a GM command, a script): as before, the hire ends;
-//  - Hirer: the hirer itself left a party that fell apart: as before, the hire ends;
-//  - Other: a different member (the other hire, a kicked companion, a friend who left).
-enum class DisbandRemoval : uint8_t
-{
-    None,
-    Hirer,
-    Other,
-};
-
-enum class HireDisbandVerdict : uint8_t
-{
-    Keep,    // a binding holds the hire, or the hirer's logout grace owns it: nothing to do here
-    Dismiss, // the hirer ended the party (or nobody removed anyone): the hire ends
-    Regroup, // another member's leaving disbanded the party: keep the hire, invite it into a new party again
-};
-
-inline HireDisbandVerdict DecideHireOnDisband(HireCommandState command, bool graceRunning, bool hirerOnline,
-    bool hirerInGroup, DisbandRemoval removal)
-{
-    if (!ShouldDismissHireOnDisband(command) || graceRunning)
-        return HireDisbandVerdict::Keep;
-    if (removal == DisbandRemoval::Other && hirerOnline && hirerInGroup)
-        return HireDisbandVerdict::Regroup;
-    return HireDisbandVerdict::Dismiss;
-}
-
-// The next step for a hire waiting to be invited into a new party after such a disband (checked every tick):
-//  - Done: it shares the hirer's party again;
-//  - Drop: it is not waiting any more (it ended, a binding took it, the hirer is gone: the grace and the sweep own it);
-//  - Retry: the hirer and the hire are both there but the invitation has not landed: ask again;
-//  - GiveUp: the bound passed: the ordinary rules judge the hire.
-enum class DisbandRegroupStep : uint8_t
-{
-    Done,
-    Drop,
-    Retry,
-    GiveUp,
-};
-
-inline DisbandRegroupStep DecideDisbandRegroup(bool stillHired, bool commandNone, bool hirerOnline, bool together,
-    bool deadlinePassed)
-{
-    if (!stillHired || !commandNone || !hirerOnline)
-        return DisbandRegroupStep::Drop;
-    if (together)
-        return DisbandRegroupStep::Done;
-    return deadlinePassed ? DisbandRegroupStep::GiveUp : DisbandRegroupStep::Retry;
-}
-
 // The hire sweep's verdict on a Bound hire, taken only AFTER the hirer's
 // binding was settled (a binding whose lead left or whose group changed is
 // released, which returns its hires, before the sweep may judge any hire):

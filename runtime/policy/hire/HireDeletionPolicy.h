@@ -19,6 +19,8 @@
 //
 // Anything else is refused and logged: the character stays.
 
+#include <cstdint>
+
 namespace TortoiseBots
 {
 
@@ -40,6 +42,29 @@ inline HireDeletionDecision DecideHireDeletion(bool hireLedgerRow, bool accountI
     if (!accountMatchesLedger)
         return HireDeletionDecision::RefusedAccountMismatch;
     return HireDeletionDecision::Allowed;
+}
+
+// Issue #1314: before a dismissed hire's character is deleted, its `group_member` row. The core deletes that row
+// asynchronously when a member leaves a party, and Player::DeleteFromDB reads it synchronously: a row that is still
+// there makes the core remove the character from its group AGAIN, and a party of two then disbands under the hire
+// that stays. So the deletion waits for the row to go.
+//  - Delete: no row (or the abandon time is over): delete as before;
+//  - Wait: a row for a group the character already left (or a group that is gone): the delete is still on its way;
+//  - RemoveFirst: the character really is a member of the live group: leave it the normal way, then wait.
+enum class GroupRowStep : uint8_t
+{
+    Delete,
+    Wait,
+    RemoveFirst,
+};
+
+inline GroupRowStep DecideGroupRowBeforeDelete(bool rowPresent, bool groupLive, bool stillMember, bool abandonTimeOver)
+{
+    if (!rowPresent || abandonTimeOver)
+        return GroupRowStep::Delete;
+    if (groupLive && stillMember)
+        return GroupRowStep::RemoveFirst;
+    return GroupRowStep::Wait;
 }
 
 inline char const* HireDeletionDecisionName(HireDeletionDecision decision)
