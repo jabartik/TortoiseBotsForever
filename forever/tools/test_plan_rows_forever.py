@@ -36727,7 +36727,7 @@ def test_scholomance_scholosegtail_leg4_1222():
     was undone in the run and is not used). Steps 557-571 (seq 49-63): groups 21 and 23 are stand pulls (flags 16785408) from
     exact stands, group 21 with the formation leader's two unit rows. Steps 572-597 (seq 64-89): groups 31, 29a, 29b, 30, 32a,
     32b, 35a and 35b are stand pulls (flags 83894272, param 30) after a full rest and an exact stand move, then the boss 10503
-    at seq 89. The run played both with Jandice Barov dead and 0 deaths; groups 29 and 30 were half dead before the try (3 of
+    at seq 89. Both tries: try 1 (rows of fix2) was clean from 557 to 572 and wiped at 573, 6 deaths; after fix3 the rest ran with 0 deaths and Jandice Barov dead; groups 29 and 30 were half dead before the try (3 of
     11 units alive), so that pull is NOT proved as a fresh fight. Red first: before the migration leg 4 has 75 steps and seq 49
     is the 254.5 143.5 pull of 10481,10495,10485; leg 4 goes to 90 steps and 63 unit rows, the plan to 833 / 168 / 418."""
     name, text, before, after, problems = _scholo_tail(SCHOLO_TAIL_LEG4)
@@ -36768,7 +36768,7 @@ def test_scholomance_scholosegtail_leg5_1222():
     """Scholomance leg 5 (Rattlegore's wing; run scholosegtail-1222-0842, steps 598 + seq). 37 -> 56 steps, 54 -> 41 unit
     rows; the plan goes to 852 steps, 163 pull groups, 405 unit rows. Seq 3-13 (steps 601-611, groups 4, 5 and 8): one try, 0
     deaths; one Adept did not come to the fight point and a member who ran to it woke group 5, so both groups were fought in
-    one go. Seq 14-28 (hatchery, steps 612-626): DESIGN, does not pass: tried twice, FAILED both times (all 22 come at once).
+    one go. Seq 14-28 (hatchery, steps 612-626): DESIGN, does not pass: tried twice, FAILED both times (22 to 24 units come at once).
     Seq 35-55 (constructs and Rattlegore, steps 633-653): passed with 0 deaths, the hatchery cleared by hand before. Red first:
     before the migration leg 5 has 37 steps and seq 3 is the 184.36 172.9 pull of group 4; the Adept 10482 of group 5 is out of
     the group 4 pull; the leg 0 spawns (old seq 1, 2, 5, 6) keep no unit rows."""

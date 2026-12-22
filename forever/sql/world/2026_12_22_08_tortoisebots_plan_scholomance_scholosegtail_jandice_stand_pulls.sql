@@ -10,7 +10,7 @@
 --   fix3, steps 572-597 (leg 4 seq 64-89): groups 31, 29a, 29b, 30, 32a, 32b, 35a and 35b, one stand pull each (rest at a
 --     cleared fight point, exact stand move, pull with 8192 + NoWalk + FightBack 67108864, param 30); old group 28 and the
 --     old split of group 30 go; the boss Jandice Barov 10503 is unchanged (old seq 77, now 89).
--- WHAT THE RUN SAW (2026-12-22): steps 557-571 and 572-597 played with Jandice Barov dead and 0 deaths. NOT PROVED as a
+-- WHAT THE RUN SAW (2026-12-22): steps 557-597, both tries: try 1 (rows of fix2) was clean from 557 to 572 and wiped at 573, 6 deaths; after fix3 the rest ran with 0 deaths and Jandice Barov dead. NOT PROVED as a
 -- fresh fight: groups 29 and 30 were half dead before the try (3 of their 11 units alive), so that one pull was not
 -- fought as a fresh pack. Design note, not seen as a fresh fight: in a fresh run group 29a wakes 11 units (2 elite ghouls
 -- and 9 non-elite) and no row order avoids it.

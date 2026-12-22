@@ -11,7 +11,7 @@
 --   steps 601-611 (groups 4, 5 and 8; leg 5 seq 3-13): PROVED in one try, 0 deaths. One Adept did not come to the fight point
 --     and a member who ran to it woke group 5, so groups 4 and 5 were fought in one go.
 --   hatchery, steps 612-626 (leg 5 seq 14-28): DESIGN, does not pass. The hatchery was tried twice and FAILED both times
---     (all 22 units come at once); the rows are committed as the better opening, and the code for area pulls is being
+--     (22 to 24 units come at once); the rows are committed as the better opening, and the code for area pulls is being
 --     specified. One chain of 22 (18 hatchlings, 4 Handlers) cannot be split by rows.
 --   steps 633-653 (leg 5 seq 35-55): the constructs and Rattlegore PROVED, passed with 0 deaths, with the hatchery cleared
 --     by hand before.
