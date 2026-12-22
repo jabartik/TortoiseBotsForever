@@ -2329,6 +2329,9 @@ struct OwnUnitFact
     // homeRead false is not read (a unit whose home is unread is never released for its distance).
     bool homeRead = false;
     float homeX = 0.0f, homeY = 0.0f, homeZ = 0.0f;
+    // Its DB spawn is an exactly matched unit or patrol row of a LATER step of the plan (the plan's own assignment of the spawn,
+    // read from the plan check on every pull row): the later row's whatever the spawn's home or the body's place.
+    bool spawnOfLaterRow = false;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     std::uint32_t health = 0;    // its health, in percentage points, like a step unit's (UnitFact::health)
     bool hostile = false;
@@ -35371,7 +35374,11 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
     // R1: another formation's, on a stand-pull pull row.
     if (StandPullPullRow(r) && r.standPullOwnStep == r.step && !f.standPullOwnRead.empty() && u.formation)
         return true;
-    // R2: a later row owns it, by its DB spawn's home (the same answer PackResidueOpenUnit gives for the residue list).
+    // R2: a later row owns it. In this order: the plan's exact assignment of its spawn to a later step decides first, then its DB
+    // spawn's home inside a later row's area (the answer PackResidueOpenUnit gives for the residue list), then, with no spawn and
+    // no home read, the body's place.
+    if (u.spawnOfLaterRow)
+        return true;
     if (r.plan)
     {
         float const px = u.homeRead ? u.homeX : u.x;
@@ -35661,7 +35668,9 @@ inline bool StandPullOwnSpawnsDead(const Run& r, const Facts& f, const PlanStep&
             return false;
         // A lookup that finds no body (Gone) is no death proof unless the fight's death watch recorded it dead or
         // its own spawn is read dead; a known summon leaving the map is never held.
-        if (u.state == OwnUnitState::Gone && !StepFightKnownSummon(r, u) && !StepFightDeathProven(r, f, u.guid))
+        // A released one needs none (the memory is revoked when it is the row's again or engaged again).
+        if (u.state == OwnUnitState::Gone && !StepFightKnownSummon(r, u) && !StepFightDeathProven(r, f, u.guid) &&
+            !r.stepFightReleased.count(u.guid))
             return false;
     }
     // A Gone record unit the host stopped looking up (Run::stepFightUnresolved) stays unaccounted across ticks
@@ -50552,6 +50561,7 @@ inline bool StepFightRouteReplayActive(const Run& r)
 inline void StepFightRecordOwn(Run& r, std::uint64_t guid)
 {
     bool const known = r.stepFightLast.count(guid) != 0;
+    r.stepFightReleased.erase(guid); // admitted to the row's own record again: a release it had no longer stands
     if (r.stepOwnFought.insert(guid).second && !known && StepFightRouteReplayActive(r))
         r.stepFightRouteReplay.insert(guid);
 }

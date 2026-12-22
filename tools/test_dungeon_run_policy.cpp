@@ -71025,6 +71025,24 @@ static void TestStandPullOwnSpawnRecordedDeadEndsRowOutOfSight()
         CHECK(r.state == State::Running && r.step == 2);
         CHECK(Has(r.note, "pack cleared"));
     }
+    // A record unit released as another pack's that leaves the lookup on the very tick the stall timer runs out: the row ends
+    // with the pack cleared, no stall pause (the disappearance tick needs no death proof for a released unit).
+    for (int released = 1; released >= 0; --released)
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p, 1);
+        seedStall(r);
+        r.stallOutMs = Tuning().pullStallMs;
+        r.stepFoughtStep = r.step;
+        if (released)
+            r.stepFightReleased.insert(0x3);
+        Facts f = facts(false, false); // the owned spawn is read dead
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x3, 11441, 0, OwnUnitState::Gone)};
+        KeepChaseOwnSpawns(r, f);
+        Tick(r, f);
+        CHECK((r.state == State::Running && r.step == 2 && Has(r.note, "pack cleared")) == (released != 0));
+    }
     // A fight-record kill of an entry the row does not list (an unrelated attacker near the fight anchor) is no
     // proof the row's pack died: the unseen row holds, this tick and after the kill is kept for the step.
     {
@@ -72131,6 +72149,81 @@ static void TestStandPullReleasedForeignFightRecord()
         f.stepPackSpawns[0].x = 0.0f;
         f.stepPackSpawns[0].y = 1.0f;
         CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+    }
+    // 12b. A released unit that is gone, fights again with no lookup of it (admitted to the record by the engaged read) and is
+    // gone again needs a death proof: the admission revokes the release.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        r.stepFoughtStep = r.step;
+        r.stepOwnFought.insert(0x71);
+        auto tick = [&](OwnUnitState state, bool lookup, bool engaged)
+        {
+            Facts f = baseFacts();
+            PackSpawnFact own = Spawn(0x201, 11368, false);
+            own.spawnId = 20047001;
+            own.homeRead = true;
+            f.stepPackSpawns = {own};
+            UnitFact survivor = Unit(0x73, 11368, 25.0f);
+            survivor.formation = 100;
+            f.units = {survivor};
+            OwnUnitFact moira = Held(0x71, 8929, 100, state);
+            moira.x = 28.0f;
+            moira.spawnId = 20047217;
+            FillStepFightFormation(moira, true, false, 0x71, 0);
+            moira.homeRead = true;
+            moira.homeX = 28.0f;
+            if (lookup)
+                f.stepFightUnits = {moira};
+            if (engaged)
+            {
+                f.anyInCombat = true;
+                f.engagedUnits = {Engaged(Unit(0x71, 8929, 28.0f))};
+            }
+            Tick(r, f);
+        };
+        tick(OwnUnitState::Alive, true, false);
+        CHECK(r.stepFightReleased.count(0x71));
+        tick(OwnUnitState::Gone, true, false);
+        CHECK(!r.stepFightUnresolved.count(0x71));
+        tick(OwnUnitState::Alive, false, true); // fights again, no lookup of it this tick
+        CHECK(!r.stepFightReleased.count(0x71));
+        tick(OwnUnitState::Gone, true, false);
+        CHECK(r.stepFightUnresolved.count(0x71));
+    }
+    // 15. City of Dalaran leg 4 seq 4 / 6, the shipped coordinates: spawn 24668345 (patrol of seq 6, home 35.5 yd from that row's
+    // 14.91 yd radius, waypoint 1 at 11.9 yd) joins seq 4 and returns to waypoint 1. The plan's exact assignment of the spawn to
+    // the later row decides first; without it the home would keep the unit (round 4), and with no home read its place releases.
+    {
+        DungeonPlan plan;
+        PlanStep a = PullStep(254.941f, {247003});
+        a.y = 237.190f;
+        a.z = 98.043f;
+        a.radius = 6.0f;
+        PlanStep b = PullStep(234.0f, {246683, 247001, 247003, 247016});
+        b.y = 256.0f;
+        b.z = 99.0f;
+        b.radius = 14.91f;
+        plan.steps = {a, b};
+        Run r = Start(&plan, 0);
+        Facts f = baseFacts();
+        OwnUnitFact u = Held(0x71, 246683, 100);
+        u.spawnId = 24668345;
+        u.x = 244.628f;
+        u.y = 250.653f;
+        u.z = 98.5f;
+        u.homeRead = true;
+        u.homeX = 268.656f;
+        u.homeY = 248.969f;
+        u.homeZ = 95.793f;
+        u.spawnOfLaterRow = true;
+        f.stepFightUnits = {u};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        f.stepFightUnits[0].spawnOfLaterRow = false; // no exact assignment: the home, outside every later row, keeps it
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        f.stepFightUnits[0].homeRead = false; // no spawn assignment and no home: the body's place, inside the later row
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
     }
     // 6. StandPullOwnSpawnsDead with the row out of sight and a released unit alive: complete.
     {
