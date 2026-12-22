@@ -18,6 +18,11 @@ def read(path):
     return Path(path).read_text()
 
 
+def body(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i + len(start))]
+
+
 class HireProvisionWiring(unittest.TestCase):
     def setUp(self):
         self.cmake = read(ROOT / "CMakeLists.txt")
@@ -83,6 +88,16 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("HighestUnlockedTier(hirer)", self.provision)
         self.assertIn("EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)", self.provision)
 
+
+    def test_provision_syncs_hire_bags(self):
+        provision = body(self.provision, "void Provision(Player* bot, Pending const& pending)",
+            "void SendParty")
+        self.assertIn('#include "host/TbPoolBags.h"', self.provision)
+        self.assertIn('poolbags::Sync(bot, "hire");', provision)
+        self.assertLess(provision.index("fieldkit::Stock(bot);"),
+            provision.index('poolbags::Sync(bot, "hire");'))
+        self.assertLess(provision.index('poolbags::Sync(bot, "hire");'),
+            provision.rindex("bot->SaveToDB();"))
 
     def test_role_tree_is_not_a_lasting_forced_tab(self):
         """A role with no spec gives the talent sync a starting tree, never a forced spec tab the kit would read."""

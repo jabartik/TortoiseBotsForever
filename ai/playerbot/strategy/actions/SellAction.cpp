@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "SellAction.h"
 #include "ServiceNpcsInReach.h"
+#include "host/TbPoolBags.h"
 #include "host/TbTownHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbSaleMoney.h"
@@ -481,6 +482,8 @@ bool SellAction::Sell(Player* requester, Item* item, Creature* vendor, uint32 ma
     bool didSell = false;
     // A dungeon run's given item is never sold: the run takes it back.
     if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
+        return false;
+    if (item && ai && TortoiseBots::poolbags::IsGivenHireBag(ai->GetBot(), item))
         return false;
     // A guild order's protected items are never sold: quality and vendor
     // filters bypass usage, so the check repeats the keep set here.

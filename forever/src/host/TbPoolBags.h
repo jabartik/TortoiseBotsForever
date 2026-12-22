@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+class Item;
 class Player;
 
 namespace TortoiseBots
@@ -25,6 +26,11 @@ void BuildCatalog();
 // Fills and upgrades the bot's bag slots. Returns how many items were
 // equipped. `why` labels the log line ("login", "level", "audit").
 std::uint32_t Sync(Player* bot, char const* why);
+
+// True for a bag the hire was given by its bag upkeep (soulbound, creator is
+// this bot). SellAction refuses to vend it and the upkeep never destroys it
+// or replaces it with a smaller bag.
+bool IsGivenHireBag(Player* bot, Item* item);
 
 } // namespace poolbags
 } // namespace TortoiseBots

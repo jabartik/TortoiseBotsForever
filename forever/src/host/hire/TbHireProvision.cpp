@@ -16,6 +16,7 @@
 
 #include "host/hire/TbHireAccounts.h"   // P1: a hire account with room for one more character
 #include "host/TbFieldKit.h"
+#include "host/TbPoolBags.h"
 #include "host/gear/TbGearGen.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbTalents.h"
@@ -270,6 +271,8 @@ void Provision(Player* bot, Pending const& pending)
     // Field kit after the kit and the tier set: a bag slot the gear pass filled is not taken by a stack, and the
     // reagent/potion/food/bandage/thrown grants are the ones the hourly sweep re-runs.
     fieldkit::Stock(bot);
+    if (sPlayerbotAIConfig.hireBagsByLevel)
+        poolbags::Sync(bot, "hire");
     bot->SetFullHealth();
     if (bot->GetMaxPower(POWER_MANA) > 0)
         bot->SetFullPower(POWER_MANA);

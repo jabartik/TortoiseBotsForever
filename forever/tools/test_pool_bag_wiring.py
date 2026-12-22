@@ -15,7 +15,9 @@ SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 HOST = (ROOT / "forever/src/host/TbPoolBags.cpp").read_text()
 HEADER = (ROOT / "forever/src/host/TbPoolBags.h").read_text()
 EQUIP = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text()
+SELL = (ROOT / "ai/playerbot/strategy/actions/SellAction.cpp").read_text()
 POLICY = (ROOT / "runtime/PoolBagPolicy.h").read_text()
+HIRE_POLICY = (ROOT / "runtime/policy/hire/HireBagPolicy.h").read_text()
 TEST = (ROOT / "tools/test_pool_bag_policy.cpp").read_text()
 
 
@@ -49,7 +51,7 @@ class PoolBagWiring(unittest.TestCase):
             execute.index("tbhost::equip::MayAutoEquipUpgrades(bot)"))
 
     def test_only_pool_bots_and_hires_are_eligible(self):
-        eligible = body(HOST, "bool Eligible(Player* bot)", "bool EquipBag(")
+        eligible = body(HOST, "bool Eligible(Player* bot)", "Item* EquipBag(")
         self.assertIn("mgr.IsOwnedBot(guid)", eligible)
         self.assertIn("mgr.IsPoolBot(guid)", eligible)
         self.assertIn("HireLifecycle::Instance().IsHired(guid)", eligible)
@@ -77,6 +79,36 @@ class PoolBagWiring(unittest.TestCase):
     def test_header_declares_the_live_half(self):
         self.assertIn("void BuildCatalog();", HEADER)
         self.assertIn("std::uint32_t Sync(Player* bot, char const* why);", HEADER)
+        self.assertIn("bool IsGivenHireBag(Player* bot, Item* item);", HEADER)
+
+    def test_hire_safety_checks_before_destroying_a_bag(self):
+        destroy = HOST.index("bot->DestroyItem(INVENTORY_SLOT_BAG_0, action.slot, true);")
+        before = HOST[:destroy]
+        self.assertIn("IsGivenHireBag", before)
+        self.assertIn("MayReplaceHireBag", before)
+        self.assertIn("MayCreateHireBag", before)
+        self.assertIn("CanEquipNewItem(action.slot, dest, action.itemId, true)", before)
+        self.assertIn("EvacuateBag(bot, action.slot, replaceSlots)", before)
+        self.assertIn("SetBinding(true)", HOST)
+        self.assertIn("SetCreator(bot->GetGUID())", HOST)
+        self.assertIn("SetState(ITEM_CHANGED, bot)", HOST)
+        self.assertIn("hireBagsByLevel", HOST)
+        self.assertIn("IsSoulBound()", HOST)
+        self.assertIn("GetCreator() == bot->GetGUID()", HOST)
+        self.assertIn("bot->IsInCombat()", HOST)
+
+    def test_sell_refuses_a_given_hire_bag(self):
+        sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor",
+            "SellKeepingBalance")
+        self.assertIn("IsGivenHireBag", sell)
+        self.assertIn("RunGivenItems::Has", sell)
+
+    def test_hire_policy_ladder_and_test_exist(self):
+        self.assertIn("kDefaultHireBagTable", HIRE_POLICY)
+        self.assertIn("1:16:4500,40:18:14155,60:20:14156", HIRE_POLICY)
+        self.assertIn("PickHireBag", HIRE_POLICY)
+        self.assertIn("MayReplaceHireBag", HIRE_POLICY)
+        self.assertIn("MayCreateHireBag", HIRE_POLICY)
 
 
 if __name__ == "__main__":

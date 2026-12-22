@@ -4,8 +4,10 @@
 
 #include "TbBotMgr.h"
 #include "host/TbBackpackSlots.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBagPolicy.h"
+#include "runtime/policy/hire/HireBagPolicy.h"
 
 #include "Bag.h"
 #include "Item.h"
@@ -18,6 +20,7 @@
 #include <array>
 #include <cstdint>
 #include <set>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -65,14 +68,57 @@ bool Eligible(Player* bot)
     return HireLifecycle::Instance().IsHired(guid);
 }
 
-bool EquipBag(Player* bot, std::uint8_t slot, std::uint32_t itemId)
+Item* EquipBag(Player* bot, std::uint8_t slot, std::uint32_t itemId)
 {
     std::uint16_t dest = 0;
     if (bot->CanEquipNewItem(slot, dest, itemId, false) != EQUIP_ERR_OK || (dest & 0xFF) != slot)
-        return false;
+        return nullptr;
 
     Item* equipped = bot->EquipNewItem(dest, itemId, ItemContext::NONE, true);
-    return equipped && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) == equipped;
+    return equipped && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) == equipped ? equipped : nullptr;
+}
+
+bool IsContainerOrQuiver(ItemTemplate const* proto)
+{
+    return proto && (proto->GetClass() == ITEM_CLASS_CONTAINER || proto->GetClass() == ITEM_CLASS_QUIVER);
+}
+
+void MarkGivenHireBag(Player* bot, Item* item)
+{
+    if (!bot || !item || !IsContainerOrQuiver(item->GetTemplate()))
+        return;
+    item->SetBinding(true);
+    item->SetCreator(bot->GetGUID());
+    item->SetState(ITEM_CHANGED, bot);
+}
+
+std::vector<hirebags::HireBagEntry> const& HireTable()
+{
+    static std::vector<hirebags::HireBagEntry> const table = [] {
+        std::vector<hirebags::HireBagEntry> rows;
+        if (!hirebags::ParseHireBagTable(hirebags::kDefaultHireBagTable, rows))
+            rows.clear();
+        return rows;
+    }();
+    return table;
+}
+
+bool HasLooseGivenHireBag(Player* bot)
+{
+    for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(bot); ++slot)
+        if (IsGivenHireBag(bot, bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot)))
+            return true;
+
+    for (std::uint8_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Bag* bag = bot->GetBagByPos(bagSlot);
+        if (!bag)
+            continue;
+        for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
+            if (IsGivenHireBag(bot, bag->GetItemByPos(i)))
+                return true;
+    }
+    return false;
 }
 
 bool DestinationTouchesExcluded(ItemPosCountVec const& dest, std::uint8_t source,
@@ -166,6 +212,16 @@ struct SlotAction
 
 } // namespace
 
+bool IsGivenHireBag(Player* bot, Item* item)
+{
+    if (!bot || !item)
+        return false;
+    ItemTemplate const* proto = item->GetTemplate();
+    if (!IsContainerOrQuiver(proto))
+        return false;
+    return item->IsSoulBound() && item->GetCreator() == bot->GetGUID();
+}
+
 void BuildCatalog()
 {
     Catalog& catalog = Store();
@@ -213,6 +269,21 @@ std::uint32_t Sync(Player* bot, char const* why)
     if (!Eligible(bot))
         return 0;
 
+    bool const hireSafe = sPlayerbotAIConfig.hireBagsByLevel &&
+        HireLifecycle::Instance().IsHired(bot->GetGUID());
+    if (hireSafe && why && std::string_view(why) == "hire")
+    {
+        for (std::uint8_t i = 0; i < kBagSlotCount; ++i)
+        {
+            Item* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0,
+                std::uint8_t(INVENTORY_SLOT_BAG_START + i));
+            if (worn)
+                MarkGivenHireBag(bot, worn);
+        }
+    }
+    if (hireSafe && bot->IsInCombat())
+        return 0;
+
     Catalog& catalog = Store();
     if (!catalog.built)
         BuildCatalog();
@@ -220,7 +291,9 @@ std::uint32_t Sync(Player* bot, char const* why)
         return 0;
 
     std::uint8_t const level = bot->GetLevel();
-    Candidate const* plain = PickPlainBag(level, catalog.plain);
+    Candidate const* plain = hireSafe
+        ? hirebags::PickHireBag(level, HireTable(), catalog.plain)
+        : PickPlainBag(level, catalog.plain);
     if (!plain)
         return 0;
 
@@ -260,6 +333,7 @@ std::uint32_t Sync(Player* bot, char const* why)
             isAmmo[i] = protos[i]->GetClass() == ITEM_CLASS_QUIVER;
         }
     }
+    bool const looseGiven = hireSafe && HasLooseGivenHireBag(bot);
 
     std::vector<SlotAction> actions;
 
@@ -280,7 +354,8 @@ std::uint32_t Sync(Player* bot, char const* why)
         if (ammoSlot >= 0)
         {
             ItemTemplate const* current = protos[std::uint8_t(ammoSlot)];
-            if (AmmoBagIsUpgrade(current->GetSubClass(), current->GetContainerSlots(),
+            bool const mayReplace = !hireSafe || IsGivenHireBag(bot, items[std::uint8_t(ammoSlot)]);
+            if (mayReplace && AmmoBagIsUpgrade(current->GetSubClass(), current->GetContainerSlots(),
                     current->GetBaseItemLevel(), current->GetQuality(), *ammo))
             {
                 actions.push_back({ std::uint8_t(INVENTORY_SLOT_BAG_START + std::uint8_t(ammoSlot)),
@@ -306,6 +381,8 @@ std::uint32_t Sync(Player* bot, char const* why)
                 {
                     if (!isPlain[i])
                         continue;
+                    if (hireSafe && !IsGivenHireBag(bot, items[i]))
+                        continue;
                     std::uint32_t const slots = protos[i]->GetContainerSlots();
                     if (dest < 0 || slots < smallest)
                     {
@@ -316,9 +393,15 @@ std::uint32_t Sync(Player* bot, char const* why)
             }
             if (dest >= 0)
             {
-                actions.push_back({ std::uint8_t(INVENTORY_SLOT_BAG_START + std::uint8_t(dest)),
-                    ammo->itemId, items[std::uint8_t(dest)] != nullptr });
-                planned[std::uint8_t(dest)] = true;
+                bool const mayTake = !hireSafe || (items[std::uint8_t(dest)]
+                    ? IsGivenHireBag(bot, items[std::uint8_t(dest)])
+                    : hirebags::MayCreateHireBag(true, looseGiven));
+                if (mayTake)
+                {
+                    actions.push_back({ std::uint8_t(INVENTORY_SLOT_BAG_START + std::uint8_t(dest)),
+                        ammo->itemId, items[std::uint8_t(dest)] != nullptr });
+                    planned[std::uint8_t(dest)] = true;
+                }
             }
         }
     }
@@ -335,16 +418,21 @@ std::uint32_t Sync(Player* bot, char const* why)
 
         if (!items[i])
         {
-            actions.push_back({ slot, plain->itemId, false });
+            if (!hireSafe || hirebags::MayCreateHireBag(true, looseGiven))
+                actions.push_back({ slot, plain->itemId, false });
             continue;
         }
         if (isPlain[i])
         {
-            if (PlainBagNeedsUpgrade(protos[i]->GetContainerSlots(), plain->slots))
+            bool const replace = hireSafe
+                ? hirebags::MayReplaceHireBag(IsGivenHireBag(bot, items[i]), bot->IsInCombat(),
+                    protos[i]->GetContainerSlots(), plain->slots)
+                : PlainBagNeedsUpgrade(protos[i]->GetContainerSlots(), plain->slots);
+            if (replace)
                 actions.push_back({ slot, plain->itemId, true });
             continue;
         }
-        if (isAmmo[i] && bot->GetClass() != CLASS_HUNTER)
+        if (isAmmo[i] && bot->GetClass() != CLASS_HUNTER && !hireSafe)
             actions.push_back({ slot, plain->itemId, true });
     }
 
@@ -361,6 +449,13 @@ std::uint32_t Sync(Player* bot, char const* why)
     {
         if (action.replace)
         {
+            if (hireSafe)
+            {
+                std::uint16_t dest = 0;
+                if (bot->CanEquipNewItem(action.slot, dest, action.itemId, true) != EQUIP_ERR_OK ||
+                    (dest & 0xFF) != action.slot)
+                    continue;
+            }
             if (!EvacuateBag(bot, action.slot, replaceSlots))
                 continue;
             if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, action.slot))
@@ -370,8 +465,13 @@ std::uint32_t Sync(Player* bot, char const* why)
                     continue;
             }
         }
-        if (EquipBag(bot, action.slot, action.itemId))
+        Item* equipped = EquipBag(bot, action.slot, action.itemId);
+        if (equipped)
+        {
+            if (hireSafe)
+                MarkGivenHireBag(bot, equipped);
             ++changed;
+        }
     }
 
     if (changed)
