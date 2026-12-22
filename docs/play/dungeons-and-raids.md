@@ -107,7 +107,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 <!-- BEGIN generated: dungeon-guides -->
 - [Gnomeregan](dungeons/gnomeregan.md): the five legs, 79 pulls and four bosses, proven at level 34.
 - [Uldaman](dungeons/uldaman.md): the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 44.
-- [Sunken Temple](dungeons/sunken-temple.md): the eight legs, 101 pull groups and six bosses, cleared at level 54 (one member died at the Shade).
+- [Sunken Temple](dungeons/sunken-temple.md): the eight legs, 101 pull groups and six bosses, cleared at level 54 with no member death.
 - [Razorfen Downs](dungeons/razorfen-downs.md): the three legs, the 59 pulls and the three bosses, proven at level 40.
 - [Razorfen Kraul](dungeons/razorfen-kraul.md): the nine legs, 107 pulls and six bosses, proven at level 30.
 - [Zul'Farrak](dungeons/zulfarrak.md): the ten areas, seven bosses and the pyramid event, proven at level 48.
@@ -119,7 +119,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, proven at level 26.
 - [Dire Maul West](dungeons/dire-maul-west.md): the six legs, 112 pulls and five bosses, cleared at level 60 (the tank died once at step 230).
 - [Dire Maul North](dungeons/dire-maul-north.md): the five legs, 74 pulls and four bosses, proven at level 60 with the step-94 body pull.
-- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 33 pulls and five bosses including the Ca'zass boss step, not yet live-checked.
+- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 33 pulls and five bosses including the Ca'zass boss step, one clean full run on the 76-step plan.
 - [The Drowned City](dungeons/the-drowned-city.md): the five legs, 65 pulls and five bosses, proven end to end at levels 40 and 60.
 - [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, proven at level 60.
 - [Stratholme Live](dungeons/stratholme-live.md): the three legs, 61 pulls and four boss steps, proven at level 60.

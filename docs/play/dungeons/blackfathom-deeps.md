@@ -24,7 +24,7 @@ guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, prove
 
 # Blackfathom Deeps Guide
 
-Blackfathom Deeps is map 48. The `blackfathom_deeps` plan is proven end to end: a full self-driven run finished all
+Blackfathom Deeps is map 48. The `blackfathom_deeps` plan reached its end in a full self-driven run: it finished all
 388 steps and all 142 pulls, killed Ghamoo-ra, Lady Sarevess, Gelihast, Twilight Lord Kelris and Aku'mai, with 0
 wipes, 0 pauses, 0 helps and 0 assertions, and one member death at step 350. The tank never died. Old Serra'kis is left
 alone, not killed. The run needs the swimmer-bring run fix (it ships with this release).
@@ -150,7 +150,7 @@ end note as a kill. This proof killed all five boss steps.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-15 | level 26 | CLEAN: plan done end to end: 388 of 388 steps, 142 of 142 pulls, Ghamoo-ra (4887), Lady Sarevess (4831), Gelihast (6243), Twilight Lord Kelris (4832) and Aku'mai (4829) dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, 1 member death (step 350, leg 5, a Twilight Elementalist 4814), the tank alive throughout, 6196 seconds (about 103 minutes). Old Serra'kis (4830) left alone. |
+| Full run, 2026-12-15 | level 26 | Plan done end to end: 388 of 388 steps, 142 of 142 pulls, Ghamoo-ra (4887), Lady Sarevess (4831), Gelihast (6243), Twilight Lord Kelris (4832) and Aku'mai (4829) dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, 1 member death (step 350, leg 5, a Twilight Elementalist 4814), the tank alive throughout, 6196 seconds (about 103 minutes). Old Serra'kis (4830) left alone. |
 
 ## The keys the proof used
 

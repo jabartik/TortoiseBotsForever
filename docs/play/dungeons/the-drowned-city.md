@@ -138,8 +138,8 @@ named.
 
 - **Full run 3 (level 40):** reached the plan's end with 0 deaths and 0 wipes.
 - **Full run 4 (2026-12-20, level 60, the proof):** level 60 with gearup 60 for all five. The run used the
-  committed plan (live/rolling-plans 66b1e1cef) with no live edits, reached the plan's end with all five plan bosses dead,
-  and had 0 wipes and one member death. It needed two GameMaster helps: step 4, where a member was moved off the instance
+  committed plan with no live edits, reached the plan's end with all five plan bosses dead,
+  and had 0 wipes, 1 pause (step 140, no ranged opener) and one member death (a setup drowning, not a fight). It needed two small GameMaster helps: step 4, where a member was moved off the instance
   map at the start, and step 140, where autogear had swapped the tank's bow out (see the known stops).
 - **Segment `tdcseg60-1220-1117` (2026-12-20):** a level-60 party from step 60 to Var'Taka on the final route with the
   step-66 bypass: 0 pauses, 0 wipes, 0 deaths and no help. Var'Taka and her two Priestesses died in the fight at step

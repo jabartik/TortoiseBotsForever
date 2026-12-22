@@ -16,7 +16,7 @@ order: 11
 reference_order: 15
 level: 50
 proof: full run
-proof_date: 2026-12-15
+proof_date: 2026-12-18
 proof_note: "Rotgrip left alone"
 players_blurb: "The proven route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 proof's limits."
 guide_blurb: "the six legs, 135 pulls and five bosses, proven at level 50"
@@ -123,7 +123,7 @@ end note as a kill. This proof killed all five boss steps.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-15 | level 50 | CLEAN: plan done end to end: 1513 of 1513 steps, 135 of 135 pulls, Lord Vyletongue (12236), Celebras the Cursed (12225), Landslide (12203), Tinkerer Gizlock (13601) and Princess Theradras (12201) dead, 0 wipes, 0 pauses, 0 helps, 1 member death (the sludge pull at step 193), the tank alive throughout. Rotgrip (13596) left alone. |
+| Full run, 2026-12-18 (started 2026-12-17) | level 50 | CLEARED: plan done end to end: 1513 of 1513 steps, 135 of 135 pulls, Lord Vyletongue (12236), Celebras the Cursed (12225), Landslide (12203), Tinkerer Gizlock (13601) and Princess Theradras (12201) dead, 0 wipes, 0 pauses, 0 helps, 3 member deaths, all the healer (step 68, and the sludge pulls at steps 152 and 193), the tank alive throughout. Rotgrip (13596) left alone. |
 
 ## The keys the proof used
 

@@ -192,7 +192,7 @@ nodes:
   - id: play-dungeons-alcaz-prison
     path: play/dungeons/alcaz-prison.md
     category: play
-    summary: The drafted Alcaz Prison route for the run leader on map 2994, with its level, four legs, 33 pulls, five boss steps including the Tidemistress Ca'zass step, the route in plain words, the bosses' data rows and its known limits; not yet live-checked.
+    summary: The drafted Alcaz Prison route for the run leader on map 2994, with its level, four legs, 33 pulls, five boss steps including the Tidemistress Ca'zass step, the route in plain words, the bosses' data rows and its known limits; one clean full run on the 76-step plan, the Ca'zass step proved on steps 0-13.
   - id: play-dungeons-the-drowned-city
     path: play/dungeons/the-drowned-city.md
     category: play
@@ -248,7 +248,7 @@ nodes:
   - id: play-dungeons-blackmaw-hold
     path: play/dungeons/blackmaw-hold.md
     category: play
-    summary: The Blackmaw Hold route for the run leader on map 2974, with its level-60 party, eight legs, 378 steps, 55 pulls, eight boss steps, the run keys, the weak spots and the proof.
+    summary: The proven Blackmaw Hold route for the run leader on map 2974, with its level-60 party, eight legs, 378 steps, 55 pulls, eight boss steps, the run keys, the weak spots and the proof.
   - id: play-dungeons-blackrock-depths
     path: play/dungeons/blackrock-depths.md
     category: play

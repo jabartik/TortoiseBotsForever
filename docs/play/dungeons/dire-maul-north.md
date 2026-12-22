@@ -18,7 +18,7 @@ reference_order: 9
 level: 60
 proof: full run
 proof_date: 2026-12-18
-proof_note: "cleared; Guard Slip'kik left alone"
+proof_note: "paused once at step 94, fixed live, then ran to the end; Guard Slip'kik left alone"
 players_blurb: "The proven route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 proof's known pauses fixed and its limits."
 guide_blurb: "the five legs, 74 pulls and four bosses, proven at level 60 with the step-94 body pull"
 ---
@@ -137,7 +137,7 @@ Mage-Lord's interrupt rows for Polymorph (13323) and Flamestrike (16102), and a 
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run 3, 2026-12-18 | level 60 | Plan done end to end: 194 of 194 steps, 74 of 74 pulls, Guard Mol'dar (14326), Guard Fengus (14321), Captain Kromcrush (14325) and King Gordok (11501) dead, 0 wipes and 0 member deaths (Guard Slip'kik 14323 left alone). The one live fix (step 94) was proved on segment 88-100 with 0 wipes, 0 pauses and 0 deaths. |
+| Full run 3, 2026-12-18 | level 60 | Plan done end to end after one pause: the run paused once at step 94 (a stand pull that could not be shot), the row was fixed live and the run went on from step 94 to the end (one help: the replan). 194 of 194 steps, 74 of 74 pulls, Guard Mol'dar (14326), Guard Fengus (14321), Captain Kromcrush (14325) and King Gordok (11501) dead, 0 wipes and 0 member deaths (Guard Slip'kik 14323 left alone). The one live fix (step 94) was proved on segment 88-100 with 0 wipes, 0 pauses and 0 deaths. |
 
 ## The keys the proof used
 

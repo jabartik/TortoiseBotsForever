@@ -2,7 +2,7 @@
 id: play-dungeons-blackmaw-hold
 title: "Blackmaw Hold Guide"
 category: play
-summary: "The Blackmaw Hold route for the run leader on map 2974, with its level-60 party, eight legs, 378 steps, 55 pulls, eight boss steps, the run keys, the weak spots and the proof."
+summary: "The proven Blackmaw Hold route for the run leader on map 2974, with its level-60 party, eight legs, 378 steps, 55 pulls, eight boss steps, the run keys, the weak spots and the proof."
 tags: [guide, dungeon, blackmaw-hold, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,7 +15,9 @@ dungeon: "Blackmaw Hold"
 order: 29
 reference_order: 6
 level: 60
-status: "Offline only. For an assembled bot party, use `.tb tele party <leader> 2974 3372.760 3810.514 308.379 4.788` to start on the first stand. With server area triggers enabled, `.tb enter party map 2974` lands near the exit. Move the leader to the first stand before gathering followers. Defend Elder Bramblesnap through Purify. After Behemoth the bot-led run brings the living party to the cave and verifies every landing. No player crossing is provided."
+proof: full run
+proof_date: 2026-12-16
+proof_note: "378/378 steps, 55/55 pulls, all eight bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 reference_bosses: "Impaan (247206), Tunnelweb Matriarch (250034), Withermaw (247195), Bonesnout (247198), Unbound Spirit (247231), Elder Shaman Bloodmane (247209), Blackmaw Behemoth with Clawbert (247207, 247996), Varrox (247234)"
 players_blurb: "The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 proof."
 guide_blurb: "the eight legs, 55 pulls and 8 boss steps, proven at level 60"
@@ -43,7 +45,9 @@ The plan's first step stands at 3372.760 3810.514 308.379. It needs no key and n
 
 
 
+
 - **Offline start.** Teleport the party onto the first stand: `.tb tele <LeadBot> 2974 3372.760 3810.514 308.379 4.788`, then `.tb tele <member> to <LeadBot>` for every other member. With server area triggers enabled, `.tb enter party map 2974` lands near the exit instead; move the leader to the first stand before you gather the followers.
+- **Defend Elder Bramblesnap.** The plan holds at the Unbound Spirit event until the Spirit can be attacked. After the Behemoth the run brings the living party down to the cave and checks every landing; no player crossing is provided, so the run is bot-led and offline only.
 - **The commander stays upstairs.** The commander stood outside the party for the whole run and did not go down with it.
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 

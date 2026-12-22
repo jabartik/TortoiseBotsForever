@@ -16,7 +16,7 @@ order: 10
 reference_order: 12
 level: 16
 proof: full run
-proof_date: 2026-12-15
+proof_date: 2026-12-14
 players_blurb: "The proven route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 proof's limits."
 guide_blurb: "the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, proven at level 16"
 ---
@@ -162,7 +162,7 @@ the navmesh.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-15 | level 16 | Plan done end to end: 78 of 78 steps, 59 of 59 pulls, all four bosses dead (Faldrim Anvilmar, Magmatus, Plunder, Durgen Dirgehammer), 0 deaths, 0 wipes, 0 pauses, 0 helps, no assertion, 2024 seconds (about 34 minutes). The tank never died. |
+| Full run, 2026-12-14 | level 16 | Plan done end to end: 78 of 78 steps, 59 of 59 pulls, all four bosses dead (Faldrim Anvilmar, Magmatus, Plunder, Durgen Dirgehammer), 0 deaths, 0 wipes, 0 pauses, 0 helps, no assertion, 2024 seconds (about 34 minutes). The tank never died. |
 
 ## The keys the proof used
 

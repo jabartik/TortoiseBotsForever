@@ -26,9 +26,9 @@ guide_blurb: "the six legs, 172 pulls and six boss steps, proven at level 60"
 # The Shaper's Terrace Guide
 
 The Shaper's Terrace is a Forever-only five-man on map 3001, run at the level-60 cap (its bosses are level 61-62).
-The `the_shapers_terrace` plan has been run end to end: the full run `shaper-full6a-1219-2253` finished steps 0-192
+The `the_shapers_terrace` plan has been run end to end: the full run of 2026-12-19 finished steps 0-192
 (the plan then reads done at step 193) with 0 deaths, 0 wipes and 0 helps, using 3 live fixes. The one fix that changed
-a plan row was committed as the step-96 migration and re-proved by the segment run `shaper-seg96-1220-0407` (steps
+a plan row was committed as the step-96 migration and re-proved by the segment run of 2026-12-20 (steps
 94-100: 0 pauses, 0 deaths, no fix file).
 
 - **Recommended level:** 60. The full run and the segment both ran a level-60 party, trained, specced and geared for 60.
@@ -142,8 +142,8 @@ Fixes 1 and 2 changed no plan row; only fix 3 did.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run `shaper-full6a-1219-2253`, 2026-12-19 | level 60 | Steps 0-192 done (plan done at step 193): 0 deaths, 0 wipes, 3 live fixes, 0 helps. Steps 83-92 (the dry points) passed with no pause. |
-| Segment `shaper-seg96-1220-0407`, 2026-12-20, steps 94-100 on the committed plan | level 60 | 0 pauses, 0 deaths, 0 wipes, no fix file, no help. The step-95 and step-96 moves ended without a liquid refusal; the run stopped at step 100 by design after 127 s. |
+| Full run, 2026-12-19 | level 60 | Steps 0-192 done (plan done at step 193): 0 deaths, 0 wipes, 3 live fixes, 0 helps. Steps 83-92 (the dry points) passed with no pause. |
+| Segment, 2026-12-20, steps 94-100 on the committed plan | level 60 | 0 pauses, 0 deaths, 0 wipes, no fix file, no help. The step-95 and step-96 moves ended without a liquid refusal; the run stopped at step 100 by design after 127 s. |
 
 ## The keys the proof used
 

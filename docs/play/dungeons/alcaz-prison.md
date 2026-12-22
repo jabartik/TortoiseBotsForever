@@ -2,7 +2,7 @@
 id: play-dungeons-alcaz-prison
 title: Alcaz Prison Guide
 category: play
-summary: The drafted Alcaz Prison route for the run leader on map 2994, with its level, four legs, 33 pulls, five boss steps including the Tidemistress Ca'zass step, the route in plain words, the bosses' data rows and its known limits; not yet live-checked.
+summary: The drafted Alcaz Prison route for the run leader on map 2994, with its level, four legs, 33 pulls, five boss steps including the Tidemistress Ca'zass step, the route in plain words, the bosses' data rows and its known limits; one clean full run on the 76-step plan, the Ca'zass step proved on steps 0-13.
 tags: [guide, dungeon, alcaz-prison, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -17,14 +17,14 @@ order: 15
 reference_order: 32
 level: 55
 group: dungeon
-status: Draft (not live-checked)
-players_blurb: "The drafted route, its four legs, 33 pulls, five bosses including the Tidemistress Ca'zass boss step, and its known limits; not yet live-checked."
-guide_blurb: "the four legs, 33 pulls and five bosses including the Ca'zass boss step, not yet live-checked"
+status: "Full run on the 76-step plan 2026-12-18 (0 wipes, 0 pauses, 0 helps); the 77-step plan's Ca'zass step proved separately on steps 0-13 (2 passes, 2026-12-19)"
+players_blurb: "The drafted route, its four legs, 33 pulls, five bosses including the Tidemistress Ca'zass boss step, and its known limits; one clean full run on the 76-step plan, the Ca'zass step proved on steps 0-13."
+guide_blurb: "the four legs, 33 pulls and five bosses including the Ca'zass boss step, one clean full run on the 76-step plan"
 ---
 
 # Alcaz Prison Guide
 
-Status: draft — the plan is not live-checked and no full-run proof exists yet.
+Status: a clean full run exists on the 76-step plan (2026-12-18: 76 of 76 steps, 0 wipes, 0 pauses, 0 helps, 0 deaths; four bosses dead, Ca'zass was not part of that plan). The plan has 77 steps since the Ca'zass boss step was added; that step was proved separately on steps 0-13 (two passes on 2026-12-19, each with 0 wipes, 0 pauses, 0 deaths and 0 helps; Ca'zass died in the step-6 fight, before her own boss step). The 77-step plan has not been run from start to end.
 
 Alcaz Prison is a Forever-only five-man dungeon on map 2994. The `alcaz_prison` plan has four legs, 77 steps, 33
 pull groups, five boss steps and 81 unit rows. Its `ai_dungeon_plan` row is marked `plan v1, draft (not
@@ -102,8 +102,7 @@ upserts.
 
 ## Known limits
 
-- **Not live-checked.** The plan row is `plan v1, draft (not live-checked)`, the instance verdict is `untested`, and
-  no full self-driven run has been recorded. Treat the route as one that can get stuck.
+- **The 77-step plan is not proved end to end.** The plan row still reads `plan v1, draft (not live-checked)` and the instance verdict `untested`. The only full run used the 76-step plan; the Ca'zass step was proved on steps 0-13 only.
 - **No boss tactic rows on map 2994.** All five bosses are fought by the general class AI; the plan has no
   `cc_priority`, `cc_always` or `kill_first` list, and the map has no stand, interrupt or other `ai_boss_tactic` rows.
 - **Boss timers are inferred.** Every ability timer in the boss data rows comes from the instance script, not a sniff
