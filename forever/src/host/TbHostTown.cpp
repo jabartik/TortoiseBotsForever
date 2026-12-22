@@ -1,4 +1,5 @@
 #include "host/TbHostTown.h"
+#include "host/TbPoolBags.h"
 #include "host/TbAutoProfs.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbPetHelpers.h"
@@ -78,6 +79,13 @@ bool SellItem(Player* bot, Creature* vendor, Item* item, uint32_t count, std::st
     {
         if (failReason)
             *failReason = "invalid-arg";
+        return false;
+    }
+
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+    {
+        if (failReason)
+            *failReason = "kit-item";
         return false;
     }
 

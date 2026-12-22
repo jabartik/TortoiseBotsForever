@@ -396,31 +396,46 @@ std::uint32_t SyncHire(Player* bot, char const* why)
 
 namespace
 {
-void BindOne(Player* bot, Item* item, std::uint32_t entry)
+void BindOne(Player* bot, Item* item)
 {
-    if (!item || item->IsSoulBound() || (entry && item->GetEntry() != entry))
+    if (!item || item->IsSoulBound())
         return;
     item->SetBinding(true);
     item->SetState(ITEM_CHANGED, bot);
 }
+} // namespace
 
-void BindHireItems(Player* bot, std::uint32_t entry)
+void BindHireInventory(Player* bot)
 {
     if (!bot || !HireLifecycle::Instance().IsHired(bot->GetGUID()))
         return;
     for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
     {
         Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        BindOne(bot, item, entry);
+        BindOne(bot, item);
         if (Bag* bag = item ? item->ToBag() : nullptr)
             for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
-                BindOne(bot, bag->GetItemByPos(i), entry);
+                BindOne(bot, bag->GetItemByPos(i));
     }
 }
-} // namespace
 
-void BindHireInventory(Player* bot) { BindHireItems(bot, 0); }
-void BindHireStacks(Player* bot, std::uint32_t entry) { if (entry) BindHireItems(bot, entry); }
+bool HireItemMayLeave(Player* bot, Item* item)
+{
+    HireLifecycle& life = HireLifecycle::Instance();
+    if (!bot || !item || !life.IsHired(bot->GetGUID()))
+        return true;
+    ItemTemplate const* proto = item->GetTemplate();
+    bool const stock = proto && (proto->GetClass() == ITEM_CLASS_CONSUMABLE || proto->GetClass() == ITEM_CLASS_REAGENT ||
+        proto->GetClass() == ITEM_CLASS_PROJECTILE);
+    return hirebags::HireItemMayLeave(true, life.IsReceived(bot->GetGUID(), item->GetGUID().GetCounter()), stock,
+        item->IsConjuredConsumable());
+}
+
+void NoteHireReceived(Player* bot, Item* item)
+{
+    if (bot && item && HireLifecycle::Instance().IsHired(bot->GetGUID()))
+        HireLifecycle::Instance().NoteReceived(bot->GetGUID(), item->GetGUID().GetCounter());
+}
 
 std::uint32_t Sync(Player* bot, char const* why)
 {
@@ -610,7 +625,8 @@ namespace poolbags
 void BuildCatalog() {}
 std::uint32_t Sync(Player* /*bot*/, char const* /*why*/) { return 0; }
 void BindHireInventory(Player* /*bot*/) {}
-void BindHireStacks(Player* /*bot*/, std::uint32_t /*entry*/) {}
+bool HireItemMayLeave(Player* /*bot*/, Item* /*item*/) { return true; }
+void NoteHireReceived(Player* /*bot*/, Item* /*item*/) {}
 } // namespace poolbags
 } // namespace TortoiseBots
 

@@ -1,4 +1,5 @@
 #include "host/TbHostGuild.h"
+#include "host/TbPoolBags.h"
 #include "host/TbCharStore.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildPure.h"
@@ -562,6 +563,8 @@ bool DepositItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, Item*
         return SetFail(failReason, "not-in-guild");
     if (!item)
         return SetFail(failReason, "null-item");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        return SetFail(failReason, "kit-item");
     if (!bot->GetGameObjectIfCanInteractWith(bankerGuid, GAMEOBJECT_TYPE_GUILD_BANK))
         return SetFail(failReason, "cannot-interact-bank");
 

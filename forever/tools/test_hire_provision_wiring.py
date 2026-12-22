@@ -105,18 +105,11 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertGreater(provision.index("poolbags::BindHireInventory(bot);"), provision.index("fieldkit::Stock(bot);"))
         self.assertLess(provision.index("poolbags::BindHireInventory(bot);"), provision.index("bot->SaveToDB();"))
         host = read(HOST / "TbPoolBags.cpp")
-        binder = host[host.index("void BindOne("):host.index("void BindHireInventory(")]
+        binder = host[host.index("void BindOne("):host.index("bool HireItemMayLeave(")]
         self.assertIn("SetBinding(true)", binder)
         self.assertIn("SetState(ITEM_CHANGED, bot)", binder)
         self.assertIn("bag->GetItemByPos(i)", binder)   # the stacks inside the bags too
         self.assertIn("IsHired(bot->GetGUID())", binder)
-
-    def test_restocks_and_refills_of_a_hire_are_bound(self):
-        for path, needle in (("TbFieldKit.cpp", "BindHireStacks(bot, slot.itemId)"),
-                             ("TbAutoFood.cpp", "BindHireStacks(bot, itemId)"),
-                             ("run/TbRunAmmo.cpp", "BindHireStacks(bot, ammoId)"),
-                             ("TbHostPetFactory.cpp", "BindHireStacks(bot, ammoId)")):
-            self.assertIn(needle, read(HOST / path), path)
 
     def test_role_tree_is_not_a_lasting_forced_tab(self):
         """A role with no spec gives the talent sync a starting tree, never a forced spec tab the kit would read."""

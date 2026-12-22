@@ -8,7 +8,6 @@
 //   Destroy = PlayerbotAIAdapter::Shutdown         (runtime/PlayerbotAIAdapter.cpp:149-158)
 // See forever/docs/SLICE1-R5-NOTES.md.
 #include "host/TbCoreGlue.h"
-#include "host/TbPoolBags.h"
 #include "host/TbIdCheck.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
@@ -329,10 +328,7 @@ bool HandleMageTeleportWhisper(Brain* brain, Player* sender, chatin::Envelope co
     }
 
     if (decision.needsRune)
-    {
         bot->StoreNewItemInBestSlots(ai::TeleportRuneItemId(), 1, ItemContext::NONE);
-        TortoiseBots::poolbags::BindHireStacks(bot, ai::TeleportRuneItemId());
-    }
     if (decision.needsStop)
         brain->ai->StopMoving();
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)

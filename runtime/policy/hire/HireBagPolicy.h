@@ -56,12 +56,13 @@ inline bool MayDropStarterAmmo(bool usableByFinalWeapon)
     return !usableByFinalWeapon;
 }
 
-// What a hire is given by us is bound to it when it is given, and a hire sells no bound item, by himself or by order.
-// What he loots unbound (grey, green) sells as before. Pool bots and alts are asked nothing. Holds for every hire,
-// whatever AiPlayerbot.HireBagsByLevel says (the key only decides how bags are given).
-inline bool HireSaleRefused(bool hired, bool bound)
+// Default deny at the exit (#1314): nothing leaves a hire (sale, trade, mail, auction, bank) unless it was RECEIVED, that
+// is handed to him by a player's trade or looted by himself (its item guid is in the hire's `received` set). What we
+// stock for him (ammunition, food, water, potions, reagents, runes, totems) never leaves, since stacks merge and a handed-
+// over stack cannot be told from ours; what he conjures himself may. Pool bots and alts are never asked.
+inline bool HireItemMayLeave(bool hired, bool received, bool stockEntry, bool conjured)
 {
-    return hired && bound;
+    return !hired || conjured || (received && !stockEntry);
 }
 
 // The upkeep runs for a hire only while the hire is being provisioned (`why` is "hire") and only with the key on.

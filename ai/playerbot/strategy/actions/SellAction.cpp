@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbPoolBags.h"
 #include "SellAction.h"
 #include "ServiceNpcsInReach.h"
 #include "host/TbTownHelpers.h"
@@ -17,7 +18,6 @@
 #include "../../../runtime/ClaimLifecycle.h"
 #include "../../../runtime/HireLifecycle.h"
 #include "../../../runtime/policy/hire/ClaimedBotPolicy.h"
-#include "../../../runtime/policy/hire/HireBagPolicy.h"
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
@@ -76,6 +76,7 @@ private:
 
 bool SellAction::Execute(Event& event)
 {
+    hireKitTold = false;
     static uint32 minAutoSellItems = 5;
     static uint8 minAutoSellPercentageOfBag = 20;
     static uint8 maxAutoSellPercentageOfBag = 80;
@@ -483,13 +484,13 @@ bool SellAction::Sell(Player* requester, Item* item, Creature* vendor, uint32 ma
     // A dungeon run's given item is never sold: the run takes it back.
     if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
         return false;
-    // A hire sells no bound item (#1314), by himself or by order; what he looted unbound sells as before.
-    if (item && TortoiseBots::hirebags::HireSaleRefused(
-            TortoiseBots::HireLifecycle::Instance().IsHired(ai->GetBot()->GetGUID()), item->IsSoulBound()))
+    // A hire sells only what it received (#1314); one line of answer per order, not one per item.
+    if (item && !TortoiseBots::poolbags::HireItemMayLeave(ai->GetBot(), item))
     {
-        if (requester && requester->GetSession() && !requester->GetSession()->IsBot())
-            ai->TellPlayer(requester, "I cannot sell that: it is bound to me.",
+        if (!hireKitTold && requester && requester->GetSession() && !requester->GetSession()->IsBot())
+            ai->TellPlayer(requester, "That is part of my kit, I can't give it away.",
                 PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        hireKitTold = true;
         return false;
     }
     // A guild order's protected items are never sold: quality and vendor

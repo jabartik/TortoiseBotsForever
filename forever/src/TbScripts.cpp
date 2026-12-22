@@ -882,7 +882,11 @@ public:
             tbhost::altbots::OnQuestCompleted(player);
 #endif
     }
-    void OnLootItem(Player* player, Item* item) override { TortoiseBots::Dashboard::OnLootItem(player, item); }
+    void OnLootItem(Player* player, Item* item) override
+    {
+        TortoiseBots::poolbags::NoteHireReceived(player, item);   // what a hire loots is its own to give (#1314)
+        TortoiseBots::Dashboard::OnLootItem(player, item);
+    }
     void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
     {

@@ -78,19 +78,17 @@ int main()
     CHECK(AuditMaySwapBag(false, true));
     CHECK(AuditMaySwapBag(true, false));
 
-    // The path in order, as a pure walk: a bag given at the hire is bound; the bag is swapped out; the sale by link is
-    // refused. The same for a piece of armour that was taken off; the vendor's auto-sale skips it; a looted grey item
-    // sells; a pool bot or alt sells as before. The rule does not read the key.
-    struct Item { bool bound; };
-    Item givenBag{ true };                 // bound when given
-    Item takenOffArmour{ true };           // bound by the core on equip, or at the hire
-    Item lootedGrey{ false };
-    CHECK(HireSaleRefused(true, givenBag.bound));          // sale by link after a swap
-    CHECK(HireSaleRefused(true, takenOffArmour.bound));
-    CHECK(HireSaleRefused(true, givenBag.bound));          // the auto-sale asks the same question per item
-    CHECK(!HireSaleRefused(true, lootedGrey.bound));
-    CHECK(!HireSaleRefused(false, givenBag.bound));        // pool bot or alt
-    CHECK(!HireSaleRefused(false, lootedGrey.bound));
+    // Default deny at the exit. Only a RECEIVED item that is not a stocked entry may leave a hire; pool bots and alts are not asked.
+    //                         hired  received stock  conjured
+    CHECK(!HireItemMayLeave(true,  false,  false, false));   // a bag, armour or refit/.autogear piece we gave
+    CHECK(!HireItemMayLeave(true,  false,  true,  false));   // an arrow topped up from one the player handed over
+    CHECK(!HireItemMayLeave(true,  true,   true,  false));   // handed over, but a stocked entry: stacks merge
+    CHECK(HireItemMayLeave(true,   true,   false, false));   // an item the player handed over: sale and return
+    CHECK(HireItemMayLeave(true,   true,   false, false));   // a looted grey item: received by loot
+    CHECK(!HireItemMayLeave(true,  false,  false, false));   // after a split or swap the new stack is not in the set
+    CHECK(HireItemMayLeave(true,   false,  true,  true));    // what he conjures himself may be shared
+    CHECK(HireItemMayLeave(false,  false,  false, false));   // pool bot, alt: never asked
+    CHECK(HireItemMayLeave(false,  true,   true,  false));
 
     // The upkeep runs only while provisioning, only for a hire, only with the key on, and once.
     CHECK(HireUpkeepRuns(true, true, true, 0));

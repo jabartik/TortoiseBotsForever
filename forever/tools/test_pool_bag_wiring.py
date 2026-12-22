@@ -130,18 +130,31 @@ class PoolBagWiring(unittest.TestCase):
         explicit = body(equip, "bool EquipAction::Execute(", "bool EquipUpgradesAction::Execute(")
         self.assertNotIn("AuditMaySwapBag", explicit)
 
-    def test_a_hire_sells_no_bound_item(self):
-        sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor",
-            "if (!vendor)")
-        self.assertIn("HireSaleRefused(", sell)
-        self.assertNotIn("hireBagsByLevel", sell)   # every hire, whatever the bag key says
-        self.assertIn("item->IsSoulBound()", sell)
-        self.assertIn("I cannot sell that: it is bound to me.", sell)
-        self.assertIn("HireSaleRefused", HIRE_POLICY)
+    def test_every_exit_asks_one_question(self):
+        # Every way an item leaves a hire asks HireItemMayLeave; the answer is default deny (policy).
+        for path, needle in (("forever/src/host/TbHostTown.cpp", "HireItemMayLeave(bot, item)"),
+                             ("ai/playerbot/strategy/actions/SellAction.cpp", "HireItemMayLeave(ai->GetBot(), item)"),
+                             ("ai/playerbot/strategy/actions/TradeAction.cpp", "HireItemMayLeave(bot, itemPtr)"),
+                             ("forever/src/host/TbHostMail.cpp", "HireItemMayLeave(bot, attachment)"),
+                             ("forever/src/host/TbHostMail.cpp", "HireItemMayLeave(bot, item)"),
+                             ("forever/src/host/TbHostAuction.cpp", "HireItemMayLeave(bot, item)"),
+                             ("forever/src/host/TbHostBank.cpp", "HireItemMayLeave(bot, item)"),
+                             ("forever/src/host/TbHostGuild.cpp", "HireItemMayLeave(bot, item)")):
+            self.assertIn(needle, (ROOT / path).read_text(), path)
+        self.assertIn("received && !stockEntry", HIRE_POLICY)
+        sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor", "if (!vendor)")
+        self.assertIn("hireKitTold", sell)          # one line per order, not one per item
+
+    def test_received_items_are_noted_at_loot_and_trade(self):
+        self.assertIn("NoteHireReceived(player, item)", (ROOT / "forever/src/TbScripts.cpp").read_text())
+        trade = (ROOT / "forever/src/host/TbAddonTrade.cpp").read_text()
+        self.assertIn("NoteHireReceived(bot, hisTrade->GetItem(TradeSlots(offered)))", trade)
+
+    def test_nothing_is_bound_per_creation_site(self):
+        for path in ("forever/src/host/TbFieldKit.cpp", "forever/src/host/TbAutoFood.cpp", "forever/src/host/run/TbRunAmmo.cpp"):
+            self.assertNotIn("BindHire", (ROOT / path).read_text(), path)
 
     def test_sale_is_not_guarded_and_pool_path_is_unchanged(self):
-        self.assertNotIn("IsGivenHireBag", SELL)
-        self.assertNotIn("TbPoolBags", SELL)
         self.assertIn("kMaxHireBags", HIRE_POLICY)
 
 
