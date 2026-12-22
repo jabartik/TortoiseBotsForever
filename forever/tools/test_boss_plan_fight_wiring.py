@@ -60,6 +60,16 @@ class BossPlanFightWiring(unittest.TestCase):
         for path in ("forever/src/host/TbHostBossPlanFight.cpp", "forever/src/host/TbHostBossPlanCmd.cpp"):
             self.assertNotRegex(read(path), r'ChangeStrategy\(')
 
+    def test_the_pick_never_asks_the_movement_owner(self):
+        # The owner asks FindBossKillFirst for its kill-pick reach, which asks the plan: asking it back never ends.
+        pick = body(read("forever/src/host/TbHostBossPlanFight.cpp"), "Unit* PickUnit(")
+        for owner in ("BossSeatVetoesReach", "BossMovementOwnerOf", "BossOwnerHolds", "BossSurvivalMoveDue", "FindBossKillFirst"):
+            self.assertNotIn(owner, pick)
+
+    def test_a_run_order_does_not_lift_a_hold_for_the_plan(self):
+        source = read("ai/playerbot/strategy/values/DpsTargetValue.cpp")
+        self.assertIn("HeldDpsTarget(ai, bot, unit, false)", body(source, "char const* ai::DamageDealerRefusal("))
+
     def test_the_tank_spot_works_on_maps_without_rows(self):
         source = read("forever/src/slice/SliceBossTactics.cpp")
         self.assertIn('new NextAction("boss plan tank spot"', body(source, "void DungeonStrategy::InitCombatTriggers("))

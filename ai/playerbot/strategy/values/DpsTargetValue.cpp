@@ -239,7 +239,9 @@ namespace
     // first lookup), then the strategy, then the role gate the hold-kill action uses (IsFreeDps: a tank or a healer keeps
     // its own pick, an explicit attack order wins). The blocker counts are the "hold kill blockers" and "fighting
     // blockers" values, one grid search per bot and entry per second, never a search of its own inside a candidate loop.
-    bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit)
+    // `runOrderLiftsHold`: any explicit order lifts a hold_kill or gate_hold row. The boss plan passes false: it also picks while the
+    // bot-led run's own order stands, and that order is not the player's word to break the hold.
+    bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit, bool runOrderLiftsHold = true)
     {
         if (!unit || !ai || !bot)
             return false;
@@ -282,7 +284,9 @@ namespace
         if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot))
             return false;
         AiObjectContext* context = ai->GetAiObjectContext();
-        const bool ordered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
+        ObjectGuid const orderedGuid = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+        const bool ordered = !orderedGuid.IsEmpty() &&
+            (runOrderLiftsHold || orderedGuid != context->GetValue<ObjectGuid>("automated attack target")->Get());
         // one_at_a_time: an explicit order does not lift it, so a focus-ordered bot is not the fourth on the same
         // Servant either. The pick itself stays attackable (it is what everyone is sent to).
         if (pacedRow && OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), TortoiseBots::guid::Key(unit->GetGUID())))
@@ -708,8 +712,11 @@ bool ai::TargetPickedByHardRule(PlayerbotAI* ai, Player* bot)
     if (GetFankrissDpsTarget(ai) || GetFankrissSpawnTarget(ai) || GetViscidusCombatTarget(ai) ||
         CharmedAllyDamageBreakTarget(ai, bot) || FourHorsemenRotationTarget(ai, bot))
         return true;
-    return sPlayerbotAIConfig.dungeonRunLinkedDeath && ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT) &&
-        ScanBossLinkedDeath(ai, bot).active;
+    if (!sPlayerbotAIConfig.dungeonRunLinkedDeath || !ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
+        return false;
+    // A released group without a burn order picks nobody any more.
+    BossLinkedDeathScan const scan = ScanBossLinkedDeath(ai, bot);
+    return scan.active && ((!scan.released && !scan.latched) || !scan.order.empty());
 }
 
 bool ai::TargetOrderedByPlayer(PlayerbotAI* ai, Player* bot)
@@ -743,6 +750,11 @@ bool ai::TargetMarkedByPlayer(PlayerbotAI* ai, Player* bot, bool& yieldsToTank)
     return true;
 }
 
+void ai::BeginDamageDealerPick()
+{
+    g_packSafeBudget = ai::kPackSafeSightBudget;
+}
+
 char const* ai::DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit)
 {
     if (!unit || !unit->IsAlive() || unit->IsPlayer() || !bot->IsValidAttackTarget(unit))
@@ -760,11 +772,10 @@ char const* ai::DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit)
         return "crowd-control";
     if (IsWastedDpsTarget(ai, unit))
         return "spared";
-    if (HeldDpsTarget(ai, bot, unit))
+    if (HeldDpsTarget(ai, bot, unit, false))
         return "held";
     if (RunnerNotPicked(ai, bot, unit))
         return "runs-away";
-    g_packSafeBudget = ai::kPackSafeSightBudget;
     return KillWakesPack(ai, bot, unit) ? "wakes-pack" : nullptr;
 }
 

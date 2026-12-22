@@ -10,6 +10,7 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/AvoidAoePolicy.h"
+#include "playerbot/BossMovementOwnerPolicy.h"
 #include "playerbot/BossPlanTarget.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/BossTacticsStand.h"
@@ -38,6 +39,7 @@
 #include "Timer.h"
 #include "WorldSession.h"
 
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <map>
@@ -206,10 +208,15 @@ void Note(Player* bot, Fight const& fight, char const* rule, uint32 target, std:
 
 // ---- kill order ----
 
+constexpr uint32 kPickKeepMs = 250;     // a pick stands this long unless its unit dies or an order changes
+
 struct PickMemo
 {
     uint32 tick = 0;
+    uint32 pickedMs = 0;
+    ObjectGuid ordered;     // the explicit attack target it was made under
     uint32 version = 0;
+    ObjectGuid boss;
     ObjectGuid unit;
     bool playerOrder = false;
     ObjectGuid noted;       // the last pick written to the log
@@ -233,8 +240,13 @@ Unit* PickUnit(PlayerbotAI* ai, Player* bot, Fight const& fight, std::string& re
 {
     Unit* const boss = ai->GetUnit(fight.boss);
     Unit* const current = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
-    // A seated caster does not leave its seat for a target, so one out of its reach would leave it idle.
-    bool const seated = ai->IsRanged(bot) && ai::BossSeatVetoesReach(ai, bot);
+    // A seated caster does not leave its seat for a target, so one out of its reach would leave it idle. With a movement owner rule on
+    // it does leave for its kill pick (BossMover::KillPickReach), and that rule asks PickKill itself: it must not be asked from here.
+    bool const mayLeaveSeat = ai::BossMovementOwnershipOn(sPlayerbotAIConfig.dungeonRunTankPost,
+        sPlayerbotAIConfig.dungeonRunTankPostHealers, sPlayerbotAIConfig.dungeonRunSeekAura, sPlayerbotAIConfig.dungeonRunBossSpread,
+        sPlayerbotAIConfig.dungeonRunAuraTactics);
+    bool const seated = !mayLeaveSeat && ai->IsRanged(bot) && ai::FindBossStand(ai, bot).valid;
+    ai::BeginDamageDealerPick();
     float const spellRange = ai->GetRange("spell");
     std::vector<Candidate> candidates;
     std::vector<Unit*> units;
@@ -290,24 +302,53 @@ struct TankSpot
 };
 std::mutex g_spotLock;
 std::unordered_map<uint64, TankSpot> g_spots;       // by tank
+std::atomic<bool> g_anySpot{ false };
+
+// A reset, another leader or the end of the fight ends the walk under way at once.
+void StopTankWalk(Player* bot)
+{
+    MotionMaster& motion = *bot->GetMotionMaster();
+    if (motion.GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+        motion.Clear();
+}
+
+SpotStep LeaveTankSpot(Player* bot)
+{
+    if (!g_anySpot.load(std::memory_order_acquire) || !bot)
+        return SpotStep::Yield;
+    bool walking = false;
+    {
+        std::lock_guard<std::mutex> lock(g_spotLock);
+        auto const own = g_spots.find(guid::Key(bot->GetGUID()));
+        if (own == g_spots.end())
+            return SpotStep::Yield;
+        walking = own->second.step == SpotStep::Walk;
+        g_spots.erase(own);
+        g_anySpot.store(!g_spots.empty(), std::memory_order_release);
+    }
+    if (walking)
+        StopTankWalk(bot);
+    return SpotStep::Yield;
+}
 
 // The step of this tank's walk now, kept for the action of the same tick.
 SpotStep ReadTankSpot(PlayerbotAI* ai, Player* bot)
 {
     if (!AnyPlan() || !ai || !bot || !bot->IsAlive() || !PlayerbotAI::IsTank(bot))
-        return SpotStep::Yield;
+        return LeaveTankSpot(bot);
     FightPtr const fight = FightOf(bot);
     if (!fight || !fight->plan.spot.set || RowsPlaceTank(fight->map, fight->key))
-        return SpotStep::Yield;
+        return LeaveTankSpot(bot);
     Unit* const boss = ai->GetUnit(fight->boss);
     if (!boss)
-        return SpotStep::Yield;
+        return LeaveTankSpot(bot);
     Spot const& spot = fight->plan.spot;
     SpotFacts facts;
     facts.boss = guid::Key(fight->boss);
     facts.planVersion = fight->version;
     facts.bossOnBot = boss->GetVictim() == bot;
     facts.bossInMelee = bot->IsWithinMeleeRange(boss);
+    facts.standing = bot->movespline->Finalized();
     facts.toSpot = std::sqrt(bot->GetExactDistSq(spot.x, spot.y, spot.z));
     // The player's own stay or passive order holds the tank where he put it.
     facts.survival = (ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) && !ai->HasPullWindow()) ||
@@ -328,7 +369,10 @@ SpotStep ReadTankSpot(PlayerbotAI* ai, Player* bot)
         own.spot = spot;
         own.boss = fight->boss;
         own.usedMs = now;
+        g_anySpot.store(true, std::memory_order_release);
     }
+    if (before == SpotStep::Walk && step == SpotStep::Yield && !facts.bossInMelee)
+        StopTankWalk(bot);
     if (gaveUp)
         Note(bot, *fight, "tank-spot-given-up", boss->GetEntry());
     else if (step != before && step != SpotStep::Yield)
@@ -404,14 +448,19 @@ KillPick PickKill(PlayerbotAI* ai, Player* bot)
 
     uint64 const self = guid::Key(bot->GetGUID());
     uint32 const tick = ai->UpdateTick();
+    uint32 const now = WorldTimer::getMSTime();
+    ObjectGuid const ordered = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
     {
         std::lock_guard<std::mutex> lock(g_pickLock);
         auto const memo = g_picks.find(self);
-        if (memo != g_picks.end() && memo->second.tick == tick && memo->second.version == fight->version)
+        if (memo != g_picks.end() && memo->second.version == fight->version && memo->second.boss == fight->boss &&
+            memo->second.ordered == ordered && (memo->second.tick == tick || now - memo->second.pickedMs < kPickKeepMs))
         {
             pick.playerOrder = memo->second.playerOrder;
             pick.unit = memo->second.unit.IsEmpty() ? nullptr : ai->GetUnit(memo->second.unit);
-            return pick;
+            if (memo->second.unit.IsEmpty() || (pick.unit && pick.unit->IsAlive() && !pick.unit->HasBreakableByDamageCrowdControlAura()))
+                return pick;
+            pick = KillPick();
         }
     }
 
@@ -436,7 +485,7 @@ KillPick PickKill(PlayerbotAI* ai, Player* bot)
         std::lock_guard<std::mutex> lock(g_pickLock);
         PickMemo& memo = g_picks[self];
         noted = memo.noted == unit && memo.playerOrder == pick.playerOrder && memo.version == fight->version;
-        memo = { tick, fight->version, unit, pick.playerOrder, unit };
+        memo = { tick, now, ordered, fight->version, fight->boss, unit, pick.playerOrder, unit };
     }
     if (!noted)
         Note(bot, *fight, pick.unit ? KillOrderWord(fight->plan.kill) : pick.playerOrder ? "player-order" : "default-pick",
@@ -517,8 +566,17 @@ bool IsRunMark(Group* group, ObjectGuid unit)
         return false;
     std::lock_guard<std::mutex> lock(g_markLock);
     auto const marks = g_runMarks.find(guid::Key(group->GetGUID()));
-    return marks != g_runMarks.end() &&
-        std::find(marks->second.units.begin(), marks->second.units.end(), unit) != marks->second.units.end();
+    if (marks == g_runMarks.end())
+        return false;
+    auto const at = std::find(marks->second.units.begin(), marks->second.units.end(), unit);
+    if (at == marks->second.units.end())
+        return false;
+    for (uint8 icon = 0; icon < 8; ++icon)
+        if (group->GetTargetIcon(icon) == unit)
+            return true;
+    // The run took its icon off: the next mark on the unit is somebody else's.
+    marks->second.units.erase(at);
+    return false;
 }
 
 void BeforeTick(Player* bot, PlayerbotAI* ai)

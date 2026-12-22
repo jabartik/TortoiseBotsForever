@@ -213,6 +213,14 @@ static void TankWalk()
     facts.toSpot = 25.0f;
     CHECK(StepTankSpot(state, facts, 12000) == SpotStep::Yield);
     CHECK(StepTankSpot(state, facts, 5000 + kSpotWaitMs + kSpotRetryMs) == SpotStep::Walk);
+    // A walk that ended a little short is good enough; one still under way goes on to the spot.
+    SpotState shortWalk;
+    SpotFacts near = facts;
+    CHECK(StepTankSpot(shortWalk, near, 100) == SpotStep::Walk);
+    near.toSpot = 2.5f;
+    CHECK(StepTankSpot(shortWalk, near, 200) == SpotStep::Walk);
+    near.standing = near.bossInMelee = true;
+    CHECK(StepTankSpot(shortWalk, near, 300) == SpotStep::Yield && !shortWalk.walking);
     // A stuck walk ends, and a changed plan starts over at once.
     CHECK(StepTankSpot(state, facts, 5000 + kSpotWaitMs + kSpotRetryMs + kSpotWalkMs + 1) == SpotStep::Yield);
     facts.planVersion = 2;

@@ -22,4 +22,6 @@ namespace ai
     // attackable, reachable, in sight (the current target may be behind a pillar for a moment), not held, not crowd-controlled or marked
     // for it, no pack woken on the way.
     char const* DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit);
+    // Once before a round of DamageDealerRefusal calls: the sight reads the round may spend.
+    void BeginDamageDealerPick();
 }

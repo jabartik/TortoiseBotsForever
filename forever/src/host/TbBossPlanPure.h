@@ -448,6 +448,7 @@ inline char const* SpotRefusalText(SpotRefusal refusal)
 
 constexpr float kSpotLeaveYd = 6.0f;                // further than this from the spot the tank starts to walk
 constexpr float kSpotArriveYd = 1.5f;               // closer than this it has arrived
+constexpr float kSpotShortYd = 3.0f;                // a walk that ended this close is good enough (a slope, a ledge)
 constexpr std::uint32_t kSpotWaitMs = 5000;         // the time a boss gets to follow before the tank goes back to it
 constexpr std::uint32_t kSpotWalkMs = 20000;        // a walk that takes longer is stuck
 constexpr std::uint32_t kSpotRetryMs = 30000;       // the pause after a boss that would not follow or a stuck walk
@@ -469,6 +470,7 @@ struct SpotFacts
     bool bossOnBot = false;
     bool survival = false;              // the tank is getting out of a cast, a fear or a hazard
     bool bossInMelee = false;
+    bool standing = false;              // no walk is under way
     float toSpot = 0.0f;
 };
 
@@ -503,7 +505,7 @@ inline SpotStep StepTankSpot(SpotState& state, SpotFacts const& facts, std::uint
     }
     if (state.walking)
     {
-        if (facts.toSpot > kSpotArriveYd)
+        if (facts.toSpot > (facts.standing ? kSpotShortYd : kSpotArriveYd))
         {
             if (now - state.walkSinceMs <= kSpotWalkMs)
                 return SpotStep::Walk;
