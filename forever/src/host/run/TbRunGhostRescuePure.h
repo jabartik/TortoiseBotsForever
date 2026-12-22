@@ -100,6 +100,15 @@ inline bool ReportSuccess(bool alive)
     return alive; // report success only when the bot is alive
 }
 
+// Review r5 M1: the wipe rescue's chosen door must belong to the run's own wing/part of the instance. A door's
+// destination within DungeonRun::kOtherPartYd (300 yd) of some plan point is in the run's wing (Scarlet Monastery's
+// wings' doors lie 1300+ yd apart; the Uldaman and Gnomeregan back doors lie 50-60 yd from their plans' points).
+constexpr float kRunDoorPlanMaxYd = 300.0f;
+inline bool DoorOnRunWing(float doorNearestPlanYd, float maxYd = kRunDoorPlanMaxYd)
+{
+    return std::isfinite(doorNearestPlanYd) && doorNearestPlanYd >= 0.0f && doorNearestPlanYd <= maxYd;
+}
+
 inline bool AtEntrance(float x, float y, float z, float ex, float ey, float ez, float yd = kEntranceArriveYd)
 {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(ex) || !std::isfinite(ey) ||

@@ -105,6 +105,43 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         # The lead's own straight walk keeps its stay branch.
         self.assertIn("ai->SetMovementStrategy(\"stay\");", move)
 
+    def test_the_executor_rechecks_a_queued_landing_decision(self):
+        # Review r5 H2: the landing coordinates and instance travel with the queued order; the stay and the crossing
+        # both re-check landing where they run, before holding or building a route back to the launch.
+        self.assertIn("bool directHold = false;", ORDERS_API)
+        direct = body(RUN_ORDERS, "if (p.direct)", "\n    h3::OrderSpec leadComeSpec;")
+        hold = direct[direct.index("if (plan.hold)"):direct.index("od::DirectWalk const& walk")]
+        self.assertIn('batch.Add(bot, "stay", false, true, true);', hold)
+        self.assertIn("batch.Back().directHold = true;", hold)
+        self.assertIn("batch.Back().x = p.x;", hold)
+        self.assertIn("batch.Back().y = p.y;", hold)
+        self.assertIn("batch.Back().z = ground;", hold)
+        self.assertIn("batch.Back().map = lead->GetMapId();", hold)
+        self.assertIn("batch.Back().instance = lead->GetInstanceId();", hold)
+        stay = body(ORDERS, 'if (o.verb == "stay")', 'if (o.verb == "come"')
+        self.assertIn("if (o.directHold)", stay)
+        self.assertIn("PointOnBotMap(o.map, o.instance, bot->GetMapId(), bot->GetInstanceId())", stay)
+        self.assertIn("DirectFollowerOnLanding(", stay)
+        self.assertIn("DirectFollowerExecution(true, onLanding)", stay)
+        self.assertIn('return "fail:not-landed";', stay)
+        self.assertLess(stay.index('return "fail:not-landed";'), stay.index('act("stay chat shortcut"'))
+        move = body(ORDERS, 'if (o.verb == "move-direct")', 'if (o.verb == "pullback")')
+        branch = move[move.index("if (o.directJoin != DirectJoinNone)"):
+                      move.index("if (run::liquid::SegmentPrefixRefusedOnMap(map")]
+        self.assertIn("DirectFollowerOnLanding(", branch)
+        self.assertIn("DirectFollowerExecution(false, landed)", branch)
+        self.assertIn("DirectFollowerExec::AlreadyLanded", branch)
+        self.assertIn('return "ok";', branch)
+        self.assertLess(branch.index("DirectFollowerOnLanding("), move.index("PathGenerator path"))
+        self.assertLess(branch.index("DirectFollowerOnLanding("), move.index("SegmentPrefixRefusedOnMap(map"))
+        self.assertIn("order.directHold = spec.directHold;", ORDERS)
+        self.assertIn("hold.spec.directHold = o.directHold;", ORDERS)
+        self.assertIn("inline bool DirectFollowerOnLanding(", RUN_ORDERS_PURE)
+        self.assertIn("inline DirectFollowerExec DirectFollowerExecution(", RUN_ORDERS_PURE)
+        self.assertIn('if (result == "fail:not-landed")', RUN_ORDERS_PURE)
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+        self.assertIn('answer.compare(0, 11, "not-landed:") == 0', policy)
+
 
 if __name__ == "__main__":
     unittest.main()

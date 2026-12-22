@@ -619,6 +619,27 @@ static void TestDirectLandedFollowerHeldOut()
     CHECK(!crosses.hold && crosses.join == RC::DirectJoin::Straight && crosses.walk.ok && crosses.walk.launch);
 }
 
+// Review r5 H2: the queued follower's landing decision is rechecked where the order executes. A crossing order for
+// a follower that has since landed is already done (never sent back); a hold order for a follower that has left the
+// landing is refused (never freezes it short of the landing). FailureOf reports a recoverable not-landed failure.
+static void TestDirectFollowerLandingRecheck()
+{
+    float const arrive = DR::kArriveYd;
+    CHECK(od::DirectFollowerOnLanding(13.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+    CHECK(od::DirectFollowerOnLanding(11.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+    CHECK(!od::DirectFollowerOnLanding(10.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+    CHECK(!od::DirectFollowerOnLanding(13.0f, 1.0f, 2.5f, 14.0f, 1.0f, 5.0f, arrive)); // under the floor
+    // (a) landed while queued: not sent back.
+    CHECK(od::DirectFollowerExecution(false, true) == od::DirectFollowerExec::AlreadyLanded);
+    CHECK(od::DirectFollowerExecution(false, false) == od::DirectFollowerExec::Cross);
+    // (b) still moving off the landing when a stay runs: not frozen short of the landing.
+    CHECK(od::DirectFollowerExecution(true, true) == od::DirectFollowerExec::Hold);
+    CHECK(od::DirectFollowerExecution(true, false) == od::DirectFollowerExec::RefusedHoldNotLanded);
+    std::string const fail = od::FailureOf("fail:not-landed");
+    CHECK(fail.compare(0, 11, "not-landed:") == 0);
+    CHECK(fail.find("fail:not-landed") != std::string::npos);
+}
+
 // Review r2: the landing decision must round-trip serialise -> parse -> executor at the 2.99 / 3.03 yd boundary. The
 // direct order preserves the plan's authored point (up to three decimals); 2.99 counts as landed (no gather move), 3.03
 // does not. The real path is taken: the policy's emitted order is parsed, then the executor's own landing decision runs.
@@ -831,6 +852,7 @@ int main()
     TestSettle();
     TestCommanderP3();
     TestDirectLandedFollowerHeldOut();
+    TestDirectFollowerLandingRecheck();
     TestExactHopLandingBoundaryRoundTrip();
     TestWadeGate();
     TestBodyWalkRoute();

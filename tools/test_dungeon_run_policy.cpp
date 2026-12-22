@@ -37596,6 +37596,94 @@ static void TestExactHopMidHopDoesNotGather()
     CHECK(r.state == State::Running && r.phase == Phase::Walk && r.gatherOrder.empty());
 }
 
+// Review r5 H1: WalkTo's 12 s retry of a direct walk re-checks the exact hop's landing, party split, spread and
+// launch proof before it resends. A stalled hop with one follower landed and one behind must not resend: the split
+// pauses. A stalled hop with nobody landed and the party spread gathers instead; only uninterrupted movement is exempt.
+static void TestExactHopStalledResendRechecksSplit()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    {
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+        f.maxMemberYd = 2;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+        CHECK(r.phase == Phase::Walk && !r.walkInterrupted);
+        // The lead bot stalls mid-hop. One follower is on the landing, the other still behind.
+        f.leadX = 4.0f;
+        f.leadY = 1.0f;
+        f.leadZ = 5.0f;
+        f.members = {MemberAt("Tanky", 4, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 9),
+            MemberAt("Nearby", 2, 1, 5, 2)};
+        f.maxMemberYd = 9;
+        std::string order;
+        for (std::uint32_t ms = 0; ms <= kWalkRetryMs + 2 * kTickMs && r.state == State::Running; ms += kTickMs)
+            order = Tick(r, f);
+        CHECK(order.empty());
+        CHECK(r.state == State::Paused && r.step == 1);
+        CHECK(r.note.find("split") != std::string::npos && r.note.find("landing") != std::string::npos);
+        CHECK(r.note.find("Roguey") != std::string::npos && r.note.find("Nearby") != std::string::npos);
+    }
+    {
+        // Nobody landed, spread 7 yd: no resend; the next tick gathers the party on the lead bot.
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+        f.maxMemberYd = 2;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", -7, 1, 5, 7)};
+        f.maxMemberYd = 7;
+        r.walkStillMs = kWalkRetryMs - kTickMs;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.phase == Phase::Begin);
+        CHECK(Tick(r, f) == "move 0.0 1.0 5.0");
+        CHECK(r.phase == Phase::Gather);
+    }
+    {
+        // A validated resend marks the movement resumed: a later split is caught while the walk is under way.
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+        f.maxMemberYd = 2;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+        r.walkStillMs = kWalkRetryMs - kTickMs;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+        CHECK(r.walkInterrupted);
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 13),
+            MemberAt("Nearby", 2, 1, 5, 2)};
+        f.maxMemberYd = 13;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.note.find("split") != std::string::npos);
+    }
+}
+
+// Review r5 H2: a queued follower order whose landing decision no longer holds reports a recoverable not-landed
+// failure: the policy re-reads the party on the next tick instead of pausing immediately.
+static void TestDirectLandingLostFailureRecovers()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    MemberFact roguey = MemberAt("Roguey", 13, 1, 5, 13);
+    roguey.withLead = false;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), roguey};
+    f.maxMemberYd = 13;
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    OrderRefused(r, "move 14.0 1.0 5.0 direct",
+        "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)", &f);
+    CHECK(r.state == State::Running);
+    CHECK(r.phase != Phase::Walk);
+    CHECK(r.note.find("re-reading") != std::string::npos);
+}
+
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
 // than the ceiling waits once, on the rest wait, for the party to be rested.
 static UnitFact Joiners(std::uint64_t guid, std::uint32_t entry, float dist, std::uint32_t joiners, bool patrol = false)
@@ -65526,7 +65614,7 @@ static void TestStandPullAssistClearFacts()
     UnitFact t3 = t;
     fx::FillStandAssistTarget(t3, targetSamples, raw, rowMembers, 10.5f, false, canAssist, los);
     CHECK(!t3.assistRead && t3.assistCount == 0 && t3.assistBlockers.empty());
-    // Scan range covers a far target's travel and assistance reach.
+    // Scan range covers a far target's travel and assistance reach, budgeting the helper's travel too.
     {
         StandPullAssistGuard guard;
         SetStandPullAssist(true);
@@ -65535,7 +65623,7 @@ static void TestStandPullAssistClearFacts()
         Facts f = PatrolPullFacts(58.0f);
         f.units.front().distLead = 58.0f;
         float const range = fx::StandPatrolScanYd(f, r);
-        CHECK(range >= 58.0f + kStandPullAssistTravelYd + kStandClearAssistYd + 0.5f - 0.01f);
+        CHECK(range >= 58.0f + 2.0f * kStandPullAssistTravelYd + kStandClearAssistYd + 0.5f - 0.01f);
     }
 }
 
@@ -65589,7 +65677,7 @@ static StandAssistRead FromScan(Facts const& f, Run const& r, UnitFact const& ta
     float const range = fx::StandPatrolScanYd(f, r);
     float const maxLeadDist = target.distLead > 0.0f ? target.distLead
         : ai::PlanDistance(f.leadX, f.leadY, f.leadZ, target.x, target.y, target.z);
-    covered = maxLeadDist + limit <= range + 0.01f;
+    covered = fx::StandAssistCovered(maxLeadDist, limit, range);
     std::vector<fx::StandAssistObs> raw;
     helperInScan = false;
     if (helper)
@@ -65782,10 +65870,10 @@ static void TestStandPullAssistClearUsesCoreRadius()
         f.units.front().distLead = 58.0f;
         f.standAssistRadiusYd = 15.0f;
         float const wide = fx::StandPatrolScanYd(f, r);
-        CHECK(wide >= 58.0f + kStandPullAssistTravelYd + 15.5f - 0.01f);
+        CHECK(wide >= 58.0f + 2.0f * kStandPullAssistTravelYd + 15.5f - 0.01f);
         f.standAssistRadiusYd = 0.0f;
         float const off = fx::StandPatrolScanYd(f, r);
-        CHECK(off < 58.0f + kStandPullAssistTravelYd + 15.5f - 0.01f);
+        CHECK(off < 58.0f + 2.0f * kStandPullAssistTravelYd + 15.5f - 0.01f);
     }
 }
 
@@ -66003,6 +66091,120 @@ static void TestStandPullAssistClearScanSizesPackNearestLeft()
     CHECK(order2 == "pullback 68");
     CHECK(r2.state == State::Running && r2.assistBlockedMs == 0 && !r2.assistHoldActive &&
         CountEvents(r2, "stand-assist-hold") == 0);
+}
+
+// Review r5 M2 (WaterysAI / Codex): the assist scan budgets both the target's and a helper's movement. Lead at 0,
+// survivor at 22 yd, helper at 92 or 86 yd closing toward it at 7 yd/s, radius 40.5: the scan reaches the helper and
+// the covered check holds, so the helper blocks the shot.
+static void TestStandPullAssistClearBudgetsBothMoves()
+{
+    namespace fx = TortoiseBots::run::facts;
+    StandPullAssistGuard guard;
+    SetStandPullAssist(true);
+    DungeonPlan plan = StandPullAssistPlan();
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = 0.0f;
+    f.leadY = 0.0f;
+    f.leadZ = kPatrolPullFloorZ;
+    f.standAssistRadiusYd = 40.0f;
+    UnitFact target;
+    target.guid = 9;
+    target.entry = 14750;
+    target.spawnId = 20048766;
+    target.x = 22.0f;
+    target.y = 0.0f;
+    target.z = kPatrolPullFloorZ;
+    target.distLead = 22.0f;
+    f.units = {target};
+    float const limit = f.standAssistRadiusYd + Tuning().standPullAssistMarginYd;
+    auto aheadOf = [](float x, float vx)
+    {
+        std::vector<fx::AheadSightSample> pts;
+        for (std::uint32_t ms : fx::kStandAssistOffsetsMs)
+            if (ms != 0)
+                pts.push_back(fx::AheadSightSample{x + vx * (static_cast<float>(ms) / 1000.0f), 0.0f, kPatrolPullFloorZ});
+        return pts;
+    };
+    std::vector<fx::AheadSightSample> const targetSamples =
+        fx::StandAssistSamplesOf(target.x, target.y, target.z, aheadOf(target.x, 7.0f));
+    float maxLeadDist = 0.0f;
+    for (fx::AheadSightSample const& p : targetSamples)
+        maxLeadDist = std::max(maxLeadDist, fx::Dist3(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z));
+    float const range = fx::StandPatrolScanYd(f, r);
+    CHECK(fx::StandAssistCovered(maxLeadDist, limit, range));
+    for (float const helperX : {92.0f, 86.0f})
+    {
+        CHECK(range >= helperX - 0.01f);
+        fx::StandAssistObs h;
+        h.handle = 0x777;
+        h.spawnId = 20048888;
+        h.entry = 14750;
+        h.x = helperX;
+        h.y = 0.0f;
+        h.z = kPatrolPullFloorZ;
+        h.alive = true;
+        h.unfriendly = true;
+        h.idle = true;
+        h.samples = fx::StandAssistSamplesOf(h.x, h.y, h.z, aheadOf(helperX, -7.0f));
+        UnitFact t;
+        t.guid = target.guid;
+        t.entry = target.entry;
+        t.spawnId = target.spawnId;
+        t.x = target.x;
+        t.y = target.y;
+        t.z = target.z;
+        auto can = [](fx::StandAssistObs const&) { return true; };
+        auto los = [](fx::StandAssistObs const&, bool, float, float, float, float, float, float) { return true; };
+        fx::FillStandAssistTarget(t, targetSamples, {h}, {}, limit, true, can, los);
+        CHECK(t.assistRead && t.assistCount == 1);
+    }
+}
+
+// Review r5 M3: grid coverage is checked per target's predicted assistance area, not one value for the widened
+// scan: a near clear target stays readable (and not stalled as unread) while a far target's grid is unloaded.
+// Loading is bounded and deduplicates cells already tried.
+static void TestStandPullAssistClearGridCoveragePerTarget()
+{
+    namespace fx = TortoiseBots::run::facts;
+    auto cellOf = [](float x, float y)
+    {
+        return std::pair<int, int>{int(std::floor((x + 100.0f) / 100.0f)), int(std::floor((y + 100.0f) / 100.0f))};
+    };
+    auto loadedAt = [&cellOf](float x, float y)
+    {
+        std::pair<int, int> const c = cellOf(x, y);
+        return c.first >= 0 && c.first <= 1 && c.second >= 0 && c.second <= 1;
+    };
+    float const limit = 40.5f;
+    std::vector<fx::AheadSightSample> const nearSamples = fx::StandAssistSamplesOf(22.0f, 0.0f, 0.0f, {});
+    std::vector<fx::AheadSightSample> const farSamples = fx::StandAssistSamplesOf(150.0f, 0.0f, 0.0f, {});
+    CHECK(fx::StandAssistAreaLoaded(nearSamples, 22.0f, 0.0f, limit, loadedAt));
+    CHECK(!fx::StandAssistAreaLoaded(farSamples, 150.0f, 0.0f, limit, loadedAt));
+    UnitFact near;
+    near.guid = 9;
+    near.entry = 14750;
+    near.spawnId = 20048766;
+    near.x = 22.0f;
+    near.y = 0.0f;
+    near.z = 0.0f;
+    auto can = [](fx::StandAssistObs const&) { return true; };
+    auto los = [](fx::StandAssistObs const&, bool, float, float, float, float, float, float) { return true; };
+    fx::FillStandAssistTarget(near, nearSamples, {}, {}, limit, true, can, los);
+    CHECK(near.assistRead && near.assistCount == 0 && !StandPullAssistBlocks(near));
+    // Bounded loading: at most the budget, one load per cell, and a repeated area loads nothing.
+    std::set<std::pair<int, int>> seen;
+    std::size_t budget = 2;
+    int loads = 0;
+    auto notLoaded = [](float, float) { return false; };
+    auto loadAt = [&loads](float, float) { ++loads; };
+    std::size_t const first =
+        fx::StandAssistLoadTargetArea(22.0f, 0.0f, limit, cellOf, seen, budget, notLoaded, loadAt);
+    CHECK(first >= 1 && first <= 2 && loads == static_cast<int>(first) && budget == 2 - first);
+    std::size_t const before = budget;
+    std::size_t const again =
+        fx::StandAssistLoadTargetArea(22.0f, 0.0f, limit, cellOf, seen, budget, notLoaded, loadAt);
+    CHECK(again == 0 && budget == before && loads == static_cast<int>(first));
 }
 
 // TortoiseBots.Run.StandPullShotLosAhead: a walker the stand sees now but loses within the cast is not in shot yet.
@@ -109489,6 +109691,8 @@ int main()
     TestExactHopFollowerUnderDestinationNotLanded();
     TestExactHopUnknownFloorHoldsBeforeGather();
     TestExactHopMidHopDoesNotGather();
+    TestExactHopStalledResendRechecksSplit();
+    TestDirectLandingLostFailureRecovers();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();
@@ -110760,6 +110964,8 @@ int main()
     TestStandPullAssistClearScanSizesSurvivor();
     TestStandPullAssistClearScanSizesAwayBody();
     TestStandPullAssistClearScanSizesPackNearestLeft();
+    TestStandPullAssistClearBudgetsBothMoves();
+    TestStandPullAssistClearGridCoveragePerTarget();
     TestStandPullAssistClearSurvivorRetryWalksFollowerBack();
     TestStandPullShotLosAheadHoldsTheGateShot();
     TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();

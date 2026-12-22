@@ -531,6 +531,31 @@ inline bool DirectFollowerLanded(float fx, float fy, float fz, float x, float y,
     return RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, groundZ);
 }
 
+// Review r5 H2: the same landing test for a queued follower order whose x/y/z carry the verified landing point (z
+// its resolved floor). Used at execution, after the queue delay, before holding or building a crossing route.
+inline bool DirectFollowerOnLanding(float fx, float fy, float fz, float x, float y, float z, float arriveYd)
+{
+    return RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, z);
+}
+
+// What a queued follower order does now that it is executed: re-check its queue-time landing decision. A crossing
+// order whose follower has since landed is done (AlreadyLanded, never sent back); a hold whose follower has left the
+// landing is refused (RefusedHoldNotLanded, never freezes it short of the landing).
+enum class DirectFollowerExec : uint8_t
+{
+    Hold,
+    Cross,
+    AlreadyLanded,
+    RefusedHoldNotLanded,
+};
+
+inline DirectFollowerExec DirectFollowerExecution(bool hold, bool onLanding)
+{
+    if (hold)
+        return onLanding ? DirectFollowerExec::Hold : DirectFollowerExec::RefusedHoldNotLanded;
+    return onLanding ? DirectFollowerExec::AlreadyLanded : DirectFollowerExec::Cross;
+}
+
 // What a living follower of a direct step does: a landed one holds (a stay, no crossing route); every other takes its join.
 struct DirectFollowerPlan
 {
@@ -660,6 +685,8 @@ inline std::string FailureOf(std::string const& result)
 {
     if (result == "fail:invalid-target")
         return RefusalText("invalid-target", "the order's unit is gone or no longer qualifies (" + result + ")");
+    if (result == "fail:not-landed")
+        return RefusalText("not-landed", "a follower is no longer on the landing the direct step's order held it on (" + result + ")");
     return RefusalText("failed", "the bot's engine could not carry the order out (" + result + ")");
 }
 

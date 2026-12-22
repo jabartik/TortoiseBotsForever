@@ -25,7 +25,9 @@
 #include <span>
 #endif
 #include <map>
+#include <set>
 #include <string>
+#include <utility>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -1609,6 +1611,68 @@ inline std::vector<AheadSightSample> StandAssistSamplesOf(float x, float y, floa
     return out;
 }
 
+// Review r5 M2: the scan and coverage budget BOTH movements: the target's predicted samples already cover its
+// travel, and a helper's current position can be kStandPullAssistTravelYd farther out from a target sample.
+inline float StandAssistScanReachYd(float radiusYd, float marginYd)
+{
+    return radiusYd + marginYd + 2.0f * DungeonRun::kStandPullAssistTravelYd;
+}
+
+inline bool StandAssistCovered(float maxLeadDistYd, float limitYd, float rangeYd)
+{
+    return maxLeadDistYd + limitYd + DungeonRun::kStandPullAssistTravelYd <= rangeYd + 0.01f;
+}
+
+// Review r5 M3: the grids a target's predicted assistance area touches (its samples expanded by the assistance
+// limit plus the helper's travel). The area box is far under one map grid, so its four corners cover every grid
+// it touches (the core's cell maths is passed in by the glue, synthetic in the standalone tests).
+template <class LoadedAt>
+inline bool StandAssistAreaLoaded(std::vector<AheadSightSample> const& targetSamples, float tx, float ty,
+    float limitYd, LoadedAt const& loadedAt)
+{
+    float minX = tx, maxX = tx, minY = ty, maxY = ty;
+    for (AheadSightSample const& s : targetSamples)
+    {
+        minX = std::min(minX, s.x);
+        maxX = std::max(maxX, s.x);
+        minY = std::min(minY, s.y);
+        maxY = std::max(maxY, s.y);
+    }
+    float const pad = limitYd + DungeonRun::kStandPullAssistTravelYd;
+    return loadedAt(minX - pad, minY - pad) && loadedAt(maxX + pad, minY - pad) &&
+        loadedAt(minX - pad, maxY + pad) && loadedAt(maxX + pad, maxY + pad);
+}
+
+// The bounded loading work for one target before the scan: its conservative assistance box (the target's own
+// travel and the helper's both budgeted beyond the limit), each grid once through `seen` and at most `budget` new
+// loads per read. Returns how many grids were loaded.
+constexpr std::size_t kStandAssistGridLoadCap = 8;
+template <class CellOf, class LoadedAt, class LoadAt>
+inline std::size_t StandAssistLoadTargetArea(float x, float y, float limitYd, CellOf const& cellOf,
+    std::set<std::pair<int, int>>& seen, std::size_t& budget, LoadedAt const& loadedAt, LoadAt const& loadAt)
+{
+    if (budget == 0)
+        return 0;
+    float const pad = limitYd + 2.0f * DungeonRun::kStandPullAssistTravelYd;
+    std::size_t loaded = 0;
+    for (float const dx : {-pad, pad})
+        for (float const dy : {-pad, pad})
+        {
+            if (budget == 0)
+                return loaded;
+            float const px = x + dx;
+            float const py = y + dy;
+            if (!seen.insert(cellOf(px, py)).second)
+                continue;
+            if (loadedAt(px, py))
+                continue;
+            loadAt(px, py);
+            --budget;
+            ++loaded;
+        }
+    return loaded;
+}
+
 // CanAssistTo(T, lead, true) for one raw helper against the target; LosFn is the T-to-helper sight at a matched
 // sample (future false: the core's current T-to-helper LOS; future true: projected LOS between the two samples).
 using StandAssistCanFn = std::function<bool(StandAssistObs const&)>;
@@ -2164,14 +2228,14 @@ inline float StandPatrolScanYd(const Facts& f, const DungeonRun::Run& r)
         if (stand)
             range += Dist3(f.leadX, f.leadY, f.leadZ, stand->x, stand->y, stand->z);
     }
-    // TortoiseBots.Run.StandPullAssistClear: cover each target's predicted travel and the core's configured assistance
-    // reach around it (CreatureFamilyAssistanceRadius + margin; 0 disables the scan).
+    // TortoiseBots.Run.StandPullAssistClear: cover each target's predicted travel, the core's configured assistance
+    // reach around it and a helper's own travel (CreatureFamilyAssistanceRadius + margin; 0 disables the scan).
     if (DungeonRun::Tuning().standPullAssistClear && f.standAssistRadiusYd > 0.0f)
         if (ai::PlanStep const* const cur = DungeonRun::Current(r))
             if (cur->kind == ai::PlanStepKind::Pull && (cur->flags & ai::kPlanFlagStandPullAssistClear))
             {
-                float const reach = f.standAssistRadiusYd +
-                    DungeonRun::Tuning().standPullAssistMarginYd + DungeonRun::kStandPullAssistTravelYd;
+                float const reach = StandAssistScanReachYd(f.standAssistRadiusYd,
+                    DungeonRun::Tuning().standPullAssistMarginYd);
                 for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
                     for (const UnitFact& u : *list)
                         if (u.guid && u.distLead + reach > range)
