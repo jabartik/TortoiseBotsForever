@@ -932,6 +932,17 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         // No `from`: the step the run stands on. The reload may move that row, so the old list's size and the row's (leg, seq) are kept before the
         // stop replaces the record's plan and index.
         size_t const requested = rec->run.step;
+        // The run's own `until` limit stays unless the line types another: kept as its clause and resolved again against the new plan from the
+        // restart step (the start's preflight below), before the stop replaces the record.
+        {
+            std::string const kept = replanpolicy::KeptUntilClause(untilArgs.given, rec->run.untilStep, rec->run.untilText);
+            if (!kept.empty())
+            {
+                DungeonRun::UntilArgs const again = DungeonRun::TakeUntil(Lower(kept));
+                if (again.ok && again.given)
+                    untilArgs = again;
+            }
+        }
         std::size_t const oldSize = rec->run.plan ? rec->run.plan->steps.size() : 0;
         std::uint8_t const oldLeg = rec->run.plan && requested < oldSize ? rec->run.plan->steps[requested].leg : 0;
         std::uint16_t const oldSeq = rec->run.plan && requested < oldSize ? rec->run.plan->steps[requested].seq : 0;

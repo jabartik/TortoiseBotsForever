@@ -189,11 +189,13 @@ class RunReplanWiring(unittest.TestCase):
         for forbidden in ("Teleport", "TeleportBot", "Summon", "h4::"):
             self.assertNotIn(forbidden, body)
 
-    def test_the_until_of_the_old_run_is_not_carried_over(self):
-        # `untilArgs` is filled only from the words typed on the replan line, and the start's preflight resolves it against the new plan.
+    def test_the_until_of_the_old_run_is_kept_unless_the_line_types_one(self):
+        # `untilArgs` comes from the words typed on the replan line; without one the run's own clause is read before the stop and resolved
+        # again by the start's preflight against the new plan.
         body = replan_path()
         self.assertIn("untilArgs)", body)
-        self.assertNotIn("rec->run.until", body)
+        self.assertIn("KeptUntilClause(untilArgs.given, rec->run.untilStep, rec->run.untilText)", body)
+        self.assertLess(body.index("KeptUntilClause("), body.index("StopRun("))
 
     def test_the_command_is_documented(self):
         self.assertIn(".tb run replan <leader>", text("forever/docs/TB-COMMANDS.md"))
