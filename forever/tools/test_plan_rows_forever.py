@@ -7068,6 +7068,9 @@ BRD_BRD317 = os.path.join(ROOT, 'sql', 'world', '2026_12_21_09_tortoisebots_plan
 BRD_LEG8_CHAINB_PULL = os.path.join(ROOT, 'sql', 'world', '2026_12_21_04_tortoisebots_plan_blackrock_depths_leg8_chainb_8901_pull.sql')
 
 
+BRD_LEG5_8900_STRAGGLER = os.path.join(ROOT, 'sql', 'world', '2026_12_21_06_tortoisebots_plan_blackrock_depths_leg5_8900_straggler.sql')
+
+
 def test_blackrock_depths_leg8_keeper_loot_1217():
     """Blackrock Depths leg 8 after the whole chain: the round 4 leg 8 rows, the torch loot row at seq 39 right after the group 2
     pull (seq 38), and every later row one seq higher. The torch migration (2026_12_15_10) and round 4 both write leg 8 from seq 38,
@@ -7879,6 +7882,116 @@ def test_blackrock_depths_brd317_officer_hold_1221():
     return problems
 
 
+def test_blackrock_depths_leg5_8900_straggler_1221():
+    """Blackrock Depths leg 5 (TBF #1265, run brd-full45-1221-0110 step 626): after the 8900 Arcanasmith pack pull
+    (live edit brd-m520-1218-0543-fix1 at leg 5 seq 24, 933.6 -287.9) the regroup paused because a live 8902 pack
+    at 933.7 -258.5 (spawns 20046254-256, 258-260: 3x 8902, 2x 8899, 8920) lay 17.9-19.1 yd from the dead. The
+    migration folds that 8900 pack row and pulls the north pack first (seq 24-25 approach moves, seq 26 pull,
+    radius 18, six unit rows), then the 8900 pack (seq 27), then the old group 22 pull (seq 28); old leg 5 seq
+    24..60 move to 28..64 (+4). Red first: before it leg 5 seq 24 is the group 22 pull and no row owns the 8902
+    spawn 20046255. After it the plan has 946 steps, 252 pull groups, 959 unit rows, the migration is one
+    DELETE + INSERT transaction, idempotent, and adds no leg 5 plan_clearance error."""
+    problems = []
+    if not os.path.exists(BRD_LEG5_8900_STRAGGLER):
+        return [f'{os.path.basename(BRD_LEG5_8900_STRAGGLER)} is missing']
+    name = os.path.basename(BRD_LEG5_8900_STRAGGLER)
+    text = open(BRD_LEG5_8900_STRAGGLER, encoding='utf-8').read()
+    before, before_units = final_plan('blackrock_depths', upto=BRD_BRD325)
+    rows, units = final_plan('blackrock_depths', upto=BRD_LEG5_8900_STRAGGLER)
+    as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
+    b_u, u_map = as_map(before_units), as_map(units)
+    point = lambda r: (float(r['x']), float(r['y']), float(r['z']))
+    strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
+    # red first: before the migration leg 5 seq 24 is group 22 and nothing owns the 8902 spawn at 933.663 -258.504
+    r24 = before.get((5, 24))
+    if r24 is None or r24['kind'] != 'pull' or str(r24['entries']) != '8896,8897,8895,8913' \
+            or abs(float(r24['x']) - 910.87) > 0.001 or abs(float(r24['y']) + 306.58) > 0.001:
+        problems.append(f'red-first: before the migration leg 5 seq 24 is {r24!r}, not the group 22 pull')
+    if any(int(u['entry']) == 8902 and math.dist(point(u), (933.663, -258.504, -49.853)) <= 0.05
+           for u in before_units if int(u['leg']) == 5):
+        problems.append('red-first: before the migration a leg 5 unit row already owns the 8902 spawn 20046255')
+    if any(l == 5 and r['kind'] == 'pull' and '8899' in str(r['entries']) and '8920' in str(r['entries'])
+           for (l, _s), r in before.items()):
+        problems.append('red-first: before the migration a leg 5 pull row already names 8899 and 8920 together')
+    # the approach moves and the north pack pull
+    for seq, xy in ((24, (955.0, -325.0)), (25, (955.0, -270.0))):
+        m = rows.get((5, seq))
+        if m is None or m['kind'] != 'move' or int(m['flags']) != 0 or str(m['entries']) != '' \
+                or any(abs(float(m[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (xy[0], xy[1], -49.850))):
+            problems.append(f'leg 5 seq {seq} is {m!r}, not the approach move {xy[0]:.3f} {xy[1]:.3f} -49.850')
+    north = rows.get((5, 26))
+    if north is None or north['kind'] != 'pull' or int(north['flags']) != 0 or int(north['entry']) != 0 \
+            or str(north['entries']) != '8902,8899,8920' \
+            or any(abs(float(north[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z', 'radius'),
+                                                                    (933.663, -258.504, -49.853, 18.0))):
+        problems.append(f'leg 5 seq 26 is {north!r}, not the north pack pull at 933.663 -258.504 radius 18')
+    want_north = [(8902, 935.763, -246.896, -50.114), (8902, 933.663, -258.504, -49.853),
+                  (8902, 929.761, -256.317, -49.853), (8899, 927.385, -260.026, -49.853),
+                  (8899, 940.441, -246.455, -50.251), (8920, 934.780, -242.939, -50.224)]
+    own26 = sorted((int(u['idx']), u) for k, u in u_map.items() if k[0] == 5 and k[1] == 26)
+    if len(own26) != 6 or [i for i, _ in own26] != list(range(6)) or any(
+            int(u['entry']) != e or str(u['role']) != 'pack' or math.dist(point(u), (x, y, z)) > 0.001
+            for (i, u), (e, x, y, z) in zip(own26, want_north)):
+        problems.append('leg 5 seq 26 does not hold the six north pack spawns as pack rows')
+    # the folded 8900 pack pull and the old group 22 pull
+    south = rows.get((5, 27))
+    if south is None or south['kind'] != 'pull' or int(south['flags']) != 0 \
+            or str(south['entries']) != '8900,8902,8898,8911' \
+            or any(abs(float(south[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z', 'radius'),
+                                                                    (933.6, -287.9, -49.85, 9.0))):
+        problems.append(f'leg 5 seq 27 is {south!r}, not the 8900 pack pull at 933.600 -287.900 radius 9')
+    want_south = [(8900, 936.359, -285.072, -49.853), (8900, 929.067, -287.174, -49.853),
+                  (8902, 931.065, -289.693, -49.853), (8902, 931.526, -284.472, -49.853),
+                  (8898, 939.377, -288.623, -49.855), (8911, 934.519, -292.655, -49.861)]
+    own27 = sorted((int(u['idx']), u) for k, u in u_map.items() if k[0] == 5 and k[1] == 27)
+    if len(own27) != 6 or [i for i, _ in own27] != list(range(6)) or any(
+            int(u['entry']) != e or str(u['role']) != 'pack' or math.dist(point(u), (x, y, z)) > 0.001
+            for (i, u), (e, x, y, z) in zip(own27, want_south)):
+        problems.append('leg 5 seq 27 does not hold the six 8900 pack spawns as pack rows')
+    if strip(rows.get((5, 28), {})) != strip(before.get((5, 24), {})):
+        problems.append('leg 5 seq 28 is not the old group 22 pull')
+    # old leg 5 seq 24..60 and their units shift +4 unchanged
+    for old_seq in range(24, 61):
+        if strip(rows.get((5, old_seq + 4), {})) != strip(before.get((5, old_seq), {})):
+            problems.append(f'old leg 5 seq {old_seq} is not kept at seq {old_seq + 4}')
+            break
+    for key, old in sorted(b_u.items()):
+        leg, seq, idx = key
+        if leg != 5 or seq < 24:
+            continue
+        now = u_map.get((5, seq + 4, idx))
+        if now is None or strip(now) != strip(old):
+            problems.append(f'old leg 5 unit row {key} is not kept at seq {seq + 4}')
+            break
+    # counts, header, one transaction, idempotence, clearance
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 946, 252, 959):
+        problems.append(f'plan counts are {counts}, not (10, 946, 252, 959)')
+    if header_counts(BRD_LEG5_8900_STRAGGLER, 'blackrock_depths') != counts:
+        problems.append('the file header counts are not the plan counts')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    for want in ("DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 5 AND `seq` >= 24;",
+                 "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths' AND `leg` = 5 AND `seq` >= 24;"):
+        if want not in code:
+            problems.append(f'the migration misses {want}')
+    if code.find('DELETE FROM `ai_dungeon_step_unit`') > code.find('DELETE FROM `ai_dungeon_step` '):
+        problems.append('the unit rows are not deleted before the step rows')
+    got, got_units = apply_migration(before, before_units, text, 'blackrock_depths', source=name)
+    if got != rows or as_map(got_units) != u_map:
+        problems.append('the migration run on the before plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or as_map(again_units) != u_map:
+        problems.append('the migration is not idempotent: a second run changes rows')
+    base_errs = PC.clearance_errors(before, before_units, 230, scope=PC.scope_rows((5, 24, 64)))
+    errs = PC.clearance_errors(rows, units, 230, scope=PC.scope_rows((5, 24, 64)))
+    if len(errs) > len(base_errs):
+        problems.append(f'plan_clearance reports {len(errs)} errors in leg 5 seq 24-64, more than {len(base_errs)} before')
+    return problems
+
+
 def test_blackrock_depths_leg8_r38_reservist_1219():
     """Blackrock Depths leg 8 (TBF #1265): round 37 both copies paused at the group 17 torch loot row (step 839, seq 57):
     "blocked by nearby hostiles (live hostile: 8901 15.9 yd from the body)". The body is the group 17 Flame Keeper 9956
@@ -8007,8 +8120,8 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
         return [f'{os.path.basename(BRD_LEG8_CHAINB_PULL)} is missing']
     name = os.path.basename(BRD_LEG8_CHAINB_PULL)
     text = open(BRD_LEG8_CHAINB_PULL, encoding='utf-8').read()
-    before, before_units = final_plan('blackrock_depths', skip=name)
-    rows, units = final_plan('blackrock_depths')
+    before, before_units = final_plan('blackrock_depths', skip=name, upto=BRD_LEG8_CHAINB_PULL)
+    rows, units = final_plan('blackrock_depths', upto=BRD_LEG8_CHAINB_PULL)
     point = lambda r: (float(r['x']), float(r['y']), float(r['z']))
     strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
     as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
@@ -32683,6 +32796,12 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_brd317_officer_hold_1221()
     print('blackrock_depths brd317 officer hold 1221:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+
+    problems = test_blackrock_depths_leg5_8900_straggler_1221()
+    print('blackrock_depths leg 5 8900 straggler 1221:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
