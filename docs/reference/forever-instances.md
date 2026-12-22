@@ -47,6 +47,5 @@ place on a guess.
 - `untested`: every prerequisite is there, but no live run has been reported.
 - `yes`: a live clear is recorded in `forever/data/forever-instances/live.csv` (`map,date,result,report`).
 
-The vanilla 1.12 dungeons belong to the dungeon-plan work tracked as #159 and are not in the table. Hyjal Summit and
-the Barrow Deeps are named by the Legacy achievements, but the pinned core has no map, script or instance table row
-for them, so no bot can go there.
+The vanilla 1.12 dungeons belong to the dungeon-plan work tracked as #159 and are not in the table. A Legacy raid
+the pinned core does not carry yet (no map, script or `instance_template` row) is listed with `present` `no`.

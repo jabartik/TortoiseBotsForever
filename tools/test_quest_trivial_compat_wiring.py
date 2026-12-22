@@ -39,11 +39,21 @@ class QuestTrivialCompatWiring(unittest.TestCase):
         source = read("ai/playerbot/strategy/values/QuestValues.cpp")
         self.assertIn('#include "host/TbCore0143Compat.h"', source)
         self.assertIn("::tbhost::core0143::IsQuestTrivial(bot, pQuest, LegacyQuestTrivialForDialog)", source)
+        self.assertIn("::tbhost::core0143::ApplyLowLevelHideDiff(", source)
         self.assertNotIn("bot->IsQuestTrivial", source)
         legacy = source[source.index("bool LegacyQuestTrivialForDialog"):]
         legacy = legacy[:legacy.index("\n\t}")]
         self.assertIn("CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF", legacy)
         self.assertIn("lowLevelDiff >= 0", legacy)
+
+    def test_pin_move_notes_match_the_retained_helpers(self):
+        notes = read("forever/docs/PIN-MOVE-0143-NOTES.md")
+        self.assertNotIn("`QuestLevelForPlayer` helper is removed", notes,
+                         "QuestLevelForPlayer is still LegacyQuestTrivialForDialog's fallback")
+        self.assertIn("`QuestLevelForPlayer` helper stays", notes)
+        self.assertIn("LegacyQuestTrivialForDialog", notes)
+        self.assertIn("do not apply to this core", notes,
+                      "the vmangos local-core-patches inputs are not ForeverCore patches")
 
 
 if __name__ == "__main__":

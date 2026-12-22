@@ -301,9 +301,10 @@ bool ai::TravelBlockedInsideInstance(PlayerbotAI* ai)
 // per purpose per bot, like QuestTripNoTarget/VendorTripNoTarget but for
 // every purpose. info1 is the human purpose name, info2 "ranges:reason" -
 // ranges offered, plus why nothing was picked (invalid = async result
-// unusable; empty = no ranges; rejected = ranges came back and SetBestTarget
-// refused them all). Throttle key is per purpose so a stuck purpose cannot
-// starve the others' diagnostics.
+// unusable; reloaded = quest destination reload discarded the pending search;
+// empty = no ranges; rejected = ranges came back and SetBestTarget refused
+// them all). Throttle key is per purpose so a stuck purpose cannot starve the
+// others' diagnostics.
 inline void LogTravelSearchEmpty(PlayerbotAI* ai, Player* bot, std::string const& parkKey,
     std::string const& reason, std::size_t ranges)
 {
@@ -593,7 +594,8 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         // expiry; clearing here is what lets a parked-then-expired purpose
         // re-enter the roll instead of holding a stale win.
         SET_AI_VALUE2(time_t, "manual time", ai::RpgMixerUntilKey(), time_t(0));
-        LogTravelSearchEmpty(ai, bot, invalidParkKey, "invalid", 0);
+        LogTravelSearchEmpty(ai, bot, invalidParkKey,
+            TravelInvalidFutureReason(futureDestinations->reloaded()), 0);
         return false;
     }
 

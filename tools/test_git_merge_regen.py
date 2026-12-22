@@ -107,6 +107,9 @@ sys.exit(0)
 import pathlib, sys, time
 if pathlib.Path(".fail-regen").exists():
     sys.exit(1)
+if pathlib.Path(".fail-regen-after-write").exists():
+    pathlib.Path("runtime/DecisionCaptureFields.gen.h").write_text("partial header\\n")
+    sys.exit(1)
 if pathlib.Path(".edit-readme-early").exists():
     path = pathlib.Path("docs/README.md")
     path.write_text(path.read_text() + "Saved paragraph early.\\n")
@@ -117,7 +120,18 @@ if pathlib.Path(".slow-regen").exists():
     time.sleep(1)
 if "--check" in sys.argv:
     sys.exit(0)
-if pathlib.Path(".regen-equals-ours").exists():
+if pathlib.Path(".os-open-regen").exists():
+    import os
+    fd = os.open("runtime/DecisionCaptureFields.gen.h",
+                 os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    os.write(fd, b"os open header\\n")
+    os.close(fd)
+elif pathlib.Path(".temp-replace-regen").exists():
+    import os
+    tmp = "runtime/DecisionCaptureFields.gen.h.tmp"
+    pathlib.Path(tmp).write_text("temp replace header\\n")
+    os.replace(tmp, "runtime/DecisionCaptureFields.gen.h")
+elif pathlib.Path(".regen-equals-ours").exists():
     pathlib.Path("runtime/DecisionCaptureFields.gen.h").write_text("ours version\\n")
 else:
     pathlib.Path("runtime/DecisionCaptureFields.gen.h").write_text("merged header\\n")
@@ -567,6 +581,17 @@ class MergeDriverTest(unittest.TestCase):
         self.git("commit", "-q", "--no-edit")
         self.assertEqual(self.git("show", "HEAD:forever/conf/aiplayerbot.conf.dist"),
                          "merged conf input\n")
+
+    def test_failed_generator_rolls_back_its_partial_output(self):
+        self.conflict_generated()
+        (self.root / ".fail-regen-after-write").write_text("fail\n", encoding="utf-8")
+        regen = self.run_script("regen-after-merge.sh", check=False)
+        self.assertNotEqual(regen.returncode, 0, regen.stdout)
+        self.assertEqual((self.root / GENERATED).read_text(encoding="utf-8"), "ours version\n")
+
+        (self.root / ".fail-regen-after-write").unlink()
+        regen = self.run_script("regen-after-merge.sh")
+        self.assertIn("generated files rebuilt, checked and staged", regen.stdout)
 
     def test_failed_check_rolls_back_knob_citations(self):
         self.git("checkout", "-q", "-b", "theirs")
@@ -1023,6 +1048,38 @@ class MergeDriverTest(unittest.TestCase):
         self.assertNotEqual(merge.returncode, 0, merge.stdout)
         self.assertIn("UU docs/manifest.yaml", self.git("status", "--short"))
         self.assertIn("<<<<<<<", (self.root / "docs/manifest.yaml").read_text(encoding="utf-8"))
+
+    def test_os_open_generator_write_is_rolled_back(self):
+        self.conflict_generated()
+        (self.root / ".os-open-regen").write_text("1\n", encoding="utf-8")
+        (self.root / ".fail-check").write_text("fail\n", encoding="utf-8")
+        regen = self.run_script("regen-after-merge.sh", check=False)
+        self.assertNotEqual(regen.returncode, 0, regen.stdout)
+        self.assertIn("FAILED", regen.stdout)
+        self.assertEqual((self.root / GENERATED).read_text(encoding="utf-8"), "ours version\n")
+
+    def test_temp_replace_generator_write_is_rolled_back(self):
+        self.conflict_generated()
+        (self.root / ".temp-replace-regen").write_text("1\n", encoding="utf-8")
+        (self.root / ".fail-check").write_text("fail\n", encoding="utf-8")
+        regen = self.run_script("regen-after-merge.sh", check=False)
+        self.assertNotEqual(regen.returncode, 0, regen.stdout)
+        self.assertIn("FAILED", regen.stdout)
+        self.assertEqual((self.root / GENERATED).read_text(encoding="utf-8"), "ours version\n")
+
+    def test_existing_sitecustomize_still_runs(self):
+        other = Path(tempfile.mkdtemp(prefix="tbf-merge-regen-site-"))
+        self.addCleanup(shutil.rmtree, str(other), ignore_errors=True)
+        marker = self.root / ".sitecustomize-ran"
+        (other / "sitecustomize.py").write_text(
+            "import os, pathlib\n"
+            "pathlib.Path(os.environ['SHADOW_MARKER']).write_text('ran')\n",
+            encoding="utf-8")
+        regen = self.run_script(
+            "regen-after-merge.sh",
+            env={"PYTHONPATH": str(other), "SHADOW_MARKER": str(marker)})
+        self.assertEqual(regen.returncode, 0, regen.stdout)
+        self.assertTrue(marker.exists())
 
     def test_failed_generator_does_not_roll_back_an_unwritten_output(self):
         self.conflict_generated()

@@ -35,6 +35,14 @@ namespace ai
         return futurePurpose.empty() ? "quest" : futurePurpose;
     }
 
+    // A quest destination reload discards every pending future, so the
+    // invalid-future row must say "reloaded" instead of counting as an
+    // unusable async result.
+    inline std::string TravelInvalidFutureReason(bool reloaded)
+    {
+        return reloaded ? "reloaded" : "invalid";
+    }
+
     // Park key for a dropped/retired purpose: the request gate files the quest
     // errand under "quest" (its request carries no qualifier) and every other
     // purpose under its qualifier string, so a drop parks exactly the key the
