@@ -37002,8 +37002,8 @@ def test_scholomance_students_room_1222():
     problems = []
     name = os.path.basename(SCHOLO_STUDENTS_ROOM)
     text = open(SCHOLO_STUDENTS_ROOM, encoding='utf-8').read()
-    base, base_units = final_plan('scholomance', skip=name)
-    rows, units = final_plan('scholomance')
+    base, base_units = final_plan('scholomance', skip=(name, os.path.basename(SCHOLO_HATCHERY_SNEAK)))
+    rows, units = final_plan('scholomance', upto=SCHOLO_STUDENTS_ROOM)
     if (len(base), len(rows), sum(1 for k in rows if k[0] == 6) - sum(1 for k in base if k[0] == 6)) != (852, 862, 10):
         problems.append(f'steps {len(base)} -> {len(rows)}, want 852 -> 862 (leg 6 +10)')
     counts = (len({k[0] for k in rows}), len(rows), sum(1 for x in rows.values() if x['kind'] == 'pull'), len(units))
