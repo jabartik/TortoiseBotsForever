@@ -57,7 +57,7 @@ assert.strictEqual(ctx.campBadges(null), "<DASH>");
 assert.ok(ctx.campBadges({ camp: "", camp_cd_s: 90 }).includes("CD 2m") || ctx.campBadges({ camp: "", camp_cd_s: 90 }).includes("CD 1m"), "cooldown alone");
 const evil = ctx.campBadges({ camp: 'Hot fire' + dot + '<img src=x onerror=1> T2 / "quote"', camp_cd_s: 0 });
 assert.ok(!evil.includes("<img"), "feature names are escaped");
-assert.ok(ctx.campBadges({ camp: "Expert fire" + dot + "A T1 ...", camp_cd_s: 0 }).includes("The server cut the list"), "cut list is marked");
+assert.ok(ctx.campBadges({ camp: "Expert fire" + dot + "A T1 ...", camp_cd_s: 0 }).includes("More upgrades than fit in the line"), "cut list is marked");
 
 // Filter values: names without tier, the fire kind, each once; the profile line says so when there is nothing.
 assert.deepStrictEqual(Array.from(ctx.campNames({ live })), ["Toxin Study", "Reagent Bot", "Expert fire"]);

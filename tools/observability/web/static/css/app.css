@@ -1025,6 +1025,7 @@ select.input {
 
 /* Camp column and profile line: one badge per fire/upgrade, wrapping, names in their own case. */
 .camp-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 120px; }
+#tab-roster .camp-cell { min-width: 360px; }
 .camp-badge { text-transform: none; font-family: inherit; padding: 1px 6px; white-space: nowrap; }
 .camp-tier { font-family: 'JetBrains Mono', monospace; opacity: 0.8; margin-left: 3px; }
 .camp-cd { font-size: 0.68rem; color: var(--text-dim); white-space: nowrap; }
