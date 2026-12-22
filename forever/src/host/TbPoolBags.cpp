@@ -69,13 +69,20 @@ bool Eligible(Player* bot)
     return HireLifecycle::Instance().IsHired(guid);
 }
 
-bool EquipBag(Player* bot, std::uint8_t slot, std::uint32_t itemId)
+// `bind`: a hire's bag is bound to the bot the moment it exists (the core then refuses trade, mail and auction), and
+// marked changed so the binding is saved (#1314). Pool bots pass false.
+bool EquipBag(Player* bot, std::uint8_t slot, std::uint32_t itemId, bool bind = false)
 {
     std::uint16_t dest = 0;
     if (bot->CanEquipNewItem(slot, dest, itemId, false) != EQUIP_ERR_OK || (dest & 0xFF) != slot)
         return false;
 
     Item* equipped = bot->EquipNewItem(dest, itemId, ItemContext::NONE, true);
+    if (equipped && bind)
+    {
+        equipped->SetBinding(true);
+        equipped->SetState(ITEM_CHANGED, bot);
+    }
     return equipped && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) == equipped;
 }
 
@@ -291,7 +298,7 @@ std::uint32_t SyncHire(Player* bot, char const* why)
         ++tried;
         for (Candidate const* option : options)
         {
-            if (!EquipBag(bot, slot, option->itemId))
+            if (!EquipBag(bot, slot, option->itemId, true))
                 continue;
             lastItem = option->itemId;
             ++given;

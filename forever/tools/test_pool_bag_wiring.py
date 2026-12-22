@@ -90,7 +90,13 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("PickAmmoBag(level, wanted, catalog.ammo)", sync)
         # Only a bag really put on counts; a failed equip tries the next, smaller candidate.
         self.assertIn("for (Candidate const* option : options)", sync)
-        self.assertLess(sync.index("EquipBag(bot, slot, option->itemId)"), sync.index("++given;"))
+        # Every bag a hire is given is bound to the bot and saved; the pool path never binds.
+        self.assertIn("EquipBag(bot, slot, option->itemId, true)", sync)
+        equip = body(HOST, "bool EquipBag(", "bool DestinationTouchesExcluded")
+        self.assertIn("SetBinding(true)", equip)
+        self.assertIn("SetState(ITEM_CHANGED, bot)", equip)
+        self.assertIn("if (EquipBag(bot, action.slot, action.itemId))", HOST)
+        self.assertLess(sync.index("EquipBag(bot, slot, option->itemId, true)"), sync.index("++given;"))
         self.assertIn("AddBagOptions(options, PickPlainBag(level, catalog.plain)", sync)
         self.assertIn("HireBagsThisPass(hunter, second)", sync)
         # No replace, evacuate, destroy or swap path for a hire.
