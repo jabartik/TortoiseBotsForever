@@ -47,24 +47,37 @@ inline HireDeletionDecision DecideHireDeletion(bool hireLedgerRow, bool accountI
 // Issue #1314: before a dismissed hire's character is deleted, its `group_member` row. The core deletes that row
 // asynchronously when a member leaves a party, and Player::DeleteFromDB reads it synchronously: a row that is still
 // there makes the core remove the character from its group AGAIN, and a party of two then disbands under the hire
-// that stays. So the deletion waits for the row to go.
-//  - Delete: no row (or the abandon time is over): delete as before;
-//  - Wait: a row for a group the character already left (or a group that is gone): the delete is still on its way;
-//  - RemoveFirst: the character really is a member of the live group: leave it the normal way, then wait.
+// that stays. So the deletion waits for the row to go, and DeleteFromDB never runs over a stale row of a live group.
+//  - Delete: no row, or a row of a group that is gone (the core then finds no group): delete;
+//  - Wait: the row (or the read) is not settled yet: ask again later;
+//  - RemoveFirst: the character really is a member of the live group: leave it the normal way, then wait;
+//  - DropStaleRow: the abandon time is over and the row of a live group still names a character that is not in it:
+//    delete that one row ourselves, check that it is gone, then delete the character;
+//  - Keep: the abandon time is over and nothing safe is left (the read never answered, or the character still sits in
+//    the live group): the character stays and the ledger row stays for the next start.
+// `readAnswered` is false when the read gave no answer at all (an aggregate always answers, so no answer is a failure).
+// The group mutations (RemoveFirst, DropStaleRow) run only after the ledger, managed-account and ownership checks.
 enum class GroupRowStep : uint8_t
 {
     Delete,
     Wait,
     RemoveFirst,
+    DropStaleRow,
+    Keep,
 };
 
-inline GroupRowStep DecideGroupRowBeforeDelete(bool rowPresent, bool groupLive, bool stillMember, bool abandonTimeOver)
+inline GroupRowStep DecideGroupRowBeforeDelete(bool readAnswered, bool rowPresent, bool groupLive, bool stillMember,
+    bool abandonTimeOver)
 {
-    if (!rowPresent || abandonTimeOver)
+    if (!readAnswered)
+        return abandonTimeOver ? GroupRowStep::Keep : GroupRowStep::Wait;
+    if (!rowPresent)
         return GroupRowStep::Delete;
     if (groupLive && stillMember)
-        return GroupRowStep::RemoveFirst;
-    return GroupRowStep::Wait;
+        return abandonTimeOver ? GroupRowStep::Keep : GroupRowStep::RemoveFirst;
+    if (groupLive)
+        return abandonTimeOver ? GroupRowStep::DropStaleRow : GroupRowStep::Wait;
+    return abandonTimeOver ? GroupRowStep::Delete : GroupRowStep::Wait;
 }
 
 inline char const* HireDeletionDecisionName(HireDeletionDecision decision)

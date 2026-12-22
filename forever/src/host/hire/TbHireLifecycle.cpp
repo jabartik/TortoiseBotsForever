@@ -896,36 +896,35 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
 
     // Issue #1314: a `group_member` row the core has not deleted yet would make DeleteFromDB remove the character from
     // its group a second time, and a party of two would disband under the hire that stays. Wait for the row, read at most
-    // four times a second; the abandon time counts from the first wait (a hire already overdue in the queue still waits).
+    // four times a second (an aggregate: no answer is a failed read, not "no row"); the abandon time counts from the
+    // first wait. Nothing is changed here: a group mutation waits for the checks below.
+    GroupRowStep rowStep = GroupRowStep::Delete;
+    Group* liveGroup = nullptr;
     {
         auto const checkAt = std::chrono::steady_clock::now();
         if (entry.groupRowWaitSince && checkAt < entry.nextGroupRowCheck)
             return false;
-        CharacterDatabasePreparedStatement* rowStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_GROUP_MEMBER);
-        rowStmt->setUInt64(0, guidLow);
-        PreparedQueryResult const rowResult = CharacterDatabase.Query(rowStmt);
-        Group* liveGroup = rowResult ? sGroupMgr->GetGroupByDbStoreId((*rowResult)[0].GetUInt32()) : nullptr;
+        QueryResult const rowResult = TbCharStore::Query(
+            "SELECT COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member` WHERE `memberGuid` = " + std::to_string(guidLow));
+        bool const rowPresent = rowResult && rowResult->Fetch()[0].GetUInt64() != 0;
+        if (rowPresent)
+            liveGroup = sGroupMgr->GetGroupByDbStoreId(rowResult->Fetch()[1].GetUInt32());
         bool const overdue = entry.groupRowWaitSince && now - entry.groupRowWaitSince >= kDeletionAbandonAfterSec;
-        switch (DecideGroupRowBeforeDelete(rowResult != nullptr, liveGroup != nullptr,
-            liveGroup && liveGroup->IsMember(guid), overdue))
+        rowStep = DecideGroupRowBeforeDelete(rowResult != nullptr, rowPresent, liveGroup != nullptr,
+            liveGroup && liveGroup->IsMember(guid), overdue);
+        if (rowStep == GroupRowStep::Keep)
         {
-            case GroupRowStep::Delete:
-                if (rowResult)
-                    TC_LOG_WARN("tortoisebots", "TortoiseBots: the group row of dismissed hire {} did not go away in time; deleting it anyway", guidLow);
-                break;
-            case GroupRowStep::RemoveFirst:
-                // The entry is written before the removal: its hooks can append to the queue this entry lives in.
-                if (!entry.groupRowWaitSince)
-                    entry.groupRowWaitSince = now;
-                entry.nextGroupRowCheck = checkAt + std::chrono::milliseconds(250);
-                liveGroup->RemoveMember(guid);
-                return false;
-            case GroupRowStep::Wait:
-                if (!entry.groupRowWaitSince)
-                    entry.groupRowWaitSince = now;
-                entry.nextGroupRowCheck = checkAt + std::chrono::milliseconds(250);
-                return false;
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: dismissed hire {} could not be taken out of its party's saved rows in time; leaving the character in place (it is deleted on the next server start)", guidLow);
+            return true;
         }
+        if (rowStep != GroupRowStep::Delete)
+        {
+            if (!entry.groupRowWaitSince)
+                entry.groupRowWaitSince = now;
+            entry.nextGroupRowCheck = checkAt + std::chrono::milliseconds(250);
+        }
+        if (rowStep == GroupRowStep::Wait)
+            return false;
     }
 
     // Offline: revalidate every durable fact before touching anything.
@@ -985,6 +984,26 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: refusing to delete dismissed hire {}: {}", guidLow,
             HireDeletionDecisionName(decision));
         return true;
+    }
+
+    // The group is only touched once the hire is proven (ledger row, managed account, account unchanged): a ledger
+    // entry for a character that was transferred away must never take it out of its party.
+    if (rowStep == GroupRowStep::RemoveFirst)
+    {
+        // The entry is written before the removal: its hooks can append to the queue this entry lives in.
+        liveGroup->RemoveMember(guid);
+        return false;
+    }
+    if (rowStep == GroupRowStep::DropStaleRow)
+    {
+        TbCharStore::Execute("DELETE FROM `group_member` WHERE `memberGuid` = " + std::to_string(guidLow));
+        QueryResult const left = TbCharStore::Query("SELECT COUNT(*) FROM `group_member` WHERE `memberGuid` = " + std::to_string(guidLow));
+        if (!left || left->Fetch()[0].GetUInt64() != 0)
+        {
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: the stale group row of dismissed hire {} could not be removed; leaving the character in place (it is deleted on the next server start)", guidLow);
+            return true;
+        }
+        TC_LOG_WARN("tortoisebots", "TortoiseBots: the group row of dismissed hire {} did not go away in time and named a party it is not in; removed it", guidLow);
     }
 
     Player::DeleteFromDB(guid, accountId, true, true);

@@ -71,21 +71,32 @@ static void TestDecisionNames()
 // Issue #1314: the core deletes a leaving member's `group_member` row asynchronously, and the character deletion
 // reads that row synchronously. A row that is still there makes the core remove the already removed member from its
 // group a second time, and a party of two then disbands under the hire that stays. The deletion therefore waits until
-// the row is gone (a row that outlives the abandon time is deleted over, as before).
+// the row is gone, and never runs over a stale row of a live group, not even when the abandon time is over.
+// Arguments: read answered, row present, row's group live, still a member of it, abandon time over.
 static void TestGroupRowBeforeDeletion()
 {
     // No row: nothing to wait for.
-    CHECK(DecideGroupRowBeforeDelete(false, false, false, false) == GroupRowStep::Delete);
-    CHECK(DecideGroupRowBeforeDelete(false, true, true, false) == GroupRowStep::Delete);
+    CHECK(DecideGroupRowBeforeDelete(true, false, false, false, false) == GroupRowStep::Delete);
+    CHECK(DecideGroupRowBeforeDelete(true, false, false, false, true) == GroupRowStep::Delete);
     // A row for a group the character already left (the delete has not landed yet), or for a group that is gone.
-    CHECK(DecideGroupRowBeforeDelete(true, true, false, false) == GroupRowStep::Wait);
-    CHECK(DecideGroupRowBeforeDelete(true, false, false, false) == GroupRowStep::Wait);
+    CHECK(DecideGroupRowBeforeDelete(true, true, true, false, false) == GroupRowStep::Wait);
+    CHECK(DecideGroupRowBeforeDelete(true, true, false, false, false) == GroupRowStep::Wait);
     // Still a member of the live group: leave it the normal way first, then wait for the row.
-    CHECK(DecideGroupRowBeforeDelete(true, true, true, false) == GroupRowStep::RemoveFirst);
-    // The abandon time is over: delete as before, whatever the row says.
-    CHECK(DecideGroupRowBeforeDelete(true, true, false, true) == GroupRowStep::Delete);
-    CHECK(DecideGroupRowBeforeDelete(true, false, false, true) == GroupRowStep::Delete);
-    CHECK(DecideGroupRowBeforeDelete(true, true, true, true) == GroupRowStep::Delete);
+    CHECK(DecideGroupRowBeforeDelete(true, true, true, true, false) == GroupRowStep::RemoveFirst);
+    // The abandon time is over: a row of a group that is gone is harmless (the core finds no group); a STALE row of a
+    // live group is removed by the module itself, never left to the core's deletion; a member of the live group is kept.
+    CHECK(DecideGroupRowBeforeDelete(true, true, false, false, true) == GroupRowStep::Delete);
+    CHECK(DecideGroupRowBeforeDelete(true, true, true, false, true) == GroupRowStep::DropStaleRow);
+    CHECK(DecideGroupRowBeforeDelete(true, true, true, true, true) == GroupRowStep::Keep);
+    // A read that did not answer is not "no row": it is asked again, and after the limit the ledger row is kept.
+    CHECK(DecideGroupRowBeforeDelete(false, false, false, false, false) == GroupRowStep::Wait);
+    CHECK(DecideGroupRowBeforeDelete(false, false, false, false, true) == GroupRowStep::Keep);
+    // Whatever the other facts say, no combination before the limit deletes over a row that may belong to a live group.
+    for (int row = 0; row <= 1; ++row)
+        for (int live = 0; live <= 1; ++live)
+            for (int member = 0; member <= 1; ++member)
+                if (row && live)
+                    CHECK(DecideGroupRowBeforeDelete(true, true, live, member, false) != GroupRowStep::Delete);
 }
 
 int main()

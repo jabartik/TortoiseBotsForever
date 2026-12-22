@@ -68,21 +68,28 @@ def main():
     # of three lost its second hire. The deletion only runs behind the row check, and no re-invite exists: the dismissal
     # rules on a real disband stay the ones above.
     check(lifecycle.count("Player::DeleteFromDB(") == 1, "the character is deleted at exactly one place")
-    check(lifecycle.index("DecideGroupRowBeforeDelete(") < lifecycle.index("Player::DeleteFromDB("),
-          "DeleteFromDB is only reached behind the group-row decision")
-    check("CHAR_SEL_GROUP_MEMBER" in lifecycle and "GroupRowStep::RemoveFirst" in lifecycle and
-          "GroupRowStep::Wait" in lifecycle, "a row still there waits (or leaves the live group first)")
     process_body = lifecycle.split("bool HireLifecycle::ProcessDeletion", 1)[1].split("\nvoid HireLifecycle::", 1)[0]
-    wait_case = process_body.split("case GroupRowStep::Wait:", 1)[1].split("}\n    }", 1)[0]
-    check("return false;" in wait_case, "a row still there makes the deletion wait (the Wait case returns not done)")
-    first_case = process_body.split("case GroupRowStep::RemoveFirst:", 1)[1].split("case GroupRowStep::Wait:", 1)[0]
-    check("RemoveMember(guid)" in first_case and "return false;" in first_case,
-          "a character still in the live group leaves it the normal way and then waits")
-    check(process_body.index("DecideGroupRowBeforeDelete(") < process_body.index("SELECT `character_account_id`"),
+    check(process_body.index("DecideGroupRowBeforeDelete(") < process_body.index("Player::DeleteFromDB("),
+          "DeleteFromDB is only reached behind the group-row decision")
+    check("COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member`" in process_body and "rowResult != nullptr" in process_body,
+          "the row is read with an aggregate, so no answer is a failed read and not 'no row'")
+    check("std::chrono::milliseconds(250)" in process_body, "the row is read at most four times a second")
+    wait_part = process_body.split("rowStep == GroupRowStep::Wait", 1)[1].split("}", 1)[0]
+    check("return false;" in wait_part, "a row (or read) not settled yet makes the deletion wait: the Wait step returns not done")
+    keep_part = process_body.split("rowStep == GroupRowStep::Keep", 1)[1].split("return true;", 1)[0]
+    check("TC_LOG_WARN" in keep_part, "past the limit with nothing safe left the character and its ledger row stay, with a warning")
+    check(process_body.index("rowStep == GroupRowStep::Wait") < process_body.index("SELECT `character_account_id`"),
           "the throttled row check sits before the other reads, so a waiting hire costs one read per check")
     check("now - entry.groupRowWaitSince >= kDeletionAbandonAfterSec" in process_body,
           "the abandon time of the wait counts from the first wait")
-    check("std::chrono::milliseconds(250)" in lifecycle, "the row is read at most four times a second")
+    # A transferred character a stale ledger entry names: the group is touched only behind the ownership checks.
+    guard = process_body.index("decision != HireDeletionDecision::Allowed")
+    check(process_body.index("liveGroup->RemoveMember(guid)") > guard,
+          "a character still in its party leaves it only after the ledger, managed-account and ownership checks")
+    check(process_body.index("DELETE FROM `group_member` WHERE `memberGuid`") > guard,
+          "a stale group row is removed only after the ledger, managed-account and ownership checks")
+    check(process_body.index("DELETE FROM `group_member` WHERE `memberGuid`") < process_body.index("Player::DeleteFromDB("),
+          "the stale row is gone (and checked) before the character is deleted")
     for gone in ["DecideHireOnDisband", "DrainRegroups", "QueueRegroup", "IsRegroupPending", "PendingRegroup"]:
         check(gone not in lifecycle and gone not in header, "no re-invite is left: " + gone)
     check("ShouldDismissHireOnDisband(record.commandState)" in
