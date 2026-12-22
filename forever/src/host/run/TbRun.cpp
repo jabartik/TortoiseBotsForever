@@ -701,14 +701,16 @@ bool GhostOwnedByRun(RunRec const& rec, Player* lead, ObjectGuid guid)
 // reported only when the bot is alive.
 void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
 {
-    if (rec.ghostRescuePending.empty())
-        return;
     // Review r4 H2: the recovery is over (the return landed or was given up): no pending entrance record outlives it.
+    // Review r8: nor does the wipe's one chosen entrance.
     if (!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue)
     {
         rec.ghostRescuePending.clear();
+        rec.ghostRescueDoor = 0;
         return;
     }
+    if (rec.ghostRescuePending.empty())
+        return;
     Player* const lead = InWorld(rec.leader);
     std::size_t const at = rec.run.step;
     for (auto it = rec.ghostRescuePending.begin(); it != rec.ghostRescuePending.end();)
@@ -830,8 +832,18 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
                 bodyY = corpse->GetPositionY();
                 bodyZ = corpse->GetPositionZ();
             }
-            uint32 door = 0;
-            if (map && script)
+            // Review r8: one entrance for the whole party per wipe: the one already chosen, else the pick from the lead bot's
+            // corpse (when it has one on this map), else from this ghost's own.
+            uint32 door = rec.ghostRescueDoor;
+            if (!door && lead && lead != bot)
+                if (Corpse* const leadCorpse = lead->GetCorpse())
+                    if (leadCorpse->GetMapId() == rec.run.plan->map)
+                    {
+                        bodyX = leadCorpse->GetPositionX();
+                        bodyY = leadCorpse->GetPositionY();
+                        bodyZ = leadCorpse->GetPositionZ();
+                    }
+            if (!door && map && script)
             {
                 door = ai::PickRepopEntrance(bot, rec.run.plan->map, bodyX, bodyY, bodyZ);
                 if (!door)
@@ -846,6 +858,8 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
                     !ghostrescue::DoorOnRunWing(DungeonRun::PlanNearestYd(rec.run, entrance->Loc.GetPositionX(),
                         entrance->Loc.GetPositionY(), entrance->Loc.GetPositionZ()), DungeonRun::kOtherPartYd)))
                 entrance = nullptr;
+            else if (entrance)
+                rec.ghostRescueDoor = ghostrescue::WipeEntranceDoor(rec.ghostRescueDoor, door);
         }
         if (!entrance)
         {
@@ -1774,6 +1788,7 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
 uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false)
 {
     rec.ghostRescuePending.clear(); // Review r4 H2: a pending entrance recovery never outlives the run
+    rec.ghostRescueDoor = 0;
     if (!rec.corrupt)
         Observe(rec, nowMs, nullptr);
     tasks::RestoreLootMethod(rec, nowMs);          // a stop, a natural end or a wipe stop puts the group's loot method and threshold back

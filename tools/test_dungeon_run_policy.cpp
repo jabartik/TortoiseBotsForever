@@ -37898,61 +37898,167 @@ static void TestPlainDirectNotLandedKeepsTheWalk()
     CHECK(n.state == State::Running && n.phase != Phase::Walk);
 }
 
-// Review r7 point 2: a follower whose hold failed with the lead bot over the gap is checked again when the lead bot lands: the
-// step does not end with it left behind (a summon, or a pause naming it when none is allowed).
-static void TestNotLandedFollowerIsRecheckedAtArrival()
+// Review r8 A/B: a crossing with a refusal on record ends only when EVERY member reads on the landing with a readable floor,
+// re-read each tick, within 20 s of the lead bot's arrival; then the run pauses naming all missing members. The refusal is
+// recorded also when it arrives on the tick the lead bot has already landed. No summon: a member that lands in time ends
+// the row without a pause.
+static Run NotLandedStart(const DungeonPlan& plan, Facts& f, bool refuseOnArrival)
 {
     std::string const answer =
         "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)";
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2), MemberAt("Nearby", 1, 1, 5, 1)};
+    f.maxMemberYd = 2;
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    f.leadX = refuseOnArrival ? 14.0f : 4.0f;
+    f.leadMoving = !refuseOnArrival;
+    OrderRefused(r, "move 14.0 1.0 5.0 direct", answer, &f);
+    CHECK(r.notLandedRow == 1 && r.phase == Phase::Walk);
+    f.leadX = 14.0f;
+    f.leadMoving = false;
+    return r;
+}
+
+// The refusal arrives on the arrival tick; two members stay behind: after 20 s the pause names both, no summon.
+static void TestNotLandedArrivalTickTwoMissingPauses()
+{
     DungeonPlan plan = HopPlan(14, 1, 5);
-    for (int summonLeft = 1; summonLeft >= 0; --summonLeft)
+    Facts f;
+    Run r = NotLandedStart(plan, f, true);
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 12), MemberAt("Nearby", 1, 1, 5, 13)};
+    f.maxMemberYd = 13;
+    for (int i = 0; i < 19; ++i)
     {
-        Facts f;
-        Run r = ProvedAtHop(plan, f);
-        f.directJoinRead = true;
-        f.directJoinSupported = true;
-        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
-        f.maxMemberYd = 2;
-        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
-        f.leadX = 4.0f;
-        f.leadMoving = true;
-        OrderRefused(r, "move 14.0 1.0 5.0 direct", answer, &f);
-        CHECK(r.phase == Phase::Walk && r.notLandedRow == 1);
-        if (!summonLeft)
-            r.stepSummons["Roguey"].count = kDirectSummonCap;
-        // The lead bot lands; the follower is still off the landing.
-        f.leadX = 14.0f;
-        f.leadMoving = false;
-        f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 12)};
-        f.maxMemberYd = 12;
-        std::string order;
-        for (int i = 0; i < 4 && r.step == 1 && r.state == State::Running && order.compare(0, 6, "summon") != 0; ++i)
-            order = Tick(r, f);
-        CHECK(r.step == 1);
-        if (summonLeft)
-            CHECK(order == "summon Roguey" || r.summonDue == "Roguey");
-        else
-            CHECK(r.state == State::Paused && r.note.find("Roguey") != std::string::npos);
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 6, "summon") != 0);
+        CHECK(r.step == 1 && r.state == State::Running);
     }
+    for (int i = 0; i < 3 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Paused);
+    CHECK(r.note.find("Roguey") != std::string::npos && r.note.find("Nearby") != std::string::npos);
+    CHECK(r.notLandedRow == static_cast<std::size_t>(-1));
+}
+
+// One member lands after 10 s: the row ends, no pause.
+static void TestNotLandedOneMemberLandsAfterTenSeconds()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = NotLandedStart(plan, f, false);
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 12), MemberAt("Nearby", 13, 1, 5, 1)};
+    f.maxMemberYd = 12;
+    for (int i = 0; i < 10; ++i)
     {
-        // Every member on the landing: the arrival goes on as it did.
-        Facts f;
-        Run r = ProvedAtHop(plan, f);
-        f.directJoinRead = true;
-        f.directJoinSupported = true;
-        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
-        f.maxMemberYd = 2;
-        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
-        f.leadX = 4.0f;
-        f.leadMoving = true;
-        OrderRefused(r, "move 14.0 1.0 5.0 direct", answer, &f);
-        f.leadX = 14.0f;
-        f.leadMoving = false;
-        f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 1)};
-        f.maxMemberYd = 1;
-        for (int i = 0; i < 4 && r.step == 1; ++i)
-            Tick(r, f);
-        CHECK(r.step == 2 && r.state == State::Running);
+        Tick(r, f);
+        CHECK(r.step == 1 && r.state == State::Running);
+    }
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 1), MemberAt("Nearby", 13, 1, 5, 1)};
+    f.maxMemberYd = 1;
+    for (int i = 0; i < 3 && r.step == 1; ++i)
+        Tick(r, f);
+    CHECK(r.step == 2 && r.state == State::Running);
+}
+
+// A member in the air for ever counts as missing: the pause at 20 s names it.
+static void TestNotLandedAirborneForeverPauses()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = NotLandedStart(plan, f, false);
+    MemberFact air = MemberAt("Roguey", 14, 1, 5, 0);
+    air.airborne = true;
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), air, MemberAt("Nearby", 13, 1, 5, 1)};
+    f.maxMemberYd = 1;
+    for (int i = 0; i < 18; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.step == 1 && r.state == State::Running);
+    }
+    for (int i = 0; i < 4 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Paused && r.note.find("Roguey") != std::string::npos);
+}
+
+// No readable floor under the landing: the row waits and pauses, it never ends unverified.
+static void TestNotLandedNoFloorPauses()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = NotLandedStart(plan, f, false);
+    f.pointFloorZ = [](float, float, float) { return std::numeric_limits<float>::quiet_NaN(); };
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 1)};
+    f.maxMemberYd = 1;
+    for (int i = 0; i < 26 && r.state == State::Running; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.step == 1);
+    }
+    CHECK(r.state == State::Paused && r.note.find("floor") != std::string::npos);
+}
+
+// Review r8 C: an exact hop arrives only by the normal radius: a lead bot stalled 4 yd short of the landing (the arrival radius
+// is 3 yd) is never counted as arrived by the 6 yd stalled-arrival fallback, forward or in a walk back.
+static void TestStalledExactHopNeverArrivesShortForward()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    f.leadX = 10.0f; // 4 yd short, still
+    f.members = {MemberAt("Tanky", 10, 1, 5, 0), MemberAt("Roguey", 9, 1, 5, 1)};
+    f.maxMemberYd = 1;
+    for (std::uint32_t ms = 0; ms <= kWalkRetryMs + 4 * kTickMs && r.state == State::Running; ms += kTickMs)
+    {
+        Tick(r, f);
+        CHECK(r.step == 1);
+    }
+}
+
+static void TestStalledExactHopNeverArrivesShortWalkBack()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = WalkBackAtHop(plan, f);
+    f.leadX = 10.0f;
+    f.members = {MemberAt("Tanky", 10, 1, 5, 0), MemberAt("Roguey", 9, 1, 5, 1)};
+    f.maxMemberYd = 1;
+    for (std::uint32_t ms = 0; ms <= kWalkRetryMs + 4 * kTickMs && r.state == State::Running; ms += kTickMs)
+    {
+        Tick(r, f);
+        CHECK(r.walkBack && r.walkBackIdx <= 1);
+    }
+}
+
+// Review r8 D: a walk back classifies and gathers a hop only while it is still to be crossed (DirectStillToCross): a hop the
+// lead bot crossed before (checkpoint at or past it) is replayed as before, a split party is no pause there.
+static void TestWalkBackCrossedHopIsNotClassified()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    MemberFact roguey = MemberAt("Roguey", 13, 1, 5, 13);
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), roguey, MemberAt("Nearby", 2, 1, 5, 2)};
+    f.maxMemberYd = 13;
+    Run r = Start(&plan, 2);
+    r.routeKnown = true;
+    r.checkpoint = 1; // the hop was crossed (the walk back replays it from its own row, so the exact point's replay leaves it)
+    r.walkBack = true;
+    r.walkBackIdx = r.walkBackStart = 1;
+    for (int i = 0; i < 10; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.note.find("split") == std::string::npos);
     }
 }
 
@@ -110016,7 +110122,13 @@ int main()
     TestWalkBackRejectedResendGathersAndNeverSkips();
     TestWalkBackNotLandedUsesTheReplayRow();
     TestPlainDirectNotLandedKeepsTheWalk();
-    TestNotLandedFollowerIsRecheckedAtArrival();
+    TestNotLandedArrivalTickTwoMissingPauses();
+    TestNotLandedOneMemberLandsAfterTenSeconds();
+    TestNotLandedAirborneForeverPauses();
+    TestNotLandedNoFloorPauses();
+    TestStalledExactHopNeverArrivesShortForward();
+    TestStalledExactHopNeverArrivesShortWalkBack();
+    TestWalkBackCrossedHopIsNotClassified();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();

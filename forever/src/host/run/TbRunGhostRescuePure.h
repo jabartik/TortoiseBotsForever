@@ -109,6 +109,14 @@ inline bool DoorOnRunWing(float doorNearestPlanYd, float maxYd = kRunDoorPlanMax
     return std::isfinite(doorNearestPlanYd) && doorNearestPlanYd >= 0.0f && doorNearestPlanYd <= maxYd;
 }
 
+// Review r8: ONE entrance for the whole party per full wipe. The first ghost's pick (from the lead bot's corpse when it has
+// one, else its own) is kept for every other ghost until the regroup ends: corpses on both sides of a boundary (Uldaman's two
+// doors) never send the party to opposite entrances.
+inline std::uint32_t WipeEntranceDoor(std::uint32_t kept, std::uint32_t picked)
+{
+    return kept ? kept : picked;
+}
+
 inline bool AtEntrance(float x, float y, float z, float ex, float ey, float ez, float yd = kEntranceArriveYd)
 {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(ex) || !std::isfinite(ey) ||
