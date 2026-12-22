@@ -3814,8 +3814,9 @@ struct Run
     float playerLedWalkX = 0.0f, playerLedWalkY = 0.0f, playerLedWalkZ = 0.0f;
     std::uint32_t walkTries = 0;
     std::uint32_t walkStillMs = 0;
-    // Review r5 H1: a direct walk that was resent or interrupted is no longer exempt from the exact hop's landing,
-    // split, spread and launch checks; only uninterrupted movement keeps directUnderWay. A fresh walk clears it.
+    // Review r5 H1: a direct walk that was interrupted (a resend refused, no order went out) is no longer exempt from the
+    // exact hop's landing, split, spread and launch checks; only movement under way keeps directUnderWay. A fresh walk
+    // clears it, and so does a resend whose order went out (Review r6): the lead bot is walking the gap again.
     bool walkInterrupted = false;
     // The core PathFinder's type for the last plain `cmd move` the run sent
     // (CommanderMove's check; NoteMovePathType), for the stuck note. Known:
@@ -15020,6 +15021,20 @@ inline void TorchChainUnreadable(Run& r, Facts const& f, PlanStep const& s);
 inline bool TorchChainGoneHandled(Run& r, Facts const& f, PlanStep const& s, const std::string& answer,
     const char* logEvent);
 
+// Review r6: the lead bot of a direct step is over the gap: off its exact launch (beyond kExactArriveYd) and not yet
+// landed (beyond kArriveYd of the point). Without facts, or with no exact launch, it is not.
+inline bool DirectLeadOverTheGap(const Run& r, const Facts* f, const PlanStep& s)
+{
+    if (!f || !r.plan || r.step >= r.plan->steps.size())
+        return false;
+    std::size_t const launch = ExactLaunch(r.plan, r.step);
+    if (launch == static_cast<std::size_t>(-1))
+        return false;
+    const PlanStep& l = r.plan->steps[launch];
+    return ai::PlanDistance(f->leadX, f->leadY, f->leadZ, l.x, l.y, l.z) > kExactArriveYd &&
+        ai::PlanDistance(f->leadX, f->leadY, f->leadZ, s.x, s.y, s.z) > kArriveYd;
+}
+
 TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr)
 {
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
@@ -15760,6 +15775,13 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // recoverable failure: the party is re-read on the next tick instead of pausing the run here.
     if (answer.compare(0, 11, "not-landed:") == 0 && s && s->kind == PlanStepKind::MoveDirect)
     {
+        // Review r6: with the lead bot between the launch and the landing the walk goes on (phase Walk, only the note):
+        // Begin there would walk it back to the launch while it is over the gap.
+        if (DirectLeadOverTheGap(r, facts, *s))
+        {
+            r.note = "direct step: " + answer + ": the lead bot is over the gap, the walk goes on";
+            return;
+        }
         EnterPhase(r, Phase::Begin);
         r.walkStillMs = 0;
         r.walkInterrupted = true;
@@ -17322,16 +17344,19 @@ inline bool SwimWalkWentAway(const Run& r, const Facts& f, float x, float y, flo
 // Review r5 H1: before a direct walk's order is sent again (WalkTo's stall retry, a leg, the rest resend or the
 // partial-route resend), re-check the exact hop's landing floor, party split and spread, and the proved launch,
 // exactly as MoveStep does. False means no order goes out (r paused or reset to re-check/gather/launch recovery).
-inline bool DirectResendAllowed(Run& r, const Facts& f, float x, float y, float z, bool direct)
+// Review r6: `idx` is the plan row being walked (the current step, or walkBackIdx during a walk back), so a walk back
+// that replays an earlier hop is checked too; its pauses keep the walk back's own text.
+inline bool DirectResendAllowed(Run& r, const Facts& f, float x, float y, float z, bool direct, std::size_t idx)
 {
-    if (!direct || !r.plan || r.step >= r.plan->steps.size())
+    if (!direct || !r.plan || idx >= r.plan->steps.size())
         return true;
-    const PlanStep& s = r.plan->steps[r.step];
+    const PlanStep& s = r.plan->steps[idx];
     if (s.kind != PlanStepKind::MoveDirect || s.x != x || s.y != y || s.z != z)
         return true;
-    if (ExactLaunchBroken(r.plan, r.step))
+    std::string const back = r.walkBack && idx == r.walkBackIdx ? "walk back: " : "";
+    if (ExactLaunchBroken(r.plan, idx))
     {
-        Pause(r, ExactLaunchBrokenNote(r.step));
+        Pause(r, back + ExactLaunchBrokenNote(idx));
         return false;
     }
     bool const crossed = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kArriveYd;
@@ -17343,18 +17368,18 @@ inline bool DirectResendAllowed(Run& r, const Facts& f, float x, float y, float 
         ExactHopPartyState const hop = ExactHopPartyOf(s, f);
         if (!hop.hop.groundValid)
         {
-            Pause(r, ExactHopNoFloorNote(s));
+            Pause(r, back + ExactHopNoFloorNote(s));
             return false;
         }
         if (hop.landed && hop.notLanded)
         {
-            Pause(r, ExactHopSplitNote(s, hop));
+            Pause(r, back + ExactHopSplitNote(s, hop));
             return false;
         }
         if (hop.landed)
             exactPartyLanded = true;
     }
-    std::size_t const launch = ExactLaunch(r.plan, r.step);
+    std::size_t const launch = ExactLaunch(r.plan, idx);
     if (launch != static_cast<std::size_t>(-1))
     {
         const PlanStep& l = r.plan->steps[launch];
@@ -17363,7 +17388,7 @@ inline bool DirectResendAllowed(Run& r, const Facts& f, float x, float y, float 
         {
             if (exactPartyLanded && launchYd > kExactArriveYd)
             {
-                Pause(r, ExactHopLeadOffLaunchNote(s, launchYd, l));
+                Pause(r, back + ExactHopLeadOffLaunchNote(s, launchYd, l));
                 return false;
             }
             r.exactProved = static_cast<std::size_t>(-1);
@@ -17387,8 +17412,11 @@ inline bool DirectResendAllowed(Run& r, const Facts& f, float x, float y, float 
 // `order` may hold the move to send. Pauses after kWalkTries moves without
 // progress.
 TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool direct, std::uint32_t dt,
-    std::string& order, float arriveYd = kArriveYd, bool tankOnly = false)
+    std::string& order, float arriveYd = kArriveYd, bool tankOnly = false,
+    std::size_t planIdx = static_cast<std::size_t>(-1))
 {
+    // The plan row a direct resend is checked against: the current step's, or the walk back's row (Review r6).
+    std::size_t const resendIdx = planIdx == static_cast<std::size_t>(-1) ? r.step : planIdx;
     float const goalZ = WalkGoalZ(f, x, y, z);
     auto const moveOrd = [&](float px, float py, float pz, bool pd)
     {
@@ -17526,10 +17554,10 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
     }
     if (r.legOn && (toLeg <= kArriveYd || (r.legStartYd - toLeg >= kLegProgressYd && r.walkStillMs >= kShortStallMs)))
     {
-        if (!DirectResendAllowed(r, f, x, y, z, direct))
+        if (!DirectResendAllowed(r, f, x, y, z, direct, resendIdx))
             return false;
         if (direct)
-            r.walkInterrupted = true;
+            r.walkInterrupted = false; // the order goes out: the walk is under way (Review r6)
         r.legOn = false;
         r.legSwim = false;
         r.walkStillMs = 0;
@@ -17561,10 +17589,10 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
     // again once, the glue standing the lead bot up first (Run::leadWalkReset). Not a try.
     if (RestWalkResendDue(r, f))
     {
-        if (!DirectResendAllowed(r, f, x, y, z, direct))
+        if (!DirectResendAllowed(r, f, x, y, z, direct, resendIdx))
             return false;
         if (direct)
-            r.walkInterrupted = true;
+            r.walkInterrupted = false; // the order goes out: the walk is under way (Review r6)
         r.restWalkDue = false;
         r.leadWalkReset = true;
         r.walkStillMs = 0;
@@ -17602,10 +17630,10 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
             if (f.stallGuards && r.walkPathPartial && StallPartialBudgetLeft(r, x, y, goalZ) &&
                 r.walkPartialSeen != r.walkPartialSeenAtLastResend)
             {
-                if (!DirectResendAllowed(r, f, x, y, z, direct))
+                if (!DirectResendAllowed(r, f, x, y, z, direct, resendIdx))
                     return false;
                 if (direct)
-                    r.walkInterrupted = true;
+                    r.walkInterrupted = false; // the order goes out: the walk is under way (Review r6)
                 r.walkPartialSeenAtLastResend = r.walkPartialSeen; // one extra try per answer: a refused resend cannot loop
                 r.walkStillMs = 0;
                 r.legOn = false; // the walk's own point goes out again: no leg is under way
@@ -17632,7 +17660,7 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
                 StuckNote(r, f));
             return false;
         }
-        if (!DirectResendAllowed(r, f, x, y, z, direct))
+        if (!DirectResendAllowed(r, f, x, y, z, direct, resendIdx))
             return false;
         ++r.walkTries;
         r.walkStillMs = 0;
@@ -17641,7 +17669,7 @@ TB_RUN_FN bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool di
         r.legOn = false;
         r.legSwim = false;
         if (direct)
-            r.walkInterrupted = true;
+            r.walkInterrupted = false; // the order goes out: the walk is under way (Review r6)
         order = moveOrd(x, y, goalZ, direct);
     }
     return false;
@@ -31566,7 +31594,7 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
         return true;
     r.note = "walk back: to the point of step " + std::to_string(r.walkBackIdx + 1);
     float const walkArriveYd = direct ? kArriveYd : StandReturnWalkArriveYd(r, p);
-    bool const reachedPoint = WalkTo(r, f, p.x, p.y, p.z, direct, dt, order, walkArriveYd);
+    bool const reachedPoint = WalkTo(r, f, p.x, p.y, p.z, direct, dt, order, walkArriveYd, false, r.walkBackIdx);
     if (!reachedPoint && !order.empty() && walkArriveYd < kArriveYd)
         order = WithStayRange(order, walkArriveYd);
     if (reachedPoint)

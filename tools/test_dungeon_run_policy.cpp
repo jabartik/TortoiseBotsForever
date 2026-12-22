@@ -37644,7 +37644,8 @@ static void TestExactHopStalledResendRechecksSplit()
         CHECK(r.phase == Phase::Gather);
     }
     {
-        // A validated resend marks the movement resumed: a later split is caught while the walk is under way.
+        // Review r6 H1: a validated resend puts the walk under way again (the order went out): a follower landing
+        // first while the lead bot walks the gap is no split pause.
         Facts f;
         Run r = ProvedAtHop(plan, f);
         f.directJoinRead = true;
@@ -37654,13 +37655,71 @@ static void TestExactHopStalledResendRechecksSplit()
         CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
         r.walkStillMs = kWalkRetryMs - kTickMs;
         CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
-        CHECK(r.walkInterrupted);
-        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 13),
+        CHECK(!r.walkInterrupted);
+        f.leadX = 4.0f;
+        f.leadMoving = true;
+        f.members = {MemberAt("Tanky", 4, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 9),
             MemberAt("Nearby", 2, 1, 5, 2)};
-        f.maxMemberYd = 13;
+        f.maxMemberYd = 9;
         CHECK(Tick(r, f).empty());
-        CHECK(r.state == State::Paused && r.note.find("split") != std::string::npos);
+        CHECK(r.state == State::Running && r.phase == Phase::Walk && r.note.find("split") == std::string::npos);
     }
+}
+
+// Review r6 H1: after a valid resend of a direct walk the lead bot is over the gap: no order goes back to the launch
+// (ExactWalkTo) and the phase stays Walk.
+static void TestExactHopResendKeepsTheWalkUnderWay()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    r.walkStillMs = kWalkRetryMs - kTickMs;
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct"); // the validated resend
+    CHECK(!r.walkInterrupted);
+    f.leadX = 4.0f;
+    f.leadMoving = true;
+    f.members = {MemberAt("Tanky", 4, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.phase == Phase::Walk && r.exactProved == 0);
+}
+
+// Review r6 H1 (WalkBack, point 3): a stalled hop that a walk back replays goes through the same landing, split,
+// spread and launch checks before its order is sent again; the pause keeps the walk back's own text.
+static void TestWalkBackStalledHopResendRechecksSplit()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    Run r = Start(&plan, 2);
+    r.walkBack = true;
+    r.walkBackIdx = r.walkBackStart = 0; // the exact launch first, then the hop's own row
+    std::string order;
+    for (int i = 0; i < 10 && !IsDirectOrder(order) && r.state == State::Running; ++i)
+        order = Tick(r, f);
+    CHECK(order == "move 14.0 1.0 5.0 direct" && r.walkBackIdx == 1);
+    CHECK(r.phase == Phase::Walk && r.walkBack);
+    // The lead bot stalls mid-hop; one follower is on the landing, the other behind.
+    f.leadX = 4.0f;
+    f.members = {MemberAt("Tanky", 4, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 9), MemberAt("Nearby", 2, 1, 5, 2)};
+    f.maxMemberYd = 9;
+    order.clear();
+    for (std::uint32_t ms = 0; ms <= kWalkRetryMs + 2 * kTickMs && r.state == State::Running; ms += kTickMs)
+        order = Tick(r, f);
+    CHECK(order.empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.compare(0, 11, "walk back: ") == 0 && r.note.find("split") != std::string::npos);
 }
 
 // Review r5 H2: a queued follower order whose landing decision no longer holds reports a recoverable not-landed
@@ -37682,6 +37741,43 @@ static void TestDirectLandingLostFailureRecovers()
     CHECK(r.state == State::Running);
     CHECK(r.phase != Phase::Walk);
     CHECK(r.note.find("re-reading") != std::string::npos);
+}
+
+// Review r6 H1: the same answer with the lead bot between the launch and the landing keeps the walk (phase Walk): the
+// party is not re-read, and no walk back to the launch starts under the lead bot. On the launch it goes to Begin.
+static void TestDirectNotLandedKeepsTheWalkOverTheGap()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    std::string const answer =
+        "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)";
+    {
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+        f.maxMemberYd = 2;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+        f.leadX = 4.0f;
+        f.leadMoving = true;
+        OrderRefused(r, "move 14.0 1.0 5.0 direct", answer, &f);
+        CHECK(r.state == State::Running && r.phase == Phase::Walk);
+        CHECK(r.note.find("not-landed") != std::string::npos);
+        f.members = {MemberAt("Tanky", 4, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.phase == Phase::Walk);
+    }
+    {
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+        f.maxMemberYd = 2;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+        OrderRefused(r, "move 14.0 1.0 5.0 direct", answer, &f); // the lead bot still stands on the launch
+        CHECK(r.state == State::Running && r.phase == Phase::Begin);
+    }
 }
 
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
@@ -109692,7 +109788,10 @@ int main()
     TestExactHopUnknownFloorHoldsBeforeGather();
     TestExactHopMidHopDoesNotGather();
     TestExactHopStalledResendRechecksSplit();
+    TestExactHopResendKeepsTheWalkUnderWay();
+    TestWalkBackStalledHopResendRechecksSplit();
     TestDirectLandingLostFailureRecovers();
+    TestDirectNotLandedKeepsTheWalkOverTheGap();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();

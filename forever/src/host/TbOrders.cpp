@@ -1210,7 +1210,7 @@ void RememberRunHold(Player* bot, Order const& o)
     hold.spec.launchX = o.launchX;
     hold.spec.launchY = o.launchY;
     hold.spec.launchZ = o.launchZ;
-    hold.spec.directHold = o.directHold;
+    hold.spec.directHold = run::LiftedHoldReplayDirectHold(o.directHold);
     hold.spec.fromRun = true;
     hold.spec.placeMaintenance = true;
     hold.spec.keepCombatStay = o.keepCombatStay;

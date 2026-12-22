@@ -135,7 +135,7 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         self.assertLess(branch.index("DirectFollowerOnLanding("), move.index("PathGenerator path"))
         self.assertLess(branch.index("DirectFollowerOnLanding("), move.index("SegmentPrefixRefusedOnMap(map"))
         self.assertIn("order.directHold = spec.directHold;", ORDERS)
-        self.assertIn("hold.spec.directHold = o.directHold;", ORDERS)
+        self.assertIn("hold.spec.directHold = run::LiftedHoldReplayDirectHold(o.directHold);", ORDERS)
         self.assertIn("inline bool DirectFollowerOnLanding(", RUN_ORDERS_PURE)
         self.assertIn("inline DirectFollowerExec DirectFollowerExecution(", RUN_ORDERS_PURE)
         self.assertIn('if (result == "fail:not-landed")', RUN_ORDERS_PURE)
