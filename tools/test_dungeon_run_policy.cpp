@@ -9607,6 +9607,119 @@ static void TestLootQuestOnlyUnreachableBotIsSkipped()
     }
 }
 
+// On a quest-only row, after a quest-only or bags-full answer is in, a bot the host refuses too-far (farther than
+// AiPlayerbot.ReactDistance from the chest point or object, or not close enough to open it) never reads the chest:
+// with TortoiseBots.Run.QuestLootTooFarNext on it is recorded apart like an unreached bot, the next untried bot
+// nearest the chest point is asked, and the row pauses at the end naming the bots it tried; off pauses at once.
+static void TestLootQuestOnlyTooFarBotIsSkipped()
+{
+    char const* quest = "failed: Nothing in it for this bot: the contents are quest-only and this bot has no use for them (refused: not-for-quest).";
+    char const* pointTooFar = "too-far: That point is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.";
+    char const* objectTooFar = "too-far: The object is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.";
+    char const* notClose = "failed: too-far: The bot is not close enough to open it.";
+    auto chestPlan = []()
+    {
+        DungeonPlan plan;
+        PlanStep chest = Step(PlanStepKind::Loot, 1, 2, 3);
+        chest.entry = 128403;
+        chest.flags = ai::kPlanFlagQuestOnlyOk;
+        plan.steps = {chest, Step(PlanStepKind::Move, 9)};
+        return plan;
+    };
+    auto party = []()
+    {
+        Facts f = Party(0);
+        f.members = {Mem("Tanky", 0), Mem("Near", 5), Mem("Far", 30)};
+        return f;
+    };
+    DungeonPlan plan = chestPlan();
+    struct TooFarTuningGuard
+    {
+        explicit TooFarTuningGuard(bool on)
+        {
+            RunTuning tuned = Tuning();
+            tuned.questLootTooFarNext = on;
+            SetTuning(tuned);
+        }
+        ~TooFarTuningGuard() { SetTuning(RunTuning()); }
+    };
+
+    // Off (today): after Tanky's quest-only answer the nearest bot Near is asked; the host's too-far refusal pauses the row.
+    {
+        TooFarTuningGuard guard(false);
+        Run r = Start(&plan);
+        Facts f = party();
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+        f.taskReply = 0;
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "loot ") == 0 && order.find(" Near") != std::string::npos && r.step == 0);
+        OrderRefused(r, order, pointTooFar);
+        CHECK(r.state == State::Paused && r.step == 0);
+    }
+
+    // On: the order-stage too-far refusal leaves Near's need unread and asks the next untried bot; the task's own range
+    // refusal on Far does the same, and the row then pauses naming every bot it tried instead of counting the chest looted.
+    {
+        TooFarTuningGuard guard(true);
+        Run r = Start(&plan);
+        Facts f = party();
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        f.taskReply = 0;
+        std::string const nearOrder = Tick(r, f);
+        CHECK(nearOrder.compare(0, 5, "loot ") == 0 && nearOrder.find(" Near") != std::string::npos && r.step == 0);
+        OrderRefused(r, nearOrder, pointTooFar);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(r.lootUnreached == std::vector<std::string>{"Near"});
+        f.taskReply = 0;
+        std::string const farOrder = Tick(r, f);
+        CHECK(farOrder.compare(0, 5, "loot ") == 0 && farOrder.find(" Far") != std::string::npos && r.step == 0);
+        f.taskReply = 2;
+        f.taskText = notClose;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+        f.taskReply = 0;
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.note.find("counted as looted") == std::string::npos);
+        CHECK(r.note.find("tried Tanky Near Far") != std::string::npos);
+    }
+
+    // The object wording ("The object is farther from the bot than ...") is matched the same way.
+    {
+        TooFarTuningGuard guard(true);
+        Run r = Start(&plan);
+        Facts f = party();
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        f.taskReply = 0;
+        std::string const nearOrder = Tick(r, f);
+        CHECK(nearOrder.find(" Near") != std::string::npos);
+        OrderRefused(r, nearOrder, objectTooFar);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(r.lootUnreached == std::vector<std::string>{"Near"});
+    }
+
+    // A first bot refused too-far with no quest-only answer in yet still pauses as before.
+    {
+        TooFarTuningGuard guard(true);
+        Run r = Start(&plan);
+        Facts f = party();
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "loot ") == 0 && order.find(" Tanky") != std::string::npos);
+        OrderRefused(r, order, pointTooFar);
+        CHECK(r.state == State::Paused && r.step == 0);
+    }
+}
+
 // #940 (round 2): the cut survives what ResetStep does to a step: a Resume (the owner resumes after the in-combat resends
 // ran out) and a full wipe with its regroup between the cut and the resend. The chest the run opened is still counted looted.
 static void TestLootFightCutSurvivesResumeAndWipe()
@@ -109771,6 +109884,7 @@ int main()
     TestLootAlreadyOpenAfterTheFightItStartedIsDone();
     TestLootQuestOnlyChestIsDoneNotAPause();
     TestLootQuestOnlyUnreachableBotIsSkipped();
+    TestLootQuestOnlyTooFarBotIsSkipped();
     TestLootFightCutSurvivesResumeAndWipe();
     TestLootAlreadyOpenOnTheFirstAnswerIsDone();
     TestGoneChestForeverCoreRefusalIsDone();

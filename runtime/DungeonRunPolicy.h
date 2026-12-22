@@ -1469,6 +1469,7 @@ constexpr std::uint32_t kRegroupGatherMaxMs = 180000; // ... from the farthest w
 // RestLines is the tunable of DungeonRunTuning.h (TortoiseBots.Run.RestLines); its default lines are the ones below.
 static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines default is the run's own lines");
 static_assert(RunTuning{}.standPullAdoptArrival == false, "TortoiseBots.Run.StandPullAdoptArrival default is off");
+static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
@@ -4579,9 +4580,9 @@ struct Run
     // looted while one is here (the row pauses naming it). Cleared with lootQuestRefused (ResetStep).
     std::vector<std::string> lootBagsFull;
     // #1127: the bots on a quest-only row whose loot walk failed unreachable or timeout after a quest-only (or bags-full)
-    // answer was in: the bot never got to the chest, so its need for the contents was never read. The bots still untried are
-    // asked; the row then pauses at the end (LootQuestOnlyAllAnswered) instead of counting the chest as looted. Cleared with
-    // lootBagsFull.
+    // answer was in, and (TortoiseBots.Run.QuestLootTooFarNext) a bot the host refused too-far: the bot never got to the
+    // chest, so its need for the contents was never read. The bots still untried are asked; the row then pauses at the end
+    // (LootQuestOnlyAllAnswered) instead of counting the chest as looted. Cleared with lootBagsFull.
     std::vector<std::string> lootUnreached;
     // gossip with ai::kPlanFlagWaitForNpc (#1008): the wait for an NPC the by-entry search did not find. gossipNoNpcSince: the clock runs
     // (real elapsed ms, ticked by GossipStep) from the first such refusal of the step until it ends; gossipNoNpcMs: that clock, which
@@ -13166,6 +13167,22 @@ inline bool LootUnreachedRefusal(const Run& r, const PlanStep& s, const std::str
         LootUnreachedText(text);
 }
 
+// The host's too-far refusal of a loot order (TbRunTasks.cpp: farther than AiPlayerbot.ReactDistance from the entry's
+// point or the object, or the opening act's own range refusal). Under TortoiseBots.Run.QuestLootTooFarNext a quest-only
+// row treats it like an unreached bot: the bot never read the chest, so it is recorded apart and the next untried bot
+// nearest the chest point is asked, only once a quest-only or bags-full answer is in.
+constexpr const char* kLootTooFarText = "farther from the bot than AiPlayerbot.ReactDistance";
+constexpr const char* kLootTooFarActText = "not close enough to open it";
+inline bool LootTooFarText(const std::string& text)
+{
+    return text.find(kLootTooFarText) != std::string::npos || text.find(kLootTooFarActText) != std::string::npos;
+}
+inline bool LootTooFarRefusal(const Run& r, const PlanStep& s, const std::string& text)
+{
+    return Tuning().questLootTooFarNext && s.kind == PlanStepKind::Loot && (s.flags & ai::kPlanFlagQuestOnlyOk) &&
+        !s.item && r.lootQuestOnly && LootTooFarText(text);
+}
+
 // A quest-only answer is one bot's. LootRefused asks the next living bot (NextLootBot, lootTried); the step is done, with a
 // note, only when every one of them answered quest-only and the step names no item (a step that needs an item pauses naming
 // it as before, after every bot was asked). A bot whose loot walk never reached the chest (#1127) or whose bags were full
@@ -13224,13 +13241,14 @@ inline std::string LootAlreadyOpenNote(const Run& r, const PlanStep& s)
 // the chest. A bot whose loot walk failed unreachable/timeout after such an
 // answer (#1127) is recorded apart as one that never read the chest: the rest
 // are asked, and the row pauses at the end instead of counting it looted.
+// A too-far refusal under TortoiseBots.Run.QuestLootTooFarNext is the same.
 inline void LootRefused(Run& r, const PlanStep& s, const std::string& text)
 {
     r.lootRefusal = text;
     r.lootRights = text.find(kLootRightsText) != std::string::npos || LootWindowEmptyText(text) ||
         (r.lootOrderCorpseGuid && text.find(kLootItemAbsentText) != std::string::npos);
     bool const bagsFull = LootBagsFullRefusal(s, text);
-    bool const unreached = LootUnreachedRefusal(r, s, text); // #1127: read before lootQuestOnly is reassigned
+    bool const unreached = LootUnreachedRefusal(r, s, text) || LootTooFarRefusal(r, s, text); // read before lootQuestOnly is reassigned
     r.lootQuestOnly = LootQuestOnlyText(text) || bagsFull || unreached;
     if (r.lootQuestOnly && !r.lootTried.empty())
     {
@@ -13258,7 +13276,6 @@ constexpr const char* kLootGuidGoneText = "with that GUID is on the bot's map";
 constexpr const char* kLootHandleGoneText = "with that handle is on the group's map";
 constexpr const char* kLootActNoCorpseText = "The object cannot be looted by this bot (on its skip list";
 constexpr const char* kLootWalkGoneText = "invalid-target: The object is gone";
-constexpr const char* kLootTooFarText = "farther from the bot than AiPlayerbot.ReactDistance";
 // "timeout: The bot did not reach the object in time." is the walk stage's budget running out (RemoteCommanderTasks kCodeTimeout): that bot did
 // not get there, which says nothing about the corpse. The act stage's own timeouts ("Loot timed out: ...") are not in this list.
 constexpr const char* kLootWalkFailedTexts[] = {"unreachable", "could not be sent to the object", "not within the object's interaction range",
@@ -15936,7 +15953,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     }
     if (s && s->kind == PlanStepKind::Loot && order.compare(0, 5, "loot ") == 0 &&
         (LootRefusalOpen(answer) || LootQuestOnlyRefusal(*s, answer) || LootBagsFullRefusal(*s, answer) ||
-            LootUnreachedRefusal(r, *s, answer)))
+            LootUnreachedRefusal(r, *s, answer) || LootTooFarRefusal(r, *s, answer)))
     {
         LootRefused(r, *s, "cmd " + order + " refused: " + answer);
         return;
@@ -41194,7 +41211,8 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             r.pendingMissing = s.item;
         if (s.kind == PlanStepKind::Loot &&
             (LootRefusalOpen(f.taskText) || LootQuestOnlyRefusal(s, f.taskText) || LootBagsFullRefusal(s, f.taskText) ||
-                LootUnreachedRefusal(r, s, f.taskText) || LootWindowEmptyText(f.taskText) ||
+                LootUnreachedRefusal(r, s, f.taskText) || LootTooFarRefusal(r, s, f.taskText) ||
+                LootWindowEmptyText(f.taskText) ||
                 (r.lootOrderCorpseGuid && f.taskText.find(kLootItemAbsentText) != std::string::npos)))
         {
             LootRefused(r, s, kind + " failed: " + f.taskText);
