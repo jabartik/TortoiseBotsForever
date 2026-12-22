@@ -7074,6 +7074,7 @@ BRD_LEG5_8900_STRAGGLER = os.path.join(ROOT, 'sql', 'world', '2026_12_21_06_tort
 
 BRD_LEG8_CHAINB_REFILLS = os.path.join(ROOT, 'sql', 'world', '2026_12_21_08_tortoisebots_plan_blackrock_depths_leg8_chainb_refills.sql')
 BRD_BRDSEG470 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_00_tortoisebots_plan_blackrock_depths_brdseg470_live_fixes.sql')
+BRD_BRDSEG470_RESTORE = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdseg470_s473_restore.sql')
 
 
 def test_blackrock_depths_leg8_keeper_loot_1217():
@@ -8003,7 +8004,9 @@ def test_blackrock_depths_brdseg470_s473_1222():
     turns leg 2 seq 33 (the group 2 pull) into a move to the fight point 636.74 122.29 -73.8, clears radius, param, flags
     and entries, and drops its five unit rows. Red first: before the migration seq 33 is the pull with its five unit
     rows; after it the move stands there with no unit rows, the counts are 951 steps, 252 pull groups, 954 unit rows,
-    the migration is one transaction, guarded on the old step row and unit count, and idempotent."""
+    the migration is one transaction, guarded on the old step row and unit count, and idempotent. The later
+    2026_12_22_01 restore migration puts the group 2 pull and its five pack units back; the final plan is tested by
+    test_blackrock_depths_brdseg470_s473_restore_1222."""
     problems = []
     if not os.path.exists(BRD_BRDSEG470):
         return [f'{os.path.basename(BRD_BRDSEG470)} is missing']
@@ -8062,6 +8065,108 @@ def test_blackrock_depths_brdseg470_s473_1222():
     again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
     if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
         problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_blackrock_depths_brdseg470_s473_restore_1222():
+    """Blackrock Depths leg 2 (TBF #1265): the brdseg470 migration turned leg 2 seq 33 (the group 2 stand pull) into a
+    move because the pack was dead in one paused run, but in a fresh run the group 2 pack is alive and the party walks
+    into it. The new migration puts back the step row and its five pack unit rows exactly as they are at 644c7f6bb:
+    kind pull, entries 8894,8893,8895, radius 10, param 15, flags 83894400, at 669.12 136.16 -73.31 with the original
+    comment and unit rows; leg 3 seq 5 stays at 712 0 -45.8. Guarded on the brdseg470 move comment and 0 unit rows,
+    idempotent, and a no-op on a plan that never had the brdseg470 migration."""
+    problems = []
+    if not os.path.exists(BRD_BRDSEG470_RESTORE):
+        return [f'{os.path.basename(BRD_BRDSEG470_RESTORE)} is missing']
+    name = os.path.basename(BRD_BRDSEG470_RESTORE)
+    text = open(BRD_BRDSEG470_RESTORE, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', upto=BRD_BRDSEG470)
+    rows, units = final_plan('blackrock_depths')
+    # red first: before the restore the brdseg470 migration leaves the move with no unit rows
+    before = base.get((2, 33))
+    if before is None or before['kind'] != 'move' \
+            or any(abs(float(before[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (636.74, 122.29, -73.8))) \
+            or not str(before['comment']).startswith('fx-brdseg470-s473:'):
+        problems.append(f'red-first: before the restore leg 2 seq 33 is {before!r}, not the brdseg470 move')
+    if any(int(u['leg']) == 2 and int(u['seq']) == 33 for u in base_units):
+        problems.append('red-first: before the restore leg 2 seq 33 still has unit rows')
+    # after: the 644c7f6bb step row and its five pack unit rows
+    want_step = {
+        'plan': 'blackrock_depths', 'leg': 2, 'seq': 33, 'kind': 'pull', 'entry': 0,
+        'x': 669.12, 'y': 136.16, 'z': -73.31, 'radius': 10.0, 'item': 0, 'param': 15,
+        'flags': 83894400, 'timeout_s': 0, 'entries': '8894,8893,8895',
+        'comment': 'pull group 2 (patrol formation 20047786, path 800477860) FIRST: NoWalk stand pull from 640.5 136, '
+                   'fought back at 636.7 122.3; way clearance 15',
+        'door': 0, 'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0,
+    }
+    want_units = [
+        {'plan': 'blackrock_depths', 'leg': 2, 'seq': 33, 'idx': 0, 'entry': 8894,
+         'x': 666.015, 'y': 138.885, 'z': -73.314, 'role': 'pack', 'comment': ''},
+        {'plan': 'blackrock_depths', 'leg': 2, 'seq': 33, 'idx': 1, 'entry': 8893,
+         'x': 668.086, 'y': 137.35, 'z': -73.314, 'role': 'pack', 'comment': ''},
+        {'plan': 'blackrock_depths', 'leg': 2, 'seq': 33, 'idx': 2, 'entry': 8895,
+         'x': 668.276, 'y': 135.126, 'z': -73.314, 'role': 'pack', 'comment': ''},
+        {'plan': 'blackrock_depths', 'leg': 2, 'seq': 33, 'idx': 3, 'entry': 8893,
+         'x': 670.624, 'y': 135.459, 'z': -73.314, 'role': 'pack', 'comment': ''},
+        {'plan': 'blackrock_depths', 'leg': 2, 'seq': 33, 'idx': 4, 'entry': 8894,
+         'x': 672.606, 'y': 134.002, 'z': -73.314, 'role': 'pack', 'comment': ''},
+    ]
+    r = rows.get((2, 33))
+    if r != want_step:
+        problems.append(f'leg 2 seq 33 is {r!r}, not the 644c7f6bb group 2 pull')
+    got_units = sorted((u for u in units if int(u['leg']) == 2 and int(u['seq']) == 33),
+                       key=lambda u: int(u['idx']))
+    if got_units != want_units:
+        problems.append(f'leg 2 seq 33 units are {got_units!r}, not the five 644c7f6bb group 2 pack units')
+    # leg 3 seq 5 stays the brdseg470 712 0 -45.8 move
+    if rows.get((3, 5)) != base.get((3, 5)) or any(
+            abs(float(rows[(3, 5)][c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (712.0, 0.0, -45.8))):
+        problems.append(f'leg 3 seq 5 is {rows.get((3, 5))!r}, not the brdseg470 move 712 0 -45.8')
+    # nothing else changes in the plan
+    for key in sorted(set(base) | set(rows)):
+        if key == (2, 33):
+            continue
+        if base.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 2 seq 33 is restored')
+            break
+    outside_base = sorted(map(repr, [u for u in base_units if not (int(u['leg']) == 2 and int(u['seq']) == 33)]))
+    outside_rows = sorted(map(repr, [u for u in units if not (int(u['leg']) == 2 and int(u['seq']) == 33)]))
+    if outside_base != outside_rows:
+        problems.append('unit rows outside leg 2 seq 33 changed')
+    # counts, header, one transaction, guards and idempotence
+    pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 951, 253, 959):
+        problems.append(f'plan counts are {counts}, not (10, 951, 253, 959)')
+    if header_counts(BRD_BRDSEG470_RESTORE, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    for want in ("`comment` = 'fx-brdseg470-s473: group 2 dead at pause 473; was stand pull 8894,8893,8895 at 669.12 136.16'",
+                 '= 0;'):
+        if want not in code:
+            problems.append(f'the restore guard misses {want}')
+    got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the brdseg470 plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    pre, pre_units = final_plan('blackrock_depths', upto=BRD_LEG8_RESERVIST_REPULL)
+    noop, noop_units = apply_migration(pre, pre_units, text, 'blackrock_depths', source=name)
+    if noop != pre or sorted(map(repr, noop_units)) != sorted(map(repr, pre_units)):
+        problems.append('the migration is not a no-op on the plan before brdseg470')
+    wrong = dict(base)
+    wrong[(2, 33)] = dict(base[(2, 33)])
+    wrong[(2, 33)]['comment'] = 'fx-brdseg470-s473: something else'
+    wrows, wunits = apply_migration(wrong, base_units, text, 'blackrock_depths', source=name)
+    if wrows != wrong or sorted(map(repr, wunits)) != sorted(map(repr, base_units)):
+        problems.append('the restore changes a row whose comment is not the brdseg470 move')
+    with_unit = list(base_units) + [dict(want_units[0])]
+    urows, uunits = apply_migration(base, with_unit, text, 'blackrock_depths', source=name)
+    if urows != base or sorted(map(repr, uunits)) != sorted(map(repr, with_unit)):
+        problems.append('the restore changes a row that already has unit rows')
     return problems
 
 
@@ -33207,6 +33312,11 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_brdseg470_s487_1222()
     print('blackrock_depths brdseg470 step 487 1222:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackrock_depths_brdseg470_s473_restore_1222()
+    print('blackrock_depths brdseg470 step 473 restore 1222:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
