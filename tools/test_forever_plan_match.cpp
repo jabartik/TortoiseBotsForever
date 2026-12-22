@@ -1016,7 +1016,7 @@ static void RepullBindingAfterReload()
     std::vector<StepUnit> revised{ Row(1, 1, 0, 8893, 0.0f, 0.0f, 0.0f, "pack"), Row(7, 6, 0, 8894, 60.0f, 0.0f, 0.0f, "pack") };
     PlanCheck const checkAfter = MatchPlanUnits(revised, lookup);
     CHECK(RepullBindingOfPlan(plan, revised, checkAfter, lookup).empty());
-    CHECK(BoundSpawnsFrom(checkAfter, &bound, 7, 6).size() == 1);   // a row with its own match owns that match, never the old binding
+    CHECK(BoundSpawnsFrom(checkAfter, &bound, 7, 6).size() == 1 && BoundSpawnsFrom(checkAfter, &bound, 7, 6)[0].spawnId == 9010);   // a row with its own match owns that match, never the old binding
 }
 
 int main()
