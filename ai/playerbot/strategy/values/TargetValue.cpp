@@ -208,18 +208,77 @@ bool CcGuard::IsOwnReadyCcMark(Unit* unit)
     return IsCcBotReadyFor(ai, ai->GetBot(), unit);
 }
 
+bool ai::AreaSpellGroundPoint(PlayerbotAI* botAi, SpellInfo const* spellInfo, Unit* target, float& x, float& y, float& z)
+{
+    if (!botAi || !spellInfo || !(spellInfo->Targets & TARGET_FLAG_DEST_LOCATION))
+        return false;
+    Player* const bot = botAi->GetBot();
+    WorldPosition const aoe = botAi->GetAiObjectContext()->GetValue<WorldPosition>("aoe position")->Get();
+    bool const hasTarget = target && bot && target->GetGUID() != bot->GetGUID();
+    return AreaGroundPoint(aoe.x, aoe.y, aoe.z, hasTarget, hasTarget ? target->GetPositionX() : 0.0f,
+        hasTarget ? target->GetPositionY() : 0.0f, hasTarget ? target->GetPositionZ() : 0.0f, x, y, z);
+}
+
+bool CcGuard::AreaSpellBlockedAt(float x, float y, float z, float radius, SpellInfo const* spell)
+{
+    Player* const bot = ai->GetBot();
+    if (!bot || !bot->IsInWorld() || radius <= 0.0f)
+        return false;
+    if (IgnoredMobNearPoint(x, y, z, radius))
+        return true;
+    if (BreakableCcNear(x, y, z, bot->GetMapId(), radius))
+        return true;
+    uint32 const mapId = bot->GetMapId();
+    return ProtectedEnemyNearImpl(
+        [x, y, mapId, radius](Unit* unit)
+        {
+            return unit->GetMapId() == mapId && unit->GetExactDist2d(x, y) <= radius + unit->GetCombatReach();
+        },
+        [z](Unit* unit) { return unit->GetPositionZ() - z; },
+        radius, true, nullptr, spell);
+}
+
+bool CcGuard::IgnoredMobNearPoint(float x, float y, float z, float blastRadius)
+{
+    Player* const bot = ai->GetBot();
+    if (!bot)
+        return false;
+    std::list<ObjectGuid> const possible =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
+    for (ObjectGuid const& guid : possible)
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId())
+            continue;
+        if (!TortoiseBots::i13::IsIgnored(bot, unit->GetGUID()) || PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
+            continue;
+        if (ai::AoEBlockedByIgnored(blastRadius, bot->GetDistance(unit), unit->GetExactDist(x, y, z)))
+            return true;
+    }
+    return false;
+}
+
 bool CcGuard::ProtectedEnemyNear(WorldObject* center, float radius, bool includeMarks, Unit* skip,
     SpellInfo const* spell)
 {
     if (!center)
         return false;
+    return ProtectedEnemyNearImpl(
+        [center, radius](Unit* unit) { return center->IsWithinDistInMap(unit, radius, false); },
+        [center](Unit* unit) { return unit->GetPositionZ() - center->GetPositionZ(); },
+        radius, includeMarks, skip, spell);
+}
+
+bool CcGuard::ProtectedEnemyNearImpl(std::function<bool(Unit*)> inReach, std::function<float(Unit*)> heightOf, float radius,
+    bool includeMarks, Unit* skip, SpellInfo const* spell)
+{
     Player* bot = ai->GetBot();
     std::list<ObjectGuid> attackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
     for (ObjectGuid const& guid : attackers)
     {
         Unit* unit = ai->GetUnit(guid);
         if (!unit || !CcGuardCountsUnit(unit == skip) || !sServerFacade.IsAlive(unit) ||
-            !center->IsWithinDistInMap(unit, radius, false))
+            !inReach(unit))
             continue;
         // Cheapest test first; each later one only runs when the earlier
         // ones did not already protect the unit.
@@ -256,8 +315,7 @@ bool CcGuard::ProtectedEnemyNear(WorldObject* center, float radius, bool include
         // also stand inside the blast's cylinder: a mark on another floor is
         // horizontally close but out of vertical reach.
         if (!unit || !CcGuardCountsUnit(unit == skip) || !sServerFacade.IsAlive(unit) ||
-            !CcMarkInAreaCylinder(center->IsWithinDistInMap(unit, radius, false), radius,
-                unit->GetPositionZ() - center->GetPositionZ()) ||
+            !CcMarkInAreaCylinder(inReach(unit), radius, heightOf(unit)) ||
             !CcMarkIconHoldsArea(IsCcMark(unit), bot->IsValidAttackTarget(unit, spell)))
             continue;
         // Same verdicts as for an in-list mark, except that an untouched mark

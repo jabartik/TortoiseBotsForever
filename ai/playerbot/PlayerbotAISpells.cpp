@@ -31,6 +31,7 @@
 #include "strategy/actions/BossTacticsActions.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
 #include "forever/src/host/TbSpellTargetingPure.h"
+#include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "runtime/BossPlanQuery.h"
 #include <shared_mutex>
 #include <unordered_map>
@@ -1459,11 +1460,10 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
     {
-        WorldPosition aoe = aiObjectContext->GetValue<WorldPosition>("aoe position")->Get();
-        if (aoe.x != 0)
-            targets.SetDst(aoe.x, aoe.y, aoe.z, 0.0f);
-        else if (target && target->GetGUID() != bot->GetGUID())
-            targets.SetDst(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0.0f);
+        // The same point the cast-start crowd-control guard judged (GenericSpellActions.cpp BreaksCcInArea).
+        float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+        if (ai::AreaSpellGroundPoint(this, pSpellInfo, target, gx, gy, gz))
+            targets.SetDst(gx, gy, gz, 0.0f);
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_SOURCE_LOCATION)
     {

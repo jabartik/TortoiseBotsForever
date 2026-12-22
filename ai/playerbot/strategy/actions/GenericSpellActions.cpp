@@ -30,6 +30,7 @@
 #include "UseItemAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
@@ -68,12 +69,30 @@ bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* s
     bool atTarget = false;
     float radius = 0.0f;
     if (!EnemyAreaOf(info, atTarget, radius) || radius <= 0.0f)
-        return false;
+    {
+        // A known ground area whose effects the data does not describe as an enemy area (Blizzard and Volley carry their damage
+        // in a script) is still a ground blast of its known radius.
+        float const known = ai::AreaGuardRadius(info->Id, 0.0f);
+        if (known <= 0.0f)
+            return false;
+        atTarget = true;
+        radius = known;
+    }
+
+    // The reach the guard judges: the spell's real radius (a table for the known ground areas when the data only gives the
+    // spell range) plus 2 yd, not the 30-35 yd range.
+    radius = ai::AreaGuardReach(info->Id, radius);
+    CcGuard ccGuard(ai);
+
+    // A ground area lands on the densest cluster, not at the target: judge the point the cast will use (the same
+    // ai::AreaSpellGroundPoint the cast reads), so a sheep beside that cluster stops it and one next to a far target does not.
+    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
+        return ccGuard.AreaSpellBlockedAt(gx, gy, gz, radius, info);
 
     // Instant areas and chains spare a held mark too (CcAreaSpellBlocked):
     // build 13 had the tank on the Moon mob inside its hold.
     WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
-    CcGuard ccGuard(ai);
     return ccGuard.AreaSpellBlocked(center, radius, info);
 }
 
