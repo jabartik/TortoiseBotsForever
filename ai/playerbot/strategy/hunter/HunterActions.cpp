@@ -184,7 +184,7 @@ bool CastAutoShotAction::isUseful()
 {
     if (!ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT))
         return false;
-    // No ranged weapon (the item cheat waives only the ammo): Auto Shot cannot start, so the melee switch owns the fight (#1282).
+    // No ranged weapon (the item cheat waives only the ammo): Auto Shot cannot start, so the melee switch owns the fight.
     if (!HunterHasLoadedRangedWeapon(ai))
         return false;
     return AI_VALUE(uint32, "active spell") != AI_VALUE2(uint32, "spell id", getName());
