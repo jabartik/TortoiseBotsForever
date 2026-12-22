@@ -148,6 +148,30 @@ inline std::string RosterBegin(std::size_t count)
     return "TBM:ROSTER_BEGIN|" + std::to_string(count);
 }
 
+// The camp fields at the end of a line, cut to what one addon line still carries: whole features go first, so the cooldown
+// behind them always arrives.
+inline std::string CampFields(std::string const& camp, std::uint32_t cooldownSec, std::size_t lineBytes)
+{
+    std::string const tail = "|" + std::to_string(cooldownSec);
+    std::string text = camp.empty() ? "-" : addon::pure::Safe(camp);
+    std::size_t const used = lineBytes + tail.size();
+    std::size_t const room = used < addon::pure::kMaxLineBytes ? addon::pure::kMaxLineBytes - used : 0;
+    static std::string const more = " ...";
+    while (text.size() > room)
+    {
+        if (text.size() > more.size() && text.compare(text.size() - more.size(), more.size(), more) == 0)
+            text.resize(text.size() - more.size());
+        std::size_t const cut = text.rfind(" / ");
+        if (cut == std::string::npos)
+        {
+            text = "-";
+            break;
+        }
+        text = text.substr(0, cut) + more;
+    }
+    return text + tail;
+}
+
 inline std::string RosterLine(RosterRow const& row)
 {
     // TB's field order (Info.cpp HandleRoster): older addons read the first six
@@ -158,8 +182,8 @@ inline std::string RosterLine(RosterRow const& row)
         addon::pure::Safe(row.location) + "|";
     if (!row.camp.empty() || row.campCdSec > 0)
     {
-        line += "-|" + addon::pure::Safe(row.className) + "|" +
-            (row.camp.empty() ? "-" : addon::pure::Safe(row.camp)) + "|" + std::to_string(row.campCdSec);
+        line += "-|" + addon::pure::Safe(row.className) + "|";
+        line += CampFields(row.camp, row.campCdSec, line.size());
     }
     else
     {
@@ -197,7 +221,10 @@ inline std::string ClaimedLine(ClaimedRow const& row)
         "|" + addon::pure::Safe(row.profs) + "|" + std::to_string(row.isAlt) + "|" +
         addon::pure::Safe(row.className);
     if (!row.camp.empty() || row.campCdSec > 0)
-        line += "|" + (row.camp.empty() ? "-" : addon::pure::Safe(row.camp)) + "|" + std::to_string(row.campCdSec);
+    {
+        line += "|";
+        line += CampFields(row.camp, row.campCdSec, line.size());
+    }
     return line;
 }
 

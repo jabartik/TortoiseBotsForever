@@ -286,6 +286,17 @@ int main()
         claimed.campCdSec = 0;
         CHECK(roster::ClaimedLine(claimed) ==
             "TBM:CLAIMED|42|Aelindra|3|60|online|0|Ironforge|1|185:120;186:300|0|Hunter|Journeyman fire \xC2\xB7 Molten Foundry T3|0");
+
+        // A long list loses whole features from its end, never the cooldown behind it.
+        claimed.camp = "Expert fire \xC2\xB7 Molten Foundry T3";
+        for (int i = 0; i < 12; ++i)
+            claimed.camp += " / Trapper's Workbench T2";
+        claimed.campCdSec = 3599;
+        std::string const longLine = roster::ClaimedLine(claimed);
+        CHECK(longLine.size() <= TortoiseBots::addon::pure::kMaxLineBytes);
+        CHECK(longLine.size() > 200);
+        std::string const end = " / Trapper's Workbench T2 ...|3599";
+        CHECK(longLine.compare(longLine.size() - end.size(), end.size(), end) == 0);
     }
 
     if (g_fail == 0)

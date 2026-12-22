@@ -49,6 +49,8 @@ namespace ai
         bool BeginFeatureJob(Player* bot, GameObject* fire, int featureKit, float angle, bool byOrder);
         void BeginFireJob(Player* bot, Player* master, int fireKit);
         PlaceStep TickPlaceJob(PlayerbotAI* ai, Player* bot);
+        // Ends the bot's placement or fire lighting: the running cast stops and an item made for it that was not used is gone.
+        void DropPlacement(Player* bot);
         // A pool bot at a fire puts down the best feature the camp lacks, once per fire. True when it started one.
         bool TryStartPoolFeature(Player* bot, GameObject* fire);
 

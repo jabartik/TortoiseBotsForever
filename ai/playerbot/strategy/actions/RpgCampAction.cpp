@@ -122,6 +122,18 @@ namespace
 {
     uint32 GuidKey(Player* bot) { return uint32(bot->GetGUID().GetCounter()); }
 
+    uint64 RaceBitMask(Player* bot)
+    {
+        int32 const raceBit = Trinity::RaceMask<int32, 2>::GetRaceBit(bot->GetRace());
+        return raceBit >= 0 && raceBit < 64 ? (uint64(1) << raceBit) : 0;
+    }
+
+    void TakeBackMadeItem(Player* bot)
+    {
+        if (uint32 const itemId = sCampMgr.TakeMadeItem(GuidKey(bot)))
+            bot->DestroyItemCount(itemId, 1, true);
+    }
+
     void StandUp(Player* bot)
     {
         if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
@@ -132,14 +144,18 @@ namespace
         }
     }
 
-    // The item is made for this one use and spent by it, as ammunition is: the bot keeps nothing.
+    // The item is made for this one use and spent by it, as ammunition is: the bot keeps nothing (DropPlacement takes back one
+    // that was not used).
     Item* MakeCampItem(PlayerbotAI* ai, Player* bot, uint32 itemId, char const*& why)
     {
+        bool const hadOne = bot->HasItemCount(itemId, 1);
         if (!ai->EnsureCheatItem(itemId, 1, false))
         {
             why = "no bag room";
             return nullptr;
         }
+        if (!hadOne)
+            sCampMgr.NoteMadeItem(GuidKey(bot), itemId);
         Item* item = bot->GetItemByEntry(itemId, ItemSearchLocation::Inventory);
         if (!item)
             why = "item missing";
@@ -200,7 +216,7 @@ namespace
             CastSpellExtraArgs(TRIGGERED_NONE).SetCastItem(item));
         if (result != SPELL_CAST_OK)
         {
-            bot->DestroyItemCount(kit.itemId, 1, true);
+            TakeBackMadeItem(bot);
             why = "fire spell refused";
         }
         return result;
@@ -251,7 +267,7 @@ namespace
             CastSpellExtraArgs(TRIGGERED_NONE).SetCastItem(item));
         if (result != SPELL_CAST_OK)
         {
-            bot->DestroyItemCount(kit.itemId, 1, true);
+            TakeBackMadeItem(bot);
             why = "feature spell refused";
         }
         return result;
@@ -441,10 +457,8 @@ TortoiseBots::CampFeatureFacts ReadFireFeatures(GameObject* fire)
 TortoiseBots::CampFeaturePick PickFeatureFor(Player* bot, GameObject* fire)
 {
     std::vector<TortoiseBots::CampFeatureKit> const& kits = sCampMgr.GetFeatureKits();
-    int32 const raceBit = Trinity::RaceMask<int32, 2>::GetRaceBit(bot->GetRace());
-    uint64 const raceBitMask = raceBit >= 0 && raceBit < 64 ? (uint64(1) << raceBit) : 0;
     return TortoiseBots::PickCampFeature(kits, [bot](uint32_t skill) -> uint32_t { return bot->GetSkillValue(skill); },
-        raceBitMask, ReadFireFeatures(fire));
+        RaceBitMask(bot), ReadFireFeatures(fire));
 }
 
 uint32 FeatureCooldownMs(Player* bot, int featureKit)
@@ -485,17 +499,47 @@ uint32 CampCooldownSec(Player* bot)
     return maxMs ? (maxMs + 999) / 1000 : 0;
 }
 
+// The dashboard asks for every bot every couple of seconds, and ranking the upgrade chains is quadratic in the features: the
+// text is kept until the bot's race or one of the skills behind it changes.
 std::string CampSummaryFor(Player* bot)
 {
     if (!bot || !sPlayerbotAIConfig.campEnabled)
         return {};
-    uint8 const race = bot->GetRace();
-    uint64_t const raceBit = race > 0 && race <= 64 ? (uint64_t(1) << (race - 1)) : 0;
-    return TortoiseBots::FormatBotCampSummary(
-        sCampMgr.GetFireKits(),
-        sCampMgr.GetFeatureKits(),
-        [bot](uint32_t skillId) { return uint32_t(bot->GetSkillValue(skillId)); },
-        raceBit);
+
+    struct CachedSummary
+    {
+        std::vector<uint32> key;
+        std::string text;
+    };
+    static std::mutex s_summaryMutex;
+    static std::unordered_map<uint32, CachedSummary> s_summaries;
+
+    std::vector<TortoiseBots::CampFireKit> const& fires = sCampMgr.GetFireKits();
+    std::vector<TortoiseBots::CampFeatureKit> const& features = sCampMgr.GetFeatureKits();
+    std::vector<uint32> key;
+    key.reserve(features.size() + 2);
+    key.push_back(bot->GetRace());
+    key.push_back(fires.empty() ? 0 : bot->GetSkillValue(fires.front().skillId));
+    for (TortoiseBots::CampFeatureKit const& kit : features)
+        key.push_back(bot->GetSkillValue(kit.skillId));
+
+    std::lock_guard<std::mutex> lock(s_summaryMutex);
+    CachedSummary& cached = s_summaries[GuidKey(bot)];
+    if (cached.key != key)
+    {
+        cached.text = TortoiseBots::FormatBotCampSummary(fires, features,
+            [bot](uint32_t skillId) { return uint32_t(bot->GetSkillValue(skillId)); }, RaceBitMask(bot));
+        cached.key = std::move(key);
+    }
+    return cached.text;
+}
+
+void DropPlacement(Player* bot)
+{
+    if (bot->IsInWorld() && bot->IsNonMeleeSpellCast(false, true, true))
+        bot->InterruptNonMeleeSpells(false);
+    TakeBackMadeItem(bot);
+    sCampMgr.ClearPlaceJob(GuidKey(bot));
 }
 
 bool BeginFeatureJob(Player* bot, GameObject* fire, int featureKit, float angle, bool byOrder)
@@ -591,6 +635,7 @@ PlaceStep TickPlaceJob(PlayerbotAI* ai, Player* bot)
     auto fail = [&](char const* why)
     {
         sLog.outDetail("TortoiseBots: [Camp] %s: placement given up (%s).", bot->GetName().c_str(), why);
+        TakeBackMadeItem(bot);
         sCampMgr.ClearPlaceJob(GuidKey(bot));
         return PlaceStep::Failed;
     };
@@ -674,13 +719,15 @@ PlaceStep TickPlaceJob(PlayerbotAI* ai, Player* bot)
         isCasting, placed, uint64(now - job.phaseStartedMs), TortoiseBots::CAMP_FIRE_CAST_TIMEOUT_MS);
     if (wait == TortoiseBots::CampCastWaitResult::Wait)
         return PlaceStep::Running;
-    sCampMgr.ClearPlaceJob(GuidKey(bot));
     if (wait == TortoiseBots::CampCastWaitResult::Failed)
     {
-        sLog.outString("TortoiseBots: [Camp] %s: nothing placed after the %s cast (casting %u).", bot->GetName().c_str(),
-            job.isFire ? "fire" : "feature", uint32(isCasting));
+        sLog.outString("TortoiseBots: [Camp] %s: nothing placed after the %s cast (casting %u, %u ms after its start).",
+            bot->GetName().c_str(), job.isFire ? "fire" : "feature", uint32(isCasting), uint32(now - job.phaseStartedMs));
+        DropPlacement(bot);
         return PlaceStep::Failed;
     }
+    sCampMgr.TakeMadeItem(GuidKey(bot));
+    sCampMgr.ClearPlaceJob(GuidKey(bot));
     sLog.outDetail("TortoiseBots: [Camp] %s: %s placed.", bot->GetName().c_str(), job.isFire ? "fire" : "feature");
     return PlaceStep::Done;
 }
@@ -703,9 +750,8 @@ namespace
             return;
         if (Player* bot = ObjectAccessor::FindPlayer(order.active))
         {
-            if (sCampMgr.HasOrderPlaceJob(GuidKey(bot)) && bot->IsNonMeleeSpellCast(false, true, true))
-                bot->InterruptNonMeleeSpells(false);
-            sCampMgr.ClearPlaceJob(GuidKey(bot));
+            if (sCampMgr.HasOrderPlaceJob(GuidKey(bot)))
+                DropPlacement(bot);
         }
         order.active.Clear();
     }
@@ -767,6 +813,8 @@ namespace
                     }
                     order.fire = fire->GetGUID();
                 }
+                else if (step == PlaceStep::Failed)
+                    ai->TellPlayer(master, "Could not place my camp feature here.");
             }
         }
 
@@ -791,7 +839,10 @@ namespace
             }
             float const angle = fire->GetAbsoluteAngle(bot) + 0.9f * float(order.slot++);
             if (!BeginFeatureJob(bot, fire, pick.index, angle, true))
+            {
+                ai->TellPlayer(master, "no room for my camp feature");
                 continue;
+            }
             order.active = bot->GetGUID();
             order.activeCommandSeq = TortoiseBots::h3::LastCommandSeq(bot->GetGUID());
             return true;
@@ -844,6 +895,26 @@ bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::stri
     for (Player* bot : party)
         order.bots.push_back(bot->GetGUID());
 
+    std::lock_guard<std::mutex> lock(s_orderMutex);
+    auto const running = s_orders.find(master->GetGUID().GetCounter());
+    if (running != s_orders.end())
+    {
+        // The same order again while the fire is being lit (a second click) keeps that cast, for the bots picked now.
+        PartyOrder& old = running->second;
+        Player* lighter = old.lighting ? ObjectAccessor::FindPlayer(old.active) : nullptr;
+        if (lighter && std::find(order.bots.begin(), order.bots.end(), old.active) != order.bots.end())
+        {
+            old.bots = std::move(order.bots);
+            old.next = 0;
+            old.activeCommandSeq = TortoiseBots::h3::LastCommandSeq(old.active);
+            detail = lighter->GetName() + " lights a fire";
+            return true;
+        }
+        // Any other new order wins; a bot at work for the old one puts its cast down.
+        EndOrderJob(old);
+        s_orders.erase(running);
+    }
+
     GameObject* fire = FindCampfireNear(master, master->GetPositionX(), master->GetPositionY(), master->GetPositionZ(),
         TortoiseBots::CAMP_ORDER_FIRE_RANGE_YD);
     if (fire)
@@ -886,15 +957,6 @@ bool StartPartyOrder(Player* master, std::vector<Player*> const& bots, std::stri
         detail = bot->GetName() + " lights a fire";
     }
 
-    std::lock_guard<std::mutex> lock(s_orderMutex);
-    auto const it = s_orders.find(master->GetGUID().GetCounter());
-    if (it != s_orders.end())
-    {
-        // The new order wins; a bot of the old one that the new one does not use puts its cast down.
-        if (it->second.active != order.active)
-            EndOrderJob(it->second);
-        s_orders.erase(it);
-    }
     s_orders[master->GetGUID().GetCounter()] = std::move(order);
     return true;
 }
@@ -1035,13 +1097,14 @@ bool RpgCampAction::Execute(Event& /*event*/)
                 if (go)
                     seen += " " + std::to_string(go->GetEntry()) + "/focus" + std::to_string(go->GetGOInfo()->GetSpellFocusType()) +
                         (go->GetOwnerGUID() == bot->GetGUID() ? "/own" : go->GetOwnerGUID().IsEmpty() ? "/world" : "/other");
-            sLog.outString("TortoiseBots: [Camp] %s: no own campfire after the cast (casting %u, objects within %.0f yd:%s).",
-                bot->GetName().c_str(), uint32(isCasting), TortoiseBots::CAMP_FIRE_FIND_RANGE_YD, seen.empty() ? " none" : seen.c_str());
+            sLog.outString("TortoiseBots: [Camp] %s: no own campfire after the cast (casting %u, %u ms after its start, objects within %.0f yd:%s).",
+                bot->GetName().c_str(), uint32(isCasting), uint32(now - state.startedMs), TortoiseBots::CAMP_FIRE_FIND_RANGE_YD, seen.empty() ? " none" : seen.c_str());
             ai->AbandonCamp("fire not lit");
             state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
             return false;
         }
 
+        sCampMgr.TakeMadeItem(GuidKey(bot));
         uint32 leftSec = 0;
         bool const unlimited = camp::CampfireUnlimited(fire, leftSec);
         state.fireGuid = fire->GetGUID();
