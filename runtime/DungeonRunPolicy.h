@@ -20687,8 +20687,10 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
     float hitDz = 0.0f;
     if (memberHit && hitMember)
     {
-        hitFromStand2d = std::hypot(hitMember->x - st->x, hitMember->y - st->y);
-        hitDz = hitMember->z - st->z;
+        // The fight's anchor (the fight point on a kPlanFlagStandPullFightBack row, else the stand): a member at the fight point is
+        // on the party's point, and the walk back goes there, not to the firing stand in front of the pack.
+        hitFromStand2d = std::hypot(hitMember->x - anchor->x, hitMember->y - anchor->y);
+        hitDz = hitMember->z - anchor->z;
         hitOffStand = hitFromStand2d > kHoldReturnYd || std::fabs(hitDz) > kStandHoldRecallDz;
     }
     bool const recallMemberHit = recallKeyOn && memberHit && hitMember && r.standHoldRecallName == hitMember->name;
@@ -20737,7 +20739,7 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
             else
             {
                 deferred = true;
-                float const awayYd = ai::PlanDistance(hitMember->x, hitMember->y, hitMember->z, st->x, st->y, st->z);
+                float const awayYd = ai::PlanDistance(hitMember->x, hitMember->y, hitMember->z, anchor->x, anchor->y, anchor->z);
                 bool buildWalk = true;
                 if (r.standHoldRecallCount > 0)
                 {
@@ -20752,11 +20754,12 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
                 }
                 if (buildWalk)
                 {
-                    r.standHoldRecallOrder = WalkOrder(hitMember->name, st->x, st->y, st->z);
+                    r.standHoldRecallOrder = WalkOrder(hitMember->name, anchor->x, anchor->y, anchor->z);
                     r.standHoldRecallAwayYd = awayYd;
                     r.standHoldRecallWhy = "stand pull: " + hitMember->name + " is hit " + Num(hitFromStand2d) +
-                        " yd from the stand and " + Num(std::fabs(hitDz)) + " yd " + (hitDz < 0.0f ? "below" : "above") +
-                        " it: walking it back to " + StandHoldPoint(st->x, st->y, st->z) + "; the tank keeps the stand";
+                        " yd from " + anchorName + " and " + Num(std::fabs(hitDz)) + " yd " + (hitDz < 0.0f ? "below" : "above") +
+                        " it: walking it back to " + StandHoldPoint(anchor->x, anchor->y, anchor->z) + "; the tank keeps " +
+                        anchorName;
                 }
             }
         }
