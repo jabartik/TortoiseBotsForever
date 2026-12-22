@@ -187,6 +187,9 @@ constexpr std::uint32_t kHopGatherWalkRefusals = 2;    // ... and not again afte
 constexpr float kHopGatherLeadYd = 1.5f;               // the lead bot stands within this of the launch before the gather counts
 constexpr float kLaunchSideDzYd = 3.0f;                // a member within this of the launch point's height is on the launch floor
 constexpr float kLandingSideDzYd = 1.5f;               // ... and standing on a floor within this of the landing point's floor height, on the landing side, he is on the landing
+constexpr float kCrossedWalkablePathYd = 25.0f;        // a member not yet noted on the far side with a walkable path of at most this to the lead bot counts as across
+constexpr float kCrossedFellBelowYd = 3.0f;            // a noted crossing ends when he stands this far below the landing's floor (he fell)
+constexpr float kCrossedTeleportedYd = 40.0f;          // ... or this far from the landing point (he was teleported)
 constexpr float kLandingWalkablePathYd = 12.0f;        // ... or, where the landing area slopes, with a fresh walkable path of at most this to the landing point
 constexpr float kGroundedAboveFloorYd = 1.0f;          // ... grounded: at most this above (or below) the floor read under him, and not falling
 constexpr float kHopGatherRangeYd = 1.0f;              // ... walks until it stands this close
@@ -3970,6 +3973,13 @@ struct Run
     // interrupts it. The resend rounds done, the members walked back to the launch, the members sent their own direct crossing
     // (name -> the order text) and the members whose crossing the host refused (name -> its answer) in this round.
     std::uint64_t tickNo = 0;
+    // Issue #1265 round 5: a crossing of an exact hop is noted per member and row the moment he has landed (the lead bot at its
+    // arrival), and stays noted until he dies, falls below, is teleported, walks back to the launch side or the row changes
+    // (HopCrossingTick). When every living member is noted the row is done at once (hopCrossedAll) and never judged again; the
+    // split check looks only at members who are not noted.
+    std::size_t hopCrossedRow = static_cast<std::size_t>(-1);
+    std::set<std::string> hopCrossed;
+    bool hopCrossedAll = false;
     std::uint64_t notLandedSeenTick = 0;
     // Issue #1265 round 3: the lead bot's walk back to the landing after a fight (the time it has had, the last order), and the
     // members the walks to the exact hop's launch left a stay on: the HOST gives them the `follow` back when the run pauses, is
@@ -6998,7 +7008,7 @@ struct ExactHopPartyState
     std::string notLandedWho;
 };
 
-inline ExactHopPartyState ExactHopPartyOf(const PlanStep& s, const Facts& f)
+inline ExactHopPartyState ExactHopPartyOf(const PlanStep& s, const Facts& f, const std::set<std::string>* crossed = nullptr)
 {
     ExactHopPartyState out;
     out.hop = ExactHopLandingOf(s, f);
@@ -7006,7 +7016,7 @@ inline ExactHopPartyState ExactHopPartyOf(const PlanStep& s, const Facts& f)
     {
         if (m.name.empty() || m.name == f.carrier)
             continue;
-        if (ExactHopMemberLanded(m, out.hop))
+        if (ExactHopMemberLanded(m, out.hop) || (crossed && crossed->count(m.name)))
         {
             out.landed = true;
             out.landedWho += (out.landedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " +
@@ -15659,7 +15669,7 @@ inline std::size_t CrossingRow(const Run& r)
 inline bool ExactHopClassify(Run& r, const Facts& f, const PlanStep& s, const std::string& back, bool& landed)
 {
     landed = false;
-    ExactHopPartyState const hop = ExactHopPartyOf(s, f);
+    ExactHopPartyState const hop = ExactHopPartyOf(s, f, r.hopCrossedRow == CrossingRow(r) ? &r.hopCrossed : nullptr);
     if (!hop.hop.groundValid)
     {
         Pause(r, back + ExactHopNoFloorNote(s));
@@ -18338,6 +18348,78 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
     return HopSide::Neither;
 }
 
+// Issue #1265 round 5: the crossings noted per member and row (Run::hopCrossed), refreshed every policy tick while the exact hop's
+// crossing is on record (Run::notLandedRow): the lead bot at its arrival, a member the moment he reads landed (ExactHopMemberLanded
+// or the landing side of HopSideOf), or on the far side with a fresh walkable path of at most kCrossedWalkablePathYd. A note ends
+// when he is gone (dead, another map or copy), fell below the landing's floor, was teleported, or stands on the launch side again;
+// a new row starts a clean set. Sets Run::hopCrossedAll: the lead bot and every living member are noted.
+inline void HopCrossingTick(Run& r, const Facts& f)
+{
+    r.hopCrossedAll = false;
+    if (!r.plan || f.raid.on)
+        return;
+    std::size_t const row = CrossingRow(r);
+    if (row >= r.plan->steps.size() || !r.plan->steps[row].exactLaunch || r.plan->steps[row].kind != PlanStepKind::MoveDirect)
+        return;
+    if (r.hopCrossedRow != row)
+    {
+        r.hopCrossed.clear();
+        r.hopCrossedRow = row;
+    }
+    if (r.notLandedRow != row && r.hopCrossed.empty())
+        return; // the crossing has not begun
+    const PlanStep& s = r.plan->steps[row];
+    ExactHopLanding const hop = ExactHopLandingOf(s, f);
+    if (!hop.groundValid)
+        return;
+    // The lead bot: noted at its arrival on the landing, ended when it fell below it or was moved far off.
+    if (!f.carrier.empty())
+    {
+        float const leadLandingYd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, hop.x, hop.y, hop.z);
+        if (leadLandingYd <= kArriveYd && !f.leadFalling)
+            r.hopCrossed.insert(f.carrier);
+        else if (f.leadFalling || leadLandingYd > kCrossedTeleportedYd || f.leadZ < hop.groundZ - kCrossedFellBelowYd)
+            r.hopCrossed.erase(f.carrier);
+    }
+    std::set<std::string> present;
+    for (const MemberFact& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier)
+            continue;
+        present.insert(m.name);
+        bool const gone = m.offPlanMap || m.otherCopy ||
+            ai::PlanDistance(m.x, m.y, m.z, hop.x, hop.y, hop.z) > kCrossedTeleportedYd || m.z < hop.groundZ - kCrossedFellBelowYd;
+        HopSide const side = HopSideOf(r, f, row, m, hop);
+        if (gone || side == HopSide::Launch)
+        {
+            r.hopCrossed.erase(m.name);
+            continue;
+        }
+        if (r.hopCrossed.count(m.name))
+            continue;
+        bool across = !m.airborne && (ExactHopMemberLanded(m, hop) || side == HopSide::Landing);
+        if (!across && !m.airborne && m.pathToLead && m.pathLeadKind == NavWay::Reaches && m.pathLeadAgeMs <= kFellWayFreshMs &&
+            std::isfinite(m.pathLenYd) && m.pathLenYd <= kCrossedWalkablePathYd)
+        {
+            std::size_t const launch = ExactLaunch(r.plan, row);
+            if (launch != static_cast<std::size_t>(-1))
+            {
+                const PlanStep& l = r.plan->steps[launch];
+                across = ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) < ai::PlanDistance(m.x, m.y, 0.0f, l.x, l.y, 0.0f);
+            }
+        }
+        if (across)
+            r.hopCrossed.insert(m.name);
+    }
+    for (auto it = r.hopCrossed.begin(); it != r.hopCrossed.end();)
+        it = (*it == f.carrier || present.count(*it)) ? std::next(it) : r.hopCrossed.erase(it); // dead or gone
+    bool all = !f.carrier.empty() && r.hopCrossed.count(f.carrier) != 0 && !f.members.empty();
+    for (const MemberFact& m : f.members)
+        if (!m.name.empty() && m.name != f.carrier && !r.hopCrossed.count(m.name))
+            all = false;
+    r.hopCrossedAll = all;
+}
+
 // Review r7/r8, issue #1265: a crossing with a record (Run::notLandedRow: a follower's hold refused as not-landed, or every
 // exact hop from the lead bot's arrival) ends only when the lead bot and EVERY living member read on the landing
 // (ExactHopMemberLanded) with a readable floor and none falling, re-read each tick: all landed ends it on that tick, no wait.
@@ -18378,6 +18460,8 @@ inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt, std::
         HopSide const side = HopSideOf(r, f, row, m, hop);
         if (hop.groundValid && !m.airborne && (ExactHopMemberLanded(m, hop) || side == HopSide::Landing))
             continue;
+        if (r.hopCrossedRow == row && r.hopCrossed.count(m.name))
+            continue; // he crossed (noted): never judged again
         if (side == HopSide::Launch)
             launchSide.push_back(&m);
         missing += (missing.empty() ? "" : "; ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z) +
@@ -39639,6 +39723,15 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
 
 inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
 {
+    // Issue #1265 round 5: every living member (and the lead bot) is noted across an exact hop (HopCrossingTick): the row is done at
+    // once and never judged again, whatever a fight on the landing did to the party's places since.
+    if (r.hopCrossedAll && s.exactLaunch && s.kind == PlanStepKind::MoveDirect && r.hopCrossedRow == r.step && !f.raid.on)
+    {
+        r.notLandedRow = static_cast<std::size_t>(-1);
+        NoteReached(r, f, r.step);
+        NextStep(r, "arrived: the whole party had crossed the exact hop");
+        return;
+    }
     // The look-ahead estimate (Facts::aheadBodies): the last move row before the pull says once what
     // the walk and the pull bring, over the pull's ceiling. Advice only: no order changes. It prefixes
     // every note this row sets (a stand-pull row's hold note too) and marks the row done only where
@@ -53901,6 +53994,7 @@ inline std::string HopStayFollow(Run& r, std::string out)
 TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines)
 {
     ++r.tickNo; // issue #1265: one per Tick call, whatever its length (the landing hold's continuity)
+    HopCrossingTick(r, raw); // issue #1265: the crossings noted per member (a fight on the landing never undoes them)
     // The reason a `bring` order goes out belongs to that order only (the revive bring's; the glue names it): every tick
     // starts without one, so a refused or superseded bring never labels another.
     r.bringWhy.clear();

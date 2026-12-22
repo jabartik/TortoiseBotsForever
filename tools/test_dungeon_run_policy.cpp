@@ -39303,6 +39303,64 @@ static void TestHopLandedResendIsPerMemberAndARefusedOneIsLeftOut()
     CHECK(r.note.find("Alpha") == std::string::npos);
 }
 
+// Issue #1265 round 5 (live, 5.0 -576.1 29.4): all five crossed, a fight started on the landing, and after it the party stood 2 to 9 yd
+// from the landing point: the run paused 'split'. A crossing is noted per member the moment he lands and stays noted: when every living
+// member is noted the row is done at once, whatever the fight did to their places; the split check looks only at members NOT noted.
+static Run HopFiveAcross(const DungeonPlan& plan, Facts& f, float stayedX)
+{
+    Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Priest", 13.0f, 1, 5, 1.0f),
+        MemberAt("Rogue", 12.5f, 1, 5, 1.5f), MemberAt("Stayed", stayedX, 1, 5, 14.0f)});
+    return r;
+}
+
+static void TestHopCrossedFightOnTheLandingRowDoneAtOnce()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopFiveAcross(plan, f, 0.5f); // the fourth member has not jumped yet: the hold waits
+    std::size_t const row = r.step;
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step == row);
+    r.notLandedRow = static_cast<std::size_t>(-1); // the fight reset the walk's record
+    EnterPhase(r, Phase::Begin);
+    // The fourth landed meanwhile; the fight scattered everybody 2 to 9 yd from the landing point (the lead bot 5 yd off).
+    f.leadX = 9.0f;
+    f.members = {MemberAt("Tanky", 9.0f, 1, 5, 0), MemberAt("Mage", 11.0f, 1, 5, 2.0f), MemberAt("Priest", 7.5f, 1, 5, 6.5f),
+        MemberAt("Rogue", 10.0f, 1, 5, 4.0f), MemberAt("Stayed", 13.2f, 1, 5, 0.8f)};
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step != row); // done at once, no split pause
+}
+
+// The same with one member who really stayed behind: he alone is resent his own crossing, and the pause names only him.
+static void TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopFiveAcross(plan, f, 0.5f);
+    std::size_t const row = r.step;
+    Tick(r, f);
+    EnterPhase(r, Phase::Begin);
+    f.leadX = 9.0f;
+    f.members = {MemberAt("Tanky", 9.0f, 1, 5, 0), MemberAt("Mage", 11.0f, 1, 5, 2.0f), MemberAt("Priest", 7.5f, 1, 5, 6.5f),
+        MemberAt("Rogue", 10.0f, 1, 5, 4.0f), MemberAt("Stayed", 0.5f, 1, 5, 8.5f)};
+    CHECK(Tick(r, f) == "walk Tanky 14.0 1.0 5.0 range 1.50"); // the lead bot goes back to the landing first
+    f.leadX = 14.0f;
+    f.members[0] = MemberAt("Tanky", 14, 1, 5, 0);
+    std::vector<std::string> orders;
+    for (int i = 0; i < 30 && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (!o.empty())
+            orders.push_back(o);
+    }
+    CHECK(r.state == State::Paused && r.step == row);
+    CHECK(!orders.empty() && orders[0] == "walk Stayed 14.0 1.0 5.0 direct");
+    for (std::string const& o : orders)
+        CHECK(o.find("Mage") == std::string::npos && o.find("Priest") == std::string::npos && o.find("Rogue") == std::string::npos);
+    CHECK(r.note.find("Stayed at 0.5 1.0 5.0") != std::string::npos);
+    CHECK(r.note.find("Mage") == std::string::npos && r.note.find("Priest") == std::string::npos && r.note.find("Rogue") == std::string::npos);
+}
+
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
 // than the ceiling waits once, on the rest wait, for the party to be rested.
 static UnitFact Joiners(std::uint64_t guid, std::uint32_t entry, float dist, std::uint32_t joiners, bool patrol = false)
@@ -114349,6 +114407,8 @@ int main()
     TestHopLandedSlopedLandingWithAWalkablePathCounts();
     TestHopLandedHoldEndsWhateverTheTickLength();
     TestHopLandedResendIsPerMemberAndARefusedOneIsLeftOut();
+    TestHopCrossedFightOnTheLandingRowDoneAtOnce();
+    TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();
