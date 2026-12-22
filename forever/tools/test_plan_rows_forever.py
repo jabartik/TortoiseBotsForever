@@ -34014,6 +34014,8 @@ def main():
                       ('scholomance step 103 Necrofiend stand 1265', test_scholomance_step103_stand_1265),
                       ('scholomance step 278 patrols 14861 10499 first 1265', test_scholomance_step_278_patrol_10499_first_1265),
                       ('scholomance 420-445 packs 1265', test_scholomance_420_445_packs_1265),
+                      ('scholomance scoloscout0 hall patroller stand 1265', test_scholomance_scoloscout0_hall_patroller_stand_1222),
+                      ('scholomance scoloscout0 group 26 pull 1265', test_scholomance_scoloscout0_group26_pull_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
@@ -35095,6 +35097,144 @@ def test_lbrs_scout_389_halycon_rest_adds_1265():
             if key[0] == leg and got.get(key) != row:
                 problems.append(f'leg {leg} changed')
                 break
+    return problems
+
+
+SCHOLO_SCOLOSCOUT0_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_scholomance_scoloscout0_fix1.sql')
+SCOLOSCOUT0_OLD_STAND = (258.133, 135.467, 110.073)
+SCOLOSCOUT0_NEW_STAND = (260.5, 140.0, 109.9)
+SCOLOSCOUT0_OLD_PULL_FLAGS = 8192
+SCOLOSCOUT0_NEW_PULL_FLAGS = 83894272
+SCOLOSCOUT0_FIXED_ROWS = ((0, 59), (0, 61), (0, 64), (0, 66))
+
+
+def _scoloscout0_at(row):
+    return (round(float(row['x']), 3), round(float(row['y']), 3), round(float(row['z']), 3))
+
+
+def test_scholomance_scoloscout0_hall_patroller_stand_1222():
+    """Scholomance leg 0 (TBF #1265, run scholoscout0-1222-0935 fix1, proved live): the hall patroller stand
+    258.133 135.467 110.073 had no sight of 10487 (wall at y 137); the stand rows 59 (move), 61 (wait_clear) and 66
+    (move) move to 260.5 140.0 109.9 (the seq 63 point, the stand full6-1221-2311 used). Run 2 from step 59 pulled
+    the patroller alone from it and cleared 59-91. Red first: before the migration the three rows are the old stand;
+    after it they are the new stand, only fix1's four rows change, counts stay 818 / 169 / 416, one guarded
+    transaction, replay is a no-op."""
+    name = os.path.basename(SCHOLO_SCOLOSCOUT0_MIG)
+    if not os.path.exists(SCHOLO_SCOLOSCOUT0_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_SCOLOSCOUT0_MIG, encoding='utf-8').read()
+    b_rows, b_units = final_plan('scholomance', skip=name, upto=name)
+    got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts:
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    if counts != (818, 169, 416) or (len(b_rows), len(b_units)) != (818, 416):
+        problems.append(f'counts changed: before {len(b_rows)}/{len(b_units)}, after {counts}')
+    if header_counts(SCHOLO_SCOLOSCOUT0_MIG, 'scholomance') != (11, 818, 169, 416):
+        problems.append('the file header counts are not 11 legs, 818 steps, 169 pulls, 416 unit rows')
+    if re.search(r"INSERT\s+INTO\s+`?ai_dungeon_step", text, re.I) or re.search(r"DELETE\s+FROM\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file inserts or deletes step rows: only the fix1 rows change')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    for seq, kind in ((59, 'move'), (61, 'wait_clear'), (66, 'move')):
+        old = b_rows.get((0, seq))
+        if old is None or old['kind'] != kind or _scoloscout0_at(old) != SCOLOSCOUT0_OLD_STAND:
+            problems.append(f'red-first: before the migration leg 0 seq {seq} is not the old {kind} stand: '
+                            f'{old and (old["kind"], _scoloscout0_at(old))}')
+        new = got.get((0, seq))
+        if new is None or new['kind'] != kind or _scoloscout0_at(new) != SCOLOSCOUT0_NEW_STAND:
+            problems.append(f'leg 0 seq {seq} is not the new {kind} stand 260.5 140.0 109.9: '
+                            f'{new and (new["kind"], _scoloscout0_at(new))}')
+    stand59 = got.get((0, 59))
+    if stand59 is None or not str(stand59['comment']).startswith('hall patroller first: its stand (scholoscout0 fix1:'):
+        problems.append('leg 0 seq 59 does not carry the fix1 stand comment')
+    for seq, kind in ((60, 'pull'), (62, 'rest'), (63, 'move'), (65, 'move')):
+        if got.get((0, seq)) != b_rows.get((0, seq)):
+            problems.append(f'leg 0 seq {seq} changed although it is not a fix1 row')
+    for key, old in b_rows.items():
+        if key in SCOLOSCOUT0_FIXED_ROWS:
+            continue
+        if got.get(key) != old:
+            problems.append(f'row {key} changed although only fix1 rows change')
+            break
+    if sorted(map(repr, b_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration changes a unit row')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    for want in ("ABS(`x` - 258.133) < 0.05", "ABS(`y` - 135.467) < 0.05", "ABS(`z` - 110.073) < 0.05"):
+        if want not in code:
+            problems.append(f'the stand guards miss {want}')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+def test_scholomance_scoloscout0_group26_pull_1222():
+    """Scholomance leg 0 (TBF #1265, run scholoscout0-1222-0935 fix1, proved live): the group 26 pull (seq 64,
+    entries 10469,10477,10498) fights back at the seq 62 rest point 261.115 119.406: flags 8192 -> 83894272
+    (stand pull, no walk, fight back) and the comment updated. Run 2 pulled and killed the four units there with
+    no death. Red first: before the migration seq 64 has flags 8192 and the old comment; after it the flags and
+    comment change and its point, entries, param, radius and unit rows stay; one guarded transaction, replay is
+    a no-op."""
+    name = os.path.basename(SCHOLO_SCOLOSCOUT0_MIG)
+    if not os.path.exists(SCHOLO_SCOLOSCOUT0_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_SCOLOSCOUT0_MIG, encoding='utf-8').read()
+    b_rows, b_units = final_plan('scholomance', skip=name, upto=name)
+    got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
+    old = b_rows.get((0, 64))
+    if old is None or old['kind'] != 'pull' or str(old['entries']) != '10469,10477,10498' \
+            or int(old['flags']) != SCOLOSCOUT0_OLD_PULL_FLAGS:
+        problems.append(f'red-first: before the migration leg 0 seq 64 is not the 8192 group 26 pull: '
+                        f'{old and (old["kind"], old["entries"], old["flags"])}')
+    new = got.get((0, 64))
+    if new is None or new['kind'] != 'pull' or str(new['entries']) != '10469,10477,10498' \
+            or int(new['flags']) != SCOLOSCOUT0_NEW_PULL_FLAGS:
+        problems.append(f'leg 0 seq 64 is not the 83894272 stand-pull/no-walk/fight-back pull: '
+                        f'{new and (new["kind"], new["entries"], new["flags"])}')
+    elif str(new['comment']) == (old or {}).get('comment') \
+            or 'fought back at the seq 62 rest point 261.115 119.406' not in str(new['comment']):
+        problems.append(f'leg 0 seq 64 comment is not updated for the fight point: {new["comment"]!r}')
+    if old is not None and new is not None:
+        for field in ('x', 'y', 'z', 'radius', 'item', 'param'):
+            if str(new[field]) != str(old[field]):
+                problems.append(f'leg 0 seq 64 changed {field} ({old[field]} -> {new[field]}), only flags and comment change')
+        if old['entries'] != new['entries']:
+            problems.append('leg 0 seq 64 changed entries')
+    for seq in (62, 63, 65):
+        if got.get((0, seq)) != b_rows.get((0, seq)):
+            problems.append(f'leg 0 seq {seq} changed although it is not a fix1 row')
+    for key, old_row in b_rows.items():
+        if key in SCOLOSCOUT0_FIXED_ROWS:
+            continue
+        if got.get(key) != old_row:
+            problems.append(f'row {key} changed although only fix1 rows change')
+            break
+    if sorted(map(repr, b_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration changes a unit row')
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts or counts != (818, 169, 416):
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    for want in ('`flags` = 8192', "`entries` = '10469,10477,10498'", 'ABS(`x` - 232.440) < 0.05',
+                 'ABS(`y` - 141.410) < 0.05'):
+        if want not in code:
+            problems.append(f'the leg 0 seq 64 guard misses {want}')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('a replay of the file changes the plan')
     return problems
 
 
