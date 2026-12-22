@@ -28,6 +28,7 @@ class MageFightClockWiringTest(unittest.TestCase):
         # the only writer of the clock; attack and pull orders (OnCombatStarted) and action selection never touch it
         self.assertEqual(text.count("mageFightClock_.Touch("), 1)
         obs = text[text.index("void PlayerbotAI::ObserveMageFightClock()"):text.index("void PlayerbotAI::OnCombatStarted()")]
+        self.assertLess(obs.index("CLASS_MAGE"), obs.index("GetGroup()"))   # no other class looks through its group
         self.assertIn("ai::MageFightObserved(false, &facts, 1)", obs)
         self.assertIn("kMageFightMemberRange", obs)
         self.assertIn("GetInstanceId()", obs)

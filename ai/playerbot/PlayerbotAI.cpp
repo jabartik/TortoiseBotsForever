@@ -1893,7 +1893,9 @@ bool PlayerbotAI::IsGroupMemberNearInCombat()
 
 void PlayerbotAI::ObserveMageFightClock()
 {
-    if (!bot || !bot->IsInWorld() || !sServerFacade.IsAlive(bot) || !mageFightObserveGate_.Due(WorldTimer::getMSTime()))
+    // Only mages read the clock: nobody else looks through his group for it.
+    if (!bot || bot->GetClass() != CLASS_MAGE || !bot->IsInWorld() || !sServerFacade.IsAlive(bot) ||
+        !mageFightObserveGate_.Due(WorldTimer::getMSTime()))
         return;
 
     bool fight = sServerFacade.IsInCombat(bot);
