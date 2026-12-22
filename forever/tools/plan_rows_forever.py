@@ -98,9 +98,16 @@ def parse_sql(text):
     return out
 
 
-def read_spawns(mp):
+def spawn_list_path(mp, source=False):
+    """The map's spawn list. source=True: the list a plan was first generated from, kept as a fixture when the core moved spawns
+    later (map 2970 on core 0.1.43): the generator rebuilds the shipped file from it, everything else reads today's list."""
+    kept = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'testdata', f'spawns-map{mp}-source.tsv')
+    return kept if source and os.path.exists(kept) else os.path.join(DATA, f'spawns-map{mp}.tsv')
+
+
+def read_spawns(mp, source=False):
     spawns, paths = [], defaultdict(list)
-    with open(os.path.join(DATA, f'spawns-map{mp}.tsv')) as f:
+    with open(spawn_list_path(mp, source)) as f:
         for line in f:
             if line.startswith('#') or not line.strip():
                 continue
@@ -1016,7 +1023,7 @@ def fix_the_drowned_city(steps, units, log):
     if _drowned_city_source_digest(steps, units) != DROWNED_CITY_SOURCE_SHA256:
         raise SystemExit('the_drowned_city export does not match the pinned 912f87fe9 export: refuse to replace an '
                          'edited source route; update the pinned source and the fix together')
-    spawns, paths = read_spawns(2970)
+    spawns, paths = read_spawns(2970, source=True)
     items = [s for s in spawns if s['entry'] not in DROWNED_CITY_SKIP_ENTRIES
              and s['guid'] not in DROWNED_CITY_SKIP_GUIDS]
     n = len(items)
@@ -1731,7 +1738,7 @@ def main():
         plan['source'] = a.source[:64]
     steps = [dict(s) for s in P['ai_dungeon_step'][1]]
     units = [dict(u) for u in P['ai_dungeon_step_unit'][1]] if 'ai_dungeon_step_unit' in P else []
-    spawns, paths = read_spawns(plan['map'])
+    spawns, paths = read_spawns(plan['map'], source=True)
     log = [f"{plan['plan']} (map {plan['map']}): {len(steps)} steps, {len(units)} unit rows in; {len(spawns)} creature spawns on the map"]
 
     if a.from_steps:
