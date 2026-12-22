@@ -3465,8 +3465,18 @@ public:
             if (step.item)
             {
                 c.lootersRead = true;
+                bool anyCopy = false, everyCopyQuest = true;
                 for (Player* member : members)
                 {
+                    if (member->IsAlive() && member->HasQuestForItem(step.item))
+                        c.needers.push_back(std::string(member->GetName()));
+                    if (Loot* loot = body->GetLootForPlayer(member))
+                        for (LootItem const& lootItem : loot->items)
+                            if (lootItem.itemid == step.item && !lootItem.is_looted)
+                            {
+                                anyCopy = true;
+                                everyCopyQuest = everyCopyQuest && lootItem.needs_quest && !lootItem.follow_loot_rules;
+                            }
                     if (!member->IsAlive() || !member->isAllowedToLoot(body))
                         continue;
                     Loot* loot = body->GetLootForPlayer(member);
@@ -3485,6 +3495,7 @@ public:
                         }
                     }
                 }
+                c.questOnly = anyCopy && everyCopyQuest;
             }
             // Each member's OWN path to the body: a bot that can walk there may loot it whatever the lead's path says. A member
             // whose path cannot be read (not in the world) is not named: unread is no verdict. This candidate list

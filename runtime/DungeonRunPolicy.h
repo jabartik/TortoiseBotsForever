@@ -2065,6 +2065,8 @@ struct LootCandFact
     // not read (no verdict).
     bool lootersRead = false;
     std::vector<std::string> looters;
+    bool questOnly = false;            // every copy of the row's item on this body drops only for members with its quest
+    std::vector<std::string> needers;  // the living party members whose quest still wants the row's item (they have not enough of it)
 };
 
 // One party member's read of the task row's step.item: the item's own guid and remaining lifetime, and whether the
@@ -42734,40 +42736,6 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             NextStep(r, kind + ": " + f.carrier + " already carries item " + std::to_string(s.item));
             return;
         }
-        // A loot row for an item that only members with the quest can take: when the read of every corpse that still holds it names
-        // nobody who can take it (no quest, or already carrying it), nobody has to walk to the body and no bot is asked to open it
-        // (the refusal "not close enough to open it" paused such rows); when somebody can, the bot sent is one who can.
-        if (s.kind == PlanStepKind::Loot && s.item && r.lootRefusal.empty() && r.lootTried.empty() && f.lootCandsRead)
-        {
-            bool anyWithItem = false, allRead = true;
-            std::vector<std::string> takers;
-            for (const LootCandFact& c : f.lootCands)
-                if (c.lootable && c.hasItem)
-                {
-                    anyWithItem = true;
-                    allRead = allRead && c.lootersRead;
-                    takers.insert(takers.end(), c.looters.begin(), c.looters.end());
-                }
-            if (anyWithItem && allRead)
-            {
-                auto const lives = [&](const std::string& name)
-                {
-                    for (const MemberFact& m : f.members)
-                        if (m.name == name && !m.frozen && m.yd < 1000.0f)
-                            return true;
-                    return false;
-                };
-                takers.erase(std::remove_if(takers.begin(), takers.end(), [&](const std::string& n) { return !lives(n); }),
-                    takers.end());
-                if (takers.empty())
-                {
-                    NextStep(r, kind + " " + std::to_string(s.entry) + ": nobody needs item " + std::to_string(s.item));
-                    return;
-                }
-                if (std::find(takers.begin(), takers.end(), f.carrier) == takers.end())
-                    r.taskBot = takers.front();
-            }
-        }
         // A loot step is done when any party bot has the item (the quest item of
         // one member is looted by that member, or already was: Uldaman 19z13,
         // Revelosh 7741), before the order and after a refusal.
@@ -42777,6 +42745,53 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             NextStep(r, kind + ": " + (f.itemHolder.empty() ? f.carrier : f.itemHolder) + " already carries item " +
                 std::to_string(s.item));
             return;
+        }
+        // A loot row for a quest-only item (every corpse that holds it drops it only for members with its quest). When no living
+        // member's quest wants it and none is shown a slot of it, nobody has to walk to the body: the row is done, unless a later
+        // row needs the item. When somebody can take it, the bot asked is one who can walk to that body: the round-robin holder,
+        // else the carrier, else the first. Every other item (a group-loot item shows only to its round-robin holder, so no slot
+        // seen is no proof nobody can take it) goes the old way.
+        if (s.kind == PlanStepKind::Loot && s.item && r.lootRefusal.empty() && r.lootTried.empty() && f.lootCandsRead)
+        {
+            auto const lives = [&](const std::string& name)
+            {
+                for (const MemberFact& m : f.members)
+                    if (m.name == name && !m.frozen && m.yd < 1000.0f)
+                        return true;
+                return false;
+            };
+            bool anyWithItem = false, questOnly = true, wanted = false;
+            std::vector<std::string> takers;
+            for (const LootCandFact& c : f.lootCands)
+            {
+                if (!c.lootable || !c.hasItem)
+                    continue;
+                anyWithItem = true;
+                questOnly = questOnly && c.lootersRead && c.questOnly;
+                wanted = wanted || !c.needers.empty();
+                for (const std::string& name : c.looters)
+                {
+                    if (!lives(name))
+                        continue;
+                    wanted = true;
+                    if (std::find(c.unreachableFor.begin(), c.unreachableFor.end(), name) == c.unreachableFor.end())
+                        takers.push_back(name);
+                }
+            }
+            if (anyWithItem && questOnly)
+            {
+                if (!wanted && !LaterStepNeedsItem(r, s.item))
+                {
+                    NextStep(r, kind + " " + std::to_string(s.entry) + ": nobody needs item " + std::to_string(s.item));
+                    return;
+                }
+                auto const takes = [&](const std::string& name)
+                { return std::find(takers.begin(), takers.end(), name) != takers.end(); };
+                if (takes(f.lootTurn))
+                    r.taskBot = f.lootTurn;
+                else if (!takers.empty() && !takes(f.carrier))
+                    r.taskBot = takers.front();
+            }
         }
         // The torch chain row (#1265 step 843): a complete read that shows a holder credits the row; an unclean read is
         // retried once before the order goes out, then reported unreadable.

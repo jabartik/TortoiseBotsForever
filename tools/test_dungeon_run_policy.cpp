@@ -98118,9 +98118,9 @@ static LootCandFact LootCandFactAt(std::uint64_t guid, float x, float y, float z
     return c;
 }
 
-// 1265 (#1245 leftover): a loot row for an item only members with the quest can take. When the read of every corpse that holds the
-// item names nobody who can take it, the row is done with "nobody needs item N" (no walk, no order, no pause); when somebody can, the
-// order goes to one of them, not to the carrier who cannot take it. A corpse whose takers were not read changes nothing.
+// 1265 (#1245 leftover): a loot row for a quest-only item. When no living member's quest wants it, the row is done with "nobody
+// needs item N" (no walk, no order, no pause), unless a later row needs the item. An item that is not quest-only goes the old way even
+// when nobody is shown a slot (group loot). The bot asked is one who can take it and walk to the body.
 static void TestLootRowOnlyQuestMembersCanTake()
 {
     PlanStep loot = LootStepOf9956();
@@ -98132,52 +98132,88 @@ static void TestLootRowOnlyQuestMembersCanTake()
         f.leadY = loot.y;
         f.leadZ = loot.z;
         f.moveReachYd = 150.0f;
-        f.members = {MemberAt("Tanky", loot.x, loot.y, loot.z, 0.0f), MemberAt("Healy", loot.x + 5.0f, loot.y, loot.z, 5.0f)};
+        f.members = {MemberAt("Tanky", loot.x, loot.y, loot.z, 0.0f), MemberAt("Healy", loot.x + 5.0f, loot.y, loot.z, 5.0f),
+            MemberAt("Dps", loot.x + 6.0f, loot.y, loot.z, 6.0f)};
+        f.carrier = "Tanky";
         f.lootCandsRead = true;
         return f;
     };
-    // nobody can take it: done, one note, no order
+    auto const cand = [&](std::vector<std::string> looters)
     {
-        Run r = Start(&plan);
-        Facts f = facts();
         LootCandFact c = LootCandFactAt(0xB1, loot.x + 1.0f, loot.y, loot.z, true);
         c.lootersRead = true;
+        c.questOnly = true;
+        c.looters = looters;
+        c.needers = looters;
+        return c;
+    };
+    auto const orderTo = [&](const char* bot) { return "loot " + GuidArg(0xB1) + " " + bot + " 11885"; };
+    auto const run = [&](Run& r, const LootCandFact& c, const char* turn = "")
+    {
+        Facts f = facts();
+        f.lootTurn = turn;
         f.lootCands = {c};
-        std::string const order = Tick(r, f);
-        CHECK(order.empty() && r.step == 1 && r.state == State::Running);
+        return Tick(r, f);
+    };
+    // nobody needs it: done, one note, no order
+    {
+        Run r = Start(&plan);
+        CHECK(run(r, cand({})).empty() && r.step == 1 && r.state == State::Running);
         CHECK(Has(r.note, "nobody needs item 11885"));
     }
-    // Healy can take it, Tanky (the carrier) cannot: the order goes to Healy
+    // ... the taker who is no member of the party any more counts for nothing
     {
         Run r = Start(&plan);
-        Facts f = facts();
-        LootCandFact c = LootCandFactAt(0xB1, loot.x + 1.0f, loot.y, loot.z, true);
-        c.lootersRead = true;
-        c.looters = {"Healy"};
-        f.lootCands = {c};
-        CHECK(Tick(r, f) == "loot " + GuidArg(0xB1) + " Healy 11885");
-        CHECK(r.step == 0);
+        LootCandFact c = cand({"Gone"});
+        c.needers.clear();
+        run(r, c);
+        CHECK(r.step == 1 && Has(r.note, "nobody needs item 11885"));
     }
-    // the carrier can take it: unchanged; a dead taker is no taker; not read: unchanged
+    // not quest-only (group loot shows it only to the round-robin holder): the old way
     {
         Run r = Start(&plan);
-        Facts f = facts();
-        LootCandFact c = LootCandFactAt(0xB1, loot.x + 1.0f, loot.y, loot.z, true);
-        c.lootersRead = true;
-        c.looters = {"Tanky", "Healy"};
-        f.lootCands = {c};
-        CHECK(Tick(r, f) == "loot " + GuidArg(0xB1) + " Tanky 11885");
+        LootCandFact c = cand({});
+        c.questOnly = false;
+        CHECK(run(r, c) == orderTo("Tanky") && r.step == 0);
+    }
+    // a later row needs the item: never skipped
+    {
+        DungeonPlan two = plan;
+        PlanStep open = Step(PlanStepKind::Open, 1900.0f, -400.0f, -90.0f);
+        open.entry = 174745;
+        open.item = 11885;
+        two.steps.push_back(open);
+        Run r = Start(&two);
+        CHECK(run(r, cand({})) == orderTo("Tanky") && r.step == 0);
+    }
+    // a member's quest wants it, but no slot is shown to him: not skipped
+    {
+        Run r = Start(&plan);
+        LootCandFact c = cand({});
+        c.needers = {"Healy"};
+        CHECK(run(r, c) == orderTo("Tanky") && r.step == 0);
+    }
+    // Healy can take it, the carrier cannot: the order goes to Healy; the carrier who can is kept
+    {
+        Run r = Start(&plan);
+        CHECK(run(r, cand({"Healy"})) == orderTo("Healy"));
         Run q = Start(&plan);
-        Facts g = facts();
-        c.looters = {"Gone"};
-        g.lootCands = {c};
-        Tick(q, g);
-        CHECK(q.step == 1 && Has(q.note, "nobody needs item 11885"));
-        Run u = Start(&plan);
-        Facts h = facts();
+        CHECK(run(q, cand({"Tanky", "Healy"})) == orderTo("Tanky"));
+    }
+    // one who cannot walk to the body is not asked; the round-robin holder is asked first
+    {
+        Run r = Start(&plan);
+        LootCandFact c = cand({"Healy", "Dps"});
+        c.unreachableFor = {"Healy"};
+        CHECK(run(r, c) == orderTo("Dps"));
+        Run q = Start(&plan);
+        CHECK(run(q, cand({"Healy", "Dps"}), "Dps") == orderTo("Dps"));
+    }
+    // not read: unchanged
+    {
+        Run r = Start(&plan);
         LootCandFact unread = LootCandFactAt(0xB1, loot.x + 1.0f, loot.y, loot.z, true);
-        h.lootCands = {unread};
-        CHECK(Tick(u, h) == "loot " + GuidArg(0xB1) + " Tanky 11885");
+        CHECK(run(r, unread) == orderTo("Tanky"));
     }
 }
 
