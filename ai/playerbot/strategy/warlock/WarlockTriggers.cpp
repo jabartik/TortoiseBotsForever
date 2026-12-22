@@ -909,7 +909,6 @@ public:
         facts.isBot = memberAi != nullptr;
         if (!memberAi)
             return false;
-        facts.hasItemCheat = memberAi->HasCheat(BotCheatMask::item);
         facts.holdsHealthstone =
             memberAi->GetAiObjectContext()->GetValue<uint32>("item count", "healthstone")->Get() > 0;
         facts.canUseStone = stone && member->CanUseItem(stone) == EQUIP_ERR_OK;

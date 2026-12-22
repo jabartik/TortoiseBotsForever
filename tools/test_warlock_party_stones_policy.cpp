@@ -99,8 +99,6 @@ static void TestRecipient()
     CHECK(!IsHealthstoneRecipient(x));
     x = r; x.canUseStone = false;
     CHECK(!IsHealthstoneRecipient(x));
-    x = r; x.hasItemCheat = true;
-    CHECK(!IsHealthstoneRecipient(x));
     x = r; x.distance = 60.0f;
     CHECK(!IsHealthstoneRecipient(x));
     x = r; x.sameMap = false;

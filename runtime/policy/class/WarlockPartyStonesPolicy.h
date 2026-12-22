@@ -100,7 +100,6 @@ struct HealthstoneRecipientFacts
     bool inCombat = false;
     bool inGroup = false;
     bool sameMap = true;
-    bool hasItemCheat = false;
     bool holdsHealthstone = false;
     bool canUseStone = true;
     float distance = 0.0f;
@@ -113,7 +112,7 @@ inline bool IsHealthstoneRecipient(HealthstoneRecipientFacts const& facts)
 {
     if (!facts.isBot || facts.isWarlock || !facts.alive || facts.inCombat)
         return false;
-    if (!facts.inGroup || !facts.sameMap || facts.hasItemCheat)
+    if (!facts.inGroup || !facts.sameMap)
         return false;
     if (facts.holdsHealthstone || !facts.canUseStone)
         return false;
