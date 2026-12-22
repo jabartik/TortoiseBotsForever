@@ -506,10 +506,12 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
 
 bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)
 {
-    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld() || !bot->IsInCombat())
+    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld())
         return false;
     if (PlayerbotAI::IsTank(bot, true))
     {
+        if (!bot->IsInCombat())
+            return false;
         // The tank is never walked back, but a chase it already runs (a unit inside the chase edge that then moved off, the
         // tank staying in melee reach so its reach never asks again) ends once the unit stands past the edge (#949 review).
         MotionMaster& mm = *bot->GetMotionMaster();
@@ -538,6 +540,9 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
     StandPullSuperviseFacts facts;
     uint64_t tankTarget = 0;
     if (!TortoiseBots::run::StandLeashOfMember(bot, leash, facts.reach.tankFighting, tankTarget))
+        return false;
+    // #1265: a member not in combat himself is read too while the party's pull is under way.
+    if (!StandPullSupervisesMember(bot->IsInCombat(), facts.reach.tankFighting))
         return false;
     leash.on = true;
     StandPullReachFacts& reach = facts.reach;

@@ -50,8 +50,9 @@ namespace ai
     struct StandPullLeash;
     bool StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, bool standLeash,
         StandPullLeash const& leash, bool tankFighting, uint64_t tankTarget);
-    // #945 r5: the per-tick supervision of the same leash (StandPullLeashWalkBack): true when the member (never the tank) is past
-    // the leash's edge in the stand-pull fight and a point move to (wx, wy, wz) inside the edge is due, at most once per
+    // #945 r5: the per-tick supervision of the same leash (StandPullLeashWalkBack), for a member in combat or with the pull under
+    // way (StandPullSupervisesMember): true when the member
+    // (never the tank) is past the leash's edge and a point move to (wx, wy, wz) inside the edge is due, at most once per
     // kStandPullWalkBackMs a member. Called from the host's engine tick (TbOrders.cpp SuperviseStandLeash).
     bool StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz);
     // dmn-r9c: the stand-pull leash's read of the party's pull window (StandPullSafeDistanceWalkOff / StandPullHealerPassesWait):

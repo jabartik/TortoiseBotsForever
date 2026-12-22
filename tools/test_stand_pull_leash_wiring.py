@@ -47,6 +47,18 @@ class StandPullLeashWiringTest(unittest.TestCase):
         fn = body(ORDERS, "void BeforeEngineTick(Player* bot, PlayerbotAI* ai)", "\n}\n")
         self.assertIn("SuperviseStandLeash(bot, ai);", fn)
 
+    def test_walk_back_reads_a_member_out_of_combat_while_the_pull_is_under_way(self):
+        # #1265: the member's own combat no longer gates the supervision; only the tank's chase end needs its combat.
+        fn = body(REACH, "bool ai::StandPullLeashSupervise(")
+        self.assertIn("if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld())", fn)
+        tank = fn.index("if (PlayerbotAI::IsTank(bot, true))")
+        read = fn.index("StandLeashOfMember(bot, leash, facts.reach.tankFighting, tankTarget)")
+        rule = fn.index("if (!StandPullSupervisesMember(bot->IsInCombat(), facts.reach.tankFighting))")
+        self.assertEqual(fn[:read].count("!bot->IsInCombat()"), 1)
+        self.assertLess(tank, fn.index("if (!bot->IsInCombat())"))
+        self.assertLess(read, rule)
+        self.assertLess(rule, fn.index("StandPullLeashWalkBack("))
+
     def test_walk_back_needs_a_point_that_sees_the_target(self):
         fn = body(REACH, "bool ai::StandPullLeashSupervise(")
         self.assertIn("StandPullPointSees(bot, target, wx, wy, wz)", fn)
