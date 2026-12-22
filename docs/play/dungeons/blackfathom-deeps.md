@@ -2,7 +2,7 @@
 id: play-dungeons-blackfathom-deeps
 title: Blackfathom Deeps Guide
 category: play
-summary: The proven Blackfathom Deeps route for the run leader, with its seven legs, 142 pulls, five bosses, the shrine event, the level-26 full-run proof, its keys, its known gaps and its limits.
+summary: "The Blackfathom Deeps route for the run leader, with its seven legs, 142 pulls, five bosses, the shrine event, the level-26 full run, its keys, its known gaps and its limits."
 tags: [guide, dungeon, blackfathom-deeps, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,16 +15,14 @@ dungeon: Blackfathom Deeps
 order: 12
 reference_order: 4
 level: 26
-proof: full run
-proof_date: 2026-12-15
-proof_note: "Old Serra'kis left alone"
-players_blurb: "The proven route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 proof's known gaps and limits."
-guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, proven at level 26"
+status: "Full run to the end on 2026-12-15 at level 26: 0 wipes, 0 pauses, 0 helps, 1 death. Old Serra'kis is left out."
+players_blurb: "The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits."
+guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26"
 ---
 
 # Blackfathom Deeps Guide
 
-Blackfathom Deeps is map 48. The `blackfathom_deeps` plan is proven end to end: a full self-driven run finished all
+Blackfathom Deeps is map 48. The `blackfathom_deeps` plan reached its end in a full self-driven run: it finished all
 388 steps and all 142 pulls, killed Ghamoo-ra, Lady Sarevess, Gelihast, Twilight Lord Kelris and Aku'mai, with 0
 wipes, 0 pauses, 0 helps and 0 assertions, and one member death at step 350. The tank never died. Old Serra'kis is left
 alone, not killed. The run needs the swimmer-bring run fix (it ships with this release).
@@ -109,7 +107,7 @@ end note as a kill. This proof killed all five boss steps.
 ## Known gaps
 
 - **The Twilight Elementalist pull at step 350 is the proof's one death.** Step 350 (leg 5) is a Twilight Elementalist
-  (4814) pull. The full run cleared the pull, finished all 388 steps with no wipe, no pause and no help, and the tank
+  (4814) pull. The full run finished the pull, finished all 388 steps with no wipe, no pause and no help, and the tank
   stayed alive.
 - **Old Serra'kis is left alone.** He stands on the pool floor 6-18 yd below the surface, out of reach from the
   surface, and no gate or key needs him. Leg 4 stays on the dry ledge and has no boss step for him; he is left alive,
@@ -150,7 +148,7 @@ end note as a kill. This proof killed all five boss steps.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-15 | level 26 | CLEAN: plan done end to end: 388 of 388 steps, 142 of 142 pulls, Ghamoo-ra (4887), Lady Sarevess (4831), Gelihast (6243), Twilight Lord Kelris (4832) and Aku'mai (4829) dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, 1 member death (step 350, leg 5, a Twilight Elementalist 4814), the tank alive throughout, 6196 seconds (about 103 minutes). Old Serra'kis (4830) left alone. |
+| Full run, 2026-12-15 | level 26 | Plan done end to end: 388 of 388 steps, 142 of 142 pulls, Ghamoo-ra (4887), Lady Sarevess (4831), Gelihast (6243), Twilight Lord Kelris (4832) and Aku'mai (4829) dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, 1 member death (step 350, leg 5, a Twilight Elementalist 4814), the tank alive throughout, 6196 seconds (about 103 minutes). Old Serra'kis (4830) left alone. |
 
 ## The keys the proof used
 
