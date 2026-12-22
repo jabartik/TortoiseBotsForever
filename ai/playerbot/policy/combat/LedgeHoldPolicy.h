@@ -167,7 +167,7 @@ namespace ai
         // by a step on the way: it may use the strip down to the same margin the net ends at (kLedgeHoldRouteMarginYd), not only
         // as far out as he stands now.
         if (here < 0.0f && !remaining.empty() && !LedgeHoldBeyond(l, remaining.back().x, remaining.back().y))
-            farthest = -kLedgeHoldRouteMarginYd;
+            farthest = std::min(farthest, -kLedgeHoldRouteMarginYd); // never stricter than the mover's own 0.5 yd allowance
         for (LedgeHoldXY const& p : remaining)
             if (LedgeHoldSignedYd(l, p.x, p.y) <= farthest)
                 return true;

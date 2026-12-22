@@ -113057,6 +113057,8 @@ static void TestLedgeHoldV3RouteCrossesTheLine()
         CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, true, false, at({{5.0f, -3.2f}, {5.0f, 4.0f}})));   // dips past the -3 margin: stopped
         CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, -0.4f, true, false, at({{5.0f, -2.0f}, {5.0f, -1.0f}}))); // ends past the line: the old rule
         CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, 0.1f, true, false, at({{5.0f, -2.0f}, {5.0f, 4.0f}})));    // on the safe side: unchanged
+        // ... and one who already stands near the margin keeps his own 0.5 yd: from -2.8 a way in that dips to -3.1 goes on.
+        CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, -2.8f, true, false, at({{5.0f, -3.1f}, {5.0f, 4.0f}})));
         // The pet recall: owner at -0.6, pet at +2 in a valid slot: following the owner is itself a way over the line, so the pet holds.
         CHECK(!ai::LedgeHoldPetRecallAllowed(flatNet, 5.0f, 2.0f, 5.0f, -0.6f));
         CHECK(ai::LedgeHoldPetRecallAllowed(flatNet, 5.0f, 2.0f, 5.0f, 3.0f));                         // an owner on the safe side: the recall goes out
