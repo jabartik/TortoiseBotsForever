@@ -7747,6 +7747,7 @@ BRD_MOIRA_OWNER = os.path.join(ROOT, 'sql', 'world', '2026_12_22_10_tortoisebots
 BRD_BRDSEG310 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_06_tortoisebots_plan_blackrock_depths_brdseg310_stand_pulls.sql')
 BRD_GROUP46 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_11_tortoisebots_plan_blackrock_depths_brdgroup46_plain_pull.sql')
 BRD_LOREGRAIN = os.path.join(ROOT, 'sql', 'world', '2026_12_22_15_tortoisebots_plan_blackrock_depths_loregrain_row.sql')
+SL_G26_STAND = os.path.join(ROOT, 'sql', 'world', '2026_12_22_16_tortoisebots_plan_stratholme_live_group26_stand.sql')
 SCHOLO_STUDENTS_ROOM = os.path.join(ROOT, 'sql', 'world', '2026_12_22_13_tortoisebots_plan_scholomance_scholovectus2_students_room.sql')
 ST_MAGMA_WAY = os.path.join(ROOT, 'sql', 'world', '2026_12_22_12_tortoisebots_plan_the_shapers_terrace_shaperfull7_magma_dry_way.sql')
 
@@ -20462,8 +20463,8 @@ def test_stratholme_live_full6b_fix1_patroller():
     if not os.path.exists(mig):
         return [f'{SL_FULL6B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
-    rows, units = final_plan('stratholme_live')
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,), upto=mig)
+    rows, units = final_plan('stratholme_live', upto=mig)   # as this migration leaves it
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -20514,8 +20515,8 @@ def test_stratholme_live_full6b_fix2_rest():
     if not os.path.exists(mig):
         return [f'{SL_FULL6B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
-    rows, units = final_plan('stratholme_live')
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,), upto=mig)
+    rows, units = final_plan('stratholme_live', upto=mig)   # as this migration leaves it
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -20568,8 +20569,8 @@ def test_stratholme_live_full6b_fix3_group26_first():
     if not os.path.exists(mig):
         return [f'{SL_FULL6B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
-    rows, units = final_plan('stratholme_live')
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,), upto=mig)
+    rows, units = final_plan('stratholme_live', upto=mig)   # as this migration leaves it
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -37316,6 +37317,44 @@ def test_blackrock_depths_loregrain_row_1265():
     return problems
 
 
+def test_stratholme_live_group26_stand_range_1312():
+    """TBF #1312: every standing unit of pull group 26 (seq 188 and its second row 204) is within 28.5 yd of the stand
+    row before it. Red first: at 3606 -3084 the 10420 is 29.26 yd off."""
+    problems = []
+    final, final_units = final_plan('stratholme_live')
+    for pull in (188, 204):
+        stand = final[(0, pull - 1)]
+        for u in final_units:
+            if int(u['leg']) != 0 or int(u['seq']) != pull:
+                continue
+            d = math.dist((float(stand['x']), float(stand['y'])), (float(u['x']), float(u['y'])))
+            if d > 28.5:
+                problems.append(f"leg 0 seq {pull}: {u['entry']} is {d:.2f} yd from the stand of seq {pull - 1}")
+    if not os.path.exists(SL_G26_STAND):
+        return problems + [f'{os.path.basename(SL_G26_STAND)} is missing']
+    name = os.path.basename(SL_G26_STAND)
+    text = open(SL_G26_STAND, encoding='utf-8').read()
+    base, base_units = final_plan('stratholme_live', upto=os.path.join(ROOT, 'sql', 'world', SL_FULL6B))
+    rows, units = final_plan('stratholme_live', upto=SL_G26_STAND)
+    if sorted(k for k in rows if rows[k] != base.get(k)) != [(0, 187), (0, 203)] or len(rows) != len(base):
+        problems.append('rows other than leg 0 seq 187 and 203 changed')
+    if sorted(map(repr, units)) != sorted(map(repr, base_units)):
+        problems.append('a unit row changed')
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for x in rows.values() if x['kind'] == 'pull'), len(units))
+    if header_counts(SL_G26_STAND, 'stratholme_live') != counts:
+        problems.append('the migration header counts are not the plan counts')
+    again, again_units = apply_migration(rows, units, text, 'stratholme_live', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in base.items()}
+    wrong[(0, 187)]['x'] = 3600.0
+    wrong[(0, 203)]['x'] = 3600.0
+    got, _ = apply_migration(wrong, base_units, text, 'stratholme_live', source=name)
+    if got != wrong:
+        problems.append('a changed stand point is not refused')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -38550,6 +38589,7 @@ def main():
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
                       ('blackrock_depths Loregrain row 1265', test_blackrock_depths_loregrain_row_1265),
+                      ('stratholme_live group 26 stand range 1312', test_stratholme_live_group26_stand_range_1312),
                       ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
