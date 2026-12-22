@@ -7092,6 +7092,7 @@ BRD_BRDSEG470 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_00_tortoisebots_p
 BRD_BRDSEG470_RESTORE = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdseg470_s473_restore.sql')
 BRD47_MERGED = os.path.join(ROOT, 'sql', 'world', '2026_12_22_02_tortoisebots_plan_blackrock_depths_brd47_merged_plan.sql')
 BRD_BRDSCOUT500 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_03_tortoisebots_plan_blackrock_depths_brdscout500_live_fixes.sql')
+BRD_BRDSEG310 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_06_tortoisebots_plan_blackrock_depths_brdseg310_stand_pulls.sql')
 
 BRD_BRDSCOUT330_FULL47 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdscout330_full47.sql')
 
@@ -8203,8 +8204,8 @@ def test_blackrock_depths_brd47_merged_plan_1222():
         return [f'{os.path.basename(BRD47_MERGED)} is missing']
     name = os.path.basename(BRD47_MERGED)
     text = open(BRD47_MERGED, encoding='utf-8').read()
-    base, base_units = final_plan('blackrock_depths', skip=name)
-    rows, units = final_plan('blackrock_depths')
+    base, base_units = final_plan('blackrock_depths', skip=name, upto=BRD47_MERGED)
+    rows, units = final_plan('blackrock_depths', upto=BRD47_MERGED)
     base_pulls = sum(1 for r in base.values() if r['kind'] == 'pull')
     if (len({k[0] for k in base}), len(base), base_pulls, len(base_units)) != (10, 951, 253, 959):
         problems.append('red-first: the plan before the merged migration is not the old 951 / 253 / 959 plan')
@@ -34694,6 +34695,8 @@ def main():
                       ('blackrock_depths brdscout500 step 620 move 24 1222', test_blackrock_depths_brdscout500_s620_move24_1222),
                       ('blackrock_depths brdscout500 step 620 move 25 1222', test_blackrock_depths_brdscout500_s620_move25_1222),
                       ('blackrock_depths brdscout500 step 620 pull order 1222', test_blackrock_depths_brdscout500_s620_pull_order_1222),
+                      ('blackrock_depths brdseg310 stand pulls 1222', test_blackrock_depths_brdseg310_stand_pulls_1222),
+                      ('blackrock_depths brdseg310 shape 1222', test_blackrock_depths_brdseg310_shape_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
@@ -36552,6 +36555,163 @@ def test_blackrock_depths_brdscout500_s620_pull_order_1222():
                 problems.append(f'leg 5 seq {new_seq} unit row {nu["idx"]} is not the old seq {old_seq} row')
                 break
     _brdscout500_structure(problems, name, text, base, base_units, rows, units)
+    return problems
+
+
+# Blackrock Depths leg 1 seq 236-269 (steps 310-343): the stand pulls of brdseg310 (design by WaterysAI and the lead).
+BRDSEG310_FLAGS = 83894272   # stand pull 8192 + NoWalk 16777216 + FightBack 67108864
+# seq: (entries, stand x, y, unit rows, radius, param); the stand is the exact move one row above, the fight point four above
+BRDSEG310_PULLS = {
+    247: ('8895,8893', 620.0, 66.0, 4, 7.0, 0),
+    252: ('8893,8895,8894', 627.0, 70.0, 5, 11.0, 0),
+    256: ('8893,8895,8894', 611.0, 32.0, 5, 10.0, 0),
+    260: ('8894,8895', 618.0, -1.0, 3, 6.0, 0),
+    265: ('8921', 625.0, -35.0, 3, 8.0, 0),
+    269: ('8892,8894,8895,8893', 635.0, -51.0, 5, 9.0, 30),
+}
+
+
+def _brdseg310():
+    name = os.path.basename(BRD_BRDSEG310)
+    text = open(BRD_BRDSEG310, encoding='utf-8').read() if os.path.exists(BRD_BRDSEG310) else ''
+    base, base_units = final_plan('blackrock_depths', upto=BRD_BRDSCOUT500)
+    rows, units = final_plan('blackrock_depths', upto=BRD_BRDSEG310)   # without the file this is the plan before it: red
+    return name, text, base, base_units, rows, units
+
+
+def test_blackrock_depths_brdseg310_stand_pulls_1222():
+    """Blackrock Depths leg 1 seq 236-269 (steps 310-343, TBF #1265), PROVED LIVE twice on 2026-12-22 (run
+    brdseg310-1222-1408, tries 1 and 2, steps 310-343: 0 deaths, 0 wipes, 0 pauses each; lowest party health 47 % and 18 %;
+    several fights were not fought at the planned fight-back point). Six stand pulls (seq 247, 252, 256, 260, 265, 269) each take a fight point
+    move, a full rest at it, an exact stand move and a pull with flags 83894272 (stand pull + NoWalk + FightBack), the
+    listed unit rows of the pull, every one within 27 yd of the stand (group 46: way clearance param 30). Red first:
+    before the migration leg 1 has 369 rows and seq 247 is the group 8 stand move 623 -30 -73.87. Group 46 (seq 269) is a
+    patrol whose units walk in from far off, so only its unit count and entries are checked, not their distance."""
+    problems = []
+    if not os.path.exists(BRD_BRDSEG310):
+        problems.append(f'{os.path.basename(BRD_BRDSEG310)} is missing')
+    name, text, base, base_units, rows, units = _brdseg310()
+    old = base.get((1, 247))
+    if old is None or old['kind'] != 'move' or abs(float(old['x']) - 623.0) > 0.001 or abs(float(old['y']) + 30.0) > 0.001 \
+            or len([k for k in base if k[0] == 1]) != 369:
+        problems.append(f'red-first: before the migration leg 1 seq 247 is {old!r} (369 leg 1 rows expected), not the old 623 -30 move')
+    for seq, (entries, sx, sy, n_units, radius, param) in sorted(BRDSEG310_PULLS.items()):
+        r = rows.get((1, seq))
+        if r is None or r['kind'] != 'pull' or str(r['entries']) != entries or int(r['flags']) != BRDSEG310_FLAGS \
+                or abs(float(r['radius']) - radius) > 0.001 or int(r['param']) != param:
+            problems.append(f'leg 1 seq {seq} is {r!r}, not the stand pull of {entries} (r{radius:g}, param {param})')
+            continue
+        stand, rest, fight = rows.get((1, seq - 1)), rows.get((1, seq - 2)), rows.get((1, seq - 3))
+        if stand is None or stand['kind'] != 'move' or abs(float(stand['x']) - sx) > 0.001 or abs(float(stand['y']) - sy) > 0.001:
+            problems.append(f'leg 1 seq {seq - 1} is not the exact stand move {sx} {sy}: {stand!r}')
+        if rest is None or rest['kind'] != 'rest' or int(rest['flags']) != 1048576 or fight is None or fight['kind'] != 'move' \
+                or any(abs(float(rest[c]) - float(fight[c])) > 0.001 for c in ('x', 'y', 'z')):
+            problems.append(f'leg 1 seq {seq - 2}/{seq - 3} are not the full rest at the fight point: {rest!r} {fight!r}')
+        mine = sorted((u for u in units if int(u['leg']) == 1 and int(u['seq']) == seq), key=lambda u: int(u['idx']))
+        if len(mine) != n_units or [int(u['idx']) for u in mine] != list(range(n_units)):
+            problems.append(f'leg 1 seq {seq} holds {len(mine)} unit rows, not {n_units}')
+        for u in mine:
+            d = ((float(u['x']) - float(r['x'])) ** 2 + (float(u['y']) - float(r['y'])) ** 2) ** 0.5
+            d_stand = ((float(u['x']) - sx) ** 2 + (float(u['y']) - sy) ** 2) ** 0.5
+            if str(u['entry']) not in entries.split(',') or (seq != 269 and d_stand > 27.0):
+                problems.append(f'leg 1 seq {seq} unit {u["idx"]} entry {u["entry"]} is {d_stand:.1f} yd from the stand (max 27)')
+    # the two plain leftover rows catch the units out of shot (Medic 8894; two Soldiers 8893), skipped when dead
+    for seq, entries in ((248, '8894'), (261, '8893')):
+        r = rows.get((1, seq))
+        if r is None or r['kind'] != 'pull' or str(r['entries']) != entries or int(r['flags']) != 0:
+            problems.append(f'leg 1 seq {seq} is {r!r}, not the plain leftover pull of {entries}')
+    # the Fireguard and group 2 rows (steps 310-313) and the 8910 patrol stand (seq 242-243)
+    f = rows.get((1, 237))
+    if f is None or f['kind'] != 'pull' or str(f['entries']) != '8910' or int(f['flags']) != 16785408:
+        problems.append(f'leg 1 seq 237 is {f!r}, not the 8910 Fireguard pull with flags 16785408')
+    g2 = rows.get((1, 239))
+    if g2 is None or g2['kind'] != 'pull' or str(g2['entries']) != '8921' or int(g2['flags']) != 16785408:
+        problems.append(f'leg 1 seq 239 is {g2!r}, not the group 2 pull of 8921 with flags 16785408')
+    p = rows.get((1, 243))
+    if p is None or p['kind'] != 'pull' or str(p['entries']) != '8910' or int(p['flags']) != BRDSEG310_FLAGS:
+        problems.append(f'leg 1 seq 243 is {p!r}, not the 8910 patrol stand pull')
+    return problems
+
+
+def test_blackrock_depths_brdseg310_shape_1222():
+    """Blackrock Depths leg 1 (TBF #1265, brdseg310 stand pulls): only leg 1 seq 236 onward changes. Old seq 236-250
+    (15 steps, 21 unit rows) are replaced by 34 new step rows and 31 unit rows; old seq 251-368 (118 steps, 39 unit rows)
+    move up by 19 unchanged; every other leg and leg 1 seq 0-235 stay as they were. Counts 972 steps, 257 pull groups, 969
+    unit rows (header the same). One transaction, no seq UPDATE, guarded on the exact old and new rows, temporary tables
+    LIKE or utf8mb4_unicode_ci, idempotent, refused on a changed row. Leg 3 seq 3 and 4 still list the two east packs
+    that leg 1 seq 252 and 256 now claim (same spawns): kept on purpose for the respawn-pull code, named here."""
+    problems = []
+    if not os.path.exists(BRD_BRDSEG310):
+        problems.append(f'{os.path.basename(BRD_BRDSEG310)} is missing')
+    name, text, base, base_units, rows, units = _brdseg310()
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 972, 257, 969):
+        problems.append(f'plan counts are {counts}, not (10, 972, 257, 969)')
+    if os.path.exists(BRD_BRDSEG310) and header_counts(BRD_BRDSEG310, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    for key in sorted(set(base) | set(rows)):
+        if key[0] == 1 and key[1] >= 236:
+            continue
+        if base.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 1 seq 236 onward change')
+            break
+    moved = 0
+    for (leg, seq), row in base.items():
+        if leg == 1 and seq >= 251:
+            want = dict(row)
+            want['seq'] = seq + 19
+            moved += 1
+            if rows.get((1, seq + 19)) != want:
+                problems.append(f'old leg 1 seq {seq} did not move to {seq + 19} unchanged')
+                break
+    if moved != 118:
+        problems.append(f'{moved} old leg 1 rows from seq 251, not 118')
+    def keyed(us, lo, hi, shift=0):
+        return sorted((int(u['seq']) + shift, int(u['idx']), u['entry'], u['x'], u['y'], u['z'], u['role'], u['comment'])
+                      for u in us if int(u['leg']) == 1 and lo <= int(u['seq']) <= hi)
+    if keyed(base_units, 251, 9999, 19) != keyed(units, 270, 9999):
+        problems.append('the unit rows of old leg 1 seq 251-368 did not move up by 19 unchanged')
+    if keyed(base_units, 0, 235) != keyed(units, 0, 235):
+        problems.append('a leg 1 unit row below seq 236 changed')
+    other = lambda us: sorted(map(repr, (u for u in us if int(u['leg']) != 1)))
+    if other(base_units) != other(units):
+        problems.append('a unit row of another leg changed')
+    # the double claim: leg 3 seq 3 and 4 name the same spawns as leg 1 seq 252 and 256 (kept; they match nothing now)
+    for l3seq, l1seq in ((3, 252), (4, 256)):
+        a = sorted((u['entry'], u['x'], u['y'], u['z']) for u in units if int(u['leg']) == 3 and int(u['seq']) == l3seq)
+        b = sorted((u['entry'], u['x'], u['y'], u['z']) for u in units if int(u['leg']) == 1 and int(u['seq']) == l1seq)
+        if not a or a != b or (3, l3seq) not in rows:
+            problems.append(f'leg 3 seq {l3seq} no longer lists the same units as leg 1 seq {l1seq} (the named double claim)')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'UPDATE\s+`?ai_dungeon_step', code, re.I):
+        problems.append('the migration UPDATEs a step table; the leg is rewritten by delete and insert')
+    for want in ('JOIN brd310_old0', 'JOIN brd310_old1', 'JOIN brd310_new0', 'JOIN brd310_new1', '@brd310_ok', '@brd310_new'):
+        if want not in code:
+            problems.append(f'the migration guard misses {want}')
+    for ddl in re.findall(r'CREATE TEMPORARY TABLE[^;]+;', code, re.S | re.I):
+        if 'utf8mb4_unicode_ci' not in ddl and 'LIKE' not in ddl.upper():
+            problems.append('a temporary table is created without LIKE or utf8mb4_unicode_ci')
+            break
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    if text:
+        got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+        if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+            problems.append('the migration run on the base plan does not give the final plan')
+        again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+        if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+            problems.append('the migration is not idempotent: a second run changes rows')
+        wrong = {k: dict(v) for k, v in base.items()}
+        wrong[(1, 236)]['x'] = 1.0
+        try:
+            apply_migration(wrong, base_units, text, 'blackrock_depths', source=name)
+        except ValueError:
+            pass
+        else:
+            problems.append('the migration is not guarded: it applied on a changed committed row')
     return problems
 
 
