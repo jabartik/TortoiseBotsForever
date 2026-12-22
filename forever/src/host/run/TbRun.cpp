@@ -161,6 +161,37 @@ std::vector<PendingStandPullHoldNote>& PendingStandPullHoldNotes()
     return notes;
 }
 
+// The ledge hold's refusals (NoteLedgeHold, #1265): same map-thread-only append, drained by the world tick into the member's run
+// ring as the `ledge-hold` event. The throttle (one per member and source per ai::kLedgeHoldEventThrottleMs) is applied where the note is
+// queued, under the same mutex.
+struct PendingLedgeHoldNote
+{
+    ObjectGuid member;
+    std::string name;
+    std::string source;
+    uint32 targetEntry = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+std::mutex& LedgeHoldNoteMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
+std::vector<PendingLedgeHoldNote>& PendingLedgeHoldNotes()
+{
+    static std::vector<PendingLedgeHoldNote> notes;
+    return notes;
+}
+
+// The last `ledge-hold` event queued per member AND source ("<guid counter>:<source>" -> game time ms), under LedgeHoldNoteMutex.
+std::unordered_map<std::string, uint32>& LedgeHoldNoteLast()
+{
+    static std::unordered_map<std::string, uint32> last;
+    return last;
+}
+
 // pulls = the pull steps of the plan; done = the pull steps the run has passed (an index below the current step, all of them once the run is done by reaching the plan's end, not when it was stopped) that
 // it did not record as skipped, deferred or given up (the Run's own lists), so a pull the run left uncleared is not counted done.
 void CountPulls(RunRec const& rec, uint32& pulls, uint32& done)
@@ -3433,6 +3464,36 @@ void DrainInterruptNotes()
     }
 }
 
+// The world-tick half of NoteLedgeHold: each queued refusal is written to its member's run ring as a `ledge-hold` event, on the
+// thread that owns the table. The event's unit is the refused target's entry.
+void DrainLedgeHoldNotes()
+{
+    std::vector<PendingLedgeHoldNote> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingLedgeHoldNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (PendingLedgeHoldNote const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs)
+                continue;
+            if (rec->leader != note.member && !rec->bound.count(note.member))
+                continue;
+            char where[96];
+            std::snprintf(where, sizeof(where), "(%.1f, %.1f, %.1f)", note.x, note.y, note.z);
+            NoteWithUnit(*rec, nowMs, "ledge-hold", int32(rec->run.step), int32(note.targetEntry),
+                "member=" + note.name + " source=" + note.source + " target=" + std::to_string(note.targetEntry) + " end=" + where);
+            break;
+        }
+    }
+}
+
 // The world-tick half of NoteStandPullHold: the report goes onto the tank's run here, on the thread that owns the table, and the
 // run's own tick decides it AFTER the policy refreshed the leash's clocks (ActOnStandPullHoldStall) with that tick's damage and
 // engaged units. Pausing here read the fight as it stood before the refresh, so a unit that came or was hurt in between paused the
@@ -3474,6 +3535,7 @@ void Update(uint32 diffMs)
     {
         perfguard::ScopedWork perfDrainNotes("pass", "run", "drain-notes");
         DrainInterruptNotes();
+        DrainLedgeHoldNotes();
         DrainStandPullHoldNotes();
     }
     static uint32 accumulatedMs = 0;
@@ -4718,7 +4780,9 @@ bool LedgeHoldOfMember(Player* member, ai::LedgeHold& out)
     for (auto const& entry : Table())
     {
         RunRec* rec = entry.second.get();
-        if (!rec || Ended(*rec) || rec->run.state != State::Running)
+        // Running, or paused on the row (the 90 s pause must not disarm the hold in the middle of the fight): a resume, a skip or a
+        // stop moves the row on.
+        if (!rec || Ended(*rec) || (rec->run.state != State::Running && rec->run.state != State::Paused))
             continue;
         if (rec->leader != guid && !rec->bound.count(guid))
             continue;
@@ -4744,11 +4808,60 @@ bool LedgeHoldOfMember(Player* member, ai::LedgeHold& out)
         Player* const lead = ObjectAccessor::GetPlayer(*member, rec->leader);
         bool const leadInCombat = lead && lead->IsAlive() && lead->IsInCombat();
         bool const memberInCombat = member->IsInCombat();
-        if (!ai::LedgeHoldArmed(rec->run.state == State::Running, IsPlayerLed(*rec), allBots, leadInCombat, memberInCombat))
+        if (!ai::LedgeHoldArmed(true, IsPlayerLed(*rec), allBots, leadInCombat, memberInCombat))
             continue;
         ai::LedgeHold hold;
         if (!ai::LedgeHoldFromText(step->ledge, hold))
             continue;
+        hold.rowZ = step->z;
+        hold.rowZKnown = true;
+        out = hold;
+        return true;
+    }
+    return false;
+}
+
+bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& out)
+{
+    out = ai::LedgeHold();
+    if (!tuning::LedgeHoldOn() || !member || !member->IsInWorld())
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        // Running, or paused on the row (the 90 s pause must not disarm the hold in the middle of the fight): a resume, a skip or a
+        // stop moves the row on.
+        if (!rec || Ended(*rec) || (rec->run.state != State::Running && rec->run.state != State::Paused))
+            continue;
+        if (rec->leader != guid && !rec->bound.count(guid))
+            continue;
+        if (!rec->run.plan || !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+            continue;
+        ai::PlanStep const* step = DungeonRun::Current(rec->run);
+        if ((!step || step->ledge.empty()) && rec->run.standLeashOn &&
+            rec->run.standLeashStep < rec->run.plan->steps.size())
+            step = &rec->run.plan->steps[rec->run.standLeashStep];
+        if (!step || step->ledge.empty())
+            continue;
+        bool allBots = false;
+        if (Group* const group = member->GetGroup())
+        {
+            allBots = true;
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (!BotMgr::Instance().IsBot(slot.guid))
+                {
+                    allBots = false;
+                    break;
+                }
+        }
+        if (!ai::LedgeHoldRowActive(true, IsPlayerLed(*rec), allBots))
+            continue;
+        ai::LedgeHold hold;
+        if (!ai::LedgeHoldFromText(step->ledge, hold))
+            continue;
+        hold.rowZ = step->z;
+        hold.rowZKnown = true;
         out = hold;
         return true;
     }
@@ -4982,6 +5095,35 @@ void NoteStandPullHold(Player* tank, Unit* target, ObjectGuid const& blocker)
     note.tank = tank->GetGUID();
     note.target = target->GetGUID();
     note.blocker = blocker;
+    notes.push_back(note);
+}
+
+void NoteLedgeHold(Player* member, char const* source, uint32 targetEntry, float x, float y, float z)
+{
+    if (!member || !source)
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    std::string const key = std::to_string(member->GetGUID().GetCounter()) + ":" + source;
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::unordered_map<std::string, uint32>& last = LedgeHoldNoteLast();
+    auto const seen = last.find(key);
+    if (!ai::LedgeHoldEventDue(seen != last.end(), seen != last.end() ? seen->second : 0u, nowMs))
+        return;
+    std::vector<PendingLedgeHoldNote>& notes = PendingLedgeHoldNotes();
+    // One stalled world tick must not grow this without bound; a note lost here costs one diagnostic event, never the hold.
+    if (notes.size() >= 512)
+        return;
+    if (last.size() > 4096)
+        last.clear();
+    last[key] = nowMs;
+    PendingLedgeHoldNote note;
+    note.member = member->GetGUID();
+    note.name = member->GetName();
+    note.source = source;
+    note.targetEntry = targetEntry;
+    note.x = x;
+    note.y = y;
+    note.z = z;
     notes.push_back(note);
 }
 }

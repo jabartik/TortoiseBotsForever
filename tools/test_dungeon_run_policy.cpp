@@ -110774,6 +110774,368 @@ static void TestLedgeHoldChaseBlockedByLiquidEscape()
     CHECK(!ai::LedgeHoldChaseBlocked(true, true));   // the bot in a damaging liquid keeps the runner to walk out
 }
 
+// #1265 ledge hold v3: TortoiseBots.Run.LedgeHold for the tests below.
+struct LedgeHoldTuningGuard
+{
+    explicit LedgeHoldTuningGuard(bool on)
+    {
+        RunTuning tuned = Tuning();
+        tuned.ledgeHold = on;
+        SetTuning(tuned);
+    }
+    ~LedgeHoldTuningGuard() { SetTuning(RunTuning()); }
+};
+
+// The stand-pull row of PatrolPullPlan (its pull row is step 1, the stand at x -12250) with a ledge line on it: the near side is
+// x < -12240, so a unit at the stand's +18 yd (x -12232) stands 8 yd beyond the line.
+static DungeonPlan LedgeV3Plan(bool withLine)
+{
+    DungeonPlan plan = PatrolPullPlan();
+    if (withLine)
+        plan.steps[1].ledge = "-12240 -1520 -12240 -1480";
+    return plan;
+}
+
+// A fight at the stand: the pack's unit 18 yd off it (beyond the line), engaged, `health` of 100.
+static Facts LedgeV3Fight(Run const& r, std::uint32_t health, std::uint32_t partyPct = 100)
+{
+    Facts f = PatrolPullFacts(22.0f);
+    f.members = {StandMember("Tanky", 0.0f), StandMember("Magey", -3.0f)};
+    for (MemberFact& m : f.members)
+        m.healthPct = partyPct;
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    UnitFact u = Unit(0x500, 9098, 18.0f);
+    u.x = r.standLeashX + 18.0f; u.y = r.standLeashY; u.z = r.standLeashZ;
+    u.hostile = true; u.attackable = true; u.maxHealth = 100; u.health = health;
+    f.engagedUnits = {u};
+    return f;
+}
+
+static Run LedgeV3Armed(DungeonPlan* plan)
+{
+    Run r = Start(plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.members = {StandMember("Tanky", 0.0f), StandMember("Magey", -3.0f)};
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(StandLeashFor(r).on);
+    return r;
+}
+
+// Part A: on a ledge row (key on) the stand pull's 20 s give-up releases nothing: the tank keeps its hold, the members keep the
+// stand leash and the fight tether's anchor stays the stand. Fail-before: tankReleased and membersSuspended after 20 s.
+static void TestLedgeHoldV3NoReleaseOnALedgeRow()
+{
+    LedgeHoldTuningGuard guard(true);
+    DungeonPlan plan = LedgeV3Plan(true);
+    Run r = LedgeV3Armed(&plan);
+    Facts fight = LedgeV3Fight(r, 100);
+    for (std::uint32_t ms = 0; ms < ai::kStandPullTankGiveUpMs + 4 * kTickMs; ms += kTickMs)
+        StandLeashTick(r, fight, kTickMs);
+    ai::StandPullLeash const l = StandLeashFor(r);
+    CHECK(l.on && !l.tankReleased && !l.membersSuspended && !l.suspendedByRelease);
+    CHECK(ai::FightTetherAnchorIsStand(l.on, l.tankReleased, l.fightBackSplit));
+    CHECK(l.x == r.standLeashX && l.y == r.standLeashY);
+    // The tank's reach for the unit past the chase edge is still held, as before the give-up.
+    ai::StandPullReachFacts rf;
+    rf.melee = true; rf.tankFighting = true; rf.reachYd = 5.0f; rf.tx = r.standLeashX + 18.0f; rf.ty = r.standLeashY; rf.tz = r.standLeashZ;
+    CHECK(ai::StandPullTankReach(l, rf) == ai::StandPullReach::Hold);
+}
+
+// Key off, a row without a ledge line, or a malformed line: today's release (identity).
+static void TestLedgeHoldV3KeyOffAndNoLineAreToday()
+{
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        LedgeHoldTuningGuard guard(mode != 0);                 // 0: key off
+        DungeonPlan plan = LedgeV3Plan(mode != 2);              // 2: key on, no ledge line on the row
+        if (mode == 1)
+            plan.steps[1].ledge = "1 2 3";                      // 1: key on, a line that does not parse
+        Run r = LedgeV3Armed(&plan);
+        Facts fight = LedgeV3Fight(r, 100);
+        for (std::uint32_t ms = 0; ms < ai::kStandPullTankGiveUpMs + 4 * kTickMs; ms += kTickMs)
+            StandLeashTick(r, fight, kTickMs);
+        ai::StandPullLeash const l = StandLeashFor(r);
+        CHECK(l.on && l.tankReleased && l.membersSuspended && l.suspendedByRelease);
+        CHECK(!ai::FightTetherAnchorIsStand(l.on, l.tankReleased, l.fightBackSplit));
+        CHECK(CountEvents(r, "stand-pull-hold-released") == 1);
+        // Nothing pauses either, however long it runs.
+        for (std::uint32_t ms = 0; ms < ai::kLedgeHoldCalmPauseMs + 8 * kTickMs; ms += kTickMs)
+            StandLeashTick(r, fight, kTickMs);
+        CHECK(r.ledgeHoldPauseWhy.empty() && r.ledgeHoldCalmMs == 0);
+    }
+}
+
+// The 90 s bound: a ledge row's fight with a unit beyond the line and nothing hurt on either side pauses the run once, naming the
+// unit and its yards from the stand; damage on either side starts the count over; the clocks clear with the leash.
+static void TestLedgeHoldV3CalmFightPausesAfterNinetySeconds()
+{
+    LedgeHoldTuningGuard guard(true);
+    DungeonPlan plan = LedgeV3Plan(true);
+    std::uint32_t const ticks = ai::kLedgeHoldCalmPauseMs / kTickMs;   // 360 ticks of 250 ms
+    Run r = LedgeV3Armed(&plan);
+    Facts fight = LedgeV3Fight(r, 100);
+    for (std::uint32_t i = 0; i + 2 < ticks; ++i)
+        StandLeashTick(r, fight, kTickMs);
+    CHECK(r.state == State::Running && r.ledgeHoldPauseWhy.empty() && r.ledgeHoldCalmMs == (ticks - 2) * kTickMs);
+    // The run's own tick adds the last two: the pause is owed on the 360th and taken in that tick, once.
+    Tick(r, fight);
+    CHECK(r.state == State::Running);
+    Tick(r, fight);
+    if (r.state != State::Paused)
+        std::cerr << "assert-debug: state " << int(r.state) << " note: " << r.note << "\n";
+    CHECK(r.state == State::Paused);
+    CHECK(r.note == "held: 9098 stays beyond the ledge, 18.0 yd from the stand");
+    CHECK(r.ledgeHoldCalmMs == 0 && r.ledgeHoldPauseWhy.empty());
+
+    // The enemy loses hp at 60 s: the count starts over (nothing owed before 60 s + 90 s).
+    Run hit = LedgeV3Armed(&plan);
+    std::uint32_t hp = 100;
+    for (std::uint32_t t = 0; t < 60000 + ai::kLedgeHoldCalmPauseMs - 2 * kTickMs; t += kTickMs)
+    {
+        if (t == 60000)
+            hp = 90;
+        StandLeashTick(hit, LedgeV3Fight(hit, hp), kTickMs);
+    }
+    CHECK(hit.ledgeHoldPauseWhy.empty());
+    for (int i = 0; i < 4; ++i)
+        StandLeashTick(hit, LedgeV3Fight(hit, hp), kTickMs);
+    CHECK(!hit.ledgeHoldPauseWhy.empty());
+
+    // The party loses hp (a member's health percent drops) at 60 s: the same.
+    Run hurt = LedgeV3Armed(&plan);
+    for (std::uint32_t t = 0; t < 60000 + ai::kLedgeHoldCalmPauseMs - 2 * kTickMs; t += kTickMs)
+        StandLeashTick(hurt, LedgeV3Fight(hurt, 100, t >= 60000 ? 90u : 100u), kTickMs);
+    CHECK(hurt.ledgeHoldPauseWhy.empty());
+    for (int i = 0; i < 4; ++i)
+        StandLeashTick(hurt, LedgeV3Fight(hurt, 100, 90u), kTickMs);
+    CHECK(!hurt.ledgeHoldPauseWhy.empty());
+
+    // A stalled unit on the NEAR side (nothing hurts it, the release is off for the whole row) is waited for no longer: the same 90 s, and
+    // the pause text says which side it is on. Fail-before: the clock ran only for units beyond the line.
+    Run near = LedgeV3Armed(&plan);
+    for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
+    {
+        Facts f = LedgeV3Fight(near, 100);
+        f.engagedUnits[0].x = near.standLeashX - 5.0f;
+        StandLeashTick(near, f, kTickMs);
+    }
+    CHECK(near.ledgeHoldPauseWhy.find("stays on the near side of the ledge") != std::string::npos);
+    CHECK(near.ledgeHoldPauseWhy.find("9098") != std::string::npos);
+    // With one unit on each side the unit beyond the line is the one named.
+    Run both = LedgeV3Armed(&plan);
+    for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
+    {
+        Facts f = LedgeV3Fight(both, 100);
+        UnitFact nearUnit = f.engagedUnits[0];
+        nearUnit.guid += 1;
+        nearUnit.entry = 9099;
+        nearUnit.x = both.standLeashX - 5.0f;
+        f.engagedUnits.push_back(nearUnit);
+        StandLeashTick(both, f, kTickMs);
+    }
+    CHECK(both.ledgeHoldPauseWhy.find("9098 stays beyond the ledge") != std::string::npos);
+
+    // The leash letting go clears the clock.
+    Run clear = LedgeV3Armed(&plan);
+    for (int i = 0; i < 40; ++i)
+        StandLeashTick(clear, LedgeV3Fight(clear, 100), kTickMs);
+    CHECK(clear.ledgeHoldCalmMs > 0);
+    ClearStandLeash(clear);
+    CHECK(clear.ledgeHoldCalmMs == 0 && clear.ledgeHoldMemberPct.empty() && clear.ledgeHoldEnemyHp.empty());
+
+    // M3: ANY ONE member's or enemy's drop since the last sample is damage; sums let a heal hide a hit. Fail-before: the clock compared the
+    // members' health-percent SUM and the engaged units' hp SUM.
+    Run mix = LedgeV3Armed(&plan);
+    for (std::uint32_t t = 0; t < 60000; t += kTickMs)
+        StandLeashTick(mix, LedgeV3Fight(mix, 100), kTickMs);
+    CHECK(mix.ledgeHoldCalmMs > 0);
+    {
+        Facts f = LedgeV3Fight(mix, 100);
+        f.members[0].healthPct = 100;  // the sample before: 100 and 100
+        f.members[1].healthPct = 90;   // one member lost 10 ...
+        StandLeashTick(mix, f, kTickMs);
+        CHECK(mix.ledgeHoldCalmMs == 0);
+        f.members[0].healthPct = 100;
+        f.members[1].healthPct = 100;  // ... and a heal brings him back: a rise is no damage, and the sum equals the one before
+        StandLeashTick(mix, f, kTickMs);
+        CHECK(mix.ledgeHoldCalmMs > 0);
+        // One member loses 10 in the very sample in which another gains 10: the sum is the same, the hit still counts.
+        f.members[0].healthPct = 90;
+        f.members[1].healthPct = 100;
+        StandLeashTick(mix, f, kTickMs);
+        f.members[0].healthPct = 100;
+        f.members[1].healthPct = 90;
+        StandLeashTick(mix, f, kTickMs);
+        CHECK(mix.ledgeHoldCalmMs == 0);
+        // A new, healthy unit joining does not hide a hurt one: its sum is higher, but the first unit lost hp.
+        for (int i = 0; i < 20; ++i)
+            StandLeashTick(mix, LedgeV3Fight(mix, 100), kTickMs);
+        CHECK(mix.ledgeHoldCalmMs > 0);
+        Facts g = LedgeV3Fight(mix, 80);
+        UnitFact extra = g.engagedUnits[0];
+        extra.guid += 7;
+        extra.entry = 9099;
+        extra.health = 100;
+        g.engagedUnits.push_back(extra);
+        StandLeashTick(mix, g, kTickMs);
+        CHECK(mix.ledgeHoldCalmMs == 0);
+    }
+
+    // M1: a player leading, or a real player in the party, has no hold in the host; the policy has none either: the stand pull's give-up
+    // still releases the tank and the members, and the 90 s never pauses. Fail-before: LedgeRow had no bot-only gate.
+    {
+        Run led = LedgeV3Armed(&plan);
+        Facts f = LedgeV3Fight(led, 100);
+        PlayerFact pf;
+        pf.name = "Human";
+        f.players.push_back(pf);
+        for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
+            StandLeashTick(led, f, kTickMs);
+        CHECK(led.ledgeHoldPlayers && !LedgeRow(led));
+        CHECK(led.ledgeHoldPauseWhy.empty());
+        CHECK(led.standLeashReleased && StandLeashFor(led).tankReleased); // released at 20 s, and honoured
+        Run player = LedgeV3Armed(&plan);
+        player.playerLed = true;
+        CHECK(!LedgeRow(player));
+    }
+
+    // M2: a far-side enemy that engaged before the stand shot armed the leash has no leash: the clock runs on the row's own step in combat,
+    // from Tick. Fail-before: the only call was in the leash's tick.
+    {
+        Run bare = Start(&plan, 1);
+        CHECK(!bare.standLeashOn);
+        bare.step = 1;
+        Facts f = LedgeV3Fight(bare, 100);
+        std::uint32_t ms = 0;
+        for (; ms + kTickMs < ai::kLedgeHoldCalmPauseMs; ms += kTickMs)
+            LedgeHoldCalmTick(bare, f, kTickMs);
+        CHECK(bare.ledgeHoldPauseWhy.empty() && bare.ledgeHoldCalmMs > 0);
+        for (int i = 0; i < 3; ++i)
+            LedgeHoldCalmTick(bare, f, kTickMs);
+        CHECK(!bare.ledgeHoldPauseWhy.empty());
+        // Out of combat (and no leash): nothing runs.
+        Run quiet = Start(&plan, 1);
+        quiet.step = 1;
+        Facts q = f;
+        q.anyInCombat = false;
+        for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
+            LedgeHoldCalmTick(quiet, q, kTickMs);
+        CHECK(quiet.ledgeHoldPauseWhy.empty());
+    }
+}
+
+// Part B.1: the route test on the real LBRS line (16 -577 -> 37 -592, near side = the east deck): a route that starts above -3 yd and has a
+// later vertex at or below -3 yd is refused whole; a route that stays east is allowed; a start already beyond the margin may walk back.
+// Fail-before: no LedgeHoldRouteCrosses (v2 let every walk through).
+static void TestLedgeHoldV3RouteCrossesTheLine()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("16 -577 37 -592", line));
+    auto route = [](std::initializer_list<std::pair<float, float>> pts)
+    {
+        std::vector<ai::LedgeHoldXY> v;
+        for (auto const& p : pts)
+            v.push_back(ai::LedgeHoldXY{p.first, p.second});
+        return v;
+    };
+    // The routes of the second live try, out of combat: to the bridge's far side (21.1 -589, 8.7 -588.4).
+    CHECK(ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {21.1f, -589.0f}})));
+    CHECK(ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {30.0f, -583.0f}, {8.7f, -588.4f}})));
+    CHECK(ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {21.5f, -576.0f}, {21.1f, -589.0f}}))); // a later vertex, not the last only
+    // The walk to the second stand stays on the east deck.
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {21.5f, -576.0f}})));
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {18.1f, -579.5f}}))); // the sag edge, -0.8 yd: inside the margin
+    // A member already past the line may walk back, and one already past the margin may walk anywhere that starts there.
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{8.7f, -588.4f}, {37.4f, -577.7f}})));
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{21.1f, -589.0f}, {8.7f, -588.4f}})));
+    // The margin is -3 yd: a vertex 2.9 yd past is allowed, one 3 yd past (at or below) is refused, a start at the margin is already beyond.
+    ai::LedgeHold flat;
+    CHECK(ai::LedgeHoldFromText("0 0 10 0", flat)); // near side = left of +x = +y
+    CHECK(!ai::LedgeHoldRouteCrosses(flat, route({{5.0f, 5.0f}, {5.0f, -2.9f}})));
+    CHECK(ai::LedgeHoldRouteCrosses(flat, route({{5.0f, 5.0f}, {5.0f, -3.0f}})));
+    CHECK(!ai::LedgeHoldRouteCrosses(flat, route({{5.0f, -3.0f}, {5.0f, 5.0f}})));  // starts at the margin: beyond
+    // A walk's route read is seeded with the start point and can be partial: with no route (the start alone), or one that ends 2 yd or more short of the
+    // target, the target is appended and the straight line is tested; a full route is tested as read. Fail-before: the list was never empty, so the
+    // straight-line fallback never ran and a walk to a target beyond the line passed (the member's own spot is on the near side).
+    {
+        auto tested = [&](std::vector<ai::LedgeHoldXY> r, float tx, float ty)
+        {
+            if (ai::LedgeHoldRouteEndsShort(r.size(), r.back().x, r.back().y, tx, ty))
+                r.push_back(ai::LedgeHoldXY{tx, ty});
+            return ai::LedgeHoldRouteCrosses(line, r);
+        };
+        // The target is 21.1 -589 (beyond the line); the member stands at 37.4 -577.7 (the near side).
+        CHECK(!ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}})));                       // the seed alone says nothing
+        CHECK(tested(route({{37.4f, -577.7f}}), 21.1f, -589.0f));                                 // no route: the straight line crosses
+        CHECK(tested(route({{37.4f, -577.7f}, {33.0f, -580.0f}}), 21.1f, -589.0f));              // a partial route stays east: its end is 14 yd short
+        CHECK(!tested(route({{37.4f, -577.7f}, {21.5f, -576.0f}}), 21.5f, -576.0f));             // a full route to a near-side target is as read
+        CHECK(tested(route({{37.4f, -577.7f}, {30.0f, -583.0f}, {21.1f, -589.0f}}), 21.1f, -589.0f)); // a full route that crosses is refused
+        CHECK(ai::LedgeHoldRouteEndsShort(1, 0.0f, 0.0f, 0.5f, 0.0f));                            // fewer than two points is short whatever the distance
+        CHECK(!ai::LedgeHoldRouteEndsShort(2, 10.0f, 0.0f, 11.9f, 0.0f));                         // 1.9 yd: the route's end is the target
+        CHECK(ai::LedgeHoldRouteEndsShort(2, 10.0f, 0.0f, 12.0f, 0.0f));                          // 2 yd: short
+    }
+    // The net: the motion a mover really has, on the safe side with floor, with a remaining point 0.5 yd or more past the line, is stopped; a mover
+    // without floor (on the link), already past the line (in the pit, or walking back) or in the pit never is. Her three cases are the same read:
+    // (1) a defensive pet sent at a unit beyond the line (its chase has no leash row), (2) a lone-point walk whose route read is only the seed, (3) a
+    // chase whose slot lies past the line while the target is on the safe side. Fail-before: no LedgeHoldNetStops; only the callers' own tests.
+    {
+        auto at = [](std::initializer_list<std::pair<float, float>> pts)
+        {
+            std::vector<ai::LedgeHoldXY> v;
+            for (auto const& p : pts)
+                v.push_back(ai::LedgeHoldXY{p.first, p.second});
+            return v;
+        };
+        // the mover stands at 37.4 -577.7 (near side, floor under it)
+        CHECK(ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, false, at({{21.1f, -589.0f}})));                      // (1) the pet's chase of a unit beyond the line
+        CHECK(ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, false, at({{33.0f, -580.0f}, {21.1f, -589.0f}})));     // (2) the walk's launched spline ends beyond it
+        CHECK(ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, false, at({{30.0f, -578.0f}, {27.0f, -586.0f}})));     // (3) the slot is the far point, the target stays east
+        CHECK(!ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, false, at({{21.5f, -576.0f}})));                      // a walk that stays on the deck
+        CHECK(!ai::LedgeHoldNetStops(line, 37.4f, -577.7f, false, false, at({{21.1f, -589.0f}})));                     // no floor under him: on the link, never stopped
+        CHECK(!ai::LedgeHoldNetStops(line, 8.7f, -588.4f, true, false, at({{21.1f, -589.0f}, {37.4f, -577.7f}})));     // already past the line: let him walk back
+        CHECK(!ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, true, at({{21.1f, -589.0f}})));                       // in the pit
+        // the 0.5 yd mark: a point 0.4 yd past is allowed, one 0.5 yd past stops
+        ai::LedgeHold flatNet;
+        CHECK(ai::LedgeHoldFromText("0 0 10 0", flatNet));
+        CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, 5.0f, true, false, at({{5.0f, -0.4f}})));
+        CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, 5.0f, true, false, at({{5.0f, -0.5f}})));
+        CHECK(!ai::LedgeHoldNetStops(ai::LedgeHold(), 5.0f, 5.0f, true, false, at({{5.0f, -9.0f}})));                  // no line
+    }
+    // A member already in the pit (more than 5 yd below the row's point; the line ignores height) is never refused.
+    ai::LedgeHold pit = line;
+    pit.rowZ = 40.0f;
+    pit.rowZKnown = true;
+    CHECK(ai::LedgeHoldMemberInPit(pit, 34.9f));
+    CHECK(!ai::LedgeHoldMemberInPit(pit, 35.0f) && !ai::LedgeHoldMemberInPit(pit, 40.0f));
+    CHECK(!ai::LedgeHoldMemberInPit(line, -100.0f)); // no row height known: never the pit
+    // No line, a one-point route: nothing to refuse.
+    ai::LedgeHold none;
+    CHECK(!ai::LedgeHoldRouteCrosses(none, route({{37.4f, -577.7f}, {8.7f, -588.4f}})));
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{8.7f, -588.4f}})));
+    CHECK(ai::LedgeHoldRowActive(true, false, true));
+    // The row read: the host passes true for a run that is running OR paused on the row (the 90 s pause keeps the hold armed).
+    CHECK(ai::LedgeHoldArmed(true, false, true, true, false) && !ai::LedgeHoldArmed(true, false, true, false, false));
+    CHECK(!ai::LedgeHoldRowActive(false, false, true) && !ai::LedgeHoldRowActive(true, true, true) && !ai::LedgeHoldRowActive(true, false, false));
+}
+
+// Part C / D pure rules: the event's per-member throttle and the floor under a pet.
+static void TestLedgeHoldV3EventThrottleAndFloor()
+{
+    CHECK(ai::LedgeHoldEventDue(false, 0, 0));
+    CHECK(!ai::LedgeHoldEventDue(true, 1000, 1000));
+    CHECK(!ai::LedgeHoldEventDue(true, 1000, 5999));
+    CHECK(ai::LedgeHoldEventDue(true, 1000, 6000));
+    CHECK(!ai::LedgeHoldEventDue(true, 4294967000u, 4300u));     // the clock wrapped: 4596 ms is not enough ...
+    CHECK(ai::LedgeHoldEventDue(true, 4294967000u, 5000u));      // ... 5296 ms is
+    CHECK(ai::LedgeHoldFloorBelow(true, 31.6f, 31.0f));           // on the deck
+    CHECK(ai::LedgeHoldFloorBelow(true, 31.6f, 28.7f));           // a step down (2.9 yd)
+    CHECK(!ai::LedgeHoldFloorBelow(true, 31.6f, 28.5f));          // over the pit: the floor is 3.1 yd down
+    CHECK(!ai::LedgeHoldFloorBelow(true, 31.6f, -10.0f));
+    CHECK(!ai::LedgeHoldFloorBelow(false, 31.6f, 31.6f));         // no floor read: none
+    CHECK(!ai::LedgeHoldFloorBelow(true, 31.6f, 33.0f));          // the "floor" is a ceiling
+}
+
 static void TestParsePlanLedgeCommaAndSpace()
 {
     float ax1 = 0.0f, ay1 = 0.0f, bx1 = 0.0f, by1 = 0.0f;
@@ -113933,6 +114295,11 @@ int main()
     TestLedgeHoldOffWithoutLine();
     TestLedgeHoldArmedRules();
     TestLedgeHoldChaseBlockedByLiquidEscape();
+    TestLedgeHoldV3NoReleaseOnALedgeRow();
+    TestLedgeHoldV3KeyOffAndNoLineAreToday();
+    TestLedgeHoldV3CalmFightPausesAfterNinetySeconds();
+    TestLedgeHoldV3EventThrottleAndFloor();
+    TestLedgeHoldV3RouteCrossesTheLine();
     TestParsePlanLedgeCommaAndSpace();
     TestStealthBaitWalksAndKillsOwnFormation();
     TestStealthBaitTimeoutPassesWithoutPauseOrStallGuard();

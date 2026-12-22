@@ -132,6 +132,7 @@ struct RunTuning
     bool questLootTooFarNext = false;                    // TortoiseBots.Run.QuestLootTooFarNext (off: a too-far refusal on a quest-only row pauses the step)
     float postClearTetherYd = 0.0f;                      // TortoiseBots.Run.PostClearTetherYd (0: off)
     bool hazardRest = false;                             // TortoiseBots.Run.HazardRest (off: a rest starts and runs inside a hostile ground effect)
+    bool ledgeHold = false;                              // TortoiseBots.Run.LedgeHold (off: a plan row's ledge line holds nothing; on: the stand leash's give-up never releases a ledge row)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -158,7 +159,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
         a.packMopUp == b.packMopUp && a.hazardRest == b.hazardRest && a.crewSweepInsideRadius == b.crewSweepInsideRadius &&
         a.gossipWaitCountsFight == b.gossipWaitCountsFight && a.questLootTooFarNext == b.questLootTooFarNext &&
-        a.postClearTetherYd == b.postClearTetherYd;
+        a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)
