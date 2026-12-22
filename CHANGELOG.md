@@ -4,6 +4,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Bots: replacing an equipped bag, quiver or pouch that still holds items is refused when its contents have no room elsewhere; nothing is destroyed any more and the bot says it once (#1314)
+- Hire: `.bot logout` on a hire reports whether the dismissal was queued; with the database unreadable the hire stays and the answer says to try again, and the help line and the manual name what it does to a hire (#1314)
+- Pool: the startup reset leaves out a pool bot that sits in a party with a real player or has a real master, logs it, and checks again right before the delete (#1314)
+- Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
+
 - Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
 
 ## Unreleased
