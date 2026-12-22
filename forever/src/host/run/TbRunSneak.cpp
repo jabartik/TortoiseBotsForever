@@ -305,7 +305,7 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
         return;
     // The creatures this row is about, near the START of the line (not the lead bot: it may still be on its way there). A scan that
     // spans an unloaded grid proves nothing, so it is not marked read and the row waits for a read instead of walking plain.
-    float const range = sneak::kClearYd;
+    float const range = DungeonRun::sneak::kClearYd;
     bool loaded = true;
     for (float const dx : { -range, range })
         for (float const dy : { -range, range })
