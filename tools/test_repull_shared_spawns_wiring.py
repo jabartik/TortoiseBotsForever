@@ -151,12 +151,27 @@ class RoundFourPoints(unittest.TestCase):
         self.assertNotIn("Pause(", self.tick[end - 400:end + 400])
 
     def test_dead_pack_completes_before_any_approach(self):
-        self.assertIn("facts::SharedPackReadsDead(facts.stepPackSpawns)", self.tick)
-        early = self.tick.index("facts::SharedPackReadsDead(facts.stepPackSpawns)")
+        self.assertIn("facts::SharedPackEarlyDone(playerLed, facts.anyInCombat, run.pulls, facts.dead,", self.tick)
+        early = self.tick.index("facts::SharedPackEarlyDone(")
         self.assertLess(early, self.tick.index("DungeonRun::Tick(run, facts, dt)"))
-        block = self.tick[early - 700:early + 200]
-        for condition in ("!playerLed", "!facts.anyInCombat", "!run.pulls", "cur->kind == ai::PlanStepKind::Pull", "!cur->door", "!cur->item"):
+        block = self.tick[early:early + 900]
+        # A wipe's recovery still to run holds the early finish: NextStep would clear it.
+        for owed in ("run.regroup", "run.walkBackDue", "run.walkBack", "run.wipeReturnOwed", "run.wipeReturnDue", "run.strandDue"):
+            self.assertIn(owed, block)
+        for condition in ("cur->kind == ai::PlanStepKind::Pull", "!cur->door", "!cur->item"):
             self.assertIn(condition, block)
+
+    def test_no_walk_shared_row_ends_not_cleared_at_the_wait_end(self):
+        self.assertIn("facts.stepSharedPack = rec.repullShared.count({ cur->leg, cur->seq }) != 0;", self.tick)
+        self.assertLess(self.tick.index("facts.stepSharedPack = false;"), self.tick.index("DungeonRun::Tick(run, facts, dt)"))
+        policy = text("runtime/DungeonRunPolicy.h")
+        helper = function_body(policy, "inline void StandPullWaitPause(Run& r, const Facts& f, const PlanStep& s, const std::string& line, const UnitFact* unit)")
+        self.assertIn("!f.stepSharedPack || !StandPullNoWalk(s) || f.anyInCombat", helper)
+        self.assertIn("r.notCleared.insert(r.step);", helper)
+        self.assertNotIn("Pause(r, line);\n    }\n    std::string dist", helper[helper.index("r.notCleared"):])
+        # The wait-end pauses of a NoWalk row go through the helper; the shared row's host note is not doubled.
+        self.assertGreaterEqual(policy.count("StandPullWaitPause(r, f,"), 12)
+        self.assertIn("!run.notCleared.count(stepBeforeTick)", self.tick)
 
     def test_plan_reload_takes_the_binding_again(self):
         self.assertIn("rec.repullOn && rec.repullGen != UnitStoreGeneration()", self.tick)

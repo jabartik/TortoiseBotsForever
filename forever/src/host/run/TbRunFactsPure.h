@@ -677,7 +677,7 @@ struct CreatureObs
 };
 
 // #1265: on a row that owns its pack through the run's binding, a creature of the row's entry that is none of the bound
-// spawns (nor a member of a bound spawn's formation, set by the host on authoredSpawn) is no unit of the row, also inside the
+// spawns (nor a mate of a bound spawn's formation whose LEADER is a bound spawn: the host sets authoredSpawn only then) is no unit of the row, also inside the
 // radius: another patrol's loop crossing the centre is Left, never a fresh pull or crowd-control target. One already fighting
 // the party (the step's fight record, or engaged and in combat) is handled as before.
 inline bool SharedRowForeign(CreatureObs const& c, bool foughtThisStep)
@@ -706,6 +706,15 @@ inline std::string SharedPackLeftText(std::vector<DungeonRun::PackSpawnFact> con
         if (!p.poolInactive && (p.alive || p.unread))
             return std::to_string(p.entry) + " spawn " + std::to_string(p.spawnId) + (p.alive ? " alive" : " not read");
     return std::string();
+}
+
+// #1265: whether a Pull row that owns its pack through the run's binding is done before any approach: its whole bound pack reads
+// dead or pooled out, nobody fights, nothing is pulled, every member is alive, and no wipe recovery is still to run
+// (`recoveryOwed`: a regroup, a walk back or its due flag, an owed or due return, a strand): those clear on NextStep.
+inline bool SharedPackEarlyDone(bool playerLed, bool anyInCombat, std::uint32_t pulls, std::uint32_t dead, bool recoveryOwed,
+    std::vector<DungeonRun::PackSpawnFact> const& spawns)
+{
+    return !playerLed && !anyInCombat && pulls == 0 && dead == 0 && !recoveryOwed && SharedPackReadsDead(spawns);
 }
 
 // The floor under a flier: found + z. Asked only when AirborneFloorAsked says (one height query).

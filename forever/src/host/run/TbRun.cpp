@@ -2848,10 +2848,12 @@ void TickRun(RunRec& rec, uint32 nowMs)
     }
     // #1265: a row that owns its pack through the binding, whose whole pack reads dead or pooled out, is done before any approach:
     // nobody in combat, nothing pulled, and no door, loot or boss action on the row (a boss row has no binding).
-    if (!playerLed && !rec.repullShared.empty() && !facts.anyInCombat && !run.pulls)
+    // A wipe's recovery (regroup, walk back, owed or due return, a strand) is still to run: those clear on NextStep, so they hold it.
+    if (!rec.repullShared.empty() &&
+        facts::SharedPackEarlyDone(playerLed, facts.anyInCombat, run.pulls, facts.dead,
+            run.regroup || run.walkBackDue || run.walkBack || run.wipeReturnOwed || run.wipeReturnDue || run.strandDue, facts.stepPackSpawns))
         if (ai::PlanStep const* cur = DungeonRun::Current(run);
-            cur && cur->kind == ai::PlanStepKind::Pull && !cur->door && !cur->item && rec.repullShared.count({ cur->leg, cur->seq }) &&
-            facts::SharedPackReadsDead(facts.stepPackSpawns))
+            cur && cur->kind == ai::PlanStepKind::Pull && !cur->door && !cur->item && rec.repullShared.count({ cur->leg, cur->seq }))
         {
             DungeonRun::NextStep(run, "pack cleared: its " + std::to_string(facts.stepPackSpawns.size()) +
                 " spawns read dead (pulled by " + SharedOwnersText(rec.repullShared.at(std::make_pair(cur->leg, cur->seq))) + ")");
@@ -2881,6 +2883,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
         DecisionCaptureService::Instance().BeforeTick(captureKey, run, facts, dt);
     }
     size_t const stepBeforeTick = run.step;
+    // #1265: the policy reads whether the current row owns its pack through the binding (a NoWalk stand-pull row then ends not cleared
+    // when its wait ends, StandPullWaitPause, instead of pausing).
+    facts.stepSharedPack = false;
+    if (ai::PlanStep const* cur = DungeonRun::Current(run); cur && cur->kind == ai::PlanStepKind::Pull)
+        facts.stepSharedPack = rec.repullShared.count({ cur->leg, cur->seq }) != 0;
     std::string const order = [&]
     {
         perfguard::ScopedWork perfPolicy("pass", "run", "policy");
@@ -2893,7 +2900,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // leaves out, a spawn no scan reached): it leaves as not cleared, with one event naming it.
     if (!rec.repullShared.empty() && run.step != stepBeforeTick && stepBeforeTick < plan->steps.size() &&
         rec.repullShared.count({ plan->steps[stepBeforeTick].leg, plan->steps[stepBeforeTick].seq }))
-        if (std::string const left = facts::SharedPackLeftText(facts.stepPackSpawns); !left.empty())
+        if (std::string const left = facts::SharedPackLeftText(facts.stepPackSpawns); !left.empty() && !run.notCleared.count(stepBeforeTick))
         {
             run.notCleared.insert(stepBeforeTick);
             Note(rec, nowMs, "step", int32(stepBeforeTick), "not-cleared: its shared spawn " + left + " when the row ended");

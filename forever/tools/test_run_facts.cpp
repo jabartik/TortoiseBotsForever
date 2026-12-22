@@ -1637,6 +1637,11 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         ok = ok && fx::SharedPackLeftText({ dead, pooledOut }).empty() &&
             fx::SharedPackLeftText({ dead, alive }) == "11000 spawn 20300219 alive" &&
             fx::SharedPackLeftText({ dead, unread }) == "11001 spawn 20300220 not read";
+        // The early finish of a dead shared pack (round 5): a wipe's recovery still to run holds it, as does a dead member.
+        ok = ok && fx::SharedPackEarlyDone(false, false, 0, 0, false, { dead }) && !fx::SharedPackEarlyDone(false, false, 0, 0, true, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 0, 1, false, { dead }) && !fx::SharedPackEarlyDone(false, true, 0, 0, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 1, 0, false, { dead }) && !fx::SharedPackEarlyDone(true, false, 0, 0, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 0, 0, false, { dead, alive });
         if (!ok)
             failures.push_back("a binding row's fresh targets are its bound spawns, and its pack reads dead only when no bound spawn is alive or unread");
         else
