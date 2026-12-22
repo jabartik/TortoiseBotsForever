@@ -15716,6 +15716,48 @@ static void TestGossipWaitsForAnNpcOnItsWay()
             CHECK(r.gossipRetryMs == 0u); // the walk back spent none of the window
         }
         {
+            // Review numbers: a 90 s fight within 30 yd spends the 60 s timeout; the lead bot is drawn 50 yd off and walks back at
+            // 3 yd/s (17 s); Weegli has arrived meanwhile. The walk back spends none of the answer window: the run asks again at
+            // the NPC, waits for the answer, and goes on (it used to pause 10 s into the walk, before the lead bot arrived).
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 90; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.state == State::Running && r.gossipNoNpcMs == 90000u);
+            f.anyInCombat = false;
+            f.carrierBusy = false;
+            f.leadX = 60.0f; // 50 yd from the NPC's point at x=10
+            unsigned walkTicks = 0;
+            while (r.state == State::Running && !r.orderSent && walkTicks < 100)
+            {
+                f.taskReply = 0;
+                f.leadX = f.leadX > 10.0f + 3.0f ? f.leadX - 3.0f : 10.0f;
+                Tick(r, f);
+                ++walkTicks;
+            }
+            CHECK(r.state == State::Running && r.orderSent && r.gossipLastAsked);
+            CHECK(walkTicks >= 10 && walkTicks <= 40);        // the walk back took its 17 s
+            CHECK(r.gossipRetryMs <= 2000u);                   // ... and none of it counted against the window
+            f.leadX = 10.0f;
+            for (int i = 0; i < 4; ++i)                        // the answer takes a few seconds at the NPC
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.state == State::Running && r.step == 0);
+            f.taskReply = 1; // Weegli answers
+            Tick(r, f);
+            CHECK(r.state != State::Paused && r.step == 1);
+        }
+        {
             // Exactly one last ask: an unanswered one is waited for 10 s, then the run pauses; no second ask goes out.
             FightClockGuard guard(true);
             Run r = Start(&plan);
@@ -18026,6 +18068,48 @@ static void TestWipeReturnBringsAStuckWaitForMember()
             sent.push_back(o);
     }
     CHECK(sent.size() == 5);
+}
+
+// Review of batch 1222 (#1265): two revived waitFor members stand 30 yd from the lead bot after a bot-only full wipe, and both are
+// queued for the far bring. Between the first and the second bring a new fight starts (a third member gets an attacker). The
+// queue kept the second member and the dispatch read only the lead bot and the recipient, so he was teleported on stale
+// clearance. Right before each bring the whole safety gate is read again: a shut gate drops him from the queue, and he may
+// qualify again once it holds.
+static void TestWipeBringReadsTheSafetyGateAgainBeforeEachBring()
+{
+    DungeonPlan plan;
+    Run r;
+    Facts f = WipedDeepIn(plan, r, {Mem("Tanky", 0), Mem("Ann", 30), Mem("Bo", 30), Mem("Cy", 5), Mem("Di", 5)});
+    f.maxMemberYd = 30;
+    std::string first;
+    for (int i = 1; i <= static_cast<int>(kWipeReturnStartMs / kTickMs) && r.state == State::Running && first.empty(); ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (o.rfind("bring ", 0) == 0)
+            first = o;
+    }
+    CHECK(first == "bring Ann");
+    CHECK(r.farBringDue.count("Bo") == 1);
+    // The first bring lands; a new fight starts and a third member has an attacker. No bring of Bo may go out on the old
+    // clearance, and he leaves the queue.
+    f.members[1] = Mem("Ann", 5);
+    f.members[3].attackers = 1;
+    std::vector<std::string> sent;
+    for (int i = 0; i < 6; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    CHECK(std::find(sent.begin(), sent.end(), "bring Bo") == sent.end());
+    CHECK(r.farBringDue.count("Bo") == 0 && r.farBringWipeGate.count("Bo") == 0);
+    CHECK(r.state == State::Running);
+    // The fight is over: he qualifies again and is brought.
+    f.members[3].attackers = 0;
+    bool again = false;
+    for (int i = 0; i < 40 && r.state == State::Running && !again; ++i)
+        again = Tick(r, f) == "bring Bo";
+    CHECK(again);
 }
 
 // Issue #828 live replay (Shadowfang Keep step 66, last death 22:20:47): after the full wipe the bots released and
@@ -112508,6 +112592,7 @@ int main()
     TestWipeReturnMemberRefusedPauses();
     TestWipeReturnStartsWithinSixtySeconds();
     TestWipeReturnBringsAStuckWaitForMember();
+    TestWipeBringReadsTheSafetyGateAgainBeforeEachBring();
     TestWipeReturnWaitsForGhosts();
     TestWipeGhostReturnDropsDepartedGhost();
     TestFarGhostIsRaisedAndBroughtNotLeftToRunBack();

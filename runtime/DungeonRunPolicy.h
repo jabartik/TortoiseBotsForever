@@ -3475,6 +3475,7 @@ bool LosPullKeepsHold(const Run& r);
 inline bool WindowWipe(const Run& r, const Facts& f);
 inline bool PartyGathered(const Facts& f);
 inline bool WipeReturnDecided(const Run& r);
+inline bool WipeStuckBringSafe(const Run& r, const Facts& f, const MemberFact& m);
 inline void NoteWipeReturnRefused(Run& r, std::string const& why);
 
 // AiPlayerbot.DungeonRunLosPull (LosPullTick): a ranged unit that stands back and shoots at the party, as the glue's
@@ -5184,6 +5185,11 @@ struct Run
     // member is back or gone; farBringTries and farBringMs are the step's (ResetStep clears them): kRouteReturnBringTries
     // teleports a member a step, kRouteReturnResendMs apart, then the run pauses naming it.
     std::unordered_set<std::string> farBringDue;
+    // The far-bring members NearWipeSurvivorBring queued as a stuck waitFor member of a full wipe's regroup (#1265). Their
+    // safety gate (WipeStuckBringSafe: the whole roster out of combat and the party complete) is read again right before EACH
+    // bring is sent, so a fight that started after the queueing never teleports a member on stale clearance; a member whose
+    // gate is shut is dropped from the queue and may qualify again later. Pruned with farBringDue (FarBringTick).
+    std::unordered_set<std::string> farBringWipeGate;
     // The first time (runMs) a summon-turned walk that spent its budget with no way made was kept open for a member
     // deep below the lead bot whose way back the navigation has not answered yet (UpdateSummonWalks): a read (the
     // glue's, kFellWayReadMs) then proves the fall for the far bring or finds the ramp, and past kFellWayGraceMs the
@@ -7437,6 +7443,7 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
     r.summonFallPendingMs.clear();
     r.routeReturnFailed.clear(); // a resume walks the route again with a fresh clock
     r.farBringDue.clear();       // ... and the far bring starts over with it
+    r.farBringWipeGate.clear();
     r.farBringSwim.clear();
     r.farBringFell.clear();
     r.farBringUnreadMs.clear();
@@ -48044,7 +48051,12 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
         it = (back || fellGone || swimGone || departed) ? r.farBringDue.erase(it) : std::next(it);
     }
     if (r.farBringDue.empty())
+    {
+        r.farBringWipeGate.clear();
         return false;
+    }
+    for (auto it = r.farBringWipeGate.begin(); it != r.farBringWipeGate.end();)
+        it = r.farBringDue.count(*it) ? std::next(it) : r.farBringWipeGate.erase(it);
     // The teleport's own gates: a real player in the party would see it, an unread member slot is no bot-only party either
     // (#1113), and a lead bot off the floor or in a fight is no landing (as the route return's teleport and the summon read
     // them).
@@ -48154,6 +48166,15 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
         }
         if (!spaced)
             continue;
+        // A stuck waitFor member of a wipe's regroup (#1265): the roster safety gate that queued it is read again right before
+        // THIS bring goes out. A fight that began since (a third member with an attacker) shuts it: no teleport on stale
+        // clearance, the member leaves the queue and may qualify again later.
+        if (r.farBringWipeGate.count(m.name) && !WipeStuckBringSafe(r, f, m))
+        {
+            r.farBringDue.erase(m.name);
+            r.farBringWipeGate.erase(m.name);
+            continue;
+        }
         // A member brought on step after step keeps falling behind: no further teleport, the run pauses naming it and
         // says so, so the cause is looked at (teleporting it each step would hide it).
         if (FarBringStepLimit(r, m.name))
@@ -51849,36 +51870,61 @@ inline bool NearWipeLeadLost(const Facts& f)
 // gather waited out its 60 s and paused naming it. Once the gather went out, with a complete living roster and no
 // fight, a still waitFor member past kGatherYd and within kReviveBringOutYd is the far bring's once both clocks have
 // reached kStuckSummonMs. A member resting, airborne or in water is no bring.
-inline void NearWipeSurvivorBring(Run& r, const Facts& f)
+// The wipe return's bring gate (#1265): the regroup of a full wipe whose return is owed, the gather sent, the party complete and
+// alive with a lead bot on its floor, and not one member in a fight or with an attacker. The stuck waitFor bring is sent only
+// while this holds, at the queueing and again right before each bring (FarBringTick).
+inline bool WipeStuckBringRosterSafe(const Run& r, const Facts& f)
 {
     if (!r.regroup || !WipeReturnDecided(r) || r.state != State::Running || !f.players.empty() || f.raid.on ||
         !f.reviveRouteReturn || !f.leadAlive)
-        return;
+        return false;
     bool const wipeWaitFor = r.wipeReturnOwed && !r.wipeReturnStandRow && WipeReturnApplies(f) &&
         r.regroupGatherSent && r.wipeUpMs >= kStuckSummonMs && !f.dead && f.alive == f.total && f.total > 0 &&
         !f.unreadMemberSlots && f.members.size() == f.total && MemberNamed(f, f.carrier) &&
         !f.anyInCombat && !f.leadInCombat && !f.leadOffFloor && !f.leadFalling &&
         !PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ);
-    bool rosterSafe = wipeWaitFor;
-    if (rosterSafe)
-        for (const MemberFact& m : f.members)
-            if (m.offPlanMap || m.otherCopy || m.inCombat || m.attackers > 0)
-            {
-                rosterSafe = false;
-                break;
-            }
+    if (!wipeWaitFor)
+        return false;
+    for (const MemberFact& m : f.members)
+        if (m.offPlanMap || m.otherCopy || m.inCombat || m.attackers > 0)
+            return false;
+    return true;
+}
+
+// A still waitFor member the gather cannot move: past kGatherYd and within kReviveBringOutYd, standing still for
+// kStuckSummonMs, no other rule moving it.
+inline bool WipeStuckWaitForMember(const Run& r, const Facts& f, const MemberFact& m)
+{
+    auto const still = r.still.find(m.name);
+    return r.waitFor.count(m.name) && m.yd > kGatherYd && m.yd <= kReviveBringOutYd && !m.resting && !m.airborne &&
+        !m.inWater && !MemberInWater(f, m) && still != r.still.end() && still->second.ms >= kStuckSummonMs &&
+        !MemberMovedByAnotherRule(r, m.name) && !HasActiveSummonWalk(r, m.name) && !r.returnHold.count(m.name);
+}
+
+// The whole gate of a queued stuck waitFor bring, read again right before it is sent.
+inline bool WipeStuckBringSafe(const Run& r, const Facts& f, const MemberFact& m)
+{
+    return WipeStuckBringRosterSafe(r, f) && WipeStuckWaitForMember(r, f, m);
+}
+
+inline void NearWipeSurvivorBring(Run& r, const Facts& f)
+{
+    if (!r.regroup || !WipeReturnDecided(r) || r.state != State::Running || !f.players.empty() || f.raid.on ||
+        !f.reviveRouteReturn || !f.leadAlive)
+        return;
+    bool const rosterSafe = WipeStuckBringRosterSafe(r, f);
     for (const MemberFact& m : f.members)
     {
         if (m.name.empty() || m.name == f.carrier || !OutOfGather(m) || m.offPlanMap || m.otherCopy ||
             r.reviveBring.count(m.name) || r.routeReturn.count(m.name))
             continue;
-        auto const still = r.still.find(m.name);
-        bool const stuckWaitFor = rosterSafe && r.waitFor.count(m.name) &&
-            m.yd > kGatherYd && m.yd <= kReviveBringOutYd && !m.resting && !m.airborne && !m.inWater &&
-            !MemberInWater(f, m) && still != r.still.end() && still->second.ms >= kStuckSummonMs &&
-            !MemberMovedByAnotherRule(r, m.name) && !HasActiveSummonWalk(r, m.name) && !r.returnHold.count(m.name);
+        bool const stuckWaitFor = rosterSafe && WipeStuckWaitForMember(r, f, m);
         if (!r.waitFor.count(m.name) || stuckWaitFor)
+        {
             r.farBringDue.insert(m.name);
+            if (stuckWaitFor)
+                r.farBringWipeGate.insert(m.name);
+        }
     }
 }
 
