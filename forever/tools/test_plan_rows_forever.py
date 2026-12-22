@@ -7072,6 +7072,8 @@ BRD_LEG8_RESERVIST_REPULL = os.path.join(ROOT, 'sql', 'world', '2026_12_21_09_to
 
 BRD_LEG5_8900_STRAGGLER = os.path.join(ROOT, 'sql', 'world', '2026_12_21_06_tortoisebots_plan_blackrock_depths_leg5_8900_straggler.sql')
 
+BRD_LEG8_CHAINB_REFILLS = os.path.join(ROOT, 'sql', 'world', '2026_12_21_08_tortoisebots_plan_blackrock_depths_leg8_chainb_refills.sql')
+
 
 def test_blackrock_depths_leg8_keeper_loot_1217():
     """Blackrock Depths leg 8 after the whole chain: the round 4 leg 8 rows, the torch loot row at seq 39 right after the group 2
@@ -8124,7 +8126,6 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
     text = open(BRD_LEG8_CHAINB_PULL, encoding='utf-8').read()
     before, before_units = final_plan('blackrock_depths', skip=name, upto=BRD_LEG8_CHAINB_PULL)
     rows, units = final_plan('blackrock_depths', upto=BRD_LEG8_CHAINB_PULL)
-
     point = lambda r: (float(r['x']), float(r['y']), float(r['z']))
     strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
     as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
@@ -8157,7 +8158,6 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
         if strip(rows.get((8, old_seq + 1), {})) != strip(before[(8, old_seq)]):
             problems.append(f'leg 8 seq {old_seq + 1} is not old seq {old_seq}')
             break
-
     for key in sorted(set(rows) | set(before)):
         if key[0] != 8 and rows.get(key) != before.get(key):
             problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 8 seq 88 on moves')
@@ -8237,7 +8237,6 @@ def test_blackrock_depths_leg8_chainb_8901_pull_1221():
     head = header_counts(BRD_LEG8_CHAINB_PULL, 'blackrock_depths')
     if head != stage:
         problems.append(f'the file header counts {head} are not its stage plan {stage}')
-
     code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
     if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
         problems.append('the migration is not one transaction')
@@ -8420,6 +8419,114 @@ def test_blackrock_depths_leg8_brazier_reservist_repull_1221():
     new_errs = [e for e in PC.clearance_errors(rows, units, 230) if e.startswith('leg 8 ')]
     if len(new_errs) > len(base_errs):
         problems.append(f'plan_clearance reports {len(new_errs)} leg 8 errors, more than the {len(base_errs)} before')
+    return problems
+
+
+def test_blackrock_depths_leg8_chainb_torch_refills_1221():
+    """Blackrock Depths leg 8 (TBF #1265, brd-torch-life-chainb): the group 39 Flame Keeper torch 11885 (300 s) burns
+    out before brazier 174745, so the deferred open needs a later 9956/11885 loot row. The group 53 and group 54
+    keeper pulls (seq 108 and old 109 -> 110) each get a refill loot row directly after the pull at that pull's own
+    9956 unit point (1396.890 -343.453 -91.957 and 1383.780 -324.056 -91.971). Old seq 110..146 move to 112..148
+    with their unit rows; steps 942 -> 944, pulls 250 unchanged, unit rows 947 unchanged; idempotent."""
+    problems = []
+    if not os.path.exists(BRD_LEG8_CHAINB_REFILLS):
+        return [f'{os.path.basename(BRD_LEG8_CHAINB_REFILLS)} is missing']
+    name = os.path.basename(BRD_LEG8_CHAINB_REFILLS)
+    text = open(BRD_LEG8_CHAINB_REFILLS, encoding='utf-8').read()
+    before, before_units = final_plan('blackrock_depths', skip=name)
+    rows, units = final_plan('blackrock_depths')
+    point = lambda r: (float(r['x']), float(r['y']), float(r['z']))
+    strip = lambda r: {k: v for k, v in r.items() if k != 'seq'}
+    as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
+    b_u, u_map = as_map(before_units), as_map(units)
+
+    # red before this file: seq 109 is the group 54 pull, not a refill loot row
+    if before.get((8, 109), {}).get('kind') != 'pull' or str(before[(8, 109)].get('entries')) != '8901,9956':
+        problems.append('before this migration leg 8 seq 109 is not the group 54 8901,9956 pull')
+    if before.get((8, 110), {}).get('kind') != 'pull' or str(before[(8, 110)].get('entries')) != '8901':
+        problems.append('before this migration leg 8 seq 110 is not the group 55 8901 pull')
+
+    # the two refill loot rows directly follow their 9956 pulls, each at that pull's own 9956 unit point
+    for pull_seq, loot_seq, label in ((108, 109, 'pull group 53'), (110, 111, 'pull group 54')):
+        pull = rows.get((8, pull_seq))
+        loot = rows.get((8, loot_seq))
+        if pull is None or pull['kind'] != 'pull' or '9956' not in str(pull.get('entries', '')).split(',') \
+                or str(pull.get('comment')) != label:
+            problems.append(f'leg 8 seq {pull_seq} is not the {label} 9956 pull')
+            continue
+        own = [u for u in units if int(u['leg']) == 8 and int(u['seq']) == pull_seq and int(u['entry']) == 9956]
+        if len(own) != 1:
+            problems.append(f'leg 8 seq {pull_seq} owns {len(own)} 9956 unit rows, want one')
+            continue
+        up = point(own[0])
+        if loot is None or (loot['kind'], int(loot['entry']), int(loot['item'])) != ('loot', 9956, 11885):
+            problems.append(f'leg 8 seq {loot_seq} is not the 9956/11885 refill loot row')
+            continue
+        if any(abs(a - b) > 0.001 for a, b in zip(point(loot), up)):
+            problems.append(f'leg 8 seq {loot_seq} loot point {point(loot)} is not the seq {pull_seq} 9956 unit point {up}')
+        if any(int(u['leg']) == 8 and int(u['seq']) == loot_seq for u in units):
+            problems.append(f'leg 8 seq {loot_seq} refill loot row owns unit rows')
+
+    # old seq 109 -> 110 and old seq 110..146 -> 112..148, step and unit rows unchanged otherwise
+    if strip(rows.get((8, 110), {})) != strip(before[(8, 109)]):
+        problems.append('leg 8 seq 110 is not old seq 109')
+    for old in range(110, 147):
+        if strip(rows.get((8, old + 2), {})) != strip(before[(8, old)]):
+            problems.append(f'leg 8 seq {old + 2} is not old seq {old}')
+            break
+    if set(k for k in rows if k[0] == 8 and 109 <= k[1] <= 148) != {(8, s) for s in range(109, 149)}:
+        problems.append('leg 8 seq 109..148 do not cover the rewritten tail')
+    for key, old in sorted(b_u.items()):
+        leg, seq, idx = key
+        if leg != 8 or seq < 109:
+            want = key
+        elif seq == 109:
+            want = (8, 110, idx)
+        else:
+            want = (8, seq + 2, idx)
+        now = u_map.get(want)
+        if now is None or strip(now) != strip(old):
+            problems.append(f'unit row {(leg, seq, idx)} did not move to {want}')
+            break
+
+    # counts, header, transaction, replay
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 944, 250, 947):
+        problems.append(f'plan counts are {counts}, not (10, 944, 250, 947)')
+    if len(before) + 2 != len(rows) or len(before_units) != len(units) \
+            or sum(1 for r in before.values() if r['kind'] == 'pull') != pulls:
+        problems.append('steps/units/pulls did not change by +2/0/0')
+    head = header_counts(BRD_LEG8_CHAINB_REFILLS, 'blackrock_depths')
+    if head != counts:
+        problems.append(f'the file header counts {head} are not the plan {counts}')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'\bUPDATE\b', code, re.I):
+        problems.append('the migration UPDATEs a row: leg 8 from seq 109 is rewritten with DELETE + INSERT')
+    for want in ("DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 8 AND `seq` >= 109;",
+                 "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths' AND `leg` = 8 AND `seq` >= 109;"):
+        if want not in code:
+            problems.append(f'the migration misses {want}')
+    if code.find('DELETE FROM `ai_dungeon_step_unit`') > code.find('DELETE FROM `ai_dungeon_step` '):
+        problems.append('the unit rows are not deleted before the step rows')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    got, got_units = apply_migration(before, before_units, text, 'blackrock_depths', source=name)
+    if got != rows or as_map(got_units) != u_map:
+        problems.append('the migration run on the before plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or as_map(again_units) != u_map:
+        problems.append('the migration is not idempotent: a second run changes rows')
+    base_errs = [e for e in PC.clearance_errors(before, before_units, 230) if e.startswith('leg 8 ')]
+    errs = [e for e in PC.clearance_errors(rows, units, 230) if e.startswith('leg 8 ')]
+    print(f'   brd chain B refills plan_clearance: leg 8 {len(base_errs)}->{len(errs)} errors')
+    if len(errs) > len(base_errs):
+        problems.append(f'plan_clearance reports {len(errs)} leg 8 errors, more than the {len(base_errs)} before')
     return problems
 
 
@@ -32975,6 +33082,12 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_leg8_brazier_reservist_repull_1221()
     print('blackrock_depths leg 8 brazier reservist re-pull 1221:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+
+    problems = test_blackrock_depths_leg8_chainb_torch_refills_1221()
+    print('blackrock_depths leg 8 chain B torch refills 1221:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

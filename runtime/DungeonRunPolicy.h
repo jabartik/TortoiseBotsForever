@@ -40444,12 +40444,13 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         if (s.kind == PlanStepKind::Open && s.item && !openHasItem)
         {
             if (!r.deferredOpen.active && !r.missing.count(s.item) && f.itemPlayer.empty() &&
-                !r.heldItems.count(s.item))
+                (!r.heldItems.count(s.item) || s.item == 11885))
             {
                 std::size_t later = static_cast<std::size_t>(-1);
                 if (DeferrableOpenLaterLoot(r, r.step, s.item, &later))
                 {
                     std::size_t const openIdx = r.step;
+                    r.heldItems.erase(s.item); // burned-out torch: a later keeper must be able to hand over
                     DeferOpenPair(r, openIdx, s.item, "open " + std::to_string(s.entry) + ": item " +
                         std::to_string(s.item) + " is not in " + f.carrier + "'s bags; its stand and open are deferred, " +
                         "continuing through later keeper pulls for the loot row at step " + std::to_string(later + 1));
