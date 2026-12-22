@@ -988,6 +988,20 @@ uint32 StayParty(RunRec const& rec)
     return stayed;
 }
 
+// Issue #1265: the stays the exact hop's walks to its launch left on members (DungeonRun::Run::hopStayWho) end when the run pauses, is skipped or ends:
+// a paused run gets no policy tick, so the host gives the `follow` itself and forgets the hold it remembered.
+void ReleaseHopStays(RunRec& rec)
+{
+    if (rec.run.hopStayWho.empty())
+        return;
+    Player* const owner = InWorld(rec.leader);
+    for (ObjectGuid guid : PartyGuids(rec))
+        if (Player* bot = InWorld(guid))
+            if (rec.run.hopStayWho.count(bot->GetName()))
+                h3::ReleaseHopStay(bot, owner);
+    rec.run.hopStayWho.clear();
+}
+
 // A unit attacking the bot, or its live pet: a fight that is being had. A run's end never cuts it (#805), so it is what keeps a pull going and what the
 // stop's combat drop leaves alone.
 bool UnderAttack(Player* bot)
@@ -1630,6 +1644,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
         {
             ++rec.pauses;
             CancelRunWork(rec, true);       // R6: a paused run has no order in flight and no pull hold nobody is fighting (the order of this very tick included)
+            ReleaseHopStays(rec);           // #1265: the stays the exact hop's walks to its launch left (a paused run gets no policy tick)
             Note(rec, nowMs, "pause", current, rec.pauseCode.empty() ? run.note : rec.pauseCode);
         }
         else if (run.state == State::Running)
@@ -1841,6 +1856,7 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
 {
     tasks::RestoreLootMethod(rec, nowMs);          // the group keeps no free-for-all detour after the run
     CancelRunWork(rec, true);               // R6: queued run orders and a run pull die before the final stay
+    ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the run (a hand order after the stop keeps its own)
     h3::HoldRunLead(rec.leader, false);
     RestoreStartRoles(rec.roleChanges, "run end");   // #331: SetBotRole sets follow, so the stay below must come after it
     // skipStay: a hand order came in after the stop; the roles still go back, the `stay` that would override that order does not.
@@ -1889,6 +1905,7 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
     if (deferRelease)
     {
         CancelRunWork(rec, true);           // the run gives no order from here on, and no pull it started pulls another pack
+        ReleaseHopStays(rec);               // #1265: the exact hop's stays end with the run
         BaselineOrders(rec);                // a hand order typed after the stop is the newer decision (Update: DecideRelease)
         rec.releasePending = true;
         rec.releasePendingSinceMs = nowMs ? nowMs : 1;
@@ -4436,6 +4453,7 @@ StateOutcome PauseRun(RunRec& rec, uint32 nowMs)
     DungeonRun::PausePlayer(rec.run, "paused by .tb run pause");
     PauseWith(rec, "command");
     CancelRunWork(rec, true);               // R6: at once, not at the next tick's Observe: an order queued a moment ago must not run
+    ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the pause
     Observe(rec, nowMs, nullptr);
     return out;
 }
@@ -4548,6 +4566,7 @@ SkipOutcome SkipRun(RunRec& rec, uint32 nowMs, Player* commander)
         // R6: the skipped step's queued orders, pending results, open/loot tasks and pull die with it, so nothing it queued
         // runs against the next step (a late order failure would reach the policy after the cursor moved).
         CancelRunWork(rec, true);
+        ReleaseHopStays(rec);               // #1265: a skipped step takes the exact hop's stays with it
         Observe(rec, nowMs, nullptr);
     }
     return out;

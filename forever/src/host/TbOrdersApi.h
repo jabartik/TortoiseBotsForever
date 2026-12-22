@@ -217,5 +217,10 @@ bool ReleasePlaceHold(Player* bot, float x, float y, float z);
 // R6 (review item 5): registers (on) or drops (off) a run's leader: while registered, the bot's engine hook keeps it from following its commander when it is out of
 // combat with no pull under way (it holds on `stay` where it stands). The run calls it at start and at its end.
 void HoldRunLead(ObjectGuid bot, bool on);
+
+// Issue #1265: the stay a walk of the exact hop's gather or landing hold left on a bot is given back when its run pauses, is skipped or ends: the bot follows
+// `owner` again (the run leader when the run is bot-led) and the hold remembered for it is forgotten, so a fight's end never replays it. A sight pull's own
+// hold is left alone. False with no engine or no follow taken.
+bool ReleaseHopStay(Player* bot, Player* owner);
 }
 }

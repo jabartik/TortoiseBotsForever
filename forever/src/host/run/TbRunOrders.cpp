@@ -960,8 +960,81 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     return Accept(answer, "party", answer.bots);
 }
 
+// Issue #1265: one bot's own direct crossing of an exact hop (`walk <bot> <x> <y> <z> direct`, the run leader's landing hold). The party-wide direct move is
+// refused as a whole when one member has no way; this judges that member alone: the point's ground, his distance and height, his line of sight and the liquid
+// on his straight line. He walks his own straight line (DirectJoinOwn); already on the landing he is held there.
+OrderAnswer DoWalkDirect(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs)
+{
+    Player* lead = party.lead;
+    if (!ctx.fromRun || !lead || !LeadAvailable(lead))
+        return Refuse("unsupported", "A bot's own direct crossing is the run leader's order, with the lead bot in the world.");
+    Player* bot = FindBotNamed(party, p.bot);
+    if (!bot || bot == lead)
+        return Refuse("no-bot", "That bot is not in your commanded group.");
+    if (!bot->IsAlive() || bot->IsInFlight() || bot->IsBeingTeleported() || bot->FindMap() != lead->GetMap())
+        return Refuse("unavailable", NameOf(bot) + " is dead, on a taxi, teleporting or not on the lead bot's map.");
+    if (h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
+        return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
+    float ground = INVALID_HEIGHT;
+    if (Trinity::IsValidMapCoord(p.x, p.y, p.z))
+        ground = GetHeightCompat(lead->GetMap(), p.x, p.y, p.z, true, RemoteCommander::kDirectGroundTolerance + 2.0f);
+    if (ground <= INVALID_HEIGHT || RemoteCommander::CheckDirectGround(ground, p.z) != RemoteCommander::DirectVerdict::Ok)
+        return Refuse("no-ground", "The point has no ground within 3 yd below it (or 0.5 yd above it).");
+    Batch batch(ctx.fromRun);
+    if (od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground))
+    {
+        batch.Add(bot, "stay", false, true, true); // already on the landing: held there, never sent across again
+        batch.Back().directHold = true;
+    }
+    else
+    {
+        float const dx = p.x - bot->GetPositionX(), dy = p.y - bot->GetPositionY();
+        h3::OrderSpec moveSpec;
+        moveSpec.verb = "move-direct";
+        moveSpec.fromRun = ctx.fromRun;
+        std::string preCode, preDetail;
+        bool const queueReady = h3::PreflightOrder(bot, moveSpec, preCode, preDetail);
+        od::Judged const pre = od::DirectStepPrecheck(std::sqrt(dx * dx + dy * dy), p.z - bot->GetPositionZ(), queueReady);
+        if (!pre.ok)
+            return !queueReady && pre.code == "queue-full" ? Refuse(preCode.empty() ? pre.code : preCode, NameOf(bot) + ": " + preDetail) : Refuse(pre);
+        float const h = RemoteCommander::kDirectLosHeight;
+        bool const botSees = Trinity::IsValidMapCoord(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()) &&
+            IsInLineOfSightCompat(lead->GetMap(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + h, p.x, p.y, ground + h);
+        if (RemoteCommander::CheckDirectLos(botSees) != RemoteCommander::DirectVerdict::Ok)
+            return Refuse(RemoteCommander::DirectVerdictCode(RemoteCommander::DirectVerdict::NoLos), NameOf(bot) + " has no line of sight to the point.");
+        bool const wade = WadeOrder(ctx);
+        bool const swim = SwimOrder(ctx);
+        liquid::SwimState swimTrace;
+        swimTrace.startPrefixOk = true;
+        bool const wetLine = swim
+            ? liquid::SegmentSwimRefusedOnMap(lead->GetMap(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, ground, &swimTrace)
+            : wade ? liquid::SegmentWadeRefusedOnMap(lead->GetMap(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, ground)
+                   : liquid::SegmentPrefixRefusedOnMap(lead->GetMap(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, ground);
+        if (wetLine)
+            return Refuse("no-ground", "The straight line to the point crosses or ends in liquid: a direct step does not walk through it.");
+        batch.Add(bot, "move-direct", false, true, true);
+        batch.Back().directJoin = h3::DirectJoinOwn;
+        batch.Back().launchX = bot->GetPositionX();
+        batch.Back().launchY = bot->GetPositionY();
+        batch.Back().launchZ = bot->GetPositionZ();
+    }
+    batch.Back().x = p.x;
+    batch.Back().y = p.y;
+    batch.Back().z = ground;
+    batch.Back().map = lead->GetMapId();
+    batch.Back().instance = lead->GetInstanceId();
+    OrderAnswer refusal;
+    if (!PreflightBatch(batch, refusal))
+        return refusal;
+    OrderAnswer answer;
+    Commit(ctx, order, nowMs, batch, answer);
+    return Accept(answer, "bot:" + NameOf(bot), 1);
+}
+
 OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs)
 {
+    if (p.direct)
+        return DoWalkDirect(ctx, party, p, order, nowMs);
     Player* bot = FindBotNamed(party, p.bot);
     if (!bot)
         return Refuse("no-bot", "That bot is not in your commanded group.");
