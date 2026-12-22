@@ -149,6 +149,7 @@ struct Order
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (Codex review fix)
     uint8 directJoin = 0;       // move-direct: a direct step's follower crossing (DirectFollowerJoin), 0 for the lead's own straight walk
     float launchX = 0, launchY = 0, launchZ = 0;
+    bool directHold = false;    // stay: a direct step's landed follower hold; x/y/z carry the verified landing point (z its floor)
     uint32 queuedAt = 0;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool precisePoint = false;
@@ -1216,6 +1217,7 @@ void RememberRunHold(Player* bot, Order const& o)
     hold.spec.launchX = o.launchX;
     hold.spec.launchY = o.launchY;
     hold.spec.launchZ = o.launchZ;
+    hold.spec.directHold = run::LiftedHoldReplayDirectHold(o.directHold);
     hold.spec.fromRun = true;
     hold.spec.placeMaintenance = true;
     hold.spec.keepCombatStay = o.keepCombatStay;
@@ -1817,6 +1819,19 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
     }
     if (o.verb == "stay")
     {
+        // Review r5 H2: a direct step's landed follower hold re-checks landing where it runs. A follower that moved off
+        // the landing while the order waited is not frozen short of it: the order reports the recoverable fail:not-landed.
+        if (o.directHold)
+        {
+            Map* const map = bot->FindMap();
+            if (!map || bot->IsBeingTeleported() ||
+                !PointOnBotMap(o.map, o.instance, bot->GetMapId(), bot->GetInstanceId()))
+                return "fail:not-landed";
+            bool const onLanding = run::orders::DirectFollowerOnLanding(bot->GetPositionX(), bot->GetPositionY(),
+                bot->GetPositionZ(), o.x, o.y, o.z, DungeonRun::kArriveYd);
+            if (run::orders::DirectFollowerExecution(true, onLanding) != run::orders::DirectFollowerExec::Hold)
+                return "fail:not-landed";
+        }
         // The sight pull's own stay on a straggler (PlaceLosStragglerHold), the pull's hold by its serial, released with it (ReleaseLosPullHold).
         if (o.losSerial != 0)
             return PlaceLosStragglerHold(bot, ai, o) ? "ok" : "fail:strategy-not-registered:stay";
@@ -2220,6 +2235,27 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             return "fail:wrong-map";
         if (o.directJoin != DirectJoinNone)
         {
+            // Review r5 H2: the crossing was queued for a follower behind the lead bot; if it has since landed, the
+            // order is done and it is never sent back across the gap.
+            bool const landed = run::orders::DirectFollowerOnLanding(bot->GetPositionX(), bot->GetPositionY(),
+                bot->GetPositionZ(), o.x, o.y, o.z, DungeonRun::kArriveYd);
+            if (run::orders::DirectFollowerPlacesHold(run::orders::DirectFollowerExecution(false, landed)))
+            {
+                // Review r7: held on the landing as a follower that had landed at dispatch is: queued movement dropped, a stay,
+                // and the stay recorded as the run's hold (a replay of it is a plain stay).
+                Order hold = o;
+                hold.verb = "stay";
+                hold.directJoin = DirectJoinNone;
+                hold.directHold = false;
+                ai->DropQueuedMovementOrders();
+                if (ai::PullStrategy* standPull = ai::PullStrategy::Get(ai))
+                    if (standPull->IsCommandStationary())
+                        standPull->CancelStationaryPull();
+                bool const stayed = act("stay chat shortcut", Event("tb order", std::string(), owner));
+                if (stayed)
+                    NoteRunHold(bot, ai, hold);
+                return stayed ? "ok" : "fail:stay";
+            }
             // A direct step's follower (CommanderMoveDirect's own route, TortoiseBots commit 562459f15): to the lead bot's spot on the navmesh first, then its
             // straight line across the hole, in one spline because a follower runs one queued movement a tick. The join the judge admitted is read again
             // here from where the bot stands now: a path that no longer reaches the launch, or a straight approach that is no longer beside it on its floor
@@ -3343,6 +3379,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.launchX = spec.launchX;
     order.launchY = spec.launchY;
     order.launchZ = spec.launchZ;
+    order.directHold = spec.directHold;
     order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
     order.precisePoint = spec.precisePoint;

@@ -180,6 +180,11 @@ int main()
     CHECK(LiftedHoldReplayToken(true, 0) == 0);
     CHECK(LiftedHoldReplayToken(false, 7) == 0);
 
+    // Review r6 (point 2): a replayed hold is a plain stay where the follower stands; the landing check is the first order's.
+    using TortoiseBots::run::LiftedHoldReplayDirectHold;
+    CHECK(!LiftedHoldReplayDirectHold(true));
+    CHECK(!LiftedHoldReplayDirectHold(false));
+
     std::printf("ok: %d checks\n", checks);
     return 0;
 }

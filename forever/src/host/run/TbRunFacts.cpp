@@ -31,6 +31,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <set>
 #include <mutex>
 #include <unordered_set>
 
@@ -940,7 +941,7 @@ bool IsFleeingMob(Unit* unit)
 // leader (CreatureGroups.h GetLeader; the leader's own spawn looked up by spawn id when the group holds no leader
 // object now), else the creature itself (a creature in no group is a formation of one). A group whose leader the map
 // does not hold reads as kFormationSpawnTag | the leader's spawn id: the same for every member on the tick.
-constexpr std::uint64_t kFormationSpawnTag = std::uint64_t(1) << 62;
+constexpr std::uint64_t kFormationSpawnTag = DungeonRun::kFormationSpawnTagBit; // one constant with the policy's decode
 std::uint64_t FormationOf(Ctx& c, Creature* creature)
 {
     if (!creature)
@@ -1009,6 +1010,7 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
     fx::CreatureObs o;
     o.handle = c.H(creature->GetGUID());
     o.entry = creature->GetEntry();
+    o.spawnId = creature->GetSpawnId();
     o.alive = creature->IsAlive();
     o.x = creature->GetPositionX();
     o.y = creature->GetPositionY();
@@ -2713,6 +2715,14 @@ public:
         fact.spawnId = row.spawnId;
         fact.entry = row.entry;
         fact.role = row.role;
+        if (withSpot)
+            if (CreatureData const* data = sObjectMgr->GetCreatureData(row.spawnId))
+            {
+                fact.homeRead = true;
+                fact.homeX = data->spawnPoint.GetPositionX();
+                fact.homeY = data->spawnPoint.GetPositionY();
+                fact.homeZ = data->spawnPoint.GetPositionZ();
+            }
         fx::SpawnSlotRead read;
         if (Creature* creature = _c.map->GetCreatureBySpawnId(row.spawnId))
         {
@@ -4101,6 +4111,25 @@ void ReadStep(Ctx& c, Facts& f)
         for (std::uint64_t handle : run.stepOwnFought)
             if (!DungeonRun::StepFightUnitRan(run, handle))
                 order.push_back(handle);
+        // The plan's own assignment of a spawn to a LATER step (an exactly matched unit or patrol row of a step the party plays):
+        // such a record unit is the later row's whatever its home or the place its path took it to
+        // (DungeonRun::OwnUnitFact::spawnOfLaterRow, fx::LaterRowAssignsSpawn).
+        std::unordered_set<std::uint32_t> laterRowSpawns;
+        if (!order.empty() && run.plan && c.map->GetId() == run.plan->map)
+            if (auto const* current = DungeonRun::FactStep(run))
+                if (std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(run.plan->name, c.map, false))
+                {
+                    std::unordered_map<std::uint32_t, ai::PlanStep const*> stepOfRow;
+                    for (ai::PlanStep const& planStep : run.plan->steps)
+                        stepOfRow[(std::uint32_t(planStep.leg) << 16) | planStep.seq] = &planStep;
+                    for (UnitCheck const& unitRow : held->units)
+                    {
+                        auto const row = stepOfRow.find((std::uint32_t(unitRow.leg) << 16) | unitRow.seq);
+                        if (fx::LaterRowAssignsSpawn(*current, row == stepOfRow.end() ? nullptr : row->second,
+                                unitRow.result == UnitResult::Matched, unitRow.spawnId, f.team))
+                            laterRowSpawns.insert(unitRow.spawnId);
+                    }
+                }
         for (std::uint64_t handle : order)
         {
             DungeonRun::OwnUnitFact fact;
@@ -4130,7 +4159,27 @@ void ReadStep(Ctx& c, Facts& f)
                         fact.fleeing = IsFleeingMob(unit);
                         fact.summon = unit->IsSummon();
                         if (unit->IsCreature())
-                            fact.spawnId = static_cast<Creature*>(unit)->GetSpawnId();
+                        {
+                            Creature* const creature = static_cast<Creature*>(unit);
+                            fact.spawnId = creature->GetSpawnId();
+                            fact.spawnOfLaterRow = fact.spawnId && laterRowSpawns.count(fact.spawnId) != 0;
+                            // The leader's spawn id of the unit's formation group is read on every pull row (the row's own-
+                            // formation key, stable when a leader's corpse despawns), as is the unit's DB spawn home (a later
+                            // row's ownership); the formation itself is the stand-pull rows' fact (see
+                            // DungeonRun::FillStepFightFormation).
+                            CreatureGroup* const formationGroup = creature->GetFormation();
+                            bool const standPull = DungeonRun::StandPullPullRow(run);
+                            DungeonRun::FillStepFightFormation(fact, standPull, formationGroup != nullptr,
+                                FormationOf(c, creature), formationGroup ? std::uint32_t(formationGroup->GetLeaderSpawnId()) : 0);
+                            if (fact.spawnId)
+                                if (CreatureData const* data = sObjectMgr->GetCreatureData(fact.spawnId))
+                                {
+                                    fact.homeRead = true;
+                                    fact.homeX = data->spawnPoint.GetPositionX();
+                                    fact.homeY = data->spawnPoint.GetPositionY();
+                                    fact.homeZ = data->spawnPoint.GetPositionZ();
+                                }
+                        }
                     }
                 }
             }
@@ -4327,7 +4376,7 @@ bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, 
 }
 
 bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFact& out, bool* read, ai::DungeonPlan const* plan,
-    bool loneTrashGate)
+    bool loneTrashGate, std::uint32_t extraLevel)
 {
     out = PointHostileFact();
     if (read)
@@ -4347,6 +4396,8 @@ bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFa
                 if (member->IsInWorld() && member->IsAlive() && member->FindMap() == map &&
                     BotMgr::Instance().IsBot(member->GetGUID()) && member->GetLevel() < lowest)
                     lowest = member->GetLevel();
+    // A member about to be resurrected is still a ghost (dead) above; its level counts on the entrance point too.
+    lowest = fx::RescueLowestWithMember(lowest, extraLevel);
     float const rate = sWorld->getRate(RATE_CREATURE_AGGRO);
     std::list<Creature*> found;
     RescueHostileNear check{lead, x, y, z, DungeonRun::kRescueScanYd, lowest, plan};
@@ -4591,6 +4642,10 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     c.state = &StateOf(rec.leader);
     fx::Config const cfg = ReadConfig();
     fx::ApplyConfig(f, cfg);
+    // The core's active family assistance radius (CreatureFamilyAssistanceRadius; 0 disables it), the assist-clear
+    // scan's and blocker check's radius.
+    f.standAssistRadiusYd = sWorld ? std::max(0.0f, sWorld->getFloatConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS))
+                                   : DungeonRun::kStandClearAssistYd;
     // TBF #1032: a plan that flags a row as deep water turns the swim mode on for its map, whatever the knob says.
     if (rec.run.plan)
         f.swim = ai::DungeonRunSwimOn(rec.run.plan->map);
@@ -4883,11 +4938,87 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         if (row && fx::StandPatrolsWanted(f, rec.run))
         {
             float const range = fx::StandPatrolScanYd(f, rec.run);
+            // TortoiseBots.Run.StandPullAssistClear: the raw unfriendly creatures of this same scan, before the
+            // waypoint filter and truncation below (roamers, unlisted formation mates and foreign entries included).
+            bool const assistWanted = row && DungeonRun::Tuning().standPullAssistClear && f.standAssistRadiusYd > 0.0f &&
+                row->kind == ai::PlanStepKind::Pull && (row->flags & ai::kPlanFlagStandPullAssistClear);
+            float const limitYd = f.standAssistRadiusYd + DungeonRun::Tuning().standPullAssistMarginYd;
+            auto const assistCellOf = [](float px, float py)
+            {
+                GridCoord const cell = Trinity::ComputeGridCoord(px, py);
+                return std::pair<int, int>{int(cell.x_coord), int(cell.y_coord)};
+            };
+            auto const assistLoadedAt = [map = c.map](float px, float py) { return map->IsGridLoaded(px, py); };
+            if (assistWanted)
+            {
+                // Review r5 M3: load the grids each target's predicted assistance area needs before the scan,
+                // nearest targets first, at most kStandAssistGridLoadCap new grids per read, so a target's read is
+                // never refused by an unrelated far target's unloaded grid.
+                std::vector<std::pair<float, float>> targetAt;
+                auto const addTarget = [&targetAt](float x, float y) { targetAt.emplace_back(x, y); };
+                for (std::vector<UnitFact> const* list : {&f.units, &f.packResidue, &f.patrollers})
+                    for (UnitFact const& u : *list)
+                        if (u.guid)
+                            addTarget(u.x, u.y);
+                if (f.packNearestLeft.guid)
+                    addTarget(f.packNearestLeft.x, f.packNearestLeft.y);
+                for (DungeonRun::OwnUnitFact const& u : f.stepFightUnits)
+                    if (u.guid && u.state == DungeonRun::OwnUnitState::Alive && u.hostile && u.attackable)
+                        addTarget(u.x, u.y);
+                for (DungeonRun::PackSpawnFact const& p : f.stepPackSpawns)
+                    if (p.guid && p.alive && p.hostile && p.attackable)
+                        addTarget(p.x, p.y);
+                for (DungeonRun::StandPullOwnBody const& b : f.standPullOwnBodies)
+                    if (b.guid)
+                        addTarget(b.x, b.y);
+                std::sort(targetAt.begin(), targetAt.end(), [&f](std::pair<float, float> const& a,
+                    std::pair<float, float> const& b)
+                {
+                    return fx::Dist3(f.leadX, f.leadY, f.leadZ, a.first, a.second, f.leadZ) <
+                        fx::Dist3(f.leadX, f.leadY, f.leadZ, b.first, b.second, f.leadZ);
+                });
+                std::set<std::pair<int, int>> seen;
+                std::size_t budget = fx::kStandAssistGridLoadCap;
+                auto const loadAt = [map = c.map](float px, float py) { map->LoadGrid(px, py); };
+                for (std::pair<float, float> const& target : targetAt)
+                {
+                    if (budget == 0)
+                        break;
+                    fx::StandAssistLoadTargetArea(target.first, target.second, limitYd, assistCellOf, seen, budget,
+                        assistLoadedAt, loadAt);
+                }
+            }
             std::list<Unit*> around;
             Trinity::AnyUnfriendlyUnitInObjectRangeCheck check(c.lead, c.lead, range);
             Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(c.lead, around, check);
             ++c.R().gridScans;
             Cell::VisitAllObjects(c.lead, searcher, range);
+            std::vector<fx::StandAssistObs> assistRaw;
+            if (assistWanted)
+            {
+                assistRaw.reserve(around.size());
+                for (Unit* unit : around)
+                {
+                    Creature* const creature = unit->ToCreature();
+                    if (!creature || !creature->IsAlive() || creature->IsInCombat() ||
+                        sServerFacade.IsFriendlyTo(creature, c.lead))
+                        continue;
+                    fx::StandAssistObs o;
+                    o.handle = c.H(creature->GetGUID());
+                    o.spawnId = creature->GetSpawnId();
+                    o.entry = creature->GetEntry();
+                    o.x = creature->GetPositionX();
+                    o.y = creature->GetPositionY();
+                    o.z = creature->GetPositionZ();
+                    o.alive = true;
+                    o.unfriendly = true;
+                    o.idle = true;
+                    fx::AheadSightSamples ahead;
+                    AheadPointOf(creature, ahead.points);
+                    o.samples = fx::StandAssistSamplesOf(o.x, o.y, o.z, ahead.points);
+                    assistRaw.push_back(std::move(o));
+                }
+            }
             std::vector<fx::StandPatrolObs> seen;
             for (Unit* unit : around)
             {
@@ -4940,6 +5071,107 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
             // The away formation's known unit (StandPullAwayWait waits for its lap, not the fixed two loops, #1028).
             if (f.packNearestLeft.guid && f.packNearestLeft.formation)
                 f.packNearestLeft.cycleMs = lapOf(f.packNearestLeft.guid);
+            if (assistWanted)
+            {
+                std::vector<std::pair<std::uint32_t, std::uint32_t>> rowMembers;
+                if (rec.run.plan && c.map && c.map->GetId() == rec.run.plan->map)
+                    if (std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(rec.run.plan->name, c.map, false))
+                        for (StepPackSpawn const& sp : MatchedSpawnsOfStep(*held, row->leg, row->seq))
+                            rowMembers.emplace_back(sp.entry, sp.spawnId);
+                auto resolveCreature = [&c](std::uint64_t handle) -> Creature*
+                {
+                    ObjectGuid guid;
+                    if (!handle || !c.state || !c.state->handles.Resolve(handle, guid))
+                        return nullptr;
+                    Creature* const cr = ObjectAccessor::GetCreature(*c.lead, guid);
+                    return cr && cr->IsInWorld() ? cr : nullptr;
+                };
+                auto fillTarget = [&](UnitFact& u)
+                {
+                    Creature* const tc = resolveCreature(u.guid);
+                    bool const resolved = tc && tc->IsAlive() && tc->IsInWorld();
+                    std::vector<fx::AheadSightSample> targetSamples;
+                    float maxLeadDist = u.distLead > 0.0f ? u.distLead : ai::PlanDistance(c.lead->GetPositionX(),
+                        c.lead->GetPositionY(), c.lead->GetPositionZ(), u.x, u.y, u.z);
+                    if (resolved)
+                    {
+                        fx::AheadSightSamples ahead;
+                        AheadPointOf(tc, ahead.points);
+                        targetSamples = fx::StandAssistSamplesOf(tc->GetPositionX(), tc->GetPositionY(),
+                            tc->GetPositionZ(), ahead.points);
+                        for (fx::AheadSightSample const& p : targetSamples)
+                            maxLeadDist = std::max(maxLeadDist, ai::PlanDistance(c.lead->GetPositionX(),
+                                c.lead->GetPositionY(), c.lead->GetPositionZ(), p.x, p.y, p.z));
+                    }
+                    bool const gridsLoaded = resolved && fx::StandAssistAreaLoaded(targetSamples, tc->GetPositionX(),
+                        tc->GetPositionY(), limitYd, assistLoadedAt);
+                    bool const covered = resolved && gridsLoaded && fx::StandAssistCovered(maxLeadDist, limitYd, range);
+                    if (!covered)
+                    {
+                        u.assistRead = false;
+                        u.assistCount = 0;
+                        u.assistBlockers.clear();
+                    }
+                    else
+                    {
+                        Creature* const targetCr = tc;
+                        auto canAssist = [&resolveCreature, &c, targetCr](fx::StandAssistObs const& o) -> bool
+                        {
+                            Creature* const hc = resolveCreature(o.handle);
+                            return hc && hc->IsAlive() && !hc->IsInCombat() &&
+                                !sServerFacade.IsFriendlyTo(hc, c.lead) && hc->CanAssistTo(targetCr, c.lead, true);
+                        };
+                        auto los = [&resolveCreature, &c, targetCr](fx::StandAssistObs const& o, bool future,
+                                       float hx, float hy, float hz, float tx, float ty, float tz) -> bool
+                        {
+                            if (!future)
+                            {
+                                Creature* const hc = resolveCreature(o.handle);
+                                ++c.R().losQueries;
+                                return hc && IsWithinLOSInMapCompat(targetCr, hc);
+                            }
+                            ++c.R().losQueries;
+                            return IsInLineOfSightCompat(c.map, tx, ty, tz + 2.0f, hx, hy, hz + 2.0f);
+                        };
+                        fx::FillStandAssistTarget(u, targetSamples, assistRaw, rowMembers, limitYd, covered,
+                            canAssist, los);
+                    }
+                    if (u.guid)
+                    {
+                        DungeonRun::StandAssistRead read;
+                        read.read = u.assistRead;
+                        read.count = u.assistCount;
+                        read.blockers = u.assistBlockers;
+                        f.standAssistByHandle[u.guid] = std::move(read);
+                    }
+                };
+                for (std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+                    for (UnitFact& u : *list)
+                        fillTarget(u);
+                if (f.packNearestLeft.guid)
+                    fillTarget(f.packNearestLeft);
+                auto fillOwnTarget = [&](std::uint64_t guid, std::uint32_t entry, float x, float y, float z)
+                {
+                    UnitFact u;
+                    u.guid = guid;
+                    u.entry = entry;
+                    u.x = x;
+                    u.y = y;
+                    u.z = z;
+                    u.distLead = ai::PlanDistance(c.lead->GetPositionX(), c.lead->GetPositionY(),
+                        c.lead->GetPositionZ(), x, y, z);
+                    fillTarget(u);
+                };
+                for (DungeonRun::OwnUnitFact const& u : f.stepFightUnits)
+                    if (u.guid && u.state == DungeonRun::OwnUnitState::Alive && u.hostile && u.attackable)
+                        fillOwnTarget(u.guid, u.entry, u.x, u.y, u.z);
+                for (DungeonRun::PackSpawnFact const& p : f.stepPackSpawns)
+                    if (p.guid && p.alive && p.hostile && p.attackable)
+                        fillOwnTarget(p.guid, p.entry, p.x, p.y, p.z);
+                for (DungeonRun::StandPullOwnBody const& b : f.standPullOwnBodies)
+                    if (b.guid)
+                        fillOwnTarget(b.guid, b.entry, b.x, b.y, b.z);
+            }
         }
     }
     // kPlanFlagStandPullBody: the body pull's way scan around the stored step-off point (Run::bodyScanX/Y/Z, the point the
@@ -4967,6 +5199,18 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 reach.y = p.y;
                 reach.z = p.z;
                 reach.reachYd = p.reachYd;
+                // #1265: a walking patrol on the way is waited for, not paused on (the stand rule's two reads). Left false
+                // when the creature cannot be resolved.
+                Creature* const creature = ObjectAccessor::GetCreature(*c.lead, p.guid);
+                if (creature)
+                {
+                    bool const ownWaypoint = WalksWaypointPath(creature);
+                    bool followsWaypointLeader = false;
+                    if (CreatureGroup* group = creature->GetFormation())
+                        if (Creature* leader = group->GetLeader())
+                            followsWaypointLeader = leader != creature && leader->IsAlive() && WalksWaypointPath(leader);
+                    reach.patrols = ownWaypoint || followsWaypointLeader;
+                }
                 // TortoiseBots.Run.BodyPullFloorFilter: a unit more than kBodyPullFloorDz off the scanned point's height
                 // is counted only while a direct sight line or a navmesh route from the tank reaches it (another floor
                 // below or above the way cannot wake on it).

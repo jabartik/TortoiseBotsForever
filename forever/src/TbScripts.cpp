@@ -348,10 +348,16 @@ public:
             TortoiseBots::questspells::BuildIndex();
             TortoiseBots::school::BuildIndex();
         }
-        // A reload gives a failed engine config load (a missing aiplayerbot.conf, now present) another try at once; the first load is
-        // made by OnWorldInitialized, when the stores the engine reads are there.
+        // A reload re-reads aiplayerbot.conf: the run's reloadable keys (including AiPlayerbot.DungeonRunMaxMinutes) when the engine
+        // config is already loaded, and otherwise gives a failed engine config load (a missing aiplayerbot.conf, now present)
+        // another try at once; the first load is made by OnWorldInitialized, when the stores the engine reads are there.
         if (reload && BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
-            LoadEngineConfig();
+        {
+            if (TortoiseBots::engine::ConfigReady())
+                TortoiseBots::engine::ReloadRunKeys();
+            else
+                LoadEngineConfig();
+        }
         if (reload)
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)

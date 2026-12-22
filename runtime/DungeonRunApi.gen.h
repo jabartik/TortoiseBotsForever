@@ -45,6 +45,8 @@ bool DirectJoinWanted(const Run& r, float& x, float& y, float& z);
 
 bool DirectJoinWanted(const Run& r);
 
+float PlanNearestYd(const Run& r, float x, float y, float z);
+
 float LeadFloorZ(float mapFloorZ, bool probeFound, float probeZ);
 
 bool LeadOffFloorRead(float leadZ, bool mmapLoaded, float mapFloorZ, bool probeFound, float probeZ, bool inWater,
@@ -334,6 +336,9 @@ bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnB
 bool StepFightUnitHolds(Run const& r, OwnUnitFact const& u);
 
 bool StepFightUnitRan(Run const& r, std::uint64_t guid);
+
+void FillStepFightFormation(OwnUnitFact& u, bool standPull, bool inGroup, std::uint64_t handle,
+    std::uint32_t leaderSpawn);
 
 bool StepFightUnitOutOfReach(Run const& r, Facts const& f, OwnUnitFact const& u);
 

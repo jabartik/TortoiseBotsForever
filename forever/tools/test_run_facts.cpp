@@ -3199,6 +3199,43 @@ void StandPullAwayLocateChecks(std::vector<std::string>& failures)
 // The compiled ReadTaskFacts -> TaskStep probe: the task bag read's completeness, row, holder guids and remaining
 // lifetimes reach the policy; an omitted member retries before pausing; a dead holder keeps its distinct split note;
 // a fresh Open prefers the longest-lived available holder and a pinned order keeps its carrier.
+// Which unit rows assign a spawn to a later step (fx::LaterRowAssignsSpawn, behind OwnUnitFact::spawnOfLaterRow): only an
+// exact match, only after the current step, only for a step the party's faction plays.
+void LaterRowSpawnChecks(std::vector<std::string>& failures)
+{
+    ai::PlanStep current;
+    current.leg = 4;
+    current.seq = 4;
+    ai::PlanStep later;
+    later.leg = 4;
+    later.seq = 6;
+    ai::PlanStep earlier;
+    earlier.leg = 4;
+    earlier.seq = 2;
+    ai::PlanStep otherLeg;
+    otherLeg.leg = 5;
+    otherLeg.seq = 1;
+    ai::PlanStep horde = later;
+    horde.flags |= ai::kPlanFlagHorde;
+    ai::PlanStep alliance = later;
+    alliance.flags |= ai::kPlanFlagAlliance;
+    std::uint32_t const spawn = 24668345;
+    auto check = [&](bool got, bool want, char const* what)
+    {
+        if (got != want)
+            failures.push_back(std::string("later-row spawn assignment: ") + what);
+    };
+    check(fx::LaterRowAssignsSpawn(current, &later, true, spawn, ai::kPlanFlagAlliance), true, "an exact match in a later step");
+    check(fx::LaterRowAssignsSpawn(current, &later, false, spawn, ai::kPlanFlagAlliance), false, "a Near spawn is no assignment");
+    check(fx::LaterRowAssignsSpawn(current, &current, true, spawn, ai::kPlanFlagAlliance), false, "the current step");
+    check(fx::LaterRowAssignsSpawn(current, &earlier, true, spawn, ai::kPlanFlagAlliance), false, "an earlier step");
+    check(fx::LaterRowAssignsSpawn(current, &otherLeg, true, spawn, ai::kPlanFlagAlliance), true, "a later leg");
+    check(fx::LaterRowAssignsSpawn(current, &horde, true, spawn, ai::kPlanFlagAlliance), false, "the other faction's row");
+    check(fx::LaterRowAssignsSpawn(current, &alliance, true, spawn, ai::kPlanFlagAlliance), true, "the party's own faction's row");
+    check(fx::LaterRowAssignsSpawn(current, &later, true, 0, ai::kPlanFlagAlliance), false, "no spawn id");
+    check(fx::LaterRowAssignsSpawn(current, nullptr, true, spawn, ai::kPlanFlagAlliance), false, "no step for the row");
+}
+
 void TaskBagProbeChecks(std::vector<std::string>& failures)
 {
     ai::DungeonPlan plan;
@@ -3393,6 +3430,7 @@ int main(int argc, char** argv)
         ChaseRowOwnChecks(bad);
         LootCorpseChecks(bad);
         TaskBagProbeChecks(bad);
+        LaterRowSpawnChecks(bad);
         for (std::string const& b : bad)
             fail(b);
         std::printf("direct checks (forward, shortcut, anchor, unreadable path, boss search x10, lead floor, roll-up): %s\n", bad.empty() ? "ok" : "FAILED");

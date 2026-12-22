@@ -120,6 +120,8 @@ struct RunTuning
     bool patrolGateDirection = false;                    // TortoiseBots.Run.PatrolGateDirection (off: a patrol past the clearance is clear whatever way it walks)
     bool patrollerShotGate = false;                      // TortoiseBots.Run.PatrollerShotGate (off: a stand pull shoots a walking patroller in the lead's shot at once)
     bool standPullShotLosAhead = false;                  // TortoiseBots.Run.StandPullShotLosAhead (off: shoot on the tick the walker is in shot and sight)
+    bool standPullAssistClear = false;                   // TortoiseBots.Run.StandPullAssistClear (off: no assist-clear shot hold)
+    float standPullAssistMarginYd = 0.5f;                // TortoiseBots.Run.StandPullAssistMarginYd (0-5 yd over the core's 10 yd assistance radius)
     bool stallShortStepOff = false;                      // TortoiseBots.Run.StallShortStepOff (off: a goal needs 3 yd of motion)
     bool ignoreUnattackable = false;                     // TortoiseBots.Run.IgnoreUnattackable (off: none of a run walk's unattackable-only combat is let go)
     bool bodyPullFloorFilter = false;                    // TortoiseBots.Run.BodyPullFloorFilter (off: every scanned unit vetoes; on: another floor's unreached unit is not counted)
@@ -146,7 +148,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
         a.patrolGateDirection == b.patrolGateDirection && a.patrollerShotGate == b.patrollerShotGate &&
-        a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
+        a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAssistClear == b.standPullAssistClear &&
+        a.standPullAssistMarginYd == b.standPullAssistMarginYd && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
         a.packMopUp == b.packMopUp &&

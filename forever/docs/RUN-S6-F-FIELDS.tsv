@@ -388,3 +388,5 @@ taskBagsRow	2972	no	filled	1	set by ReadTaskFacts / ReadStepFacts to the step th
 taskBagsUnresolved	2973	no	filled	1	member guid keys the task bag read could not resolve
 taskCarrierPinned	2974	no	filled	1	an outstanding task order pinned the carrier
 taskItemHolders	2975	no	filled	1	holders of the task row item with guid, remaining lifetime and eligibility
+standAssistRadiusYd	2825	no	filled	1	the core's active CreatureFamilyAssistanceRadius (sWorld->getFloatConfig, TbRunFacts.cpp ReadFacts; 0 disables), read into Facts::standAssistRadiusYd for the assist-clear scan, blocker check and event texts
+standAssistByHandle	2826	no	filled	1	per-target assist-clear read stored by target handle (units, residue, patrollers, packNearestLeft, stepFightUnits, stepPackSpawns, standPullOwnBodies), filled by TbRunFacts.cpp ReadFacts FillStandAssistTarget and read by DungeonRunPolicy.h StandPullAssistHoldTick

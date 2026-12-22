@@ -485,6 +485,7 @@ struct DirectFollower
 {
     std::string name;
     bool alive = true;
+    bool landed = false;                // already on the direct step's landing (within kArriveYd of its point): never crossed
     float horizontalToLead = 0.0f;      // 2D, the follower to the lead's spot
     float verticalToLead = 0.0f;
     bool seesLead = false;              // line of sight to the lead bot (both ends raised kDirectLosHeight)
@@ -518,6 +519,73 @@ inline DirectWalk FollowerWalk(RemoteCommander::DirectJoin join, float leadX, fl
         walk.launchZ = leadZ;
     }
     return walk;
+}
+
+// A follower already on a direct step's landing (within arriveYd horizontally of its point and on the destination's
+// verified resolved ground, groundZ) is held where it stands: it is never judged for a join and never walked back to
+// the lead bot's spot and across again (a landed member must never get an order that sends it back across). A follower
+// 2.5 yd under the destination ramp is not landed.
+inline bool DirectFollowerLanded(float fx, float fy, float fz, float x, float y, float z, float arriveYd,
+    float groundZ)
+{
+    return RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, groundZ);
+}
+
+// Review r5 H2: the same landing test for a queued follower order whose x/y/z carry the verified landing point (z
+// its resolved floor). Used at execution, after the queue delay, before holding or building a crossing route.
+inline bool DirectFollowerOnLanding(float fx, float fy, float fz, float x, float y, float z, float arriveYd)
+{
+    return RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, z);
+}
+
+// What a queued follower order does now that it is executed: re-check its queue-time landing decision. A crossing
+// order whose follower has since landed is done (AlreadyLanded, never sent back); a hold whose follower has left the
+// landing is refused (RefusedHoldNotLanded, never freezes it short of the landing).
+enum class DirectFollowerExec : uint8_t
+{
+    Hold,
+    Cross,
+    AlreadyLanded,
+    RefusedHoldNotLanded,
+};
+
+inline DirectFollowerExec DirectFollowerExecution(bool hold, bool onLanding)
+{
+    if (hold)
+        return onLanding ? DirectFollowerExec::Hold : DirectFollowerExec::RefusedHoldNotLanded;
+    return onLanding ? DirectFollowerExec::AlreadyLanded : DirectFollowerExec::Cross;
+}
+
+// Review r7: a follower that landed while its crossing was queued (AlreadyLanded) is held on the landing exactly as one that had
+// landed at dispatch (Hold): movement stopped, a stay placed and recorded as the run's hold. It is never left under its old
+// follow or movement order, which could walk it off the landing while the lead bot still crosses.
+inline bool DirectFollowerPlacesHold(DirectFollowerExec exec)
+{
+    return exec == DirectFollowerExec::Hold || exec == DirectFollowerExec::AlreadyLanded;
+}
+
+// What a living follower of a direct step does: a landed one holds (a stay, no crossing route); every other takes its join.
+struct DirectFollowerPlan
+{
+    bool hold = false;                  // already on the landing: stay there, no move-direct order
+    RemoteCommander::DirectJoin join = RemoteCommander::DirectJoin::None;
+    DirectWalk walk;
+};
+
+inline DirectFollowerPlan PlanDirectFollower(bool alive, bool landed, DirectFollower const& f,
+    float leadX, float leadY, float leadZ, float x, float y, float z)
+{
+    DirectFollowerPlan plan;
+    if (!alive)
+        return plan;
+    if (landed)
+    {
+        plan.hold = true;
+        return plan;
+    }
+    plan.join = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead, f.pathComplete, f.pathLength, f.ownLine);
+    plan.walk = FollowerWalk(plan.join, leadX, leadY, leadZ, x, y, z);
+    return plan;
 }
 
 // CommanderMoveDirect's checks for the LEAD (Commander.cpp:3810-3865) and the followers' joins (the lead bot's spot, then its line; TortoiseBots commit
@@ -554,6 +622,8 @@ inline Judged JudgeDirect(std::string const& leadName, float horizontal, float v
             }
             continue;
         }
+        if (f.landed)
+            continue; // already on the landing: it takes no crossing join (a denied join there never refuses the step)
         RemoteCommander::DirectJoin const join = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead,
             f.pathComplete, f.pathLength, f.ownLine);
         if (join != RemoteCommander::DirectJoin::None)
@@ -623,6 +693,8 @@ inline std::string FailureOf(std::string const& result)
 {
     if (result == "fail:invalid-target")
         return RefusalText("invalid-target", "the order's unit is gone or no longer qualifies (" + result + ")");
+    if (result == "fail:not-landed")
+        return RefusalText("not-landed", "a follower is no longer on the landing the direct step's order held it on (" + result + ")");
     return RefusalText("failed", "the bot's engine could not carry the order out (" + result + ")");
 }
 

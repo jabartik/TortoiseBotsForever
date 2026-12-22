@@ -317,7 +317,7 @@ class LosPullWiringTest(unittest.TestCase):
         stay = move.index("DungeonRun::LosMoveFollower::Stay")
         tail = move[stay:]
         ready = tail.index("h3::LosStragglerHoldReady(bot, ctx.losSerial, why)")
-        self.assertNotIn('batch.Add(bot, "stay"', move)                      # nothing about the hold goes through a bot's queue
+        self.assertNotIn('batch.Add(bot, "stay"', tail)                      # nothing about the hold goes through a bot's queue
         preflight = tail.index("if (!PreflightBatch(batch, refusal))")
         self.assertLess(ready, preflight)                                    # every hold knows it can go before any is placed
         apply = tail.index("if (!h3::ApplyLosStragglerHold(bot, ctx.losSerial, why))")
