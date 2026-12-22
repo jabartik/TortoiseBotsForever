@@ -1409,6 +1409,24 @@ sys.path.insert(0, HERE)
 import plan_rows_forever as P  # noqa: E402
 import plan_clearance as PC  # noqa: E402
 
+
+_STEP_QUEST_DEFAULTS = {'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0}
+_PARSE_SQL_PLAIN = P.parse_sql
+
+
+def _parse_sql_with_step_defaults(text):
+    """P.parse_sql, with the four step_quest columns (NOT NULL DEFAULT 0) read as 0 on an ai_dungeon_step row that omits them,
+    like the rows final_plan builds: a file row and the plan row it produced then compare equal."""
+    out = _PARSE_SQL_PLAIN(text)
+    if 'ai_dungeon_step' in out:
+        for row in out['ai_dungeon_step'][1]:
+            for col, value in _STEP_QUEST_DEFAULTS.items():
+                row.setdefault(col, value)
+    return out
+
+
+P.parse_sql = _parse_sql_with_step_defaults
+
 ROOT = os.environ.get('TORTOISEBOTS_ROOT') or os.path.dirname(HERE)  # .../forever
 REPO = os.path.dirname(ROOT)                  # the checkout
 PLAN_FILES = sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*_tortoisebots_plan_*.sql')))
@@ -4091,6 +4109,7 @@ STEP_COLUMNS = {'plan': NO_DEFAULT, 'leg': NO_DEFAULT, 'seq': NO_DEFAULT, 'kind'
                 'comment': '', 'stand_leash_yd': None, 'step_off_yd': None, 'patrol_wait_s': None,
                 'patrol_clear_yd': None, 'pull_no_healer': None, 'rest_hp_pct': None, 'rest_mana_pct': None,
                 'hook': None,
+                # 2026_12_13_00_tortoisebots_step_quest.sql: NOT NULL DEFAULT 0, so a row that omits them reads 0
                 'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0}
 # Added by 2026_12_18_00_tortoisebots_step_ledge.sql, nullable: older rows carry no key (read as None) and an INSERT may omit it.
 OPTIONAL_STEP_COLUMNS = {'ledge'}
@@ -7253,6 +7272,8 @@ LEGACY_TABLE_COLLATIONS = {
     ('2026_11_27_00_tortoisebots_bot_texts.sql', 'ai_playerbot_texts'),
     ('2026_11_28_00_tortoisebots_help_texts.sql', 'ai_playerbot_help_texts'),
     ('2026_12_02_00_tortoisebots_bot_lfg_plans.sql', 'ai_bot_lfg_plan'),
+    # on dev before the rule reached this branch (merge of the live line with dev's core 0.1.43): a merged migration is not edited
+    ('2026_12_21_10_tortoisebots_camp_spots.sql', 'ai_playerbot_camp_spot'),
 }
 
 
@@ -10068,7 +10089,8 @@ def test_blackrock_depths_brdseg470_s473_restore_1222():
          'x': 672.606, 'y': 134.002, 'z': -73.314, 'role': 'pack', 'comment': ''},
     ]
     r = rows.get((2, 33))
-    if r != want_step:
+    # the columns added after 644c7f6bb (nullable stand_leash_yd ... hook) are None on a row that does not name them
+    if r is None or {k: v for k, v in r.items() if k in want_step or v is not None} != want_step:
         problems.append(f'leg 2 seq 33 is {r!r}, not the 644c7f6bb group 2 pull')
     got_units = sorted((u for u in units if int(u['leg']) == 2 and int(u['seq']) == 33),
                        key=lambda u: int(u['idx']))
@@ -16572,7 +16594,9 @@ def uldaman_galgann_apply(rows, text):
     for stmt in re.findall(r'\bUPDATE\s+`ai_dungeon_step`.*?;', text, re.S):
         db.execute(stmt.replace('`', ''))
     db.row_factory = sqlite3.Row
-    return {(r['leg'], r['seq']): dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step')}
+    # a row's columns the SQLite table does not carry (the step_quest defaults the reader adds) stay as they were
+    return {(r['leg'], r['seq']): {**rows.get((r['leg'], r['seq']), {}), **dict(r)}
+            for r in db.execute('SELECT * FROM ai_dungeon_step')}
 
 
 def test_uldaman_galgann_stand_pull():
