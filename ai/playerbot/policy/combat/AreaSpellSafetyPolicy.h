@@ -15,6 +15,8 @@
 
 #include "CcAreaGuardPolicy.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <list>
@@ -63,40 +65,48 @@ namespace ai
         bool trigger = false;         // a trigger creature
         bool unselectable = false;
         bool petOrGuardian = false;   // pets, guardians and other summons
+        // An enemy player, or a unit one controls. Players have no threat list, so "not on the group's list" says nothing
+        // about them: they never veto.
+        bool playerControlled = false;
+        bool neutral = false;         // attackable but not hostile to the caster
         bool fightsGroup = false;     // in combat with the caster's group (victim or threat on a member or a member's pet)
         float horizontalDistance = 0.0f;  // 2D distance from the aim point
         float heightDifference = 0.0f;    // z of the unit minus z of the aim point
     };
 
     // Whether the unit is an enemy the blast could pull: a living, attackable creature that is not a critter, totem,
-    // trigger, unselectable unit, pet or guardian, and that the group is not already fighting.
+    // trigger, unselectable unit, pet, guardian, player or player's unit, and that the group is not already fighting.
     inline bool IsUninvolvedEnemy(AreaEnemyFacts const& f)
     {
         if (!f.alive || !f.attackable)
             return false;
-        if (f.critter || f.totem || f.trigger || f.unselectable || f.petOrGuardian)
+        if (f.critter || f.totem || f.trigger || f.unselectable || f.petOrGuardian || f.playerControlled)
             return false;
         return !f.fightsGroup;
     }
 
     // The reach around the aim point inside which an uninvolved enemy vetoes the cast: the spell's real radius plus 2 yd,
     // measured from the unit's position (the margin covers its body). `reachRadius` is AreaGuardReach.
-    inline bool UninvolvedEnemyInReach(AreaEnemyFacts const& f, float reachRadius)
+    // `spareNeutral` (an emergency spell, see IsEmergencyAreaSpell): a neutral creature does not veto.
+    inline bool UninvolvedEnemyInReach(AreaEnemyFacts const& f, float reachRadius, bool spareNeutral = false)
     {
+        if (spareNeutral && f.neutral)
+            return false;
         return IsUninvolvedEnemy(f) && CcAreaCylinderContains(f.horizontalDistance, f.heightDifference, reachRadius, 0.0f);
     }
 
     // True when any candidate `facts(guid, out)` fills is an uninvolved enemy inside the reach. `facts` returns false for
     // a guid it cannot resolve.
     template <typename Guid, typename Facts>
-    inline bool AnyUninvolvedEnemyInArea(std::list<Guid> const& candidates, Facts facts, float reachRadius)
+    inline bool AnyUninvolvedEnemyInArea(std::list<Guid> const& candidates, Facts facts, float reachRadius,
+        bool spareNeutral = false)
     {
         if (reachRadius <= 0.0f)
             return false;
         for (Guid const& guid : candidates)
         {
             AreaEnemyFacts f;
-            if (facts(guid, f) && UninvolvedEnemyInReach(f, reachRadius))
+            if (facts(guid, f) && UninvolvedEnemyInReach(f, reachRadius, spareNeutral))
                 return true;
         }
         return false;
@@ -108,6 +118,108 @@ namespace ai
     inline bool AreaSafetyVetoes(bool playerOrder, bool uninvolvedEnemyInReach)
     {
         return !playerOrder && uninvolvedEnemyInReach;
+    }
+
+    // Frost Nova (all ranks) and Psychic Scream (all ranks): the caster's way out of melee. While it is being hit in melee a
+    // neutral creature does not hold them back.
+    inline bool IsEmergencyAreaSpell(std::uint32_t spellId)
+    {
+        switch (spellId)
+        {
+            case 122: case 865: case 6131: case 10230:          // Frost Nova
+            case 8122: case 8124: case 10888: case 10890:       // Psychic Scream
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // Whether a cast is a player's own order (`do blizzard`): somebody asked, it was not the bot itself nor another bot, and
+    // it is not a dungeon run's order. Such a cast is never held back by the uninvolved-enemy veto.
+    inline bool IsPlayerOrder(bool hasRequester, bool requesterIsSelf, bool requesterIsBot, bool runIssued)
+    {
+        return hasRequester && !requesterIsSelf && !requesterIsBot && !runIssued;
+    }
+
+    // Whether a unit is inside a cone of `coneDegrees` (the spell's ConeAngle; 0 = no cone) that the caster casts towards
+    // (faceX, faceY), both vectors from the caster. `reach` is the unit's combat reach: a unit that close is hit at any angle,
+    // and farther off its body widens the half angle. A negative angle is a cone behind the caster.
+    inline bool InCone(float faceX, float faceY, float unitX, float unitY, float coneDegrees, float reach)
+    {
+        if (coneDegrees == 0.0f)
+            return true;
+        float const distance = std::sqrt(unitX * unitX + unitY * unitY);
+        if (distance <= reach || (faceX == 0.0f && faceY == 0.0f))
+            return true;
+        constexpr float kPi = 3.14159265f;
+        float angle = std::fabs(std::atan2(faceX * unitY - faceY * unitX, faceX * unitX + faceY * unitY));
+        if (coneDegrees < 0.0f)
+            angle = kPi - angle;
+        float const half = std::fabs(coneDegrees) * kPi / 360.0f;
+        return angle <= half + std::asin(std::min(1.0f, std::max(0.0f, reach) / distance));
+    }
+
+    // The enemy-area implicit targets (core ids) that stand at a destination, and the two that put the destination on the
+    // caster. EnemyAreaSpell.h asserts them against the core's names.
+    constexpr std::uint32_t kTargetDestAreaEnemy = 16;
+    constexpr std::uint32_t kTargetDestDynobjEnemy = 28;
+    constexpr std::uint32_t kTargetDestCaster = 18;
+    constexpr std::uint32_t kTargetSrcCaster = 22;
+
+    // Whether an enemy-area effect stands at the cast's destination rather than around the caster (Consecration: the
+    // caster's own point, target A 18 with area 16).
+    inline bool AreaEffectAtDest(std::uint32_t enemyArea, std::uint32_t targetA)
+    {
+        return (enemyArea == kTargetDestAreaEnemy || enemyArea == kTargetDestDynobjEnemy) &&
+            targetA != kTargetSrcCaster && targetA != kTargetDestCaster;
+    }
+
+    // The widest effect decides both the radius and where the area is centred; the first of equal ones stays.
+    inline void TakeWiderArea(float effectRadius, bool atDest, float& radius, bool& atTarget)
+    {
+        if (effectRadius > radius)
+        {
+            radius = effectRadius;
+            atTarget = atDest;
+        }
+    }
+
+    // True when `pred` holds for a member of the party or for anything a member controls (pet, guardian, totem, charm):
+    // `forEachControlled(member, fn)` calls fn for each of those.
+    template <typename Member, typename Controlled, typename Pred>
+    inline bool AnyOfPartyUnits(std::list<Member*> const& party, Controlled forEachControlled, Pred pred)
+    {
+        for (Member* member : party)
+        {
+            if (!member)
+                continue;
+            if (pred(member))
+                return true;
+            bool hit = false;
+            forEachControlled(member, [&hit, &pred](auto* unit)
+            {
+                if (unit && pred(unit))
+                    hit = true;
+            });
+            if (hit)
+                return true;
+        }
+        return false;
+    }
+
+    // A running channel stops for crowd control only 2 yd deeper inside than the cast-start limit, so a sheep wandering on
+    // the edge does not start and stop it.
+    constexpr float kAreaChannelHysteresisYd = 2.0f;
+    inline float AreaChannelCcReach(float startReach)
+    {
+        return startReach - kAreaChannelHysteresisYd;
+    }
+
+    // Whether a unit inside the radius keeps a channel going: an enemy player or its unit when it can be attacked, any
+    // other unit when it fights the group.
+    inline bool CountsAsFightingInChannel(bool playerControlled, bool attackable, bool fightsGroup)
+    {
+        return playerControlled ? attackable : fightsGroup;
     }
 
     // Whether the area stands around the caster (or is a melee swing's chain or copy) and not at a place or a far target.

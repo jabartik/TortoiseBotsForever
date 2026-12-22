@@ -303,6 +303,94 @@ int main()
         CHECK(ai::UninvolvedVetoApplies(ai::AreaAroundCaster(false, false), rogue));
     }
 
+    // 7. PLAYERS NEVER VETO, AND KEEP A CHANNEL GOING -----------------------------------------------------------------
+    {
+        // An enemy healer (no threat list, so never "fighting") inside a Blizzard.
+        Unit healer = Idle(4.0f);
+        healer.facts.playerControlled = true;
+        CHECK(!UninvolvedVeto(OneUnit(healer), Reach()));
+        CHECK(ai::CountsAsFightingInChannel(true, true, false));
+        CHECK(!ai::CountsAsFightingInChannel(true, false, false));
+        CHECK(ai::CountsAsFightingInChannel(false, true, true));
+        CHECK(!ai::CountsAsFightingInChannel(false, true, false));
+    }
+
+    // 8. A PLAYER'S ORDER ----------------------------------------------------------------------------------------------
+    {
+        CHECK(ai::IsPlayerOrder(true, false, false, false));
+        CHECK(!ai::IsPlayerOrder(false, false, false, false));   // the bot's own choice
+        CHECK(!ai::IsPlayerOrder(true, true, false, false));     // the bot as its own requester
+        CHECK(!ai::IsPlayerOrder(true, false, true, false));     // another bot
+        CHECK(!ai::IsPlayerOrder(true, false, false, true));     // a dungeon run's order
+    }
+
+    // 9. THE GROUP'S OWN UNITS ----------------------------------------------------------------------------------------
+    {
+        struct Mine { int id; };
+        Mine shaman{ 1 }, totem{ 2 }, stranger{ 3 };
+        std::list<Mine*> const party = { &shaman };
+        auto const controlled = [&totem](Mine*, auto&& fn) { fn(&totem); };
+        // A mob that hits only the totem fights the group.
+        CHECK(ai::AnyOfPartyUnits(party, controlled, [&totem](Mine* mine) { return mine == &totem; }));
+        CHECK(ai::AnyOfPartyUnits(party, controlled, [&shaman](Mine* mine) { return mine == &shaman; }));
+        CHECK(!ai::AnyOfPartyUnits(party, controlled, [&stranger](Mine* mine) { return mine == &stranger; }));
+    }
+
+    // 10. CONES --------------------------------------------------------------------------------------------------------
+    {
+        // Cone of Cold (60 degrees) cast along +x.
+        CHECK(ai::InCone(1.0f, 0.0f, 6.0f, 0.0f, 60.0f, 1.0f));
+        CHECK(ai::InCone(1.0f, 0.0f, 6.0f, 3.0f, 60.0f, 1.0f));     // 27 degrees off
+        CHECK(!ai::InCone(1.0f, 0.0f, 0.0f, 6.0f, 60.0f, 1.0f));    // beside the caster
+        CHECK(!ai::InCone(1.0f, 0.0f, -6.0f, 0.0f, 60.0f, 1.0f));   // behind
+        CHECK(ai::InCone(1.0f, 0.0f, -0.5f, 0.0f, 60.0f, 1.0f));    // inside its own reach: hit at any angle
+        CHECK(ai::InCone(1.0f, 0.0f, 5.0f, 3.6f, 60.0f, 1.5f));     // 36 degrees, its body reaches in
+        CHECK(ai::InCone(1.0f, 0.0f, -6.0f, 0.0f, 0.0f, 1.0f));     // no cone
+    }
+
+    // 11. EMERGENCY ----------------------------------------------------------------------------------------------------
+    {
+        CHECK(ai::IsEmergencyAreaSpell(122) && ai::IsEmergencyAreaSpell(10230) && ai::IsEmergencyAreaSpell(8122));
+        CHECK(!ai::IsEmergencyAreaSpell(kBlizzard) && !ai::IsEmergencyAreaSpell(1449));
+        Unit boar = Idle(4.0f);
+        boar.facts.neutral = true;
+        World const world = OneUnit(boar);
+        auto const facts = [&world](Guid guid, ai::AreaEnemyFacts& out)
+        {
+            out = world.units[guid].facts;
+            out.horizontalDistance = world.units[guid].distance;
+            return true;
+        };
+        CHECK(ai::AnyUninvolvedEnemyInArea(world.list, facts, Reach()));
+        CHECK(!ai::AnyUninvolvedEnemyInArea(world.list, facts, Reach(), true));
+    }
+
+    // 12. A WANDERING SHEEP ON THE EDGE OF A RUNNING CHANNEL ----------------------------------------------------------
+    {
+        float const stop = ai::AreaChannelCcReach(Reach());
+        CHECK(stop == 8.0f);
+        Unit sheep; sheep.breakableCc = true; sheep.wanders = true;
+        sheep.distance = 12.5f;                                  // just inside the start limit (13): refused at start
+        CHECK(CcInReach(OneUnit(sheep), Reach()));
+        CHECK(!CcInReach(OneUnit(sheep), stop));                 // ... but does not stop a running channel
+        sheep.distance = 10.5f;                                  // 2 yd deeper: stop
+        CHECK(CcInReach(OneUnit(sheep), stop));
+    }
+
+    // 13. CONSECRATION STAYS AROUND THE CASTER ------------------------------------------------------------------------
+    {
+        // Spell data, every rank: effect 0 targets (18, 16), radius 8; effect 1 targets (87, 16), radius 8; effect 2 none.
+        float radius = 0.0f;
+        bool atTarget = false;
+        ai::TakeWiderArea(8.0f, ai::AreaEffectAtDest(16, 18), radius, atTarget);
+        ai::TakeWiderArea(8.0f, ai::AreaEffectAtDest(16, 87), radius, atTarget);
+        CHECK(!atTarget && radius == 8.0f);
+        CHECK(ai::AreaAroundCaster(atTarget, false));
+        CHECK(!ai::UninvolvedVetoApplies(ai::AreaAroundCaster(atTarget, false), true));
+        // Blizzard and Flamestrike stand at their point.
+        CHECK(ai::AreaEffectAtDest(16, 87) && ai::AreaEffectAtDest(16, 16) && ai::AreaEffectAtDest(28, 0));
+    }
+
     if (g_failed)
     {
         std::fprintf(stderr, "%d check(s) failed\n", g_failed);

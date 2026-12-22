@@ -9,6 +9,7 @@
 #include "shaman/ShamanTotemCommandPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/combat/SpellSchoolChoicePolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 // #include "playerbot/PerformanceMonitor.h" // E2E green
 #include "playerbot/BotActionLog.h"
 #include "host/TbPerfGuard.h"
@@ -919,7 +920,13 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             // this path by design.
             ClearActionFailures(action, event);
             // E2E green: PerformanceMonitor stub
+            // A player's own order (`do blizzard`) is carried out: isUseful knows it is one.
+            Player* const requester = event.getOwner();
+            action->SetPlayerOrder(ai::IsPlayerOrder(requester != nullptr, requester == ai->GetBot(),
+                requester && (!requester->GetSession() || requester->GetSession()->IsBot()),
+                event.getSource() == "tb run order"));
             bool isUseful = action->isUseful();
+            action->SetPlayerOrder(false);
 // E2E green: pmo stub
 
             if (isUseful)

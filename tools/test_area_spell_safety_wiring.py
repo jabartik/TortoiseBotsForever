@@ -9,6 +9,8 @@ AI = ROOT / "ai/playerbot"
 GENERIC = (AI / "strategy/actions/GenericSpellActions.cpp").read_text()
 CUSTOM = (AI / "strategy/actions/CastCustomSpellAction.cpp").read_text()
 ENEMY_AREA = (AI / "strategy/actions/EnemyAreaSpell.h").read_text()
+ENGINE = (AI / "strategy/Engine.cpp").read_text()
+CHAT = (AI / "PlayerbotAI.cpp").read_text()
 TARGET = (AI / "strategy/values/TargetValue.cpp").read_text()
 AOE = (AI / "strategy/values/AoeValues.cpp").read_text()
 TRIGGERS = (AI / "strategy/triggers/GenericTriggers.cpp").read_text()
@@ -34,9 +36,9 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         running = body(TARGET, "bool RunningAreaOf(")
         self.assertIn("ai::GuardedAreaOf(spell->m_spellInfo, atTarget, radius, reach)", running)
         # the running channel's crowd-control scan uses the reach, never the raw data radius (30-35 yd cast range)
-        self.assertIn("BreakableCcNear(x, y, z, mapId, reach)", body(TARGET, "bool CcGuard::CcInRunningArea("))
-        self.assertIn("BreakableCcNear(x, y, z, mapId, reach)", body(TARGET, "bool CcGuard::AreaChannelStop("))
-        self.assertNotIn("EnemyAreaOf(", body(TARGET, "bool CcGuard::CcInRunningArea("))
+        stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
+        self.assertIn("BreakableCcNear(x, y, z, mapId, ai::AreaChannelCcReach(reach))", stop)
+        self.assertNotIn("EnemyAreaOf(", stop)
 
     def test_uninvolved_enemies_veto_only_the_strategy_cast(self):
         useful = body(GENERIC, "bool CastSpellAction::isUseful()")
@@ -78,6 +80,38 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         # Flare does no damage: neither guard judges it.
         self.assertIn("ai::AreaSpellHarmless(spellInfo->Id)", body(ENEMY_AREA, "inline bool GuardedAreaOf(", "\n    }\n"))
 
+    def test_a_players_order_reaches_the_veto(self):
+        # `do blizzard`: PlayerbotAI chat -> DoSpecificAction -> Engine::ExecuteAction -> isUseful
+        self.assertIn('Event event("do", "", &fromPlayer);', CHAT)
+        self.assertIn("engine->ExecuteAction(name, event)", CHAT)
+        run = body(ENGINE, "ActionResult Engine::ExecuteAction(")
+        self.assertLess(run.index("action->SetPlayerOrder(ai::IsPlayerOrder("), run.index("action->isUseful()"))
+        self.assertIn("action->SetPlayerOrder(false);", run)
+        useful = body(GENERIC, "bool CastSpellAction::isUseful()")
+        self.assertIn("!playerOrder && ai::AreaSafetyVetoes(playerOrder,", useful)
+        for path in ("rogue/RogueActions.h", "warrior/WarriorActions.h"):
+            self.assertIn("!playerOrder && CcGuard(ai).UninvolvedEnemyInSwingReach()", (AI / "strategy" / path).read_text())
+
+    def test_the_fight_counts_master_and_controlled_units(self):
+        fights = body(TARGET, "bool CcGuard::FightsGroup(")
+        self.assertIn("ai->GetMaster()", fights)
+        self.assertIn("member->m_Controlled", fights)
+        self.assertIn("ai::AnyOfPartyUnits(party,", fights)
+
+    def test_players_cones_and_emergencies(self):
+        scan = body(TARGET, "bool CcGuard::UninvolvedEnemyNear(")
+        self.assertIn("f.playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;", scan)
+        self.assertIn("ai::InCone(", scan)
+        self.assertLess(scan.index("CcAreaCylinderContains("), scan.index("IsValidAttackTarget("))
+        stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
+        self.assertIn("ai::CountsAsFightingInChannel(", stop)
+        veto = body(GENERIC, "bool UninvolvedEnemyInArea(")
+        self.assertIn("ai::IsEmergencyAreaSpell(info->Id) && HitInMelee(ai, bot)", veto)
+        self.assertIn("ConeDegreesOf(info)", veto)
+        area = body(ENEMY_AREA, "inline bool EnemyAreaOf(", "\n    }\n")
+        self.assertIn("ai::AreaEffectAtDest(enemyArea, targetA)", area)
+        self.assertIn("ai::TakeWiderArea(", area)
+
     def test_the_uninvolved_scan_reads_the_sight_list_and_the_pure_rule(self):
         scan = body(TARGET, "bool CcGuard::UninvolvedEnemyNear(")
         self.assertIn('"possible targets no los"', scan)
@@ -89,9 +123,8 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
     def test_every_area_channel_check_calls_the_one_stop(self):
         for name, text in CHANNELS.items():
             self.assertIn("ccGuard.AreaChannelStop(spell)", text, name)
-            self.assertNotIn("ccGuard.CcInRunningArea(spell)", text, name)
         stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
-        self.assertIn("ai::AreaChannelShouldStop(watch, spell->m_spellInfo->Id, now,", stop)
+        self.assertIn("ai::AreaChannelShouldStop(watch, info->Id, now,", stop)
         self.assertIn("look.fightingEnemyInside = true;", stop)
 
     def test_wander_margin_is_in_the_crowd_control_scan(self):

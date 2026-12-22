@@ -2,7 +2,7 @@
 
 // The enemy-area scan both crowd-control area guards read: the cast-start guard
 // (GenericSpellActions.cpp BreaksCcInArea) and the running channel or ground
-// effect's cancel (CcGuard::CcInRunningArea). A crowd-controlled unit attacks
+// effect's cancel (CcGuard::AreaChannelStop). A crowd-controlled unit attacks
 // nobody, so it carries no threat on this bot and never enters "attackers":
 // a sheep placed before this bot touched the pack was invisible to the start
 // guard while the channel check found it, and the area spell was cast,

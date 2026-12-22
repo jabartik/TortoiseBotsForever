@@ -77,17 +77,14 @@ namespace ai
                 area = true;
                 // The pair goes together: the widest effect decides both the radius and where it is centred, so a
                 // spell with a destination area and a caster-centred one is judged at the right place.
-                bool const atDest = (enemyArea == TARGET_UNIT_DEST_AREA_ENEMY ||
-                    enemyArea == TARGET_DEST_DYNOBJ_ENEMY) && targetA != TARGET_SRC_CASTER &&
-                    targetA != TARGET_DEST_CASTER;
+                static_assert(TARGET_UNIT_DEST_AREA_ENEMY == ai::kTargetDestAreaEnemy &&
+                    TARGET_DEST_DYNOBJ_ENEMY == ai::kTargetDestDynobjEnemy && TARGET_DEST_CASTER == ai::kTargetDestCaster &&
+                    TARGET_SRC_CASTER == ai::kTargetSrcCaster, "AreaSpellSafetyPolicy.h: implicit target ids");
+                bool const atDest = ai::AreaEffectAtDest(enemyArea, targetA);
                 if (effectRadius <= 0.0f)
                     if (SpellRangeEntry const* rangeEntry = spellInfo->RangeEntry)
                         effectRadius = SpellRangeMax(rangeEntry);
-                if (effectRadius > radius)
-                {
-                    radius = effectRadius;
-                    atTarget = atDest;
-                }
+                ai::TakeWiderArea(effectRadius, atDest, radius, atTarget);
             }
             else if (targetA == TARGET_UNIT_TARGET_ENEMY && effects[i].ChainTargets > 1)
             {
@@ -102,6 +99,18 @@ namespace ai
             }
         }
         return area;
+    }
+
+    // The angle in degrees of a spell whose area is a cone before the caster (Cone of Cold: 60), 0 for any other.
+    inline float ConeDegreesOf(SpellInfo const* spellInfo)
+    {
+        if (!spellInfo)
+            return 0.0f;
+        for (auto const& effect : spellInfo->GetEffects())
+            if (effect.TargetA.GetTarget() == TARGET_UNIT_CONE_ENEMY_24 ||
+                effect.TargetB.GetTarget() == TARGET_UNIT_CONE_ENEMY_24)
+                return spellInfo->ConeAngle;
+        return 0.0f;
     }
 
     // The area every area-spell guard judges, one function for the cast-start checks (crowd control, uninvolved enemies)

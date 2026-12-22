@@ -24,6 +24,7 @@
 #include "host/TbIgnore.h"
 #include "runtime/BossPlanQuery.h"
 
+#include <algorithm>
 #include <ctime>
 #include <map>
 #include <mutex>
@@ -571,42 +572,36 @@ std::map<uint64, ai::AreaChannelWatch>& AreaChannelWatches()
 }
 }
 
-bool CcGuard::CcInRunningArea(Spell const* spell)
-{
-    float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f, reach = 0.0f;
-    uint32 mapId = 0;
-    if (!RunningAreaOf(ai->GetBot(), spell, x, y, z, mapId, radius, reach))
-        return false;
-    return BreakableCcNear(x, y, z, mapId, reach);
-}
-
 bool CcGuard::FightsGroup(Unit* unit)
 {
     Player* const bot = ai->GetBot();
     if (!unit || !bot)
         return false;
-    auto const fightsMember = [unit](Player* member)
-    {
-        if (!member)
-            return false;
-        Unit* const victim = unit->GetVictim();
-        Pet* const pet = member->GetPet();
-        if (victim && (victim == member || (pet && victim == pet)))
-            return true;
-        if (unit->GetThreatManager().GetThreat(member) > 0.0f)
-            return true;
-        return pet && unit->GetThreatManager().GetThreat(pet) > 0.0f;
-    };
-    if (fightsMember(bot))
-        return true;
+    // The bot, the group and the master (who need not be grouped with it).
+    std::list<Player*> party{ bot };
     if (Group* const group = bot->GetGroup())
         for (Player* member : LiveGroupMembers(group))
-            if (member != bot && member->IsInWorld() && member->GetMapId() == unit->GetMapId() && fightsMember(member))
-                return true;
-    return false;
+            if (member != bot)
+                party.push_back(member);
+    Player* const master = ai->GetMaster();
+    if (master && std::find(party.begin(), party.end(), master) == party.end())
+        party.push_back(master);
+    return ai::AnyOfPartyUnits(party,
+        [](Player* member, auto&& fn)
+        {
+            if (member->IsInWorld())
+                for (Unit* controlled : member->m_Controlled)
+                    fn(controlled);
+        },
+        [unit](Unit* mine)
+        {
+            return mine->IsInWorld() && mine->GetMapId() == unit->GetMapId() &&
+                (unit->GetVictim() == mine || unit->GetThreatManager().GetThreat(mine) > 0.0f);
+        });
 }
 
-bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell)
+bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell, bool spareNeutral,
+    float coneDegrees, float faceX, float faceY)
 {
     Player* const bot = ai->GetBot();
     if (!bot || !bot->IsInWorld() || reach <= 0.0f)
@@ -615,15 +610,17 @@ bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellI
         ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
     uint32 const mapId = bot->GetMapId();
     return ai::AnyUninvolvedEnemyInArea(possible,
-        [this, bot, spell, x, y, z, mapId, reach](ObjectGuid const& guid, ai::AreaEnemyFacts& f)
+        [this, bot, spell, x, y, z, mapId, reach, coneDegrees, faceX, faceY](ObjectGuid const& guid, ai::AreaEnemyFacts& f)
         {
             Unit* const unit = ai->GetUnit(guid);
             if (!unit || unit->GetMapId() != mapId)
                 return false;
-            // Cheap tests first: position, then the unit's kind, then the group's fight.
+            // Cheap tests first: the area, then the unit's kind, then the group's fight, then the attack test.
             f.horizontalDistance = unit->GetExactDist2d(x, y);
             f.heightDifference = unit->GetPositionZ() - z;
-            if (f.horizontalDistance > 60.0f)
+            if (!ai::CcAreaCylinderContains(f.horizontalDistance, f.heightDifference, reach, 0.0f) ||
+                !ai::InCone(faceX, faceY, unit->GetPositionX() - x, unit->GetPositionY() - y, coneDegrees,
+                    unit->GetCombatReach()))
                 return false;
             Creature* const creature = unit->ToCreature();
             f.alive = unit->IsAlive();
@@ -634,13 +631,17 @@ bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellI
                 unit->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_UNINTERACTIBLE)) ||
                 unit->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_NOT_ATTACKABLE_1));
             f.petOrGuardian = unit->IsPet() || unit->HasUnitTypeMask(UNIT_MASK_GUARDIAN) || !unit->GetOwnerGUID().IsEmpty();
+            f.playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
+            if (!ai::IsUninvolvedEnemy(f))
+                return false;
+            f.fightsGroup = FightsGroup(unit);
+            if (f.fightsGroup)
+                return false;
             f.attackable = bot->IsValidAttackTarget(unit, spell);
-            // The group's fight is the costliest read: only a unit that could veto gets it.
-            f.fightsGroup = ai::IsUninvolvedEnemy(f) &&
-                ai::CcAreaCylinderContains(f.horizontalDistance, f.heightDifference, reach, 0.0f) && FightsGroup(unit);
+            f.neutral = !bot->IsHostileTo(unit);
             return true;
         },
-        reach);
+        reach, spareNeutral);
 }
 
 bool CcGuard::UninvolvedEnemyInSwingReach()
@@ -670,10 +671,11 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
             watch = it->second;
     }
     uint32 const now = WorldTimer::getMSTime();
-    bool const stop = ai::AreaChannelShouldStop(watch, spell->m_spellInfo->Id, now, [this, bot, x, y, z, mapId, radius, reach]()
+    SpellInfo const* const info = spell->m_spellInfo;
+    bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, bot, info, x, y, z, mapId, radius, reach]()
     {
         ai::AreaChannelLook look;
-        look.ccInReach = BreakableCcNear(x, y, z, mapId, reach);
+        look.ccInReach = BreakableCcNear(x, y, z, mapId, ai::AreaChannelCcReach(reach));
         if (look.ccInReach)
             return look;
         // Any living enemy that fights the group inside the radius keeps the channel going (the unit's own reach counts,
@@ -688,7 +690,9 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
             if (!ai::CcAreaCylinderContains(unit->GetExactDist2d(x, y), unit->GetPositionZ() - z, radius,
                     unit->GetCombatReach()))
                 continue;
-            if (FightsGroup(unit))
+            bool const playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
+            if (ai::CountsAsFightingInChannel(playerControlled, playerControlled && bot->IsValidAttackTarget(unit, info),
+                    !playerControlled && FightsGroup(unit)))
             {
                 look.fightingEnemyInside = true;
                 break;

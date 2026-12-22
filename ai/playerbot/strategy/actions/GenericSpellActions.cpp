@@ -42,6 +42,7 @@
 #include "playerbot/SchoolSwitchCast.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <utility>
@@ -88,6 +89,20 @@ bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* s
     return ccGuard.AreaSpellBlocked(center, reach, info);
 }
 
+// Whether an enemy is hitting the bot in melee right now.
+bool HitInMelee(PlayerbotAI* ai, Player* bot)
+{
+    std::list<ObjectGuid> const attackers =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
+    for (ObjectGuid const& guid : attackers)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (unit && unit->IsAlive() && unit->GetVictim() == bot && unit->IsWithinMeleeRange(bot))
+            return true;
+    }
+    return false;
+}
+
 // True when an enemy the group is not fighting yet (hostile or neutral, awake and idle) stands inside the blast's reach: the
 // damage would pull it. The reach and the aim point are the ones BreaksCcInArea judges. A tank is not judged for an area
 // around itself (ai::UninvolvedVetoApplies). Only the strategy path asks this
@@ -106,13 +121,32 @@ bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, 
     if (!ai::UninvolvedVetoApplies(aroundCaster, ai->IsTank(bot)))
         return false;
     CcGuard ccGuard(ai);
+    // Frost Nova or Psychic Scream while being hit in melee: a neutral creature does not hold the way out back.
+    bool const spareNeutral = ai::IsEmergencyAreaSpell(info->Id) && HitInMelee(ai, bot);
+    // A cone only reaches what stands in its angle, cast towards the spell's target.
+    float const cone = ConeDegreesOf(info);
+    float faceX = 0.0f, faceY = 0.0f;
+    if (cone != 0.0f)
+    {
+        if (spellTarget != bot)
+        {
+            faceX = spellTarget->GetPositionX() - bot->GetPositionX();
+            faceY = spellTarget->GetPositionY() - bot->GetPositionY();
+        }
+        else
+        {
+            faceX = std::cos(bot->GetOrientation());
+            faceY = std::sin(bot->GetOrientation());
+        }
+    }
 
     float gx = 0.0f, gy = 0.0f, gz = 0.0f;
     if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
-        return ccGuard.UninvolvedEnemyNear(gx, gy, gz, reach, info);
+        return ccGuard.UninvolvedEnemyNear(gx, gy, gz, reach, info, spareNeutral);
 
     WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
-    return ccGuard.UninvolvedEnemyNear(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), reach, info);
+    return ccGuard.UninvolvedEnemyNear(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), reach, info,
+        spareNeutral, cone, faceX, faceY);
 }
 
 // The spell on a live cast bar (preparing or channeling), 0 when none. A
@@ -595,7 +629,9 @@ bool CastSpellAction::isUseful()
 
     // Never pull a pack nobody wanted: an enemy-area spell whose blast would reach an idle hostile or neutral creature the
     // group is not fighting is not cast (AreaSpellSafetyPolicy.h).
-    if (UninvolvedEnemyInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget))
+    // A player's order is carried out.
+    if (!playerOrder && ai::AreaSafetyVetoes(playerOrder,
+            UninvolvedEnemyInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget)))
         return false;
 
     return true;
