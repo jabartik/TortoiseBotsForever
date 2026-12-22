@@ -615,8 +615,11 @@ void HireLifecycle::OnGroupDisband(Group* group)
     for (auto const& kv : m_hired)
         if (group->IsMember(kv.second.botGuid))
             departing.push_back(kv.second);
-    TC_LOG_INFO("tortoisebots", "TortoiseBots: group of {} disbanded while removing {}; {} hire(s) in it",
-        group->GetMembersCount(), removed.IsEmpty() ? std::string("nobody") : removed.ToString(), departing.size());
+    // The slots are the saved members, the linked members the ones the core counts as online: both are logged so a live
+    // check can tell which count made the core end the party.
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: group of {} slot(s), {} linked member(s) disbanded while removing {}; {} hire(s) in it",
+        group->GetMembersCount(), group->GetMembers().size(),
+        removed.IsEmpty() ? std::string("nobody") : removed.ToString(), departing.size());
     for (HiredRecord const& record : departing)
     {
         // The member the core was removing ends on its own removal (queued by OnGroupMemberRemoved): not judged here.
